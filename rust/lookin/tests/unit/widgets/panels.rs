@@ -270,8 +270,8 @@ fn drag() {
         (*app).num_workspaces.set(1);
         (*app).current_ws.set(0);
         let ws = &mut (&mut (*app).workspaces)[0] as *mut lookin::core::app_types::VirtualLayout;
-        (*ws).files_vis = 1;
-        (*ws).preview_vis = 1;
+        (*ws).files_vis.set(true);
+        (*ws).preview_vis.set(true);
         (*app).left_vbox = sized(100);
         (*app).main_paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
         let other = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
@@ -296,7 +296,7 @@ fn drag() {
         g::gtk_paned_set_position((*app).main_paned.cast(), 200);
         render(overlay);
         // Not dragging: a position set by the program is not recorded
-        assert_eq!((*ws).main_frac, 0.0);
+        assert_eq!((*ws).main_frac.get(), 0.0);
         assert_eq!(emits(), 0);
 
         // Pressed on the separator: dragging, the badge shown
@@ -314,11 +314,11 @@ fn drag() {
         // Moved: the share recorded, a layout event
         g::gtk_paned_set_position((*app).main_paned.cast(), 300);
         let total = workspace_width(app);
-        assert!(((*ws).main_frac - 300.0 / total as f64).abs() <= 1e-9);
+        assert!(((*ws).main_frac.get() - 300.0 / total as f64).abs() <= 1e-9);
         assert_eq!(emits(), 1);
         // Kept 5 % from the edges
         g::gtk_paned_set_position((*app).main_paned.cast(), 1);
-        assert_eq!((*ws).main_frac, 0.05);
+        assert_eq!((*ws).main_frac.get(), 0.05);
         // Released: no longer dragging, the badge hidden
         emit_click(click, c"released", x, 100.0);
         assert!(!panels_resizing(app));

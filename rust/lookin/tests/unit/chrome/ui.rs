@@ -88,8 +88,8 @@ fn setup() -> *mut AppData {
         a.base_dir = gffi::g_strdup(dir.as_ptr());
         a.num_workspaces.set(1);
         let ws = &mut a.workspaces[0];
-        ws.files_vis = 1;
-        ws.preview_vis = 1;
+        ws.files_vis.set(true);
+        ws.preview_vis.set(true);
         ws.base_dir = gffi::g_strdup(dir.as_ptr());
         ws.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         a.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
@@ -165,13 +165,13 @@ fn layout() {
         // Toggled: beside again, the workspace records it
         layout_toggle(app);
         assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_HORIZONTAL);
-        assert_eq!((*app).workspaces[0].right_orient, g::GTK_ORIENTATION_HORIZONTAL);
+        assert_eq!((*app).workspaces[0].right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) != 0);
         assert_eq!(CHANGED.get(), 1);
         assert_eq!(REBUILT.get(), 3);
         // Ctrl+Shift+L toggles too; a plain key is not the window's
         assert!(key(app, gdk::GDK_KEY_L, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
-        assert_eq!((*app).workspaces[0].right_orient, g::GTK_ORIENTATION_VERTICAL);
+        assert_eq!((*app).workspaces[0].right_orient.get(), g::GTK_ORIENTATION_VERTICAL);
         assert_eq!(CHANGED.get(), 2);
         assert!(!key(app, gdk::GDK_KEY_a, 0));
         assert!(!key(app, gdk::GDK_KEY_L, gdk::GDK_SHIFT_MASK));

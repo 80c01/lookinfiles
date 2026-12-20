@@ -16,7 +16,7 @@ use crate::editor::editor_session::{editor_session_capture, editor_session_resto
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
 use crate::gettext::tr;
-use crate::glib::{self as g, path_from_bytes, FALSE, TRUE};
+use crate::glib::{self as g, path_from_bytes, FALSE};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{term_layout_apply, term_layout_capture_box};
 #[cfg(have_vte)]
@@ -86,15 +86,15 @@ fn add_or_switch(app: *mut AppData, idx: Option<c_int>) {
 /// the terminal layout of the workspace)
 fn capture_panels(w: &VirtualLayout, #[allow(unused_variables)] terms: Option<Vec<u8>>) -> SavedLayout {
     let mut l = SavedLayout::new(b"Session");
-    l.files_vis = w.files_vis;
-    l.preview_vis = w.preview_vis;
-    l.term_vis = w.term_vis;
-    l.editor_dedicated = w.editor_dedicated;
-    l.editor_left = w.editor_first;
-    l.stacked = (w.right_orient == gtk4::ffi::GTK_ORIENTATION_VERTICAL) as g::Gboolean;
-    l.main_frac = w.main_frac;
-    l.right_frac = w.right_frac;
-    l.editor_frac = w.editor_frac;
+    l.files_vis = i32::from(w.files_vis.get());
+    l.preview_vis = i32::from(w.preview_vis.get());
+    l.term_vis = i32::from(w.term_vis.get());
+    l.editor_dedicated = i32::from(w.editor_dedicated.get());
+    l.editor_left = i32::from(w.editor_first.get());
+    l.stacked = (w.right_orient.get() == gtk4::ffi::GTK_ORIENTATION_VERTICAL) as g::Gboolean;
+    l.main_frac = w.main_frac.get();
+    l.right_frac = w.right_frac.get();
+    l.editor_frac = w.editor_frac.get();
     #[cfg(have_vte)]
     {
         l.terminals = g::cstring(&terms.unwrap_or_default());
@@ -108,17 +108,16 @@ fn restore_panels(app: *mut AppData, l: &SavedLayout) {
     // SAFETY: the application (step 6), its current workspace; a C string
     unsafe {
         let ws = &mut (*app).workspaces[current as usize];
-        ws.files_vis = l.files_vis;
-        ws.preview_vis = l.preview_vis;
-        ws.term_vis = l.term_vis;
-        ws.right_orient =
-            if l.stacked != FALSE { gtk4::ffi::GTK_ORIENTATION_VERTICAL } else { gtk4::ffi::GTK_ORIENTATION_HORIZONTAL };
-        ws.main_frac = l.main_frac;
-        ws.right_frac = l.right_frac;
-        ws.editor_frac = l.editor_frac;
-        ws.editor_first = l.editor_left;
-        if ws.files_vis == FALSE && ws.preview_vis == FALSE && ws.term_vis == FALSE && ws.editor_dedicated == FALSE {
-            ws.preview_vis = TRUE; // never leave the window empty
+        ws.files_vis.set(l.files_vis != 0);
+        ws.preview_vis.set(l.preview_vis != 0);
+        ws.term_vis.set(l.term_vis != 0);
+        ws.right_orient.set(if l.stacked != FALSE { gtk4::ffi::GTK_ORIENTATION_VERTICAL } else { gtk4::ffi::GTK_ORIENTATION_HORIZONTAL });
+        ws.main_frac.set(l.main_frac);
+        ws.right_frac.set(l.right_frac);
+        ws.editor_frac.set(l.editor_frac);
+        ws.editor_first.set(l.editor_left != 0);
+        if !ws.files_vis.get() && !ws.preview_vis.get() && !ws.term_vis.get() && !ws.editor_dedicated.get() {
+            ws.preview_vis.set(true); // never leave the window empty
         }
         workspace_switch(app, current); // re-applies the current workspace
         #[cfg(have_vte)]
@@ -158,12 +157,12 @@ fn capture_workspace(app: *mut AppData, s: &mut Session, i: c_int) -> bool {
     };
     let expanded = set_keys(ws.expanded_paths);
     // The bookmarks, notes and remote views keep no file selection
-    let selected = if ws.sidebar_view == SIDEBAR_VIEW_FILES { selected_path } else { None };
+    let selected = if ws.sidebar_view.get() == SIDEBAR_VIEW_FILES { selected_path } else { None };
     let tab_list: Vec<&[u8]> = tab_list.iter().map(Vec::as_slice).collect();
-    let sw = s.add_workspace(base_dir, &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(), selected, ws.show_hidden,
-                             ws.sort_mode, &tab_list);
+    let sw = s.add_workspace(base_dir, &expanded.iter().map(Vec::as_slice).collect::<Vec<_>>(), selected, i32::from(ws.show_hidden.get()),
+                             ws.sort_mode.get(), &tab_list);
     sw.remote_id = remote_id.map(g::cstring);
-    sw.view = ws.sidebar_view;
+    sw.view = ws.sidebar_view.get();
     sw.preview_tabs = preview_tabs.map(|v| g::cstring(&v));
     sw.editor_tabs = editor_tabs.map(|v| g::cstring(&v));
     sw.panels = Some(capture_panels(ws, terms));

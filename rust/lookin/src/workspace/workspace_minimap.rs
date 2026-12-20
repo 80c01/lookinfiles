@@ -89,17 +89,17 @@ fn fill_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64) {
 
 /// The preview and the editor panel of a miniature, in their order
 fn draw_mini_center(cr: &cairo::Context, ws: &VirtualLayout, x: f64, y: f64, w: f64, h: f64, alpha: f64) {
-    if ws.preview_vis != 0 && ws.editor_dedicated != 0 {
-        let pw = w * clamp(ws.editor_frac, 0.20, 0.80) - 0.8;
+    if ws.preview_vis.get() && ws.editor_dedicated.get() {
+        let pw = w * clamp(ws.editor_frac.get(), 0.20, 0.80) - 0.8;
         let ew = w - pw - 1.5;
-        let px = if ws.editor_first != 0 { x + ew + 1.5 } else { x };
-        let ex = if ws.editor_first != 0 { x } else { x + pw + 1.5 };
+        let px = if ws.editor_first.get() { x + ew + 1.5 } else { x };
+        let ex = if ws.editor_first.get() { x } else { x + pw + 1.5 };
         set_source_role(cr, PAL_FG, alpha); // Preview
         fill_rect(cr, px, y, pw, h);
         set_source_role(cr, PAL_SYN_ESCAPE, alpha); // Editor
         fill_rect(cr, ex, y, ew, h);
     } else {
-        set_source_role(cr, if ws.preview_vis != 0 { PAL_FG } else { PAL_SYN_ESCAPE }, alpha); // Preview or Editor
+        set_source_role(cr, if ws.preview_vis.get() { PAL_FG } else { PAL_SYN_ESCAPE }, alpha); // Preview or Editor
         fill_rect(cr, x, y, w, h);
     }
 }
@@ -162,12 +162,12 @@ fn draw_minimap(app: *mut AppData, cr: &cairo::Context, height: c_int) {
         let mut rx = ix;
         let mut rw = iw;
 
-        let center_vis = ws.preview_vis != 0 || ws.editor_dedicated != 0;
-        let term_vis = ws.term_vis != 0;
+        let center_vis = ws.preview_vis.get() || ws.editor_dedicated.get();
+        let term_vis = ws.term_vis.get();
 
-        if ws.files_vis != 0 {
+        if ws.files_vis.get() {
             let fw = if center_vis || term_vis {
-                iw * clamp(if ws.main_frac > 0.0 { ws.main_frac } else { SPLIT_SIDE_DEFAULT_SHARE }, 0.22, 0.72) - 0.8
+                iw * clamp(if ws.main_frac.get() > 0.0 { ws.main_frac.get() } else { SPLIT_SIDE_DEFAULT_SHARE }, 0.22, 0.72) - 0.8
             } else {
                 iw
             };
@@ -179,15 +179,15 @@ fn draw_minimap(app: *mut AppData, cr: &cairo::Context, height: c_int) {
 
         if rw > 1.0 && (center_vis || term_vis) {
             if center_vis && term_vis {
-                if ws.right_orient == gtk4::ffi::GTK_ORIENTATION_VERTICAL {
-                    let ph = ih * clamp(ws.right_frac, 0.25, 0.75) - 0.8;
+                if ws.right_orient.get() == gtk4::ffi::GTK_ORIENTATION_VERTICAL {
+                    let ph = ih * clamp(ws.right_frac.get(), 0.25, 0.75) - 0.8;
                     // Top: Center area
                     draw_mini_center(cr, ws, rx, iy, rw, ph, alpha);
                     // Bottom: Terminal
                     set_source_role(cr, PAL_ANSI_BRIGHT_GREEN, alpha); // Terminal
                     fill_rect(cr, rx, iy + ph + 1.5, rw, ih - ph - 1.5);
                 } else {
-                    let pw = rw * clamp(ws.right_frac, 0.25, 0.75) - 0.8;
+                    let pw = rw * clamp(ws.right_frac.get(), 0.25, 0.75) - 0.8;
                     // Left: Center area
                     draw_mini_center(cr, ws, rx, iy, pw, ih, alpha);
                     // Right: Terminal

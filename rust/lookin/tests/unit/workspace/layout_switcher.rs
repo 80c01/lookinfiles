@@ -211,11 +211,11 @@ mod vte {
             terminal_init(app, (*app).term_scroll.cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
-                (*ws).files_vis = 1;
-                (*ws).preview_vis = 1;
-                (*ws).right_frac = 0.7;
-                (*ws).editor_frac = 0.5;
-                (*ws).editor_dedicated = 1;
+                (*ws).files_vis.set(true);
+                (*ws).preview_vis.set(true);
+                (*ws).right_frac.set(0.7);
+                (*ws).editor_frac.set(0.5);
+                (*ws).editor_dedicated.set(true);
                 terminal_workspace_init(app, ws);
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[0]);
@@ -407,7 +407,7 @@ mod vte {
 
     fn files_vis() -> bool {
         // SAFETY: the live AppData
-        unsafe { (*ws()).files_vis != 0 }
+        unsafe { (*ws()).files_vis.get() }
     }
 
     fn write_layouts(contents: Option<&str>) {

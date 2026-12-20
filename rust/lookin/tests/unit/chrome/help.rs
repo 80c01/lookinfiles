@@ -71,7 +71,7 @@ fn world_new(mode: c_int) -> World {
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         let a = &mut *app;
         a.num_workspaces.set(1);
-        a.workspaces[0].main_frac = 0.3;
+        a.workspaces[0].main_frac.set(0.3);
         a.default_editor_mode.set(mode);
         let items = [c"a".as_ptr(), c"b".as_ptr(), null()];
         let rows = g::gtk_string_list_new(items.as_ptr());
@@ -264,7 +264,7 @@ fn toggle() {
         assert!(visible(help(app)));
         assert_eq!(LAYOUT_EVENTS.get(), 1);
         assert_eq!(REBUILT_EVENTS.get(), 1);
-        assert!(((&(*app).workspaces)[0].main_frac - 0.4).abs() <= 0.01);
+        assert!(((&(*app).workspaces)[0].main_frac.get() - 0.4).abs() <= 0.01);
         assert!(focus(&w) == help(app));
         // Ctrl+F: the filter field; Enter there: back to the panel
         assert!(press(app, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK));

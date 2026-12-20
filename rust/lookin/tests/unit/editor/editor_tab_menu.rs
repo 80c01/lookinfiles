@@ -489,7 +489,7 @@ fn tab_menu_items() {
         // The editor panel left of the preview: the preview is right
         (*w.app).num_workspaces.set(1);
         (*w.app).current_ws.set(0);
-        (&mut (*w.app).workspaces)[0].editor_first = 1;
+        (&mut (*w.app).workspaces)[0].editor_first.set(true);
         (*w.tab).mode = EDITOR_MODE_EMACS;
         SHOW(&w);
         let t = menu_text(tl(&w));

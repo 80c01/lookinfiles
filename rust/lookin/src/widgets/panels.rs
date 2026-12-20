@@ -405,7 +405,7 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
     if is_app_paned(app, paned, |a| a.main_paned) {
         // SAFETY: ws is the shown workspace of app (read again after each call out)
         let (files, preview, dedicated, term) =
-            unsafe { ((*ws).files_vis != 0, (*ws).preview_vis != 0, (*ws).editor_dedicated != 0, (*ws).term_vis != 0) };
+            unsafe { ((*ws).files_vis.get(), (*ws).preview_vis.get(), (*ws).editor_dedicated.get(), (*ws).term_vis.get()) };
         if files && (preview || dedicated || term) {
             let mw = paned.width();
             let pos = paned.position();
@@ -416,8 +416,8 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
             if total_w > 60 && (exact || (pos > 0 && pos < total_w)) {
                 // SAFETY: as above
                 let (horizontal, frac) = unsafe {
-                    (*ws).main_frac = clamp(pos as f64 / total_w as f64, lo, hi);
-                    ((*ws).right_orient == HORIZONTAL, (*ws).right_frac)
+                    (*ws).main_frac.set(clamp(pos as f64 / total_w as f64, lo, hi));
+                    ((*ws).right_orient.get() == HORIZONTAL, (*ws).right_frac.get())
                 };
                 let right = app_widget(app, |a| a.right_paned).and_then(|w| w.downcast::<gtk4::Paned>().ok());
                 if let Some(right) = right.filter(|_| (preview || dedicated) && term && horizontal) {
@@ -433,25 +433,25 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
         }
     } else if is_app_paned(app, paned, |a| a.editor_paned) {
         // SAFETY: as above
-        if unsafe { (*ws).preview_vis != 0 && (*ws).editor_dedicated != 0 } {
+        if unsafe { (*ws).preview_vis.get() && (*ws).editor_dedicated.get() } {
             let (len, pos) = length_and_position(paned, false);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
                 let start = pos as f64 / len as f64;
                 // The preview's share, whichever side it is on (editor_swap.rs)
                 // SAFETY: as above
-                unsafe { (*ws).editor_frac = clamp(if (*ws).editor_first != 0 { 1.0 - start } else { start }, lo, hi) };
+                unsafe { (*ws).editor_frac.set(clamp(if (*ws).editor_first.get() { 1.0 - start } else { start }, lo, hi)) };
             }
         }
     } else if is_app_paned(app, paned, |a| a.right_paned) {
         // SAFETY: as above
         let (shown, vertical) = unsafe {
-            (((*ws).preview_vis != 0 || (*ws).editor_dedicated != 0) && (*ws).term_vis != 0, (*ws).right_orient == VERTICAL)
+            (((*ws).preview_vis.get() || (*ws).editor_dedicated.get()) && (*ws).term_vis.get(), (*ws).right_orient.get() == VERTICAL)
         };
         if shown {
             let (len, pos) = length_and_position(paned, vertical);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
                 // SAFETY: as above
-                unsafe { (*ws).right_frac = clamp(pos as f64 / len as f64, lo, hi) };
+                unsafe { (*ws).right_frac.set(clamp(pos as f64 / len as f64, lo, hi)) };
             }
         }
     } else if let (Some(c1), Some(c2)) = (paned.start_child(), paned.end_child()) {
@@ -475,7 +475,7 @@ fn split_menu_sides(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
     }
     if is_app_paned(app, paned, |a| a.editor_paned) {
         // SAFETY: the shown workspace of app
-        let editor_first = current_layout(app).is_some_and(|ws| unsafe { (*ws).editor_first != 0 });
+        let editor_first = current_layout(app).is_some_and(|ws| unsafe { (*ws).editor_first.get() });
         return if editor_first { SIDE_START } else { SIDE_END };
     }
     if is_app_paned(app, paned, |a| a.main_paned) {

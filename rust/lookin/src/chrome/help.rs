@@ -592,7 +592,7 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
             let total_w = workspace_width(app);
             if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
                 let ws = &mut (&mut (*app).workspaces)[(*app).current_ws.get() as usize];
-                ws.main_frac = (cur_pos as f64 / total_w as f64).clamp(0.05, 0.95);
+                ws.main_frac.set((cur_pos as f64 / total_w as f64).clamp(0.05, 0.95));
             }
         }
     }

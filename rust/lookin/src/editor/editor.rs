@@ -264,7 +264,7 @@ fn show_box(app: *mut AppData, b: Option<gtk4::Widget>, dedicated: bool) {
             a.editor_dedicated.set(true);
         }
         if let Some(ws) = current_ws(app) {
-            ws.editor_dedicated = TRUE;
+            ws.editor_dedicated.set(true);
         }
     }
     app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -531,7 +531,7 @@ fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb: &gtk4:
     let editors = app_ref(app).map_or(null_mut(), |a| a.editors);
     if let Some(ws) = current_ws(app) {
         ws.editors = editors;
-        ws.notebook_page = page as c_int;
+        ws.notebook_page.set(page as c_int);
     }
     viewer_minimap_update(app);
     app_emit(app, APP_EVENT_CHROME_CHANGED); // the split button shows with a tab
@@ -977,7 +977,7 @@ pub fn editor_switch_page(app: *mut AppData, notebook: &gtk4::Notebook, page_num
 
     if !switching {
         if let Some(ws) = current_ws(app) {
-            ws.notebook_page = page_num as c_int;
+            ws.notebook_page.set(page_num as c_int);
         }
     }
 
@@ -1127,7 +1127,7 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
         };
         if let Some(ws) = current_ws(app) {
             ws.editors = editors;
-            ws.notebook_page = cur.max(0);
+            ws.notebook_page.set(cur.max(0));
         }
     }
     if let Some(t) = tab_ref(tab) {

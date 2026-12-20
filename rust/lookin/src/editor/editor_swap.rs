@@ -34,7 +34,7 @@ fn panes(app: *mut AppData) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)>
 /// The editor panel is left of the preview in the current workspace (app
 /// NULL or the application's data)
 pub extern "C" fn editor_swap_active(app: *mut AppData) -> Gboolean {
-    current_ws(app).is_some_and(|ws| ws.editor_first != 0) as Gboolean
+    current_ws(app).is_some_and(|ws| ws.editor_first.get()) as Gboolean
 }
 
 /// Put the preview and the editor panel in the order the current workspace
@@ -59,7 +59,7 @@ pub fn editor_swap_flip(app: *mut AppData) {
     }
     layout_begin(app);
     if let Some(ws) = current_ws(app) {
-        ws.editor_first = (ws.editor_first == 0) as Gboolean;
+        ws.editor_first.set(!ws.editor_first.get());
     }
     editor_swap_place(app);
     emit(app, APP_EVENT_CHROME_CHANGED);

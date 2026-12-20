@@ -59,15 +59,15 @@ pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
         let ws = &(&(*app).workspaces)[(*app).current_ws.get() as usize];
         let mut l = SavedLayout::new(name);
         let lr = &mut l;
-        lr.files_vis = ws.files_vis;
-        lr.preview_vis = ws.preview_vis;
-        lr.term_vis = ws.term_vis;
-        lr.editor_dedicated = ws.editor_dedicated;
-        lr.editor_left = ws.editor_first;
-        lr.stacked = (ws.right_orient == gtk::GTK_ORIENTATION_VERTICAL) as Gboolean;
-        lr.main_frac = ws.main_frac;
-        lr.right_frac = ws.right_frac;
-        lr.editor_frac = ws.editor_frac;
+        lr.files_vis = i32::from(ws.files_vis.get());
+        lr.preview_vis = i32::from(ws.preview_vis.get());
+        lr.term_vis = i32::from(ws.term_vis.get());
+        lr.editor_dedicated = i32::from(ws.editor_dedicated.get());
+        lr.editor_left = i32::from(ws.editor_first.get());
+        lr.stacked = (ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL) as Gboolean;
+        lr.main_frac = ws.main_frac.get();
+        lr.right_frac = ws.right_frac.get();
+        lr.editor_frac = ws.editor_frac.get();
         #[cfg(have_vte)]
         {
             lr.terminals = take_cstring(term_layout_capture(app));
@@ -87,17 +87,17 @@ pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
 unsafe fn set_panels(app: *mut AppData, l: &SavedLayout) {
     let editor_dedicated = (*app).editor_dedicated.get();
     let ws = &mut (&mut (*app).workspaces)[(*app).current_ws.get() as usize];
-    ws.files_vis = l.files_vis;
-    ws.preview_vis = l.preview_vis;
-    ws.term_vis = l.term_vis;
-    ws.right_orient = if l.stacked != FALSE { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL };
-    ws.main_frac = l.main_frac;
-    ws.right_frac = l.right_frac;
-    ws.editor_frac = l.editor_frac;
-    ws.editor_first = l.editor_left;
-    ws.editor_dedicated = editor_dedicated as Gboolean;
-    if ws.files_vis == FALSE && ws.preview_vis == FALSE && ws.term_vis == FALSE && ws.editor_dedicated == FALSE {
-        ws.preview_vis = TRUE; // never leave the window empty
+    ws.files_vis.set(l.files_vis != 0);
+    ws.preview_vis.set(l.preview_vis != 0);
+    ws.term_vis.set(l.term_vis != 0);
+    ws.right_orient.set(if l.stacked != FALSE { gtk::GTK_ORIENTATION_VERTICAL } else { gtk::GTK_ORIENTATION_HORIZONTAL });
+    ws.main_frac.set(l.main_frac);
+    ws.right_frac.set(l.right_frac);
+    ws.editor_frac.set(l.editor_frac);
+    ws.editor_first.set(l.editor_left != 0);
+    ws.editor_dedicated.set(editor_dedicated);
+    if !ws.files_vis.get() && !ws.preview_vis.get() && !ws.term_vis.get() && !ws.editor_dedicated.get() {
+        ws.preview_vis.set(true); // never leave the window empty
     }
 }
 

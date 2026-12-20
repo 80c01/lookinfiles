@@ -498,7 +498,7 @@ fn open() {
         assert_eq!(line, 0);
         assert_eq!(index, 0);
         assert!((&(*app).workspaces)[0].editors == (*app).editors);
-        assert_eq!((&(*app).workspaces)[0].notebook_page, 1);
+        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), 1);
         assert!(events_now().contains("[chrome]"));
         events_clear();
         // Again: the same tab, made current
@@ -767,11 +767,11 @@ fn buffers() {
         // A new tab while dedicated and the panel hidden: the panel shown, the
         // workspace dedicated too
         (*app).editor_dedicated.set(true);
-        (&mut (*app).workspaces)[0].editor_dedicated = 0;
+        (&mut (*app).workspaces)[0].editor_dedicated.set(false);
         g::gtk_widget_set_visible((*app).editor_box, 0);
         assert!(!editor_open_buffer(app, c"*new*".as_ptr(), EDITOR_MODE_EMACS).is_null());
         assert!(visible((*app).editor_box));
-        assert_ne!((&(*app).workspaces)[0].editor_dedicated, 0);
+        assert!((&(*app).workspaces)[0].editor_dedicated.get());
         (*app).editor_dedicated.set(false);
         g::gtk_widget_set_visible((*app).editor_box, 0);
         // the handler without a tab
@@ -979,7 +979,7 @@ fn current_and_switch() {
         events_clear();
         set_page((*app).notebook, page_of((*app).notebook, tb));
         assert!((*app).last_focused_editor == tb);
-        assert_eq!((&(*app).workspaces)[0].notebook_page, page_of((*app).notebook, tb));
+        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook, tb));
         set_page((*app).notebook, page_of((*app).notebook, ta));
         spin_events();
         assert_eq!(events_now(), "[status]");
@@ -987,7 +987,7 @@ fn current_and_switch() {
         // Not while a workspace switches
         (*app).switching_ws.set(true);
         set_page((*app).notebook, 0);
-        assert_eq!((&(*app).workspaces)[0].notebook_page, page_of((*app).notebook, ta));
+        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook, ta));
         (*app).switching_ws.set(false);
         set_page((*app).notebook, page_of((*app).notebook, ta));
         // Back to the preview showing a modified tab's file: written, the
@@ -1081,7 +1081,7 @@ fn close() {
         assert!((*app).editors.is_null());
         assert!(!(*app).file_dirty.get());
         assert!(events_now().contains("[stale]"));
-        assert_eq!((&(*app).workspaces)[0].notebook_page, 0);
+        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), 0);
         editor_close_current(app);
         editor_close_current(null_mut());
         editor_close_page(app, 0); // the preview: no tab

@@ -239,8 +239,8 @@ fn app_data() {
     assert_eq!(app.settings.get().width, 0);
     for ws in &app.workspaces[..MAX_VIRTUAL_LAYOUTS] {
         assert!(ws.base_dir.is_null() && ws.editors.is_null());
-        assert_eq!(ws.files_vis, 0);
-        assert_eq!(ws.main_frac, 0.0);
+        assert!(!ws.files_vis.get());
+        assert_eq!(ws.main_frac.get(), 0.0);
     }
     assert!(!app.ext.has::<Counter>());
     // The bridges of the transition

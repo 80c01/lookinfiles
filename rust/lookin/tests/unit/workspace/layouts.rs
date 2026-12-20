@@ -209,10 +209,10 @@ mod vte {
             terminal_init(app, (*app).term_scroll.cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
-                (*ws).files_vis = 1;
-                (*ws).preview_vis = 1;
-                (*ws).right_frac = 0.7;
-                (*ws).editor_frac = 0.5;
+                (*ws).files_vis.set(true);
+                (*ws).preview_vis.set(true);
+                (*ws).right_frac.set(0.7);
+                (*ws).editor_frac.set(0.5);
                 terminal_workspace_init(app, ws);
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[1]);
@@ -290,12 +290,12 @@ mod vte {
         // SAFETY: the AppData and layout of the case
         unsafe {
             let ws: *mut VirtualLayout = &mut (*app).workspaces[1];
-            (*ws).files_vis = 0;
-            (*ws).term_vis = 1;
-            (*ws).right_orient = g::GTK_ORIENTATION_VERTICAL;
-            (*ws).main_frac = 0.25;
-            (*ws).right_frac = 0.4;
-            (*ws).editor_first = 1;
+            (*ws).files_vis.set(false);
+            (*ws).term_vis.set(true);
+            (*ws).right_orient.set(g::GTK_ORIENTATION_VERTICAL);
+            (*ws).main_frac.set(0.25);
+            (*ws).right_frac.set(0.4);
+            (*ws).editor_first.set(true);
             (*app).settings_update(|s| s.tagbar = 1);
             (*app).editor_tagbar_width.set(-3);
             let mut l = layouts_capture(app, b"Mine");
@@ -317,10 +317,10 @@ mod vte {
             lf.stacked = 0;
             lf.main_frac = 0.5;
             layouts_apply_panels(app, Some(&l));
-            assert!((*ws).preview_vis != 0);
-            assert!(!((*ws).files_vis != 0 || (*ws).term_vis != 0));
-            assert_eq!((*ws).right_orient, g::GTK_ORIENTATION_HORIZONTAL);
-            assert_eq!((*ws).main_frac, 0.5);
+            assert!((*ws).preview_vis.get());
+            assert!(!((*ws).files_vis.get() || (*ws).term_vis.get()));
+            assert_eq!((*ws).right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
+            assert_eq!((*ws).main_frac.get(), 0.5);
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(SWITCHES.get(), 0);
             layouts_apply_panels(null_mut(), Some(&l));
@@ -329,8 +329,8 @@ mod vte {
             // With the dedicated editor panel, the window is not empty
             (*app).editor_dedicated.set(true);
             layouts_apply_panels(app, Some(&l));
-            assert!((*ws).editor_dedicated != 0);
-            assert!((*ws).preview_vis == 0);
+            assert!((*ws).editor_dedicated.get());
+            assert!(!(*ws).preview_vis.get());
         }
         teardown();
     }
@@ -366,8 +366,8 @@ mod vte {
             assert_eq!(SWITCHES.get(), 1);
             assert!(CHANGED.get() >= 1); // (editor_set_dedicated() emits it too)
             assert!((*app).editor_dedicated.get());
-            assert!((*app).workspaces[1].editor_dedicated != 0 && (*app).workspaces[1].term_vis != 0);
-            assert!((*app).workspaces[0].term_vis == 0);
+            assert!((*app).workspaces[1].editor_dedicated.get() && (*app).workspaces[1].term_vis.get());
+            assert!(!(*app).workspaces[0].term_vis.get());
             let top = g::gtk_widget_get_first_child((*app).editor_box);
             assert!(is_type(top, g::gtk_paned_get_type()));
             let right = g::gtk_paned_get_end_child(top.cast());
@@ -411,14 +411,14 @@ mod vte {
             assert_eq!(terminals(), 3);
             assert!(!(*app).build_page.is_null());
             assert!(!(*app).problems_page.is_null());
-            assert!((*app).workspaces[1].term_vis != 0);
-            assert!((*app).workspaces[1].files_vis == 0);
+            assert!((*app).workspaces[1].term_vis.get());
+            assert!(!(*app).workspaces[1].files_vis.get());
             // The start again: the tool tabs it opened close
             layouts_preview_show(&mut p, None);
             assert!((*app).build_page.is_null());
             assert!((*app).problems_page.is_null());
-            assert!((*app).workspaces[1].term_vis == 0);
-            assert!((*app).workspaces[1].files_vis != 0);
+            assert!(!(*app).workspaces[1].term_vis.get());
+            assert!((*app).workspaces[1].files_vis.get());
             assert!(!layouts_preview_end(p, None));
             assert!(!layouts_preview_active());
             assert_eq!(SWITCHES.get(), 0);
@@ -601,7 +601,7 @@ mod vte {
         unsafe {
             let path = layout_store_default_path().into_string().unwrap();
             let text = || std::fs::read_to_string(&path).unwrap_or_default();
-            (*app).workspaces[1].term_vis = 1; // not the built-in default
+            (*app).workspaces[1].term_vis.set(true); // not the built-in default
             // Save Current… on the default's row: "Default" suggested,
             // replaced after the confirmation (Cancel first, then Replace)
             run_dialog(&[
@@ -658,8 +658,8 @@ mod vte {
             assert_eq!(SWITCHES.get(), 0);
             run_dialog(&[ans(3, APP_RESPONSE_OK, None)]);
             assert_eq!(SWITCHES.get(), 1);
-            assert!((*app).workspaces[1].files_vis == 0);
-            assert!((*app).workspaces[1].preview_vis != 0);
+            assert!(!(*app).workspaces[1].files_vis.get());
+            assert!((*app).workspaces[1].preview_vis.get());
             // Dismissed, NULL, out of range: nothing
             run_dialog(&[]);
             layouts_show_dialog(null_mut());

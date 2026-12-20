@@ -161,7 +161,7 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
         a.game_mode_unlocked.set(true);
         a.game_mode_just_unlocked.set(true);
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-            a.workspaces[a.current_ws.get() as usize].games_unlocked = 1;
+            a.workspaces[a.current_ws.get() as usize].games_unlocked.set(true);
         }
         (widget_of(a.help_window), widget_of(a.left_vbox))
     };

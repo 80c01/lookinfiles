@@ -460,7 +460,7 @@ pub fn update_panel_visibilities(app: *mut AppData) {
     if let Some(a) = app_mut(app) {
         a.editor_dedicated.set(dedicated);
     }
-    with_ws(&mut |ws| ws.editor_dedicated = dedicated as Gboolean);
+    with_ws(&mut |ws| ws.editor_dedicated.set(dedicated));
     if let Some(b) = editor_box(app) {
         b.set_visible(dedicated);
     }
@@ -481,7 +481,7 @@ pub fn update_panel_visibilities(app: *mut AppData) {
         if let Some(l) = wid(left_vbox) {
             l.set_visible(true);
         }
-        with_ws(&mut |ws| ws.files_vis = TRUE);
+        with_ws(&mut |ws| ws.files_vis.set(true));
         if let Some(t) = wid(tree_view) {
             t.grab_focus();
         }

@@ -763,7 +763,7 @@ pub unsafe extern "C" fn layout_toggle(app: *mut AppData) {
         gtk::GTK_ORIENTATION_HORIZONTAL
     };
     if (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
-        (&mut (*app).workspaces)[(*app).current_ws.get() as usize].right_orient = next_orient;
+        (&mut (*app).workspaces)[(*app).current_ws.get() as usize].right_orient.set(next_orient);
     }
     layout_build(app, next_orient);
     workspace_minimap_redraw(app);

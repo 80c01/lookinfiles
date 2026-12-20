@@ -92,10 +92,10 @@ fn str_set() -> *mut GHashTable {
 fn init_workspace(ws: *mut VirtualLayout) {
     // SAFETY: a workspace of the live AppData
     unsafe {
-        (*ws).files_vis = 1;
-        (*ws).preview_vis = 1;
-        (*ws).right_frac = 0.7;
-        (*ws).editor_frac = 0.5;
+        (*ws).files_vis.set(true);
+        (*ws).preview_vis.set(true);
+        (*ws).right_frac.set(0.7);
+        (*ws).editor_frac.set(0.5);
         (*ws).expanded_paths = str_set().cast();
     }
 }
@@ -119,9 +119,9 @@ fn ws_state(i: usize) -> String {
             base_name(ws.base_dir),
             g_hash_table_size(ws.expanded_paths.cast()),
             base_name(ws.selected_path),
-            ws.show_hidden,
-            ws.sort_mode,
-            ws.sidebar_view
+            i32::from(ws.show_hidden.get()),
+            ws.sort_mode.get(),
+            ws.sidebar_view.get()
         )
     }
 }
@@ -223,16 +223,16 @@ fn save_now() {
         g_hash_table_add(a.expanded_paths.cast(), gpath("a/z").cast());
         g_hash_table_add(a.expanded_paths.cast(), gpath("a/b").cast());
         a.selected_path = gpath("a/one.txt");
-        a.show_hidden = 1;
-        a.sort_mode = 2;
+        a.show_hidden.set(true);
+        a.sort_mode.set(2);
         a.remote_id = gstr("nowhere"); // no such machine: dropped
-        a.files_vis = 0;
-        a.right_orient = g::GTK_ORIENTATION_VERTICAL;
-        a.main_frac = 0.25;
+        a.files_vis.set(false);
+        a.right_orient.set(g::GTK_ORIENTATION_VERTICAL);
+        a.main_frac.set(0.25);
         let b = &mut (*app).workspaces[2];
         b.base_dir = gpath("b");
         b.selected_path = gpath("b/two.c");
-        b.sidebar_view = 1; // bookmarks: no selection kept
+        b.sidebar_view.set(1); // bookmarks: no selection kept
         (*app).current_ws.set(2);
     }
     save_now_of(app);
@@ -399,10 +399,10 @@ fn open_workspace() {
     // SAFETY: the live AppData
     unsafe {
         let ws = &(*app).workspaces[1];
-        assert!(ws.files_vis == 0);
-        assert!(ws.preview_vis != 0);
-        assert!((ws.right_frac - 0.4).abs() <= 1e-9);
-        assert_eq!(ws.right_orient, g::GTK_ORIENTATION_HORIZONTAL);
+        assert!(!ws.files_vis.get());
+        assert!(ws.preview_vis.get());
+        assert!((ws.right_frac.get() - 0.4).abs() <= 1e-9);
+        assert_eq!(ws.right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
     }
     // A missing selection is not given
     write_file("nosel.ini", "[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/a\nselected=%s/a/none\n");

@@ -166,11 +166,11 @@ mod vte {
             terminal_init(app, (*app).term_scroll.cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
-                (*ws).files_vis = 1;
-                (*ws).preview_vis = 1;
-                (*ws).right_frac = 0.7;
-                (*ws).editor_frac = 0.5;
-                (*ws).editor_dedicated = 1;
+                (*ws).files_vis.set(true);
+                (*ws).preview_vis.set(true);
+                (*ws).right_frac.set(0.7);
+                (*ws).editor_frac.set(0.5);
+                (*ws).editor_dedicated.set(true);
                 terminal_workspace_init(app, ws);
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[0]);
@@ -265,7 +265,7 @@ mod vte {
         // SAFETY: the live AppData
         unsafe {
             let ws = &mut (*app).workspaces[(*app).current_ws.get() as usize];
-            ws.files_vis = (ws.files_vis == 0) as i32;
+            ws.files_vis.set(!ws.files_vis.get());
             app_emit(app, APP_EVENT_LAYOUT_CHANGED);
         }
     }
@@ -374,7 +374,7 @@ mod vte {
                 layout_history_back(app);
             }
             assert_eq!(position(0), 0);
-            assert!((*app).workspaces[0].files_vis != 0);
+            assert!((*app).workspaces[0].files_vis.get());
             layout_history_back(app);
             assert_eq!(position(0), 0);
             // A change after stepping back drops the forward entries

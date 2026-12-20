@@ -310,8 +310,8 @@ fn sequence() {
         assert!(help_key(app, gdk::GDK_KEY_KP_Enter, 0));
         assert!((*app).game_mode_unlocked.get());
         assert!((*app).game_mode_just_unlocked.get());
-        assert!((&(*app).workspaces)[0].games_unlocked != 0);
-        assert!((&(*app).workspaces)[1].games_unlocked == 0);
+        assert!((&(*app).workspaces)[0].games_unlocked.get());
+        assert!(!(&(*app).workspaces)[1].games_unlocked.get());
         assert_eq!((*app).sidebar_view.get(), SIDEBAR_GAMES);
         assert!(g::gtk_widget_get_visible((*app).help_window) == 0);
         assert!(g::gtk_widget_get_visible((*app).left_vbox) != 0);
