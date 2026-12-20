@@ -145,7 +145,7 @@ impl PreviewBusy {
             st.forget();
             st.name = None;
         }
-        if self.notice.is_visible() {
+        if self.notice.get_visible() {
             self.spinner.stop();
             self.notice.set_visible(false);
             self.content.set_opacity(1.0);
@@ -187,7 +187,7 @@ impl PreviewBusy {
     }
 
     fn start(&self, name: Option<Vec<u8>>, cancellable: &gio::Cancellable) {
-        let shown = self.notice.is_visible();
+        let shown = self.notice.get_visible();
         self.hide();
         let me = self.me.clone();
         let id = cancellable.connect_local("cancelled", false, move |_| {

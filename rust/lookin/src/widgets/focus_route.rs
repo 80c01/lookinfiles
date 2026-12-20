@@ -304,7 +304,7 @@ fn find_marked(w: &gtk::Widget) -> Option<gtk::Widget> {
     let mut c = w.first_child();
     while let Some(child) = c {
         // Not the hidden pages of a GtkStack (the views of the Git tab)
-        if child.is_visible() && child.is_child_visible() {
+        if child.get_visible() && child.is_child_visible() {
             if let Some(found) = find_marked(&child) {
                 return Some(found);
             }
@@ -406,7 +406,7 @@ pub fn step_tab(app: *mut AppData, nb: &gtk::Notebook, step: c_int, focus: bool)
     // Hidden pages (the Git tab outside a repository) are skipped
     for _ in 1..n {
         p = ((p + dir) % n + n) % n;
-        if let Some(page) = nb.nth_page(Some(p as u32)).filter(|page| page.is_visible()) {
+        if let Some(page) = nb.nth_page(Some(p as u32)).filter(|page| page.get_visible()) {
             nb.set_current_page(Some(p as u32));
             if focus {
                 focus_page(app, &page);
@@ -520,7 +520,7 @@ fn pane_usable(app: *mut AppData, pane: &gtk::Widget) -> bool {
         return false;
     }
     match notebook_of_page(pane) {
-        Some(nb) => pane.is_visible() && nb.is_mapped(),
+        Some(nb) => pane.get_visible() && nb.is_mapped(),
         None => pane.is_mapped(),
     }
 }
@@ -875,7 +875,7 @@ fn list_key(app: *mut AppData, selection: &gtk::SingleSelection, list: &gtk::Wid
             true
         }
         nav_keys::SEARCH | nav_keys::SEARCH_BACKWARD => {
-            if let Some(entry) = search_entry(list).filter(|e| e.is_visible()) {
+            if let Some(entry) = search_entry(list).filter(|e| e.get_visible()) {
                 entry.grab_focus();
                 if let Some(ed) = entry.dynamic_cast_ref::<gtk::Editable>() {
                     ed.select_region(0, -1);

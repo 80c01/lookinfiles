@@ -307,7 +307,7 @@ unsafe fn show_preview_panel(app: *mut AppData) {
         return;
     }
     let viewer: Borrowed<gtk4::Widget> = from_glib_borrow((*app).viewer_box);
-    if viewer.is_visible() {
+    if viewer.get_visible() {
         return;
     }
     app_layout_begin(app);

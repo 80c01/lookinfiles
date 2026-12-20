@@ -597,7 +597,7 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
         }
     }
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    let vis = panel.is_visible();
+    let vis = panel.get_visible();
     if !vis {
         let handler = st.filter_changed.borrow();
         if let Some(id) = handler.as_ref() {
@@ -616,11 +616,11 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
     app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     let a = &*app;
     if vis {
-        if widget_of(a.left_vbox).is_none_or(|l| l.is_visible()) {
+        if widget_of(a.left_vbox).is_none_or(|l| l.get_visible()) {
             if let Some(tree) = widget_of(a.tree_view) {
                 tree.grab_focus();
             }
-        } else if widget_of(a.viewer_box).is_some_and(|v| v.is_visible()) {
+        } else if widget_of(a.viewer_box).is_some_and(|v| v.get_visible()) {
             if let Some(text) = widget_of(a.text_view) {
                 text.grab_focus();
             }

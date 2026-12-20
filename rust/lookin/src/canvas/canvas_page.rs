@@ -1123,7 +1123,7 @@ pub fn canvas_page_update_props(p: &CanvasPage) {
     ui.props.show_selection(Some(&sel));
     // Room right of the page for the panel, with its margin on each side
     let panel = ui.props.widget();
-    if panel.is_visible() {
+    if panel.get_visible() {
         let (_, nat, _, _) = panel.measure(gtk::Orientation::Horizontal, -1);
         ui.viewport.reserve_right(nat + 2 * panel.margin_end());
     }

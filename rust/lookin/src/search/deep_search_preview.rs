@@ -50,7 +50,7 @@ fn viewer_box_of(app: *mut AppData) -> Option<gtk4::Widget> {
 /// (AppData stays raw until step 6)
 pub fn deep_search_show_preview_panel(app: *mut AppData) {
     let viewer = viewer_box_of(app);
-    if let Some(viewer) = viewer.filter(|v| !v.is_visible()) {
+    if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -177,7 +177,7 @@ impl DeepSearchPreview {
             }
             return;
         }
-        if !dp.beside_preview() || !dp.viewer_box().is_some_and(|v| v.is_visible()) || !is_focus_in(&view) {
+        if !dp.beside_preview() || !dp.viewer_box().is_some_and(|v| v.get_visible()) || !is_focus_in(&view) {
             return; // found while the search runs, or the focus elsewhere
         }
         *dp.pending.borrow_mut() = Some((path.to_owned(), line));

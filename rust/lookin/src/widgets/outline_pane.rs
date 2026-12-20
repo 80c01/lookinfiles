@@ -253,7 +253,7 @@ fn paned_end(p: &Inner) -> c_int {
 }
 
 fn place_handle(p: &Inner) {
-    if !p.panel.is_visible() {
+    if !p.panel.get_visible() {
         return;
     }
     let end = paned_end(p);
@@ -267,7 +267,7 @@ fn place_handle(p: &Inner) {
 }
 
 fn on_position(p: &Inner, paned: &gtk::Paned) {
-    if p.placing.get() || !p.panel.is_visible() || !paned.is_mapped() {
+    if p.placing.get() || !p.panel.get_visible() || !paned.is_mapped() {
         return;
     }
     // Before the first place_handle(), GTK picks a position of its own
@@ -878,7 +878,7 @@ impl OutlinePane {
 
     pub fn set_shown(&self, shown: bool) {
         let p = &self.0;
-        if shown == p.panel.is_visible() {
+        if shown == p.panel.get_visible() {
             return;
         }
         p.panel.set_visible(shown);
@@ -895,7 +895,7 @@ impl OutlinePane {
     }
 
     pub fn shown(&self) -> bool {
-        self.0.panel.is_visible()
+        self.0.panel.get_visible()
     }
 
     /// Focus the list
@@ -918,7 +918,7 @@ impl OutlinePane {
     /// True when the symbols are grouped by kind, false in file order (and
     /// for headings)
     pub fn grouped(&self) -> bool {
-        self.0.sort.get() == BY_KIND && self.0.sort_button.is_visible()
+        self.0.sort.get() == BY_KIND && self.0.sort_button.get_visible()
     }
 
     /// Put footer at the bottom of the tagbar, under the list (a status line)

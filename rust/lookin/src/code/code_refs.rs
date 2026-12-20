@@ -591,7 +591,7 @@ unsafe fn present_page(app: *mut AppData, rp: &RefsPage, any: bool) {
     // The preview panel shows when the tab is there and the panel hidden
     if is_preview(app, &nb) && !(*app).viewer_box.is_null() {
         let viewer = widget((*app).viewer_box);
-        if !viewer.is_visible() {
+        if !viewer.get_visible() {
             viewer.set_visible(true);
         }
     }

@@ -1067,7 +1067,7 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
     }
     // The preview panel holds the tab: show it when hidden
     // SAFETY: the application
-    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.is_visible()) {
+    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);

@@ -1011,7 +1011,7 @@ pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_c
     dt.root.replace(path.to_owned());
     start_scan(&dt, false);
     // The preview panel holds the tab: show it when hidden
-    if !(*app).viewer_box.is_null() && !borrow_c((*app).viewer_box).is_visible() {
+    if !(*app).viewer_box.is_null() && !borrow_c((*app).viewer_box).get_visible() {
         app_layout_begin(app);
         borrow_c((*app).viewer_box).set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);

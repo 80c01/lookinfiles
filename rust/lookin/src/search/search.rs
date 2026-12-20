@@ -164,7 +164,7 @@ fn viewer_vadj(app: *mut AppData) -> Option<gtk4::Adjustment> {
 }
 
 fn bar_open(app: *mut AppData) -> bool {
-    active_bar(app).is_some_and(|sb| sb.bar.is_visible())
+    active_bar(app).is_some_and(|sb| sb.bar.get_visible())
 }
 
 // ---------------------------------------------------------------------------

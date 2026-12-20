@@ -132,12 +132,12 @@ fn layout_begin(app: *mut AppData) {
 }
 
 fn visible(w: *mut gtk::ffi::GtkWidget) -> bool {
-    widget_of(w).is_some_and(|w| w.is_visible())
+    widget_of(w).is_some_and(|w| w.get_visible())
 }
 
 /// Visible, or NULL
 fn visible_or_none(w: *mut gtk::ffi::GtkWidget) -> bool {
-    widget_of(w).is_none_or(|w| w.is_visible())
+    widget_of(w).is_none_or(|w| w.get_visible())
 }
 
 fn set_visible(w: *mut gtk::ffi::GtkWidget, on: bool) {

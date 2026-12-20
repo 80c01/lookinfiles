@@ -140,7 +140,7 @@ fn update_notice(app: *mut AppData, b: &Bars) {
     let left = unsafe { (*app).left_vbox };
     let in_explorer = left.is_null() || {
         // SAFETY: a live widget (borrowed)
-        unsafe { from_glib_borrow::<_, gtk::Widget>(left) }.is_visible()
+        unsafe { from_glib_borrow::<_, gtk::Widget>(left) }.get_visible()
     };
     let m = message.as_deref();
     set_notice(b.notice_label.as_ref(), b.undo_btn.as_ref(), if in_explorer { m } else { None }, undo);

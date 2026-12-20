@@ -163,7 +163,7 @@ fn vis_must_wait(vm: &ViewMinimap, minimap: &gtk4::DrawingArea, view: &gtk4::Tex
     st.page = page;
 
     let mut wait = false;
-    if minimap.is_visible() != useful && view.is_mapped() {
+    if minimap.get_visible() != useful && view.is_mapped() {
         wait = if useful { resized } else { (resized || !settled) && may_need_bar(view, page) };
     }
     // Content that keeps moving (panel drag, loading) gets its answer anyway
@@ -195,7 +195,7 @@ fn vis_update(vm: &Rc<ViewMinimap>, useful: bool) {
         vm.vis_source.replace(Some(id));
         return;
     }
-    if minimap.is_visible() != useful {
+    if minimap.get_visible() != useful {
         if !useful {
             cache_clear(vm.cache());
         }
@@ -209,7 +209,7 @@ fn vis_update(vm: &Rc<ViewMinimap>, useful: bool) {
 
 fn invalidate_vm(vm: &ViewMinimap) {
     cache_mark_stale(vm.cache());
-    if let Some(m) = vm.minimap.upgrade().filter(|m| m.is_visible()) {
+    if let Some(m) = vm.minimap.upgrade().filter(|m| m.get_visible()) {
         m.queue_draw();
     }
 }
@@ -220,7 +220,7 @@ fn vis_idle(vm: &Rc<ViewMinimap>) {
     let view = vm.view.upgrade();
     if !vm.enabled.get() {
         // Turned off: hide now, nothing to confirm on the next frame
-        if let Some(m) = vm.minimap.upgrade().filter(|m| m.is_visible()) {
+        if let Some(m) = vm.minimap.upgrade().filter(|m| m.get_visible()) {
             cache_clear(vm.cache());
             m.set_visible(false);
         }
@@ -318,7 +318,7 @@ fn on_stale(vm: &Rc<ViewMinimap>) {
 fn on_geometry(vm: &Rc<ViewMinimap>) {
     let Some(minimap) = vm.minimap.upgrade() else { return };
     cache_mark_resized(minimap.upcast_ref(), vm.cache());
-    if minimap.is_visible() {
+    if minimap.get_visible() {
         minimap.queue_draw();
     }
     update_visibility_vm(vm);
@@ -419,7 +419,7 @@ pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea 
         let mm = minimap.downgrade();
         handlers.push((vadj.upcast_ref::<glib::Object>().downgrade(),
                        vadj.connect_value_changed(move |_| {
-                           if let Some(m) = mm.upgrade().filter(|m| m.is_visible()) {
+                           if let Some(m) = mm.upgrade().filter(|m| m.get_visible()) {
                                m.queue_draw();
                            }
                        })));
@@ -578,7 +578,7 @@ pub unsafe fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn minimap_viewer_is_hidden(app: *mut AppData) -> Gboolean {
-    viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.is_visible()) as Gboolean
+    viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.get_visible()) as Gboolean
 }
 
 /// Show or hide the preview's minimap (its workspace's choice)

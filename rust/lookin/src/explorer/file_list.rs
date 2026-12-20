@@ -329,7 +329,7 @@ pub(crate) fn toggle_sidebar_view(app: *mut AppData, view_asked: c_int) {
     if app.is_null() {
         return;
     }
-    if let Some(vbox) = app_widget(app_ref(app).left_vbox).filter(|v| !v.is_visible()) {
+    if let Some(vbox) = app_widget(app_ref(app).left_vbox).filter(|v| !v.get_visible()) {
         vbox.set_visible(true);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }

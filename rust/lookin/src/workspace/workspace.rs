@@ -137,7 +137,7 @@ fn set_visible(p: *mut Widget, visible: gffi::gboolean) {
 }
 
 fn is_visible(p: *mut Widget) -> gffi::gboolean {
-    widget_of(p).is_some_and(|w| w.is_visible()) as gffi::gboolean
+    widget_of(p).is_some_and(|w| w.get_visible()) as gffi::gboolean
 }
 
 fn orientation(o: gtk::GtkOrientation) -> Orientation {
@@ -282,7 +282,7 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
 
 /// The splits of the terminal panes and of the editor panel keep their share
 fn apply_paned_fractions_recursive(widget: &gtk4::Widget) {
-    if !widget.is_visible() {
+    if !widget.get_visible() {
         return;
     }
     if let Some(paned) = widget.downcast_ref::<Paned>() {

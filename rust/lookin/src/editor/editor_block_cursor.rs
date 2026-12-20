@@ -110,7 +110,7 @@ fn settle(tab: *mut EditorTab) {
     let Some(block) = rust_data::<_, Block>(&view, BLOCK_KEY) else { return };
     let Some(st) = mode_state_mut(tab) else { return };
     st.emacs_block_frames = 0;
-    if st.emacs_block_tick == 0 && eol_box(st).is_some_and(|e| e.is_visible()) {
+    if st.emacs_block_tick == 0 && eol_box(st).is_some_and(|e| e.get_visible()) {
         st.emacs_block_tick = 1; // the callback's id is the view's (Block)
         *block.tick.borrow_mut() = Some(view.add_tick_callback(|view, _| settle_tick(view)));
     }

@@ -198,7 +198,7 @@ fn hide(s: &Suggest) {
     s.active.set(false);
     // Read again next time: the folders may change
     s.forget_listing();
-    if s.popover.is_visible() {
+    if s.popover.get_visible() {
         s.popover.popdown();
     }
 }
@@ -235,7 +235,7 @@ fn refresh(s: &Rc<Suggest>) {
     s.shown.splice(0, old, &refs);
     s.selection.set_selected(gtk4::INVALID_LIST_POSITION);
     if n == 0 {
-        if s.popover.is_visible() {
+        if s.popover.get_visible() {
             s.popover.popdown();
         }
         return;
@@ -248,7 +248,7 @@ fn refresh(s: &Rc<Suggest>) {
     s.list.scroll_to(0, gtk4::ListScrollFlags::NONE, None);
     let width = s.entry.upgrade().map_or(0, |e| e.width());
     s.scroll.set_size_request(width.max(240), -1);
-    if !s.popover.is_visible() {
+    if !s.popover.get_visible() {
         s.popover.popup();
     } else {
         // The entry does not allocate the popover: lay it out again for
@@ -321,7 +321,7 @@ fn on_key(s: &Rc<Suggest>, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierTyp
         refresh(s);
         return glib::Propagation::Stop;
     }
-    if !s.popover.is_visible() {
+    if !s.popover.get_visible() {
         return glib::Propagation::Proceed;
     }
     if mods == M::CONTROL_MASK {
@@ -542,5 +542,5 @@ pub fn set_extra(entry: &impl IsA<gtk4::Widget>, extra: Option<ExtraFn>) {
 /// True while the suggestions of entry are on screen
 pub fn is_open(entry: &impl IsA<gtk4::Widget>) -> bool {
     adopt();
-    of_entry(entry).is_some_and(|s| s.popover.is_visible())
+    of_entry(entry).is_some_and(|s| s.popover.get_visible())
 }

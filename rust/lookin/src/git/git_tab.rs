@@ -383,7 +383,7 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
         let top = remote_top.unwrap_or_default();
         let n = top.len();
         let after = full.get(n).copied().unwrap_or(0);
-        if n == 0 || !g.page.is_visible() || !full.starts_with(&top) || (after != 0 && after != b'/') {
+        if n == 0 || !g.page.get_visible() || !full.starts_with(&top) || (after != 0 && after != b'/') {
             notice(app, not_here.to_bytes());
         } else {
             git_history_set_path(&g.history, if after == b'/' { Some(&full[n + 1..]) } else { None });
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
     }
     let start = if crate::glib::path_from_bytes(&full).is_dir() { full.clone() } else { crate::glib::dirname(&full) };
     match (find_git_root(&start), git_relative_path(&full)) {
-        (Some(root), Some(rel)) if g.page.is_visible() && current_root.as_deref() == Some(root.as_slice()) => {
+        (Some(root), Some(rel)) if g.page.get_visible() && current_root.as_deref() == Some(root.as_slice()) => {
             git_history_set_path(&g.history, if rel == b"." { None } else { Some(&rel) });
             show_history_view(&g);
         }

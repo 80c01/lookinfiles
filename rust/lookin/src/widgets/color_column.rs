@@ -39,7 +39,7 @@ fn draw(view: &gtk4::TextView, area: &gtk4::DrawingArea, cr: &cairo::Context, co
     let bx = loc.x() + (char_width(view) * (column - 1) as f64 + 0.5) as i32;
     let (wx, _) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, bx, 0);
     // Not over the line numbers
-    let left = view.gutter(gtk4::TextWindowType::Left).filter(|g| g.is_visible()).map_or(0, |g| g.width());
+    let left = view.gutter(gtk4::TextWindowType::Left).filter(|g| g.get_visible()).map_or(0, |g| g.width());
     if wx < left || wx > view.width() {
         return;
     }

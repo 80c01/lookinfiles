@@ -114,7 +114,7 @@ unsafe fn open_start_file(app: *mut AppData, path: &[u8]) {
     if !(*app).editor_dedicated.get() {
         editor_set_dedicated(app, TRUE);
     }
-    let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).is_visible();
+    let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
     if visible((*app).left_vbox) {
         topbar::toggle_files_pill(app);
     }

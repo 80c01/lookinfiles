@@ -167,13 +167,13 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
     };
 
     // The keyboard shortcuts cheat sheet closed if open
-    if let Some(help) = help_window.filter(|h| h.is_visible()) {
+    if let Some(help) = help_window.filter(|h| h.get_visible()) {
         help.set_visible(false);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
 
     // The explorer panel shown
-    if let Some(left) = left_vbox.filter(|l| !l.is_visible()) {
+    if let Some(left) = left_vbox.filter(|l| !l.get_visible()) {
         left.set_visible(true);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }

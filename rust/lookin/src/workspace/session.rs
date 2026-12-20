@@ -307,7 +307,7 @@ pub fn session_restore(app: *mut AppData) -> bool {
             (glib::translate::from_glib_none((*app).tree_view), glib::translate::from_glib_none((*app).left_vbox))
         };
         if let (Some(tree_view), Some(left_vbox)) = (tree_view, left_vbox) {
-            if left_vbox.is_visible() {
+            if left_vbox.get_visible() {
                 tree_view.grab_focus(); // the tabs took it
             }
         }

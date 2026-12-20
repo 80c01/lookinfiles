@@ -197,7 +197,7 @@ pub fn workspace_width(app: *mut AppData) -> c_int {
         return w;
     }
     if let Some(main) = app_widget(app, |a| a.main_paned) {
-        let help = app_widget(app, |a| a.help_window).filter(|h| h.is_visible());
+        let help = app_widget(app, |a| a.help_window).filter(|h| h.get_visible());
         let mut help_w = help.as_ref().map_or(0, |h| h.width());
         if help.is_some() && help_w <= 0 {
             help_w = 400;
@@ -316,7 +316,7 @@ pub unsafe fn update_active_panel_highlight(app: *mut AppData) -> Gboolean {
 fn visible_sides(paned: &gtk4::Paned) -> Option<(gtk4::Widget, gtk4::Widget)> {
     let c1 = paned.start_child()?;
     let c2 = paned.end_child()?;
-    (c1.is_visible() && c2.is_visible()).then_some((c1, c2))
+    (c1.get_visible() && c2.get_visible()).then_some((c1, c2))
 }
 
 /// Show or refresh the badge listing w × h of the two sides

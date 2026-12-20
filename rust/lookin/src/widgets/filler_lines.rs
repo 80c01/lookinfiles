@@ -55,7 +55,7 @@ fn draw(view: &gtk4::TextView, area: &gtk4::DrawingArea, cr: &cairo::Context, he
 /// Scrolled, resized, edited or relaid out: redraw
 fn queue_redraw(area: &gtk4::glib::WeakRef<gtk4::DrawingArea>) {
     if let Some(area) = area.upgrade() {
-        if area.is_visible() {
+        if area.get_visible() {
             area.queue_draw();
         }
     }

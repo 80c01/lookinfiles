@@ -168,7 +168,7 @@ unsafe fn panel_action(tb: T, action: c_int) {
 /// The status line of Vim's Tagbar window (airline style): "Tagbar", the
 /// sort ("Name" or "Order"), the file
 unsafe fn update_status(tb: T) {
-    if (*tb).tab.is_null() || !(*tb).status.is_visible() {
+    if (*tb).tab.is_null() || !(*tb).status.get_visible() {
         return;
     }
     (*tb).status_order.set_text(if (*tb).pane().grouped() { "Name" } else { "Order" });
@@ -215,7 +215,7 @@ unsafe fn watch_focus(tb: T, widget: &Widget) {
 /// line while it is shown
 fn on_search_bar_visible(bar: &Widget, tb: &Tagbar) {
     if let Some(line) = &tb.vim_commandline {
-        line.set_visible(!bar.is_visible());
+        line.set_visible(!bar.get_visible());
     }
 }
 

@@ -212,7 +212,7 @@ pub(super) fn search_open(p: &Inner, style: c_int, backward: bool) {
 /// Close the bar, the focus back on the selected row (restore: on the one
 /// selected when the search started)
 pub(super) fn search_close(p: &Inner, restore: bool) {
-    if !p.search_bar.is_visible() {
+    if !p.search_bar.get_visible() {
         return;
     }
     let origin = p.search_origin.take();
@@ -440,7 +440,7 @@ pub(super) fn on_list_key(p: &Rc<Inner>, keyval: u32, state: u32) -> bool {
         }
         true
     } else if keyval == gdk::Key::s.into_glib() {
-        if p.entries.borrow().is_some() && p.sort_button.is_visible() {
+        if p.entries.borrow().is_some() && p.sort_button.get_visible() {
             toggle_sort(p);
         }
         true

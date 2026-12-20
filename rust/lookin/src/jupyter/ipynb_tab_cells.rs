@@ -68,7 +68,7 @@ pub fn ipynb_tab_rebuild_cells(t: &IpynbTab) {
 
 /// The rendered view of the Markdown cell at index when it is shown
 fn shown_rendered(t: &IpynbTab, index: c_uint) -> Option<gtk4::TextView> {
-    t.views.parts(index)?.rendered.filter(|r| r.is_visible())
+    t.views.parts(index)?.rendered.filter(|r| r.get_visible())
 }
 
 /// Focus the cell at index (the last past the end): its rendered view, the
@@ -606,7 +606,7 @@ fn on_rebuilt_layout(t: &IpynbTab) {
     let mut value = t.scroll_keep.get();
     let page = adj.page_size();
     let cell = t.views.at(t.current.get() as usize).and_then(|v| v.parent());
-    if let Some(b) = cell.filter(|c| c.is_visible()).and_then(|c| c.compute_bounds(&cells)) {
+    if let Some(b) = cell.filter(|c| c.get_visible()).and_then(|c| c.compute_bounds(&cells)) {
         let top = b.y() as f64;
         let bottom = b.y() as f64 + b.height() as f64;
         if bottom > value + page {

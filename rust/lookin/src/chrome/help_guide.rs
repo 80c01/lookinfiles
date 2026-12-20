@@ -510,7 +510,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         gdk::Key::question => unsafe { toggle_help_panel(app) },
         gdk::Key::Escape => {
             // SAFETY: the application
-            if widget_of(unsafe { (*app).help_window }).is_some_and(|w| w.is_visible()) {
+            if widget_of(unsafe { (*app).help_window }).is_some_and(|w| w.get_visible()) {
                 // SAFETY: the application
                 unsafe { toggle_help_panel(app) };
                 return Stop;
@@ -727,7 +727,7 @@ pub fn help_guide_show(app: *mut AppData, page: Option<&[u8]>) {
     }
     // The preview panel holds the tab: show it when hidden
     // SAFETY: the application
-    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.is_visible()) {
+    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);

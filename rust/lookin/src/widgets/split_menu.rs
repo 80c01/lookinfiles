@@ -120,7 +120,7 @@ fn paned_min(paned: &gtk::Paned) -> c_int {
 /// Minimum size of a side along the split, so a share keeps it usable
 fn child_min(paned: &gtk::Paned, child: Option<gtk::Widget>) -> c_int {
     match child {
-        Some(c) if c.is_visible() => c.measure(paned.orientation(), -1).0,
+        Some(c) if c.get_visible() => c.measure(paned.orientation(), -1).0,
         _ => 0,
     }
 }
@@ -162,7 +162,7 @@ fn end_min(paned: &gtk::Paned) -> c_int {
 }
 
 fn both_sides_shown(paned: &gtk::Paned) -> bool {
-    paned.start_child().is_some_and(|a| a.is_visible()) && paned.end_child().is_some_and(|b| b.is_visible())
+    paned.start_child().is_some_and(|a| a.get_visible()) && paned.end_child().is_some_and(|b| b.get_visible())
 }
 
 /// The shares of a set, as a slice

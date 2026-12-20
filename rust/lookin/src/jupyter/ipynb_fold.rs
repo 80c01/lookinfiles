@@ -167,7 +167,7 @@ pub fn ipynb_fold_apply(t: &IpynbTab) {
 }
 
 fn cell_hidden(t: &IpynbTab, index: c_uint) -> bool {
-    t.views.at(index as usize).and_then(|v| v.parent()).is_some_and(|cell| !cell.is_visible())
+    t.views.at(index as usize).and_then(|v| v.parent()).is_some_and(|cell| !cell.get_visible())
 }
 
 fn set_collapsed(t: &IpynbTab, index: c_uint, on: bool) {
@@ -334,7 +334,7 @@ pub fn ipynb_fold_refresh_source(t: &IpynbTab, index: c_uint) {
 /// the focus in place of the code), else None
 pub fn ipynb_fold_source_note(t: &IpynbTab, index: c_uint) -> Option<gtk4::Widget> {
     let note = t.views.fold(index)?.source.borrow().as_ref()?.note.clone();
-    note.is_visible().then(|| note.upcast())
+    note.get_visible().then(|| note.upcast())
 }
 
 /// A click (or Enter) on the arrow or the note folds or unfolds the code

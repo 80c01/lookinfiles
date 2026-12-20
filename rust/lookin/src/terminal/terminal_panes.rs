@@ -59,7 +59,7 @@ pub fn term_all_panes(app: *mut AppData) -> Vec<Widget> {
 pub fn visible_panes(app: *mut AppData) -> Vec<Widget> {
     notebooks_in(cur_box(app).as_ref())
         .iter()
-        .filter(|nb| nb.is_visible())
+        .filter(|nb| nb.get_visible())
         .filter_map(|nb| nb.current_page().and_then(|cur| nb.nth_page(Some(cur))))
         .collect()
 }
@@ -219,7 +219,7 @@ fn window_focus(app: *mut AppData) -> Option<Widget> {
 }
 
 fn visible(w: Option<Widget>) -> bool {
-    w.is_some_and(|w| w.is_visible())
+    w.is_some_and(|w| w.get_visible())
 }
 
 /// The last terminal of the shown workspace is gone: hide the panel

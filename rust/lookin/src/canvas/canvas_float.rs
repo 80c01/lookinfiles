@@ -61,7 +61,7 @@ fn find_obstacle(bx: &gtk::Widget, overlay: &gtk::Widget, x: c_int, y: c_int, bw
     let child = overlay.downcast_ref::<gtk::Overlay>().and_then(|o| o.child());
     let mut w = overlay.first_child();
     while let Some(c) = w {
-        let skip = c == *bx || Some(&c) == child.as_ref() || !c.is_visible();
+        let skip = c == *bx || Some(&c) == child.as_ref() || !c.get_visible();
         if !skip {
             if let Some(hit) = c.compute_bounds(overlay) {
                 if bar.intersection(&hit).is_some() {

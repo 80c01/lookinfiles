@@ -557,7 +557,7 @@ pub extern "C" fn code_problems_show(app: *mut AppData, _tab: *mut EditorTab) {
     // The preview panel shows when the tab is there and the panel hidden
     if is_preview(app, &nb) {
         if let Some(viewer) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.viewer_box)) {
-            if !viewer.is_visible() {
+            if !viewer.get_visible() {
                 viewer.set_visible(true);
             }
         }

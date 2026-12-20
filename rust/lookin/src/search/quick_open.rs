@@ -283,7 +283,7 @@ fn on_bind(p: &Picker, item: &gtk4::ListItem) {
 fn focus_preview_tab(app: *mut AppData) {
     let Some(a) = app_ref(app) else { return };
     if let Some(viewer) = widget_of::<gtk4::Widget>(a.viewer_box) {
-        if !viewer.is_visible() {
+        if !viewer.get_visible() {
             app_layout_begin(app);
             viewer.set_visible(true);
             app_emit(app, APP_EVENT_CHROME_CHANGED);

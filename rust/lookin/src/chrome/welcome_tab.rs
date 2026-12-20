@@ -393,7 +393,7 @@ pub unsafe extern "C" fn welcome_tab_show(app: *mut AppData) {
     crate::gtk_glue::adopt();
     let Some(st) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = widget_of((*app).viewer_box).filter(|v| !v.is_visible()) {
+    if let Some(viewer) = widget_of((*app).viewer_box).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
