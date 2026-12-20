@@ -184,7 +184,7 @@ mod vte {
             (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
             (*app).text_view = g::gtk_text_view_new();
             (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
-            (*app).notebook = g::gtk_notebook_new();
+            crate::support::app::with_notebook(app);
             g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
             (*app).viewer_box = vbox();
             g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);

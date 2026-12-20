@@ -26,8 +26,7 @@ use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::bookmarks_init;
 use lookin::explorer::explorer_row::ExplorerRow;
-use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_is_expanded, explorer_tree_new,
-                                      explorer_tree_row_at};
+use lookin::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_row_at};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
@@ -284,18 +283,15 @@ fn setup() {
             (*app).expanded_paths =
                 glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);
             (*app).num_workspaces = 1; // the folders' history
-            (*app).tree = explorer_tree_new();
-            (*app).tree_view = explorer_tree_get_widget((*app).tree).cast();
+            crate::support::app::with_tree(app);
             let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, Row, glib::gboolean, *mut c_void),
                                                 unsafe extern "C" fn()>(on_tree_row_toggled);
             gobject::g_signal_connect_data((*app).tree.cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(),
                                            None, 0);
-            (*app).text_view = g::gtk_text_view_new();
-            (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
-            (*app).notebook = g::gtk_notebook_new();
+            crate::support::app::with_viewer(app);
+            crate::support::app::with_notebook(app);
             g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"p".as_ptr()),
                                         g::gtk_label_new(c"Preview".as_ptr()));
-            (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
             // A hidden editor panel: Diff tabs open in the preview notebook
             (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);

@@ -286,7 +286,7 @@ fn world_new() -> *mut AppData {
         (*app).settings.update_preview = 1;
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), label_new(c"preview"), label_new(c"Preview"));
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_hexpand((*app).viewer_box, 1);

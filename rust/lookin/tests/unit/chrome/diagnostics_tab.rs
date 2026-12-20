@@ -235,7 +235,7 @@ fn world_new() -> World {
         let app = crate::support::app::app_new();
         (*app).base_dir = gffi::g_strdup(proj.as_ptr());
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
         (*app).help_page = g::gtk_label_new(c"help".as_ptr());

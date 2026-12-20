@@ -21,7 +21,6 @@ use gtk4::prelude::*;
 use lookin::core::app_events::*;
 use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::search::search::search_init;
@@ -242,8 +241,7 @@ fn setup() {
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         (*app).num_workspaces = 1;
         search_init(app);
-        (*app).tree = explorer_tree_new().cast();
-        (*app).tree_view = explorer_tree_get_widget((*app).tree.cast());
+        crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
             (*app).tree.cast(),
             c"row-toggled".as_ptr(),
@@ -252,9 +250,7 @@ fn setup() {
             None,
             0,
         );
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        crate::support::app::with_viewer(app);
         g::gtk_box_append((*app).viewer_box.cast(), (*app).text_view);
         (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         let scroll = g::gtk_scrolled_window_new();

@@ -20,7 +20,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_new};
+use lookin::explorer::explorer_tree::explorer_tree_get_root;
 use lookin::explorer::tree_nav::{select_row, tree_nav_selected};
 use lookin::search::search::*;
 use std::ffi::{c_int, c_uint};
@@ -67,8 +67,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
     let f = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
         (*app).default_editor_mode = mode;
-        (*app).tree = explorer_tree_new().cast();
-        (*app).tree_view = explorer_tree_get_widget((*app).tree.cast());
+        crate::support::app::with_tree(app);
         let root = explorer_tree_get_root((*app).tree.cast());
         let mut rows = [null_mut(); 5];
         for (i, name) in ["alpha", "Beta", "gamma", "ALPHABET", "delta"].into_iter().enumerate() {

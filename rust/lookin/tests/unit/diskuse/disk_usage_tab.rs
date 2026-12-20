@@ -107,7 +107,7 @@ fn world_new(viewer_hidden: bool) -> World {
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
         let viewer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).viewer_box = viewer;
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_widget_set_vexpand((*app).notebook, 1);
         g::gtk_box_append(viewer.cast(), (*app).notebook);
         // page 0, help (1), page 2

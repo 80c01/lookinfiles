@@ -411,14 +411,12 @@ fn setup(dir: &str) {
             (*app).tree_view = explorer_tree_get_widget(t);
             connect(t.cast(), c"row-toggled", on_tree_row_toggled as *const (), app.cast());
             connect(t.cast(), c"row-activated", on_row_activated as *const (), app.cast());
-            (*app).text_view = g::gtk_text_view_new();
-            (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast()).cast();
+            crate::support::app::with_viewer(app);
             (*app).preview_stack = g::gtk_stack_new();
             g::gtk_stack_add_named((*app).preview_stack.cast(), (*app).text_view, c"text".as_ptr());
-            (*app).notebook = g::gtk_notebook_new();
+            crate::support::app::with_notebook(app);
             g::gtk_notebook_append_page((*app).notebook.cast(), (*app).preview_stack, null_mut());
             g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"x".as_ptr()), null_mut());
-            (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);

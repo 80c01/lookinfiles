@@ -211,8 +211,7 @@ fn setup() {
         APP.set(app);
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         (*app).num_workspaces = 1;
-        (*app).tree = explorer_tree_new().cast();
-        (*app).tree_view = explorer_tree_get_widget((*app).tree.cast());
+        crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
             (*app).tree.cast(),
             c"row-toggled".as_ptr(),
@@ -221,12 +220,10 @@ fn setup() {
             None,
             0,
         );
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_viewer(app);
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), (*app).text_view, g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"2".as_ptr()), g::gtk_label_new(c"Two".as_ptr()));
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
         let preview_bar_w = create_preview_bar(app); // held until appended
         let preview_bar = preview_bar_w.as_ptr();

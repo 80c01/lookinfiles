@@ -101,8 +101,7 @@ fn world_new() -> World {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 600);
         (*app).window = win.cast();
-        (*app).tree = explorer_tree_new().cast();
-        (*app).tree_view = explorer_tree_get_widget((*app).tree.cast());
+        crate::support::app::with_tree(app);
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));

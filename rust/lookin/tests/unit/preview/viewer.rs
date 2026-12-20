@@ -21,8 +21,7 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::explorer_row::{explorer_row_insert, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_new,
-                                     explorer_tree_select};
+use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_select};
 use lookin::explorer::fs_watch::monitor_file;
 use lookin::preview::preview_state::{preview_state_encoding, preview_state_free, preview_state_kind,
                                      preview_state_name, preview_state_page, preview_state_pages,
@@ -143,14 +142,13 @@ fn world_new() -> World {
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_widget_set_vexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), color_column_wrap(sw, view),
                                     g::gtk_label_new(c"Preview".as_ptr()));
         (*app).settings.color_column = 80;
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"other".as_ptr()),
                                     g::gtk_label_new(c"Other".as_ptr()));
-        (*app).tree = explorer_tree_new();
-        (*app).tree_view = explorer_tree_get_widget((*app).tree).cast();
+        crate::support::app::with_tree(app);
         let tsw = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(tsw, 150, 200);
         g::gtk_scrolled_window_set_child(tsw.cast(), (*app).tree_view.cast());

@@ -76,7 +76,7 @@ fn world_new() -> World {
         (*app).base_dir = glib::g_strdup(d.as_ptr());
         (*app).num_workspaces = 2;
         (*app).current_ws = 0;
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_set_show_tabs((*app).notebook.cast(), 0); // its tabs' gizmo warns, unthemed
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);

@@ -137,7 +137,7 @@ fn page() {
         set_text((*tab).buffer, "int x;\nint y\nint z\n");
         (*tab).view = g::gtk_text_view_new_with_buffer((*tab).buffer);
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         let nb: *mut g::GtkNotebook = (*app).notebook.cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
         git_tab_init(app); // the real Git tab, second

@@ -76,7 +76,7 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         (*app).window = win.cast();
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         // (dialogs on the window's overlay, as in main.c)
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook));
         g::gtk_window_present(win.cast());

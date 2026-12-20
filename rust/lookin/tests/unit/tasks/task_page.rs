@@ -184,7 +184,7 @@ fn world_new() -> World {
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.cast();
         for _ in 0..4 {
             g::gtk_notebook_append_page(nb, g::gtk_label_new(c"p".as_ptr()), g::gtk_label_new(c"t".as_ptr()));

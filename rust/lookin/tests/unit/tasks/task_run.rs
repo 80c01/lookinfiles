@@ -208,7 +208,7 @@ fn world_new(base: &str) -> World {
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_button_new_with_label(c"p".as_ptr()), g::gtk_label_new(c"t".as_ptr()));
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook));
         g::gtk_window_present(win.cast());

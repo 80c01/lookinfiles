@@ -111,7 +111,7 @@ unsafe fn setup() {
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         (*app).window = win.cast();
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         // (its tabs left empty warn under Xvfb: GtkGizmo's min height -3)
         g::gtk_notebook_set_show_tabs((*app).notebook.cast(), 0);
         (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);

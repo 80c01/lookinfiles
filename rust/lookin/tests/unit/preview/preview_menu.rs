@@ -61,7 +61,7 @@ fn setup(minimap: bool) -> Fixture {
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         g::gtk_window_set_default_size(win.cast(), 600, 400);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
         let sw = g::gtk_scrolled_window_new();
@@ -349,7 +349,7 @@ fn no_label() {
     // SAFETY: a zeroed AppData is what g_new0() gave (kept, as the C test did); GTK is started
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         gobject::g_object_ref_sink((*app).notebook.cast());
         // A page added without a tab label (none until the notebook is
         // shown): nothing attached, nothing broken

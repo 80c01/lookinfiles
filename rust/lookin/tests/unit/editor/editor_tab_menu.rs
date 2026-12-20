@@ -125,7 +125,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
         let win = g::gtk_window_new();
         (*app).window = win.cast();
         let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         append((*app).notebook, label_new(c"preview"), null_mut());
         g::gtk_box_append(root.cast(), (*app).notebook);
         (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);

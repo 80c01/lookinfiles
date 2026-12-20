@@ -172,7 +172,7 @@ mod t {
             LAYOUT_CHANGES.set(0);
             REBUILDS.set(0);
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            (*app).notebook = g::gtk_notebook_new();
+            crate::support::app::with_notebook(app);
             let preview = g::gtk_text_view_new();
             PREVIEW.set(preview);
             (*app).text_view = preview;

@@ -193,7 +193,7 @@ fn setup() -> Fixture {
     unsafe {
         let app = crate::support::app::app_new();
         (*app).num_workspaces = 1;
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
         let win = display::window((*app).notebook);
         g::gtk_window_set_default_size(win.cast(), 900, 700);

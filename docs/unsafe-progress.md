@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8268 | -12073 |
-| raw_ptr | 38798 | 11537 | -27261 |
+| unsafe | 20341 | 8273 | -12068 |
+| raw_ptr | 38798 | 11543 | -27255 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -303,14 +303,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | widgets/ | 19 | 10 | 1493 | 242 |
 | workspace/ | 11 | 0 | 636 | 287 |
 
-## Step 6: AppData and tabs owned by Rust: -0.0 %
+## Step 6: AppData and tabs owned by Rust: -0.1 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 4009 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 4013 now).
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 1968 |
-| `(*app).` dereferences | 1041 | 1041 |
+| `*mut AppData` | 1968 | 1970 |
+| `(*app).` dereferences | 1041 | 1043 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |

@@ -17,7 +17,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::app_events_free;
 use lookin::core::app_types::AppData;
-use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
 use lookin::workspace::layout_store::{layout_store_builtin_default, layout_store_default_path, layout_store_save};
 use lookin::workspace::workspace::*;
 use lookin::workspace::workspace_minimap::create_workspace_minimap;
@@ -61,29 +60,13 @@ fn fini() {
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).status();
 }
 
-fn sunk_box() -> *mut GtkWidget {
-    // SAFETY: GTK initialized; the reference kept by the AppData
-    unsafe { go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast() }
-}
-
 fn new_app() -> *mut AppData {
     let app = app_new();
     // SAFETY: GTK initialized; the AppData given what the module reads
     unsafe {
         (*app).base_dir = gstr(r());
         (*app).start_dir = gstr(r());
-        let tree = explorer_tree_new();
-        (*app).tree = tree;
-        (*app).tree_view = explorer_tree_get_widget(tree).cast();
-        go::g_object_ref_sink((*app).tree_view.cast());
-        (*app).expanded_paths =
-            glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal), Some(g_free), None).cast();
-        // The panels workspace_save_current() reads
-        (*app).left_vbox = sunk_box();
-        (*app).viewer_box = sunk_box();
-        (*app).term_scroll = sunk_box();
-        g::gtk_widget_set_visible((*app).term_scroll, 0);
-        workspaces_init(app);
+        crate::support::app::with_workspaces(app);
     }
     app
 }

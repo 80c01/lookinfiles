@@ -157,7 +157,7 @@ fn open() {
     unsafe {
         let app = crate::support::app::app_new();
         (*app).buffer = g::gtk_text_buffer_new(null_mut());
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         let win = window((*app).notebook);
         (*app).window = win.cast();

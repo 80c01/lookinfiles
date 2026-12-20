@@ -93,7 +93,7 @@ fn world_new() -> World {
         (*app).settings.update_preview = 1;
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));

@@ -306,7 +306,7 @@ fn fixture_init() -> Fixture {
         g::gtk_widget_set_hexpand((*app).editor_paned, 1);
         g::gtk_box_append(root.cast(), (*app).editor_paned);
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_set_scrollable((*app).notebook.cast(), 1);
         g::gtk_widget_set_vexpand((*app).notebook, 1);
         (*app).preview_stack = g::gtk_stack_new();

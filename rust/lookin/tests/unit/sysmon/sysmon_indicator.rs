@@ -149,7 +149,7 @@ fn click() {
         let ind_w = sysmon_indicator_new(app);
         let ind = ind_w.as_ptr();
         g::gtk_box_append(outer.cast(), ind);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_widget_set_vexpand((*app).notebook, 1);
         g::gtk_notebook_append_page(notebook(app), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_box_append(outer.cast(), (*app).notebook);

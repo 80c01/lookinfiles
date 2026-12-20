@@ -142,7 +142,7 @@ fn world_new() -> World {
         g::gtk_widget_set_hexpand((*app).editor_paned, 1);
         g::gtk_box_append(root.cast(), (*app).editor_paned);
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_widget_set_vexpand((*app).notebook, 1);
         g::gtk_widget_set_size_request((*app).notebook, 300, 300);
         g::gtk_notebook_set_group_name((*app).notebook.cast(), c"editor-tabs".as_ptr());

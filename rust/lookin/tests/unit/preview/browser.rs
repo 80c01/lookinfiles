@@ -131,7 +131,7 @@ fn setup() -> Fixture {
         g::gtk_window_set_child(win.cast(), bx);
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_hexpand((*app).viewer_box, 1);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_widget_set_vexpand((*app).notebook, 1);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
         g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);

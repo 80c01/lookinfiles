@@ -201,7 +201,7 @@ fn world_new(file: &str) -> World {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 900, 700);
         // The preview notebook: where editor_open_at opens a file
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook));
         (*app).window = win.cast();

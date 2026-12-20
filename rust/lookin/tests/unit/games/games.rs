@@ -74,14 +74,13 @@ fn world_init() -> World {
     unsafe {
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        (*app).tree = explorer_tree_new();
-        (*app).tree_view = explorer_tree_get_widget((*app).tree);
+        crate::support::app::with_tree(app);
         (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         let scrolled = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(scrolled, 200, 300);
         g::gtk_scrolled_window_set_child(scrolled.cast(), (*app).tree_view);
         g::gtk_box_append((*app).left_vbox.cast(), scrolled);
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"guide".as_ptr()), g::gtk_label_new(c"Guide".as_ptr()));

@@ -48,7 +48,7 @@ fn world_init() -> World {
     // SAFETY: a zeroed AppData (as g_new0) with its notebook; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         g::gtk_widget_set_size_request((*app).notebook, 600, 400);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         let win = display::window((*app).notebook);

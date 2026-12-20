@@ -79,7 +79,7 @@ fn world_new() -> World {
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         (*app).num_workspaces = 2;
         (*app).default_editor_mode = EDITOR_MODE_VIM;
-        (*app).notebook = g::gtk_notebook_new();
+        crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.cast();
         g::gtk_widget_set_vexpand((*app).notebook, 1);
         g::gtk_notebook_append_page(nb, named_page("preview"), null_mut());
