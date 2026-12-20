@@ -476,7 +476,7 @@ check:
 	if [ $$rc -ne 0 ]; then rm -f $(BUILD_DIR).log; echo "check: build failed"; exit 1; fi; \
 	if grep -q "warning:" $(BUILD_DIR).log; then rm -f $(BUILD_DIR).log; echo "check: compiler warnings found"; exit 1; fi; \
 	rm -f $(BUILD_DIR).log
-	@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin --no-run > $(BUILD_DIR).log 2>&1; rc=$$?; \
+	+@$(CARGO_ENV) $(CARGO) test $(CARGO_FLAGS) -p lookin --no-run > $(BUILD_DIR).log 2>&1; rc=$$?; \
 	if [ $$rc -ne 0 ] || grep -q "^warning:" $(BUILD_DIR).log; then cat $(BUILD_DIR).log; rm -f $(BUILD_DIR).log; \
 	echo "check: the tests do not build without warnings"; exit 1; fi; rm -f $(BUILD_DIR).log
 	@$(MAKE) --no-print-directory test
