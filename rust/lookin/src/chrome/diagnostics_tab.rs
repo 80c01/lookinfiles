@@ -214,8 +214,7 @@ fn set_diag_page(app: *mut AppData, page: Option<&gtk::Widget>) {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: app is NULL or the application
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 fn tab_state(app: *mut AppData) -> Option<Rc<DiagTab>> {
@@ -1071,8 +1070,7 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
     // The preview panel holds the tab: show it when hidden
     // SAFETY: the application
     if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.is_visible()) {
-        // SAFETY: the application
-        unsafe { app_layout_begin(app) };
+        app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
         emit(app, APP_EVENT_LAYOUT_REBUILT);

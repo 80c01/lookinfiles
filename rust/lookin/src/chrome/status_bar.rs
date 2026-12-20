@@ -4,7 +4,7 @@
 //! date, type and encoding of the previewed entry). Editor tabs have their
 //! own bar (editor_modes).
 
-use crate::core::app_events::{app_emit, app_notice_get, notice, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
@@ -121,8 +121,7 @@ fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: NULL or the application
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 fn set_notice(label: Option<&gtk::Label>, undo: Option<&gtk::Button>, text: Option<&str>, with_undo: bool) {
@@ -138,10 +137,8 @@ fn set_notice(label: Option<&gtk::Label>, undo: Option<&gtk::Button>, text: Opti
 /// while the explorer is hidden, in the top bar; a new message restarts the
 /// timeout
 fn update_notice(app: *mut AppData, b: &Bars) {
-    let mut undo = 0;
-    let mut serial: c_uint = 0;
-    // SAFETY: the application; the message is copied at once
-    let message = unsafe { bytes_of(app_notice_get(app, &mut undo, &mut serial)) }.map(|m| lossy(&m));
+    let (message, undo, serial) = notice_get(app);
+    let message = message.map(|m| lossy(&m));
     let shown = message.is_some();
     // SAFETY: the application; left_vbox NULL or a widget
     let left = unsafe { (*app).left_vbox };
@@ -150,8 +147,8 @@ fn update_notice(app: *mut AppData, b: &Bars) {
         unsafe { from_glib_borrow::<_, gtk::Widget>(left) }.is_visible()
     };
     let m = message.as_deref();
-    set_notice(b.notice_label.as_ref(), b.undo_btn.as_ref(), if in_explorer { m } else { None }, undo != 0);
-    set_notice(b.topbar_notice_label.as_ref(), b.topbar_undo_btn.as_ref(), if in_explorer { None } else { m }, undo != 0);
+    set_notice(b.notice_label.as_ref(), b.undo_btn.as_ref(), if in_explorer { m } else { None }, undo);
+    set_notice(b.topbar_notice_label.as_ref(), b.topbar_undo_btn.as_ref(), if in_explorer { None } else { m }, undo);
     if let Some(t) = &b.topbar_notice {
         t.set_visible(shown && !in_explorer);
     }

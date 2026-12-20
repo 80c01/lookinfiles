@@ -578,8 +578,7 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
         return glib::Propagation::Stop;
     }
     if (mods - M::SHIFT_MASK).is_empty() && keyval == gdk::Key::F6 {
-        // SAFETY: the application's data
-        unsafe { app_emit(app, if mods.contains(M::SHIFT_MASK) { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL }) };
+        app_emit(app, if mods.contains(M::SHIFT_MASK) { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed

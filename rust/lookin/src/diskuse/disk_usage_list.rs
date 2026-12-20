@@ -11,7 +11,7 @@ use crate::core::app_types::AppData;
 use crate::core::disk_scan::{disk_node_other_files_count, disk_node_other_files_size, disk_node_path, DiskFile,
                              DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
-use crate::core::path_copy::{path_copy, PATH_COPY_ABSOLUTE};
+use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
 use crate::explorer::nav_keys::nav_keys_lookup;
 use crate::gettext::{ntr, tr};
 use crate::glib::{array_items, ptr_array_items};
@@ -412,8 +412,7 @@ fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
                 reveal(path.as_deref());
             }
         }
-        // SAFETY: the application's data; NULL or a C string
-        MenuAction::CopyPath => unsafe { path_copy(dl.app, opt_ptr(path.as_deref()), PATH_COPY_ABSOLUTE) },
+        MenuAction::CopyPath => copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE),
         MenuAction::Exclude => {
             if let Some(exclude) = &dl.handlers.exclude {
                 exclude(path.as_deref());

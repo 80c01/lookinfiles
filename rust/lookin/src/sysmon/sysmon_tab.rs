@@ -159,8 +159,7 @@ fn set_sysmon_page(app: *mut AppData, page: Option<&gtk::Widget>) {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application's data
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 fn tab_of(page: &impl IsA<glib::Object>) -> Option<Rc<Tab>> {

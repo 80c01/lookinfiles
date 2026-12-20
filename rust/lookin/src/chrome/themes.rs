@@ -112,8 +112,7 @@ fn app_window(app: *mut AppData) -> Option<gtk::Window> {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: NULL or the application
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 /// g_printerr() of a text

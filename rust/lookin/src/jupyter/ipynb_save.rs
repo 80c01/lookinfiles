@@ -283,8 +283,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
                     set_path(t, &path);
                     t.dirty.set(0);
                     t.set_status(&tr_text("Saved"), false);
-                    // SAFETY: the application
-                    unsafe { app_emit(t.app(), APP_EVENT_FILES_CHANGED) };
+                    app_emit(t.app(), APP_EVENT_FILES_CHANGED);
                     return true;
                 }
                 Err(e) => problem = Some(printf_s(tr_static_cstr("Not saved: %s"), e.message())),

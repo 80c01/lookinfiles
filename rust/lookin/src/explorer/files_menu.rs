@@ -16,7 +16,7 @@ use crate::core::vfs::vfs_is_remote;
 use crate::core::app_events::app_notice;
 use crate::core::app_types::AppData;
 use crate::core::file_types::{file_kind_is_text, file_kind_of_path, is_html_file};
-use crate::core::path_copy::{path_copy, path_copy_has_relative};
+use crate::core::path_copy::{has_relative, path_copy, path_copy_has_relative};
 use crate::core::remote_path::remote_path_refuse;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
@@ -215,8 +215,7 @@ fn side_panel_key(app: *mut AppData) -> Option<&'static str> {
 /// Copy Name, Copy Git Relative Path (in a git repository) and Copy Path
 fn copy_items(m: &Menu, path: &CStr) {
     menu_item(m, &tr_text("Copy Name"), None, Action::CopyName);
-    // SAFETY: a C string
-    if unsafe { path_copy_has_relative(path.as_ptr()) } != FALSE {
+    if has_relative(path.to_bytes()) {
         menu_item(m, &tr_text("Copy Git Relative Path"), None, Action::CopyRelative);
     }
     menu_item(m, &tr_text("Copy Path"), None, Action::CopyPath);

@@ -115,12 +115,9 @@ fn assert_events(want: &str) {
 fn new_app() -> *mut AppData {
     // SAFETY: a zeroed AppData is what g_new0() gave
     let app: *mut AppData = Box::into_raw(Box::new(unsafe { std::mem::zeroed() }));
-    // SAFETY: the app; handlers of the right type
-    unsafe {
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-    }
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
     app
 }
 

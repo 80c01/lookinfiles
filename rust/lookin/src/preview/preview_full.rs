@@ -126,8 +126,7 @@ fn on_load_clicked(pf: &PreviewFull) {
     *pf.wanted_path.borrow_mut() = Some(path);
     pf.label.set_text(&tr("Loading the whole file…").to_string_lossy());
     pf.button.set_sensitive(false);
-    // SAFETY: the application's data
-    unsafe { app_emit(pf.app, APP_EVENT_PREVIEW_STALE) };
+    app_emit(pf.app, APP_EVENT_PREVIEW_STALE);
 }
 
 /// Put the bar above content (the preview's text area); returns the box to

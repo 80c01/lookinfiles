@@ -113,8 +113,7 @@ fn set_welcome_page(app: *mut AppData, page: Option<&gtk::Widget>) {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: app is the application
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 fn tab_state(app: *mut AppData) -> Option<Rc<WelcomeTab>> {

@@ -68,8 +68,7 @@ fn counts(app: *mut AppData) -> (c_int, c_int) {
 
 /// app_emit() of event
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 /// workspace_add(), or workspace_switch() to idx when Some

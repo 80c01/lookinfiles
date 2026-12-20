@@ -141,8 +141,7 @@ fn set_recenter_step(app: *mut AppData, step: c_int) {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application's state, not NULL (callers check)
-    unsafe { app_emit(app, event) }
+    app_emit(app, event)
 }
 
 /// A workspace switch or a held layout: the focus moves on its own

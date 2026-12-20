@@ -631,8 +631,7 @@ fn on_fighter_key_press(tab: &FighterTab, keyval: gdk::Key, state: gdk::Modifier
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        // SAFETY: the application, alive as long as the tab
-        unsafe { app_emit(tab.app, APP_EVENT_CLOSE_TAB) };
+        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 

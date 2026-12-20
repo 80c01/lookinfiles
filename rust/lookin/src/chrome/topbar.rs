@@ -129,13 +129,11 @@ fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 fn layout_begin(app: *mut AppData) {
-    // SAFETY: the application
-    unsafe { app_layout_begin(app) };
+    app_layout_begin(app);
 }
 
 fn visible(w: *mut gtk::ffi::GtkWidget) -> bool {

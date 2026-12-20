@@ -54,14 +54,10 @@ pub unsafe fn deep_search_show_preview_panel(app: *mut AppData) {
     // SAFETY: the caller's application's data
     let viewer = widget_of(unsafe { (*app).viewer_box });
     if let Some(viewer) = viewer.filter(|v| !v.is_visible()) {
-        // SAFETY: as above
-        unsafe { app_layout_begin(app) };
+        app_layout_begin(app);
         viewer.set_visible(true);
-        // SAFETY: as above
-        unsafe {
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
-            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-        }
+        app_emit(app, APP_EVENT_CHROME_CHANGED);
+        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
 }
 

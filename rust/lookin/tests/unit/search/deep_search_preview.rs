@@ -145,8 +145,7 @@ fn world_free(w: World) {
         gobject::g_object_unref(w.page.cast());
     }
     spin(30);
-    // SAFETY: the app
-    unsafe { app_events_free(w.app) };
+    app_events_free(w.app);
     seen_clear();
 }
 

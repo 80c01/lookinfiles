@@ -126,8 +126,7 @@ fn layout_busy(app: *mut AppData) -> bool {
 }
 
 fn emit_layout_changed(app: *mut AppData) {
-    // SAFETY: the application's state, not NULL
-    unsafe { app_emit(app, APP_EVENT_LAYOUT_CHANGED) }
+    app_emit(app, APP_EVENT_LAYOUT_CHANGED)
 }
 
 /// The workspace shown, or None outside the range

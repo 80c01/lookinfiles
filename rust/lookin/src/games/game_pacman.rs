@@ -562,8 +562,7 @@ fn on_pac_key_press(game: &RefCell<PacGame>, keyval: gdk::Key, state: gdk::Modif
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
         let app = g.app;
         drop(g);
-        // SAFETY: the application, alive as long as the tab
-        unsafe { app_emit(app, APP_EVENT_CLOSE_TAB) };
+        app_emit(app, APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 

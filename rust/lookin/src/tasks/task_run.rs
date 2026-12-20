@@ -654,8 +654,7 @@ fn save_under(app: *mut AppData, dir: &[u8]) -> c_uint {
         }
     }
     if saved > 0 {
-        // SAFETY: the application's data
-        unsafe { app_emit(app, APP_EVENT_FILES_CHANGED) };
+        app_emit(app, APP_EVENT_FILES_CHANGED);
     }
     saved
 }

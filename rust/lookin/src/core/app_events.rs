@@ -5,8 +5,7 @@
 
 use super::app_types::AppData;
 use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int, c_uint, c_void};
-use std::ptr::null_mut;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 
 /// The number of events
 pub const APP_EVENT_COUNT: usize = 23;
@@ -81,33 +80,32 @@ pub type AppEventHandler = unsafe extern "C" fn(app: *mut AppData);
 struct AppEvents {
     handlers: [[Option<AppEventHandler>; MAX_HANDLERS]; APP_EVENT_COUNT],
     count: [usize; APP_EVENT_COUNT],
-    notice: *mut c_char, // app_notice() message, NULL if none
-    notice_undo: bool,   // the message offers Undo
-    notice_serial: c_uint, // bumped by each app_notice() (restarts its timeout)
-    layout_held: bool,   // app_layout_begin() until app_layout_release()
+    notice: Option<CString>, // app_notice() message
+    notice_undo: bool,       // the message offers Undo
+    notice_serial: c_uint,   // bumped by each app_notice() (restarts its timeout)
+    layout_held: bool,       // app_layout_begin() until app_layout_release()
 }
 
-unsafe fn events_get(app: *mut AppData) -> *mut AppEvents {
-    if (*app).events.is_null() {
-        let ev = Box::new(AppEvents {
-            handlers: [[None; MAX_HANDLERS]; APP_EVENT_COUNT],
-            count: [0; APP_EVENT_COUNT],
-            notice: null_mut(),
-            notice_undo: false,
-            notice_serial: 0,
-            layout_held: false,
-        });
-        (*app).events = Box::into_raw(ev).cast();
-    }
-    (*app).events.cast()
-}
-
-/// The events of app, NULL when app is NULL or has none yet
-unsafe fn events_of(app: *mut AppData) -> *mut AppEvents {
-    if app.is_null() {
-        null_mut()
-    } else {
-        (*app).events.cast()
+/// The events of app (created when create is set); None when app is NULL
+/// or has none yet. AppData stays raw until step 6.
+fn events<'a>(app: *mut AppData, create: bool) -> Option<&'a mut AppEvents> {
+    // SAFETY: app is NULL or the application, alive while the program
+    // runs; app->events is NULL or the Box made here, used on the main
+    // thread only. Callers take no reference that lives across a handler.
+    unsafe {
+        let a = app.as_mut()?;
+        if a.events.is_null() && create {
+            let ev = Box::new(AppEvents {
+                handlers: [[None; MAX_HANDLERS]; APP_EVENT_COUNT],
+                count: [0; APP_EVENT_COUNT],
+                notice: None,
+                notice_undo: false,
+                notice_serial: 0,
+                layout_held: false,
+            });
+            a.events = Box::into_raw(ev).cast();
+        }
+        a.events.cast::<AppEvents>().as_mut()
     }
 }
 
@@ -115,25 +113,19 @@ fn valid(event: c_int) -> bool {
     event >= 0 && (event as usize) < APP_EVENT_COUNT
 }
 
-/// Free the subscriptions and the message (main.c, at exit)
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn app_events_free(app: *mut AppData) {
-    let ev = events_of(app);
-    if ev.is_null() {
-        return;
+/// Free the subscriptions and the message (main.c, at exit); app NULL or
+/// the application
+pub fn app_events_free(app: *mut AppData) {
+    let Some(ev) = events(app, false) else { return };
+    // SAFETY: app->events is the Box made by events(), not used after this
+    unsafe {
+        drop(Box::from_raw(ev as *mut AppEvents));
+        (*app).events = std::ptr::null_mut();
     }
-    glib::g_free((*ev).notice.cast());
-    drop(Box::from_raw(ev));
-    (*app).events = null_mut();
 }
 
-/// Register handler for event (main.c only)
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn app_events_subscribe(app: *mut AppData, event: c_int, handler: Option<AppEventHandler>) {
+/// Register handler for event (main.c only); app NULL or the application
+pub fn app_events_subscribe(app: *mut AppData, event: c_int, handler: Option<AppEventHandler>) {
     let Some(handler) = handler.filter(|_| !app.is_null()) else {
         glib::return_if_fail_warning(c"app_events_subscribe", c"app != NULL && handler != NULL");
         return;
@@ -142,73 +134,72 @@ pub unsafe extern "C" fn app_events_subscribe(app: *mut AppData, event: c_int, h
         glib::return_if_fail_warning(c"app_events_subscribe", c"event >= 0 && event < APP_EVENT_COUNT");
         return;
     }
-    let ev = events_get(app);
+    let Some(ev) = events(app, true) else { return };
     let e = event as usize;
-    if (*ev).count[e] >= MAX_HANDLERS {
+    if ev.count[e] >= MAX_HANDLERS {
         glib::return_if_fail_warning(c"app_events_subscribe", c"ev->count[event] < APP_EVENT_MAX_HANDLERS");
         return;
     }
-    (*ev).handlers[e][(*ev).count[e]] = Some(handler);
-    (*ev).count[e] += 1;
+    ev.handlers[e][ev.count[e]] = Some(handler);
+    ev.count[e] += 1;
 }
 
 /// Run the handlers of event; nothing when app is NULL or nothing is
-/// subscribed
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn app_emit(app: *mut AppData, event: c_int) {
-    let ev = events_of(app);
-    if ev.is_null() || !valid(event) {
+/// subscribed (app NULL or the application)
+pub fn app_emit(app: *mut AppData, event: c_int) {
+    if !valid(event) {
         return;
     }
     let e = event as usize;
-    // The handlers may subscribe or post notices: read through the pointer
-    // at each step, as the C does
+    // The handlers may subscribe or post notices: look the next handler up
+    // again at each step, as the C does
     let mut i = 0;
-    while i < (*ev).count[e] {
-        if let Some(h) = (*ev).handlers[e][i] {
-            h(app);
+    loop {
+        let Some(h) = events(app, false).filter(|ev| i < ev.count[e]).map(|ev| ev.handlers[e][i]) else { break };
+        if let Some(h) = h {
+            // SAFETY: a handler subscribed for the application, given it
+            unsafe { h(app) }
         }
         i += 1;
     }
 }
 
-/// Show a short message in the status bar for a few seconds (NULL clears
-/// it); with undo, an Undo button follows it
+/// Show a short message in the status bar for a few seconds (None clears
+/// it); with undo, an Undo button follows it. app NULL or the application
+/// (AppData stays raw until step 6)
+pub fn notice(app: *mut AppData, text: Option<&[u8]>, undo: bool) {
+    let Some(ev) = events(app, true) else { return };
+    ev.notice = text.map(crate::glib::cstring);
+    ev.notice_undo = text.is_some() && undo;
+    ev.notice_serial = ev.notice_serial.wrapping_add(1);
+    app_emit(app, APP_EVENT_STATUS_CHANGED);
+}
+
+/// notice() of a C string (NULL clears it)
 ///
 /// # Safety
 /// `app` is NULL or the application, `text` NULL or a C string.
 pub unsafe extern "C" fn app_notice(app: *mut AppData, text: *const c_char, undo: Gboolean) {
-    if app.is_null() {
-        return;
-    }
-    let ev = events_get(app);
-    glib::g_free((*ev).notice.cast());
-    (*ev).notice = glib::g_strdup(text);
-    (*ev).notice_undo = !text.is_null() && undo != 0;
-    (*ev).notice_serial = (*ev).notice_serial.wrapping_add(1);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
-}
-
-/// app_notice() of Rust text (None clears it); app NULL or the
-/// application (AppData stays raw until step 6)
-pub fn notice(app: *mut AppData, text: Option<&[u8]>, undo: bool) {
-    let text = text.map(crate::glib::cstring);
-    // SAFETY: app is NULL or the application; text NULL or a C string
-    unsafe { app_notice(app, text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()), undo as Gboolean) }
+    notice(app, crate::glib::cstr(text), undo != 0)
 }
 
 /// app_emit() for Rust callers (AppData stays raw until step 6)
 pub fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: app is NULL or the application
-    unsafe { app_emit(app, event) }
+    app_emit(app, event)
 }
 
 /// app_layout_begin() for Rust callers
 pub fn layout_begin(app: *mut AppData) {
-    // SAFETY: app is NULL or the application
-    unsafe { app_layout_begin(app) }
+    app_layout_begin(app)
+}
+
+/// The current app_notice() message (None if none), whether it offers
+/// Undo and its serial
+pub fn notice_get(app: *mut AppData) -> (Option<Vec<u8>>, bool, c_uint) {
+    match events(app, false) {
+        Some(ev) => (ev.notice.as_ref().map(|n| n.as_bytes().to_vec()), ev.notice_undo, ev.notice_serial),
+        None => (None, false, 0),
+    }
 }
 
 /// The current app_notice() message, NULL if none; undo and serial may be
@@ -217,26 +208,19 @@ pub fn layout_begin(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application, `undo` and `serial` NULL or writable.
 pub unsafe extern "C" fn app_notice_get(app: *mut AppData, undo: *mut Gboolean, serial: *mut c_uint) -> *const c_char {
-    let ev = events_of(app);
+    let ev = events(app, false);
     if !undo.is_null() {
-        *undo = (!ev.is_null() && (*ev).notice_undo) as Gboolean;
+        *undo = ev.as_ref().is_some_and(|ev| ev.notice_undo) as Gboolean;
     }
     if !serial.is_null() {
-        *serial = if ev.is_null() { 0 } else { (*ev).notice_serial };
+        *serial = ev.as_ref().map_or(0, |ev| ev.notice_serial);
     }
-    if ev.is_null() {
-        std::ptr::null()
-    } else {
-        (*ev).notice
-    }
+    ev.and_then(|ev| ev.notice.as_deref()).map_or(std::ptr::null(), CStr::as_ptr)
 }
 
 /// Showing or hiding a panel: snapshot the layout (APP_EVENT_LAYOUT_CHANGED)
-/// and hold it
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn app_layout_begin(app: *mut AppData) {
+/// and hold it; app NULL or the application
+pub fn app_layout_begin(app: *mut AppData) {
     if app.is_null() {
         return;
     }
@@ -245,33 +229,22 @@ pub unsafe extern "C" fn app_layout_begin(app: *mut AppData) {
 }
 
 /// The same hold without the snapshot
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn app_layout_hold(app: *mut AppData) {
-    if !app.is_null() {
-        (*events_get(app)).layout_held = true;
+pub fn app_layout_hold(app: *mut AppData) {
+    if let Some(ev) = events(app, true) {
+        ev.layout_held = true;
     }
 }
 
 /// The saved positions are applied: pane moves count again
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn app_layout_release(app: *mut AppData) {
-    let ev = events_of(app);
-    if !ev.is_null() {
-        (*ev).layout_held = false;
+pub fn app_layout_release(app: *mut AppData) {
+    if let Some(ev) = events(app, false) {
+        ev.layout_held = false;
     }
 }
 
 /// TRUE while held: pane moves come from the layout, not from the user
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn app_layout_held(app: *mut AppData) -> Gboolean {
-    let ev = events_of(app);
-    (!ev.is_null() && (*ev).layout_held) as Gboolean
+pub fn app_layout_held(app: *mut AppData) -> Gboolean {
+    events(app, false).is_some_and(|ev| ev.layout_held) as Gboolean
 }
 
 // The C declares the handler argument as a plain function pointer

@@ -96,8 +96,7 @@ pub fn machine_containers_forget(id: Option<&[u8]>) {
 fn redraw() {
     let app = APP.get();
     if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        // SAFETY: the application (step 6)
-        unsafe { app_emit(app, APP_EVENT_FILES_CHANGED) }; // rebuilds the Machines view
+        app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 

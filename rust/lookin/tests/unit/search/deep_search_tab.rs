@@ -664,8 +664,7 @@ fn close_and_workspaces() {
     }
     let w = world_new();
     let app = w.app;
-    // SAFETY: the app
-    unsafe { app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome)) };
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
     // SAFETY: the app
     let nb: *mut g::GtkNotebook = unsafe { (*app).notebook.cast() };
     show(app, Some(&w.dir));

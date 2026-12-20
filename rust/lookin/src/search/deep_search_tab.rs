@@ -480,8 +480,7 @@ fn close_page(app: *mut AppData) {
     }
     focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a search still running is done
-    // SAFETY: the application's data
-    unsafe { app_emit(app, APP_EVENT_CHROME_CHANGED) };
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// The focus in the results (the name field without any), once the panels
@@ -528,8 +527,7 @@ unsafe extern "C" fn on_menu_close(_child: *mut Widget, data: *mut c_void) {
 unsafe extern "C" fn on_menu_bookmark(_child: *mut Widget, data: *mut c_void) {
     let app = data as *mut AppData;
     glib::idle_add_local_once(move || {
-        // SAFETY: the application's data, alive as long as the program
-        unsafe { app_emit(app, APP_EVENT_SAVE_SEARCH_BOOKMARK) }
+        app_emit(app, APP_EVENT_SAVE_SEARCH_BOOKMARK)
     });
 }
 
@@ -570,8 +568,7 @@ fn detach_page(app: *mut AppData) -> Option<gtk4::Widget> {
     if let Some(nb) = nb.filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&page));
     }
-    // SAFETY: the application's data
-    unsafe { app_emit(app, APP_EVENT_CHROME_CHANGED) };
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
     Some(page)
 }
 
@@ -635,8 +632,7 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<DeepSearchTab>> {
         let stop = header_button(&bar, c"process-stop", &tr("Stop the Search (Escape)"), Some(&tr("Stop")), tab,
                                  stop_search);
         header_button(&bar, c"bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
-            // SAFETY: the application's data, alive as long as its pages
-            unsafe { app_emit(dt.app, APP_EVENT_SAVE_SEARCH_BOOKMARK) }
+            app_emit(dt.app, APP_EVENT_SAVE_SEARCH_BOOKMARK)
         });
         let beside = header_button(&bar, c"view-dual", &tr("Show the Preview on the Right"), None, tab,
                                    on_beside_clicked);

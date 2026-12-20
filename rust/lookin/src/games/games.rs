@@ -58,8 +58,7 @@ fn app_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 /// A widget of the application (NULL: None)

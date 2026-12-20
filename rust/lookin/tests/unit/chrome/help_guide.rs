@@ -117,8 +117,7 @@ fn world_free(w: &World) {
         g::gtk_window_destroy(w.win.cast());
     }
     settle();
-    // SAFETY: the world's AppData (kept: the pages freed later may point to it)
-    unsafe { app_events_free(w.app) };
+    app_events_free(w.app);
 }
 
 fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {

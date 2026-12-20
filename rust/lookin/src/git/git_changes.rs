@@ -79,8 +79,7 @@ fn group_title(group: i32) -> String {
 }
 
 fn emit(app: *mut AppData, event: i32) {
-    // SAFETY: the application's data (step 6)
-    unsafe { app_emit(app, event) };
+    app_emit(app, event);
 }
 
 

@@ -60,8 +60,7 @@ unsafe extern "C" fn on_chrome(_app: *mut AppData) {
 
 unsafe extern "C" fn on_rebuilt(app: *mut AppData) {
     CALLS.with(|c| c.borrow_mut().push_str("[rebuilt]"));
-    // SAFETY: the AppData of the event
-    unsafe { app_layout_release(app) };
+    app_layout_release(app);
 }
 
 unsafe extern "C" fn on_search(app: *mut AppData) {

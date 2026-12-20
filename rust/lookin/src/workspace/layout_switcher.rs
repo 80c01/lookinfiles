@@ -124,8 +124,7 @@ fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> g
     }
     if mods.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
         s.popover.popdown();
-        // SAFETY: the application (step 6)
-        unsafe { app_emit(s.app, APP_EVENT_QUIT) };
+        app_emit(s.app, APP_EVENT_QUIT);
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed

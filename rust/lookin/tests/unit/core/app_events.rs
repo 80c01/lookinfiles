@@ -51,8 +51,7 @@ unsafe extern "C" fn second(_app: *mut AppData) {
 /// Subscribes first to the event being emitted: it runs in the same emit
 unsafe extern "C" fn late(app: *mut AppData) {
     push("L");
-    // SAFETY: the case's AppData
-    unsafe { app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(first)) };
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(first));
 }
 
 unsafe extern "C" fn on_status(_app: *mut AppData) {
@@ -60,8 +59,7 @@ unsafe extern "C" fn on_status(_app: *mut AppData) {
 }
 
 unsafe extern "C" fn on_layout(app: *mut AppData) {
-    // SAFETY: the case's AppData
-    push(if unsafe { app_layout_held(app) } != 0 { "H" } else { "F" });
+    push(if app_layout_held(app) != 0 { "H" } else { "F" });
 }
 
 /// A zeroed AppData (g_new0), freed with g_free
@@ -165,8 +163,7 @@ fn notice() {
     assert!(notice_get(app, Some(&mut undo), Some(&mut serial)).is_none());
     assert!(undo == 0);
     assert_eq!(serial, 0);
-    // SAFETY: the case's AppData
-    unsafe { app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status)) };
+    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
     notice_set(app, Some(c"Moved 2 files"), true);
     assert_eq!(notice_get(app, Some(&mut undo), Some(&mut serial)).as_deref(), Some("Moved 2 files"));
     assert!(undo != 0);

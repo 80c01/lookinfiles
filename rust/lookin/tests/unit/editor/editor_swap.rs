@@ -116,8 +116,7 @@ fn toggle_(app: *mut AppData) {
 }
 
 fn held(app: *mut AppData) -> bool {
-    // SAFETY: a live AppData
-    unsafe { app_layout_held(app) != 0 }
+    app_layout_held(app) != 0
 }
 
 fn active() {
