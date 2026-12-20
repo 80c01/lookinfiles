@@ -251,3 +251,25 @@ pub struct AppData {
     pub preview_tagbar_state: *mut c_void, // struct PreviewTagbar
     pub file_undo: *mut c_void,            // struct FileUndo
 }
+
+/// How a file of an area shows in the results: its title, its detail (in
+/// place of its path) and the file name of its type icon
+pub struct AreaFile {
+    pub title: Vec<u8>,
+    pub detail: Vec<u8>,
+    pub icon: Vec<u8>,
+}
+
+/// How a file of an area shows (None: as a file)
+pub type AreaDescribe = std::rc::Rc<dyn Fn(&std::ffi::CStr) -> Option<AreaFile>>;
+/// Open a file of an area at a line and byte column (false: as a file)
+pub type AreaOpen = std::rc::Rc<dyn Fn(&std::ffi::CStr, c_int, c_int) -> bool>;
+
+/// A folder searched in its own way (the notes)
+#[derive(Clone)]
+pub struct SearchArea {
+    pub exclude: &'static [u8],          // path_globs list of the files skipped
+    pub xml_name: Option<&'static [u8]>, // its files shown without markup
+    pub describe: Option<AreaDescribe>,
+    pub open: Option<AreaOpen>,
+}

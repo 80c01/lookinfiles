@@ -8,63 +8,48 @@
 use crate::canvas::canvas_view::canvas_view_open;
 use crate::editor::editor::editor_open_at;
 use crate::core::app_types::AppData;
-use crate::glib::{self, Gboolean};
 use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotesManager};
-use std::ffi::{c_char, c_int, CString};
+use crate::core::app_types::{AreaFile, SearchArea};
+use std::ffi::{c_int, CStr, CString};
 
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
-type DescribeFunc =
-    unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> Gboolean;
-type OpenFunc = unsafe extern "C" fn(*mut AppData, *const c_char, c_int, c_int) -> Gboolean;
-
-/// SearchArea (app_types.rs)
-#[repr(C)]
-pub struct SearchArea {
-    exclude: *const c_char,
-    xml_name: *const c_char,
-    describe: Option<DescribeFunc>,
-    open: Option<OpenFunc>,
-}
-
-// SAFETY: a static table of constant strings and functions
-unsafe impl Sync for SearchArea {}
-
 /// The notebook name and the note of path (copied: the notes may change
-/// while they are used)
-unsafe fn find(app: *mut AppData, path: *const c_char) -> Option<(CString, NoteItem)> {
-    let mgr = ((*app).notes_mgr as *const NotesManager).as_ref()?;
-    let (i, j) = notes_store_find_path(mgr, glib::cstr(path)?)?;
+/// while they are used); `app` the application's data
+fn find(app: *mut AppData, path: &CStr) -> Option<(CString, NoteItem)> {
+    // SAFETY: the application's data; its notes manager NULL or alive
+    let mgr = unsafe { (*app).notes_mgr.cast::<NotesManager>().as_ref() }?;
+    let (i, j) = notes_store_find_path(mgr, path.to_bytes())?;
     let nb = &mgr.notebooks[i];
     Some((nb.name.clone(), (*nb.notes[j]).clone()))
 }
 
-unsafe extern "C" fn describe_note(app: *mut AppData, path: *const c_char, title: *mut *mut c_char,
-                                   detail: *mut *mut c_char, icon_name: *mut *mut c_char) -> Gboolean {
-    let Some((nb_name, note)) = find(app, path) else { return 0 };
-    *title = glib::g_strdup(note.title.as_ptr());
-    *detail = glib::g_strdup(nb_name.as_ptr());
-    *icon_name = glib::g_strdup(if note.filename.is_empty() { path } else { note.filename.as_ptr() });
-    1
+fn describe_note(app: *mut AppData, path: &CStr) -> Option<AreaFile> {
+    let (nb_name, note) = find(app, path)?;
+    let icon = if note.filename.is_empty() { path } else { note.filename.as_c_str() };
+    Some(AreaFile { title: note.title.as_bytes().to_vec(), detail: nb_name.into_bytes(), icon: icon.to_bytes().to_vec() })
 }
 
-unsafe extern "C" fn open_note(app: *mut AppData, path: *const c_char, line: c_int, column: c_int) -> Gboolean {
-    let Some((_, note)) = find(app, path) else { return 0 };
-    if note.type_ == NOTE_TYPE_CANVAS {
-        canvas_view_open(app, note.path.as_ptr(), note.title.as_ptr());
-    } else {
-        editor_open_at(app, path, line, column);
+fn open_note(app: *mut AppData, path: &CStr, line: c_int, column: c_int) -> bool {
+    let Some((_, note)) = find(app, path) else { return false };
+    // SAFETY: the application's data; C strings
+    unsafe {
+        if note.type_ == NOTE_TYPE_CANVAS {
+            canvas_view_open(app, note.path.as_ptr(), note.title.as_ptr());
+        } else {
+            editor_open_at(app, path.as_ptr(), line, column);
+        }
     }
-    1
+    true
 }
 
-static NOTES_AREA: SearchArea = SearchArea {
-    exclude: c".trash/, notes.xml".as_ptr(),
-    xml_name: c"page.xml".as_ptr(),
-    describe: Some(describe_note),
-    open: Some(open_note),
-};
-
-pub extern "C" fn notes_search_area() -> *const SearchArea {
-    &NOTES_AREA
+/// How Ctrl+Shift+F searches the notes of app (the application's data,
+/// outliving its search pages)
+pub fn notes_search_area(app: *mut AppData) -> SearchArea {
+    SearchArea {
+        exclude: b".trash/, notes.xml",
+        xml_name: Some(b"page.xml"),
+        describe: Some(std::rc::Rc::new(move |path| describe_note(app, path))),
+        open: Some(std::rc::Rc::new(move |path, line, column| open_note(app, path, line, column))),
+    }
 }

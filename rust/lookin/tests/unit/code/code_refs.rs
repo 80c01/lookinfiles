@@ -30,14 +30,14 @@ use lookin::code::code_refs::{
     code_refs_workspace_hidden, code_refs_workspace_removed, code_refs_workspace_shown,
 };
 use lookin::code::code_refs_find::code_refs_find;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData, AreaFile, EditorTab, SearchArea};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_notebooks::{editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
-use lookin::search::project_search::SearchArea;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_uint};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
@@ -429,31 +429,22 @@ fn index() {
     world_free(w);
 }
 
-unsafe extern "C" fn area_describe(_app: *mut AppData, path: *const c_char, title: *mut *mut c_char,
-                                   detail: *mut *mut c_char, icon_name: *mut *mut c_char) -> c_int {
-    if !borrowed(path).unwrap().ends_with(".h") {
-        return 0;
+fn area_describe(path: &CStr) -> Option<AreaFile> {
+    if !path.to_bytes().ends_with(b".h") {
+        return None;
     }
-    *title = gstr("Header");
-    *detail = gstr("in notes");
-    *icon_name = gstr("x.h");
-    1
+    Some(AreaFile { title: b"Header".to_vec(), detail: b"in notes".to_vec(), icon: b"x.h".to_vec() })
 }
 
-unsafe extern "C" fn area_open(_app: *mut AppData, path: *const c_char, line: c_int, column: c_int) -> c_int {
+fn area_open(path: &CStr, line: c_int, column: c_int) -> bool {
     log_push("area open ");
-    log_rooted(borrowed(path));
+    log_rooted(path.to_str().ok());
     log_push(&format!(" {line}:{column};"));
-    1
+    true
 }
 
 fn area() -> SearchArea {
-    SearchArea {
-        exclude: null(),
-        xml_name: null(),
-        describe: area_describe as *const c_void,
-        open: area_open as *const c_void,
-    }
+    SearchArea { exclude: b"", xml_name: None, describe: Some(Rc::new(area_describe)), open: Some(Rc::new(area_open)) }
 }
 
 fn reference(name: &str, line: i32, column: i32, length: i32, text: &str) -> CodeReference {
@@ -478,7 +469,7 @@ fn search() {
         assert!(!page.is_null());
         assert_labels(page, "Searching for count in <name>…|");
         let refs = some_refs();
-        code_refs_show_search(w.app, c"count".as_ptr(), &refs, r.as_ptr(), c"any case".as_ptr(), c"stopped at 2".as_ptr(), &a);
+        code_refs_show_search(w.app, c"count".as_ptr(), &refs, r.as_ptr(), c"any case".as_ptr(), c"stopped at 2".as_ptr(), Some(a));
         drop(refs);
         assert_labels(
             page,
@@ -497,7 +488,7 @@ fn search() {
         assert!(aside == page);
         assert!(code_refs_search_page(w.app).is_null());
         let refs = some_refs();
-        code_refs_set_search(aside, c"counter".as_ptr(), &refs, r.as_ptr(), c"whole words".as_ptr(), null(), null());
+        code_refs_set_search(aside, c"counter".as_ptr(), &refs, r.as_ptr(), c"whole words".as_ptr(), null(), None);
         drop(refs);
         code_refs_attach_search(w.app, aside);
         assert!(code_refs_search_page(w.app) == page);

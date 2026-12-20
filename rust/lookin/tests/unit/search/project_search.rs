@@ -18,7 +18,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData, EditorTab, SearchArea};
 use lookin::search::project_search::*;
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
@@ -402,17 +402,14 @@ fn notes_and_workspaces() {
     if no_display() {
         return;
     }
-    let area = SearchArea { exclude: c"*.md".as_ptr(), xml_name: null(), describe: null(), open: null() };
+    let area = SearchArea { exclude: b"*.md", xml_name: None, describe: None, open: None };
     let w = world_new();
     let dir = cstr(&w.dir);
-    // SAFETY: the app; NULL or a C string; NULL or the area
-    unsafe {
-        project_search_show_notes(w.app, null(), &area);
-        project_search_show_notes(w.app, dir.as_ptr(), null());
-    }
+    // SAFETY: the app; NULL
+    unsafe { project_search_show_notes(w.app, null(), area.clone()) };
     assert!(dialog_of(&w).is_null());
     // SAFETY: as above
-    unsafe { project_search_show_notes(w.app, dir.as_ptr(), &area) };
+    unsafe { project_search_show_notes(w.app, dir.as_ptr(), area) };
     let d = dialog_of(&w);
     assert!(!d.is_null());
     let t = texts(d);

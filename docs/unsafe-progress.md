@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8671 | -11670 |
-| raw_ptr | 38798 | 12000 | -26798 |
-| extern_fn | 6957 | 1408 | -5549 |
+| unsafe | 20341 | 8658 | -11683 |
+| raw_ptr | 38798 | 11919 | -26879 |
+| extern_fn | 6957 | 1396 | -5561 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 56 | -208 |
+| transmute | 264 | 54 | -210 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -267,9 +267,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 69.5 %
+## Step 5: widgets and features (layers 2 to 5): 69.7 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 8454 now). 103 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 8395 now). 103 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -277,7 +277,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | canvas/ | 26 | 21 | 1874 | 73 |
 | chrome/ | 13 | 0 | 1817 | 575 |
 | clock/ | 1 | 1 | 199 | 0 |
-| code/ | 32 | 16 | 2978 | 427 |
+| code/ | 32 | 16 | 2978 | 403 |
 | core/ | 23 | 1 | 2028 | 1829 |
 | debug/ | 8 | 4 | 1160 | 94 |
 | diskuse/ | 7 | 0 | 761 | 237 |
@@ -289,11 +289,11 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | jupyter/ | 12 | 5 | 1122 | 96 |
 | latex/ | 2 | 0 | 148 | 64 |
 | media/ | 12 | 6 | 893 | 117 |
-| notes/ | 4 | 0 | 359 | 182 |
+| notes/ | 4 | 0 | 359 | 156 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 1 | 110 | 27 |
 | preview/ | 28 | 6 | 2357 | 841 |
-| search/ | 11 | 2 | 1089 | 205 |
+| search/ | 11 | 2 | 1089 | 196 |
 | sysmon/ | 3 | 0 | 310 | 53 |
 | tasks/ | 6 | 1 | 553 | 172 |
 | terminal/ | 6 | 0 | 741 | 471 |

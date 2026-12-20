@@ -3,12 +3,11 @@
 //! the path), a file that is no note left alone by describe() and open(), a
 //! file of a Canvas note opened, no manager.
 
-use crate::support::{borrowed, owned, Suite};
+use crate::support::Suite;
 use glib::ffi::{g_free, g_malloc0};
 use lookin::core::app_types::AppData;
 use lookin::notes::notes_search::notes_search_area;
 use lookin::notes::notes_store::{NoteItem, NotebookItem, NotesManager};
-use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -21,39 +20,17 @@ pub const SUITE: Suite = Suite {
 // NOTE_TYPE_* (notes/note_types.rs)
 use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN};
 
-type DescribeFunc =
-    unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> c_int;
-type OpenFunc = unsafe extern "C" fn(*mut AppData, *const c_char, c_int, c_int) -> c_int;
-
-/// SearchArea (core/app_types.rs): its fields
-#[repr(C)]
-struct Area {
-    exclude: *const c_char,
-    xml_name: *const c_char,
-    describe: Option<DescribeFunc>,
-    open: Option<OpenFunc>,
-}
-
-fn the_area() -> &'static Area {
-    // SAFETY: a static SearchArea, laid out as Area
-    unsafe { &*(notes_search_area() as *const Area) }
-}
-
 fn area() {
-    let a = the_area();
-    assert!(std::ptr::eq(a, the_area()));
-    // SAFETY: static strings
-    unsafe {
-        assert_eq!(borrowed(a.exclude), Some(".trash/, notes.xml"));
-        assert_eq!(borrowed(a.xml_name), Some("page.xml"));
-    }
+    let a = notes_search_area(null_mut());
+    assert_eq!(a.exclude, b".trash/, notes.xml");
+    assert_eq!(a.xml_name, Some(&b"page.xml"[..]));
     assert!(a.describe.is_some());
     assert!(a.open.is_some());
 }
 
 fn describe() {
-    let a = the_area();
-    let (desc, open) = (a.describe.unwrap(), a.open.unwrap());
+    let a0 = notes_search_area(null_mut());
+    assert!(a0.describe.is_some());
     let mut nb = NotebookItem::new(b"Work", Some(b"book"), b"/n/Work");
     nb.notes.push(NoteItem::new(b"Plan.md", b"Plan <1>", b"/n/Work/Plan.md", NOTE_TYPE_MARKDOWN));
     nb.notes.push(NoteItem::new(b"", b"Board", b"/n/Work/Board.canvas", NOTE_TYPE_CANVAS));
@@ -61,31 +38,26 @@ fn describe() {
     mgr.notebooks.push(nb);
     let m = Box::into_raw(mgr);
     // SAFETY: a manager and an AppData built as the C test did (g_new0),
-    // freed at the end; the strings are C literals
+    // freed at the end
     unsafe {
         let app = g_malloc0(std::mem::size_of::<AppData>()) as *mut AppData;
         (*app).notes_mgr = m.cast();
-        let (mut title, mut detail, mut icon): (*mut c_char, *mut c_char, *mut c_char) = (null_mut(), null_mut(), null_mut());
-        assert!(desc(app, c"/n/Work/Plan.md".as_ptr(), &mut title, &mut detail, &mut icon) != 0);
-        assert_eq!(owned(title).as_deref(), Some("Plan <1>"));
-        assert_eq!(owned(detail).as_deref(), Some("Work"));
-        assert_eq!(owned(icon).as_deref(), Some("Plan.md"));
-        assert!(desc(app, c"/n/Work/Board.canvas".as_ptr(), &mut title, &mut detail, &mut icon) != 0);
-        assert_eq!(borrowed(icon), Some("/n/Work/Board.canvas")); // no file name: the path
-        g_free(title.cast());
-        g_free(detail.cast());
-        g_free(icon.cast());
-        let unset = c"unset";
-        title = unset.as_ptr() as *mut c_char;
-        assert!(desc(app, c"/n/Work".as_ptr(), &mut title, &mut detail, &mut icon) == 0);
-        assert!(desc(app, c"/elsewhere.md".as_ptr(), &mut title, &mut detail, &mut icon) == 0);
-        assert!(open(app, c"/elsewhere.md".as_ptr(), 3, 0) == 0);
+        let a = notes_search_area(app);
+        let (desc, open) = (a.describe.unwrap(), a.open.unwrap());
+        let f = desc(c"/n/Work/Plan.md").expect("a note");
+        assert_eq!(f.title, b"Plan <1>");
+        assert_eq!(f.detail, b"Work");
+        assert_eq!(f.icon, b"Plan.md");
+        let f = desc(c"/n/Work/Board.canvas").expect("a note");
+        assert_eq!(f.icon, b"/n/Work/Board.canvas"); // no file name: the path
+        assert!(desc(c"/n/Work").is_none());
+        assert!(desc(c"/elsewhere.md").is_none());
+        assert!(!open(c"/elsewhere.md", 3, 0));
         // a Canvas note opens in its view (none here: no editor notebook)
-        assert!(open(app, c"/n/Work/Board.canvas/page.xml".as_ptr(), 3, 0) != 0);
-        assert_eq!(borrowed(title), Some("unset"));
+        assert!(open(c"/n/Work/Board.canvas/page.xml", 3, 0));
         (*app).notes_mgr = null_mut();
-        assert!(desc(app, c"/n/Work/Plan.md".as_ptr(), &mut title, &mut detail, &mut icon) == 0);
-        assert!(open(app, c"/n/Work/Plan.md".as_ptr(), 3, 0) == 0);
+        assert!(desc(c"/n/Work/Plan.md").is_none());
+        assert!(!open(c"/n/Work/Plan.md", 3, 0));
         g_free(app.cast());
         drop(Box::from_raw(m));
     }

@@ -10,7 +10,7 @@ use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, c
                              code_refs_show_search, code_refs_show_searching};
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::{code_index_project_root, code_index_some_files, CodeReference};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, SearchArea, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
@@ -23,7 +23,7 @@ use crate::widgets::dialog::{is_open, window_of, AppDialog};
 use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, CStr, CString};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
@@ -38,14 +38,6 @@ use crate::search::text_search::{TEXT_SEARCH_MAX_BYTES, TEXT_SEARCH_MAX_FILES, T
                                  TEXT_SEARCH_MAX_RESULTS};
 
 
-/// SearchArea of app_types.rs: a folder searched in its own way (the notes)
-#[repr(C)]
-pub struct SearchArea {
-    pub exclude: *const c_char,
-    pub xml_name: *const c_char,
-    pub describe: *const c_void,
-    pub open: *const c_void,
-}
 
 /// Which files are searched
 #[derive(Default, Clone)]
@@ -253,7 +245,7 @@ fn c_ptr(c: &Option<CString>) -> *const c_char {
 }
 
 /// The search's end: its results to the Search tab of its workspace
-unsafe fn search_done(app: *mut AppData, st: *mut WsSearch, cancel: &gio::Cancellable, j: &Job, area: *const SearchArea,
+unsafe fn search_done(app: *mut AppData, st: *mut WsSearch, cancel: &gio::Cancellable, j: &Job, area: Option<SearchArea>,
                       found: Found) {
     let st_ref = &mut *st;
     if st_ref.running.as_ref() == Some(cancel) {
@@ -275,7 +267,7 @@ unsafe fn search_done(app: *mut AppData, st: *mut WsSearch, cancel: &gio::Cancel
 /// A search of the files under root; the scope is kept for the next project
 /// search, not the fixed one of an area (the notes)
 unsafe fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
-                       area: *const SearchArea) {
+                       area: Option<SearchArea>) {
     let ws = current_ws(app);
     if ws.is_null() {
         return;
@@ -286,10 +278,10 @@ unsafe fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], o
     }
     (*st).query = Some(query.to_vec());
     (*st).opts = *opts;
-    if area.is_null() {
+    if area.is_none() {
         (*st).scope = scope.clone();
     }
-    let xml_name = if area.is_null() { None } else { cstr((*area).xml_name).map(<[u8]>::to_vec) };
+    let xml_name = area.as_ref().and_then(|a| a.xml_name).map(<[u8]>::to_vec);
     let j = Job { query: query.to_vec(), opts: *opts, scope: scope.clone(), root, xml_name };
     let cancel = gio::Cancellable::new();
     (*st).running = Some(cancel.clone());
@@ -345,7 +337,7 @@ struct Prompt {
     ignored: gtk4::CheckButton,
     search: gtk4::Widget,
     root: Option<Vec<u8>>,   // the folder searched
-    area: *const SearchArea, // the notes (fixed scope, no file filters), else NULL
+    area: Option<SearchArea>, // the notes (fixed scope, no file filters)
 }
 
 fn is_on(p: &Prompt, opt: usize) -> c_int {
@@ -416,11 +408,11 @@ unsafe fn on_response(p: &Prompt, response: c_int) {
     }
     let query = (response == RESPONSE_SEARCH).then(|| p.entry.text().as_bytes().to_vec());
     let opts = prompt_options(p);
-    let area = p.area;
-    let scope = if !area.is_null() {
+    let area = p.area.clone();
+    let scope = if let Some(area) = &area {
         // every file but the area's exclusions (the notes folder may sit in
         // a git repository of dotfiles: ignored files too)
-        Scope { include: Vec::new(), exclude: cstr((*area).exclude).unwrap_or_default().to_vec(), ignored: true }
+        Scope { include: Vec::new(), exclude: area.exclude.to_vec(), ignored: true }
     } else {
         Scope {
             include: p.include.text().as_bytes().to_vec(),
@@ -468,8 +460,8 @@ fn globs_tooltip() -> &'static CStr {
 
 /// The prompt for a search of the files under root: the project's, or the
 /// notes' (area)
-unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: *const SearchArea) {
-    let notes = !area.is_null();
+unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<SearchArea>) {
+    let notes = area.is_some();
     let last = &*ws_search(current_ws(app));
     let window = window_of((*app).window);
     let title = if notes { tr("Search in Notes") } else { tr("Search in Files") };
@@ -591,17 +583,17 @@ pub unsafe extern "C" fn project_search_show(app: *mut AppData) {
     if !can_prompt(app) || (*app).base_dir.is_null() {
         return;
     }
-    show_prompt(app, code_index_project_root(cstr((*app).base_dir).unwrap_or_default()), std::ptr::null());
+    show_prompt(app, code_index_project_root(cstr((*app).base_dir).unwrap_or_default()), None);
 }
 
 /// # Safety
 /// `app` is NULL or the application's data; `notes_root` NULL or a C
-/// string; `area` NULL or an area alive as long as the application.
-pub unsafe extern "C" fn project_search_show_notes(app: *mut AppData, notes_root: *const c_char, area: *const SearchArea) {
-    if !can_prompt(app) || notes_root.is_null() || area.is_null() {
+/// string.
+pub unsafe fn project_search_show_notes(app: *mut AppData, notes_root: *const c_char, area: SearchArea) {
+    if !can_prompt(app) || notes_root.is_null() {
         return;
     }
-    show_prompt(app, cstr(notes_root).map(<[u8]>::to_vec), area);
+    show_prompt(app, cstr(notes_root).map(<[u8]>::to_vec), Some(area));
 }
 
 /// # Safety

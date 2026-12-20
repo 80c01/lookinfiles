@@ -24,7 +24,7 @@ use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
-use crate::search::project_search::SearchArea;
+use crate::core::app_types::SearchArea;
 use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
 use crate::theme::palette::{palette_color, PAL_EDITOR_MATCH, PAL_FG_SUBTLE, PAL_WARNING};
 use crate::theme::theme::theme_add_css_str;
@@ -48,9 +48,6 @@ const FALSE: Gboolean = 0;
 
 use crate::widgets::panels::{NAV_PREFIX_NONE, NAV_STYLE_EMACS, NAV_STYLE_VIM};
 
-type DescribeFunc =
-    unsafe extern "C" fn(*mut AppData, *const c_char, *mut *mut c_char, *mut *mut c_char, *mut *mut c_char) -> Gboolean;
-type OpenFunc = unsafe extern "C" fn(*mut AppData, *const c_char, c_int, c_int) -> Gboolean;
 
 // ---------------------------------------------------------------------------
 // One row: a file header or an occurrence
@@ -105,7 +102,7 @@ struct RefsPage {
     list: gtk4::ListView,
     store: gio::ListStore,
     selection: gtk4::SingleSelection,
-    area: Cell<*const SearchArea>, // how its files show and open (NULL: as files)
+    area: RefCell<Option<SearchArea>>, // how its files show and open (None: as files)
     origin: RefCell<Option<CString>>, // References: where the lookup started
     origin_line: Cell<c_int>,
     origin_column: Cell<c_int>,
@@ -315,15 +312,14 @@ fn factory() -> gtk4::SignalListItemFactory {
 impl RefsPage {
     /// An occurrence: the area's way first, else in an editor tab
     fn open_at(&self, path: &CStr, line: c_int, column: c_int) {
-        let area = self.area.get();
-        // SAFETY: NULL or a static table whose open is NULL or an OpenFunc
-        unsafe {
-            if !area.is_null() && !(*area).open.is_null() {
-                let open = std::mem::transmute::<*const c_void, OpenFunc>((*area).open);
-                if open(self.app, path.as_ptr(), line, column) != FALSE {
-                    return;
-                }
+        let open = self.area.borrow().as_ref().and_then(|a| a.open.clone());
+        if let Some(open) = open {
+            if open(path, line, column) {
+                return;
             }
+        }
+        // SAFETY: the application's data; a C string
+        unsafe {
             // The jump starts where the lookup did: back (Ctrl-O...) returns there
             if !editor_open_at(self.app, path.as_ptr(), line, column).is_null() {
                 if let Some(origin) = self.origin.borrow().as_ref() {
@@ -489,7 +485,7 @@ unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<
                                 list: list.clone(),
                                 store,
                                 selection: selection.clone(),
-                                area: Cell::new(std::ptr::null()),
+                                area: RefCell::new(None),
                                 origin: RefCell::new(None),
                                 origin_line: Cell::new(0),
                                 origin_column: Cell::new(0) });
@@ -549,9 +545,9 @@ unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<
 
 /// Fill the page: a header row per file then the occurrences (grouped by
 /// file), their length (else length) bytes highlighted. Returns the files.
-fn fill_page(rp: &RefsPage, list: &[CodeReference], root: Option<&[u8]>, length: usize, area: *const SearchArea) -> c_uint {
+fn fill_page(rp: &RefsPage, list: &[CodeReference], root: Option<&[u8]>, length: usize, area: Option<SearchArea>) -> c_uint {
     rp.store.remove_all();
-    rp.area.set(area);
+    *rp.area.borrow_mut() = area.clone();
     let mut files = 0;
     let mut header_path: Option<&CStr> = None;
     for (i, r) in list.iter().enumerate() {
@@ -559,7 +555,7 @@ fn fill_page(rp: &RefsPage, list: &[CodeReference], root: Option<&[u8]>, length:
             // Count first: rows are drawn as soon as they are added
             let count = list[i..].iter().take_while(|x| x.path == r.path).count() as c_uint;
             let mut d = Row { header: true, path: r.path.clone(), count, ..Default::default() };
-            if !describe(rp, area, &r.path, &mut d) {
+            if !describe(area.as_ref(), &r.path, &mut d) {
                 let path = r.path.as_bytes();
                 let root = root.unwrap_or_default();
                 let n = root.len();
@@ -579,24 +575,13 @@ fn fill_page(rp: &RefsPage, list: &[CodeReference], root: Option<&[u8]>, length:
 
 /// The area's title, detail and icon of a file header; false when it has
 /// none for it
-fn describe(rp: &RefsPage, area: *const SearchArea, path: &CStr, d: &mut Row) -> bool {
-    let (mut title, mut detail, mut icon): (*mut c_char, *mut c_char, *mut c_char) = (null_mut(), null_mut(), null_mut());
-    // SAFETY: NULL or a static table whose describe is NULL or a
-    // DescribeFunc; its strings taken back
-    unsafe {
-        if area.is_null() || (*area).describe.is_null() {
-            return false;
-        }
-        let describe = std::mem::transmute::<*const c_void, DescribeFunc>((*area).describe);
-        let described = describe(rp.app, path.as_ptr(), &mut title, &mut detail, &mut icon) != FALSE;
-        let (title, detail, icon) = (g::take(title), g::take(detail), g::take(icon));
-        if described {
-            d.title = title;
-            d.shown = detail.unwrap_or_default();
-            d.icon_name = icon.map(|i| g::cstring(&i));
-        }
-        described
-    }
+fn describe(area: Option<&SearchArea>, path: &CStr, d: &mut Row) -> bool {
+    let Some(describe) = area.and_then(|a| a.describe.as_ref()) else { return false };
+    let Some(f) = describe(path) else { return false };
+    d.title = Some(f.title);
+    d.shown = f.detail;
+    d.icon_name = Some(g::cstring(&f.icon));
+    true
 }
 
 /// Show the page with its first occurrence selected and the focus in it
@@ -639,7 +624,7 @@ pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: C
         rp.origin_line.set(it.line());
         rp.origin_column.set(it.line_index());
     }
-    let files = fill_page(&rp, refs, root.map(CStr::to_bytes), name.len(), std::ptr::null());
+    let files = fill_page(&rp, refs, root.map(CStr::to_bytes), name.len(), None);
     let n = refs.len() as c_uint;
     let b = bold(name);
     let (mut sentence, hint);
@@ -692,7 +677,7 @@ pub unsafe extern "C" fn code_refs_show_searching(app: *mut AppData, query: *con
 
 /// Fill the Search page with the results, without showing it
 fn set_search(rp: &RefsPage, query: &[u8], refs: &[CodeReference], root: Option<&[u8]>, how: &[u8], note: Option<&[u8]>,
-              area: *const SearchArea) {
+              area: Option<SearchArea>) {
     let files = fill_page(rp, refs, root, query.len(), area);
     let n = refs.len() as c_uint;
     let b = bold(query);
@@ -720,10 +705,10 @@ fn set_search(rp: &RefsPage, query: &[u8], refs: &[CodeReference], root: Option<
 ///
 /// # Safety
 /// `app` is the application's data; the strings C strings (note may be
-/// NULL); `area` NULL or a static table.
+/// NULL).
 pub unsafe fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: &[CodeReference],
                                                root: *const c_char, how: *const c_char, note: *const c_char,
-                                               area: *const SearchArea) {
+                                               area: Option<SearchArea>) {
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
     set_search(&rp, g::cstr(query).unwrap_or_default(), refs, g::cstr(root), g::cstr(how).unwrap_or_default(), g::cstr(note),
                area);
@@ -736,7 +721,7 @@ pub unsafe fn code_refs_show_search(app: *mut AppData, query: *const c_char, ref
 /// As code_refs_show_search(), `page` NULL or a Search page.
 pub unsafe fn code_refs_set_search(page: *mut Widget, query: *const c_char, refs: &[CodeReference],
                                               root: *const c_char, how: *const c_char, note: *const c_char,
-                                              area: *const SearchArea) {
+                                              area: Option<SearchArea>) {
     if let Some(rp) = page_state(page) {
         set_search(&rp, g::cstr(query).unwrap_or_default(), refs, g::cstr(root), g::cstr(how).unwrap_or_default(),
                    g::cstr(note), area);
