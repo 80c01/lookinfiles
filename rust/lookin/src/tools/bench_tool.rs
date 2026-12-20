@@ -25,7 +25,6 @@ use crate::explorer::explorer_row::{
 use crate::office::slide_render::{slide_deck_preview, slide_render_png, Slide, SlideDeck, SlideShape};
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::PixbufLoaderExt;
 use std::ffi::{c_void, CStr, CString};
 use std::io::Write;
@@ -199,9 +198,9 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
 }
 
 /// A JPEG of w x h with a gradient and noise (seed varies it), as a photo,
-/// as a new GBytes
-fn photo_jpeg(w: i32, h: i32, seed: u32) -> *mut gffi::GBytes {
-    let Some(pix) = Pixbuf::new(Colorspace::Rgb, false, 8, w, h) else { return null_mut() };
+/// as bytes
+fn photo_jpeg(w: i32, h: i32, seed: u32) -> Option<gtk4::glib::Bytes> {
+    let pix = Pixbuf::new(Colorspace::Rgb, false, 8, w, h)?;
     let stride = pix.rowstride() as usize;
     // SAFETY: GRand of GLib, the same noise as the C tool
     let rnd = unsafe { gffi::g_rand_new_with_seed(seed) };
@@ -219,9 +218,8 @@ fn photo_jpeg(w: i32, h: i32, seed: u32) -> *mut gffi::GBytes {
     }
     // SAFETY: the GRand made above, freed once
     unsafe { gffi::g_rand_free(rnd) };
-    let Ok(buf) = pix.save_to_bufferv("jpeg", &[("quality", "85")]) else { return null_mut() };
-    // SAFETY: a copy of the bytes
-    unsafe { gffi::g_bytes_new(buf.as_ptr().cast(), buf.len()) }
+    let buf = pix.save_to_bufferv("jpeg", &[("quality", "85")]).ok()?;
+    Some(gtk4::glib::Bytes::from_owned(buf))
 }
 
 fn since_ms(start: Instant) -> f64 {
@@ -231,22 +229,20 @@ fn since_ms(start: Instant) -> f64 {
 fn bench_slides() -> i32 {
     const N: u32 = 20;
     let background = photo_jpeg(1920, 1080, 1);
-    // SAFETY: the deck, slides and shapes are made and filled here, then
-    // freed with the deck; each GBytes is referenced by what holds it
-    unsafe {
+    {
         let mut deck = SlideDeck::new(720.0, 405.0);
-        let mut bytes = gffi::g_bytes_get_size(background);
+        let mut bytes = background.as_ref().map_or(0, |b| b.len());
         for i in 0..N {
             let mut slide = Slide::new();
-            slide.background_picture = Some(from_glib_none(background));
+            slide.background_picture = background.clone();
             let mut shape = SlideShape::new();
             shape.x = 60.0;
             shape.y = 60.0;
             shape.w = 600.0;
             shape.h = f64::from(400 * 600) / 600.0 * 0.66;
             let picture = photo_jpeg(3000, 2000, i + 2);
-            bytes += gffi::g_bytes_get_size(picture);
-            shape.picture = Some(gtk4::glib::translate::from_glib_full(picture));
+            bytes += picture.as_ref().map_or(0, |p| p.len());
+            shape.picture = picture;
             slide.shapes.push(shape);
             deck.slides.push(slide);
         }
@@ -282,7 +278,7 @@ fn bench_slides() -> i32 {
         );
         drop(doc);
         drop(deck);
-        gffi::g_bytes_unref(background);
+        drop(background);
 
         let max_ms = budget("BENCH_SLIDES_MS", BUDGET_SLIDES_MS);
         if total > max_ms {
