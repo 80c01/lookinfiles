@@ -8,7 +8,8 @@
 use crate::canvas::canvas_view::canvas_view_open;
 use crate::editor::editor::editor_open_at;
 use crate::core::app_types::AppData;
-use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotesManager};
+use crate::notes::notes::notes_mgr_of;
+use crate::notes::notes_store::{notes_store_find_path, NoteItem};
 use crate::core::app_types::{AreaFile, SearchArea};
 use std::ffi::{c_int, CStr, CString};
 
@@ -18,7 +19,7 @@ use crate::notes::note_types::NOTE_TYPE_CANVAS;
 /// while they are used); `app` the application's data
 fn find(app: *mut AppData, path: &CStr) -> Option<(CString, NoteItem)> {
     // SAFETY: the application's data; its notes manager NULL or alive
-    let mgr = unsafe { (*app).notes_mgr.cast::<NotesManager>().as_ref() }?;
+    let mgr = unsafe { notes_mgr_of(app).as_ref() }?;
     let (i, j) = notes_store_find_path(mgr, path.to_bytes())?;
     let nb = &mgr.notebooks[i];
     Some((nb.name.clone(), (*nb.notes[j]).clone()))

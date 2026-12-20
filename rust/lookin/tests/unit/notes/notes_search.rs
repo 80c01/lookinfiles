@@ -4,6 +4,7 @@
 //! file of a Canvas note opened, no manager.
 
 use crate::support::Suite;
+use lookin::notes::notes::notes_mgr_replace;
 use lookin::notes::notes_search::notes_search_area;
 use lookin::notes::notes_store::{NoteItem, NotebookItem, NotesManager};
 use std::ptr::null_mut;
@@ -34,12 +35,9 @@ fn describe() {
     nb.notes.push(NoteItem::new(b"", b"Board", b"/n/Work/Board.canvas", NOTE_TYPE_CANVAS));
     let mut mgr = Box::new(NotesManager { root: c"/n".to_owned(), ..NotesManager::default() });
     mgr.notebooks.push(nb);
-    let m = Box::into_raw(mgr);
-    // SAFETY: a manager and an AppData built as the C test did (g_new0),
-    // freed at the end
-    unsafe {
+    {
         let app = crate::support::app::app_new();
-        (*app).notes_mgr = m.cast();
+        assert!(notes_mgr_replace(app, Some(mgr)).is_none());
         let a = notes_search_area(app);
         let (desc, open) = (a.describe.unwrap(), a.open.unwrap());
         let f = desc(c"/n/Work/Plan.md").expect("a note");
@@ -53,9 +51,9 @@ fn describe() {
         assert!(!open(c"/elsewhere.md", 3, 0));
         // a Canvas note opens in its view (none here: no editor notebook)
         assert!(open(c"/n/Work/Board.canvas/page.xml", 3, 0));
-        (*app).notes_mgr = null_mut();
+        let m = notes_mgr_replace(app, None).expect("the manager");
         assert!(desc(c"/n/Work/Plan.md").is_none());
         assert!(!open(c"/n/Work/Plan.md", 3, 0));
-        drop(Box::from_raw(m));
+        drop(m);
     }
 }

@@ -12,7 +12,7 @@ use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root
 use crate::explorer::tree_nav::{reveal_row, reveal_row_quietly, select_first_row, select_row, tree_nav_block_selection_handler,
                                 tree_nav_selected, tree_nav_unblock_selection_handler};
 use crate::core::app_events::app_emit;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_child,
                                     explorer_row_find_by_path, explorer_row_is, explorer_row_n_children,
                                     explorer_row_set_badge, explorer_row_set_glyph, explorer_row_set_icon_name,
@@ -31,6 +31,7 @@ use crate::gtk_glue::borrow_c;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
+use std::cell::RefCell;
 use std::ffi::{c_char, c_double, c_int, c_uint, CStr, CString};
 use std::ptr::null_mut;
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
@@ -97,13 +98,26 @@ pub(crate) unsafe fn cstr_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
     crate::glib::cstr(p)
 }
 
-/// app->notes_mgr, or NULL
-pub(crate) unsafe fn notes_mgr_of(app: *mut AppData) -> *mut NotesManager {
+/// The notes manager, owned by the application's Ext (notes_init() to
+/// notes_free())
+#[derive(Default)]
+struct ManagerSlot(RefCell<Option<Box<NotesManager>>>);
+
+/// The notes manager of app, or NULL (app NULL, or no manager); alive until
+/// notes_free() or notes_mgr_replace()
+pub fn notes_mgr_of(app: *mut AppData) -> *mut NotesManager {
     if app.is_null() {
-        null_mut()
-    } else {
-        (*app).notes_mgr.cast()
+        return null_mut();
     }
+    let Some(slot) = app_static(app).ext.get::<ManagerSlot>() else { return null_mut() };
+    let mut mgr = slot.0.borrow_mut();
+    mgr.as_deref_mut().map_or(null_mut(), |m| m as *mut NotesManager)
+}
+
+/// Make mgr (None: none) the notes manager of app; gives back the one it
+/// had
+pub fn notes_mgr_replace(app: *mut AppData, mgr: Option<Box<NotesManager>>) -> Option<Box<NotesManager>> {
+    app_static(app).ext.get_or_init::<ManagerSlot>().0.replace(mgr)
 }
 
 /// Helper to get root notes directory (caller frees)
@@ -166,7 +180,8 @@ pub unsafe extern "C" fn notes_init(app: *mut AppData) {
         return;
     }
     notes_migrate_legacy_buffers();
-    (*app).notes_mgr = Box::into_raw(notes_store_load(&notes_root_dir())).cast();
+    // (a manager made before is dropped, the C leaked it)
+    drop(notes_mgr_replace(app, Some(notes_store_load(&notes_root_dir()))));
     notes_save(app);
 }
 
@@ -174,10 +189,8 @@ pub unsafe extern "C" fn notes_free(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let mgr = notes_mgr_of(app);
-    (*app).notes_mgr = null_mut();
-    if !mgr.is_null() {
-        drop(Box::from_raw(mgr));
+    if let Some(slot) = app_static(app).ext.take::<ManagerSlot>() {
+        drop(slot.0.take());
     }
 }
 

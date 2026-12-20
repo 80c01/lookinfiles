@@ -118,7 +118,7 @@ fn world_free(w: World) {
     // SAFETY: the world's AppData and window, freed here
     unsafe {
         notes_free(w.app);
-        assert!((*w.app).notes_mgr.is_null());
+        assert!(notes_mgr_of(w.app).is_null());
         g::gtk_window_destroy(w.win.cast());
     }
     spin(20);
@@ -435,8 +435,7 @@ fn order() {
 }
 
 fn mgr(w: &World) -> *mut NotesManager {
-    // SAFETY: the world's AppData
-    unsafe { (*w.app).notes_mgr.cast() }
+    notes_mgr_of(w.app)
 }
 
 fn trash_len(m: *mut NotesManager) -> c_uint {
