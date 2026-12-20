@@ -176,7 +176,9 @@ pub fn page_tab(app: *mut AppData, page: &gtk::Widget) -> *mut EditorTab {
 fn is_terminal(w: &gtk::Widget) -> bool {
     #[cfg(have_vte)]
     {
-        w.is::<vte4::Terminal>()
+        // By name: VTE's widget, or the built-in terminal (which takes the same
+        // type name) where vte4 is not built
+        w.type_().name() == "VteTerminal"
     }
     #[cfg(not(have_vte))]
     {

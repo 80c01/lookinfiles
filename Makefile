@@ -184,7 +184,8 @@ CARGO ?= cargo
 CARGO_TARGET_DIR = $(abspath $(BUILD_DIR))/cargo
 # The features of the build options (LOOKIN_HAVE, lower case): the crates of
 # the optional libraries (rust/lookin/Cargo.toml)
-CARGO_FEATURES = $(addprefix lookin/,$(shell echo '$(LOOKIN_HAVE)' | tr A-Z a-z))
+# (the built-in terminal stands in for VTE: no vte4 crate then)
+CARGO_FEATURES = $(addprefix lookin/,$(shell echo '$(if $(filter BUILTIN_TERM,$(LOOKIN_HAVE)),$(filter-out VTE,$(LOOKIN_HAVE)),$(LOOKIN_HAVE))' | tr A-Z a-z))
 CARGO_FLAGS = --locked --release --manifest-path rust/Cargo.toml --target-dir $(CARGO_TARGET_DIR) --features '$(CARGO_FEATURES)'
 RUST_LIB = $(CARGO_TARGET_DIR)/release/liblookin.a
 # The environment of every cargo call, the same each time (a value that

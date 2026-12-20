@@ -72,9 +72,12 @@ fn build_options() {
         let cfg = format!("have_{}", name.to_ascii_lowercase());
         println!("cargo:rustc-check-cfg=cfg({cfg})");
         let on = have.split_whitespace().any(|w| w == *name);
-        // The feature of the option (Cargo.toml) brings its crates
+        // The feature of the option (Cargo.toml) brings its crates; the
+        // built-in terminal stands in for VTE: no vte4 crate with it (the
+        // feature may still be on, as when every option is checked)
         let feature = std::env::var_os(format!("CARGO_FEATURE_{name}")).is_some();
-        if on != feature {
+        let builtin_vte = *name == "VTE" && have.split_whitespace().any(|w| w == "BUILTIN_TERM");
+        if on != feature && !(builtin_vte && !feature) {
             panic!("LOOKIN_HAVE and the features disagree on {name}: build with the Makefile, or pass --features lookin/{} with LOOKIN_HAVE", name.to_ascii_lowercase());
         }
         if on {
