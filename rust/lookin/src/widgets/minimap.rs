@@ -15,7 +15,7 @@ use crate::widgets::diff_gutter::add_companion;
 use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_geometry_value_for_slider};
 use gtk4::glib::{self, translate::*, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
-use std::cell::{Cell, RefCell, UnsafeCell};
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_uint, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -98,9 +98,8 @@ pub type ShownIfFn = Rc<dyn Fn() -> bool>;
 struct ViewMinimap {
     minimap: glib::WeakRef<gtk4::DrawingArea>,
     view: glib::WeakRef<gtk4::TextView>,
-    /// The render; minimap_render keeps pointers to it in its sources, so
-    /// it stays at this address (in the Rc) until cache_clear() on drop
-    cache: UnsafeCell<MinimapCache>,
+    /// The render (cleared on drop)
+    cache: MinimapCache,
     dragging: Cell<bool>,
     grab: Cell<f64>,
     vis_source: RefCell<Option<SourceId>>,
@@ -114,13 +113,9 @@ struct ViewMinimap {
 }
 
 impl ViewMinimap {
-    /// The render, for one call into minimap_render
-    #[allow(clippy::mut_from_ref)]
-    fn cache(&self) -> &mut MinimapCache {
-        // SAFETY: main thread only; each use is one call that does not
-        // come back here, and the render's own sources (fill, resize)
-        // run from the main loop, never during such a call
-        unsafe { &mut *self.cache.get() }
+    /// The render
+    fn cache(&self) -> &MinimapCache {
+        &self.cache
     }
 }
 
@@ -129,7 +124,7 @@ impl Drop for ViewMinimap {
         if let Some(id) = self.vis_source.take() {
             id.remove();
         }
-        cache_clear(self.cache.get_mut());
+        cache_clear(&self.cache);
         for (object, id) in self.handlers.take() {
             if let Some(object) = object.upgrade() {
                 object.disconnect(id);
@@ -322,8 +317,7 @@ fn on_stale(vm: &Rc<ViewMinimap>) {
 /// Size of the view or of the minimap changed
 fn on_geometry(vm: &Rc<ViewMinimap>) {
     let Some(minimap) = vm.minimap.upgrade() else { return };
-    // SAFETY: the render stays in the Rc until cache_clear() on drop
-    unsafe { cache_mark_resized(minimap.upcast_ref::<gtk4::Widget>().as_ptr(), vm.cache()) };
+    cache_mark_resized(minimap.upcast_ref(), vm.cache());
     if minimap.is_visible() {
         minimap.queue_draw();
     }
@@ -346,7 +340,7 @@ pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea 
     let vm = Rc::new(ViewMinimap {
         minimap: minimap.downgrade(),
         view: text_view.downgrade(),
-        cache: UnsafeCell::new(MinimapCache::default()),
+        cache: MinimapCache::default(),
         dragging: Cell::new(false),
         grab: Cell::new(0.0),
         vis_source: RefCell::new(None),
@@ -366,13 +360,7 @@ pub fn new_for_view(text_view: &gtk4::TextView, who: &str) -> gtk4::DrawingArea 
     minimap.set_draw_func(move |area, cr, width, height| {
         with_vm(&weak, |vm| {
             let Some(view) = vm.view.upgrade() else { return };
-            let buffer = view.buffer();
-            // SAFETY: live widgets and context; the render stays in the Rc
-            // until cache_clear() on drop
-            unsafe {
-                draw_content(area.upcast_ref::<gtk4::Widget>().as_ptr(), cr.to_raw_none(), width, height,
-                             buffer.as_ptr(), view.as_ptr(), vm.cache())
-            }
+            draw_content(area.upcast_ref(), cr, width, height, Some(&view), vm.cache());
         })
     });
 
