@@ -11,12 +11,12 @@ use crate::code::code_help::code_help_detach;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_org_file;
-use crate::editor::editor_defs::{tab_ref, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::editor::editor_modes_private::{connect, obj_ref, tab_keep_handler, tab_release_handlers};
+use crate::editor::editor_defs::{tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::gtk_glue::{clear_rust_data, get_data_ptr, rust_data, set_data_ptr, set_rust_data};
+use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, tab_release_handlers};
 use crate::editor::editor_tagbar::{editor_tagbar_release, editor_tagbar_wrap};
 use crate::gettext::tr_static;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{FALSE, TRUE};
 #[cfg(have_gsv)]
 use crate::theme::text_style::apply_vscode_scheme;
 use crate::theme::text_style::set_view_monospace;
@@ -28,11 +28,13 @@ use crate::widgets::minimap::minimap_new_for_view;
 use crate::widgets::panels::update_active_panel_highlight;
 use gtk4::ffi as gtk;
 use gtk4::prelude::*;
+use gtk4::glib::translate::IntoGlib;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
 const PADDING_X: c_int = 10;
@@ -44,7 +46,7 @@ const ACTIVE_VIEW_KEY: &CStr = c"editor-active-view";
 const DRAG_GESTURES_DATA: &str = "editor-drag-gestures";
 const POINTER_DOWN_KEY: &CStr = c"editor-pointer-down";
 const REVALIDATE_KEY: &CStr = c"editor-revalidate";
-const SCROLL_WATCH_KEY: &CStr = c"editor-scroll-watch";
+const SCROLL_WATCH_DATA: &str = "editor-scroll-watch";
 const SCROLL_WATCH_FRAMES: c_uint = 60;
 const BUTTONS_MASK: c_uint = gdk::GDK_BUTTON1_MASK | gdk::GDK_BUTTON2_MASK | gdk::GDK_BUTTON3_MASK;
 
@@ -128,8 +130,7 @@ fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
     tab_ref(active).is_some_and(|a| a.view != view.as_ptr())
 }
 
-unsafe extern "C" fn on_editor_focus_enter(_ctrl: *mut gtk::GtkEventControllerFocus, data: *mut c_void) {
-    let tab = data as *mut EditorTab;
+unsafe fn on_editor_focus_enter(tab: *mut EditorTab) {
     if !tab.is_null() && !(*tab).app.is_null() {
         let app = (*tab).app;
         editor_view_activate(tab);
@@ -171,16 +172,17 @@ fn end_stuck_drag(view: &gtk4::Widget, state: c_uint) {
     }
 }
 
-unsafe extern "C" fn on_editor_view_key_press(controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
-                                              keycode: c_uint, state: c_uint, data: *mut c_void) -> Gboolean {
-    let tab = data as *mut EditorTab;
-    if let Some(view) = obj_ref::<gtk4::Widget>(gtk::gtk_event_controller_get_widget(controller.cast()).cast()) {
-        end_stuck_drag(&view, state);
+fn on_editor_view_key_press(view: Option<&gtk4::Widget>, tab: *mut EditorTab, keyval: c_uint, keycode: c_uint,
+                            state: c_uint) -> gtk4::glib::Propagation {
+    if let Some(view) = view {
+        end_stuck_drag(view, state);
     }
-    if !tab.is_null() && !(*tab).app.is_null() && editor_modes_handle_key((*tab).app, tab, keyval, keycode, state) != 0 {
-        return TRUE;
+    let app = tab_ref(tab).map_or(null_mut(), |t| t.app);
+    // SAFETY: the tab outlives its view's controllers
+    if !app.is_null() && unsafe { editor_modes_handle_key(app, tab, keyval, keycode, state) } != 0 {
+        return gtk4::glib::Propagation::Stop;
     }
-    FALSE
+    gtk4::glib::Propagation::Proceed
 }
 
 /// GTK scrolls only until the cursor is visible: back at the start of a
@@ -203,21 +205,22 @@ fn clamp_adjustment(adj: &gtk4::Adjustment, value: c_double) {
 /// the text under a held button turns the click into a drag selection,
 /// which then moves the cursor and scrolls again. A click places the
 /// cursor in view anyway.
-unsafe extern "C" fn on_editor_pointer_event(ctrl: *mut gtk::GtkEventControllerLegacy, event: *mut gdk::GdkEvent,
-                                             data: *mut c_void) -> Gboolean {
-    let view = gtk::gtk_event_controller_get_widget(ctrl.cast());
-    match gdk::gdk_event_get_event_type(event) {
-        gdk::GDK_BUTTON_PRESS | gdk::GDK_TOUCH_BEGIN => {
+fn on_editor_pointer_event(view: &gtk4::Widget, event: &gtk4::gdk::Event, tab: *mut EditorTab)
+                           -> gtk4::glib::Propagation {
+    use gtk4::gdk::EventType as E;
+    match event.event_type() {
+        E::ButtonPress | E::TouchBegin => {
             // Before the view places the cursor (and takes the focus)
-            editor_view_activate(data as *mut EditorTab);
-            set_data(view.cast(), POINTER_DOWN_KEY, 1 as *mut c_void);
+            // SAFETY: the tab outlives its view's controllers
+            unsafe { editor_view_activate(tab) };
+            set_data_ptr(view, POINTER_DOWN_KEY, 1 as *mut c_void);
         }
-        gdk::GDK_BUTTON_RELEASE | gdk::GDK_TOUCH_END | gdk::GDK_TOUCH_CANCEL => {
-            set_data(view.cast(), POINTER_DOWN_KEY, null_mut());
+        E::ButtonRelease | E::TouchEnd | E::TouchCancel => {
+            set_data_ptr(view, POINTER_DOWN_KEY, null_mut());
         }
         _ => {}
     }
-    FALSE // observe only
+    gtk4::glib::Propagation::Proceed // observe only
 }
 
 fn keep_cursor_clear(view: &gtk4::TextView) {
@@ -318,77 +321,68 @@ fn on_editor_cursor_moved(buffer: &gtk4::TextBuffer, mark: &gtk4::TextMark, view
 /// position: GtkTextView then keeps an internal offset that differs from
 /// its vertical adjustment. During the first moments the view is shown,
 /// check it and put it back on its cursor.
-#[repr(C)]
-struct ScrollWatch {
-    frames: c_uint,
-    follow_cursor: Gboolean, // also bring an off-screen cursor back
+#[derive(Default)]
+pub struct ScrollWatch {
+    pub frames: Cell<c_uint>,
+    pub follow_cursor: Cell<bool>, // also bring an off-screen cursor back
 }
 
-unsafe fn resync_nudge(adj: *mut gtk::GtkAdjustment) {
-    let lo = gtk::gtk_adjustment_get_lower(adj);
-    let up = gtk::gtk_adjustment_get_upper(adj);
-    let page = gtk::gtk_adjustment_get_page_size(adj);
-    let step = gtk::gtk_adjustment_get_step_increment(adj);
-    let pinc = gtk::gtk_adjustment_get_page_increment(adj);
+fn resync_nudge(adj: &gtk4::Adjustment) {
+    let (lo, up, page) = (adj.lower(), adj.upper(), adj.page_size());
+    let (step, pinc) = (adj.step_increment(), adj.page_increment());
     // Two real value changes: the view takes the adjustment's value again
-    gtk::gtk_adjustment_configure(adj, lo + 1.0, lo, up.max(page + 2.0), step, pinc, page);
-    gtk::gtk_adjustment_configure(adj, lo, lo, up, step, pinc, page);
+    adj.configure(lo + 1.0, lo, up.max(page + 2.0), step, pinc, page);
+    adj.configure(lo, lo, up, step, pinc, page);
 }
 
-unsafe extern "C" fn scroll_watch_tick(widget: *mut gtk::GtkWidget, _clock: *mut gdk::GdkFrameClock, data: *mut c_void)
-                                       -> Gboolean {
-    let w = data as *mut ScrollWatch;
-    if gtk::gtk_widget_get_mapped(widget) == 0 || gtk::gtk_widget_get_height(widget) <= 1 {
-        return glib::G_SOURCE_CONTINUE; // a background tab: wait until it is shown
+fn scroll_watch_tick(view: &gtk4::TextView, w: &ScrollWatch) -> gtk4::glib::ControlFlow {
+    use gtk4::glib::ControlFlow;
+    if !view.is_mapped() || view.height() <= 1 {
+        return ControlFlow::Continue; // a background tab: wait until it is shown
     }
-    let view = widget as *mut gtk::GtkTextView;
-    let vadj = gtk::gtk_scrollable_get_vadjustment(view.cast());
-    (*w).frames += 1;
-    if (*w).frames > SCROLL_WATCH_FRAMES || vadj.is_null() {
-        set_data(widget.cast(), SCROLL_WATCH_KEY, null_mut());
-        return glib::G_SOURCE_REMOVE;
-    }
-    let buffer = gtk::gtk_text_view_get_buffer(view);
-    let insert = gtk::gtk_text_buffer_get_insert(buffer);
-    let mut visible: gdk::GdkRectangle = std::mem::zeroed();
-    gtk::gtk_text_view_get_visible_rect(view, &mut visible);
-    let offset = (visible.y + gtk::gtk_text_view_get_top_margin(view)) as c_double;
-    if (offset - gtk::gtk_adjustment_get_value(vadj)).abs() > 2.0 {
-        resync_nudge(vadj);
+    w.frames.set(w.frames.get() + 1);
+    let Some(vadj) = view.vadjustment().filter(|_| w.frames.get() <= SCROLL_WATCH_FRAMES) else {
+        clear_rust_data::<_, ScrollWatch>(view, SCROLL_WATCH_DATA);
+        return ControlFlow::Break;
+    };
+    let buffer = view.buffer();
+    let insert = buffer.get_insert();
+    let visible = view.visible_rect();
+    let offset = (visible.y() + view.top_margin()) as c_double;
+    if (offset - vadj.value()).abs() > 2.0 {
+        resync_nudge(&vadj);
         // The offset was wrong: whatever was shown, show the cursor
-        gtk::gtk_text_view_scroll_to_mark(view, insert, 0.0, TRUE, 0.0, if (*w).follow_cursor != 0 { 0.3 } else { 0.5 });
-        return glib::G_SOURCE_CONTINUE;
+        view.scroll_to_mark(&insert, 0.0, true, 0.0, if w.follow_cursor.get() { 0.3 } else { 0.5 });
+        return ControlFlow::Continue;
     }
-    if (*w).follow_cursor != 0 {
-        let mut ins = iter();
-        gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut ins, insert);
-        let (mut y, mut h) = (0, 0);
-        gtk::gtk_text_view_get_line_yrange(view, &ins, &mut y, &mut h);
-        if y < visible.y || y + h > visible.y + visible.height {
-            gtk::gtk_text_view_scroll_to_mark(view, insert, 0.0, TRUE, 0.0, 0.3);
+    if w.follow_cursor.get() {
+        let (y, h) = view.line_yrange(&buffer.iter_at_mark(&insert));
+        if y < visible.y() || y + h > visible.y() + visible.height() {
+            view.scroll_to_mark(&insert, 0.0, true, 0.0, 0.3);
         }
     }
-    glib::G_SOURCE_CONTINUE // the layout may still move for a few frames
+    ControlFlow::Continue // the layout may still move for a few frames
+}
+
+/// The scroll watch of tab's view (None: not watched)
+pub fn editor_view_scroll_watch(tab: *mut EditorTab) -> Option<Rc<ScrollWatch>> {
+    rust_data::<_, ScrollWatch>(&tab_view(tab)?, SCROLL_WATCH_DATA)
 }
 
 /// Keep tab's view on its scroll position (and its cursor, with
 /// follow_cursor) for the first frames it is shown
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn editor_view_watch_scroll(tab: *mut EditorTab, follow_cursor: Gboolean) {
-    if tab.is_null() || (*tab).view.is_null() {
-        return;
-    }
-    let mut w = data((*tab).view.cast(), SCROLL_WATCH_KEY) as *mut ScrollWatch;
-    if w.is_null() {
-        w = glib::g_malloc0(std::mem::size_of::<ScrollWatch>()) as *mut ScrollWatch;
-        // The tick owns w: the key only finds it again
-        set_data((*tab).view.cast(), SCROLL_WATCH_KEY, w.cast());
-        gtk::gtk_widget_add_tick_callback((*tab).view, Some(scroll_watch_tick), w.cast(), Some(glib::g_free));
-    }
-    (*w).frames = 0;
-    (*w).follow_cursor = ((*w).follow_cursor != 0 || follow_cursor != 0) as Gboolean;
+pub fn editor_view_watch_scroll(tab: *mut EditorTab, follow_cursor: bool) {
+    let Some(view) = tab_view(tab) else { return };
+    let w = rust_data::<_, ScrollWatch>(&view, SCROLL_WATCH_DATA).unwrap_or_else(|| {
+        let w = Rc::new(ScrollWatch::default());
+        // The tick holds w: the data only finds it again
+        set_rust_data(&view, SCROLL_WATCH_DATA, w.clone());
+        let held = w.clone();
+        view.add_tick_callback(move |v, _| scroll_watch_tick(v, &held));
+        w
+    });
+    w.frames.set(0);
+    w.follow_cursor.set(w.follow_cursor.get() || follow_cursor);
 }
 
 /// Build tab's view on buffer, its scrolled window, gutter, minimap,
@@ -444,22 +438,29 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
         (*tab).view_passive = TRUE; // a split view: until it is focused
     }
 
-    let focus_ctrl = gtk::gtk_event_controller_focus_new();
-    connect(focus_ctrl.cast(), c"enter", on_editor_focus_enter as *const (), tab.cast(), 0);
-    gtk::gtk_widget_add_controller(view, focus_ctrl);
-
     if let Some(v) = obj_ref::<gtk4::Widget>(view.cast()) {
-        remember_drag_gestures(&v);
-    }
-    let key_ctrl = gtk::gtk_event_controller_key_new();
-    gtk::gtk_event_controller_set_propagation_phase(key_ctrl, gtk::GTK_PHASE_CAPTURE);
-    connect(key_ctrl.cast(), c"key-pressed", on_editor_view_key_press as *const (), tab.cast(), 0);
-    gtk::gtk_widget_add_controller(view, key_ctrl);
+        // (the controllers hold the tab: it outlives its view's controllers)
+        let focus_ctrl = gtk4::EventControllerFocus::new();
+        // SAFETY: the tab outlives its view's controllers
+        focus_ctrl.connect_enter(move |_| unsafe { on_editor_focus_enter(tab) });
+        v.add_controller(focus_ctrl);
 
-    let pointer_ctrl = gtk::gtk_event_controller_legacy_new();
-    gtk::gtk_event_controller_set_propagation_phase(pointer_ctrl, gtk::GTK_PHASE_CAPTURE);
-    connect(pointer_ctrl.cast(), c"event", on_editor_pointer_event as *const (), tab.cast(), 0);
-    gtk::gtk_widget_add_controller(view, pointer_ctrl);
+        remember_drag_gestures(&v);
+        let key_ctrl = gtk4::EventControllerKey::new();
+        key_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        key_ctrl.connect_key_pressed(move |c, keyval, keycode, state| {
+            on_editor_view_key_press(c.widget().as_ref(), tab, keyval.into_glib(), keycode, state.bits())
+        });
+        v.add_controller(key_ctrl);
+
+        let pointer_ctrl = gtk4::EventControllerLegacy::new();
+        pointer_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        pointer_ctrl.connect_event(move |c, event| match c.widget() {
+            Some(w) => on_editor_pointer_event(&w, event, tab),
+            None => gtk4::glib::Propagation::Proceed,
+        });
+        v.add_controller(pointer_ctrl);
+    }
 
     diff_gutter_attach(view, TRUE);
     diff_gutter_set_file(view, (*tab).path);
@@ -536,7 +537,7 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
         });
         tab_keep_handler(tab, &b, id);
     }
-    editor_view_watch_scroll(tab, FALSE);
+    editor_view_watch_scroll(tab, false);
 }
 
 unsafe fn disconnect_by_data(instance: *mut c_void, data: *mut c_void) {

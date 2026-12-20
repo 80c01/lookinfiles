@@ -24,6 +24,7 @@ use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
+use lookin::editor::editor_view::editor_view_scroll_watch;
 use lookin::canvas::canvas_page::{canvas_page_new, canvas_page_of, canvas_page_set_on};
 use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
@@ -246,30 +247,16 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
     1
 }
 
-/// ScrollWatch of editor_view.rs (the data "editor-scroll-watch" of a view
-/// editor_view_watch_scroll() watches)
-#[repr(C)]
-struct ScrollWatch {
-    frames: u32,
-    follow_cursor: c_int,
-}
-
-/// The tabs whose view is watched, with follow_cursor, in the order made
+/// The tabs whose view is watched (editor_view_watch_scroll()), with
+/// follow_cursor, in the order made
 fn watched() -> String {
     let mut s = String::new();
     TABS.with(|v| {
         for &t in v.borrow().iter() {
-            // SAFETY: a tab of the case, its view
-            unsafe {
-                let w: *mut ScrollWatch = if (*t).view.is_null() {
-                    null_mut()
-                } else {
-                    glib::gobject_ffi::g_object_get_data((*t).view.cast(), c"editor-scroll-watch".as_ptr()).cast()
-                };
-                if !w.is_null() {
-                    s.push_str(&format!("{}{}:{}", if s.is_empty() { "" } else { " " },
-                                        borrowed((*t).name).unwrap_or(""), (*w).follow_cursor));
-                }
+            if let Some(w) = editor_view_scroll_watch(t) {
+                // SAFETY: a tab of the case, its name NULL or a C string
+                let name = unsafe { borrowed((*t).name) }.unwrap_or("");
+                s.push_str(&format!("{}{}:{}", if s.is_empty() { "" } else { " " }, name, w.follow_cursor.get() as i32));
             }
         }
     });

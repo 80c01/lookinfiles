@@ -14,7 +14,7 @@ use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab_to, terminal_workspace_preview_tab_count};
 use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
-use crate::glib::{cstr, cstring, Gboolean, FALSE, TRUE};
+use crate::glib::{cstr, cstring, Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, set_data_full};
 use crate::workspace::tab_tree::{
     tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new, tab_tree_to_string, TabTreeNode,
@@ -363,7 +363,7 @@ unsafe fn place_view(app: *mut AppData, path: &[u8], nb: &Notebook) -> *mut Edit
             editor_move_tab_to(app, tab, nbp, -1, FALSE); // the notebooks still empty stay
         }
         if !tab.is_null() {
-            editor_view_watch_scroll(tab, TRUE); // the layout settles under it
+            editor_view_watch_scroll(tab, true); // the layout settles under it
         }
         return tab;
     }

@@ -28,12 +28,13 @@ use lookin::editor::editor_modes::editor_modes_free_tab;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_view::{
     editor_view_activate, editor_view_active, editor_view_build, editor_view_queue_revalidate, editor_view_release,
-    editor_view_twin, editor_view_watch_scroll,
+    editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, ScrollWatch,
 };
 use lookin::widgets::color_column::color_column_get;
 use lookin::widgets::diff_gutter::diff_gutter_get_line_numbers;
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -237,7 +238,7 @@ fn build() {
         assert!(!controller((*t).view, g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE).is_null());
         assert!(!controller((*t).view, g::gtk_event_controller_legacy_get_type(), g::GTK_PHASE_CAPTURE).is_null());
         // A new view watched from the start (not following the cursor)
-        assert!(!glib::gobject_ffi::g_object_get_data((*t).view.cast(), c"editor-scroll-watch".as_ptr()).is_null());
+        assert!(editor_view_scroll_watch(t).is_some());
 
         // Each mode's status line; preferences of new tabs
         (*app).settings.wrap = 1;
@@ -694,25 +695,17 @@ fn revalidate() {
     }
 }
 
-/// ScrollWatch of editor_view.rs (the data "editor-scroll-watch")
-#[repr(C)]
-struct ScrollWatch {
-    frames: c_uint,
-    follow_cursor: c_int,
-}
-
-fn watch_of(t: *mut EditorTab) -> *mut ScrollWatch {
-    // SAFETY: a tab with its view
-    unsafe { glib::gobject_ffi::g_object_get_data((*t).view.cast(), c"editor-scroll-watch".as_ptr()).cast() }
+fn watch_of(t: *mut EditorTab) -> Option<Rc<ScrollWatch>> {
+    editor_view_scroll_watch(t)
 }
 
 fn wait_watch_ended(t: *mut EditorTab) {
     let end = Instant::now() + Duration::from_secs(8);
-    while !watch_of(t).is_null() && Instant::now() < end {
+    while watch_of(t).is_some() && Instant::now() < end {
         // SAFETY: the default main context
         unsafe { glib::ffi::g_main_context_iteration(null_mut(), 0) };
     }
-    assert!(watch_of(t).is_null());
+    assert!(watch_of(t).is_none());
 }
 
 fn visible_rect(t: *mut EditorTab) -> gdk::GdkRectangle {
@@ -757,8 +750,7 @@ unsafe extern "C" fn count_tick(_w: *mut GtkWidget, _clock: *mut gdk::GdkFrameCl
 }
 
 fn watch(t: *mut EditorTab, follow: bool) {
-    // SAFETY: NULL or a tab
-    unsafe { editor_view_watch_scroll(t, follow as c_int) };
+    editor_view_watch_scroll(t, follow);
 }
 
 fn watch_scroll() {
@@ -772,19 +764,19 @@ fn watch_scroll() {
     }
     let b = buffer_new(&text);
     let t = tab_new(app, "w", EDITOR_MODE_NOTEPAD, b);
-    let w = watch_of(t);
-    assert!(!w.is_null());
-    // SAFETY: the tab made, its widgets; the watch while it is the view's
+    let w = watch_of(t).expect("watched");
+    // SAFETY: the tab made, its widgets
     unsafe {
-        assert_eq!((*w).follow_cursor, 0);
+        assert!(!w.follow_cursor.get());
         // Following the cursor, kept when asked again without
-        (*w).frames = 7;
+        w.frames.set(7);
         watch(t, true);
-        assert!(watch_of(t) == w);
-        assert_eq!((*w).frames, 0);
-        assert_ne!((*w).follow_cursor, 0);
+        assert!(watch_of(t).is_some_and(|x| Rc::ptr_eq(&x, &w)));
+        assert_eq!(w.frames.get(), 0);
+        assert!(w.follow_cursor.get());
         watch(t, false);
-        assert_ne!((*w).follow_cursor, 0);
+        assert!(w.follow_cursor.get());
+        drop(w);
         watch(null_mut(), true);
         // No view: nothing
         let view = (*t).view;
@@ -805,9 +797,7 @@ fn watch_scroll() {
         place(t, 0, 0);
         desync(t, 1500.0);
         watch(t, false);
-        let w = watch_of(t);
-        assert!(!w.is_null());
-        assert_eq!((*w).follow_cursor, 0);
+        assert!(watch_of(t).is_some_and(|w| !w.follow_cursor.get()));
         wait_ms(300);
         assert!(visible_rect(t).y <= 0); // (its top margin above)
         wait_watch_ended(t);
