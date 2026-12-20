@@ -17,7 +17,7 @@ use crate::media::audio::new_preview_cancellable;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use crate::theme::icons::text_insert_file_icon_at;
-use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
+use crate::theme::text_style::{apply_viewer_language, view_monospace, view_text_padding};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gl;
@@ -123,10 +123,10 @@ unsafe fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     preview_busy_stop(app); // the picture is ready
 
     apply_viewer_language(app, null(), null());
-    set_view_monospace((*app).text_view, FALSE);
     let view = text_view(app);
+    view_monospace(&*view, false);
     view.set_wrap_mode(gtk4::WrapMode::None);
-    set_view_text_padding((*app).text_view);
+    view_text_padding(&*view);
     if let Some(hadj) = view.hadjustment() {
         hadj.set_value(hadj.lower());
     }

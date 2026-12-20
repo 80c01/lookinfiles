@@ -13,7 +13,7 @@ use crate::media::media_tags::{media_tags_read_file, media_tags_technical_line, 
 use crate::preview::preview_state::preview_state_raw;
 use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::{file_type_image, file_type_image_update};
-use crate::theme::text_style::{apply_viewer_language, set_view_monospace, set_view_text_padding};
+use crate::theme::text_style::{apply_viewer_language, view_monospace, view_text_padding};
 use gtk4::glib;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
@@ -22,7 +22,6 @@ use std::ffi::{c_char, CStr};
 use std::io::Read;
 use std::ptr::{null, null_mut};
 
-const TRUE: glib::ffi::gboolean = 1;
 const FALSE: glib::ffi::gboolean = 0;
 const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 
@@ -401,10 +400,10 @@ pub(crate) unsafe fn raw_header(app: *mut AppData, name: &[u8], full: &[u8], out
     }
 
     apply_viewer_language(app, null(), null());
-    set_view_monospace((*app).text_view, TRUE);
     let view: Borrowed<gtk4::TextView> = from_glib_borrow((*app).text_view.cast::<gtk4::ffi::GtkTextView>());
+    view_monospace(&*view, true);
     view.set_wrap_mode(gtk4::WrapMode::None);
-    set_view_text_padding((*app).text_view);
+    view_text_padding(&*view);
 
     let st = stat_of(full);
     let size_str = glib::format_size(st.size);

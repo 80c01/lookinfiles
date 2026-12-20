@@ -88,7 +88,8 @@ fn view() {
         assert_eq!(g::gtk_text_view_get_right_margin(tv), PREVIEW_TEXT_PADDING_X + TEXT_SCROLLBAR_CLEARANCE);
         assert_eq!(g::gtk_text_view_get_top_margin(tv), PREVIEW_TEXT_PADDING_Y);
         assert_eq!(g::gtk_text_view_get_bottom_margin(tv), PREVIEW_TEXT_PADDING_Y + TEXT_SCROLLBAR_CLEARANCE);
-        apply_viewer_background(v);
+        let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = gtk4::glib::translate::from_glib_borrow(v);
+        viewer_background(&*w);
         assert_eq!(borrowed(g::gtk_widget_get_name(v)), Some("viewer"));
         unref(v);
     }

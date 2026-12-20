@@ -368,7 +368,10 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).buffer = gtk::gtk_text_view_get_buffer(tv);
     latex_sync_init(app);
     #[cfg(have_gsv)]
-    crate::theme::text_style::apply_vscode_scheme((*app).buffer, text_view);
+    crate::theme::text_style::vscode_scheme(
+        &gtk4::glib::translate::from_glib_borrow::<_, gtk4::TextBuffer>((*app).buffer),
+        &*crate::gtk_glue::borrow_c(text_view),
+    );
     (*app).default_editor_mode = default_editor_mode;
     crate::chrome::preferences::preferences_apply_startup(app, prefs);
     (*app).base_dir = gffi::g_strdup(start_dir);

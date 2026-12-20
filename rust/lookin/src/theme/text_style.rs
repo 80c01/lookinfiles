@@ -149,16 +149,6 @@ unsafe fn bytes_of<'a>(s: *const c_char) -> Option<&'a [u8]> {
     (!s.is_null()).then(|| CStr::from_ptr(s).to_bytes())
 }
 
-/// viewer_background()
-///
-/// # Safety
-/// `view` is NULL or a widget.
-pub unsafe extern "C" fn apply_viewer_background(view: *mut gtk4::ffi::GtkWidget) {
-    if let Some(v) = widget_of(view) {
-        viewer_background(&*v);
-    }
-}
-
 /// view_monospace()
 ///
 /// # Safety
