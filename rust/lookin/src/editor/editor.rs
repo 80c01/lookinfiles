@@ -1190,7 +1190,16 @@ pub unsafe extern "C" fn editor_close_current(app: *mut AppData) {
 /// The editor tabs leave the window (their workspace is hidden): the
 /// content of the editor panel, returned
 fn detach_tabs(app: *mut AppData) -> Option<gtk4::Widget> {
-    app_ref(app)?;
+    let window = app_ref(app)?.window;
+    // At exit the window is gone with the panels AppData still points to
+    let alive = window.is_null() || gtk4::Window::list_toplevels().iter().any(|w| w.as_ptr().cast() == window);
+    if !alive {
+        if let Some(a) = app_mut(app) {
+            a.editor_notebook = null_mut();
+            a.editors = null_mut();
+        }
+        return None;
+    }
     if let Some(nb) = preview_notebook(app) {
         // Only the editor tabs leave: Preview, Git and References stay
         for p in (0..nb.n_pages()).rev() {
