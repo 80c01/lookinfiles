@@ -12,7 +12,9 @@ use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_
 use crate::gettext::tr;
 use crate::git::git_utils::{find_git_root, git_read_branch};
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::editor::editor_defs::{app_ref, tab_buffer, tab_name, tab_path, tab_ref, tab_view};
+#[cfg(have_gsv)]
+use crate::editor::editor_defs::tab_buffer;
+use crate::editor::editor_defs::{app_ref, tab_name, tab_path, tab_ref, tab_view};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use std::cell::RefCell;

@@ -34,7 +34,7 @@ use gtk4::ffi as gtk;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gl;
 use std::cell::Cell;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::ptr::null_mut;
 
 #[path = "layouts_dialog.rs"]
@@ -46,7 +46,8 @@ pub use dialog::*;
 // ---------------------------------------------------------------------------
 
 /// A C string of GLib, taken (NULL: "")
-unsafe fn take_cstring(p: *mut c_char) -> std::ffi::CString {
+#[cfg(have_vte)]
+unsafe fn take_cstring(p: *mut std::ffi::c_char) -> std::ffi::CString {
     crate::glib::cstring(&crate::glib::take(p).unwrap_or_default())
 }
 

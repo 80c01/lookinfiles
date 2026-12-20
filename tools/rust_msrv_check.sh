@@ -15,12 +15,22 @@ case $BUILD_DIR in /*) ;; *) BUILD_DIR=$ROOT/$BUILD_DIR ;; esac
 MSRV=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' "$ROOT/rust/Cargo.toml")
 ALL=$(sed -n 's/^    ("\([A-Z0-9_]*\)", .*/\1/p' "$ROOT/rust/lookin/build.rs" | tr '\n' ' ')
 status=0
+# cargo check links nothing: the GStreamer crates, asked for by the run with
+# every option, only need the library names when pkg-config has none (as on
+# the CI machine, which does not install GStreamer)
+gst=""
+if ! pkg-config --exists gstreamer-1.0 2>/dev/null; then
+    for dep in GSTREAMER_1_0:gstreamer-1.0 GSTREAMER_BASE_1_0:gstbase-1.0 GSTREAMER_APP_1_0:gstapp-1.0 \
+               GSTREAMER_VIDEO_1_0:gstvideo-1.0; do
+        gst="$gst SYSTEM_DEPS_${dep%%:*}_NO_PKG_CONFIG=1 SYSTEM_DEPS_${dep%%:*}_LIB=${dep#*:}"
+    done
+fi
 # The features of a list of build options (rust/lookin/Cargo.toml)
 feats() { for o in $1; do printf 'lookin/%s ' "$(echo "$o" | tr A-Z a-z)"; done; }
 for v in stable "$MSRV"; do
     for have in "" "$ALL"; do
         # LOOKIN_C_LIB_DIR: build.rs needs one, cargo check links nothing
-        out=$(LOOKIN_HAVE="$have" LOOKIN_C_LIB_DIR=/nonexistent cargo +"$v" check --locked --release --workspace --all-targets \
+        out=$(env $gst LOOKIN_HAVE="$have" LOOKIN_C_LIB_DIR=/nonexistent cargo +"$v" check --locked --release --workspace --all-targets \
               --features "$(feats "$have")" \
               --manifest-path "$ROOT/rust/Cargo.toml" --target-dir "$BUILD_DIR/msrv-$v" 2>&1)
         n=$(printf '%s\n' "$out" | grep -cE '^(warning|error)')
