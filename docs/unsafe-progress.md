@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8220 | -12121 |
-| raw_ptr | 38798 | 11517 | -27281 |
+| unsafe | 20341 | 8219 | -12122 |
+| raw_ptr | 38798 | 11514 | -27284 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -267,9 +267,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 71.9 %
+## Step 5: widgets and features (layers 2 to 5): 72.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7767 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7763 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -291,7 +291,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | media/ | 12 | 6 | 893 | 96 |
 | notes/ | 4 | 0 | 359 | 156 |
 | office/ | 2 | 2 | 0 | 0 |
-| org/ | 3 | 1 | 110 | 27 |
+| org/ | 3 | 1 | 110 | 23 |
 | preview/ | 28 | 6 | 2357 | 827 |
 | search/ | 11 | 2 | 1089 | 145 |
 | sysmon/ | 3 | 0 | 310 | 53 |
@@ -303,14 +303,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | widgets/ | 19 | 10 | 1493 | 239 |
 | workspace/ | 11 | 0 | 636 | 271 |
 
-## Step 6: AppData and tabs owned by Rust: 2.1 %
+## Step 6: AppData and tabs owned by Rust: 2.3 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3921 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3914 now).
 
 | what | start | now |
 |---|---:|---:|
 | `*mut AppData` | 1968 | 1983 |
-| `(*app).` dereferences | 1041 | 938 |
+| `(*app).` dereferences | 1041 | 931 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |

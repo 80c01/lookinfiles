@@ -2,34 +2,28 @@
 //! by hand and the global state (Shift+Tab), kept in AppData across
 //! previews, freed at exit.
 //!
-//! The state is an OrgFold boxed behind app->org_fold.
+//! The state is an OrgFold in the application's Ext.
 
 use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::app_emit;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::core::file_types::is_org_file;
 use crate::glib::Gboolean;
 use std::collections::HashSet;
 use std::ffi::c_int;
-use std::ptr::null_mut;
+use std::cell::RefCell;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
-/// app->org_fold
+/// The state, in the application's Ext
 #[derive(Default)]
 struct OrgFold {
     lines: HashSet<c_int>, // file lines of the headings folded by hand
     global: c_int,         // 0 = all expanded, 1 = overview, 2 = contents
 }
 
-/// The state of app, made on first use
-///
-/// # Safety
-/// `app` is the AppData.
-unsafe fn fold_get<'a>(app: *mut AppData) -> &'a mut OrgFold {
-    if (*app).org_fold.is_null() {
-        (*app).org_fold = Box::into_raw(Box::<OrgFold>::default()).cast();
-    }
-    &mut *((*app).org_fold as *mut OrgFold)
+/// f on the state of app, made on first use
+fn fold_with<R>(app: *mut AppData, f: impl FnOnce(&mut OrgFold) -> R) -> R {
+    app_static(app).ext.with_mut(f)
 }
 
 /// # Safety
@@ -50,10 +44,11 @@ pub unsafe fn orgmode_toggle_heading_fold(app: *mut AppData, file_line: c_int) -
     if app.is_null() {
         return 0;
     }
-    let lines = &mut fold_get(app).lines;
-    if !lines.remove(&file_line) {
-        lines.insert(file_line);
-    }
+    fold_with(app, |f| {
+        if !f.lines.remove(&file_line) {
+            f.lines.insert(file_line);
+        }
+    });
     refresh_org_preview(app) as Gboolean
 }
 
@@ -65,9 +60,10 @@ pub unsafe fn orgmode_cycle_global_fold(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let f = fold_get(app);
-    f.global = (f.global + 1) % 3;
-    f.lines.clear();
+    fold_with(app, |f| {
+        f.global = (f.global + 1) % 3;
+        f.lines.clear();
+    });
     refresh_org_preview(app);
 }
 
@@ -77,16 +73,18 @@ pub unsafe fn orgmode_cycle_global_fold(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the AppData.
 pub unsafe fn org_fold_state(app: *mut AppData) -> (Option<HashSet<c_int>>, c_int) {
-    let f = if app.is_null() { None } else { ((*app).org_fold as *const OrgFold).as_ref() };
-    f.map_or((None, 0), |f| (Some(f.lines.clone()), f.global))
+    let f = if app.is_null() { None } else { app_static(app).ext.get::<RefCell<OrgFold>>() };
+    f.map_or((None, 0), |f| {
+        let f = f.borrow();
+        (Some(f.lines.clone()), f.global)
+    })
 }
 
 /// # Safety
 /// `app` is NULL or the AppData.
 pub unsafe fn org_fold_free(app: *mut AppData) {
-    if app.is_null() || (*app).org_fold.is_null() {
+    if app.is_null() {
         return;
     }
-    drop(Box::from_raw((*app).org_fold as *mut OrgFold));
-    (*app).org_fold = null_mut();
+    drop(app_static(app).ext.take::<RefCell<OrgFold>>());
 }
