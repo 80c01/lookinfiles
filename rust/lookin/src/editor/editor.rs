@@ -13,7 +13,8 @@ use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_ki
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{app_ref, tab_buffer, tab_mut, tab_name, tab_path, tab_ref, tab_view, EditorMoveDirection,
+                                 EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
 use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, editor_get_all_notebooks,
@@ -34,7 +35,7 @@ use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::icons::file_type_label_new;
 use crate::widgets::dialog::{window_of, AppDialog};
 use crate::gtk_glue::borrow_c;
-use crate::widgets::diff_gutter::{diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
+use crate::widgets::diff_gutter::{self, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use crate::widgets::focus_route::{focus_route_focus_page, focus_route_get, focus_route_return,
                                   focus_route_return_target, FocusInfo};
 use crate::widgets::minimap::{minimap_update_visibility, minimap_view_enabled, minimap_view_set_enabled,
@@ -110,31 +111,17 @@ fn new_buffer() -> *mut GtkTextBuffer {
 }
 
 /// The tabs of app->editors
-unsafe fn tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
-    let mut v = Vec::new();
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        v.push((*l).data as *mut EditorTab);
-        l = (*l).next;
-    }
-    v
+fn tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
+    crate::editor::editor_defs::app_tabs(app)
 }
 
 /// The tab whose container is child, or NULL
-unsafe fn tab_of_child(app: *mut AppData, child: *mut GtkWidget) -> *mut EditorTab {
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && (*t).container == child {
-            return t;
-        }
-        l = (*l).next;
-    }
-    null_mut()
+fn tab_of_child(app: *mut AppData, child: *mut GtkWidget) -> *mut EditorTab {
+    tabs(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.container == child)).unwrap_or(null_mut())
 }
 
-unsafe fn current_ws_valid(app: *mut AppData) -> bool {
-    (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces
+fn current_ws_valid(app: *mut AppData) -> bool {
+    app_ref(app).is_some_and(|a| a.current_ws >= 0 && a.current_ws < a.num_workspaces)
 }
 
 /// Show box (the editor panel or the viewer) when hidden
@@ -183,16 +170,12 @@ unsafe fn switch_to(app: *mut AppData, t: *mut EditorTab) -> *mut EditorTab {
 }
 
 /// Show or hide the line numbers of tab (NULL: the current editor tab)
-///
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe extern "C" fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut EditorTab) {
-    let tab = if tab.is_null() { editor_current_tab(app) } else { tab };
-    if tab.is_null() || (*tab).view.is_null() {
-        return;
-    }
-    let shown = diff_gutter_get_line_numbers((*tab).view);
-    diff_gutter_set_line_numbers((*tab).view, if shown != FALSE { -1 } else { 0 });
+pub extern "C" fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut EditorTab) {
+    // SAFETY: NULL or the application
+    let tab = if tab.is_null() { unsafe { editor_current_tab(app) } } else { tab };
+    let Some(view) = tab_view(tab) else { return };
+    let shown = diff_gutter::line_numbers(&view);
+    diff_gutter::set_line_numbers(&view, if shown { -1 } else { 0 });
 }
 
 /// # Safety
@@ -774,21 +757,16 @@ pub unsafe extern "C" fn editor_find_tab(app: *mut AppData, path: *const c_char)
     found
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() {
-        return;
-    }
+/// Centre tab's view on its cursor
+pub extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
+    use gtk4::prelude::*;
+    let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
     // scroll_to_mark waits for line validation: works for a tab just opened
-    gtk::gtk_text_view_scroll_to_mark((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer), 0.0, TRUE,
-                                      0.0, 0.5);
+    view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.5);
     // Centre again once the current event is handled: a later
     // scroll_mark_onscreen() (the Vim mode after a command) would otherwise
     // replace the pending scroll and leave the line at the bottom. Before
     // the next layout (GDK_PRIORITY_REDRAW).
-    // SAFETY: the tab's view, a GtkTextView (not floating)
-    let view: gtk4::TextView = gtk4::glib::translate::from_glib_none((*tab).view.cast::<gtk::GtkTextView>());
     gtk4::glib::idle_add_local_full(gtk4::glib::Priority::HIGH_IDLE, move || {
         use gtk4::prelude::*;
         let buffer = view.buffer();
@@ -1415,14 +1393,11 @@ pub unsafe extern "C" fn editor_save_current_force(app: *mut AppData) -> Gboolea
     save_current_impl(app, false)
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean {
-    if tab.is_null() || (*tab).path.is_null() || (*tab).is_buffer != FALSE {
-        return FALSE;
-    }
-    (has_suffix((*tab).path, c".tex")
-     || file_kind_is_renderable(file_kind_from_name(crate::glib::cstr(if (*tab).name.is_null() { (*tab).path } else { (*tab).name }).unwrap_or_default()))) as Gboolean
+/// Whether saving tab updates the preview (a file the preview renders)
+pub extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean {
+    let Some(path) = tab_path(tab).filter(|_| tab_ref(tab).is_some_and(|t| t.is_buffer == FALSE)) else { return FALSE };
+    let name = tab_name(tab).unwrap_or_else(|| path.clone());
+    (path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))) as Gboolean
 }
 
 /// # Safety
@@ -1457,15 +1432,11 @@ pub unsafe extern "C" fn editor_set_preview_paused(app: *mut AppData, tab: *mut 
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused: Gboolean) {
-    if app.is_null() {
-        return;
-    }
+/// Pause (or not) the preview updates of every tab
+pub extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused: Gboolean) {
     for t in tabs(app) {
-        if !t.is_null() {
-            (*t).preview_paused = paused;
+        if let Some(t) = tab_mut(t) {
+            t.preview_paused = paused;
         }
     }
 }
