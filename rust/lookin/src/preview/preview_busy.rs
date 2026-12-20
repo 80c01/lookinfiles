@@ -3,7 +3,7 @@
 //! previous preview is dimmed and a spinner with the file name is shown
 //! above it, until the new preview is shown or its rendering is cancelled.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data, to_c};
 use crate::widgets::after_frame::{after_frame, FrameWait};
@@ -111,12 +111,18 @@ fn us_per_kb(kind: c_int) -> f64 {
     US_PER_KB.with(|t| t[kind as usize].get())
 }
 
+/// The notice attached to the application (kept by its overlay)
+#[derive(Default)]
+struct Attached(Weak<PreviewBusy>);
+
 /// The notice of app, if any
-///
-/// # Safety
-/// `app` the application's data; its notice, if set, alive.
-unsafe fn busy_of<'a>(app: *mut AppData) -> Option<&'a PreviewBusy> {
-    ((*app).preview_busy as *const PreviewBusy).as_ref()
+fn busy_of(app: *mut AppData) -> Option<Rc<PreviewBusy>> {
+    app_static(app).ext.with(|a: &Attached| a.0.upgrade())
+}
+
+/// TRUE if a notice is attached to app (preview_busy_attach())
+pub fn preview_busy_attached(app: *mut AppData) -> Gboolean {
+    busy_of(app).is_some() as Gboolean
 }
 
 /// A C string (NULL: None)
@@ -256,7 +262,8 @@ pub unsafe fn preview_busy_wrap(content: *mut Widget) -> *mut Widget {
 /// alive as long as app uses it.
 pub unsafe fn preview_busy_attach(app: *mut AppData, wrap: *mut Widget) {
     let wrap: Borrowed<gtk4::Widget> = from_glib_borrow(wrap);
-    (*app).preview_busy = rust_data::<_, PreviewBusy>(&*wrap, BUSY_KEY).map_or(std::ptr::null_mut(), |pb| Rc::as_ptr(&pb) as *mut _);
+    let weak = rust_data::<_, PreviewBusy>(&*wrap, BUSY_KEY).map_or_else(Weak::new, |pb| Rc::downgrade(&pb));
+    app_static(app).ext.with_mut(|a: &mut Attached| a.0 = weak);
 }
 
 /// The preview of name is being rendered under cancellable: show the notice

@@ -96,7 +96,7 @@ fn setup(shown: bool) -> Fixture {
         assert!(is_a(label, g::gtk_label_get_type()));
         g::gtk_window_set_child(win.cast(), wrap);
         preview_busy_attach(app, wrap);
-        assert!(!(*app).preview_busy.is_null());
+        assert!(preview_busy_attached(app) != 0);
         if shown {
             g::gtk_window_present(win.cast());
             assert!(wait_for(|| g::gtk_widget_get_mapped(content) != 0));
