@@ -11,6 +11,8 @@
 //! call, on Escape or when the view loses the focus. In Emacs mode the
 //! signature goes to the echo area (eldoc).
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
 use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
@@ -29,7 +31,8 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
+use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_ref, tab_view};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::graphene;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -88,34 +91,16 @@ struct CodeHelp {
 type H = Rc<CodeHelp>;
 
 /// The view of a tab
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-unsafe fn view_of(tab: *mut EditorTab) -> Option<gtk4::TextView> {
-    if tab.is_null() || (*tab).view.is_null() {
-        return None;
-    }
-    Some(from_glib_none((*tab).view.cast::<gtk4::ffi::GtkTextView>()))
-}
-
-/// The buffer of a tab
-///
-/// # Safety
-/// `tab` is an editor tab with a buffer.
-unsafe fn buffer_of(tab: *mut EditorTab) -> gtk4::TextBuffer {
-    from_glib_none((*tab).buffer)
+fn view_of(tab: *mut EditorTab) -> Option<gtk4::TextView> {
+    tab_view(tab)
 }
 
 fn help_of_view(view: &gtk4::TextView) -> Option<H> {
-    // SAFETY: only code_help_attach() sets this key, to an H
-    unsafe { view.data::<H>(HELP_KEY).map(|h| h.as_ref().clone()) }
+    rust_data::<_, CodeHelp>(view, HELP_KEY)
 }
 
 /// The help of a tab
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-unsafe fn help_of(tab: *mut EditorTab) -> Option<H> {
+fn help_of(tab: *mut EditorTab) -> Option<H> {
     view_of(tab).and_then(|v| help_of_view(&v))
 }
 
@@ -155,33 +140,28 @@ impl CodeHelp {
     }
 
     fn is_emacs(&self) -> bool {
-        // SAFETY: the help's tab, alive with its view
-        let mode = unsafe { (*self.tab).mode };
+        let mode = tab_ref(self.tab).map_or(-1, |t| t.mode);
         mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE
     }
 
     /// Whether the tab is code the index knows
     fn is_code(&self) -> bool {
-        // SAFETY: the help's tab
         code_nav_is_code(self.tab)
     }
 
     fn lang(&self) -> c_int {
-        // SAFETY: the help's tab
-        code_lang_from_name(unsafe { g::cstr((*self.tab).path) }.unwrap_or_default())
+        code_lang_from_name(&tab_path(self.tab).unwrap_or_default())
     }
 
     /// The tab's text view
     fn view(&self) -> Option<gtk4::TextView> {
-        // SAFETY: the help's tab
-        unsafe { view_of(self.tab) }
+        view_of(self.tab)
     }
 
     /// The cursor of the tab's buffer
-    fn cursor(&self) -> gtk4::TextIter {
-        // SAFETY: the help's tab, with a buffer
-        let buffer = unsafe { buffer_of(self.tab) };
-        buffer.iter_at_mark(&buffer.get_insert())
+    fn cursor(&self) -> Option<gtk4::TextIter> {
+        let buffer = tab_buffer(self.tab)?;
+        Some(buffer.iter_at_mark(&buffer.get_insert()))
     }
 
     /// Close any card
@@ -205,13 +185,7 @@ impl CodeHelp {
         if let Some(c) = self.card.borrow().as_ref() {
             return Some(c.clone());
         }
-        // SAFETY: the help's tab
-        let container: gtk4::Widget = unsafe {
-            if (*self.tab).container.is_null() {
-                return None;
-            }
-            from_glib_none((*self.tab).container)
-        };
+        let container = tab_container(self.tab)?;
         ensure_css();
         let popover = gtk4::Popover::new();
         popover.add_css_class("code-help");
@@ -280,9 +254,7 @@ impl CodeHelp {
         buf.delete(&mut start, &mut first);
         card.scroll.set_size_request(card_width(&card.text, &buf), -1);
 
-        // SAFETY: the help's tab, with a buffer and a container
-        let (tbuf, container): (gtk4::TextBuffer, gtk4::Widget) =
-            unsafe { (buffer_of(self.tab), from_glib_none((*self.tab).container)) };
+        let (Some(tbuf), Some(container)) = (tab_buffer(self.tab), tab_container(self.tab)) else { return };
         let lines = tbuf.line_count();
         let mut it = tbuf.iter_at_line(self.anchor_line.get().clamp(0, lines - 1)).unwrap_or_else(|| tbuf.end_iter());
         let mut eol = it;
@@ -344,10 +316,7 @@ fn card_width(text: &gtk4::TextView, buf: &gtk4::TextBuffer) -> c_int {
 }
 
 /// Close any card of the tab
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_help_hide(tab: *mut EditorTab) {
+pub fn code_help_hide(tab: *mut EditorTab) {
     if let Some(h) = help_of(tab) {
         h.hide();
     }
@@ -521,7 +490,6 @@ fn index_lookup(hp: &H, name: &CStr) {
             on_found(&h, m, doc, root);
         }
     });
-    // SAFETY: the help's application and tab; a C string
     let found = code_nav_find(hp.app, hp.tab, name.to_bytes(), Some(func));
     if !found && hp.asked.get() == CardKind::Help {
         hp.say(&tr("No code information for this file type"));
@@ -583,12 +551,11 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
 }
 
 /// Help card for the identifier at the cursor
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_help_show(_app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_help_show(_app: *mut AppData, tab: *mut EditorTab) {
     if let Some(h) = help_of(tab) {
-        request_help(&h, &h.cursor(), CardKind::Help);
+        if let Some(cursor) = h.cursor() {
+            request_help(&h, &cursor, CardKind::Help);
+        }
     }
 }
 
@@ -633,7 +600,7 @@ fn request_signature(hp: &H, explicit: bool) {
         }
         return;
     }
-    let it = hp.cursor();
+    let Some(it) = hp.cursor() else { return };
     let line = line_text(&it);
     let index = it.line_index();
     let Some((ns, ne, arg)) = code_scan_call_at(line.as_bytes(), index, hp.lang()) else {
@@ -665,10 +632,7 @@ fn request_signature(hp: &H, explicit: bool) {
 }
 
 /// Signature help for the call at the cursor
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_help_signature(_app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_help_signature(_app: *mut AppData, tab: *mut EditorTab) {
     if let Some(h) = help_of(tab) {
         request_signature(&h, true);
     }
@@ -707,15 +671,14 @@ fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
 }
 
 fn on_cursor_moved(hp: &H) {
-    // SAFETY: the help's tab
-    if unsafe { (*hp.tab).view_passive } != 0 {
+    if tab_ref(hp.tab).is_some_and(|t| t.view_passive != 0) {
         return; // another view of the split file moved it
     }
     if hp.showing.get() == CardKind::Signature {
         schedule_signature(hp);
     } else if hp.showing.get() == CardKind::Help {
         // The keyboard card belongs to the place it was asked
-        if hp.cursor().line() != hp.anchor_line.get() {
+        if hp.cursor().is_some_and(|c| c.line() != hp.anchor_line.get()) {
             hp.hide();
         }
     }
@@ -726,9 +689,8 @@ fn on_cursor_moved(hp: &H) {
 // ---------------------------------------------------------------------------
 
 fn on_hover_timer(hp: &H) {
-    // SAFETY: the help's tab
-    let path = unsafe { g::cstr((*hp.tab).path) }.unwrap_or_default();
-    if (!hp.is_code() && code_lint_source_name(path).is_none()) || hp.showing.get() == CardKind::Signature {
+    let path = tab_path(hp.tab).unwrap_or_default();
+    if (!hp.is_code() && code_lint_source_name(&path).is_none()) || hp.showing.get() == CardKind::Signature {
         return;
     }
     let Some(view) = hp.view() else { return };
@@ -778,10 +740,7 @@ fn is_modifier(keyval: c_uint) -> bool {
 
 /// A key reached the tab (before the mode): help cards close, Escape
 /// closes the signature card too
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_help_on_key(tab: *mut EditorTab, keyval: c_uint) {
+pub fn code_help_on_key(tab: *mut EditorTab, keyval: c_uint) {
     let Some(h) = help_of(tab) else { return };
     h.cancel_hover();
     if is_modifier(keyval) {
@@ -797,10 +756,7 @@ pub unsafe extern "C" fn code_help_on_key(tab: *mut EditorTab, keyval: c_uint) {
 }
 
 /// Stop following tab's buffer (shared by a split view): the tab is closing
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn code_help_detach(tab: *mut EditorTab) {
+pub fn code_help_detach(tab: *mut EditorTab) {
     let Some(view) = view_of(tab) else { return };
     let Some(h) = help_of_view(&view) else { return };
     if let Some(id) = h.destroy_handler.take() {
@@ -812,15 +768,12 @@ pub unsafe extern "C" fn code_help_detach(tab: *mut EditorTab) {
 
 /// Install the mouse, key and buffer handlers on a new tab (once); message
 /// shows one-line messages of the tab's mode
-///
-/// # Safety
-/// `app` is the application's data; `tab` NULL or an editor tab.
-pub unsafe fn code_help_attach(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub fn code_help_attach(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     let Some(view) = view_of(tab) else { return };
+    let Some(buffer) = tab_buffer(tab) else { return };
     if help_of_view(&view).is_some() {
         return;
     }
-    let buffer = buffer_of(tab);
     let h: H = Rc::new(CodeHelp {
         app,
         tab,
@@ -844,7 +797,7 @@ pub unsafe fn code_help_attach(app: *mut AppData, tab: *mut EditorTab, message: 
         buffer_handlers: RefCell::new(Vec::new()),
         destroy_handler: RefCell::new(None),
     });
-    view.set_data(HELP_KEY, h.clone());
+    set_rust_data(&view, HELP_KEY, h.clone());
     let weak: Weak<CodeHelp> = Rc::downgrade(&h);
     let id = view.connect_destroy(glib::clone!(#[strong] weak, move |_| {
         if let Some(h) = weak.upgrade() {

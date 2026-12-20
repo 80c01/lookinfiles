@@ -223,18 +223,15 @@ fn wait_index(w: &World) {
 }
 
 fn show(w: &World) {
-    // SAFETY: the world's app and tab
-    unsafe { code_help_show(w.app, w.tab) };
+    code_help_show(w.app, w.tab);
 }
 
 fn sig(w: &World) {
-    // SAFETY: the world's app and tab
-    unsafe { code_help_signature(w.app, w.tab) };
+    code_help_signature(w.app, w.tab);
 }
 
 fn on_key(w: &World, keyval: u32) {
-    // SAFETY: the world's tab
-    unsafe { code_help_on_key(w.tab, keyval as c_uint) };
+    code_help_on_key(w.tab, keyval as c_uint);
 }
 
 fn help() {
