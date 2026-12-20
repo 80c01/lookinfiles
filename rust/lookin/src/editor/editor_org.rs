@@ -6,7 +6,7 @@
 //! / org_time; this module maps keys to commands and applies their result
 //! to the buffer (one undo step, folds and cursor kept).
 
-use crate::editor::editor::editor_open_file;
+use crate::editor::editor::editor_open;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
@@ -862,9 +862,8 @@ unsafe fn open_link(tab: *mut EditorTab) {
             || is_org_file(crate::glib::cstr(path).unwrap_or_default());
         glib::g_free(ctype.cast());
         if text {
-            let base = glib::g_path_get_basename(path);
-            editor_open_file(app, base, path);
-            glib::g_free(base.cast());
+            let path = crate::glib::cstr(path).unwrap_or_default();
+            editor_open(app, crate::glib::basename(path), path);
         } else {
             let uri = glib::g_filename_to_uri(path, null(), null_mut());
             launch_uri(app, uri);

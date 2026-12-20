@@ -2,7 +2,7 @@
 //! dedicated panel, moving, splitting and dropping editor tabs and movable
 //! pages.
 
-use crate::editor::editor::{editor_current, on_editor_switch_page_changed};
+use crate::editor::editor::{editor_current, editor_switch_page};
 use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, EditorTab};
@@ -319,10 +319,7 @@ pub fn new_notebook(app: *mut AppData) -> Notebook {
     focus_route::attach_notebook(app, &nb);
 
     // The application outlives its widgets
-    nb.connect_switch_page(move |nb, page, num| {
-        // SAFETY: a notebook, one of its pages and the application
-        unsafe { on_editor_switch_page_changed(nb_ptr(nb), ptr(page), num, app.cast()) };
-    });
+    nb.connect_switch_page(move |nb, _, num| editor_switch_page(app, nb, num));
     nb.connect_page_reordered(move |nb, _, _| sync_editors_order_from_notebook(app, nb));
     enable_tab_drop(app, &nb);
     let hook = *NOTEBOOK_HOOK.lock().unwrap_or_else(|e| e.into_inner());

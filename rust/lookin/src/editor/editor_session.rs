@@ -8,7 +8,7 @@
 
 use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
 use crate::canvas::canvas_view::{canvas_view_open_dir, canvas_view_page_dir_of};
-use crate::editor::editor::{editor_add_view, editor_find_tab, editor_open_file};
+use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
 use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page_to, editor_move_tab_to, editor_notebook_new, editor_notebook_split, editor_page_file, editor_remove_empty_notebooks};
 use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]
@@ -341,13 +341,11 @@ struct Restore {
 /// file opened and its tab moved there, or a second view of it when it is
 /// already open in another editor notebook. NULL when it cannot be edited.
 unsafe fn place_view(app: *mut AppData, path: &[u8], nb: &Notebook) -> *mut EditorTab {
-    let cpath = cstring(path);
     let nbp: *mut gtk::GtkNotebook = nb.to_glib_none().0;
-    let open = editor_find_tab(app, cpath.as_ptr());
+    let open = editor_tab_of_path(app, path);
     if open.is_null() {
-        let name = cstring(crate::glib::basename(path));
-        editor_open_file(app, name.as_ptr(), cpath.as_ptr());
-        let tab = editor_find_tab(app, cpath.as_ptr());
+        editor_open(app, crate::glib::basename(path), path);
+        let tab = editor_tab_of_path(app, path);
         if !tab.is_null() && (*tab).nb != nbp.cast() {
             editor_move_tab_to(app, tab, nbp, -1, FALSE); // the notebooks still empty stay
         }
@@ -364,7 +362,7 @@ unsafe fn place_view(app: *mut AppData, path: &[u8], nb: &Notebook) -> *mut Edit
     }
     // The preview notebook has no split views
     if nbp.cast() != (*app).notebook {
-        editor_add_view(app, open, nbp)
+        add_view(app, open, nb)
     } else {
         null_mut()
     }
@@ -541,9 +539,7 @@ pub unsafe fn editor_session_restore(app: *mut AppData, files: *const *const c_c
         // Older session files: the files only, opened in order
         for (f, &usable) in r.files.iter().zip(&r.usable) {
             if usable && !is_canvas_dir(f) && !is_web_entry(f) {
-                let name = cstring(crate::glib::basename(f));
-                let path = cstring(f);
-                editor_open_file(app, name.as_ptr(), path.as_ptr());
+                editor_open(app, crate::glib::basename(f), f);
             }
         }
     }

@@ -364,6 +364,13 @@ fn scroll_watch_tick(view: &gtk4::TextView, w: &ScrollWatch) -> gtk4::glib::Cont
     ControlFlow::Continue // the layout may still move for a few frames
 }
 
+/// A handler of tab on object, disconnected when the tab is released
+/// (editor_view_release())
+pub fn editor_view_keep_handler<O: IsA<gtk4::glib::Object>>(tab: *mut EditorTab, object: &O,
+                                                            id: gtk4::glib::SignalHandlerId) {
+    tab_keep_handler(tab, object, id);
+}
+
 /// The scroll watch of tab's view (None: not watched)
 pub fn editor_view_scroll_watch(tab: *mut EditorTab) -> Option<Rc<ScrollWatch>> {
     rust_data::<_, ScrollWatch>(&tab_view(tab)?, SCROLL_WATCH_DATA)

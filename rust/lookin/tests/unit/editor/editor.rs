@@ -775,7 +775,7 @@ fn buffers() {
         (*app).editor_dedicated = 0;
         g::gtk_widget_set_visible((*app).editor_box, 0);
         // the handler without a tab
-        on_editor_modified_changed((*n).buffer, null_mut());
+        on_editor_modified_changed(null_mut());
         let _ = std::fs::remove_file(&cfg);
     }
     world_free();
@@ -1041,17 +1041,17 @@ fn close() {
         editor_close_tab(app, ta);
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
         assert!(find_tab(app, Some(&a)) == ta);
-        assert_eq!(editor_confirm_discard(app, ta), 0);
+        assert!(!editor_confirm_discard(app, ta));
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
         assert_eq!(editor_confirm_discard_workspace(app, (*app).editors.cast()), 0);
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
         ANSWER.set(1);
         assert_ne!(editor_confirm_discard_workspace(app, (*app).editors.cast()), 0);
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
-        assert_ne!(editor_confirm_discard(null_mut(), null_mut()), 0);
+        assert!(editor_confirm_discard(null_mut(), null_mut()));
         // a second view keeps the changes: no question
         let v = editor_add_view(app, ta, (*app).notebook.cast());
-        assert_ne!(editor_confirm_discard(app, ta), 0);
+        assert!(editor_confirm_discard(app, ta));
         let both = glib::ffi::g_list_append(glib::ffi::g_list_append(null_mut(), ta.cast()), v.cast());
         ANSWER.set(0);
         events_clear();
@@ -1177,7 +1177,7 @@ fn save() {
         assert!(!modified((*t).buffer));
         events_are("[files][preview a.md a.md raw 0 zoom 1.0 from editor][stale][status]");
         // Shown already: stale only
-        assert_ne!(editor_save_current_force(app), 0);
+        assert!(editor_save_current_force(app));
         events_are("[files][stale][status]");
         // Focused again, its file shown already: nothing; another file shown:
         // this one shown
@@ -1191,13 +1191,13 @@ fn save() {
         g::gtk_widget_grab_focus((*t).view);
         events_are("[preview a.md a.md raw 0 zoom 1.0 from editor][stale][status][status]");
         // Paused: no preview
-        editor_set_preview_paused(app, t, 1);
+        editor_set_preview_paused(app, t, true);
         let ca = cstr(&a);
-        assert_ne!(editor_preview_paused(app, ca.as_ptr()), 0);
+        assert!(editor_preview_paused(app, Some(ca.to_bytes())));
         assert_ne!(editor_save_current(app), 0);
         events_are("[files]");
         events_clear();
-        editor_set_preview_paused(app, t, 0); // what was saved meanwhile shown
+        editor_set_preview_paused(app, t, false); // what was saved meanwhile shown
         events_are("[stale][status]");
         // Changed on disk: asked (Cancel: not written)
         set_contents(&a, "other\n");
@@ -1211,7 +1211,7 @@ fn save() {
         assert!(events_now().starts_with("[asked File Changed on Disk]"));
         events_clear();
         assert_eq!(read(&a), "other text\n");
-        assert_ne!(editor_save_current_force(app), 0); // force: written
+        assert!(editor_save_current_force(app)); // force: written
         assert_eq!(read(&a), "mine\r\n");
         // A LaTeX document: its PDF built, not previewed
         events_clear();
@@ -1239,7 +1239,7 @@ fn save() {
         editor_watch_record(tc);
         set_text((*tc).buffer, "int y;");
         events_clear();
-        assert_ne!(editor_save_current_force(app), 0);
+        assert!(editor_save_current_force(app));
         events_are("[status]"); // (the notice shown)
         assert!(modified((*tc).buffer));
         assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
@@ -1267,15 +1267,15 @@ fn save() {
         assert!(!((*tc).preview_paused != 0 || (*t).preview_paused != 0));
         editor_set_all_preview_paused(null_mut(), 1);
         let tv2 = editor_add_view(app, t, (*app).notebook.cast());
-        editor_set_preview_paused(app, tv2, 1);
+        editor_set_preview_paused(app, tv2, true);
         assert_ne!((*t).preview_paused, 0);
         assert_eq!((*tc).preview_paused, 0);
         let cc = cstr(&c);
-        assert_eq!(editor_preview_paused(app, cc.as_ptr()), 0);
-        assert_eq!(editor_preview_paused(app, std::ptr::null()), 0);
-        assert_eq!(editor_preview_paused(null_mut(), ca.as_ptr()), 0);
-        editor_set_preview_paused(null_mut(), t, 0);
-        editor_set_preview_paused(app, u, 0); // no path
+        assert!(!editor_preview_paused(app, Some(cc.to_bytes())));
+        assert!(!editor_preview_paused(app, None));
+        assert!(!editor_preview_paused(null_mut(), Some(ca.to_bytes())));
+        editor_set_preview_paused(null_mut(), t, false);
+        editor_set_preview_paused(app, u, false); // no path
         assert_ne!((*t).preview_paused, 0);
         // tab_write to another path: written, the watch not moved
         let copy = path_in("copy.md");

@@ -3,7 +3,7 @@
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).
 
-use crate::editor::editor::editor_save_current;
+use crate::editor::editor::editor_save;
 use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_mode_align_text, editor_mode_goto_line,
                                 editor_save_tab_as};
@@ -798,7 +798,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
         if !(*tab).path.is_null() && *(*tab).path != 0 {
-            editor_save_current(app);
+            editor_save(app);
         } else {
             notepad_show_save_as(tab);
         }

@@ -1,7 +1,7 @@
 //! Emacs editor mode (editor/editor_modes_private.rs), a visual clone:
 //! modeline, minibuffer, prefix keys and commands.
 
-use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_save_current_force, editor_set_tab_mode, editor_split_tab, editor_toggle_line_numbers};
+use crate::editor::editor::{editor_close, editor_close_other_views, editor_save_current_force, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::{bar_clip, editor_mode_align_text,
                                 editor_mode_change_case, editor_mode_format_paragraph, editor_mode_goto_line,
                                 editor_mode_replace, editor_mode_toggle_wrap, editor_modes_step_tab,
@@ -559,8 +559,7 @@ fn save_now(tab: *mut EditorTab) {
     if let Some(a) = app_mut(app) {
         a.last_focused_editor = tab;
     }
-    // SAFETY: the application of a live tab
-    unsafe { editor_save_current_force(app) };
+    editor_save_current_force(app);
 }
 
 fn emacs_confirm_save_cb(tab: *mut EditorTab, text: Option<&str>, _data: Option<&str>) {
@@ -646,8 +645,7 @@ fn run_mx(tab: *mut EditorTab, text: &str) {
         if let Some(t) = tab_mut(tab) {
             t.text_mode = (!org) as Gboolean;
         }
-        // SAFETY: a live tab of the application
-        unsafe { editor_set_tab_mode(app, tab, if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS }) };
+        editor_set_mode(app, tab, if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
         orgmode_editor_reset_visibility(tab);
         emacs_echo(tab, if org { "Org-mode enabled" } else { "Text mode enabled" });
     } else if editor_mx_is_code(cmd.as_bytes()) {
@@ -1170,27 +1168,23 @@ fn ctrl_x_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint, ctrl: bool, al
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_c, gdk::GDK_KEY_C) {
-        // SAFETY: a live tab of the application
-        unsafe { editor_close_tab(app, tab) };
+        editor_close(app, tab);
         return TRUE;
     }
     // Windows: split below / to the right (a second view of the file),
     // delete this one, keep only this one (the other views of the file)
     if !ctrl && !alt && is_key(gdk::GDK_KEY_2, gdk::GDK_KEY_3) {
         emacs_echo(tab, "");
-        // SAFETY: a live tab of the application
-        unsafe { editor_split_tab(app, tab, if keyval == key(gdk::GDK_KEY_3) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN }) };
+        editor_split_tab(app, tab, if keyval == key(gdk::GDK_KEY_3) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
         return TRUE;
     }
     if !ctrl && !alt && keyval == key(gdk::GDK_KEY_0) {
-        // SAFETY: a live tab of the application
-        unsafe { editor_close_tab(app, tab) };
+        editor_close(app, tab);
         return TRUE;
     }
     if !ctrl && !alt && keyval == key(gdk::GDK_KEY_1) {
         emacs_echo(tab, "");
-        // SAFETY: a live tab of the application
-        unsafe { editor_close_other_views(app, tab) };
+        editor_close_other_views(app, tab);
         return TRUE;
     }
     let action = nav_keys::nav_keys_ctrl_x(keyval, state);

@@ -15,7 +15,7 @@
 use crate::code::code_nav::{code_nav_remember, CodeNavMessageFunc};
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::remote_path;
 use crate::code::code_index::CodeReference;
@@ -318,13 +318,10 @@ impl RefsPage {
                 return;
             }
         }
-        // SAFETY: the application's data; a C string
-        unsafe {
-            // The jump starts where the lookup did: back (Ctrl-O...) returns there
-            if !editor_open_at(self.app, path.as_ptr(), line, column).is_null() {
-                if let Some(origin) = self.origin.borrow().as_ref() {
-                    code_nav_remember(self.app, origin.to_bytes(), self.origin_line.get(), self.origin_column.get());
-                }
+        // The jump starts where the lookup did: back (Ctrl-O...) returns there
+        if !editor_goto(self.app, path.to_bytes(), line, column).is_null() {
+            if let Some(origin) = self.origin.borrow().as_ref() {
+                code_nav_remember(self.app, origin.to_bytes(), self.origin_line.get(), self.origin_column.get());
             }
         }
     }
@@ -506,7 +503,7 @@ unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<
                 return glib::Propagation::Proceed;
             };
             (*rp.app).nav_prefix = NAV_PREFIX_NONE;
-            editor_open_at(rp.app, origin.as_ptr(), rp.origin_line.get(), rp.origin_column.get());
+            editor_goto(rp.app, origin.to_bytes(), rp.origin_line.get(), rp.origin_column.get());
         }
         glib::Propagation::Stop
     }));

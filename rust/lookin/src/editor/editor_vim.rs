@@ -3,7 +3,7 @@
 //! does the editing itself.
 
 use crate::editor::editor_modes_private::WidgetPtr;
-use crate::editor::editor::{editor_close_other_views, editor_close_tab, editor_open_file, editor_save_current_force, editor_split_tab, editor_toggle_line_numbers};
+use crate::editor::editor::{editor_close, editor_close_other_views, editor_open, editor_save_current_force, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::editor_modes_update_status;
 use crate::editor::editor_modes::{editor_modes_step_tab, editor_save_tab_as};
 use crate::code::code_complete::{code_complete_hide, code_complete_trigger};
@@ -490,7 +490,7 @@ unsafe fn defer_close(tab: *mut EditorTab) {
         // only while still open
         unsafe {
             if still_open(&d) {
-                editor_close_tab(d.app, d.tab);
+                editor_close(d.app, d.tab);
             }
         }
     });
@@ -687,9 +687,8 @@ fn on_ex_command(data: *mut c_void, name: *const c_char, bang: Gboolean, args: *
                 glib::g_free(dir.cast());
                 f
             };
-            let base = glib::g_path_get_basename(full);
-            editor_open_file(app, base, full);
-            glib::g_free(base.cast());
+            let path = crate::glib::cstr(full).unwrap_or_default();
+            editor_open(app, crate::glib::basename(path), path);
             glib::g_free(full.cast());
             return TRUE;
         }

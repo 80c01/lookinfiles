@@ -5,25 +5,25 @@
 use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
 use crate::preview::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file,
                                  preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom};
-use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED,
-                              APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
-                              APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorMode, EditorTab};
+use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
+                              APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_types::{AppData, EditorMode, EditorTab, VirtualLayout};
 use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable,
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{app_ref, tab_buffer, tab_mut, tab_name, tab_path, tab_ref, tab_view, EditorMoveDirection,
+use crate::editor::editor_defs::{app_mut, app_ref, app_window, list_tabs, tab_app, tab_buffer, tab_container, tab_minimap,
+                                 tab_mut, tab_name, tab_path, tab_ref, tab_view, widget_of, EditorMoveDirection,
                                  EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
-use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, editor_get_all_notebooks,
-                                      editor_move_other_pages, editor_move_tab_dedicated, editor_page_is_movable,
-                                      editor_update_panel_visibilities, nbk, notebook_of_page, page_set_draggable,
-                                      split_notebook, tab_notebook, target_notebook, wid};
+use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, nbk,
+                                      notebook_of_page, page_is_movable, page_set_draggable, panel_notebooks, split,
+                                      tab_notebook, target_notebook, update_panel_visibilities};
 use crate::editor::editor_remote::editor_remote_open;
 use crate::editor::editor_tab_menu::editor_tab_label_connect;
-use crate::editor::editor_view::{editor_view_active, editor_view_build, editor_view_release, editor_view_twin};
+use crate::editor::editor_view::{editor_view_active, editor_view_build, editor_view_keep_handler, editor_view_release,
+                                 editor_view_twin};
 use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_reloading, editor_watch_record,
                                   editor_watch_sync_view, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
 use crate::editor::file_save::file_save_text;
@@ -32,23 +32,19 @@ use crate::explorer::fs_watch::monitor_file;
 use crate::explorer::nav_history::nav_history_file_opened;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::theme::icons::file_type_label_new;
-use crate::widgets::dialog::{window_of, AppDialog};
-use crate::gtk_glue::borrow_c;
-use crate::widgets::diff_gutter::{self, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
-use crate::widgets::focus_route::{focus_route_focus_page, focus_route_get, focus_route_return,
-                                  focus_route_return_target, FocusInfo};
-use crate::widgets::minimap::{minimap_update_visibility, minimap_view_enabled, minimap_view_set_enabled,
-                              minimap_view_update_visibility};
-use gtk4::ffi as gtk;
+use crate::theme::icons::file_type_label;
+use crate::widgets::dialog::AppDialog;
+use crate::widgets::diff_gutter;
+use crate::widgets::focus_route;
+use crate::widgets::minimap::{self, minimap_update_visibility};
 use gtk4::ffi::{GtkNotebook, GtkTextBuffer, GtkWidget};
-use gtk4::glib::translate::IntoGlibPtr;
-use gtk4::prelude::ObjectType as _;
 use gtk4::glib::ffi as glib;
-use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr};
+use gtk4::prelude::*;
+use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
+
 
 pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP,
                                      TAB_ACTION_CLOSE, TAB_ACTION_COMPARE_HEAD, TAB_ACTION_COMPARE_SAVED,
@@ -74,40 +70,151 @@ pub type EditorOpenHook =
 pub type EditorPageCloseFunc = unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void);
 
 static OPEN_HOOK: std::sync::Mutex<EditorOpenHook> = std::sync::Mutex::new(None);
-/// Pending status bar refresh after a page switch
-static STATUS_IDLE_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-unsafe fn iter() -> gtk::GtkTextIter {
-    std::mem::zeroed()
+thread_local! {
+    /// A status bar refresh is pending after a page switch
+    static STATUS_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The bytes of a C string
-unsafe fn bytes<'a>(s: *const c_char) -> &'a [u8] {
-    if s.is_null() {
-        b""
-    } else {
-        CStr::from_ptr(s).to_bytes()
+// ---- Boundaries with AppData, EditorTab and the modules still raw ----
+
+/// The bytes of a C string, None for NULL
+fn bytes_of(s: *const c_char) -> Option<Vec<u8>> {
+    // SAFETY: NULL or a C string of the application (a tab, the preview)
+    unsafe { crate::glib::cstr(s) }.map(<[u8]>::to_vec)
+}
+
+/// "(null)" for a missing name, as printf's "%s"
+fn or_null(s: Option<&[u8]>) -> &[u8] {
+    s.unwrap_or(b"(null)")
+}
+
+/// The path the preview shows
+fn preview_path(app: *mut AppData) -> Option<Vec<u8>> {
+    // SAFETY: the application
+    bytes_of(unsafe { preview_state_path(app) })
+}
+
+/// The preview shows path (named name)
+fn preview_set_file(app: *mut AppData, path: &[u8], name: Option<&[u8]>) {
+    let path = cstring(path);
+    let name = name.map(cstring);
+    // SAFETY: the application, C strings
+    unsafe { preview_state_set_file(app, path.as_ptr(), name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr())) };
+}
+
+/// The path of the row selected in the explorer
+fn selected_path(app: *mut AppData) -> Option<Vec<u8>> {
+    let tree = app_ref(app)?.tree;
+    if tree.is_null() {
+        return None;
+    }
+    // SAFETY: the explorer tree of the application; its row NULL or live
+    unsafe { explorer_tree_get_selected(tree).as_ref().and_then(|r| bytes_of(r.path)) }
+}
+
+/// The preview's minimap follows the layout
+fn viewer_minimap_update(app: *mut AppData) {
+    // SAFETY: NULL or the application
+    unsafe { minimap_update_visibility(app) };
+}
+
+/// The minimap of tab follows its view
+fn tab_minimap_update(tab: *mut EditorTab) {
+    if let Some(m) = tab_minimap(tab) {
+        minimap::update_visibility(&m);
     }
 }
 
-/// A C string of bytes (without NUL in them)
-fn cstring(b: Vec<u8>) -> std::ffi::CString {
-    std::ffi::CString::new(b).unwrap_or_default()
+/// The view of the tab's file in use (split: the one focused last)
+fn view_active(tab: *mut EditorTab) -> *mut EditorTab {
+    // SAFETY: NULL or a live tab
+    unsafe { editor_view_active(tab) }
 }
 
-unsafe fn has_suffix(s: *const c_char, suffix: &CStr) -> bool {
-    !s.is_null() && glib::g_str_has_suffix(s, suffix.as_ptr()) != FALSE
+/// Another view of tab's file, or NULL
+fn view_twin(app: *mut AppData, tab: *mut EditorTab) -> *mut EditorTab {
+    // SAFETY: NULL or the application and one of its tabs
+    unsafe { editor_view_twin(app, tab) }
 }
 
-/// A new text buffer, a GtkSourceBuffer with GtkSourceView (its one
-/// reference handed over)
-fn new_buffer() -> *mut GtkTextBuffer {
+/// The tab's label shows its name and state
+fn label_update(tab: *mut EditorTab) {
+    // SAFETY: a live tab
+    unsafe { editor_tab_label_update(tab) };
+}
+
+/// The mode line of tab
+fn status_update(tab: *mut EditorTab) {
+    // SAFETY: a live tab
+    unsafe { editor_modes_update_status(tab) };
+}
+
+/// A new tab, zeroed (freed by tab_free())
+fn tab_alloc() -> *mut EditorTab {
+    // SAFETY: an EditorTab of zeros is valid (pointers and integers)
+    unsafe { glib::g_malloc0(std::mem::size_of::<EditorTab>()).cast() }
+}
+
+/// Free tab (closed, its widgets released) and its strings
+fn tab_free(tab: *mut EditorTab) {
+    // SAFETY: a tab of tab_alloc(), its strings g_malloc'd, used no more
+    unsafe {
+        editor_modes_free_tab(tab);
+        glib::g_free((*tab).path.cast());
+        glib::g_free((*tab).name.cast());
+        glib::g_free(tab.cast());
+    }
+}
+
+/// A new reference to w, a widget of a tab (kept by the tab)
+fn keep(w: &impl IsA<gtk4::Widget>) {
+    std::mem::forget(w.clone()); // the tab's own reference, released by drop_kept()
+}
+
+/// Release the reference keep() took
+fn drop_kept(w: *mut GtkWidget) {
+    if !w.is_null() {
+        // SAFETY: a reference the tab holds (keep()), given up here
+        let _: gtk4::Widget = unsafe { from_glib_full(w) };
+    }
+}
+
+/// app->editors with tab appended (add) or removed
+fn editors_update(app: *mut AppData, tab: *mut EditorTab, add: bool) {
+    if let Some(a) = app_mut(app) {
+        // SAFETY: the application's list of tabs
+        a.editors = unsafe {
+            if add { glib::g_list_append(a.editors, tab.cast()) } else { glib::g_list_remove(a.editors, tab.cast()) }
+        };
+    }
+}
+
+/// The text buffer of a raw pointer (app->buffer)
+fn buffer_of(b: *mut GtkTextBuffer) -> Option<gtk4::TextBuffer> {
+    // SAFETY: NULL or a live text buffer of the application
+    unsafe { (!b.is_null()).then(|| from_glib_none(b)) }
+}
+
+/// The view of tab, built (with its focus, splits and mode)
+fn view_build(app: *mut AppData, tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
+    // SAFETY: the application, a new tab and a text buffer
+    unsafe { editor_view_build(app, tab, buffer.as_ptr()) };
+}
+
+/// A C string of bytes (cut at a NUL)
+fn cstring(b: &[u8]) -> std::ffi::CString {
+    crate::glib::cstring(b)
+}
+
+/// A new text buffer, a GtkSourceBuffer with GtkSourceView
+fn new_buffer() -> gtk4::TextBuffer {
     crate::gtk_glue::adopt();
     #[cfg(have_gsv)]
     let buffer = gtk4::prelude::Cast::upcast::<gtk4::TextBuffer>(sourceview5::Buffer::new(None));
     #[cfg(not(have_gsv))]
     let buffer = gtk4::TextBuffer::new(None);
-    buffer.into_glib_ptr()
+    buffer
 }
 
 /// The tabs of app->editors
@@ -116,153 +223,167 @@ fn tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
 }
 
 /// The tab whose container is child, or NULL
-fn tab_of_child(app: *mut AppData, child: *mut GtkWidget) -> *mut EditorTab {
+fn tab_of_child(app: *mut AppData, child: &impl IsA<gtk4::Widget>) -> *mut EditorTab {
+    let child = child.upcast_ref::<gtk4::Widget>().as_ptr();
     tabs(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.container == child)).unwrap_or(null_mut())
 }
 
-fn current_ws_valid(app: *mut AppData) -> bool {
-    app_ref(app).is_some_and(|a| a.current_ws >= 0 && a.current_ws < a.num_workspaces)
+/// The workspace shown
+fn current_ws<'a>(app: *mut AppData) -> Option<&'a mut VirtualLayout> {
+    let a = app_mut(app)?;
+    (a.current_ws >= 0 && a.current_ws < a.num_workspaces).then(|| &mut a.workspaces[a.current_ws as usize])
 }
 
-/// Show box (the editor panel or the viewer) when hidden
-unsafe fn show_box(app: *mut AppData, b: *mut GtkWidget, dedicated: bool) {
-    if !b.is_null() && gtk::gtk_widget_get_visible(b) == FALSE {
-        app_layout_begin(app);
-        gtk::gtk_widget_set_visible(b, TRUE);
-        if dedicated {
-            (*app).editor_dedicated = TRUE;
-            if current_ws_valid(app) {
-                (*app).workspaces[(*app).current_ws as usize].editor_dedicated = TRUE;
-            }
-        }
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+fn set_last_focused(app: *mut AppData, tab: *mut EditorTab) {
+    if let Some(a) = app_mut(app) {
+        a.last_focused_editor = tab;
     }
 }
 
+/// A widget field of the application
+fn app_widget(app: *mut AppData, f: impl Fn(&AppData) -> *mut GtkWidget) -> Option<gtk4::Widget> {
+    widget_of(app_ref(app).map_or(null_mut(), f))
+}
+
+/// The preview notebook (app->notebook)
+fn preview_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
+    nbk(app_ref(app).map_or(null_mut(), |a| a.notebook))
+}
+
+/// Whether nb is the preview notebook
+fn is_preview(app: *mut AppData, nb: &gtk4::Notebook) -> bool {
+    app_ref(app).is_some_and(|a| a.notebook == nb.upcast_ref::<gtk4::Widget>().as_ptr())
+}
+
+/// Show box (the editor panel or the viewer) when hidden
+fn show_box(app: *mut AppData, b: Option<gtk4::Widget>, dedicated: bool) {
+    let Some(b) = b.filter(|b| !b.get_visible()) else { return };
+    app_layout_begin(app);
+    b.set_visible(true);
+    if dedicated {
+        if let Some(a) = app_mut(app) {
+            a.editor_dedicated = TRUE;
+        }
+        if let Some(ws) = current_ws(app) {
+            ws.editor_dedicated = TRUE;
+        }
+    }
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+}
+
 /// The panel a new tab goes to shows
-unsafe fn show_target_panel(app: *mut AppData) {
-    if (*app).editor_dedicated != FALSE {
-        show_box(app, (*app).editor_box, true);
+fn show_target_panel(app: *mut AppData) {
+    if app_ref(app).is_some_and(|a| a.editor_dedicated != FALSE) {
+        show_box(app, app_widget(app, |a| a.editor_box), true);
     } else {
-        show_box(app, (*app).viewer_box, false);
+        show_box(app, app_widget(app, |a| a.viewer_box), false);
     }
 }
 
 /// Switch to t, an open tab (its panel shown, focused)
-unsafe fn switch_to(app: *mut AppData, t: *mut EditorTab) -> *mut EditorTab {
-    let t = editor_view_active(t); // split: the view in use
-    let t_nb = tab_notebook(app, t).map_or(null_mut(), |n| n.as_ptr());
-    if t_nb.cast() != (*app).notebook {
-        show_box(app, (*app).editor_box, false);
+fn switch_to(app: *mut AppData, t: *mut EditorTab) -> *mut EditorTab {
+    let t = view_active(t); // split: the view in use
+    let t_nb = tab_notebook(app, t);
+    if !t_nb.as_ref().is_some_and(|nb| is_preview(app, nb)) {
+        show_box(app, app_widget(app, |a| a.editor_box), false);
     } else {
-        show_box(app, (*app).viewer_box, false);
+        show_box(app, app_widget(app, |a| a.viewer_box), false);
     }
-    let target_page = gtk::gtk_notebook_page_num(t_nb, (*t).container);
-    if target_page >= 0 {
-        gtk::gtk_notebook_set_current_page(t_nb, target_page);
+    if let (Some(nb), Some(c)) = (&t_nb, tab_container(t)) {
+        if let Some(page) = nb.page_num(&c) {
+            nb.set_current_page(Some(page));
+        }
     }
-    if !(*t).view.is_null() {
-        gtk::gtk_widget_grab_focus((*t).view);
+    if let Some(v) = tab_view(t) {
+        v.grab_focus();
     }
-    (*app).last_focused_editor = t;
+    set_last_focused(app, t);
     t
 }
 
 /// Show or hide the line numbers of tab (NULL: the current editor tab)
 pub extern "C" fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut EditorTab) {
-    // SAFETY: NULL or the application
-    let tab = if tab.is_null() { unsafe { editor_current_tab(app) } } else { tab };
+    let tab = if tab.is_null() { editor_current(app) } else { tab };
     let Some(view) = tab_view(tab) else { return };
     let shown = diff_gutter::line_numbers(&view);
     diff_gutter::set_line_numbers(&view, if shown { -1 } else { 0 });
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn editor_current_tab(app: *mut AppData) -> *mut EditorTab {
-    if app.is_null() || (*app).editors.is_null() {
+/// The current editor tab: the one focused last, else the one shown in the
+/// editor panel or the preview notebook, else the first one (NULL: none)
+pub fn editor_current(app: *mut AppData) -> *mut EditorTab {
+    let Some(a) = app_ref(app) else { return null_mut() };
+    if a.editors.is_null() {
         return null_mut();
     }
-    if !(*app).last_focused_editor.is_null() {
-        if tabs(app).contains(&(*app).last_focused_editor) {
-            return (*app).last_focused_editor;
+    let all = tabs(app);
+    let last = a.last_focused_editor;
+    if !last.is_null() {
+        if all.contains(&last) {
+            return last;
         }
-        (*app).last_focused_editor = null_mut();
+        set_last_focused(app, null_mut());
     }
 
-    for t in tabs(app) {
-        if !t.is_null() && !(*t).view.is_null() && gtk::gtk_widget_has_focus((*t).view) != FALSE {
-            (*app).last_focused_editor = t;
+    for &t in &all {
+        if tab_view(t).is_some_and(|v| v.has_focus()) {
+            set_last_focused(app, t);
             return t;
         }
     }
 
-    if !(*app).editor_box.is_null() && gtk::gtk_widget_get_visible((*app).editor_box) != FALSE {
-        let nbs = editor_get_all_notebooks(app);
-        for i in 0..(*nbs).len {
-            let nb = *(*nbs).pdata.add(i as usize) as *mut GtkNotebook;
-            let p = gtk::gtk_notebook_get_current_page(nb);
-            if p >= 0 {
-                let child = gtk::gtk_notebook_get_nth_page(nb, p);
-                let t = tab_of_child(app, child);
-                if !t.is_null() {
-                    glib::g_ptr_array_unref(nbs);
-                    return t;
-                }
-            }
-        }
-        glib::g_ptr_array_unref(nbs);
-    }
-
-    if !(*app).notebook.is_null() {
-        // Pages other than editor tabs (Preview, Git, References) match no tab
-        let p = gtk::gtk_notebook_get_current_page((*app).notebook.cast());
-        if p >= 0 {
-            let child = gtk::gtk_notebook_get_nth_page((*app).notebook.cast(), p);
-            let t = tab_of_child(app, child);
-            if !t.is_null() {
-                return t;
-            }
+    let shown_tab = |nb: &gtk4::Notebook| {
+        let child = nb.current_page().and_then(|p| nb.nth_page(Some(p)))?;
+        Some(tab_of_child(app, &child)).filter(|t| !t.is_null())
+    };
+    if app_widget(app, |a| a.editor_box).is_some_and(|b| b.get_visible()) {
+        if let Some(t) = panel_notebooks(app).iter().find_map(&shown_tab) {
+            return t;
         }
     }
 
-    (*(*app).editors).data as *mut EditorTab
+    // Pages other than editor tabs (Preview, Git, References) match no tab
+    if let Some(t) = preview_notebook(app).as_ref().and_then(shown_tab) {
+        return t;
+    }
+
+    all.first().copied().unwrap_or(null_mut())
 }
 
+/// editor_current()
+///
 /// # Safety
-/// `data` NULL or an editor tab.
-pub unsafe extern "C" fn on_editor_modified_changed(_buffer: *mut GtkTextBuffer, data: *mut c_void) {
-    let tab = data as *mut EditorTab;
-    if tab.is_null() {
+/// `app` NULL or the application.
+pub unsafe extern "C" fn editor_current_tab(app: *mut AppData) -> *mut EditorTab {
+    editor_current(app)
+}
+
+/// The buffer of tab changed its modified flag: a buffer of a file of
+/// ~/.config is saved at once, the tab label and mode line follow
+pub fn on_editor_modified_changed(tab: *mut EditorTab) {
+    let Some(t) = tab_ref(tab) else {
         return; // (the C crashed: the handler always has its tab)
-    }
-    if (*tab).is_buffer != FALSE
-       && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE
-       && !crate::editor::editor_defs::tab_buffer(tab).is_some_and(|b| editor_watch_is_reloading(&b))
-    {
-        if !(*tab).path.is_null() {
-            // Automatically back buffer to ~/.config file so user doesn't lose changes
-            editor_tab_write(tab, (*tab).path, null_mut());
+    };
+    if let Some(buffer) = tab_buffer(tab) {
+        if t.is_buffer != FALSE && buffer.is_modified() && !editor_watch_is_reloading(&buffer) {
+            if let Some(path) = tab_path(tab) {
+                // Automatically back buffer to ~/.config file so user doesn't lose changes
+                let _ = tab_write(tab, &path);
+            }
+            buffer.set_modified(false);
         }
-        gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
     }
-    editor_tab_label_update(tab);
+    label_update(tab);
     // Mode line flags (Emacs -U:**-, Vim [+]) follow saves right away
-    editor_modes_update_status(tab);
+    status_update(tab);
 }
 
 /// # Safety
 /// `buffer` a GtkSourceBuffer (with GtkSourceView), `name` NULL or a string.
 pub unsafe extern "C" fn editor_apply_language(buffer: *mut GtkTextBuffer, name: *const c_char) {
-    #[cfg(have_gsv)]
-    {
-        let buffer: gtk4::glib::translate::Borrowed<gtk4::TextBuffer> = gtk4::glib::translate::from_glib_borrow(buffer);
+    if let Some(buffer) = buffer_of(buffer) {
         apply_language(&buffer, crate::glib::cstr(name));
-    }
-    #[cfg(not(have_gsv))]
-    {
-        let _ = (buffer, name);
     }
 }
 
@@ -270,15 +391,17 @@ pub unsafe extern "C" fn editor_apply_language(buffer: *mut GtkTextBuffer, name:
 /// name) set on buffer, highlighted when one is found
 #[cfg(have_gsv)]
 fn apply_language(buffer: &gtk4::TextBuffer, name: Option<&[u8]>) {
-    use gtk4::prelude::*;
     use sourceview5::prelude::*;
     let Some(buffer) = buffer.downcast_ref::<sourceview5::Buffer>() else { return };
-    let name = name.map(|n| crate::glib::path_from_bytes(n));
+    let name = name.map(crate::glib::path_from_bytes);
     let (ctype, _) = gtk4::gio::content_type_guess(name.as_deref(), None);
     let lang = sourceview5::LanguageManager::default().guess_language(name.as_deref(), Some(ctype.as_str()));
     buffer.set_language(lang.as_ref());
     buffer.set_highlight_syntax(lang.is_some());
 }
+
+#[cfg(not(have_gsv))]
+fn apply_language(_buffer: &gtk4::TextBuffer, _name: Option<&[u8]>) {}
 
 /// # Safety
 /// Called from the interface thread.
@@ -287,12 +410,41 @@ pub unsafe extern "C" fn editor_set_open_hook(hook: EditorOpenHook) {
 }
 
 /// The hook opens full (not open in an editor tab) in a page of its own
-unsafe fn open_by_hook(app: *mut AppData, name: *const c_char, full: *const c_char, dedicated: bool) -> bool {
+fn open_by_hook(app: *mut AppData, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool {
     let Some(hook) = *OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner()) else { return false };
-    if !editor_find_tab(app, full).is_null() {
+    if !editor_tab_of_path(app, full).is_null() {
         return false;
     }
-    hook(app, name, full, dedicated as Gboolean) != FALSE
+    let (name, full) = (name.map(cstring), cstring(full));
+    // SAFETY: the hook takes the application and C strings
+    unsafe { hook(app, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()), full.as_ptr(), dedicated as Gboolean) != FALSE }
+}
+
+/// Open full in the editor panel (keep_focus: the widget keeping the focus)
+pub fn open_dedicated(app: *mut AppData, name: Option<&[u8]>, full: Option<&[u8]>, keep_focus: Option<gtk4::Widget>)
+                      -> *mut EditorTab {
+    let Some(full) = full.filter(|_| !app.is_null()) else { return null_mut() };
+    if open_by_hook(app, name, full, true) {
+        if let Some(k) = &keep_focus {
+            k.grab_focus();
+        }
+        return null_mut(); // a page of its own, not an editor tab
+    }
+    open_text_file(app, name, Some(full));
+    let tab = editor_tab_of_path(app, full);
+    if tab.is_null() {
+        return null_mut(); // media, too large, unreadable: previewed only
+    }
+    if tab_notebook(app, tab).is_some_and(|n| is_preview(app, &n)) {
+        move_tab_dedicated(app, tab);
+    }
+    if let Some(k) = &keep_focus {
+        k.grab_focus();
+    } else if let Some(v) = tab_view(tab) {
+        v.grab_focus();
+        set_last_focused(app, tab);
+    }
+    tab
 }
 
 /// # Safety
@@ -300,44 +452,24 @@ unsafe fn open_by_hook(app: *mut AppData, name: *const c_char, full: *const c_ch
 /// `keep_focus` NULL or a widget.
 pub unsafe extern "C" fn editor_open_dedicated(app: *mut AppData, name: *const c_char, full: *const c_char,
                                                keep_focus: *mut GtkWidget) -> *mut EditorTab {
-    if app.is_null() || full.is_null() {
-        return null_mut();
-    }
-    if open_by_hook(app, name, full, true) {
-        if !keep_focus.is_null() {
-            gtk::gtk_widget_grab_focus(keep_focus);
-        }
-        return null_mut(); // a page of its own, not an editor tab
-    }
-    editor_open_text_file(app, name, full);
-    let tab = editor_find_tab(app, full);
-    if tab.is_null() {
-        return null_mut(); // media, too large, unreadable: previewed only
-    }
-    if tab_notebook(app, tab).is_some_and(|n| n.as_ptr().cast::<GtkWidget>() == (*app).notebook) {
-        editor_move_tab_dedicated(app, tab);
-    }
-    if !keep_focus.is_null() {
-        gtk::gtk_widget_grab_focus(keep_focus);
-    } else if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
-        (*app).last_focused_editor = tab;
-    }
-    tab
+    open_dedicated(app, crate::glib::cstr(name), crate::glib::cstr(full), widget_of(keep_focus))
 }
 
 /// The tab of a file whose saves update the preview, selected or focused,
 /// shows its file there (as saved; a LaTeX document: its PDF when built)
-unsafe fn show_tab_in_preview(app: *mut AppData, tab: *mut EditorTab) {
-    if (*app).switching_ws != FALSE
+fn show_tab_in_preview(app: *mut AppData, tab: *mut EditorTab) {
+    let Some(path) = tab_path(tab) else { return };
+    if app_ref(app).is_none_or(|a| a.switching_ws != FALSE)
        || editor_tab_updates_preview(tab) == FALSE
-       || editor_preview_paused(app, (*tab).path) != FALSE
-       || glib::g_strcmp0(preview_state_path(app), (*tab).path) == 0
+       || editor_preview_paused(app, Some(&path))
+       || preview_path(app).as_deref() == Some(&path)
     {
         return;
     }
-    if has_suffix((*tab).path, c".tex") {
-        latex_build_show_pdf(app, (*tab).path);
+    if path.ends_with(b".tex") {
+        let path = cstring(&path);
+        // SAFETY: the application, a C string
+        unsafe { latex_build_show_pdf(app, path.as_ptr()) };
     } else {
         update_preview_after_save(app, tab);
     }
@@ -345,264 +477,305 @@ unsafe fn show_tab_in_preview(app: *mut AppData, tab: *mut EditorTab) {
 
 /// tab's view, which shows its file in the preview when focused (from the
 /// explorer: no tab switch)
-unsafe fn build_view(app: *mut AppData, tab: *mut EditorTab, buffer: *mut GtkTextBuffer) {
-    editor_view_build(app, tab, buffer);
-    (*tab).preview_paused = ((*app).settings.update_preview == FALSE) as Gboolean; // Preferences → Editor
+fn build_view(app: *mut AppData, tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
+    view_build(app, tab, buffer);
+    let paused = app_ref(app).is_some_and(|a| a.settings.update_preview == FALSE); // Preferences → Editor
+    if let Some(t) = tab_mut(tab) {
+        t.preview_paused = paused as Gboolean;
+    }
     let focus = gtk4::EventControllerFocus::new();
-    // SAFETY: the tab of the view, which it outlives (the controller goes
-    // with the view)
-    focus.connect_enter(move |_| unsafe { show_tab_in_preview((*tab).app, tab) });
-    // SAFETY: the tab's view, a live widget (not floating)
-    let view: gtk4::Widget = gtk4::glib::translate::from_glib_none((*tab).view);
-    gtk4::prelude::WidgetExt::add_controller(&view, focus);
-}
-
-unsafe extern "C" fn on_modified_changed_cb(buffer: *mut GtkTextBuffer, data: *mut c_void) {
-    on_editor_modified_changed(buffer, data);
+    // The tab outlives its view's controller
+    focus.connect_enter(move |_| show_tab_in_preview(tab_app(tab), tab));
+    if let Some(view) = tab_view(tab) {
+        view.add_controller(focus);
+    }
 }
 
 /// Give tab (its view built) a page with a title in target_nb, make it
 /// current and focus it
-unsafe fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb: *mut GtkNotebook) {
-    (*tab).tab_label = file_type_label_new((*tab).name, c"".as_ptr());
-    editor_tab_label_update(tab);
-
-    editor_tab_label_connect(tab);
-
-    let page = gtk::gtk_notebook_append_page(target_nb, (*tab).container, (*tab).tab_label);
-    if let (Some(n), Some(c)) = (nbk(target_nb), wid((*tab).container)) {
-        page_set_draggable(&n, &c);
+fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb: &gtk4::Notebook) {
+    let name = cstring(&tab_name(tab).unwrap_or_default());
+    let label = file_type_label(&name, Some(c""));
+    if let Some(t) = tab_mut(tab) {
+        t.tab_label = label.upcast_ref::<gtk4::Widget>().as_ptr();
     }
-    gobject::g_object_ref((*tab).container.cast());
-    gobject::g_object_ref((*tab).tab_label.cast());
-    gtk::gtk_notebook_set_current_page(target_nb, page);
-    gtk::gtk_widget_grab_focus((*tab).view);
+    label_update(tab);
 
-    minimap_view_update_visibility((*tab).minimap);
+    // SAFETY: a live tab, its label set
+    unsafe { editor_tab_label_connect(tab) };
 
-    let cb: unsafe extern "C" fn(*mut GtkTextBuffer, *mut c_void) = on_modified_changed_cb;
-    gobject::g_signal_connect_data((*tab).buffer.cast(), c"modified-changed".as_ptr(),
-                                   Some(std::mem::transmute::<_, unsafe extern "C" fn()>(cb)), tab.cast(), None, 0);
+    let Some(container) = tab_container(tab) else { return };
+    let page = target_nb.append_page(&container, Some(&label));
+    page_set_draggable(target_nb, &container);
+    // The tab's own references, released when it closes
+    keep(&container);
+    keep(&label);
+    target_nb.set_current_page(Some(page));
+    if let Some(v) = tab_view(tab) {
+        v.grab_focus();
+    }
 
-    (*app).editors = glib::g_list_append((*app).editors, tab.cast());
-    (*app).last_focused_editor = tab;
-    if (*app).editor_dedicated != FALSE && !(*app).editor_box.is_null() {
-        gtk::gtk_widget_set_visible((*app).editor_box, TRUE);
+    tab_minimap_update(tab);
+
+    if let Some(buffer) = tab_buffer(tab) {
+        // The tab outlives the handler (released with it: editor_view_release())
+        let id = buffer.connect_modified_changed(move |_| on_editor_modified_changed(tab));
+        editor_view_keep_handler(tab, &buffer, id);
+    }
+
+    editors_update(app, tab, true);
+    set_last_focused(app, tab);
+    if let Some(b) = app_widget(app, |a| a.editor_box).filter(|_| app_ref(app).is_some_and(|a| a.editor_dedicated != FALSE)) {
+        b.set_visible(true);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
-    if current_ws_valid(app) {
-        let ws = &mut (*app).workspaces[(*app).current_ws as usize];
-        ws.editors = (*app).editors;
-        ws.notebook_page = page;
+    let editors = app_ref(app).map_or(null_mut(), |a| a.editors);
+    if let Some(ws) = current_ws(app) {
+        ws.editors = editors;
+        ws.notebook_page = page as c_int;
     }
-    minimap_update_visibility(app);
+    viewer_minimap_update(app);
     app_emit(app, APP_EVENT_CHROME_CHANGED); // the split button shows with a tab
+}
+
+/// Open full (named name): a page of its own (the hook), else a tab
+fn open_file(app: *mut AppData, name: Option<&[u8]>, full: Option<&[u8]>) {
+    if let Some(full) = full.filter(|_| !app.is_null()) {
+        if open_by_hook(app, name, full, false) {
+            return;
+        }
+    }
+    open_text_file(app, name, full);
 }
 
 /// # Safety
 /// `app` NULL or the application, `name` / `full` NULL or strings.
 pub unsafe extern "C" fn editor_open_file(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    if !app.is_null() && !full.is_null() && open_by_hook(app, name, full, false) {
-        return;
-    }
-    editor_open_text_file(app, name, full);
+    open_file(app, crate::glib::cstr(name), crate::glib::cstr(full));
 }
 
 /// Set the text of the main viewer's buffer to msg
-unsafe fn viewer_message(app: *mut AppData, msg: Vec<u8>) {
-    let msg = cstring(msg);
-    gtk::gtk_text_buffer_set_text((*app).buffer, msg.as_ptr(), -1);
+fn viewer_message(app: *mut AppData, msg: &[u8]) {
+    if let Some(b) = buffer_of(app_ref(app).map_or(null_mut(), |a| a.buffer)) {
+        b.set_text(&String::from_utf8_lossy(msg));
+    }
 }
 
-/// # Safety
-/// `app` the application, `name` / `full` NULL or strings.
-pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    let kind = if glib::g_strcmp0(full, preview_state_path(app)) == 0 {
-        preview_state_kind(app)
+/// "[ <what> <name> ]" in the main viewer
+fn viewer_cannot_read(app: *mut AppData, name: Option<&[u8]>) {
+    let mut m = b"[ Cannot read: ".to_vec();
+    m.extend_from_slice(or_null(name));
+    m.extend_from_slice(b" ]");
+    viewer_message(app, &m);
+}
+
+/// Open full (named name) in an editor tab, or switch to its tab; media
+/// are previewed only
+pub fn open_text_file(app: *mut AppData, name: Option<&[u8]>, full: Option<&[u8]>) {
+    let kind = if full.map(<[u8]>::to_vec) == preview_path(app) {
+        // SAFETY: the application
+        unsafe { preview_state_kind(app) }
     } else {
-        file_kind_of_path(crate::glib::cstr(full).unwrap_or_default(), crate::glib::cstr(name).unwrap_or_default())
+        file_kind_of_path(full.unwrap_or_default(), name.unwrap_or_default())
     };
     if file_kind_is_media(kind) {
         // Images, PDFs, Videos, and Audio are previewed in the main viewer tab
-        if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == FALSE {
+        if let Some(v) = app_widget(app, |a| a.viewer_box).filter(|v| !v.get_visible()) {
             app_layout_begin(app);
-            gtk::gtk_widget_set_visible((*app).viewer_box, TRUE);
+            v.set_visible(true);
             app_emit(app, APP_EVENT_CHROME_CHANGED);
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
-        if !(*app).notebook.is_null() {
-            gtk::gtk_notebook_set_current_page((*app).notebook.cast(), 0);
+        if let Some(nb) = preview_notebook(app) {
+            nb.set_current_page(Some(0));
         }
         return;
     }
 
-    let target_nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
-    if target_nb.is_null() {
+    if target_notebook(app).is_none() {
         return;
     }
-    nav_history_file_opened(app, crate::glib::cstr(full));
+    nav_history_file_opened(app, full);
 
     // Already open: switch to its existing tab
     for t in tabs(app) {
-        if glib::g_strcmp0((*t).path, full) == 0 {
+        if tab_path(t).as_deref() == full {
             switch_to(app, t);
             return;
         }
     }
 
-    if vfs_is_remote(crate::glib::cstr(full).unwrap_or_default()) {
+    if vfs_is_remote(full.unwrap_or_default()) {
         // read over SFTP, off the interface thread
-        editor_remote_open(app, bytes(name), bytes(full));
+        editor_remote_open(app, name.unwrap_or_default(), full.unwrap_or_default());
         return;
     }
-    let mut st: libc::stat = std::mem::zeroed();
-    if full.is_null() || libc::stat(full, &mut st) != 0 {
-        let mut m = b"[ Cannot read: ".to_vec();
-        m.extend_from_slice(if name.is_null() { b"(null)" } else { bytes(name) });
-        m.extend_from_slice(b" ]");
-        viewer_message(app, m);
+    let Some(meta) = full.and_then(|f| std::fs::metadata(crate::glib::path_from_bytes(f)).ok()) else {
+        viewer_cannot_read(app, name);
         return;
-    }
-    if st.st_size as i64 > EDIT_MAX_BYTES {
+    };
+    if meta.len() as i64 > EDIT_MAX_BYTES {
         let mut m = b"[ ".to_vec();
-        m.extend_from_slice(if name.is_null() { b"(null)" } else { bytes(name) });
-        m.extend_from_slice(format!(" is too large to edit ({} bytes, limit {}) ]", st.st_size as i64, EDIT_MAX_BYTES)
+        m.extend_from_slice(or_null(name));
+        m.extend_from_slice(format!(" is too large to edit ({} bytes, limit {}) ]", meta.len() as i64, EDIT_MAX_BYTES)
                             .as_bytes());
-        viewer_message(app, m);
+        viewer_message(app, &m);
         return;
     }
 
-    let mut contents: *mut c_char = null_mut();
-    let mut len: usize = 0;
-    if glib::g_file_get_contents(full, (&mut contents as *mut *mut c_char).cast(), &mut len, null_mut()) == FALSE {
-        let mut m = b"[ Cannot read: ".to_vec();
-        m.extend_from_slice(if name.is_null() { b"(null)" } else { bytes(name) });
-        m.extend_from_slice(b" ]");
-        viewer_message(app, m);
-        return;
+    let full = full.unwrap_or_default();
+    match gtk4::glib::file_get_contents(crate::glib::path_from_bytes(full)) {
+        Ok(contents) => open_contents(app, name, full, &contents),
+        Err(_) => viewer_cannot_read(app, name),
     }
-    editor_open_contents(app, name, full, contents, len);
 }
 
-/// Open contents (taken, valid or not as UTF-8) as the text of full
-///
 /// # Safety
-/// `app` the application, `name` / `full` strings, `contents` (len bytes and
-/// a NUL) allocated with g_malloc, taken.
-pub unsafe extern "C" fn editor_open_contents(app: *mut AppData, name: *const c_char, full: *const c_char,
-                                              mut contents: *mut c_char, mut len: usize) {
-    let target_nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
-    if target_nb.is_null() {
-        glib::g_free(contents.cast());
-        return;
-    }
+/// `app` the application, `name` / `full` NULL or strings.
+pub unsafe extern "C" fn editor_open_text_file(app: *mut AppData, name: *const c_char, full: *const c_char) {
+    open_text_file(app, crate::glib::cstr(name), crate::glib::cstr(full));
+}
+
+/// Open contents (valid or not as UTF-8) as the text of full
+fn open_contents(app: *mut AppData, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
+    let Some(target_nb) = target_notebook(app) else { return };
     // A text buffer takes valid UTF-8 only: binary files are not edited (an
     // empty buffer saved would erase them), other encodings are converted
-    if glib::g_utf8_validate(contents as *const u8, len as isize, null_mut()) == FALSE {
-        if !file_content_is_text(std::slice::from_raw_parts(contents as *const u8, len.min(FILE_SNIFF_BYTES))) {
-            glib::g_free(contents.cast());
-            let mut m = bytes_or_null(name);
+    let converted;
+    let mut text = contents;
+    if !crate::glib::utf8_valid(contents) {
+        if !file_content_is_text(&contents[..contents.len().min(FILE_SNIFF_BYTES)]) {
+            let mut m = or_null(name).to_vec();
             m.extend_from_slice(b" is a binary file: previewed, not edited");
-            let m = cstring(m);
-            app_notice(app, m.as_ptr(), FALSE);
+            notice(app, Some(&m), false);
             return;
         }
-        let (utf8, encoding) = text_encoding::to_utf8(std::slice::from_raw_parts(contents.cast(), len));
-        glib::g_free(contents.cast());
-        contents = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(utf8);
-        len = libc::strlen(contents);
-        let mut m = bytes_or_null(name);
+        let (utf8, encoding) = text_encoding::to_utf8(contents);
+        converted = utf8;
+        text = crate::glib::until_nul(converted.as_bytes());
+        let mut m = or_null(name).to_vec();
         m.extend_from_slice(b" read as ");
         m.extend_from_slice(encoding.to_bytes());
         m.extend_from_slice(b": saving writes UTF-8");
-        let m = cstring(m);
-        app_notice(app, m.as_ptr(), FALSE);
+        notice(app, Some(&m), false);
     }
 
     show_target_panel(app);
 
-    let tab: *mut EditorTab = glib::g_malloc0(std::mem::size_of::<EditorTab>()).cast();
-    (*tab).path = glib::g_strdup(full);
-    (*tab).name = glib::g_strdup(name);
-    (*tab).app = app;
-    (*tab).nb = target_nb.cast();
-    let text = std::slice::from_raw_parts(contents.cast(), len);
-    (*tab).line_ending = text_encoding::line_ending_detect(text).as_ptr();
+    let tab = tab_alloc();
+    let line_ending = text_encoding::line_ending_detect(text);
     // The buffer holds the lines without the final break: a text view would
     // show it as one more, empty, line
-    (*tab).final_break = text_encoding::final_break(text).as_ptr();
-    *contents.add(len - libc::strlen((*tab).final_break)) = 0;
-    let cfg = glib::g_get_user_config_dir();
-    (*tab).is_buffer = (!cfg.is_null() && glib::g_str_has_prefix(full, cfg) != FALSE) as Gboolean;
-    (*tab).mode = if is_org_file(crate::glib::cstr(name).unwrap_or_default()) { EDITOR_MODE_ORGMODE } else { (*app).default_editor_mode };
-    let buffer = new_buffer();
-    gtk::gtk_text_buffer_set_text(buffer, contents, -1);
-    // set_text leaves the cursor at the end: start editing at the top
-    let mut start = iter();
-    gtk::gtk_text_buffer_get_start_iter(buffer, &mut start);
-    gtk::gtk_text_buffer_place_cursor(buffer, &start);
-    let mut detect_name = glib::g_path_get_basename(full);
-    if detect_name.is_null() || *detect_name == 0 {
-        glib::g_free(detect_name.cast());
-        detect_name = glib::g_strdup(name);
-    }
-    editor_apply_language(buffer, detect_name);
-    glib::g_free(detect_name.cast());
-    build_view(app, tab, buffer);
-    gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
-    editor_tab_add_page(app, tab, target_nb);
-    editor_watch_record(tab);
-    glib::g_free(contents.cast());
-}
-
-/// The bytes of a C string, "(null)" for NULL (as printf's "%s")
-unsafe fn bytes_or_null(s: *const c_char) -> Vec<u8> {
-    if s.is_null() {
-        b"(null)".to_vec()
+    let final_break = text_encoding::final_break(text);
+    let cfg = gtk4::glib::user_config_dir();
+    let is_buffer = full.starts_with(&crate::glib::path_bytes(&cfg));
+    let mode = if is_org_file(name.unwrap_or_default()) {
+        EDITOR_MODE_ORGMODE
     } else {
-        bytes(s).to_vec()
+        app_ref(app).map_or(0, |a| a.default_editor_mode)
+    };
+    if let Some(t) = tab_mut(tab) {
+        t.path = crate::glib::strdup(full);
+        t.name = name.map_or(null_mut(), crate::glib::strdup);
+        t.app = app;
+        t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        t.line_ending = line_ending.as_ptr();
+        t.final_break = final_break.as_ptr();
+        t.is_buffer = is_buffer as Gboolean;
+        t.mode = mode;
     }
+    let text = &text[..text.len() - final_break.to_bytes().len()];
+    let buffer = new_buffer();
+    buffer.set_text(&String::from_utf8_lossy(text));
+    // set_text leaves the cursor at the end: start editing at the top
+    buffer.place_cursor(&buffer.start_iter());
+    let base = crate::glib::basename(full);
+    let detect_name = if base.is_empty() { name } else { Some(base) };
+    apply_language(&buffer, detect_name);
+    build_view(app, tab, &buffer);
+    buffer.set_modified(false);
+    editor_tab_add_page(app, tab, &target_nb);
+    editor_watch_record(tab);
 }
 
-/// # Safety
-/// `app` NULL or the application, `name` NULL or a string.
-pub unsafe extern "C" fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab {
-    if app.is_null() || name.is_null() {
-        return null_mut();
-    }
-    let target_nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
-    if target_nb.is_null() {
-        return null_mut();
-    }
+/// Open the buffer named name (a tab without a file), or switch to it
+pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut EditorTab {
+    let Some(target_nb) = target_notebook(app) else { return null_mut() };
 
     for t in tabs(app) {
-        if !t.is_null() && (*t).is_buffer != FALSE && (*t).path.is_null() && glib::g_strcmp0((*t).name, name) == 0 {
+        if tab_ref(t).is_some_and(|r| r.is_buffer != FALSE && r.path.is_null()) && tab_name(t).as_deref() == Some(name) {
             return switch_to(app, t);
         }
     }
 
     show_target_panel(app);
 
-    let tab: *mut EditorTab = glib::g_malloc0(std::mem::size_of::<EditorTab>()).cast();
-    (*tab).path = null_mut();
-    (*tab).name = glib::g_strdup(name);
-    (*tab).is_buffer = TRUE;
-    (*tab).app = app;
-    (*tab).nb = target_nb.cast();
-    (*tab).line_ending = c"Unix (LF)".as_ptr();
-    (*tab).final_break = c"\n".as_ptr();
-    (*tab).mode = mode;
+    let tab = tab_alloc();
+    if let Some(t) = tab_mut(tab) {
+        t.name = crate::glib::strdup(name);
+        t.is_buffer = TRUE;
+        t.app = app;
+        t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        t.line_ending = c"Unix (LF)".as_ptr();
+        t.final_break = c"\n".as_ptr();
+        t.mode = mode;
+    }
     let buffer = new_buffer();
-    build_view(app, tab, buffer);
-    gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
-    editor_tab_add_page(app, tab, target_nb);
+    build_view(app, tab, &buffer);
+    buffer.set_modified(false);
+    editor_tab_add_page(app, tab, &target_nb);
     tab
+}
+
+/// # Safety
+/// `app` NULL or the application, `name` NULL or a string.
+pub unsafe extern "C" fn editor_open_buffer(app: *mut AppData, name: *const c_char, mode: EditorMode) -> *mut EditorTab {
+    match crate::glib::cstr(name) {
+        Some(name) if !app.is_null() => open_buffer(app, name, mode),
+        _ => null_mut(),
+    }
 }
 
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook.
 pub unsafe extern "C" fn editor_open_untitled(app: *mut AppData, nb: *mut GtkNotebook, mode: EditorMode) -> *mut EditorTab {
-    editor_open_untitled_as(app, nb, mode, null_mut())
+    open_untitled(app, nbk(nb).as_ref(), mode, None)
+}
+
+/// A new tab without a file in nb, "Untitled-N" (with extension: highlighted
+/// as its kind)
+pub fn open_untitled(app: *mut AppData, nb: Option<&gtk4::Notebook>, mode: EditorMode, extension: Option<&[u8]>)
+                     -> *mut EditorTab {
+    let Some(nb) = nb.filter(|_| !app.is_null()) else { return null_mut() };
+    // The first "Untitled-N" no open tab without a file has
+    let fmt = tr("Untitled-%d");
+    let taken = |name: &[u8]| tabs(app).into_iter().any(|t| tab_path(t).is_none() && tab_name(t).as_deref() == Some(name));
+    let mut n: c_int = 1;
+    let name = loop {
+        let mut name = crate::glib::printf(&fmt, &[crate::glib::Arg::D(n)]);
+        name.extend_from_slice(extension.unwrap_or_default());
+        if !taken(&name) {
+            break name;
+        }
+        n += 1;
+    };
+    let tab = tab_alloc();
+    if let Some(t) = tab_mut(tab) {
+        t.name = crate::glib::strdup(&name);
+        t.app = app;
+        t.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        t.line_ending = c"Unix (LF)".as_ptr();
+        t.final_break = c"\n".as_ptr();
+        t.mode = mode;
+    }
+    let buffer = new_buffer();
+    if extension.is_some() {
+        apply_language(&buffer, Some(&name)); // highlighted as its kind
+    }
+    build_view(app, tab, &buffer);
+    buffer.set_modified(false);
+    editor_tab_add_page(app, tab, nb);
+    tab
 }
 
 /// # Safety
@@ -610,65 +783,24 @@ pub unsafe extern "C" fn editor_open_untitled(app: *mut AppData, nb: *mut GtkNot
 /// or a string.
 pub unsafe extern "C" fn editor_open_untitled_as(app: *mut AppData, nb: *mut GtkNotebook, mode: EditorMode,
                                                  extension: *const c_char) -> *mut EditorTab {
-    if app.is_null() || nb.is_null() {
-        return null_mut();
-    }
-    // The first "Untitled-N" no open tab without a file has
-    let fmt = tr("Untitled-%d");
-    let mut name: *mut c_char = null_mut();
-    let mut n: c_int = 1;
-    while name.is_null() {
-        let base = glib::g_strdup_printf(fmt.as_ptr(), n);
-        name = if extension.is_null() {
-            glib::g_strdup(base)
-        } else {
-            glib::g_strconcat(base, extension, std::ptr::null::<c_char>())
-        };
-        glib::g_free(base.cast());
-        for t in tabs(app) {
-            if !t.is_null() && (*t).path.is_null() && glib::g_strcmp0((*t).name, name) == 0 {
-                glib::g_free(name.cast());
-                name = null_mut();
-                break;
-            }
-        }
-        n += 1;
-    }
-    let tab: *mut EditorTab = glib::g_malloc0(std::mem::size_of::<EditorTab>()).cast();
-    (*tab).name = name;
-    (*tab).app = app;
-    (*tab).nb = nb.cast();
-    (*tab).line_ending = c"Unix (LF)".as_ptr();
-    (*tab).final_break = c"\n".as_ptr();
-    (*tab).mode = mode;
-    let buffer = new_buffer();
-    if !extension.is_null() {
-        editor_apply_language(buffer, name); // highlighted as its kind
-    }
-    build_view(app, tab, buffer);
-    gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
-    editor_tab_add_page(app, tab, nb);
-    tab
+    open_untitled(app, nbk(nb).as_ref(), mode, crate::glib::cstr(extension))
 }
 
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe extern "C" fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab, dir: EditorMoveDirection) {
+/// Split the editor panel's notebook of tab (NULL: the current one) in
+/// direction dir, a second view of the file in the new half
+pub fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab, dir: EditorMoveDirection) {
     if app.is_null() {
         return;
     }
-    let tab = if tab.is_null() { editor_current_tab(app) } else { tab };
-    if tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() {
+    let tab = if tab.is_null() { editor_current(app) } else { tab };
+    if tab_buffer(tab).is_none() || tab_view(tab).is_none() {
         return;
     }
     // The preview notebook does not split: the dedicated panel does
-    if tab_notebook(app, tab).is_some_and(|n| n.as_ptr().cast::<GtkWidget>() == (*app).notebook) {
-        editor_move_tab_dedicated(app, tab);
+    if tab_notebook(app, tab).is_some_and(|n| is_preview(app, &n)) {
+        move_tab_dedicated(app, tab);
     }
-    let nb = tab_notebook(app, tab).map_or(null_mut(), |n| n.as_ptr());
-    if nb.is_null() || nb.cast() == (*app).notebook {
-        return;
-    }
+    let Some(nb) = tab_notebook(app, tab).filter(|n| !is_preview(app, n)) else { return };
     let side = if dir == EDITOR_MOVE_LEFT {
         PANE_ZONE_LEFT
     } else if dir == EDITOR_MOVE_UP {
@@ -678,88 +810,102 @@ pub unsafe extern "C" fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab
     } else {
         PANE_ZONE_RIGHT
     };
-    if let Some(new_nb) = nbk(nb).and_then(|nb| split_notebook(app, &nb, side)) {
-        editor_add_view(app, tab, new_nb.as_ptr());
+    if let Some(new_nb) = split(app, &nb, side) {
+        add_view(app, tab, &new_nb);
     }
+}
+
+/// A second view of tab's file in nb, an editor notebook: the new tab
+pub fn add_view(app: *mut AppData, tab: *mut EditorTab, nb: &gtk4::Notebook) -> *mut EditorTab {
+    let (Some(t), Some(buffer)) = (tab_ref(tab), tab_buffer(tab)) else { return null_mut() };
+    let twin = tab_alloc();
+    if let Some(w) = tab_mut(twin) {
+        w.path = tab_path(tab).map_or(null_mut(), |p| crate::glib::strdup(&p));
+        w.name = tab_name(tab).map_or(null_mut(), |n| crate::glib::strdup(&n));
+        w.app = app;
+        w.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        w.is_buffer = t.is_buffer;
+        w.line_ending = t.line_ending;
+        w.final_break = t.final_break;
+        w.mode = t.mode;
+        w.text_mode = t.text_mode;
+    }
+    build_view(app, twin, &buffer);
+    if let Some(w) = tab_mut(twin) {
+        w.preview_paused = t.preview_paused; // the views of one file share it
+    }
+    // The view looks like the one it was split from
+    if let (Some(from), Some(to)) = (tab_view(tab), tab_view(twin)) {
+        diff_gutter::set_line_numbers(&to, if diff_gutter::line_numbers(&from) { 0 } else { -1 });
+        to.set_wrap_mode(from.wrap_mode());
+    }
+    if let Some(to) = tab_minimap(twin) {
+        minimap::set_view_enabled(&to, tab_minimap(tab).is_some_and(|m| minimap::view_enabled(&m)));
+    }
+    editor_tab_add_page(app, twin, nb);
+    editor_watch_sync_view(twin);
+    update_panel_visibilities(app);
+    // Both views share the cursor: show it
+    if let Some(v) = tab_view(twin) {
+        v.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.3);
+    }
+    status_update(twin);
+    twin
 }
 
 /// # Safety
 /// `app` the application, `tab` one of its tabs, `nb` an editor notebook.
 pub unsafe extern "C" fn editor_add_view(app: *mut AppData, tab: *mut EditorTab, nb: *mut GtkNotebook) -> *mut EditorTab {
-    let twin: *mut EditorTab = glib::g_malloc0(std::mem::size_of::<EditorTab>()).cast();
-    (*twin).path = glib::g_strdup((*tab).path);
-    (*twin).name = glib::g_strdup((*tab).name);
-    (*twin).app = app;
-    (*twin).nb = nb.cast();
-    (*twin).is_buffer = (*tab).is_buffer;
-    (*twin).line_ending = (*tab).line_ending;
-    (*twin).final_break = (*tab).final_break;
-    (*twin).mode = (*tab).mode;
-    (*twin).text_mode = (*tab).text_mode;
-    build_view(app, twin, (*tab).buffer);
-    (*twin).preview_paused = (*tab).preview_paused; // the views of one file share it
-    // The view looks like the one it was split from
-    diff_gutter_set_line_numbers((*twin).view, if diff_gutter_get_line_numbers((*tab).view) != FALSE { 0 } else { -1 });
-    gtk::gtk_text_view_set_wrap_mode((*twin).view.cast(), gtk::gtk_text_view_get_wrap_mode((*tab).view.cast()));
-    minimap_view_set_enabled((*twin).minimap, minimap_view_enabled((*tab).minimap));
-    editor_tab_add_page(app, twin, nb);
-    editor_watch_sync_view(twin);
-    editor_update_panel_visibilities(app);
-    // Both views share the cursor: show it
-    gtk::gtk_text_view_scroll_to_mark((*twin).view.cast(), gtk::gtk_text_buffer_get_insert((*twin).buffer), 0.0, TRUE,
-                                      0.0, 0.3);
-    editor_modes_update_status(twin);
-    twin
+    match nbk(nb) {
+        Some(nb) => add_view(app, tab, &nb),
+        None => null_mut(),
+    }
 }
 
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe extern "C" fn editor_close_other_views(app: *mut AppData, tab: *mut EditorTab) -> c_int {
+/// Close the other views of tab's file: how many closed
+pub fn editor_close_other_views(app: *mut AppData, tab: *mut EditorTab) -> c_int {
     if app.is_null() || tab.is_null() {
         return 0;
     }
     let mut closed = 0;
-    let mut t = editor_view_twin(app, tab);
+    let mut t = view_twin(app, tab);
     while !t.is_null() {
-        editor_close_tab(app, t); // no question: tab keeps the changes
+        editor_close(app, t); // no question: tab keeps the changes
         closed += 1;
-        t = editor_view_twin(app, tab);
+        t = view_twin(app, tab);
     }
-    if closed > 0 && !(*tab).view.is_null() {
-        (*app).last_focused_editor = tab;
-        gtk::gtk_widget_grab_focus((*tab).view);
+    if closed > 0 {
+        if let Some(v) = tab_view(tab) {
+            set_last_focused(app, tab);
+            v.grab_focus();
+        }
     }
     closed
+}
+
+/// The tab of path (split: the view in use), NULL when not open
+pub fn editor_tab_of_path(app: *mut AppData, path: &[u8]) -> *mut EditorTab {
+    if app.is_null() {
+        return null_mut();
+    }
+    let want = crate::glib::canonicalize_filename(path, None);
+    for t in tabs(app) {
+        let Some(have) = tab_path(t) else { continue };
+        if crate::glib::canonicalize_filename(&have, None) == want {
+            return view_active(t); // split: the view in use
+        }
+    }
+    null_mut()
 }
 
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a string.
 pub unsafe extern "C" fn editor_find_tab(app: *mut AppData, path: *const c_char) -> *mut EditorTab {
-    if app.is_null() || path.is_null() {
-        return null_mut();
-    }
-    let want = glib::g_canonicalize_filename(path, null_mut());
-    let mut found: *mut EditorTab = null_mut();
-    for t in tabs(app) {
-        if (*t).path.is_null() {
-            continue;
-        }
-        let have = glib::g_canonicalize_filename((*t).path, null_mut());
-        if glib::g_strcmp0(have, want) == 0 {
-            found = editor_view_active(t); // split: the view in use
-        }
-        glib::g_free(have.cast());
-        if !found.is_null() {
-            break;
-        }
-    }
-    glib::g_free(want.cast());
-    found
+    crate::glib::cstr(path).map_or(null_mut(), |p| editor_tab_of_path(app, p))
 }
 
 /// Centre tab's view on its cursor
 pub extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
-    use gtk4::prelude::*;
     let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
     // scroll_to_mark waits for line validation: works for a tab just opened
     view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.5);
@@ -768,558 +914,529 @@ pub extern "C" fn editor_center_cursor(tab: *mut EditorTab) {
     // replace the pending scroll and leave the line at the bottom. Before
     // the next layout (GDK_PRIORITY_REDRAW).
     gtk4::glib::idle_add_local_full(gtk4::glib::Priority::HIGH_IDLE, move || {
-        use gtk4::prelude::*;
         let buffer = view.buffer();
         view.scroll_to_mark(&buffer.get_insert(), 0.0, true, 0.0, 0.5);
         gtk4::glib::ControlFlow::Break
     });
 }
 
-/// # Safety
-/// `app` NULL or the application, `path` NULL or a string.
-pub unsafe extern "C" fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab {
-    if app.is_null() || path.is_null() {
+/// Open path (when it is not open) with the cursor at line, index (bytes
+/// into the line): the tab, NULL when it cannot be edited
+pub fn editor_goto(app: *mut AppData, path: &[u8], line: c_int, index: c_int) -> *mut EditorTab {
+    if app.is_null() {
         return null_mut();
     }
-    let mut tab = editor_find_tab(app, path);
+    let mut tab = editor_tab_of_path(app, path);
     if !tab.is_null() {
-        editor_open_file(app, (*tab).name, (*tab).path);
+        open_file(app, tab_name(tab).as_deref(), tab_path(tab).as_deref());
     } else {
-        if !vfs_file_test(crate::glib::cstr(path).unwrap_or_default(), glib::G_FILE_TEST_IS_REGULAR as c_int) {
+        if !vfs_file_test(path, glib::G_FILE_TEST_IS_REGULAR as c_int) {
             return null_mut();
         }
-        let name = glib::g_path_get_basename(path);
-        editor_open_file(app, name, path);
-        glib::g_free(name.cast());
-        tab = editor_find_tab(app, path);
+        open_file(app, Some(crate::glib::basename(path)), Some(path));
+        tab = editor_tab_of_path(app, path);
     }
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return null_mut();
-    }
+    let Some(buffer) = tab_buffer(tab) else { return null_mut() };
 
-    let lines = gtk::gtk_text_buffer_get_line_count((*tab).buffer);
+    let lines = buffer.line_count();
     let line = line.max(0).min(lines - 1);
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_line((*tab).buffer, &mut it, line);
+    let mut it = buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter());
     // Clamp to the line content, newline excluded
-    let mut end = it;
-    if gtk::gtk_text_iter_ends_line(&end) == FALSE {
-        gtk::gtk_text_iter_forward_to_line_end(&mut end);
+    let mut end = it.clone();
+    if !end.ends_line() {
+        end.forward_to_line_end();
     }
-    let mut index = index.max(0).min(gtk::gtk_text_iter_get_line_index(&end));
+    let mut index = index.max(0).min(end.line_index());
     // Inside a UTF-8 character: its start (the C gave GTK that index: an
     // assertion, the program aborted)
-    let text = gtk::gtk_text_iter_get_text(&it, &end);
-    if !text.is_null() {
-        let bytes = CStr::from_ptr(text).to_bytes();
-        while index > 0 && (index as usize) < bytes.len() && (bytes[index as usize] & 0xC0) == 0x80 {
-            index -= 1;
-        }
-        glib::g_free(text.cast());
+    let text = it.text(&end);
+    let bytes = text.as_bytes();
+    while index > 0 && (index as usize) < bytes.len() && (bytes[index as usize] & 0xC0) == 0x80 {
+        index -= 1;
     }
-    gtk::gtk_text_iter_set_line_index(&mut it, index);
-    gtk::gtk_text_buffer_place_cursor((*tab).buffer, &it);
-    if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
+    it.set_line_index(index);
+    buffer.place_cursor(&it);
+    if let Some(v) = tab_view(tab) {
+        v.grab_focus();
     }
-    (*app).last_focused_editor = tab;
-    editor_modes_update_status(tab);
+    set_last_focused(app, tab);
+    status_update(tab);
     editor_center_cursor(tab);
     tab
 }
 
-unsafe extern "C" fn emit_status_changed_idle(data: *mut c_void) -> Gboolean {
-    STATUS_IDLE_ID.store(0, std::sync::atomic::Ordering::Relaxed);
-    app_emit(data.cast(), APP_EVENT_STATUS_CHANGED);
-    FALSE
+/// # Safety
+/// `app` NULL or the application, `path` NULL or a string.
+pub unsafe extern "C" fn editor_open_at(app: *mut AppData, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab {
+    crate::glib::cstr(path).map_or(null_mut(), |p| editor_goto(app, p, line, index))
+}
+
+/// A page of notebook (an editor notebook or the preview) is shown
+pub fn editor_switch_page(app: *mut AppData, notebook: &gtk4::Notebook, page_num: c_uint) {
+    let Some(a) = app_ref(app) else { return };
+    let switching = a.switching_ws != FALSE;
+
+    if !switching {
+        if let Some(ws) = current_ws(app) {
+            ws.notebook_page = page_num as c_int;
+        }
+    }
+
+    let viewed = preview_path(app);
+    if is_preview(app, notebook) && page_num == 0 && viewed.is_some() {
+        for t in tabs(app) {
+            if tab_path(t) != viewed {
+                continue;
+            }
+            if let Some(buffer) = tab_buffer(t) {
+                if tab_ref(t).is_some_and(|r| r.is_buffer != FALSE) || buffer.is_modified() {
+                    if let Some(path) = &viewed {
+                        let _ = tab_write(t, path);
+                    }
+                    buffer.set_modified(false);
+                    label_update(t);
+                }
+            }
+            if let Some(a) = app_mut(app) {
+                a.file_dirty = FALSE;
+            }
+            if !editor_preview_paused(app, viewed.as_deref()) {
+                app_emit(app, APP_EVENT_PREVIEW_STALE);
+            }
+            break;
+        }
+    }
+
+    if let Some(cur_child) = notebook.nth_page(Some(page_num)) {
+        let t = tab_of_child(app, &cur_child);
+        if !t.is_null() {
+            set_last_focused(app, t);
+            show_tab_in_preview(app, t);
+            tab_minimap_update(t);
+            status_update(t);
+        }
+    }
+    // Also on the preview page: the bar then shows the default editor mode.
+    // "switch-page" runs before the notebook changes its current page and
+    // moves the focus, so refresh once the switch is done.
+    if !STATUS_PENDING.get() {
+        STATUS_PENDING.set(true);
+        // The application outlives its main loop
+        gtk4::glib::idle_add_local_once(move || {
+            STATUS_PENDING.set(false);
+            app_emit(app, APP_EVENT_STATUS_CHANGED);
+        });
+    }
+    viewer_minimap_update(app);
 }
 
 /// # Safety
 /// `notebook` a notebook, `data` NULL or the application.
 pub unsafe extern "C" fn on_editor_switch_page_changed(notebook: *mut GtkNotebook, _page: *mut GtkWidget, page_num: c_uint,
                                                        data: *mut c_void) {
-    let app = data as *mut AppData;
-    if app.is_null() {
-        return;
+    if let Some(nb) = nbk(notebook) {
+        editor_switch_page(data.cast(), &nb, page_num);
     }
-
-    if (*app).switching_ws == FALSE && current_ws_valid(app) {
-        (*app).workspaces[(*app).current_ws as usize].notebook_page = page_num as c_int;
-    }
-
-    if notebook.cast() == (*app).notebook && page_num == 0 && !preview_state_path(app).is_null() {
-        for t in tabs(app) {
-            if !t.is_null() && glib::g_strcmp0((*t).path, preview_state_path(app)) == 0 {
-                if !(*t).buffer.is_null()
-                   && ((*t).is_buffer != FALSE || gtk::gtk_text_buffer_get_modified((*t).buffer) != FALSE)
-                {
-                    editor_tab_write(t, (*t).path, null_mut());
-                    gtk::gtk_text_buffer_set_modified((*t).buffer, FALSE);
-                    editor_tab_label_update(t);
-                }
-                (*app).file_dirty = FALSE;
-                if editor_preview_paused(app, (*t).path) == FALSE {
-                    app_emit(app, APP_EVENT_PREVIEW_STALE);
-                }
-                break;
-            }
-        }
-    }
-
-    let cur_child = gtk::gtk_notebook_get_nth_page(notebook, page_num as c_int);
-    if !cur_child.is_null() {
-        let t = tab_of_child(app, cur_child);
-        if !t.is_null() {
-            (*app).last_focused_editor = t;
-            show_tab_in_preview(app, t);
-            minimap_view_update_visibility((*t).minimap);
-            editor_modes_update_status(t);
-        }
-    }
-    // Also on the preview page: the bar then shows the default editor mode.
-    // "switch-page" runs before the notebook changes its current page and
-    // moves the focus, so refresh once the switch is done.
-    if STATUS_IDLE_ID.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-        STATUS_IDLE_ID.store(glib::g_idle_add(Some(emit_status_changed_idle), app.cast()), std::sync::atomic::Ordering::Relaxed);
-    }
-    minimap_update_visibility(app);
 }
 
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe extern "C" fn editor_confirm_discard(app: *mut AppData, tab: *mut EditorTab) -> Gboolean {
-    if tab.is_null() || (*tab).is_buffer != FALSE || gtk::gtk_text_buffer_get_modified((*tab).buffer) == FALSE {
-        return TRUE;
+/// Whether tab may close: no unsaved change, or the user said so
+pub fn editor_confirm_discard(app: *mut AppData, tab: *mut EditorTab) -> bool {
+    let Some(t) = tab_ref(tab) else { return true };
+    if t.is_buffer != FALSE || !tab_buffer(tab).is_some_and(|b| b.is_modified()) {
+        return true;
     }
-    if !editor_view_twin(app, tab).is_null() {
-        return TRUE; // another view of the file keeps the changes
+    if !view_twin(app, tab).is_null() {
+        return true; // another view of the file keeps the changes
     }
-    let window = if app.is_null() { None } else { window_of((*app).window) };
-    let dlg = AppDialog::new(Some(&tr("Unsaved Changes").to_string_lossy()), window.as_deref());
+    let window = app_window(app);
+    let dlg = AppDialog::new(Some(&tr("Unsaved Changes").to_string_lossy()), window.as_ref());
     let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("Close _Without Saving").to_string_lossy(), APP_RESPONSE_OK);
-    let message = glib::g_strdup_printf(tr("%s has unsaved changes. Close anyway?").as_ptr(), (*tab).name);
-    let label = gtk::gtk_label_new(message);
-    glib::g_free(message.cast());
-    gtk::gtk_label_set_wrap(label.cast(), TRUE);
-    gtk::gtk_label_set_max_width_chars(label.cast(), 60);
-    gtk::gtk_label_set_xalign(label.cast(), 0.0);
-    gtk::gtk_widget_set_margin_top(label, 14);
-    gtk::gtk_widget_set_margin_bottom(label, 14);
-    gtk::gtk_widget_set_margin_start(label, 16);
-    gtk::gtk_widget_set_margin_end(label, 16);
-    gtk4::prelude::BoxExt::append(&dlg.content_area(), &*borrow_c(label));
+    let message = crate::glib::printf_s(&tr("%s has unsaved changes. Close anyway?"), or_null(tab_name(tab).as_deref()));
+    let label = gtk4::Label::new(Some(&String::from_utf8_lossy(&message)));
+    label.set_wrap(true);
+    label.set_max_width_chars(60);
+    label.set_xalign(0.0);
+    label.set_margin_top(14);
+    label.set_margin_bottom(14);
+    label.set_margin_start(16);
+    label.set_margin_end(16);
+    dlg.content_area().append(&label);
     // Destructive choice: Enter keeps the changes
     dlg.set_default_response(APP_RESPONSE_CANCEL);
 
     let response = dlg.run(Some(&cancel));
     dlg.destroy();
-    (response == APP_RESPONSE_OK) as Gboolean
+    response == APP_RESPONSE_OK
+}
+
+/// Close tab (asked first when it has unsaved changes) and free it
+pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
+    if app.is_null() || tab.is_null() {
+        return;
+    }
+    if !editor_confirm_discard(app, tab) {
+        return;
+    }
+
+    if let Some(buffer) = tab_buffer(tab) {
+        if let Some(path) = tab_path(tab).filter(|_| tab_ref(tab).is_some_and(|t| t.is_buffer != FALSE)) {
+            let _ = tab_write(tab, &path);
+            buffer.set_modified(false);
+        }
+    }
+
+    let closed_path = tab_path(tab);
+
+    // SAFETY: a live tab, closing
+    unsafe { editor_view_release(tab) };
+
+    // The focus goes back to the pane used before this tab
+    let container = tab_container(tab);
+    let focus_back = container.as_ref().and_then(|c| focus_route::return_target(app, c));
+
+    let tab_nb = tab_ref(tab).map_or(null_mut(), |t| t.nb);
+    let nb = if !tab_nb.is_null() { nbk(tab_nb) } else { target_notebook(app) };
+    if let (Some(nb), Some(c)) = (&nb, &container) {
+        if let Some(page_idx) = nb.page_num(c) {
+            let was_current = nb.current_page() == Some(page_idx);
+            nb.remove_page(Some(page_idx));
+            after_current_removed(app, nb, was_current);
+        }
+    }
+
+    editors_update(app, tab, false);
+    if app_ref(app).is_some_and(|a| a.last_focused_editor == tab) {
+        set_last_focused(app, null_mut());
+    }
+
+    if let Some(nb) = nb.as_ref().filter(|nb| !is_preview(app, nb) && nb.n_pages() == 0) {
+        cleanup_notebook(app, nb.upcast_ref());
+    }
+
+    update_panel_visibilities(app);
+    if let (Some(back), Some(c)) = (focus_back, &container) {
+        focus_route::return_focus(app, Some(back), c);
+    }
+
+    let editors = app_ref(app).map_or(null_mut(), |a| a.editors);
+    if current_ws(app).is_some() {
+        let editor_nb = nbk(app_ref(app).map_or(null_mut(), |a| a.editor_notebook));
+        let cur = match editor_nb {
+            Some(enb) if app_widget(app, |a| a.editor_box).is_some_and(|b| b.get_visible()) => num(enb.current_page()),
+            _ => preview_notebook(app).map_or(0, |p| num(p.current_page())),
+        };
+        if let Some(ws) = current_ws(app) {
+            ws.editors = editors;
+            ws.notebook_page = cur.max(0);
+        }
+    }
+    if let Some(t) = tab_ref(tab) {
+        drop_kept(t.container);
+        drop_kept(t.tab_label);
+    }
+    drop(container);
+    tab_free(tab);
+    viewer_minimap_update(app);
+
+    if let Some(closed_path) = closed_path {
+        let is_viewed = preview_path(app).as_deref() == Some(&closed_path);
+        let is_selected = selected_path(app).as_deref() == Some(&closed_path);
+
+        if is_viewed || is_selected {
+            if !is_viewed {
+                preview_set_file(app, &closed_path, Some(crate::glib::basename(&closed_path)));
+            }
+            if let Some(a) = app_mut(app) {
+                a.file_dirty = FALSE;
+            }
+            app_emit(app, APP_EVENT_PREVIEW_STALE);
+        }
+    }
+}
+
+/// A page number of GTK (-1 for none)
+fn num(n: Option<u32>) -> c_int {
+    n.map_or(-1, |n| n as c_int)
 }
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or one of its tabs (freed).
 pub unsafe extern "C" fn editor_close_tab(app: *mut AppData, tab: *mut EditorTab) {
-    if app.is_null() || tab.is_null() {
-        return;
-    }
-    if editor_confirm_discard(app, tab) == FALSE {
-        return;
-    }
-
-    if !(*tab).buffer.is_null() && (*tab).is_buffer != FALSE && !(*tab).path.is_null() {
-        editor_tab_write(tab, (*tab).path, null_mut());
-        gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
-    }
-
-    let closed_path = glib::g_strdup((*tab).path);
-
-    editor_view_release(tab);
-
-    // The focus goes back to the pane used before this tab
-    let focus_back = focus_route_return_target(app, (*tab).container);
-
-    let nb_widget: *mut GtkWidget = if !(*tab).nb.is_null() { (*tab).nb } else { target_notebook(app).map_or(null_mut(), |n| n.as_ptr()).cast() };
-    let nb: *mut GtkNotebook = nb_widget.cast();
-    if !nb.is_null() {
-        let page_idx = gtk::gtk_notebook_page_num(nb, (*tab).container);
-        if page_idx >= 0 {
-            let was_current = (gtk::gtk_notebook_get_current_page(nb) == page_idx) as Gboolean;
-            gtk::gtk_notebook_remove_page(nb, page_idx);
-            if let Some(n) = nbk(nb) {
-                after_current_removed(app, &n, was_current != FALSE);
-            }
-        }
-    }
-
-    (*app).editors = glib::g_list_remove((*app).editors, tab.cast());
-    if (*app).last_focused_editor == tab {
-        (*app).last_focused_editor = null_mut();
-    }
-
-    if !nb_widget.is_null() && nb_widget != (*app).notebook && gtk::gtk_notebook_get_n_pages(nb) == 0 {
-        if let Some(w) = wid(nb_widget) {
-            cleanup_notebook(app, &w);
-        }
-    }
-
-    editor_update_panel_visibilities(app);
-    focus_route_return(app, focus_back, (*tab).container);
-
-    if current_ws_valid(app) {
-        (*app).workspaces[(*app).current_ws as usize].editors = (*app).editors;
-        let cur = if !(*app).editor_notebook.is_null() && gtk::gtk_widget_get_visible((*app).editor_box) != FALSE {
-            gtk::gtk_notebook_get_current_page((*app).editor_notebook.cast())
-        } else if !(*app).notebook.is_null() {
-            gtk::gtk_notebook_get_current_page((*app).notebook.cast())
-        } else {
-            0
-        };
-        (*app).workspaces[(*app).current_ws as usize].notebook_page = cur.max(0);
-    }
-    gobject::g_object_unref((*tab).container.cast());
-    gobject::g_object_unref((*tab).tab_label.cast());
-    editor_modes_free_tab(tab);
-    glib::g_free((*tab).path.cast());
-    glib::g_free((*tab).name.cast());
-    glib::g_free(tab.cast());
-    minimap_update_visibility(app);
-
-    if !closed_path.is_null() {
-        let viewed = preview_state_path(app);
-        let is_viewed = !viewed.is_null() && glib::g_strcmp0(viewed, closed_path) == 0;
-        let sel_row = if !(*app).tree.is_null() { explorer_tree_get_selected((*app).tree) } else { null_mut() };
-        let is_selected = !sel_row.is_null() && glib::g_strcmp0((*sel_row).path, closed_path) == 0;
-
-        if is_viewed || is_selected {
-            if !is_viewed {
-                let closed_name = glib::g_path_get_basename(closed_path);
-                preview_state_set_file(app, closed_path, closed_name);
-                glib::g_free(closed_name.cast());
-            }
-            (*app).file_dirty = FALSE;
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
-        }
-        glib::g_free(closed_path.cast());
-    }
+    editor_close(app, tab);
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn editor_close_page(app: *mut AppData, page: c_int) {
-    if app.is_null() || page < 0 {
+/// Close the tab of page number page of the notebook new tabs go to
+pub fn editor_close_page(app: *mut AppData, page: c_int) {
+    if page < 0 {
         return;
     }
-    let nb = target_notebook(app).map_or(null_mut(), |n| n.as_ptr());
-    if nb.is_null() {
-        return;
-    }
-    let child = gtk::gtk_notebook_get_nth_page(nb, page);
-    if child.is_null() {
-        return;
-    }
-    let t = tab_of_child(app, child);
+    let Some(child) = target_notebook(app).and_then(|nb| nb.nth_page(Some(page as u32))) else { return };
+    let t = tab_of_child(app, &child);
     if !t.is_null() {
-        editor_close_tab(app, t);
+        editor_close(app, t);
     }
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_close_current(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let cur = editor_current_tab(app);
+    let cur = editor_current(app);
     if !cur.is_null() {
-        editor_close_tab(app, cur);
+        editor_close(app, cur);
     }
+}
+
+/// The editor tabs leave the window (their workspace is hidden): the
+/// content of the editor panel, returned
+fn detach_tabs(app: *mut AppData) -> Option<gtk4::Widget> {
+    app_ref(app)?;
+    if let Some(nb) = preview_notebook(app) {
+        // Only the editor tabs leave: Preview, Git and References stay
+        for p in (0..nb.n_pages()).rev() {
+            if nb.nth_page(Some(p)).is_some_and(|child| !tab_of_child(app, &child).is_null()) {
+                nb.remove_page(Some(p));
+            }
+        }
+    }
+    // The dedicated panel keeps its notebooks, splits and tabs: the whole
+    // content leaves the panel and belongs to the workspace until it returns
+    let mut panel = None;
+    if let Some(editor_box) = app_widget(app, |a| a.editor_box).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
+        if let Some(child) = editor_box.first_child() {
+            if let Some(root) = child.root() {
+                if root.focus().is_some_and(|f| f.is_ancestor(&child)) {
+                    root.set_focus(None::<&gtk4::Widget>);
+                }
+            }
+            editor_box.remove(&child);
+            panel = Some(child);
+        }
+    }
+    if let Some(a) = app_mut(app) {
+        a.editor_notebook = null_mut();
+        a.editors = null_mut();
+    }
+    panel
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_detach_tabs(app: *mut AppData) -> *mut GtkWidget {
+    detach_tabs(app).map_or(null_mut(), |p| p.into_glib_ptr())
+}
+
+/// The tabs of a workspace (editors, a GList taken) and its editor panel
+/// content come back
+fn attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: Option<gtk4::Widget>) {
     if app.is_null() {
-        return null_mut();
+        return;
     }
-    if !(*app).notebook.is_null() {
-        // Only the editor tabs leave: Preview, Git and References stay
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
-        let mut p = gtk::gtk_notebook_get_n_pages(nb) - 1;
-        while p >= 0 {
-            let child = gtk::gtk_notebook_get_nth_page(nb, p);
-            if !tab_of_child(app, child).is_null() {
-                gtk::gtk_notebook_remove_page(nb, p);
+    if let Some(panel) = &panel {
+        if let Some(b) = app_widget(app, |a| a.editor_box).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
+            b.append(panel);
+        }
+        // A page closed while the workspace was hidden (a canvas) may have
+        // left a notebook empty
+        for nb in panel_notebooks(app) {
+            if nb.n_pages() == 0 {
+                cleanup_notebook(app, nb.upcast_ref());
             }
-            p -= 1;
         }
     }
-    // The dedicated panel keeps its notebooks, splits and tabs: the whole
-    // content leaves the panel and belongs to the workspace until it returns
-    let mut panel: *mut GtkWidget = null_mut();
-    if !(*app).editor_box.is_null() {
-        let child = gtk::gtk_widget_get_first_child((*app).editor_box);
-        if !child.is_null() {
-            let root = gtk::gtk_widget_get_root(child);
-            let focus = if root.is_null() { null_mut() } else { gtk::gtk_root_get_focus(root) };
-            if !focus.is_null() && gtk::gtk_widget_is_ancestor(focus, child) != FALSE {
-                gtk::gtk_root_set_focus(root, null_mut());
-            }
-            panel = gobject::g_object_ref(child.cast()).cast();
-            gtk::gtk_box_remove((*app).editor_box.cast(), child);
-        }
+    drop(panel);
+    let first = panel_notebooks(app).into_iter().next();
+    if let Some(a) = app_mut(app) {
+        a.editor_notebook = first.map_or(null_mut(), |n| n.upcast_ref::<gtk4::Widget>().as_ptr());
     }
-    (*app).editor_notebook = null_mut();
-    (*app).editors = null_mut();
-    panel
+
+    let preview = app_ref(app).map_or(null_mut(), |a| a.notebook);
+    for tab in list_tabs(editors) {
+        let Some(t) = tab_ref(tab) else { continue };
+        if !t.tab_label.is_null() && t.nb == preview {
+            if let (Some(nb), Some(c)) = (nbk(preview), tab_container(tab)) {
+                nb.append_page(&c, widget_of::<gtk4::Widget>(t.tab_label).as_ref());
+                page_set_draggable(&nb, &c);
+            }
+        }
+        tab_minimap_update(tab);
+    }
+    if let Some(a) = app_mut(app) {
+        a.editors = editors;
+    }
+    update_panel_visibilities(app);
 }
 
 /// # Safety
 /// `app` NULL or the application, `editors` a list of tabs (taken), `panel`
 /// NULL or a widget (its reference taken).
 pub unsafe extern "C" fn editor_attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: *mut GtkWidget) {
-    if app.is_null() {
-        if !panel.is_null() {
-            gobject::g_object_unref(panel.cast());
-        }
-        return;
-    }
-    if !panel.is_null() && !(*app).editor_box.is_null() {
-        gtk::gtk_box_append((*app).editor_box.cast(), panel);
-    }
-    if !panel.is_null() {
-        gobject::g_object_unref(panel.cast());
-        // A page closed while the workspace was hidden (a canvas) may have
-        // left a notebook empty
-        let nbs = editor_get_all_notebooks(app);
-        for i in 0..(*nbs).len {
-            let nb = *(*nbs).pdata.add(i as usize) as *mut GtkWidget;
-            if gtk::gtk_notebook_get_n_pages(nb.cast()) == 0 {
-                if let Some(w) = wid(nb) {
-                    cleanup_notebook(app, &w);
-                }
-            }
-        }
-        glib::g_ptr_array_unref(nbs);
-    }
-    let arr = editor_get_all_notebooks(app);
-    (*app).editor_notebook = if (*arr).len > 0 { *(*arr).pdata as *mut GtkWidget } else { null_mut() };
-    glib::g_ptr_array_unref(arr);
+    let panel: Option<gtk4::Widget> = (!panel.is_null()).then(|| from_glib_full(panel));
+    attach_tabs(app, editors, panel);
+}
 
-    let mut l = editors;
-    while !l.is_null() {
-        let tab = (*l).data as *mut EditorTab;
-        if !tab.is_null()
-           && !(*tab).container.is_null()
-           && !(*tab).tab_label.is_null()
-           && (*tab).nb == (*app).notebook
-           && !(*app).notebook.is_null()
-        {
-            let nb: *mut GtkNotebook = (*app).notebook.cast();
-            gtk::gtk_notebook_append_page(nb, (*tab).container, (*tab).tab_label);
-            if let (Some(n), Some(c)) = (nbk(nb), wid((*tab).container)) {
-                page_set_draggable(&n, &c);
-            }
+/// Whether the tabs of a workspace (editors) may close: asked for each file
+/// with unsaved changes
+pub fn confirm_discard_tabs(app: *mut AppData, editors: &[*mut EditorTab]) -> bool {
+    for (i, &tab) in editors.iter().enumerate() {
+        let buffer = tab_ref(tab).map_or(null_mut(), |t| t.buffer);
+        // the file of a split view: asked once
+        let seen = !tab.is_null() && editors[..i].iter().any(|&p| tab_ref(p).is_some_and(|p| p.buffer == buffer));
+        if !seen && tab_buffer(tab).is_some_and(|b| b.is_modified()) && !editor_confirm_discard(app, tab) {
+            return false;
         }
-        if !tab.is_null() {
-            minimap_view_update_visibility((*tab).minimap);
-        }
-        l = (*l).next;
     }
-    (*app).editors = editors;
-    editor_update_panel_visibilities(app);
+    true
 }
 
 /// # Safety
 /// `app` NULL or the application, `editors` a list of tabs.
 pub unsafe extern "C" fn editor_confirm_discard_workspace(app: *mut AppData, editors: *mut glib::GList) -> Gboolean {
-    let mut l = editors;
-    while !l.is_null() {
-        let tab = (*l).data as *mut EditorTab;
-        let mut seen = false; // the file of a split view: asked once
-        let mut p = editors;
-        while p != l && !seen {
-            seen = !tab.is_null() && (*((*p).data as *mut EditorTab)).buffer == (*tab).buffer;
-            p = (*p).next;
-        }
-        if !tab.is_null() && !seen && !(*tab).buffer.is_null() && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE
-           && editor_confirm_discard(app, tab) == FALSE
-        {
-            return FALSE;
-        }
-        l = (*l).next;
-    }
-    TRUE
+    confirm_discard_tabs(app, &list_tabs(editors)) as Gboolean
 }
 
 /// # Safety
 /// `app` NULL or the application, `editors` a list of tabs (freed with them).
 pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib::GList, detach_first: Gboolean) {
-    if detach_first != FALSE && !app.is_null() {
-        let panel = editor_detach_tabs(app);
-        if !panel.is_null() {
-            gobject::g_object_unref(panel.cast());
-        }
+    if detach_first != FALSE {
+        drop(detach_tabs(app));
     }
-    let mut l = editors;
-    while !l.is_null() {
-        let tab = (*l).data as *mut EditorTab;
-        l = (*l).next;
+    for tab in list_tabs(editors) {
         if tab.is_null() {
             continue;
         }
         // No pointer to a freed tab may stay behind
-        if !app.is_null() && (*app).last_focused_editor == tab {
-            (*app).last_focused_editor = null_mut();
+        if app_ref(app).is_some_and(|a| a.last_focused_editor == tab) {
+            set_last_focused(app, null_mut());
         }
         editor_view_release(tab);
-        if !(*tab).container.is_null() {
-            gobject::g_object_unref((*tab).container.cast());
-            (*tab).container = null_mut();
+        if let Some(t) = tab_mut(tab) {
+            drop_kept(t.container);
+            t.container = null_mut();
+            drop_kept(t.tab_label);
+            t.tab_label = null_mut();
         }
-        if !(*tab).tab_label.is_null() {
-            gobject::g_object_unref((*tab).tab_label.cast());
-            (*tab).tab_label = null_mut();
-        }
-        editor_modes_free_tab(tab);
-        glib::g_free((*tab).path.cast());
-        glib::g_free((*tab).name.cast());
-        glib::g_free(tab.cast());
+        tab_free(tab);
     }
     glib::g_list_free(editors);
+}
+
+/// Put tab (NULL: none) in an editing mode
+pub fn editor_set_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode) {
+    if tab.is_null() {
+        return;
+    }
+    // SAFETY: NULL or the application, a live tab
+    unsafe { editor_modes_apply_mode(app, tab, mode) };
 }
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_set_tab_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode) {
-    if tab.is_null() {
-        return;
-    }
-    editor_modes_apply_mode(app, tab, mode);
+    editor_set_mode(app, tab, mode);
 }
 
-/// The movable page shown in nb, NULL if none (the preview itself)
-unsafe fn movable_current_page(nb: *mut GtkNotebook) -> *mut GtkWidget {
-    let p = if nb.is_null() { -1 } else { gtk::gtk_notebook_get_current_page(nb) };
-    let child = if p >= 0 { gtk::gtk_notebook_get_nth_page(nb, p) } else { null_mut() };
-    if !child.is_null() && editor_page_is_movable(child) != FALSE {
-        child
-    } else {
-        null_mut()
-    }
+/// The movable page shown in nb, None if none (the preview itself)
+fn movable_current_page(nb: Option<&gtk4::Notebook>) -> Option<gtk4::Widget> {
+    let nb = nb?;
+    nb.current_page().and_then(|p| nb.nth_page(Some(p))).filter(page_is_movable)
 }
 
 /// The tab that a dock / undock (dedicated: the one to come) must keep in
 /// front: the one shown in the notebook that has the focus, else the one
 /// shown in the preview notebook (dock) or the editor tab used last
-unsafe fn dock_page_to_keep(app: *mut AppData, dedicated: bool) -> *mut GtkWidget {
-    let mut info: FocusInfo = std::mem::zeroed();
-    focus_route_get(app, &mut info);
-    let nb: *mut GtkWidget = info.notebook.cast();
-    let from_panel =
-        !nb.is_null() && !(*app).editor_box.is_null() && gtk::gtk_widget_is_ancestor(nb, (*app).editor_box) != FALSE;
-    if !nb.is_null() && (if dedicated { nb == (*app).notebook } else { from_panel }) {
-        let page = movable_current_page(nb.cast());
-        if !page.is_null() {
-            return page;
+fn dock_page_to_keep(app: *mut AppData, dedicated: bool) -> Option<gtk4::Widget> {
+    let nb = focus_route::get(app).notebook;
+    if let Some(nb) = &nb {
+        let from_panel = app_widget(app, |a| a.editor_box).is_some_and(|b| nb.is_ancestor(&b));
+        if if dedicated { is_preview(app, nb) } else { from_panel } {
+            if let Some(page) = movable_current_page(Some(nb)) {
+                return Some(page);
+            }
         }
     }
     if dedicated {
-        let page = movable_current_page((*app).notebook.cast());
-        if !page.is_null() {
-            return page;
+        if let Some(page) = movable_current_page(preview_notebook(app).as_ref()) {
+            return Some(page);
         }
     }
-    let tab = editor_current_tab(app);
-    if tab.is_null() {
-        null_mut()
-    } else {
-        (*tab).container
+    tab_container(editor_current(app))
+}
+
+/// Move the editor tabs and movable pages to the editor panel (dedicated)
+/// or to the preview notebook
+pub fn set_dedicated(app: *mut AppData, dedicated: bool) {
+    let Some(preview) = app_ref(app).map(|a| a.notebook).filter(|n| !n.is_null()) else { return };
+    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    // Each move makes the moved tab current: keep the current one instead
+    let keep_page = dock_page_to_keep(app, dedicated);
+    let keep_ptr = keep_page.as_ref().map_or(null_mut(), |p| p.as_ptr());
+    let keep = tabs(app).into_iter().filter(|&t| !keep_ptr.is_null() && tab_ref(t).is_some_and(|t| t.container == keep_ptr))
+                        .last().unwrap_or(null_mut());
+
+    let to_move: Vec<*mut EditorTab> =
+        tabs(app).into_iter().filter(|&t| tab_ref(t).is_some_and(|t| (t.nb == preview) == dedicated)).collect();
+    for t in to_move {
+        move_tab_dedicated(app, t);
+    }
+    // Canvas, terminal and video tabs go with them
+    move_other_pages(app, dedicated);
+
+    let keep_nb = keep_page.as_ref().and_then(notebook_of_page);
+    if let (Some(nb), Some(p)) = (&keep_nb, &keep_page) {
+        if let Some(page) = nb.page_num(p) {
+            nb.set_current_page(Some(page));
+        }
+    }
+    if !keep.is_null() {
+        set_last_focused(app, keep);
+    }
+
+    update_panel_visibilities(app);
+    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    viewer_minimap_update(app);
+
+    match (&keep_nb, &keep_page) {
+        (Some(_), Some(p)) => {
+            focus_route::focus_page(app, p);
+            if !keep.is_null() {
+                tab_minimap_update(keep);
+            }
+        }
+        _ => {
+            let cur = editor_current(app);
+            if let Some(v) = tab_view(cur) {
+                v.grab_focus();
+                tab_minimap_update(cur);
+            }
+        }
     }
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_set_dedicated(app: *mut AppData, dedicated: Gboolean) {
-    if app.is_null() || (*app).notebook.is_null() {
-        return;
-    }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    // Each move makes the moved tab current: keep the current one instead
-    let keep_page = dock_page_to_keep(app, dedicated != FALSE);
-    if !keep_page.is_null() {
-        gobject::g_object_ref(keep_page.cast());
-    }
-    let mut keep: *mut EditorTab = null_mut();
-    if !keep_page.is_null() {
-        for t in tabs(app) {
-            if !t.is_null() && (*t).container == keep_page {
-                keep = t;
-            }
-        }
-    }
-
-    let to_move: Vec<*mut EditorTab> = tabs(app)
-        .into_iter()
-        .filter(|&t| !t.is_null() && (((*t).nb == (*app).notebook) == (dedicated != FALSE)))
-        .collect();
-    for t in to_move {
-        editor_move_tab_dedicated(app, t);
-    }
-    // Canvas, terminal and video tabs go with them
-    editor_move_other_pages(app, dedicated);
-
-    let keep_nb = wid(keep_page).and_then(|p| notebook_of_page(&p)).map_or(null_mut(), |n| n.as_ptr());
-    if !keep_nb.is_null() {
-        let page = gtk::gtk_notebook_page_num(keep_nb, keep_page);
-        if page >= 0 {
-            gtk::gtk_notebook_set_current_page(keep_nb, page);
-        }
-    }
-    if !keep.is_null() {
-        (*app).last_focused_editor = keep;
-    }
-
-    editor_update_panel_visibilities(app);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-    minimap_update_visibility(app);
-
-    if !keep_nb.is_null() {
-        focus_route_focus_page(app, keep_page);
-        if !keep.is_null() {
-            minimap_view_update_visibility((*keep).minimap);
-        }
-    } else {
-        let cur = editor_current_tab(app);
-        if !cur.is_null() && !(*cur).view.is_null() {
-            gtk::gtk_widget_grab_focus((*cur).view);
-            minimap_view_update_visibility((*cur).minimap);
-        }
-    }
-    if !keep_page.is_null() {
-        gobject::g_object_unref(keep_page.cast());
-    }
+    set_dedicated(app, dedicated != FALSE);
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_toggle_dedicated(app: *mut AppData) {
-    if app.is_null() {
-        return;
+    if let Some(a) = app_ref(app) {
+        set_dedicated(app, a.editor_dedicated == FALSE);
     }
-    editor_set_dedicated(app, ((*app).editor_dedicated == FALSE) as Gboolean);
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_save_all_buffers(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
     for tab in tabs(app) {
-        if !tab.is_null() && (*tab).is_buffer != FALSE && !(*tab).path.is_null() && !(*tab).buffer.is_null() {
-            editor_tab_write(tab, (*tab).path, null_mut());
-            gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
+        if tab_ref(tab).is_none_or(|t| t.is_buffer == FALSE) {
+            continue;
+        }
+        if let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) {
+            let _ = tab_write(tab, &path);
+            buffer.set_modified(false);
         }
     }
 }
@@ -1328,68 +1445,85 @@ pub unsafe extern "C" fn editor_save_all_buffers(app: *mut AppData) {
 /// menu: Update Preview unchecked). A file with a rendered preview is then
 /// shown there even when the preview showed another file (a LaTeX document:
 /// its PDF once built).
-unsafe fn update_preview_after_save(app: *mut AppData, tab: *mut EditorTab) {
-    if editor_preview_paused(app, (*tab).path) != FALSE {
+fn update_preview_after_save(app: *mut AppData, tab: *mut EditorTab) {
+    let path = tab_path(tab);
+    if editor_preview_paused(app, path.as_deref()) {
         return;
     }
-    if glib::g_strcmp0(preview_state_path(app), (*tab).path) != 0 {
-        if editor_tab_updates_preview(tab) == FALSE || has_suffix((*tab).path, c".tex") {
-            latex_build_saved(app, (*tab).path);
+    let cpath = path.as_deref().map(cstring);
+    let cpath = cpath.as_ref().map_or(std::ptr::null(), |p| p.as_ptr());
+    if preview_path(app) != path {
+        if editor_tab_updates_preview(tab) == FALSE || path.as_ref().is_some_and(|p| p.ends_with(b".tex")) {
+            // SAFETY: the application, NULL or a C string
+            unsafe { latex_build_saved(app, cpath) };
             return;
         }
-        preview_state_set_raw(app, FALSE);
-        preview_state_set_zoom(app, 1.0);
-        preview_state_set_file(app, (*tab).path, (*tab).name);
-        preview_state_set_from_editor(app);
-        monitor_file(app, (*tab).path);
+        let name = tab_name(tab).map(|n| cstring(&n));
+        // SAFETY: the application, NULL or C strings
+        unsafe {
+            preview_state_set_raw(app, FALSE);
+            preview_state_set_zoom(app, 1.0);
+            preview_state_set_file(app, cpath, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()));
+            preview_state_set_from_editor(app);
+            monitor_file(app, cpath);
+        }
     }
-    (*app).file_dirty = FALSE;
+    if let Some(a) = app_mut(app) {
+        a.file_dirty = FALSE;
+    }
     app_emit(app, APP_EVENT_PREVIEW_STALE);
     app_emit(app, APP_EVENT_STATUS_CHANGED);
-    latex_build_saved(app, (*tab).path);
+    // SAFETY: the application, NULL or a C string
+    unsafe { latex_build_saved(app, cpath) };
 }
 
-unsafe fn save_current_impl(app: *mut AppData, check_disk: bool) -> Gboolean {
-    let tab = editor_current_tab(app);
-    if tab.is_null() || (*tab).path.is_null() {
-        return FALSE;
-    }
+fn save_current_impl(app: *mut AppData, check_disk: bool) -> bool {
+    let tab = editor_current(app);
+    let Some(path) = tab_path(tab) else { return false };
     if check_disk {
         let act = editor_watch_before_save(app, tab);
         if act != EDITOR_WATCH_SAVE_OK {
-            if !(*tab).view.is_null() {
-                gtk::gtk_widget_grab_focus((*tab).view);
+            if let Some(v) = tab_view(tab) {
+                v.grab_focus();
             }
-            return (act == EDITOR_WATCH_SAVE_RELOADED) as Gboolean;
+            return act == EDITOR_WATCH_SAVE_RELOADED;
         }
     }
-    let mut error: *mut glib::GError = null_mut();
-    if editor_tab_write(tab, (*tab).path, &mut error) == FALSE {
-        let msg = glib::g_strdup_printf(tr("Cannot save %s: %s").as_ptr(), (*tab).name, (*error).message);
-        app_notice(app, msg, FALSE);
-        glib::g_free(msg.cast());
-        glib::g_error_free(error);
-    } else {
-        gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
-        editor_tab_label_update(tab);
-        app_emit(app, APP_EVENT_FILES_CHANGED);
-        update_preview_after_save(app, tab);
-        if !(*tab).view.is_null() {
-            gtk::gtk_widget_grab_focus((*tab).view);
+    match tab_write(tab, &path) {
+        Err(e) => {
+            let msg = crate::glib::printf_strs(&tr("Cannot save %s: %s"),
+                                               &[or_null(tab_name(tab).as_deref()), e.message().as_bytes()]);
+            notice(app, Some(&msg), false);
+        }
+        Ok(()) => {
+            if let Some(b) = tab_buffer(tab) {
+                b.set_modified(false);
+            }
+            label_update(tab);
+            app_emit(app, APP_EVENT_FILES_CHANGED);
+            update_preview_after_save(app, tab);
+            if let Some(v) = tab_view(tab) {
+                v.grab_focus();
+            }
         }
     }
-    TRUE
+    true
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn editor_save_current(app: *mut AppData) -> Gboolean {
+/// Save the current tab, its file checked on the disk first: whether a
+/// tab with a file was there
+pub fn editor_save(app: *mut AppData) -> bool {
     save_current_impl(app, true)
 }
 
 /// # Safety
 /// `app` NULL or the application.
-pub unsafe extern "C" fn editor_save_current_force(app: *mut AppData) -> Gboolean {
+pub unsafe extern "C" fn editor_save_current(app: *mut AppData) -> Gboolean {
+    editor_save(app) as Gboolean
+}
+
+/// Save the current tab without checking the disk (:w!)
+pub fn editor_save_current_force(app: *mut AppData) -> bool {
     save_current_impl(app, false)
 }
 
@@ -1400,34 +1534,25 @@ pub extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean 
     (path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))) as Gboolean
 }
 
-/// # Safety
-/// `app` NULL or the application, `path` NULL or a string.
-pub unsafe extern "C" fn editor_preview_paused(app: *mut AppData, path: *const c_char) -> Gboolean {
-    if app.is_null() || path.is_null() {
-        return FALSE;
-    }
-    for t in tabs(app) {
-        if !t.is_null() && (*t).preview_paused != FALSE && glib::g_strcmp0((*t).path, path) == 0 {
-            return TRUE;
-        }
-    }
-    FALSE
+/// Whether a tab of path paused its preview updates
+pub fn editor_preview_paused(app: *mut AppData, path: Option<&[u8]>) -> bool {
+    let Some(path) = path else { return false };
+    tabs(app).into_iter().any(|t| tab_ref(t).is_some_and(|r| r.preview_paused != FALSE) && tab_path(t).as_deref() == Some(path))
 }
 
-/// # Safety
-/// `app` NULL or the application, `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused: Gboolean) {
-    if app.is_null() || tab.is_null() || (*tab).path.is_null() {
-        return;
-    }
+/// Pause (or not) the preview updates of tab's file
+pub fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused: bool) {
+    let Some(path) = tab_path(tab).filter(|_| !app.is_null()) else { return };
     // The views of one file share the choice
     for t in tabs(app) {
-        if !t.is_null() && glib::g_strcmp0((*t).path, (*tab).path) == 0 {
-            (*t).preview_paused = paused;
+        if tab_path(t).as_deref() == Some(&path) {
+            if let Some(t) = tab_mut(t) {
+                t.preview_paused = paused as Gboolean;
+            }
         }
     }
     // Back to the saved file: what was saved meanwhile is shown
-    if paused == FALSE {
+    if !paused {
         update_preview_after_save(app, tab);
     }
 }
@@ -1441,23 +1566,28 @@ pub extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused: Gbool
     }
 }
 
+/// Write the text of tab to path (its file: recorded as saved)
+pub fn tab_write(tab: *mut EditorTab, path: &[u8]) -> Result<(), gtk4::glib::Error> {
+    // SAFETY: a live tab
+    let text = unsafe { crate::glib::take(editor_tab_file_text(tab)) }.unwrap_or_default();
+    file_save_text(path, &text)?;
+    if tab_path(tab).as_deref() == Some(path) {
+        editor_watch_record(tab);
+    }
+    Ok(())
+}
+
 /// # Safety
 /// `tab` a tab, `path` a string, `error` NULL or a place for an error.
 pub unsafe extern "C" fn editor_tab_write(tab: *mut EditorTab, path: *const c_char, error: *mut *mut glib::GError) -> Gboolean {
-    let text = editor_tab_file_text(tab);
-    let ok = match crate::glib::cstr(path).zip(crate::glib::cstr(text)).map(|(p, t)| file_save_text(p, t)) {
-        Some(Ok(())) => TRUE,
-        Some(Err(e)) => {
+    let Some(path) = crate::glib::cstr(path) else { return FALSE };
+    match tab_write(tab, path) {
+        Ok(()) => TRUE,
+        Err(e) => {
             crate::glib::set_gerror(error.cast(), e);
             FALSE
         }
-        None => FALSE,
-    };
-    glib::g_free(text.cast());
-    if ok != FALSE && !(*tab).path.is_null() && glib::g_strcmp0(path, (*tab).path) == 0 {
-        editor_watch_record(tab);
     }
-    ok
 }
 
 // Safe Rust twins of the C-ABI entry points, for the Rust callers
@@ -1465,9 +1595,7 @@ pub unsafe extern "C" fn editor_tab_write(tab: *mut EditorTab, path: *const c_ch
 
 /// editor_open_file() of Rust strings
 pub fn editor_open(app: *mut AppData, name: &[u8], full: &[u8]) {
-    let (name, full) = (cstring(name.to_vec()), cstring(full.to_vec()));
-    // SAFETY: app is NULL or the application; two C strings
-    unsafe { editor_open_file(app, name.as_ptr(), full.as_ptr()) }
+    open_file(app, Some(name), Some(full));
 }
 
 /// editor_open_text_file() of Rust strings
@@ -1475,9 +1603,7 @@ pub fn editor_open_text(app: *mut AppData, name: &[u8], full: &[u8]) {
     if app.is_null() {
         return;
     }
-    let (name, full) = (cstring(name.to_vec()), cstring(full.to_vec()));
-    // SAFETY: the application; two C strings
-    unsafe { editor_open_text_file(app, name.as_ptr(), full.as_ptr()) }
+    open_text_file(app, Some(name), Some(full));
 }
 
 /// editor_open_contents() of contents (copied)
@@ -1485,34 +1611,5 @@ pub fn editor_open_bytes(app: *mut AppData, name: &[u8], full: &[u8], contents: 
     if app.is_null() {
         return;
     }
-    let (name, full) = (cstring(name.to_vec()), cstring(full.to_vec()));
-    let len = contents.len();
-    // SAFETY: the application, two C strings, a NUL-terminated block of
-    // g_malloc() of len bytes handed over
-    unsafe {
-        let block = glib::g_malloc(len + 1).cast::<u8>();
-        std::ptr::copy_nonoverlapping(contents.as_ptr(), block, len);
-        *block.add(len) = 0;
-        editor_open_contents(app, name.as_ptr(), full.as_ptr(), block.cast(), len);
-    }
-}
-
-/// editor_open_at() of a Rust path: the tab, NULL when it cannot be edited
-pub fn editor_goto(app: *mut AppData, path: &[u8], line: c_int, index: c_int) -> *mut EditorTab {
-    let path = cstring(path.to_vec());
-    // SAFETY: app is NULL or the application; a C string
-    unsafe { editor_open_at(app, path.as_ptr(), line, index) }
-}
-
-/// editor_find_tab() of a Rust path
-pub fn editor_tab_of_path(app: *mut AppData, path: &[u8]) -> *mut EditorTab {
-    let path = cstring(path.to_vec());
-    // SAFETY: app is NULL or the application; a C string
-    unsafe { editor_find_tab(app, path.as_ptr()) }
-}
-
-/// editor_current_tab()
-pub fn editor_current(app: *mut AppData) -> *mut EditorTab {
-    // SAFETY: app is NULL or the application
-    unsafe { editor_current_tab(app) }
+    open_contents(app, Some(name), full, contents);
 }

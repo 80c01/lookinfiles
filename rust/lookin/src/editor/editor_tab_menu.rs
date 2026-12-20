@@ -5,7 +5,7 @@
 
 use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_open_texts, diff_tab_select_for_compare,
                             diff_tab_selected_for_compare};
-use crate::editor::editor::{editor_close_tab, editor_preview_paused, editor_set_preview_paused, editor_set_tab_mode, editor_split_tab, editor_tab_updates_preview, editor_toggle_line_numbers, EditorPageCloseFunc};
+use crate::editor::editor::{editor_close, editor_preview_paused, editor_set_preview_paused, editor_set_mode, editor_split_tab, editor_tab_updates_preview, editor_toggle_line_numbers, EditorPageCloseFunc};
 use crate::editor::editor_notebooks::{editor_move_page_direction, editor_move_tab_direction, nbk, neighbor_notebook, notebook_of_page, tab_notebook, wid};
 use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
 use crate::core::app_types::{AppData, EditorTab};
@@ -76,12 +76,12 @@ unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_i
             // This tab only; Preferences → Editor sets every tab
             minimap_view_set_enabled((*tab).minimap, (minimap_view_enabled((*tab).minimap) == FALSE) as Gboolean);
         }
-        TAB_ACTION_CLOSE => editor_close_tab(app, tab),
+        TAB_ACTION_CLOSE => editor_close(app, tab),
         TAB_ACTION_COPY_NAME => path_copy(app, (*tab).path, PATH_COPY_NAME),
         TAB_ACTION_COPY_RELATIVE => path_copy(app, (*tab).path, PATH_COPY_RELATIVE),
         TAB_ACTION_COPY_PATH => path_copy(app, (*tab).path, PATH_COPY_ABSOLUTE),
         TAB_ACTION_PREVIEW_UPDATES => {
-            editor_set_preview_paused(app, tab, (editor_preview_paused(app, (*tab).path) == FALSE) as Gboolean);
+            editor_set_preview_paused(app, tab, !editor_preview_paused(app, tab_path(tab).as_deref()));
         }
         TAB_ACTION_RELOAD => editor_watch_reload_interactive(app, tab),
         TAB_ACTION_COMPARE_SAVED => {
@@ -115,9 +115,9 @@ unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_i
                 diff_tab_open_files(app, sel, (*tab).path);
             }
         }
-        TAB_ACTION_MODE_NOTEPAD => editor_set_tab_mode(app, tab, EDITOR_MODE_NOTEPAD),
-        TAB_ACTION_MODE_EMACS => editor_set_tab_mode(app, tab, EDITOR_MODE_EMACS),
-        TAB_ACTION_MODE_VIM => editor_set_tab_mode(app, tab, EDITOR_MODE_VIM),
+        TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app, tab, EDITOR_MODE_NOTEPAD),
+        TAB_ACTION_MODE_EMACS => editor_set_mode(app, tab, EDITOR_MODE_EMACS),
+        TAB_ACTION_MODE_VIM => editor_set_mode(app, tab, EDITOR_MODE_VIM),
         _ => {}
     }
 }
@@ -332,7 +332,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
         m.toggle_item(&trs("Minimap"), None, minimap_view_enabled((*tab).minimap) != FALSE, TAB_ACTION_MINIMAP);
     }
     if editor_tab_updates_preview(tab) != FALSE {
-        m.toggle_item(&trs("Update Preview"), None, editor_preview_paused(app, (*tab).path) == FALSE,
+        m.toggle_item(&trs("Update Preview"), None, !editor_preview_paused(app, tab_path(tab).as_deref()),
                       TAB_ACTION_PREVIEW_UPDATES);
     }
 
@@ -412,7 +412,7 @@ unsafe fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: *mut EditorTab) 
 unsafe fn on_tab_label_middle_click(g: &gtk4::GestureClick, tab: *mut EditorTab) {
     g.set_state(gtk4::EventSequenceState::Claimed);
     if !(*tab).app.is_null() {
-        editor_close_tab((*tab).app, tab);
+        editor_close((*tab).app, tab);
     }
 }
 
