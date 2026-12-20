@@ -65,37 +65,31 @@ impl Default for WsSearch {
     }
 }
 
-/// The search of a workspace (VirtualLayout.search_state holds a boxed
-/// handle to it); the workspaces stay raw until step 6
+/// The search of a workspace (in its Ext); the workspaces stay raw until
+/// step 6
 type WsSearchRef = Rc<RefCell<WsSearch>>;
 
 /// The search kept by ws, if any (ws NULL or one of the workspaces)
 fn ws_search_get(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
-    // SAFETY: NULL or a workspace of the application, on the GTK thread;
-    // its search_state NULL or a Box<WsSearchRef> of ws_search()
-    unsafe { ws.as_ref().and_then(|w| w.search_state.cast::<WsSearchRef>().as_ref()).cloned() }
+    // SAFETY: NULL or a workspace of the application, on the GTK thread
+    unsafe { ws.as_ref() }?.ext.get()
 }
 
 /// The search of ws, made when it has none (ws one of the workspaces)
 fn ws_search(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
-    if let Some(st) = ws_search_get(ws) {
-        return Some(st);
-    }
-    let st: WsSearchRef = Rc::default();
-    // SAFETY: as in ws_search_get(); search_state is NULL here
-    let w = unsafe { ws.as_mut() }?;
-    w.search_state = Box::into_raw(Box::new(st.clone())).cast();
-    Some(st)
+    // SAFETY: as in ws_search_get()
+    Some(unsafe { ws.as_ref() }?.ext.get_or_init())
 }
 
-/// The search of ws taken out of it (its search_state NULL after)
+/// The search of ws taken out of it (none after)
 fn ws_search_take(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
-    // SAFETY: as in ws_search_get(); the box is taken once
-    unsafe {
-        let w = ws.as_mut()?;
-        let st = std::mem::replace(&mut w.search_state, null_mut()).cast::<WsSearchRef>();
-        (!st.is_null()).then(|| *Box::from_raw(st))
-    }
+    // SAFETY: as in ws_search_get()
+    unsafe { ws.as_ref() }?.ext.take()
+}
+
+/// ws keeps a search (made by its first search, until its removal)
+pub fn project_search_workspace_has_state(ws: &VirtualLayout) -> bool {
+    ws.ext.has::<RefCell<WsSearch>>()
 }
 
 /// The workspace shown (NULL: none; app NULL or the application)

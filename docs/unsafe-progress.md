@@ -8,7 +8,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | | start | now | change |
 |---|---:|---:|---:|
 | unsafe | 20341 | 8212 | -12129 |
-| raw_ptr | 38798 | 11511 | -27287 |
+| raw_ptr | 38798 | 11510 | -27288 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 72.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7755 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7754 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -293,7 +293,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 1 | 110 | 23 |
 | preview/ | 28 | 6 | 2357 | 827 |
-| search/ | 11 | 2 | 1089 | 145 |
+| search/ | 11 | 2 | 1089 | 144 |
 | sysmon/ | 3 | 0 | 310 | 53 |
 | tasks/ | 6 | 1 | 553 | 170 |
 | terminal/ | 6 | 1 | 741 | 233 |
@@ -305,11 +305,11 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 
 ## Step 6: AppData and tabs owned by Rust: 2.5 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3907 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3906 now).
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 1983 |
+| `*mut AppData` | 1968 | 1982 |
 | `(*app).` dereferences | 1041 | 927 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |

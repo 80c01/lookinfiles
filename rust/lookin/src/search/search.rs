@@ -6,7 +6,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::editor::editor_modes::editor_modes_load_css;
 use crate::core::app_types::app_data;
 use crate::explorer::explorer_row::RowObj;
@@ -49,7 +49,6 @@ struct AppSearchBar {
 
 /// Both search bars and the open or last search, private to this file
 struct Search {
-    app: *mut AppData, // the application it belongs to
     explorer_bar: RefCell<Option<AppSearchBar>>, // at the bottom of the explorer
     viewer_bar: RefCell<Option<AppSearchBar>>,   // at the bottom of the preview
     term: RefCell<String>,      // text of the open or last search, empty if none
@@ -61,14 +60,22 @@ struct Search {
     viewer_match_len: Cell<c_int>, // its length in characters
 }
 
-thread_local! {
-    /// The search state of the application (search_init() to search_free())
-    static SEARCH: std::cell::RefCell<Option<Rc<Search>>> = const { std::cell::RefCell::new(None) };
-}
+/// The search state of an application, in its Ext (search_init() to
+/// search_free())
+#[derive(Default)]
+struct SearchSlot(RefCell<Option<Rc<Search>>>);
 
 /// The search state of the application, if search_init() was done
 fn search_of(app: *mut AppData) -> Option<Rc<Search>> {
-    SEARCH.with(|c| c.borrow().as_ref().filter(|s| s.app == app).cloned())
+    if app.is_null() {
+        return None;
+    }
+    app_static(app).ext.get::<SearchSlot>().and_then(|s| s.0.borrow().clone())
+}
+
+/// The search state of app is there (search_init() to search_free())
+pub fn search_exists(app: App) -> bool {
+    app.ext.get::<SearchSlot>().is_some_and(|s| s.0.borrow().is_some())
 }
 
 /// The search state of the application (search_init() done)
@@ -110,7 +117,6 @@ fn text_view(app: *mut AppData) -> Option<gtk4::TextView> {
 /// application)
 pub fn search_init(app: *mut AppData) {
     let s = Rc::new(Search {
-        app,
         explorer_bar: RefCell::new(None),
         viewer_bar: RefCell::new(None),
         term: RefCell::new(String::new()),
@@ -121,15 +127,16 @@ pub fn search_init(app: *mut AppData) {
         viewer_match: Cell::new(-1),
         viewer_match_len: Cell::new(0),
     });
-    let old = SEARCH.with(|c| c.replace(Some(s)));
+    let old = app_static(app).ext.get_or_init::<SearchSlot>().0.replace(Some(s));
     drop(old); // out of the borrow
 }
 
 pub fn search_free(app: *mut AppData) {
-    if search_of(app).is_some() {
-        let old = SEARCH.with(|c| c.replace(None));
-        drop(old); // out of the borrow
+    if app.is_null() {
+        return;
     }
+    let old = app_static(app).ext.take::<SearchSlot>();
+    drop(old); // out of the borrow
 }
 
 /// The preview shows something else: the next search starts from the top

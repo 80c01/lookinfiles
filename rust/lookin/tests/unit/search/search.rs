@@ -17,7 +17,7 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
+use lookin::core::app_types::{app_static, AppData};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
 use lookin::explorer::explorer_tree::explorer_tree_get_root;
@@ -105,7 +105,7 @@ fn teardown(f: Fixture) {
     // SAFETY: the app, no longer used
     unsafe {
         search_free(f.app);
-        assert!((*f.app).search.is_null());
+        assert!(!search_exists(app_static(f.app)));
         gobject::g_object_unref((*f.app).buffer.cast());
         gobject::g_object_unref((*f.app).tree.cast());
     }

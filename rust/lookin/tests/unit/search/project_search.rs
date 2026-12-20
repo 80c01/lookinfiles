@@ -442,7 +442,7 @@ fn notes_and_workspaces() {
     // SAFETY: the app and its workspaces
     unsafe {
         project_search_workspace_removed(w.app, &mut (&mut (*w.app).workspaces)[0]);
-        assert!((&(*w.app).workspaces)[0].search_state.is_null());
+        assert!(!project_search_workspace_has_state(&(&(*w.app).workspaces)[0]));
         assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.cast()), 0);
     }
     world_free(w);
