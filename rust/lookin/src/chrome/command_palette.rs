@@ -111,10 +111,10 @@ unsafe fn c_shrink(_a: *mut AppData, t: *mut EditorTab) {
     }
 }
 unsafe fn c_implementation(a: *mut AppData, t: *mut EditorTab) {
-    code_goto_implementation(a, t, FALSE, MSG);
+    code_goto_implementation(a, t, false, MSG);
 }
 unsafe fn c_type_definition(a: *mut AppData, t: *mut EditorTab) {
-    code_goto_implementation(a, t, TRUE, MSG);
+    code_goto_implementation(a, t, true, MSG);
 }
 unsafe fn fold(t: *mut EditorTab, action: c_int) {
     if editor_fold_run(t, action) == FALSE {

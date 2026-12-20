@@ -5,6 +5,8 @@
 //! a definition); several implementations are listed in the References
 //! tab.
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_intel::{code_intel_byte_index, code_intel_provides, code_intel_request_with, code_intel_server_column,
                               code_intel_server_label, CODE_INTEL_START};
@@ -13,18 +15,14 @@ use crate::code::code_refs_find::code_refs_show_implementations;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::{lsp_params_position, lsp_parse_locations, LspLocation};
 use crate::core::app_types::{AppData, EditorTab};
+use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
-use crate::gettext::{tr, tr_static};
+use crate::gettext::tr;
 use crate::glib::{cstring, printf, Arg};
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
-use gtk4::glib;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr, CString};
 
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
-const TRUE: Gboolean = 1;
 
 struct Goto {
     serial: c_uint,
@@ -42,9 +40,9 @@ thread_local! {
 }
 
 /// message(tab, text), when there is one
-unsafe fn tell(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
+fn tell(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
     if let Some(f) = message {
-        f(tab, &text);
+        f(tab, text);
     }
 }
 
@@ -58,7 +56,7 @@ fn shown_path<'a>(path: &'a [u8], root: Option<&[u8]>) -> &'a [u8] {
     }
 }
 
-unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool, g: Goto) {
+fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool, g: Goto) {
     if g.serial != GOTO_SERIAL.with(Cell::get) {
         return;
     }
@@ -76,7 +74,7 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
         let format = if g.type_ { tr("No type definition found for %s") } else { tr("No implementation of %s found") };
         Some(printf(&format, &[Arg::S(name)]))
     } else if locs.len() > 1 && !g.type_ {
-        code_refs_show_implementations(app, tab, g.message, g.name.as_ptr(), &locs);
+        code_refs_show_implementations(app, tab, g.message, &g.name, &locs);
         None
     } else {
         let loc = &locs[0];
@@ -89,15 +87,14 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
         } else {
             // TRANSLATORS: the last %s is the language server, e.g. clangd
             let format = if g.type_ {
-                tr_static("Type of %1$s: %2$s:%3$d (%4$s)")
+                tr("Type of %1$s: %2$s:%3$d (%4$s)")
             } else {
-                tr_static("Implementation of %1$s: %2$s:%3$d (%4$s)")
+                tr("Implementation of %1$s: %2$s:%3$d (%4$s)")
             };
-            let path = cstring(&path);
-            let label = server.as_ref().map_or(tr_static("language server"), |s| s.as_ptr());
-            let text = glib::ffi::g_strdup_printf(format, g.name.as_ptr(), path.as_ptr(), loc.line + 1, label);
+            let label = server.unwrap_or_else(|| tr("language server"));
+            let text = printf(&format, &[Arg::S(g.name.to_bytes()), Arg::S(&path), Arg::D(loc.line + 1), Arg::S(label.to_bytes())]);
             tab = dest;
-            crate::glib::take(text).unwrap_or_default()
+            text
         };
         Some(text)
     };
@@ -107,22 +104,16 @@ unsafe fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Optio
 }
 
 /// The implementations (type_definition: the type's definition) of the
-/// identifier at the cursor of tab. FALSE (and a message) when the tab is
-/// not code; TRUE otherwise, with a message when there is no identifier or
+/// identifier at the cursor of tab. False (and a message) when the tab is
+/// not code; true otherwise, with a message when there is no identifier or
 /// no server to ask.
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application's data and an editor tab.
-pub unsafe fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, type_definition: Gboolean,
-                                                  message: CodeNavMessageFunc) -> Gboolean {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
-        return FALSE;
-    }
+pub fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, type_definition: bool,
+                                message: CodeNavMessageFunc) -> bool {
+    let Some(buffer) = tab_buffer(tab).filter(|_| !app.is_null()) else { return false };
     if !code_nav_is_code(tab) {
         tell(message, tab, &tr("No code navigation for this file type"));
-        return FALSE;
+        return false;
     }
-    let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
     let it = buffer.iter_at_mark(&buffer.get_insert());
     let mut s = it;
     s.set_line_offset(0);
@@ -131,12 +122,12 @@ pub unsafe fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, t
         e.forward_to_line_end();
     }
     let line = s.slice(&e);
-    let lang = code_lang_from_name(crate::glib::cstr((*tab).path).unwrap_or_default());
+    let lang = code_lang_from_name(&tab_path(tab).unwrap_or_default());
     let Some((ws, we)) = code_word_at(line.as_bytes(), it.line_index(), lang) else {
         tell(message, tab, &tr("No identifier under the cursor"));
-        return TRUE;
+        return true;
     };
-    let type_ = type_definition != FALSE;
+    let type_ = type_definition;
     let provider: &CStr = if type_ { c"typeDefinitionProvider" } else { c"implementationProvider" };
     if !code_intel_provides(app, tab, CODE_INTEL_START, Some(provider)) {
         tell(message, tab, &if type_ {
@@ -144,7 +135,7 @@ pub unsafe fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, t
              } else {
                  tr("No language server gives implementations for this file")
              });
-        return TRUE;
+        return true;
     }
     let serial = GOTO_SERIAL.with(|c| {
         c.set(c.get().wrapping_add(1));
@@ -157,7 +148,7 @@ pub unsafe fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, t
         line: it.line(),
         start: ws,
         end: we,
-        origin: crate::glib::canonicalize_filename(crate::glib::cstr((*tab).path).unwrap_or_default(), None),
+        origin: crate::glib::canonicalize_filename(&tab_path(tab).unwrap_or_default(), None),
         message,
     };
     let (word_line, word_start) = (g.line, g.start);
@@ -166,11 +157,10 @@ pub unsafe fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, t
         let column = code_intel_server_column(app, path.to_bytes(), word_line, word_start, utf8);
         Some(lsp_params_position(path.to_bytes(), word_line, column, -1))
     };
-    // SAFETY: on_locations() gets the app and an open tab from code_intel
-    let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| unsafe { on_locations(app, tab, result, utf8, g) });
+    let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));
     let id = code_intel_request_with(app, tab, CODE_INTEL_START, Some(provider), method, params, func);
     if id == 0 {
         tell(message, tab, &tr("The language server did not answer"));
     }
-    TRUE
+    true
 }

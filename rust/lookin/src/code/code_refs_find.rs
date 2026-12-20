@@ -19,7 +19,7 @@ use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_int, CStr, CString};
 use std::ptr::null;
 
 type Gboolean = gtk4::glib::ffi::gboolean;
@@ -182,17 +182,14 @@ unsafe fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
 
 /// List the implementations of name (byte columns, from a language
 /// server) in the References tab
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application's data and a tab; `name`
-/// NULL or a C string.
-pub unsafe fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc,
-                                             name: *const c_char, locations: &[LspLocation]) {
-    if app.is_null() || tab.is_null() || (*tab).path.is_null() || name.is_null() {
+pub fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
+                                      locations: &[LspLocation]) {
+    if app.is_null() || crate::editor::editor_defs::tab_path(tab).is_none() {
         return;
     }
     next_refs_serial(); // a references lookup still running is dropped
-    show_locations(app, tab, message, CStr::from_ptr(name), locations, true);
+    // SAFETY: the application's data and one of its tabs, with a path
+    unsafe { show_locations(app, tab, message, name, locations, true) };
 }
 
 /// References of the identifier at the cursor of tab. FALSE (and a

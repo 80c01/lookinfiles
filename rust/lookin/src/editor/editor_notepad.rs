@@ -923,7 +923,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F12) && shift && ctrl && !alt {
-        code_goto_implementation(app, tab, FALSE, message_fn());
+        code_goto_implementation(app, tab, false, message_fn());
         return TRUE;
     }
     if ctrl && alt && !shift && (keyval == key(gdk::GDK_KEY_minus) || keyval == key(gdk::GDK_KEY_KP_Subtract)) {

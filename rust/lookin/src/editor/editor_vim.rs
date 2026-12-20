@@ -696,7 +696,7 @@ fn on_goto_implementation(data: *mut c_void, type_definition: Gboolean) -> Gbool
     unsafe {
         let tab: *mut EditorTab = data.cast();
         (code_nav_is_code(tab)
-         && code_goto_implementation((*tab).app, tab, type_definition, message_fn()) != FALSE) as Gboolean
+         && code_goto_implementation((*tab).app, tab, type_definition != FALSE, message_fn())) as Gboolean
     }
 }
 

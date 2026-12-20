@@ -244,8 +244,7 @@ fn loc(path: &str, line: i32, col: i32) -> String {
 const C_TEXT: &str = "int area(struct shape* s) {\n    return shape_area(s);\n}\n\n";
 
 fn goto(w: &World, type_def: bool) -> bool {
-    // SAFETY: the world's app and tab
-    unsafe { code_goto_implementation(w.app, w.tab, type_def as i32, Some(on_message)) != 0 }
+    code_goto_implementation(w.app, w.tab, type_def, Some(on_message))
 }
 
 fn refusals() {
@@ -268,7 +267,7 @@ fn refusals() {
     assert!(goto(&w, true));
     assert_eq!(log(), "message main.c: No language server gives type definitions for this file;");
     // SAFETY: no app
-    assert_eq!(unsafe { code_goto_implementation(null_mut(), w.tab, 1, Some(on_message)) }, 0);
+    assert!(!code_goto_implementation(null_mut(), w.tab, true, Some(on_message)));
     world_free(w);
 }
 
