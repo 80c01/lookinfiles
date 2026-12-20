@@ -6,7 +6,7 @@
 //! Rows are RowObj, the workers gio::spawn_blocking; the application stays
 //! a raw pointer until step 6 (read through the few helpers below).
 
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::profile;
@@ -61,8 +61,7 @@ fn app_ref<'a>(app: *mut AppData) -> &'a AppData {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { app_emit(app, event) };
+    crate::core::app_events::emit(app, event);
 }
 
 fn sync_monitors(app: *mut AppData) {

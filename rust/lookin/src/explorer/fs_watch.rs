@@ -6,7 +6,7 @@
 //!
 //! Written with gio-rs; its state is reached through app->fs_watch (step 6).
 
-use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::{APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;
@@ -61,8 +61,7 @@ fn watch_get<'a>(app: *mut AppData) -> &'a RefCell<FsWatch> {
 }
 
 fn emit(app: *mut AppData, event: i32) {
-    // SAFETY: the application's data (step 6)
-    unsafe { app_emit(app, event) };
+    crate::core::app_events::emit(app, event);
 }
 
 fn set_file_dirty(app: *mut AppData) {

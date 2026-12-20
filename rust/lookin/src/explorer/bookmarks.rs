@@ -8,7 +8,7 @@
 //! hangs from `AppData.bm` (step 6) and is reached again after every call
 //! that may run a main loop (the dialogs), never held across one.
 
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
                                        bookmark_message, BookmarkDialogSpec};
@@ -182,8 +182,7 @@ pub(crate) fn bm_opt<'a>(app: *mut AppData) -> Option<&'a mut Bookmarks> {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { app_emit(app, event) };
+    crate::core::app_events::emit(app, event);
 }
 
 fn view_is(app: *mut AppData, view: c_int) -> bool {

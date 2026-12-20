@@ -10,7 +10,7 @@
 //! had before a dialog once the dialog was answered (its main loop runs the
 //! interface meanwhile): here it is found again by its id.
 
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::AppData;
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::file_list_nav::reload_directory;
@@ -69,8 +69,7 @@ const REMOTE_FOLDER: &str = "remote_folder";
 // ---- The application, machines and folders (raw until step 6) -----------
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { app_emit(app, event) };
+    crate::core::app_events::emit(app, event);
 }
 
 fn view(app: *mut AppData) -> c_int {

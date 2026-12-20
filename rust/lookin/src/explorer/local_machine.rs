@@ -4,7 +4,7 @@
 //! unmounting and ejecting a disk, a terminal on it. The view is redrawn
 //! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
 
-use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
 use crate::core::remote_path::remote_path_locate;
@@ -45,8 +45,7 @@ thread_local! {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { app_emit(app, event) };
+    crate::core::app_events::emit(app, event);
 }
 
 fn notice(app: *mut AppData, msg: &[u8]) {

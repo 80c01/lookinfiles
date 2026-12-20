@@ -5,7 +5,7 @@
 //! opening a disk in the explorer, through a mount of its own when it is
 //! outside the machine's remote directory, and a terminal in it.
 
-use crate::core::app_events::{app_emit, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::{notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::disk_volumes::disk_volume_glyph;
 use crate::core::remote_disks::{self, Disk};
@@ -55,8 +55,7 @@ thread_local! {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { app_emit(app, event) };
+    crate::core::app_events::emit(app, event);
 }
 
 /// Drop the disks listed for the machine id (None: every machine)

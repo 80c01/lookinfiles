@@ -1,7 +1,6 @@
 //! The bookmarks view's activation, keys and right-click menu
 //! (explorer/bookmarks.rs); the tree and its actions are in bookmarks.rs.
 
-use crate::core::app_events::app_emit;
 use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::bookmark_message;
@@ -210,8 +209,7 @@ fn run_menu_action(app: *mut AppData, action: c_int) {
 }
 
 fn emit(app: *mut AppData, event: c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { app_emit(app, event) };
+    crate::core::app_events::emit(app, event);
 }
 
 fn text(b: &[u8]) -> String {

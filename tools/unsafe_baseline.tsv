@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	9477	12787	1642	0	0	61
+# total	9470	12787	1642	0	0	61
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -116,24 +116,24 @@ rust/lookin/src/editor/file_save.rs	1	2	0	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	1	5	0	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	3	5	0	0	0	0
 rust/lookin/src/explorer/bookmark_icons.rs	0	2	0	0	0	0
-rust/lookin/src/explorer/bookmarks.rs	7	43	1	0	0	0
-rust/lookin/src/explorer/bookmarks_menu.rs	10	11	0	0	0	0
+rust/lookin/src/explorer/bookmarks.rs	6	43	1	0	0	0
+rust/lookin/src/explorer/bookmarks_menu.rs	9	11	0	0	0	0
 rust/lookin/src/explorer/explorer_keys.rs	10	14	1	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	62	59	30	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	25	8	22	0	0	0
 rust/lookin/src/explorer/file_actions.rs	7	12	0	0	0	0
-rust/lookin/src/explorer/file_list.rs	27	51	6	0	0	0
+rust/lookin/src/explorer/file_list.rs	26	51	6	0	0	0
 rust/lookin/src/explorer/file_list_nav.rs	28	36	24	0	0	0
 rust/lookin/src/explorer/file_moves.rs	11	16	0	0	0	0
 rust/lookin/src/explorer/files_menu.rs	11	17	2	0	0	0
 rust/lookin/src/explorer/folder_suggest.rs	0	2	0	0	0	0
-rust/lookin/src/explorer/fs_watch.rs	16	29	7	0	0	0
-rust/lookin/src/explorer/local_machine.rs	8	21	0	0	0	0
+rust/lookin/src/explorer/fs_watch.rs	15	29	7	0	0	0
+rust/lookin/src/explorer/local_machine.rs	7	21	0	0	0	0
 rust/lookin/src/explorer/machine_containers.rs	4	16	0	0	0	0
-rust/lookin/src/explorer/machine_disks.rs	3	12	0	0	0	0
+rust/lookin/src/explorer/machine_disks.rs	2	12	0	0	0	0
 rust/lookin/src/explorer/machine_wsl.rs	1	9	0	0	0	0
 rust/lookin/src/explorer/nav_history.rs	3	14	0	0	0	0
-rust/lookin/src/explorer/remote.rs	28	58	16	0	0	0
+rust/lookin/src/explorer/remote.rs	27	58	16	0	0	0
 rust/lookin/src/explorer/remote_menu.rs	11	12	7	0	0	0
 rust/lookin/src/explorer/remote_session.rs	20	36	4	0	0	0
 rust/lookin/src/explorer/remote_store.rs	40	106	23	0	0	0
