@@ -6,7 +6,7 @@
 //! running terminals.
 
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{app_static, AppData, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
 use crate::editor::editor_tagbar::{editor_tagbar_states_free, editor_tagbar_states_restore, editor_tagbar_states_same,
                                    editor_tagbar_states_take, EditorTagbarStates};
@@ -21,7 +21,10 @@ use crate::workspace::layout_history_stack::{layout_history_same_panels, LayoutH
 use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::layouts::{layouts_apply_panels, layouts_capture, layouts_preview_active};
 use gtk4::glib;
+use std::cell::{Cell, RefCell};
+#[cfg(have_vte)]
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::time::Duration;
 
 const LAYOUT_HISTORY_MAX: usize = 50;
@@ -35,17 +38,24 @@ struct LayoutEntry {
     terms: *mut TermSnapshot,
 }
 
-/// struct LayoutHistory (ws->layout_history)
+/// The history of a workspace (in its Ext); an entry is shared while it
+/// is restored or compared, with no borrow held
 struct LayoutHistory {
-    stack: LayoutHistoryStack<Box<LayoutEntry>>,
+    stack: RefCell<LayoutHistoryStack<Rc<LayoutEntry>>>,
 }
 
-/// struct LayoutHistoryState (app->layout_history_state)
+impl Default for LayoutHistory {
+    fn default() -> Self {
+        LayoutHistory { stack: RefCell::new(LayoutHistoryStack::new(LAYOUT_HISTORY_MAX)) }
+    }
+}
+
+/// The recording state (in the application's Ext)
 #[derive(Default)]
 struct LayoutHistoryState {
-    enabled: bool,
-    busy: bool,     // capturing, restoring or updating chrome
-    settle_id: Option<glib::SourceId>, // pending settle timeout
+    enabled: Cell<bool>,
+    busy: Cell<bool>,                        // capturing, restoring or updating chrome
+    settle_id: Cell<Option<glib::SourceId>>, // pending settle timeout
 }
 
 impl Drop for LayoutEntry {
@@ -59,82 +69,97 @@ impl Drop for LayoutEntry {
     }
 }
 
-unsafe fn state_get<'a>(app: *mut AppData) -> Option<&'a mut LayoutHistoryState> {
+/// The state, made on first use (None for a NULL app)
+fn state_get(app: *mut AppData) -> Option<Rc<LayoutHistoryState>> {
     if app.is_null() {
         return None;
     }
-    if (*app).layout_history_state.is_null() {
-        (*app).layout_history_state = Box::into_raw(Box::<LayoutHistoryState>::default()).cast();
-    }
-    Some(&mut *((*app).layout_history_state as *mut LayoutHistoryState))
+    Some(app_static(app).ext.get_or_init::<LayoutHistoryState>())
 }
 
 /// The state when there is one (not made)
-unsafe fn state_of<'a>(app: *mut AppData) -> Option<&'a mut LayoutHistoryState> {
-    if app.is_null() || (*app).layout_history_state.is_null() {
-        None
-    } else {
-        Some(&mut *((*app).layout_history_state as *mut LayoutHistoryState))
-    }
-}
-
-unsafe fn current_stack<'a>(app: *mut AppData) -> Option<&'a mut LayoutHistoryStack<Box<LayoutEntry>>> {
-    if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
+fn state_of(app: *mut AppData) -> Option<Rc<LayoutHistoryState>> {
+    if app.is_null() {
         return None;
     }
-    let ws = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
-    if ws.layout_history.is_null() {
-        let h = Box::new(LayoutHistory { stack: LayoutHistoryStack::new(LAYOUT_HISTORY_MAX) });
-        ws.layout_history = Box::into_raw(h).cast();
+    app_static(app).ext.get::<LayoutHistoryState>()
+}
+
+/// The history of the current workspace, made on first use (None: no
+/// application or no current workspace)
+fn current_history(app: *mut AppData) -> Option<Rc<LayoutHistory>> {
+    if app.is_null() {
+        return None;
     }
-    Some(&mut (*(ws.layout_history as *mut LayoutHistory)).stack)
+    let a = app_static(app);
+    if a.current_ws < 0 || a.current_ws >= a.num_workspaces {
+        return None;
+    }
+    Some(a.workspaces[a.current_ws as usize].ext.get_or_init::<LayoutHistory>())
+}
+
+/// The current workspace's history is empty (None: no current workspace)
+fn current_is_empty(app: *mut AppData) -> Option<bool> {
+    current_history(app).map(|h| h.stack.borrow().is_empty())
+}
+
+/// The history of a workspace is made (for the tests: made on first
+/// record, gone once the workspace is removed)
+pub fn layout_history_is_made(ws: &VirtualLayout) -> bool {
+    ws.ext.has::<LayoutHistory>()
+}
+
+/// The recording state is made (for the tests: gone after
+/// layout_history_free())
+pub fn layout_history_has_state(app: *mut AppData) -> bool {
+    state_of(app).is_some()
 }
 
 /// The entries of a workspace's history, and the index of the current one
 pub fn layout_history_length(ws: &VirtualLayout) -> (usize, usize) {
-    // SAFETY: NULL or the LayoutHistory of current_stack()
-    match unsafe { (ws.layout_history as *const LayoutHistory).as_ref() } {
-        Some(h) => (h.stack.len(), h.stack.position()),
+    match ws.ext.get::<LayoutHistory>() {
+        Some(h) => {
+            let stack = h.stack.borrow();
+            (stack.len(), stack.position())
+        }
         None => (0, 0),
     }
 }
 
-unsafe fn cancel_settle(app: *mut AppData) {
+fn cancel_settle(app: *mut AppData) {
     if let Some(id) = state_of(app).and_then(|st| st.settle_id.take()) {
         id.remove();
     }
 }
 
 /// (Re)start the settle timeout: a change is recorded once it settled
-fn settle_later(app: *mut AppData, st: &mut LayoutHistoryState) {
+fn settle_later(app: *mut AppData, st: &LayoutHistoryState) {
     if let Some(id) = st.settle_id.take() {
         id.remove();
     }
-    st.settle_id = Some(glib::timeout_add_local_once(SETTLE_DELAY, move || on_settle_timeout(app)));
+    st.settle_id.set(Some(glib::timeout_add_local_once(SETTLE_DELAY, move || on_settle_timeout(app))));
 }
 
 unsafe fn notify_chrome(app: *mut AppData) {
     let Some(st) = state_get(app) else {
         return;
     };
-    let prev = st.busy;
-    st.busy = true;
+    let prev = st.busy.replace(true);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
-        st.busy = prev;
+        st.busy.set(prev);
     }
 }
 
-unsafe fn capture_entry(app: *mut AppData) -> Box<LayoutEntry> {
+unsafe fn capture_entry(app: *mut AppData) -> Rc<LayoutEntry> {
     let st = state_get(app).unwrap();
-    let prev = st.busy;
-    st.busy = true; // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
-    let e = Box::new(LayoutEntry { panels: Box::new(layouts_capture(app, b"")), editor: editor_layout_snapshot(app),
+    let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
+    let e = Rc::new(LayoutEntry { panels: Box::new(layouts_capture(app, b"")), editor: editor_layout_snapshot(app),
                                    tagbars: editor_tagbar_states_take(app),
                                    #[cfg(have_vte)]
                                    terms: term_snapshot_take(app) });
     if let Some(st) = state_of(app) {
-        st.busy = prev;
+        st.busy.set(prev);
     }
     e
 }
@@ -160,15 +185,17 @@ unsafe fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
 }
 
 unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
-    if current_stack(app).is_none() {
+    if current_history(app).is_none() {
         return false;
     }
     let next = capture_entry(app);
-    let Some(stack) = current_stack(app) else { return false };
-    if stack.current().is_some_and(|cur| entries_same(cur, &next)) {
+    let Some(history) = current_history(app) else { return false };
+    // Compared with no borrow held
+    let cur = history.stack.borrow().current().cloned();
+    if cur.is_some_and(|cur| entries_same(&cur, &next)) {
         return false;
     }
-    stack.push(next);
+    history.stack.borrow_mut().push(next);
     if notify {
         notify_chrome(app);
     }
@@ -177,7 +204,7 @@ unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
 
 /// Not now: disabled, busy, switching, resizing or previewing
 unsafe fn quiet(app: *mut AppData, st: &LayoutHistoryState) -> bool {
-    !st.enabled || st.busy || (*app).switching_ws != FALSE || panels_resizing(app)
+    !st.enabled.get() || st.busy.get() || (*app).switching_ws != FALSE || panels_resizing(app)
     || layouts_preview_active()
 }
 
@@ -187,11 +214,11 @@ fn on_settle_timeout(app: *mut AppData) {
     unsafe {
         let Some(st) = state_of(app) else { return };
         drop(st.settle_id.take()); // this source is done
-        if quiet(app, st) {
+        if quiet(app, &st) {
             return;
         }
         if app_layout_held(app) != FALSE {
-            settle_later(app, st);
+            settle_later(app, &st);
             return;
         }
         record_now(app, true);
@@ -207,8 +234,8 @@ pub unsafe extern "C" fn layout_history_init(app: *mut AppData) {
         return;
     };
     cancel_settle(app);
-    st.enabled = true;
-    if current_stack(app).is_some_and(|s| s.is_empty()) {
+    st.enabled.set(true);
+    if current_is_empty(app) == Some(true) {
         record_now(app, false);
     }
     notify_chrome(app);
@@ -226,10 +253,7 @@ pub unsafe extern "C" fn layout_history_free(app: *mut AppData) {
     for i in 0..(*app).num_workspaces.max(0) as usize {
         layout_history_workspace_removed(&mut (&mut (*app).workspaces)[i]);
     }
-    if !(*app).layout_history_state.is_null() {
-        drop(Box::from_raw((*app).layout_history_state as *mut LayoutHistoryState));
-        (*app).layout_history_state = null_mut();
-    }
+    drop(app_static(app).ext.take::<LayoutHistoryState>());
 }
 
 /// APP_EVENT_LAYOUT_CHANGED / APP_EVENT_LAYOUT_REBUILT subscriber
@@ -240,10 +264,10 @@ pub unsafe extern "C" fn layout_history_on_change(app: *mut AppData) {
     let Some(st) = state_of(app) else {
         return;
     };
-    if quiet(app, st) {
+    if quiet(app, &st) {
         return;
     }
-    settle_later(app, st);
+    settle_later(app, &st);
 }
 
 /// Flush any pending change before leaving the current workspace
@@ -255,7 +279,7 @@ pub unsafe extern "C" fn layout_history_flush(app: *mut AppData) {
         cancel_settle(app);
         return;
     };
-    if quiet(app, st) {
+    if quiet(app, &st) {
         cancel_settle(app);
         return;
     }
@@ -271,11 +295,11 @@ pub unsafe extern "C" fn layout_history_flush(app: *mut AppData) {
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_workspace_changed(app: *mut AppData) {
     match state_of(app) {
-        Some(st) if st.enabled => {}
+        Some(st) if st.enabled.get() => {}
         _ => return,
     }
     cancel_settle(app);
-    if current_stack(app).is_some_and(|s| s.is_empty()) {
+    if current_is_empty(app) == Some(true) {
         record_now(app, false);
     }
     notify_chrome(app);
@@ -287,12 +311,13 @@ pub unsafe extern "C" fn layout_history_workspace_changed(app: *mut AppData) {
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_reset_current(app: *mut AppData) {
     match state_of(app) {
-        Some(st) if st.enabled => {}
+        Some(st) if st.enabled.get() => {}
         _ => return,
     }
     cancel_settle(app);
-    if let Some(stack) = current_stack(app) {
-        stack.clear();
+    if let Some(history) = current_history(app) {
+        let old = std::mem::replace(&mut *history.stack.borrow_mut(), LayoutHistoryStack::new(LAYOUT_HISTORY_MAX));
+        drop(old); // the entries freed with no borrow held
         record_now(app, false);
     }
     notify_chrome(app);
@@ -303,9 +328,8 @@ pub unsafe extern "C" fn layout_history_reset_current(app: *mut AppData) {
 /// # Safety
 /// `ws` NULL or a workspace.
 pub unsafe extern "C" fn layout_history_workspace_removed(ws: *mut VirtualLayout) {
-    if !ws.is_null() && !(*ws).layout_history.is_null() {
-        drop(Box::from_raw((*ws).layout_history as *mut LayoutHistory));
-        (*ws).layout_history = null_mut();
+    if let Some(ws) = ws.as_ref() {
+        drop(ws.ext.take::<LayoutHistory>());
     }
 }
 
@@ -313,19 +337,21 @@ unsafe fn step(app: *mut AppData, back: bool) {
     let Some(st) = state_of(app) else {
         return;
     };
-    if !st.enabled || st.busy || (*app).switching_ws != FALSE || layouts_preview_active() {
+    if !st.enabled.get() || st.busy.get() || (*app).switching_ws != FALSE || layouts_preview_active() {
         return;
     }
     layout_history_flush(app);
-    let Some(stack) = current_stack(app) else { return };
-    let target: *const LayoutEntry = match if back { stack.back() } else { stack.forward() } {
-        Some(e) => &**e,
-        None => return,
+    let Some(history) = current_history(app) else { return };
+    let target = {
+        let mut stack = history.stack.borrow_mut();
+        match if back { stack.back() } else { stack.forward() } {
+            Some(e) => e.clone(),
+            None => return,
+        }
     };
-    // The entry stays in the stack meanwhile: nothing records while busy
-    let target = &*target;
+    // The entry is shared meanwhile (nothing records while busy)
     if let Some(st) = state_of(app) {
-        st.busy = true;
+        st.busy.set(true);
     }
     editor_layout_restore(app, &target.editor, None);
     #[cfg(have_vte)]
@@ -335,7 +361,7 @@ unsafe fn step(app: *mut AppData, back: bool) {
     editor_tagbar_states_restore(app, target.tagbars);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
-        st.busy = false;
+        st.busy.set(false);
     }
 }
 
@@ -363,8 +389,8 @@ pub unsafe extern "C" fn layout_history_can_go(app: *mut AppData, back: Gboolean
     if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
         return FALSE;
     }
-    let h = (&(*app).workspaces)[(*app).current_ws as usize].layout_history as *mut LayoutHistory;
-    let Some(h) = h.as_ref() else { return FALSE };
-    (if back != FALSE { h.stack.can_back() } else { h.stack.can_forward() }) as Gboolean
+    let Some(h) = (*app).workspaces[(*app).current_ws as usize].ext.get::<LayoutHistory>() else { return FALSE };
+    let stack = h.stack.borrow();
+    (if back != FALSE { stack.can_back() } else { stack.can_forward() }) as Gboolean
 }
 

@@ -200,9 +200,9 @@ mod vte {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.cast());
             }
             layout_history_free(app);
-            assert!((*app).layout_history_state.is_null());
-            assert!((*app).workspaces[0].layout_history.is_null());
-            assert!((*app).workspaces[1].layout_history.is_null());
+            assert!(!layout_history_has_state(app));
+            assert!(!layout_history_is_made(&(*app).workspaces[0]));
+            assert!(!layout_history_is_made(&(*app).workspaces[1]));
             editor_free_tabs(app, (*app).editors, 1);
             (*app).editors = null_mut();
             (*app).workspaces[0].editors = null_mut();
@@ -449,7 +449,7 @@ mod vte {
             // Before init: nothing
             layout_history_workspace_changed(app);
             layout_history_reset_current(app);
-            assert!((*app).workspaces[0].layout_history.is_null());
+            assert!(!layout_history_is_made(&(*app).workspaces[0]));
             layout_history_init(app);
             toggle_files();
             wait_length(0, 2);
@@ -471,7 +471,7 @@ mod vte {
             assert_eq!(length(0), 2);
             // Removed: freed; NULL ignored
             layout_history_workspace_removed(&mut (*app).workspaces[1]);
-            assert!((*app).workspaces[1].layout_history.is_null());
+            assert!(!layout_history_is_made(&(*app).workspaces[1]));
             layout_history_workspace_removed(null_mut());
             layout_history_workspace_removed(&mut (*app).workspaces[1]);
             // can_go out of range or NULL
