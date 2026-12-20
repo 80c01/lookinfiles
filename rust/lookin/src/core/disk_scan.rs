@@ -16,9 +16,7 @@ pub const DISK_SIZE_COUNT: usize = 10;
 #[path = "disk_scan_tree.rs"]
 mod tree;
 pub use tree::*;
-use crate::core::ssh_process::{
-    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
-};
+use crate::core::ssh_process::Process;
 use crate::core::vfs::{vfs_is_remote, vfs_spawn};
 
 /// GStatBuf (see disk_remote.rs)
@@ -190,7 +188,6 @@ extern "C" {
     fn g_file_query_filesystem_info(file: *mut c_void, attributes: *const c_char, cancellable: *mut c_void, error: *mut *mut c_void) -> *mut c_void;
     fn g_file_info_has_attribute(info: *mut c_void, attribute: *const c_char) -> Gboolean;
     fn g_file_info_get_attribute_uint64(info: *mut c_void, attribute: *const c_char) -> u64;
-    fn g_output_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut c_void) -> Gboolean;
     fn g_data_input_stream_new(base: *mut c_void) -> *mut c_void;
     fn g_data_input_stream_read_upto(
         stream: *mut c_void,
@@ -862,12 +859,9 @@ pub unsafe extern "C" fn disk_scan_set_filter(s: *mut DiskScan, filter: DiskScan
 /// it could not run
 unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> Option<DiskRemoteListing> {
     let cmd = disk_remote::disk_remote_command(w.one_filesystem);
-    let proc = vfs_spawn(w.root_path, cmd.as_ptr(), null_mut());
-    if proc.is_null() {
-        return None;
-    }
-    g_output_stream_close(ssh_process_get_stdin(proc.cast()), null_mut(), null_mut());
-    let input = g_data_input_stream_new(ssh_process_get_stdout(proc.cast()));
+    let mut proc = Process::from_raw(vfs_spawn(w.root_path, cmd.as_ptr(), null_mut()).cast())?;
+    let _ = gtk4::gio::prelude::OutputStreamExt::close(&proc.stdin(), gtk4::gio::Cancellable::NONE);
+    let input = g_data_input_stream_new(gtk4::glib::prelude::ObjectType::as_ptr(&proc.stdout()).cast());
     let mut l = disk_remote::disk_remote_listing_new();
     let mut n: u64 = 0;
     let mut len: usize = 0;
@@ -892,11 +886,11 @@ unsafe fn list_remote(s: &DiskScan, w: &mut Work) -> Option<DiskRemoteListing> {
     }
     glib::g_object_unref(input);
     if is_cancelled(w.cancel) {
-        ssh_process_force_exit(proc.cast());
+        proc.force_exit();
         w.cancelled = true;
     }
-    ssh_process_wait(proc.cast());
-    ssh_process_free(proc.cast());
+    proc.wait();
+    drop(proc);
     Some(l)
 }
 

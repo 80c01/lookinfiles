@@ -3,9 +3,7 @@
 //! or changed fetched in one ustar stream.
 
 use crate::core::app_paths::app_cache_path;
-use crate::core::ssh_process::{
-    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
-};
+use crate::core::ssh_process::Process;
 use crate::core::vfs::{vfs_exec_output, vfs_spawn};
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_top;
@@ -13,7 +11,7 @@ use crate::git::git_utils::git_read_head_blob;
 use crate::glib::{self, cstring};
 use gtk4::gio;
 use gtk4::glib as glib_rs;
-use gtk4::glib::translate::{from_glib_full, from_glib_none};
+use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_uint, c_void, CStr};
@@ -261,27 +259,20 @@ fn feed_names(feed: Feed, names: &[u8]) {
 }
 
 /// A process of TAR_COMMAND run in top, NULL with error set if none
-fn spawn_tar(top: &[u8]) -> Result<*mut c_void, glib_rs::Error> {
+fn spawn_tar(top: &[u8]) -> Result<Process, glib_rs::Error> {
     let top = cstring(top);
     let mut error: *mut c_void = null_mut();
     // SAFETY: C strings, a GError location; a new SshProcess or NULL
     let p = unsafe { vfs_spawn(top.as_ptr(), TAR_COMMAND.as_ptr(), &mut error) };
-    if p.is_null() {
-        Err(take_error(error))
-    } else {
-        Ok(p)
-    }
+    // SAFETY: NULL or a new SshProcess, owned by the result
+    unsafe { Process::from_raw(p.cast()) }.ok_or_else(|| take_error(error))
 }
 
 /// Copy the files named (NUL-separated) from top's .git into gitdir
 fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint)
               -> Result<(), glib_rs::Error> {
-    let p = spawn_tar(top)?;
-    // SAFETY: the live process; its streams belong to it
-    let (stdin, stdout): (Option<gio::OutputStream>, Option<gio::InputStream>) = unsafe {
-        (from_glib_none(ssh_process_get_stdin(p.cast()) as *mut gio::ffi::GOutputStream),
-         from_glib_none(ssh_process_get_stdout(p.cast()) as *mut gio::ffi::GInputStream))
-    };
+    let mut p = spawn_tar(top)?;
+    let (stdin, stdout) = (p.try_stdin(), p.try_stdout());
     // The names to tar, written while its output is read (both pipes can fill)
     let feed = Feed(stdin);
     let t = std::thread::Builder::new()
@@ -293,15 +284,12 @@ fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Ca
         None => Err(io_error(gio::IOErrorEnum::Failed, c"")),
     };
     drop(stdout);
-    // SAFETY: the live process, freed last (after the thread is joined)
-    unsafe {
-        if res.is_err() {
-            ssh_process_force_exit(p.cast());
-        }
-        let _ = t.join();
-        ssh_process_wait(p.cast());
-        ssh_process_free(p.cast());
+    if res.is_err() {
+        p.force_exit();
     }
+    let _ = t.join();
+    p.wait();
+    drop(p); // freed last (after the thread is joined)
     res
 }
 
