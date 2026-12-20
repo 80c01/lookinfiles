@@ -59,14 +59,11 @@ pub struct EditorTab {
     pub buffer: *mut GtkTextBuffer,
     pub tab_label: *mut GtkWidget,
     pub minimap: *mut GtkWidget,
-    pub tagbar: *mut c_void, // struct Tagbar
     pub nb: *mut GtkWidget,
     pub app: *mut AppData,
     pub mode: EditorMode,
     pub text_mode: Gboolean,
     pub status_bar: *mut GtkWidget,
-    pub status_text: *mut c_char,
-    pub mode_state: *mut c_void, // struct EditorModeState
     pub line_ending: *const c_char,
     pub final_break: *const c_char,
     pub view_insert: *mut GtkTextMark,
@@ -101,11 +98,6 @@ pub struct VirtualLayout {
     pub preview_tagbar: Gboolean,
     pub preview_minimap: Gboolean,
     pub remote_id: *mut c_char,
-    pub tree_state: *mut c_void,     // ExplorerTreeState
-    pub git_state: *mut c_void,      // GitState
-    pub dir_history: *mut c_void,    // struct FolderHistory
-    pub layout_history: *mut c_void, // struct LayoutHistory
-    pub search_state: *mut c_void,   // struct WsSearch
     pub help_page: *mut GtkWidget,
     pub sysmon_page: *mut GtkWidget,
     pub diagnostics_page: *mut GtkWidget,
@@ -124,8 +116,6 @@ pub struct VirtualLayout {
     pub diff_pages: *mut GPtrArray,
     pub game_pages: *mut GPtrArray,
     pub games_unlocked: Gboolean,
-    #[cfg(have_vte)]
-    pub term: *mut c_void, // struct TermWorkspace
     /// The states of modules for this workspace
     pub ext: Ext,
 }
@@ -139,12 +129,9 @@ pub struct AppData {
     pub tree_view: *mut GtkWidget,
     pub text_view: *mut GtkWidget,
     pub selection_changed_id: std::ffi::c_ulong,
-    pub search: *mut c_void, // struct Search
-    pub topbar: *mut c_void, // struct TopBar
     pub left_vbox: *mut GtkWidget,
     pub show_hidden: Gboolean,
     pub sidebar_view: c_int,
-    pub bm: *mut c_void, // struct Bookmarks
     pub session_save_ws: c_int,
     pub session_open_target: *mut c_char,
     pub deep_search_open_target: *mut c_char,
@@ -154,27 +141,16 @@ pub struct AppData {
     pub preview_request_path: *mut c_char,
     pub preview_request_line: c_int,
     pub edit_request_path: *mut c_char,
-    pub notes_mgr: *mut c_void, // struct NotesManager
-    pub events: *mut c_void,    // struct AppEvents
     pub sort_mode: c_int,
     pub nav_prefix: c_int,
     pub nav_recenter_step: c_int,
-    pub preview_state: *mut c_void, // struct PreviewState
-    pub text_chunks: *mut c_void,   // struct TextChunks
-    pub preview_full: *mut c_void,  // struct PreviewFull
-    pub preview_busy: *mut c_void,  // struct PreviewBusy
     pub expanded_paths: *mut GHashTable,
 
-    pub fs_watch: *mut c_void,     // struct FsWatch
-    pub editor_watch: *mut c_void, // struct EditorWatch
-    pub git_state: *mut c_void,    // GitState
     pub dir_cancellable: *mut GCancellable,
     pub preview_cancellable: *mut GCancellable,
     pub file_dirty: Gboolean,
 
     pub term_scroll: *mut GtkWidget,
-    #[cfg(have_vte)]
-    pub terminal: *mut c_void, // struct Terminal
 
     pub notebook: *mut GtkWidget,
     pub editor_notebook: *mut GtkWidget,
@@ -183,21 +159,14 @@ pub struct AppData {
     pub editor_dedicated: Gboolean,
     pub editors: *mut GList,
     pub last_focused_editor: *mut EditorTab,
-    pub code_nav: *mut c_void,   // struct CodeNav
-    pub code_intel: *mut c_void, // struct CodeIntel
-    pub code_diag: *mut c_void,  // struct CodeDiag
-    pub debug: *mut c_void,      // struct DebugSession
     pub debug_page: *mut GtkWidget,
     pub debug_session_page: *mut GtkWidget,
     pub debug_parked_page: *mut GtkWidget,
     pub refs_page: *mut GtkWidget,
     pub search_page: *mut GtkWidget,
     pub problems_page: *mut GtkWidget,
-    pub latex_build: *mut c_void, // struct LatexBuild
     pub latex_saved_path: *mut c_char,
-    pub latex_sync: *mut c_void, // struct LatexSync
     pub build_page: *mut GtkWidget,
-    pub task_run: *mut c_void, // struct TaskRun
     pub canvas_pages: *mut GPtrArray,
     pub video_pages: *mut GPtrArray,
     pub ipynb_pages: *mut GPtrArray,
@@ -210,17 +179,13 @@ pub struct AppData {
     pub deep_search_page: *mut GtkWidget,
 
     pub preview_stack: *mut GtkWidget,
-    pub video: *mut c_void, // struct VideoPreview
-    pub audio: *mut c_void, // struct AudioPreview
 
-    pub git: *mut c_void, // struct GitTab
     pub help_window: *mut GtkWidget,
     pub workspace_hbox: *mut GtkWidget,
 
     pub window: *mut GtkWindow,
     pub main_loop: *mut GMainLoop,
 
-    pub panels: *mut c_void, // struct Panels
 
     pub viewer_minimap: *mut GtkWidget,
 
@@ -233,25 +198,14 @@ pub struct AppData {
     pub current_ws: c_int,
     pub switching_ws: Gboolean,
     pub dir_scan_pending: Gboolean,
-    pub workspace_view: *mut c_void,       // struct WorkspaceView
-    pub layout_history_state: *mut c_void, // struct LayoutHistoryState
     pub layouts_btn: *mut GtkWidget,
 
-    pub sidebar_header: *mut c_void, // struct SidebarHeader
-    pub status_bars: *mut c_void,    // struct StatusBars
     pub game_mode_unlocked: Gboolean,
     pub game_mode_just_unlocked: Gboolean,
-    pub remote_store: *mut c_void, // struct RemoteStore
     pub current_remote_id: *mut c_char,
-    pub org_fold: *mut c_void,         // struct OrgFold
-    pub preview_folding: *mut c_void,  // struct PreviewFolding
-    pub preview_location: *mut c_void, // struct PreviewLocation
-    pub preview_sync: *mut c_void,     // struct PreviewSync
     pub default_editor_mode: EditorMode,
     pub settings: Settings,
     pub editor_tagbar_width: c_int,
-    pub preview_tagbar_state: *mut c_void, // struct PreviewTagbar
-    pub file_undo: *mut c_void,            // struct FileUndo
     /// The states of modules
     pub ext: Ext,
 }
@@ -269,14 +223,11 @@ impl Default for EditorTab {
             buffer: null_mut(),
             tab_label: null_mut(),
             minimap: null_mut(),
-            tagbar: null_mut(),
             nb: null_mut(),
             app: null_mut(),
             mode: 0,
             text_mode: 0,
             status_bar: null_mut(),
-            status_text: null_mut(),
-            mode_state: null_mut(),
             line_ending: null(),
             final_break: null(),
             view_insert: null_mut(),
@@ -313,11 +264,6 @@ impl Default for VirtualLayout {
             preview_tagbar: 0,
             preview_minimap: 0,
             remote_id: null_mut(),
-            tree_state: null_mut(),
-            git_state: null_mut(),
-            dir_history: null_mut(),
-            layout_history: null_mut(),
-            search_state: null_mut(),
             help_page: null_mut(),
             sysmon_page: null_mut(),
             diagnostics_page: null_mut(),
@@ -336,8 +282,6 @@ impl Default for VirtualLayout {
             diff_pages: null_mut(),
             game_pages: null_mut(),
             games_unlocked: 0,
-            #[cfg(have_vte)]
-            term: null_mut(),
             ext: Ext::default(),
         }
     }
@@ -353,12 +297,9 @@ impl Default for AppData {
             tree_view: null_mut(),
             text_view: null_mut(),
             selection_changed_id: 0,
-            search: null_mut(),
-            topbar: null_mut(),
             left_vbox: null_mut(),
             show_hidden: 0,
             sidebar_view: 0,
-            bm: null_mut(),
             session_save_ws: 0,
             session_open_target: null_mut(),
             deep_search_open_target: null_mut(),
@@ -368,25 +309,14 @@ impl Default for AppData {
             preview_request_path: null_mut(),
             preview_request_line: 0,
             edit_request_path: null_mut(),
-            notes_mgr: null_mut(),
-            events: null_mut(),
             sort_mode: 0,
             nav_prefix: 0,
             nav_recenter_step: 0,
-            preview_state: null_mut(),
-            text_chunks: null_mut(),
-            preview_full: null_mut(),
-            preview_busy: null_mut(),
             expanded_paths: null_mut(),
-            fs_watch: null_mut(),
-            editor_watch: null_mut(),
-            git_state: null_mut(),
             dir_cancellable: null_mut(),
             preview_cancellable: null_mut(),
             file_dirty: 0,
             term_scroll: null_mut(),
-            #[cfg(have_vte)]
-            terminal: null_mut(),
             notebook: null_mut(),
             editor_notebook: null_mut(),
             editor_box: null_mut(),
@@ -394,21 +324,14 @@ impl Default for AppData {
             editor_dedicated: 0,
             editors: null_mut(),
             last_focused_editor: null_mut(),
-            code_nav: null_mut(),
-            code_intel: null_mut(),
-            code_diag: null_mut(),
-            debug: null_mut(),
             debug_page: null_mut(),
             debug_session_page: null_mut(),
             debug_parked_page: null_mut(),
             refs_page: null_mut(),
             search_page: null_mut(),
             problems_page: null_mut(),
-            latex_build: null_mut(),
             latex_saved_path: null_mut(),
-            latex_sync: null_mut(),
             build_page: null_mut(),
-            task_run: null_mut(),
             canvas_pages: null_mut(),
             video_pages: null_mut(),
             ipynb_pages: null_mut(),
@@ -420,14 +343,10 @@ impl Default for AppData {
             disk_usage_page: null_mut(),
             deep_search_page: null_mut(),
             preview_stack: null_mut(),
-            video: null_mut(),
-            audio: null_mut(),
-            git: null_mut(),
             help_window: null_mut(),
             workspace_hbox: null_mut(),
             window: null_mut(),
             main_loop: null_mut(),
-            panels: null_mut(),
             viewer_minimap: null_mut(),
             viewer_box: null_mut(),
             main_paned: null_mut(),
@@ -437,24 +356,13 @@ impl Default for AppData {
             current_ws: 0,
             switching_ws: 0,
             dir_scan_pending: 0,
-            workspace_view: null_mut(),
-            layout_history_state: null_mut(),
             layouts_btn: null_mut(),
-            sidebar_header: null_mut(),
-            status_bars: null_mut(),
             game_mode_unlocked: 0,
             game_mode_just_unlocked: 0,
-            remote_store: null_mut(),
             current_remote_id: null_mut(),
-            org_fold: null_mut(),
-            preview_folding: null_mut(),
-            preview_location: null_mut(),
-            preview_sync: null_mut(),
             default_editor_mode: 0,
             settings: Settings::ZERO,
             editor_tagbar_width: 0,
-            preview_tagbar_state: null_mut(),
-            file_undo: null_mut(),
             ext: Ext::default(),
         }
     }

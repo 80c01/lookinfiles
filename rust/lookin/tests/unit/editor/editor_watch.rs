@@ -164,7 +164,6 @@ fn world_free(w: &World) {
     // SAFETY: a world of world(), its tabs
     unsafe {
         editor_watch_free(w.app);
-        assert!((*w.app).editor_watch.is_null());
         g::gtk_window_destroy(w.win.cast());
         if !(*w.app).diff_pages.is_null() {
             glib::ffi::g_ptr_array_unref((*w.app).diff_pages.cast());
