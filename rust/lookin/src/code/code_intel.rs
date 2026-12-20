@@ -27,7 +27,7 @@ use crate::code::lsp_protocol::{
     LspWorkspaceEdit,
 };
 use crate::core::app_events::{emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::core::vfs::{vfs_command_words, vfs_is_remote, vfs_mount_of, vfs_remote_dir};
 use crate::core::ssh_session::ssh_session_quote;
 use crate::editor::editor::editor_tab_of_path;
@@ -157,18 +157,15 @@ enum Func {
 
 /// The state of app (made on first use when create), None for a NULL app
 /// or before any use. Never borrowed across a call out of the module.
-fn intel<'a>(app: *mut AppData, create: bool) -> Option<&'a RefCell<CodeIntel>> {
-    // SAFETY: app NULL or the application's data, whose code_intel is NULL
-    // or the box made here (freed by code_intel_shutdown() only)
-    unsafe {
-        let a = app.as_mut()?;
-        if a.code_intel.is_null() {
-            if !create {
-                return None;
-            }
-            a.code_intel = Box::into_raw(Box::<RefCell<CodeIntel>>::default()).cast();
-        }
-        Some(&*a.code_intel.cast::<RefCell<CodeIntel>>())
+fn intel(app: *mut AppData, create: bool) -> Option<Rc<RefCell<CodeIntel>>> {
+    if app.is_null() {
+        return None;
+    }
+    let app = app_static(app);
+    if create {
+        Some(app.ext.get_or_init())
+    } else {
+        app.ext.get()
     }
 }
 
@@ -300,7 +297,7 @@ fn start_remote(ci: &RefCell<CodeIntel>, lines: &[Vec<u8>], root: &[u8], on_stat
 /// The server of a tab, started when needed (start); None when none runs
 fn server_for(app: *mut AppData, tab: *mut EditorTab, start: bool) -> Option<LspClient> {
     let ci = intel(app, true)?;
-    let Some(ServerKey { key, argv, root }) = server_key(ci, tab) else {
+    let Some(ServerKey { key, argv, root }) = server_key(&ci, tab) else {
         if start && vfs_is_remote(&tab_path(tab).unwrap_or_default()) {
             let lang = tab_lang(tab);
             remote_trace(|| format!("lsp: no server for this remote file (language {lang})"));
@@ -333,7 +330,7 @@ fn server_for(app: *mut AppData, tab: *mut EditorTab, start: bool) -> Option<Lsp
         // The status bar shows the server and its state
         let on_state: crate::code::lsp_client::LspStateFunc = Box::new(move |_, _| emit(app, APP_EVENT_STATUS_CHANGED));
         let client = if remote_root {
-            start_remote(ci, &argv, &root, on_state)
+            start_remote(&ci, &argv, &root, on_state)
         } else {
             let words: Vec<&[u8]> = argv.iter().map(Vec::as_slice).collect();
             LspClient::new(&words, Some(&root), Some(on_state)).ok()
@@ -367,7 +364,7 @@ fn canonical(path: &[u8]) -> Vec<u8> {
 /// Send the open tabs served by this server; drop documents closed since
 fn sync_documents(app: *mut AppData, client: &LspClient, origin: *mut EditorTab) {
     let Some(ci) = intel(app, true) else { return };
-    let origin_key = server_key(ci, origin).map(|k| k.key);
+    let origin_key = server_key(&ci, origin).map(|k| k.key);
     let mut open: HashSet<Vec<u8>> = HashSet::new();
     // origin may not be in the list yet (a tab being built)
     let mut tabs = app_tabs(app);
@@ -376,7 +373,7 @@ fn sync_documents(app: *mut AppData, client: &LspClient, origin: *mut EditorTab)
     }
     for t in tabs {
         let (Some(path), Some(buffer)) = (tab_path(t), tab_buffer(t)) else { continue };
-        if t == origin || server_key(ci, t).map(|k| k.key) == origin_key {
+        if t == origin || server_key(&ci, t).map(|k| k.key) == origin_key {
             let path = canonical(&path);
             client.sync_document(&path, crate::glib::until_nul(&buffer_text(&buffer)));
             open.insert(path);
@@ -852,7 +849,7 @@ pub fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab) -> (Opti
                 return (Some(s.name()), e, w);
             }
             CLIENT_STARTING => {
-                let key = server_key(ci, tab).map(|k| k.key).unwrap_or_default();
+                let key = server_key(&ci, tab).map(|k| k.key).unwrap_or_default();
                 let mut label = ci.borrow().servers.get(&key).map(|s| s.name.clone()).unwrap_or_default();
                 label.extend_from_slice(b" (starting)");
                 return (Some(label), 0, 0);
@@ -865,7 +862,7 @@ pub fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab) -> (Opti
         return (Some(tr("built-in").into_bytes()), e, w);
     }
     // A server that could not start or stopped: say so, not nothing
-    let key = if tab_path(tab).is_some() { server_key(ci, tab) } else { None };
+    let key = if tab_path(tab).is_some() { server_key(&ci, tab) } else { None };
     let Some(name) = key.and_then(|k| ci.borrow().servers.get(&k.key).map(|s| s.name.clone())) else {
         return (None, 0, 0);
     };
@@ -904,16 +901,9 @@ pub fn code_intel_server_label(app: *mut AppData, tab: *mut EditorTab) -> Option
 
 /// The servers shut down (application exit; a new one starts on demand)
 pub fn code_intel_shutdown(app: *mut AppData) {
-    if intel(app, false).is_none() {
-        return;
+    if !app.is_null() {
+        drop(app_static(app).ext.take::<RefCell<CodeIntel>>());
     }
-    // SAFETY: the application's data, its code_intel the box of intel()
-    let ci = unsafe {
-        let ci = Box::from_raw((*app).code_intel.cast::<RefCell<CodeIntel>>());
-        (*app).code_intel = null_mut();
-        ci
-    };
-    drop(ci);
 }
 
 // --- Diagnostics and document follow-up ---
@@ -1078,7 +1068,7 @@ pub fn code_intel_attach(app: *mut AppData, tab: *mut EditorTab) {
         code_diag_apply_buffer(app, &buffer, &canon);
     }
     // Start LSP server if configured, else run built-in JSON/TOML/YAML/XML checker
-    if commands_for(ci, tab).is_some() || code_lint_source_name(&path).is_some() {
+    if commands_for(&ci, tab).is_some() || code_lint_source_name(&path).is_some() {
         schedule_sync(&ss, 50);
     }
 }
