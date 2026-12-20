@@ -5,8 +5,8 @@ use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WOR
 use crate::core::app_types::AppData;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
-use crate::explorer::bookmarks::{bm_delete_node, bm_find_row_by_id, bm_opt, bm_selected_node, bookmarks_add,
-                                 bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_move_selected,
+use crate::explorer::bookmarks::{bm_delete_node, bm_find_row_by_id, bm_selected_node, bm_with, bookmarks_add,
+                                 bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_loaded, bookmarks_move_selected,
                                  bookmarks_new_folder, bookmarks_toggle_collapse_expand, bookmarks_toggle_sort};
 use crate::explorer::file_list::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 use crate::explorer::file_list_nav::navigate_to_path;
@@ -61,7 +61,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
     let Some(at) = bm_selected_node(app) else {
         return;
     };
-    let Some((folder, id, name, target)) = bm_opt(app).map(|b| {
+    let Some((folder, id, name, target)) = bm_with(app, |b| {
         let it = b.item(&at);
         (it.folder, it.id, it.name.clone(), it.target.clone())
     }) else {
@@ -122,7 +122,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
         if bookmark_message(app, &tr_text("Missing Location"), &text(&msg), &tr_text("_Remove"), Some(&tr_text("_Keep"))) {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
-            if let Some(at) = bm_opt(app).and_then(|b| b.find_by_id(id)) {
+            if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
                 bm_delete_node(app, &at, false);
             }
         }
@@ -256,7 +256,7 @@ fn bm_menu_separator(container: &gtk4::Box) {
 }
 
 fn bm_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) || bm_opt(app).is_none() {
+    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) || !bookmarks_loaded(app) {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -279,7 +279,7 @@ fn bm_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y:
         bm_menu_item(&vbox, &popover, app, text, hint, action, sensitive)
     };
     let delete = tr_text("Delete");
-    let Some((state, any)) = bm_opt(app).map(|b| {
+    let Some((state, any)) = bm_with(app, |b| {
         let state = node.map(|at| {
             let folder = b.is_folder(&at);
             let (last, up) = at.split_last().unwrap();
