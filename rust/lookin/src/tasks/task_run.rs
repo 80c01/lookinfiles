@@ -612,7 +612,7 @@ fn unsaved_tab_under(tab: *const EditorTab, dir: &[u8]) -> bool {
     // SAFETY: NULL or a tab of the application, its buffer a live one
     unsafe {
         let Some(t) = tab.as_ref() else { return false };
-        if t.path.is_null() || t.buffer.is_null() || t.is_buffer != 0 {
+        if t.path.is_null() || t.buffer.is_null() || t.is_buffer.get() {
             return false;
         }
         if gtk4::ffi::gtk_text_buffer_get_modified(t.buffer) == 0 {

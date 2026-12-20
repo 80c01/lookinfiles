@@ -513,7 +513,7 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
     // Keys: those of Notepad mode, and of the window (an editor command in
     // Vim or Emacs mode has keys of its own: see the help)
     // SAFETY: NULL or the current editor tab when the palette opened
-    let notepad = unsafe { p.tab.as_ref() }.is_none_or(|t| t.mode == EDITOR_MODE_NOTEPAD);
+    let notepad = unsafe { p.tab.as_ref() }.is_none_or(|t| t.mode.get() == EDITOR_MODE_NOTEPAD);
     let keys = match c.keys {
         Some(k) if notepad || !c.needs_tab => k.to_str().unwrap_or(""),
         _ => "",

@@ -367,12 +367,12 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // The focus in an editor tab (or on its tab) of a mode with its own keys
     let cur_tab = if info.area == FOCUS_AREA_EDITOR { info.tab } else { null_mut() };
     let is_modal_tab = !cur_tab.is_null()
-                       && ((*cur_tab).mode == EDITOR_MODE_EMACS || (*cur_tab).mode == EDITOR_MODE_ORGMODE
-                           || (*cur_tab).mode == EDITOR_MODE_VIM);
+                       && ((*cur_tab).mode.get() == EDITOR_MODE_EMACS || (*cur_tab).mode.get() == EDITOR_MODE_ORGMODE
+                           || (*cur_tab).mode.get() == EDITOR_MODE_VIM);
 
     // Emacs and Org-mode tabs keep C-r (search backward), C-S-f / C-S-b
     // (select forward / backward) and M-l (downcase word)
-    let is_emacs_tab = is_modal_tab && ((*cur_tab).mode == EDITOR_MODE_EMACS || (*cur_tab).mode == EDITOR_MODE_ORGMODE);
+    let is_emacs_tab = is_modal_tab && ((*cur_tab).mode.get() == EDITOR_MODE_EMACS || (*cur_tab).mode.get() == EDITOR_MODE_ORGMODE);
 
     // Vim Ctrl+W window commands (c, w, W, h, l...) in a page whose focused
     // widget has no navigation keys of its own (a text view such as the

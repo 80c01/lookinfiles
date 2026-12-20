@@ -462,7 +462,7 @@ fn close_tab(tab: *mut EditorTab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
     // SAFETY: the application of a live tab, the tab
     let twin = !unsafe { editor_view_twin(tab_app(tab), tab) }.is_null();
-    let is_buffer = tab_ref(tab).is_some_and(|t| t.is_buffer != FALSE);
+    let is_buffer = tab_ref(tab).is_some_and(|t| t.is_buffer.get());
     if !twin && !force && tab_is_modified(tab) && !is_buffer {
         return Err(b"E37: No write since last change (add ! to override)".to_vec());
     }

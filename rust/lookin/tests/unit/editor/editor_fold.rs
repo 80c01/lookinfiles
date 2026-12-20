@@ -224,7 +224,7 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
         };
         (*t).name = glib::ffi::g_path_get_basename(cstr(path).as_ptr());
         (*t).buffer = (*w).buffer;
-        (*t).mode = mode;
+        (*t).mode.set(mode);
         mode_state_set(&*t, st.cast());
         (*st).tab = t;
         if MSG_LABEL.get().is_null() {
@@ -470,9 +470,9 @@ fn commands() {
     // SAFETY: NULL, the world's tab
     unsafe {
         assert_eq!(editor_fold_run(null_mut(), EDITOR_FOLD_TOGGLE), 0);
-        (*w).tab.mode = EDITOR_MODE_ORGMODE;
+        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
         assert!(!run(w, EDITOR_FOLD_OPEN_EVERYTHING));
-        (*w).tab.mode = EDITOR_MODE_NOTEPAD;
+        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
     }
     assert_events("");
     world_free(w);
@@ -836,16 +836,16 @@ fn notepad_keys() {
         // Modifiers alone, other modes, no state, Org-mode
         assert!(!key(w, gdk::GDK_KEY_Control_L as u32, gdk::GDK_CONTROL_MASK));
         assert!(!key(w, gdk::GDK_KEY_ISO_Level3_Shift as u32, 0));
-        (*w).tab.mode = EDITOR_MODE_VIM;
+        (*w).tab.mode.set(EDITOR_MODE_VIM);
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
         (*w).st.np_chord_k = 1;
         assert!(!claims(tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
         (*w).st.np_chord_k = 0;
-        (*w).tab.mode = EDITOR_MODE_ORGMODE;
+        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
         (*w).st.np_chord_k = 1;
         assert!(!claims(tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        (*w).tab.mode = EDITOR_MODE_NOTEPAD;
+        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         mode_state_set(&(*w).tab, null_mut());
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
         assert!(!claims(tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));

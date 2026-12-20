@@ -107,7 +107,7 @@ unsafe fn cursor_line(tb: T) -> c_int {
     if tab.is_null() {
         return -1;
     }
-    let mark = if (*tab).view_passive != 0 && !(*tab).view_insert.is_null() {
+    let mark = if (*tab).view_passive.get() && !(*tab).view_insert.is_null() {
         (*tab).view_insert
     } else {
         gtk::gtk_text_buffer_get_insert((*tab).buffer)
@@ -150,7 +150,7 @@ unsafe fn close_tagbar(tb: T) {
 
 /// The navigation keys of the tab's mode
 unsafe fn nav_style(tb: T) -> c_int {
-    let mode = if (*tb).tab.is_null() { EDITOR_MODE_NOTEPAD } else { (*(*tb).tab).mode };
+    let mode = if (*tb).tab.is_null() { EDITOR_MODE_NOTEPAD } else { (*(*tb).tab).mode.get() };
     if mode == EDITOR_MODE_VIM {
         return NAV_STYLE_VIM;
     }

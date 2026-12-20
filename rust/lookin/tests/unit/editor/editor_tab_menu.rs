@@ -138,7 +138,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
         g::gtk_box_append(root.cast(), outside_nb);
         let t = crate::support::editor::tab_new(app, Some(if in_repo { &in_repo_path } else { &outside }));
         (*t).name = glib::ffi::g_path_get_basename((*t).path);
-        (*t).mode = mode;
+        (*t).mode.set(mode);
         #[cfg(have_gsv)]
         {
             // a split's second view shares it
@@ -456,7 +456,7 @@ fn tab_menu_items() {
         // More pages and neighbours; Vim keys; toggles marked; modified; a file selected
         append(w.ed_nb, label_new(c"2"), null_mut());
         add_up_neighbor(&mut w);
-        (*w.tab).mode = EDITOR_MODE_VIM;
+        (*w.tab).mode.set(EDITOR_MODE_VIM);
         diff_gutter_set_line_numbers((*w.tab).view, 1);
         g::gtk_text_view_set_wrap_mode((*w.tab).view.cast(), g::GTK_WRAP_WORD_CHAR);
         set_name(&w, Some("main.md")); // renderable: its saves update the preview
@@ -475,8 +475,8 @@ fn tab_menu_items() {
 
         // The preview notebook: every move but toward the preview's side; Org-mode
         (*w.tab).nb = (*w.app).notebook;
-        (*w.tab).mode = EDITOR_MODE_ORGMODE;
-        (*w.tab).preview_paused = 1;
+        (*w.tab).mode.set(EDITOR_MODE_ORGMODE);
+        (*w.tab).preview_paused.set(true);
         let own = borrowed((*w.tab).path).map(str::to_string);
         select_compare(own.as_deref()); // itself: no Compare with
         SHOW(&w);
@@ -490,7 +490,7 @@ fn tab_menu_items() {
         (*w.app).num_workspaces.set(1);
         (*w.app).current_ws.set(0);
         (&mut (*w.app).workspaces)[0].editor_first.set(true);
-        (*w.tab).mode = EDITOR_MODE_EMACS;
+        (*w.tab).mode.set(EDITOR_MODE_EMACS);
         SHOW(&w);
         let t = menu_text(tl(&w));
         assert!(t.starts_with(concat!("Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
@@ -561,7 +561,7 @@ fn tab_menu_items() {
         assert!(!t.contains("Compare with HEAD"));
         close_menu(tl(&w));
         // A buffer: no file items
-        (*w.tab).is_buffer = 1;
+        (*w.tab).is_buffer.set(true);
     }
     SHOW(&w);
     assert_menu(tl(&w),
@@ -624,7 +624,7 @@ fn tab_menu_actions() {
             assert_eq!(diff_gutter_get_line_numbers((*w.tab).view) != 0, if i == 2 { !numbers } else { numbers });
             // The modes: the tab's (the real editor_set_tab_mode())
             if (4..=6).contains(&i) {
-                assert_eq!((*w.tab).mode,
+                assert_eq!((*w.tab).mode.get(),
                            if i == 4 { EDITOR_MODE_EMACS } else if i == 5 { EDITOR_MODE_VIM } else { EDITOR_MODE_NOTEPAD });
             }
             // Wrap Lines: the view's wrapping toggled (editor_mode_toggle_wrap)
@@ -645,13 +645,13 @@ fn tab_menu_actions() {
         // Update Preview (a renderable file): paused toggled (the real
         // editor_set_preview_paused())
         set_name(&w, Some("main.md"));
-        (*w.tab).preview_paused = 1;
+        (*w.tab).preview_paused.set(true);
         SHOW(&w);
         click(tl(&w), "Update Preview");
-        assert_eq!((*w.tab).preview_paused, 0);
+        assert!(!(*w.tab).preview_paused.get());
         SHOW(&w);
         click(tl(&w), "Update Preview");
-        assert_ne!((*w.tab).preview_paused, 0);
+        assert!((*w.tab).preview_paused.get());
         events_are("");
         set_name(&w, Some("main.c"));
         // Minimap: this tab's toggled

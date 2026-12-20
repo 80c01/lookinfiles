@@ -399,7 +399,7 @@ unsafe fn cursor_tab(app: *mut AppData, buffer: Option<&gtk4::TextBuffer>) -> Op
     let mut found: *mut EditorTab = null_mut();
     for t in editor_tabs(app) {
         if (*t).buffer == buffer.as_ptr() && !(*t).view.is_null() {
-            if (*t).view_passive == 0 {
+            if !(*t).view_passive.get() {
                 found = t;
                 break;
             }

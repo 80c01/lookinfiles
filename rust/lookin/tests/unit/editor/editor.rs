@@ -489,8 +489,8 @@ fn open() {
         assert_eq!(borrowed((*t).final_break), Some("\n"));
         assert_eq!(borrowed((*t).line_ending), Some("Unix (LF)"));
         assert!(!modified((*t).buffer));
-        assert_eq!((*t).is_buffer, 0);
-        assert_eq!((*t).mode, EDITOR_MODE_NOTEPAD);
+        assert!(!(*t).is_buffer.get());
+        assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
         assert_eq!(page_of((*app).notebook, t), 1);
         assert_eq!(cur_page((*app).notebook), 1);
         assert!((*app).last_focused_editor == t);
@@ -518,7 +518,7 @@ fn open() {
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         open_file(app, "plan.org", &org);
         let o = find_tab(app, Some(&org));
-        assert_eq!((*o).mode, EDITOR_MODE_ORGMODE);
+        assert_eq!((*o).mode.get(), EDITOR_MODE_ORGMODE);
         (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
         // find_tab: any spelling of the path; none
         let odd = format!("{}/./sub/../a.txt", dir().to_string_lossy());
@@ -704,10 +704,10 @@ fn buffers() {
         let u1 = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_EMACS);
         assert_eq!(borrowed((*u1).name), Some("Untitled-1"));
         assert!((*u1).path.is_null());
-        assert_eq!((*u1).mode, EDITOR_MODE_EMACS);
+        assert_eq!((*u1).mode.get(), EDITOR_MODE_EMACS);
         assert_eq!(borrowed((*u1).line_ending), Some("Unix (LF)"));
         assert_eq!(borrowed((*u1).final_break), Some("\n"));
-        assert_eq!((*u1).is_buffer, 0);
+        assert!(!(*u1).is_buffer.get());
         let u2 = editor_open_untitled_as(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD, c".md".as_ptr());
         assert_eq!(borrowed((*u2).name), Some("Untitled-1.md"));
         let u3 = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
@@ -731,9 +731,9 @@ fn buffers() {
         // A named buffer: once; its mode
         let s = editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_EMACS);
         assert!(!s.is_null());
-        assert_ne!((*s).is_buffer, 0);
+        assert!((*s).is_buffer.get());
         assert!((*s).path.is_null());
-        assert_eq!((*s).mode, EDITOR_MODE_EMACS);
+        assert_eq!((*s).mode.get(), EDITOR_MODE_EMACS);
         set_page((*app).notebook, 0);
         assert!(editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_VIM) == s);
         assert_eq!(cur_page((*app).notebook), page_of((*app).notebook, s));
@@ -752,14 +752,14 @@ fn buffers() {
         open_file(app, "notes.txt", &cfg);
         let n = find_tab(app, Some(&cfg));
         assert!(!n.is_null());
-        assert_ne!((*n).is_buffer, 0);
+        assert!((*n).is_buffer.get());
         set_text((*n).buffer, "changed");
         assert!(!modified((*n).buffer)); // written at once
         assert_eq!(read(&cfg), "changed\n");
         // save_all_buffers: the buffers with a file written
-        (*n).is_buffer = 0; // (not at once)
+        (*n).is_buffer.set(false); // (not at once)
         set_text((*n).buffer, "later");
-        (*n).is_buffer = 1;
+        (*n).is_buffer.set(true);
         editor_save_all_buffers(app);
         editor_save_all_buffers(null_mut());
         assert!(!modified((*n).buffer));
@@ -1000,13 +1000,13 @@ fn current_and_switch() {
         assert_eq!(read(&a), "edited\n");
         assert!(events_now().starts_with("[stale]"));
         set_page((*app).notebook, page_of((*app).notebook, ta));
-        (*ta).preview_paused = 1;
+        (*ta).preview_paused.set(true);
         (*app).file_dirty.set(true);
         events_clear();
         set_page((*app).notebook, 0);
         assert!(!(*app).file_dirty.get());
         assert!(!events_now().contains("[stale]"));
-        (*ta).preview_paused = 0;
+        (*ta).preview_paused.set(false);
         on_editor_switch_page_changed((*app).notebook.cast(), null_mut(), 0, null_mut());
     }
     world_free();
@@ -1067,7 +1067,7 @@ fn close() {
         events_clear();
         // A buffer with a file: written when it closes
         let tc = find_tab(app, Some(&c));
-        (*tc).is_buffer = 1;
+        (*tc).is_buffer.set(true);
         set_text((*tc).buffer, "kept"); // (written at once too)
         editor_close_page(app, page_of((*app).notebook, tc));
         assert!(find_tab(app, Some(&c)).is_null());
@@ -1250,7 +1250,7 @@ fn save() {
         assert_eq!(editor_save_current(app), 0);
         assert_eq!(editor_tab_updates_preview(u), 0);
         assert_eq!(editor_tab_updates_preview(std::ptr::null()), 0);
-        (*u).is_buffer = 1;
+        (*u).is_buffer.set(true);
         (*u).path = gstr(&a);
         let uname = (*u).name;
         (*u).name = gstr("buffer.md");
@@ -1259,24 +1259,24 @@ fn save() {
         (*u).name = uname;
         glib::ffi::g_free((*u).path.cast());
         (*u).path = null_mut();
-        (*u).is_buffer = 0;
+        (*u).is_buffer.set(false);
         // Paused for every tab; for one file's views
         editor_set_all_preview_paused(app, 1);
-        assert!((*tc).preview_paused != 0 && (*t).preview_paused != 0 && (*u).preview_paused != 0);
+        assert!((*tc).preview_paused.get() && (*t).preview_paused.get() && (*u).preview_paused.get());
         editor_set_all_preview_paused(app, 0);
-        assert!(!((*tc).preview_paused != 0 || (*t).preview_paused != 0));
+        assert!(!((*tc).preview_paused.get() || (*t).preview_paused.get()));
         editor_set_all_preview_paused(null_mut(), 1);
         let tv2 = editor_add_view(app, t, (*app).notebook.cast());
         editor_set_preview_paused(app, tv2, true);
-        assert_ne!((*t).preview_paused, 0);
-        assert_eq!((*tc).preview_paused, 0);
+        assert!((*t).preview_paused.get());
+        assert!(!(*tc).preview_paused.get());
         let cc = cstr(&c);
         assert!(!editor_preview_paused(app, Some(cc.to_bytes())));
         assert!(!editor_preview_paused(app, None));
         assert!(!editor_preview_paused(null_mut(), Some(ca.to_bytes())));
         editor_set_preview_paused(null_mut(), t, false);
         editor_set_preview_paused(app, u, false); // no path
-        assert_ne!((*t).preview_paused, 0);
+        assert!((*t).preview_paused.get());
         // tab_write to another path: written, the watch not moved
         let copy = path_in("copy.md");
         let ccopy = cstr(&copy);
@@ -1304,9 +1304,9 @@ fn modes_and_language() {
         open_file(app, "a.c", &a);
         let t = find_tab(app, Some(&a));
         editor_set_tab_mode(app, t, EDITOR_MODE_EMACS);
-        assert_eq!((*t).mode, EDITOR_MODE_EMACS);
+        assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
         editor_set_tab_mode(app, t, EDITOR_MODE_VIM);
-        assert_eq!((*t).mode, EDITOR_MODE_VIM);
+        assert_eq!((*t).mode.get(), EDITOR_MODE_VIM);
         editor_set_tab_mode(app, null_mut(), EDITOR_MODE_VIM);
         #[cfg(have_gsv)]
         {

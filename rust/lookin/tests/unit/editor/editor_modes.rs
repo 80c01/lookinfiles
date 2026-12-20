@@ -123,7 +123,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
         g::gtk_window_set_child(win.cast(), nb);
         let t = crate::support::editor::tab_new(app, None);
         (*t).name = gstr(name);
-        (*t).mode = mode;
+        (*t).mode.set(mode);
         #[cfg(have_gsv)]
         {
             extern "C" {
@@ -391,7 +391,7 @@ fn init_apply_free() {
         events_clear();
         g::gtk_text_view_set_overwrite((*t).view.cast(), 1);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_EMACS);
-        assert_eq!((*t).mode, EDITOR_MODE_EMACS);
+        assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
         assert!(!visible((*st).np_box.p()));
         assert!(visible((*st).emacs_box.p()));
         assert_eq!(g::gtk_text_view_get_overwrite((*t).view.cast()), 0);
@@ -406,9 +406,9 @@ fn init_apply_free() {
         assert_eq!(label((*st).vim_sl_mode.p()), "NORMAL");
         assert_eq!(events_now(), "");
         // Org-mode: text mode off
-        (*t).text_mode = 1;
+        (*t).text_mode.set(true);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_ORGMODE);
-        assert_eq!((*t).text_mode, 0);
+        assert!(!(*t).text_mode.get());
         assert!(visible((*st).emacs_box.p()));
         assert!(!visible((*st).vim_box.p()));
         // Back to Notepad
@@ -425,7 +425,7 @@ fn init_apply_free() {
         assert!(mode_state(t).is_null());
         editor_modes_free_tab(t);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_VIM);
-        assert_eq!((*t).mode, EDITOR_MODE_NOTEPAD);
+        assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
     }
     world_free(w);
 }
@@ -972,10 +972,10 @@ fn status() {
         let mut at = iter();
         g::gtk_text_buffer_get_iter_at_offset((*t).buffer, &mut at, 9);
         (*t).view_insert = g::gtk_text_buffer_create_mark((*t).buffer, null_mut(), &at, 0);
-        (*t).view_passive = 1;
+        (*t).view_passive.set(true);
         cursor_at(&w, 0);
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L3 C2");
-        (*t).view_passive = 0;
+        (*t).view_passive.set(false);
         editor_modes_update_status(t);
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
     }
@@ -1246,7 +1246,7 @@ fn message_label() {
         g::gtk_text_buffer_set_modified((*t).buffer, 1);
         editor_tab_label_update(t);
         assert_eq!(tab_title(&w), "notes.txt  \u{2022}");
-        (*t).is_buffer = 1;
+        (*t).is_buffer.set(true);
         editor_tab_label_update(t);
         assert_eq!(tab_title(&w), "notes.txt");
     }

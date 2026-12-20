@@ -234,14 +234,14 @@ fn init_buffer_tags(buffer: &TextBuffer) {
 
 /// The cursor of tab (the passive view's, the Vim cursor, else the insert mark)
 unsafe fn cursor_iter(tab: *mut EditorTab, buffer: &TextBuffer) -> TextIter {
-    if (*tab).view_passive != FALSE && !(*tab).view_insert.is_null() {
+    if (*tab).view_passive.get() && !(*tab).view_insert.is_null() {
         // Another view of the split file has the buffer's cursor
         if let Some(mark) = obj_ref::<gtk4::TextMark>((*tab).view_insert.cast()) {
             return buffer.iter_at_mark(&mark);
         }
     }
     let mut it = buffer.iter_at_mark(&buffer.get_insert());
-    if (*tab).mode == EDITOR_MODE_VIM && !mode_state(tab).is_null() {
+    if (*tab).mode.get() == EDITOR_MODE_VIM && !mode_state(tab).is_null() {
         vim_cursor_get(tab, it.to_glib_none_mut().0); // not the selection end in visual mode
     }
     it
@@ -332,9 +332,9 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
         let reason = crate::glib::cstring(reason.as_bytes());
         let msg = crate::glib::g_strdup_printf(c"Cannot save to %s: %s".as_ptr(), shown, reason.as_ptr());
         glib::g_free(shown.cast());
-        if (*tab).mode == EDITOR_MODE_EMACS {
+        if (*tab).mode.get() == EDITOR_MODE_EMACS {
             emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-        } else if (*tab).mode == EDITOR_MODE_VIM {
+        } else if (*tab).mode.get() == EDITOR_MODE_VIM {
             vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         }
         glib::g_free(msg.cast());
@@ -362,13 +362,13 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
     let (line_count, char_count) = tab_buffer(tab).map_or((0, 0), |b| (b.line_count(), b.end_iter().offset()));
 
     editor_modes_update_status(tab);
-    if is_emacs_like((*tab).mode) {
+    if is_emacs_like((*tab).mode.get()) {
         let shown = remote_path_display(app, (*tab).path);
         let msg = crate::glib::g_strdup_printf(c"Wrote %s".as_ptr(), shown);
         glib::g_free(shown.cast());
         emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         glib::g_free(msg.cast());
-    } else if (*tab).mode == EDITOR_MODE_VIM {
+    } else if (*tab).mode.get() == EDITOR_MODE_VIM {
         let msg = crate::glib::g_strdup_printf(c"\"%s\" %dL, %dB written".as_ptr(), (*tab).name, line_count,
                                                char_count);
         vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
@@ -913,7 +913,7 @@ unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info:
 }
 
 unsafe fn update_line_diagnostic(tab: *mut EditorTab, st: *mut EditorModeState, line_zero: c_int) {
-    if is_emacs_like((*tab).mode) {
+    if is_emacs_like((*tab).mode.get()) {
         if (*st).emacs_mini_mode == EMACS_MINI_NONE
            && (*st).emacs_prefix == EMACS_PREFIX_NONE
            && (*st).org_prefix == ORG_PREFIX_NONE
@@ -921,7 +921,7 @@ unsafe fn update_line_diagnostic(tab: *mut EditorTab, st: *mut EditorModeState, 
             editor_info_update_line_diag((*st).app, tab, borrow_label((*st).emacs_mb_echo.p()).as_deref(), "", line_zero,
                                          Some(&mut (*st).diag_shown));
         }
-    } else if (*tab).mode == EDITOR_MODE_VIM {
+    } else if (*tab).mode.get() == EDITOR_MODE_VIM {
         if !(!(*st).vim_cl_entry.is_none() && gtk::gtk_widget_get_visible((*st).vim_cl_entry.p()) != FALSE)
            && (*st).vim_echo_sticky == FALSE
            && (*st).vim_ctrl_w == FALSE
@@ -1007,7 +1007,7 @@ fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press
 }
 
 fn can_auto_complete(tab: *mut EditorTab) -> bool {
-    match tab_ref(tab).map(|t| t.mode) {
+    match tab_ref(tab).map(|t| t.mode.get()) {
         None | Some(EDITOR_MODE_ORGMODE) => false,
         Some(EDITOR_MODE_VIM) => (vim_is_inserting(tab)) != FALSE,
         Some(_) => true,
@@ -1070,7 +1070,7 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
     code_intel_attach(app, tab);
 
     // Apply initial mode
-    editor_modes_apply_mode(app, tab, (*tab).mode);
+    editor_modes_apply_mode(app, tab, (*tab).mode.get());
 }
 
 /// # Safety
@@ -1095,9 +1095,9 @@ pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut Ed
         return;
     }
     let st = state_of(tab);
-    (*tab).mode = mode;
+    (*tab).mode.set(mode);
     if mode == EDITOR_MODE_ORGMODE {
-        (*tab).text_mode = FALSE;
+        (*tab).text_mode.set(false);
     }
 
     // Hide all mode boxes initially
@@ -1147,7 +1147,7 @@ pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_cha
         crate::glib::strdup(b.text(&start, &end, true).as_bytes())
     }).unwrap_or_else(|| crate::glib::strdup(b""));
     let mut fb: *const c_char = if (*tab).final_break.is_null() { c"".as_ptr() } else { (*tab).final_break };
-    if *fb == 0 && *lines != 0 && (*tab).mode == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE {
+    if *fb == 0 && *lines != 0 && (*tab).mode.get() == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE {
         // From now on the file ends with a break, for every view of it
         fb = text_encoding::line_break(crate::glib::cstr((*tab).line_ending)).as_ptr();
         (*tab).final_break = fb;
@@ -1173,10 +1173,10 @@ fn watch_hook_auto_reload(tab: *mut EditorTab) -> bool {
         if tab.is_null() {
             return false;
         }
-        if (*tab).mode == EDITOR_MODE_VIM {
+        if (*tab).mode.get() == EDITOR_MODE_VIM {
             return vim_autoread_enabled(tab) != FALSE;
         }
-        if is_emacs_like((*tab).mode) {
+        if is_emacs_like((*tab).mode.get()) {
             return !mode_state(tab).is_null() && (*state_of(tab)).emacs_auto_revert != FALSE;
         }
     }
@@ -1191,13 +1191,13 @@ fn watch_hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
         if tab.is_null() {
             return;
         }
-        if (*tab).mode == EDITOR_MODE_VIM {
+        if (*tab).mode.get() == EDITOR_MODE_VIM {
             if is_error {
                 vim_echo_error(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
             } else {
                 vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
             }
-        } else if is_emacs_like((*tab).mode) {
+        } else if is_emacs_like((*tab).mode.get()) {
             emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         } else if !(*tab).app.is_null() {
             app_notice((*tab).app, msg, FALSE);
@@ -1252,7 +1252,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
     }
 
     // C-u (universal-argument) in Emacs-like modes; vim keeps C-u for scrolling
-    if is_emacs_like((*tab).mode)
+    if is_emacs_like((*tab).mode.get())
        && (*st).emacs_prefix == EMACS_PREFIX_NONE
        && (*st).org_prefix == ORG_PREFIX_NONE
        && ctrl
@@ -1272,8 +1272,8 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
     // Next / previous tab keys of the tab's mode that take no prefix (Vim and
     // Notepad Ctrl+PgDn / Ctrl+PgUp, Notepad Ctrl+Tab); gt and C-x <right>
     // go through the Vim engine and the Emacs C-x prefix
-    if (*tab).mode == EDITOR_MODE_VIM || (*tab).mode == EDITOR_MODE_NOTEPAD {
-        let style = if (*tab).mode == EDITOR_MODE_VIM { VIM } else { NOTEPAD };
+    if (*tab).mode.get() == EDITOR_MODE_VIM || (*tab).mode.get() == EDITOR_MODE_NOTEPAD {
+        let style = if (*tab).mode.get() == EDITOR_MODE_VIM { VIM } else { NOTEPAD };
         let action = nav_keys_lookup(style, PREFIX_NONE, keyval, state, None);
         if action == TAB_NEXT || action == TAB_PREV {
             editor_modes_step_tab(tab, if action == TAB_NEXT { 1 } else { -1 });
@@ -1285,16 +1285,16 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
         if orgmode_editor_handle_key(app, tab, keyval, state) != FALSE {
             return TRUE;
         }
-        if (*tab).mode == EDITOR_MODE_VIM {
+        if (*tab).mode.get() == EDITOR_MODE_VIM {
             return vim_handle_key(tab, keyval, state);
         }
         return emacs_handle_key(tab, keyval, state);
     }
 
-    if (*tab).mode == EDITOR_MODE_EMACS {
+    if (*tab).mode.get() == EDITOR_MODE_EMACS {
         return emacs_handle_key(tab, keyval, state);
     }
-    if (*tab).mode == EDITOR_MODE_VIM {
+    if (*tab).mode.get() == EDITOR_MODE_VIM {
         return vim_handle_key(tab, keyval, state);
     }
     notepad_handle_key(tab, st, keyval, state)
@@ -1342,7 +1342,7 @@ pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_ui
     if focus.is_null() || focus != (*tab).view || mode_state(tab).is_null() {
         return FALSE;
     }
-    (((*tab).mode == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state) != FALSE)
+    (((*tab).mode.get() == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state) != FALSE)
      || editor_fold_claims_key(tab, keyval, state) != FALSE
      || editor_expand_claims_key(tab, keyval, state) != FALSE
      || orgmode_editor_claims_key(tab, keyval, state) != FALSE) as Gboolean
@@ -1377,7 +1377,7 @@ pub unsafe extern "C" fn editor_modes_cancel_pending(tab: *mut EditorTab) {
     (*st).emacs_prefix = EMACS_PREFIX_NONE;
     (*st).org_prefix = ORG_PREFIX_NONE;
     (*st).emacs_universal_arg = FALSE;
-    if (*tab).mode == EDITOR_MODE_VIM && vim_cancel_pending(tab) != FALSE {
+    if (*tab).mode.get() == EDITOR_MODE_VIM && vim_cancel_pending(tab) != FALSE {
         had = false; // the Vim command line is cleared
     }
     if had {
@@ -1401,7 +1401,7 @@ pub fn message_str(tab: *mut EditorTab, msg: &str) {
     }) else {
         return;
     };
-    let mode = tab_ref(tab).map_or(-1, |t| t.mode);
+    let mode = tab_ref(tab).map_or(-1, |t| t.mode.get());
     if is_emacs_like(mode) {
         emacs_echo(tab, msg);
     } else if mode == EDITOR_MODE_VIM {
@@ -1425,7 +1425,7 @@ pub unsafe extern "C" fn editor_tab_label_update(tab: *mut EditorTab) {
     let image = gtk::gtk_widget_get_first_child((*tab).tab_label);
     let label = gtk::gtk_widget_get_last_child((*tab).tab_label);
     file_type_image_set(image, (*tab).name, FALSE);
-    let title = if (*tab).is_buffer == FALSE && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
+    let title = if !(*tab).is_buffer.get() && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
         crate::glib::g_strdup_printf(c"%s  \xe2\x80\xa2".as_ptr(), (*tab).name)
     } else {
         glib::g_strdup((*tab).name)

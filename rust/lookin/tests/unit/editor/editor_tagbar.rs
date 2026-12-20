@@ -556,13 +556,13 @@ fn follow() {
     spin(150);
     assert_eq!(selected(&mut c), 3);
     // A passive view: its own cursor
-    c.tab.view_passive = 1;
+    c.tab.view_passive.set(true);
     // SAFETY: the tab's buffer
     c.tab.view_insert = unsafe { g::gtk_text_buffer_get_mark(c.tab.buffer, c"other".as_ptr()) };
     place_line(&mut c, 1);
     spin(150);
     assert_eq!(selected(&mut c), 4);
-    c.tab.view_passive = 0;
+    c.tab.view_passive.set(false);
     c.tab.view_insert = null_mut();
     // Not while the list has the focus
     // SAFETY: the tab

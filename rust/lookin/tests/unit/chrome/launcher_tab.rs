@@ -303,7 +303,7 @@ fn open() {
         assert!(launcher_at(app, 1).is_null());
         assert_eq!(gffi::g_list_length((*app).editors.cast()), 1);
         let tab = (*(*app).editors).data as *mut EditorTab;
-        assert_eq!((*tab).mode, EDITOR_MODE_VIM);
+        assert_eq!((*tab).mode.get(), EDITOR_MODE_VIM);
         assert_eq!(g::gtk_notebook_page_num(nb, (*tab).container), 1);
         assert_eq!(current(nb), 1);
         // A click on Notepad, and on the web browser (left as it is without

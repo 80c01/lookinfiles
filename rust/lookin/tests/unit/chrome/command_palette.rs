@@ -333,7 +333,7 @@ fn set_tab(present: bool, mode: EditorMode) {
         gffi::g_list_free((*app()).editors);
         (*app()).editors = if present { gffi::g_list_append(null_mut(), tab.cast()) } else { null_mut() };
         (*app()).last_focused_editor = if present { tab } else { null_mut() };
-        (*tab).mode = mode;
+        (*tab).mode.set(mode);
     }
 }
 

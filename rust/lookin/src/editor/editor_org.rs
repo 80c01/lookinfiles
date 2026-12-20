@@ -69,8 +69,8 @@ fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
 pub fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
     tab_ref(tab).is_some_and(|t| {
         !t.buffer.is_null()
-            && (t.mode == EDITOR_MODE_ORGMODE
-                || (t.text_mode == FALSE && tab_name(tab).is_some_and(|n| is_org_file(&n))))
+            && (t.mode.get() == EDITOR_MODE_ORGMODE
+                || (!t.text_mode.get() && tab_name(tab).is_some_and(|n| is_org_file(&n))))
     }) as Gboolean
 }
 
@@ -79,7 +79,7 @@ unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
 }
 
 fn tab_mode(tab: *mut EditorTab) -> c_int {
-    tab_ref(tab).map_or(-1, |t| t.mode)
+    tab_ref(tab).map_or(-1, |t| t.mode.get())
 }
 
 fn emacs_like(tab: *mut EditorTab) -> bool {
@@ -1531,7 +1531,7 @@ pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let can_insert = !((*tab).mode == EDITOR_MODE_VIM && vim_is_inserting(tab) == FALSE);
+    let can_insert = !((*tab).mode.get() == EDITOR_MODE_VIM && vim_is_inserting(tab) == FALSE);
 
     if (*st).org_prefix != ORG_PREFIX_NONE {
         return handle_prefix(tab, st, keyval, state) as Gboolean;

@@ -217,7 +217,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*t).app = (*w).app;
         (*t).path = path.map_or(null_mut(), crate::support::app::gstr);
         (*t).buffer = (*w).buffer;
-        (*t).mode = mode;
+        (*t).mode.set(mode);
         mode_state_set(&*t, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = t;
         (*w).st.vim = (*w).vim.clone();
@@ -434,7 +434,7 @@ fn files() {
         assert!(!match_pair(tabp(w), None));
         assert_text(w, "x|");
         // Org-mode: nothing
-        (*w).tab.mode = EDITOR_MODE_ORGMODE;
+        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
     }
     assert!(!key(w, gdk::GDK_KEY_b, CTL));
     assert!(!key(w, gdk::GDK_KEY_Return, 0));
@@ -548,11 +548,11 @@ fn enter() {
     // SAFETY: the world's tab and Vim engine
     unsafe {
         // Emacs
-        (*w).tab.mode = EDITOR_MODE_EMACS;
+        (*w).tab.mode.set(EDITOR_MODE_EMACS);
         assert!(key(w, gdk::GDK_KEY_Return, 0));
         assert_text(w, "\\begin{a}\n    |\n\\end{a}");
         // Vim: in Insert mode only
-        (*w).tab.mode = EDITOR_MODE_VIM;
+        (*w).tab.mode.set(EDITOR_MODE_VIM);
         set_text(buf(w), "\\begin{a}|");
         assert!(!key(w, gdk::GDK_KEY_Return, 0));
         vim_feed((*w).vim.as_ref().unwrap(), 'A' as u32); // Insert mode, at the line end
@@ -675,12 +675,12 @@ fn prime(w: *mut World) {
     assert!(env(w, Some("itemize"), None));
     // SAFETY: the world's tab
     unsafe {
-        let mode = (*w).tab.mode;
-        (*w).tab.mode = EDITOR_MODE_EMACS;
+        let mode = (*w).tab.mode.get();
+        (*w).tab.mode.set(EDITOR_MODE_EMACS);
         key(w, gdk::GDK_KEY_c, CTL);
         key(w, gdk::GDK_KEY_m, CTL);
         answer_prompt(Some("emph"));
-        (*w).tab.mode = mode;
+        (*w).tab.mode.set(mode);
     }
     set_text(buf(w), "|");
     events_clear();
@@ -911,7 +911,7 @@ fn moves() {
     assert!(!key(w, gdk::GDK_KEY_e, ALT));
     // Notepad Ctrl+Shift+\ / |: the partner, else the \begin around
     // SAFETY: the world's tab
-    unsafe { (*w).tab.mode = EDITOR_MODE_NOTEPAD };
+    unsafe { (*w).tab.mode.set(EDITOR_MODE_NOTEPAD) };
     set_text(buf(w), "\\begin{a}\nx\n\\e|nd{a}");
     assert!(key(w, gdk::GDK_KEY_bar, CTL | SHF));
     assert_text(w, "|\\begin{a}\nx\n\\end{a}");

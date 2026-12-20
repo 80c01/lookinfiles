@@ -614,7 +614,7 @@ fn emacs_revert_buffer(tab: *mut EditorTab) {
         emacs_echo(tab, "Buffer does not seem to be associated with any file");
         return;
     }
-    let is_buffer = tab_ref(tab).is_some_and(|t| t.is_buffer != FALSE);
+    let is_buffer = tab_ref(tab).is_some_and(|t| t.is_buffer.get());
     if tab_buffer(tab).is_some_and(|b| b.is_modified()) && !is_buffer {
         let prompt = format!("Revert buffer from file {}? (y/n) ", name_or_path(tab));
         emacs_prompt(tab, &prompt, "", Some(std::rc::Rc::new(emacs_confirm_revert_cb)), None);
@@ -643,7 +643,7 @@ fn run_mx(tab: *mut EditorTab, text: &str) {
         // Major modes: Org-mode, or plain Emacs editing even for a .org file
         let org = cmd.starts_with('o');
         if let Some(t) = tab_mut(tab) {
-            t.text_mode = (!org) as Gboolean;
+            t.text_mode.set(!org);
         }
         editor_set_mode(app, tab, if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
         orgmode_editor_reset_visibility(tab);

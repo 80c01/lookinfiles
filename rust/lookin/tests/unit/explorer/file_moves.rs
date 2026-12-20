@@ -110,7 +110,7 @@ fn tab_on(app: *mut AppData, path: &str) -> *mut EditorTab {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
         let p = cstr(path);
         (*tab).name = gffi::g_path_get_basename(p.as_ptr());
-        (*tab).is_buffer = 1;
+        (*tab).is_buffer.set(true);
         (*tab).tab_label = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         gobject::g_object_ref_sink((*tab).tab_label.cast());
         g::gtk_box_append((*tab).tab_label.cast(), g::gtk_image_new());

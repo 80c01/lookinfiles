@@ -90,7 +90,7 @@ fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) ->
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
         (*t).name = gstr(name);
-        (*t).mode = mode;
+        (*t).mode.set(mode);
         editor_view_build(app, t, b);
         glib::gobject_ffi::g_object_ref_sink((*t).container.cast());
         (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
@@ -233,7 +233,7 @@ fn build() {
         assert_eq!(status_text(t), "Notepad mode");
         // Its own cursor marks, the first view active
         assert!(!(*t).view_insert.is_null());
-        assert_eq!((*t).view_passive, 0);
+        assert!(!(*t).view_passive.get());
         assert!(editor_view_active(t) == t);
         assert!(editor_view_twin(app, t).is_null());
         assert!(!controller((*t).view, g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE).is_null());
@@ -278,8 +278,8 @@ fn split() {
     // SAFETY: the tabs, views and widgets made
     unsafe {
         // The second view is passive until focused, its marks at the cursor
-        assert_ne!((*c).view_passive, 0);
-        assert_eq!((*a).view_passive, 0);
+        assert!((*c).view_passive.get());
+        assert!(!(*a).view_passive.get());
         assert_eq!(offset_of(b, (*c).view_insert), 3);
         assert_eq!(offset_of(b, (*c).view_bound), 5);
         assert!(editor_view_active(c) == a);
@@ -300,8 +300,8 @@ fn split() {
         g::gtk_text_buffer_move_mark(b, (*c).view_bound, &it);
         select_offsets(b, 7, 2);
         editor_view_activate(c);
-        assert_ne!((*a).view_passive, 0);
-        assert_eq!((*c).view_passive, 0);
+        assert!((*a).view_passive.get());
+        assert!(!(*c).view_passive.get());
         assert!(editor_view_active(a) == c);
         assert_eq!(offset_of(b, (*a).view_insert), 7);
         assert_eq!(offset_of(b, (*a).view_bound), 2);
@@ -312,14 +312,14 @@ fn split() {
         editor_view_activate(c);
         assert_eq!(offset_of(b, (*a).view_insert), 7);
         assert_eq!(offset_of(b, (*c).view_insert), 14);
-        assert_eq!((*c).view_passive, 0);
+        assert!(!(*c).view_passive.get());
         assert_eq!(insert_of(b), 1);
         // Back to a: its selection again
         editor_view_activate(a);
         assert_eq!(insert_of(b), 7);
         assert_eq!(bound_of(b), 2);
         assert_eq!(offset_of(b, (*c).view_insert), 1);
-        assert_ne!((*c).view_passive, 0);
+        assert!((*c).view_passive.get());
         editor_view_activate(null_mut());
 
         // The focus taken: activated, last focused, status updated
@@ -351,7 +351,7 @@ fn split() {
         editor_view_release(c);
         assert_eq!(borrowed(g::gtk_label_get_text(info)), Some("-"));
         assert!(editor_view_active(a) == a);
-        assert_eq!((*a).view_passive, 0);
+        assert!(!(*a).view_passive.get());
         assert_eq!(insert_of(b), 7);
         assert_eq!(bound_of(b), 2);
         assert!((*c).view_insert.is_null());
@@ -359,7 +359,7 @@ fn split() {
         // Released, it cannot take the cursor
         editor_view_activate(c);
         assert!(editor_view_active(a) == a);
-        assert_eq!((*a).view_passive, 0);
+        assert!(!(*a).view_passive.get());
         // Twice: nothing more
         editor_view_release(c);
         editor_view_release(null_mut());

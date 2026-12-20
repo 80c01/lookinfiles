@@ -130,7 +130,7 @@ fn text_file() {
     let w = World::new();
     let tab = w.open_file("plain.txt", "just words\n");
     // SAFETY: a live tab
-    assert_eq!(unsafe { (*tab).mode }, EDITOR_MODE_NOTEPAD);
+    assert_eq!(unsafe { (*tab).mode.get() }, EDITOR_MODE_NOTEPAD);
     assert!(run_ex(tab, Some("TypeDefinition")));
     assert_eq!(status(tab), "No code navigation for this file type");
     status_clear(tab);

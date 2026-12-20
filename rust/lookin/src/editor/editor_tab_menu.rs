@@ -300,7 +300,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
     }
 
     // The only place where a tab's mode changes: the current one is marked
-    let mode = (*tab).mode;
+    let mode = (*tab).mode.get();
     let org = mode == EDITOR_MODE_ORGMODE;
     let mode_lbl = gtk4::Label::new(Some(&trs("Tab Mode")));
     mode_lbl.add_css_class("dim-label");
@@ -352,7 +352,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
 
     // The file's name and paths (not for a buffer without a file)
     let path = (*tab).path;
-    if let Some(path_b) = cstr(path).filter(|_| (*tab).is_buffer == FALSE) {
+    if let Some(path_b) = cstr(path).filter(|_| !(*tab).is_buffer.get()) {
         separator(&m.bx);
         m.item(&trs("Reload from Disk"), split(":e!", "M-x revert-buffer"), TAB_ACTION_RELOAD);
         if tab_buffer(tab).is_some_and(|b| b.is_modified()) {

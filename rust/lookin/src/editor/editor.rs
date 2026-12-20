@@ -365,7 +365,7 @@ pub fn on_editor_modified_changed(tab: *mut EditorTab) {
         return; // (the C crashed: the handler always has its tab)
     };
     if let Some(buffer) = tab_buffer(tab) {
-        if t.is_buffer != FALSE && buffer.is_modified() && !editor_watch_is_reloading(&buffer) {
+        if t.is_buffer.get() && buffer.is_modified() && !editor_watch_is_reloading(&buffer) {
             if let Some(path) = tab_path(tab) {
                 // Automatically back buffer to ~/.config file so user doesn't lose changes
                 let _ = tab_write(tab, &path);
@@ -480,7 +480,7 @@ fn build_view(app: *mut AppData, tab: *mut EditorTab, buffer: &gtk4::TextBuffer)
     view_build(app, tab, buffer);
     let paused = app_ref(app).is_some_and(|a| a.settings.get().update_preview == FALSE); // Preferences → Editor
     if let Some(t) = tab_mut(tab) {
-        t.preview_paused = paused as Gboolean;
+        t.preview_paused.set(paused);
     }
     let focus = gtk4::EventControllerFocus::new();
     // The tab outlives its view's controller
@@ -680,8 +680,8 @@ fn open_contents(app: *mut AppData, name: Option<&[u8]>, full: &[u8], contents: 
         t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
         t.line_ending = line_ending.as_ptr();
         t.final_break = final_break.as_ptr();
-        t.is_buffer = is_buffer as Gboolean;
-        t.mode = mode;
+        t.is_buffer.set(is_buffer);
+        t.mode.set(mode);
     }
     let text = &text[..text.len() - final_break.to_bytes().len()];
     let buffer = new_buffer();
@@ -702,7 +702,7 @@ pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut Edi
     let Some(target_nb) = target_notebook(app) else { return null_mut() };
 
     for t in tabs(app) {
-        if tab_ref(t).is_some_and(|r| r.is_buffer != FALSE && r.path.is_null()) && tab_name(t).as_deref() == Some(name) {
+        if tab_ref(t).is_some_and(|r| r.is_buffer.get() && r.path.is_null()) && tab_name(t).as_deref() == Some(name) {
             return switch_to(app, t);
         }
     }
@@ -712,12 +712,12 @@ pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut Edi
     let tab = tab_alloc();
     if let Some(t) = tab_mut(tab) {
         t.name = crate::glib::strdup(name);
-        t.is_buffer = TRUE;
+        t.is_buffer.set(true);
         t.app = app;
         t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
         t.line_ending = c"Unix (LF)".as_ptr();
         t.final_break = c"\n".as_ptr();
-        t.mode = mode;
+        t.mode.set(mode);
     }
     let buffer = new_buffer();
     build_view(app, tab, &buffer);
@@ -765,7 +765,7 @@ pub fn open_untitled(app: *mut AppData, nb: Option<&gtk4::Notebook>, mode: Edito
         t.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
         t.line_ending = c"Unix (LF)".as_ptr();
         t.final_break = c"\n".as_ptr();
-        t.mode = mode;
+        t.mode.set(mode);
     }
     let buffer = new_buffer();
     if extension.is_some() {
@@ -823,15 +823,15 @@ pub fn add_view(app: *mut AppData, tab: *mut EditorTab, nb: &gtk4::Notebook) -> 
         w.name = tab_name(tab).map_or(null_mut(), |n| crate::glib::strdup(&n));
         w.app = app;
         w.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
-        w.is_buffer = t.is_buffer;
+        w.is_buffer.set(t.is_buffer.get());
         w.line_ending = t.line_ending;
         w.final_break = t.final_break;
-        w.mode = t.mode;
-        w.text_mode = t.text_mode;
+        w.mode.set(t.mode.get());
+        w.text_mode.set(t.text_mode.get());
     }
     build_view(app, twin, &buffer);
     if let Some(w) = tab_mut(twin) {
-        w.preview_paused = t.preview_paused; // the views of one file share it
+        w.preview_paused.set(t.preview_paused.get()); // the views of one file share it
     }
     // The view looks like the one it was split from
     if let (Some(from), Some(to)) = (tab_view(tab), tab_view(twin)) {
@@ -988,7 +988,7 @@ pub fn editor_switch_page(app: *mut AppData, notebook: &gtk4::Notebook, page_num
                 continue;
             }
             if let Some(buffer) = tab_buffer(t) {
-                if tab_ref(t).is_some_and(|r| r.is_buffer != FALSE) || buffer.is_modified() {
+                if tab_ref(t).is_some_and(|r| r.is_buffer.get()) || buffer.is_modified() {
                     if let Some(path) = &viewed {
                         let _ = tab_write(t, path);
                     }
@@ -1041,7 +1041,7 @@ pub unsafe extern "C" fn on_editor_switch_page_changed(notebook: *mut GtkNoteboo
 /// Whether tab may close: no unsaved change, or the user said so
 pub fn editor_confirm_discard(app: *mut AppData, tab: *mut EditorTab) -> bool {
     let Some(t) = tab_ref(tab) else { return true };
-    if t.is_buffer != FALSE || !tab_buffer(tab).is_some_and(|b| b.is_modified()) {
+    if t.is_buffer.get() || !tab_buffer(tab).is_some_and(|b| b.is_modified()) {
         return true;
     }
     if !view_twin(app, tab).is_null() {
@@ -1079,7 +1079,7 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
     }
 
     if let Some(buffer) = tab_buffer(tab) {
-        if let Some(path) = tab_path(tab).filter(|_| tab_ref(tab).is_some_and(|t| t.is_buffer != FALSE)) {
+        if let Some(path) = tab_path(tab).filter(|_| tab_ref(tab).is_some_and(|t| t.is_buffer.get())) {
             let _ = tab_write(tab, &path);
             buffer.set_modified(false);
         }
@@ -1439,7 +1439,7 @@ pub unsafe extern "C" fn editor_toggle_dedicated(app: *mut AppData) {
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_save_all_buffers(app: *mut AppData) {
     for tab in tabs(app) {
-        if tab_ref(tab).is_none_or(|t| t.is_buffer == FALSE) {
+        if tab_ref(tab).is_none_or(|t| !t.is_buffer.get()) {
             continue;
         }
         if let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) {
@@ -1537,7 +1537,7 @@ pub fn editor_save_current_force(app: *mut AppData) -> bool {
 
 /// Whether saving tab updates the preview (a file the preview renders)
 pub extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean {
-    let Some(path) = tab_path(tab).filter(|_| tab_ref(tab).is_some_and(|t| t.is_buffer == FALSE)) else { return FALSE };
+    let Some(path) = tab_path(tab).filter(|_| tab_ref(tab).is_some_and(|t| !t.is_buffer.get())) else { return FALSE };
     let name = tab_name(tab).unwrap_or_else(|| path.clone());
     (path.ends_with(b".tex") || file_kind_is_renderable(file_kind_from_name(&name))) as Gboolean
 }
@@ -1545,7 +1545,7 @@ pub extern "C" fn editor_tab_updates_preview(tab: *const EditorTab) -> Gboolean 
 /// Whether a tab of path paused its preview updates
 pub fn editor_preview_paused(app: *mut AppData, path: Option<&[u8]>) -> bool {
     let Some(path) = path else { return false };
-    tabs(app).into_iter().any(|t| tab_ref(t).is_some_and(|r| r.preview_paused != FALSE) && tab_path(t).as_deref() == Some(path))
+    tabs(app).into_iter().any(|t| tab_ref(t).is_some_and(|r| r.preview_paused.get()) && tab_path(t).as_deref() == Some(path))
 }
 
 /// Pause (or not) the preview updates of tab's file
@@ -1555,7 +1555,7 @@ pub fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused:
     for t in tabs(app) {
         if tab_path(t).as_deref() == Some(&path) {
             if let Some(t) = tab_mut(t) {
-                t.preview_paused = paused as Gboolean;
+                t.preview_paused.set(paused);
             }
         }
     }
@@ -1569,7 +1569,7 @@ pub fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused:
 pub extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused: Gboolean) {
     for t in tabs(app) {
         if let Some(t) = tab_mut(t) {
-            t.preview_paused = paused;
+            t.preview_paused.set(paused != 0);
         }
     }
 }

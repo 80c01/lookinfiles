@@ -105,7 +105,7 @@ fn buffer_tab(app: *mut AppData, buffer: Option<&TextBuffer>) -> *mut EditorTab 
         // SAFETY: a live tab of the list
         unsafe {
             if (*t).buffer == ptr && !(*t).view.is_null() && is_tex(tab_path(t)) {
-                if (*t).view_passive == 0 {
+                if !(*t).view_passive.get() {
                     return t;
                 }
                 if found.is_null() {

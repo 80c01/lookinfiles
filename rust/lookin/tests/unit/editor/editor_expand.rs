@@ -176,7 +176,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
         w.app.editors = glib::ffi::g_list_append(null_mut(), (&mut w.tab as *mut EditorTab).cast()).cast();
         w.tab.buffer = g::gtk_text_buffer_new(null_mut());
         set_text(w.tab.buffer, text);
-        w.tab.mode = mode;
+        w.tab.mode.set(mode);
         mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
         w.st.tab = &mut w.tab;
         if MSG_LABEL.get().is_null() {
@@ -328,7 +328,7 @@ fn builtin() {
     assert!(!run(&mut w, false, 1));
     check_sel(&w, "20-21");
     // Org-mode: never
-    w.tab.mode = EDITOR_MODE_ORGMODE;
+    w.tab.mode.set(EDITOR_MODE_ORGMODE);
     assert!(!run(&mut w, true, 1));
     check_sel(&w, "20-21");
     world_clear(w);
@@ -493,7 +493,7 @@ fn keys() {
     check_sel(&w, "@11");
     check_calls("");
     // Emacs: C-= / C--
-    w.tab.mode = EDITOR_MODE_EMACS;
+    w.tab.mode.set(EDITOR_MODE_EMACS);
     assert!(!claims(&mut w, right, as_));
     assert!(!claims(&mut w, equal, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
     assert!(!claims(&mut w, equal, gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK));
@@ -506,7 +506,7 @@ fn keys() {
     assert!(handle(&mut w, equal, gdk::GDK_CONTROL_MASK));
     check_calls("[message No larger selection]");
     // Other modes: no key
-    w.tab.mode = EDITOR_MODE_VIM;
+    w.tab.mode.set(EDITOR_MODE_VIM);
     assert!(!claims(&mut w, equal, gdk::GDK_CONTROL_MASK));
     assert!(!claims(&mut w, right, as_));
     world_clear(w);
@@ -543,7 +543,7 @@ fn vim() {
         check_sel(&w, "@11");
         assert!(!run(&mut w, false, 1));
         // Another mode, the engine kept: the buffer's selection, Vim untouched
-        w.tab.mode = EDITOR_MODE_NOTEPAD;
+        w.tab.mode.set(EDITOR_MODE_NOTEPAD);
         assert!(run(&mut w, true, 1));
         assert_eq!(vim_mode(engine(&w)), MODE_NORMAL);
         let (mut a, mut b) = (iter(), iter());
@@ -551,10 +551,10 @@ fn vim() {
         assert_eq!(g::gtk_text_iter_get_offset(&a), 10);
         assert_eq!(g::gtk_text_iter_get_offset(&b), 12);
         // The engine kept in Visual mode: it holds the buffer's selection
-        w.tab.mode = EDITOR_MODE_VIM;
+        w.tab.mode.set(EDITOR_MODE_VIM);
         g::gtk_text_buffer_place_cursor(w.tab.buffer, &it);
         assert!(run(&mut w, true, 1));
-        w.tab.mode = EDITOR_MODE_NOTEPAD;
+        w.tab.mode.set(EDITOR_MODE_NOTEPAD);
         const CURSOR_AFTER: [i32; 4] = [12, 12, 12, 11];
         for (i, &after) in CURSOR_AFTER.iter().enumerate() {
             assert!(run(&mut w, i < 2, 1)); // grow twice, shrink twice
@@ -563,7 +563,7 @@ fn vim() {
             assert_eq!(g::gtk_text_iter_get_offset(&x), after);
         }
         vim_feed(engine(&w), KEY_ESC);
-        w.tab.mode = EDITOR_MODE_VIM;
+        w.tab.mode.set(EDITOR_MODE_VIM);
         g::gtk_text_buffer_place_cursor(w.tab.buffer, &it);
         // A Vim tab without its engine: the buffer's selection
         let engine = w.st.vim.take();

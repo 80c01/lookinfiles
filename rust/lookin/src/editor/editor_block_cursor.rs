@@ -54,7 +54,7 @@ fn hide_eol_box(st: &EditorModeState) {
 /// Place the line-end box at the cursor (hidden mid-line); TRUE if shown
 fn place_eol_box(tab: *mut EditorTab) -> bool {
     let (Some(view), Some(b), Some(st)) = (tab_view(tab), tab_buffer(tab), mode_state_mut(tab)) else { return false };
-    let passive = tab_ref(tab).is_some_and(|t| t.view_passive != 0);
+    let passive = tab_ref(tab).is_some_and(|t| t.view_passive.get());
     let it = b.iter_at_mark(&b.get_insert());
     if st.emacs_block_on == 0 || passive || (!it.is_end() && !it.ends_line()) {
         hide_eol_box(st);
@@ -120,7 +120,7 @@ fn block_cursor_update(tab: *mut EditorTab) {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
     let Some(st) = mode_state_mut(tab) else { return };
     // The tag is the buffer's: drawn by the view of a split file that has the cursor
-    if tab_ref(tab).is_some_and(|t| t.view_passive != 0) {
+    if tab_ref(tab).is_some_and(|t| t.view_passive.get()) {
         hide_eol_box(st);
         return;
     }

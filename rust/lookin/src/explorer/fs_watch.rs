@@ -85,7 +85,7 @@ fn editor_has(app: *mut AppData, path: &[u8], paused: bool) -> bool {
         let mut l = (*app).editors;
         while !l.is_null() {
             let tab = (*l).data as *const EditorTab;
-            if !tab.is_null() && (!paused || (*tab).preview_paused != FALSE)
+            if !tab.is_null() && (!paused || (*tab).preview_paused.get())
                 && crate::glib::cstr((*tab).path) == Some(path)
             {
                 return true;

@@ -318,7 +318,7 @@ pub fn editor_watch_sync_view(tab: *mut EditorTab) {
         (b.conflict, b.removed)
     });
     // Purist per-mode: the top banner is shown only in Notepad mode
-    let Some((true, removed)) = state.filter(|_| t.mode == EDITOR_MODE_NOTEPAD) else {
+    let Some((true, removed)) = state.filter(|_| t.mode.get() == EDITOR_MODE_NOTEPAD) else {
         if let Some(wb) = rust_data::<_, WatchBanner>(&container, BANNER_KEY) {
             wb.bar.set_visible(false);
         }
@@ -350,7 +350,7 @@ fn mode_auto_reload(tab: *mut EditorTab) -> bool {
     if let Some(f) = WATCH_HOOKS.with(Cell::get).and_then(|h| h.auto_reload) {
         return f(tab);
     }
-    t.mode == EDITOR_MODE_NOTEPAD
+    t.mode.get() == EDITOR_MODE_NOTEPAD
 }
 
 fn mode_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
@@ -568,7 +568,7 @@ pub fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_noti
         emit(app, APP_EVENT_STATUS_CHANGED);
     }
     if show_notice {
-        let mode = tab_ref(tab).map_or(EDITOR_MODE_NOTEPAD, |t| t.mode);
+        let mode = tab_ref(tab).map_or(EDITOR_MODE_NOTEPAD, |t| t.mode.get());
         let msg = if mode == EDITOR_MODE_VIM {
             named(tr("\"%s\" reloaded (changed on disk)"), &name)
         } else if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
@@ -591,7 +591,7 @@ fn report_external_conflict(tab: *mut EditorTab, bw: &Bw, cur: &EditorStamp, for
         b.removed
     };
     let name = name_of(tab);
-    let mode = tab_ref(tab).map_or(EDITOR_MODE_NOTEPAD, |t| t.mode);
+    let mode = tab_ref(tab).map_or(EDITOR_MODE_NOTEPAD, |t| t.mode.get());
     if mode == EDITOR_MODE_VIM {
         let msg = if removed {
             named(tr("W12: Warning: File \"%s\" no longer exists"), &name)
@@ -709,7 +709,7 @@ pub extern "C" fn editor_watch_check_all(app: *mut AppData) {
         }
         match by_buf.iter_mut().find(|(b, _)| *b == tv.buffer) {
             Some(e) => {
-                if tv.view_passive == 0 {
+                if !tv.view_passive.get() {
                     e.1 = t;
                 }
             }
@@ -806,7 +806,7 @@ pub fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut EditorTab) {
         return;
     }
     let Some(buffer) = tab_buffer(tab) else { return };
-    if buffer.is_modified() && tab_ref(tab).is_some_and(|t| t.is_buffer == 0) {
+    if buffer.is_modified() && tab_ref(tab).is_some_and(|t| !t.is_buffer.get()) {
         let dlg = new_dialog(app, tr("Reload from Disk"));
         dlg.add_button(&trs("_Reload"), APP_RESPONSE_OK);
         message_label(&dlg, &named(tr("Discard unsaved changes in “%s” and reload from disk?"), &name_of(tab)));

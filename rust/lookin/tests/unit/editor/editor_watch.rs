@@ -398,7 +398,7 @@ fn reload() {
     let split = tab_new(&w, "r.txt", unsafe { (*t).buffer }, None);
     // SAFETY: the tabs of the world
     unsafe {
-        (*t).mode = EDITOR_MODE_VIM;
+        (*t).mode.set(EDITOR_MODE_VIM);
         editor_watch_record(t);
         // Errors
         let (ok, err) = reload_err(w.app, null_mut(), true);
@@ -446,7 +446,7 @@ fn reload() {
         // Latin-1, the cursor clamped to the shorter line then the last line
         put("r.txt", b"caf\xe9\nab\n");
         place(t, 1, 4);
-        (*t).mode = EDITOR_MODE_EMACS;
+        (*t).mode.set(EDITOR_MODE_EMACS);
         assert!(reload_tab(w.app, t, true));
         check_text(t, "café\nab");
         assert_eq!(cursor(t), 7);
@@ -460,7 +460,7 @@ fn reload() {
         calls_clear();
         put("r.txt", b"x\n");
         place(t, 1, 1);
-        (*t).mode = EDITOR_MODE_ORGMODE;
+        (*t).mode.set(EDITOR_MODE_ORGMODE);
         assert!(reload_tab(w.app, t, true));
         assert_eq!(cursor(t), 1);
         put("r.txt", b"x\n\nlong line\n");
@@ -470,7 +470,7 @@ fn reload() {
         check_calls("[changed 1][changed 1][r.txt: Reverted buffer 'r.txt' 0][changed 1][changed 1]\
                      [r.txt: Reverted buffer 'r.txt' 0]");
         // Notepad, without notice; without app: only this tab's fields
-        (*t).mode = EDITOR_MODE_NOTEPAD;
+        (*t).mode.set(EDITOR_MODE_NOTEPAD);
         glib::ffi::g_free((*t).name.cast());
         (*t).name = null_mut();
         put("r.txt", b"n\r\n");
@@ -545,7 +545,7 @@ fn check() {
     use_hooks(0);
     // SAFETY: the tab of the world
     unsafe {
-        (*t).mode = EDITOR_MODE_VIM;
+        (*t).mode.set(EDITOR_MODE_VIM);
         editor_watch_sync_view(t);
     }
     assert!(banner_text(t, &mut shown).is_none());
@@ -559,13 +559,13 @@ fn check() {
     check_tab(w.app, t, false);
     check_calls("[c.txt: W11: Warning: File \"c.txt\" has changed since editing started (use :e! to reload) 1]");
     // SAFETY: the tab of the world
-    unsafe { (*t).mode = EDITOR_MODE_EMACS };
+    unsafe { (*t).mode.set(EDITOR_MODE_EMACS) };
     put("c.txt", b"c5\n");
     check_tab(w.app, t, false);
     check_calls("[c.txt: c.txt changed on disk; type M-x revert-buffer to reload 0]");
     drop_file("c.txt");
     // SAFETY: the tab of the world
-    unsafe { (*t).mode = EDITOR_MODE_ORGMODE };
+    unsafe { (*t).mode.set(EDITOR_MODE_ORGMODE) };
     check_tab(w.app, t, false);
     check_calls("[c.txt: c.txt no longer exists on disk 0]");
     // The hook's auto reload: a clean Emacs buffer reloaded, or not
@@ -580,7 +580,7 @@ fn check() {
     // A reload failing: the conflict, the error
     put("c.txt", b"\x01\x00\xff");
     // SAFETY: the tab of the world
-    unsafe { (*t).mode = EDITOR_MODE_NOTEPAD };
+    unsafe { (*t).mode.set(EDITOR_MODE_NOTEPAD) };
     check_tab(w.app, t, false);
     check_calls("[c.txt: c.txt is now a binary file: not reloaded 1]");
     assert_eq!(banner_text(t, &mut shown).as_deref(), Some("This file changed on disk."));
@@ -656,10 +656,10 @@ fn check_all() {
     unsafe {
         glib::ffi::g_free((*passive).name.cast());
         (*passive).name = gstr("passive");
-        (*passive).view_passive = 1;
-        (*active).mode = EDITOR_MODE_VIM;
-        (*passive).mode = EDITOR_MODE_EMACS;
-        (*other).mode = EDITOR_MODE_EMACS;
+        (*passive).view_passive.set(true);
+        (*active).mode.set(EDITOR_MODE_VIM);
+        (*passive).mode.set(EDITOR_MODE_EMACS);
+        (*other).mode.set(EDITOR_MODE_EMACS);
         editor_watch_check_all(w.app); // records
         put("s.txt", b"s2\n");
         editor_watch_check_all(w.app);
@@ -834,7 +834,7 @@ fn reload_interactive() {
                      [i.txt: Reloaded i.txt (changed on disk) 0]");
         // A buffer tab (*scratch*): no question
         set_text(t, "mine");
-        (*t).is_buffer = 1;
+        (*t).is_buffer.set(true);
         editor_watch_reload_interactive(w.app, t);
         check_text(t, "disk");
         check_calls("[i.txt: Reloaded i.txt (changed on disk) 0]");

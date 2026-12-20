@@ -115,9 +115,9 @@ pub unsafe extern "C" fn editor_view_activate(tab: *mut EditorTab) {
     }
     if !active.is_null() {
         save_cursor(active);
-        (*active).view_passive = TRUE;
+        (*active).view_passive.set(true);
     }
-    (*tab).view_passive = FALSE;
+    (*tab).view_passive.set(false);
     set_data((*tab).buffer.cast(), ACTIVE_VIEW_KEY, tab.cast());
     if !active.is_null() {
         restore_cursor(tab);
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     if active_of(buffer).is_null() {
         set_data(buffer.cast(), ACTIVE_VIEW_KEY, tab.cast());
     } else {
-        (*tab).view_passive = TRUE; // a split view: until it is focused
+        (*tab).view_passive.set(true); // a split view: until it is focused
     }
 
     if let Some(v) = obj_ref::<gtk4::Widget>(view.cast()) {
@@ -507,11 +507,11 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     let stat_lbl = gtk::gtk_label_new(std::ptr::null());
     gtk::gtk_label_set_xalign(stat_lbl.cast(), 0.0);
     gtk::gtk_widget_set_hexpand(stat_lbl, TRUE);
-    let text = if is_org_file(crate::glib::cstr((*tab).name).unwrap_or_default()) || (*tab).mode == EDITOR_MODE_ORGMODE {
+    let text = if is_org_file(crate::glib::cstr((*tab).name).unwrap_or_default()) || (*tab).mode.get() == EDITOR_MODE_ORGMODE {
         tr_static("Org-mode (Emacs keys) | Tab/S-Tab: fold | M-RET: heading | M-arrows: structure | S-arrows: TODO | C-c C-c")
-    } else if (*tab).mode == EDITOR_MODE_VIM {
+    } else if (*tab).mode.get() == EDITOR_MODE_VIM {
         c"VIM -- NORMAL --".as_ptr()
-    } else if (*tab).mode == EDITOR_MODE_EMACS {
+    } else if (*tab).mode.get() == EDITOR_MODE_EMACS {
         tr_static("Emacs mode")
     } else {
         tr_static("Notepad mode")
@@ -575,7 +575,7 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
         let twin = editor_view_twin((*tab).app, tab);
         set_data((*tab).buffer.cast(), ACTIVE_VIEW_KEY, twin.cast());
         if !twin.is_null() {
-            (*twin).view_passive = FALSE;
+            (*twin).view_passive.set(false);
             restore_cursor(twin);
         }
     }

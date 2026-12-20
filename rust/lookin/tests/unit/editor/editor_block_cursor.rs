@@ -60,7 +60,7 @@ fn world_init(text: &str) -> Box<World> {
         set_text(w.tab.buffer, text);
         mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
         w.st.tab = &mut w.tab;
-        w.tab.mode = EDITOR_MODE_EMACS;
+        w.tab.mode.set(EDITOR_MODE_EMACS);
         w.tab.view = g::gtk_text_view_new_with_buffer(w.tab.buffer);
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(scroll.cast(), w.tab.view);
@@ -181,10 +181,10 @@ fn block() {
         assert_eq!(w.st.emacs_block_frames, 12);
         // Made passive while placing: hidden on the next frame
         place(b, 7);
-        w.tab.view_passive = 1;
+        w.tab.view_passive.set(true);
         spin(100);
         assert!(!visible(w.st.emacs_block_eol.p()));
-        w.tab.view_passive = 0;
+        w.tab.view_passive.set(false);
         // At the end too
         place(b, 7);
         assert!(visible(w.st.emacs_block_eol.p()));
@@ -214,11 +214,11 @@ fn block() {
         check_tagged(b, "2-3");
         // A passive view leaves the buffer's tag alone (the active view's)
         // and hides its box
-        w.tab.view_passive = 1;
+        w.tab.view_passive.set(true);
         place(b, 3);
         check_tagged(b, "2-3");
         assert!(!visible(w.st.emacs_block_eol.p()));
-        w.tab.view_passive = 0;
+        w.tab.view_passive.set(false);
         place(b, 4);
         check_tagged(b, "4-5");
         // Off: no tag, no class, no box

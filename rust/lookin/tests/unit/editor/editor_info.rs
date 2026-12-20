@@ -175,7 +175,7 @@ fn place() {
         assert_eq!(s(&info.relpath), Some(p(&tool)));
         clear(&mut info);
         // Buffers: their name (also with a path); the Dungeon
-        (*t).is_buffer = 1;
+        (*t).is_buffer.set(true);
         set_str(&mut (*t).name, Some("*scratch*"));
         forget(t);
         get(app, t, &mut info);
@@ -246,13 +246,13 @@ fn line_diag() {
         update(app, t, label, Some("clean"), 0, Some(&mut shown));
         assert_eq!(text(label), "before");
         store(app, &canon, 1, LSP_SEVERITY_WARNING, "unused");
-        (*t).mode = EDITOR_MODE_NOTEPAD;
+        (*t).mode.set(EDITOR_MODE_NOTEPAD);
         update(app, t, label, Some("clean"), 1, Some(&mut shown));
         assert_ne!(shown, 0);
         assert_eq!(text(label), "Warning: unused");
         assert_eq!(tooltip(label).as_deref(), Some("Warning: unused"));
         assert!(has_class(label, "editor-diag-warning"));
-        (*t).mode = EDITOR_MODE_VIM;
+        (*t).mode.set(EDITOR_MODE_VIM);
         add_class(label, "vim-message-error");
         update(app, t, label, Some("clean"), 1, Some(&mut shown));
         assert_eq!(text(label), "W: unused");
@@ -262,15 +262,15 @@ fn line_diag() {
         assert_eq!(text(label), "E: bad");
         assert!(has_class(label, "editor-diag-error"));
         assert!(!has_class(label, "editor-diag-warning"));
-        (*t).mode = EDITOR_MODE_EMACS;
+        (*t).mode.set(EDITOR_MODE_EMACS);
         store(app, &canon, 1, LSP_SEVERITY_INFO, "note");
         update(app, t, label, Some("clean"), 1, Some(&mut shown));
         assert_eq!(text(label), "Flymake: note");
         assert!(has_class(label, "editor-diag-info"));
-        (*t).mode = EDITOR_MODE_ORGMODE;
+        (*t).mode.set(EDITOR_MODE_ORGMODE);
         update(app, t, label, Some("clean"), 1, Some(&mut shown));
         assert_eq!(text(label), "Flymake: note");
-        (*t).mode = EDITOR_MODE_NOTEPAD;
+        (*t).mode.set(EDITOR_MODE_NOTEPAD);
         update(app, t, label, Some("clean"), 1, Some(&mut shown));
         assert_eq!(text(label), "Info: note");
         store(app, &canon, 1, LSP_SEVERITY_ERROR, "bad");

@@ -231,7 +231,7 @@ fn none() {
     // SAFETY: the world's app and tab
     unsafe {
         code_intel_shutdown(w.app);
-        (*w.tab).mode = EDITOR_MODE_ORGMODE;
+        (*w.tab).mode.set(EDITOR_MODE_ORGMODE);
     }
     assert!(!provides(&w, CODE_INTEL_START, None));
     world_free(w);

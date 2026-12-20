@@ -258,14 +258,14 @@ fn preview() {
     // SAFETY: the tab and the app's list of tabs throughout
     unsafe {
         (*tab).path = at_dup("p/shown.md");
-        (*tab).preview_paused = 1;
+        (*tab).preview_paused.set(true);
         (*app).editors = glib::g_list_append((*app).editors, null_mut());
         (*app).editors = glib::g_list_append((*app).editors, tab.cast());
     }
     put("p/shown.md", "again");
     assert_events("G");
     // SAFETY: the tab
-    unsafe { (*tab).preview_paused = 0 };
+    unsafe { (*tab).preview_paused.set(false) };
     put("p/shown.md", "and again");
     assert_events("GP"); // a tab not paused, outside the configuration
     // Removed: stale too

@@ -300,7 +300,7 @@ pub fn code_highlight_attach(app: *mut AppData, tab: *mut EditorTab) {
         let Some(h) = weak.upgrade() else { return };
         // the tab lives as long as its view (and its Highlight)
         let tab = h.borrow().tab;
-        if tab_ref(tab).is_some_and(|t| t.view_passive != 0) {
+        if tab_ref(tab).is_some_and(|t| t.view_passive.get()) {
             return; // another view of the split file moved it
         }
         schedule(&h);

@@ -29,9 +29,6 @@ use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-type Gboolean = glib::ffi::gboolean;
-const FALSE: Gboolean = 0;
-
 const COMPLETE_KEY: &str = "code-complete-state";
 const AUTO_DELAY_MS: u64 = 150;
 const TRIGGER_DELAY_MS: u64 = 40;
@@ -595,7 +592,7 @@ pub fn code_complete_hide(tab: *mut EditorTab) {
 /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
 pub fn code_complete_trigger(_app: *mut AppData, tab: *mut EditorTab) {
     let Some(cc) = comp_of(tab) else { return };
-    if tab_buffer(tab).is_none() || tab_ref(tab).is_some_and(|t| t.mode == MODE_ORGMODE) {
+    if tab_buffer(tab).is_none() || tab_ref(tab).is_some_and(|t| t.mode.get() == MODE_ORGMODE) {
         return;
     }
     start_completion(&cc, None, true);
@@ -657,8 +654,8 @@ fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
 }
 
 fn on_insert_text_after(cc: &C, text: &[u8]) {
-    let Some((passive, mode)) = tab_ref(cc.tab).map(|t| (t.view_passive, t.mode)) else { return };
-    if cc.applying.get() || passive != FALSE || !cc.has_focus() {
+    let Some((passive, mode)) = tab_ref(cc.tab).map(|t| (t.view_passive.get(), t.mode.get())) else { return };
+    if cc.applying.get() || passive || !cc.has_focus() {
         return;
     }
     if mode == MODE_ORGMODE || !code_nav_is_code(cc.tab) {

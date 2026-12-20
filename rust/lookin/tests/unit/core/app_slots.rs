@@ -260,8 +260,8 @@ fn editor_tab() {
     let tab = unsafe { &*t };
     assert!(tab.path.is_null() && tab.app.is_null() && tab.buffer.is_null());
     assert!(tab.line_ending.is_null());
-    assert_eq!(tab.mode, 0);
-    assert_eq!(tab.is_buffer, 0);
+    assert_eq!(tab.mode.get(), 0);
+    assert!(!tab.is_buffer.get());
     tab.ext.get_or_init::<Counter>().0.set(1);
     let weak = Rc::downgrade(&tab.ext.get::<Counter>().unwrap());
     // SAFETY: a tab of new_raw(), used no more

@@ -199,7 +199,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*(*w).app).window = (*w).win.cast();
         (*w).tab.app = (*w).app;
         (*w).tab.name = gstr(name);
-        (*w).tab.mode = mode;
+        (*w).tab.mode.set(mode);
         mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = &mut (*w).tab;
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
@@ -383,12 +383,12 @@ fn is_org() {
     // SAFETY: the world's tab, NULL
     unsafe {
         assert_ne!(orgmode_editor_is_org(tabp(w)), 0);
-        (*w).tab.text_mode = 1;
+        (*w).tab.text_mode.set(true);
         assert_eq!(orgmode_editor_is_org(tabp(w)), 0);
-        (*w).tab.mode = EDITOR_MODE_ORGMODE;
+        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
         assert_ne!(orgmode_editor_is_org(tabp(w)), 0);
-        (*w).tab.mode = EDITOR_MODE_EMACS;
-        (*w).tab.text_mode = 0;
+        (*w).tab.mode.set(EDITOR_MODE_EMACS);
+        (*w).tab.text_mode.set(false);
         glib::ffi::g_free((*w).tab.name.cast());
         (*w).tab.name = gstr("a.txt");
         assert_eq!(orgmode_editor_is_org(tabp(w)), 0);
@@ -402,7 +402,7 @@ fn is_org() {
         let mut names: Vec<String> = Vec::new();
         orgmode_editor_add_command_names(tabp(w), &mut names);
         assert_eq!(names.len(), 0);
-        (*w).tab.mode = EDITOR_MODE_ORGMODE;
+        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
         orgmode_editor_add_command_names(tabp(w), &mut names);
         assert_eq!(names.len(), 44);
         let name = |i: usize| Some(names[i].as_str());
@@ -490,8 +490,8 @@ fn folding() {
     // Text mode: reset shows everything
     // SAFETY: the world's tab
     unsafe {
-        (*w).tab.text_mode = 1;
-        (*w).tab.mode = EDITOR_MODE_EMACS;
+        (*w).tab.text_mode.set(true);
+        (*w).tab.mode.set(EDITOR_MODE_EMACS);
         orgmode_editor_reset_visibility(tabp(w));
     }
     assert_hidden(w, "0000000000");
@@ -506,7 +506,7 @@ fn folding() {
     // SAFETY: the world's state and tab
     unsafe {
         assert_eq!(label_text((*w).st.vim_cl_echo.p()), "EMPTY ENTRY"); // vim_echo
-        (*w).tab.mode = EDITOR_MODE_NOTEPAD;
+        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         cursor_at(w, 2, 0);
         assert!(key(w, gdk::GDK_KEY_Tab, 0));
         assert_eq!(label_label((*w).st.np_status_label.p()), "CHILDREN");
@@ -697,7 +697,7 @@ fn todo_priority_tags() {
     // Not Emacs: commands asking a question refuse
     // SAFETY: the world's tab and state (the old name leaks as in C)
     unsafe {
-        (*w).tab.mode = EDITOR_MODE_NOTEPAD;
+        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         (*w).tab.name = gstr("b.org");
         assert!(command(w, "org-set-tags-command"));
         assert_eq!(label_label((*w).st.np_status_label.p()),
@@ -821,14 +821,14 @@ fn tables_templates() {
     assert!(!key(w, gdk::GDK_KEY_Return, 0));
     // RET in a table in Vim's normal mode: not taken
     // SAFETY: the world's tab
-    unsafe { (*w).tab.mode = EDITOR_MODE_VIM };
+    unsafe { (*w).tab.mode.set(EDITOR_MODE_VIM) };
     set_inserting(w, false);
     cursor_at(w, 0, 2);
     assert!(!key(w, gdk::GDK_KEY_Return, 0));
     cursor_at(w, line_count(w) - 1, 2);
     // The template: TAB expands it (not in Vim's normal mode)
     // SAFETY: the world's tab
-    unsafe { (*w).tab.mode = EDITOR_MODE_VIM };
+    unsafe { (*w).tab.mode.set(EDITOR_MODE_VIM) };
     set_inserting(w, false);
     assert!(!key(w, gdk::GDK_KEY_Tab, 0));
     set_inserting(w, true);

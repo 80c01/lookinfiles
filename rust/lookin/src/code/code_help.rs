@@ -140,7 +140,7 @@ impl CodeHelp {
     }
 
     fn is_emacs(&self) -> bool {
-        let mode = tab_ref(self.tab).map_or(-1, |t| t.mode);
+        let mode = tab_ref(self.tab).map_or(-1, |t| t.mode.get());
         mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE
     }
 
@@ -671,7 +671,7 @@ fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
 }
 
 fn on_cursor_moved(hp: &H) {
-    if tab_ref(hp.tab).is_some_and(|t| t.view_passive != 0) {
+    if tab_ref(hp.tab).is_some_and(|t| t.view_passive.get()) {
         return; // another view of the split file moved it
     }
     if hp.showing.get() == CardKind::Signature {

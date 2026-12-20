@@ -157,7 +157,7 @@ fn open() {
         assert!(!tab.is_null());
         assert!(editor_dunnet_is_dungeon(tab) != 0);
         assert_eq!(borrowed((*tab).name), Some("*dungeon*"));
-        assert_eq!((*tab).mode, EDITOR_MODE_EMACS);
+        assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
         assert_eq!(g::gtk_text_view_get_wrap_mode((*tab).view.cast()), g::GTK_WRAP_WORD_CHAR);
         let text = all_text(tab);
         assert!(text.starts_with("Dead end\n"));

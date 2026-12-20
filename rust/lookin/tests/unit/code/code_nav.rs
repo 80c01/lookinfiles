@@ -340,10 +340,10 @@ fn is_code() {
     // SAFETY: the world's tab
     unsafe {
         assert_eq!(code_nav_backend_label(tab()).as_deref(), Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] }));
-        (*tab()).mode = EDITOR_MODE_ORGMODE;
+        (*tab()).mode.set(EDITOR_MODE_ORGMODE);
         assert!(!is_code_of(tab()));
         assert!(code_nav_backend_label(tab()).is_none());
-        (*tab()).mode = EDITOR_MODE_NOTEPAD;
+        (*tab()).mode.set(EDITOR_MODE_NOTEPAD);
     }
     set_path(Some("run")); // no extension: the #! line
     buffer_text("echo hi\n");

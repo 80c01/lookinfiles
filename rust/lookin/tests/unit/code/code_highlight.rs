@@ -136,10 +136,10 @@ fn words() {
     assert_eq!(w.marks(), "");
     // A passive view moving the cursor does nothing
     // SAFETY: the world's tab
-    unsafe { (*w.tab).view_passive = 1 };
+    unsafe { (*w.tab).view_passive.set(true) };
     w.cursor_at(16);
     // SAFETY: the world's tab
-    unsafe { (*w.tab).view_passive = 0 };
+    unsafe { (*w.tab).view_passive.set(false) };
     wait_ms(400);
     assert_eq!(w.marks(), "");
     // Detached: nothing more

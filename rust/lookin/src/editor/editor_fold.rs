@@ -145,7 +145,7 @@ fn job_folds(buffer: &glib::WeakRef<TextBuffer>, serial: c_uint) -> Option<F> {
 }
 
 fn folds_of(tab: *mut EditorTab) -> Option<F> {
-    if tab_ref(tab)?.mode == EDITOR_MODE_ORGMODE {
+    if tab_ref(tab)?.mode.get() == EDITOR_MODE_ORGMODE {
         return None;
     }
     folds_of_buffer(&tab_buffer(tab)?)
@@ -868,7 +868,7 @@ fn notepad_key(tab: *mut EditorTab, st: &mut EditorModeState, keyval: c_uint, st
 
 /// Whether editor_fold_handle_key() takes this key before the mode
 pub fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(mode) = tab_ref(tab).map(|t| t.mode) else { return FALSE };
+    let Some(mode) = tab_ref(tab).map(|t| t.mode.get()) else { return FALSE };
     if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }
@@ -892,7 +892,7 @@ pub fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint
 
 /// The fold keys of Notepad and Emacs mode; TRUE when taken
 pub fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(mode) = tab_ref(tab).map(|t| t.mode) else { return FALSE };
+    let Some(mode) = tab_ref(tab).map(|t| t.mode.get()) else { return FALSE };
     if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }

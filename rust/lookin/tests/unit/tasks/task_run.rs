@@ -344,7 +344,7 @@ fn run() {
             (*tab).name = dup(Path::new(path.file_name().unwrap()));
             (*tab).buffer = g::gtk_text_buffer_new(null_mut());
             g::gtk_text_buffer_set_modified((*tab).buffer, 1);
-            (*tab).is_buffer = (i == 2) as gffi::gboolean;
+            (*tab).is_buffer.set(i == 2);
             (*app).editors = gffi::g_list_append((*app).editors.cast(), tab.cast()).cast();
             tabs.push(tab);
         }

@@ -92,7 +92,7 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
         color_column::set(&view, 0);
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
-    if (*tab).mode != EDITOR_MODE_EMACS {
+    if (*tab).mode.get() != EDITOR_MODE_EMACS {
         editor_set_tab_mode(app, tab, EDITOR_MODE_EMACS);
     }
 

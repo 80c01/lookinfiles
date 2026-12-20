@@ -90,7 +90,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.app = (*w).app;
         (*w).tab.name = gstr(name);
         (*w).tab.path = path.map_or(null_mut(), gstr);
-        (*w).tab.mode = EDITOR_MODE_NOTEPAD;
+        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = &mut (*w).tab;
         (*w).st.app = (*w).app;

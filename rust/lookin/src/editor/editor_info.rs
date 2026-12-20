@@ -61,7 +61,7 @@ fn path_below(path: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
 
 fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
     let path = tab_path(tab);
-    let Some(p) = path.clone().filter(|_| tab_ref(tab).is_some_and(|t| t.is_buffer == 0)) else {
+    let Some(p) = path.clone().filter(|_| tab_ref(tab).is_some_and(|t| !t.is_buffer.get())) else {
         return FilePlace { path, branch: None, relpath: Some(tab_name(tab).unwrap_or_default()) };
     };
     let dir = crate::glib::dirname(&p);
@@ -111,7 +111,7 @@ pub fn editor_info_forget(tab: *mut EditorTab) {
 
 fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
     let name = tab_name(tab);
-    if tab_ref(tab).is_some_and(|t| t.is_buffer != 0) && name.as_deref() == Some(b"*dungeon*") {
+    if tab_ref(tab).is_some_and(|t| t.is_buffer.get()) && name.as_deref() == Some(b"*dungeon*") {
         info.language = Some(b"Dungeon".to_vec());
         info.language_id = Some(b"dungeon".to_vec());
         return;
@@ -175,7 +175,7 @@ pub fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, targ
         }
         return;
     };
-    let mode = tab_ref(tab).map_or(0, |t| t.mode);
+    let mode = tab_ref(tab).map_or(0, |t| t.mode.get());
     let pfx: String = if mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE {
         "Flymake: ".into()
     } else if mode == EDITOR_MODE_VIM {

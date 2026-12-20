@@ -713,7 +713,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
             let t = (*l).data.cast::<EditorTab>();
             if !t.is_null() && glib::g_strcmp0((*t).path, full) == 0 {
                 if !(*t).buffer.is_null()
-                    && ((*t).is_buffer != FALSE || gtk::gtk_text_buffer_get_modified((*t).buffer) != FALSE)
+                    && ((*t).is_buffer.get() || gtk::gtk_text_buffer_get_modified((*t).buffer) != FALSE)
                 {
                     editor_tab_write(t, (*t).path, null_mut());
                     gtk::gtk_text_buffer_set_modified((*t).buffer, FALSE);

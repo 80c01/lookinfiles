@@ -4,7 +4,6 @@
 
 use crate::core::app_slots::{Ext, Held, Slot};
 use crate::core::settings_store::Settings;
-use crate::glib::Gboolean;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
 use gtk4::gio::ffi::GCancellable;
 use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
@@ -52,7 +51,7 @@ pub type Orientation = c_int;
 pub struct EditorTab {
     pub path: *mut c_char,
     pub name: *mut c_char,
-    pub is_buffer: Gboolean,
+    pub is_buffer: Cell<bool>,
     pub container: *mut GtkWidget,
     pub scroll: *mut GtkWidget,
     pub view: *mut GtkWidget,
@@ -62,15 +61,15 @@ pub struct EditorTab {
     pub minimap: *mut GtkWidget,
     pub nb: *mut GtkWidget,
     pub app: *mut AppData,
-    pub mode: EditorMode,
-    pub text_mode: Gboolean,
+    pub mode: Cell<EditorMode>,
+    pub text_mode: Cell<bool>,
     pub status_bar: *mut GtkWidget,
     pub line_ending: *const c_char,
     pub final_break: *const c_char,
     pub view_insert: *mut GtkTextMark,
     pub view_bound: *mut GtkTextMark,
-    pub view_passive: Gboolean,
-    pub preview_paused: Gboolean,
+    pub view_passive: Cell<bool>,
+    pub preview_paused: Cell<bool>,
     /// The states of modules for this tab
     pub ext: Ext,
 }
@@ -216,7 +215,7 @@ impl Default for EditorTab {
         EditorTab {
             path: null_mut(),
             name: null_mut(),
-            is_buffer: 0,
+            is_buffer: Cell::new(false),
             container: null_mut(),
             scroll: null_mut(),
             view: null_mut(),
@@ -226,15 +225,15 @@ impl Default for EditorTab {
             minimap: null_mut(),
             nb: null_mut(),
             app: null_mut(),
-            mode: 0,
-            text_mode: 0,
+            mode: Cell::new(0),
+            text_mode: Cell::new(false),
             status_bar: null_mut(),
             line_ending: null(),
             final_break: null(),
             view_insert: null_mut(),
             view_bound: null_mut(),
-            view_passive: 0,
-            preview_paused: 0,
+            view_passive: Cell::new(false),
+            preview_paused: Cell::new(false),
             ext: Ext::default(),
         }
     }

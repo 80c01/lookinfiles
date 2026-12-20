@@ -171,7 +171,7 @@ fn intel(app: *mut AppData, create: bool) -> Option<Rc<RefCell<CodeIntel>>> {
 
 fn tab_lang(tab: *mut EditorTab) -> c_int {
     match tab_path(tab) {
-        Some(path) if tab_ref(tab).is_some_and(|t| t.mode != MODE_ORGMODE) => code_lang_from_name(&path),
+        Some(path) if tab_ref(tab).is_some_and(|t| t.mode.get() != MODE_ORGMODE) => code_lang_from_name(&path),
         _ => LANG_NONE,
     }
 }

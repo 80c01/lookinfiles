@@ -328,7 +328,7 @@ pub fn tab_vim(tab: *mut EditorTab) -> Option<std::rc::Rc<VimEngine>> {
     // SAFETY: NULL or an editor tab, its mode state NULL or its own
     unsafe {
         let st = mode_state(tab);
-        if !st.is_null() && (*tab).mode == crate::editor::editor_defs::EDITOR_MODE_VIM {
+        if !st.is_null() && (*tab).mode.get() == crate::editor::editor_defs::EDITOR_MODE_VIM {
             (*st).vim.clone()
         } else {
             None

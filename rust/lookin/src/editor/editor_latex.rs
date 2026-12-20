@@ -599,7 +599,7 @@ pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state
         return FALSE;
     }
     let st = mode_state(tab);
-    let done = match (*tab).mode {
+    let done = match (*tab).mode.get() {
         EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state),
         EDITOR_MODE_EMACS => emacs_key(tab, st, view_of(tab), keyval, state),
         EDITOR_MODE_VIM => vim_is_inserting(tab) != FALSE && is_enter(keyval, state) && close_on_enter(tab),

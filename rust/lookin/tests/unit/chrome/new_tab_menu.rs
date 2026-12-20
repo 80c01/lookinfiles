@@ -202,7 +202,7 @@ fn menu() {
         assert!(menu_of(plus).is_null());
         assert_eq!(editors_len(app), 1);
         let tab = (*(*app).editors).data as *mut EditorTab;
-        assert_eq!((*tab).mode, EDITOR_MODE_EMACS);
+        assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
         assert!(g::gtk_notebook_page_num(nb.cast(), (*tab).container) >= 0);
         // Applications: the Applications tab in that notebook
         click(plus);

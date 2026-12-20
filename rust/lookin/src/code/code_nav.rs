@@ -130,7 +130,7 @@ fn buffer_text(buffer: &gtk4::TextBuffer) -> Vec<u8> {
 
 /// The language of a tab's text (CODE_LANG_NONE: not code)
 fn tab_lang(tab: *mut EditorTab) -> c_int {
-    let Some(buffer) = tab_buffer(tab).filter(|_| tab_ref(tab).is_some_and(|t| t.mode != EDITOR_MODE_ORGMODE)) else {
+    let Some(buffer) = tab_buffer(tab).filter(|_| tab_ref(tab).is_some_and(|t| t.mode.get() != EDITOR_MODE_ORGMODE)) else {
         return LANG_NONE;
     };
     let name = tab_path_or_name(tab).unwrap_or_default();

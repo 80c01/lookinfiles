@@ -172,7 +172,7 @@ fn add_view(w: *mut World, window: bool) {
         (*t).app = (*w).app;
         (*t).name = gstr("a.txt");
         (*t).path = (*w).path.map_or(null_mut(), gstr);
-        (*t).mode = EDITOR_MODE_VIM;
+        (*t).mode.set(EDITOR_MODE_VIM);
         mode_state_set(&*t, st.cast());
         (*t).buffer = go::g_object_ref((*w).buffer.cast()).cast();
         (*st).tab = t;
@@ -411,12 +411,12 @@ fn idle_asking(w: *mut World) {
     unsafe {
         let t = tabp(w, 0);
         let modified = g::gtk_text_buffer_get_modified((*w).buffer);
-        let is_buffer = (*t).is_buffer;
+        let is_buffer = (*t).is_buffer.get();
         let editors = (*(*w).app).editors;
         let listed = !glib::ffi::g_list_find(editors, t.cast()).is_null();
         (*(*w).app).editors = if listed { glib::ffi::g_list_append(null_mut(), t.cast()) } else { null_mut() };
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
-        (*t).is_buffer = 0;
+        (*t).is_buffer.set(false);
         let end = glib::ffi::g_get_monotonic_time() + 2 * glib::ffi::G_USEC_PER_SEC as i64;
         while glib::ffi::g_get_monotonic_time() < end && !EVENTS.with(|e| e.borrow().contains("[close ")) {
             glib::ffi::g_main_context_iteration(null_mut(), 0);
@@ -424,7 +424,7 @@ fn idle_asking(w: *mut World) {
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         glib::ffi::g_list_free((*(*w).app).editors);
         (*(*w).app).editors = editors;
-        (*t).is_buffer = is_buffer;
+        (*t).is_buffer.set(is_buffer);
         g::gtk_text_buffer_set_modified((*w).buffer, modified);
     }
 }
@@ -1076,11 +1076,11 @@ fn files() {
         idle();
         events_are("");
         // a buffer tab (no file) closes
-        (*t).is_buffer = 1;
+        (*t).is_buffer.set(true);
         ex(w, "qall");
         idle_asking(w);
         events_are("[close a.txt]");
-        (*t).is_buffer = 0;
+        (*t).is_buffer.set(false);
         assert_ne!(g::gtk_text_buffer_get_modified((*w).buffer), 0);
         ex(w, "q!");
         assert_eq!(g::gtk_text_buffer_get_modified((*w).buffer), 0);

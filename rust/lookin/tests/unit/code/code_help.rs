@@ -339,13 +339,13 @@ fn signature() {
 
     // Emacs: a message, the parameter in brackets
     // SAFETY: the world's tab
-    unsafe { (*w.tab).mode = EDITOR_MODE_EMACS };
+    unsafe { (*w.tab).mode.set(EDITOR_MODE_EMACS) };
     log_clear();
     sig(&w);
     answer(SIGNATURE, 1, 2, 18, Some(SIG));
     assert_eq!(log(), "message int add(int a, [int b]);");
     // SAFETY: the world's tab
-    unsafe { (*w.tab).mode = EDITOR_MODE_NOTEPAD };
+    unsafe { (*w.tab).mode.set(EDITOR_MODE_NOTEPAD) };
 
     // No server: the index's signature, the argument in bold
     on_key(&w, gdk::GDK_KEY_Escape as u32);

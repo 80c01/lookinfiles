@@ -248,7 +248,7 @@ fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, result: Option<&crat
 pub fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolean, count: c_int) -> Gboolean {
     let Some(t) = tab_of(tab) else { return FALSE };
     let Some(x) = expand_of(&t, true) else { return FALSE };
-    if tab_ref(tab).is_some_and(|t| t.mode == EDITOR_MODE_ORGMODE) {
+    if tab_ref(tab).is_some_and(|t| t.mode.get() == EDITOR_MODE_ORGMODE) {
         return FALSE;
     }
     expand_run(&t, &x, grow_it != FALSE, count.max(1)) as Gboolean
@@ -324,7 +324,7 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
 /// Right, Emacs C-= / C--; tab NULL or an editor tab)
 pub fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    let Some(mode) = tab_ref(tab).filter(|_| mode_state_mut(tab).is_some()).map(|t| t.mode) else { return FALSE };
+    let Some(mode) = tab_ref(tab).filter(|_| mode_state_mut(tab).is_some()).map(|t| t.mode.get()) else { return FALSE };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;

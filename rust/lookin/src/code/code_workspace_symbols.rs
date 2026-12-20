@@ -215,7 +215,7 @@ fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
 fn snapshot_open_buffers(app: *mut AppData) -> CodeTexts {
     let mut texts = CodeTexts::new();
     for t in app_tabs(app) {
-        if tab_ref(t).is_none_or(|t| t.is_buffer != 0) {
+        if tab_ref(t).is_none_or(|t| t.is_buffer.get()) {
             continue;
         }
         let (Some(path), Some(buffer)) = (tab_path(t), tab_buffer(t)) else { continue };

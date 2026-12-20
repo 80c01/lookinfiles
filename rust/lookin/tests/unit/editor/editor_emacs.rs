@@ -145,7 +145,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         let t: *mut EditorTab = &raw mut (*w).tab;
         (*t).app = (*w).app;
         (*t).name = name.map_or(null_mut(), gstr);
-        (*t).mode = if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS };
+        (*t).mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
         mode_state_set(&*t, (&raw mut (*w).st).cast());
         #[cfg(have_gsv)]
         {
@@ -982,17 +982,17 @@ fn mx_case() {
         // major modes
         mx(w, "Org-Mode");
         events_are("");
-        assert_eq!((*w).tab.mode, EDITOR_MODE_ORGMODE); // the real editor_set_tab_mode()
-        assert_eq!((*w).tab.text_mode, 0);
+        assert_eq!((*w).tab.mode.get(), EDITOR_MODE_ORGMODE); // the real editor_set_tab_mode()
+        assert!(!(*w).tab.text_mode.get());
         assert_eq!(echo(w), "Org-mode enabled");
         // the minibuffer closed by the new mode's bars (editor_set_tab_mode)
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         mx(w, "text-mode");
         events_are("");
-        assert_eq!((*w).tab.mode, EDITOR_MODE_EMACS);
-        assert_ne!((*w).tab.text_mode, 0);
+        assert_eq!((*w).tab.mode.get(), EDITOR_MODE_EMACS);
+        assert!((*w).tab.text_mode.get());
         assert_eq!(echo(w), "Text mode enabled");
-        (*w).tab.text_mode = 0;
+        (*w).tab.text_mode.set(false);
         // Org commands only on Org tabs
         mx(w, "org-cycle");
         assert_eq!(echo(w), "[Undefined command: org-cycle]");
@@ -1004,8 +1004,8 @@ fn mx_case() {
         let dungeon = made_view(w);
         assert!(!dungeon.is_null());
         assert_eq!(borrowed((*dungeon).name), Some("*dungeon*"));
-        assert_eq!((*dungeon).mode, EDITOR_MODE_EMACS);
-        assert_ne!((*dungeon).is_buffer, 0);
+        assert_eq!((*dungeon).mode.get(), EDITOR_MODE_EMACS);
+        assert!((*dungeon).is_buffer.get());
         assert!((*dungeon).nb == (*(*w).app).notebook);
         editor_close_tab((*w).app, dungeon);
         assert!(made_view(w).is_null());
@@ -1187,10 +1187,10 @@ fn save_revert() {
         // a buffer (not a file's): no question
         set_text(w, "edited");
         g::gtk_text_buffer_set_modified(buf(w), 1);
-        (*w).tab.is_buffer = 1;
+        (*w).tab.is_buffer.set(true);
         mx(w, "revert-buffer");
         assert_text(w, "from disk");
-        (*w).tab.is_buffer = 0;
+        (*w).tab.is_buffer.set(false);
         // revert failing: its message
         let _ = std::fs::remove_file(&path);
         g::gtk_text_buffer_set_modified(buf(w), 0);
