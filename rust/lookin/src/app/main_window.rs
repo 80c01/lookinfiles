@@ -76,7 +76,7 @@ use crate::theme::theme::apply_panel_borders;
 use crate::widgets::color_column;
 use crate::widgets::dialog;
 use crate::widgets::diff_gutter;
-use crate::widgets::focus_route::{focus_route_attach_notebook, focus_route_mark_nav};
+use crate::widgets::focus_route::{self, focus_route_attach_notebook};
 use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
@@ -476,7 +476,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     gtk::gtk_event_controller_set_propagation_phase(tree_key_ctrl, gtk::GTK_PHASE_CAPTURE);
     connect(tree_key_ctrl.cast(), c"key-pressed", on_tree_key_press as *const (), app.cast());
     gtk::gtk_widget_add_controller(tree_view, tree_key_ctrl);
-    focus_route_mark_nav(tree_view);
+    focus_route::mark_nav(&*crate::gtk_glue::borrow_c(tree_view));
 
     let tree_focus_ctrl = gtk::gtk_event_controller_focus_new();
     connect_swapped(tree_focus_ctrl.cast(), c"enter", viewer_explorer_focused as *const (), app.cast());
@@ -493,7 +493,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     gtk::gtk_event_controller_set_propagation_phase(viewer_key_ctrl, gtk::GTK_PHASE_CAPTURE);
     connect(viewer_key_ctrl.cast(), c"key-pressed", on_viewer_key_press as *const (), app.cast());
     gtk::gtk_widget_add_controller(text_view, viewer_key_ctrl);
-    focus_route_mark_nav(text_view);
+    focus_route::mark_nav(&*crate::gtk_glue::borrow_c(text_view));
     image_preview_attach_zoom(app, text_view);
     image_preview_attach_menu(app, text_view);
     preview_menu_attach(app);

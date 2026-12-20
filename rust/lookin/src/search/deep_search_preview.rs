@@ -10,8 +10,8 @@ use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANG
 use crate::core::app_types::AppData;
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
-use crate::widgets::focus_route::focus_route_preview_from;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use crate::widgets::focus_route;
+use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use gtk4::glib;
 use std::cell::RefCell;
@@ -195,9 +195,7 @@ impl DeepSearchPreview {
             unsafe { deep_search_show_preview_panel(dp.app) };
             dp.preview_now(path, line);
             if !dp.beside_preview() {
-                let v: *mut gtk4::ffi::GtkWidget = view.to_glib_none().0;
-                // SAFETY: as above; the list's view
-                unsafe { focus_route_preview_from(dp.app, v) };
+                focus_route::preview_from(dp.app, Some(view.upcast_ref()));
             }
             return;
         }

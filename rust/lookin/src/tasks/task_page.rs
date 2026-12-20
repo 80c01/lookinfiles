@@ -17,7 +17,7 @@ use crate::tasks::task_parse::{Message, MSG_ERROR, MSG_NOTE, MSG_WARNING};
 use crate::theme::icons::{icon_button, icon_image, icon_label};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::{focus_route_attach_list, focus_route_return, focus_route_return_target};
+use crate::widgets::focus_route::{self, focus_route_return, focus_route_return_target};
 use crate::widgets::panels::use_thin_handle;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::translate::{from_glib_full, IntoGlibPtr};
@@ -366,8 +366,7 @@ fn ensure_page(app: *mut AppData, create: bool) -> Option<(Widget, Rc<BuildPage>
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     selection.set_autoselect(false);
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory));
-    // SAFETY: the application's data, live widgets
-    unsafe { focus_route_attach_list(app, list.upcast_ref::<Widget>().as_ptr(), selection.as_ptr()) };
+    focus_route::attach_list(app, &list, &selection);
 
     let output = gtk4::TextView::new();
     output.add_css_class("task-output");

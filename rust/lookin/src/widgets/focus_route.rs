@@ -140,7 +140,6 @@ fn set_recenter_step(app: *mut AppData, step: c_int) {
     unsafe { (*app).nav_recenter_step = step }
 }
 
-
 fn emit(app: *mut AppData, event: c_int) {
     // SAFETY: the application's state, not NULL (callers check)
     unsafe { app_emit(app, event) }
@@ -993,34 +992,6 @@ unsafe fn widget(ptr: *mut RawWidget) -> Option<glib::translate::Borrowed<gtk::W
     (!ptr.is_null()).then(|| glib::translate::from_glib_borrow(ptr))
 }
 
-/// mark_nav()
-///
-/// # Safety
-/// `w` is NULL or a widget.
-pub unsafe fn focus_route_mark_nav(w: *mut RawWidget) {
-    if let Some(w) = widget(w) {
-        mark_nav(&*w);
-    }
-}
-
-/// mark_focus()
-///
-/// # Safety
-/// `w` is NULL or a widget.
-pub unsafe fn focus_route_mark_focus(w: *mut RawWidget) {
-    if let Some(w) = widget(w) {
-        mark_focus(&*w);
-    }
-}
-
-/// page_tab()
-///
-/// # Safety
-/// `app` is NULL or the application's state, `page` NULL or a widget.
-pub unsafe fn focus_route_page_tab(app: *mut AppData, page: *mut RawWidget) -> *mut EditorTab {
-    widget(page).map_or(std::ptr::null_mut(), |p| page_tab(app, &p))
-}
-
 /// get(), with borrowed pointers
 ///
 /// # Safety
@@ -1092,36 +1063,12 @@ pub unsafe fn focus_route_hold_history(app: *mut AppData, hold: Gboolean) {
     hold_history(app, hold != 0);
 }
 
-/// preview_from()
-///
-/// # Safety
-/// `app` is NULL or the application's state, `from` NULL or a widget.
-pub unsafe fn focus_route_preview_from(app: *mut AppData, from: *mut RawWidget) {
-    preview_from(app, widget(from).as_deref());
-}
-
 /// preview_back()
 ///
 /// # Safety
 /// `app` is NULL or the application's state.
 pub unsafe fn focus_route_preview_back(app: *mut AppData) -> Gboolean {
     preview_back(app).into()
-}
-
-/// focus_changed()
-///
-/// # Safety
-/// `app` is NULL or the application's state (alive while its idles run).
-pub unsafe fn focus_route_focus_changed(app: *mut AppData) {
-    focus_changed(app);
-}
-
-/// panel_action()
-///
-/// # Safety
-/// `app` is NULL or the application's state, `w` NULL or a widget.
-pub unsafe fn focus_route_panel_action(app: *mut AppData, w: *mut RawWidget, action: c_int) {
-    panel_action(app, widget(w).as_deref(), action);
 }
 
 /// attach_notebook()
@@ -1135,26 +1082,3 @@ pub unsafe fn focus_route_attach_notebook(app: *mut AppData, notebook: *mut RawW
     }
 }
 
-/// attach_list()
-///
-/// # Safety
-/// `app` is NULL or the application's state (alive as long as list),
-/// `list` NULL or a list widget, `selection` NULL or its model.
-pub unsafe fn focus_route_attach_list(app: *mut AppData, list: *mut RawWidget,
-                                      selection: *mut gtk::ffi::GtkSingleSelection) {
-    if let (Some(list), false) = (widget(list), selection.is_null()) {
-        let sel: gtk::SingleSelection = glib::translate::from_glib_none(selection);
-        attach_list(app, &*list, &sel);
-    }
-}
-
-/// list_search()
-///
-/// # Safety
-/// `app` is NULL or the application's state (alive as long as entry),
-/// `list` NULL or a list widget, `entry` NULL or an editable.
-pub unsafe fn focus_route_list_search(app: *mut AppData, list: *mut RawWidget, entry: *mut RawWidget) {
-    if let Some(list) = widget(list) {
-        list_search(app, &*list, widget(entry).as_deref());
-    }
-}

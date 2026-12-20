@@ -124,9 +124,13 @@ fn new_list(n: i32, out: Option<&mut *mut g::GtkSingleSelection>) -> *mut GtkWid
     }
 }
 
+/// A widget of the world, borrowed (NULL: None)
+unsafe fn borrow(w: *mut GtkWidget) -> Option<glib::translate::Borrowed<gtk4::Widget>> {
+    (!w.is_null()).then(|| glib::translate::from_glib_borrow(w))
+}
+
 unsafe extern "C" fn on_focus_widget(_win: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: gffi::gpointer) {
-    // SAFETY: the AppData given
-    unsafe { focus_route_focus_changed(data.cast()) };
+    focus_changed(data.cast());
 }
 
 fn on_focus_widget_ptr() -> *const () {
@@ -153,7 +157,7 @@ fn world() -> Box<World> {
         (*app).notebook = preview_nb;
         let preview = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).text_view = g::gtk_text_view_new();
-        focus_route_mark_nav((*app).text_view);
+        mark_nav(&*borrow((*app).text_view).unwrap());
         g::gtk_box_append(preview.cast(), (*app).text_view);
         g::gtk_notebook_append_page(preview_nb.cast(), preview, null_mut());
         let list_page = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -165,8 +169,8 @@ fn world() -> Box<World> {
         g::gtk_scrolled_window_set_child(scroll.cast(), list);
         g::gtk_widget_set_size_request(scroll, 200, 200);
         g::gtk_box_append(list_page.cast(), scroll);
-        focus_route_attach_list(app, list, sel);
-        focus_route_list_search(app, list, filter);
+        attach_list(app, &*borrow(list).unwrap(), &glib::translate::from_glib_none(sel));
+        list_search(app, &*borrow(list).unwrap(), borrow(filter).as_deref());
         g::gtk_notebook_append_page(preview_nb.cast(), list_page, null_mut());
         let hidden_page = g::gtk_button_new();
         g::gtk_notebook_append_page(preview_nb.cast(), hidden_page, null_mut());
@@ -174,7 +178,7 @@ fn world() -> Box<World> {
         let marked_page = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(marked_page.cast(), g::gtk_button_new_with_label(c"first".as_ptr()));
         let marked = g::gtk_entry_new();
-        focus_route_mark_focus(marked);
+        mark_focus(&*borrow(marked).unwrap());
         g::gtk_box_append(marked_page.cast(), marked);
         g::gtk_notebook_append_page(preview_nb.cast(), marked_page, null_mut());
         focus_route_attach_notebook(app, preview_nb);
@@ -196,7 +200,7 @@ fn world() -> Box<World> {
         let terms = g::gtk_notebook_new();
         g::gtk_notebook_set_group_name(terms.cast(), c"term-tabs".as_ptr());
         let term = g::gtk_entry_new();
-        focus_route_mark_nav(term);
+        mark_nav(&*borrow(term).unwrap());
         g::gtk_notebook_append_page(terms.cast(), term, null_mut());
         g::gtk_box_append(row.cast(), terms);
 
@@ -325,8 +329,8 @@ fn get() {
     assert!(info.nav_keys == 0);
     // SAFETY: the world's AppData and pages
     unsafe {
-        assert!(focus_route_page_tab(w.app, container(&w, 0)) == tab(&w, 0));
-        assert!(focus_route_page_tab(w.app, w.list_page).is_null());
+        assert!(lookin::widgets::focus_route::page_tab(w.app, &borrow(container(&w, 0)).unwrap()) == tab(&w, 0));
+        assert!(lookin::widgets::focus_route::page_tab(w.app, &borrow(w.list_page).unwrap()).is_null());
     }
 
     // A terminal page: none of the areas, its mark dropped
@@ -467,7 +471,7 @@ fn back(w: &World) -> bool {
 
 fn preview_from(w: &World, from: *mut GtkWidget) {
     // SAFETY: the world's AppData, a live widget
-    unsafe { focus_route_preview_from(w.app, from) };
+    unsafe { lookin::widgets::focus_route::preview_from(w.app, borrow(from).as_deref()) };
 }
 
 fn preview_back() {
@@ -500,16 +504,16 @@ fn panel_action() {
     let w = world();
     // SAFETY: the world's AppData, NULL, a live view
     unsafe {
-        focus_route_panel_action(w.app, null_mut(), NAV_PANEL_NEXT);
-        focus_route_panel_action(w.app, null_mut(), NAV_PANEL_PREV);
-        focus_route_panel_action(w.app, null_mut(), NAV_TAB_CLOSE);
-        focus_route_panel_action(w.app, null_mut(), NAV_DOWN);
-        focus_route_panel_action(null_mut(), null_mut(), NAV_PANEL_NEXT);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_PANEL_NEXT);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_PANEL_PREV);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_TAB_CLOSE);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_DOWN);
+        lookin::widgets::focus_route::panel_action(null_mut(), None, NAV_PANEL_NEXT);
         assert_eq!(emitted(0), 1);
         assert_eq!(emitted(1), 1);
         assert_eq!(emitted(2), 1);
         set_current(w.editor_nb, 0);
-        focus_route_panel_action(w.app, view(&w, 0), NAV_TAB_NEXT);
+        lookin::widgets::focus_route::panel_action(w.app, borrow(view(&w, 0)).as_deref(), NAV_TAB_NEXT);
     }
     assert_eq!(current(w.editor_nb), 1);
     world_free(w);

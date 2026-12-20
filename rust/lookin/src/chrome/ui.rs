@@ -48,8 +48,8 @@ use crate::tasks::task_page::{task_page_close_shown, task_page_step};
 use crate::tasks::task_run::{task_run_again, task_run_choose, task_run_stop};
 use crate::terminal::terminal::terminal_open;
 use crate::widgets::dialog::app_dialog_is_open;
-use crate::widgets::focus_route::{focus_route_focus_changed, focus_route_focus_page, focus_route_get, focus_route_page_tab,
-                                  focus_route_panel_action, FocusInfo, FOCUS_AREA_EDITOR, FOCUS_AREA_PAGE};
+use crate::widgets::focus_route::{self, focus_route_focus_page, focus_route_get, FocusInfo, FOCUS_AREA_EDITOR,
+                                  FOCUS_AREA_PAGE};
 use crate::widgets::panels::{app_nav_style, update_active_panel_highlight, wire_paned_controllers};
 use crate::workspace::layout_history::{layout_history_back, layout_history_forward};
 use crate::workspace::layout_switcher::layout_switcher_show;
@@ -102,7 +102,7 @@ unsafe fn ptr_array_items<'a>(arr: *mut gffi::GPtrArray) -> &'a [*mut c_void] {
 
 unsafe fn on_window_notify_focus_widget(app: *mut AppData) {
     // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
-    focus_route_focus_changed(app);
+    focus_route::focus_changed(app);
     let focus = window_focus(app);
     let mut l = (*app).editors;
     while !l.is_null() {
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn wire_focus_tracking(app: *mut AppData) {
 /// The tagbar list on screen in page (editor tab, notebook tab or preview),
 /// or NULL
 unsafe fn page_tagbar(app: *mut AppData, page: *mut Widget) -> *mut Widget {
-    let tab = focus_route_page_tab(app, page);
+    let tab = widget_of(page).map_or(std::ptr::null_mut(), |p| focus_route::page_tab(app, &p));
     let mut list = if tab.is_null() { ipynb_tab_tagbar_list(page) } else { editor_tagbar_list(tab) };
     if list.is_null() && tab.is_null() {
         list = preview_tagbar_list(app);
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
             (*app).nav_prefix = next;
             match action {
                 NAV_PANEL_NEXT | NAV_PANEL_PREV | NAV_TAB_CLOSE | NAV_TAB_NEXT | NAV_TAB_PREV => {
-                    focus_route_panel_action(app, info.focus, action)
+                    focus_route::panel_action(app, widget_of(info.focus).as_ref(), action)
                 }
                 _ => {}
             }

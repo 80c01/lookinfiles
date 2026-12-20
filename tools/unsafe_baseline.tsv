@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	9150	12475	1540	0	0	56
+# total	9140	12459	1540	0	0	56
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -217,7 +217,7 @@ rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
 rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	2	2	2	0	0	0
 rust/lookin/src/search/deep_search_list.rs	2	2	0	0	0	0
-rust/lookin/src/search/deep_search_preview.rs	11	5	0	0	0	0
+rust/lookin/src/search/deep_search_preview.rs	10	4	0	0	0	0
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
 rust/lookin/src/search/deep_search_tab.rs	34	35	10	0	0	0
 rust/lookin/src/search/deep_search_tab_form.rs	3	5	0	0	0	0
@@ -228,7 +228,7 @@ rust/lookin/src/sysmon/sysmon_indicator.rs	3	4	0	0	0	0
 rust/lookin/src/sysmon/sysmon_procs.rs	0	1	0	0	0	0
 rust/lookin/src/sysmon/sysmon_tab.rs	22	26	7	0	0	0
 rust/lookin/src/tasks/task_detect.rs	1	0	0	0	0	0
-rust/lookin/src/tasks/task_page.rs	19	31	1	0	0	0
+rust/lookin/src/tasks/task_page.rs	18	31	1	0	0	0
 rust/lookin/src/tasks/task_picker.rs	1	4	0	0	0	0
 rust/lookin/src/tasks/task_remote.rs	15	24	8	0	0	0
 rust/lookin/src/tasks/task_run.rs	21	36	5	0	0	0
@@ -251,7 +251,7 @@ rust/lookin/src/widgets/color_column.rs	3	5	3	0	0	0
 rust/lookin/src/widgets/dialog.rs	2	2	2	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	14	21	4	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	2	4	2	0	0	0
-rust/lookin/src/widgets/focus_route.rs	30	85	0	0	0	0
+rust/lookin/src/widgets/focus_route.rs	22	69	0	0	0	0
 rust/lookin/src/widgets/minimap.rs	17	15	0	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	32	72	6	0	0	0
 rust/lookin/src/widgets/panels.rs	23	41	0	0	0	0
@@ -544,7 +544,7 @@ rust/lookin/tests/unit/widgets/color_column.rs	12	12	0	0	0	0
 rust/lookin/tests/unit/widgets/dialog.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/widgets/diff_gutter.rs	21	20	3	0	0	0
 rust/lookin/tests/unit/widgets/filler_lines.rs	9	11	0	0	0	0
-rust/lookin/tests/unit/widgets/focus_route.rs	47	53	9	0	0	2
+rust/lookin/tests/unit/widgets/focus_route.rs	47	54	9	0	0	2
 rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1
 rust/lookin/tests/unit/widgets/histogram.rs	8	9	0	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	0	1	0	0	0	0
