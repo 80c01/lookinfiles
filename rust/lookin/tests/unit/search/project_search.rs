@@ -24,7 +24,7 @@ use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
 use std::ffi::{c_int, c_uint};
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -263,8 +263,7 @@ fn searched(w: &World) -> String {
 }
 
 fn show(app: *mut AppData) {
-    // SAFETY: NULL or the app
-    unsafe { project_search_show(app) };
+    project_search_show(app);
 }
 
 fn prompt() {
@@ -405,11 +404,9 @@ fn notes_and_workspaces() {
     let area = SearchArea { exclude: b"*.md", xml_name: None, describe: None, open: None };
     let w = world_new();
     let dir = cstr(&w.dir);
-    // SAFETY: the app; NULL
-    unsafe { project_search_show_notes(w.app, null(), area.clone()) };
+    project_search_show_notes(w.app, None, area.clone());
     assert!(dialog_of(&w).is_null());
-    // SAFETY: as above
-    unsafe { project_search_show_notes(w.app, dir.as_ptr(), area) };
+    project_search_show_notes(w.app, Some(dir.to_bytes()), area);
     let d = dialog_of(&w);
     assert!(!d.is_null());
     let t = texts(d);

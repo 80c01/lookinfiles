@@ -8,23 +8,25 @@
 
 use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, code_refs_set_search,
                              code_refs_show_search, code_refs_show_searching};
-use crate::editor::editor::editor_current_tab;
+use crate::editor::editor::editor_current;
+use crate::editor::editor_defs::{app_base_dir, app_mut, app_window, tab_buffer};
 use crate::code::code_index::{code_index_project_root, code_index_some_files, CodeReference};
 use crate::core::app_types::{AppData, SearchArea, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
 use crate::gettext::{ntr, tr, tr_static_cstr};
-use crate::glib::{cstr, cstring, printf_s, printf_u};
+use crate::glib::{cstring, printf_s, printf_u};
 use crate::search::remote_search::remote_search_files;
 use crate::search::text_search::{text_search_check, text_search_describe, text_search_files, TextMatch,
                                  TextSearchOptions, TextSearchStats};
-use crate::widgets::dialog::{is_open, window_of, AppDialog};
-use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr};
+use crate::widgets::dialog::{is_open, AppDialog};
+use gtk4::glib::translate::{from_glib_full, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::ffi::{c_char, c_int, CStr, CString};
 use std::ptr::null_mut;
+use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 
@@ -63,15 +65,42 @@ impl Default for WsSearch {
     }
 }
 
-unsafe fn ws_search(ws: *mut VirtualLayout) -> *mut WsSearch {
-    if (*ws).search_state.is_null() {
-        (*ws).search_state = Box::into_raw(Box::<WsSearch>::default()).cast();
-    }
-    (*ws).search_state.cast()
+/// The search of a workspace (VirtualLayout.search_state holds a boxed
+/// handle to it); the workspaces stay raw until step 6
+type WsSearchRef = Rc<RefCell<WsSearch>>;
+
+/// The search kept by ws, if any (ws NULL or one of the workspaces)
+fn ws_search_get(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
+    // SAFETY: NULL or a workspace of the application, on the GTK thread;
+    // its search_state NULL or a Box<WsSearchRef> of ws_search()
+    unsafe { ws.as_ref().and_then(|w| w.search_state.cast::<WsSearchRef>().as_ref()).cloned() }
 }
 
-unsafe fn current_ws(app: *mut AppData) -> *mut VirtualLayout {
-    let a = &mut *app;
+/// The search of ws, made when it has none (ws one of the workspaces)
+fn ws_search(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
+    if let Some(st) = ws_search_get(ws) {
+        return Some(st);
+    }
+    let st: WsSearchRef = Rc::default();
+    // SAFETY: as in ws_search_get(); search_state is NULL here
+    let w = unsafe { ws.as_mut() }?;
+    w.search_state = Box::into_raw(Box::new(st.clone())).cast();
+    Some(st)
+}
+
+/// The search of ws taken out of it (its search_state NULL after)
+fn ws_search_take(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
+    // SAFETY: as in ws_search_get(); the box is taken once
+    unsafe {
+        let w = ws.as_mut()?;
+        let st = std::mem::replace(&mut w.search_state, null_mut()).cast::<WsSearchRef>();
+        (!st.is_null()).then(|| *Box::from_raw(st))
+    }
+}
+
+/// The workspace shown (NULL: none; app NULL or the application)
+fn current_ws(app: *mut AppData) -> *mut VirtualLayout {
+    let Some(a) = app_mut(app) else { return null_mut() };
     if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
         &mut a.workspaces[a.current_ws as usize]
     } else {
@@ -245,48 +274,57 @@ fn c_ptr(c: &Option<CString>) -> *const c_char {
 }
 
 /// The search's end: its results to the Search tab of its workspace
-unsafe fn search_done(app: *mut AppData, st: *mut WsSearch, cancel: &gio::Cancellable, j: &Job, area: Option<SearchArea>,
-                      found: Found) {
-    let st_ref = &mut *st;
-    if st_ref.running.as_ref() == Some(cancel) {
-        st_ref.running = None;
-    }
+fn search_done(app: *mut AppData, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, area: Option<SearchArea>,
+               found: Found) {
+    let page = {
+        let mut st = st.borrow_mut();
+        if st.running.as_ref() == Some(cancel) {
+            st.running = None;
+        }
+        st.page.clone()
+    };
     let how = cstring(&describe(&j.opts, &j.scope));
     let note = stop_note(&found).map(|n| cstring(&n));
     let query = cstring(&j.query);
     let root = j.root.as_deref().map(cstring);
-    let cur = current_ws(app);
-    if !cur.is_null() && (*cur).search_state == st.cast() {
-        code_refs_show_search(app, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area);
-    } else if let Some(page) = &st_ref.page {
+    if ws_search_get(current_ws(app)).is_some_and(|cur| Rc::ptr_eq(&cur, st)) {
+        // SAFETY: the application's data; C strings (root and note NULL or not)
+        unsafe { code_refs_show_search(app, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area) };
+    } else if let Some(page) = &page {
         // seen on return
-        code_refs_set_search(page.to_glib_none().0, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area);
+        // SAFETY: a Search page; C strings as above
+        unsafe {
+            code_refs_set_search(page.to_glib_none().0, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(),
+                                 c_ptr(&note), area)
+        };
     }
 }
 
 /// A search of the files under root; the scope is kept for the next project
 /// search, not the fixed one of an area (the notes)
-unsafe fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
-                       area: Option<SearchArea>) {
-    let ws = current_ws(app);
-    if ws.is_null() {
-        return;
-    }
-    let st = ws_search(ws);
-    if let Some(running) = (*st).running.take() {
+fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
+                area: Option<SearchArea>) {
+    let Some(st) = ws_search(current_ws(app)) else { return };
+    let running = st.borrow_mut().running.take();
+    if let Some(running) = running {
         running.cancel();
-    }
-    (*st).query = Some(query.to_vec());
-    (*st).opts = *opts;
-    if area.is_none() {
-        (*st).scope = scope.clone();
     }
     let xml_name = area.as_ref().and_then(|a| a.xml_name).map(<[u8]>::to_vec);
     let j = Job { query: query.to_vec(), opts: *opts, scope: scope.clone(), root, xml_name };
     let cancel = gio::Cancellable::new();
-    (*st).running = Some(cancel.clone());
+    {
+        let mut s = st.borrow_mut();
+        s.query = Some(query.to_vec());
+        s.opts = *opts;
+        if area.is_none() {
+            s.scope = scope.clone();
+        }
+        s.running = Some(cancel.clone());
+    }
     let (q, r) = (cstring(&j.query), j.root.as_deref().map(cstring));
-    code_refs_show_searching(app, q.as_ptr(), c_ptr(&r));
+    // SAFETY: the application's data; C strings (root NULL or not)
+    unsafe { code_refs_show_searching(app, q.as_ptr(), c_ptr(&r)) };
+    let st = Rc::downgrade(&st);
 
     glib::MainContext::default().spawn_local(async move {
         let j = std::sync::Arc::new(j);
@@ -296,20 +334,14 @@ unsafe fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], o
         if cancel.is_cancelled() {
             return;
         }
-        let Ok(found) = found else { return };
-        // SAFETY: the workspace's search outlives its running search (its
-        // removal cancels it); the application and the area outlive both
-        unsafe { search_done(app, st, &cancel, &j, area, found) };
+        let (Ok(found), Some(st)) = (found, st.upgrade()) else { return };
+        search_done(app, &st, &cancel, &j, area, found);
     });
 }
 
 /// The selection of the current editor tab when it is on one line
-unsafe fn selected_text(app: *mut AppData) -> Option<Vec<u8>> {
-    let tab = editor_current_tab(app);
-    if tab.is_null() || (*tab).buffer.is_null() {
-        return None;
-    }
-    let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
+fn selected_text(app: *mut AppData) -> Option<Vec<u8>> {
+    let buffer = tab_buffer(editor_current(app))?;
     let (a, b) = buffer.selection_bounds()?;
     let text = buffer.text(&a, &b, false).as_bytes().to_vec();
     if text.is_empty() || text.contains(&b'\n') {
@@ -402,7 +434,7 @@ fn on_key_pressed(p: &Prompt, keyval: gdk::Key, state: gdk::ModifierType) -> gli
     glib::Propagation::Proceed
 }
 
-unsafe fn on_response(p: &Prompt, response: c_int) {
+fn on_response(p: &Prompt, response: c_int) {
     if response == RESPONSE_SEARCH && prompt_error(p).is_some() {
         return; // the error stays shown
     }
@@ -460,12 +492,13 @@ fn globs_tooltip() -> &'static CStr {
 
 /// The prompt for a search of the files under root: the project's, or the
 /// notes' (area)
-unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<SearchArea>) {
+fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     let notes = area.is_some();
-    let last = &*ws_search(current_ws(app));
-    let window = window_of((*app).window);
+    let Some(last) = ws_search(current_ws(app)) else { return };
+    let last = last.borrow();
+    let window = app_window(app);
     let title = if notes { tr("Search in Notes") } else { tr("Search in Files") };
-    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
+    let dialog = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
     dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     let search: gtk4::Widget = dialog.add_button(&tr("_Search").to_string_lossy(), RESPONSE_SEARCH).upcast();
     search.add_css_class("suggested-action");
@@ -539,6 +572,7 @@ unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<Sea
     note.set_xalign(0.0);
     note.set_wrap(true);
     bx.append(&note);
+    drop(last);
 
     let p = Rc::new(Prompt { app, dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
                              ignored, search, root, area });
@@ -563,75 +597,75 @@ unsafe fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<Sea
     }));
     // The dialog owns the prompt: its handler goes with it
     let owner = p.clone();
-    dialog.connect_response(move |_, response| {
-        // SAFETY: the prompt's application
-        unsafe { on_response(&owner, response) };
-    });
+    dialog.connect_response(move |_, response| on_response(&owner, response));
     update_prompt(&p);
     dialog.present();
     entry.grab_focus();
     entry.select_region(0, -1);
 }
 
-unsafe fn can_prompt(app: *mut AppData) -> bool {
-    !app.is_null() && !(*app).window.is_null() && !window_of((*app).window).is_some_and(|w| is_open(&*w)) && !current_ws(app).is_null()
+fn can_prompt(app: *mut AppData) -> bool {
+    app_window(app).is_some_and(|w| !is_open(&w)) && !current_ws(app).is_null()
 }
 
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn project_search_show(app: *mut AppData) {
-    if !can_prompt(app) || (*app).base_dir.is_null() {
+/// Ctrl+Shift+F: the prompt of a search in the project's files (app NULL or
+/// the application's data, raw until step 6)
+pub fn project_search_show(app: *mut AppData) {
+    if !can_prompt(app) {
         return;
     }
-    show_prompt(app, code_index_project_root(cstr((*app).base_dir).unwrap_or_default()), None);
+    let Some(base) = app_base_dir(app) else { return };
+    show_prompt(app, code_index_project_root(&base), None);
 }
 
-/// # Safety
-/// `app` is NULL or the application's data; `notes_root` NULL or a C
-/// string.
-pub unsafe fn project_search_show_notes(app: *mut AppData, notes_root: *const c_char, area: SearchArea) {
-    if !can_prompt(app) || notes_root.is_null() {
+/// The prompt of a search in the notes under notes_root (None: nothing)
+pub fn project_search_show_notes(app: *mut AppData, notes_root: Option<&[u8]>, area: SearchArea) {
+    if !can_prompt(app) {
         return;
     }
-    show_prompt(app, cstr(notes_root).map(<[u8]>::to_vec), Some(area));
+    let Some(root) = notes_root else { return };
+    show_prompt(app, Some(root.to_vec()), Some(area));
 }
 
-/// # Safety
-/// `app` and `ws` are the application's data and one of its workspaces.
-pub unsafe extern "C" fn project_search_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    let page = code_refs_detach_search(app);
-    if page.is_null() {
-        return;
-    }
-    (*ws_search(ws)).page = Some(from_glib_full(page));
-}
-
-/// # Safety
-/// As project_search_workspace_hidden().
-pub unsafe extern "C" fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    let Some(st) = ((*ws).search_state as *mut WsSearch).as_mut() else { return };
-    if let Some(page) = st.page.take() {
-        code_refs_attach_search(app, page.into_glib_ptr());
-    }
-}
-
-/// # Safety
-/// As project_search_workspace_hidden().
-pub unsafe extern "C" fn project_search_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if ws == current_ws(app) {
+/// The Search page taken out of the notebook (an owned ref), if open
+fn detach_search(app: *mut AppData) -> Option<gtk4::Widget> {
+    // SAFETY: app is NULL or the application's data; the result NULL or a
+    // widget whose reference is given
+    unsafe {
         let page = code_refs_detach_search(app);
-        if !page.is_null() {
-            drop(from_glib_full::<_, gtk4::Widget>(page));
-        }
+        (!page.is_null()).then(|| from_glib_full(page))
     }
-    let st = (*ws).search_state as *mut WsSearch;
-    if st.is_null() {
-        return;
+}
+
+/// Workspace switch: its Search page kept with its search (app and ws the
+/// application's data and one of its workspaces)
+pub fn project_search_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(page) = detach_search(app) else { return };
+    if let Some(st) = ws_search(ws) {
+        st.borrow_mut().page = Some(page);
     }
-    let st = Box::from_raw(st);
-    if let Some(running) = &st.running {
+}
+
+/// ... and put back (as project_search_workspace_hidden())
+pub fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+    let Some(st) = ws_search_get(ws) else { return };
+    let page = st.borrow_mut().page.take();
+    if let Some(page) = page {
+        // SAFETY: the application's data; a Search page, its ref given
+        unsafe { code_refs_attach_search(app, page.into_glib_ptr()) };
+    }
+}
+
+/// The workspace is removed: its search cancelled, its page dropped (as
+/// project_search_workspace_hidden())
+pub fn project_search_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
+    if ws == current_ws(app) {
+        drop(detach_search(app));
+    }
+    let Some(st) = ws_search_take(ws) else { return };
+    let running = st.borrow_mut().running.take();
+    if let Some(running) = running {
         running.cancel(); // its end finds it cancelled
     }
     drop(st); // with its page
-    (*ws).search_state = null_mut();
 }
