@@ -3,7 +3,7 @@
 //! scrolling near the end loads the next chunk in a worker thread and
 //! appends it, up to TEXT_CHUNKS_MAX_BYTES in all. Any new preview stops it.
 
-use crate::core::app_types::{AppData, PREVIEW_BYTES};
+use crate::core::app_types::{app_static, App, AppData, PREVIEW_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read_range};
 use crate::preview::preview_full::preview_full_update;
@@ -14,6 +14,7 @@ use gtk4::glib;
 use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::ffi::{c_char, c_int, CStr};
 use std::io::{Read, Seek, SeekFrom};
 use std::ptr::null_mut;
@@ -37,14 +38,8 @@ struct TextChunks {
 }
 
 /// The state of app, created on first use
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn chunks_of<'a>(app: *mut AppData) -> &'a RefCell<TextChunks> {
-    if (*app).text_chunks.is_null() {
-        (*app).text_chunks = Box::into_raw(Box::new(RefCell::new(TextChunks::default()))).cast();
-    }
-    &*(*app).text_chunks.cast::<RefCell<TextChunks>>()
+fn chunks_of(app: App) -> Rc<RefCell<TextChunks>> {
+    app.ext.get_or_init()
 }
 
 /// Stop loading chunks (a new preview)
@@ -53,7 +48,8 @@ unsafe fn chunks_of<'a>(app: *mut AppData) -> &'a RefCell<TextChunks> {
 /// `app` the application's data.
 pub unsafe fn text_chunks_stop(app: *mut AppData) {
     let loading = {
-        let mut c = chunks_of(app).borrow_mut();
+        let cell = chunks_of(app_static(app));
+        let mut c = cell.borrow_mut();
         c.path = None;
         c.active = false;
         c.loading.take()
@@ -128,7 +124,7 @@ fn chunk_text(path: &[u8], offset: i64, cancel: &gio::Cancellable) -> Option<(Ve
 /// # Safety
 /// `app` the application's data.
 unsafe fn on_chunk_ready(app: *mut AppData, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
-    let cell = chunks_of(app);
+    let cell = chunks_of(app_static(app));
     let (text, bytes, at_end) = {
         let mut c = cell.borrow_mut();
         c.loading = None;
@@ -175,8 +171,10 @@ unsafe fn on_chunk_ready(app: *mut AppData, path: &[u8], chunk: Option<(Vec<u8>,
 /// # Safety
 /// `app` the application's data.
 unsafe fn load_next(app: *mut AppData) {
+    let app = app_static(app);
     let (path, offset, cancel) = {
-        let mut c = chunks_of(app).borrow_mut();
+        let cell = chunks_of(app);
+        let mut c = cell.borrow_mut();
         if !c.active || c.loading.is_some() {
             return;
         }
@@ -194,7 +192,7 @@ unsafe fn load_next(app: *mut AppData) {
             return;
         }
         // SAFETY: the application's data outlives the previews
-        unsafe { on_chunk_ready(app, &path, chunk) };
+        unsafe { on_chunk_ready(app.as_raw(), &path, chunk) };
     });
 }
 
@@ -205,17 +203,16 @@ unsafe fn load_next(app: *mut AppData) {
 pub unsafe fn text_chunks_attach(app: *mut AppData) {
     let view: gtk4::TextView = from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>());
     if let Some(vadj) = view.vadjustment() {
+        let app = app_static(app);
         // Near the end of what is shown: load more
         vadj.connect_value_changed(move |adj| {
-            // SAFETY: the application's data outlives its widgets
-            unsafe {
-                if !chunks_of(app).borrow().active {
-                    return;
-                }
-                let page = adj.page_size();
-                if adj.value() + page >= adj.upper() - page {
-                    load_next(app);
-                }
+            if !chunks_of(app).borrow().active {
+                return;
+            }
+            let page = adj.page_size();
+            if adj.value() + page >= adj.upper() - page {
+                // SAFETY: the application's data outlives its widgets
+                unsafe { load_next(app.as_raw()) };
             }
         });
     }
@@ -229,7 +226,8 @@ pub unsafe fn text_chunks_attach(app: *mut AppData) {
 pub unsafe fn text_chunks_start(app: *mut AppData, path: *const c_char, offset: i64, size: i64, first_line: c_int,
                                 line_numbers: glib::ffi::gboolean) {
     text_chunks_stop(app);
-    let mut c = chunks_of(app).borrow_mut();
+    let cell = chunks_of(app_static(app));
+    let mut c = cell.borrow_mut();
     c.path = (!path.is_null()).then(|| CStr::from_ptr(path).to_bytes().to_vec());
     c.offset = offset;
     c.size = size;
