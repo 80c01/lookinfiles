@@ -35,7 +35,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::search::search::search_mode_changed;
 use crate::sysmon::sysmon_indicator::{sysmon_indicator_new, sysmon_indicator_sync};
 #[cfg(have_vte)]
-use crate::terminal::terminal::{term_spawn_pane, term_visible_panes, terminal_last_focused};
+use crate::terminal::terminal::{last_focused, term_spawn_pane, visible_panes};
 use crate::theme::icons::{glyph_label, icon_button, icon_button_content};
 use crate::widgets::minimap::minimap_update_visibility;
 use crate::workspace::layout_history::{layout_history_back, layout_history_can_go, layout_history_forward};
@@ -315,15 +315,11 @@ fn on_term_pill_clicked(app: *mut AppData) {
         set_visible(app_ref(app).term_scroll, true);
         #[cfg(have_vte)]
         {
-            // SAFETY: the application
-            let panes = unsafe { term_visible_panes(app) };
+            let panes = visible_panes(app);
             if panes.is_empty() {
-                // SAFETY: the application
-                unsafe { term_spawn_pane(app, 0) };
+                term_spawn_pane(app, 0);
             } else {
-                // SAFETY: the application
-                let last = unsafe { terminal_last_focused(app) };
-                match widget_of(last.cast()) {
+                match last_focused(app) {
                     Some(w) => w.grab_focus(),
                     None => panes[0].grab_focus(),
                 };

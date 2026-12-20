@@ -55,14 +55,6 @@ pub fn term_all_panes(app: *mut AppData) -> Vec<Widget> {
     panes_in(cur_box(app).as_ref())
 }
 
-/// visible_panes() for the callers in unsafe code
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn term_visible_panes(app: *mut AppData) -> Vec<Widget> {
-    visible_panes(app)
-}
-
 /// The terminal shown by each notebook (its current tab)
 pub fn visible_panes(app: *mut AppData) -> Vec<Widget> {
     notebooks_in(cur_box(app).as_ref())
@@ -497,8 +489,7 @@ pub(crate) fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
     });
     term.add_controller(keys);
 
-    // SAFETY: the application's data
-    unsafe { spawn_shell(app, &term, cwd) };
+    spawn_shell(app, &term, cwd);
     term
 }
 
@@ -542,10 +533,8 @@ pub(crate) fn term_spawn_pane_in(app: *mut AppData, new_row: bool, cwd: Option<&
 }
 
 /// New terminal: a tab beside the focused one, or (new_row) a pane below it
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn term_spawn_pane(app: *mut AppData, new_row: Gboolean) {
+/// (app the application's data)
+pub fn term_spawn_pane(app: *mut AppData, new_row: Gboolean) {
     term_spawn_pane_in(app, new_row != 0, None);
 }
 
@@ -579,8 +568,14 @@ pub unsafe fn terminal_move_tab(vte: *mut CWidget, nb: *mut CNotebook) {
     if nb.is_null() {
         return;
     }
-    if let Some(from) = notebook_of(&vte) {
-        term_move_page(&from, &from_glib_borrow(nb), &vte, -1);
+    move_tab(&vte, &from_glib_borrow(nb));
+}
+
+/// terminal_move_tab() for Rust callers: vte, a terminal tab of a
+/// notebook, to the end of nb (keeping its tab label)
+pub fn move_tab(vte: &Widget, nb: &Notebook) {
+    if let Some(from) = notebook_of(vte) {
+        term_move_page(&from, nb, vte, -1);
     }
 }
 
@@ -655,11 +650,10 @@ fn preview_notebook(app: *mut AppData) -> Option<Notebook> {
     field(app, |a| a.notebook).and_then(|w| w.downcast().ok())
 }
 
-/// The workspace is hidden: its terminal tabs of the preview notebook leave with it
-///
-/// # Safety
-/// `app` is the application's data, `ws` a workspace.
-pub unsafe fn terminal_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+/// The workspace is hidden: its terminal tabs of the preview notebook leave
+/// with it (app the application's data, ws NULL or a workspace: raw until
+/// step 6)
+pub fn terminal_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     let (Some(nb), Some(t)) = (preview_notebook(app), ws_term(ws)) else { return };
     let mut p = nb.n_pages() as i32 - 1;
     while p >= 0 {
@@ -674,10 +668,8 @@ pub unsafe fn terminal_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayou
 }
 
 /// The workspace is shown: its panes in the panel, its terminal tabs back
-///
-/// # Safety
-/// `app` is the application's data, `ws` a workspace.
-pub unsafe fn terminal_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+/// (app the application's data, ws NULL or a workspace)
+pub fn terminal_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     let Some(t) = ws_term(ws) else { return };
     if let (Some(stack), Some(b)) = (term_stack(app), &t.box_) {
         stack.set_visible_child(b);
@@ -703,11 +695,9 @@ fn term_workspace_free(ws: &mut VirtualLayout) {
     }
 }
 
-/// The workspace is closed: its panes and its state go
-///
-/// # Safety
-/// `app` is the application's data, `ws` one of its workspaces.
-pub unsafe fn terminal_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
+/// The workspace is closed: its panes and its state go (app the
+/// application's data, ws NULL or one of its workspaces)
+pub fn terminal_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if ws_term(ws).is_none() {
         return;
     }
@@ -717,7 +707,8 @@ pub unsafe fn terminal_workspace_removed(app: *mut AppData, ws: *mut VirtualLayo
     if let (Some(stack), Some(b)) = (term_stack(app), ws_term(ws).and_then(|t| t.box_.clone())) {
         stack.remove(&b);
     }
-    term_workspace_free(&mut *ws);
+    // SAFETY: a workspace (ws_term() found its state), not borrowed here
+    term_workspace_free(unsafe { &mut *ws });
 }
 
 /// Build the terminal panel's stack into panel (a GtkScrolledWindow, app->term_scroll)
@@ -725,29 +716,44 @@ pub unsafe fn terminal_workspace_removed(app: *mut AppData, ws: *mut VirtualLayo
 /// # Safety
 /// `app` is the application's data, `panel` a GtkScrolledWindow.
 pub unsafe fn terminal_init(app: *mut AppData, panel: *mut CWidget) {
+    let panel = borrow_c(panel);
+    terminal_init_in(app, panel.downcast_ref::<gtk4::ScrolledWindow>());
+}
+
+/// terminal_init() for Rust callers: the panel's stack into panel
+/// (app->term_scroll; app the application's data)
+pub fn terminal_init_in(app: *mut AppData, panel: Option<&gtk4::ScrolledWindow>) {
     adopt();
     let stack = gtk4::Stack::new();
     stack.set_widget_name("term-box");
     stack.set_hexpand(true);
     stack.set_vexpand(true);
-    if let Some(sw) = borrow_c(panel).downcast_ref::<gtk4::ScrolledWindow>() {
+    if let Some(sw) = panel {
         sw.set_child(Some(&stack));
     }
-    (*app).terminal = Box::into_raw(Box::new(Terminal { stack })).cast();
+    let Some(a) = app_mut(app) else { return };
+    a.terminal = Box::into_raw(Box::new(Terminal { stack })).cast();
 }
 
-/// Free the terminal state of every workspace (at exit)
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_free(app: *mut AppData) {
-    let n = ((*app).num_workspaces.max(0) as usize).min((*app).workspaces.len());
-    for ws in &mut (&mut (*app).workspaces)[..n] {
+/// The application's data, to change (None for NULL)
+fn app_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
+    // SAFETY: NULL or the application's data; no other reference to it is
+    // held while the caller uses this one
+    unsafe { app.as_mut() }
+}
+
+/// Free the terminal state of every workspace (at exit; app NULL or the
+/// application's data)
+pub fn terminal_free(app: *mut AppData) {
+    let Some(a) = app_mut(app) else { return };
+    let n = (a.num_workspaces.max(0) as usize).min(a.workspaces.len());
+    for ws in &mut a.workspaces[..n] {
         term_workspace_free(ws);
     }
-    if !(*app).terminal.is_null() {
-        let t = Box::from_raw((*app).terminal as *mut Terminal);
-        (*app).terminal = null_mut();
+    if !a.terminal.is_null() {
+        // SAFETY: its Terminal (terminal_init_in()), taken back
+        let t = unsafe { Box::from_raw(a.terminal as *mut Terminal) };
+        a.terminal = null_mut();
         drop(t);
     }
     // The notebooks dropped above may have queued it: it would read the app
@@ -758,10 +764,8 @@ pub unsafe fn terminal_free(app: *mut AppData) {
 }
 
 /// Terminal state of a new workspace: its own box of panes in the panel
-///
-/// # Safety
-/// `app` is the application's data, `ws` a workspace.
-pub unsafe fn terminal_workspace_init(app: *mut AppData, ws: *mut VirtualLayout) {
+/// (app the application's data, ws NULL or a workspace)
+pub fn terminal_workspace_init(app: *mut AppData, ws: *mut VirtualLayout) {
     let box_ = term_stack(app).map(|stack| {
         let b = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         b.set_hexpand(true);
@@ -770,31 +774,38 @@ pub unsafe fn terminal_workspace_init(app: *mut AppData, ws: *mut VirtualLayout)
         b
     });
     let t = TermWorkspace { box_, last_focused: WeakRef::new(), preview_tabs: None };
-    (*ws).term = Box::into_raw(Box::new(t)).cast();
+    // SAFETY: NULL or a workspace (raw until step 6), not borrowed here
+    if let Some(ws) = unsafe { ws.as_mut() } {
+        ws.term = Box::into_raw(Box::new(t)).cast();
+    }
 }
 
-/// Root box of a workspace's panes, or NULL
-///
-/// # Safety
-/// `ws` is a workspace.
-pub unsafe fn terminal_workspace_box(ws: *const VirtualLayout) -> *mut CWidget {
-    ws_term(ws).and_then(|t| t.box_.as_ref().map(raw)).unwrap_or(null_mut())
+/// Root box of a workspace's panes, or NULL (ws NULL or a workspace)
+pub fn terminal_workspace_box(ws: *const VirtualLayout) -> *mut CWidget {
+    workspace_box(ws).map_or(null_mut(), |b| raw(&b))
+}
+
+/// Root box of a workspace's panes (ws NULL or a workspace)
+pub fn workspace_box(ws: *const VirtualLayout) -> Option<gtk4::Box> {
+    ws_term(ws).and_then(|t| t.box_.clone())
 }
 
 /// Terminal tabs of the preview notebook set aside with a hidden workspace
-///
-/// # Safety
-/// `ws` is a workspace.
-pub unsafe fn terminal_workspace_preview_tab_count(ws: *const VirtualLayout) -> c_uint {
+/// (ws NULL or a workspace)
+pub fn terminal_workspace_preview_tab_count(ws: *const VirtualLayout) -> c_uint {
     ws_term(ws).and_then(|t| t.preview_tabs.as_ref()).map_or(0, |v| v.len() as c_uint)
 }
 
-/// Last focused terminal pane of the shown workspace, or NULL
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_last_focused(app: *mut AppData) -> *mut CWidget {
-    cur_focus(app).map_or(null_mut(), |w| raw(&w))
+/// Last focused terminal pane of the shown workspace, or NULL (app the
+/// application's data)
+pub fn terminal_last_focused(app: *mut AppData) -> *mut CWidget {
+    last_focused(app).map_or(null_mut(), |w| raw(&w))
+}
+
+/// Last focused terminal pane of the shown workspace (app the
+/// application's data)
+pub fn last_focused(app: *mut AppData) -> Option<Widget> {
+    cur_focus(app)
 }
 
 pub(crate) fn forget(app: *mut AppData, vte: &Widget) {

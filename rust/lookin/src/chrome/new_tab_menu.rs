@@ -8,7 +8,7 @@ use crate::editor::editor::editor_open_untitled;
 use crate::editor::editor_notebooks::editor_set_notebook_hook;
 use crate::gettext::tr;
 #[cfg(have_vte)]
-use crate::terminal::terminal::terminal_add_tab;
+use crate::terminal::terminal::terminal_add_tab_to;
 use crate::widgets::add_button;
 use gtk4 as gtk;
 use gtk4::glib::{self, translate::from_glib_borrow, translate::Borrowed};
@@ -33,7 +33,7 @@ fn open_new_tab(app: *mut AppData, nb: &gtk::Notebook, kind: usize) {
             }
             NEW_TAB_TERMINAL => {
                 #[cfg(have_vte)]
-                gtk::ffi::gtk_widget_grab_focus(terminal_add_tab(app, nb_ptr.cast()));
+                terminal_add_tab_to(app, nb).grab_focus();
             }
             NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
             _ => {}

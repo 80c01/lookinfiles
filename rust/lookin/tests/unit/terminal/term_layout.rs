@@ -170,8 +170,7 @@ mod vte {
     }
 
     fn spawn(new_row: bool) {
-        // SAFETY: the case's AppData
-        unsafe { term_spawn_pane(app(), new_row as i32) };
+        term_spawn_pane(app(), new_row as i32);
     }
 
     fn len(a: *mut GPtrArray) -> usize {

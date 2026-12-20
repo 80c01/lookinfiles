@@ -317,8 +317,7 @@ fn on_terminal_clicked(tab: &DiagTab, rw: &RowWidgets) {
     let typed = typed_command(tab, &command);
     #[cfg(have_vte)]
     if let Some(typed) = typed {
-        // SAFETY: the application
-        unsafe { terminal_open_typed(tab.app, Some(&typed)) };
+        terminal_open_typed(tab.app, Some(&typed));
     }
     #[cfg(not(have_vte))]
     let _ = typed;

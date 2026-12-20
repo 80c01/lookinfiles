@@ -380,8 +380,8 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
 
     #[cfg(have_vte)]
     {
-        if let Some(term_box) = widget_of(crate::terminal::terminal::terminal_workspace_box(ws)).filter(|_| ws.term_vis != FALSE) {
-            apply_paned_fractions_recursive(&term_box);
+        if let Some(term_box) = crate::terminal::terminal::workspace_box(ws).filter(|_| ws.term_vis != FALSE) {
+            apply_paned_fractions_recursive(term_box.upcast_ref());
         }
     }
     if let Some(editor_box) = widget_of((*app).editor_box).filter(|_| ws.editor_dedicated != FALSE) {
@@ -490,8 +490,8 @@ unsafe fn show_ws_panels(app: *mut AppData, ws: *const VirtualLayout) {
     set_visible((*app).term_scroll, ws.term_vis);
 
     #[cfg(have_vte)]
-    if ws.term_vis != FALSE && !crate::terminal::terminal::terminal_workspace_box(ws).is_null() {
-        if crate::terminal::terminal::term_visible_panes(app).is_empty() {
+    if ws.term_vis != FALSE && crate::terminal::terminal::workspace_box(ws).is_some() {
+        if crate::terminal::terminal::visible_panes(app).is_empty() {
             crate::terminal::terminal::term_spawn_pane(app, FALSE);
         }
     }

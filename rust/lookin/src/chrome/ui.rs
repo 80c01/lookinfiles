@@ -190,7 +190,7 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
     }
     #[cfg(have_vte)]
     if gtk::gtk_widget_get_visible((*app).term_scroll) != FALSE {
-        for p in crate::terminal::terminal::term_visible_panes(app) {
+        for p in crate::terminal::terminal::visible_panes(app) {
             panels.push(gtk4::prelude::ObjectType::as_ptr(&p).cast());
         }
     }

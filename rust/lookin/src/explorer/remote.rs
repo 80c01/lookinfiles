@@ -811,7 +811,6 @@ pub fn remote_open_terminal(app: *mut AppData, id: &[u8]) {
         return;
     }
     if let Some(id) = find_machine(app, id).and_then(|m| m.borrow().id_bytes()) {
-        // SAFETY: the application
-        unsafe { terminal_open_remote(app, Some(&id)) };
+        terminal_open_remote(app, Some(&id));
     }
 }

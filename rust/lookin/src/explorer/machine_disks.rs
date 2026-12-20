@@ -336,7 +336,6 @@ pub fn machine_disks_activate_selected(app: *mut AppData) -> bool {
 pub fn machine_disks_terminal_selected(app: *mut AppData) {
     if let Some(local) = selected_disk_local(app) {
         emit(app, APP_EVENT_CHROME_CHANGED);
-        // SAFETY: the application (step 6)
-        unsafe { terminal_open(app, false, Some(&local)) };
+        terminal_open(app, false, Some(&local));
     }
 }

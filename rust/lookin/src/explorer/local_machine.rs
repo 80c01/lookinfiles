@@ -252,8 +252,7 @@ pub fn local_machine_open(app: *mut AppData) {
 fn open_terminal_in(app: *mut AppData, dir: &[u8]) {
     local_machine_make_current(app);
     emit(app, APP_EVENT_CHROME_CHANGED);
-    // SAFETY: the application (step 6)
-    unsafe { terminal_open(app, false, Some(dir)) };
+    terminal_open(app, false, Some(dir));
 }
 
 /// Make the current workspace local and open a terminal there

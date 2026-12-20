@@ -239,8 +239,7 @@ pub fn machine_wsl_terminal_selected(app: *mut AppData) {
     set_running(&d.name);
     local_machine_make_current(app);
     emit(app, APP_EVENT_CHROME_CHANGED);
-    // SAFETY: the application (step 6): a distribution is selected in its tree
-    unsafe { terminal_open_command(app, &argv, None) };
+    terminal_open_command(app, &argv, None);
 }
 
 fn stop_failed(app: *mut AppData, name: &[u8], e: &glib::Error) {

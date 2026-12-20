@@ -165,11 +165,9 @@ pub(crate) fn cur_box(app: *mut AppData) -> Option<gtk4::Box> {
     cur_term(app).and_then(|t| t.box_.clone())
 }
 
-/// Box of the shown workspace's panes, NULL before its first workspace
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn term_current_box(app: *mut AppData) -> *mut CWidget {
+/// Box of the shown workspace's panes, NULL before its first workspace (app
+/// the application's data)
+pub fn term_current_box(app: *mut AppData) -> *mut CWidget {
     cur_box(app).map_or(null_mut(), |b| raw(&b))
 }
 
@@ -357,11 +355,26 @@ pub(super) fn set_pending_remote(id: Option<&[u8]>) {
     PENDING_REMOTE_ID.set(id.map(cstring));
 }
 
-/// Shell in cwd (None: the explorer's directory), or ssh to the active remote
-///
-/// # Safety
-/// `app` is the application's data.
-unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
+/// The ssh command of a terminal on the machine rm: ssh_session_argv()
+/// with a tty, never through the OpenSSH master
+fn ssh_argv(rm: &crate::explorer::remote_store::RemoteMachine) -> Vec<Vec<u8>> {
+    let t = rm.target();
+    // SAFETY: the target borrows the machine's strings for the call; the
+    // array is ours, of C strings, copied then freed
+    unsafe {
+        let args = ssh_session_argv(&t, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
+        let argv = crate::glib::ptr_array_items::<c_void>(args.cast())
+            .iter()
+            .map(|&a| cstr(a as *const c_char).unwrap_or_default().to_vec())
+            .collect();
+        glib::ffi::g_ptr_array_free(args.cast(), TRUE);
+        argv
+    }
+}
+
+/// Shell in cwd (None: the explorer's directory), or ssh to the active
+/// remote (app the application's data)
+fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
     if let Some(argv) = PENDING_ARGV.take() {
         let home = crate::glib::path_bytes(&glib::home_dir()).into_owned();
         spawn_in(app, term, Some(cwd.unwrap_or(&home)), &argv);
@@ -378,13 +391,7 @@ unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
         // Never through the OpenSSH master (its blocking writes to a slow tty
         // would stall SFTP and commands); with a libssh link, ssh_session_argv
         // uses the loopback relay whose per-channel flow control avoids that.
-        let t = rm.target();
-        let args = ssh_session_argv(std::ptr::addr_of!(t).cast(), SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
-        let mut argv: Vec<Vec<u8>> = crate::glib::ptr_array_items::<c_void>(args)
-            .iter()
-            .map(|&a| cstr(a as *const c_char).unwrap_or_default().to_vec())
-            .collect();
-        glib::ffi::g_ptr_array_free(args.cast(), TRUE);
+        let mut argv = ssh_argv(&rm);
         let label = rm.label().unwrap_or_default();
         let label = &label[..];
         set_data_string(term, REMOTE_LABEL_KEY, Some(label));
@@ -406,7 +413,8 @@ unsafe fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
 
     let dir = match cwd {
         Some(c) => Some(c.to_vec()),
-        None => app_ref(app).and_then(|a| cstr(a.base_dir)).map(<[u8]>::to_vec),
+        // SAFETY: the application's base_dir, NULL or a C string, copied at once
+        None => app_ref(app).and_then(|a| unsafe { cstr(a.base_dir) }).map(<[u8]>::to_vec),
     };
     spawn_in(app, term, dir.as_deref(), &[user_shell()]);
 }

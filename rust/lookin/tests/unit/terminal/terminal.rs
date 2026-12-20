@@ -362,7 +362,7 @@ mod t {
             assert_eq!(g::gtk_orientable_get_orientation(paned.cast()), g::GTK_ORIENTATION_VERTICAL);
             assert!(g::gtk_paned_get_start_child(paned.cast()) == nb.cast());
             assert_eq!(LAYOUT_CHANGES.get(), 1);
-            let vis = term_visible_panes(app);
+            let vis = visible_panes(app);
             assert_eq!(vis.len(), 2);
             assert!(gtk4::prelude::ObjectType::as_ptr(&vis[0]) == b);
             assert!(wait_for(|| spawned(b)));

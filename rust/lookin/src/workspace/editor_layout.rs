@@ -13,7 +13,7 @@ use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
-use crate::terminal::terminal::{terminal_add_tab_to, terminal_move_tab};
+use crate::terminal::terminal::{move_tab, terminal_add_tab_to};
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
@@ -202,8 +202,7 @@ fn is_terminal(_page: &Widget) -> bool {
 /// Move the terminal tab vte to the end of nb
 #[cfg(have_vte)]
 fn move_terminal(vte: &Widget, nb: &Notebook) {
-    // SAFETY: live widgets
-    unsafe { terminal_move_tab(vte.as_ptr(), nb.as_ptr()) }
+    move_tab(vte, nb)
 }
 
 /// Add the detached terminal vte as the last tab of nb

@@ -4,7 +4,8 @@
 //! Without VTE, terminal_open() toggles the panel's notice. Shares
 //! terminal.rs with term_layout.
 //!
-//! Written on the C API of GTK and VTE, as the C was.
+//! The panel's widgets are gtk4-rs objects; AppData stays a raw pointer
+//! (step 6), read through app_widget().
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
@@ -19,26 +20,26 @@ mod vte_panel;
 #[cfg(have_vte)]
 pub use vte_panel::*;
 
-/// The widget of an AppData field, borrowed (None for NULL)
-///
-/// # Safety
-/// `p` is NULL or a live widget.
-unsafe fn app_widget(p: *mut gtk4::ffi::GtkWidget) -> Option<gtk4::glib::translate::Borrowed<gtk4::Widget>> {
-    (!p.is_null()).then(|| borrow_c(p))
+/// A widget field of the application, None for NULL or no application
+/// (AppData stays raw until step 6)
+fn app_widget(app: *mut AppData, f: impl FnOnce(&AppData) -> *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or the application's data, whose widget fields are NULL
+    // or live widgets
+    unsafe { app.as_ref().map(f).filter(|p| !p.is_null()).map(|p| borrow_c(p).clone()) }
 }
 
 /// The panel shown with a new terminal (its shell in cwd); returns it
 #[cfg(have_vte)]
-unsafe fn open_terminal(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
-    let was_term_vis = app_widget((*app).term_scroll).is_some_and(|w| w.is_visible());
+fn open_terminal(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
+    let was_term_vis = app_widget(app, |a| a.term_scroll).is_some_and(|w| w.is_visible());
     if !was_term_vis {
         app_layout_begin(app);
     }
-    if let Some(rp) = app_widget((*app).right_paned) {
+    if let Some(rp) = app_widget(app, |a| a.right_paned) {
         rp.set_visible(true);
     }
     if !was_term_vis {
-        if let Some(ts) = app_widget((*app).term_scroll) {
+        if let Some(ts) = app_widget(app, |a| a.term_scroll) {
             ts.set_visible(true);
         }
     }
@@ -53,10 +54,8 @@ unsafe fn open_terminal(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) ->
 /// Show the terminal panel with a new terminal tab (its shell as
 /// terminal_open()) and text typed at its prompt, not run. Nothing without
 /// VTE.
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_open_typed(app: *mut AppData, text: Option<&[u8]>) {
+/// (app: the application's data; AppData stays raw until step 6)
+pub fn terminal_open_typed(app: *mut AppData, text: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
         let Some(vte) = open_terminal(app, false, None) else { return };
@@ -73,10 +72,8 @@ pub unsafe fn terminal_open_typed(app: *mut AppData, text: Option<&[u8]>) {
 /// Show the terminal panel with a new terminal tab running argv (a local
 /// program, found in PATH) in cwd (None: the home folder) instead of a
 /// shell. Nothing for an empty argv. Without VTE, as terminal_open().
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_open_command(app: *mut AppData, argv: &[Vec<u8>], cwd: Option<&[u8]>) {
+/// (app: the application's data; AppData stays raw until step 6)
+pub fn terminal_open_command(app: *mut AppData, argv: &[Vec<u8>], cwd: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
         if argv.is_empty() {
@@ -96,10 +93,8 @@ pub unsafe fn terminal_open_command(app: *mut AppData, argv: &[Vec<u8>], cwd: Op
 /// Show the terminal panel with a new terminal tab running a shell on the
 /// machine machine_id, in its remote folder (nothing for None). Without
 /// VTE, as terminal_open().
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_open_remote(app: *mut AppData, machine_id: Option<&[u8]>) {
+/// (app: the application's data; AppData stays raw until step 6)
+pub fn terminal_open_remote(app: *mut AppData, machine_id: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
         let Some(id) = machine_id else { return };
@@ -117,10 +112,8 @@ pub unsafe fn terminal_open_remote(app: *mut AppData, machine_id: Option<&[u8]>)
 /// Show the terminal panel with a new terminal tab (or, new_row, a pane
 /// below the focused one), its shell in cwd (None: the explorer's
 /// directory). Without VTE, toggles the panel's notice.
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn terminal_open(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) {
+/// (app: the application's data; AppData stays raw until step 6)
+pub fn terminal_open(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
         open_terminal(app, new_row, cwd);
@@ -129,14 +122,14 @@ pub unsafe fn terminal_open(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>
     {
         let _ = (new_row, cwd);
         // No VTE installed: the panel is a notice instead of a terminal
-        let was_term_vis = app_widget((*app).term_scroll).is_some_and(|w| w.is_visible());
+        let was_term_vis = app_widget(app, |a| a.term_scroll).is_some_and(|w| w.is_visible());
         app_layout_begin(app);
-        if let Some(ts) = app_widget((*app).term_scroll) {
+        if let Some(ts) = app_widget(app, |a| a.term_scroll) {
             ts.set_visible(!was_term_vis);
         }
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-        if let Some(tv) = app_widget((*app).tree_view.cast()) {
+        if let Some(tv) = app_widget(app, |a| a.tree_view.cast()) {
             tv.grab_focus();
         }
     }
