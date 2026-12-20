@@ -5,7 +5,7 @@
 
 use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
 use crate::core::app_events::{app_emit, app_notice};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::gettext::tr;
 use crate::glib::{cstr, Gboolean, FALSE, TRUE};
 use crate::preview::preview_doc::PreviewDoc;
@@ -14,8 +14,10 @@ use gtk4::gdk;
 use gtk4::glib::translate::{from_glib_none, IntoGlib};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint, CString};
-use std::ptr::null_mut;
+use std::cell::RefCell;
+use std::rc::Rc;
 
+#[derive(Default)]
 struct PreviewLocation {
     /// File whose paths are in shown
     shown_path: Option<Vec<u8>>,
@@ -46,38 +48,39 @@ impl PreviewLocation {
     }
 }
 
+type Location = Rc<RefCell<PreviewLocation>>;
+
 /// The state of app, made on first use
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn location_get<'a>(app: *mut AppData) -> &'a mut PreviewLocation {
-    if (*app).preview_location.is_null() {
-        let l = PreviewLocation { shown_path: None, shown: None, current: None, tracked: None };
-        (*app).preview_location = Box::into_raw(Box::new(l)).cast();
-    }
-    &mut *(*app).preview_location.cast::<PreviewLocation>()
+fn location_get(app: *mut AppData) -> Location {
+    app_static(app).ext.get_or_init()
 }
 
-/// The state of app, if it has one
-///
-/// # Safety
-/// `app` NULL or the application's data.
-unsafe fn location_of<'a>(app: *mut AppData) -> Option<&'a mut PreviewLocation> {
+/// The state of app, if it has one (app NULL: none)
+fn location_of(app: *mut AppData) -> Option<Location> {
     if app.is_null() {
         return None;
     }
-    (*app).preview_location.cast::<PreviewLocation>().as_mut()
+    app_static(app).ext.get()
+}
+
+/// TRUE if app has the state of the paths (made by
+/// preview_location_shown(), until preview_location_free())
+pub fn preview_location_made(app: *mut AppData) -> bool {
+    location_of(app).is_some()
 }
 
 /// Set the path at the cursor; the preview bar follows
 ///
 /// # Safety
 /// `app` the application's data, its state l.
-unsafe fn set_current(app: *mut AppData, l: &mut PreviewLocation, path: Option<CString>) {
-    if path == l.current {
-        return;
+unsafe fn set_current(app: *mut AppData, l: &Location, path: Option<CString>) {
+    {
+        let mut l = l.borrow_mut();
+        if path == l.current {
+            return;
+        }
+        l.current = path;
     }
-    l.current = path;
     app_emit(app, APP_EVENT_PREVIEW_LOCATION);
 }
 
@@ -85,13 +88,13 @@ unsafe fn set_current(app: *mut AppData, l: &mut PreviewLocation, path: Option<C
 /// `app` the application's data.
 unsafe fn update_current(app: *mut AppData) {
     let Some(l) = location_of(app) else { return };
-    if l.shown.is_none() {
+    if l.borrow().shown.is_none() {
         return;
     }
     let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>());
     let offset = buffer.iter_at_mark(&buffer.get_insert()).offset();
-    let path = l.path_at(offset).cloned();
-    set_current(app, l, path);
+    let path = l.borrow().path_at(offset).cloned();
+    set_current(app, &l, path);
 }
 
 /// The path points of a document
@@ -106,24 +109,32 @@ fn doc_paths(doc: &PreviewDoc) -> Vec<(c_int, CString)> {
 /// `app` the application's data; path NULL or a C string.
 pub unsafe fn preview_location_shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: *const c_char) {
     let l = location_get(app);
-    l.shown = None;
-    l.shown_path = None;
+    {
+        let mut l = l.borrow_mut();
+        l.shown = None;
+        l.shown_path = None;
+    }
     let points = doc.map_or_else(Vec::new, doc_paths);
     let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
-        set_current(app, l, None);
+        set_current(app, &l, None);
         return;
     };
-    l.shown_path = Some(path.to_vec());
-    l.shown = Some(points);
+    {
+        let mut l = l.borrow_mut();
+        l.shown_path = Some(path.to_vec());
+        l.shown = Some(points);
+    }
     let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>());
-    if l.tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() != Some(&buffer) {
-        l.untrack();
+    let same = l.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
+    if !same {
+        l.borrow_mut().untrack();
         // (the application outlives its buffers)
+        let app = app_static(app);
         let handler = buffer.connect_cursor_position_notify(move |_| {
             // SAFETY: the application's data, alive while its buffer is
-            unsafe { update_current(app) }
+            unsafe { update_current(app.as_raw()) }
         });
-        l.tracked = Some((buffer.downgrade(), handler));
+        l.borrow_mut().tracked = Some((buffer.downgrade(), handler));
     }
     update_current(app);
 }
@@ -134,9 +145,12 @@ pub unsafe fn preview_location_shown(app: *mut AppData, doc: Option<&PreviewDoc>
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c_char {
     let Some(l) = location_of(app) else { return std::ptr::null() };
-    if l.shown.is_none() || l.shown_path.as_deref() != cstr(preview_state_path(app)) {
+    let previewed = cstr(preview_state_path(app)).map(<[u8]>::to_vec);
+    let l = l.borrow();
+    if l.shown.is_none() || l.shown_path != previewed {
         return std::ptr::null();
     }
+    // (kept by the state until the path at the cursor changes)
     l.current.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
 }
 
@@ -170,10 +184,9 @@ pub unsafe extern "C" fn preview_location_key(app: *mut AppData, keyval: c_uint,
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_free(app: *mut AppData) {
-    if location_of(app).is_none() {
+    if app.is_null() {
         return;
     }
-    let mut l = Box::from_raw((*app).preview_location.cast::<PreviewLocation>());
-    (*app).preview_location = null_mut();
-    l.untrack();
+    let Some(l) = app_static(app).ext.take::<RefCell<PreviewLocation>>() else { return };
+    l.borrow_mut().untrack();
 }

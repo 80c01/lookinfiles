@@ -221,7 +221,7 @@ fn follow() {
     // SAFETY: the case's app, then NULL
     unsafe {
         preview_location_free(app);
-        assert!((*app).preview_location.is_null());
+        assert!(!preview_location_made(app));
         preview_location_free(app);
         assert!(preview_location_current(null_mut()).is_null());
         preview_location_free(null_mut());
