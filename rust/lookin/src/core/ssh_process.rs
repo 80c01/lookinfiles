@@ -20,6 +20,7 @@ enum Runner {
 
 pub struct SshProcess {
     runner: Runner,
+    #[cfg_attr(not(have_libssh), allow(dead_code))] // joined only with libssh
     drain: Option<std::thread::JoinHandle<()>>, // reads the channel's stderr
     ended: bool,                                // waited for, or stopped
 }
