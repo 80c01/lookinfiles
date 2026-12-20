@@ -3,11 +3,12 @@
 //! series a line over a translucent fill in its palette colour; the scale
 //! fixed or following the largest value shown.
 //!
-//! Rust API: `new()`, `add_series()`, `push()`, `set_max()`, `get_max()`,
-//! `set_grid()`, `clear()`; the sparkline_* functions are thin wrappers for
-//! the callers holding raw pointers.
+//! Its API: `new()`, `add_series()`, `push()`, `set_max()`, `get_max()`,
+//! `set_grid()`, `clear()`.
 
-use crate::gtk_glue::{self, GtkWidget};
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue;
 use crate::theme::palette::{self, PAL_BORDER};
 use gtk4::cairo;
 use gtk4::prelude::*;
@@ -206,72 +207,4 @@ pub fn clear(chart: &impl IsA<gtk4::Widget>) {
         se.next = 0;
     }
     redraw(chart);
-}
-
-// --- C-shaped wrappers ------------------------------------------------------
-
-/// The chart of a caller, None for NULL
-unsafe fn chart_of(chart: *mut GtkWidget) -> Option<gtk4::glib::translate::Borrowed<gtk4::Widget>> {
-    (!chart.is_null()).then(|| gtk_glue::borrow_c(chart))
-}
-
-/// new() for C-shaped callers (floating)
-pub extern "C" fn sparkline_new(capacity: u32) -> *mut GtkWidget {
-    gtk_glue::to_c(new(capacity))
-}
-
-/// add_series()
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_add_series(chart: *mut GtkWidget, role: i32) -> u32 {
-    chart_of(chart).map_or(0, |c| add_series(&*c, role))
-}
-
-/// push()
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_push(chart: *mut GtkWidget, series: u32, value: f64) {
-    if let Some(c) = chart_of(chart) {
-        push(&*c, series, value);
-    }
-}
-
-/// set_max()
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_set_max(chart: *mut GtkWidget, max: f64) {
-    if let Some(c) = chart_of(chart) {
-        set_max(&*c, max);
-    }
-}
-
-/// get_max()
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_get_max(chart: *mut GtkWidget) -> f64 {
-    chart_of(chart).map_or(1.0, |c| get_max(&*c))
-}
-
-/// set_grid()
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_set_grid(chart: *mut GtkWidget, grid: i32) {
-    if let Some(c) = chart_of(chart) {
-        set_grid(&*c, grid != 0);
-    }
-}
-
-/// clear()
-///
-/// # Safety
-/// `chart` is NULL or a widget.
-pub unsafe extern "C" fn sparkline_clear(chart: *mut GtkWidget) {
-    if let Some(c) = chart_of(chart) {
-        clear(&*c);
-    }
 }
