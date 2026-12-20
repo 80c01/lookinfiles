@@ -8,7 +8,7 @@
 //! loop (a dialog, a connection) or change the store; take a copy
 //! (`machine_copy()`) for such calls.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::core::ssh_session::SshTarget;
 use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
 use crate::glib as g;
@@ -67,24 +67,16 @@ struct RemoteStore {
 const REMOTES_XML_FILE: &str = "remotes.xml";
 
 /// The store of app, None before the first machine or folder
-fn store<'a>(app: *mut AppData) -> Option<&'a RemoteStore> {
+fn store(app: *mut AppData) -> Option<Rc<RemoteStore>> {
     if app.is_null() {
         return None;
     }
-    // SAFETY: the application (step 6); its slot is NULL or the store
-    // boxed by store_make(), freed only by remote_free()
-    unsafe { ((*app).remote_store as *const RemoteStore).as_ref() }
+    app_static(app).ext.get::<RemoteStore>()
 }
 
 /// The store of app, made if needed (app not NULL)
-fn store_make<'a>(app: *mut AppData) -> &'a RemoteStore {
-    // SAFETY: the application (step 6); the slot owns the box
-    unsafe {
-        if (*app).remote_store.is_null() {
-            (*app).remote_store = Box::into_raw(Box::<RemoteStore>::default()).cast();
-        }
-        &*((*app).remote_store as *const RemoteStore)
-    }
+fn store_make(app: *mut AppData) -> Rc<RemoteStore> {
+    app_static(app).ext.get_or_init::<RemoteStore>()
 }
 
 /// The machines of the store, in display order
@@ -546,13 +538,10 @@ pub fn remote_free(app: *mut AppData) {
         }
         m.clear_disk_mounts();
     }
-    // SAFETY: the application (step 6); its slot NULL or the box of
-    // store_make(), no borrow of it left
+    // No borrow of the store left
+    drop(app_static(app).ext.take::<RemoteStore>());
+    // SAFETY: the application (step 6)
     unsafe {
-        let s = std::mem::replace(&mut (*app).remote_store, null_mut());
-        if !s.is_null() {
-            drop(Box::from_raw(s.cast::<RemoteStore>()));
-        }
         glib::ffi::g_free((*app).current_remote_id.cast());
         (*app).current_remote_id = null_mut();
     }
