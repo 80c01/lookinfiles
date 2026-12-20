@@ -81,7 +81,7 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
             go::g_object_unref(minimap.cast());
         }
         workspace_view_free(app);
-        assert!((*app).workspace_view.is_null());
+        assert!(!workspace_view_has_state(app));
         let ws = &mut (*app).workspaces[0];
         g_free(ws.base_dir.cast());
         ws.base_dir = null_mut();

@@ -9,7 +9,7 @@ use crate::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_ACCENT_FG, PAL_ANSI_BRIGHT_GREEN, PAL_BG_BAR, PAL_BG_HOVER, PAL_BG_SELECTED,
                             PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG, PAL_FG_SUBTLE, PAL_SYN_ESCAPE};
 use crate::widgets::add_button;
-use crate::workspace::workspace::{clamp, view_get, workspace_add, workspace_remove, workspace_switch, WorkspaceView,
+use crate::workspace::workspace::{clamp, view_get, view_of, workspace_add, workspace_remove, workspace_switch, WorkspaceView,
                                   SPLIT_SIDE_DEFAULT_SHARE};
 use crate::workspace::workspace_menu::workspace_menu_popup;
 use gtk4::cairo;
@@ -17,6 +17,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::f64::consts::PI;
 use std::ffi::c_int;
+use std::rc::Rc;
 
 const WS_CELL_W: c_int = 32;
 const WS_ADD_W: c_int = 22; // ADD_BUTTON_WIDTH
@@ -45,24 +46,19 @@ fn ws_at<'a>(app: *mut AppData, idx: c_int) -> &'a VirtualLayout {
 }
 
 /// The workspace view state of the application (created on first use)
-fn view<'a>(app: *mut AppData) -> &'a mut WorkspaceView {
-    // SAFETY: the application (step 6); its view lives as long as it does
-    unsafe { &mut *view_get(app) }
+fn view(app: *mut AppData) -> Rc<WorkspaceView> {
+    view_get(app)
 }
 
 /// The minimap of the application, None before create_workspace_minimap()
 fn minimap(app: *mut AppData) -> Option<gtk4::DrawingArea> {
-    let w = view(app).minimap;
-    // SAFETY: NULL or the live drawing area of create_workspace_minimap()
-    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none(w) };
-    w.and_then(|w| w.downcast().ok())
+    view(app).minimap.upgrade().and_then(|w| w.downcast().ok())
 }
 
 /// Size the minimap for the number of workspaces (`app` NULL or the
 /// application)
 pub(crate) fn ws_minimap_update_size(app: *mut AppData) {
-    // SAFETY: NULL or the application (step 6)
-    if app.is_null() || unsafe { (*app).workspace_view.is_null() } {
+    if view_of(app).is_none() {
         return;
     }
     let Some(area) = minimap(app) else { return };
@@ -122,7 +118,7 @@ fn draw_rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
 }
 
 fn draw_minimap(app: *mut AppData, cr: &cairo::Context, height: c_int) {
-    let hover = view(app).hover;
+    let hover = view(app).hover.get();
     let (num, current) = counts(app);
     let start_y = (height - WS_CELL_H) as f64 * 0.5;
 
@@ -259,8 +255,8 @@ fn on_pressed(app: *mut AppData, area: &gtk4::DrawingArea, button: u32, x: f64, 
 /// The workspace under the pointer becomes idx (-1: none)
 fn set_hover(app: *mut AppData, area: &gtk4::DrawingArea, idx: c_int) {
     let v = view(app);
-    if idx != v.hover {
-        v.hover = idx;
+    if idx != v.hover.get() {
+        v.hover.set(idx);
         area.queue_draw();
     }
 }
@@ -308,7 +304,7 @@ pub fn create_workspace_minimap(app: *mut AppData) -> gtk4::DrawingArea {
     scroll.connect_scroll(move |_, dx, dy| on_scroll(app, dx, dy));
     area.add_controller(scroll);
 
-    view(app).minimap = glib::translate::ToGlibPtr::<*mut gtk4::ffi::GtkWidget>::to_glib_none(area.upcast_ref::<gtk4::Widget>()).0;
+    view(app).minimap.set(Some(area.upcast_ref::<gtk4::Widget>()));
     ws_minimap_update_size(app);
     area
 }

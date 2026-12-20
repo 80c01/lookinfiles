@@ -16,7 +16,7 @@ use crate::chrome::welcome_tab::{welcome_tab_workspace_hidden, welcome_tab_works
 use crate::code::code_problems::{code_problems_workspace_hidden, code_problems_workspace_removed, code_problems_workspace_shown};
 use crate::code::code_refs::{code_refs_workspace_hidden, code_refs_workspace_removed, code_refs_workspace_shown};
 use crate::core::app_events::{app_emit, app_layout_hold, app_layout_release, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{app_static, AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::debug::debug_tab::{debug_tab_workspace_hidden, debug_tab_workspace_removed, debug_tab_workspace_shown};
 use crate::diskuse::disk_usage_tab::{disk_usage_tab_workspace_hidden, disk_usage_tab_workspace_removed,
                                      disk_usage_tab_workspace_shown};
@@ -56,9 +56,11 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
-use gtk4::{Notebook, Orientation, Paned};
+use gtk4::{glib, Notebook, Orientation, Paned};
+use std::cell::Cell;
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 type Widget = gtk::GtkWidget;
 const TRUE: gffi::gboolean = 1;
@@ -70,21 +72,48 @@ use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR
 pub(crate) const SPLIT_SIDE_DEFAULT_SHARE: f64 = 0.25;
 
 /// Private to this module: the workspace minimap of the top bar and the
-/// layout being applied after a switch (app->workspace_view, a Box)
+/// layout being applied after a switch (in the application's Ext)
 pub(crate) struct WorkspaceView {
-    pub(crate) minimap: *mut Widget, // top-bar minimap (create_workspace_minimap()), or NULL
-    pub(crate) hover: c_int,         // workspace under the pointer in the minimap, -1: none
-    tick_id: Option<gtk4::TickCallbackId>, // tick callback applying split positions
-    apply_frames: c_int,             // frames since the positions started to be applied
-    retry_count: c_int,              // waits for the widgets to be allocated
+    pub(crate) minimap: glib::WeakRef<gtk4::Widget>, // top-bar minimap (create_workspace_minimap()), or none
+    pub(crate) hover: Cell<c_int>,   // workspace under the pointer in the minimap, -1: none
+    tick_id: Cell<Option<gtk4::TickCallbackId>>, // tick callback applying split positions
+    apply_frames: Cell<c_int>,       // frames since the positions started to be applied
+    retry_count: Cell<c_int>,        // waits for the widgets to be allocated
 }
 
-pub(crate) unsafe fn view_get(app: *mut AppData) -> *mut WorkspaceView {
-    if (*app).workspace_view.is_null() {
-        let v = Box::new(WorkspaceView { minimap: null_mut(), hover: -1, tick_id: None, apply_frames: 0, retry_count: 0 });
-        (*app).workspace_view = Box::into_raw(v).cast();
+impl Default for WorkspaceView {
+    fn default() -> Self {
+        WorkspaceView {
+            minimap: glib::WeakRef::new(),
+            hover: Cell::new(-1),
+            tick_id: Cell::new(None),
+            apply_frames: Cell::new(0),
+            retry_count: Cell::new(0),
+        }
     }
-    (*app).workspace_view.cast()
+}
+
+impl WorkspaceView {
+    /// A tick callback applies the split positions
+    fn ticking(&self) -> bool {
+        let id = self.tick_id.take();
+        let ticking = id.is_some();
+        self.tick_id.set(id);
+        ticking
+    }
+}
+
+/// The minimap and layout state of the application, made on first use
+pub(crate) fn view_get(app: *mut AppData) -> Rc<WorkspaceView> {
+    app_static(app).ext.get_or_init::<WorkspaceView>()
+}
+
+/// The minimap and layout state, None before view_get() (or for a NULL app)
+pub(crate) fn view_of(app: *mut AppData) -> Option<Rc<WorkspaceView>> {
+    if app.is_null() {
+        return None;
+    }
+    app_static(app).ext.get::<WorkspaceView>()
 }
 
 /// The widget of a raw pointer of AppData, None for NULL; a plain reference
@@ -179,13 +208,13 @@ pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
     let v = view_get(app);
     (*app).num_workspaces = 1;
     (*app).current_ws = 0;
-    (*v).hover = -1;
+    v.hover.set(-1);
     (*app).switching_ws = FALSE;
     app_layout_release(app);
     (*app).dir_scan_pending = FALSE;
-    (*v).tick_id = None;
-    (*v).apply_frames = 0;
-    (*v).retry_count = 0;
+    drop(v.tick_id.take());
+    v.apply_frames.set(0);
+    v.retry_count.set(0);
     init_workspace_slot(app, 0, (*app).base_dir);
     #[cfg(have_vte)]
     crate::terminal::terminal::terminal_workspace_shown(app, ws_at(app, 0));
@@ -250,7 +279,7 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
         };
     }
 
-    if let Some(minimap) = widget_of((*v).minimap) {
+    if let Some(minimap) = v.minimap.upgrade() {
         minimap.queue_draw();
     }
 }
@@ -364,7 +393,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
 
         let mut len = if ws.right_orient == gtk::GTK_ORIENTATION_VERTICAL { right_paned.height() } else { right_paned.width() };
         if ws.right_orient == gtk::GTK_ORIENTATION_HORIZONTAL {
-            if (*view_get(app)).apply_frames <= 1 || len <= 40 {
+            if view_get(app).apply_frames.get() <= 1 || len <= 40 {
                 len = right_w;
             }
         } else if len <= 40 && mh > 40 {
@@ -404,22 +433,22 @@ pub(crate) fn clamp(x: f64, low: f64, high: f64) -> f64 {
 /// A frame of the main paned while the positions are applied
 unsafe fn workspace_apply_positions_tick(app: *mut AppData) -> gtk4::glib::ControlFlow {
     let v = view_get(app);
-    (*v).apply_frames += 1;
+    v.apply_frames.set(v.apply_frames.get() + 1);
 
-    if (*v).apply_frames <= 3 {
+    if v.apply_frames.get() <= 3 {
         let ready = apply_ws_positions_now(app);
         let v = view_get(app);
-        if !ready && (*v).apply_frames == 2 && (*v).retry_count < 10 {
-            (*v).retry_count += 1;
-            (*v).apply_frames = 1; // wait until widgets are allocated
+        if !ready && v.apply_frames.get() == 2 && v.retry_count.get() < 10 {
+            v.retry_count.set(v.retry_count.get() + 1);
+            v.apply_frames.set(1); // wait until widgets are allocated
         }
         return gtk4::glib::ControlFlow::Continue;
     }
 
     app_layout_release(app);
-    (*view_get(app)).tick_id = None; // removed by the Break below
+    drop(view_get(app).tick_id.take()); // removed by the Break below
     pdf_preview_refit(app); // the pane sizes are final now
-    if let Some(minimap) = widget_of((*view_get(app)).minimap) {
+    if let Some(minimap) = view_get(app).minimap.upgrade() {
         minimap.queue_draw();
     }
     gtk4::glib::ControlFlow::Break
@@ -433,14 +462,15 @@ pub unsafe extern "C" fn workspace_apply_positions(app: *mut AppData) {
     }
     let v = view_get(app);
     app_layout_hold(app);
-    (*v).apply_frames = 0;
-    (*v).retry_count = 0;
+    v.apply_frames.set(0);
+    v.retry_count.set(0);
     apply_ws_positions_now(app);
     let v = view_get(app);
-    if (*v).tick_id.is_none() {
+    if !v.ticking() {
         if let Some(main) = widget_of((*app).main_paned) {
             // SAFETY: the application, alive while the main paned runs frames
-            (*v).tick_id = Some(main.add_tick_callback(move |_, _| unsafe { workspace_apply_positions_tick(app) }));
+            let id = main.add_tick_callback(move |_, _| unsafe { workspace_apply_positions_tick(app) });
+            v.tick_id.set(Some(id));
         }
     }
 }
@@ -941,8 +971,7 @@ pub unsafe extern "C" fn workspace_set_preview_minimap(app: *mut AppData, enable
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn workspace_minimap_redraw(app: *mut AppData) {
-    let v = if app.is_null() { None } else { (*app).workspace_view.cast::<WorkspaceView>().as_ref() };
-    if let Some(minimap) = v.and_then(|v| widget_of(v.minimap)) {
+    if let Some(minimap) = view_of(app).and_then(|v| v.minimap.upgrade()) {
         minimap.queue_draw();
     }
 }
@@ -953,8 +982,11 @@ pub unsafe extern "C" fn workspace_minimap_redraw(app: *mut AppData) {
 /// `app` the application.
 pub unsafe extern "C" fn workspace_view_free(app: *mut AppData) {
     // After the main loop: no frame can run the tick callback any more
-    if !(*app).workspace_view.is_null() {
-        drop(Box::from_raw((*app).workspace_view.cast::<WorkspaceView>()));
-    }
-    (*app).workspace_view = null_mut();
+    drop(app_static(app).ext.take::<WorkspaceView>());
+}
+
+/// The minimap and layout state is made (for the tests: gone after
+/// workspace_view_free())
+pub fn workspace_view_has_state(app: *mut AppData) -> bool {
+    view_of(app).is_some()
 }
