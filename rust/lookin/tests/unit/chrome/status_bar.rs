@@ -649,13 +649,18 @@ fn branches_case() {
     clear_events();
     // SAFETY: a live button
     unsafe { gobject::g_signal_emit_by_name(feature.cast(), c"clicked".as_ptr()) };
-    let end = Instant::now() + Duration::from_secs(5);
-    while !events().contains("[git]") && Instant::now() < end {
+    // Until the checkout ends, either way (a loaded CI machine can take a
+    // while: the suites run side by side)
+    let end = Instant::now() + Duration::from_secs(30);
+    while !events().contains("[git]") && !text(notice()).starts_with("Could not") && Instant::now() < end {
         // SAFETY: GTK initialized
-        unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
+        if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
+            std::thread::sleep(Duration::from_millis(1)); // leave the CPU to the checkout
+        }
     }
-    assert_eq!(head().as_deref(), Some("ref: refs/heads/feature\n"));
+    // The notice first: on a failure it holds the error
     assert_eq!(text(notice()), "Switched to branch “feature”");
+    assert_eq!(head().as_deref(), Some("ref: refs/heads/feature\n"));
     assert_eq!(text(branch()), "⎇ feature");
     spin(50);
     assert!(popover().is_null());
