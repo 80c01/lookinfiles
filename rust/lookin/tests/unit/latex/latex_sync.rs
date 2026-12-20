@@ -29,7 +29,7 @@ use gtk4::gio::ffi as gio;
 use lookin::core::app_types::{app_static, AppData, EditorTab};
 use lookin::latex::latex_sync::*;
 use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
-use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file, preview_state_set_raw};
+use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_file, preview_state_set_raw};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_double, c_int};
 use std::path::PathBuf;
@@ -337,7 +337,7 @@ fn teardown() {
             (*app).preview_cancellable = null_mut();
         }
         preview_state_set_file(app, null(), null());
-        gffi::g_free((*app).preview_state.cast());
+        preview_state_free(app);
         gffi::g_list_free((*app).editors.cast());
         drop(Box::from_raw(TABS.get().cast::<[EditorTab; 2]>()));
     }

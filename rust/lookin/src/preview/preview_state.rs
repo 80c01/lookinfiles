@@ -3,14 +3,16 @@
 //! written by the viewer and the few places that change what is shown
 //! (explorer, editor, workspaces). Freed at exit.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, AppData};
 use crate::glib::{self, Gboolean, FALSE, TRUE};
 use std::ffi::{c_char, c_int, c_uint};
+use std::cell::RefCell;
 use std::ptr::null_mut;
+use std::rc::Rc;
 
 use crate::core::file_types::FILE_KIND_TEXT;
 
-/// Private to this file (app->preview_state)
+/// Private to this file (in the application's Ext)
 struct PreviewState {
     path: *mut c_char,
     name: *mut c_char,
@@ -25,9 +27,9 @@ struct PreviewState {
     from_editor: bool,
 }
 
-unsafe fn state_get(app: *mut AppData) -> *mut PreviewState {
-    if (*app).preview_state.is_null() {
-        let s = Box::new(PreviewState {
+impl Default for PreviewState {
+    fn default() -> Self {
+        PreviewState {
             path: null_mut(),
             name: null_mut(),
             kind: FILE_KIND_TEXT,
@@ -39,19 +41,34 @@ unsafe fn state_get(app: *mut AppData) -> *mut PreviewState {
             page: 0,
             pages: 0,
             from_editor: false,
-        });
-        (*app).preview_state = Box::into_raw(s).cast();
+        }
     }
-    (*app).preview_state.cast()
+}
+
+type State = Rc<RefCell<PreviewState>>;
+
+/// The state of app, made on first use
+fn state_get(app: *mut AppData) -> State {
+    app_static(app).ext.get_or_init()
 }
 
 /// The state of app, None when app is NULL or has none yet
-unsafe fn state_of<'a>(app: *const AppData) -> Option<&'a PreviewState> {
+fn state_of(app: *const AppData) -> Option<State> {
     if app.is_null() {
         return None;
     }
-    let s: *const PreviewState = (*app).preview_state.cast();
-    s.as_ref()
+    app_static(app.cast_mut()).ext.get()
+}
+
+/// f on the state of app, None when app is NULL or has none yet
+fn with_state<R>(app: *const AppData, f: impl FnOnce(&PreviewState) -> R) -> Option<R> {
+    state_of(app).map(|s| f(&s.borrow()))
+}
+
+/// TRUE if app has a preview state (made on first change, until
+/// preview_state_free())
+pub fn preview_state_made(app: *const AppData) -> bool {
+    state_of(app).is_some()
 }
 
 fn gbool(b: bool) -> Gboolean {
@@ -60,16 +77,17 @@ fn gbool(b: bool) -> Gboolean {
 
 /// The file shown in the preview, NULL for a folder, a summary or nothing
 pub unsafe extern "C" fn preview_state_path(app: *const AppData) -> *const c_char {
-    state_of(app).map_or(std::ptr::null(), |s| s.path)
+    with_state(app, |s| s.path.cast_const()).unwrap_or(std::ptr::null())
 }
 
 pub unsafe extern "C" fn preview_state_name(app: *const AppData) -> *const c_char {
-    state_of(app).map_or(std::ptr::null(), |s| s.name)
+    with_state(app, |s| s.name.cast_const()).unwrap_or(std::ptr::null())
 }
 
 /// Show path (named name) in the preview; NULL path: no file
 pub unsafe extern "C" fn preview_state_set_file(app: *mut AppData, path: *const c_char, name: *const c_char) {
-    let s = &mut *state_get(app);
+    let s = state_get(app);
+    let mut s = s.borrow_mut();
     // Copied first: path or name may be the current value
     let new_path = glib::g_strdup(path);
     let new_name = if !path.is_null() { glib::g_strdup(name) } else { null_mut() };
@@ -83,32 +101,33 @@ pub unsafe extern "C" fn preview_state_set_file(app: *mut AppData, path: *const 
 /// The shown file was put there by an editor tab, not by the explorer's
 /// selection: set after preview_state_set_file(), which clears it
 pub unsafe extern "C" fn preview_state_from_editor(app: *const AppData) -> Gboolean {
-    gbool(state_of(app).is_some_and(|s| s.from_editor))
+    gbool(with_state(app, |s| s.from_editor).unwrap_or(false))
 }
 
 pub unsafe extern "C" fn preview_state_set_from_editor(app: *mut AppData) {
-    (*state_get(app)).from_editor = true;
+    state_get(app).borrow_mut().from_editor = true;
 }
 
 /// Kind of the shown file, detected from its content (from its name until read)
 pub unsafe extern "C" fn preview_state_kind(app: *const AppData) -> c_int {
-    state_of(app).map_or(FILE_KIND_TEXT, |s| s.kind)
+    with_state(app, |s| s.kind).unwrap_or(FILE_KIND_TEXT)
 }
 
 /// GIO content type of the shown text, NULL until read
 pub unsafe extern "C" fn preview_state_content_type(app: *const AppData) -> *const c_char {
-    state_of(app).map_or(std::ptr::null(), |s| s.content_type)
+    with_state(app, |s| s.content_type.cast_const()).unwrap_or(std::ptr::null())
 }
 
 /// Text encoding of the shown file (static string), NULL if not text
 pub unsafe extern "C" fn preview_state_encoding(app: *const AppData) -> *const c_char {
-    state_of(app).map_or(std::ptr::null(), |s| s.encoding)
+    with_state(app, |s| s.encoding).unwrap_or(std::ptr::null())
 }
 
 /// Set the three above; TRUE when one of them changed
 pub unsafe extern "C" fn preview_state_set_detected(app: *mut AppData, kind: c_int, encoding: *const c_char,
                                                     content_type: *const c_char) -> Gboolean {
-    let s = &mut *state_get(app);
+    let s = state_get(app);
+    let mut s = s.borrow_mut();
     if s.kind == kind && s.encoding == encoding && gtk4::glib::ffi::g_strcmp0(s.content_type, content_type) == 0 {
         return FALSE;
     }
@@ -122,54 +141,55 @@ pub unsafe extern "C" fn preview_state_set_detected(app: *mut AppData, kind: c_i
 
 /// FALSE = rendered preview (default), TRUE = raw text
 pub unsafe extern "C" fn preview_state_raw(app: *const AppData) -> Gboolean {
-    gbool(state_of(app).is_some_and(|s| s.raw))
+    gbool(with_state(app, |s| s.raw).unwrap_or(false))
 }
 
 pub unsafe extern "C" fn preview_state_set_raw(app: *mut AppData, raw: Gboolean) {
-    (*state_get(app)).raw = raw != 0;
+    state_get(app).borrow_mut().raw = raw != 0;
 }
 
 /// Image, PDF and slide zoom, relative to the fitted size (1.0 by default)
 pub unsafe extern "C" fn preview_state_zoom(app: *const AppData) -> f64 {
-    state_of(app).map_or(1.0, |s| s.zoom)
+    with_state(app, |s| s.zoom).unwrap_or(1.0)
 }
 
 pub unsafe extern "C" fn preview_state_set_zoom(app: *mut AppData, zoom: f64) {
-    (*state_get(app)).zoom = zoom;
+    state_get(app).borrow_mut().zoom = zoom;
 }
 
 /// TRUE when the preview shows the slides of a presentation (zoomable)
 pub unsafe extern "C" fn preview_state_slides(app: *const AppData) -> Gboolean {
-    gbool(state_of(app).is_some_and(|s| s.slides))
+    gbool(with_state(app, |s| s.slides).unwrap_or(false))
 }
 
 pub unsafe extern "C" fn preview_state_set_slides(app: *mut AppData, slides: Gboolean) {
-    (*state_get(app)).slides = slides != 0;
+    state_get(app).borrow_mut().slides = slides != 0;
 }
 
 /// Paged previews (mailbox messages): the page shown and the number of pages
 /// after the first view (0: not paged); page is clamped to pages
 pub unsafe extern "C" fn preview_state_page(app: *const AppData) -> c_uint {
-    state_of(app).map_or(0, |s| s.page)
+    with_state(app, |s| s.page).unwrap_or(0)
 }
 
 pub unsafe extern "C" fn preview_state_pages(app: *const AppData) -> c_uint {
-    state_of(app).map_or(0, |s| s.pages)
+    with_state(app, |s| s.pages).unwrap_or(0)
 }
 
 pub unsafe extern "C" fn preview_state_set_page(app: *mut AppData, page: c_uint, pages: c_uint) {
-    let s = &mut *state_get(app);
+    let s = state_get(app);
+    let mut s = s.borrow_mut();
     s.pages = pages;
     s.page = page.min(pages);
 }
 
 pub unsafe extern "C" fn preview_state_free(app: *mut AppData) {
-    if app.is_null() || (*app).preview_state.is_null() {
+    if app.is_null() {
         return;
     }
-    let s = Box::from_raw((*app).preview_state.cast::<PreviewState>());
+    let Some(s) = app_static(app).ext.take::<RefCell<PreviewState>>() else { return };
+    let s = s.borrow();
     glib::g_free(s.path.cast());
     glib::g_free(s.name.cast());
     glib::g_free(s.content_type.cast());
-    (*app).preview_state = null_mut();
 }

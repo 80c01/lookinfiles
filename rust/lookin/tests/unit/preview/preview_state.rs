@@ -79,7 +79,7 @@ fn file() {
         assert_eq!(preview_state_zoom(&*app), 1.0);
         preview_state_free(&mut *app);
     }
-    assert!(app.preview_state.is_null());
+    assert!(!preview_state_made(&*app));
 }
 
 static UTF8: &std::ffi::CStr = c"UTF-8";
@@ -207,7 +207,7 @@ fn flags() {
         assert_eq!(preview_state_zoom(&*app), 0.25);
         // Freed: the defaults again
         preview_state_free(&mut *app);
-        assert!(app.preview_state.is_null());
+        assert!(!preview_state_made(&*app));
         assert_eq!(preview_state_kind(&*app), FILE_KIND_TEXT);
         assert_eq!(preview_state_zoom(&*app), 1.0);
         preview_state_free(&mut *app);
