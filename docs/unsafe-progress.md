@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8556 | -11785 |
-| raw_ptr | 38798 | 11922 | -26876 |
-| extern_fn | 6957 | 1382 | -5575 |
+| unsafe | 20341 | 8442 | -11899 |
+| raw_ptr | 38798 | 11739 | -27059 |
+| extern_fn | 6957 | 1345 | -5612 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 54 | -210 |
+| transmute | 264 | 52 | -212 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 82.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1463 now). 112 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1464 now). 112 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -249,7 +249,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | tasks/task_def.rs | 5 | 0 | 32 | 0 | safe |
 | tasks/task_detect.rs | 16 | 1 | 28 | 0 | in progress |
 | tasks/task_parse.rs | 12 | 0 | 20 | 0 | safe |
-| terminal/vt_pty.rs | 16 | 12 | 72 | 22 | in progress |
+| terminal/vt_pty.rs | 16 | 13 | 72 | 22 | in progress |
 | terminal/vt_screen.rs | 17 | 0 | 25 | 0 | safe |
 | theme/file_type_icons.rs | 2 | 0 | 4 | 0 | safe |
 | theme/fonts.rs | 3 | 0 | 8 | 0 | safe |
@@ -267,9 +267,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 70.0 %
+## Step 5: widgets and features (layers 2 to 5): 70.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 8308 now). 103 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 327 modules above layer 1 since the crates of step 5 came in (27689 then, 8087 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -296,7 +296,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 327 modules above 
 | search/ | 11 | 2 | 1089 | 164 |
 | sysmon/ | 3 | 0 | 310 | 53 |
 | tasks/ | 6 | 1 | 553 | 172 |
-| terminal/ | 6 | 0 | 741 | 463 |
+| terminal/ | 6 | 1 | 741 | 242 |
 | theme/ | 5 | 3 | 244 | 41 |
 | tools/ | 2 | 1 | 14 | 14 |
 | vim/ | 14 | 12 | 405 | 19 |

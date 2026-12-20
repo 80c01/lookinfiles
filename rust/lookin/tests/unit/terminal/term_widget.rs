@@ -34,54 +34,42 @@ fn init() {
 
 #[cfg(have_builtin_term)]
 mod t {
-    use crate::support::display::{no_display, render, window};
-    use crate::support::{cstr, owned, setenv, tmp_dir};
-    use glib::ffi as gl;
-    use glib::gobject_ffi as go;
-    use gtk4::ffi as g;
-    use gtk4::gdk::ffi as gd;
+    use crate::support::display::{no_display, render};
+    use crate::support::{setenv, tmp_dir};
+    use glib::prelude::*;
+    use gtk4::gdk::{Key, ModifierType as M};
+    use gtk4::prelude::*;
+    use gtk4::{gdk, gio, Orientation};
     use lookin::terminal::term_widget::*;
-    use lookin::terminal::vt_pty::GPid;
     use std::cell::{Cell, RefCell};
-    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    use std::ffi::c_int;
     use std::path::PathBuf;
-    use std::ptr::{null, null_mut};
     use std::time::{Duration, Instant};
 
-    // terminal/term_widget.rs
-    use lookin::terminal::term_widget::VTE_PTY_DEFAULT;
-    const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 1;
     const VTE_TERMPROP_XTERM_TITLE: &str = "xterm.title";
-    // GIOErrorEnum (gio/gioenums.h)
-    use gtk4::gio::ffi::G_IO_ERROR_BUSY;
 
     thread_local! {
-        static WIN: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
-        static TERM: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
+        static WIN: RefCell<Option<gtk4::Window>> = const { RefCell::new(None) };
+        static TERM: RefCell<Option<Terminal>> = const { RefCell::new(None) };
         static DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
         static IN_LOG: RefCell<PathBuf> = RefCell::new(PathBuf::new());
         static EXIT_STATUS: Cell<c_int> = const { Cell::new(0) };
         static TITLES: Cell<c_int> = const { Cell::new(0) };
-        static SPAWN_ERROR: Cell<*mut gl::GError> = const { Cell::new(null_mut()) };
+        static SPAWN_ERROR: RefCell<Option<glib::Error>> = const { RefCell::new(None) };
         static SPAWNED: Cell<bool> = const { Cell::new(false) };
     }
 
-    fn term() -> *mut g::GtkWidget {
-        TERM.get()
-    }
-
-    fn vt() -> *mut VteTerminal {
-        term().cast()
-    }
-
-    /// The case's terminal as a gtk4-rs value
+    /// The case's terminal
     fn tw() -> Terminal {
-        // SAFETY: the case's terminal, alive
-        unsafe { glib::translate::from_glib_none(vt()) }
+        TERM.with_borrow(|t| t.clone()).expect("the case's terminal")
     }
 
-    fn rs(c: &gd::GdkRGBA) -> gtk4::gdk::RGBA {
-        gtk4::gdk::RGBA::new(c.red, c.green, c.blue, c.alpha)
+    fn has_spawn_error() -> bool {
+        SPAWN_ERROR.with_borrow(Option::is_some)
+    }
+
+    fn rs(c: &(f32, f32, f32, f32)) -> gdk::RGBA {
+        gdk::RGBA::new(c.0, c.1, c.2, c.3)
     }
 
     fn dir() -> PathBuf {
@@ -92,16 +80,10 @@ mod t {
         IN_LOG.with_borrow(|d| d.clone())
     }
 
-    /// The address on_spawned() gets as its data
-    fn spawned_tag() -> *mut c_void {
-        SPAWNED.with(|s| s as *const Cell<bool>).cast_mut().cast()
-    }
-
     fn spin(ms: u64) {
         let end = Instant::now() + Duration::from_millis(ms);
         while Instant::now() < end {
-            // SAFETY: the default context, main thread
-            if unsafe { gl::g_main_context_iteration(null_mut(), 0) } == 0 {
+            if !glib::MainContext::default().iteration(false) {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
@@ -111,46 +93,11 @@ mod t {
     fn wait_for(mut cond: impl FnMut() -> bool) -> bool {
         let end = Instant::now() + Duration::from_secs(10);
         while !cond() && Instant::now() < end {
-            // SAFETY: as in spin()
-            if unsafe { gl::g_main_context_iteration(null_mut(), 0) } == 0 {
+            if !glib::MainContext::default().iteration(false) {
                 std::thread::sleep(Duration::from_millis(2));
             }
         }
         cond()
-    }
-
-    unsafe extern "C" fn on_exited(_t: *mut VteTerminal, status: c_int, _data: *mut c_void) {
-        EXIT_STATUS.set(status);
-    }
-
-    unsafe extern "C" fn on_title(_t: *mut VteTerminal, name: *const c_char, _data: *mut c_void) {
-        // SAFETY: the signal's detail, a C string
-        assert_eq!(unsafe { CStr::from_ptr(name) }.to_str(), Ok(VTE_TERMPROP_XTERM_TITLE));
-        TITLES.set(TITLES.get() + 1);
-    }
-
-    unsafe extern "C" fn on_spawned(t: *mut VteTerminal, pid: GPid, error: *mut gl::GError, data: *mut c_void) {
-        assert!(t.cast() == term());
-        assert!(data == spawned_tag());
-        assert!(!error.is_null() || pid != 0);
-        // SAFETY: NULL or the callback's error, copied
-        unsafe {
-            let old = SPAWN_ERROR.replace(null_mut());
-            if !old.is_null() {
-                gl::g_error_free(old);
-            }
-            SPAWN_ERROR.set(if error.is_null() { null_mut() } else { gl::g_error_copy(error) });
-        }
-        SPAWNED.set(true);
-    }
-
-    unsafe fn connect(instance: *mut g::GtkWidget, signal: &str, cb: *const c_void) {
-        let s = cstr(signal);
-        // SAFETY: cb is a C callback of the signal's signature
-        unsafe {
-            go::g_signal_connect_data(instance.cast(), s.as_ptr(), Some(std::mem::transmute::<*const c_void, unsafe extern "C" fn()>(cb)),
-                                      null_mut(), None, 0)
-        };
     }
 
     fn setup() {
@@ -176,38 +123,43 @@ mod t {
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
         DIR.set(d);
         IN_LOG.set(log);
-        // SAFETY: GTK initialized; the widget shown in its window
-        unsafe {
-            let t = vte_terminal_new();
-            TERM.set(t);
-            connect(t, "child-exited", on_exited as *const c_void);
-            connect(t, &format!("termprop-changed::{VTE_TERMPROP_XTERM_TITLE}"), on_title as *const c_void);
-            EXIT_STATUS.set(-100);
-            TITLES.set(0);
-            SPAWNED.set(false);
-            let win = window(t);
-            WIN.set(win);
-            g::gtk_window_set_default_size(win.cast(), 500, 300);
-        }
+        let t = Terminal::new();
+        t.connect_local("child-exited", false, |args| {
+            EXIT_STATUS.set(args[1].get::<i32>().unwrap());
+            None
+        });
+        t.connect_local(&format!("termprop-changed::{VTE_TERMPROP_XTERM_TITLE}"), false, |args| {
+            assert_eq!(args[1].get::<String>().ok().as_deref(), Some(VTE_TERMPROP_XTERM_TITLE));
+            TITLES.set(TITLES.get() + 1);
+            None
+        });
+        EXIT_STATUS.set(-100);
+        TITLES.set(0);
+        SPAWNED.set(false);
+        TERM.set(Some(t.clone()));
+        let win = gtk4::Window::new();
+        win.set_child(Some(&t));
+        win.present();
+        crate::support::wait_for(Duration::from_secs(2), || t.is_mapped());
+        assert!(t.is_mapped());
+        win.set_default_size(500, 300);
+        WIN.set(Some(win));
         spin(100);
     }
 
     fn teardown() {
-        // SAFETY: the case's window
-        unsafe { g::gtk_window_destroy(WIN.get().cast()) };
-        spin(20);
-        let e = SPAWN_ERROR.replace(null_mut());
-        if !e.is_null() {
-            // SAFETY: our copy
-            unsafe { gl::g_error_free(e) };
+        if let Some(win) = WIN.take() {
+            win.destroy();
         }
+        TERM.set(None);
+        spin(20);
+        SPAWN_ERROR.set(None);
         let st = std::process::Command::new("rm").arg("-rf").arg(dir()).status().unwrap();
         assert!(st.success());
     }
 
     fn has_title() -> bool {
-        // SAFETY: the case's terminal
-        !unsafe { vte_terminal_get_termprop_string_by_id(vt(), VTE_PROPERTY_ID_XTERM_TITLE, null_mut()) }.is_null()
+        tw().termprop_string_by_id(VTE_PROPERTY_ID_XTERM_TITLE).is_some()
     }
 
     fn has_exited() -> bool {
@@ -224,94 +176,61 @@ mod t {
         let _ = std::fs::remove_file(in_log());
     }
 
-    /// argv as GLib wants it: the strings and the NULL-terminated array
-    fn c_argv(args: &[&str]) -> (Vec<CString>, Vec<*mut c_char>) {
-        let owned_args: Vec<CString> = args.iter().map(|a| cstr(a)).collect();
-        let mut ptrs: Vec<*mut c_char> = owned_args.iter().map(|a| a.as_ptr().cast_mut()).collect();
-        ptrs.push(null_mut());
-        (owned_args, ptrs)
-    }
-
-    fn spawn(wd: Option<&PathBuf>, args: &[&str], flags: gl::GSpawnFlags) {
-        let (_keep, mut argv) = c_argv(args);
-        let wd = wd.map(|d| cstr(d.to_str().unwrap()));
-        // SAFETY: the case's terminal; argv NULL-terminated; on_spawned's data the tag
-        unsafe {
-            vte_terminal_spawn_async(vt(), VTE_PTY_DEFAULT, wd.as_ref().map_or(null(), |d| d.as_ptr()), argv.as_mut_ptr(),
-                                     null_mut(), flags, None, null_mut(), None, -1, null_mut(), Some(on_spawned),
-                                     spawned_tag())
-        };
+    fn spawn(wd: Option<&PathBuf>, args: &[&str], flags: glib::SpawnFlags) {
+        let t = tw();
+        let weak = t.downgrade();
+        t.spawn_async(PtyFlags::DEFAULT, wd.map(|d| d.to_str().unwrap()), args, &[], flags, || {}, -1,
+                      None::<&gio::Cancellable>, move |result| {
+                          assert!(weak.upgrade() == TERM.with_borrow(|t| t.clone()));
+                          if let Ok(pid) = &result {
+                              assert!(pid.0 != 0);
+                          }
+                          SPAWN_ERROR.set(result.err());
+                          SPAWNED.set(true);
+                      });
     }
 
     fn run_prog() {
         let prog = dir().join("prog");
-        spawn(Some(&dir()), &[prog.to_str().unwrap()], 0);
+        spawn(Some(&dir()), &[prog.to_str().unwrap()], glib::SpawnFlags::empty());
         assert!(SPAWNED.get());
-        assert!(SPAWN_ERROR.get().is_null());
+        assert!(!has_spawn_error());
     }
 
-    unsafe fn controllers() -> Vec<*mut go::GObject> {
-        unsafe {
-            let ctrls = g::gtk_widget_observe_controllers(term());
-            let n = gtk4::gio::ffi::g_list_model_get_n_items(ctrls);
-            let mut v = Vec::new();
-            for i in 0..n {
-                let c = gtk4::gio::ffi::g_list_model_get_item(ctrls, i) as *mut go::GObject;
-                go::g_object_unref(c);
-                v.push(c);
-            }
-            go::g_object_unref(ctrls.cast());
-            v
-        }
+    fn controllers() -> Vec<gtk4::EventController> {
+        let ctrls = tw().observe_controllers();
+        (0..ctrls.n_items()).filter_map(|i| ctrls.item(i).and_downcast::<gtk4::EventController>()).collect()
     }
 
-    /// The GType a get_type function gives
-    fn gtype(get_type: unsafe extern "C" fn() -> gl::GType) -> gl::GType {
-        // SAFETY: a GTK get_type function, GTK initialized
-        unsafe { get_type() }
-    }
-
-    fn is_a(o: *mut go::GObject, t: gl::GType) -> bool {
-        // SAFETY: a live object
-        unsafe { go::g_type_check_instance_is_a(o.cast(), t) != 0 }
-    }
-
-    fn press(keyval: c_int, mods: gd::GdkModifierType) {
-        // SAFETY: the terminal's controllers, alive while it is
-        unsafe {
-            for c in controllers() {
-                if is_a(c, g::gtk_event_controller_key_get_type()) {
-                    let mut handled: gl::gboolean = 0;
-                    go::g_signal_emit_by_name(c, c"key-pressed".as_ptr(), keyval as u32, 0u32, mods, &mut handled as *mut gl::gboolean);
-                }
+    fn press(keyval: Key, mods: M) {
+        for c in controllers() {
+            if c.is::<gtk4::EventControllerKey>() {
+                let _handled: bool = c.emit_by_name("key-pressed", &[&keyval, &0u32, &mods]);
             }
         }
     }
 
-    fn gesture(t: gl::GType, button: u32) -> *mut go::GObject {
-        // SAFETY: as in press()
-        unsafe {
-            controllers()
-                .into_iter()
-                .find(|&c| is_a(c, t) && (button == 0 || g::gtk_gesture_single_get_button(c.cast()) == button))
-                .unwrap_or(null_mut())
-        }
+    /// A controller of type t (with that button, button 0: any)
+    fn gesture(t: glib::Type, button: u32) -> Option<gtk4::EventController> {
+        controllers().into_iter().find(|c| {
+            c.type_().is_a(t)
+                && (button == 0 || c.downcast_ref::<gtk4::GestureSingle>().is_some_and(|g| g.button() == button))
+        })
     }
 
     fn feed(text: &str) {
-        let c = cstr(text);
-        // SAFETY: the case's terminal; a C string
-        unsafe { vte_terminal_feed(vt(), c.as_ptr(), -1) };
+        tw().feed(text.as_bytes());
     }
 
+    /// Text to the program, len bytes of it (-1: all; None: nothing)
     fn feed_child(text: Option<&str>, len: isize) {
-        let c = text.map(cstr);
-        // SAFETY: as in feed()
-        unsafe { vte_terminal_feed_child(vt(), c.as_ref().map_or(null(), |c| c.as_ptr()), len) };
+        let Some(text) = text else { return };
+        let bytes = text.as_bytes();
+        tw().feed_child(if len < 0 { bytes } else { &bytes[..len as usize] });
     }
 
-    fn rgba(red: f32, green: f32, blue: f32, alpha: f32) -> gd::GdkRGBA {
-        gd::GdkRGBA { red, green, blue, alpha }
+    fn rgba(red: f32, green: f32, blue: f32, alpha: f32) -> (f32, f32, f32, f32) {
+        (red, green, blue, alpha)
     }
 
     fn set_font(desc: &str) {
@@ -319,96 +238,71 @@ mod t {
     }
 
     /// (min, nat) of the terminal in orientation
-    fn measure(o: g::GtkOrientation) -> (c_int, c_int) {
-        let (mut min, mut nat) = (0, 0);
-        // SAFETY: the case's terminal
-        unsafe { g::gtk_widget_measure(term(), o, -1, &mut min, &mut nat, null_mut(), null_mut()) };
+    fn measure(o: Orientation) -> (c_int, c_int) {
+        let (min, nat, _, _) = tw().measure(o, -1);
         (min, nat)
     }
 
-    fn clipboard() -> *mut gd::GdkClipboard {
-        // SAFETY: the case's terminal
-        unsafe { g::gtk_widget_get_clipboard(term()) }
+    fn clipboard() -> gdk::Clipboard {
+        tw().clipboard()
     }
 
-    fn set_clipboard(cb: *mut gd::GdkClipboard, text: &str) {
-        let c = cstr(text);
-        // SAFETY: a live clipboard; a C string
-        unsafe { gd::gdk_clipboard_set_text(cb, c.as_ptr()) };
+    fn set_clipboard(cb: &gdk::Clipboard, text: &str) {
+        cb.set_text(text);
     }
 
     /// The copied text (the clipboard, or the primary selection)
-    fn clipboard_text(cb: *mut gd::GdkClipboard) -> Option<String> {
-        // SAFETY: a live clipboard; a GValue of ours, unset here
-        unsafe {
-            let content = gd::gdk_clipboard_get_content(cb);
-            if content.is_null() {
-                return None;
-            }
-            let mut value: go::GValue = std::mem::zeroed();
-            go::g_value_init(&mut value, go::G_TYPE_STRING);
-            let text = if gd::gdk_content_provider_get_value(content, &mut value, null_mut()) != 0 {
-                owned(go::g_value_dup_string(&value))
-            } else {
-                None
-            };
-            go::g_value_unset(&mut value);
-            text
-        }
+    fn clipboard_text(cb: &gdk::Clipboard) -> Option<String> {
+        cb.content()?.value(glib::Type::STRING).ok()?.get::<String>().ok()
     }
 
     fn copy() {
-        // SAFETY: the case's terminal
         tw().copy_clipboard_format(Format::Text);
     }
 
     fn copied_now() -> Option<String> {
         let cb = clipboard();
-        set_clipboard(cb, "kept");
+        set_clipboard(&cb, "kept");
         copy();
-        clipboard_text(cb)
+        clipboard_text(&cb)
     }
 
-    fn emit_pressed(click: *mut go::GObject, n: c_int, x: f64, y: f64) {
-        // SAFETY: a live gesture; the signal's arguments
-        unsafe { go::g_signal_emit_by_name(click, c"pressed".as_ptr(), n, x, y) };
+    fn emit_pressed(click: &gtk4::EventController, n: c_int, x: f64, y: f64) {
+        click.emit_by_name::<()>("pressed", &[&n, &x, &y]);
     }
 
-    fn scroll(wheel: *mut go::GObject, dy: f64) -> bool {
-        let mut handled: gl::gboolean = 0;
-        // SAFETY: a live controller; the signal's arguments and return slot
-        unsafe { go::g_signal_emit_by_name(wheel, c"scroll".as_ptr(), 0.0f64, dy, &mut handled as *mut gl::gboolean) };
-        handled != 0
+    fn scroll(wheel: &gtk4::EventController, dy: f64) -> bool {
+        wheel.emit_by_name::<bool>("scroll", &[&0.0f64, &dy])
     }
 
-    fn drag(gst: *mut go::GObject, x0: f64, y0: f64, dx: f64, dy: f64) {
-        // SAFETY: a live gesture; the signals' arguments
-        unsafe {
-            go::g_signal_emit_by_name(gst, c"drag-begin".as_ptr(), x0, y0);
-            go::g_signal_emit_by_name(gst, c"drag-update".as_ptr(), dx, dy);
-            go::g_signal_emit_by_name(gst, c"drag-end".as_ptr(), dx, dy);
-        }
+    fn drag(gst: &gtk4::EventController, x0: f64, y0: f64, dx: f64, dy: f64) {
+        gst.emit_by_name::<()>("drag-begin", &[&x0, &y0]);
+        gst.emit_by_name::<()>("drag-update", &[&dx, &dy]);
+        gst.emit_by_name::<()>("drag-end", &[&dx, &dy]);
     }
 
     fn md5(data: &[u8]) -> String {
-        // SAFETY: data's bytes; the checksum handed over
-        unsafe { owned(gl::g_compute_checksum_for_data(gl::G_CHECKSUM_MD5, data.as_ptr(), data.len())) }.unwrap()
+        glib::compute_checksum_for_data(glib::ChecksumType::Md5, data).unwrap().to_string()
+    }
+
+    /// What the terminal draws (mapped)
+    fn rendered() -> gtk4::cairo::ImageSurface {
+        let t = tw();
+        // SAFETY: the case's terminal, mapped and held while it renders
+        unsafe { render(t.upcast_ref::<gtk4::Widget>().as_ptr()) }
     }
 
     fn render_sum() -> String {
-        // SAFETY: the case's terminal, mapped
-        let mut s = unsafe { render(term()) };
+        let mut s = rendered();
         let data = s.data().unwrap();
         md5(&data)
     }
 
-    /// What the terminal draws once the screen is cleared and text fed: the
-    /// checksum of its pixels
+    /// What the terminal draws once the screen is cleared and text fed (len
+    /// bytes of it, -1: all): the checksum of its pixels
     fn drawn(text: &[u8], len: isize) -> String {
         feed("\x1b[0m\x1b[2J\x1b[H");
-        let c = CString::new(text).unwrap();
-        // SAFETY: as in feed()
-        unsafe { vte_terminal_feed(vt(), c.as_ptr(), len) };
+        tw().feed(if len < 0 { text } else { &text[..len as usize] });
         render_sum()
     }
 
@@ -424,8 +318,7 @@ mod t {
 
     /// Pixels close to red in a rectangle of what the terminal draws
     fn red_pixels(x0: c_int, y0: c_int, x1: c_int, y1: c_int) -> c_int {
-        // SAFETY: as in render_sum()
-        let mut s = unsafe { render(term()) };
+        let mut s = rendered();
         let (w, h, stride) = (s.width(), s.height(), s.stride() as usize);
         let data = s.data().unwrap();
         let mut n = 0;
@@ -439,18 +332,24 @@ mod t {
         n
     }
 
+    fn click_gesture() -> gtk4::EventController {
+        gesture(gtk4::GestureClick::static_type(), gdk::BUTTON_PRIMARY).expect("the click gesture")
+    }
+
+    fn wheel_controller() -> gtk4::EventController {
+        gesture(gtk4::EventControllerScroll::static_type(), 0).expect("the wheel controller")
+    }
+
     fn word_at(x: f64, y: f64) -> Option<String> {
-        let click = gesture(gtype(g::gtk_gesture_click_get_type), gd::GDK_BUTTON_PRIMARY as u32);
-        emit_pressed(click, 2, x, y);
+        emit_pressed(&click_gesture(), 2, x, y);
         copied_now()
     }
 
-    fn termprop_title(size: &mut usize) -> Option<String> {
-        // SAFETY: the case's terminal; a string of the terminal's, copied
-        unsafe {
-            let p = vte_terminal_get_termprop_string_by_id(vt(), VTE_PROPERTY_ID_XTERM_TITLE, size);
-            (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
-        }
+    /// The title property and its length (0 without one)
+    fn termprop_title(id: c_int, size: &mut usize) -> Option<String> {
+        let t = tw().termprop_string_by_id(id);
+        *size = t.as_ref().map_or(0, Vec::len);
+        t.map(|t| String::from_utf8_lossy(&t).into_owned())
     }
 
     pub fn program() {
@@ -462,17 +361,13 @@ mod t {
         assert!(wait_for(has_title));
         assert_eq!(TITLES.get(), 1);
         let mut size: usize = 0;
-        assert_eq!(termprop_title(&mut size).as_deref(), Some("the title"));
+        assert_eq!(termprop_title(VTE_PROPERTY_ID_XTERM_TITLE, &mut size).as_deref(), Some("the title"));
         assert_eq!(size, 9);
-        // SAFETY: the case's terminal
-        assert!(unsafe { vte_terminal_get_termprop_string_by_id(vt(), 0, &mut size) }.is_null());
+        assert!(termprop_title(0, &mut size).is_none());
         assert_eq!(size, 0);
         // A second program refused while one runs
-        spawn(None, &["true"], gl::G_SPAWN_SEARCH_PATH);
-        let e = SPAWN_ERROR.get();
-        assert!(!e.is_null());
-        // SAFETY: our copy of the error
-        assert!(unsafe { gl::g_error_matches(e, gtk4::gio::ffi::g_io_error_quark(), G_IO_ERROR_BUSY) } != 0);
+        spawn(None, &["true"], glib::SpawnFlags::SEARCH_PATH);
+        assert!(SPAWN_ERROR.with_borrow(|e| e.as_ref().is_some_and(|e| e.matches(gio::IOErrorEnum::Busy))));
         // Text typed reaches it; Ctrl+D: it exits 3
         feed_child(Some("ab"), -1);
         feed_child(Some("xyz"), 1);
@@ -488,8 +383,8 @@ mod t {
 
         // A missing program: the error shown, no pid
         setup();
-        spawn(None, &["no-such-program-here"], gl::G_SPAWN_SEARCH_PATH);
-        assert!(!SPAWN_ERROR.get().is_null());
+        spawn(None, &["no-such-program-here"], glib::SpawnFlags::SEARCH_PATH);
+        assert!(has_spawn_error());
         teardown();
     }
 
@@ -500,69 +395,62 @@ mod t {
         setup();
         run_prog();
         assert!(wait_for(has_title));
-        press(gd::GDK_KEY_Up, 0);
+        press(Key::Up, M::empty());
         check_read("1b 5b 41 ");
-        press(gd::GDK_KEY_Left, gd::GDK_CONTROL_MASK | gd::GDK_SHIFT_MASK);
+        press(Key::Left, M::CONTROL_MASK | M::SHIFT_MASK);
         check_read("1b 5b 31 3b 36 44 ");
-        press(gd::GDK_KEY_F1, 0);
+        press(Key::F1, M::empty());
         check_read("1b 4f 50 ");
-        press(gd::GDK_KEY_F5, gd::GDK_ALT_MASK);
+        press(Key::F5, M::ALT_MASK);
         check_read("1b 5b 31 35 3b 33 7e ");
-        press(gd::GDK_KEY_Delete, 0);
+        press(Key::Delete, M::empty());
         check_read("1b 5b 33 7e ");
-        press(gd::GDK_KEY_c, gd::GDK_CONTROL_MASK);
+        press(Key::c, M::CONTROL_MASK);
         check_read("03 ");
-        press(gd::GDK_KEY_bracketleft, gd::GDK_CONTROL_MASK);
+        press(Key::bracketleft, M::CONTROL_MASK);
         check_read("1b ");
-        press(gd::GDK_KEY_x, gd::GDK_ALT_MASK);
+        press(Key::x, M::ALT_MASK);
         check_read("1b 78 ");
-        press(gd::GDK_KEY_BackSpace, 0);
+        press(Key::BackSpace, M::empty());
         check_read("7f ");
-        press(gd::GDK_KEY_BackSpace, gd::GDK_CONTROL_MASK);
+        press(Key::BackSpace, M::CONTROL_MASK);
         check_read("08 ");
-        press(gd::GDK_KEY_Tab, gd::GDK_SHIFT_MASK);
+        press(Key::Tab, M::SHIFT_MASK);
         check_read("1b 5b 5a ");
-        press(gd::GDK_KEY_Return, gd::GDK_ALT_MASK);
+        press(Key::Return, M::ALT_MASK);
         check_read("1b 0d ");
-        press(gd::GDK_KEY_F3, 0);
+        press(Key::F3, M::empty());
         check_read("1b 4f 52 ");
-        press(gd::GDK_KEY_F11, 0);
+        press(Key::F11, M::empty());
         check_read("1b 5b 32 33 7e ");
-        press(gd::GDK_KEY_2, gd::GDK_CONTROL_MASK);
+        press(Key::_2, M::CONTROL_MASK);
         check_read("00 ");
-        press(gd::GDK_KEY_8, gd::GDK_CONTROL_MASK);
+        press(Key::_8, M::CONTROL_MASK);
         check_read("7f ");
-        press(gd::GDK_KEY_slash, gd::GDK_CONTROL_MASK);
+        press(Key::slash, M::CONTROL_MASK);
         check_read("1f ");
         // Application cursor mode (set by the program; fed here)
         feed("\x1b[?1h");
-        press(gd::GDK_KEY_Down, 0);
+        press(Key::Down, M::empty());
         check_read("1b 4f 42 ");
         // Paste: line breaks as Enter, control characters dropped; bracketed
-        set_clipboard(clipboard(), "a\r\nb\nc\x01\td");
-        // SAFETY: the case's terminal
+        set_clipboard(&clipboard(), "a\r\nb\nc\x01\td");
         tw().paste_clipboard();
         check_read("61 0d 62 0d 63 09 64 ");
         feed("\x1b[?2004h");
-        set_clipboard(clipboard(), "p");
-        // SAFETY: as above
+        set_clipboard(&clipboard(), "p");
         tw().paste_clipboard();
         check_read("1b 5b 32 30 30 7e 70 1b 5b 32 30 31 7e ");
         // Focus events reported once asked
         feed("\x1b[?1004h");
-        // SAFETY: the case's widgets; other held until the end
-        unsafe {
-            let other = g::gtk_button_new();
-            g::gtk_widget_grab_focus(term());
-            spin(30);
-            let _ = std::fs::remove_file(in_log());
-            go::g_object_ref_sink(other.cast());
-            g::gtk_window_set_focus(WIN.get().cast(), null_mut());
-            check_read("1b 5b 4f ");
-            g::gtk_widget_grab_focus(term());
-            check_read("1b 5b 49 ");
-            go::g_object_unref(other.cast());
-        }
+        let win = WIN.with_borrow(|w| w.clone()).unwrap();
+        tw().grab_focus();
+        spin(30);
+        let _ = std::fs::remove_file(in_log());
+        gtk4::prelude::GtkWindowExt::set_focus(&win, None::<&gtk4::Widget>);
+        check_read("1b 5b 4f ");
+        tw().grab_focus();
+        check_read("1b 5b 49 ");
         teardown();
     }
 
@@ -572,43 +460,42 @@ mod t {
         }
         setup();
         set_font("Monospace 10");
-        let (min, nat) = measure(g::GTK_ORIENTATION_VERTICAL);
+        let (min, nat) = measure(Orientation::Vertical);
         assert!(min > 0);
         assert_eq!(nat, min * 24);
         let cell_h = min;
-        let (min, nat) = measure(g::GTK_ORIENTATION_HORIZONTAL);
+        let (min, nat) = measure(Orientation::Horizontal);
         assert!(nat > min * 30);
         let cell_w = nat as f64 / 80.0;
         run_prog();
         assert!(wait_for(has_title));
         spin(50);
         // A double click on the word: selected (word characters: - too) and copied
-        let click = gesture(gtype(g::gtk_gesture_click_get_type), gd::GDK_BUTTON_PRIMARY as u32);
-        emit_pressed(click, 2, cell_w * 3.5, cell_h as f64 / 2.0);
+        let click = click_gesture();
+        emit_pressed(&click, 2, cell_w * 3.5, cell_h as f64 / 2.0);
         copy();
         let cb = clipboard();
-        // SAFETY: a live clipboard
-        assert!(!unsafe { gd::gdk_clipboard_get_content(cb) }.is_null());
-        assert_eq!(clipboard_text(cb).as_deref(), Some("hello-world"));
+        assert!(cb.content().is_some());
+        assert_eq!(clipboard_text(&cb).as_deref(), Some("hello-world"));
         // A single click drops it: nothing more copied
-        emit_pressed(click, 1, 1.0, 1.0);
-        set_clipboard(cb, "kept");
+        emit_pressed(&click, 1, 1.0, 1.0);
+        set_clipboard(&cb, "kept");
         copy();
-        assert_eq!(clipboard_text(cb).as_deref(), Some("kept"));
+        assert_eq!(clipboard_text(&cb).as_deref(), Some("kept"));
         // Lines into the scrollback; the wheel scrolls back, typing comes back
         // down; on the alternate screen the wheel sends arrows
         for _ in 0..60 {
             feed("line\r\n");
         }
-        let wheel = gesture(gtype(g::gtk_event_controller_scroll_get_type), 0);
-        assert!(scroll(wheel, -1.0));
+        let wheel = wheel_controller();
+        assert!(scroll(&wheel, -1.0));
         feed("\x1b[?1049h");
         let _ = std::fs::remove_file(in_log());
-        scroll(wheel, 1.0);
+        scroll(&wheel, 1.0);
         check_read("1b 5b 42 1b 5b 42 1b 5b 42 ");
         // Half notches: 1.5 lines each, the half kept for the next one
-        scroll(wheel, 0.5);
-        scroll(wheel, 0.5);
+        scroll(&wheel, 0.5);
+        scroll(&wheel, 0.5);
         check_read("1b 5b 42 1b 5b 42 1b 5b 42 ");
         // Colours: drawn without error
         let fg = rgba(1.0, 1.0, 0.0, 1.0);
@@ -644,9 +531,9 @@ mod t {
         // The default palette's bright black: 0.5 grey
         assert_drawn("\x1b[90mX", "\x1b[38;2;128;128;128mX", true);
         // A palette of 16 set: the bright colours from it
-        let palette: Vec<gd::GdkRGBA> =
+        let palette: Vec<(f32, f32, f32, f32)> =
             (0..16).map(|i| rgba((i % 8) as f32 / 8.0, 0.5, 1.0 - (i % 8) as f32 / 8.0, 1.0)).collect();
-        let palette: Vec<gtk4::gdk::RGBA> = palette.iter().map(rs).collect();
+        let palette: Vec<gdk::RGBA> = palette.iter().map(rs).collect();
         tw().set_colors(None, None, &palette.iter().collect::<Vec<_>>());
         assert_drawn("\x1b[91mX", "\x1b[31mX", true);
         assert_drawn("\x1b[91mX", "\x1b[32mX", false);
@@ -657,59 +544,53 @@ mod t {
 
         // Selections: a word with wide characters, a drag backwards on a row,
         // the drag of a double click not moving, the primary selection
-        let (cell_h, _) = measure(g::GTK_ORIENTATION_VERTICAL);
-        let (_, nat) = measure(g::GTK_ORIENTATION_HORIZONTAL);
+        let (cell_h, _) = measure(Orientation::Vertical);
+        let (_, nat) = measure(Orientation::Horizontal);
         let cell_w = nat as f64 / 80.0;
         drawn("a\u{4e2d}b c abcdefghij".as_bytes(), -1);
-        let click = gesture(gtype(g::gtk_gesture_click_get_type), gd::GDK_BUTTON_PRIMARY as u32);
-        emit_pressed(click, 2, cell_w * 0.5, cell_h as f64 / 2.0);
+        let click = click_gesture();
+        emit_pressed(&click, 2, cell_w * 0.5, cell_h as f64 / 2.0);
         assert_eq!(copied_now().as_deref(), Some("a\u{4e2d}b"));
-        // SAFETY: the case's terminal
-        let primary = unsafe { g::gtk_widget_get_primary_clipboard(term()) };
-        assert_eq!(clipboard_text(primary).as_deref(), Some("a\u{4e2d}b"));
-        let drag_g = gesture(gtype(g::gtk_gesture_drag_get_type), 0);
-        assert!(!drag_g.is_null());
+        let primary = tw().primary_clipboard();
+        assert_eq!(clipboard_text(&primary).as_deref(), Some("a\u{4e2d}b"));
+        let drag_g = gesture(gtk4::GestureDrag::static_type(), 0).expect("the drag gesture");
         let y = cell_h as f64 / 2.0;
-        drag(drag_g, cell_w * 9.5, y, cell_w * 4.0, 0.0);
+        drag(&drag_g, cell_w * 9.5, y, cell_w * 4.0, 0.0);
         let forward = copied_now();
-        drag(drag_g, cell_w * 13.5, y, -cell_w * 4.0, 0.0);
+        drag(&drag_g, cell_w * 13.5, y, -cell_w * 4.0, 0.0);
         let backward = copied_now();
         assert_ne!(forward.as_deref(), Some("kept"));
         assert_eq!(forward, backward);
         // The drag of a double click, not moving: its word kept
-        emit_pressed(click, 2, cell_w * 0.5, y);
-        drag(drag_g, cell_w * 0.5, y, 0.0, 0.0);
+        emit_pressed(&click, 2, cell_w * 0.5, y);
+        drag(&drag_g, cell_w * 0.5, y, 0.0, 0.0);
         assert_eq!(copied_now().as_deref(), Some("a\u{4e2d}b"));
 
         // The scrollback: the wheel goes back
         let bottom = drawn(lines80().as_bytes(), -1);
-        let wheel = gesture(gtype(g::gtk_event_controller_scroll_get_type), 0);
-        scroll(wheel, -1.0);
+        let wheel = wheel_controller();
+        scroll(&wheel, -1.0);
         let back = render_sum();
         assert_ne!(back, bottom);
         // Shift+PgUp: a page back (the rows but one): the top row then line
         // 82 - 2 * rows of the 81
-        // SAFETY: the case's terminal
-        let rows = unsafe { g::gtk_widget_get_height(term()) } / cell_h;
+        let rows = tw().height() / cell_h;
         assert!(rows > 2);
         assert!(rows < 41);
-        press(gd::GDK_KEY_Page_Down, gd::GDK_SHIFT_MASK); // back at the bottom
+        press(Key::Page_Down, M::SHIFT_MASK); // back at the bottom
         drawn(lines80().as_bytes(), -1);
-        press(gd::GDK_KEY_Page_Up, gd::GDK_SHIFT_MASK);
+        press(Key::Page_Up, M::SHIFT_MASK);
         let text = word_at(cell_w * 5.5, cell_h as f64 / 2.0);
         assert_eq!(text, Some(format!("{}", 82 - 2 * rows)));
         // A selection of blanks copies nothing
-        press(gd::GDK_KEY_Page_Down, gd::GDK_SHIFT_MASK);
+        press(Key::Page_Down, M::SHIFT_MASK);
         drawn(b"", -1);
-        drag(drag_g, cell_w * 40.5, cell_h as f64 * 2.5, cell_w * 10.0, 0.0);
+        drag(&drag_g, cell_w * 40.5, cell_h as f64 * 2.5, cell_w * 10.0, 0.0);
         assert_eq!(copied_now().as_deref(), Some("kept"));
         // The cursor on a wide character: as wide
         let red = rgba(1.0, 0.0, 0.0, 1.0);
-        // SAFETY: the case's terminal; a colour of ours
         tw().set_color_cursor(Some(&rs(&red)));
-        unsafe {
-            g::gtk_widget_grab_focus(term());
-        }
+        tw().grab_focus();
         drawn("\u{4e2d}\x1b[2D".as_bytes(), -1);
         assert!(red_pixels((cell_w * 1.2) as c_int, 0, (cell_w * 1.8) as c_int, cell_h) > 0);
         drawn(b"ab\x1b[2D", -1);
@@ -718,11 +599,11 @@ mod t {
 
         // A view scrolled back stays on its lines as the program prints
         setup();
-        spawn(Some(&dir()), &["/bin/sh", "-c", "sleep 1.5; printf 'late\\n'; sleep 30"], 0);
-        assert!(SPAWN_ERROR.get().is_null());
+        spawn(Some(&dir()), &["/bin/sh", "-c", "sleep 1.5; printf 'late\\n'; sleep 30"], glib::SpawnFlags::empty());
+        assert!(!has_spawn_error());
         feed(&lines80());
-        let wheel = gesture(gtype(g::gtk_event_controller_scroll_get_type), 0);
-        scroll(wheel, -2.0);
+        let wheel = wheel_controller();
+        scroll(&wheel, -2.0);
         let back = render_sum();
         spin(2500);
         let kept = render_sum();
@@ -732,8 +613,8 @@ mod t {
         // A program by name without G_SPAWN_SEARCH_PATH: not looked up in PATH
         // (its exec fails: 127)
         setup();
-        spawn(Some(&dir()), &["true"], 0);
-        assert!(SPAWN_ERROR.get().is_null());
+        spawn(Some(&dir()), &["true"], glib::SpawnFlags::empty());
+        assert!(!has_spawn_error());
         assert!(wait_for(has_exited));
         assert!(libc::WIFEXITED(EXIT_STATUS.get()));
         assert_eq!(libc::WEXITSTATUS(EXIT_STATUS.get()), 127);
@@ -742,8 +623,8 @@ mod t {
         // A missing program's error drawn
         setup();
         let blank = drawn(b"", -1);
-        spawn(None, &["no-such-program-here"], gl::G_SPAWN_SEARCH_PATH);
-        assert!(!SPAWN_ERROR.get().is_null());
+        spawn(None, &["no-such-program-here"], glib::SpawnFlags::SEARCH_PATH);
+        assert!(has_spawn_error());
         let err = render_sum();
         assert_ne!(err, blank);
         teardown();

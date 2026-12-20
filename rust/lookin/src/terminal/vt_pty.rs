@@ -338,6 +338,18 @@ pub type GPid = *mut c_void;
 #[path = "vt_pty_windows.rs"]
 mod imp;
 
+/// Release the process of Pty::spawn() once it ended or is left to end
+/// (g_spawn_close_pid(): closes its handle on Windows, nothing on Unix)
+pub fn close_pid(pid: GPid) {
+    #[cfg(windows)]
+    // SAFETY: a process handle of spawn(), closed once
+    unsafe {
+        gtk4::glib::ffi::g_spawn_close_pid(pid)
+    }
+    #[cfg(not(windows))]
+    let _ = pid;
+}
+
 #[cfg(windows)]
 pub use imp::VtPty;
 

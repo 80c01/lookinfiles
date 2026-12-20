@@ -22,7 +22,9 @@ use std::rc::Rc;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::glib::WeakRef;
 use gtk4::{gdk, glib, Notebook, Widget};
-use std::cell::{Cell, RefCell};
+#[cfg(not(have_builtin_term))]
+use std::cell::Cell;
+use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
 
