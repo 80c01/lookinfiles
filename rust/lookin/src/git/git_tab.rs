@@ -192,7 +192,7 @@ fn update_root(app: *mut AppData, dir: Option<&[u8]>, reload: bool) {
     let Some(g) = tab_of(app) else { return };
 
     // No Git tab in the Bookmarks, Notes or Remote view
-    let Some(view) = app_data(app).map(|a| a.sidebar_view) else { return };
+    let Some(view) = app_data(app).map(|a| a.sidebar_view.get()) else { return };
     if view == SIDEBAR_VIEW_BOOKMARKS || view == SIDEBAR_VIEW_NOTES || view == SIDEBAR_VIEW_REMOTE {
         g.page.set_visible(false);
         return;

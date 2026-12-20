@@ -261,8 +261,8 @@ fn workspaces() {
     let dir = cstr(t.dir.to_str().unwrap());
     // SAFETY: the test's AppData and notebook; the workspace a field of it
     unsafe {
-        (*app).num_workspaces = 2;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(2);
+        (*app).current_ws.set(0);
         let ws = (&mut (*app).workspaces).as_mut_ptr();
         // Hidden: out of the notebook, kept by the workspace in tab order
         let second = cstr(note(&t, "second", 5).to_str().unwrap());

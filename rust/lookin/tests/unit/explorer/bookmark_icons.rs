@@ -184,7 +184,7 @@ fn check() {
     let (app, win) = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
         (*app).tree = explorer_tree_new();
-        (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
         let win = window(explorer_tree_get_widget((*app).tree).cast());
         (app, win)
     };
@@ -256,7 +256,7 @@ fn check() {
     // Another view shown: relabelled on the bookmarks view only
     let _ = std::fs::remove_dir(&target_path);
     // SAFETY: the case's app
-    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
@@ -265,7 +265,7 @@ fn check() {
     // Another link selected: relabelled, not selected again
     // SAFETY: the case's app and tree
     unsafe {
-        (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
         explorer_tree_select(tree, to_other);
     }
     EMITTED.set(0);

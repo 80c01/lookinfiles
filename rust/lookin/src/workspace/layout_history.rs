@@ -92,10 +92,10 @@ fn current_history(app: *mut AppData) -> Option<Rc<LayoutHistory>> {
         return None;
     }
     let a = app_static(app);
-    if a.current_ws < 0 || a.current_ws >= a.num_workspaces {
+    if a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() {
         return None;
     }
-    Some(a.workspaces[a.current_ws as usize].ext.get_or_init::<LayoutHistory>())
+    Some(a.workspaces[a.current_ws.get() as usize].ext.get_or_init::<LayoutHistory>())
 }
 
 /// The current workspace's history is empty (None: no current workspace)
@@ -204,7 +204,7 @@ unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
 
 /// Not now: disabled, busy, switching, resizing or previewing
 unsafe fn quiet(app: *mut AppData, st: &LayoutHistoryState) -> bool {
-    !st.enabled.get() || st.busy.get() || (*app).switching_ws != FALSE || panels_resizing(app)
+    !st.enabled.get() || st.busy.get() || (*app).switching_ws.get() || panels_resizing(app)
     || layouts_preview_active()
 }
 
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn layout_history_free(app: *mut AppData) {
         return;
     }
     cancel_settle(app);
-    for i in 0..(*app).num_workspaces.max(0) as usize {
+    for i in 0..(*app).num_workspaces.get().max(0) as usize {
         layout_history_workspace_removed(&mut (&mut (*app).workspaces)[i]);
     }
     drop(app_static(app).ext.take::<LayoutHistoryState>());
@@ -337,7 +337,7 @@ unsafe fn step(app: *mut AppData, back: bool) {
     let Some(st) = state_of(app) else {
         return;
     };
-    if !st.enabled.get() || st.busy.get() || (*app).switching_ws != FALSE || layouts_preview_active() {
+    if !st.enabled.get() || st.busy.get() || (*app).switching_ws.get() || layouts_preview_active() {
         return;
     }
     layout_history_flush(app);
@@ -386,10 +386,10 @@ pub unsafe extern "C" fn layout_history_forward(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_can_go(app: *mut AppData, back: Gboolean) -> Gboolean {
-    if app.is_null() || (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces {
+    if app.is_null() || (*app).current_ws.get() < 0 || (*app).current_ws.get() >= (*app).num_workspaces.get() {
         return FALSE;
     }
-    let Some(h) = (*app).workspaces[(*app).current_ws as usize].ext.get::<LayoutHistory>() else { return FALSE };
+    let Some(h) = (*app).workspaces[(*app).current_ws.get() as usize].ext.get::<LayoutHistory>() else { return FALSE };
     let stack = h.stack.borrow();
     (if back != FALSE { stack.can_back() } else { stack.can_forward() }) as Gboolean
 }

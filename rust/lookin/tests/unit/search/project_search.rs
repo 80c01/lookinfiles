@@ -74,8 +74,8 @@ fn world_new() -> World {
     let w = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
         (*app).base_dir = glib::g_strdup(d.as_ptr());
-        (*app).num_workspaces = 2;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(2);
+        (*app).current_ws.set(0);
         crate::support::app::with_notebook(app);
         g::gtk_notebook_set_show_tabs((*app).notebook.cast(), 0); // its tabs' gizmo warns, unthemed
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -93,7 +93,7 @@ fn world_free(w: World) {
     // SAFETY: the world's window and app
     unsafe {
         app_dialog_dismiss_top(w.win.cast());
-        for k in 0..(*w.app).num_workspaces as usize {
+        for k in 0..(*w.app).num_workspaces.get() as usize {
             project_search_workspace_removed(w.app, &mut (&mut (*w.app).workspaces)[k]);
         }
     }
@@ -425,9 +425,9 @@ fn notes_and_workspaces() {
         let ws = move |k: usize| std::ptr::addr_of_mut!((*app).workspaces[k]);
         project_search_workspace_hidden(app, ws(0));
         assert_eq!(g::gtk_notebook_page_num((*app).notebook.cast(), page), -1);
-        (*app).current_ws = 1;
+        (*app).current_ws.set(1);
         project_search_workspace_shown(app, ws(1)); // none
-        (*app).current_ws = 0;
+        (*app).current_ws.set(0);
         project_search_workspace_shown(app, ws(0));
         assert!(g::gtk_notebook_page_num((*app).notebook.cast(), page) >= 0);
     }

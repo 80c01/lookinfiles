@@ -42,18 +42,18 @@ pub unsafe fn setup(app: *mut AppData) {
         if own {
             a.term_scroll = glib::gobject_ffi::g_object_ref_sink(gtk4::ffi::gtk_scrolled_window_new().cast()).cast();
         }
-        if a.num_workspaces < 1 {
-            a.num_workspaces = 1;
+        if a.num_workspaces.get() < 1 {
+            a.num_workspaces.set(1);
         }
         // The panel exists with VTE only (terminal/terminal.rs)
         #[cfg(have_vte)]
         {
             terminal_init(app, a.term_scroll.cast());
-            for i in 0..a.num_workspaces as usize {
+            for i in 0..a.num_workspaces.get() as usize {
                 terminal_workspace_init(app, &mut a.workspaces[i]);
             }
-            if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
-                terminal_workspace_shown(app, &mut a.workspaces[a.current_ws as usize]);
+            if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
+                terminal_workspace_shown(app, &mut a.workspaces[a.current_ws.get() as usize]);
             }
         }
         SPY.with_borrow_mut(|s| *s = Spy { dir: Some(dir), log: Some(log), own_panel: own });

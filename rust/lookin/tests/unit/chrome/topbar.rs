@@ -239,7 +239,7 @@ fn setup() {
         let app = crate::support::app::app_new();
         APP.set(app);
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         search_init(app);
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
@@ -288,7 +288,7 @@ fn setup() {
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(update_path_label));
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     }
     go(&home());
     spin(50);
@@ -331,8 +331,8 @@ fn label() {
     go(&home());
     // SAFETY: the suite's AppData
     unsafe {
-        (*app()).sort_mode = 2;
-        (*app()).show_hidden = 1;
+        (*app()).sort_mode.set(2);
+        (*app()).show_hidden.set(true);
     }
     clear_events();
     update();
@@ -342,14 +342,14 @@ fn label() {
     assert_eq!(events(), "[status][layout]");
     // SAFETY: the suite's AppData
     unsafe {
-        (*app()).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
-        (*app()).sort_mode = 0;
-        (*app()).show_hidden = 0;
+        (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+        (*app()).sort_mode.set(0);
+        (*app()).show_hidden.set(false);
     }
     update();
     assert!(label_text(path_label()).ends_with("[sort: name] [hidden: off] [view: bookmarks]"));
     // SAFETY: the suite's AppData
-    unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     update();
 }
 
@@ -379,9 +379,9 @@ fn breadcrumbs() {
     // From bookmarks: back to the files view, even on the same folder
     // SAFETY: the suite's AppData, the crumbs box
     unsafe {
-        (*app()).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
+        (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
         clicked(g::gtk_widget_get_last_child(crumbs()));
-        assert_eq!((*app()).sidebar_view, SIDEBAR_VIEW_FILES);
+        assert_eq!((*app()).sidebar_view.get(), SIDEBAR_VIEW_FILES);
     }
     // Outside home: from /, a deep one collapsed
     let outside = root().join("o1/o2/o3/o4/o5/o6");
@@ -481,21 +481,21 @@ fn mode() {
     assert!(has_class(button(pop, 0), c"menu-item-current"));
     // SAFETY: the suite's AppData
     unsafe {
-        (*app).nav_prefix = 3;
+        (*app).nav_prefix.set(3);
         clicked(button(pop, 2));
-        assert_eq!((*app).default_editor_mode, EDITOR_MODE_VIM);
-        assert_eq!((*app).nav_prefix, 0);
+        assert_eq!((*app).default_editor_mode.get(), EDITOR_MODE_VIM);
+        assert_eq!((*app).nav_prefix.get(), 0);
     }
     spin(100); // unparented at idle once closed
     assert!(popover_of(mode).is_null());
     assert_eq!(texts(mode), "Vim");
     // Changed elsewhere: the pill follows
     // SAFETY: the suite's AppData
-    unsafe { (*app).default_editor_mode = EDITOR_MODE_EMACS };
+    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_EMACS) };
     update();
     assert_eq!(texts(mode), "Emacs");
     // SAFETY: the suite's AppData
-    unsafe { (*app).default_editor_mode = EDITOR_MODE_NOTEPAD };
+    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD) };
     update();
 }
 
@@ -571,7 +571,7 @@ fn free() {
     topbar_set_timer_expiry(app, SETTINGS_EXPIRY_STOP);
     // SAFETY: the suite's AppData (read)
     unsafe {
-        topbar_set_clock(app, &(*app).settings);
+        topbar_set_clock(app, &(*app).settings.get());
         assert!(topbar_has_state(app));
         topbar_free(app);
         assert!(!topbar_has_state(app));

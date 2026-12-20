@@ -70,9 +70,9 @@ fn world_new(mode: c_int) -> World {
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         let a = &mut *app;
-        a.num_workspaces = 1;
+        a.num_workspaces.set(1);
         a.workspaces[0].main_frac = 0.3;
-        a.default_editor_mode = mode;
+        a.default_editor_mode.set(mode);
         let items = [c"a".as_ptr(), c"b".as_ptr(), null()];
         let rows = g::gtk_string_list_new(items.as_ptr());
         a.tree_view = g::gtk_list_view_new(g::gtk_single_selection_new(rows.cast()).cast(), g::gtk_signal_list_item_factory_new());
@@ -235,7 +235,7 @@ fn sheet_case() {
         let none = sheet(app);
         assert_eq!(none, "No shortcut holds every word of the filter\n");
         // Emacs: its keys, the title says so once shown again
-        (*app).default_editor_mode = EDITOR_MODE_ORGMODE;
+        (*app).default_editor_mode.set(EDITOR_MODE_ORGMODE);
         toggle_help_panel(app);
         settle();
         assert!(visible(help(app)));

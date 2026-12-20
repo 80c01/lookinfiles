@@ -95,8 +95,8 @@ pub fn project_search_workspace_has_state(ws: &VirtualLayout) -> bool {
 /// The workspace shown (NULL: none; app NULL or the application)
 fn current_ws(app: *mut AppData) -> *mut VirtualLayout {
     let Some(a) = app_mut(app) else { return null_mut() };
-    if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
-        &mut a.workspaces[a.current_ws as usize]
+    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
+        &mut a.workspaces[a.current_ws.get() as usize]
     } else {
         null_mut()
     }

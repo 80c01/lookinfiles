@@ -348,7 +348,7 @@ fn setup(xml: Option<&str>) {
             APP.set(app);
             (*app).expanded_paths =
                 glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);
-            (*app).num_workspaces = 1;
+            (*app).num_workspaces.set(1);
             let tree = explorer_tree_new();
             TREE.set(tree);
             (*app).tree = tree;
@@ -383,7 +383,7 @@ fn setup(xml: Option<&str>) {
     unsafe {
         glib::g_free((*app).base_dir.cast());
         (*app).base_dir = glib::g_strdup(root.as_ptr());
-        (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     }
     bookmarks_init(app);
     bookmarks_refresh(app);
@@ -469,11 +469,11 @@ fn add() {
     // From another view: in the folder last used (expanded then)
     set_expanded(find_label("Shut"), false);
     // SAFETY: the app
-    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     bookmarks_add_session(app, b"Desk", b"lookinfiles-session://0a0b0c0d");
     assert_eq!(folder_names().1, 3);
     // SAFETY: the app
-    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS };
+    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS) };
     bookmarks_refresh(app);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(3)+{ Web<https://example.org/> Search<Saved search> \
                  Desk<Saved workspace> } notes.txt<~/notes.txt> Saved<Saved workspace>");
@@ -489,10 +489,10 @@ fn add() {
     // Ctrl+D on a location already bookmarked: its edit dialog
     set_script("nYours;o");
     // SAFETY: the app
-    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     bookmarks_add_from_context(app);
     // SAFETY: the app
-    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS };
+    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS) };
     bookmarks_refresh(app);
     assert!(!find_label("Yours").is_null());
     assert!(find_label("Mine").is_null());
@@ -607,24 +607,24 @@ fn keys_and_activate() {
     setup_sample();
     let app = app();
     // SAFETY: the app
-    unsafe { (*app).nav_prefix = 2 };
+    unsafe { (*app).nav_prefix.set(2) };
     assert!(!handle_key(gdk::GDK_KEY_a as c_uint, gdk::GDK_CONTROL_MASK));
     assert!(!handle_key(gdk::GDK_KEY_K as c_uint, gdk::GDK_ALT_MASK));
     assert!(!handle_key(gdk::GDK_KEY_x as c_uint, 0));
     // SAFETY: the app
-    assert_eq!(unsafe { (*app).nav_prefix }, 2);
+    assert_eq!(unsafe { (*app).nav_prefix.get() }, 2);
     select_label("notes.txt");
     assert!(handle_key(gdk::GDK_KEY_K as c_uint, 0));
     // SAFETY: the app
-    assert_eq!(unsafe { (*app).nav_prefix }, 0);
+    assert_eq!(unsafe { (*app).nav_prefix.get() }, 0);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } notes.txt<~/notes.txt> Shut/(1) Saved<Saved workspace>");
     set_script("c");
     assert!(handle_key(gdk::GDK_KEY_Delete as c_uint, 0));
     // SAFETY: the app
-    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     assert!(!handle_key(gdk::GDK_KEY_K as c_uint, 0));
     // SAFETY: the app
-    unsafe { (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS };
+    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS) };
     // Enter: a folder expanded, a saved workspace opened, a web page in the
     // browser
     calls_clear();
@@ -660,7 +660,7 @@ fn keys_and_activate() {
     // SAFETY: the app
     unsafe {
         bookmarks_activate_selected(app);
-        assert_eq!((*app).sidebar_view, SIDEBAR_VIEW_FILES);
+        assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
         assert_eq!(borrowed((*app).base_dir), Some(ROOT.with_borrow(String::clone).as_str()));
     }
     spin(300);

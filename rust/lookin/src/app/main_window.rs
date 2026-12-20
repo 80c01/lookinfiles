@@ -339,7 +339,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     latex_sync_init(app);
     #[cfg(have_gsv)]
     crate::theme::text_style::vscode_scheme(&text_view.buffer(), &text_view);
-    (*app).default_editor_mode = default_editor_mode;
+    (*app).default_editor_mode.set(default_editor_mode);
     crate::chrome::preferences::preferences_apply_startup(app, prefs);
     (*app).base_dir = crate::glib::strdup(start_dir);
     (*app).start_dir = crate::glib::strdup(&crate::glib::canonicalize_filename(start_dir, None));
@@ -440,7 +440,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     monitor_directory(app);
 
-    (*app).selection_changed_id = connect((*app).tree, c"selection-changed", on_selection_changed as *const (), app.cast());
+    (*app).selection_changed_id.set(connect((*app).tree, c"selection-changed", on_selection_changed as *const (), app.cast()));
     connect((*app).tree, c"row-toggled", on_tree_row_toggled as *const (), app.cast());
     connect((*app).tree, c"row-activated", on_row_activated as *const (), app.cast());
 
@@ -538,7 +538,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).editor_box = raw(&editor_box);
     (*app).editor_notebook = raw(&editor_notebook);
     focus_route_attach_notebook(app, raw(&editor_notebook));
-    (*app).editor_dedicated = FALSE;
+    (*app).editor_dedicated.set(false);
     ui::layout_build(app, gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 

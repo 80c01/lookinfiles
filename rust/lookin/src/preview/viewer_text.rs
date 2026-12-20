@@ -485,7 +485,7 @@ unsafe fn show_plain_text(app: *mut AppData, td: &TextPreviewTaskData, code: boo
     preview_sync_text_lines(app, first_line);
     if code {
         diff_gutter_set_line_numbers((*app).text_view, first_line);
-        color_column_set((*app).text_view, (*app).settings.color_column);
+        color_column_set((*app).text_view, (*app).settings.get().color_column);
         preview_symbols_start(app, td.name.to_bytes(), Some(utf8.to_bytes()), first_line);
     }
     // Git change bars, for whole files only (a truncated preview has a header)

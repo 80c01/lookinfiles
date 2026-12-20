@@ -249,7 +249,7 @@ fn check_folder_run(app: *mut AppData) {
         print(&format!("welcome {}\n", (!a.welcome_page.is_null() && notebook_pages(a.notebook) >= 2) as i32));
         print(&format!(
             "wired {} {} {}\n",
-            (a.selection_changed_id != 0) as i32,
+            (a.selection_changed_id.get() != 0) as i32,
             (!a.help_window.is_null()) as i32,
             (!a.workspace_hbox.is_null() && g::gtk_widget_get_parent(a.help_window) == a.workspace_hbox) as i32
         ));
@@ -297,7 +297,7 @@ fn check_file_run(app: *mut AppData) {
         let a = &*app;
         print(&format!(
             "dedicated {} panels {} {} {}\n",
-            a.editor_dedicated,
+            a.editor_dedicated.get() as i32,
             visible(a.left_vbox),
             visible(a.viewer_box),
             visible(a.editor_box)
@@ -328,7 +328,7 @@ fn file() {
 fn check_note_run(app: *mut AppData) {
     // SAFETY: the running application's data
     unsafe {
-        print(&format!("view {} dedicated {}\n", (*app).sidebar_view, (*app).editor_dedicated));
+        print(&format!("view {} dedicated {}\n", (*app).sidebar_view.get(), (*app).editor_dedicated.get() as i32));
         app_emit(app, APP_EVENT_QUIT);
     }
 }

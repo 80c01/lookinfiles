@@ -238,12 +238,12 @@ fn clear(w: &World) {
 
 fn set_hidden(w: &World, on: bool) {
     // SAFETY: the app
-    unsafe { (*w.app).show_hidden = on as _ };
+    unsafe { (*w.app).show_hidden.set(on as _) };
 }
 
 fn set_sort(w: &World, mode: c_int) {
     // SAFETY: the app
-    unsafe { (*w.app).sort_mode = mode };
+    unsafe { (*w.app).sort_mode.set(mode) };
 }
 
 fn overview() {

@@ -483,8 +483,8 @@ fn setup(sample: bool) {
         unsafe {
             (*app).expanded_paths =
                 gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
-            (*app).num_workspaces = 2;
-            (*app).current_ws = 1;
+            (*app).num_workspaces.set(2);
+            (*app).current_ws.set(1);
             let tree = explorer_tree_new();
             TREE.set(tree);
             (*app).tree = tree;
@@ -529,7 +529,7 @@ fn setup(sample: bool) {
     unsafe {
         gffi::g_free((*app).base_dir.cast());
         (*app).base_dir = crate::support::app::gstr(root());
-        (*app).sidebar_view = SIDEBAR_VIEW_REMOTE;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         remote_init(app);
         remote_refresh(app);
     }
@@ -556,12 +556,12 @@ fn refresh() {
 
 fn set_view(view: c_int) {
     // SAFETY: the suite's app
-    unsafe { (*app()).sidebar_view = view };
+    unsafe { (*app()).sidebar_view.set(view) };
 }
 
 fn view() -> c_int {
     // SAFETY: the suite's app
-    unsafe { (*app()).sidebar_view }
+    unsafe { (*app()).sidebar_view.get() }
 }
 
 fn sel_machine() -> MachineRef {

@@ -75,8 +75,8 @@ fn notebook_of(app: *mut AppData) -> Option<gtk::Notebook> {
 /// `app` NULL or the application's data
 pub fn games_init(app: *mut AppData) {
     let Some(a) = app_mut(app) else { return };
-    a.game_mode_unlocked = 0;
-    a.game_mode_just_unlocked = 0;
+    a.game_mode_unlocked.set(false);
+    a.game_mode_just_unlocked.set(false);
 }
 
 /// The token of a key of the sequence: U, D, L, R, A, B, E (Enter), X (other)
@@ -158,10 +158,10 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
 
     let (help_window, left_vbox) = {
         let Some(a) = app_mut(app) else { return false };
-        a.game_mode_unlocked = 1;
-        a.game_mode_just_unlocked = 1;
-        if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
-            a.workspaces[a.current_ws as usize].games_unlocked = 1;
+        a.game_mode_unlocked.set(true);
+        a.game_mode_just_unlocked.set(true);
+        if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
+            a.workspaces[a.current_ws.get() as usize].games_unlocked = 1;
         }
         (widget_of(a.help_window), widget_of(a.left_vbox))
     };
@@ -412,7 +412,7 @@ pub fn games_append_rows(root: &RowObj) {
 /// (`app` NULL or the application's data)
 pub fn games_refresh(app: *mut AppData) {
     let Some(a) = app_mut(app) else { return };
-    if a.sidebar_view != SIDEBAR_VIEW_GAMES {
+    if a.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };
@@ -548,7 +548,7 @@ pub unsafe fn games_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout)
     if ws.is_null() {
         return;
     }
-    if a.current_ws >= 0 && a.current_ws < a.num_workspaces && ws == &mut a.workspaces[a.current_ws as usize] as *mut _ {
+    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && ws == &mut a.workspaces[a.current_ws.get() as usize] as *mut _ {
         games_workspace_hidden(app, ws);
     }
     if !(*ws).game_pages.is_null() {

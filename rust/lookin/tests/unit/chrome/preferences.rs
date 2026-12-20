@@ -213,9 +213,9 @@ fn setup() {
     unsafe {
         let app = crate::support::app::app_new();
         APP.with(|a| a.set(app));
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         search_init(app);
-        std::ptr::write(&mut (*app).settings, Settings::default());
+        (*app).settings.set(Settings::default());
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -251,7 +251,7 @@ fn modes() {
     unsafe {
         let a = crate::support::app::app_new();
         preferences_apply_startup(a, &s);
-        assert_eq!((*a).settings.width, 1234);
+        assert_eq!((*a).settings.get().width, 1234);
     }
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
     assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
@@ -362,14 +362,14 @@ fn dialog() {
     // SAFETY: the test's AppData
     unsafe {
         let app = app();
-        assert_eq!((*app).default_editor_mode, EDITOR_MODE_VIM);
-        assert_eq!((*app).settings.color_column, 100);
-        assert_eq!((*app).settings.timer_minutes, 25);
-        assert_eq!((*app).settings.timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
-        assert!((*app).settings.clock_12h != 0);
-        assert!((*app).settings.wrap != 0);
-        assert_eq!((*app).settings.auto_terminal, SETTINGS_PANEL_HIDE);
-        assert_eq!((*app).settings.auto_terminal_place, SETTINGS_PLACE_BELOW);
+        assert_eq!((*app).default_editor_mode.get(), EDITOR_MODE_VIM);
+        assert_eq!((*app).settings.get().color_column, 100);
+        assert_eq!((*app).settings.get().timer_minutes, 25);
+        assert_eq!((*app).settings.get().timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
+        assert!((*app).settings.get().clock_12h != 0);
+        assert!((*app).settings.get().wrap != 0);
+        assert_eq!((*app).settings.get().auto_terminal, SETTINGS_PANEL_HIDE);
+        assert_eq!((*app).settings.get().auto_terminal_place, SETTINGS_PLACE_BELOW);
     }
     assert!(EVENTS.with(|e| e.borrow().contains("[chrome]")));
     let s = load_settings();

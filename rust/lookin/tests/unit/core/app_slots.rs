@@ -231,12 +231,12 @@ fn app_data() {
     let app = AppData::new();
     assert!(app.buffer.is_null() && app.base_dir.is_null() && app.window.is_null());
     assert!(app.editors.is_null() && app.last_focused_editor.is_null());
-    assert_eq!(app.show_hidden, 0);
-    assert_eq!(app.num_workspaces, 0);
-    assert_eq!(app.current_ws, 0);
-    assert_eq!(app.settings.color_column, 0); // not Settings::default()
-    assert_eq!(app.settings.minimap, 0);
-    assert_eq!(app.settings.width, 0);
+    assert!(!app.show_hidden.get());
+    assert_eq!(app.num_workspaces.get(), 0);
+    assert_eq!(app.current_ws.get(), 0);
+    assert_eq!(app.settings.get().color_column, 0); // not Settings::default()
+    assert_eq!(app.settings.get().minimap, 0);
+    assert_eq!(app.settings.get().width, 0);
     for ws in &app.workspaces[..MAX_VIRTUAL_LAYOUTS] {
         assert!(ws.base_dir.is_null() && ws.editors.is_null());
         assert_eq!(ws.files_vis, 0);

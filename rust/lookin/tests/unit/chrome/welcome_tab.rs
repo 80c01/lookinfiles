@@ -83,7 +83,7 @@ fn world_new() -> World {
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_layout));
         let a = &mut *app;
-        a.num_workspaces = 2;
+        a.num_workspaces.set(2);
         a.notebook = g::gtk_notebook_new();
         g::gtk_notebook_append_page(a.notebook.cast(), named_page("preview"), null_mut());
         g::gtk_notebook_append_page(a.notebook.cast(), named_page("other"), null_mut());
@@ -109,7 +109,7 @@ fn world_free(w: &World) {
     // SAFETY: the world's AppData and window, not used after
     unsafe {
         let a = &mut *w.app;
-        for k in 0..a.num_workspaces as usize {
+        for k in 0..a.num_workspaces.get() as usize {
             let ws = &mut a.workspaces[k];
             if !ws.welcome_page.is_null() {
                 gobject::g_object_unref(ws.welcome_page.cast());
@@ -159,7 +159,7 @@ fn show() {
     let nb = nb_of(app);
     // SAFETY (the calls and reads of the case): the world's AppData and widgets
     unsafe {
-        (*app).default_editor_mode = EDITOR_MODE_VIM;
+        (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         welcome_tab_show(app);
         settle();
         assert!(!(*app).welcome_page.is_null());
@@ -184,7 +184,7 @@ fn show() {
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         assert_eq!(g::gtk_notebook_get_current_page(nb), 1);
         // Org-mode: the Emacs keys, once mapped again
-        (*app).default_editor_mode = EDITOR_MODE_ORGMODE;
+        (*app).default_editor_mode.set(EDITOR_MODE_ORGMODE);
         g::gtk_notebook_set_current_page(nb, 0);
         settle();
         g::gtk_notebook_set_current_page(nb, 1);
@@ -192,7 +192,7 @@ fn show() {
         assert!(has_text(app, "Essential shortcuts (Emacs)"));
         assert!(has_text(app, "C-x C-f"));
         assert!(!has_text(app, "j / k"));
-        (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
+        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
         g::gtk_notebook_set_current_page(nb, 0);
         settle();
         g::gtk_notebook_set_current_page(nb, 1);
@@ -281,7 +281,7 @@ fn workspaces() {
         assert!((*ws0).welcome_page.is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 1);
         // Another workspace removed: the tab stays; the current one: it goes
-        (*app).current_ws = 0;
+        (*app).current_ws.set(0);
         welcome_tab_workspace_removed(app, ws1);
         assert!((*app).welcome_page == page);
         welcome_tab_workspace_removed(app, ws0);

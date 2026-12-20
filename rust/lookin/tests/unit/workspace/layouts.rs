@@ -120,7 +120,7 @@ mod vte {
     unsafe extern "C" fn on_any_event(a: *mut AppData) {
         assert!(a == app());
         // SAFETY: the live AppData of the case
-        if unsafe { (*app()).switching_ws } == 0 {
+        if !unsafe { (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
@@ -130,11 +130,11 @@ mod vte {
         unsafe {
             on_any_event(a);
             let app = app();
-            if (*app).switching_ws == 0 {
+            if !(*app).switching_ws.get() {
                 return;
             }
-            let kind = if (*app).game_mode_just_unlocked != 0 { 1 } else { 2 };
-            (*app).game_mode_just_unlocked = 1;
+            let kind = if (*app).game_mode_just_unlocked.get() { 1 } else { 2 };
+            (*app).game_mode_just_unlocked.set(true);
             if kind <= PERIOD.get() {
                 return; // (a show seen first was the switch's)
             }
@@ -179,9 +179,9 @@ mod vte {
         // SAFETY: GTK initialized; the AppData given the widgets the modules use
         unsafe {
             (*app).base_dir = gstr(dir.to_str().unwrap());
-            (*app).num_workspaces = 2;
-            (*app).current_ws = 1;
-            (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
+            (*app).num_workspaces.set(2);
+            (*app).current_ws.set(1);
+            (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
             (*app).text_view = g::gtk_text_view_new();
             (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
             crate::support::app::with_notebook(app);
@@ -227,7 +227,7 @@ mod vte {
             SHOWS.set(0);
             CHANGED.set(0);
             PERIOD.set(0);
-            (*app).game_mode_just_unlocked = 1;
+            (*app).game_mode_just_unlocked.set(true);
         }
     }
 
@@ -269,7 +269,7 @@ mod vte {
         // SAFETY: the live AppData
         unsafe {
             let app = app();
-            count_vte(terminal_workspace_box(&(*app).workspaces[(*app).current_ws as usize]).cast())
+            count_vte(terminal_workspace_box(&(*app).workspaces[(*app).current_ws.get() as usize]).cast())
         }
     }
 
@@ -296,8 +296,8 @@ mod vte {
             (*ws).main_frac = 0.25;
             (*ws).right_frac = 0.4;
             (*ws).editor_first = 1;
-            (*app).settings.tagbar = 1;
-            (*app).editor_tagbar_width = -3;
+            (*app).settings_update(|s| s.tagbar = 1);
+            (*app).editor_tagbar_width.set(-3);
             let mut l = layouts_capture(app, b"Mine");
             assert_eq!(CHANGED.get(), 1);
             let lf = &mut l;
@@ -327,7 +327,7 @@ mod vte {
             layouts_apply_panels(app, None);
             assert_eq!(SHOWS.get(), 1);
             // With the dedicated editor panel, the window is not empty
-            (*app).editor_dedicated = 1;
+            (*app).editor_dedicated.set(true);
             layouts_apply_panels(app, Some(&l));
             assert!((*ws).editor_dedicated != 0);
             assert!((*ws).preview_vis == 0);
@@ -365,7 +365,7 @@ mod vte {
             spin(30);
             assert_eq!(SWITCHES.get(), 1);
             assert!(CHANGED.get() >= 1); // (editor_set_dedicated() emits it too)
-            assert!((*app).editor_dedicated != 0);
+            assert!((*app).editor_dedicated.get());
             assert!((*app).workspaces[1].editor_dedicated != 0 && (*app).workspaces[1].term_vis != 0);
             assert!((*app).workspaces[0].term_vis == 0);
             let top = g::gtk_widget_get_first_child((*app).editor_box);
@@ -663,9 +663,9 @@ mod vte {
             // Dismissed, NULL, out of range: nothing
             run_dialog(&[]);
             layouts_show_dialog(null_mut());
-            (*app).current_ws = 2;
+            (*app).current_ws.set(2);
             layouts_show_dialog(app);
-            (*app).current_ws = 1;
+            (*app).current_ws.set(1);
             assert_eq!(SWITCHES.get(), 1);
         }
         teardown();

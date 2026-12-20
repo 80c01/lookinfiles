@@ -83,7 +83,7 @@ fn world_new() -> World {
         (*app).help_page = g::gtk_label_new(c"help".as_ptr());
         g::gtk_notebook_append_page(nb, (*app).help_page, g::gtk_label_new(c"Help".as_ptr()));
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         let win = window((*app).viewer_box);
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
         (*app).window = win.cast();
@@ -730,7 +730,7 @@ fn close_and_workspaces() {
         assert_eq!(g::gtk_notebook_page_num(nb, pg), 2);
         assert_eq!(field_text(&w, F_NAME), "kept");
         // Removed: the one shown goes, the one aside too
-        (*app).current_ws = 1;
+        (*app).current_ws.set(1);
         deep_search_tab_workspace_removed(app, ws(0)); // not the one shown
         assert!(page(&w) == pg);
         deep_search_tab_workspace_removed(app, ws(1));

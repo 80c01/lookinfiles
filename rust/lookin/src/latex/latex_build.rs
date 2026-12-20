@@ -41,7 +41,7 @@ fn is_tex(path: &[u8]) -> bool {
 /// # Safety
 /// `app` is NULL or the AppData; `path` NULL or a C string.
 pub unsafe extern "C" fn latex_build_saved(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || !cstr(path).is_some_and(is_tex) || (*app).settings.latex_on_save == 0 {
+    if app.is_null() || !cstr(path).is_some_and(is_tex) || (*app).settings.get().latex_on_save == 0 {
         return;
     }
     gffi::g_free((*app).latex_saved_path.cast());
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c
         let name = cstring(crate::glib::basename(path));
         preview_state_set_raw(app, 0);
         preview_state_set_zoom(app, 1.0);
-        (*app).file_dirty = 0;
+        (*app).file_dirty.set(false);
         load_file_content(app, name.as_ptr(), pdf);
         preview_state_set_file(app, pdf, name.as_ptr());
         preview_state_set_from_editor(app); // the PDF of an editor tab's document

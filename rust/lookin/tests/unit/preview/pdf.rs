@@ -213,8 +213,8 @@ fn world_new() -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let w = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).settings.preview_tagbar = 1;
-        (*app).editor_tagbar_width = 200;
+        (*app).settings_update(|s| s.preview_tagbar = 1);
+        (*app).editor_tagbar_width.set(200);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 900, 600);
         let view = g::gtk_text_view_new();

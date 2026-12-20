@@ -456,9 +456,9 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     let mut next = nav::PREFIX_NONE;
     // SAFETY: the application (read and written)
     let action = unsafe {
-        let action = nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval.into_glib(), state.bits(),
+        let action = nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval.into_glib(), state.bits(),
                                           Some(&mut next));
-        (*app).nav_prefix = next;
+        (*app).nav_prefix.set(next);
         action
     };
     match action {
@@ -793,9 +793,9 @@ pub unsafe extern "C" fn help_guide_workspace_removed(app: *mut AppData, ws: *mu
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws >= 0
-        && (*app).current_ws < (*app).num_workspaces
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws as usize])
+    if (*app).current_ws.get() >= 0
+        && (*app).current_ws.get() < (*app).num_workspaces.get()
+        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
     {
         drop(detach_page(app));
     }

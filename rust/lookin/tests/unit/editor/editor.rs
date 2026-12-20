@@ -281,10 +281,10 @@ fn world_new() -> *mut AppData {
     unsafe {
         let app = crate::support::app::app_new();
         THE_APP.set(app);
-        (*app).num_workspaces = 1;
-        (*app).current_ws = 0;
-        (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
-        (*app).settings.update_preview = 1;
+        (*app).num_workspaces.set(1);
+        (*app).current_ws.set(0);
+        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+        (*app).settings_update(|s| s.update_preview = 1);
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
         crate::support::app::with_notebook(app);
@@ -315,7 +315,7 @@ fn world_new() -> *mut AppData {
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
-        (*app).settings.latex_on_save = 1;
+        (*app).settings_update(|s| s.latex_on_save = 1);
         THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
         preview_state_free(app);
         SEEN_PATH.with(|s| *s.borrow_mut() = None);
@@ -515,11 +515,11 @@ fn open() {
         assert_eq!(borrowed((*d).line_ending), Some("Windows (CRLF)"));
         assert_eq!(borrowed((*d).final_break), Some(""));
         assert_eq!(page_of((*app).notebook, d), 2);
-        (*app).default_editor_mode = EDITOR_MODE_VIM;
+        (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         open_file(app, "plan.org", &org);
         let o = find_tab(app, Some(&org));
         assert_eq!((*o).mode, EDITOR_MODE_ORGMODE);
-        (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
+        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
         // find_tab: any spelling of the path; none
         let odd = format!("{}/./sub/../a.txt", dir().to_string_lossy());
         assert!(find_tab(app, Some(&odd)) == t);
@@ -665,7 +665,7 @@ fn hook_and_dedicated() {
         let f = focus();
         assert!(!f.is_null() && (f == keep || is_ancestor(f, keep)));
         // Docked back: every tab in the preview; then to the panel again
-        (*app).editor_dedicated = 1;
+        (*app).editor_dedicated.set(true);
         events_clear();
         editor_toggle_dedicated(app);
         assert!((*ta).nb == (*app).notebook);
@@ -719,13 +719,13 @@ fn buffers() {
         // In a notebook of its own; the dedicated panel hidden: shown
         let own = g::gtk_notebook_new();
         g::gtk_box_append((*app).viewer_box.cast(), own);
-        (*app).editor_dedicated = 1;
+        (*app).editor_dedicated.set(true);
         events_clear();
         let u4 = editor_open_untitled(app, own.cast(), EDITOR_MODE_NOTEPAD);
         assert!((*app).last_focused_editor == u4);
         assert!(visible((*app).editor_box));
         assert!(events_now().contains("[rebuilt]"));
-        (*app).editor_dedicated = 0;
+        (*app).editor_dedicated.set(false);
         g::gtk_widget_set_visible((*app).editor_box, 0);
         (*app).last_focused_editor = u3;
         // A named buffer: once; its mode
@@ -766,13 +766,13 @@ fn buffers() {
         assert_eq!(read(&cfg), "later\n");
         // A new tab while dedicated and the panel hidden: the panel shown, the
         // workspace dedicated too
-        (*app).editor_dedicated = 1;
+        (*app).editor_dedicated.set(true);
         (&mut (*app).workspaces)[0].editor_dedicated = 0;
         g::gtk_widget_set_visible((*app).editor_box, 0);
         assert!(!editor_open_buffer(app, c"*new*".as_ptr(), EDITOR_MODE_EMACS).is_null());
         assert!(visible((*app).editor_box));
         assert_ne!((&(*app).workspaces)[0].editor_dedicated, 0);
-        (*app).editor_dedicated = 0;
+        (*app).editor_dedicated.set(false);
         g::gtk_widget_set_visible((*app).editor_box, 0);
         // the handler without a tab
         on_editor_modified_changed(null_mut());
@@ -985,10 +985,10 @@ fn current_and_switch() {
         assert_eq!(events_now(), "[status]");
         events_clear();
         // Not while a workspace switches
-        (*app).switching_ws = 1;
+        (*app).switching_ws.set(true);
         set_page((*app).notebook, 0);
         assert_eq!((&(*app).workspaces)[0].notebook_page, page_of((*app).notebook, ta));
-        (*app).switching_ws = 0;
+        (*app).switching_ws.set(false);
         set_page((*app).notebook, page_of((*app).notebook, ta));
         // Back to the preview showing a modified tab's file: written, the
         // preview made stale; paused: not
@@ -1001,10 +1001,10 @@ fn current_and_switch() {
         assert!(events_now().starts_with("[stale]"));
         set_page((*app).notebook, page_of((*app).notebook, ta));
         (*ta).preview_paused = 1;
-        (*app).file_dirty = 1;
+        (*app).file_dirty.set(true);
         events_clear();
         set_page((*app).notebook, 0);
-        assert_eq!((*app).file_dirty, 0);
+        assert!(!(*app).file_dirty.get());
         assert!(!events_now().contains("[stale]"));
         (*ta).preview_paused = 0;
         on_editor_switch_page_changed((*app).notebook.cast(), null_mut(), 0, null_mut());
@@ -1075,11 +1075,11 @@ fn close() {
         // The current tab; the preview's file closed: the preview stale
         open_file(app, "b.txt", &b);
         shows(app, Some(&b), FILE_KIND_TEXT);
-        (*app).file_dirty = 1;
+        (*app).file_dirty.set(true);
         events_clear();
         editor_close_current(app);
         assert!((*app).editors.is_null());
-        assert_eq!((*app).file_dirty, 0);
+        assert!(!(*app).file_dirty.get());
         assert!(events_now().contains("[stale]"));
         assert_eq!((&(*app).workspaces)[0].notebook_page, 0);
         editor_close_current(app);
@@ -1091,10 +1091,10 @@ fn close() {
         // The panel left empty: hidden
         open_dedicated(app, "b.txt", Some(&b), null_mut());
         assert!(visible((*app).editor_box));
-        (*app).file_dirty = 1; // (the preview shows b.txt: made stale)
+        (*app).file_dirty.set(true); // (the preview shows b.txt: made stale)
         events_clear();
         editor_close_tab(app, find_tab(app, Some(&b)));
-        assert_eq!((*app).file_dirty, 0);
+        assert!(!(*app).file_dirty.get());
         assert!(events_now().contains("[stale]"));
         assert!(!visible((*app).editor_box));
         assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());

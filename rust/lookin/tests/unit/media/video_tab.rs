@@ -296,7 +296,7 @@ fn fixture_init() -> Fixture {
     let app = app_new();
     // SAFETY: a zeroed AppData given its widgets, GTK started
     unsafe {
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         (*app).tree_view = g::gtk_button_new_with_label(c"tree".as_ptr());
@@ -795,10 +795,10 @@ fn switch_ws(f: &Fixture) {
     let app = f.app;
     // SAFETY: the app and its workspaces
     unsafe {
-        let cur = (*app).current_ws as usize;
+        let cur = (*app).current_ws.get() as usize;
         video_tab_workspace_hidden(app, ws(app, cur));
         (*ws(app, cur)).editor_panel = editor_detach_tabs(app);
-        (*app).current_ws = (1 - cur) as c_int;
+        (*app).current_ws.set((1 - cur) as c_int);
         let panel = (*ws(app, 1 - cur)).editor_panel;
         (*ws(app, 1 - cur)).editor_panel = null_mut();
         editor_attach_tabs(app, null_mut(), panel);

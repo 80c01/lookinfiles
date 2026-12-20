@@ -8,6 +8,7 @@ use crate::glib::Gboolean;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
 use gtk4::gio::ffi::GCancellable;
 use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
+use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 
@@ -128,27 +129,27 @@ pub struct AppData {
     pub tree: *mut c_void, // ExplorerTree
     pub tree_view: *mut GtkWidget,
     pub text_view: *mut GtkWidget,
-    pub selection_changed_id: std::ffi::c_ulong,
+    pub selection_changed_id: Cell<std::ffi::c_ulong>,
     pub left_vbox: *mut GtkWidget,
-    pub show_hidden: Gboolean,
-    pub sidebar_view: c_int,
-    pub session_save_ws: c_int,
+    pub show_hidden: Cell<bool>,
+    pub sidebar_view: Cell<c_int>,
+    pub session_save_ws: Cell<c_int>,
     pub session_open_target: *mut c_char,
     pub deep_search_open_target: *mut c_char,
     pub deep_search_request: *const c_void, // DeepSearchRequest
     pub bookmark_add_target: *mut c_char,
     pub bookmark_add_name: *mut c_char,
     pub preview_request_path: *mut c_char,
-    pub preview_request_line: c_int,
+    pub preview_request_line: Cell<c_int>,
     pub edit_request_path: *mut c_char,
-    pub sort_mode: c_int,
-    pub nav_prefix: c_int,
-    pub nav_recenter_step: c_int,
+    pub sort_mode: Cell<c_int>,
+    pub nav_prefix: Cell<c_int>,
+    pub nav_recenter_step: Cell<c_int>,
     pub expanded_paths: *mut GHashTable,
 
     pub dir_cancellable: *mut GCancellable,
     pub preview_cancellable: *mut GCancellable,
-    pub file_dirty: Gboolean,
+    pub file_dirty: Cell<bool>,
 
     pub term_scroll: *mut GtkWidget,
 
@@ -156,7 +157,7 @@ pub struct AppData {
     pub editor_notebook: *mut GtkWidget,
     pub editor_box: *mut GtkWidget,
     pub editor_paned: *mut GtkWidget,
-    pub editor_dedicated: Gboolean,
+    pub editor_dedicated: Cell<bool>,
     pub editors: *mut GList,
     pub last_focused_editor: *mut EditorTab,
     pub debug_page: *mut GtkWidget,
@@ -194,18 +195,18 @@ pub struct AppData {
     pub right_paned: *mut GtkWidget,
 
     pub workspaces: [VirtualLayout; MAX_VIRTUAL_LAYOUTS],
-    pub num_workspaces: c_int,
-    pub current_ws: c_int,
-    pub switching_ws: Gboolean,
-    pub dir_scan_pending: Gboolean,
+    pub num_workspaces: Cell<c_int>,
+    pub current_ws: Cell<c_int>,
+    pub switching_ws: Cell<bool>,
+    pub dir_scan_pending: Cell<bool>,
     pub layouts_btn: *mut GtkWidget,
 
-    pub game_mode_unlocked: Gboolean,
-    pub game_mode_just_unlocked: Gboolean,
+    pub game_mode_unlocked: Cell<bool>,
+    pub game_mode_just_unlocked: Cell<bool>,
     pub current_remote_id: *mut c_char,
-    pub default_editor_mode: EditorMode,
-    pub settings: Settings,
-    pub editor_tagbar_width: c_int,
+    pub default_editor_mode: Cell<EditorMode>,
+    pub settings: Cell<Settings>,
+    pub editor_tagbar_width: Cell<c_int>,
     /// The states of modules
     pub ext: Ext,
 }
@@ -296,32 +297,32 @@ impl Default for AppData {
             tree: null_mut(),
             tree_view: null_mut(),
             text_view: null_mut(),
-            selection_changed_id: 0,
+            selection_changed_id: Cell::new(0),
             left_vbox: null_mut(),
-            show_hidden: 0,
-            sidebar_view: 0,
-            session_save_ws: 0,
+            show_hidden: Cell::new(false),
+            sidebar_view: Cell::new(0),
+            session_save_ws: Cell::new(0),
             session_open_target: null_mut(),
             deep_search_open_target: null_mut(),
             deep_search_request: null(),
             bookmark_add_target: null_mut(),
             bookmark_add_name: null_mut(),
             preview_request_path: null_mut(),
-            preview_request_line: 0,
+            preview_request_line: Cell::new(0),
             edit_request_path: null_mut(),
-            sort_mode: 0,
-            nav_prefix: 0,
-            nav_recenter_step: 0,
+            sort_mode: Cell::new(0),
+            nav_prefix: Cell::new(0),
+            nav_recenter_step: Cell::new(0),
             expanded_paths: null_mut(),
             dir_cancellable: null_mut(),
             preview_cancellable: null_mut(),
-            file_dirty: 0,
+            file_dirty: Cell::new(false),
             term_scroll: null_mut(),
             notebook: null_mut(),
             editor_notebook: null_mut(),
             editor_box: null_mut(),
             editor_paned: null_mut(),
-            editor_dedicated: 0,
+            editor_dedicated: Cell::new(false),
             editors: null_mut(),
             last_focused_editor: null_mut(),
             debug_page: null_mut(),
@@ -352,17 +353,17 @@ impl Default for AppData {
             main_paned: null_mut(),
             right_paned: null_mut(),
             workspaces: std::array::from_fn(|_| VirtualLayout::default()),
-            num_workspaces: 0,
-            current_ws: 0,
-            switching_ws: 0,
-            dir_scan_pending: 0,
+            num_workspaces: Cell::new(0),
+            current_ws: Cell::new(0),
+            switching_ws: Cell::new(false),
+            dir_scan_pending: Cell::new(false),
             layouts_btn: null_mut(),
-            game_mode_unlocked: 0,
-            game_mode_just_unlocked: 0,
+            game_mode_unlocked: Cell::new(false),
+            game_mode_just_unlocked: Cell::new(false),
             current_remote_id: null_mut(),
-            default_editor_mode: 0,
-            settings: Settings::ZERO,
-            editor_tagbar_width: 0,
+            default_editor_mode: Cell::new(0),
+            settings: Cell::new(Settings::ZERO),
+            editor_tagbar_width: Cell::new(0),
             ext: Ext::default(),
         }
     }
@@ -487,6 +488,13 @@ pub fn app_data_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
 }
 
 impl AppData {
+    /// Change the settings through f (a copy, then set back)
+    pub fn settings_update(&self, f: impl FnOnce(&mut Settings)) {
+        let mut s = self.settings.get();
+        f(&mut s);
+        self.settings.set(s);
+    }
+
     /// The current folder (base_dir; None: none)
     pub fn base_dir_bytes(&self) -> Option<Vec<u8>> {
         // SAFETY: base_dir is NULL or a C string of the application

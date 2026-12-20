@@ -201,12 +201,12 @@ unsafe fn run_nav(app: *mut AppData, action: c_int) {
         nav::BOTTOM => bottom_selected_row(app),
         nav::RECENTER => {
             // Emacs C-l: center, top, bottom in turn
-            match (*app).nav_recenter_step {
+            match (*app).nav_recenter_step.get() {
                 1 => top_selected_row(app),
                 2 => bottom_selected_row(app),
                 _ => center_selected_row(app),
             }
-            (*app).nav_recenter_step = ((*app).nav_recenter_step + 1) % 3;
+            (*app).nav_recenter_step.set(((*app).nav_recenter_step.get() + 1) % 3);
         }
         nav::SEARCH => show_search(app, false, false),
         nav::SEARCH_BACKWARD => show_search(app, false, true),
@@ -227,7 +227,7 @@ unsafe fn run_nav(app: *mut AppData, action: c_int) {
         _ => {} // NAV_PENDING, NAV_CANCEL
     }
     if action != nav::RECENTER {
-        (*app).nav_recenter_step = 0;
+        (*app).nav_recenter_step.set(0);
     }
 }
 
@@ -317,9 +317,9 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         }
         // Cycle the sort of the current view
         KEY_O => {
-            if (*app).sidebar_view == SIDEBAR_VIEW_BOOKMARKS {
+            if (*app).sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS {
                 bookmarks_toggle_sort(app);
-            } else if (*app).sidebar_view == SIDEBAR_VIEW_NOTES {
+            } else if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
                 notes_toggle_sort(app);
             } else if is_files_view(app) {
                 cycle_sort_mode(app); // name -> date -> size -> ext
@@ -384,8 +384,8 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         }
         // r / F2: rename the selected file (Ctrl+R / r: edit the note)
         KEY_R | KEY_R_UPPER => {
-            if ctrl || (*app).sidebar_view == SIDEBAR_VIEW_NOTES {
-                if (*app).sidebar_view == SIDEBAR_VIEW_NOTES {
+            if ctrl || (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+                if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
                     notes_edit_selected(app);
                 }
                 return true;
@@ -397,7 +397,7 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
             false
         }
         KEY_F2 => {
-            if (*app).sidebar_view == SIDEBAR_VIEW_NOTES {
+            if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
                 notes_edit_selected(app);
             } else if is_files_view(app) {
                 rename_selected_in_tree(app);
@@ -457,28 +457,28 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     let app = data.cast::<AppData>();
 
     // Consume trailing Return/Space immediately following secret unlock
-    if (*app).game_mode_just_unlocked != FALSE {
-        (*app).game_mode_just_unlocked = FALSE;
+    if (*app).game_mode_just_unlocked.get() {
+        (*app).game_mode_just_unlocked.set(false);
         if matches!(keyval, KEY_RETURN | KEY_KP_ENTER | KEY_ISO_ENTER | KEY_SPACE) {
             return TRUE;
         }
     }
 
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
-    if (*app).nav_prefix == nav::PREFIX_NONE
+    if (*app).nav_prefix.get() == nav::PREFIX_NONE
         && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
         && video_preview_seek_key(app, keyval, state)
     {
         return TRUE;
     }
 
-    let prefix = (*app).nav_prefix;
+    let prefix = (*app).nav_prefix.get();
     let mut next = nav::PREFIX_NONE;
     let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav::PREFIX_CTRL_X || prefix == nav::PREFIX_CTRL_W || prefix == nav::PREFIX_META_G {
-        (*app).nav_prefix = next;
+        (*app).nav_prefix.set(next);
         run_nav(app, action);
         return TRUE;
     }
@@ -500,15 +500,15 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
     if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) {
-        (*app).nav_prefix = nav::PREFIX_NONE;
+        (*app).nav_prefix.set(nav::PREFIX_NONE);
         return TRUE;
     }
 
-    (*app).nav_prefix = next;
+    (*app).nav_prefix.set(next);
     if action != nav::NONE {
         run_nav(app, action);
         return TRUE;
     }
-    (*app).nav_recenter_step = 0;
+    (*app).nav_recenter_step.set(0);
     handle_action_key(app, keyval, state) as Gboolean
 }

@@ -361,9 +361,9 @@ fn setup() {
         machine_disks_forget(None);
         spin(300); // no listing left running
         explorer_row_remove_children(explorer_tree_get_root(tree()));
-        (*app).sidebar_view = SIDEBAR_VIEW_REMOTE;
-        (*app).num_workspaces = 1;
-        (*app).current_ws = 0;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+        (*app).num_workspaces.set(1);
+        (*app).current_ws.set(0);
         gffi::g_free((*app).current_remote_id.cast());
         (*app).current_remote_id = null_mut();
         gffi::g_free((*app).workspaces[0].remote_id.cast());
@@ -588,7 +588,7 @@ fn disconnected_meanwhile() {
     // Not shown: no redraw
     set_connected(&mb(), true);
     // SAFETY: the suite's app
-    unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     rebuild(true);
     wait_until(b_listed);
     assert_eq!(calls(), "");
@@ -729,7 +729,7 @@ fn selection_and_keys() {
         assert_eq!(s((*app).base_dir), Some("/virtual/a/data"));
         assert_eq!(s((*app).current_remote_id), Some("rem_a"));
         assert_eq!(s((*app).workspaces[0].remote_id), Some("rem_a"));
-        assert_eq!((*app).sidebar_view, SIDEBAR_VIEW_FILES);
+        assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
     }
     // Its terminal: through the machine's ssh, in the disk's folder
     calls_clear();
@@ -745,7 +745,7 @@ fn selection_and_keys() {
     assert!(select(find_disk("rem_a", "/")));
     // SAFETY: the suite's app
     unsafe {
-        (*app).current_ws = 5; // out of range: no workspace changed
+        (*app).current_ws.set(5); // out of range: no workspace changed
         gffi::g_free((*app).workspaces[0].remote_id.cast());
         (*app).workspaces[0].remote_id = null_mut();
     }
@@ -757,7 +757,7 @@ fn selection_and_keys() {
         assert!(vfs_is_remote(lookin::glib::cstr((*app).base_dir).unwrap_or_default()));
         assert!(!s((*app).base_dir).unwrap_or("").starts_with("/virtual/a"));
         assert!((*app).workspaces[0].remote_id.is_null());
-        (*app).current_ws = 0;
+        (*app).current_ws.set(0);
     }
     #[cfg(have_vte)]
     {

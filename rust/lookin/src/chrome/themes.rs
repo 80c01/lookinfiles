@@ -192,7 +192,7 @@ fn refresh_editor_tabs(app: *mut AppData) {
     // while it runs, their minimaps are widgets or NULL
     unsafe {
         minimap_viewer_cache_clear(app);
-        for w in -1..(*app).num_workspaces {
+        for w in -1..(*app).num_workspaces.get() {
             let editors = if w < 0 { (*app).editors } else { (*app).workspaces[w as usize].editors };
             let mut l = editors;
             while !l.is_null() {

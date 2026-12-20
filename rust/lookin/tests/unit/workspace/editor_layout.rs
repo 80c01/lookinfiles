@@ -92,8 +92,8 @@ mod vte_cases {
             let app = crate::support::app::app_new();
             APP.set(app);
             (*app).base_dir = gffi::g_strdup(d.as_ptr());
-            (*app).num_workspaces = 1;
-            (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
+            (*app).num_workspaces.set(1);
+            (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
             (*app).text_view = g::gtk_text_view_new();
             (*app).buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
             crate::support::app::with_notebook(app);
@@ -115,7 +115,7 @@ mod vte_cases {
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
             (*app).window = win.cast();
-            (*app).editor_dedicated = 1;
+            (*app).editor_dedicated.set(true);
             (*app).editor_notebook = editor_notebook_new(app);
             g::gtk_box_append((*app).editor_box.cast(), (*app).editor_notebook);
         }
@@ -279,7 +279,7 @@ mod vte_cases {
         }
         assert_eq!(file_count(app), 3);
         // SAFETY: the suite's AppData
-        unsafe { (*app).editor_dedicated = 0 };
+        unsafe { (*app).editor_dedicated.set(false) };
         assert_eq!(capture_of(app), "");
         assert_eq!(capture_tools(), "problems=p"); // the panel is not shown
         assert_eq!(capture_of(null_mut()), "");

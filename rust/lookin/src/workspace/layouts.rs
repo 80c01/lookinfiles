@@ -56,7 +56,7 @@ pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
     // SAFETY: the application (step 6); the strings returned are taken
     unsafe {
         app_emit(app, APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
-        let ws = &(&(*app).workspaces)[(*app).current_ws as usize];
+        let ws = &(&(*app).workspaces)[(*app).current_ws.get() as usize];
         let mut l = SavedLayout::new(name);
         let lr = &mut l;
         lr.files_vis = ws.files_vis;
@@ -75,18 +75,18 @@ pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
         lr.editor_splits = crate::glib::cstring(&editor_layout_capture(app));
         lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(app));
         lr.tagbars = TRUE;
-        lr.editor_tagbar = (*app).settings.tagbar; // the preference
+        lr.editor_tagbar = (*app).settings.get().tagbar; // the preference
         lr.editor_tagbar_as_is = TRUE;
         lr.preview_tagbar = preview_tagbar_wanted(app); // this workspace's
-        lr.tagbar_width = (*app).editor_tagbar_width.max(0);
+        lr.tagbar_width = (*app).editor_tagbar_width.get().max(0);
         l
     }
 }
 
 /// Record the panels of a layout in the current workspace (shown by the caller)
 unsafe fn set_panels(app: *mut AppData, l: &SavedLayout) {
-    let editor_dedicated = (*app).editor_dedicated;
-    let ws = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
+    let editor_dedicated = (*app).editor_dedicated.get();
+    let ws = &mut (&mut (*app).workspaces)[(*app).current_ws.get() as usize];
     ws.files_vis = l.files_vis;
     ws.preview_vis = l.preview_vis;
     ws.term_vis = l.term_vis;
@@ -95,7 +95,7 @@ unsafe fn set_panels(app: *mut AppData, l: &SavedLayout) {
     ws.right_frac = l.right_frac;
     ws.editor_frac = l.editor_frac;
     ws.editor_first = l.editor_left;
-    ws.editor_dedicated = editor_dedicated;
+    ws.editor_dedicated = editor_dedicated as Gboolean;
     if ws.files_vis == FALSE && ws.preview_vis == FALSE && ws.term_vis == FALSE && ws.editor_dedicated == FALSE {
         ws.preview_vis = TRUE; // never leave the window empty
     }
@@ -122,8 +122,8 @@ unsafe fn save_tagbars(app: *mut AppData, l: &SavedLayout) {
     }
     let path = settings_store_path();
     let mut s = settings_store_load(&path);
-    s.tagbar = (*app).settings.tagbar;
-    s.preview_tagbar = (*app).settings.preview_tagbar;
+    s.tagbar = (*app).settings.get().tagbar;
+    s.preview_tagbar = (*app).settings.get().preview_tagbar;
     if let Err(e) = settings_store_save(&path, &s) {
         gtk4::glib::g_printerr!("[ Tagbar setting not saved: {} ]\n", e.message());
     }
@@ -206,7 +206,7 @@ unsafe fn arrange(app: *mut AppData, l: &SavedLayout, term_spare: *mut gl::GPtrA
     open_tools(app, l, opened);
     // The editor panel's shape, when the layout saved one
     let splits = l.editor_dedicated != FALSE && !l.editor_splits.is_empty();
-    if l.editor_dedicated != (*app).editor_dedicated {
+    if (l.editor_dedicated != FALSE) != (*app).editor_dedicated.get() {
         editor_set_dedicated(app, l.editor_dedicated); // moves the open tabs
     }
     if splits {
@@ -232,7 +232,7 @@ pub fn layouts_apply(app: *mut AppData, l: &SavedLayout) {
     // SAFETY: the application (step 6), no spares
     unsafe {
         arrange(app, l, null_mut(), None, None);
-        workspace_switch(app, (*app).current_ws); // re-applies the current workspace
+        workspace_switch(app, (*app).current_ws.get()); // re-applies the current workspace
         save_tagbars(app, l);
         app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
@@ -337,7 +337,7 @@ pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) 
         p.editor_spare.clear();
         if let Some(l) = l {
             arrange(app, l, null_mut(), None, None);
-            workspace_switch(app, (*app).current_ws); // re-applies the current workspace
+            workspace_switch(app, (*app).current_ws.get()); // re-applies the current workspace
             save_tagbars(app, l);
         } else {
             workspace_show_panels(app);

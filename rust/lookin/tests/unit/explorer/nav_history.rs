@@ -61,8 +61,8 @@ fn dup(s: &str) -> *mut c_char {
 }
 
 fn new_app() -> Box<AppData> {
-    let mut app: Box<AppData> = Box::default();
-    app.num_workspaces = 2;
+    let app: Box<AppData> = Box::default();
+    app.num_workspaces.set(2);
     app
 }
 
@@ -202,18 +202,18 @@ fn back_forward() {
     assert!(std::fs::create_dir_all(&b).is_ok());
 
     // Each workspace its own history; one out of range has none
-    a.current_ws = 1;
+    a.current_ws.set(1);
     assert_folders(a, true, "");
-    a.current_ws = 5;
+    a.current_ws.set(5);
     assert!(!can_go(a, true));
     assert!(go(a, true, 1).is_none());
-    a.num_workspaces = 1; // workspace 1 out of range: no history
-    a.current_ws = 1;
+    a.num_workspaces.set(1); // workspace 1 out of range: no history
+    a.current_ws.set(1);
     go_to(a, "a", None);
     go_to(a, "b", None);
     assert!(!can_go(a, true));
-    a.num_workspaces = 2;
-    a.current_ws = 0;
+    a.num_workspaces.set(2);
+    a.current_ws.set(0);
     assert_folders(a, false, "b a/x"); // the folder skipped is kept
     nav_history_workspace_removed(Some(&mut a.workspaces[0]));
     assert!(!nav_history_is_made(&a.workspaces[0]));

@@ -147,7 +147,7 @@ pub extern "C" fn preferences_apply_ssh(ssh: c_int) {
 /// # Safety
 /// `app` is an AppData, `settings` Settings.
 pub unsafe extern "C" fn preferences_apply_startup(app: *mut AppData, settings: *const Settings) {
-    std::ptr::copy_nonoverlapping(settings, &mut (*app).settings, 1);
+    (*app).settings.set(*settings);
     minimap_set_enabled((*settings).minimap);
 }
 
@@ -204,7 +204,7 @@ fn active(w: &gtk::CheckButton) -> Gboolean {
 #[allow(clippy::type_complexity)]
 fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8], gtk::CheckButton, gtk::SpinButton) {
     let b = page_box();
-    let st = &app.settings;
+    let st = &app.settings.get();
     b.append(&hint_label(s(tr_static_cstr("For editor tabs opened from now on; the tabs already open keep theirs, except for the column line, the tagbar and the minimap. Org files always open in Org-mode."))));
 
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -214,7 +214,7 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
     let mode = gtk::DropDown::from_strings(&["Notepad", "Vim", "Emacs"]);
     label.set_mnemonic_widget(Some(&mode));
     mode.set_tooltip_text(Some(s(tr_static_cstr("Keys of new editor tabs, and of the explorer and preview (the global mode of the status bar; -e on the command line)"))));
-    let current = settings_editor_of(app.default_editor_mode);
+    let current = settings_editor_of(app.default_editor_mode.get());
     for (i, &m) in MODES.iter().enumerate() {
         if m == current {
             mode.set_selected(i as c_uint);
@@ -264,7 +264,7 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 /// The column line of the code preview and of every editor tab, in every
 /// workspace (the preview shows line numbers for code only)
 unsafe fn apply_color_column(app: *mut AppData) {
-    let column = (*app).settings.color_column;
+    let column = (*app).settings.get().color_column;
     if !(*app).text_view.is_null() {
         let view = crate::gtk_glue::borrow_c((*app).text_view);
         if diff_gutter::line_numbers(&*view) {
@@ -281,8 +281,8 @@ unsafe fn apply_color_column(app: *mut AppData) {
         }
     };
     set_all((*app).editors);
-    for i in 0..(*app).num_workspaces {
-        if i == (*app).current_ws {
+    for i in 0..(*app).num_workspaces.get() {
+        if i == (*app).current_ws.get() {
             continue;
         }
         set_all((*app).workspaces[i as usize].editors);
@@ -501,13 +501,13 @@ fn ensure_lsp_ini() -> std::path::PathBuf {
 
 /// The global mode and the mode of new editor tabs become mode
 unsafe fn apply_editor_mode(app: *mut AppData, mode: c_int) {
-    if mode == (*app).default_editor_mode {
+    if mode == (*app).default_editor_mode.get() {
         return;
     }
     // Same as picking the global mode in the top bar
-    (*app).default_editor_mode = mode;
-    (*app).nav_prefix = NAV_PREFIX_NONE;
-    (*app).nav_recenter_step = 0;
+    (*app).default_editor_mode.set(mode);
+    (*app).nav_prefix.set(NAV_PREFIX_NONE);
+    (*app).nav_recenter_step.set(0);
     search_mode_changed(app);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
@@ -548,7 +548,7 @@ fn save_settings(p: &Preferences) {
     let app = p.app;
     // SAFETY: the application; the calls below take it and its widgets
     unsafe {
-        let old = &(*app).settings;
+        let old = &(*app).settings.get();
         if s.tagbar != old.tagbar {
             editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
             ipynb_tab_set_tagbar_shown(app, s.tagbar);
@@ -576,7 +576,7 @@ fn save_settings(p: &Preferences) {
         }
         let column_changed = s.color_column != old.color_column;
         let editor = s.editor;
-        (*app).settings = s;
+        (*app).settings.set(s);
         if column_changed {
             apply_color_column(app);
         }

@@ -329,7 +329,7 @@ impl PreviewTagbar {
         // SAFETY: the application's data outlives the preview
         unsafe {
             if save {
-                (*self.app).settings.preview_tagbar = self.wanted.get() as Gboolean;
+                (*self.app).settings_update(|s| s.preview_tagbar = self.wanted.get() as Gboolean);
                 save_setting(self.app);
             }
             app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
@@ -364,7 +364,7 @@ impl PreviewTagbar {
 unsafe fn save_setting(app: *mut AppData) {
     let path = settings_store_path();
     let mut s = settings_store_load(&path);
-    s.preview_tagbar = (*app).settings.preview_tagbar;
+    s.preview_tagbar = (*app).settings.get().preview_tagbar;
     if let Err(e) = settings_store_save(&path, &s) {
         eprintln!("[ Tagbar setting not saved: {} ]", e.message());
     }
@@ -427,14 +427,14 @@ pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::Gt
         jump_line: Cell::new(-1),
         jump_owner: RefCell::new(None),
         chord_k: Cell::new(false),
-        wanted: Cell::new((*app).settings.preview_tagbar != 0),
+        wanted: Cell::new((*app).settings.get().preview_tagbar != 0),
         me: me.clone(),
     });
     let weak = Rc::downgrade(&pt);
     app_static(app).ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
     // SAFETY (the width closures): the application outlives the preview
-    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width },
-                                         move |w| unsafe { (*app).editor_tagbar_width = w },
+    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width.get() },
+                                         move |w| unsafe { (*app).editor_tagbar_width.set(w) },
                                          &tr("Reading the headings…").to_string_lossy(), callbacks(&pt.me, app));
     let _ = pt.pane.set(pane);
     let buffer = view.buffer();
@@ -482,7 +482,7 @@ pub unsafe fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: 
         pt.chord_k.set(true);
         return TRUE;
     }
-    if mods == 0 && keyval == KEY_O && (*app).nav_prefix == NAV_PREFIX_NONE {
+    if mods == 0 && keyval == KEY_O && (*app).nav_prefix.get() == NAV_PREFIX_NONE {
         pt.toggle(true);
         return TRUE;
     }
@@ -546,7 +546,7 @@ pub unsafe fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
     }
-    (*app).settings.preview_tagbar = shown;
+    (*app).settings_update(|s| s.preview_tagbar = shown);
     preview_tagbar_set_wanted(app, shown);
 }
 
@@ -568,7 +568,7 @@ pub unsafe fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
     if let Some(pt) = state(app) {
         return pt.wanted.get() as Gboolean;
     }
-    (!app.is_null() && (*app).settings.preview_tagbar != 0) as Gboolean
+    (!app.is_null() && (*app).settings.get().preview_tagbar != 0) as Gboolean
 }
 
 /// Move the handle to the shared tagbar width (editor_tagbar_set_width())

@@ -343,7 +343,7 @@ pub unsafe fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content
         refresh_source: None,
         cursor_source: None,
         stale: false,
-        wanted: (*app).settings.tagbar != 0, // new tabs follow Preferences → Editor
+        wanted: (*app).settings.get().tagbar != 0, // new tabs follow Preferences → Editor
         status,
         status_order,
         status_file,
@@ -355,8 +355,8 @@ pub unsafe fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content
     }));
     (*tab).ext.get_or_init::<TagbarSlot>().0.set(tb);
     // SAFETY (the width closures): the application outlives its tabs
-    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width },
-                                         move |w| unsafe { (*app).editor_tagbar_width = w },
+    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width.get() },
+                                         move |w| unsafe { (*app).editor_tagbar_width.set(w) },
                                          &tr("Reading the symbols…").to_string_lossy(), callbacks(tb));
     (*tb).pane = Some(pane);
     (*tb).pane().set_footer(&(*tb).status);
@@ -406,7 +406,7 @@ pub unsafe fn editor_tagbar_release(tab: *mut EditorTab) {
 /// The editor tabs of the other workspaces than the current one
 unsafe fn other_workspaces(app: *mut AppData) -> impl Iterator<Item = *mut glib::GList> {
     let base = std::ptr::addr_of_mut!((*app).workspaces).cast::<VirtualLayout>();
-    let (n, cur) = ((*app).num_workspaces, (*app).current_ws);
+    let (n, cur) = ((*app).num_workspaces.get(), (*app).current_ws.get());
     (0..n.max(0)).filter(move |&i| i != cur).map(move |i| (*base.add(i as usize)).editors)
 }
 
@@ -433,7 +433,7 @@ pub unsafe fn editor_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
     }
-    (*app).settings.tagbar = shown;
+    (*app).settings_update(|s| s.tagbar = shown);
     update_tabs((*app).editors, shown != 0);
     for tabs in other_workspaces(app) {
         update_tabs(tabs, shown != 0);
@@ -457,10 +457,10 @@ unsafe fn place_tabs(tabs: *mut glib::GList) {
 /// # Safety
 /// `app` is NULL or the application.
 pub unsafe fn editor_tagbar_set_width(app: *mut AppData, width: c_int) {
-    if app.is_null() || (*app).editor_tagbar_width == width {
+    if app.is_null() || (*app).editor_tagbar_width.get() == width {
         return;
     }
-    (*app).editor_tagbar_width = width;
+    (*app).editor_tagbar_width.set(width);
     place_tabs((*app).editors);
     for tabs in other_workspaces(app) {
         place_tabs(tabs);
@@ -592,7 +592,7 @@ unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: *mut glib::GList) {
 /// # Safety
 /// `app` is the application.
 pub unsafe fn editor_tagbar_states_take(app: *mut AppData) -> *mut EditorTagbarStates {
-    let mut st = Box::new(EditorTagbarStates { panes: Vec::new(), last: (*app).settings.tagbar });
+    let mut st = Box::new(EditorTagbarStates { panes: Vec::new(), last: (*app).settings.get().tagbar });
     take_tabs(&mut st, (*app).editors);
     for tabs in other_workspaces(app) {
         take_tabs(&mut st, tabs);
@@ -609,7 +609,7 @@ pub unsafe fn editor_tagbar_states_restore(app: *mut AppData, st: *const EditorT
         return;
     }
     let st = &*st;
-    (*app).settings.tagbar = st.last;
+    (*app).settings_update(|s| s.tagbar = st.last);
     for (pane, wanted) in &st.panes {
         let Some(pane) = pane.upgrade() else { continue }; // closed meanwhile
         let tb = get_data_ptr(&pane, TAGBAR_KEY) as T;

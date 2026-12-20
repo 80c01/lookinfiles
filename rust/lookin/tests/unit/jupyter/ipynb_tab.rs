@@ -105,8 +105,8 @@ unsafe fn setup() {
         APP.set(app);
         let dir = cstr(folder().to_str().unwrap());
         (*app).base_dir = gl::g_strdup(dir.as_ptr());
-        (*app).editor_tagbar_width = 180;
-        (*app).num_workspaces = 2;
+        (*app).editor_tagbar_width.set(180);
+        (*app).num_workspaces.set(2);
         let win = g::gtk_window_new();
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 800, 600);
@@ -273,7 +273,7 @@ fn open() {
         assert_page_in(e, (*app).editor_notebook.cast()); // in the editor panel, then shown
         assert!(g::gtk_widget_get_parent((*app).editor_notebook) == (*app).editor_box);
         assert!(visible((*app).editor_box));
-        assert!((*app).editor_dedicated != 0);
+        assert!((*app).editor_dedicated.get());
         assert_eq!((*e).views.len(), 1); // one empty code cell
         assert_eq!(label((*e).info.get()), Some("1 cell"));
         assert_eq!(n_pages((*app).notebook), 1);

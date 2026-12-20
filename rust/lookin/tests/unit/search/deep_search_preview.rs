@@ -69,7 +69,7 @@ fn spin(ms: u64) {
 
 unsafe extern "C" fn on_preview_path(app: *mut AppData) {
     let p = borrowed((*app).preview_request_path).unwrap_or("(null)");
-    let line = (*app).preview_request_line;
+    let line = (*app).preview_request_line.get();
     SEEN.with_borrow_mut(|s| s.push_str(&format!("[{p} {line}]")));
 }
 

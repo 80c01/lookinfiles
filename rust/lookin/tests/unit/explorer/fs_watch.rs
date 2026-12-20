@@ -252,7 +252,7 @@ fn preview() {
     put("p/shown.md", "changed");
     assert_events("GP");
     // SAFETY: the app
-    assert_eq!(unsafe { (*app).file_dirty }, 0);
+    assert!(!unsafe { (*app).file_dirty.get() });
     // Its editor tab keeps the preview (Update Preview unchecked)
     let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
     // SAFETY: the tab and the app's list of tabs throughout
@@ -381,7 +381,7 @@ fn git() {
     // Asked twice, then freed: nothing runs later
     // SAFETY: the app throughout
     unsafe {
-        (*app).file_dirty = 1;
+        (*app).file_dirty.set(true);
         show(app, Some("plain"), Some("plain"));
         fs_watch_git_changed(app);
         schedule_refresh(app);
@@ -392,7 +392,7 @@ fn git() {
     // SAFETY: the app
     unsafe {
         assert!(!fs_watch_has_state(app));
-        assert!((*app).file_dirty != 0);
+        assert!((*app).file_dirty.get());
     }
     free_app(app);
 }

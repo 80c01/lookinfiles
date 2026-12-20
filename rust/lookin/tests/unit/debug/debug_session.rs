@@ -192,7 +192,7 @@ fn setup() -> Fixture {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
         let win = display::window((*app).notebook);

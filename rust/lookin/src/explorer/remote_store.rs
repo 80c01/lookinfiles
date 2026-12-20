@@ -194,8 +194,8 @@ pub fn set_current_remote(app: *mut AppData, id: Option<&[u8]>) {
     unsafe {
         glib::ffi::g_free((*app).current_remote_id.cast());
         (*app).current_remote_id = dup();
-        if (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces {
-            let cur = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
+        if (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
+            let cur = &mut (&mut (*app).workspaces)[(*app).current_ws.get() as usize];
             glib::ffi::g_free(cur.remote_id.cast());
             cur.remote_id = dup();
         }

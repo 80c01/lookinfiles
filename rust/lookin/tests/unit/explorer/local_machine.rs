@@ -212,7 +212,7 @@ fn setup() {
             (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast()).cast();
             (*app).expanded_paths =
                 glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal), Some(glib::ffi::g_free), None);
-            (*app).num_workspaces = 1;
+            (*app).num_workspaces.set(1);
             terminal_spy::setup(app);
         }
         let app = app();
@@ -220,9 +220,9 @@ fn setup() {
         explorer_row_remove_children(explorer_tree_get_root(tree()));
         set_str(&mut (*app).base_dir, None);
         set_str(&mut (*app).current_remote_id, None);
-        (*app).sidebar_view = SIDEBAR_VIEW_REMOTE;
-        (*app).num_workspaces = 1;
-        (*app).current_ws = 0;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+        (*app).num_workspaces.set(1);
+        (*app).current_ws.set(0);
         set_str(&mut (*app).workspaces[0].remote_id, None);
         notice_clear();
         local_machine_set_expanded(true);
@@ -395,13 +395,13 @@ fn open() {
         set_str(&mut (*app).base_dir, Some("/virtual/m1/src"));
         set_str(&mut (*app).current_remote_id, Some("rem_1"));
         set_str(&mut (*app).workspaces[0].remote_id, Some("rem_1"));
-        (*app).sidebar_view = SIDEBAR_VIEW_REMOTE;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         local_machine_open(app);
         cancel_listing_scans(app);
         assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
         assert!((*app).current_remote_id.is_null());
         assert!((*app).workspaces[0].remote_id.is_null());
-        assert_eq!((*app).sidebar_view, SIDEBAR_VIEW_FILES);
+        assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
         // A local folder shown: kept
         clear_calls();
         set_str(&mut (*app).base_dir, Some(&format!("{}/work", home_dir())));
@@ -414,7 +414,7 @@ fn open() {
         local_machine_make_current(null_mut());
         assert_eq!(calls(), "");
         // A workspace index out of range is left alone
-        (*app).current_ws = 3;
+        (*app).current_ws.set(3);
         set_str(&mut (*app).current_remote_id, Some("rem_1"));
         local_machine_make_current(app);
         assert!((*app).current_remote_id.is_null());
@@ -422,9 +422,9 @@ fn open() {
         rebuild();
         select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
         local_machine_activate_selected(app);
-        (*app).current_ws = 0; // (a terminal goes to the workspace shown)
+        (*app).current_ws.set(0); // (a terminal goes to the workspace shown)
         local_machine_terminal_selected(app);
-        (*app).current_ws = 3;
+        (*app).current_ws.set(3);
         local_machine_toggle_selected(app); // not a disk: as Enter
         cancel_listing_scans(app);
         took_terminal();
@@ -461,7 +461,7 @@ fn disks() {
         // Unmounted: the explorer leaves it first
         clear_calls();
         set_str(&mut (*app).base_dir, Some(&format!("{data}/sub")));
-        (*app).sidebar_view = SIDEBAR_VIEW_REMOTE; // the Machines view: redrawn once it is gone
+        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE); // the Machines view: redrawn once it is gone
         local_machine_toggle_selected(app);
         cancel_listing_scans(app);
         wait_for(|| calls() == "[chrome][reload ][files]" && fake::log_text() == "[unmount Data op 1]");
@@ -554,7 +554,7 @@ fn monitor() {
     // Not shown: no redraw
     clear_calls();
     // SAFETY: the suite's AppData
-    unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     fake::emit(c"volume-removed", v.cast());
     spin(400);
     assert_eq!(calls(), "");

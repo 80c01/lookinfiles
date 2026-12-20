@@ -399,7 +399,7 @@ fn close_page(p: &CanvasPage) {
     };
     let Some(a) = app_ref(app) else { return };
     widget_array_remove(a.canvas_pages, &root);
-    let n_ws = a.num_workspaces.max(0) as usize;
+    let n_ws = a.num_workspaces.get().max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
         // SAFETY: the application
@@ -804,8 +804,8 @@ pub fn canvas_view_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) 
     // Its tabs close with it: every change saved first
     canvas_view_save(app);
     let current = app_ref(app).is_some_and(|a| {
-        let cur = a.current_ws;
-        cur >= 0 && cur < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[cur as usize])
+        let cur = a.current_ws.get();
+        cur >= 0 && cur < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[cur as usize])
     });
     if current {
         canvas_view_workspace_hidden(app, ws);

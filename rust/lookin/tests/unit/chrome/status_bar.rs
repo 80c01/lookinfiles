@@ -210,7 +210,7 @@ fn setup() {
         let app = crate::support::app::app_new();
         APP.set(app);
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
             (*app).tree.cast(),
@@ -257,7 +257,7 @@ fn setup() {
         app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
         app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
         app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         let r = cstr(&root());
         (*app).base_dir = gffi::g_strdup(r.as_ptr());
     }
@@ -330,12 +330,12 @@ fn branch_case() {
     assert_eq!(tooltip(branch()).as_deref(), Some("Git Branch: main\nUp to date with upstream\nClick to view branches"));
     // Another view: no branch, no sort
     // SAFETY: the AppData
-    unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_BOOKMARKS };
+    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS) };
     update();
     assert!(!visible(branch()));
     assert!(!visible(sort()));
     // SAFETY: the AppData
-    unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_FILES };
+    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
     update();
 }
 
@@ -371,7 +371,7 @@ fn sort_case() {
     ];
     for (mode, label, tip) in SORTS {
         // SAFETY: the AppData
-        unsafe { (*app()).sort_mode = mode };
+        unsafe { (*app()).sort_mode.set(mode) };
         update();
         assert!(visible(sort()));
         assert_eq!(text(sort()), label);
@@ -379,12 +379,12 @@ fn sort_case() {
     }
     // Its click: the next mode
     // SAFETY: the AppData
-    unsafe { (*app()).sort_mode = 1 };
+    unsafe { (*app()).sort_mode.set(1) };
     press(sort());
     // SAFETY: the AppData
     unsafe {
-        assert_eq!((*app()).sort_mode, 2);
-        (*app()).sort_mode = 0;
+        assert_eq!((*app()).sort_mode.get(), 2);
+        (*app()).sort_mode.set(0);
     }
     reload();
 }

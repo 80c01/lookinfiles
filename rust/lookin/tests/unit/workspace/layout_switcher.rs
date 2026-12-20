@@ -109,7 +109,7 @@ mod vte {
     unsafe extern "C" fn on_any_event(a: *mut AppData) {
         assert!(a == app());
         // SAFETY: the live AppData of the case
-        if unsafe { (*app()).switching_ws } == 0 {
+        if !unsafe { (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
@@ -119,11 +119,11 @@ mod vte {
         unsafe {
             on_any_event(a);
             let app = app();
-            if (*app).switching_ws == 0 {
+            if !(*app).switching_ws.get() {
                 return;
             }
-            let kind = if (*app).game_mode_just_unlocked != 0 { 1 } else { 2 };
-            (*app).game_mode_just_unlocked = 1;
+            let kind = if (*app).game_mode_just_unlocked.get() { 1 } else { 2 };
+            (*app).game_mode_just_unlocked.set(true);
             if kind <= PERIOD.get() {
                 return; // (a show seen first was the switch's)
             }
@@ -177,8 +177,8 @@ mod vte {
         // SAFETY: GTK initialized; the AppData given the widgets the modules use
         unsafe {
             (*app).base_dir = gstr(DIR.get().unwrap().to_str().unwrap());
-            (*app).num_workspaces = 2;
-            (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
+            (*app).num_workspaces.set(2);
+            (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
             (*app).text_view = g::gtk_text_view_new();
             (*app).buffer = go::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
             crate::support::app::with_notebook(app);
@@ -219,7 +219,7 @@ mod vte {
                 terminal_workspace_init(app, ws);
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[0]);
-            (*app).editor_dedicated = 1;
+            (*app).editor_dedicated.set(true);
             (*app).editor_notebook = editor_notebook_new(app);
             g::gtk_box_append((*app).editor_box.cast(), (*app).editor_notebook);
             app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
@@ -234,7 +234,7 @@ mod vte {
             QUITS.set(0);
             DIALOGS.set(0);
             PERIOD.set(0);
-            (*app).game_mode_just_unlocked = 1;
+            (*app).game_mode_just_unlocked.set(true);
             DISMISSER.set(glib::ffi::g_timeout_add(20, Some(dismiss), null_mut()));
         }
         spin(50);
@@ -402,7 +402,7 @@ mod vte {
 
     fn ws() -> *mut VirtualLayout {
         // SAFETY: the live AppData
-        unsafe { &mut (*app()).workspaces[(*app()).current_ws as usize] }
+        unsafe { &mut (*app()).workspaces[(*app()).current_ws.get() as usize] }
     }
 
     fn files_vis() -> bool {
@@ -429,7 +429,7 @@ mod vte {
 
     fn set_ws(i: c_int) {
         // SAFETY: the live AppData
-        unsafe { (*app()).current_ws = i };
+        unsafe { (*app()).current_ws.set(i) };
     }
 
     fn has_focus(w: *mut GtkWidget) -> bool {

@@ -138,7 +138,7 @@ impl VideoTab {
         let Some(a) = app_ref(app) else { return };
         widget_array_remove(a.video_pages, &root);
         let nb = notebook_of(&root);
-        let n_ws = a.num_workspaces.max(0) as usize;
+        let n_ws = a.num_workspaces.get().max(0) as usize;
         if nb.is_some() && self.shown() {
             // SAFETY: the tab's application (raw until step 6)
             unsafe { remove_page(app, &root) };
@@ -523,8 +523,8 @@ pub fn video_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     if ws.is_null() {
         return;
     }
-    let cur = a.current_ws;
-    if cur >= 0 && cur < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[cur as usize]) {
+    let cur = a.current_ws.get();
+    if cur >= 0 && cur < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[cur as usize]) {
         video_tab_workspace_hidden(app, ws);
     }
     if let Some(w) = ws_mut(ws) {

@@ -123,7 +123,7 @@ fn setup() -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 400);
         (*app).window = win.cast();
@@ -793,14 +793,14 @@ fn workspaces() {
         browser_workspace_shown(null_mut(), ws);
         browser_workspace_hidden(app, null_mut());
         // Removed, the current one: its tabs go; another: its kept tabs go
-        (*app).current_ws = 0;
+        (*app).current_ws.set(0);
         browser_workspace_removed(app, ws);
         assert_eq!(n_pages(nb), 1);
         open_uri(app, Some("https://example.org/c"));
         browser_workspace_hidden(app, ws);
         browser_workspace_removed(app, ws1);
         assert!(!(*ws).browser_pages.is_null());
-        (*app).current_ws = 1;
+        (*app).current_ws.set(1);
         browser_workspace_removed(app, ws);
         assert!((*ws).browser_pages.is_null());
         browser_workspace_removed(null_mut(), ws);

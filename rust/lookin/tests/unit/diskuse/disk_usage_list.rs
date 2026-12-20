@@ -455,13 +455,13 @@ fn rows() {
     assert_eq!(calls(), "[selected a][activate a /r/a]");
     clear_calls();
     // SAFETY: the AppData
-    unsafe { (*app).default_editor_mode = EDITOR_MODE_VIM };
+    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_VIM) };
     assert!(key(view, gdk::GDK_KEY_h, 0));
     assert!(key(view, gdk::GDK_KEY_l, 0));
     assert_eq!(calls(), "[up][activate a /r/a]");
     clear_calls();
     // SAFETY: the AppData
-    unsafe { (*app).default_editor_mode = EDITOR_MODE_NOTEPAD };
+    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD) };
 
     // Cleared
     clear(list);

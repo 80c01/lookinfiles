@@ -209,7 +209,7 @@ pub fn emit_preview_path(app: *mut AppData, path: &[u8], line: c_int) {
     unsafe {
         gtk4::glib::ffi::g_free((*app).preview_request_path.cast());
         (*app).preview_request_path = crate::glib::strdup(path);
-        (*app).preview_request_line = line;
+        (*app).preview_request_line.set(line);
     }
     app_emit(app, APP_EVENT_PREVIEW_PATH);
     // SAFETY: as above (not taken: nothing subscribed)

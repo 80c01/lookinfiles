@@ -155,13 +155,13 @@ fn ws_term(ws: *const VirtualLayout) -> Option<TermWs> {
 
 /// The workspaces of the application in use
 fn workspaces<'a>(app: *mut AppData) -> &'a [VirtualLayout] {
-    app_ref(app).map_or(&[], |a| &a.workspaces[..(a.num_workspaces.max(0) as usize).min(a.workspaces.len())])
+    app_ref(app).map_or(&[], |a| &a.workspaces[..(a.num_workspaces.get().max(0) as usize).min(a.workspaces.len())])
 }
 
 /// The shown workspace
 fn cur_ws<'a>(app: *mut AppData) -> Option<&'a VirtualLayout> {
     let a = app_ref(app)?;
-    usize::try_from(a.current_ws).ok().and_then(|i| workspaces(app).get(i))
+    usize::try_from(a.current_ws.get()).ok().and_then(|i| workspaces(app).get(i))
 }
 
 fn cur_term(app: *mut AppData) -> Option<TermWs> {

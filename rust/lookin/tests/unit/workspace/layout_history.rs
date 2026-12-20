@@ -94,7 +94,7 @@ mod vte {
     unsafe extern "C" fn on_any_event(a: *mut AppData) {
         assert!(a == app());
         // SAFETY: the live AppData of the case
-        if unsafe { (*app()).switching_ws } == 0 {
+        if !unsafe { (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
@@ -104,12 +104,12 @@ mod vte {
         unsafe {
             on_any_event(a);
             let app = app();
-            if (*app).switching_ws == 0 {
+            if !(*app).switching_ws.get() {
                 CHROME.set(CHROME.get() + 1);
                 return;
             }
-            let kind = if (*app).game_mode_just_unlocked != 0 { 1 } else { 2 };
-            (*app).game_mode_just_unlocked = 1;
+            let kind = if (*app).game_mode_just_unlocked.get() { 1 } else { 2 };
+            (*app).game_mode_just_unlocked.set(true);
             if kind <= PERIOD.get() {
                 return; // (a show seen first was the switch's)
             }
@@ -143,8 +143,8 @@ mod vte {
         // SAFETY: GTK initialized; the AppData given the widgets the modules use
         unsafe {
             (*app).base_dir = gstr(DIR.get().unwrap().to_str().unwrap());
-            (*app).num_workspaces = 2;
-            (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
+            (*app).num_workspaces.set(2);
+            (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
             (*app).text_view = g::gtk_text_view_new();
             (*app).buffer = gtk4::glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
             crate::support::app::with_notebook(app);
@@ -174,7 +174,7 @@ mod vte {
                 terminal_workspace_init(app, ws);
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[0]);
-            (*app).editor_dedicated = 1;
+            (*app).editor_dedicated.set(true);
             (*app).editor_notebook = editor_notebook_new(app);
             g::gtk_box_append((*app).editor_box.cast(), (*app).editor_notebook);
             app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
@@ -187,7 +187,7 @@ mod vte {
             SHOWS.set(0);
             CHROME.set(0);
             PERIOD.set(0);
-            (*app).game_mode_just_unlocked = 1;
+            (*app).game_mode_just_unlocked.set(true);
         }
     }
 
@@ -264,7 +264,7 @@ mod vte {
         let app = app();
         // SAFETY: the live AppData
         unsafe {
-            let ws = &mut (*app).workspaces[(*app).current_ws as usize];
+            let ws = &mut (*app).workspaces[(*app).current_ws.get() as usize];
             ws.files_vis = (ws.files_vis == 0) as i32;
             app_emit(app, APP_EVENT_LAYOUT_CHANGED);
         }
@@ -396,12 +396,12 @@ mod vte {
         unsafe {
             layout_history_init(app);
             // Switching workspace: ignored
-            (*app).switching_ws = 1;
+            (*app).switching_ws.set(true);
             toggle_files();
             spin(250);
             assert_eq!(length(0), 1);
             toggle_files(); // back as recorded
-            (*app).switching_ws = 0;
+            (*app).switching_ws.set(false);
             // A held layout: recorded once released
             app_layout_hold(app);
             toggle_files();
@@ -428,9 +428,9 @@ mod vte {
             assert_eq!(length(0), 3);
             // Flush while switching: the pending change dropped
             toggle_files();
-            (*app).switching_ws = 1;
+            (*app).switching_ws.set(true);
             layout_history_flush(app);
-            (*app).switching_ws = 0;
+            (*app).switching_ws.set(false);
             spin(250);
             assert_eq!(length(0), 3);
         }
@@ -455,7 +455,7 @@ mod vte {
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             // Another workspace: seeded once
-            (*app).current_ws = 1;
+            (*app).current_ws.set(1);
             terminal_workspace_shown(app, &mut (*app).workspaces[1]);
             let c = CHROME.get();
             layout_history_workspace_changed(app);
@@ -475,13 +475,13 @@ mod vte {
             layout_history_workspace_removed(null_mut());
             layout_history_workspace_removed(&mut (*app).workspaces[1]);
             // can_go out of range or NULL
-            (*app).current_ws = 2;
+            (*app).current_ws.set(2);
             assert!(!can_go(true));
-            (*app).current_ws = -1;
+            (*app).current_ws.set(-1);
             assert!(!can_go(true));
             assert!(layout_history_can_go(null_mut(), 1) == 0);
             layout_history_back(app);
-            (*app).current_ws = 0;
+            (*app).current_ws.set(0);
             assert!(can_go(true));
             layout_history_init(null_mut());
             layout_history_free(null_mut());

@@ -94,7 +94,7 @@ fn setup(pref: bool) -> Fixture {
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        (*app).settings.preview_tagbar = pref as c_int;
+        (*app).settings_update(|s| s.preview_tagbar = pref as c_int);
         (*app).preview_cancellable = gio::g_cancellable_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 400);
@@ -249,7 +249,7 @@ fn settings_path() -> String {
 
 fn pref(app: *mut AppData) -> c_int {
     // SAFETY: the app
-    unsafe { (*app).settings.preview_tagbar }
+    unsafe { (*app).settings.get().preview_tagbar }
 }
 
 fn headings() {
@@ -356,10 +356,10 @@ fn keys() {
     // Not with a modifier, not in a nav prefix
     assert!(!key(app, gdk::GDK_KEY_o, gdk::GDK_ALT_MASK));
     // SAFETY: the app
-    unsafe { (*app).nav_prefix = 1 };
+    unsafe { (*app).nav_prefix.set(1) };
     assert!(!key(app, gdk::GDK_KEY_o, 0));
     // SAFETY: the app
-    unsafe { (*app).nav_prefix = 0 };
+    unsafe { (*app).nav_prefix.set(0) };
     assert!(!key(app, gdk::GDK_KEY_x, 0));
     // Ctrl+K, Shift alone, Ctrl+O: hidden, saved
     assert!(key(app, gdk::GDK_KEY_k, gdk::GDK_CONTROL_MASK));
@@ -412,13 +412,13 @@ fn none() {
     assert!(!shown(app));
     assert!(!wanted(app));
     // SAFETY: the app
-    unsafe { (*app).settings.preview_tagbar = 1 };
+    unsafe { (*app).settings_update(|s| s.preview_tagbar = 1) };
     assert!(wanted(app));
     // SAFETY: the app
     unsafe {
         preview_tagbar_set_wanted(app, 0);
         preview_tagbar_set_shown(app, 0);
-        assert_eq!((*app).settings.preview_tagbar, 0);
+        assert_eq!((*app).settings.get().preview_tagbar, 0);
         preview_tagbar_place(app);
         assert!(preview_tagbar_list(app).is_null());
     }

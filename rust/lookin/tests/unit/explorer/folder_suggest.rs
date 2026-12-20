@@ -123,7 +123,7 @@ fn recent_case() {
     }
     let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the case's app
-    unsafe { (*app).num_workspaces = 1 };
+    unsafe { (*app).num_workspaces.set(1) };
     // Most recent last
     recent(app, "other");
     recent(app, "/srv/proj");

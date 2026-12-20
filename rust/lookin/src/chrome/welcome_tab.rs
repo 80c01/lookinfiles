@@ -177,7 +177,7 @@ fn fill_keys(st: &WelcomeTab, mode: usize) {
 /// The page shows the global mode of now (also when changed since)
 fn sync_values(st: &WelcomeTab) {
     // SAFETY: the application outlives its pages
-    let mode = keys_index(unsafe { (*st.app).default_editor_mode });
+    let mode = keys_index(unsafe { (*st.app).default_editor_mode.get() });
     icon_button_content(&st.mode_pill, c"input-keyboard", Some(&crate::glib::cstring(MODE_NAMES[mode].as_bytes())));
     let title = tr("Essential shortcuts (%s)").to_string_lossy().replacen("%s", MODE_NAMES[mode], 1);
     st.keys_title.set_text(&title);
@@ -453,9 +453,9 @@ pub unsafe extern "C" fn welcome_tab_workspace_removed(app: *mut AppData, ws: *m
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws >= 0
-        && (*app).current_ws < (*app).num_workspaces
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws as usize])
+    if (*app).current_ws.get() >= 0
+        && (*app).current_ws.get() < (*app).num_workspaces.get()
+        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
     {
         drop(detach_page(app));
     }

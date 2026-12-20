@@ -131,7 +131,7 @@ fn is_app_paned(app: *const AppData, paned: &gtk4::Paned, get: fn(&AppData) -> *
 /// A workspace switch or a held layout: the paneds move on their own
 fn layout_busy(app: *mut AppData) -> bool {
     // SAFETY: the application's state, not NULL
-    unsafe { (*app).switching_ws != 0 || app_layout_held(app) != 0 }
+    unsafe { (*app).switching_ws.get() || app_layout_held(app) != 0 }
 }
 
 fn emit_layout_changed(app: *mut AppData) {
@@ -143,7 +143,7 @@ fn emit_layout_changed(app: *mut AppData) {
 fn current_layout(app: *mut AppData) -> Option<*mut VirtualLayout> {
     // SAFETY: the application's state, not NULL
     unsafe {
-        let (ws, n) = ((*app).current_ws, (*app).num_workspaces);
+        let (ws, n) = ((*app).current_ws.get(), (*app).num_workspaces.get());
         if ws < 0 || ws >= n {
             return None;
         }
@@ -157,7 +157,7 @@ pub fn nav_style(app: *const AppData) -> c_int {
         return NAV_STYLE_NOTEPAD;
     }
     // SAFETY: the application's state
-    match unsafe { (*app).default_editor_mode } {
+    match unsafe { (*app).default_editor_mode.get() } {
         EDITOR_MODE_VIM => NAV_STYLE_VIM,
         EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => NAV_STYLE_EMACS,
         _ => NAV_STYLE_NOTEPAD,

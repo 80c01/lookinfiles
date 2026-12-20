@@ -196,7 +196,7 @@ fn world() -> World {
         let win = g::gtk_window_new();
         let other = g::gtk_entry_new();
         (*app).window = win.cast();
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         g::gtk_window_set_default_size(win.cast(), 900, 500);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -1144,7 +1144,7 @@ fn workspaces() {
     // Another workspace removed: the shown tabs stay
     // SAFETY: the app (or NULL) and its workspaces
     unsafe {
-        (*w.app).current_ws = 0;
+        (*w.app).current_ws.set(0);
         diff_tab_workspace_removed(w.app, ws(&w, 1));
     }
     assert_eq!(n_pages(&w), 3);
@@ -1164,7 +1164,7 @@ fn workspaces() {
     // SAFETY: as above
     unsafe {
         diff_tab_workspace_hidden(w.app, ws(&w, 0));
-        (*w.app).current_ws = 1;
+        (*w.app).current_ws.set(1);
         diff_tab_workspace_removed(w.app, ws(&w, 0));
     }
     assert!(ws_pages(&w, 0).is_null());

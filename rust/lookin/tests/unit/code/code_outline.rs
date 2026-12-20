@@ -293,8 +293,8 @@ fn cancelled() {
         assert_eq!(answers(), "");
         assert_eq!(DESTROYED.get(), 2);
         // Open in another workspace: it answers
-        (*w.app).num_workspaces = 2;
-        (*w.app).current_ws = 0;
+        (*w.app).num_workspaces.set(2);
+        (*w.app).current_ws.set(0);
         (&mut (*w.app).workspaces)[1].editors = glib::ffi::g_list_append(null_mut(), w.tab.cast()).cast();
         collect(&w, null_mut());
         spin(100);

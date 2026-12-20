@@ -840,7 +840,7 @@ pub fn debug_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
     // SAFETY: app is the application's data
     let current = unsafe {
         let a = &*app;
-        a.current_ws >= 0 && a.current_ws < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize])
+        a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     };
     if current {
         if let Some(w) = detach_page(app) {

@@ -122,22 +122,22 @@ fn tab_view(tab: *mut EditorTab) -> Option<gtk::Widget> {
 
 fn set_nav_prefix(app: *mut AppData, prefix: c_int) {
     // SAFETY: app is the application's state, on the main thread
-    unsafe { (*app).nav_prefix = prefix }
+    unsafe { (*app).nav_prefix.set(prefix) }
 }
 
 fn nav_prefix(app: *mut AppData) -> c_int {
     // SAFETY: as in set_nav_prefix()
-    unsafe { (*app).nav_prefix }
+    unsafe { (*app).nav_prefix.get() }
 }
 
 fn recenter_step(app: *mut AppData) -> c_int {
     // SAFETY: as in set_nav_prefix()
-    unsafe { (*app).nav_recenter_step }
+    unsafe { (*app).nav_recenter_step.get() }
 }
 
 fn set_recenter_step(app: *mut AppData, step: c_int) {
     // SAFETY: as in set_nav_prefix()
-    unsafe { (*app).nav_recenter_step = step }
+    unsafe { (*app).nav_recenter_step.set(step) }
 }
 
 fn emit(app: *mut AppData, event: c_int) {
@@ -147,7 +147,7 @@ fn emit(app: *mut AppData, event: c_int) {
 /// A workspace switch or a held layout: the focus moves on its own
 fn layout_busy(app: *mut AppData) -> bool {
     // SAFETY: the application's state, not NULL
-    unsafe { (*app).switching_ws != 0 || app_layout_held(app) != 0 }
+    unsafe { (*app).switching_ws.get() || app_layout_held(app) != 0 }
 }
 
 /// The editor tab shown in page, or NULL

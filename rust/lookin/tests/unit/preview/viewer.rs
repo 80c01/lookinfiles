@@ -145,7 +145,7 @@ fn world_new() -> World {
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), color_column_wrap(sw, view),
                                     g::gtk_label_new(c"Preview".as_ptr()));
-        (*app).settings.color_column = 80;
+        (*app).settings_update(|s| s.color_column = 80);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"other".as_ptr()),
                                     g::gtk_label_new(c"Other".as_ptr()));
         crate::support::app::with_tree(app);
@@ -163,9 +163,9 @@ fn world_new() -> World {
         let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void), unsafe extern "C" fn()>(
             on_selection_changed,
         );
-        (*app).selection_changed_id = gobject::g_signal_connect_data((*app).tree.cast(),
+        (*app).selection_changed_id.set(gobject::g_signal_connect_data((*app).tree.cast(),
                                                                      c"selection-changed".as_ptr(), Some(handler),
-                                                                     app.cast(), None, 0);
+                                                                     app.cast(), None, 0));
         World { win, view, app, dir }
     };
     spin(50);
@@ -175,7 +175,7 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's app and window
     unsafe {
-        gobject::g_signal_handler_disconnect((*w.app).tree.cast(), (*w.app).selection_changed_id);
+        gobject::g_signal_handler_disconnect((*w.app).tree.cast(), (*w.app).selection_changed_id.get());
         if !(*w.app).preview_cancellable.is_null() {
             gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.cast());
             wait_job(&w);
@@ -533,13 +533,13 @@ fn keys() {
     assert!(value() <= 20.0);
     // Vim keys: Ctrl+W c closes the tab
     // SAFETY: the app
-    unsafe { (*w.app).default_editor_mode = EDITOR_MODE_VIM };
+    unsafe { (*w.app).default_editor_mode.set(EDITOR_MODE_VIM) };
     clear_events();
     assert!(key(&w, gdk::GDK_KEY_w, gdk::GDK_CONTROL_MASK));
     assert!(key(&w, gdk::GDK_KEY_c, 0));
     assert_eq!(events(), "[close]");
     // SAFETY: the app
-    unsafe { (*w.app).default_editor_mode = EDITOR_MODE_NOTEPAD };
+    unsafe { (*w.app).default_editor_mode.set(EDITOR_MODE_NOTEPAD) };
     // Left / Right: the text view's own
     assert!(!key(&w, gdk::GDK_KEY_Left, 0));
     // An unknown key: not the viewer's

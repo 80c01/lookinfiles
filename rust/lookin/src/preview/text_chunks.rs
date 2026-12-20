@@ -164,7 +164,7 @@ unsafe fn on_chunk_ready(app: *mut AppData, path: &[u8], chunk: Option<(Vec<u8>,
     }
     // Inserting text hid the column line
     if line_numbers {
-        color_column_set((*app).text_view, (*app).settings.color_column);
+        color_column_set((*app).text_view, (*app).settings.get().color_column);
     }
 }
 

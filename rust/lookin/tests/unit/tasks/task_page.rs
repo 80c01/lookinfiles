@@ -191,7 +191,7 @@ fn world_new() -> World {
         }
         let refs = g::gtk_notebook_get_nth_page(nb, 2);
         (*app).refs_page = refs;
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         g::gtk_window_set_child(win.cast(), (*app).notebook);
         g::gtk_window_present(win.cast());
         World { app, win, refs }
@@ -553,7 +553,7 @@ fn workspaces() {
         assert!((*ws(app, 0)).build_page.is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Removed: the one shown takes its page away
-        (*app).current_ws = 1;
+        (*app).current_ws.set(1);
         task_page_workspace_removed(app, ws(app, 0));
         assert!((*app).build_page == page);
         task_page_workspace_removed(app, ws(app, 1));

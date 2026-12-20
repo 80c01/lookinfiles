@@ -279,7 +279,7 @@ fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: c_int) {
 /// NULL or the application's data)
 pub fn layouts_show_dialog(app: *mut AppData) {
     // SAFETY: NULL or the application (step 6)
-    if app.is_null() || unsafe { (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces } {
+    if app.is_null() || unsafe { (*app).current_ws.get() < 0 || (*app).current_ws.get() >= (*app).num_workspaces.get() } {
         return;
     }
     let path = layout_store_default_path();

@@ -242,9 +242,9 @@ fn build() {
         assert!(editor_view_scroll_watch(t).is_some());
 
         // Each mode's status line; preferences of new tabs
-        (*app).settings.wrap = 1;
-        (*app).settings.line_numbers = 1;
-        (*app).settings.color_column = 81;
+        (*app).settings_update(|s| s.wrap = 1);
+        (*app).settings_update(|s| s.line_numbers = 1);
+        (*app).settings_update(|s| s.color_column = 81);
         let vim = tab_new(app, "b.c", EDITOR_MODE_VIM, buffer_new(""));
         assert_eq!(status_text(vim), "VIM -- NORMAL --");
         assert_eq!(g::gtk_text_view_get_wrap_mode((*vim).view.cast()), g::GTK_WRAP_WORD_CHAR);

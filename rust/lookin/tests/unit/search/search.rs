@@ -66,7 +66,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).default_editor_mode = mode;
+        (*app).default_editor_mode.set(mode);
         crate::support::app::with_tree(app);
         let root = explorer_tree_get_root((*app).tree.cast());
         let mut rows = [null_mut(); 5];
@@ -297,7 +297,7 @@ fn click(w: W) {
 fn set_mode(f: &Fixture, mode: c_int) {
     // SAFETY: the app
     unsafe {
-        (*f.app).default_editor_mode = mode;
+        (*f.app).default_editor_mode.set(mode);
         search_mode_changed(f.app);
     }
 }

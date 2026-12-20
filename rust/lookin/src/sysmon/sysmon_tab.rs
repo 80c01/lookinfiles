@@ -1050,8 +1050,8 @@ pub unsafe extern "C" fn sysmon_tab_workspace_removed(app: *mut AppData, ws: *mu
         return;
     }
     let a = &mut *app;
-    if a.current_ws >= 0 && a.current_ws < a.num_workspaces
-       && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize])
+    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()
+       && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     {
         if let Some(tab) = detach_page(app).and_then(|p| tab_of(&p)) {
             stop(&tab);

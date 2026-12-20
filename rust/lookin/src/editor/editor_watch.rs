@@ -829,7 +829,7 @@ fn detach(bw: &Bw) {
 pub fn editor_watch_free(app: *mut AppData) {
     let Some(a) = app_ref(app) else { return };
     let mut tabs = app_tabs(app);
-    for i in 0..a.num_workspaces.max(0) as usize {
+    for i in 0..a.num_workspaces.get().max(0) as usize {
         tabs.extend(list_tabs(a.workspaces[i].editors));
     }
     for t in tabs {

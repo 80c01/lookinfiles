@@ -81,8 +81,8 @@ fn world_new() -> World {
         (*app).help_page = g::gtk_label_new(c"help".as_ptr());
         g::gtk_notebook_append_page(n, (*app).help_page, g::gtk_label_new(c"Help".as_ptr()));
         g::gtk_notebook_append_page(n, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));
-        (*app).num_workspaces = 2;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(2);
+        (*app).current_ws.set(0);
         let win = window((*app).viewer_box);
         g::gtk_window_set_default_size(win.cast(), 1100, 800);
         (*app).window = win.cast();

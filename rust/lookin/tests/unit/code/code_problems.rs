@@ -241,8 +241,8 @@ fn page() {
         assert_page(app, "No problems detected in this workspace's files|Errors|Warnings|Info|Filter…|");
 
         // A workspace hidden keeps the tab aside, shown puts it back
-        (*app).num_workspaces = 2;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(2);
+        (*app).current_ws.set(0);
         let ws = (&mut (*app).workspaces).as_mut_ptr();
         let page = (*app).problems_page;
         code_problems_workspace_hidden(app, ws);

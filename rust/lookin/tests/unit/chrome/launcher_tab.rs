@@ -87,10 +87,10 @@ fn world_new() -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).num_workspaces = 2;
-        (*app).current_ws = 0;
-        (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
-        (*app).settings.update_preview = 1;
+        (*app).num_workspaces.set(2);
+        (*app).current_ws.set(0);
+        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
+        (*app).settings_update(|s| s.update_preview = 1);
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
         crate::support::app::with_notebook(app);
@@ -115,7 +115,7 @@ fn world_new() -> World {
 fn world_free(w: &World) {
     // SAFETY: the world's AppData and window
     unsafe {
-        for k in 0..(*w.app).num_workspaces as usize {
+        for k in 0..(*w.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*w.app).workspaces)[k];
             if !ws.launcher_pages.is_null() {
                 gffi::g_ptr_array_unref(ws.launcher_pages.cast());

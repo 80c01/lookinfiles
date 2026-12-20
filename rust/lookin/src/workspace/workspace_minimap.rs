@@ -36,7 +36,7 @@ const MAX_WS: c_int = MAX_VIRTUAL_LAYOUTS as c_int;
 /// The number of workspaces and the current one
 fn counts(app: *mut AppData) -> (c_int, c_int) {
     // SAFETY: the application (step 6)
-    unsafe { ((*app).num_workspaces, (*app).current_ws) }
+    unsafe { ((*app).num_workspaces.get(), (*app).current_ws.get()) }
 }
 
 /// Workspace idx of the application

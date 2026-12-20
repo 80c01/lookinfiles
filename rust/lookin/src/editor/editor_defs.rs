@@ -154,7 +154,7 @@ pub fn tab_open_anywhere(app: *const AppData, tab: *const EditorTab) -> bool {
     let Some(a) = app_ref(app) else { return false };
     let listed = |l| list_tabs(l).iter().any(|&t| std::ptr::eq(t, tab));
     listed(a.editors)
-        || (0..a.num_workspaces).any(|i| i != a.current_ws && listed(a.workspaces[i as usize].editors))
+        || (0..a.num_workspaces.get()).any(|i| i != a.current_ws.get() && listed(a.workspaces[i as usize].editors))
 }
 
 /// The window of the application app (None: none)

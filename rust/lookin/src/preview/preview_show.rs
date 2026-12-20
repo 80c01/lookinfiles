@@ -40,7 +40,7 @@ pub unsafe fn preview_show_path(app: *mut AppData, path: *const c_char, line: c_
             preview_state_set_raw(app, FALSE);
             preview_state_set_zoom(app, 1.0);
         }
-        (*app).file_dirty = FALSE;
+        (*app).file_dirty.set(false);
         preview_sync_goto_line(app, path, line);
         load_file_content(app, name.as_ptr(), path);
         preview_state_set_file(app, path, name.as_ptr());
@@ -64,6 +64,6 @@ pub unsafe extern "C" fn preview_show_requested(app: *mut AppData) {
     }
     let Some(path) = crate::glib::take(std::mem::replace(&mut (*app).preview_request_path, null_mut())) else { return };
     let path = crate::glib::cstring(&path);
-    preview_show_path(app, path.as_ptr(), (*app).preview_request_line);
+    preview_show_path(app, path.as_ptr(), (*app).preview_request_line.get());
     viewer_show_preview_page(app);
 }

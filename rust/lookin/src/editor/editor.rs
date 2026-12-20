@@ -230,7 +230,7 @@ fn tab_of_child(app: *mut AppData, child: &impl IsA<gtk4::Widget>) -> *mut Edito
 /// The workspace shown
 fn current_ws<'a>(app: *mut AppData) -> Option<&'a mut VirtualLayout> {
     let a = app_mut(app)?;
-    (a.current_ws >= 0 && a.current_ws < a.num_workspaces).then(|| &mut a.workspaces[a.current_ws as usize])
+    (a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()).then(|| &mut a.workspaces[a.current_ws.get() as usize])
 }
 
 fn set_last_focused(app: *mut AppData, tab: *mut EditorTab) {
@@ -261,7 +261,7 @@ fn show_box(app: *mut AppData, b: Option<gtk4::Widget>, dedicated: bool) {
     b.set_visible(true);
     if dedicated {
         if let Some(a) = app_mut(app) {
-            a.editor_dedicated = TRUE;
+            a.editor_dedicated.set(true);
         }
         if let Some(ws) = current_ws(app) {
             ws.editor_dedicated = TRUE;
@@ -273,7 +273,7 @@ fn show_box(app: *mut AppData, b: Option<gtk4::Widget>, dedicated: bool) {
 
 /// The panel a new tab goes to shows
 fn show_target_panel(app: *mut AppData) {
-    if app_ref(app).is_some_and(|a| a.editor_dedicated != FALSE) {
+    if app_ref(app).is_some_and(|a| a.editor_dedicated.get()) {
         show_box(app, app_widget(app, |a| a.editor_box), true);
     } else {
         show_box(app, app_widget(app, |a| a.viewer_box), false);
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn editor_open_dedicated(app: *mut AppData, name: *const c
 /// shows its file there (as saved; a LaTeX document: its PDF when built)
 fn show_tab_in_preview(app: *mut AppData, tab: *mut EditorTab) {
     let Some(path) = tab_path(tab) else { return };
-    if app_ref(app).is_none_or(|a| a.switching_ws != FALSE)
+    if app_ref(app).is_none_or(|a| a.switching_ws.get())
        || editor_tab_updates_preview(tab) == FALSE
        || editor_preview_paused(app, Some(&path))
        || preview_path(app).as_deref() == Some(&path)
@@ -478,7 +478,7 @@ fn show_tab_in_preview(app: *mut AppData, tab: *mut EditorTab) {
 /// explorer: no tab switch)
 fn build_view(app: *mut AppData, tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
     view_build(app, tab, buffer);
-    let paused = app_ref(app).is_some_and(|a| a.settings.update_preview == FALSE); // Preferences → Editor
+    let paused = app_ref(app).is_some_and(|a| a.settings.get().update_preview == FALSE); // Preferences → Editor
     if let Some(t) = tab_mut(tab) {
         t.preview_paused = paused as Gboolean;
     }
@@ -524,7 +524,7 @@ fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb: &gtk4:
 
     editors_update(app, tab, true);
     set_last_focused(app, tab);
-    if let Some(b) = app_widget(app, |a| a.editor_box).filter(|_| app_ref(app).is_some_and(|a| a.editor_dedicated != FALSE)) {
+    if let Some(b) = app_widget(app, |a| a.editor_box).filter(|_| app_ref(app).is_some_and(|a| a.editor_dedicated.get())) {
         b.set_visible(true);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
@@ -671,7 +671,7 @@ fn open_contents(app: *mut AppData, name: Option<&[u8]>, full: &[u8], contents: 
     let mode = if is_org_file(name.unwrap_or_default()) {
         EDITOR_MODE_ORGMODE
     } else {
-        app_ref(app).map_or(0, |a| a.default_editor_mode)
+        app_ref(app).map_or(0, |a| a.default_editor_mode.get())
     };
     if let Some(t) = tab_mut(tab) {
         t.path = crate::glib::strdup(full);
@@ -973,7 +973,7 @@ pub unsafe extern "C" fn editor_open_at(app: *mut AppData, path: *const c_char, 
 /// A page of notebook (an editor notebook or the preview) is shown
 pub fn editor_switch_page(app: *mut AppData, notebook: &gtk4::Notebook, page_num: c_uint) {
     let Some(a) = app_ref(app) else { return };
-    let switching = a.switching_ws != FALSE;
+    let switching = a.switching_ws.get();
 
     if !switching {
         if let Some(ws) = current_ws(app) {
@@ -997,7 +997,7 @@ pub fn editor_switch_page(app: *mut AppData, notebook: &gtk4::Notebook, page_num
                 }
             }
             if let Some(a) = app_mut(app) {
-                a.file_dirty = FALSE;
+                a.file_dirty.set(false);
             }
             if !editor_preview_paused(app, viewed.as_deref()) {
                 app_emit(app, APP_EVENT_PREVIEW_STALE);
@@ -1147,7 +1147,7 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
                 preview_set_file(app, &closed_path, Some(crate::glib::basename(&closed_path)));
             }
             if let Some(a) = app_mut(app) {
-                a.file_dirty = FALSE;
+                a.file_dirty.set(false);
             }
             app_emit(app, APP_EVENT_PREVIEW_STALE);
         }
@@ -1431,7 +1431,7 @@ pub unsafe extern "C" fn editor_set_dedicated(app: *mut AppData, dedicated: Gboo
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_toggle_dedicated(app: *mut AppData) {
     if let Some(a) = app_ref(app) {
-        set_dedicated(app, a.editor_dedicated == FALSE);
+        set_dedicated(app, !a.editor_dedicated.get());
     }
 }
 
@@ -1477,7 +1477,7 @@ fn update_preview_after_save(app: *mut AppData, tab: *mut EditorTab) {
         }
     }
     if let Some(a) = app_mut(app) {
-        a.file_dirty = FALSE;
+        a.file_dirty.set(false);
     }
     app_emit(app, APP_EVENT_PREVIEW_STALE);
     app_emit(app, APP_EVENT_STATUS_CHANGED);

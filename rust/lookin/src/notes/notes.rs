@@ -222,7 +222,7 @@ fn esc(s: &CStr) -> String {
 }
 
 pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut AppData) {
-    if root.is_null() || app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+    if root.is_null() || app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
     let mgr = notes_mgr_of(app);
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
 }
 
 pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
     let mgr = notes_mgr_of(app);
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
 }
 
 pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut ExplorerRow, expanded: Gboolean) -> Gboolean {
-    if app.is_null() || row.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || row.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return 0;
     }
     let mgr = notes_mgr_of(app);
@@ -348,7 +348,7 @@ pub(crate) unsafe fn notes_select_path(app: *mut AppData, path: &CStr) {
 }
 
 pub unsafe extern "C" fn notes_refresh(app: *mut AppData) {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
 
@@ -389,7 +389,7 @@ pub(crate) unsafe fn notes_selected_info(app: *mut AppData, out_nb: *mut *mut No
     if !out_trash.is_null() {
         *out_trash = null_mut();
     }
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return SEL_NONE;
     }
 
@@ -455,7 +455,7 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
     let new_name = new_name.map_or(std::ptr::null(), CStr::as_ptr);
     let (old_path, new_path) = (old_path.as_ptr(), new_path.as_ptr());
     let old_len = libc::strlen(old_path);
-    for w in 0..(*app).num_workspaces.max(0) as usize {
+    for w in 0..(*app).num_workspaces.get().max(0) as usize {
         let mut l = (*app).workspaces[w].editors;
         while !l.is_null() {
             let tab = (*l).data as *mut EditorTab;
@@ -491,7 +491,7 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
 /* ------------------------------------------------------------------------- */
 
 pub unsafe extern "C" fn notes_handle_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return 0;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
@@ -543,7 +543,7 @@ pub unsafe extern "C" fn notes_handle_key(app: *mut AppData, keyval: c_uint, sta
         _ => return 0,
     }
 
-    (*app).nav_prefix = 0; // NAV_PREFIX_NONE
+    (*app).nav_prefix.set(0); // NAV_PREFIX_NONE
     1
 }
 
@@ -614,7 +614,7 @@ fn note_menu_separator(bx: &gtk4::Box) {
 /// # Safety
 /// `app` is the application's data.
 unsafe fn notes_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
-    if (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+    if (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);

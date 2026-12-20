@@ -59,6 +59,7 @@ const EDITOR_NAMES: [&CStr; 3] = [c"notepad", c"vim", c"emacs"];
 
 /// The preferences
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Settings {
     pub editor: c_int,
     pub line_numbers: Gboolean,

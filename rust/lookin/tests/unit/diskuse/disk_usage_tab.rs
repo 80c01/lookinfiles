@@ -121,7 +121,7 @@ fn world_new(viewer_hidden: bool) -> World {
         g::gtk_widget_set_visible(viewer, (!viewer_hidden) as gffi::gboolean);
         g::gtk_window_set_child(win.cast(), viewer);
         g::gtk_window_present(win.cast());
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         (app, win, viewer)
     };
     let root = tmp_dir("test_du_tab_XXXXXX");
@@ -640,7 +640,7 @@ fn workspaces() {
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2);
         assert!(!find_label(g::gtk_notebook_get_tab_label(nb, page), "Disk Usage").is_null());
         // Removed: the workspace shown takes its page away, another its own
-        (*app).current_ws = 1;
+        (*app).current_ws.set(1);
         disk_usage_tab_workspace_removed(app, ws(app, 0));
         assert!((*app).disk_usage_page == page);
         disk_usage_tab_workspace_removed(app, ws(app, 1));

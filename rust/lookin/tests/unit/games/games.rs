@@ -86,8 +86,8 @@ fn world_init() -> World {
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"guide".as_ptr()), g::gtk_label_new(c"Guide".as_ptr()));
         g::gtk_widget_set_hexpand((*app).notebook, 1);
         (*app).help_window = g::gtk_label_new(c"help".as_ptr());
-        (*app).num_workspaces = 2;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(2);
+        (*app).current_ws.set(0);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         g::gtk_box_append(bx.cast(), (*app).left_vbox);
         g::gtk_box_append(bx.cast(), (*app).notebook);
@@ -102,7 +102,7 @@ fn world_free(w: &World) {
     let app = w.app;
     // SAFETY: the world's AppData and window, not used after
     unsafe {
-        for i in 0..(*app).num_workspaces as usize {
+        for i in 0..(*app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*app).workspaces)[i];
             if !ws.game_pages.is_null() {
                 gffi::g_ptr_array_unref(ws.game_pages.cast());
@@ -308,11 +308,11 @@ fn sequence() {
         g::gtk_widget_set_visible((*app).left_vbox, 0);
         CHROME.set(0);
         assert!(help_key(app, gdk::GDK_KEY_KP_Enter, 0));
-        assert!((*app).game_mode_unlocked != 0);
-        assert!((*app).game_mode_just_unlocked != 0);
+        assert!((*app).game_mode_unlocked.get());
+        assert!((*app).game_mode_just_unlocked.get());
         assert!((&(*app).workspaces)[0].games_unlocked != 0);
         assert!((&(*app).workspaces)[1].games_unlocked == 0);
-        assert_eq!((*app).sidebar_view, SIDEBAR_GAMES);
+        assert_eq!((*app).sidebar_view.get(), SIDEBAR_GAMES);
         assert!(g::gtk_widget_get_visible((*app).help_window) == 0);
         assert!(g::gtk_widget_get_visible((*app).left_vbox) != 0);
         assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.cast()), 0);
@@ -327,9 +327,9 @@ fn sequence() {
         assert!(!help_key(app, gdk::GDK_KEY_Return, 0));
         // B A ending, keys of the keypad and vim
         games_init(app);
-        assert!((*app).game_mode_unlocked == 0);
+        assert!(!(*app).game_mode_unlocked.get());
         assert!(keys(app, &SEQ_BA));
-        assert!((*app).game_mode_unlocked != 0);
+        assert!((*app).game_mode_unlocked.get());
     }
     // Ctrl, Alt, Super or another key reset the sequence
     for reset in [gdk::GDK_CONTROL_MASK, gdk::GDK_ALT_MASK, gdk::GDK_SUPER_MASK] {
@@ -442,7 +442,7 @@ fn view() {
         // Not in the Games view: nothing
         games_refresh(app);
         assert_eq!(n_children(explorer_tree_get_root(tree)), 0);
-        (*app).sidebar_view = SIDEBAR_GAMES;
+        (*app).sidebar_view.set(SIDEBAR_GAMES);
         CHROME.set(0);
         games_refresh(app);
         assert_eq!(CHROME.get(), 1);

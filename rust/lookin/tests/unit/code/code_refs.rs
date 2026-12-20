@@ -527,8 +527,8 @@ fn pages() {
         assert!(code_refs_search_page(w.app).is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         // Workspaces: set aside, back, dropped
-        (*w.app).num_workspaces = 2;
-        (*w.app).current_ws = 0;
+        (*w.app).num_workspaces.set(2);
+        (*w.app).current_ws.set(0);
         let ws0 = &mut (&mut (*w.app).workspaces)[0] as *mut _;
         code_refs_workspace_hidden(w.app, ws0);
         assert!(code_refs_page(w.app).is_null());

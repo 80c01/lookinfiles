@@ -86,7 +86,7 @@ fn setup() -> *mut AppData {
         APP.set(app);
         let a = &mut *app;
         a.base_dir = gffi::g_strdup(dir.as_ptr());
-        a.num_workspaces = 1;
+        a.num_workspaces.set(1);
         let ws = &mut a.workspaces[0];
         ws.files_vis = 1;
         ws.preview_vis = 1;

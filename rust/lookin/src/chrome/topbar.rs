@@ -155,7 +155,7 @@ fn grab(w: *mut gtk::ffi::GtkWidget) {
 
 fn editor_shown(app: *mut AppData) -> bool {
     let a = app_ref(app);
-    a.editor_dedicated != 0 && visible(a.editor_box)
+    a.editor_dedicated.get() && visible(a.editor_box)
 }
 
 fn has_dockable_tabs(app: *mut AppData) -> bool {
@@ -215,7 +215,7 @@ fn on_breadcrumb_clicked(app: *mut AppData, btn: &gtk::Button, target: &[u8]) {
     }
     #[cfg(not(windows))]
     let _ = btn;
-    let bookmarks = app_ref(app).sidebar_view == SIDEBAR_VIEW_BOOKMARKS;
+    let bookmarks = app_ref(app).sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS;
     if bookmarks || current.as_deref() != Some(target) {
         let t = crate::glib::cstring(target);
         // SAFETY: the application, a C string
@@ -513,14 +513,14 @@ fn mode_name(mode: c_int) -> &'static CStr {
 
 /// The global mode only: an editor tab's own mode is set from its tab menu
 fn set_global_mode(app: *mut AppData, mode: c_int) {
-    if app.is_null() || mode == app_ref(app).default_editor_mode {
+    if app.is_null() || mode == app_ref(app).default_editor_mode.get() {
         return;
     }
     // SAFETY: the application (written)
     unsafe {
-        (*app).default_editor_mode = mode;
-        (*app).nav_prefix = NAV_PREFIX_NONE; // a prefix of the old mode (g, C-x)
-        (*app).nav_recenter_step = 0;
+        (*app).default_editor_mode.set(mode);
+        (*app).nav_prefix.set(NAV_PREFIX_NONE); // a prefix of the old mode (g, C-x)
+        (*app).nav_recenter_step.set(0);
         search_mode_changed(app);
     }
     update_path_label(app);
@@ -537,7 +537,7 @@ fn on_mode_pill_clicked(app: *mut AppData, btn: &gtk::Button) {
     for mode in [EDITOR_MODE_NOTEPAD, EDITOR_MODE_EMACS, EDITOR_MODE_VIM] {
         let item = gtk::Button::with_label(s(mode_name(mode)));
         item.set_has_frame(false);
-        if mode == app_ref(app).default_editor_mode {
+        if mode == app_ref(app).default_editor_mode.get() {
             item.add_css_class("menu-item-current");
         }
         item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
@@ -556,7 +556,7 @@ fn mode_button_new(app: *mut AppData) -> gtk::Button {
     btn.add_css_class("status-pill");
     btn.set_tooltip_text(Some(s(tr_static_cstr("Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs"))));
     btn.connect_clicked(move |btn| on_mode_pill_clicked(app, btn));
-    let mode = app_ref(app).default_editor_mode;
+    let mode = app_ref(app).default_editor_mode.get();
     icon_button_content(&btn, c"input-keyboard", Some(mode_name(mode)));
     let b2 = btn.clone();
     bar_edit(app, |t| {
@@ -730,9 +730,9 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     if let Some(label) = &t.path_label {
         let text = format!("Directory: {}   [sort: {}] [hidden: {}] [view: {}]",
                            base.as_deref().map_or_else(|| "(null)".to_owned(), lossy),
-                           SORT_NAMES.get(a.sort_mode as usize).copied().unwrap_or("name"),
-                           if a.show_hidden != 0 { "on" } else { "off" },
-                           if a.sidebar_view == SIDEBAR_VIEW_BOOKMARKS { "bookmarks" } else { "files" });
+                           SORT_NAMES.get(a.sort_mode.get() as usize).copied().unwrap_or("name"),
+                           if a.show_hidden.get() { "on" } else { "off" },
+                           if a.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS { "bookmarks" } else { "files" });
         label.set_text(&text);
     }
 
@@ -757,7 +757,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
 
     if let Some(mode_btn) = &t.mode_btn {
         // Rebuilt only when the mode changes (stored as mode + 1)
-        let mode = app_ref(app).default_editor_mode;
+        let mode = app_ref(app).default_editor_mode.get();
         if t.mode_state != mode + 1 {
             icon_button_content(mode_btn, c"input-keyboard", Some(mode_name(mode)));
             bar_edit(app, |t| t.mode_state = mode + 1);
@@ -778,7 +778,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     }
     if let Some(b) = &t.preview_btn {
         // Editor tabs sharing the panel make it more than a preview
-        if app_ref(app).editor_dedicated == 0 && has_dockable_tabs(app) {
+        if !app_ref(app).editor_dedicated.get() && has_dockable_tabs(app) {
             icon_button_content(b, c"document-print-preview", Some(tr_static_cstr("Main")));
             b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Main Panel (Preview and Editor Tabs)"))));
         } else {
@@ -790,7 +790,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     if let Some(b) = &t.split_btn {
         // Nothing to move or dock without a tab
         b.set_visible(has_dockable_tabs(app));
-        if app_ref(app).editor_dedicated != 0 {
+        if app_ref(app).editor_dedicated.get() {
             b.add_css_class("tab-action-active");
             icon_button_content(b, c"view-paged", None);
             b.set_tooltip_text(Some(s(tr_static_cstr("Merge Tabs into Main Panel"))));
@@ -876,7 +876,7 @@ pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk
 
     let sysmon_btn = Some(sysmon_indicator_new(app));
     // SAFETY: the application and its settings
-    let clock = Some(clock_pill_new(unsafe { &(*app).settings }));
+    let clock = Some(clock_pill_new(unsafe { &(*app).settings.get() }));
 
     // Pushes the rest of the row to the right
     let spacer = gtk::Label::new(Some(" "));

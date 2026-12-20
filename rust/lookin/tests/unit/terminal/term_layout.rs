@@ -101,7 +101,7 @@ mod vte {
             let other = g::gtk_notebook_new();
             g::gtk_box_append(bx.cast(), other);
             terminal_init(app, (*app).term_scroll);
-            (*app).num_workspaces = 2;
+            (*app).num_workspaces.set(2);
             terminal_workspace_init(app, &mut (*app).workspaces[0]);
             terminal_workspace_init(app, &mut (*app).workspaces[1]);
             let win = window(bx);
@@ -289,10 +289,10 @@ mod vte {
         check_capture("T4");
         // No box (no workspace shown): nothing
         // SAFETY: the case's AppData
-        unsafe { (*app()).current_ws = -1 };
+        unsafe { (*app()).current_ws.set(-1) };
         apply("T2");
         // SAFETY: as above
-        unsafe { (*app()).current_ws = 0 };
+        unsafe { (*app()).current_ws.set(0) };
         check_capture("T4");
         unref(first);
         unref(four);

@@ -63,8 +63,8 @@ impl Fixture {
         let app = app_new();
         // SAFETY: a zeroed AppData, GTK started
         unsafe {
-            (*app).num_workspaces = 2;
-            (*app).current_ws = 0;
+            (*app).num_workspaces.set(2);
+            (*app).current_ws.set(0);
             let paned = sink(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
             let viewer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             let editor = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -127,14 +127,14 @@ fn active() {
     unsafe {
         (&mut (*app).workspaces)[1].editor_first = 1;
         assert!(!is_active(app));
-        (*app).current_ws = 1;
+        (*app).current_ws.set(1);
         assert!(is_active(app));
         assert_eq!(side(app), EDITOR_MOVE_RIGHT);
         (&mut (*app).workspaces)[2].editor_first = 1; // past the last one
-        (*app).current_ws = 2; // out of range
+        (*app).current_ws.set(2); // out of range
         assert!(!is_active(app));
         assert_eq!(side(app), EDITOR_MOVE_LEFT);
-        (*app).current_ws = -1;
+        (*app).current_ws.set(-1);
         assert!(!is_active(app));
     }
     assert_eq!(side(null_mut()), EDITOR_MOVE_LEFT);
@@ -195,7 +195,7 @@ fn toggle() {
         // No current workspace: nothing
         events_clear();
         app_layout_release(app);
-        (*app).current_ws = 5;
+        (*app).current_ws.set(5);
         toggle_(app);
         assert_eq!(events(), "");
         assert!(!held(app));

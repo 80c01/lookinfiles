@@ -1083,8 +1083,8 @@ pub unsafe fn disk_usage_tab_workspace_removed(app: *mut AppData, ws: *mut Virtu
         return;
     }
     let a = &mut *app;
-    if a.current_ws >= 0 && a.current_ws < a.num_workspaces
-       && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize]) {
+    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()
+       && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
         if let Some(page) = detach_page(app) {
             if let Some(dt) = page_state(&page) {
                 stop_scan(&dt);

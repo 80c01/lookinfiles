@@ -273,7 +273,7 @@ fn setup() {
         machine_containers_forget(None);
         machine_containers_set_expanded(true);
         explorer_row_remove_children(explorer_tree_get_root(tree()));
-        (*app()).sidebar_view = SIDEBAR_VIEW_REMOTE;
+        (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         app_notice(app(), null(), 0);
     }
     spin(50);
@@ -447,7 +447,7 @@ fn disconnected_meanwhile() {
     assert!(!toggled(find_row(LOCAL_MACHINE_ROW, None, 0), true));
     assert!(!toggled(find_row("remote", Some("rem_r"), 0), true));
     // SAFETY: the app
-    unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_FILES }; // not shown: no redraw
+    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) }; // not shown: no redraw
     settle(600);
     assert_eq!(calls(), "");
     assert_eq!(rebuild(true), ROWS);

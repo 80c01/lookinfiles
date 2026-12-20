@@ -128,8 +128,8 @@ fn world_new() -> World {
     // SAFETY: GTK started; a zeroed AppData (valid zeroed)
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).num_workspaces = 2;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(2);
+        (*app).current_ws.set(0);
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
@@ -672,7 +672,7 @@ fn visibility() {
         // Nothing in the panel: hidden
         editor_update_panel_visibilities(app);
         assert!(!visible((*app).editor_box));
-        assert_eq!((*app).editor_dedicated, 0);
+        assert!(!(*app).editor_dedicated.get());
         assert_eq!((&(*app).workspaces)[0].editor_dedicated, 0);
         assert!(visible((*app).editor_paned)); // the preview shows
         assert_log("chrome;rebuilt;");
@@ -681,7 +681,7 @@ fn visibility() {
         let t = tab_new(app, "t", nb);
         editor_update_panel_visibilities(app);
         assert!(visible((*app).editor_box));
-        assert_ne!((*app).editor_dedicated, 0);
+        assert!((*app).editor_dedicated.get());
         assert_ne!((&(*app).workspaces)[0].editor_dedicated, 0);
         assert_eq!((&(*app).workspaces)[1].editor_dedicated, 0);
         // a tab of the preview does not count
@@ -700,16 +700,16 @@ fn visibility() {
         // A tab in a notebook outside the box counts
         (*t).nb = w.term_nb;
         (&mut (*app).workspaces)[0].editor_dedicated = 0;
-        (*app).current_ws = 2; // no such workspace (two): its flags untouched
+        (*app).current_ws.set(2); // no such workspace (two): its flags untouched
         editor_update_panel_visibilities(app);
-        assert_ne!((*app).editor_dedicated, 0);
+        assert!((*app).editor_dedicated.get());
         assert_eq!((&(*app).workspaces)[0].editor_dedicated, 0);
         assert_eq!((&(*app).workspaces)[2].editor_dedicated, 0);
         (*t).nb = null_mut();
-        (*app).current_ws = -1;
+        (*app).current_ws.set(-1);
         editor_update_panel_visibilities(app);
-        assert_eq!((*app).editor_dedicated, 0);
-        (*app).current_ws = 0;
+        assert!(!(*app).editor_dedicated.get());
+        (*app).current_ws.set(0);
         // The panel was all that showed: the explorer back, focused
         set_visible((*app).left_vbox, false);
         set_visible((*app).viewer_box, false);
@@ -733,7 +733,7 @@ fn visibility() {
         for (switching, viewer, terms, left) in keep {
             set_visible((*app).left_vbox, left);
             (&mut (*app).workspaces)[0].files_vis = 0;
-            (*app).switching_ws = switching as c_int;
+            (*app).switching_ws.set(switching);
             set_visible((*app).viewer_box, viewer);
             set_visible((*app).term_scroll, terms);
             editor_update_panel_visibilities(app);
@@ -742,7 +742,7 @@ fn visibility() {
             assert_eq!(app_layout_held(app), 0);
             assert_eq!(visible((*app).editor_paned), viewer);
         }
-        (*app).switching_ws = 0;
+        (*app).switching_ws.set(false);
         // Without the boxes: no crash; the explorer box alone
         let viewer = (*app).viewer_box;
         let terms = (*app).term_scroll;

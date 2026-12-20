@@ -151,7 +151,7 @@ fn setup(n: c_int) {
     APP.set(app);
     // SAFETY: GTK initialized; the AppData given the widgets the modules use
     unsafe {
-        (*app).num_workspaces = n;
+        (*app).num_workspaces.set(n);
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
         crate::support::app::with_notebook(app);
@@ -233,7 +233,7 @@ fn save_now() {
         b.base_dir = gpath("b");
         b.selected_path = gpath("b/two.c");
         b.sidebar_view = 1; // bookmarks: no selection kept
-        (*app).current_ws = 2;
+        (*app).current_ws.set(2);
     }
     save_now_of(app);
     let text = session_text().expect("the session saved");
@@ -255,7 +255,7 @@ fn save_now() {
     assert!(text.contains("ExplorerWidth=0.25"));
     // The current workspace without a folder: the first saved one
     // SAFETY: the live AppData
-    unsafe { (*app).current_ws = 1 };
+    unsafe { (*app).current_ws.set(1) };
     save_now_of(app);
     assert!(session_text().unwrap().contains("current=1\n"));
     // Not written: said
@@ -275,12 +275,12 @@ fn save_now() {
     std::fs::remove_dir(&p).unwrap();
     // No workspace at all
     // SAFETY: the live AppData
-    unsafe { (*app).num_workspaces = 0 };
+    unsafe { (*app).num_workspaces.set(0) };
     CHANGED.set(0);
     save_now_of(app);
     assert_eq!(CHANGED.get(), 0);
     // SAFETY: the live AppData
-    unsafe { (*app).num_workspaces = 3 };
+    unsafe { (*app).num_workspaces.set(3) };
     teardown();
 }
 
@@ -380,8 +380,8 @@ fn open_workspace() {
     assert_eq!(message(&err), format!("Folder not found: {}/gone", d()));
     err = None;
     // SAFETY: the live AppData
-    let num = || unsafe { (*app).num_workspaces };
-    let current = || unsafe { (*app).current_ws };
+    let num = || unsafe { (*app).num_workspaces.get() };
+    let current = || unsafe { (*app).current_ws.get() };
     assert_eq!(num(), 1);
     // Everything hidden in the file: the preview shown
     write_file(
@@ -460,8 +460,8 @@ fn restore() {
     }
     assert!(!restore_of(null_mut()));
     setup(1);
-    let num = || unsafe { (*app()).num_workspaces };
-    let current = || unsafe { (*app()).current_ws };
+    let num = || unsafe { (*app()).num_workspaces.get() };
+    let current = || unsafe { (*app()).current_ws.get() };
     assert!(!restore_of(app()));
     write_session("[Session]\nworkspaces=1\n\n[Workspace 1]\ndir=%s/gone\n");
     assert!(!restore_of(app()));

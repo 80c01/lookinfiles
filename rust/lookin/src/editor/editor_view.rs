@@ -472,10 +472,10 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     diff_gutter_attach(view, TRUE);
     diff_gutter_set_file(view, (*tab).path);
     // Preferences of new tabs
-    if (*app).settings.line_numbers != 0 {
+    if (*app).settings.get().line_numbers != 0 {
         diff_gutter_set_line_numbers(view, 0);
     }
-    if (*app).settings.wrap != 0 {
+    if (*app).settings.get().wrap != 0 {
         gtk::gtk_text_view_set_wrap_mode(tv, gtk::GTK_WRAP_WORD_CHAR);
     }
 
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     gtk::gtk_widget_set_hexpand(hbox, TRUE);
     gtk::gtk_widget_set_vexpand(hbox, TRUE);
     gtk::gtk_box_append(hbox.cast(), filler_lines_wrap(color_column_wrap(scroll, view), view));
-    color_column_set(view, (*app).settings.color_column);
+    color_column_set(view, (*app).settings.get().color_column);
     if !(*tab).minimap.is_null() {
         gtk::gtk_box_append(hbox.cast(), (*tab).minimap);
     }

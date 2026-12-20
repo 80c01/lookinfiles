@@ -180,7 +180,7 @@ pub fn bookmarks_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         _ => return false,
     }
     // SAFETY: the application (step 6)
-    unsafe { (*app).nav_prefix = 0 }; // NAV_PREFIX_NONE
+    unsafe { (*app).nav_prefix.set(0) }; // NAV_PREFIX_NONE
     true
 }
 
@@ -201,7 +201,7 @@ fn run_menu_action(app: *mut AppData, action: c_int) {
         BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app),
         BM_ACTION_SAVE_WORKSPACE => {
             // SAFETY: the application's data (step 6), alive while its window is
-            unsafe { (*app).session_save_ws = (*app).current_ws };
+            unsafe { (*app).session_save_ws.set((*app).current_ws.get()) };
             emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
         }
         _ => {}

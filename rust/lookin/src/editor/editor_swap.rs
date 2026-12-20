@@ -14,7 +14,7 @@ use gtk4::prelude::*;
 fn current_ws<'a>(app: *mut AppData) -> Option<&'a mut VirtualLayout> {
     // SAFETY: NULL or the application's data, alive while its widgets are
     let a = unsafe { app.as_mut()? };
-    let i = usize::try_from(a.current_ws).ok().filter(|_| a.current_ws < a.num_workspaces)?;
+    let i = usize::try_from(a.current_ws.get()).ok().filter(|_| a.current_ws.get() < a.num_workspaces.get())?;
     a.workspaces.get_mut(i)
 }
 

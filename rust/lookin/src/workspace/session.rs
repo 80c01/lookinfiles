@@ -63,7 +63,7 @@ fn opt_ptr(s: &Option<CString>) -> *const c_char {
 /// The application's number of workspaces and current one
 fn counts(app: *mut AppData) -> (c_int, c_int) {
     // SAFETY: the application (step 6)
-    unsafe { ((*app).num_workspaces, (*app).current_ws) }
+    unsafe { ((*app).num_workspaces.get(), (*app).current_ws.get()) }
 }
 
 /// app_emit() of event
@@ -195,11 +195,11 @@ fn apply_workspace(app: *mut AppData, sw: &SessionWorkspace) -> bool {
         if !is_dir(&sw.dir) {
             return false;
         }
-        let current = (*app).current_ws;
+        let current = (*app).current_ws.get();
         workspace_restore_state(app, current, sw.dir.as_ptr(), expanded.as_ptr(), selected, sw.show_hidden,
                                 sw.sort_mode, sw.view);
         if let Some(id) = &sw.remote_id {
-            let cur = &mut (*app).workspaces[(*app).current_ws as usize];
+            let cur = &mut (*app).workspaces[(*app).current_ws.get() as usize];
             glib::ffi::g_free(cur.remote_id.cast());
             cur.remote_id = g::strdup(id.to_bytes());
         }

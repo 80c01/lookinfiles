@@ -502,7 +502,7 @@ unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<
             let Some(origin) = origin.filter(|_| is_back_key(app_nav_style(rp.app), keyval, state)) else {
                 return glib::Propagation::Proceed;
             };
-            (*rp.app).nav_prefix = NAV_PREFIX_NONE;
+            (*rp.app).nav_prefix.set(NAV_PREFIX_NONE);
             editor_goto(rp.app, origin.to_bytes(), rp.origin_line.get(), rp.origin_column.get());
         }
         glib::Propagation::Stop
@@ -835,7 +835,7 @@ pub unsafe extern "C" fn code_refs_workspace_removed(app: *mut AppData, ws: *mut
         return;
     }
     let a = &mut *app;
-    if a.current_ws >= 0 && a.current_ws < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize]) {
+    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
         let page = detach_slot(app, Slot::Refs);
         if !page.is_null() {
             let _owned: gtk4::Widget = from_glib_full(page);

@@ -304,7 +304,7 @@ fn focus_in_terminal(app: *mut AppData) -> bool {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
-    for i in 0..(*app).num_workspaces as usize {
+    for i in 0..(*app).num_workspaces.get() as usize {
         if editor_confirm_discard_workspace(app, (&(*app).workspaces)[i].editors.cast()) == FALSE {
             return FALSE;
         }
@@ -381,10 +381,10 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // closing the tab at once, and that key never reaches the widget
     if info.area == FOCUS_AREA_PAGE && info.nav_keys == FALSE && app_nav_style(app) == NAV_STYLE_VIM {
         let ctrl_w = state & (CONTROL | ALT | SHIFT) == CONTROL && gdk_keyval_to_lower(keyval) == GDK_KEY_w as c_uint;
-        if ctrl_w || (*app).nav_prefix == NAV_PREFIX_CTRL_W {
+        if ctrl_w || (*app).nav_prefix.get() == NAV_PREFIX_CTRL_W {
             let mut next = NAV_PREFIX_NONE;
-            let action = nav_keys_lookup(NAV_STYLE_VIM, (*app).nav_prefix, keyval, state, Some(&mut next));
-            (*app).nav_prefix = next;
+            let action = nav_keys_lookup(NAV_STYLE_VIM, (*app).nav_prefix.get(), keyval, state, Some(&mut next));
+            (*app).nav_prefix.set(next);
             match action {
                 NAV_PANEL_NEXT | NAV_PANEL_PREV | NAV_TAB_CLOSE | NAV_TAB_NEXT | NAV_TAB_PREV => {
                     focus_route::panel_action(app, widget_of(info.focus).as_ref(), action)
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if !is_emacs_tab && state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
        && is_key(keyval, &[GDK_KEY_f as c_uint, GDK_KEY_F as c_uint])
     {
-        if (*app).sidebar_view == SIDEBAR_VIEW_NOTES {
+        if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             let root = notes_get_root_dir();
             project_search_show_notes(app, crate::glib::cstr(root), notes_search_area(app));
             gffi::g_free(root.cast());
@@ -452,17 +452,17 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, None) == NAV_QUICK_OPEN {
-        (*app).nav_prefix = NAV_PREFIX_NONE;
+    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval, state, None) == NAV_QUICK_OPEN {
+        (*app).nav_prefix.set(NAV_PREFIX_NONE);
         quick_open_show(app);
         return TRUE;
     }
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
     if info.nav_keys != FALSE
-       && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, None) == NAV_WORKSPACE_SYMBOLS
+       && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
     {
-        (*app).nav_prefix = NAV_PREFIX_NONE;
+        (*app).nav_prefix.set(NAV_PREFIX_NONE);
         code_workspace_symbols_show(app, null_mut(), None);
         return TRUE;
     }
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // Navigation keys of the global mode go to the explorer, the viewer and
     // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
     // window command)
-    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, None) != NAV_NONE {
+    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval, state, None) != NAV_NONE {
         return FALSE;
     }
 
@@ -517,7 +517,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if state & ALT != 0 && state & CONTROL == 0 {
         if keyval >= GDK_KEY_1 as c_uint && keyval <= GDK_KEY_8 as c_uint {
             let idx = (keyval - GDK_KEY_1 as c_uint) as c_int;
-            if idx < (*app).num_workspaces {
+            if idx < (*app).num_workspaces.get() {
                 workspace_switch(app, idx);
             }
             return TRUE;
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
             return TRUE;
         }
         if is_key(keyval, &[GDK_KEY_minus as c_uint, GDK_KEY_KP_Subtract as c_uint]) {
-            workspace_remove(app, (*app).current_ws);
+            workspace_remove(app, (*app).current_ws.get());
             return TRUE;
         }
         // Alt+T: Preferences on Appearance (themes and fonts)
@@ -676,7 +676,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if (!is_emacs_tab && state & CONTROL != 0 && state & SHIFT == 0 && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]))
        || (keyval == GDK_KEY_F2 as c_uint && state & SHIFT == 0 && state & CONTROL == 0)
     {
-        if (*app).sidebar_view == SIDEBAR_VIEW_NOTES {
+        if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             notes_edit_selected(app);
             return TRUE;
         }
@@ -762,8 +762,8 @@ pub unsafe extern "C" fn layout_toggle(app: *mut AppData) {
     } else {
         gtk::GTK_ORIENTATION_HORIZONTAL
     };
-    if (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces {
-        (&mut (*app).workspaces)[(*app).current_ws as usize].right_orient = next_orient;
+    if (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
+        (&mut (*app).workspaces)[(*app).current_ws.get() as usize].right_orient = next_orient;
     }
     layout_build(app, next_orient);
     workspace_minimap_redraw(app);

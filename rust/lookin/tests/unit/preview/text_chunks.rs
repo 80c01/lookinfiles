@@ -65,7 +65,7 @@ fn setup() -> Fixture {
         let overlay = color_column_wrap(sw, (*app).text_view);
         let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(lookin::gtk_glue::borrow_c((*app).text_view).clone()).expect("a text view");
         lookin::widgets::color_column::hide_on_change(&view);
-        (*app).settings.color_column = 80;
+        (*app).settings_update(|s| s.color_column = 80);
         let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(overlay)));
         g::gtk_window_set_child(win.cast(), wrap);
         g::gtk_window_present(win.cast());

@@ -169,13 +169,13 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
                                              _keycode: c_uint, state: gdk::GdkModifierType, data: *mut c_void)
                                              -> Gboolean {
     let app = data.cast::<AppData>();
-    let prefix = (*app).nav_prefix;
+    let prefix = (*app).nav_prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav_keys::PREFIX_CTRL_X || prefix == nav_keys::PREFIX_CTRL_W || prefix == nav_keys::PREFIX_META_G {
         let mut next = nav_keys::PREFIX_NONE;
         let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
-        (*app).nav_prefix = next;
+        (*app).nav_prefix.set(next);
         run_viewer_nav(app, action);
         return TRUE;
     }
@@ -219,13 +219,13 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     // Video preview: Left / Right seek 5 s
-    if (*app).nav_prefix == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
+    if (*app).nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
         return TRUE;
     }
 
     let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix, keyval, state, Some(&mut next));
-    (*app).nav_prefix = next;
+    let action = nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval, state, Some(&mut next));
+    (*app).nav_prefix.set(next);
     match action {
         nav_keys::NONE => {}
         nav_keys::FORWARD | nav_keys::BACKWARD => return FALSE, // the text view's own Left / Right
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
     crate::core::memory_trim::soon(); // the previous previews' memory, once browsing stops
     // A workspace switch previews its selection at once (it sets
     // switching_ws around it)
-    if row.is_null() || (*app).switching_ws != FALSE {
+    if row.is_null() || (*app).switching_ws.get() {
         pending_selection_clear();
         show_selected_row(app);
         return;
@@ -591,7 +591,7 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
                       full: *const c_char, canvas: bool) -> (*mut c_char, Option<PreviewSummaryLines>) {
     let mut summary: *mut c_char = null_mut();
     let mut lines: Option<PreviewSummaryLines> = None;
-    if is(type_, c"game") || is(type_, c"game_folder") || (*app).sidebar_view == SIDEBAR_VIEW_GAMES {
+    if is(type_, c"game") || is(type_, c"game_folder") || (*app).sidebar_view.get() == SIDEBAR_VIEW_GAMES {
         summary = games_get_preview_summary(row.cast());
     } else if is(type_, c"remote") || is(type_, c"remote_hint") {
         lines = preview_summary_remote_lines(crate::glib::cstr(full).and_then(|id| machine_copy(app, id)).as_ref());
@@ -718,28 +718,28 @@ unsafe fn show_selected_row(app: *mut AppData) {
                     editor_tab_write(t, (*t).path, null_mut());
                     gtk::gtk_text_buffer_set_modified((*t).buffer, FALSE);
                     editor_tab_label_update(t);
-                    (*app).file_dirty = TRUE;
+                    (*app).file_dirty.set(true);
                 }
                 break;
             }
             l = (*l).next;
         }
 
-        if glib::g_strcmp0(full, preview_state_path(app)) == 0 && (*app).file_dirty == FALSE
+        if glib::g_strcmp0(full, preview_state_path(app)) == 0 && !(*app).file_dirty.get()
             && (preview_state_kind(app) == FILE_KIND_VIDEO || preview_state_kind(app) == FILE_KIND_AUDIO
                 || gtk::gtk_text_buffer_get_char_count((*app).buffer) > 0)
         {
-            if (*app).switching_ws == FALSE {
+            if !(*app).switching_ws.get() {
                 app_emit(app, APP_EVENT_LAYOUT_CHANGED);
             }
             free_all(name, type_, full);
             return;
         }
-        if (*app).switching_ws == FALSE && glib::g_strcmp0(name, preview_state_name(app)) != 0 {
+        if !(*app).switching_ws.get() && glib::g_strcmp0(name, preview_state_name(app)) != 0 {
             preview_state_set_raw(app, FALSE);
             preview_state_set_zoom(app, 1.0);
         }
-        (*app).file_dirty = FALSE;
+        (*app).file_dirty.set(false);
         load_file_content(app, name, full);
     }
 
@@ -751,7 +751,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
         monitor_file(app, full);
     }
 
-    if (*app).switching_ws == FALSE {
+    if !(*app).switching_ws.get() {
         app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
     app_emit(app, APP_EVENT_STATUS_CHANGED);

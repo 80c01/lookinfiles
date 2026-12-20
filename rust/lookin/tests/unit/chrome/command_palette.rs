@@ -306,8 +306,8 @@ fn setup() {
     // kept to the end; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).num_workspaces = 1;
-        (*app).settings = Settings::default();
+        (*app).num_workspaces.set(1);
+        (*app).settings.set(Settings::default());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).view = g::gtk_text_view_new();
         (*tab).name = gffi::g_strdup(c"tab.txt".as_ptr());

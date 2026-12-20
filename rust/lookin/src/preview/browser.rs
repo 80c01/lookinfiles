@@ -391,7 +391,7 @@ fn close_tab(bt: &BrowserTab) {
             // goes when the workspace shows again
             nb.remove_page(nb.page_num(&closed));
         } else {
-            let n = (*app).num_workspaces.clamp(0, (&(*app).workspaces).len() as c_int);
+            let n = (*app).num_workspaces.get().clamp(0, (&(*app).workspaces).len() as c_int);
             for i in 0..n as usize {
                 let kept = (&(*app).workspaces)[i].browser_pages;
                 if !kept.is_null() {
@@ -905,8 +905,8 @@ pub unsafe extern "C" fn browser_workspace_removed(app: *mut AppData, ws: *mut V
     if app.is_null() || ws.is_null() {
         return;
     }
-    let cur = (*app).current_ws;
-    if cur >= 0 && cur < (*app).num_workspaces && (cur as usize) < (&(*app).workspaces).len()
+    let cur = (*app).current_ws.get();
+    if cur >= 0 && cur < (*app).num_workspaces.get() && (cur as usize) < (&(*app).workspaces).len()
         && std::ptr::eq(ws, &(&(*app).workspaces)[cur as usize])
     {
         for page in notebook_pages(app) {

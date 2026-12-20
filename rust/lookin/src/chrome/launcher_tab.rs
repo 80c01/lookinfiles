@@ -195,7 +195,7 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
                 editor_open_untitled(app, nb_ptr, EDITOR_MODE_ORGMODE);
             }
             LaunchKind::Markdown => {
-                editor_open_untitled_as(app, nb_ptr, (*app).default_editor_mode, c".md".as_ptr());
+                editor_open_untitled_as(app, nb_ptr, (*app).default_editor_mode.get(), c".md".as_ptr());
             }
             LaunchKind::Vim => {
                 editor_open_untitled(app, nb_ptr, EDITOR_MODE_VIM);
@@ -555,9 +555,9 @@ pub unsafe extern "C" fn launcher_tab_workspace_removed(app: *mut AppData, ws: *
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws >= 0
-        && (*app).current_ws < (*app).num_workspaces
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws as usize])
+    if (*app).current_ws.get() >= 0
+        && (*app).current_ws.get() < (*app).num_workspaces.get()
+        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
     {
         for page in preview_pages(app) {
             drop(detach_page(page));

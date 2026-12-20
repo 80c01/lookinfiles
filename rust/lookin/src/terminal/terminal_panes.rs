@@ -239,7 +239,7 @@ fn term_panel_closed(app: *mut AppData) {
     let files_vis = visible(field(app, |a| a.left_vbox));
     let viewer_box = field(app, |a| a.viewer_box);
     let mut preview_vis = visible(viewer_box.clone());
-    let editor_vis = app_ref(app).is_some_and(|a| a.editor_dedicated != 0) && visible(field(app, |a| a.editor_box));
+    let editor_vis = app_ref(app).is_some_and(|a| a.editor_dedicated.get()) && visible(field(app, |a| a.editor_box));
     if !files_vis && !preview_vis && !editor_vis {
         if let Some(vb) = &viewer_box {
             vb.set_visible(true);
@@ -743,7 +743,7 @@ pub fn terminal_free(app: *mut AppData) {
         return;
     }
     let a = app_static(app);
-    let n = (a.num_workspaces.max(0) as usize).min(a.workspaces.len());
+    let n = (a.num_workspaces.get().max(0) as usize).min(a.workspaces.len());
     for ws in &a.workspaces[..n] {
         term_workspace_free(ws);
     }

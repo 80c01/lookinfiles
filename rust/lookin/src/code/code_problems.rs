@@ -653,7 +653,7 @@ pub unsafe extern "C" fn code_problems_workspace_removed(app: *mut AppData, ws: 
         return;
     }
     let a = &mut *app;
-    if a.current_ws >= 0 && a.current_ws < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize]) {
+    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
         let page = detach_page(app);
         if !page.is_null() {
             let owned: gtk4::Widget = glib::translate::from_glib_full(page);

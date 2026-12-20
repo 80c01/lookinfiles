@@ -64,9 +64,9 @@ fn world_new() -> World {
     unsafe {
         let app = crate::support::app::app_new();
         let a = &mut *app;
-        a.num_workspaces = 1;
-        a.default_editor_mode = EDITOR_MODE_EMACS;
-        a.settings.update_preview = 1;
+        a.num_workspaces.set(1);
+        a.default_editor_mode.set(EDITOR_MODE_EMACS);
+        a.settings_update(|s| s.update_preview = 1);
         a.text_view = g::gtk_text_view_new();
         a.buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer(a.text_view.cast()).cast()).cast();
         a.notebook = g::gtk_notebook_new();

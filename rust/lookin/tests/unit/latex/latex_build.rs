@@ -151,7 +151,7 @@ fn setup() -> *mut AppData {
     unsafe {
         let app = crate::support::app::app_new();
         APP.set(app);
-        (*app).settings.latex_on_save = 1;
+        (*app).settings_update(|s| s.latex_on_save = 1);
         app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
@@ -209,7 +209,7 @@ fn saved() {
         check_calls("");
         let upper = cstr(in_dir("A.TEX").to_str().unwrap());
         latex_build_saved(app, upper.as_ptr()); // the suffix is .tex, lower case
-        (*app).settings.latex_on_save = 0;
+        (*app).settings_update(|s| s.latex_on_save = 0);
         latex_build_saved(app, tab_path(0));
         check_calls("");
         assert!(borrowed((*app).latex_saved_path).unwrap().ends_with("intro.tex"));
@@ -229,7 +229,7 @@ fn show_built() {
     unsafe {
         preview_state_set_raw(app, 1);
         preview_state_set_zoom(app, 3.0);
-        (*app).file_dirty = 1;
+        (*app).file_dirty.set(true);
         latex_build_show_built(app, pdf.as_ptr());
         check_calls("[load main.pdf main.pdf][status]");
         assert_eq!(borrowed(preview_state_path(app)), pdf_path.to_str());
@@ -237,7 +237,7 @@ fn show_built() {
         assert!(preview_state_raw(app) == 0);
         assert!(preview_state_zoom(app) == 1.0);
         assert!(preview_state_from_editor(app) != 0);
-        assert!((*app).file_dirty == 0);
+        assert!(!(*app).file_dirty.get());
         // Shown already: reloaded where it is
         preview_state_set_zoom(app, 2.0);
         latex_build_show_built(app, pdf.as_ptr());

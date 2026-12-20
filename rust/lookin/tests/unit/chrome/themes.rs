@@ -256,7 +256,7 @@ fn setup() {
     unsafe {
         let app = crate::support::app::app_new();
         APP.set(app);
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         (*app).text_view = g::gtk_text_view_new();
         (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
         let win = g::gtk_window_new();

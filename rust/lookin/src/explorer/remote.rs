@@ -73,7 +73,7 @@ fn emit(app: *mut AppData, event: c_int) {
 
 fn view(app: *mut AppData) -> c_int {
     // SAFETY: the application (step 6)
-    unsafe { (*app).sidebar_view }
+    unsafe { (*app).sidebar_view.get() }
 }
 
 fn save(app: *mut AppData) {
@@ -230,7 +230,7 @@ pub(crate) fn remote_refresh_select(app: *mut AppData, select: Option<(&str, &[u
     // A pending directory scan would overwrite the remote listing
     cancel_dir_scan(app);
     // SAFETY: the application (step 6)
-    unsafe { (*app).dir_scan_pending = FALSE };
+    unsafe { (*app).dir_scan_pending.set(false) };
 
     block_selection_handler(app, true);
     tree.clear();

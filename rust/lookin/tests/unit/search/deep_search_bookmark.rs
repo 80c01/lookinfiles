@@ -112,7 +112,7 @@ fn world_new(with_tab: bool) -> World {
         g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()),
                                     g::gtk_label_new(c"Preview".as_ptr()));
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         let win = window(app_dialog_window_overlay_new((*app).viewer_box));
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
         (*app).window = win.cast();

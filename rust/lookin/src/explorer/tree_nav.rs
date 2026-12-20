@@ -266,13 +266,13 @@ pub unsafe extern "C" fn select_by_path(app: *mut AppData, full_path: *const c_c
 pub fn block_selection_handler(app: *mut AppData, block: bool) {
     // SAFETY: app NULL or the application (step 6); its tree NULL or live
     unsafe {
-        if app.is_null() || (*app).tree.is_null() || (*app).selection_changed_id == 0 {
+        if app.is_null() || (*app).tree.is_null() || (*app).selection_changed_id.get() == 0 {
             return;
         }
         if block {
-            gobject::g_signal_handler_block((*app).tree.cast(), (*app).selection_changed_id);
+            gobject::g_signal_handler_block((*app).tree.cast(), (*app).selection_changed_id.get());
         } else {
-            gobject::g_signal_handler_unblock((*app).tree.cast(), (*app).selection_changed_id);
+            gobject::g_signal_handler_unblock((*app).tree.cast(), (*app).selection_changed_id.get());
         }
     }
 }
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn tree_nav_unblock_selection_handler(app: *mut AppData) {
 /// application (`app` NULL or the application)
 pub fn explorer_view(app: *mut AppData) -> Option<c_int> {
     // SAFETY: app NULL or the application (step 6)
-    (!app.is_null()).then(|| unsafe { (*app).sidebar_view })
+    (!app.is_null()).then(|| unsafe { (*app).sidebar_view.get() })
 }
 
 /// Switch the explorer panel to view (SIDEBAR_VIEW_...); TRUE when it changed
@@ -311,7 +311,7 @@ pub fn tree_nav_set_view(app: *mut AppData, view: c_int) -> bool {
         return false;
     }
     // SAFETY: app is the application (step 6)
-    unsafe { (*app).sidebar_view = view };
+    unsafe { (*app).sidebar_view.set(view) };
     true
 }
 

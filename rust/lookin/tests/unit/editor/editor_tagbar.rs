@@ -172,8 +172,8 @@ fn world_init(pref: bool) -> World {
     unsafe {
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        (*app).settings.tagbar = pref as c_int;
-        (*app).editor_tagbar_width = 200;
+        (*app).settings_update(|s| s.tagbar = pref as c_int);
+        (*app).editor_tagbar_width.set(200);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_size_request(bx, 700, 600);
         let win = window(bx);
@@ -236,7 +236,7 @@ fn world_clear(w: &World) {
         g::gtk_window_destroy(w.win.cast());
         spin(30);
         glib::ffi::g_list_free((*w.app).editors.cast());
-        for i in 0..(*w.app).num_workspaces as usize {
+        for i in 0..(*w.app).num_workspaces.get() as usize {
             glib::ffi::g_list_free((&(*w.app).workspaces)[i].editors.cast());
         }
     }
@@ -421,8 +421,8 @@ fn toggle(app: *mut AppData, t: *mut EditorTab, with_message: bool) {
 fn move_to_ws1(w: &World, t: &mut Tab) {
     // SAFETY: the world's app
     unsafe {
-        (*w.app).num_workspaces = 2;
-        (*w.app).current_ws = 0;
+        (*w.app).num_workspaces.set(2);
+        (*w.app).current_ws.set(0);
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), tp(t).cast()).cast();
         (&mut (*w.app).workspaces)[1].editors = glib::ffi::g_list_append(null_mut(), tp(t).cast()).cast();
     }
@@ -473,13 +473,13 @@ fn show() {
     assert!(focus_in(&w, unsafe { editor_tagbar_list(tp(&mut c)) }));
     check_calls("[layout][layout]");
     // SAFETY: the world's app
-    assert_ne!(unsafe { (*w.app).settings.tagbar }, 0); // this tab only
+    assert_ne!(unsafe { (*w.app).settings.get().tagbar }, 0); // this tab only
     // The preference: every tab, here and in another workspace
     move_to_ws1(&w, &mut md);
     // SAFETY: the world's app
     unsafe {
         editor_tagbar_set_shown(w.app, 0);
-        assert_eq!((*w.app).settings.tagbar, 0);
+        assert_eq!((*w.app).settings.get().tagbar, 0);
     }
     assert!(!shown(&mut c));
     assert!(!shown(&mut md));
@@ -500,7 +500,7 @@ fn show() {
         let before = g::gtk_paned_get_position(c.paned.cast());
         editor_tagbar_set_width(w.app, 300);
         spin(100);
-        assert_eq!((*w.app).editor_tagbar_width, 300);
+        assert_eq!((*w.app).editor_tagbar_width.get(), 300);
         assert_eq!(g::gtk_paned_get_position(c.paned.cast()), before - 100);
         assert_eq!(g::gtk_paned_get_position(md.paned.cast()), before - 100);
         editor_tagbar_set_width(null_mut(), 10);
@@ -827,11 +827,11 @@ fn states() {
         assert_eq!(editor_tagbar_states_same(null_mut(), s0), 0);
         assert_ne!(editor_tagbar_states_same(null_mut(), null_mut()), 0);
         // Only the preference differs
-        (*w.app).settings.tagbar = ((*w.app).settings.tagbar == 0) as c_int;
+        (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
         let pref = editor_tagbar_states_take(w.app);
         assert_eq!(editor_tagbar_states_same(s0, pref), 0);
         editor_tagbar_states_free(pref);
-        (*w.app).settings.tagbar = ((*w.app).settings.tagbar == 0) as c_int;
+        (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
         toggle(w.app, tp(&mut b), false);
         toggle(w.app, tp(&mut d), false);
         let s1 = editor_tagbar_states_take(w.app);
@@ -841,7 +841,7 @@ fn states() {
         let s2 = editor_tagbar_states_take(w.app);
         assert_eq!(editor_tagbar_states_same(s1, s2), 0); // the preference
         editor_tagbar_states_restore(w.app, s0);
-        assert_eq!((*w.app).settings.tagbar, 0);
+        assert_eq!((*w.app).settings.get().tagbar, 0);
         assert!(!shown(&mut a));
         assert!(!shown(&mut b));
         assert!(!shown(&mut d));

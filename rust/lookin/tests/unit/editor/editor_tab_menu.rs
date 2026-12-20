@@ -487,8 +487,8 @@ fn tab_menu_items() {
                             "Compare with HEAD;Select for Compare;Copy Name;Copy Git Relative Path;Copy Path;-;Close Tab [Ctrl+W]"));
         close_menu(tl(&w));
         // The editor panel left of the preview: the preview is right
-        (*w.app).num_workspaces = 1;
-        (*w.app).current_ws = 0;
+        (*w.app).num_workspaces.set(1);
+        (*w.app).current_ws.set(0);
         (&mut (*w.app).workspaces)[0].editor_first = 1;
         (*w.tab).mode = EDITOR_MODE_EMACS;
         SHOW(&w);

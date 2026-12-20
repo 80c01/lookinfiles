@@ -129,7 +129,7 @@ fn setup() -> Fixture {
     unsafe {
         let sel: unsafe extern "C" fn(*mut c_void, *mut c_void) = on_selection;
         let tog: unsafe extern "C" fn(*mut c_void, Row, c_int, *mut c_void) = on_toggled;
-        (*app).selection_changed_id = connect(tree, c"selection-changed", std::mem::transmute::<_, unsafe extern "C" fn()>(sel));
+        (*app).selection_changed_id.set(connect(tree, c"selection-changed", std::mem::transmute::<_, unsafe extern "C" fn()>(sel)));
         connect(tree, c"row-toggled", std::mem::transmute::<_, unsafe extern "C" fn()>(tog));
     }
     // SAFETY: GTK is started; the tree's widget goes into the test's window
@@ -323,7 +323,7 @@ fn view() {
         tree_nav_unblock_selection_handler(app);
         assert_eq!(explorer_set_view(app, 0), 0);
         assert!(explorer_set_view(app, 2) != 0);
-        assert_eq!((*app).sidebar_view, 2);
+        assert_eq!((*app).sidebar_view.get(), 2);
         assert_eq!(explorer_set_view(app, 2), 0);
         assert_eq!(explorer_set_view(null_mut(), 1), 0);
     }

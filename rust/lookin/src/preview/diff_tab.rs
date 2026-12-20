@@ -1199,8 +1199,8 @@ pub unsafe extern "C" fn diff_tab_workspace_removed(app: *mut AppData, ws: *mut 
     if app.is_null() || ws.is_null() {
         return;
     }
-    let cur = (*app).current_ws;
-    if cur >= 0 && cur < (*app).num_workspaces && (cur as usize) < (&(*app).workspaces).len()
+    let cur = (*app).current_ws.get();
+    if cur >= 0 && cur < (*app).num_workspaces.get() && (cur as usize) < (&(*app).workspaces).len()
         && std::ptr::eq(ws, &(&(*app).workspaces)[cur as usize])
     {
         diff_tab_workspace_hidden(app, ws);

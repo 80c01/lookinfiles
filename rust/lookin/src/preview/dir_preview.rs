@@ -786,8 +786,8 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
     let mut job = Box::new(DirPreviewJob {
         name: cstr(name).unwrap_or_default().to_vec(),
         full: full_bytes.clone(),
-        show_hidden: (*app).show_hidden != FALSE,
-        sort: summary_sort((*app).sort_mode),
+        show_hidden: (*app).show_hidden.get(),
+        sort: summary_sort((*app).sort_mode.get()),
         summary: None,
         unreadable: false,
         branch: None,

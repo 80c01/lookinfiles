@@ -254,7 +254,7 @@ fn world_new() -> World {
         g::gtk_box_append(bx.cast(), (*app).viewer_box);
         let win = display::window(bx);
         (*app).window = win.cast();
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         World { app, win, refs, help }
     }
 }
@@ -263,7 +263,7 @@ fn world_free(w: World) {
     let app = w.app;
     // SAFETY: the world's AppData and window, freed here
     unsafe {
-        for k in 0..(*app).num_workspaces as usize {
+        for k in 0..(*app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*app).workspaces)[k];
             if !ws.diagnostics_page.is_null() {
                 gobject::g_object_unref(ws.diagnostics_page.cast());
@@ -502,7 +502,7 @@ fn workspaces() {
         show(app, None);
         wait_checked(app);
         let page = (*app).diagnostics_page;
-        (*app).current_ws = 0;
+        (*app).current_ws.set(0);
         diagnostics_tab_workspace_hidden(app, null_mut());
         assert!((*app).diagnostics_page == page);
         diagnostics_tab_workspace_hidden(app, ws(app, 0));

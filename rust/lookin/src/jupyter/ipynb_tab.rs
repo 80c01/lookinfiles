@@ -311,7 +311,7 @@ fn close_tab(t: &IpynbTab) {
         // SAFETY: the application (step 6: still raw); the arrays of its
         // workspaces hold references on their pages
         unsafe {
-            for i in 0..(*app).num_workspaces.max(0) as usize {
+            for i in 0..(*app).num_workspaces.get().max(0) as usize {
                 let kept = (*app).workspaces[i].ipynb_pages as *mut gl::GPtrArray;
                 if !kept.is_null() {
                     gl::g_ptr_array_remove(kept, root.as_ptr().cast());
@@ -475,7 +475,7 @@ fn tab_new(app: *mut AppData, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: B
     rebuild(t);
     // Shown as in a new editor tab (Preferences → Editor)
     // SAFETY: the application (step 6: still raw)
-    ipynb_tagbar_set_shown(t, unsafe { (*app).settings.tagbar });
+    ipynb_tagbar_set_shown(t, unsafe { (*app).settings.get().tagbar });
     t.set_status(
         &if path.is_some() { tr("Saved") } else { tr("Not saved yet (Ctrl+S to choose a file)") }.to_string_lossy(),
         false,
@@ -705,8 +705,8 @@ pub unsafe extern "C" fn ipynb_tab_workspace_removed(app: *mut AppData, ws: *mut
     }
     // Its tabs close with it: every change saved first
     ipynb_tab_save_all(app);
-    let cur = (*app).current_ws;
-    if cur >= 0 && cur < (*app).num_workspaces && ws == std::ptr::addr_of_mut!((*app).workspaces[cur as usize]) {
+    let cur = (*app).current_ws.get();
+    if cur >= 0 && cur < (*app).num_workspaces.get() && ws == std::ptr::addr_of_mut!((*app).workspaces[cur as usize]) {
         ipynb_tab_workspace_hidden(app, ws);
     }
     if !(*ws).ipynb_pages.is_null() {

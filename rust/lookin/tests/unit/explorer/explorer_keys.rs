@@ -294,7 +294,7 @@ fn show(rel: &str) {
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     // SAFETY: the app
-    while i < 100 && unsafe { !(*app()).dir_cancellable.is_null() || (*app()).dir_scan_pending != 0 } {
+    while i < 100 && unsafe { !(*app()).dir_cancellable.is_null() || (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -309,7 +309,7 @@ fn setup() {
             APP.set(app);
             (*app).expanded_paths =
                 glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);
-            (*app).num_workspaces = 1;
+            (*app).num_workspaces.set(1);
             crate::support::app::with_tree(app);
             let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, Row, glib::gboolean, *mut c_void),
                                                 unsafe extern "C" fn()>(on_tree_row_toggled);
@@ -361,11 +361,11 @@ fn setup() {
     // SAFETY: the app
     unsafe {
         explorer_set_view(app, SIDEBAR_VIEW_FILES);
-        (*app).show_hidden = 0;
-        (*app).sort_mode = 0;
-        (*app).nav_prefix = 0;
-        (*app).nav_recenter_step = 0;
-        (*app).default_editor_mode = EDITOR_MODE_NOTEPAD;
+        (*app).show_hidden.set(false);
+        (*app).sort_mode.set(0);
+        (*app).nav_prefix.set(0);
+        (*app).nav_recenter_step.set(0);
+        (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
         preview_state_free(app); // nothing shown, rendered, zoom 1
         g::gtk_widget_set_visible((*app).help_window, 0);
     }
@@ -605,22 +605,22 @@ fn help_visible() -> bool {
 
 fn set_mode(mode: c_int) {
     // SAFETY: the app
-    unsafe { (*app()).default_editor_mode = mode };
+    unsafe { (*app()).default_editor_mode.set(mode) };
 }
 
 fn nav_prefix() -> c_int {
     // SAFETY: the app
-    unsafe { (*app()).nav_prefix }
+    unsafe { (*app()).nav_prefix.get() }
 }
 
 fn set_nav_prefix(p: c_int) {
     // SAFETY: the app
-    unsafe { (*app()).nav_prefix = p };
+    unsafe { (*app()).nav_prefix.set(p) };
 }
 
 fn recenter_step() -> c_int {
     // SAFETY: the app
-    unsafe { (*app()).nav_recenter_step }
+    unsafe { (*app()).nav_recenter_step.get() }
 }
 
 fn base_dir() -> String {
@@ -630,12 +630,12 @@ fn base_dir() -> String {
 
 fn show_hidden() -> bool {
     // SAFETY: the app
-    unsafe { (*app()).show_hidden != 0 }
+    unsafe { (*app()).show_hidden.get() }
 }
 
 fn sidebar_view() -> c_int {
     // SAFETY: the app
-    unsafe { (*app()).sidebar_view }
+    unsafe { (*app()).sidebar_view.get() }
 }
 
 fn set_default_size(w: c_int, h: c_int) {
@@ -766,7 +766,7 @@ fn navigation() {
     spin(300);
     select_name("f05.txt");
     // SAFETY: the app
-    unsafe { (*app()).nav_recenter_step = 0 };
+    unsafe { (*app()).nav_recenter_step.set(0) };
     assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
     spin(200);
     let center = scroll_value();
@@ -794,7 +794,7 @@ fn view_keys() {
     assert!(!show_hidden());
     assert!(key(gdk::GDK_KEY_o as c_uint, 0));
     // SAFETY: the app
-    assert_eq!(unsafe { (*app()).sort_mode }, 1);
+    assert_eq!(unsafe { (*app()).sort_mode.get() }, 1);
     // Dialogs: a, A, r, F2, d, Delete, Ctrl+D (cancelled)
     select_name("a.txt");
     calls_clear();
@@ -1095,16 +1095,16 @@ fn unlock_and_views() {
     select_name("sub");
     // After the game mode's unlock, Return or Space is eaten once
     // SAFETY: the app
-    unsafe { (*app).game_mode_just_unlocked = 1 };
+    unsafe { (*app).game_mode_just_unlocked.set(true) };
     assert!(key(gdk::GDK_KEY_space as c_uint, 0));
     // SAFETY: the app
-    assert_eq!(unsafe { (*app).game_mode_just_unlocked }, 0);
+    assert!(!unsafe { (*app).game_mode_just_unlocked.get() });
     assert!(!sel_expanded());
     // SAFETY: the app
-    unsafe { (*app).game_mode_just_unlocked = 1 };
+    unsafe { (*app).game_mode_just_unlocked.set(true) };
     assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
     // SAFETY: the app
-    assert_eq!(unsafe { (*app).game_mode_just_unlocked }, 0);
+    assert!(!unsafe { (*app).game_mode_just_unlocked.get() });
     assert_ne!(selected(), "sub");
     // The bookmarks view's keys go to it; o sorts it
     // SAFETY: the app

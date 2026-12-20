@@ -130,9 +130,9 @@ fn setup(workspaces: c_int, current: c_int) -> Fixture {
     let app = app_new();
     // SAFETY: GTK initialized; a zeroed AppData given its workspaces
     unsafe {
-        (*app).num_workspaces = workspaces;
-        (*app).current_ws = current;
-        (*app).session_save_ws = -1;
+        (*app).num_workspaces.set(workspaces);
+        (*app).current_ws.set(current);
+        (*app).session_save_ws.set(-1);
         app_events_subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, Some(on_save));
         let map = g::gtk_drawing_area_new();
         g::gtk_widget_set_size_request(map, 200, 30);
@@ -259,7 +259,7 @@ fn save() {
     spin(100);
     assert_eq!(SAVES.get(), 1);
     // SAFETY: the fixture's AppData
-    assert_eq!(unsafe { (*f.app).session_save_ws }, 2);
+    assert_eq!(unsafe { (*f.app).session_save_ws.get() }, 2);
     assert_eq!(CLOSES.get(), 0);
     assert!(popover_of(f.map).is_null()); // unparented once closed
     teardown(&f);
@@ -278,18 +278,18 @@ fn close() {
     assert_eq!(CLOSED_IDX.get(), 1);
     assert_eq!(SAVES.get(), 0);
     // SAFETY: the fixture's AppData
-    assert_eq!(unsafe { (*f.app).session_save_ws }, -1);
+    assert_eq!(unsafe { (*f.app).session_save_ws.get() }, -1);
     // The workspace went before the action ran: nothing
     popup(&f, 5.0, 5.0, 2);
     click(item(popover_of(f.map), 1));
     // SAFETY: the fixture's AppData
-    unsafe { (*f.app).num_workspaces = 2 };
+    unsafe { (*f.app).num_workspaces.set(2) };
     spin(100);
     assert_eq!(CLOSES.get(), 1);
     popup(&f, 5.0, 5.0, 1);
     click(item(popover_of(f.map), 0));
     // SAFETY: the fixture's AppData
-    unsafe { (*f.app).num_workspaces = 1 };
+    unsafe { (*f.app).num_workspaces.set(1) };
     spin(100);
     assert_eq!(SAVES.get(), 0);
     teardown(&f);

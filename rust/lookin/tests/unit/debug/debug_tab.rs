@@ -122,7 +122,7 @@ fn setup() -> Fixture {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
         let win = display::window((*app).notebook);
@@ -145,7 +145,7 @@ fn teardown(f: &Fixture) {
             gobject::g_object_unref((*f.app).debug_parked_page.cast());
             (*f.app).debug_parked_page = null_mut();
         }
-        for i in 0..(*f.app).num_workspaces as usize {
+        for i in 0..(*f.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*f.app).workspaces)[i];
             if !ws.debug_page.is_null() {
                 gobject::g_object_unref(ws.debug_page.cast());
@@ -390,13 +390,13 @@ fn close_reopen() {
         assert!((*app).debug_page.is_null());
         assert!((*ws(app, 0)).debug_page == page);
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
-        (*app).current_ws = 1;
+        (*app).current_ws.set(1);
         debug_tab_show(app, false); // a tab of its own takes the session
         let other = (*app).debug_page;
         assert!(!other.is_null() && other != page);
         assert!((*app).debug_session_page == other);
         debug_tab_workspace_hidden(app, ws(app, 1));
-        (*app).current_ws = 0;
+        (*app).current_ws.set(0);
         debug_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).debug_page == page);
         assert!((*ws(app, 0)).debug_page.is_null());

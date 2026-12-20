@@ -203,7 +203,7 @@ fn rows(app: *mut AppData) -> (Vec<SavedLayout>, usize) {
     // SAFETY: the application (step 6); its settings and widgets
     let (files, area, st) = unsafe {
         let area = if !(*app).main_paned.is_null() { (*app).main_paned } else { (*app).window.cast() };
-        (editor_layout_file_count(app), widget(area), &(*app).settings)
+        (editor_layout_file_count(app), widget(area), &(*app).settings.get())
     };
     let place = st.auto_terminal_place;
     let rules = AutoRules {
@@ -233,7 +233,7 @@ fn rows(app: *mut AppData) -> (Vec<SavedLayout>, usize) {
 /// application's data)
 pub fn layout_switcher_open(app: *mut AppData) {
     // SAFETY: NULL or the application (step 6)
-    if app.is_null() || unsafe { (*app).current_ws < 0 || (*app).current_ws >= (*app).num_workspaces } {
+    if app.is_null() || unsafe { (*app).current_ws.get() < 0 || (*app).current_ws.get() >= (*app).num_workspaces.get() } {
         return;
     }
     if let Some(open) = open_switcher() {

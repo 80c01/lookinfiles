@@ -309,7 +309,7 @@ fn on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f6
     // SAFETY: the application's data (step 6) and its tree, alive while its
     // window is
     unsafe {
-        if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_FILES {
+        if app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_FILES {
             return;
         }
         gesture.set_state(gtk4::EventSequenceState::Claimed);

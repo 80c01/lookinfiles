@@ -77,8 +77,8 @@ fn world_new() -> World {
         let app = crate::support::app::app_new();
         CHROME_EVENTS.set(0);
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        (*app).num_workspaces = 2;
-        (*app).default_editor_mode = EDITOR_MODE_VIM;
+        (*app).num_workspaces.set(2);
+        (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.cast();
         g::gtk_widget_set_vexpand((*app).notebook, 1);
@@ -107,7 +107,7 @@ fn world_new() -> World {
 fn world_free(w: &World) {
     // SAFETY: the world's AppData and window
     unsafe {
-        for k in 0..(*w.app).num_workspaces as usize {
+        for k in 0..(*w.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*w.app).workspaces)[k];
             if !ws.help_page.is_null() {
                 gobject::g_object_unref(ws.help_page.cast());
@@ -447,7 +447,7 @@ fn close() {
         help_guide_workspace_shown(app, ws(app, 0));
         assert!((*app).help_page == page);
         assert_eq!(title_of(app), title);
-        (*app).current_ws = 0;
+        (*app).current_ws.set(0);
         help_guide_workspace_removed(app, ws(app, 1));
         assert!(is_open(app));
         help_guide_workspace_removed(app, ws(app, 0));

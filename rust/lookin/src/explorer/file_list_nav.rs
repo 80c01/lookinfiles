@@ -74,15 +74,15 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: &[u8], sel
     let new_dir = new_dir.to_vec();
     let old_dir = (*app).base_dir;
     (*app).base_dir = g::strdup(&g::canonicalize_filename(&new_dir, None));
-    if (*app).switching_ws == FALSE {
+    if !(*app).switching_ws.get() {
         let sel = tree_nav_selected(app);
         nav_history_folder_changed(app, crate::glib::cstr(old_dir), crate::glib::cstr((*app).base_dir),
                                    if sel.is_null() { None } else { crate::glib::cstr((*sel).path) });
     }
     gffi::g_free(old_dir.cast());
-    (*app).dir_scan_pending = TRUE;
-    if (*app).switching_ws == FALSE && (*app).current_ws >= 0 && (*app).current_ws < (*app).num_workspaces {
-        if let Some(ws) = (&mut (*app).workspaces).get_mut((*app).current_ws as usize) {
+    (*app).dir_scan_pending.set(true);
+    if !(*app).switching_ws.get() && (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
+        if let Some(ws) = (&mut (*app).workspaces).get_mut((*app).current_ws.get() as usize) {
             gffi::g_free(ws.selected_path.cast());
             ws.selected_path = null_mut();
         }
@@ -112,7 +112,7 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: &[u8], sel
 
     // Stop monitoring previous viewed file
     preview_state_set_file(app, null(), null());
-    (*app).file_dirty = FALSE;
+    (*app).file_dirty.set(false);
     fs_watch_forget_dir_changes(app);
     monitor_file(app, null());
     monitor_directory(app);
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn navigate_to_path(app: *mut AppData, path: *const c_char
 /// # Safety
 /// `app` the application, `select_path` NULL or a C string.
 pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_path: *const c_char) {
-    match (*app).sidebar_view {
+    match (*app).sidebar_view.get() {
         // Bookmarks live in memory: rebuild synchronously, keeping the selected item
         SIDEBAR_VIEW_BOOKMARKS => bookmarks_refresh(app),
         // Notes live in memory & manifest: rebuild synchronously, keeping selected item
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
 /// `app` the application.
 pub unsafe extern "C" fn cancel_listing_scans(app: *mut AppData) {
     cancel_dir_scan(app);
-    (*app).dir_scan_pending = FALSE;
+    (*app).dir_scan_pending.set(false);
     cancel_git_status_scan(app);
 }
 
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn cancel_listing_scans(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn check_listing(app: *mut AppData) {
-    if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_FILES || (*app).base_dir.is_null() {
+    if app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_FILES || (*app).base_dir.is_null() {
         return;
     }
     start_async_dir_scan(app, CStr::from_ptr((*app).base_dir).to_bytes(), None, None, true, false, false);
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn refresh_listing(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn toggle_hidden_files(app: *mut AppData) {
-    (*app).show_hidden = ((*app).show_hidden == FALSE) as Gboolean;
+    (*app).show_hidden.set(!(*app).show_hidden.get());
     refresh_listing(app);
 }
 
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn toggle_hidden_files(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn cycle_sort_mode(app: *mut AppData) {
-    (*app).sort_mode = ((*app).sort_mode + 1) % SORT_COUNT;
+    (*app).sort_mode.set(((*app).sort_mode.get() + 1) % SORT_COUNT);
     refresh_listing(app);
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
@@ -291,9 +291,9 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
         notes_activate_selected(app);
     } else if type_is(row, &[c"bookmark", c"bm_folder"]) {
         bookmarks_activate_selected(app);
-    } else if type_is(row, &[c"remote"]) || (*app).sidebar_view == SIDEBAR_VIEW_REMOTE {
+    } else if type_is(row, &[c"remote"]) || (*app).sidebar_view.get() == SIDEBAR_VIEW_REMOTE {
         remote_activate_selected(app);
-    } else if type_is(row, &[c"game", c"game_folder"]) || (*app).sidebar_view == SIDEBAR_VIEW_GAMES {
+    } else if type_is(row, &[c"game", c"game_folder"]) || (*app).sidebar_view.get() == SIDEBAR_VIEW_GAMES {
         if type_is(row, &[c"game_folder"]) {
             explorer_tree_toggle_expanded((*app).tree, row);
         } else {

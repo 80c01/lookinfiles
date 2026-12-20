@@ -59,13 +59,13 @@ fn nav_style() {
     // SAFETY (the calls of the case): the zeroed AppData of the case
     unsafe {
         assert_eq!(app_nav_style(null_mut()), NAV_STYLE_NOTEPAD);
-        (*app).default_editor_mode = EDITOR_MODE_VIM;
+        (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         assert_eq!(app_nav_style(app), NAV_STYLE_VIM);
-        (*app).default_editor_mode = EDITOR_MODE_EMACS;
+        (*app).default_editor_mode.set(EDITOR_MODE_EMACS);
         assert_eq!(app_nav_style(app), NAV_STYLE_EMACS);
-        (*app).default_editor_mode = EDITOR_MODE_ORGMODE;
+        (*app).default_editor_mode.set(EDITOR_MODE_ORGMODE);
         assert_eq!(app_nav_style(app), NAV_STYLE_EMACS);
-        (*app).default_editor_mode = 9;
+        (*app).default_editor_mode.set(9);
         assert_eq!(app_nav_style(app), NAV_STYLE_NOTEPAD);
         assert_eq!(explorer_default_width(null_mut()), 0);
         assert_eq!(explorer_default_width(app), 0);
@@ -267,8 +267,8 @@ fn drag() {
     // SAFETY (the calls of the case): the AppData and widgets of the case
     unsafe {
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        (*app).num_workspaces = 1;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(1);
+        (*app).current_ws.set(0);
         let ws = &mut (&mut (*app).workspaces)[0] as *mut lookin::core::app_types::VirtualLayout;
         (*ws).files_vis = 1;
         (*ws).preview_vis = 1;

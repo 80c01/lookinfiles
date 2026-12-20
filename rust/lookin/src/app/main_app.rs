@@ -111,7 +111,7 @@ unsafe fn open_start_file(app: *mut AppData, path: &[u8]) {
     if tab.is_null() || crate::glib::cstr((*tab).path) != Some(path) {
         return; // not editable (media, too large...): keep the preview
     }
-    if (*app).editor_dedicated == 0 {
+    if !(*app).editor_dedicated.get() {
         editor_set_dedicated(app, TRUE);
     }
     let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).is_visible();
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         let spec = crate::glib::cstring(target);
         match crate::glib::take(notes_find_or_create(app, spec.as_ptr())) {
             Some(note_path) => {
-                if (*app).sidebar_view != SIDEBAR_VIEW_NOTES {
+                if (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
                     toggle_notes_view(app);
                 }
                 if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         gobject::g_object_unref((*app).preview_cancellable.cast());
         (*app).preview_cancellable = null_mut();
     }
-    for i in 0..(*app).num_workspaces {
+    for i in 0..(*app).num_workspaces.get() {
         let ws = (&raw mut (*app).workspaces).cast::<VirtualLayout>().add(i as usize);
         // Not detached first: the window is destroyed (its "destroy" ended
         // the main loop), the notebooks AppData points to are freed

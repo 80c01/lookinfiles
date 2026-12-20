@@ -1132,9 +1132,9 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_removed(app: *mut AppData, ws
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws >= 0
-        && (*app).current_ws < (*app).num_workspaces
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws as usize])
+    if (*app).current_ws.get() >= 0
+        && (*app).current_ws.get() < (*app).num_workspaces.get()
+        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
     {
         drop(detach_page(app));
     }

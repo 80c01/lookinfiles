@@ -254,12 +254,12 @@ fn loaded(f: &Fixture, text: &str) -> bool {
 
 fn dirty(f: &Fixture) -> bool {
     // SAFETY: the app
-    unsafe { (*f.app).file_dirty != 0 }
+    unsafe { (*f.app).file_dirty.get() }
 }
 
 fn set_dirty(f: &Fixture, on: bool) {
     // SAFETY: the app
-    unsafe { (*f.app).file_dirty = on as c_int };
+    unsafe { (*f.app).file_dirty.set(on) };
 }
 
 /// True once the watched file's change set file_dirty (5 s at most)
@@ -448,7 +448,7 @@ fn requested() {
         g::gtk_notebook_set_current_page(nb.cast(), 1);
         (*app).notebook = nb;
         (*app).preview_request_path = glib::g_strdup(p.as_ptr());
-        (*app).preview_request_line = 4;
+        (*app).preview_request_line.set(4);
         preview_show_requested(app);
         assert!((*app).preview_request_path.is_null());
         assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 0);

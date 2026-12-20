@@ -452,13 +452,13 @@ pub fn update_panel_visibilities(app: *mut AppData) {
     let dedicated = dedicated_count > 0;
     let with_ws = |f: &mut dyn FnMut(&mut crate::core::app_types::VirtualLayout)| {
         if let Some(a) = app_mut(app) {
-            if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
-                f(&mut a.workspaces[a.current_ws as usize]);
+            if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
+                f(&mut a.workspaces[a.current_ws.get() as usize]);
             }
         }
     };
     if let Some(a) = app_mut(app) {
-        a.editor_dedicated = dedicated as Gboolean;
+        a.editor_dedicated.set(dedicated);
     }
     with_ws(&mut |ws| ws.editor_dedicated = dedicated as Gboolean);
     if let Some(b) = editor_box(app) {
@@ -466,12 +466,12 @@ pub fn update_panel_visibilities(app: *mut AppData) {
     }
     let Some(a) = app_ref(app) else { return };
     let (left_vbox, viewer_box, term_scroll, tree_view, editor_paned, switching) =
-        (a.left_vbox, a.viewer_box, a.term_scroll, a.tree_view, a.editor_paned, a.switching_ws);
+        (a.left_vbox, a.viewer_box, a.term_scroll, a.tree_view, a.editor_paned, a.switching_ws.get());
     let shown = |p: *mut GtkWidget| wid(p).is_some_and(|w| w.get_visible());
     // The dedicated panel was the only one shown (explorer hidden while
     // editing): bring the explorer back rather than leave an empty window
     if !dedicated
-       && switching == FALSE
+       && !switching
        && !left_vbox.is_null()
        && !shown(left_vbox)
        && !shown(viewer_box)

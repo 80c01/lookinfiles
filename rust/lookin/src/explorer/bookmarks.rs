@@ -490,7 +490,7 @@ fn bm_refresh_select(app: *mut AppData, select_id: c_uint) {
     // A pending directory scan would overwrite the bookmarks listing
     cancel_dir_scan(app);
     // SAFETY: the application (step 6)
-    unsafe { (*app).dir_scan_pending = crate::glib::FALSE };
+    unsafe { (*app).dir_scan_pending.set(false) };
 
     let prev_path = tree_nav_selected_row(app).filter(|p| p.bm_id() == select_id).map(|p| p.path_bytes());
     block_selection_handler(app, true);

@@ -675,7 +675,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
 
     // The branch only makes sense for the files view (like the Git tab)
     // SAFETY: the application (read below too)
-    let (sidebar_view, sort_mode) = unsafe { ((*app).sidebar_view, (*app).sort_mode) };
+    let (sidebar_view, sort_mode) = unsafe { ((*app).sidebar_view.get(), (*app).sort_mode.get()) };
     let files_view = sidebar_view == SIDEBAR_VIEW_FILES;
     if let Some(branch) = &b.branch {
         update_branch(app, branch, files_view);

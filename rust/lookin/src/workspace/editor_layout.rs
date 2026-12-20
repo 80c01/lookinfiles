@@ -67,7 +67,7 @@ impl App {
     /// The widgets of AppData: (editor_box, notebook) and editor_dedicated
     fn fields(self) -> (Option<gtk4::Box>, Option<Notebook>, bool) {
         // SAFETY: the application's data, its fields NULL or live widgets
-        let (b, nb, dedicated) = unsafe { ((*self.0).editor_box, (*self.0).notebook, (*self.0).editor_dedicated != 0) };
+        let (b, nb, dedicated) = unsafe { ((*self.0).editor_box, (*self.0).notebook, (*self.0).editor_dedicated.get()) };
         (widget_of(b).and_then(|w| w.downcast().ok()), widget_of(nb).and_then(|w| w.downcast().ok()), dedicated)
     }
 

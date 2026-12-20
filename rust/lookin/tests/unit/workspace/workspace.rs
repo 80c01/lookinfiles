@@ -74,8 +74,8 @@ fn new_app() -> *mut AppData {
 fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
     // SAFETY: the AppData of new_app(), freed with what it holds
     unsafe {
-        while (*app).num_workspaces > 1 {
-            workspace_remove(app, (*app).num_workspaces - 1);
+        while (*app).num_workspaces.get() > 1 {
+            workspace_remove(app, (*app).num_workspaces.get() - 1);
         }
         if !minimap.is_null() {
             go::g_object_unref(minimap.cast());
@@ -125,8 +125,8 @@ fn init_case() {
     let app = new_app();
     // SAFETY: the live AppData and minimap
     unsafe {
-        assert_eq!((*app).num_workspaces, 1);
-        assert_eq!((*app).current_ws, 0);
+        assert_eq!((*app).num_workspaces.get(), 1);
+        assert_eq!((*app).current_ws.get(), 0);
         let ws = &(*app).workspaces[0];
         assert!(ws.files_vis != 0);
         assert!(ws.preview_vis != 0);
@@ -155,15 +155,15 @@ fn add_switch_remove() {
     let m = minimap_of(app);
     // SAFETY: the live AppData
     unsafe {
-        (*app).show_hidden = 1;
-        (*app).sort_mode = 2;
+        (*app).show_hidden.set(true);
+        (*app).sort_mode.set(2);
         workspace_add(app);
-        assert_eq!((*app).num_workspaces, 2);
-        assert_eq!((*app).current_ws, 1);
+        assert_eq!((*app).num_workspaces.get(), 2);
+        assert_eq!((*app).current_ws.get(), 1);
         assert_eq!(width_of(m), 100);
         // A new workspace starts from the default view
-        assert!((*app).show_hidden == 0);
-        assert_eq!((*app).sort_mode, 0);
+        assert!(!(*app).show_hidden.get());
+        assert_eq!((*app).sort_mode.get(), 0);
         assert_eq!(borrowed((*app).workspaces[1].base_dir), Some(r()));
         // The first one kept its state
         assert!((*app).workspaces[0].show_hidden != 0);
@@ -171,11 +171,11 @@ fn add_switch_remove() {
 
         workspace_switch(app, 5);
         workspace_switch(app, -1);
-        assert_eq!((*app).current_ws, 1);
+        assert_eq!((*app).current_ws.get(), 1);
         workspace_switch(app, 0);
-        assert_eq!((*app).current_ws, 0);
-        assert!((*app).show_hidden != 0);
-        assert_eq!((*app).sort_mode, 2);
+        assert_eq!((*app).current_ws.get(), 0);
+        assert!((*app).show_hidden.get());
+        assert_eq!((*app).sort_mode.get(), 2);
 
         // Restore into workspace 1: shown with that state
         let inside = other.join("a");
@@ -185,7 +185,7 @@ fn add_switch_remove() {
         let expanded = CStrv::new(&[inside.to_str().unwrap(), outside.to_str().unwrap()]);
         let o = cstr(other.to_str().unwrap());
         workspace_restore_state(app, 1, o.as_ptr(), expanded.as_ptr(), std::ptr::null(), 1, 9, 4);
-        assert_eq!((*app).current_ws, 1);
+        assert_eq!((*app).current_ws.get(), 1);
         assert_eq!(borrowed((*app).base_dir), other.to_str());
         assert_eq!((*app).workspaces[1].sort_mode, 0); // out of range: by name
         assert_eq!((*app).workspaces[1].sidebar_view, 0); // the games: the files
@@ -199,31 +199,31 @@ fn add_switch_remove() {
         assert_eq!((*app).workspaces[1].sort_mode, 3);
 
         // Up to 8: no '+' then
-        while (*app).num_workspaces < 8 {
+        while (*app).num_workspaces.get() < 8 {
             workspace_add(app);
         }
         workspace_add(app);
-        assert_eq!((*app).num_workspaces, 8);
+        assert_eq!((*app).num_workspaces.get(), 8);
         assert_eq!(width_of(m), 2 * 2 + 8 * 32 + 7 * 5);
 
         // Removing one before the current: the current one follows
         workspace_switch(app, 5);
         workspace_remove(app, 2);
-        assert_eq!((*app).num_workspaces, 7);
-        assert_eq!((*app).current_ws, 4);
+        assert_eq!((*app).num_workspaces.get(), 7);
+        assert_eq!((*app).current_ws.get(), 4);
         // The current last one: the one before
         workspace_switch(app, 6);
         workspace_remove(app, 6);
-        assert_eq!((*app).current_ws, 5);
+        assert_eq!((*app).current_ws.get(), 5);
         assert!((*app).workspaces[6].base_dir.is_null());
         workspace_remove(app, 9);
-        assert_eq!((*app).num_workspaces, 6);
-        while (*app).num_workspaces > 1 {
+        assert_eq!((*app).num_workspaces.get(), 6);
+        while (*app).num_workspaces.get() > 1 {
             workspace_remove(app, 0);
         }
         workspace_remove(app, 0); // never the last one
-        assert_eq!((*app).num_workspaces, 1);
-        assert_eq!((*app).current_ws, 0);
+        assert_eq!((*app).num_workspaces.get(), 1);
+        assert_eq!((*app).current_ws.get(), 0);
     }
     free_app(app, m);
 }

@@ -840,7 +840,7 @@ fn start_run(app: *mut AppData, def: &TaskDef, project: &[u8], quiet: bool) {
         st.last_project = Some(project.to_vec());
     }
     // SAFETY: the application's data
-    let save_first = unsafe { (*app).settings.task_save_first != 0 };
+    let save_first = unsafe { (*app).settings.get().task_save_first != 0 };
     let saved = if !quiet && save_first { save_under(app, project) } else { 0 };
     code_diag_set_task(app, &[]); // the last task's messages are old now
 

@@ -266,7 +266,7 @@ fn show(rel: &str) {
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     // SAFETY: the app
-    while i < 100 && unsafe { !(*app()).dir_cancellable.is_null() || (*app()).dir_scan_pending != 0 } {
+    while i < 100 && unsafe { !(*app()).dir_cancellable.is_null() || (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -282,7 +282,7 @@ fn setup() {
             APP.set(app);
             (*app).expanded_paths =
                 glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);
-            (*app).num_workspaces = 1; // the folders' history
+            (*app).num_workspaces.set(1); // the folders' history
             crate::support::app::with_tree(app);
             let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, Row, glib::gboolean, *mut c_void),
                                                 unsafe extern "C" fn()>(on_tree_row_toggled);
@@ -323,9 +323,9 @@ fn setup() {
     }
     // SAFETY: the app
     unsafe {
-        (*app()).sidebar_view = SIDEBAR_VIEW_FILES;
-        (*app()).show_hidden = 0;
-        (*app()).default_editor_mode = EDITOR_MODE_NOTEPAD;
+        (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
+        (*app()).show_hidden.set(false);
+        (*app()).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
     }
     select_compare(None);
     LAUNCH_ERROR.set(0);
@@ -541,7 +541,7 @@ fn selected_name() -> Option<String> {
 
 fn set_mode(mode: c_int) {
     // SAFETY: the app
-    unsafe { (*app()).default_editor_mode = mode };
+    unsafe { (*app()).default_editor_mode.set(mode) };
 }
 
 fn base_dir() -> String {
@@ -596,7 +596,7 @@ fn menus() {
     assert_menu(None, FOLDER_MENU);
     assert_eq!(selected_name(), None);
     // SAFETY: the app
-    unsafe { (*app()).show_hidden = 1 };
+    unsafe { (*app()).show_hidden.set(true) };
     show("");
     assert_menu(Some("."), FOLDER_MENU);
     assert_eq!(selected_name().as_deref(), Some("."));
@@ -637,7 +637,7 @@ fn menus() {
     assert_eq!(n_popovers(), 0);
     // Another view: no menu
     // SAFETY: the app
-    unsafe { (*app()).sidebar_view = SIDEBAR_VIEW_REMOTE };
+    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE) };
     assert_eq!(menu_at(Some("r.txt")), None);
 }
 

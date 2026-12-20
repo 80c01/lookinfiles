@@ -555,7 +555,7 @@ fn list_keys() {
     set_current(w.preview_nb, 1);
     spin(30);
     // SAFETY: the world's AppData
-    unsafe { (*w.app).default_editor_mode = 0 }; // Notepad
+    unsafe { (*w.app).default_editor_mode.set(0) }; // Notepad
     assert!(press(w.list, CAPTURE, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 0); // none: the first
     press(w.list, CAPTURE, gdk::GDK_KEY_Down, 0);
@@ -604,7 +604,7 @@ fn list_keys() {
 
 fn nav_prefix(w: &World) -> c_int {
     // SAFETY: the world's AppData
-    unsafe { (*w.app).nav_prefix }
+    unsafe { (*w.app).nav_prefix.get() }
 }
 
 fn vim_prefix() {
@@ -615,7 +615,7 @@ fn vim_prefix() {
     set_current(w.preview_nb, 1);
     spin(30);
     // SAFETY: the world's AppData
-    unsafe { (*w.app).default_editor_mode = 1 }; // Vim
+    unsafe { (*w.app).default_editor_mode.set(1) }; // Vim
     grab(w.list);
     spin(10);
     press(w.list, CAPTURE, gdk::GDK_KEY_G, gdk::GDK_SHIFT_MASK);

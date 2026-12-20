@@ -306,7 +306,7 @@ fn world_new(panel: bool) -> World {
     // SAFETY: a zeroed AppData (valid zeroed), GTK started
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         crate::support::app::with_notebook(app);
         g::gtk_widget_set_hexpand((*app).notebook, 1);
         g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -329,7 +329,7 @@ fn world_clear(w: &World) {
     // SAFETY: a world of world_new(), its tabs
     unsafe {
         g::gtk_window_destroy(w.win.cast());
-        for i in 1..(*w.app).num_workspaces as usize {
+        for i in 1..(*w.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*w.app).workspaces)[i];
             glib::ffi::g_list_free(ws.editors.cast());
             if !ws.editor_panel.is_null() {
@@ -635,8 +635,8 @@ fn capture_hidden() {
     // SAFETY: the world's app and widgets
     unsafe {
         open_tab(app, "a.c", (*app).notebook); // of the shown workspace
-        (*app).num_workspaces = 3;
-        (*app).current_ws = 0;
+        (*app).num_workspaces.set(3);
+        (*app).current_ws.set(0);
         let ws = &mut (&mut (*app).workspaces)[1] as *mut lookin::core::app_types::VirtualLayout;
         let x = tab_new(app, None, (*app).notebook);
         glib::ffi::g_free((*x).path.cast());
@@ -704,9 +704,9 @@ fn capture_hidden() {
         // Outside the workspaces, or no app
         capture(app, -1, "", None, None);
         capture(app, 3, "", None, None);
-        (*app).num_workspaces = 1; // the one set aside now past the end
+        (*app).num_workspaces.set(1); // the one set aside now past the end
         capture(app, 1, "", None, None);
-        (*app).num_workspaces = 3;
+        (*app).num_workspaces.set(3);
         capture(null_mut(), 0, "", None, None);
         // The shown one with nothing but the preview, no preview notebook
         let editors = (*app).editors;

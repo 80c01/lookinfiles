@@ -13,7 +13,7 @@ use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
 use crate::git::git_utils::{find_git_root, git_resolve_dir};
-use crate::glib::{path_bytes, path_from_bytes, FALSE, TRUE};
+use crate::glib::{path_bytes, path_from_bytes, FALSE};
 use crate::preview::preview_state::preview_state_path;
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
@@ -61,7 +61,7 @@ fn emit(app: *mut AppData, event: i32) {
 
 fn set_file_dirty(app: *mut AppData) {
     // SAFETY: the application's data (step 6)
-    unsafe { (*app).file_dirty = TRUE };
+    unsafe { (*app).file_dirty.set(true) };
 }
 
 fn cancel_monitor(monitor: Option<gio::FileMonitor>) {
@@ -121,7 +121,7 @@ fn deferred_refresh(app: *mut AppData) {
         }
     }
     // SAFETY: the application's data (step 6)
-    let file_dirty = unsafe { std::mem::replace(&mut (*app).file_dirty, FALSE) != FALSE };
+    let file_dirty = unsafe { (*app).file_dirty.replace(false) };
     if file_dirty {
         let Some(shown) = preview_path(app) else { return };
         // Do not overwrite preview if the viewed file is an open buffer being

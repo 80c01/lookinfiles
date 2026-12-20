@@ -128,7 +128,7 @@ fn new_app(dir: &Path, load: bool) -> *mut AppData {
         let win = window(app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
         WIN.set(win);
         (*app).window = win.cast();
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         (*app).workspaces[0].base_dir = gstr(dir.to_str().unwrap());
         (*app).base_dir = gstr(dir.to_str().unwrap());
         if load {
@@ -243,9 +243,9 @@ fn save_cancel_and_no_folder() {
     std::fs::create_dir_all(&second).unwrap();
     // SAFETY: a live AppData
     unsafe {
-        (*app).num_workspaces = 2;
+        (*app).num_workspaces.set(2);
         (*app).workspaces[1].base_dir = gstr(second.to_str().unwrap());
-        (*app).session_save_ws = 5;
+        (*app).session_save_ws.set(5);
     }
     TYPED.set(None);
     ANSWER.set(APP_RESPONSE_OK);
@@ -259,7 +259,7 @@ fn save_cancel_and_no_folder() {
     unsafe {
         g_free((*app).workspaces[1].base_dir.cast());
         (*app).workspaces[1].base_dir = null_mut();
-        (*app).session_save_ws = 1;
+        (*app).session_save_ws.set(1);
     }
     run_save(app);
     assert_eq!(DIALOGS.get(), 3);
@@ -298,12 +298,12 @@ fn open_failures() {
     s.add_workspace(root().to_str().unwrap().as_bytes(), &[], None, 0, 0, &[]);
     assert!(session_save(&s, &path).is_ok());
     // SAFETY: a live AppData
-    unsafe { (*app).num_workspaces = MAX_VIRTUAL_LAYOUTS as c_int };
+    unsafe { (*app).num_workspaces.set(MAX_VIRTUAL_LAYOUTS as c_int) };
     run_open(app, &format!("{SESSION_TARGET_PREFIX}00ff"));
     assert_eq!(DIALOGS.get(), 3);
     assert!(seen().contains(&format!("All {MAX_VIRTUAL_LAYOUTS} workspaces are in use")));
     // SAFETY: a live AppData
-    unsafe { (*app).num_workspaces = 1 };
+    unsafe { (*app).num_workspaces.set(1) };
     free_app(app);
 
     // NULL: nothing

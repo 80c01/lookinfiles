@@ -931,7 +931,7 @@ pub fn deep_search_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayo
         return;
     }
     let current = app_data(app).is_some_and(|a| {
-        a.current_ws >= 0 && a.current_ws < a.num_workspaces && std::ptr::eq(ws, &a.workspaces[a.current_ws as usize])
+        a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     });
     if current {
         if let Some(page) = detach_page(app) {

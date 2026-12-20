@@ -29,7 +29,7 @@ fn open_new_tab(app: *mut AppData, nb: &gtk::Notebook, kind: usize) {
             NEW_TAB_APPLICATION => launcher_tab_open(app, nb_ptr),
             NEW_TAB_EDITOR => {
                 // In the mode of the Preferences; the other modes are in Applications
-                editor_open_untitled(app, nb_ptr, (*app).default_editor_mode);
+                editor_open_untitled(app, nb_ptr, (*app).default_editor_mode.get());
             }
             NEW_TAB_TERMINAL => {
                 #[cfg(have_vte)]

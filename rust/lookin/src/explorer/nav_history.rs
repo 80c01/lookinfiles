@@ -56,10 +56,10 @@ fn history_of(app: *mut AppData) -> Option<Rc<HistoryCell>> {
         return None;
     }
     let a = app_static(app);
-    if a.current_ws < 0 || a.current_ws >= a.num_workspaces {
+    if a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() {
         return None;
     }
-    Some(a.workspaces[a.current_ws as usize].ext.get_or_init::<HistoryCell>())
+    Some(a.workspaces[a.current_ws.get() as usize].ext.get_or_init::<HistoryCell>())
 }
 
 /// The folder the explorer shows (app->base_dir)

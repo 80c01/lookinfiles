@@ -200,7 +200,7 @@ fn settle() {
     spin(300);
     let mut i = 0;
     // SAFETY: the app
-    while i < 100 && unsafe { (*app()).dir_scan_pending } != 0 {
+    while i < 100 && unsafe { (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -404,7 +404,7 @@ fn setup(dir: &str) {
             APP.set(app);
             (*app).expanded_paths = glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal),
                                                                 Some(glib::g_free), None);
-            (*app).num_workspaces = 1;
+            (*app).num_workspaces.set(1);
             let t = explorer_tree_new();
             TREE.set(t);
             (*app).tree = t.cast();
@@ -443,9 +443,9 @@ fn setup(dir: &str) {
     // SAFETY: the app
     unsafe {
         glib::g_hash_table_remove_all((*app).expanded_paths);
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
-        (*app).show_hidden = 0;
-        (*app).sort_mode = 0;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
+        (*app).show_hidden.set(false);
+        (*app).sort_mode.set(0);
         glib::g_free((*app).base_dir.cast());
         (*app).base_dir = crate::support::app::gstr(&at(dir)); // first: the git scan that follows reads it
         let d = cstr(&at(dir));
@@ -563,7 +563,7 @@ fn hidden_and_sort() {
     call(toggle_hidden_files);
     settle();
     // SAFETY: the app
-    assert!(unsafe { (*app()).show_hidden } != 0);
+    assert!(unsafe { (*app()).show_hidden.get() });
     assert_rows(" ./ a/ b/ locked/ .hid.txt f.txt movie.mp4 pic.png z.zip"); // the folder itself too
     // SAFETY: a live row
     assert!(unsafe { (*child(root_row(), 0)).children }.is_null()); // not expandable
@@ -573,11 +573,11 @@ fn hidden_and_sort() {
     assert_rows(" a/ b/ locked/ f.txt movie.mp4 pic.png z.zip");
     reset_calls();
     // SAFETY: the app
-    let before = unsafe { (*app()).sort_mode };
+    let before = unsafe { (*app()).sort_mode.get() };
     call(cycle_sort_mode);
     settle();
     // SAFETY: the app
-    assert_ne!(unsafe { (*app()).sort_mode }, before);
+    assert_ne!(unsafe { (*app()).sort_mode.get() }, before);
     assert!(calls().contains("[status"));
 }
 
@@ -633,10 +633,10 @@ fn merge() {
     let id = unsafe { connect(tree().cast(), c"selection-changed", on_selection as *const (), null_mut()) };
     reset_calls();
     // SAFETY: the app
-    unsafe { (*app()).switching_ws = 1 };
+    unsafe { (*app()).switching_ws.set(true) };
     with_path("d/a/x.txt", refresh_listing_with_path);
     // SAFETY: the app
-    unsafe { (*app()).switching_ws = 0 };
+    unsafe { (*app()).switching_ws.set(false) };
     settle();
     unlink("d/n.txt");
     // SAFETY: our handler
@@ -845,7 +845,7 @@ fn activate() {
 
 fn sidebar_view() -> c_int {
     // SAFETY: the app
-    unsafe { (*app()).sidebar_view }
+    unsafe { (*app()).sidebar_view.get() }
 }
 
 fn views() {

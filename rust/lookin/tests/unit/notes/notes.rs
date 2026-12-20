@@ -97,7 +97,7 @@ fn world_new() -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     let w = unsafe {
         let app = crate::support::app::app_new();
-        (*app).sidebar_view = SIDEBAR_VIEW_NOTES;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 600);
         (*app).window = win.cast();
@@ -374,11 +374,11 @@ fn rows() {
 
         // Rows only for the Notes view
         let other = explorer_row_new_root();
-        (*w.app).sidebar_view = SIDEBAR_VIEW_FILES;
+        (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         notes_append_rows(other, w.app);
         assert_eq!(n_children(other), 0);
         assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
-        (*w.app).sidebar_view = SIDEBAR_VIEW_NOTES;
+        (*w.app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
         notes_append_rows(other, w.app);
         assert_eq!(n_children(other), 3);
         gobject::g_object_unref(other.cast());
@@ -516,10 +516,10 @@ fn keys() {
     let answering = start_answering(&w);
     // SAFETY (the reads of the case): the world's AppData and manager
     unsafe {
-        (*w.app).nav_prefix = 2;
+        (*w.app).nav_prefix.set(2);
         set_answer(Some("  Ideas  "));
         assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
-        assert_eq!((*w.app).nav_prefix, 0);
+        assert_eq!((*w.app).nav_prefix.get(), 0);
         assert!(exists("Ideas"));
         assert_eq!(selected_name(&w), Some("Ideas"));
         // The same name again: a notice
@@ -537,13 +537,13 @@ fn keys() {
         assert_eq!(DIALOGS_SEEN.get(), 1);
         assert_eq!((*mgr(&w)).notebooks.len(), 2);
         // Left to others
-        (*w.app).nav_prefix = 2;
+        (*w.app).nav_prefix.set(2);
         assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
         assert!(!handle_key(w.app, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
         assert!(!handle_key(w.app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
         assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_ALT_MASK));
         assert!(!handle_key(w.app, gdk::GDK_KEY_x, 0));
-        assert_eq!((*w.app).nav_prefix, 2);
+        assert_eq!((*w.app).nav_prefix.get(), 2);
         assert!(!handle_key(null_mut(), gdk::GDK_KEY_a, 0));
     }
     stop_answering(answering);

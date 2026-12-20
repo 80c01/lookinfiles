@@ -587,11 +587,11 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
     let Some((panel, st)) = help_panel(app) else { return };
     let a = &mut *app;
     if let Some(paned) = widget_of(a.main_paned).and_downcast::<gtk::Paned>() {
-        if a.current_ws >= 0 && a.current_ws < a.num_workspaces {
+        if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
             let cur_pos = paned.position();
             let total_w = workspace_width(app);
             if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
-                let ws = &mut (&mut (*app).workspaces)[(*app).current_ws as usize];
+                let ws = &mut (&mut (*app).workspaces)[(*app).current_ws.get() as usize];
                 ws.main_frac = (cur_pos as f64 / total_w as f64).clamp(0.05, 0.95);
             }
         }

@@ -207,7 +207,7 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
         (*t).app.set(crate::support::app::app_new());
         let win = g::gtk_window_new();
         (*(*t).app.get()).window = win.cast();
-        (*(*t).app.get()).editor_tagbar_width = 180;
+        (*(*t).app.get()).editor_tagbar_width.set(180);
         (*t).doc.put(match json {
             Some(j) => IpynbDoc::parse(j.as_bytes()).expect("a notebook"),
             None => {

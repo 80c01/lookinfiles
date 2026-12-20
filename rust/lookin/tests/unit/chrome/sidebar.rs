@@ -136,7 +136,7 @@ fn setup() {
         let app = crate::support::app::app_new();
         APP.set(app);
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
-        (*app).num_workspaces = 1;
+        (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
             (*app).tree.cast(),
@@ -172,7 +172,7 @@ fn setup() {
         bookmarks_init(app);
         notes_init(app);
         remote_init(app);
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir = gffi::g_strdup(r.as_ptr());
         reload_directory(app, r.as_ptr());
         let header = create_sidebar_header(app);
@@ -374,16 +374,16 @@ fn views() {
     let hidden = button("Toggle Hidden Files (i / I)");
     // SAFETY: the suite's AppData
     unsafe {
-        (*app()).show_hidden = 1;
-        (*app()).game_mode_unlocked = 1;
+        (*app()).show_hidden.set(true);
+        (*app()).game_mode_unlocked.set(true);
     }
     assert!(update(app()));
     assert!(active(hidden));
     assert!(visible(button("Games (Game Mode)")));
     // SAFETY: the suite's AppData
     unsafe {
-        (*app()).show_hidden = 0;
-        (*app()).game_mode_unlocked = 0;
+        (*app()).show_hidden.set(false);
+        (*app()).game_mode_unlocked.set(false);
     }
     assert!(update(app()));
     assert!(!active(hidden));
@@ -397,7 +397,7 @@ fn grab_entry() {
 
 fn view() -> c_int {
     // SAFETY: the suite's AppData
-    unsafe { (*app()).sidebar_view }
+    unsafe { (*app()).sidebar_view.get() }
 }
 
 fn dialog_title() -> Option<String> {
@@ -462,13 +462,13 @@ fn clicks() {
     assert!(tree_focused());
     // Hidden files toggled by its button
     // SAFETY: the suite's AppData
-    let hidden = unsafe { (*app()).show_hidden };
+    let hidden = unsafe { (*app()).show_hidden.get() };
     clicked(button("Toggle Hidden Files (i / I)"));
     // SAFETY: the suite's AppData
-    assert_eq!(unsafe { (*app()).show_hidden }, (hidden == 0) as c_int);
+    assert_eq!(unsafe { (*app()).show_hidden.get() }, !hidden);
     clicked(button("Toggle Hidden Files (i / I)"));
     // SAFETY: the suite's AppData
-    assert_eq!(unsafe { (*app()).show_hidden }, hidden);
+    assert_eq!(unsafe { (*app()).show_hidden.get() }, hidden);
     // New Folder: its dialog (run by the click, cancelled from a timeout)
     click_cancelled("New Folder (Shift+A)");
     assert_eq!(dialog_title().as_deref(), Some("New Folder"));

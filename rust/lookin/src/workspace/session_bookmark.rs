@@ -76,9 +76,9 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
         return;
     }
     let a = &*app;
-    let ws = a.session_save_ws.clamp(0, (a.num_workspaces - 1).max(0));
+    let ws = a.session_save_ws.get().clamp(0, (a.num_workspaces.get() - 1).max(0));
     // The current workspace keeps its folder in app->base_dir until it is left
-    let dir = g::cstr(if ws == a.current_ws { a.base_dir } else { a.workspaces[ws as usize].base_dir }).unwrap_or_default();
+    let dir = g::cstr(if ws == a.current_ws.get() { a.base_dir } else { a.workspaces[ws as usize].base_dir }).unwrap_or_default();
     if dir.is_empty() {
         bookmark_message(app, &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
                          &tr_text("_Close"), None);

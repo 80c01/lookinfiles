@@ -70,7 +70,7 @@ fn sync_monitors(app: *mut AppData) {
 }
 
 fn view(app: *mut AppData) -> c_int {
-    app_ref(app).sidebar_view
+    app_ref(app).sidebar_view.get()
 }
 
 /// app->base_dir, None if unset
@@ -81,7 +81,7 @@ fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
 
 fn set_dir_scan_pending(app: *mut AppData, pending: bool) {
     // SAFETY: the application (step 6)
-    unsafe { (*app).dir_scan_pending = pending as Gboolean };
+    unsafe { (*app).dir_scan_pending.set(pending) };
 }
 
 /// The paths of app->expanded_paths, None without the table
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn cancel_git_status_scan(_app: *mut AppData) {
 /// Read the git status badges of app->base_dir off the UI thread
 pub(crate) fn start_async_git_scan(app: *mut AppData) {
     let a = app_ref(app);
-    if a.tree.is_null() || a.base_dir.is_null() || a.sidebar_view != SIDEBAR_VIEW_FILES {
+    if a.tree.is_null() || a.base_dir.is_null() || a.sidebar_view.get() != SIDEBAR_VIEW_FILES {
         cancel_git_scan();
         return;
     }
@@ -699,7 +699,7 @@ fn on_dir_expanded(app: *mut AppData, row: &RowObj) {
     if !row.loaded() && !path.is_empty() {
         let (row, start_us) = (row.clone(), profile::start());
         let a = app_ref(app);
-        dir_scan_read_async(&path, a.show_hidden != FALSE, a.sort_mode, expanded_paths(app),
+        dir_scan_read_async(&path, a.show_hidden.get(), a.sort_mode.get(), expanded_paths(app),
                             Box::new(move |node| on_level_read(app, row, start_us, node)));
     }
 }
@@ -738,7 +738,7 @@ fn row_toggled(app: *mut AppData, row: &RowObj, expanded: bool) {
         on_dir_collapsed(app, row);
     }
     let a = app_ref(app);
-    if a.switching_ws == FALSE && a.dir_scan_pending == FALSE && !batch_expanding() {
+    if !a.switching_ws.get() && !a.dir_scan_pending.get() && !batch_expanding() {
         emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
 }
@@ -836,7 +836,7 @@ fn restore_selection(app: *mut AppData, tree: &ExplorerTreeObj, scan: &DirScan) 
 /// The current page of the preview notebook, None if not shown there
 fn preview_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
     let a = app_ref(app);
-    if a.editor_dedicated != FALSE {
+    if a.editor_dedicated.get() {
         return None;
     }
     app_widget(a.notebook)?.downcast().ok()
@@ -898,7 +898,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     }
     set_batch_expanding(false);
     sync_monitors(app);
-    if scan.expand_all && app_ref(app).switching_ws == FALSE {
+    if scan.expand_all && !app_ref(app).switching_ws.get() {
         emit(app, APP_EVENT_LAYOUT_CHANGED); // the workspace keeps the expansion
     }
     block_selection_handler(app, false);
@@ -933,13 +933,13 @@ pub(crate) fn start_async_dir_scan(app: *mut AppData, dirname: &[u8], select_pat
     cancel_git_scan();
 
     let a = app_ref(app);
-    let (show_hidden, sort_mode) = (a.show_hidden != FALSE, a.sort_mode);
+    let (show_hidden, sort_mode) = (a.show_hidden.get(), a.sort_mode.get());
     let scan = DirScan {
         app,
         dirname: g::canonicalize_filename(dirname, None),
         select_path: select_path.map(|p| g::canonicalize_filename(p, None)),
         select_name: select_name.map(<[u8]>::to_vec),
-        refresh_preview: preview || (a.switching_ws != FALSE && !keep_view),
+        refresh_preview: preview || (a.switching_ws.get() && !keep_view),
         keep_view,
         expand_all,
     };

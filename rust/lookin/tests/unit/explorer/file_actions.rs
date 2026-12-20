@@ -303,7 +303,7 @@ fn world_new() -> World {
         WIN.set(win);
         (*app).window = win.cast();
         (*app).tree = tree;
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir = gstr(&at("w"));
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         settle();
@@ -492,12 +492,12 @@ fn rename() {
     assert_eq!(dialogs, "");
     select(&w, row(&w, "file", "r/taken"));
     // SAFETY: the world's app
-    unsafe { (*w.app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS };
+    unsafe { (*w.app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS) };
     let (_, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(dialogs, "");
     // SAFETY: the world's app; NULL app: refused
     unsafe {
-        (*w.app).sidebar_view = SIDEBAR_VIEW_FILES;
+        (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     }
     assert!(file_action_rename_selected(null_mut()).is_none());
     assert!(file_action_trash_selected(null_mut()).is_none());

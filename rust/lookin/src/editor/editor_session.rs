@@ -203,10 +203,10 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
                                      preview_tabs: *mut *mut c_char, editor_tabs: *mut *mut c_char) {
     *preview_tabs = null_mut();
     *editor_tabs = null_mut();
-    if app.is_null() || ws < 0 || ws >= (*app).num_workspaces {
+    if app.is_null() || ws < 0 || ws >= (*app).num_workspaces.get() {
         return;
     }
-    let shown = ws == (*app).current_ws;
+    let shown = ws == (*app).current_ws.get();
     let w = std::ptr::addr_of_mut!((*app).workspaces).cast::<VirtualLayout>().add(ws as usize);
     let editors = tabs_of(if shown { (*app).editors } else { (*w).editors });
     let focused = if shown { (*app).last_focused_editor } else { null_mut() };

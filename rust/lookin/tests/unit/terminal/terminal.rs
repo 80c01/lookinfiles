@@ -184,7 +184,7 @@ mod t {
             g::gtk_widget_set_visible((*app).term_scroll, 0);
             g::gtk_box_append(bx.cast(), (*app).term_scroll);
             terminal_init(app, (*app).term_scroll);
-            (*app).num_workspaces = 2;
+            (*app).num_workspaces.set(2);
             terminal_workspace_init(app, ws(0));
             terminal_workspace_init(app, ws(1));
             terminal_workspace_shown(app, ws(0));
@@ -568,14 +568,14 @@ mod t {
             terminal_workspace_hidden(app, ws(0));
             assert_eq!(g::gtk_notebook_get_n_pages(pnb), 1);
             assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 2);
-            (*app).current_ws = 1;
+            (*app).current_ws.set(1);
             terminal_workspace_shown(app, ws(1));
             assert!(terminal_last_focused(app).is_null());
             let box1 = terminal_workspace_box(ws(1));
             assert!(g::gtk_stack_get_visible_child(g::gtk_widget_get_parent(box1).cast()) == box1);
             assert_eq!(term_all_panes(app).len(), 0);
             terminal_workspace_hidden(app, ws(1));
-            (*app).current_ws = 0;
+            (*app).current_ws.set(0);
             terminal_workspace_shown(app, ws(0));
             assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 0);
             assert_eq!(g::gtk_notebook_get_n_pages(pnb), 3);
@@ -634,7 +634,7 @@ mod t {
             assert_eq!(g::gtk_notebook_get_n_pages(pnb), 1);
             assert!(terminal_workspace_box(ws(0)).is_null());
             assert_eq!(terminal_workspace_preview_tab_count(ws(0)), 0);
-            (*app).current_ws = 1;
+            (*app).current_ws.set(1);
             terminal_workspace_shown(app, ws(1));
             teardown();
         }
@@ -659,7 +659,7 @@ mod t {
             assert!(terminal_last_focused(app) == c);
             let was_c = c;
             terminal_workspace_hidden(app, ws(0));
-            (*app).current_ws = 1;
+            (*app).current_ws.set(1);
             terminal_workspace_shown(app, ws(1));
             terminal_open(app, false, None);
             let x = last_pane();
@@ -678,7 +678,7 @@ mod t {
             assert_eq!(pane_count(), 1);
             // Back to it: one pane left, the closed one forgotten
             terminal_workspace_hidden(app, ws(1));
-            (*app).current_ws = 0;
+            (*app).current_ws.set(0);
             terminal_workspace_shown(app, ws(0));
             assert_eq!(pane_count(), 1);
             assert!(last_pane() == a);

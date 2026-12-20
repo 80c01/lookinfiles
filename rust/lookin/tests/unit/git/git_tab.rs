@@ -123,10 +123,10 @@ fn tab() {
         assert!(g::gtk_widget_get_visible(page) == 0);
         git_tab_update(app, root_c.as_ptr());
         assert!(g::gtk_widget_get_visible(page) != 0);
-        (*app).sidebar_view = SIDEBAR_VIEW_BOOKMARKS;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
         git_tab_reload(app);
         assert!(g::gtk_widget_get_visible(page) == 0);
-        (*app).sidebar_view = SIDEBAR_VIEW_FILES;
+        (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         git_tab_reload(app);
         assert!(g::gtk_widget_get_visible(page) != 0);
         git_tab_update(null_mut(), root_c.as_ptr());

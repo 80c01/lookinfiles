@@ -97,7 +97,7 @@ fn grab_tree(app: *mut AppData) {
 }
 
 fn view_is(app: *mut AppData, view: c_int) -> bool {
-    app_ref(app).is_some_and(|a| a.sidebar_view == view)
+    app_ref(app).is_some_and(|a| a.sidebar_view.get() == view)
 }
 
 fn on_files_clicked(app: *mut AppData) {
@@ -324,7 +324,7 @@ pub fn sidebar_header_new(app: *mut AppData) -> gtk::Box {
     let games_btn = action_button(&title_row, c"applications-games", &t(tr("Games (Game Mode)")), app, |app| {
         switch_to(app, SIDEBAR_VIEW_GAMES, raw(toggle_games_view))
     });
-    games_btn.set_visible(app_ref(app).is_some_and(|a| a.game_mode_unlocked != FALSE));
+    games_btn.set_visible(app_ref(app).is_some_and(|a| a.game_mode_unlocked.get()));
 
     let active = "sidebar-icon-active";
     if view_is(app, SIDEBAR_VIEW_GAMES) {
@@ -347,7 +347,7 @@ pub fn sidebar_header_new(app: *mut AppData) -> gtk::Box {
     action_button(&files_toolbar, c"document-new", &t(tr("New File (a)")), app, raw(create_new_file_in_tree));
     action_button(&files_toolbar, c"folder-new", &t(tr("New Folder (Shift+A)")), app, raw(create_new_folder_in_tree));
     let files_hidden_btn = header_button(c"view-reveal");
-    if app_ref(app).is_some_and(|a| a.show_hidden != FALSE) {
+    if app_ref(app).is_some_and(|a| a.show_hidden.get()) {
         files_hidden_btn.add_css_class(active);
     }
     files_hidden_btn.set_tooltip_text(Some(&t(tr("Toggle Hidden Files (i / I)"))));
@@ -355,7 +355,7 @@ pub fn sidebar_header_new(app: *mut AppData) -> gtk::Box {
     files_hidden_btn.connect_clicked(move |_| hidden(app));
     files_toolbar.append(&files_hidden_btn);
     files_toolbar.append(&collapse_button_new(&cb, raw(toggle_collapse_expand_files)));
-    files_toolbar.set_visible(app_ref(app).is_none_or(|a| a.sidebar_view == SIDEBAR_VIEW_FILES));
+    files_toolbar.set_visible(app_ref(app).is_none_or(|a| a.sidebar_view.get() == SIDEBAR_VIEW_FILES));
     header.append(&files_toolbar);
 
     // 2. Bookmarks Toolbar: mini action icons
@@ -488,7 +488,7 @@ fn section_texts(app: *mut AppData, base_dir: *const c_char) -> (String, String)
 pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
     let Some(a) = app_ref(app) else { return FALSE };
     let Some(h) = a.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return FALSE };
-    let view = a.sidebar_view;
+    let view = a.sidebar_view.get();
     let files = view == SIDEBAR_VIEW_FILES;
     let bookmarks = view == SIDEBAR_VIEW_BOOKMARKS;
     let notes = view == SIDEBAR_VIEW_NOTES;
@@ -512,14 +512,14 @@ pub unsafe extern "C" fn sidebar_header_update(app: *mut AppData) -> Gboolean {
     set_active(&h.bm_btn, bookmarks);
     set_active(&h.notes_btn, notes);
     set_active(&h.remote_btn, remote);
-    h.games_btn.set_visible(a.game_mode_unlocked != FALSE);
+    h.games_btn.set_visible(a.game_mode_unlocked.get());
     set_active(&h.games_btn, games);
     h.files_toolbar.set_visible(files);
     h.bm_toolbar.set_visible(bookmarks);
     h.notes_toolbar.set_visible(notes);
     h.remote_toolbar.set_visible(remote);
     h.games_toolbar.set_visible(games);
-    set_active(&h.files_hidden_btn, a.show_hidden != FALSE);
+    set_active(&h.files_hidden_btn, a.show_hidden.get());
 
     if !a.base_dir.is_null() {
         let (section, shown) = section_texts(app, a.base_dir);
