@@ -305,12 +305,12 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 
 ## Step 6: AppData and tabs owned by Rust: 2.6 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3903 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3902 now).
 
 | what | start | now |
 |---|---:|---:|
 | `*mut AppData` | 1968 | 1982 |
-| `(*app).` dereferences | 1041 | 924 |
+| `(*app).` dereferences | 1041 | 923 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 249 |

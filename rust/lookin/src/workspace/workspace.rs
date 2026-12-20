@@ -24,11 +24,11 @@ use crate::editor::editor::{editor_attach_tabs, editor_confirm_discard_workspace
                             editor_free_tabs};
 use crate::editor::editor_swap::editor_swap_place;
 use crate::editor::editor_watch::editor_watch_check_all;
-use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_state_free, explorer_tree_swap_state};
+use crate::explorer::explorer_tree::{explorer_tree_get_selected, ExplorerTreeState};
 use crate::explorer::file_list_nav::{cancel_listing_scans, check_listing, refresh_listing_with_path};
 use crate::explorer::fs_watch::sync_directory_monitors;
 use crate::explorer::nav_history::nav_history_workspace_removed;
-use crate::explorer::tree_nav::{select_by_path, select_first_row, tree_nav_selected};
+use crate::explorer::tree_nav::{select_by_path, select_first_row, tree_nav_selected, tree_nav_tree};
 use crate::games::games::{games_workspace_hidden, games_workspace_removed, games_workspace_shown};
 use crate::git::git_state::git_state_free;
 use crate::jupyter::ipynb_tab::{ipynb_tab_workspace_hidden, ipynb_tab_workspace_removed, ipynb_tab_workspace_shown};
@@ -57,7 +57,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use gtk4::{glib, Notebook, Orientation, Paned};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 use std::rc::Rc;
@@ -475,6 +475,11 @@ pub unsafe extern "C" fn workspace_apply_positions(app: *mut AppData) {
     }
 }
 
+/// The explorer rows of a workspace put aside while another one is shown
+/// (in the workspace's Ext; None: none kept)
+#[derive(Default)]
+struct ParkedRows(RefCell<Option<ExplorerTreeState>>);
+
 /// Put the explorer rows (and git badges) of the current workspace aside and
 /// show those of workspace idx. FALSE when idx had none: the tree is left empty.
 unsafe fn swap_explorer_rows(app: *mut AppData, idx: c_int) -> bool {
@@ -488,18 +493,19 @@ unsafe fn swap_explorer_rows(app: *mut AppData, idx: c_int) -> bool {
     let keep = !from.is_null() && (*app).dir_scan_pending == FALSE;
     cancel_listing_scans(app);
 
-    let had_rows = !(*to).tree_state.is_null();
-    let old = explorer_tree_swap_state((*app).tree, (*to).tree_state.cast());
-    (*to).tree_state = null_mut();
+    let parked = (*to).ext.take::<ParkedRows>().and_then(|p| p.0.take());
+    let had_rows = parked.is_some();
+    let old = tree_nav_tree(app).map(|tree| tree.swap_state(parked));
     let old_git = (*app).git_state;
     (*app).git_state = (*to).git_state;
     (*to).git_state = null_mut();
 
     if keep {
-        (*from).tree_state = old.cast();
+        let replaced = (*from).ext.get_or_init::<ParkedRows>().0.replace(old);
+        drop(replaced);
         (*from).git_state = old_git;
     } else {
-        explorer_tree_state_free(old);
+        drop(old);
         git_state_free(old_git.cast());
     }
     had_rows
@@ -892,10 +898,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     }
     gffi::g_free(r.selected_path.cast());
     r.selected_path = null_mut();
-    if !r.tree_state.is_null() {
-        explorer_tree_state_free(r.tree_state.cast());
-        r.tree_state = null_mut();
-    }
+    drop(r.ext.take::<ParkedRows>());
     if !r.git_state.is_null() {
         git_state_free(r.git_state.cast());
         r.git_state = null_mut();
