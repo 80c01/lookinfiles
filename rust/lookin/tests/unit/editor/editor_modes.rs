@@ -431,8 +431,7 @@ fn init_apply_free() {
 }
 
 fn align_text(w: &World, just: g::GtkJustification, width: c_int) {
-    // SAFETY: the world's tab
-    unsafe { editor_mode_align_text(w.tab, just, width) };
+    editor_mode_align_text(w.tab, just, width);
 }
 
 fn align() {
@@ -491,14 +490,12 @@ fn align() {
     align_text(&w, g::GTK_JUSTIFY_CENTER, 10);
     assert_text(&w, "ab\n");
     assert_tag(&w, "align-center", "");
-    // SAFETY: NULL
-    unsafe { editor_mode_align_text(null_mut(), g::GTK_JUSTIFY_CENTER, 6) };
+    editor_mode_align_text(null_mut(), g::GTK_JUSTIFY_CENTER, 6);
     world_free(w);
 }
 
 fn format_paragraph(w: &World, width: c_int) {
-    // SAFETY: the world's tab
-    unsafe { editor_mode_format_paragraph(w.tab, width) };
+    editor_mode_format_paragraph(w.tab, width);
 }
 
 fn fill() {
@@ -537,19 +534,16 @@ fn fill() {
     cursor_at(&w, 0);
     format_paragraph(&w, 21);
     assert_text(&w, "aaaa bbbb cccc dddd e\nf");
-    // SAFETY: NULL
-    unsafe { editor_mode_format_paragraph(null_mut(), 21) };
+    editor_mode_format_paragraph(null_mut(), 21);
     world_free(w);
 }
 
 fn change_case(w: &World, mode: c_int) {
-    // SAFETY: the world's tab
-    unsafe { editor_mode_change_case(w.tab, mode) };
+    editor_mode_change_case(w.tab, mode);
 }
 
 fn indent(w: &World, unindent: bool) {
-    // SAFETY: the world's tab
-    unsafe { editor_mode_indent_selection(w.tab, unindent as c_int) };
+    editor_mode_indent_selection(w.tab, unindent as c_int);
 }
 
 fn case_indent() {
@@ -587,11 +581,8 @@ fn case_indent() {
     select_range(&w, 0, 30);
     indent(&w, true);
     assert_text(&w, "  six\ntab\ntwo\nnone\n\tx");
-    // SAFETY: NULL
-    unsafe {
-        editor_mode_change_case(null_mut(), CASE_UPPER);
-        editor_mode_indent_selection(null_mut(), 0);
-    }
+    editor_mode_change_case(null_mut(), CASE_UPPER);
+    editor_mode_indent_selection(null_mut(), 0);
     world_free(w);
 }
 
@@ -681,8 +672,7 @@ fn find_replace() {
 }
 
 fn goto(w: &World, line: c_int) {
-    // SAFETY: the world's tab
-    unsafe { editor_mode_goto_line(w.tab, line) };
+    editor_mode_goto_line(w.tab, line);
 }
 
 fn goto_wrap() {

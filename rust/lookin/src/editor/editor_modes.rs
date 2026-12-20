@@ -30,6 +30,7 @@ use crate::editor::editor_org::{orgmode_editor_claims_key, orgmode_editor_handle
 use crate::editor::editor_vim::{vim_activate, vim_autoread_enabled, vim_build_ui, vim_cancel_pending, vim_claims_key,
                                 vim_cursor_get, vim_deactivate, vim_echo, vim_echo_error, vim_fixeol_enabled, vim_free,
                                 vim_handle_key, vim_is_inserting};
+use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_view};
 use crate::editor::editor_watch::{editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view,
                                   EditorWatchHooks};
 use crate::editor::file_save::file_save_text;
@@ -47,7 +48,7 @@ use gtk4::ffi as gtk;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::translate::{from_glib, ToGlibPtrMut};
 use gtk4::prelude::*;
-use gtk4::{Justification, TextBuffer, TextIter, TextView, WrapMode};
+use gtk4::{Justification, TextBuffer, TextIter, WrapMode};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::pango::ffi::PangoEllipsizeMode;
@@ -212,30 +213,6 @@ pub unsafe extern "C" fn editor_bar_clip(child: *mut GtkWidget) -> *mut GtkWidge
     match obj_ref::<gtk4::Widget>(child.cast()) {
         Some(c) => to_c(bar_clip(&c)),
         None => null_mut(),
-    }
-}
-
-/// The buffer of tab
-///
-/// # Safety
-/// `tab` is NULL or a tab.
-unsafe fn tab_buffer(tab: *mut EditorTab) -> Option<TextBuffer> {
-    if tab.is_null() {
-        None
-    } else {
-        obj_ref((*tab).buffer.cast())
-    }
-}
-
-/// The text view of tab
-///
-/// # Safety
-/// `tab` is NULL or a tab.
-unsafe fn tab_view(tab: *mut EditorTab) -> Option<TextView> {
-    if tab.is_null() {
-        None
-    } else {
-        obj_ref((*tab).view.cast())
     }
 }
 
@@ -428,9 +405,7 @@ fn line_iter(buffer: &TextBuffer, line: c_int) -> TextIter {
     buffer.iter_at_line(line).unwrap_or_else(|| buffer.end_iter())
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_mode_align_text(tab: *mut EditorTab, just: gtk::GtkJustification, target_width: c_int) {
+pub fn editor_mode_align_text(tab: *mut EditorTab, just: gtk::GtkJustification, target_width: c_int) {
     let Some(buffer) = tab_buffer(tab) else { return };
     init_buffer_tags(&buffer);
 
@@ -494,9 +469,7 @@ fn blank_between(buffer: &TextBuffer, a: &TextIter, b: &TextIter) -> bool {
     stripped(&buffer.text(a, b, false)).is_empty()
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_mode_format_paragraph(tab: *mut EditorTab, target_width: c_int) {
+pub fn editor_mode_format_paragraph(tab: *mut EditorTab, target_width: c_int) {
     let Some(buffer) = tab_buffer(tab) else { return };
     let target_width = if target_width <= 20 { 72 } else { target_width };
 
@@ -559,9 +532,7 @@ fn g_class(c: char, f: unsafe extern "C" fn(u32) -> glib::gboolean) -> bool {
     unsafe { f(c as u32) != FALSE }
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_mode_change_case(tab: *mut EditorTab, mode: c_int) {
+pub fn editor_mode_change_case(tab: *mut EditorTab, mode: c_int) {
     let Some(buffer) = tab_buffer(tab) else { return };
 
     let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
@@ -605,9 +576,7 @@ pub unsafe extern "C" fn editor_mode_change_case(tab: *mut EditorTab, mode: c_in
     buffer.end_user_action();
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_mode_indent_selection(tab: *mut EditorTab, unindent: Gboolean) {
+pub fn editor_mode_indent_selection(tab: *mut EditorTab, unindent: Gboolean) {
     let Some(buffer) = tab_buffer(tab) else { return };
 
     let (start, end, _) = selection_or_cursor(&buffer);
@@ -646,7 +615,7 @@ pub unsafe extern "C" fn editor_mode_indent_selection(tab: *mut EditorTab, unind
 }
 
 /// Select the match and scroll to it
-unsafe fn show_match(tab: *mut EditorTab, buffer: &TextBuffer, ms: &TextIter, me: &TextIter) {
+fn show_match(tab: *mut EditorTab, buffer: &TextBuffer, ms: &TextIter, me: &TextIter) {
     buffer.select_range(ms, me);
     if let Some(view) = tab_view(tab) {
         let mut at = ms.clone();
@@ -656,10 +625,7 @@ unsafe fn show_match(tab: *mut EditorTab, buffer: &TextBuffer, ms: &TextIter, me
 
 /// Find query from the cursor (forward or backward), wrapping around when
 /// wrap; the match selected
-///
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe fn mode_find_next(tab: *mut EditorTab, query: &str, forward: bool, wrap: bool) -> bool {
+pub fn mode_find_next(tab: *mut EditorTab, query: &str, forward: bool, wrap: bool) -> bool {
     let Some(buffer) = tab_buffer(tab) else { return false };
     if query.is_empty() {
         return false;
@@ -749,9 +715,7 @@ pub unsafe extern "C" fn editor_mode_replace(tab: *mut EditorTab, query: *const 
     count
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_mode_goto_line(tab: *mut EditorTab, line: c_int) {
+pub fn editor_mode_goto_line(tab: *mut EditorTab, line: c_int) {
     let Some(buffer) = tab_buffer(tab) else { return };
     let total = buffer.line_count();
     let line = line.max(1).min(total);
@@ -760,18 +724,15 @@ pub unsafe extern "C" fn editor_mode_goto_line(tab: *mut EditorTab, line: c_int)
     if let Some(view) = tab_view(tab) {
         view.scroll_to_iter(&mut it, 0.2, true, 0.0, 0.5);
     }
-    editor_modes_update_status(tab);
+    // SAFETY: a live tab (tab_buffer() found its buffer)
+    unsafe { editor_modes_update_status(tab) };
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean {
+pub fn editor_mode_get_wrap(tab: *mut EditorTab) -> Gboolean {
     tab_view(tab).is_some_and(|v| v.wrap_mode() != WrapMode::None) as Gboolean
 }
 
-/// # Safety
-/// `tab` NULL or a tab.
-pub unsafe extern "C" fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean {
+pub fn editor_mode_toggle_wrap(tab: *mut EditorTab) -> Gboolean {
     let Some(view) = tab_view(tab) else { return FALSE };
     let wrap = view.wrap_mode() == WrapMode::None;
     view.set_wrap_mode(if wrap { WrapMode::WordChar } else { WrapMode::None });
@@ -1002,23 +963,19 @@ pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
     update_line_diagnostic(tab, st, line - 1);
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn editor_modes_refresh_bars(app: *mut AppData) {
-    let mut l = if app.is_null() { null_mut() } else { (*app).editors };
-    while !l.is_null() {
-        editor_modes_update_status((*l).data.cast());
-        l = (*l).next;
+/// Refresh the bars of every tab (also an application event handler)
+pub extern "C" fn editor_modes_refresh_bars(app: *mut AppData) {
+    for t in app_tabs(app) {
+        // SAFETY: one of the application's live tabs
+        unsafe { editor_modes_update_status(t) };
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn editor_modes_refresh_git(app: *mut AppData) {
-    let mut l = if app.is_null() { null_mut() } else { (*app).editors };
-    while !l.is_null() {
-        editor_info_forget((*l).data.cast());
-        l = (*l).next;
+/// The Git facts of every tab forgotten, the bars refreshed (also an
+/// application event handler)
+pub extern "C" fn editor_modes_refresh_git(app: *mut AppData) {
+    for t in app_tabs(app) {
+        editor_info_forget(t);
     }
     editor_modes_refresh_bars(app);
 }

@@ -484,8 +484,7 @@ fn on_goto_confirm(np: Np) {
         return;
     }
     hide_goto(np);
-    // SAFETY: the tab is alive (Np::of())
-    unsafe { editor_mode_goto_line(np.tab, line as c_int) };
+    editor_mode_goto_line(np.tab, line as c_int);
     np.status("");
 }
 
@@ -587,8 +586,7 @@ fn close_button(tooltip: &str, np: Np, on_click: fn(Np)) -> Widget {
 fn align_button(label: &str, tooltip: &str, just: gtk::GtkJustification, np: Np) -> gtk4::Button {
     let btn = gtk4::Button::with_label(label);
     btn.set_tooltip_text(Some(tooltip));
-    // SAFETY: the tab is alive while its bars are
-    btn.connect_clicked(move |_| unsafe { editor_mode_align_text(np.tab, just, 80) });
+    btn.connect_clicked(move |_| editor_mode_align_text(np.tab, just, 80));
     btn
 }
 
