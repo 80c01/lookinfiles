@@ -149,4 +149,4 @@ See `packaging/windows/README.md` for prerequisites and build commands
 
 ## Continuous Integration & Release Automation
 
-A GitHub Actions workflow (`.github/workflows/packages.yml`) automatically builds all targets on release tags (`v*`) and attaches the resulting packages to the release.
+A GitHub Actions workflow (`.github/workflows/packages.yml`) builds all targets on release tags (`v*`) and attaches the resulting packages to the release. It does not run on pushes or pull requests: to build the packages at another time, start it by hand (Actions > Packages > Run workflow).

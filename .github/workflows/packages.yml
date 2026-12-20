@@ -1,17 +1,9 @@
 name: Packages
 
+# Release tags only, or by hand (Actions > Packages > Run workflow)
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
-    paths:
-      - 'packaging/**'
-      - '.github/workflows/packages.yml'
-      - 'Makefile'
-      - 'src/**'
-      - 'rust/**'
-      - 'data/**'
   workflow_dispatch:
 
 jobs:
