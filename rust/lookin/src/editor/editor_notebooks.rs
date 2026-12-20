@@ -526,8 +526,7 @@ pub unsafe extern "C" fn on_notebook_page_reordered(notebook: *mut GtkNotebook, 
 
 /// The current page of nb was removed: off the Git tab of the preview
 pub fn after_current_removed(app: *mut AppData, nb: &Notebook, was_current: bool) {
-    // SAFETY: the application
-    let Some(git_page) = wid(unsafe { git_tab_page(app) }) else { return };
+    let Some(git_page) = wid(git_tab_page(app)) else { return };
     if was_current && is_preview(app, nb) && nb.current_page().is_some() && nb.current_page() == nb.page_num(&git_page) {
         nb.set_current_page(Some(0));
     }
