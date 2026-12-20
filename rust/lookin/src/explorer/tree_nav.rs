@@ -25,6 +25,13 @@ pub fn tree_nav_tree(app: *mut AppData) -> Option<ExplorerTreeObj> {
     }
 }
 
+/// The explorer's list view widget (app->tree_view), None without one
+/// (`app` NULL or the application)
+pub fn tree_nav_view(app: *mut AppData) -> Option<gtk4::Widget> {
+    // SAFETY: NULL or the application (step 6); its list view NULL or live
+    unsafe { app.as_ref().and_then(|a| gtk4::glib::translate::from_glib_none(a.tree_view)) }
+}
+
 /// The selected row (`app` NULL or the application)
 pub fn tree_nav_selected_row(app: *mut AppData) -> Option<RowObj> {
     tree_nav_tree(app)?.selected()

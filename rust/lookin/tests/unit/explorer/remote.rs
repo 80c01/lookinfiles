@@ -542,8 +542,7 @@ fn sample() -> String {
 }
 
 fn any_expanded(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the suite's app
-    unsafe { remote_any_expanded(app) != 0 }
+    remote_any_expanded(app)
 }
 
 fn toggled(app: *mut AppData, row: Row, expanded: bool) -> bool {
@@ -552,8 +551,7 @@ fn toggled(app: *mut AppData, row: Row, expanded: bool) -> bool {
 }
 
 fn refresh() {
-    // SAFETY: the suite's app
-    unsafe { remote_refresh(app()) };
+    remote_refresh(app());
 }
 
 fn set_view(view: c_int) {
@@ -618,8 +616,7 @@ fn rows() {
 }
 
 fn toggle_all(app: *mut AppData) {
-    // SAFETY: NULL or the suite's app
-    unsafe { remote_toggle_collapse_expand(app) };
+    remote_toggle_collapse_expand(app);
 }
 
 fn collapse() {
@@ -649,9 +646,8 @@ fn collapse() {
     toggle_all(null_mut());
 }
 
-fn call(f: unsafe extern "C" fn(*mut AppData)) {
-    // SAFETY: the suite's app
-    unsafe { f(app()) };
+fn call(f: fn(*mut AppData)) {
+    f(app());
 }
 
 
@@ -730,8 +726,7 @@ fn dialogs() {
 }
 
 fn key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
-    // SAFETY: NULL or the suite's app
-    unsafe { remote_handle_key(app, keyval, state) != 0 }
+    remote_handle_key(app, keyval, state)
 }
 
 fn connect() {

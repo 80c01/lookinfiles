@@ -494,7 +494,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     }
 
     // Remote manager keys (connect, terminal, add, edit, delete)
-    if remote_handle_key(app, keyval, state) != FALSE {
+    if remote_handle_key(app, keyval, state) {
         return TRUE;
     }
 

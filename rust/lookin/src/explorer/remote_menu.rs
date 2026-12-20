@@ -2,9 +2,9 @@
 //! right-click menu (explorer/remote.rs); the rows, the dialogs and the
 //! connection are in remote.rs.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::AppData;
-use crate::explorer::explorer_row::explorer_row_is;
-use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_toggle_expanded};
 use crate::explorer::local_machine::{
     local_machine_activate_selected, local_machine_owns_selected, local_machine_selected, local_machine_selected_disk,
     local_machine_terminal_selected, local_machine_toggle_selected,
@@ -27,11 +27,9 @@ use crate::explorer::remote::{
     remote_new_folder_dialog, remote_open_terminal, remote_rescan, remote_selected_id, remote_toggle_collapse_expand,
     SIDEBAR_VIEW_REMOTE,
 };
-use crate::explorer::tree_nav::{select_row, tree_nav_selected};
+use crate::explorer::tree_nav::{explorer_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree, tree_nav_view};
 use crate::gettext::tr;
-use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 
@@ -54,29 +52,26 @@ const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
 const KEY_DELETE: c_uint = 0xffff;
 const KEY_KP_DELETE: c_uint = 0xff9f;
 
-unsafe fn selected_is(app: *mut AppData, type_: &CStr) -> bool {
-    explorer_row_is(tree_nav_selected(app), type_.as_ptr()) != FALSE
+fn selected_is(app: *mut AppData, type_: &CStr) -> bool {
+    tree_nav_selected_row(app).is_some_and(|r| r.is(type_.to_str().unwrap_or_default()))
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_connect_selected(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_connect_selected(app: *mut AppData) {
     if let Some(id) = remote_selected_id(app) {
         remote_connect_machine(app, &id);
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_disconnect_selected(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_disconnect_selected(app: *mut AppData) {
     if let Some(id) = remote_selected_id(app) {
         remote_disconnect_machine(app, &id);
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_toggle_connect_selected(app: *mut AppData) {
     if machine_containers_owns_selected(app) {
         machine_containers_toggle_selected(app);
         return;
@@ -107,9 +102,8 @@ pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_activate_selected(app: *mut AppData) {
     if machine_containers_owns_selected(app) {
         machine_containers_activate_selected(app);
         return;
@@ -131,7 +125,9 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
         return;
     }
     if remote_get_selected_folder(app).is_some() {
-        explorer_tree_toggle_expanded((*app).tree, tree_nav_selected(app));
+        if let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) {
+            tree.toggle_expanded(&row);
+        }
         return;
     }
     let Some(id) = remote_selected_id(app) else {
@@ -141,9 +137,8 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
     remote_connect_machine(app, &id);
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_open_terminal_selected(app: *mut AppData) {
     if machine_containers_owns_selected(app) {
         machine_containers_terminal_selected(app);
         return;
@@ -167,26 +162,25 @@ pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
 
 // ---- Keys and context menu ----------------------------------------------
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> Gboolean {
-    if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_REMOTE {
-        return FALSE;
+/// (`app` NULL or the application)
+pub fn remote_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
+    if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
+        return false;
     }
     let ctrl = state & GDK_CONTROL_MASK != 0;
     match keyval {
         KEY_RETURN | KEY_KP_ENTER => remote_activate_selected(app),
         KEY_F5 => remote_rescan(app),
-        _ if ctrl => return FALSE,
+        _ if ctrl => return false,
         KEY_A => remote_add_dialog(app),
         KEY_A_UPPER => remote_new_folder_dialog(app),
         KEY_R | KEY_F2 => remote_edit_dialog(app),
         KEY_D | KEY_DELETE | KEY_KP_DELETE => remote_delete_selected(app),
         KEY_C => remote_toggle_connect_selected(app),
         KEY_T => remote_open_terminal_selected(app),
-        _ => return FALSE,
+        _ => return false,
     }
-    TRUE
+    true
 }
 
 /// The actions of the menu items
@@ -205,24 +199,21 @@ const ACT_WSL_STOP: c_int = 12;
 const ACT_CONTAINER_RESTART: c_int = 13;
 
 fn run_ctx_action(app: *mut AppData, action: c_int) {
-    // SAFETY: the application's data (step 6), alive while its window is
-    unsafe {
-        match action {
-            ACT_CONNECT => remote_connect_selected(app),
-            ACT_DISCONNECT => remote_disconnect_selected(app),
-            ACT_TERMINAL => remote_open_terminal_selected(app),
-            ACT_EDIT => remote_edit_dialog(app),
-            ACT_DELETE => remote_delete_selected(app),
-            ACT_ADD => remote_add_dialog(app),
-            ACT_RESCAN => remote_rescan(app),
-            ACT_NEW_FOLDER => remote_new_folder_dialog(app),
-            ACT_ACTIVATE => remote_activate_selected(app),
-            ACT_COLLAPSE => remote_toggle_collapse_expand(app),
-            ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
-            ACT_WSL_STOP => machine_wsl_stop_selected(app),
-            ACT_CONTAINER_RESTART => machine_containers_action_selected(app, CONTAINER_RESTART),
-            _ => {}
-        }
+    match action {
+        ACT_CONNECT => remote_connect_selected(app),
+        ACT_DISCONNECT => remote_disconnect_selected(app),
+        ACT_TERMINAL => remote_open_terminal_selected(app),
+        ACT_EDIT => remote_edit_dialog(app),
+        ACT_DELETE => remote_delete_selected(app),
+        ACT_ADD => remote_add_dialog(app),
+        ACT_RESCAN => remote_rescan(app),
+        ACT_NEW_FOLDER => remote_new_folder_dialog(app),
+        ACT_ACTIVATE => remote_activate_selected(app),
+        ACT_COLLAPSE => remote_toggle_collapse_expand(app),
+        ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
+        ACT_WSL_STOP => machine_wsl_stop_selected(app),
+        ACT_CONTAINER_RESTART => machine_containers_action_selected(app, CONTAINER_RESTART),
+        _ => {}
     }
 }
 
@@ -266,10 +257,7 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The entries of the menu for the row selected
-///
-/// # Safety
-/// `app` is the application.
-unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
+fn menu_entries(app: *mut AppData) -> Vec<Entry> {
     let mut out = Vec::new();
     let rm = remote_get_selected(app).map(|m| m.borrow().is_connected);
     let folder = remote_get_selected_folder(app);
@@ -359,19 +347,14 @@ unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
 }
 
 fn on_remote_right_click(app: *mut AppData, x: f64, y: f64) {
-    // SAFETY: the application's data (step 6) and its tree, alive while its
-    // window is
-    let (tree_view, entries) = unsafe {
-        if app.is_null() || (*app).sidebar_view != SIDEBAR_VIEW_REMOTE {
-            return;
-        }
-        let row = explorer_tree_row_at((*app).tree, x, y);
-        if !row.is_null() {
-            select_row(app, row);
-        }
-        let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
-        (tree_view, menu_entries(app))
-    };
+    if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
+        return;
+    }
+    if let Some(row) = tree_nav_tree(app).and_then(|t| t.row_at(x, y)) {
+        tree_nav_select(app, &row);
+    }
+    let Some(tree_view) = tree_nav_view(app) else { return };
+    let entries = menu_entries(app);
     let popover = gtk4::Popover::new();
     popover.set_parent(&tree_view);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
@@ -394,15 +377,11 @@ fn on_remote_right_click(app: *mut AppData, x: f64, y: f64) {
     popover.popup();
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_attach_context_menu(app: *mut AppData) {
-    if app.is_null() || (*app).tree_view.is_null() {
-        return;
-    }
+/// (`app` NULL or the application)
+pub fn remote_attach_context_menu(app: *mut AppData) {
+    let Some(tree_view) = tree_nav_view(app) else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(3); // GDK_BUTTON_SECONDARY
     click.connect_pressed(move |_, _n_press, x, y| on_remote_right_click(app, x, y));
-    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
     tree_view.add_controller(click);
 }

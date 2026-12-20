@@ -175,7 +175,7 @@ fn cb_any_expanded(app: *mut AppData, which: usize) -> bool {
         CB_FILES => raw_query(files_any_expanded)(app),
         CB_BOOKMARKS => bookmarks_any_expanded(app),
         CB_NOTES => raw_query(notes_any_expanded)(app),
-        _ => raw_query(remote_any_expanded)(app), // the Machines view (3)
+        _ => remote_any_expanded(app), // the Machines view (3)
     }
 }
 
@@ -380,19 +380,19 @@ pub fn sidebar_header_new(app: *mut AppData) -> gtk::Box {
     // 4. Remote SSH Toolbar: mini action icons
     let remote_toolbar = toolbar("sidebar-remote-toolbar");
     section_label(&remote_toolbar, None);
-    action_button(&remote_toolbar, c"list-add", &t(tr("Add Remote Machine (a)")), app, raw(remote_add_dialog));
+    action_button(&remote_toolbar, c"list-add", &t(tr("Add Remote Machine (a)")), app, remote_add_dialog);
     action_button(&remote_toolbar, c"folder-new", &t(tr("New Remote Folder (Shift+A)")), app,
-                  raw(remote_new_folder_dialog));
+                  remote_new_folder_dialog);
     action_button(&remote_toolbar, c"document-edit", &t(tr("Edit Remote Machine (F2 / r)")), app,
-                  raw(remote_edit_dialog));
+                  remote_edit_dialog);
     action_button(&remote_toolbar, c"user-trash", &t(tr("Delete Remote Machine (d / Delete)")), app,
-                  raw(remote_delete_selected));
+                  remote_delete_selected);
     action_button(&remote_toolbar, c"network-transmit-receive", &t(tr("Connect / Disconnect Selected (c)")), app,
-                  raw(remote_toggle_connect_selected));
+                  remote_toggle_connect_selected);
     action_button(&remote_toolbar, c"utilities-terminal", &t(tr("Open Remote SSH Terminal (t)")), app,
-                  raw(remote_open_terminal_selected));
-    action_button(&remote_toolbar, c"view-refresh", &t(tr("Re-scan ~/.ssh/config (F5)")), app, raw(remote_rescan));
-    remote_toolbar.append(&collapse_button_new(&cb, raw(remote_toggle_collapse_expand)));
+                  remote_open_terminal_selected);
+    action_button(&remote_toolbar, c"view-refresh", &t(tr("Re-scan ~/.ssh/config (F5)")), app, remote_rescan);
+    remote_toolbar.append(&collapse_button_new(&cb, remote_toggle_collapse_expand));
     remote_toolbar.set_visible(view_is(app, SIDEBAR_VIEW_REMOTE));
     header.append(&remote_toolbar);
 

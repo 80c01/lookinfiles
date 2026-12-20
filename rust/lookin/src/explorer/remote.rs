@@ -208,9 +208,8 @@ pub unsafe extern "C" fn remote_append_rows(root: Row, app: *mut AppData) {
 
 /// F5 / refresh button: re-read ~/.ssh/config, then redraw the list
 ///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_rescan(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_rescan(app: *mut AppData) {
     if app.is_null() {
         return;
     }
@@ -264,9 +263,8 @@ fn refresh(app: *mut AppData) {
     remote_refresh_select(app, sel.as_ref().map(|(t, p)| (t.as_str(), &p[..])));
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_refresh(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_refresh(app: *mut AppData) {
     refresh(app);
 }
 
@@ -306,17 +304,15 @@ fn any_expanded(app: *mut AppData) -> bool {
 
 /// TRUE when a folder is expanded: the collapse / expand toggle collapses
 ///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_any_expanded(app: *mut AppData) -> Gboolean {
-    any_expanded(app) as Gboolean
+/// (`app` NULL or the application)
+pub fn remote_any_expanded(app: *mut AppData) -> bool {
+    any_expanded(app)
 }
 
 /// Collapse every folder if one is expanded, else expand them all
 ///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_toggle_collapse_expand(app: *mut AppData) {
     if app.is_null() {
         return;
     }
@@ -483,9 +479,8 @@ fn new_machine_id() -> Vec<u8> {
     format!("rem_{}_{}", now as c_uint, glib::random_int()).into_bytes()
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_add_dialog(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_add_dialog(app: *mut AppData) {
     if app.is_null() {
         return;
     }
@@ -532,9 +527,8 @@ pub unsafe extern "C" fn remote_add_dialog(app: *mut AppData) {
     dlg.destroy();
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_edit_dialog(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_edit_dialog(app: *mut AppData) {
     if remote_get_selected_folder(app).is_some() {
         remote_edit_folder_dialog(app);
         return;
@@ -592,9 +586,8 @@ fn remote_confirm_delete(app: *mut AppData, title: &str, msg: &str) -> bool {
     resp == APP_RESPONSE_OK
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_delete_selected(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_delete_selected(app: *mut AppData) {
     if remote_get_selected_folder(app).is_some() {
         remote_delete_folder_selected(app);
         return;
@@ -642,9 +635,8 @@ fn remote_folder_dialog(app: *mut AppData, title: &str, ok_label: &str, init_nam
     out
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_new_folder_dialog(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_new_folder_dialog(app: *mut AppData) {
     if app.is_null() {
         return;
     }
@@ -658,9 +650,8 @@ pub unsafe extern "C" fn remote_new_folder_dialog(app: *mut AppData) {
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_edit_folder_dialog(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_edit_folder_dialog(app: *mut AppData) {
     let Some(fo) = remote_get_selected_folder(app).map(|f| f.borrow().clone()) else { return };
     let id = fo.id.clone();
     let name = text(&fo.name);
@@ -677,9 +668,8 @@ pub unsafe extern "C" fn remote_edit_folder_dialog(app: *mut AppData) {
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn remote_delete_folder_selected(app: *mut AppData) {
+/// (`app` NULL or the application)
+pub fn remote_delete_folder_selected(app: *mut AppData) {
     let Some(fo) = remote_get_selected_folder(app).map(|f| f.borrow().clone()) else { return };
     let n = folder_count(app, &fo.id);
     let name = fo.name.clone();
