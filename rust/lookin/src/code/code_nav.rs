@@ -21,7 +21,7 @@ use crate::code::code_symbol::{code_lang_detect, code_lang_family, code_lang_fro
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::jump_list::{JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::core::vfs::vfs_file_contents;
 use crate::gettext::tr;
 use crate::glib as g;
@@ -31,6 +31,7 @@ use gtk4::gio;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, CStr, CString};
 use std::ptr::null_mut;
@@ -85,26 +86,27 @@ struct Answer {
     doc: Option<CString>, // code_nav_find(): documentation of the best match
 }
 
-/// The navigation state of app (made on first use), None for a NULL app.
-/// Never borrowed across a call out of the module.
-fn nav<'a>(app: *mut AppData) -> Option<&'a RefCell<CodeNav>> {
-    // SAFETY: app NULL or the application's data, whose code_nav is NULL or
-    // the box made here (never freed: it lives as long as the application)
-    unsafe {
-        let a = app.as_mut()?;
-        if a.code_nav.is_null() {
-            let nav = Box::new(RefCell::new(CodeNav {
-                jumps: JumpList::new(CODE_NAV_HISTORY),
-                cancellable: None,
-                serial: 0,
-                find_cancellable: None,
-                find_serial: 0,
-                tags: TagsIndexes::default(),
-            }));
-            a.code_nav = Box::into_raw(nav).cast();
+impl Default for CodeNav {
+    fn default() -> Self {
+        CodeNav {
+            jumps: JumpList::new(CODE_NAV_HISTORY),
+            cancellable: None,
+            serial: 0,
+            find_cancellable: None,
+            find_serial: 0,
+            tags: TagsIndexes::default(),
         }
-        Some(&*a.code_nav.cast::<RefCell<CodeNav>>())
     }
+}
+
+/// The navigation state of app (made on first use, kept as long as the
+/// application), None for a NULL app. Never borrowed across a call out of
+/// the module.
+fn nav(app: *mut AppData) -> Option<Rc<RefCell<CodeNav>>> {
+    if app.is_null() {
+        return None;
+    }
+    Some(app_static(app).ext.get_or_init())
 }
 
 /// Say text to tab through message
