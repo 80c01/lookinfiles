@@ -13,6 +13,8 @@ pub mod code_types;
 pub mod diff_tab_spy;
 pub mod fake_lsp;
 pub mod text;
+#[cfg(have_vte)]
+pub mod vte_terminal;
 pub mod gif_writer;
 pub mod garray;
 pub mod preview_doc;

@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8186 | -12155 |
-| raw_ptr | 38798 | 11428 | -27370 |
+| unsafe | 20341 | 8187 | -12154 |
+| raw_ptr | 38798 | 11429 | -27369 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |

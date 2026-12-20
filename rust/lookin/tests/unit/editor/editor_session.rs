@@ -58,10 +58,7 @@ pub const SUITE: Suite = Suite {
 };
 
 #[cfg(have_vte)]
-extern "C" {
-    fn vte_terminal_new() -> *mut GtkWidget;
-    fn vte_terminal_get_type() -> glib::ffi::GType;
-}
+use crate::support::vte_terminal::{terminal_new, terminal_type};
 
 /// Browser tabs (built with WebKit): the parts of the expected texts that
 /// name them
@@ -367,7 +364,7 @@ fn wait_ms(ms: u64) {
 fn is_terminal(p: *mut GtkWidget) -> bool {
     #[cfg(have_vte)]
     // SAFETY: a widget
-    return unsafe { glib::gobject_ffi::g_type_check_instance_is_a(p.cast(), vte_terminal_get_type()) != 0 };
+    return unsafe { glib::gobject_ffi::g_type_check_instance_is_a(p.cast(), terminal_type()) != 0 };
     #[cfg(not(have_vte))]
     {
         let _ = p;
@@ -495,8 +492,7 @@ fn set_current(nb: *mut GtkWidget, n: c_int) {
 
 fn terminal_or_label() -> *mut GtkWidget {
     #[cfg(have_vte)]
-    // SAFETY: GTK started
-    return unsafe { vte_terminal_new() };
+    return terminal_new();
     #[cfg(not(have_vte))]
     // SAFETY: GTK started
     unsafe {
@@ -662,7 +658,7 @@ fn capture_hidden() {
             // Two terminal tabs set aside with it (the real terminal_workspace_hidden())
             terminal_workspace_init(app, ws);
             for _ in 0..2 {
-                g::gtk_notebook_append_page((*app).notebook.cast(), vte_terminal_new(), g::gtk_label_new(c"t".as_ptr()));
+                g::gtk_notebook_append_page((*app).notebook.cast(), terminal_new(), g::gtk_label_new(c"t".as_ptr()));
             }
             terminal_workspace_hidden(app, ws);
         }

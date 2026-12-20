@@ -68,9 +68,6 @@ mod vte {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
-    extern "C" {
-        fn vte_terminal_get_type() -> glib::ffi::GType;
-    }
 
     // AppResponse (widgets/dialog.h)
     use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
@@ -257,8 +254,7 @@ mod vte {
         if w.is_null() {
             return 0;
         }
-        // SAFETY: VTE is linked
-        if is_type(w, unsafe { vte_terminal_get_type() }) {
+        if is_type(w, crate::support::vte_terminal::terminal_type()) {
             return 1;
         }
         children(w).into_iter().map(count_vte).sum()

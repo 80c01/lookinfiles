@@ -410,10 +410,7 @@ fn page_data() {
         glib::gobject_ffi::g_object_unref(p.cast());
         #[cfg(have_vte)]
         {
-            extern "C" {
-                fn vte_terminal_new() -> *mut GtkWidget;
-            }
-            let term: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(vte_terminal_new().cast()).cast();
+            let term: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(crate::support::vte_terminal::terminal_new().cast()).cast();
             assert_ne!(editor_page_is_movable(term), 0); // a terminal always moves
             glib::gobject_ffi::g_object_unref(term.cast());
         }
