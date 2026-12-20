@@ -3,7 +3,7 @@
 //! The state is an Rc held by the AppData (latex_sync, step 6: still a raw
 //! pointer); the signal handlers, timeouts and synctex runs hold it weakly.
 
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor::editor_open_at;
 use crate::glib::path_from_bytes;
 use crate::latex::latex_synctex;
@@ -442,19 +442,23 @@ struct EditClick {
     align: f64,
 }
 
-/// The state of the application, None before latex_sync_init()
-///
-/// # Safety
-/// `app` is NULL or the AppData.
-unsafe fn state(app: *mut AppData) -> Option<Rc<LatexSync>> {
-    if app.is_null() || (*app).latex_sync.is_null() {
+/// The state of an application, in its Ext (latex_sync_init() to
+/// latex_sync_free())
+#[derive(Default)]
+struct SyncSlot(RefCell<Option<Rc<LatexSync>>>);
+
+/// The state of the application, None before latex_sync_init(); app NULL
+/// or the AppData
+fn state(app: *mut AppData) -> Option<Rc<LatexSync>> {
+    if app.is_null() {
         return None;
     }
-    let p = (*app).latex_sync as *const LatexSync;
-    // SAFETY: the Rc of latex_sync_init(), alive until latex_sync_free():
-    // one more strong reference taken
-    Rc::increment_strong_count(p);
-    Some(Rc::from_raw(p))
+    app_static(app).ext.get::<SyncSlot>().and_then(|s| s.0.borrow().clone())
+}
+
+/// The state of app is there (latex_sync_init() to latex_sync_free())
+pub fn latex_sync_exists(app: App) -> bool {
+    app.ext.get::<SyncSlot>().is_some_and(|s| s.0.borrow().is_some())
 }
 
 /// Follow the editor tabs focused in the window
@@ -462,7 +466,7 @@ unsafe fn state(app: *mut AppData) -> Option<Rc<LatexSync>> {
 /// # Safety
 /// `app` is the AppData.
 pub unsafe fn latex_sync_init(app: *mut AppData) {
-    if !(*app).latex_sync.is_null() || (*app).window.is_null() {
+    if state(app).is_some() || (*app).window.is_null() {
         return;
     }
     let window: gtk4::Window = from_glib_none((*app).window);
@@ -494,7 +498,7 @@ pub unsafe fn latex_sync_init(app: *mut AppData) {
         }
     });
     *st.focus_handler.borrow_mut() = Some(id);
-    (*app).latex_sync = Rc::into_raw(st) as *mut std::ffi::c_void;
+    drop(app_static(app).ext.get_or_init::<SyncSlot>().0.replace(Some(st)));
 }
 
 /// Follow the Ctrl+Clicks on the preview (app->text_view, once set)
@@ -558,12 +562,10 @@ pub unsafe fn latex_sync_after_build(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the AppData.
 pub unsafe fn latex_sync_free(app: *mut AppData) {
-    if app.is_null() || (*app).latex_sync.is_null() {
+    if app.is_null() {
         return;
     }
-    // SAFETY: the Rc of latex_sync_init(), taken back once
-    let st = Rc::from_raw((*app).latex_sync as *const LatexSync);
-    (*app).latex_sync = null_mut();
+    let Some(st) = app_static(app).ext.take::<SyncSlot>().and_then(|s| s.0.take()) else { return };
     if let Some(c) = st.running.take() {
         c.cancel();
     }
