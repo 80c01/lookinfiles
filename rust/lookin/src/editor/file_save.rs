@@ -1,9 +1,10 @@
 //! Saving edited text in place (editor/file_save.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::core::vfs;
 use crate::glib;
-use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
-use std::ffi::{c_int, CStr};
+use std::ffi::c_int;
 use std::path::{Path, PathBuf};
 
 /// The file a chain of symbolic links ends at (path itself when it is not
@@ -30,24 +31,15 @@ fn failure(error: Option<gtk4::glib::Error>) -> gtk4::glib::Error {
 
 /// A remote machine's file over SFTP (never the local folder it is seen
 /// at); None for a local path
-fn save_remote(path: &CStr, text: &[u8]) -> Option<Result<(), gtk4::glib::Error>> {
-    let mut err = std::ptr::null_mut();
-    // SAFETY: a C string, a GBytes of ours (vfs_write() takes its own ref), an error location
-    // whose GError is taken over
-    let (ok, error): (bool, Option<gtk4::glib::Error>) = unsafe {
-        if !vfs::vfs_is_remote(path.to_bytes()) {
-            return None;
-        }
-        let bytes = gtk4::glib::Bytes::from(text);
-        let ok = vfs::vfs_write(path.as_ptr(), ToGlibPtr::<*const gtk4::glib::ffi::GBytes>::to_glib_none(&bytes).0 as *mut std::ffi::c_void, 0o644, &mut err); // links followed, mode kept, atomic
-        (ok != 0, from_glib_full(err.cast::<gtk4::glib::ffi::GError>()))
-    };
-    if ok {
-        return Some(Ok(()));
+fn save_remote(path: &[u8], text: &[u8]) -> Option<Result<(), gtk4::glib::Error>> {
+    if !vfs::vfs_is_remote(path) {
+        return None;
     }
+    // links followed, mode kept, atomic
+    let Err(error) = vfs::vfs_write_contents(path, text, 0o644) else { return Some(Ok(())) };
     let error = failure(error);
     if error.matches(gtk4::gio::IOErrorEnum::PermissionDenied) {
-        return Some(Err(read_only(path.to_bytes())));
+        return Some(Err(read_only(path)));
     }
     Some(Err(error))
 }
@@ -78,7 +70,7 @@ fn write_local(path: &Path, text: &[u8], exists: bool, mode: c_int) -> Result<()
 /// SFTP; a local one at the end of its symbolic links, its mode kept, a
 /// read-only one refused (G_FILE_ERROR_ACCES)
 pub fn file_save_text(path: &[u8], text: &[u8]) -> Result<(), gtk4::glib::Error> {
-    if let Some(saved) = save_remote(&glib::cstring(path), text) {
+    if let Some(saved) = save_remote(path, text) {
         return saved;
     }
     let target: PathBuf = resolve_links(path);

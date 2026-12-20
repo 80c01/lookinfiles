@@ -8,7 +8,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 | | start | now | change |
 |---|---:|---:|---:|
 | unsafe | 20341 | 9394 | -10947 |
-| raw_ptr | 38798 | 12715 | -26083 |
+| raw_ptr | 38798 | 12716 | -26082 |
 | extern_fn | 6957 | 1615 | -5342 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 82.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1475 now). 110 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1476 now). 111 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -165,13 +165,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | core/text_encoding.rs | 9 | 4 | 18 | 2 | in progress |
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 0 | 13 | 0 | safe |
-| core/vfs.rs | 62 | 66 | 206 | 202 | in progress |
+| core/vfs.rs | 62 | 67 | 206 | 205 | in progress |
 | core/vfs_cache.rs | 6 | 3 | 43 | 3 | in progress |
 | core/vfs_watch.rs | 16 | 1 | 47 | 0 | in progress |
 | core/wsl_distros.rs | 10 | 7 | 25 | 16 | in progress |
 | core/xml_text.rs | 1 | 0 | 4 | 0 | safe |
 | editor/editor_stamp.rs | 4 | 0 | 8 | 0 | safe |
-| editor/file_save.rs | 3 | 1 | 23 | 2 | in progress |
+| editor/file_save.rs | 3 | 0 | 23 | 0 | safe |
 | explorer/dir_scan.rs | 26 | 0 | 100 | 0 | safe |
 | explorer/explorer_row.rs | 38 | 62 | 54 | 59 | in progress |
 | explorer/nav_keys.rs | 1 | 0 | 2 | 0 | safe |

@@ -1243,6 +1243,23 @@ pub unsafe extern "C" fn vfs_file_get_contents(path: *const c_char, max: u64, co
     1
 }
 
+/// vfs_write() of contents into path (mode for a new file): Ok, or the
+/// error (None when it failed without one)
+pub fn vfs_write_contents(path: &[u8], contents: &[u8], mode: u32) -> Result<(), Option<gtk4::glib::Error>> {
+    let path = glib::cstring(path);
+    let bytes = gtk4::glib::Bytes::from(contents);
+    let mut error: *mut c_void = null_mut();
+    // SAFETY: a C string, a GBytes of ours (vfs_write() takes its own
+    // reference) and a location whose error is taken here
+    unsafe {
+        let raw: *const gtk4::glib::ffi::GBytes = gtk4::glib::translate::ToGlibPtr::to_glib_none(&bytes).0;
+        if vfs_write(path.as_ptr(), raw as *mut c_void, mode, &mut error) != 0 {
+            return Ok(());
+        }
+        Err((!error.is_null()).then(|| gtk4::glib::translate::from_glib_full(error.cast::<gtk4::glib::ffi::GError>())))
+    }
+}
+
 /// vfs_file_get_contents() of path (at most max bytes when remote): its
 /// bytes, or the error (None when it failed without one)
 pub fn vfs_file_contents(path: &[u8], max: u64) -> Result<Vec<u8>, Option<gtk4::glib::Error>> {
