@@ -1,7 +1,6 @@
-//! The shared application state of core/app_types.rs (AppData, its
-//! editor tabs and workspace layouts) for the Rust modules of stage 3, while
-//! the C modules share it: the C layout, field by field. The structures of
-//! other modules that AppData points to are opaque here (`c_void`).
+//! The shared application state (AppData, its editor tabs and workspace
+//! layouts). No C code reads these structures (Rust layout). The structures
+//! of other modules that AppData points to are opaque here (`c_void`).
 
 use crate::core::settings_store::Settings;
 use crate::glib::Gboolean;
@@ -48,7 +47,6 @@ pub type EditorMode = c_int;
 pub type Orientation = c_int;
 
 /// EditorTab: one file open for editing, a notebook tab
-#[repr(C)]
 pub struct EditorTab {
     pub path: *mut c_char,
     pub name: *mut c_char,
@@ -77,7 +75,6 @@ pub struct EditorTab {
 }
 
 /// VirtualLayout: a workspace while another one is shown
-#[repr(C)]
 pub struct VirtualLayout {
     pub files_vis: Gboolean,
     pub preview_vis: Gboolean,
@@ -129,7 +126,6 @@ pub struct VirtualLayout {
 }
 
 /// AppData: the shared application state
-#[repr(C)]
 pub struct AppData {
     pub buffer: *mut GtkTextBuffer,
     pub base_dir: *mut c_char,

@@ -288,7 +288,6 @@ pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDon
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn task_run_latex_saved(app: *mut AppData) {
     if app.is_null() || (*app).latex_saved_path.is_null() {
         return;
@@ -314,7 +313,6 @@ pub unsafe extern "C" fn task_run_choose(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-#[no_mangle]
 pub unsafe extern "C" fn task_run_free(app: *mut AppData) {
     if !has_state(app) {
         return;
