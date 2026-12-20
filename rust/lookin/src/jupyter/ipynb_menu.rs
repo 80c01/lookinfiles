@@ -4,6 +4,8 @@
 //! selected cells it is in), and the extra entry of the source's own text
 //! menu (Split Cell, which takes the cursor)
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::{tr, tr_static_cstr};
 use crate::jupyter::ipynb_doc::split_source;
 use crate::jupyter::ipynb_tab_private::*;
@@ -12,7 +14,7 @@ use gtk4::prelude::*;
 use std::ffi::c_uint;
 use std::rc::{Rc, Weak};
 
-type CellAction = unsafe fn(&IpynbTab, c_uint);
+type CellAction = fn(&IpynbTab, c_uint);
 
 /// The tab of a cell's menus, held weakly: they hang on the tab's widgets.
 /// Some while the tab is alive and open.
@@ -24,31 +26,26 @@ fn open_tab(t: &Tab) -> Option<Rc<IpynbTab>> {
 
 // --- The cell menu ---
 
-unsafe fn run_cells(t: &IpynbTab, index: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    ipynb_run_range(&*t, index);
+fn run_cells(t: &IpynbTab, index: c_uint) {
+    ipynb_run_range(t, index);
 }
 
-unsafe fn insert_above(t: &IpynbTab, index: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    ipynb_select_clear(&*t);
-    ipynb_tab_insert_cell(&*t, index, IPYNB_CELL_CODE);
+fn insert_above(t: &IpynbTab, index: c_uint) {
+    ipynb_select_clear(t);
+    ipynb_tab_insert_cell(t, index, IPYNB_CELL_CODE);
 }
 
-unsafe fn insert_below(t: &IpynbTab, index: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    ipynb_select_clear(&*t);
-    ipynb_tab_insert_cell(&*t, index.wrapping_add(1), IPYNB_CELL_CODE);
+fn insert_below(t: &IpynbTab, index: c_uint) {
+    ipynb_select_clear(t);
+    ipynb_tab_insert_cell(t, index.wrapping_add(1), IPYNB_CELL_CODE);
 }
 
-unsafe fn move_up(t: &IpynbTab, index: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    ipynb_select_move(&*t, index, -1);
+fn move_up(t: &IpynbTab, index: c_uint) {
+    ipynb_select_move(t, index, -1);
 }
 
-unsafe fn move_down(t: &IpynbTab, index: c_uint) {
-    let t = std::ptr::from_ref(t).cast_mut();
-    ipynb_select_move(&*t, index, 1);
+fn move_down(t: &IpynbTab, index: c_uint) {
+    ipynb_select_move(t, index, 1);
 }
 
 /// An entry: its label, then its keys in a badge, as in the editor tab menu
@@ -74,8 +71,7 @@ fn add_item(t: Tab, bx: &gtk4::Box, popover: &gtk4::Popover, index: c_uint, labe
             popover.popdown();
         }
         if let Some(t) = open_tab(&t) {
-            // SAFETY: the tab is alive and open
-            unsafe { run(&t, index) };
+            run(&t, index);
         }
     });
     bx.append(&button);

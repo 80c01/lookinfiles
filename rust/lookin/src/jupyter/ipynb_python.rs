@@ -1,7 +1,9 @@
 //! The Python of a notebook's Jupyter bridge (jupyter/ipynb_python.rs)
 
-use crate::glib::{self, Gboolean};
-use std::ffi::{c_char, c_int};
+#![forbid(unsafe_code)]
+
+use crate::glib;
+use std::ffi::c_int;
 
 /// Folders looked at from the notebook's up
 const MAX_LEVELS: usize = 64;
@@ -40,14 +42,44 @@ fn build(parts: &[&[u8]]) -> Vec<u8> {
     parts.iter().fold(Vec::new(), |path, part| glib::build_filename(&path, part))
 }
 
-/// g_file_test()
+/// g_file_test(): whether any of the tests holds (exists, regular file,
+/// folder, executable; the last three follow symbolic links)
 pub fn file_test(path: &[u8], test: c_int) -> bool {
-    extern "C" {
-        fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
+    let p = glib::path_from_bytes(path);
+    let meta = std::fs::metadata(&p);
+    if test & TEST_EXISTS != 0 && meta.is_ok() {
+        return true;
     }
-    let p = glib::cstring(path);
-    // SAFETY: p is a C string
-    unsafe { g_file_test(p.as_ptr(), test) != 0 }
+    if test & TEST_IS_REGULAR != 0 && meta.as_ref().is_ok_and(|m| m.is_file()) {
+        return true;
+    }
+    if test & TEST_IS_DIR != 0 && meta.as_ref().is_ok_and(|m| m.is_dir()) {
+        return true;
+    }
+    test & TEST_IS_EXECUTABLE != 0 && is_executable(&p, meta.ok().as_ref())
+}
+
+/// G_FILE_TEST_IS_EXECUTABLE: access(X_OK), and an execute bit for root
+#[cfg(unix)]
+fn is_executable(p: &std::path::Path, meta: Option<&std::fs::Metadata>) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    if nix::unistd::access(p, nix::unistd::AccessFlags::X_OK).is_err() {
+        return false;
+    }
+    // access() succeeds for root without any execute bit
+    !nix::unistd::getuid().is_root() || meta.is_some_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+/// G_FILE_TEST_IS_EXECUTABLE: an extension of PATHEXT (else .exe, .cmd,
+/// .bat, .com), as GLib on Windows
+#[cfg(not(unix))]
+fn is_executable(p: &std::path::Path, meta: Option<&std::fs::Metadata>) -> bool {
+    if meta.is_none() {
+        return false;
+    }
+    let Some(ext) = p.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())) else { return false };
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".exe;.cmd;.bat;.com".into()).to_lowercase();
+    exts.split(';').any(|e| e == ext)
 }
 
 fn canonical(path: &[u8]) -> Vec<u8> {
@@ -208,19 +240,15 @@ fn add_found(out: &mut Vec<Vec<u8>>, python: Vec<u8>) {
     }
 }
 
-fn collate_key(name: &[u8]) -> Vec<u8> {
-    extern "C" {
-        fn g_utf8_collate_key_for_filename(s: *const c_char, len: isize) -> *mut c_char;
-    }
-    let n = glib::cstring(name);
-    // SAFETY: n is a C string; GLib returns a new string
-    unsafe { glib::take(g_utf8_collate_key_for_filename(n.as_ptr(), -1)).unwrap_or_default() }
+fn collate_key(name: &[u8]) -> gtk4::glib::FilenameCollationKey {
+    gtk4::glib::FilenameCollationKey::from(String::from_utf8_lossy(glib::until_nul(name)))
 }
 
 /// The Python of each folder of parent (sub/bin/name), newest first
 fn add_each(out: &mut Vec<Vec<u8>>, parent: &[u8], name: &str) {
-    let mut subs: Vec<(Vec<u8>, Vec<u8>)> = dir_names(parent).into_iter().filter(|s| s.first() != Some(&b'.')).map(|s| (collate_key(&s), s)).collect();
-    subs.sort_by(|a, b| glib::until_nul(&b.0).cmp(glib::until_nul(&a.0)));
+    let mut subs: Vec<(gtk4::glib::FilenameCollationKey, Vec<u8>)> =
+        dir_names(parent).into_iter().filter(|s| s.first() != Some(&b'.')).map(|s| (collate_key(&s), s)).collect();
+    subs.sort_by(|a, b| b.0.cmp(&a.0));
     for (_, sub) in subs {
         add_found(out, build(&[parent, &sub, VENV_BIN, name.as_bytes()]));
     }

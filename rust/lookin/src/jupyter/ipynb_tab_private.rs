@@ -6,13 +6,12 @@ use crate::core::app_types::AppData;
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::ffi::{c_char, c_uint, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_uint};
 use std::ptr::null_mut;
 
 /// IpynbRunState
@@ -457,35 +456,6 @@ impl Views {
     }
 }
 
-/// The view of the cell at index (t->views), NULL past the end
-pub unsafe fn view_index(t: &IpynbTab, index: c_uint) -> *mut GtkWidget {
-    let t = std::ptr::from_ref(t);
-    (*t).views.raw(index as usize)
-}
-
-pub unsafe fn n_views(t: &IpynbTab) -> c_uint {
-    let t = std::ptr::from_ref(t);
-    (*t).views.len()
-}
-
-/// g_signal_connect() of a handler of any signature
-pub unsafe fn connect<F: Copy>(object: *mut c_void, signal: &CStr, handler: F, data: *mut c_void) -> c_ulong {
-    assert!(std::mem::size_of::<F>() == std::mem::size_of::<unsafe extern "C" fn()>());
-    let h = std::mem::transmute_copy::<F, unsafe extern "C" fn()>(&handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(h), data, None, 0)
-}
-
-
-/// G_TYPE_CHECK_INSTANCE_TYPE()
-pub unsafe fn is_a(object: *mut c_void, gtype: gl::GType) -> bool {
-    !object.is_null() && gobject::g_type_check_instance_is_a(object.cast(), gtype) != 0
-}
-
-pub unsafe fn get_data(object: *mut c_void, key: &CStr) -> *mut c_void {
-    gobject::g_object_get_data(object.cast(), key.as_ptr())
-}
-
-
 pub use crate::jupyter::ipynb_fold::ipynb_fold_step;
 use crate::jupyter::ipynb_fold::CellFold;
 use crate::jupyter::ipynb_tab_cells::CellParts;
@@ -554,17 +524,6 @@ impl IpynbPage {
 /// The tab of a notebook page, or None
 pub fn tab_of_widget(page: &gtk4::Widget) -> Option<Rc<IpynbTab>> {
     page.downcast_ref::<IpynbPage>().and_then(IpynbPage::tab)
-}
-
-/// A new page owning tab, floating as gtk_box_new() returns it (for the
-/// callers still on raw widgets: its first parent sinks it)
-pub fn ipynb_page_new_floating(tab: Rc<IpynbTab>) -> *mut GtkWidget {
-    let page = IpynbPage::new(tab);
-    let ptr: *mut gobject::GObject = gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(page.upcast::<gtk4::glib::Object>());
-    // SAFETY: the reference just taken from the page, given to its first
-    // parent (as the floating reference of gtk_box_new())
-    unsafe { gobject::g_object_force_floating(ptr) };
-    ptr.cast()
 }
 
 /// The tab of a notebook page, or NULL (raw callers)

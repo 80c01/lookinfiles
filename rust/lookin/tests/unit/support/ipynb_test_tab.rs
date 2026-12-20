@@ -17,10 +17,21 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::core::app_types::AppData;
 use lookin::jupyter::ipynb_doc::IpynbDoc;
-use lookin::jupyter::ipynb_tab_private::{ipynb_page_new_floating, IpynbTab};
+use lookin::jupyter::ipynb_tab_private::{IpynbPage, IpynbTab};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr::null_mut;
+
+/// A new page owning tab, floating as gtk_box_new() returns it (its first
+/// parent sinks it)
+fn ipynb_page_new_floating(tab: std::rc::Rc<IpynbTab>) -> *mut g::GtkWidget {
+    let page = IpynbPage::new(tab);
+    let ptr: *mut glib::gobject_ffi::GObject =
+        glib::translate::IntoGlibPtr::into_glib_ptr(gtk4::prelude::Cast::upcast::<glib::Object>(page));
+    // SAFETY: the reference just taken from the page, given to its first parent
+    unsafe { glib::gobject_ffi::g_object_force_floating(ptr) };
+    ptr.cast()
+}
 
 // IPYNB_CELL_CODE of jupyter/ipynb_doc.rs
 use lookin::jupyter::ipynb_doc::IPYNB_CELL_CODE;
