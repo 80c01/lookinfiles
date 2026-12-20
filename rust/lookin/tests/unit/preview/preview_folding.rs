@@ -15,7 +15,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_subscribe;
 use lookin::core::app_types::AppData;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewFold};
-use lookin::preview::preview_folding::{preview_folding_click, preview_folding_free, preview_folding_key,
+use lookin::preview::preview_folding::{preview_folding_click, preview_folding_free, preview_folding_made, preview_folding_key,
                                        preview_folding_restoring, preview_folding_shown, preview_folding_state};
 use lookin::preview::preview_state::preview_state_set_file;
 use lookin::theme::palette::{palette_color, ROLES};
@@ -107,7 +107,7 @@ fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
         preview_folding_free(f.app);
-        assert!((*f.app).preview_folding.is_null());
+        assert!(!preview_folding_made(f.app));
         // The buffer's cursor no longer followed
         assert_eq!(handlers_of((*f.app).buffer, f.app), 0);
         g::gtk_window_destroy(f.win.cast());
