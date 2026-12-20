@@ -13,8 +13,8 @@
 //! the ranges moved by edits at their edges, a closed fold drawn, the
 //! reading's tab and delay, a server answer as the built-in scan starts or
 //! just before the wait ends. The language server is a fake one
-//! (support::fake_lsp) asked by the real code_intel; g_task_run_in_thread
-//! goes through its hook (to see the scan start); the messages are the
+//! (support::fake_lsp) asked by the real code_intel; the built-in scan
+//! tells its hook when it starts and ends; the messages are the
 //! texts the real editor_mode_message() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
@@ -64,7 +64,7 @@ thread_local! {
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static PROJECT: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static PENDING_AT: Cell<Option<Instant>> = const { Cell::new(None) }; // when the server got the last request
-    static SCAN_STARTED: Cell<bool> = const { Cell::new(false) }; // g_task_run_in_thread() called
+    static SCAN_STARTED: Cell<bool> = const { Cell::new(false) }; // a built-in scan started
     static SCANS_STARTED: Cell<i32> = const { Cell::new(0) }; // threads started (the built-in scans)
     static SCANS_DONE: Cell<i32> = const { Cell::new(0) }; // their results handed over
     static MSG_LABEL: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
@@ -74,7 +74,7 @@ fn init() {
     setenv("LANGUAGE", "C");
     fake_lsp::init(Some("clangd"), None);
     PROJECT.with(|p| *p.borrow_mut() = tmp_dir("fold-test-XXXXXX"));
-    test_hooks::TASK_RUN_IN_THREAD.set(Some(run_in_thread));
+    test_hooks::FOLD_SCAN.set(Some(on_scan));
     test_hooks::LABEL_SET_TEXT.set(Some(label_set_text));
 }
 
@@ -91,23 +91,12 @@ fn events_clear() {
     EVENTS.with(|e| e.borrow_mut().clear());
 }
 
-unsafe extern "C" fn on_scan_done(_task: *mut c_void, _pspec: *mut c_void, _data: *mut c_void) {
-    SCANS_DONE.set(SCANS_DONE.get() + 1);
-}
-
-unsafe fn run_in_thread(task: *mut c_void, func: *mut c_void) {
-    SCAN_STARTED.set(true);
-    SCANS_STARTED.set(SCANS_STARTED.get() + 1);
-    // "completed" is notified once the callback has run
-    let handler: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) = on_scan_done;
-    // SAFETY: a task; the handler takes (GObject*, GParamSpec*, gpointer);
-    // func is the GTaskThreadFunc of the call
-    unsafe {
-        glib::gobject_ffi::g_signal_connect_data(
-            task.cast(), c"notify::completed".as_ptr(),
-            Some(std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void), unsafe extern "C" fn()>(handler)),
-            null_mut(), None, 0);
-        gtk4::gio::ffi::g_task_run_in_thread(task.cast(), std::mem::transmute::<*mut c_void, gtk4::gio::ffi::GTaskThreadFunc>(func));
+fn on_scan(done: bool) {
+    if done {
+        SCANS_DONE.set(SCANS_DONE.get() + 1);
+    } else {
+        SCAN_STARTED.set(true);
+        SCANS_STARTED.set(SCANS_STARTED.get() + 1);
     }
 }
 

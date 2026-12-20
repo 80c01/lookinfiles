@@ -11,7 +11,7 @@ use crate::code::fold_ranges::{fold_ranges_compute, fold_ranges_normalize, fold_
                                FoldRange};
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
 use crate::core::app_types::{AppData, EditorTab};
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static;
 use crate::glib::{cstr, Gboolean, FALSE};
@@ -20,7 +20,6 @@ use crate::widgets::diff_gutter::{diff_gutter_queue_draw_all, diff_gutter_set_fo
                                   DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
-use gtk4::gio::ffi as gio;
 use gtk4::glib;
 use gtk4::glib::translate::{FromGlibPtrNone, ToGlibPtr};
 use gtk4::prelude::*;
@@ -127,13 +126,10 @@ impl Folds {
 struct Job {
     buffer: glib::WeakRef<TextBuffer>,
     serial: c_uint,
-    text: String, // built-in scan
-    style: c_int,
-    ranges: Option<Vec<FoldRange>>, // its result
 }
 
 fn job_new(f: &Folds) -> Job {
-    Job { buffer: f.buffer.clone(), serial: f.serial.get(), text: String::new(), style: 0, ranges: None }
+    Job { buffer: f.buffer.clone(), serial: f.serial.get() }
 }
 
 fn folds_of_buffer(buffer: &TextBuffer) -> Option<F> {
@@ -376,42 +372,10 @@ fn apply_ranges(f: &Folds, new_ranges: Vec<FoldRange>) {
     refresh(f, &b);
 }
 
-/// The built-in scan of a job (a GTaskThreadFunc: the tests see it start
-/// through test_hooks::g_task_run_in_thread())
-///
-/// SAFETY: task_data is the Job of start_scan(), used by this thread only
-/// until the task returns
-unsafe extern "C" fn scan_worker(task: *mut gio::GTask, _src: *mut glib::gobject_ffi::GObject, task_data: *mut c_void,
-                                 cancel: *mut gio::GCancellable) {
-    let j = &mut *(task_data as *mut Job);
-    let go = gio::g_cancellable_is_cancelled(cancel) == 0;
-    if go {
-        j.ranges = Some(fold_ranges_compute(j.text.as_bytes(), j.style));
-    }
-    gio::g_task_return_boolean(task, (go && gio::g_cancellable_is_cancelled(cancel) == 0) as Gboolean);
-}
-
-/// SAFETY: the callback of start_scan()'s task, whose data is a Job
-unsafe extern "C" fn on_scanned(_src: *mut glib::gobject_ffi::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
-    let task = res as *mut gio::GTask;
-    if gio::g_task_propagate_boolean(task, null_mut()) == 0 {
-        return;
-    }
-    let j = &mut *(gio::g_task_get_task_data(task) as *mut Job);
-    let Some(f) = job_folds(&j.buffer, j.serial) else { return };
-    if f.server_serial.get() == j.serial {
-        return;
-    }
-    if let Some(r) = j.ranges.take() {
-        apply_ranges(&f, r);
-    }
-}
-
-unsafe extern "C" fn job_free(p: *mut c_void) {
-    drop(Box::from_raw(p as *mut Job));
-}
-
-unsafe fn start_scan(f: &Folds, tab: *mut EditorTab) {
+/// Scan the text of f's buffer with the built-in scanner in a worker
+/// thread (the tests see it start and end through
+/// test_hooks::fold_scan_event())
+fn start_scan(f: &Folds, tab: *mut EditorTab) {
     if let Some(c) = f.cancel.take() {
         c.cancel();
     }
@@ -420,24 +384,33 @@ unsafe fn start_scan(f: &Folds, tab: *mut EditorTab) {
         apply_ranges(f, Vec::new());
         return;
     }
-    let mut j = job_new(f);
+    let j = job_new(f);
     let (s, e) = b.bounds();
-    j.text = b.text(&s, &e, true).to_string();
-    j.style = fold_style_for_name(cstr((*tab).path));
+    let text = b.text(&s, &e, true).to_string();
+    let style = fold_style_for_name(tab_path(tab).as_deref());
     let cancel = gtk4::gio::Cancellable::new();
-    let task = gio::g_task_new(null_mut(), cancel.to_glib_none().0, Some(on_scanned), null_mut());
-    *f.cancel.borrow_mut() = Some(cancel);
-    gio::g_task_set_task_data(task, Box::into_raw(Box::new(j)).cast(), Some(job_free));
-    crate::test_hooks::g_task_run_in_thread(task.cast(), scan_worker as *mut c_void);
-    glib::gobject_ffi::g_object_unref(task.cast());
+    *f.cancel.borrow_mut() = Some(cancel.clone());
+    crate::test_hooks::fold_scan_event(false);
+    glib::MainContext::default().spawn_local(async move {
+        let worker_cancel = cancel.clone();
+        let ranges = gtk4::gio::spawn_blocking(move || {
+            (!worker_cancel.is_cancelled()).then(|| fold_ranges_compute(text.as_bytes(), style))
+        })
+        .await;
+        if let Some(r) = ranges.ok().flatten().filter(|_| !cancel.is_cancelled()) {
+            if let Some(f) = job_folds(&j.buffer, j.serial).filter(|f| f.server_serial.get() != j.serial) {
+                apply_ranges(&f, r);
+            }
+        }
+        crate::test_hooks::fold_scan_event(true);
+    });
 }
 
 fn on_server_late(f: &Folds) {
     f.wait_timer.take();
     let tab = tab_of(f);
     if !tab.is_null() {
-        // SAFETY: a tab of the application
-        unsafe { start_scan(f, tab) };
+        start_scan(f, tab);
     }
 }
 
@@ -465,30 +438,27 @@ fn on_timer(f: &F) {
     }
     f.serial.set(f.serial.get() + 1);
     stop(&f.wait_timer);
-    // SAFETY: tab is a tab of the application f.app
-    unsafe {
-        if f.request.get() > 0 {
-            code_intel_cancel(f.app, tab, f.request.get());
-            f.request.set(0);
-        }
-        let job = job_new(f);
-        let request = code_intel_request_with(f.app, tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
-                                              c"textDocument/foldingRange",
-                                              |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
-                                              Box::new(move |_app, _tab, result, _utf8| on_server_ranges(job, result)));
-        f.request.set(request);
-        if request > 0 {
-            let weak = Rc::downgrade(f);
-            let id = glib::timeout_add_local_once(Duration::from_millis(SERVER_WAIT_MS), move || {
-                if let Some(f) = weak.upgrade() {
-                    on_server_late(&f);
-                }
-            });
-            *f.wait_timer.borrow_mut() = Some(id);
-            return;
-        }
-        start_scan(f, tab);
+    if f.request.get() > 0 {
+        code_intel_cancel(f.app, tab, f.request.get());
+        f.request.set(0);
     }
+    let job = job_new(f);
+    let request = code_intel_request_with(f.app, tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
+                                          c"textDocument/foldingRange",
+                                          |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
+                                          Box::new(move |_app, _tab, result, _utf8| on_server_ranges(job, result)));
+    f.request.set(request);
+    if request > 0 {
+        let weak = Rc::downgrade(f);
+        let id = glib::timeout_add_local_once(Duration::from_millis(SERVER_WAIT_MS), move || {
+            if let Some(f) = weak.upgrade() {
+                on_server_late(&f);
+            }
+        });
+        *f.wait_timer.borrow_mut() = Some(id);
+        return;
+    }
+    start_scan(f, tab);
 }
 
 fn schedule(f: &F, delay: u64) {

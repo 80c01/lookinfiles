@@ -131,23 +131,14 @@ pub unsafe fn gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_ch
     }
 }
 
-extern "C" {
-    #[link_name = "g_task_run_in_thread"]
-    fn real_g_task_run_in_thread(task: *mut c_void, func: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void));
-}
+/// editor_fold's built-in scan in a worker thread: started (false), its
+/// result handed over (true); the test of editor_fold counts them
+pub static FOLD_SCAN: Hook<fn(bool)> = Hook::new();
 
-/// A task run in a thread (a GTaskThreadFunc passed as a pointer):
-/// editor_fold's built-in scan; the test of editor_fold sees it start
-pub static TASK_RUN_IN_THREAD: Hook<unsafe fn(*mut c_void, *mut c_void)> = Hook::new();
-
-/// # Safety
-/// As g_task_run_in_thread(), func a GTaskThreadFunc
-pub unsafe fn g_task_run_in_thread(task: *mut c_void, func: *mut c_void) {
-    match TASK_RUN_IN_THREAD.get() {
-        Some(f) => unsafe { f(task, func) },
-        None => unsafe {
-            real_g_task_run_in_thread(task, std::mem::transmute::<*mut c_void, unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void)>(func))
-        },
+/// Tell the FOLD_SCAN hook, if any
+pub fn fold_scan_event(done: bool) {
+    if let Some(f) = FOLD_SCAN.get() {
+        f(done);
     }
 }
 
