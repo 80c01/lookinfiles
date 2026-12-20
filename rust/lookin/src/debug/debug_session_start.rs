@@ -7,11 +7,11 @@ use crate::widgets::dialog::{window_of, AppDialog};
 
 // --- Starting ---
 
-pub(super) unsafe fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
+pub(super) fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
     if !req_current(r) {
         return;
     }
-    let s = r.s;
+    let s = &r.s;
     let path = r.text().unwrap_or_default();
     if !msg.is_some_and(|m| m.success) {
         report_failure(s, msg, tr_cstr("The breakpoints could not be set"));
@@ -19,7 +19,7 @@ pub(super) unsafe fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
     }
     let flags = dap_parse_breakpoints(msg.and_then(|m| m.body()));
     let mut k = 0usize;
-    for bp in (*s).breakpoints.iter_mut() {
+    for bp in s.breakpoints.borrow_mut().iter_mut() {
         if bp.path != path {
             continue;
         }
@@ -31,9 +31,9 @@ pub(super) unsafe fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
     crate::widgets::diff_gutter::queue_draw_all();
 }
 
-pub(super) unsafe fn send_breakpoints(s: S, path: &[u8]) {
+pub(super) fn send_breakpoints(s: &S, path: &[u8]) {
     let mut lines: Vec<c_int> = Vec::new();
-    for bp in (*s).breakpoints.iter_mut() {
+    for bp in s.breakpoints.borrow_mut().iter_mut() {
         if bp.path != path {
             continue;
         }
@@ -45,29 +45,29 @@ pub(super) unsafe fn send_breakpoints(s: S, path: &[u8]) {
             ReqData::Text(path.to_vec()));
 }
 
-pub(super) unsafe fn on_configured(msg: Option<&DapMessage>, r: &Req) {
+pub(super) fn on_configured(msg: Option<&DapMessage>, r: &Req) {
     if !req_current(r) {
         return;
     }
     if !msg.is_some_and(|m| m.success) {
-        report_failure(r.s, msg, tr_cstr("The debug adapter refused the configuration"));
+        report_failure(&r.s, msg, tr_cstr("The debug adapter refused the configuration"));
     }
 }
 
 /// initialized: the breakpoints of each file, then configurationDone
-pub(super) unsafe fn configure(s: S) {
+pub(super) fn configure(s: &S) {
     let mut paths: Vec<Vec<u8>> = Vec::new();
-    let bps: Vec<Vec<u8>> = (*s).breakpoints.iter().map(|bp| bp.path.clone()).collect();
+    let bps: Vec<Vec<u8>> = s.breakpoints.borrow().iter().map(|bp| bp.path.clone()).collect();
     for path in bps {
         if !paths.contains(&path) {
             send_breakpoints(s, &path);
             paths.push(path);
         }
     }
-    if (*s).caps.configuration_done {
+    if s.caps.get().configuration_done {
         request(s, "configurationDone", None, on_configured, ReqData::None);
     }
-    if (*s).state == DEBUG_STATE_STARTING {
+    if s.state.get() == DEBUG_STATE_STARTING {
         set_state_program(s, DEBUG_STATE_RUNNING);
     }
 }
@@ -76,130 +76,136 @@ pub(super) fn is(ev: &[u8], name: &[u8]) -> bool {
     ev == name
 }
 
-/// An event of the session's adapter (the session outlives its client)
-pub(super) fn on_event(s: S, c: &DapClient, msg: &DapMessage) {
-    // SAFETY: the session of the client, alive while it runs
-    unsafe {
-        if !(*s).client.as_ref().is_some_and(|own| own.is(c)) {
-            return;
+/// An event of the session's adapter
+pub(super) fn on_event(s: &S, c: &DapClient, msg: &DapMessage) {
+    if !s.owns(c) {
+        return;
+    }
+    let ev = msg.event.as_deref().unwrap_or("").as_bytes();
+    if is(ev, b"initialized") {
+        configure(s);
+    } else if is(ev, b"stopped") {
+        on_stopped(s, msg.body());
+    } else if is(ev, b"continued") {
+        if s.state.get() == DEBUG_STATE_STOPPED {
+            set_state_program(s, DEBUG_STATE_RUNNING);
+            clear_current(s);
         }
-        let ev = msg.event.as_deref().unwrap_or("").as_bytes();
-        if is(ev, b"initialized") {
-            configure(s);
-        } else if is(ev, b"stopped") {
-            on_stopped(s, msg.body());
-        } else if is(ev, b"continued") {
-            if (*s).state == DEBUG_STATE_STOPPED {
-                set_state_program(s, DEBUG_STATE_RUNNING);
-                clear_current(s);
-            }
-        } else if is(ev, b"output") {
-            let (text, category) = dap_parse_output(msg.body());
-            let category = category.as_deref();
-            if let Some(text) = text.filter(|_| category != Some("telemetry")) {
-                let kind = match category {
-                    Some("stderr") => DEBUG_OUT_ERROR,
-                    Some("console" | "important") => DEBUG_OUT_INFO,
-                    _ => DEBUG_OUT_PROGRAM,
-                };
-                append(s, text.as_bytes(), kind);
-            }
-        } else if is(ev, b"exited") {
-            let text = printf(&tr("The program exited with code %d\n"), &[Arg::D(dap_parse_exited(msg.body()))]);
-            append(s, &text, DEBUG_OUT_INFO);
-        } else if is(ev, b"breakpoint") {
-            // A breakpoint resolved later (GDB: once the program's symbols load)
-            if let Some(ev) = dap_parse_breakpoint_event(msg.body()).filter(|e| e.line > 0) {
-                if let Some(path) = &ev.path {
-                    let canon = crate::glib::canonicalize_filename(path.as_bytes(), None);
-                    for bp in (*s).breakpoints.iter_mut() {
-                        if bp.path == canon && bp.line_now() == ev.line {
-                            bp.verified = ev.verified;
-                        }
+    } else if is(ev, b"output") {
+        let (text, category) = dap_parse_output(msg.body());
+        let category = category.as_deref();
+        if let Some(text) = text.filter(|_| category != Some("telemetry")) {
+            let kind = match category {
+                Some("stderr") => DEBUG_OUT_ERROR,
+                Some("console" | "important") => DEBUG_OUT_INFO,
+                _ => DEBUG_OUT_PROGRAM,
+            };
+            append(s, text.as_bytes(), kind);
+        }
+    } else if is(ev, b"exited") {
+        let text = printf(&tr("The program exited with code %d\n"), &[Arg::D(dap_parse_exited(msg.body()))]);
+        append(s, &text, DEBUG_OUT_INFO);
+    } else if is(ev, b"breakpoint") {
+        // A breakpoint resolved later (GDB: once the program's symbols load)
+        if let Some(ev) = dap_parse_breakpoint_event(msg.body()).filter(|e| e.line > 0) {
+            if let Some(path) = &ev.path {
+                let canon = crate::glib::canonicalize_filename(path.as_bytes(), None);
+                for bp in s.breakpoints.borrow_mut().iter_mut() {
+                    if bp.path == canon && bp.line_now() == ev.line {
+                        bp.verified = ev.verified;
                     }
-                    crate::widgets::diff_gutter::queue_draw_all();
                 }
+                crate::widgets::diff_gutter::queue_draw_all();
             }
-        } else if is(ev, b"terminated") {
-            end_session(s, Some(tr_cstr("The debug session ended")));
         }
+    } else if is(ev, b"terminated") {
+        end_session(s, Some(tr_cstr("The debug session ended")));
     }
 }
 
-pub(super) fn on_error_text(s: S, c: &DapClient, text: &str) {
-    // SAFETY: as on_event()
-    unsafe {
-        if (*s).client.as_ref().is_some_and(|own| own.is(c)) {
-            append(s, text.as_bytes(), DEBUG_OUT_ERROR);
-        }
+pub(super) fn on_error_text(s: &S, c: &DapClient, text: &str) {
+    if s.owns(c) {
+        append(s, text.as_bytes(), DEBUG_OUT_ERROR);
     }
 }
 
-pub(super) fn on_gone(s: S, c: &DapClient) {
-    // SAFETY: as on_event()
-    unsafe {
-        if (*s).client.as_ref().is_some_and(|own| own.is(c)) {
-            end_session(s, Some(tr_cstr("The debug adapter ended")));
-        }
+pub(super) fn on_gone(s: &S, c: &DapClient) {
+    if s.owns(c) {
+        end_session(s, Some(tr_cstr("The debug adapter ended")));
     }
 }
 
-pub(super) unsafe fn on_launched(msg: Option<&DapMessage>, r: &Req) {
+pub(super) fn on_launched(msg: Option<&DapMessage>, r: &Req) {
     if !req_current(r) {
         return;
     }
     if !msg.is_some_and(|m| m.success) {
-        report_failure(r.s, msg, tr_cstr("The program could not be started"));
-        debug_stop((*r.s).app);
+        report_failure(&r.s, msg, tr_cstr("The program could not be started"));
+        debug_stop(r.s.app);
     }
 }
 
-pub(super) unsafe fn on_initialized(msg: Option<&DapMessage>, r: &Req) {
+pub(super) fn on_initialized(msg: Option<&DapMessage>, r: &Req) {
     if !req_current(r) {
         return;
     }
-    let s = r.s;
+    let s = &r.s;
     if !msg.is_some_and(|m| m.success) {
         report_failure(s, msg, tr_cstr("The debug adapter did not start"));
-        debug_stop((*s).app);
+        debug_stop(s.app);
         return;
     }
-    (*s).caps = dap_parse_capabilities(msg.and_then(|m| m.body()));
-    let args = (*s).launch_args.clone();
+    s.caps.set(dap_parse_capabilities(msg.and_then(|m| m.body())));
+    let args = s.launch_args.borrow().clone();
     request(s, "launch", args, on_launched, ReqData::None);
 }
 
 /// Start the adapter of the session's argv with its launch arguments
-pub(super) unsafe fn launch(s: S) {
-    debug_tab_show((*s).app, TRUE);
-    debug_tab_clear((*s).app);
-    (*s).generation = (*s).generation.wrapping_add(1);
-    let argv_v = (*s).adapter_argv.clone();
+pub(super) fn launch(s: &S) {
+    debug_tab_show(s.app, true);
+    debug_tab_clear(s.app);
+    s.generation.set(s.generation.get().wrapping_add(1));
+    let argv_v = s.adapter_argv.borrow().clone();
     let argv: Vec<&std::ffi::OsStr> =
         argv_v.iter().map(|a| <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(a)).collect();
-    let cwd_v = (*s).cwd.clone();
+    let cwd_v = s.cwd.borrow().clone();
     let cwd = cwd_v.as_deref().map(|c| std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(c)));
+    let (w1, w2, w3) = (Rc::downgrade(s), Rc::downgrade(s), Rc::downgrade(s));
     let started = dap_client_new(&argv, cwd,
-                                 Some(Box::new(move |c: &DapClient, msg: &DapMessage| on_event(s, c, msg))),
-                                 Some(Box::new(move |c: &DapClient, text: &str| on_error_text(s, c, text))),
-                                 Some(Box::new(move |c: &DapClient| on_gone(s, c))));
+                                 Some(Box::new(move |c: &DapClient, msg: &DapMessage| {
+                                     if let Some(s) = w1.upgrade() {
+                                         on_event(&s, c, msg);
+                                     }
+                                 })),
+                                 Some(Box::new(move |c: &DapClient, text: &str| {
+                                     if let Some(s) = w2.upgrade() {
+                                         on_error_text(&s, c, text);
+                                     }
+                                 })),
+                                 Some(Box::new(move |c: &DapClient| {
+                                     if let Some(s) = w3.upgrade() {
+                                         on_gone(&s, c);
+                                     }
+                                 })));
     match started {
-        Ok(c) => (*s).client = Some(c),
+        Ok(c) => {
+            s.client.replace(Some(c));
+        }
         Err(err) => {
-            let text = printf_strs(&tr("%s could not start: %s\n"),
-                                   &[(*s).adapter_name.as_bytes(), err.message().as_bytes()]);
+            let name = s.adapter_name.borrow().clone();
+            let text = printf_strs(&tr("%s could not start: %s\n"), &[name.as_bytes(), err.message().as_bytes()]);
             append(s, &text, DEBUG_OUT_ERROR);
             set_state(s, DEBUG_STATE_IDLE, None);
             return;
         }
     }
-    (*s).caps = DapCapabilities::default();
-    (*s).thread_id = 0;
-    let program = (*s).program.clone().unwrap_or_else(|| b"(null)".to_vec());
-    let text = printf_strs(&tr("Debugging %s with %s\n"), &[&program, (*s).adapter_name.as_bytes()]);
+    s.caps.set(DapCapabilities::default());
+    s.thread_id.set(0);
+    let program = s.program.borrow().clone().unwrap_or_else(|| b"(null)".to_vec());
+    let name = s.adapter_name.borrow().clone();
+    let text = printf_strs(&tr("Debugging %s with %s\n"), &[&program, name.as_bytes()]);
     append(s, &text, DEBUG_OUT_INFO);
     set_state_program(s, DEBUG_STATE_STARTING);
-    let name = (*s).adapter_name.clone();
     request(s, "initialize", Some(dap_args_initialize(&name)), on_initialized, ReqData::None);
 }
 
@@ -209,15 +215,16 @@ pub(super) fn config_file(name: &str) -> std::path::PathBuf {
     crate::glib::path_from_bytes(&crate::glib::build_filename(&dir, name.as_bytes()))
 }
 
-pub(super) unsafe fn save_configs(s: S) {
-    let saved = (*s).configs.borrow().save();
+pub(super) fn save_configs(s: &S) {
+    let saved = s.configs.borrow().save();
     if let Err(err) = saved {
-        notice((*s).app, &printf_strs(&tr("The debug configuration was not saved: %s"), &[err.message().as_bytes()]));
+        let text = printf_strs(&tr("The debug configuration was not saved: %s"), &[err.message().as_bytes()]);
+        notice(s.app, Some(&text), false);
     }
 }
 
 pub(super) fn is_program(full: Option<&[u8]>) -> bool {
-    full.is_some_and(|f| file_test(f, gffi::G_FILE_TEST_IS_EXECUTABLE) && !file_test(f, gffi::G_FILE_TEST_IS_DIR))
+    full.is_some_and(|f| file_test(f, TEST_IS_EXECUTABLE) && !file_test(f, TEST_IS_DIR))
 }
 
 /// A program and its arguments
@@ -230,16 +237,17 @@ fn args_bytes(v: Vec<String>) -> Vec<Vec<u8>> {
 /// The program of a compiled project and its arguments, asked (the ones of
 /// the project's configuration, else its newest executable, offered); None
 /// when cancelled
-pub(super) unsafe fn ask_program(s: S, root: &[u8]) -> Option<Program> {
+pub(super) fn ask_program(s: &S, root: &[u8]) -> Option<Program> {
     let key = root_text(Some(root));
-    let cfg = (*s).configs.borrow_mut().get(&key).clone();
+    let cfg = s.configs.borrow_mut().get(&key).clone();
     let prog_text = if !cfg.program.is_empty() {
         cfg.program.clone()
     } else {
         let found = debug_launch_programs(Some(root), 1);
         String::from_utf8_lossy(found.first().map_or(&b""[..], |p| p)).into_owned()
     };
-    let window = window_of((*(*s).app).window);
+    // SAFETY: the session's application; its window NULL or a live window
+    let window = unsafe { window_of((*s.app).window) };
     let dlg = AppDialog::new(Some(&tr("Debug a Program").to_string_lossy()), window.as_deref());
     dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("_Debug").to_string_lossy(), APP_RESPONSE_OK);
@@ -290,7 +298,7 @@ pub(super) unsafe fn ask_program(s: S, root: &[u8]) -> Option<Program> {
         }
         if let (Some(argv), Some(full)) = (argv, full) {
             {
-                let mut store = (*s).configs.borrow_mut();
+                let mut store = s.configs.borrow_mut();
                 let c = store.get(&key);
                 c.program = p;
                 c.args = a;
@@ -308,12 +316,13 @@ pub(super) unsafe fn ask_program(s: S, root: &[u8]) -> Option<Program> {
 /// environment of the Python that runs it active (as `activate` does);
 /// GDB replaces the whole environment: the window's with them. None with a
 /// notice when the pairs are wrong.
-pub(super) unsafe fn program_env(s: S, adapter: c_int, cfg: &DebugConfig, python: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
+pub(super) fn program_env(s: &S, adapter: c_int, cfg: &DebugConfig, python: Option<&[u8]>) -> Option<Vec<Vec<u8>>> {
     let mut pairs = match debug_config_split_env(&cfg.env) {
         Ok(p) => p,
         Err(err) => {
-            notice((*s).app, &printf_strs(&tr("The environment of the debug configuration is wrong: %s"),
-                                          &[err.message().as_bytes()]));
+            let text = printf_strs(&tr("The environment of the debug configuration is wrong: %s"),
+                                   &[err.message().as_bytes()]);
+            notice(s.app, Some(&text), false);
             return None;
         }
     };
@@ -346,21 +355,22 @@ pub(super) struct Adapter {
 /// The adapter's command and the program to launch, then the session
 /// (python: the Python that runs a Python program)
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn launch_program(s: S, adapter: Adapter, root: Option<Vec<u8>>, program: Option<&[u8]>,
+pub(super) fn launch_program(s: &S, adapter: Adapter, root: Option<Vec<u8>>, program: Option<&[u8]>,
                                     args: &[Vec<u8>], cfg: &DebugConfig, python: Option<&[u8]>,
                                     debuggee: Option<&[u8]>) {
     let cwd = debug_config_path(root.as_deref(), &cfg.cwd);
     let env = match &cwd {
-        Some(cwd) if !file_test(cwd, gffi::G_FILE_TEST_IS_DIR) => {
-            notice((*s).app, &printf_strs(&tr("The folder of the debug configuration is not there: %s"), &[cwd]));
+        Some(cwd) if !file_test(cwd, TEST_IS_DIR) => {
+            let text = printf_strs(&tr("The folder of the debug configuration is not there: %s"), &[cwd]);
+            notice(s.app, Some(&text), false);
             None
         }
         _ => program_env(s, adapter.adapter, cfg, python),
     };
     let Some(env) = env else { return };
-    (*s).adapter_argv = adapter.argv;
-    (*s).adapter_name = adapter.name;
-    (*s).adapter = adapter.adapter;
+    s.adapter_argv.replace(adapter.argv);
+    s.adapter_name.replace(adapter.name);
+    s.adapter.set(adapter.adapter);
     let module = adapter.adapter == DEBUG_ADAPTER_DEBUGPY && !cfg.module.is_empty();
     let l = DebugLaunch {
         program: program.unwrap_or_default(),
@@ -372,19 +382,19 @@ pub(super) unsafe fn launch_program(s: S, adapter: Adapter, root: Option<Vec<u8>
         stop_on_entry: cfg.stop_on_entry,
         all_code: !cfg.just_my_code,
     };
-    (*s).launch_args = Some(String::from_utf8_lossy(&debug_launch_arguments(adapter.adapter, &l)).into_owned());
-    (*s).cwd = root;
-    (*s).program = Some(if module {
+    s.launch_args.replace(Some(String::from_utf8_lossy(&debug_launch_arguments(adapter.adapter, &l)).into_owned()));
+    s.cwd.replace(root);
+    s.program.replace(Some(if module {
         format!("-m {}", cfg.module).into_bytes()
     } else {
         program.map_or_else(|| b"(null)".to_vec(), |p| crate::glib::basename(p).to_vec())
-    });
+    }));
     launch(s);
 }
 
 /// The program of the project's configuration, when it is still there
-pub(super) unsafe fn remembered_program(s: S, root: &[u8]) -> Option<Program> {
-    let cfg = (*s).configs.borrow_mut().get(&root_text(Some(root))).clone();
+pub(super) fn remembered_program(s: &S, root: &[u8]) -> Option<Program> {
+    let cfg = s.configs.borrow_mut().get(&root_text(Some(root))).clone();
     let full = debug_config_path(Some(root), &cfg.program).filter(|f| is_program(Some(f)))?;
     let argv = debug_config_split_args(&cfg.args).ok()?;
     Some((full, args_bytes(argv)))
@@ -395,35 +405,33 @@ pub(super) unsafe fn remembered_program(s: S, root: &[u8]) -> Option<Program> {
 
 pub(super) unsafe extern "C" fn on_built(app: *mut AppData, result: c_int, _data: *mut c_void) {
     // After the task module's own end of the task: the dialog may run a loop
-    // SAFETY: the application outlives its idles
-    glib::idle_add_local_once(move || unsafe { built(app, result) });
+    glib::idle_add_local_once(move || built(app, result));
 }
 
-pub(super) unsafe fn built(app: *mut AppData, result: c_int) {
-    let s = session_of(app); // gone at exit
-    if s.is_null() {
-        return;
-    }
-    let Some(p) = (*s).pending.take() else { return };
+pub(super) fn built(app: *mut AppData, result: c_int) {
+    let Some(s) = session_of(app) else { return }; // gone at exit
+    let Some(p) = s.pending.take() else { return };
     if result == TASK_RUN_FAILED {
-        app_notice(app, tr_static("The build failed or was stopped: not debugging (Build tab)"), FALSE);
+        msg_tab(app, tr_cstr("The build failed or was stopped: not debugging (Build tab)"));
         return;
     }
-    let chosen = if p.ask { None } else { remembered_program(s, &p.root) };
-    let Some((program, args)) = chosen.or_else(|| ask_program(s, &p.root)) else { return };
-    let cfg = (*s).configs.borrow_mut().get(&root_text(Some(&p.root))).clone();
+    let chosen = if p.ask { None } else { remembered_program(&s, &p.root) };
+    let Some((program, args)) = chosen.or_else(|| ask_program(&s, &p.root)) else { return };
+    let cfg = s.configs.borrow_mut().get(&root_text(Some(&p.root))).clone();
     let adapter = Adapter { adapter: p.adapter, argv: p.argv, name: p.name };
-    launch_program(s, adapter, Some(p.root), Some(&program), &args, &cfg, None, None);
+    launch_program(&s, adapter, Some(p.root), Some(&program), &args, &cfg, None, None);
 }
 
 /// A Python program: the configuration's script or module, else the file of
 /// the tab, run by the configuration's Python (else the one found)
-pub(super) unsafe fn start_python(s: S, tab: *mut EditorTab, root: Option<Vec<u8>>) {
-    if tab_buffer(tab).is_modified() && tab == editor_current_tab((*s).app) {
-        editor_save_current((*s).app);
+pub(super) fn start_python(s: &S, tab: *mut EditorTab, path: &[u8], root: Option<Vec<u8>>) {
+    let (_, buffer) = tab_info(tab);
+    if buffer.is_some_and(|b| b.is_modified()) && tab == current_tab(s.app) {
+        // SAFETY: the session's application
+        unsafe { editor_save_current(s.app) };
     }
-    let cfg = (*s).configs.borrow_mut().get(&root_text(root.as_deref())).clone();
-    let path = cstr((*tab).path).unwrap_or_default().to_vec();
+    let cfg = s.configs.borrow_mut().get(&root_text(root.as_deref())).clone();
+    let path = path.to_vec();
     let dir = crate::glib::dirname(&path);
     let choices = crate::glib::path_bytes(&config_file("jupyter.ini")).into_owned();
     let python = debug_launch_python(Some(cfg.python.as_bytes()), root.as_deref(), Some(&dir), Some(&choices),
@@ -436,16 +444,16 @@ pub(super) unsafe fn start_python(s: S, tab: *mut EditorTab, root: Option<Vec<u8
     }
     let args = debug_config_split_args(&cfg.args).ok().map(args_bytes);
     let problem = if found.adapter == DEBUG_ADAPTER_NONE {
-        Some(tr_static("Debugging Python needs python3 with debugpy (pip install debugpy)"))
-    } else if program.as_deref().is_some_and(|p| !file_test(p, gffi::G_FILE_TEST_IS_REGULAR)) {
-        Some(tr_static("The script of the debug configuration is not there"))
+        Some(tr_cstr("Debugging Python needs python3 with debugpy (pip install debugpy)"))
+    } else if program.as_deref().is_some_and(|p| !file_test(p, TEST_IS_REGULAR)) {
+        Some(tr_cstr("The script of the debug configuration is not there"))
     } else if args.is_none() {
-        Some(tr_static("The arguments of the debug configuration have an open quote"))
+        Some(tr_cstr("The arguments of the debug configuration have an open quote"))
     } else {
         None
     };
     if let Some(problem) = problem {
-        msg_tab((*s).app, tab, problem);
+        msg_tab(s.app, problem);
         return;
     }
     let runs = debuggee.as_deref().or(python.as_deref());

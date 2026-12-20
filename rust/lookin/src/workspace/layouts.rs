@@ -157,7 +157,7 @@ unsafe fn tool_open(app: *mut AppData, i: usize) -> *mut GtkWidget {
         2 => code_refs_open(app, TRUE),
         3 => task_page_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
         4 => deep_search_tab_open(app),
-        _ => debug_tab_open(app),
+        _ => debug_tab_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
     }
 }
 

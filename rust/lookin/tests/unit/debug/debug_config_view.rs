@@ -210,21 +210,20 @@ fn empty() {
     let app = new_app();
     // SAFETY (the calls of the case): the view of the case, freed here
     unsafe {
-        let view = debug_config_view_new(app);
-        gobject::g_object_ref_sink(view.cast());
+        let view_w = debug_config_view_new(app);
+        let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         assert!(g::gtk_widget_has_css_class(view, c"debug-config".as_ptr()) != 0);
         assert!(g::gtk_expander_get_expanded(view.cast()) == 0);
         assert_eq!(title(view), Some("Configuration"));
-        debug_config_view_refresh(view);
+        debug_config_view_refresh(&view_w);
         assert_eq!(label_text(empty_label(view)), Some("Open a file of the program to debug: its project's configuration shows here."));
         assert!(visible(empty_label(view)));
         // A file without a debugger
         let tab = new_tab(&put("t/readme.txt", ""));
         set_editors(app, tab);
-        debug_config_view_refresh(view);
+        debug_config_view_refresh(&view_w);
         assert_eq!(label_text(empty_label(view)), Some("No debugger for this kind of file"));
-        debug_config_view_refresh(null_mut());
-        gobject::g_object_unref(view.cast());
+        drop(view_w);
         set_editors(app, null_mut());
         free_tab(tab);
         gffi::g_free(app.cast());
@@ -245,7 +244,8 @@ fn compiled() {
         let tab = new_tab(&put("c/src/main.c", "int main(void) { return 0; }\n"));
         let app = new_app();
         set_editors(app, tab);
-        let view = debug_config_view_new(app);
+        let view_w = debug_config_view_new(app);
+        let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         let win = show(view);
         g::gtk_expander_set_expanded(view.cast(), 1);
         spin(50);
@@ -280,7 +280,7 @@ fn compiled() {
         assert!(wait_file(&ini, "build-first=false"));
         // Shown again from the configuration
         store.borrow_mut().get(root_s).program = "build/demo".into();
-        debug_config_view_refresh(view);
+        debug_config_view_refresh(&view_w);
         assert_eq!(text(g::gtk_editable_get_text(entry(view, 0).cast())), Some("build/demo"));
         // A change, then the store gone: written first
         set_text(entry(view, 3), "out");
@@ -315,7 +315,8 @@ fn python() {
         let tab = new_tab(&put("py/tool.py", "print(1)\n"));
         let app = new_app();
         set_editors(app, tab);
-        let view = debug_config_view_new(app);
+        let view_w = debug_config_view_new(app);
+        let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         g::gtk_expander_set_expanded(view.cast(), 1);
         let win = show(view);
         spin(50);
@@ -371,7 +372,7 @@ fn python() {
         assert!(text(app_notice_get(app, null_mut(), null_mut())).unwrap().starts_with("The debug configuration was not saved: "));
         // No tab: the empty section
         set_editors(app, null_mut());
-        debug_config_view_refresh(view);
+        debug_config_view_refresh(&view_w);
         assert!(visible(empty_label(view)));
         assert_eq!(title(view), Some("Configuration"));
         g::gtk_window_destroy(win.cast());

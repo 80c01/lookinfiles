@@ -1274,7 +1274,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
     }
 
     // The debugger's keys (F5, F9, F10, F11...), the same in every mode
-    if debug_handle_key(app, tab, keyval, state) != FALSE {
+    if debug_handle_key(app, tab, keyval, state) {
         return TRUE;
     }
 

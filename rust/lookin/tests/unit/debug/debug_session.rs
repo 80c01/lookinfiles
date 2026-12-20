@@ -237,13 +237,11 @@ fn teardown(f: &Fixture) {
 }
 
 fn key(app: *mut AppData, tab: *mut EditorTab, keyval: u32, state: u32) -> bool {
-    // SAFETY: NULL or the case's AppData and tab
-    unsafe { debug_handle_key(app, tab, keyval, state) != 0 }
+    debug_handle_key(app, tab, keyval, state)
 }
 
 fn active(app: *mut AppData) -> bool {
-    // SAFETY: the case's AppData
-    unsafe { debug_active(app) != 0 }
+    debug_active(app)
 }
 
 fn notice(app: *mut AppData) -> Option<&'static str> {
@@ -273,8 +271,7 @@ fn keys() {
     assert_eq!(notice(app), Some("Open a file of the program to debug, then F5"));
     assert!(key(app, f.txt, gdk::GDK_KEY_F5 as u32, 0));
     assert_eq!(notice(app), Some("No debugger for this kind of file"));
-    // SAFETY: the case's AppData and tab
-    unsafe { debug_start_or_continue(app, f.c) };
+    debug_start_or_continue(app, f.c);
     assert_eq!(notice(app), Some("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
     assert!(!active(app));
     // F9 toggles a breakpoint (the line of the cursor)
@@ -305,8 +302,7 @@ fn session() {
     }
     let f = setup();
     let app = f.app;
-    // SAFETY: the case's AppData and tab
-    unsafe { debug_toggle_breakpoint(app, f.py) };
+    debug_toggle_breakpoint(app, f.py);
     assert!(key(app, f.py, gdk::GDK_KEY_F5 as u32, 0));
     assert!(active(app));
     assert!(has_page(app));

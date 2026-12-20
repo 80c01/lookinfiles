@@ -45,22 +45,21 @@ fn push(s: String) {
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
-unsafe extern "C" fn act(_app: *mut AppData, action: c_int) {
+fn act(action: c_int) {
     push(format!("act {action};"));
 }
 
-unsafe extern "C" fn select_frame(_app: *mut AppData, index: c_uint) {
+fn select_frame(index: c_uint) {
     push(format!("frame {index};"));
 }
 
-unsafe fn fetch(_app: *mut AppData, reference: i64, store: &gtk4::gio::ListStore) {
+fn fetch(reference: i64, store: &gtk4::gio::ListStore) {
     push(format!("fetch {reference};"));
     store.append(&DebugVar::new(b"x", Some(b"42"), Some(b"int"), 0));
 }
 
-unsafe extern "C" fn evaluate(_app: *mut AppData, expression: *const c_char) {
-    // SAFETY: a C string
-    push(format!("eval {};", unsafe { borrowed(expression) }.unwrap()));
+fn evaluate(expression: &str) {
+    push(format!("eval {expression};"));
 }
 
 fn spin(ms: u64) {
@@ -189,7 +188,7 @@ fn state() {
     let f = setup();
     // SAFETY (the calls of the case): the fixture's AppData and widgets
     unsafe {
-        debug_tab_show(f.app, 1);
+        debug_tab_show(f.app, true);
         let page = page_of(&f);
         assert!(!page.is_null());
         assert!((*f.app).debug_session_page == page);
@@ -198,7 +197,7 @@ fn state() {
         assert_eq!(g::gtk_notebook_get_current_page(nb), 1);
         assert!(g::gtk_notebook_get_tab_reorderable(nb, page) != 0);
         assert!(g::gtk_notebook_get_tab_detachable(nb, page) != 0);
-        assert!(debug_tab_open(f.app) == page);
+        assert!(debug_tab_open(f.app).map(|p| gtk4::glib::object::ObjectType::as_ptr(&p)) == Some(page));
         assert_eq!(label_text(status(page)), Some("Not debugging (F5 starts)"));
         let cont = button(page, "Start or Continue (F5)");
         let pause = button(page, "Pause (F6)");
@@ -210,19 +209,19 @@ fn state() {
         assert!(!sensitive(pause));
         assert!(!sensitive(stop));
         assert!(!sensitive(entry));
-        debug_tab_set_state(f.app, DEBUG_STATE_RUNNING, c"a <b> & c".as_ptr());
+        debug_tab_set_state(f.app, DEBUG_STATE_RUNNING, Some(b"a <b> & c"));
         assert_eq!(label_markup(status(page)), Some("<b>Running</b>  a &lt;b&gt; &amp; c"));
         assert!(!sensitive(cont));
         assert!(sensitive(pause));
         assert!(!sensitive(over));
         assert!(sensitive(stop));
-        debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, c"".as_ptr());
+        debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, Some(b""));
         assert_eq!(label_markup(status(page)), Some("<b>Paused</b>"));
         assert!(sensitive(cont));
         assert!(!sensitive(pause));
         assert!(sensitive(over));
         assert!(sensitive(entry));
-        debug_tab_set_state(f.app, DEBUG_STATE_STARTING, null());
+        debug_tab_set_state(f.app, DEBUG_STATE_STARTING, None);
         assert_eq!(label_text(status(page)), Some("Starting…"));
         // The buttons call the actions
         gobject::g_signal_emit_by_name(stop.cast(), c"clicked".as_ptr());
@@ -256,14 +255,13 @@ fn console() {
     let f = setup();
     // SAFETY (the calls of the case): the fixture's AppData and widgets
     unsafe {
-        debug_tab_show(f.app, 0);
+        debug_tab_show(f.app, false);
         let page = page_of(&f);
         let buf = console_buffer(page);
-        debug_tab_append(f.app, c"out\n".as_ptr(), DEBUG_OUT_PROGRAM);
-        debug_tab_append(f.app, c"err\xff\n".as_ptr(), DEBUG_OUT_ERROR);
-        debug_tab_append(f.app, c"info\n".as_ptr(), DEBUG_OUT_INFO);
-        debug_tab_append(f.app, c"res\n".as_ptr(), DEBUG_OUT_RESULT);
-        debug_tab_append(f.app, null(), DEBUG_OUT_INFO);
+        debug_tab_append(f.app, b"out\n", DEBUG_OUT_PROGRAM);
+        debug_tab_append(f.app, b"err\xff\n", DEBUG_OUT_ERROR);
+        debug_tab_append(f.app, b"info\n", DEBUG_OUT_INFO);
+        debug_tab_append(f.app, b"res\n", DEBUG_OUT_RESULT);
         assert_eq!(buffer_text(buf), "out\nerr\u{fffd}\ninfo\nres\n");
         const TAGS: [Option<&str>; 4] = [None, Some("debug-error"), Some("debug-info"), Some("debug-result")];
         for (line, want) in TAGS.iter().enumerate() {
@@ -283,7 +281,7 @@ fn console() {
             gffi::g_slist_free(tags);
         }
         // An expression: echoed, evaluated, the entry emptied; none when empty
-        debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, null());
+        debug_tab_set_state(f.app, DEBUG_STATE_STOPPED, None);
         let entry = nth(page, g::gtk_entry_get_type(), 0);
         g::gtk_editable_set_text(entry.cast(), c"x + 1".as_ptr());
         gobject::g_signal_emit_by_name(entry.cast(), c"activate".as_ptr());
@@ -298,13 +296,12 @@ fn console() {
         // (the tab not in front: no layout of it all)
         let len = 800000usize;
         let mut big = vec![b'a'; len];
-        big.push(0);
         for _ in 0..3 {
-            debug_tab_append(f.app, big.as_ptr().cast(), DEBUG_OUT_PROGRAM);
+            debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
         }
         assert_eq!(g::gtk_text_buffer_get_char_count(buf), 2400000);
         big[0] = b'z';
-        debug_tab_append(f.app, big.as_ptr().cast(), DEBUG_OUT_PROGRAM);
+        debug_tab_append(f.app, &big, DEBUG_OUT_PROGRAM);
         assert_eq!(g::gtk_text_buffer_get_char_count(buf), 3200000 - 1024 * 1024);
     }
     teardown(&f);
@@ -317,11 +314,10 @@ fn frames_scopes() {
     let f = setup();
     // SAFETY (the calls of the case): the fixture's AppData and widgets
     unsafe {
-        debug_tab_show(f.app, 1);
+        debug_tab_show(f.app, true);
         let page = page_of(&f);
         spin(30);
-        let frames = [c"main  main.c:3".as_ptr(), c"start".as_ptr(), null()];
-        debug_tab_set_frames(f.app, frames.as_ptr(), 1);
+        debug_tab_set_frames(f.app, &["main  main.c:3", "start"], 1);
         let fsel = g::gtk_list_view_get_model(nth(page, g::gtk_list_view_get_type(), 0).cast());
         assert_eq!(gio::g_list_model_get_n_items(fsel.cast()), 2);
         assert_eq!(g::gtk_single_selection_get_selected(fsel.cast()), 1);
@@ -356,7 +352,7 @@ fn frames_scopes() {
         gobject::g_object_unref(row.cast());
         debug_tab_set_scopes(f.app, None);
         assert_eq!(gio::g_list_model_get_n_items(rows), 0);
-        debug_tab_set_frames(f.app, null(), 0);
+        debug_tab_set_frames(f.app, &[], 0);
         assert_eq!(gio::g_list_model_get_n_items(fsel.cast()), 0);
     }
     teardown(&f);
@@ -375,16 +371,16 @@ fn close_reopen() {
     let app = f.app;
     // SAFETY (the calls of the case): the fixture's AppData and widgets
     unsafe {
-        debug_tab_show(app, 1);
+        debug_tab_show(app, true);
         let page = (*app).debug_page;
-        debug_tab_append(app, c"kept\n".as_ptr(), DEBUG_OUT_INFO);
+        debug_tab_append(app, b"kept\n", DEBUG_OUT_INFO);
         spin(30);
-        assert!(debug_tab_close_shown(app) != 0);
+        assert!(debug_tab_close_shown(app));
         assert!((*app).debug_page.is_null());
         assert!((*app).debug_parked_page == page);
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
-        assert!(debug_tab_close_shown(app) == 0);
-        debug_tab_append(app, c"more\n".as_ptr(), DEBUG_OUT_INFO); // still written to
+        assert!(!debug_tab_close_shown(app));
+        debug_tab_append(app, b"more\n", DEBUG_OUT_INFO); // still written to
         debug_tab_reopen_closed(app);
         assert!((*app).debug_page == page);
         assert!((*app).debug_parked_page.is_null());
@@ -395,7 +391,7 @@ fn close_reopen() {
         assert!((*ws(app, 0)).debug_page == page);
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
         (*app).current_ws = 1;
-        debug_tab_show(app, 0); // a tab of its own takes the session
+        debug_tab_show(app, false); // a tab of its own takes the session
         let other = (*app).debug_page;
         assert!(!other.is_null() && other != page);
         assert!((*app).debug_session_page == other);

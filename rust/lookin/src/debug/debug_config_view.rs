@@ -8,7 +8,7 @@
 
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
-use crate::core::app_events::app_notice;
+use crate::core::app_events::notice;
 use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
@@ -20,18 +20,14 @@ use crate::jupyter::ipynb_python;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::path_suggest;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-type Widget = gtk4::ffi::GtkWidget;
-
 const SAVE_DELAY_MS: u64 = 600;
-const VIEW_KEY: &str = "lookin-debug-config-view";
 const MAX_FOUND: u32 = 30;
 use crate::widgets::path_suggest::{PATH_SUGGEST_FOLDERS, PATH_SUGGEST_MAX, PATH_SUGGEST_PROGRAMS};
 use crate::debug::debug_launch::{DEBUG_KIND_NONE, DEBUG_KIND_PYTHON};
@@ -42,6 +38,8 @@ thread_local! {
     /// for the notice of a failure
     static SAVE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
+    /// Every section and its state (the section owns it)
+    static VIEWS: RefCell<Vec<(glib::WeakRef<gtk4::Widget>, Weak<View>)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn store() -> Option<DebugConfigShared> {
@@ -96,11 +94,10 @@ fn save_now() {
     SAVE_SOURCE.with(|c| c.take());
     let saved = store().map(|s| s.borrow().save());
     if let Some(Err(err)) = saved {
-        let text = g::cstring(&g::printf(&tr("The debug configuration was not saved: %s"), &[Arg::S(err.message().as_bytes())]));
+        let text = g::printf(&tr("The debug configuration was not saved: %s"), &[Arg::S(err.message().as_bytes())]);
         let app = SAVE_APP.with(|c| c.get());
         if !app.is_null() {
-            // SAFETY: the application of the last change, alive
-            unsafe { app_notice(app, text.as_ptr(), 0) };
+            notice(app, Some(&text), false); // the application of the last change, alive
         }
     }
 }
@@ -324,10 +321,13 @@ fn show_empty(v: &View, why: &CStr) {
 }
 
 fn refresh(v: &View) {
-    // SAFETY: the section's application, alive as long as it
-    let tab = unsafe { editor_current_tab(v.app) };
-    // SAFETY: NULL or an editor tab
-    let Some(path) = (unsafe { if tab.is_null() { None } else { g::cstr((*tab).path).map(<[u8]>::to_vec) } }) else {
+    // SAFETY: the section's application, alive as long as it; its current
+    // tab NULL or an editor tab
+    let path = unsafe {
+        let tab = editor_current_tab(v.app);
+        if tab.is_null() { None } else { g::cstr((*tab).path).map(<[u8]>::to_vec) }
+    };
+    let Some(path) = path else {
         show_empty(v, &tr("Open a file of the program to debug: its project's configuration shows here."));
         return;
     };
@@ -389,20 +389,17 @@ fn refresh(v: &View) {
 }
 
 fn view_of(widget: &gtk4::Widget) -> Option<Rc<View>> {
-    // SAFETY: only debug_config_view_new() sets this key, to an Rc<View>
-    unsafe { widget.data::<Rc<View>>(VIEW_KEY).map(|v| v.as_ref().clone()) }
+    VIEWS.with(|views| {
+        let mut views = views.borrow_mut();
+        views.retain(|(w, v)| w.upgrade().is_some() && v.strong_count() > 0);
+        views.iter().find(|(w, _)| w.upgrade().as_ref() == Some(widget)).and_then(|(_, v)| v.upgrade())
+    })
 }
 
 /// Show the configuration of the current editor tab's project again (the
 /// section also does it when it is shown or unfolded)
-///
-/// # Safety
-/// `view` is NULL or a widget.
-pub unsafe extern "C" fn debug_config_view_refresh(view: *mut Widget) {
-    if view.is_null() {
-        return;
-    }
-    if let Some(v) = view_of(&from_glib_none(view)) {
+pub fn debug_config_view_refresh(view: &gtk4::Widget) {
+    if let Some(v) = view_of(view) {
         refresh(&v);
     }
 }
@@ -435,11 +432,9 @@ fn check(label: &CStr, tooltip: &CStr) -> gtk4::CheckButton {
     c
 }
 
-/// A section, folded
-///
-/// # Safety
-/// `app` is the application's data, alive as long as the section.
-pub unsafe extern "C" fn debug_config_view_new(app: *mut AppData) -> *mut Widget {
+/// A section, folded (`app` the application's data, alive as long as the
+/// section)
+pub fn debug_config_view_new(app: *mut AppData) -> gtk4::Widget {
     ensure_css();
     let expander = gtk4::Expander::new(None);
     expander.add_css_class("debug-config");
@@ -530,17 +525,21 @@ pub unsafe extern "C" fn debug_config_view_new(app: *mut AppData) -> *mut Widget
     path_suggest::attach(entry(Field::Python), PATH_SUGGEST_PROGRAMS);
     path_suggest::set_extra(entry(Field::Python), Some(extra(on_python_extra)));
 
-    expander.set_data(VIEW_KEY, v.clone());
-    expander.connect_expanded_notify(glib::clone!(#[strong] weak, move |e| {
-        if let Some(v) = weak.upgrade().filter(|_| e.is_expanded()) {
+    VIEWS.with(|views| views.borrow_mut().push((expander.upcast_ref::<gtk4::Widget>().downgrade(), weak.clone())));
+    // The section owns its state: this handler holds it, dropped with the
+    // section's handlers
+    expander.connect_expanded_notify(move |e| {
+        if e.is_expanded() {
             refresh(&v);
         }
-    }));
+    });
     expander.connect_map(glib::clone!(#[strong] weak, move |_| {
         if let Some(v) = weak.upgrade() {
             refresh(&v);
         }
     }));
-    show_empty(&v, c"");
-    expander.upcast_ref::<gtk4::Widget>().to_glib_full()
+    if let Some(v) = weak.upgrade() {
+        show_empty(&v, c"");
+    }
+    expander.upcast()
 }

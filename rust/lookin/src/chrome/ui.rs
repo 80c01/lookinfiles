@@ -271,7 +271,7 @@ pub unsafe extern "C" fn close_shown_tab(app: *mut AppData) {
         if code_problems_close_shown(app) != FALSE
            || code_refs_close_shown(app) != FALSE
            || task_page_close_shown(app) != FALSE
-           || debug_tab_close_shown(app) != FALSE
+           || debug_tab_close_shown(app)
         {
             return;
         }
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // themselves)
     let focused = window_focus(app);
     let in_build = !(*app).build_page.is_null() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, (*app).build_page) != FALSE;
-    if (debug_tab_has_focus(app) != FALSE || in_build) && debug_handle_key(app, editor_current_tab(app), keyval, state) != FALSE {
+    if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app), keyval, state) {
         return TRUE;
     }
 
