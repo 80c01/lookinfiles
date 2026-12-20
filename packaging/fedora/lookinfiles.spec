@@ -1,3 +1,7 @@
+# No LTO: the cc crate builds the embedded libgit2 with Fedora's CFLAGS,
+# and rustc's link of those -flto objects misses libgit2's internal symbols
+%global _lto_cflags %{nil}
+
 Name:           lookinfiles
 Version:        0.6.0
 Release:        1%{?dist}

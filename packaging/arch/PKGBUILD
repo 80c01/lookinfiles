@@ -4,6 +4,9 @@ pkgver=0.6.0
 pkgrel=1
 pkgdesc="Fast, keyboard-driven GTK 4 file explorer with preview panel, editors and terminal"
 arch=('x86_64' 'aarch64')
+# No LTO: rustc's link of the embedded libgit2 built with -flto misses its
+# internal symbols
+options=(!lto)
 url="https://github.com/80c01/lookinfiles"
 license=('MIT')
 depends=(
