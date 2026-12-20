@@ -43,7 +43,7 @@ use crate::gettext::{tr, tr_static};
 use crate::jupyter::ipynb_python;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::glib::{cstr, cstring, printf, printf_strs, Arg};
-use crate::widgets::diff_gutter::{diff_gutter_queue_draw_all, diff_gutter_set_mark_funcs,
+use crate::widgets::diff_gutter::{self, diff_gutter_set_mark_funcs,
                                   DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT, DIFF_GUTTER_MARK_UNVERIFIED};
 use gtk4::ffi as gtk;
 use gtk4::glib::ffi as gffi;
@@ -300,7 +300,7 @@ unsafe fn toggle_at(s: S, path: &[u8], buffer: Option<&gtk4::TextBuffer>, line: 
     if (*s).client.is_some() {
         send_breakpoints(s, &canon);
     }
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
 }
 
 unsafe extern "C" fn on_gutter_click(view: *mut gtk::GtkTextView, line: c_int, data: *mut c_void) {
@@ -334,7 +334,7 @@ unsafe fn clear_current(s: S) {
     }
     (*s).cur_buffer.set(None);
     (*s).cur_line = 0;
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
 }
 
 unsafe fn show_current(s: S, tab: *mut EditorTab, line: c_int) {
@@ -358,7 +358,7 @@ unsafe fn show_current(s: S, tab: *mut EditorTab, line: c_int) {
     buf.apply_tag_by_name(CURRENT_TAG, &a, &b);
     (*s).cur_buffer.set(Some(&buf));
     (*s).cur_line = line;
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
 }
 
 // --- Requests ---
@@ -440,7 +440,7 @@ unsafe fn end_session(s: S, why: Option<&CStr>) {
     for bp in (*s).breakpoints.iter_mut() {
         bp.verified = true;
     }
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
     if let Some(why) = why {
         append(s, format!("{}\n", why.to_string_lossy()).as_bytes(), DEBUG_OUT_INFO);
     }

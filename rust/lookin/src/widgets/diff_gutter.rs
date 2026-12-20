@@ -679,21 +679,6 @@ pub unsafe fn diff_gutter_get_line_numbers(text_view: *mut GtkWidget) -> glib::f
     line_numbers(&*widget(text_view)).into()
 }
 
-/// The change marks of text_view (one per buffer line), NULL when none;
-/// they live until the marks change
-///
-/// # Safety
-/// `text_view` is a widget, `n_lines` writable.
-pub unsafe fn diff_gutter_get_marks(text_view: *mut GtkWidget, n_lines: *mut c_uint) -> *const u8 {
-    let g = gutter_of(&*widget(text_view));
-    let marks = g.as_ref().map(|g| g.marks.borrow());
-    *n_lines = marks.as_ref().map_or(0, |m| m.len() as c_uint);
-    match marks {
-        Some(m) if !m.is_empty() => m.as_ptr(),
-        _ => std::ptr::null(),
-    }
-}
-
 /// add_companion()
 ///
 /// # Safety

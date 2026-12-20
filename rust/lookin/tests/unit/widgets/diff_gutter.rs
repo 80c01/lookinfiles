@@ -86,13 +86,12 @@ fn spin(ms: u64) {
     }
 }
 
-fn get_marks(view: *mut GtkWidget, n: &mut c_uint) -> Option<&'static [u8]> {
-    // SAFETY: a text view, a location; the marks live until the next change
-    // (the case reads them before)
-    unsafe {
-        let m = diff_gutter_get_marks(view, n);
-        if m.is_null() { None } else { Some(std::slice::from_raw_parts(m, *n as usize)) }
-    }
+fn get_marks(view: *mut GtkWidget, n: &mut c_uint) -> Option<Vec<u8>> {
+    // SAFETY: a live text view, borrowed for the call
+    let w: gtk4::glib::translate::Borrowed<gtk4::Widget> = unsafe { gtk4::glib::translate::from_glib_borrow(view) };
+    let m = lookin::widgets::diff_gutter::marks(&*w);
+    *n = m.len() as c_uint;
+    (!m.is_empty()).then_some(m)
 }
 
 /// Spin until the view has marks (2 s at most): their number
@@ -280,7 +279,7 @@ fn marks() {
     assert_ne!(marks.unwrap()[1] & LINE_DIFF_MODIFIED, 0);
     spin(300);
     if let Some(marks) = get_marks(v.view, &mut n) {
-        for m in marks {
+        for m in &marks {
             assert_eq!(*m, 0);
         }
     }

@@ -9,8 +9,7 @@ use crate::editor::editor::{editor_open_buffer, editor_set_tab_mode};
 use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
 use crate::games::dunnet::DunnetState;
 use crate::gtk_glue::{rust_data, set_rust_data};
-use crate::widgets::color_column::color_column_set;
-use crate::widgets::diff_gutter::diff_gutter_set_line_numbers;
+use crate::widgets::{color_column, diff_gutter};
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib::translate::{from_glib, from_glib_none};
@@ -89,8 +88,8 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
     let Some(buf) = buffer_of(tab) else { return null_mut() };
 
     if let Some(view) = view_of(tab) {
-        diff_gutter_set_line_numbers((*tab).view, -1);
-        color_column_set((*tab).view, 0);
+        diff_gutter::set_line_numbers(&view, -1);
+        color_column::set(&view, 0);
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
     if (*tab).mode != EDITOR_MODE_EMACS {

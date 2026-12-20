@@ -73,14 +73,15 @@ use crate::search::deep_search_tab::deep_search_tab_sync_folder;
 use crate::search::search::{search_bar_new, search_init};
 use crate::theme::icons::{icon_button, icon_label};
 use crate::theme::theme::apply_panel_borders;
-use crate::widgets::color_column::{color_column_hide_on_change, color_column_wrap};
+use crate::widgets::color_column;
 use crate::widgets::dialog::app_dialog_window_overlay_new;
-use crate::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_refresh_all};
+use crate::widgets::diff_gutter;
 use crate::widgets::focus_route::{focus_route_attach_notebook, focus_route_mark_nav};
 use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
 use gtk4::ffi as gtk;
+use gtk4::prelude::*;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
@@ -180,7 +181,7 @@ unsafe extern "C" fn on_viewer_click_pressed(_gesture: *mut gtk::GtkGestureClick
 
 /// HEAD or files changed: re-read the committed versions behind the change bars
 unsafe extern "C" fn refresh_diff_gutters(_app: *mut AppData) {
-    diff_gutter_refresh_all();
+    diff_gutter::refresh_all();
 }
 
 /// Top-bar gear button
@@ -245,7 +246,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     gtk::gtk_text_view_set_top_margin(tv, PREVIEW_TEXT_PADDING_Y);
     gtk::gtk_text_view_set_bottom_margin(tv, PREVIEW_TEXT_PADDING_Y + TEXT_SCROLLBAR_CLEARANCE);
 
-    diff_gutter_attach(text_view, FALSE);
+    diff_gutter::attach(&crate::gtk_glue::borrow_c(text_view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView"), false);
 
     #[cfg(have_gsv)]
     gtk_source_buffer_set_highlight_syntax(gtk::gtk_text_view_get_buffer(tv).cast(), TRUE);
@@ -437,11 +438,12 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // text, as in editors
     let text_row = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 0);
     expand(text_row);
-    let wrapped = dir_preview_wrap(app, &gtk4::glib::translate::from_glib_none(color_column_wrap(right_scroll, text_view)));
+    let viewer_view = crate::gtk_glue::borrow_c(text_view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
+    let wrapped = dir_preview_wrap(app, color_column::wrap(&*crate::gtk_glue::borrow_c(right_scroll), &viewer_view).upcast_ref::<gtk4::Widget>());
     gtk::gtk_box_append(text_row.cast(), gtk4::glib::translate::ToGlibPtr::<*mut gtk::GtkWidget>::to_glib_none(gtk4::prelude::Cast::upcast_ref::<gtk4::Widget>(&wrapped)).0);
     gtk::gtk_box_append(text_row.cast(), minimap_viewer_new(app));
     gtk::gtk_box_append(text_page.cast(), preview_tagbar_wrap(app, crate::gtk_glue::to_c(preview_full_wrap(app, &crate::gtk_glue::borrow_c(text_row))), text_view));
-    color_column_hide_on_change(text_view);
+    color_column::hide_on_change(&viewer_view);
     video_preview_init(app);
     audio_preview_init(app);
     git_tab_init(app);

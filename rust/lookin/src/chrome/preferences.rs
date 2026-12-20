@@ -15,8 +15,7 @@ use crate::editor::editor_tagbar::editor_tagbar_set_shown;
 use crate::gettext::{tr, tr_static_cstr};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
 use crate::search::search::search_mode_changed;
-use crate::widgets::color_column::color_column_set;
-use crate::widgets::diff_gutter::diff_gutter_get_line_numbers;
+use crate::widgets::{color_column, diff_gutter};
 use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use crate::widgets::minimap::minimap_set_enabled;
 use gtk4 as gtk;
@@ -266,13 +265,18 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 /// workspace (the preview shows line numbers for code only)
 unsafe fn apply_color_column(app: *mut AppData) {
     let column = (*app).settings.color_column;
-    if !(*app).text_view.is_null() && diff_gutter_get_line_numbers((*app).text_view) != FALSE {
-        color_column_set((*app).text_view, column);
+    if !(*app).text_view.is_null() {
+        let view = crate::gtk_glue::borrow_c((*app).text_view);
+        if diff_gutter::line_numbers(&*view) {
+            color_column::set(&*view, column);
+        }
     }
     let set_all = |mut l: *mut glib::ffi::GList| {
         while !l.is_null() {
             let tab = (*l).data.cast::<crate::core::app_types::EditorTab>();
-            color_column_set((*tab).view, column);
+            if !(*tab).view.is_null() {
+                color_column::set(&*crate::gtk_glue::borrow_c((*tab).view), column);
+            }
             l = (*l).next;
         }
     };

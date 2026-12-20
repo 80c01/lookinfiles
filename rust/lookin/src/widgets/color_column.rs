@@ -161,16 +161,3 @@ pub unsafe extern "C" fn color_column_get(view: *mut GtkWidget) -> i32 {
         get(&*gtk_glue::borrow_c(view))
     }
 }
-
-/// hide_on_change() for C-shaped callers
-///
-/// # Safety
-/// `view` is NULL or a widget.
-pub unsafe extern "C" fn color_column_hide_on_change(view: *mut GtkWidget) {
-    if view.is_null() {
-        return;
-    }
-    if let Ok(view) = gtk_glue::borrow_c(view).clone().downcast::<gtk4::TextView>() {
-        hide_on_change(&view);
-    }
-}

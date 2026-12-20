@@ -15,8 +15,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
 use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
 use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_start, text_chunks_stop};
-use lookin::widgets::color_column::{color_column_get, color_column_hide_on_change, color_column_set,
-                                    color_column_wrap};
+use lookin::widgets::color_column::{color_column_get, color_column_set, color_column_wrap};
 use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use std::ffi::{c_int, CStr};
 use std::time::{Duration, Instant};
@@ -64,7 +63,8 @@ fn setup() -> Fixture {
         // change of the buffer
         diff_gutter_attach((*app).text_view, 0);
         let overlay = color_column_wrap(sw, (*app).text_view);
-        color_column_hide_on_change((*app).text_view);
+        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(lookin::gtk_glue::borrow_c((*app).text_view).clone()).expect("a text view");
+        lookin::widgets::color_column::hide_on_change(&view);
         (*app).settings.color_column = 80;
         let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(overlay)));
         g::gtk_window_set_child(win.cast(), wrap);

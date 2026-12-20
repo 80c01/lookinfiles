@@ -143,8 +143,9 @@ fn hide_on_change() {
     }
     let w = wrapped();
     set(w.view, 8);
-    // SAFETY: a wrapped view
-    unsafe { color_column_hide_on_change(w.view.cast()) };
+    // SAFETY: a live text view
+    let view: gtk4::TextView = unsafe { glib::translate::from_glib_none(w.view.cast::<g::GtkTextView>()) };
+    lookin::widgets::color_column::hide_on_change(&view);
     assert_eq!(get(w.view), 8);
     set_text(w.view, "other text");
     assert_eq!(get(w.view), 0);
@@ -162,7 +163,7 @@ fn not_wrapped() {
         glib::gobject_ffi::g_object_ref_sink(view.cast());
         set(view, 40);
         assert_eq!(get(view), 0);
-        color_column_hide_on_change(view.cast());
+        lookin::widgets::color_column::hide_on_change(&glib::translate::from_glib_none(view.cast::<g::GtkTextView>()));
         set_text(view, "x");
         set(null_mut(), 40);
         assert_eq!(get(null_mut()), 0);

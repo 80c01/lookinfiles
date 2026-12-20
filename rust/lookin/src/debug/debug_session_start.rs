@@ -28,7 +28,7 @@ pub(super) unsafe fn on_breakpoints_set(msg: Option<&DapMessage>, r: &Req) {
         }
         k += 1;
     }
-    diff_gutter_queue_draw_all();
+    crate::widgets::diff_gutter::queue_draw_all();
 }
 
 pub(super) unsafe fn send_breakpoints(s: S, path: &[u8]) {
@@ -117,7 +117,7 @@ pub(super) fn on_event(s: S, c: &DapClient, msg: &DapMessage) {
                             bp.verified = ev.verified;
                         }
                     }
-                    diff_gutter_queue_draw_all();
+                    crate::widgets::diff_gutter::queue_draw_all();
                 }
             }
         } else if is(ev, b"terminated") {
