@@ -502,7 +502,9 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
     for i in 0..(*app).num_workspaces {
         let ws = (&raw mut (*app).workspaces).cast::<VirtualLayout>().add(i as usize);
-        editor_free_tabs(app, (*ws).editors, (i == (*app).current_ws) as c_int);
+        // Not detached first: the window is destroyed (its "destroy" ended
+        // the main loop), the notebooks AppData points to are freed
+        editor_free_tabs(app, (*ws).editors, glib::ffi::GFALSE);
         (*ws).editors = null_mut();
         if !(*ws).editor_panel.is_null() {
             let panel = (*ws).editor_panel;
