@@ -621,7 +621,7 @@ fn on_ex_command(tab: *mut EditorTab, name: &[u8], bang: bool, args: &[u8]) -> (
             vim_echo(tab, &format!("\"{name}\" reloaded"));
         }
         b"edit" => {
-            let full = if crate::glib::path_from_bytes(args).is_absolute() {
+            let full = if crate::glib::path_from_bytes(args).has_root() {
                 args.to_vec()
             } else {
                 let dir = match tab_path(tab) {
