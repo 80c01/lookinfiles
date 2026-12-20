@@ -17,7 +17,7 @@ use crate::formats::json_view::JsonValue;
 use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::dap_client::{dap_client_new, dap_client_request, DapClient};
 use crate::debug::dap_protocol::{dap_args_disconnect, dap_args_evaluate, dap_args_initialize, dap_args_scopes,
@@ -155,11 +155,20 @@ thread_local! {
     static ATTACHED: RefCell<Vec<glib::WeakRef<gtk4::TextBuffer>>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The session of an application, in its Ext (debug_init() to debug_free())
+#[derive(Default)]
+struct AppSession(RefCell<Option<S>>);
+
 fn session_of(app: *mut AppData) -> Option<S> {
     if app.is_null() {
         return None;
     }
-    SESSION.with(|c| c.borrow().as_ref().filter(|s| s.app == app).cloned())
+    app_static(app).ext.get::<AppSession>().and_then(|a| a.0.borrow().clone())
+}
+
+/// The identity of the session of app (0: none), for the tests
+pub fn debug_session_key(app: App) -> usize {
+    app.ext.get::<AppSession>().and_then(|a| a.0.borrow().as_ref().map(|s| Rc::as_ptr(s) as usize)).unwrap_or(0)
 }
 
 /// The session (the Debug tab's actions: one application)
@@ -869,8 +878,7 @@ pub fn debug_init(app: *mut AppData) {
         cur_line: Cell::new(0),
     });
     debug_config_view_set_store(Some(configs));
-    // SAFETY: app is the application's data; the field marks the session
-    unsafe { (*app).debug = Rc::as_ptr(&s) as *mut c_void };
+    drop(app_static(app).ext.get_or_init::<AppSession>().0.replace(Some(s.clone())));
     SESSION.with(|c| c.replace(Some(s.clone())));
     let weak = Rc::downgrade(&s);
     let marks: diff_gutter::LineFunc =
@@ -902,6 +910,5 @@ pub fn debug_free(app: *mut AppData) {
     drop(breakpoints);
     debug_config_view_set_store(None); // its changes written
     SESSION.with(|c| c.replace(None));
-    // SAFETY: app is the application's data
-    unsafe { (*app).debug = null_mut() };
+    drop(app_static(app).ext.take::<AppSession>());
 }

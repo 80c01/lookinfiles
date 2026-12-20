@@ -17,7 +17,7 @@ use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData, EditorTab};
 use lookin::debug::debug_session::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
@@ -203,10 +203,10 @@ fn setup() -> Fixture {
         let c = tab_init(app, "proj/main.c", "int main(void) {\n    return 0;\n}\n");
         let txt = tab_init(app, "proj/readme.txt", "read me\n");
         debug_init(app);
-        assert!(!(*app).debug.is_null());
-        let session = (*app).debug;
+        let session = debug_session_key(app_static(app));
+        assert!(session != 0);
         debug_init(app); // once
-        assert!((*app).debug == session);
+        assert!(debug_session_key(app_static(app)) == session);
         Fixture { app, win, py, c, txt }
     }
 }
@@ -215,7 +215,7 @@ fn teardown(f: &Fixture) {
     // SAFETY: the fixture of setup(), not used after
     unsafe {
         debug_free(f.app);
-        assert!((*f.app).debug.is_null());
+        assert!(debug_session_key(app_static(f.app)) == 0);
         debug_free(f.app);
         spin(100);
         g::gtk_window_destroy(f.win.cast());
