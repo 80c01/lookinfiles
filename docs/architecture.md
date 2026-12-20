@@ -1141,7 +1141,7 @@ Layers, from bottom to top
   text changes), so a new text costs one screen in its frame; geometry from
   `minimap_geometry`. `minimap_new_for_view()`
   makes the minimap of any text view: editor tabs, the Help tab, and the
-  preview (`minimap_viewer_new()`, with `minimap_view_set_shown_if()`:
+  preview (`minimap_viewer_new()`, with `set_shown_if()`:
   Preview page only); its state goes with the widget. Shows itself only
   while the text overflows; a change that may come from a height estimate is
   confirmed on the next frame (no visible delay). While GtkTextView is still

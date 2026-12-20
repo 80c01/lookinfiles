@@ -16,7 +16,7 @@ use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_
 use gtk4::glib::{self, translate::*, SignalHandlerId, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell, UnsafeCell};
-use std::ffi::{c_char, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_uint, CStr};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -91,9 +91,6 @@ fn debug_minimap_log(who: &str, what: &str, view: &gtk4::TextView) {
 }
 
 // --- Minimap of a text view (the preview, the Help tab, editor tabs) -------
-
-/// MinimapShownIf: extra condition to show a minimap
-pub type ShownIf = Option<unsafe extern "C" fn(*mut c_void) -> Gboolean>;
 
 /// The extra condition of set_shown_if()
 pub type ShownIfFn = Rc<dyn Fn() -> bool>;
@@ -520,21 +517,6 @@ pub unsafe fn minimap_new_for_view(text_view: *mut Widget, who: *const c_char) -
     to_c(new_for_view(&view, &CStr::from_ptr(who).to_string_lossy()))
 }
 
-/// set_shown_if() of a C callback
-///
-/// # Safety
-/// `minimap` is NULL or a widget; shown_if takes data, alive while the
-/// minimap is.
-pub unsafe fn minimap_view_set_shown_if(minimap: *mut Widget, shown_if: ShownIf, data: *mut c_void) {
-    if let Some(m) = widget(minimap) {
-        let f = shown_if.map(|f| -> ShownIfFn {
-            // SAFETY: the caller keeps data alive with the minimap
-            Rc::new(move || unsafe { f(data) } != FALSE)
-        });
-        set_shown_if(&m, f);
-    }
-}
-
 /// update_visibility()
 ///
 /// # Safety
@@ -566,16 +548,6 @@ pub unsafe fn minimap_view_set_enabled(minimap: *mut Widget, enabled: Gboolean) 
 /// `minimap` is NULL or a widget.
 pub unsafe fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
     widget(minimap).is_some_and(|m| view_enabled(&m)) as Gboolean
-}
-
-/// view_cache_clear()
-///
-/// # Safety
-/// `minimap` is NULL or a widget.
-pub unsafe fn minimap_view_cache_clear(minimap: *mut Widget) {
-    if let Some(m) = widget(minimap) {
-        view_cache_clear(&m);
-    }
 }
 
 // --- The preview's minimap (app->viewer_minimap) ---------------------------
@@ -644,16 +616,6 @@ pub unsafe fn minimap_viewer_enabled(app: *mut AppData) -> Gboolean {
 pub unsafe fn minimap_viewer_cache_clear(app: *mut AppData) {
     if let Some(m) = viewer_minimap(app) {
         view_cache_clear(&m);
-    }
-}
-
-/// Redraw the preview's minimap
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn minimap_invalidate(app: *mut AppData) {
-    if let Some(m) = viewer_minimap(app) {
-        invalidate(&m);
     }
 }
 

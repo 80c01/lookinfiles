@@ -15,7 +15,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_types::AppData;
 use lookin::widgets::minimap::*;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int};
 use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -32,7 +32,6 @@ struct World {
     view: *mut GtkWidget,
     sw: *mut GtkWidget,
     minimap: *mut GtkWidget,
-    allowed: bool,
 }
 
 fn spin(ms: u64) {
@@ -71,7 +70,7 @@ fn set_lines(w: &World, n: i32) {
 }
 
 fn new_world() -> World {
-    World { win: null_mut(), view: null_mut(), sw: null_mut(), minimap: null_mut(), allowed: false }
+    World { win: null_mut(), view: null_mut(), sw: null_mut(), minimap: null_mut() }
 }
 
 fn row_of(w: &mut World) -> *mut GtkWidget {
@@ -134,16 +133,11 @@ fn shown() {
     world_free(w);
 }
 
-unsafe extern "C" fn shown_if(data: *mut c_void) -> gffi::gboolean {
-    // SAFETY: the World given with it
-    unsafe { (*(data as *const World)).allowed as gffi::gboolean }
-}
-
 fn enabled() {
     if no_display() {
         return;
     }
-    let mut w = world();
+    let w = world();
     set_lines(&w, 300);
     // SAFETY (the calls of the case): the world's minimap
     unsafe {
@@ -170,20 +164,19 @@ fn enabled() {
         spin(100);
         assert!(visible_soon(w.minimap, true));
         // The extra condition
-        w.allowed = false;
-        let data: *mut World = &mut *w;
-        minimap_view_set_shown_if(w.minimap, Some(shown_if), data.cast());
+        let allowed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let seen = allowed.clone();
+        set_shown_if(&*lookin::gtk_glue::borrow_c(w.minimap), Some(std::rc::Rc::new(move || seen.get())));
         minimap_view_update_visibility(w.minimap);
         spin(100);
         assert!(!visible_soon(w.minimap, false));
-        (*data).allowed = true;
+        allowed.set(true);
         minimap_view_update_visibility(w.minimap);
         spin(100);
         assert!(visible_soon(w.minimap, true));
         // NULL is refused quietly
         assert!(minimap_view_enabled(null_mut()) == 0);
         minimap_view_update_visibility(null_mut());
-        minimap_view_cache_clear(null_mut());
     }
     world_free(w);
 }
@@ -229,7 +222,7 @@ fn viewer() {
         assert!(minimap_viewer_is_hidden(app) == 0);
         minimap_viewer_set_enabled(app, 1);
         minimap_viewer_cache_clear(app);
-        minimap_invalidate(app);
+        invalidate(&*lookin::gtk_glue::borrow_c((*app).viewer_minimap));
         spin(100);
         assert!(visible_soon(w.minimap, true));
         g::gtk_window_destroy(w.win.cast());
