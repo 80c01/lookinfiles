@@ -6,15 +6,14 @@
 //! / org_time; this module maps keys to commands and applies their result
 //! to the buffer (one undo step, folds and cursor kept).
 
-use crate::editor::editor_modes_private::WidgetPtr;
 use crate::editor::editor::editor_open_file;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
 use crate::core::app_types::{AppData, EditorTab};
 use crate::core::file_types::is_org_file;
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_modes_private::{obj_ref, tab_keep_handler, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
+use crate::editor::editor_defs::{tab_buffer, tab_name, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::editor::editor_modes_private::{tab_keep_handler, with_state, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_C_C, ORG_PREFIX_C_C_C_X, ORG_PREFIX_NONE, ORG_PREFIX_PRIORITY,
                                           ORG_PREFIX_SPARSE};
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -23,7 +22,7 @@ use crate::org::org_list;
 use crate::org::org_table;
 use crate::org::org_time::{self, Now, OrgTimestamp};
 use gtk4::ffi as gtk;
-use gtk4::ffi::{GtkTextBuffer, GtkTextIter, GtkTextTag};
+use gtk4::ffi::{GtkTextBuffer, GtkTextIter};
 use gtk4::prelude::*;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
@@ -67,51 +66,59 @@ unsafe fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
 // Small helpers
 // ---------------------------------------------------------------------------
 
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null()
-        && !(*tab).buffer.is_null()
-        && ((*tab).mode == EDITOR_MODE_ORGMODE
-            || ((*tab).text_mode == FALSE && !(*tab).name.is_null() && is_org_file(crate::glib::cstr((*tab).name).unwrap_or_default()))))
-        as Gboolean
+/// The tab edits an Org file in Org-mode (tab NULL or an editor tab)
+pub fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
+    tab_ref(tab).is_some_and(|t| {
+        !t.buffer.is_null()
+            && (t.mode == EDITOR_MODE_ORGMODE
+                || (t.text_mode == FALSE && tab_name(tab).is_some_and(|n| is_org_file(&n))))
+    }) as Gboolean
 }
 
 unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
     (*tab).mode_state.cast()
 }
 
-unsafe fn emacs_like(tab: *mut EditorTab) -> bool {
-    (*tab).mode == EDITOR_MODE_EMACS || (*tab).mode == EDITOR_MODE_ORGMODE
+fn tab_mode(tab: *mut EditorTab) -> c_int {
+    tab_ref(tab).map_or(-1, |t| t.mode)
 }
 
-unsafe fn org_echo(tab: *mut EditorTab, msg: *const c_char) {
-    let st = state_of(tab);
-    if (*tab).mode == EDITOR_MODE_VIM {
-        vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-    } else if (*tab).mode == EDITOR_MODE_NOTEPAD {
-        if !st.is_null() && !(*st).np_status_label.is_none() {
-            gtk::gtk_label_set_text((*st).np_status_label.p().cast(), if msg.is_null() { c"".as_ptr() } else { msg });
+fn emacs_like(tab: *mut EditorTab) -> bool {
+    matches!(tab_mode(tab), EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE)
+}
+
+/// Show a message in the bar of the tab's mode
+fn org_echo_str(tab: *mut EditorTab, msg: &str) {
+    match tab_mode(tab) {
+        EDITOR_MODE_VIM => vim_echo(tab, msg),
+        EDITOR_MODE_NOTEPAD => {
+            if let Some(Some(l)) = with_state(tab, |s| s.np_status_label.clone()) {
+                l.set_text(msg);
+            }
         }
-    } else {
-        emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
+        _ => emacs_echo(tab, msg),
     }
 }
 
-unsafe fn buffer_lines(tab: *mut EditorTab) -> org_doc::Lines {
-    let mut s: GtkTextIter = std::mem::zeroed();
-    let mut e: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
-    let text = gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE);
-    let lines = org_doc::org_lines_new(cbytes(text));
-    glib::g_free(text.cast());
-    lines
+unsafe fn org_echo(tab: *mut EditorTab, msg: *const c_char) {
+    org_echo_str(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
 }
 
-unsafe fn cursor_pos(tab: *mut EditorTab) -> OrgPos {
-    let mut it: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
-    OrgPos { line: gtk::gtk_text_iter_get_line(&it), col: gtk::gtk_text_iter_get_line_offset(&it) }
+/// The tab's buffer (an editor tab has one)
+fn buf(tab: *mut EditorTab) -> gtk4::TextBuffer {
+    tab_buffer(tab).expect("an editor tab has its buffer")
+}
+
+fn buffer_lines(tab: *mut EditorTab) -> org_doc::Lines {
+    let b = buf(tab);
+    let (s, e) = b.bounds();
+    org_doc::org_lines_new(b.text(&s, &e, true).as_bytes())
+}
+
+fn cursor_pos(tab: *mut EditorTab) -> OrgPos {
+    let b = buf(tab);
+    let it = b.iter_at_mark(&b.get_insert());
+    OrgPos { line: it.line(), col: it.line_offset() }
 }
 
 /// The text of a line (owned by GLib)
@@ -125,17 +132,20 @@ unsafe fn line_text(tab: *mut EditorTab, line: c_int) -> *mut c_char {
     gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE)
 }
 
-unsafe fn has_selection(tab: *mut EditorTab) -> bool {
-    gtk::gtk_text_buffer_get_has_selection((*tab).buffer) != FALSE
+fn has_selection(tab: *mut EditorTab) -> bool {
+    buf(tab).has_selection()
 }
 
-unsafe fn place_cursor(tab: *mut EditorTab, line: c_int, col: c_int) {
-    let mut it: GtkTextIter = std::mem::zeroed();
-    let count = gtk::gtk_text_buffer_get_line_count((*tab).buffer);
+fn place_cursor(tab: *mut EditorTab, line: c_int, col: c_int) {
+    let b = buf(tab);
+    let count = b.line_count();
     let line = if line >= count { count - 1 } else { line };
-    gtk::gtk_text_buffer_get_iter_at_line_offset((*tab).buffer, &mut it, line.max(0), col.max(0));
-    gtk::gtk_text_buffer_place_cursor((*tab).buffer, &it);
-    gtk::gtk_text_view_scroll_mark_onscreen((*tab).view.cast(), gtk::gtk_text_buffer_get_insert((*tab).buffer));
+    if let Some(it) = b.iter_at_line_offset(line.max(0), col.max(0)) {
+        b.place_cursor(&it);
+    }
+    if let Some(v) = tab_view(tab) {
+        v.scroll_mark_onscreen(&b.get_insert());
+    }
 }
 
 fn is_modifier_key(keyval: c_uint) -> bool {
@@ -150,64 +160,58 @@ fn is_modifier_key(keyval: c_uint) -> bool {
 // Folding: an invisible tag on whole lines
 // ---------------------------------------------------------------------------
 
-unsafe fn fold_tag(b: *mut GtkTextBuffer) -> *mut GtkTextTag {
-    let t = gtk::gtk_text_tag_table_lookup(gtk::gtk_text_buffer_get_tag_table(b), FOLD_TAG.as_ptr());
-    if !t.is_null() {
-        return t;
-    }
-    gtk::gtk_text_buffer_create_tag(b, FOLD_TAG.as_ptr(), c"invisible".as_ptr(), TRUE, null::<c_char>())
+fn fold_tag(b: &gtk4::TextBuffer) -> gtk4::TextTag {
+    let name = FOLD_TAG.to_str().unwrap_or_default();
+    b.tag_table().lookup(name).unwrap_or_else(|| {
+        let t = gtk4::TextTag::builder().name(name).invisible(true).build();
+        b.tag_table().add(&t);
+        t
+    })
 }
 
-unsafe fn line_start_iter(b: *mut GtkTextBuffer, line: c_int, it: *mut GtkTextIter) {
-    if line >= gtk::gtk_text_buffer_get_line_count(b) {
-        gtk::gtk_text_buffer_get_end_iter(b, it);
+fn line_start_iter(b: &gtk4::TextBuffer, line: c_int) -> gtk4::TextIter {
+    if line >= b.line_count() {
+        b.end_iter()
     } else {
-        gtk::gtk_text_buffer_get_iter_at_line(b, it, line);
+        b.iter_at_line(line).unwrap_or_else(|| b.end_iter())
     }
 }
 
 /// Hide or show lines [from, to)
-unsafe fn set_lines_hidden(tab: *mut EditorTab, from: c_int, to: c_int, hide: bool) {
+fn set_lines_hidden(tab: *mut EditorTab, from: c_int, to: c_int, hide: bool) {
     if to <= from {
         return;
     }
-    let mut s: GtkTextIter = std::mem::zeroed();
-    let mut e: GtkTextIter = std::mem::zeroed();
-    line_start_iter((*tab).buffer, from, &mut s);
-    line_start_iter((*tab).buffer, to, &mut e);
+    let b = buf(tab);
+    let (s, e) = (line_start_iter(&b, from), line_start_iter(&b, to));
     if hide {
-        gtk::gtk_text_buffer_apply_tag((*tab).buffer, fold_tag((*tab).buffer), &s, &e);
+        b.apply_tag(&fold_tag(&b), &s, &e);
     } else {
-        gtk::gtk_text_buffer_remove_tag((*tab).buffer, fold_tag((*tab).buffer), &s, &e);
+        b.remove_tag(&fold_tag(&b), &s, &e);
     }
 }
 
-unsafe fn line_hidden(tab: *mut EditorTab, line: c_int) -> bool {
-    if line < 0 || line >= gtk::gtk_text_buffer_get_line_count((*tab).buffer) {
+fn line_hidden(tab: *mut EditorTab, line: c_int) -> bool {
+    let b = buf(tab);
+    if line < 0 || line >= b.line_count() {
         return false;
     }
-    let mut it: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line((*tab).buffer, &mut it, line);
-    gtk::gtk_text_iter_has_tag(&it, fold_tag((*tab).buffer)) != FALSE
+    b.iter_at_line(line).is_some_and(|it| it.has_tag(&fold_tag(&b)))
 }
 
-unsafe fn show_all(tab: *mut EditorTab) {
-    let mut s: GtkTextIter = std::mem::zeroed();
-    let mut e: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_bounds((*tab).buffer, &mut s, &mut e);
-    gtk::gtk_text_buffer_remove_tag((*tab).buffer, fold_tag((*tab).buffer), &s, &e);
+fn show_all(tab: *mut EditorTab) {
+    let b = buf(tab);
+    let (s, e) = b.bounds();
+    b.remove_tag(&fold_tag(&b), &s, &e);
 }
 
 /// Set the "revealing" flag of the tab's mode state (no state: nothing)
-unsafe fn set_revealing(tab: *mut EditorTab, on: bool) {
-    let st = state_of(tab);
-    if !st.is_null() {
-        (*st).org_revealing = on as Gboolean;
-    }
+fn set_revealing(tab: *mut EditorTab, on: bool) {
+    with_state(tab, |s| s.org_revealing = on as Gboolean);
 }
 
 /// Folding hid the cursor: move it to the visible line above
-unsafe fn fix_cursor(tab: *mut EditorTab) {
+fn fix_cursor(tab: *mut EditorTab) {
     let pos = cursor_pos(tab);
     if !line_hidden(tab, pos.line) {
         return;
@@ -222,7 +226,7 @@ unsafe fn fix_cursor(tab: *mut EditorTab) {
 }
 
 /// Show the entry under the cursor and the headings above it (org-reveal)
-unsafe fn reveal_cursor(tab: *mut EditorTab) {
+fn reveal_cursor(tab: *mut EditorTab) {
     let pos = cursor_pos(tab);
     if !line_hidden(tab, pos.line) {
         return;
@@ -241,45 +245,40 @@ unsafe fn reveal_cursor(tab: *mut EditorTab) {
     }
 }
 
-/// The cursor moved into a folded heading: reveal it
+/// The cursor moved into a folded heading: reveal it (the tab of the
+/// buffer's handler, disconnected when the tab is released)
 fn on_org_cursor_moved(tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
-    // SAFETY: the tab of the buffer's handler, disconnected when the tab is
-    // released (editor_view_release())
-    unsafe {
-        let st = state_of(tab);
-        if st.is_null() || (*st).org_revealing != FALSE || orgmode_editor_is_org(tab) == FALSE {
-            return;
-        }
-        let Some(t) = buffer.tag_table().lookup(FOLD_TAG.to_str().unwrap_or_default()) else { return };
-        if !buffer.iter_at_mark(&buffer.get_insert()).has_tag(&t) {
-            return;
-        }
-        (*st).org_revealing = TRUE;
-        reveal_cursor(tab);
-        (*st).org_revealing = FALSE;
+    if with_state(tab, |s| s.org_revealing != FALSE).unwrap_or(true) || orgmode_editor_is_org(tab) == FALSE {
+        return;
     }
+    let Some(t) = buffer.tag_table().lookup(FOLD_TAG.to_str().unwrap_or_default()) else { return };
+    if !buffer.iter_at_mark(&buffer.get_insert()).has_tag(&t) {
+        return;
+    }
+    set_revealing(tab, true);
+    reveal_cursor(tab);
+    set_revealing(tab, false);
 }
 
-/// # Safety
-/// `tab` is an editor tab with a buffer.
-pub unsafe extern "C" fn orgmode_editor_init(tab: *mut EditorTab) {
-    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) {
+/// Watch the cursor of tab (an editor tab with a buffer)
+pub fn orgmode_editor_init(tab: *mut EditorTab) {
+    if let Some(buffer) = tab_buffer(tab) {
         let id = buffer.connect_notify_local(Some("cursor-position"), move |b, _| on_org_cursor_moved(tab, b));
         tab_keep_handler(tab, &buffer, id);
     }
     orgmode_editor_reset_visibility(tab);
 }
 
-/// # Safety
-/// `tab` is an editor tab with a buffer.
-pub unsafe extern "C" fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
+/// Fold the file as it opens (tab: an editor tab with a buffer)
+pub fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
     if orgmode_editor_is_org(tab) == FALSE {
         show_all(tab); // text-mode: nothing stays hidden
         return;
     }
     // Like Emacs: the file opens folded unless #+STARTUP says otherwise
     let lines = buffer_lines(tab);
-    set_global_visibility(tab, &lines, org_doc::org_startup_visibility(&lines));
+    // SAFETY: an editor tab with a buffer
+    unsafe { set_global_visibility(tab, &lines, org_doc::org_startup_visibility(&lines)) };
     fix_cursor(tab);
 }
 

@@ -647,10 +647,8 @@ fn run_mx(tab: *mut EditorTab, text: &str) {
             t.text_mode = (!org) as Gboolean;
         }
         // SAFETY: a live tab of the application
-        unsafe {
-            editor_set_tab_mode(app, tab, if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
-            orgmode_editor_reset_visibility(tab);
-        }
+        unsafe { editor_set_tab_mode(app, tab, if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS }) };
+        orgmode_editor_reset_visibility(tab);
         emacs_echo(tab, if org { "Org-mode enabled" } else { "Text mode enabled" });
     } else if editor_mx_is_code(cmd.as_bytes()) {
         emacs_close_minibuffer(tab);
@@ -693,8 +691,7 @@ fn run_mx(tab: *mut EditorTab, text: &str) {
         align(tab, gtk::GTK_JUSTIFY_RIGHT, "Right justified");
     } else if has("set-justification-full") {
         align(tab, gtk::GTK_JUSTIFY_FILL, "Full justified");
-    // SAFETY: a live tab
-    } else if cmd.starts_with("org-") && unsafe { orgmode_editor_is_org(tab) } != FALSE {
+    } else if cmd.starts_with("org-") && orgmode_editor_is_org(tab) != FALSE {
         emacs_close_minibuffer(tab);
         let name = crate::glib::cstring(cmd.as_bytes());
         // SAFETY: a live tab, a C string

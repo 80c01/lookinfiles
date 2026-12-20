@@ -438,8 +438,7 @@ fn folding() {
     }
     let w = world_new("a.org", EDITOR_MODE_ORGMODE, DOC);
     cursor_at(w, 4, 0);
-    // SAFETY: the world's tab
-    unsafe { orgmode_editor_init(tabp(w)) };
+    orgmode_editor_init(tabp(w));
     assert_hidden(w, "0011101111");
     cursor_is(w, 1, 0); // the cursor left the hidden lines
     // TAB on a folded heading: its children, then the subtree, then folded
@@ -501,8 +500,7 @@ fn folding() {
 
     // An empty heading, #+STARTUP: content, Vim and Notepad messages
     let w = world_new("a.org", EDITOR_MODE_VIM, "#+STARTUP: content\n* A\n* B\nx\n** C\ny");
-    // SAFETY: the world's tab
-    unsafe { orgmode_editor_init(tabp(w)) };
+    orgmode_editor_init(tabp(w));
     assert_hidden(w, "000101");
     cursor_at(w, 1, 0);
     assert!(key(w, gdk::GDK_KEY_Tab, 0));
@@ -519,8 +517,7 @@ fn folding() {
     // OVERVIEW folds only the level-1 subtrees; the cursor in a deep fold
     // reveals every parent
     let w = world_new("a.org", EDITOR_MODE_ORGMODE, "#+STARTUP: overview\n** X\nx\n* A\n** B\n*** C\nc");
-    // SAFETY: the world's tab
-    unsafe { orgmode_editor_init(tabp(w)) };
+    orgmode_editor_init(tabp(w));
     assert_hidden(w, "0000111");
     cursor_at(w, 6, 0);
     assert_hidden(w, "0000000");
@@ -535,8 +532,7 @@ fn structure() {
     let shift = gdk::GDK_SHIFT_MASK;
     let ctrl = gdk::GDK_CONTROL_MASK;
     let w = world_new("a.org", EDITOR_MODE_ORGMODE, "* A\na\n** B\n* C\nc");
-    // SAFETY: the world's tab
-    unsafe { orgmode_editor_reset_visibility(tabp(w)) };
+    orgmode_editor_reset_visibility(tabp(w));
     command(w, "org-show-all");
     // Demote a heading, then its subtree
     cursor_at(w, 0, 2);
