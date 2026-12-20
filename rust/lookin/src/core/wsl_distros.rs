@@ -50,10 +50,13 @@ pub fn output_to_utf8(b: &[u8]) -> Vec<u8> {
     text.iter().take_while(|&&c| c != 0).filter(|&&c| c != b'\r').copied().collect()
 }
 
-struct Distro {
-    name: Vec<u8>,
-    version: c_int,
-    is_default: bool,
+/// A distribution listed by wsl.exe
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Distro {
+    pub name: Vec<u8>,
+    pub version: c_int,
+    pub is_default: bool,
+    pub running: bool,
 }
 
 pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, c_int, bool)> {
@@ -74,7 +77,7 @@ pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, c_int, bool)> {
         }
         let (first, last) = (words[0], words[words.len() - 1]);
         if last.len() == 1 && last[0].is_ascii_digit() && !first.starts_with(b"docker-desktop") && !out.iter().any(|d| d.name == first) {
-            out.push(Distro { name: first.to_vec(), version: (last[0] - b'0') as c_int, is_default });
+            out.push(Distro { name: first.to_vec(), version: (last[0] - b'0') as c_int, is_default, running: false });
         }
     }
     out.sort_by(|a, b| b.is_default.cmp(&a.is_default).then_with(|| glib::ascii_casecmp(&a.name, &b.name)));

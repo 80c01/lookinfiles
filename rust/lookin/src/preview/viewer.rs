@@ -603,7 +603,7 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
     } else if is(type_, c"container_hint") {
         summary = glib::g_strdup_printf(c"%s\n".as_ptr(), name);
     } else if is(type_, c"wsl_distro") {
-        lines = preview_summary_wsl_lines(machine_wsl_find(full));
+        lines = preview_summary_wsl_lines(machine_wsl_find(crate::glib::cstr(full).unwrap_or_default()).as_ref());
     } else if is(type_, c"remote_disk") {
         let id = machine_disks_selected_machine(app).unwrap_or_default();
         let machine = find_machine_ref(app, &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));

@@ -10,7 +10,7 @@ use crate::support::{cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use lookin::core::app_types::AppData;
-use lookin::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_n_children, ExplorerRow};
+use lookin::explorer::explorer_row::{RowObj, explorer_row_append, explorer_row_append_container, explorer_row_n_children, ExplorerRow};
 use lookin::explorer::explorer_tree::{
     explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_is_expanded, explorer_tree_new, explorer_tree_select,
     explorer_tree_set_expanded, Tree,
@@ -18,7 +18,7 @@ use lookin::explorer::explorer_tree::{
 use lookin::explorer::machine_wsl::*;
 use std::cell::RefCell;
 use std::ffi::CStr;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "machine_wsl",
@@ -143,13 +143,14 @@ fn no_listing() {
     let row = append(unsafe { explorer_tree_get_root(f.tree) }, LOCAL_MACHINE_ROW, "h", "", true);
     // SAFETY: a row of the tree or NULL, the fixture's app, C strings
     unsafe {
-        machine_wsl_append(row, f.app);
-        machine_wsl_append(null_mut(), f.app);
+        let obj = RowObj::from_raw(row);
+        machine_wsl_append(obj.as_ref(), f.app);
+        machine_wsl_append(None, f.app);
         machine_wsl_forget();
-        machine_wsl_append(row, f.app);
+        machine_wsl_append(obj.as_ref(), f.app);
         assert_eq!(explorer_row_n_children(row), 0);
-        assert!(machine_wsl_find(c"Ubuntu".as_ptr()).is_null());
-        assert!(machine_wsl_find(null()).is_null());
+        assert!(machine_wsl_find(b"Ubuntu").is_none());
+        assert!(machine_wsl_find(b"").is_none());
     }
     assert_eq!(calls(), "");
     let _ = f.other;
@@ -158,12 +159,14 @@ fn no_listing() {
 
 fn toggled(row: Row, expanded: bool) -> bool {
     // SAFETY: NULL or a row of the tree
-    unsafe { machine_wsl_row_toggled(row, expanded.into()) != 0 }
+    unsafe { RowObj::from_raw(row) }.is_some_and(|r| machine_wsl_row_toggled(&r, expanded))
 }
 
 fn restore(app: *mut AppData, root: Row) {
-    // SAFETY: NULL or the fixture's app, NULL or the tree's root
-    unsafe { machine_wsl_restore_expanded(app, root) };
+    // SAFETY: NULL or the tree's root
+    if let Some(root) = unsafe { RowObj::from_raw(root) } {
+        machine_wsl_restore_expanded(app, &root);
+    }
 }
 
 fn expanded() {
@@ -173,7 +176,7 @@ fn expanded() {
     let f = fixture_new();
     // SAFETY: a live tree
     let root = unsafe { explorer_tree_get_root(f.tree) };
-    machine_wsl_set_expanded(1);
+    machine_wsl_set_expanded(true);
     restore(f.app, root);
     assert!(is_expanded(f.tree, f.wsl));
     assert!(!is_expanded(f.tree, f.wsl2));
@@ -190,11 +193,11 @@ fn expanded() {
     assert!(!toggled(f.distro, false));
     assert!(!toggled(f.local, false));
     assert!(!toggled(null_mut(), false));
-    machine_wsl_set_expanded(0);
+    machine_wsl_set_expanded(false);
     set_expanded(f.tree, f.wsl, false);
     restore(f.app, root);
     assert!(!is_expanded(f.tree, f.wsl));
-    machine_wsl_set_expanded(1);
+    machine_wsl_set_expanded(true);
     restore(null_mut(), root);
     restore(f.app, null_mut());
     assert!(!is_expanded(f.tree, f.wsl));
@@ -210,8 +213,8 @@ fn selection() {
     select(f.tree, f.wsl);
     // SAFETY: NULL or the fixture's app throughout
     unsafe {
-        assert!(machine_wsl_owns_selected(f.app) != 0);
-        assert!(machine_wsl_selected(f.app).is_null());
+        assert!(machine_wsl_owns_selected(f.app));
+        assert!(machine_wsl_selected(f.app).is_none());
         // Enter on the WSL row: collapsed, then expanded
         machine_wsl_activate_selected(f.app);
         assert!(!is_expanded(f.tree, f.wsl));
@@ -219,17 +222,17 @@ fn selection() {
         assert!(is_expanded(f.tree, f.wsl));
         // A distribution never listed: nothing
         select(f.tree, f.distro);
-        assert!(machine_wsl_owns_selected(f.app) != 0);
-        assert!(machine_wsl_selected(f.app).is_null());
+        assert!(machine_wsl_owns_selected(f.app));
+        assert!(machine_wsl_selected(f.app).is_none());
         machine_wsl_activate_selected(f.app);
         machine_wsl_terminal_selected(f.app);
         machine_wsl_stop_selected(f.app);
         assert_eq!(calls(), "");
         assert!(app_notice_get(f.app, null_mut(), null_mut()).is_null());
         select(f.tree, f.local);
-        assert_eq!(machine_wsl_owns_selected(f.app), 0);
-        assert_eq!(machine_wsl_owns_selected(null_mut()), 0);
-        assert!(machine_wsl_selected(null_mut()).is_null());
+        assert!(!machine_wsl_owns_selected(f.app));
+        assert!(!machine_wsl_owns_selected(null_mut()));
+        assert!(machine_wsl_selected(null_mut()).is_none());
         machine_wsl_activate_selected(null_mut());
         machine_wsl_terminal_selected(null_mut());
         machine_wsl_stop_selected(null_mut());

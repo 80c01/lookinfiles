@@ -10,7 +10,7 @@ use crate::core::disk_volumes::{disk_volume_glyph, disk_volume_kind_name, DiskVo
 use crate::core::file_types::file_family_name;
 use crate::core::file_types::FILE_FAMILY_OTHER;
 use crate::core::remote_disks::Disk;
-use crate::core::wsl_distros::{self, WslDistro};
+use crate::core::wsl_distros::{self, Distro};
 use crate::explorer::explorer_row::ExplorerRow;
 use crate::explorer::explorer_row::{explorer_row_child, explorer_row_is, explorer_row_n_children};
 use crate::explorer::remote_store::RemoteMachine;
@@ -225,25 +225,22 @@ pub fn preview_summary_container_info_lines(engine: Option<&[u8]>, machine: Opti
     Some(lines)
 }
 
-/// # Safety
-/// `d` is NULL or a WslDistro.
-pub unsafe fn preview_summary_wsl_lines(d: *const WslDistro) -> Option<PreviewSummaryLines> {
-    let d = d.as_ref()?;
+pub fn preview_summary_wsl_lines(d: Option<&Distro>) -> Option<PreviewSummaryLines> {
+    let d = d?;
     let keys = [
         (ctr_static_cstr("key", "Enter / c / Double-click"), tr("Browse the distribution's files in Explorer (starts it)")),
         (key("t"), tr("Open a terminal in the distribution")),
         (ctr_static_cstr("key", "Right-click"), tr("Stop the distribution (wsl --terminate)")),
     ];
     let mut lines = Vec::new();
-    let name = cstr(d.name);
-    add_title(&mut lines, &glib::printf_s(&tr("WSL Distribution: %s"), name.unwrap_or(b"(null)")),
-              if d.running != 0 { c"computer-running" } else { c"computer" });
-    add_field(&mut lines, &tr("Status"), if d.running != 0 { tr("Running") } else { tr("Stopped") }.to_bytes());
+    add_title(&mut lines, &glib::printf_s(&tr("WSL Distribution: %s"), &d.name),
+              if d.running { c"computer-running" } else { c"computer" });
+    add_field(&mut lines, &tr("Status"), if d.running { tr("Running") } else { tr("Stopped") }.to_bytes());
     if d.version > 0 {
         add_field(&mut lines, &tr("Version"), format!("WSL {}", d.version).as_bytes());
     }
-    add_field(&mut lines, &tr("Default"), if d.is_default != 0 { tr("Yes") } else { tr("No") }.to_bytes());
-    add_field(&mut lines, &tr("Files"), &wsl_distros::distro_path(name.unwrap_or_default()));
+    add_field(&mut lines, &tr("Default"), if d.is_default { tr("Yes") } else { tr("No") }.to_bytes());
+    add_field(&mut lines, &tr("Files"), &wsl_distros::distro_path(&d.name));
     add_shortcuts(&mut lines, &keys);
     Some(lines)
 }
@@ -676,9 +673,7 @@ pub fn preview_summary_container_info(engine: Option<&[u8]>, machine: Option<&[u
     to_text(preview_summary_container_info_lines(engine, machine, c))
 }
 
-/// # Safety
-/// As preview_summary_wsl_lines().
-pub unsafe fn preview_summary_wsl(d: *const WslDistro) -> Option<Vec<u8>> {
+pub fn preview_summary_wsl(d: Option<&Distro>) -> Option<Vec<u8>> {
     to_text(preview_summary_wsl_lines(d))
 }
 

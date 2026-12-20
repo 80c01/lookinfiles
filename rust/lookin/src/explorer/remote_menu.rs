@@ -3,7 +3,6 @@
 //! connection are in remote.rs.
 
 use crate::core::app_types::AppData;
-use crate::core::wsl_distros::WslDistro;
 use crate::explorer::explorer_row::explorer_row_is;
 use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_toggle_expanded};
 use crate::explorer::local_machine::{
@@ -84,7 +83,7 @@ pub unsafe extern "C" fn remote_toggle_connect_selected(app: *mut AppData) {
         machine_containers_toggle_selected(app);
         return;
     }
-    if machine_wsl_owns_selected(app) != FALSE {
+    if machine_wsl_owns_selected(app) {
         machine_wsl_activate_selected(app);
         return;
     }
@@ -116,7 +115,7 @@ pub unsafe extern "C" fn remote_activate_selected(app: *mut AppData) {
         machine_containers_activate_selected(app);
         return;
     }
-    if machine_wsl_owns_selected(app) != FALSE {
+    if machine_wsl_owns_selected(app) {
         machine_wsl_activate_selected(app);
         return;
     }
@@ -151,7 +150,7 @@ pub unsafe extern "C" fn remote_open_terminal_selected(app: *mut AppData) {
         machine_containers_terminal_selected(app);
         return;
     }
-    if machine_wsl_owns_selected(app) != FALSE {
+    if machine_wsl_owns_selected(app) {
         machine_wsl_terminal_selected(app);
         return;
     }
@@ -337,11 +336,10 @@ unsafe fn menu_entries(app: *mut AppData) -> Vec<Entry> {
         }
         sep!();
     }
-    let distro: *const WslDistro = machine_wsl_selected(app);
-    if !distro.is_null() {
+    if let Some(distro) = machine_wsl_selected(app) {
         it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
         it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
-        if (*distro).running != FALSE {
+        if distro.running {
             it!(tr_text("Stop"), None, ACT_WSL_STOP);
         }
         sep!();

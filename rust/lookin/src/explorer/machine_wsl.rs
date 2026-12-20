@@ -4,39 +4,36 @@
 //! listed with wsl.exe on a worker thread the first time and again on F5;
 //! opening a distribution's files, a terminal in it, stopping it.
 
-use crate::terminal::terminal::terminal_open_command;
-use crate::core::app_events::{app_emit, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::{emit, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
-use crate::core::wsl_distros::{self, wsl_distros_find, WslDistro};
-use crate::explorer::explorer_row::{
-    explorer_row_append, explorer_row_append_container, explorer_row_child, explorer_row_is, explorer_row_n_children,
-    explorer_row_set_badge, explorer_row_set_glyph, ExplorerRow,
-};
-use crate::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_set_expanded, explorer_tree_toggle_expanded};
+use crate::core::wsl_distros;
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::local_machine::{local_machine_make_current, local_machine_open_dir};
-use crate::explorer::tree_nav::tree_nav_selected;
+use crate::explorer::tree_nav::{explorer_view, tree_nav_selected_row, tree_nav_tree};
 use crate::gettext::tr;
-use crate::glib::{self as g, Gboolean, GPtrArray, FALSE, TRUE};
+use crate::glib as g;
+use crate::terminal::terminal::terminal_open_command;
 use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCCESS};
-use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
-use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
-
-type Row = *mut ExplorerRow;
+use gtk4::gio;
+use gtk4::glib;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, CStr};
+use std::ptr::null_mut;
 
 pub const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
-const WSL_DISTRO_ROW: &CStr = c"wsl_distro";
-use crate::explorer::local_machine::LOCAL_MACHINE_ROW;
+const WSL: &str = "machine_wsl";
+const WSL_DISTRO: &str = "wsl_distro";
+const LOCAL_MACHINE: &str = "local_machine";
 use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
 
+pub use crate::core::wsl_distros::Distro;
+
+// No borrow of DISTROS is held across a call out of this module
 thread_local! {
-    /// The distributions listed (NULL until then), whether a listing runs or
+    /// The distributions listed (None until then), whether a listing runs or
     /// is done, whether the WSL row is collapsed (session only)
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
-    static DISTROS: Cell<*mut GPtrArray> = const { Cell::new(null_mut()) };
+    static DISTROS: RefCell<Option<Vec<Distro>>> = const { RefCell::new(None) };
     static LISTED: Cell<bool> = const { Cell::new(false) };
     // listings run on Windows only
     #[cfg(windows)]
@@ -44,14 +41,10 @@ thread_local! {
     static COLLAPSED: Cell<bool> = const { Cell::new(false) };
 }
 
-unsafe fn is(row: Row, kind: &CStr) -> bool {
-    explorer_row_is(row, kind.as_ptr()) != FALSE
-}
-
-unsafe fn redraw() {
+fn redraw() {
     let app = APP.get();
-    if !app.is_null() && (*app).sidebar_view == SIDEBAR_VIEW_REMOTE {
-        app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
+        emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 
@@ -60,73 +53,58 @@ unsafe fn redraw() {
 #[cfg(windows)]
 mod listing {
     use super::*;
-    use crate::core::wsl_distros::{wsl_distros_mark_running, wsl_distros_parse, wsl_output_to_utf8};
 
-    /// What wsl.exe writes for argv, as UTF-8, NULL when it cannot run
-    unsafe fn run_wsl(argv: &[&CStr]) -> *mut c_char {
-        let launcher = gio::g_subprocess_launcher_new(gio::G_SUBPROCESS_FLAGS_STDOUT_PIPE | gio::G_SUBPROCESS_FLAGS_STDERR_SILENCE);
-        gio::g_subprocess_launcher_setenv(launcher, c"WSL_UTF8".as_ptr(), c"1".as_ptr(), TRUE);
-        let mut v: Vec<*const c_char> = argv.iter().map(|a| a.as_ptr()).collect();
-        v.push(null());
-        let proc_ = gio::g_subprocess_launcher_spawnv(launcher, v.as_ptr(), null_mut());
-        gobject::g_object_unref(launcher.cast());
-        if proc_.is_null() {
-            return null_mut();
-        }
-        let mut out: *mut gffi::GBytes = null_mut();
-        let mut text = null_mut();
-        if gio::g_subprocess_communicate(proc_, null_mut(), null_mut(), &mut out, null_mut(), null_mut()) != FALSE
-            && !out.is_null()
-        {
-            let mut len = 0usize;
-            let data = gffi::g_bytes_get_data(out, &mut len);
-            text = wsl_output_to_utf8(data.cast(), len);
-        }
-        if !out.is_null() {
-            gffi::g_bytes_unref(out);
-        }
-        gobject::g_object_unref(proc_.cast());
-        text
+    /// What wsl.exe writes for argv, as UTF-8, None when it cannot run
+    fn run_wsl(argv: &[&str]) -> Option<Vec<u8>> {
+        let launcher =
+            gio::SubprocessLauncher::new(gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE);
+        launcher.setenv("WSL_UTF8", "1", true);
+        let args: Vec<&std::ffi::OsStr> = argv.iter().map(std::ffi::OsStr::new).collect();
+        let proc_ = launcher.spawn(&args).ok()?;
+        let (out, _) = proc_.communicate(None, None::<&gio::Cancellable>).ok()?;
+        Some(out.map(|b| wsl_distros::output_to_utf8(&b)).unwrap_or_default())
     }
 
-    unsafe extern "C" fn distros_unref(data: *mut c_void) {
-        gffi::g_ptr_array_unref(data.cast());
-    }
-
-    unsafe extern "C" fn list_thread(task: *mut gio::GTask, _source: *mut gobject::GObject, _data: *mut c_void,
-                                     _cancel: *mut gio::GCancellable) {
-        let verbose = run_wsl(&[c"wsl.exe", c"-l", c"-v"]);
-        let distros = wsl_distros_parse(verbose);
-        gffi::g_free(verbose.cast());
-        if (*distros).len > 0 {
-            let running = run_wsl(&[c"wsl.exe", c"-l", c"--running", c"-q"]);
-            wsl_distros_mark_running(distros, running);
-            gffi::g_free(running.cast());
+    /// The distributions, the running ones marked (worker thread)
+    fn list() -> Vec<Distro> {
+        let verbose = run_wsl(&["wsl.exe", "-l", "-v"]).unwrap_or_default();
+        let mut distros: Vec<Distro> = wsl_distros::parse(&verbose)
+            .into_iter()
+            .map(|(name, version, is_default)| Distro { name, version, is_default, running: false })
+            .collect();
+        if !distros.is_empty() {
+            if let Some(running) = run_wsl(&["wsl.exe", "-l", "--running", "-q"]) {
+                for line in running.split(|&c| c == b'\n') {
+                    let name = g::strip(line);
+                    if let Some(d) = distros.iter_mut().find(|d| d.name == name) {
+                        d.running = true;
+                    }
+                }
+            }
         }
-        gio::g_task_return_pointer(task, distros.cast(), Some(distros_unref));
+        distros
     }
 
-    unsafe extern "C" fn on_listed(_source: *mut gobject::GObject, res: *mut gio::GAsyncResult, _data: *mut c_void) {
+    fn on_listed(distros: Vec<Distro>) {
         LOADING.set(false);
         LISTED.set(true);
-        let had = !DISTROS.get().is_null() && (*DISTROS.get()).len > 0;
-        if !DISTROS.get().is_null() {
-            gffi::g_ptr_array_unref(DISTROS.replace(null_mut()).cast());
-        }
-        DISTROS.set(gio::g_task_propagate_pointer(res.cast(), null_mut()).cast());
-        if had || (!DISTROS.get().is_null() && (*DISTROS.get()).len > 0) {
+        let had = DISTROS.with_borrow(|d| d.as_ref().is_some_and(|d| !d.is_empty()));
+        let has = !distros.is_empty();
+        DISTROS.set(Some(distros));
+        if had || has {
             redraw();
         }
     }
 
-    pub unsafe fn maybe_list() {
+    pub fn maybe_list() {
         if LISTED.get() || LOADING.get() {
             return;
         }
         LOADING.set(true);
-        let task = gio::g_task_new(null_mut(), null_mut(), Some(on_listed), null_mut());
-        gio::g_task_run_in_thread(task, Some(list_thread));
-        gobject::g_object_unref(task.cast());
+        let worker = gio::spawn_blocking(list);
+        glib::MainContext::default().spawn_local(async move {
+            on_listed(worker.await.unwrap_or_default());
+        });
     }
 }
 
@@ -138,212 +116,158 @@ use listing::maybe_list;
 fn maybe_list() {}
 
 /// List the distributions again at the next redraw (F5)
-pub extern "C" fn machine_wsl_forget() {
+pub fn machine_wsl_forget() {
     LISTED.set(false);
 }
 
 // ---- Rows ---------------------------------------------------------------
 
-unsafe fn append_distro_row(parent: Row, d: *const WslDistro) {
-    let row = explorer_row_append(parent, WSL_DISTRO_ROW.as_ptr(), (*d).name, (*d).name, (*d).name);
-    let running = (*d).running != FALSE;
-    explorer_row_set_glyph(row, if running { c"computer-running".as_ptr() } else { c"computer".as_ptr() });
-    let state = if running { tr("running") } else { tr("stopped") };
-    let mut text = if (*d).version > 0 {
-        gffi::g_strdup_printf(c"WSL %d \xc2\xb7 %s".as_ptr(), (*d).version, state.as_ptr())
+fn append_distro_row(parent: &RowObj, d: &Distro) {
+    let Some(row) = parent.append(WSL_DISTRO, &d.name, &d.name, &d.name) else { return };
+    row.set_glyph(if d.running { "computer-running" } else { "computer" });
+    let state = if d.running { tr("running") } else { tr("stopped") };
+    let mut text = if d.version > 0 {
+        [format!("WSL {} \u{b7} ", d.version).as_bytes(), state.to_bytes()].concat()
     } else {
-        gffi::g_strdup(state.as_ptr())
+        state.to_bytes().to_vec()
     };
-    if (*d).is_default != FALSE {
-        let with = gffi::g_strdup_printf(tr("%s · default").as_ptr(), text);
-        gffi::g_free(text.cast());
-        text = with;
+    if d.is_default {
+        text = g::printf_s(&tr("%s · default"), &text);
     }
-    let badge = gffi::g_markup_printf_escaped(c"<span foreground=\"%s\">%s</span>".as_ptr(),
-                                              palette_color(if running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int).as_ptr(), text);
-    explorer_row_set_badge(row, badge);
-    gffi::g_free(badge.cast());
-    gffi::g_free(text.cast());
+    let color = palette_color(if d.running { PAL_SUCCESS } else { PAL_FG_SUBTLE } as c_int);
+    let text = glib::markup_escape_text(&String::from_utf8_lossy(&text));
+    row.set_badge(format!("<span foreground=\"{}\">{}</span>", glib::markup_escape_text(color.as_str()), text));
 }
 
 /// Append the WSL row and its distributions below local_row (the local
 /// machine), once they are listed; the first call lists them
-///
-/// # Safety
-/// `local_row` NULL or a row, `app` the application.
-pub unsafe extern "C" fn machine_wsl_append(local_row: Row, app: *mut AppData) {
+pub fn machine_wsl_append(local_row: Option<&RowObj>, app: *mut AppData) {
     APP.set(app);
     maybe_list();
-    if local_row.is_null() || DISTROS.get().is_null() || (*DISTROS.get()).len == 0 {
+    let Some(local_row) = local_row else { return };
+    let distros = DISTROS.with_borrow(|d| d.clone().unwrap_or_default());
+    if distros.is_empty() {
         return;
     }
-    let group = explorer_row_append_container(local_row, MACHINE_WSL_ROW.as_ptr(), c"WSL".as_ptr(), c"WSL".as_ptr(),
-                                              c"".as_ptr());
-    explorer_row_set_glyph(group, c"computer".as_ptr());
-    let count = gffi::g_strdup_printf(c"<span foreground=\"%s\">%u</span>".as_ptr(), palette_color(PAL_FG_FAINT as c_int).as_ptr(),
-                                      (*DISTROS.get()).len);
-    explorer_row_set_badge(group, count);
-    gffi::g_free(count.cast());
-    for &d in g::ptr_array_items::<WslDistro>(DISTROS.get()) {
-        append_distro_row(group, d);
+    let Some(group) = local_row.append_container(WSL, "WSL", "WSL", "") else { return };
+    group.set_glyph("computer");
+    group.set_badge(format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(),
+                            distros.len()));
+    for d in &distros {
+        append_distro_row(&group, d);
     }
 }
 
 /// Expand the WSL row below root unless it was collapsed
-///
-/// # Safety
-/// `app` NULL or the application, `root` NULL or a row.
-pub unsafe extern "C" fn machine_wsl_restore_expanded(app: *mut AppData, root: Row) {
-    if app.is_null() || (*app).tree.is_null() || root.is_null() || COLLAPSED.get() {
+pub fn machine_wsl_restore_expanded(app: *mut AppData, root: &RowObj) {
+    let Some(tree) = tree_nav_tree(app) else { return };
+    if COLLAPSED.get() {
         return;
     }
-    for i in 0..explorer_row_n_children(root) {
-        let machine = explorer_row_child(root, i);
-        if !is(machine, LOCAL_MACHINE_ROW) || explorer_tree_is_expanded((*app).tree, machine) == FALSE {
+    for machine in root.children() {
+        if !machine.is(LOCAL_MACHINE) || !tree.is_expanded(&machine) {
             continue;
         }
-        for j in 0..explorer_row_n_children(machine) {
-            let group = explorer_row_child(machine, j);
-            if is(group, MACHINE_WSL_ROW) {
-                explorer_tree_set_expanded((*app).tree, group, TRUE);
+        for group in machine.children() {
+            if group.is(WSL) {
+                tree.set_expanded(&group, true);
             }
         }
     }
 }
 
-/// Remember that the WSL row was expanded or collapsed; FALSE for other rows
-///
-/// # Safety
-/// `row` NULL or a row.
-pub unsafe extern "C" fn machine_wsl_row_toggled(row: Row, expanded: Gboolean) -> Gboolean {
-    if !is(row, MACHINE_WSL_ROW) {
-        return FALSE;
+/// Remember that the WSL row was expanded or collapsed; false for other rows
+pub fn machine_wsl_row_toggled(row: &RowObj, expanded: bool) -> bool {
+    if !row.is(WSL) {
+        return false;
     }
-    COLLAPSED.set(expanded == FALSE);
-    TRUE
+    COLLAPSED.set(!expanded);
+    true
 }
 
 /// Expand or collapse it (next redraw)
-pub extern "C" fn machine_wsl_set_expanded(expanded: Gboolean) {
-    COLLAPSED.set(expanded == FALSE);
+pub fn machine_wsl_set_expanded(expanded: bool) {
+    COLLAPSED.set(!expanded);
 }
 
 // ---- Selection and keys -------------------------------------------------
 
-unsafe fn selected(app: *mut AppData) -> Row {
-    if app.is_null() {
-        null_mut()
-    } else {
-        tree_nav_selected(app)
-    }
-}
-
 /// The selected row is the WSL row or a distribution
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn machine_wsl_owns_selected(app: *mut AppData) -> Gboolean {
-    let row = selected(app);
-    (is(row, MACHINE_WSL_ROW) || is(row, WSL_DISTRO_ROW)) as Gboolean
+pub fn machine_wsl_owns_selected(app: *mut AppData) -> bool {
+    tree_nav_selected_row(app).is_some_and(|r| r.is(WSL) || r.is(WSL_DISTRO))
 }
 
-/// The listed distribution named name, NULL when none (borrowed)
-///
-/// # Safety
-/// `name` NULL or a C string.
-pub unsafe extern "C" fn machine_wsl_find(name: *const c_char) -> *const WslDistro {
-    wsl_distros_find(DISTROS.get(), name)
+/// The listed distribution named name, None when none
+pub fn machine_wsl_find(name: &[u8]) -> Option<Distro> {
+    DISTROS.with_borrow(|d| d.as_ref()?.iter().find(|d| d.name == name).cloned())
 }
 
-/// The distribution of the selected row, NULL for another row (borrowed)
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn machine_wsl_selected(app: *mut AppData) -> *const WslDistro {
-    let row = selected(app);
-    if is(row, WSL_DISTRO_ROW) {
-        machine_wsl_find((*row).path)
-    } else {
-        null()
-    }
+/// The distribution of the selected row, None for another row
+pub fn machine_wsl_selected(app: *mut AppData) -> Option<Distro> {
+    let row = tree_nav_selected_row(app).filter(|r| r.is(WSL_DISTRO))?;
+    machine_wsl_find(&row.path_bytes())
+}
+
+/// Mark the distribution named name running
+fn set_running(name: &[u8]) {
+    DISTROS.with_borrow_mut(|d| {
+        if let Some(d) = d.as_mut().and_then(|d| d.iter_mut().find(|d| d.name == name)) {
+            d.running = true;
+        }
+    });
 }
 
 /// Enter / c: browse the distribution's files, expand the WSL row
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn machine_wsl_activate_selected(app: *mut AppData) {
-    let row = selected(app);
-    if is(row, MACHINE_WSL_ROW) {
-        explorer_tree_toggle_expanded((*app).tree, row);
+pub fn machine_wsl_activate_selected(app: *mut AppData) {
+    if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is(WSL)) {
+        if let Some(tree) = tree_nav_tree(app) {
+            tree.toggle_expanded(&row);
+        }
         return;
     }
-    let d = machine_wsl_selected(app) as *mut WslDistro;
-    if d.is_null() {
-        return;
-    }
+    let Some(d) = machine_wsl_selected(app) else { return };
     // Reading its folder starts the distribution
-    let path = wsl_distros::distro_path(g::cstr((*d).name).unwrap_or_default());
-    (*d).running = TRUE;
+    let path = wsl_distros::distro_path(&d.name);
+    set_running(&d.name);
     local_machine_open_dir(app, &path);
 }
 
 /// t: a terminal in it
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn machine_wsl_terminal_selected(app: *mut AppData) {
-    let d = machine_wsl_selected(app) as *mut WslDistro;
-    if d.is_null() {
-        return;
-    }
-    let name = crate::glib::cstr((*d).name).unwrap_or_default();
-    let argv = [b"wsl.exe".as_slice(), b"-d", name, b"--cd", b"~"].map(<[u8]>::to_vec);
-    (*d).running = TRUE;
+pub fn machine_wsl_terminal_selected(app: *mut AppData) {
+    let Some(d) = machine_wsl_selected(app) else { return };
+    let argv = [b"wsl.exe".as_slice(), b"-d", &d.name, b"--cd", b"~"].map(<[u8]>::to_vec);
+    set_running(&d.name);
     local_machine_make_current(app);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    terminal_open_command(app, &argv, None);
+    emit(app, APP_EVENT_CHROME_CHANGED);
+    // SAFETY: the application (step 6): a distribution is selected in its tree
+    unsafe { terminal_open_command(app, &argv, None) };
 }
 
-unsafe extern "C" fn on_stopped(source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let name = data as *mut c_char;
-    let mut error: *mut gffi::GError = null_mut();
-    let app = APP.get();
-    if gio::g_subprocess_wait_check_finish(source.cast(), res, &mut error) != FALSE {
-        let msg = gffi::g_strdup_printf(tr("%s stopped").as_ptr(), name);
-        app_notice(app, msg, FALSE);
-        gffi::g_free(msg.cast());
-    } else {
-        let msg = gffi::g_strdup_printf(tr("Could not stop %1$s: %2$s").as_ptr(), name, (*error).message);
-        app_notice(app, msg, FALSE);
-        gffi::g_free(msg.cast());
-        gffi::g_error_free(error);
-    }
-    gffi::g_free(name.cast());
-    machine_wsl_forget();
-    redraw();
+fn stop_failed(app: *mut AppData, name: &[u8], e: &glib::Error) {
+    let msg = g::printf_strs(&tr("Could not stop %1$s: %2$s"), &[name, e.message().as_bytes()]);
+    notice(app, Some(&msg), false);
 }
 
 /// Stop (menu): wsl --terminate
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn machine_wsl_stop_selected(app: *mut AppData) {
-    let d = machine_wsl_selected(app);
-    if d.is_null() || (*d).running == FALSE {
-        return;
-    }
-    let argv = [c"wsl.exe".as_ptr(), c"--terminate".as_ptr(), (*d).name as *const c_char, null()];
-    let mut error: *mut gffi::GError = null_mut();
-    let proc_ = gio::g_subprocess_newv(argv.as_ptr(), gio::G_SUBPROCESS_FLAGS_STDOUT_SILENCE | gio::G_SUBPROCESS_FLAGS_STDERR_SILENCE,
-                                       &mut error);
-    if proc_.is_null() {
-        let msg = gffi::g_strdup_printf(tr("Could not stop %1$s: %2$s").as_ptr(), (*d).name, (*error).message);
-        app_notice(app, msg, FALSE);
-        gffi::g_free(msg.cast());
-        gffi::g_error_free(error);
-        return;
-    }
-    gio::g_subprocess_wait_check_async(proc_, null_mut(), Some(on_stopped), gffi::g_strdup((*d).name).cast());
-    gobject::g_object_unref(proc_.cast());
+pub fn machine_wsl_stop_selected(app: *mut AppData) {
+    let Some(d) = machine_wsl_selected(app).filter(|d| d.running) else { return };
+    let name = g::path_from_bytes(&d.name);
+    let args = [std::ffi::OsStr::new("wsl.exe"), std::ffi::OsStr::new("--terminate"), name.as_os_str()];
+    let flags = gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE;
+    let proc_ = match gio::Subprocess::newv(&args, flags) {
+        Ok(p) => p,
+        Err(e) => {
+            stop_failed(app, &d.name, &e);
+            return;
+        }
+    };
+    proc_.wait_check_async(None::<&gio::Cancellable>, move |res| {
+        let app = APP.get();
+        match res {
+            Ok(()) => notice(app, Some(&g::printf_s(&tr("%s stopped"), &d.name)), false),
+            Err(e) => stop_failed(app, &d.name, &e),
+        }
+        machine_wsl_forget();
+        redraw();
+    });
 }

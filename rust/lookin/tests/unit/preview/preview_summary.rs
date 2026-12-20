@@ -6,7 +6,7 @@ use lookin::canvas::canvas_doc::{canvas_doc_create, CanvasDoc};
 use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
 use lookin::core::remote_disks::Disk;
-use lookin::core::wsl_distros::WslDistro;
+use lookin::core::wsl_distros::Distro;
 use lookin::explorer::explorer_row::*;
 use lookin::explorer::remote_store::RemoteMachine;
 use lookin::preview::preview_summary::*;
@@ -196,22 +196,19 @@ fn remote_disk() {
 }
 
 fn wsl() {
-    let mut d = WslDistro { name: leak("Ubuntu"), version: 2, is_default: 1, running: 1 };
-    // SAFETY: a distribution
-    let s = text(unsafe { preview_summary_wsl(&d) }).unwrap();
+    let mut d = Distro { name: b"Ubuntu".to_vec(), version: 2, is_default: true, running: true };
+    let s = text(preview_summary_wsl(Some(&d))).unwrap();
     assert!(s.contains("WSL Distribution: Ubuntu\n"));
     assert!(s.contains("Running"));
     assert!(s.contains("WSL 2"));
     assert!(s.contains("\\\\wsl.localhost\\Ubuntu\\"));
     assert_eq!(column_of(&s, "Status:", "Running"), column_of(&s, "Version:", "WSL 2"));
     d.version = 0;
-    d.running = 0;
-    // SAFETY: as above
-    let s = text(unsafe { preview_summary_wsl(&d) }).unwrap();
+    d.running = false;
+    let s = text(preview_summary_wsl(Some(&d))).unwrap();
     assert!(!s.contains("Version:"));
     assert!(s.contains("Stopped"));
-    // SAFETY: NULL is allowed
-    assert!(unsafe { preview_summary_wsl(null()) }.is_none());
+    assert!(preview_summary_wsl(None).is_none());
 }
 
 fn container() {

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	9754	13160	1757	0	0	67
+# total	9729	13131	1742	0	0	67
 rust/lookin/src/app/main_app.rs	9	23	3	0	0	1
 rust/lookin/src/app/main_window.rs	15	63	9	0	0	2
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -131,10 +131,10 @@ rust/lookin/src/explorer/fs_watch.rs	16	29	7	0	0	0
 rust/lookin/src/explorer/local_machine.rs	8	21	0	0	0	0
 rust/lookin/src/explorer/machine_containers.rs	4	16	0	0	0	0
 rust/lookin/src/explorer/machine_disks.rs	3	12	0	0	0	0
-rust/lookin/src/explorer/machine_wsl.rs	19	35	15	0	0	0
+rust/lookin/src/explorer/machine_wsl.rs	1	9	0	0	0	0
 rust/lookin/src/explorer/nav_history.rs	3	14	0	0	0	0
-rust/lookin/src/explorer/remote.rs	30	58	16	0	0	0
-rust/lookin/src/explorer/remote_menu.rs	11	13	7	0	0	0
+rust/lookin/src/explorer/remote.rs	28	58	16	0	0	0
+rust/lookin/src/explorer/remote_menu.rs	11	12	7	0	0	0
 rust/lookin/src/explorer/remote_session.rs	20	36	4	0	0	0
 rust/lookin/src/explorer/remote_store.rs	40	106	23	0	0	0
 rust/lookin/src/explorer/tree_nav.rs	23	39	18	0	0	0
@@ -204,7 +204,7 @@ rust/lookin/src/preview/preview_menu.rs	5	4	0	0	0	0
 rust/lookin/src/preview/preview_show.rs	2	3	1	0	0	0
 rust/lookin/src/preview/preview_source.rs	2	6	0	0	0	0
 rust/lookin/src/preview/preview_state.rs	21	35	19	0	0	0
-rust/lookin/src/preview/preview_summary.rs	10	11	0	0	0	0
+rust/lookin/src/preview/preview_summary.rs	8	9	0	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	2	2	0	0	0	0
 rust/lookin/src/preview/preview_sync.rs	27	28	0	0	0	0
 rust/lookin/src/preview/preview_tagbar.rs	21	25	0	0	0	0
@@ -486,7 +486,7 @@ rust/lookin/tests/unit/preview/preview_menu.rs	19	8	0	0	0	0
 rust/lookin/tests/unit/preview/preview_show.rs	28	16	2	0	0	0
 rust/lookin/tests/unit/preview/preview_source.rs	7	0	0	0	0	0
 rust/lookin/tests/unit/preview/preview_state.rs	20	2	0	0	0	0
-rust/lookin/tests/unit/preview/preview_summary.rs	13	2	0	0	0	0
+rust/lookin/tests/unit/preview/preview_summary.rs	10	2	0	0	0	0
 rust/lookin/tests/unit/preview/preview_symbols.rs	12	10	0	0	0	0
 rust/lookin/tests/unit/preview/preview_sync.rs	28	10	0	0	0	0
 rust/lookin/tests/unit/preview/preview_tagbar.rs	38	12	1	0	0	0

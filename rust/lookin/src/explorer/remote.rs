@@ -188,8 +188,7 @@ fn remote_append_machine_row(parent: &RowObj, app: *mut AppData, rm: *mut Remote
 /// remote machines of the top level
 fn append_rows(root: &RowObj, app: *mut AppData) {
     let local = local_machine_append_row(root, app);
-    // SAFETY: NULL or a live row, the application
-    unsafe { machine_wsl_append(local.as_ref().map_or(null_mut(), |r| r.as_raw()), app) };
+    machine_wsl_append(local.as_ref(), app);
     if let Some(local) = &local {
         machine_containers_append(local, app, None, local_machine_any_expanded());
     }
@@ -276,8 +275,7 @@ pub(crate) fn remote_refresh_select(app: *mut AppData, select: Option<(&str, &[u
     }
     local_machine_restore_expanded(app, &root);
     machine_disks_restore_expanded(app, &root); // remote machines: apart from the next ones
-    // SAFETY: the application, its live root
-    unsafe { machine_wsl_restore_expanded(app, root.as_raw()) };
+    machine_wsl_restore_expanded(app, &root);
     machine_containers_restore_expanded(app, &root);
     block_selection_handler(app, false);
 
@@ -310,7 +308,7 @@ pub unsafe extern "C" fn remote_handle_row_toggled(app: *mut AppData, row: Row, 
     let obj = RowObj::from_raw(row);
     if obj.as_ref().is_some_and(|r| machine_containers_row_toggled(app, r, expanded != FALSE))
         || obj.as_ref().is_some_and(|r| local_machine_row_toggled(r, expanded != FALSE))
-        || machine_wsl_row_toggled(row, expanded) != FALSE
+        || obj.as_ref().is_some_and(|r| machine_wsl_row_toggled(r, expanded != FALSE))
         || obj.as_ref().is_some_and(|r| machine_disks_row_toggled(app, r, expanded != FALSE))
     {
         return TRUE;
@@ -349,7 +347,7 @@ pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
     let expand = !any_expanded(app);
     let e = expand as Gboolean;
     local_machine_set_expanded(expand);
-    machine_wsl_set_expanded(e);
+    machine_wsl_set_expanded(expand);
     machine_containers_set_expanded(expand);
     machine_disks_set_expanded(app, expand);
     for f in remote_folders(app).into_iter().filter_map(folder) {
@@ -367,7 +365,7 @@ pub unsafe extern "C" fn remote_toggle_collapse_expand(app: *mut AppData) {
             return;
         }
     }
-    if !expand && (local_machine_owns_selected(app) || machine_wsl_owns_selected(app) != FALSE) {
+    if !expand && (local_machine_owns_selected(app) || machine_wsl_owns_selected(app)) {
         remote_refresh_select(app, Some((LOCAL_MACHINE_ROW.to_str().unwrap_or_default(), b"")));
     } else if let (false, Some(id)) = (expand, &disk_machine) {
         remote_refresh_select(app, Some((REMOTE, id)));
