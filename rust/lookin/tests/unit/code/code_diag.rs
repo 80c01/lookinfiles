@@ -18,7 +18,7 @@ use gtk4::ffi::GtkTextBuffer;
 use lookin::code::code_diag::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData, EditorTab};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
@@ -234,7 +234,7 @@ fn store() {
         assert_eq!(log(), "");
 
         code_diag_shutdown(app);
-        assert!((*app).code_diag.is_null());
+        assert!(!code_diag_exists(app_static(app)));
         gf::g_list_free((*app).editors);
         unref(buf);
         gf::g_free((*tab).path.cast());

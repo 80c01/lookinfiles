@@ -11,7 +11,7 @@
 
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path, tab_ref};
 use crate::glib::{canonicalize_filename, cstring};
@@ -19,9 +19,9 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter};
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::{c_int, c_uint, CString};
-use std::ptr::null_mut;
 
 /// LSP_SEVERITY_ERROR, LSP_SEVERITY_WARNING
 const SEVERITY_ERROR: c_int = 1;
@@ -46,31 +46,29 @@ struct CodeDiag {
 
 /// The tables of app (made on first use when create), None for a NULL app
 /// or before any diagnostic. Never borrowed across a call out of the module.
-fn tables<'a>(app: *mut AppData, create: bool) -> Option<&'a RefCell<CodeDiag>> {
-    // SAFETY: app NULL or the application's data, whose code_diag is NULL
-    // or the box made here (freed by code_diag_shutdown() only)
-    unsafe {
-        let a = app.as_mut()?;
-        if a.code_diag.is_null() {
-            if !create {
-                return None;
-            }
-            a.code_diag = Box::into_raw(Box::<RefCell<CodeDiag>>::default()).cast();
-        }
-        Some(&*a.code_diag.cast::<RefCell<CodeDiag>>())
+fn tables(app: *mut AppData, create: bool) -> Option<Rc<RefCell<CodeDiag>>> {
+    if app.is_null() {
+        return None;
+    }
+    let app = app_static(app);
+    if create {
+        Some(app.ext.get_or_init())
+    } else {
+        app.ext.get()
     }
 }
 
 /// Free everything (application exit)
 pub fn code_diag_shutdown(app: *mut AppData) {
-    if tables(app, false).is_none() {
-        return;
+    if !app.is_null() {
+        drop(app_static(app).ext.take::<RefCell<CodeDiag>>());
     }
-    // SAFETY: the application's data, its code_diag the box of tables()
-    unsafe {
-        drop(Box::from_raw((*app).code_diag.cast::<RefCell<CodeDiag>>()));
-        (*app).code_diag = null_mut();
-    }
+}
+
+/// The tables of app exist (from the first diagnostic until
+/// code_diag_shutdown())
+pub fn code_diag_exists(app: App) -> bool {
+    app.ext.has::<RefCell<CodeDiag>>()
 }
 
 const DIAG_TAGS: [&str; 5] = ["", "lsp-error", "lsp-warning", "lsp-info", "lsp-hint"];
