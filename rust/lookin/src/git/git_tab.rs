@@ -28,11 +28,12 @@ use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::core::app_types::{app_data, app_data_mut};
+use crate::core::app_types::{app_data, app_static};
 use crate::gtk_glue::app_widget;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::ffi::c_char;
 use std::ptr::null_mut;
 
@@ -56,7 +57,7 @@ struct State {
     remote_serial: u32,
 }
 
-/// Git tab state (app->git), created by git_tab_init(): the notebook page
+/// Git tab state (in the application's Ext), created by git_tab_init(): the notebook page
 /// and its views
 struct GitTab {
     app: *mut AppData,
@@ -78,16 +79,17 @@ fn tr_text(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
 }
 
-fn tab_of<'a>(app: *mut AppData) -> Option<&'a GitTab> {
-    // SAFETY: the application's data (step 6): app->git is NULL or the
-    // GitTab of git_tab_init(), alive until git_tab_cleanup()
-    unsafe {
-        if app.is_null() || (*app).git.is_null() {
-            None
-        } else {
-            Some(&*((*app).git as *const GitTab))
-        }
+/// The Git tab of app (None: app NULL, or no tab)
+fn tab_of(app: *mut AppData) -> Option<Rc<GitTab>> {
+    if app.is_null() {
+        return None;
     }
+    app_static(app).ext.with(|g: &Option<Rc<GitTab>>| g.clone())
+}
+
+/// true if app has its Git tab state (git_tab_init() to git_tab_cleanup())
+pub fn git_tab_made(app: *mut AppData) -> bool {
+    tab_of(app).is_some()
 }
 
 fn notice(app: *mut AppData, text: &[u8]) {
@@ -130,7 +132,7 @@ fn on_remote_synced(app: *mut AppData, serial: u32, r: RemoteSync) {
     }
     g.state.borrow_mut().remote_top = if r.mirror.is_none() { None } else { r.top };
     g.page.set_visible(r.mirror.is_some());
-    set_views(g, r.mirror.as_deref(), true);
+    set_views(&g, r.mirror.as_deref(), true);
 }
 
 /// Show the repository of dir, a remote machine's folder: its .git copied
@@ -197,7 +199,7 @@ fn update_root(app: *mut AppData, dir: Option<&[u8]>, reload: bool) {
     }
 
     if let Some(dir) = dir.filter(|d| vfs_is_remote(d)) {
-        update_remote(g, dir, reload);
+        update_remote(&g, dir, reload);
         return;
     }
     {
@@ -208,7 +210,7 @@ fn update_root(app: *mut AppData, dir: Option<&[u8]>, reload: bool) {
     }
     let root = find_git_root(dir.unwrap_or_default());
     g.page.set_visible(root.is_some());
-    set_views(g, root.as_deref(), reload);
+    set_views(&g, root.as_deref(), reload);
 }
 
 /// Reload the history of the current repository (after .git changed);
@@ -328,12 +330,13 @@ pub fn git_tab_init(app: *mut AppData) {
     tab_box.append(&switcher_scroll);
     tab_box.append(&stack);
 
-    let g = Box::new(GitTab {
+    let g = Rc::new(GitTab {
         app, page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
         state: RefCell::new(State::default()),
     });
-    if let Some(a) = app_data_mut(app) {
-        a.git = Box::into_raw(g).cast();
+    if !app.is_null() {
+        let old = app_static(app).ext.with_mut(|p: &mut Option<Rc<GitTab>>| p.replace(g));
+        drop(old);
     }
 
     let keys = gtk4::EventControllerKey::new();
@@ -384,7 +387,7 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
             notice(app, not_here.to_bytes());
         } else {
             git_history_set_path(&g.history, if after == b'/' { Some(&full[n + 1..]) } else { None });
-            show_history_view(g);
+            show_history_view(&g);
         }
         return;
     }
@@ -392,7 +395,7 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
     match (find_git_root(&start), git_relative_path(&full)) {
         (Some(root), Some(rel)) if g.page.is_visible() && current_root.as_deref() == Some(root.as_slice()) => {
             git_history_set_path(&g.history, if rel == b"." { None } else { Some(&rel) });
-            show_history_view(g);
+            show_history_view(&g);
         }
         // The Git tab shows the repository of the current folder only
         _ => notice(app, not_here.to_bytes()),
@@ -419,9 +422,6 @@ pub fn git_tab_cleanup(app: *mut AppData) {
     git_stats_view_cancel(&g.stats);
     git_repo_view_cancel(&g.repo);
     git_stash_view_cancel(&g.stash_tags);
-    let Some(a) = app_data_mut(app) else { return };
-    let git = std::mem::replace(&mut a.git, null_mut());
-    // SAFETY: the GitTab of git_tab_init() (above), taken once; no borrow
-    // of it is left (g's last use is above)
-    drop(unsafe { Box::from_raw(git.cast::<GitTab>()) });
+    drop(g);
+    drop(app_static(app).ext.take::<RefCell<Option<Rc<GitTab>>>>());
 }

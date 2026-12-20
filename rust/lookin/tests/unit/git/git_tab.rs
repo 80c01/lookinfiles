@@ -134,7 +134,7 @@ fn tab() {
         git_tab_show_history(null_mut(), root_c.as_ptr());
         assert!(git_tab_page(null_mut()).is_null());
         git_tab_cleanup(app);
-        assert!((*app).git.is_null());
+        assert!(!git_tab_made(app));
         assert!(git_tab_page(app).is_null());
         git_tab_cleanup(app);
         git_tab_update(app, root_c.as_ptr()); // after the cleanup: nothing
