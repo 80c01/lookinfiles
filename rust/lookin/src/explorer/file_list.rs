@@ -167,11 +167,8 @@ fn row_raw_handled(app: *mut AppData, row: &RowObj, expanded: bool) -> bool {
     }
     let (r, e) = (row.as_raw(), expanded as Gboolean);
     // SAFETY: the application, a live row (held by the caller)
-    unsafe {
-        notes_handle_row_toggled(app, r, e) != FALSE
-            || remote_handle_row_toggled(app, r, e) != FALSE
-            || archive_tree_handle_row_toggled(app, r, e) != FALSE
-    }
+    let handled = unsafe { notes_handle_row_toggled(app, r, e) != FALSE || remote_handle_row_toggled(app, r, e) != FALSE };
+    handled || archive_tree_handle_row_toggled(app, row, expanded)
 }
 
 // ---- Git badges ---------------------------------------------------------

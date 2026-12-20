@@ -17,7 +17,7 @@ use crate::editor::editor_modes::editor_tab_label_update;
 use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
-use crate::explorer::explorer_row::{explorer_row_is, ExplorerRow};
+use crate::explorer::explorer_row::{explorer_row_is, ExplorerRow, RowObj};
 use crate::explorer::explorer_tree::explorer_tree_get_selected;
 use crate::explorer::file_list_nav::{toggle_bookmarks_view, toggle_notes_view};
 use crate::explorer::fs_watch::monitor_file;
@@ -652,19 +652,14 @@ unsafe fn show_selected_row(app: *mut AppData) {
 
     // Inside an archive: folders have no preview, files are previewed from
     // their extracted copy (extracted in the background on first selection)
-    if archive_tree_is_entry(row) != FALSE {
-        let cached = if explorer_row_is(row, c"arc_file".as_ptr()) != FALSE {
-            archive_tree_resolve(app, row)
-        } else {
-            null_mut()
-        };
-        if cached.is_null() {
+    if let Some(entry) = RowObj::from_raw(row).filter(archive_tree_is_entry) {
+        let Some(cached) = archive_tree_resolve(app, &entry) else {
             free_all(name, type_, full);
             app_emit(app, APP_EVENT_STATUS_CHANGED);
             return;
-        }
+        };
         glib::g_free(full.cast());
-        full = cached;
+        full = crate::glib::strdup(&cached);
     }
 
     // Rows without file content (games, remote machine, notebook, bookmark

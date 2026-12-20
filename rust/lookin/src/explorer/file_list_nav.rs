@@ -19,8 +19,8 @@ use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_
 use crate::core::app_types::AppData;
 use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
-use crate::explorer::archive_tree::{archive_tree_resolve, archive_tree_row_is_archive};
-use crate::explorer::explorer_row::ExplorerRow;
+use crate::explorer::archive_tree::{archive_tree_is_archive, archive_tree_resolve};
+use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::explorer::file_actions::{file_action_new_file, file_action_new_folder, file_action_rename_selected,
                                     file_action_trash_selected};
@@ -299,10 +299,12 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
         } else {
             games_activate_selected(app);
         }
-    } else if type_is(row, &[c"dir"]) || archive_tree_row_is_archive(row) != FALSE || type_is(row, &[c"arc_dir"]) {
+    } else if type_is(row, &[c"dir"]) || RowObj::from_raw(row).is_some_and(|r| archive_tree_is_archive(&r))
+        || type_is(row, &[c"arc_dir"])
+    {
         explorer_tree_toggle_expanded((*app).tree, row);
     } else if type_is(row, &[c"arc_file"]) {
-        if let Some(cached) = g::take(archive_tree_resolve(app, row)) {
+        if let Some(cached) = RowObj::from_raw(row).and_then(|r| archive_tree_resolve(app, &r)) {
             let (name, cached) = (row_text((*row).name), g::cstring(&cached));
             editor_open_file(app, name.as_ptr(), cached.as_ptr());
         }

@@ -12,7 +12,7 @@
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::zip_builder::ZipBuilder;
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::AppData;
@@ -72,8 +72,10 @@ fn tree() -> Tree {
 }
 
 unsafe extern "C" fn on_toggled(_t: Tree, row: Row, expanded: c_int, _data: *mut c_void) {
-    // SAFETY: the suite's app; row is a live row of its tree
-    unsafe { archive_tree_handle_row_toggled(app(), row, expanded) };
+    // SAFETY: row is a live row of its tree
+    if let Some(row) = unsafe { RowObj::from_raw(row) } {
+        archive_tree_handle_row_toggled(app(), &row, expanded != 0);
+    }
 }
 
 unsafe extern "C" fn on_selection(_t: Tree, _data: *mut c_void) {
@@ -288,9 +290,19 @@ fn make_main(name: &str) {
     write_zip(name, zb);
 }
 
+fn is_archive(row: Row) -> bool {
+    // SAFETY: NULL or a live row
+    unsafe { RowObj::from_raw(row) }.is_some_and(|r| archive_tree_is_archive(&r))
+}
+
+fn is_entry(row: Row) -> bool {
+    // SAFETY: NULL or a live row
+    unsafe { RowObj::from_raw(row) }.is_some_and(|r| archive_tree_is_entry(&r))
+}
+
 fn toggled(row: Row, expanded: bool) -> bool {
-    // SAFETY: the suite's app; row NULL or a live row
-    unsafe { archive_tree_handle_row_toggled(app(), row, expanded as c_int) != 0 }
+    // SAFETY: row NULL or a live row
+    unsafe { RowObj::from_raw(row) }.is_some_and(|row| archive_tree_handle_row_toggled(app(), &row, expanded))
 }
 
 fn expand(row: Row, expanded: bool) {
@@ -317,25 +329,21 @@ fn kinds() {
     let arc = add_archive("k.zip");
     let plain = append(top(), "file", "plain.zip", "plain.zip", "/x/plain.zip", false);
     let dir = append(top(), "dir", "d", "d", root().to_str().unwrap(), true);
-    // SAFETY: live rows (or NULL where said)
-    unsafe {
-        assert!(archive_tree_row_is_archive(arc) != 0);
-        assert!(archive_tree_row_is_archive(plain) == 0); // no children
-        assert!(archive_tree_row_is_archive(dir) == 0);
-        assert!(archive_tree_row_is_archive(null_mut()) == 0);
-        assert!(archive_tree_is_entry(arc) == 0);
-    }
+    assert!(is_archive(arc));
+    assert!(!is_archive(plain)); // no children
+    assert!(!is_archive(dir));
+    assert!(!is_archive(null_mut()));
+    assert!(!is_entry(arc));
     assert!(!toggled(plain, true));
     assert!(!toggled(dir, true));
     expand(arc, true);
     wait_listed(arc);
     let docs = find(arc, "docs");
     let readme = find(arc, "readme.txt");
-    // SAFETY: live rows
-    unsafe {
-        assert!(archive_tree_is_entry(docs) != 0);
-        assert!(archive_tree_is_entry(readme) != 0);
-        assert!(archive_tree_row_is_archive(readme) == 0);
+    {
+        assert!(is_entry(docs));
+        assert!(is_entry(readme));
+        assert!(!is_archive(readme));
     }
     // An archive folder: handled, nothing to list
     assert!(toggled(docs, true));
@@ -485,8 +493,10 @@ fn buffer_starts(prefix: &str) -> bool {
 
 /// The path archive_tree_resolve() gives (None while in flight)
 fn resolve_row(row: Row) -> Option<String> {
-    // SAFETY: the suite's app, a live row; the path is g_malloc'd
-    unsafe { owned(archive_tree_resolve(app(), row)) }
+    // SAFETY: a live row
+    unsafe { RowObj::from_raw(row) }
+        .and_then(|row| archive_tree_resolve(app(), &row))
+        .map(|p| String::from_utf8(p).unwrap())
 }
 
 /// Resolved once extracted (NULL while in flight)

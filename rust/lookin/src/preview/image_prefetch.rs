@@ -7,7 +7,7 @@
 use crate::core::app_types::AppData;
 use crate::core::file_types::{file_extension, file_kind_from_name};
 use crate::explorer::archive_tree::archive_tree_is_entry;
-use crate::explorer::explorer_row::ExplorerRow;
+use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_n_visible, explorer_tree_position,
                                      explorer_tree_visible_row};
 use crate::media::image_preview::image_preview_prefetch;
@@ -25,7 +25,7 @@ unsafe fn prefetchable(row: *mut ExplorerRow) -> bool {
         && *(*row).path != 0
         && file_kind_from_name(crate::glib::cstr((*row).name).unwrap_or_default()) == FILE_KIND_IMAGE
         && !file_extension(crate::glib::cstr((*row).name).unwrap_or_default()).eq_ignore_ascii_case(b"gif")
-        && archive_tree_is_entry(row) == 0
+        && !RowObj::from_raw(row).is_some_and(|r| archive_tree_is_entry(&r))
 }
 
 /// Decode ahead the images next to the selected row

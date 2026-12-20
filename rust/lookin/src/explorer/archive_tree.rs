@@ -6,19 +6,16 @@
 //! thread and previews that copy. Read-only.
 
 use crate::core::app_types::AppData;
-use crate::explorer::explorer_row::{ExplorerRow, RowObj};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
 use crate::formats::archive_listing::archive_list;
 use crate::gettext::tr;
-use crate::glib::{self as g, Gboolean, FALSE, TRUE};
+use crate::glib as g;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, CString};
-use std::ptr::null_mut;
-
-type Row = *mut ExplorerRow;
+use std::ffi::CString;
 
 /// Entries kept in the tree, and the largest entry extracted for a preview
 const MAX_ENTRIES: u32 = 20000;
@@ -49,31 +46,14 @@ pub fn archive_tree_is_listing(row: &RowObj) -> bool {
     is_loading(row)
 }
 
-/// The row behind a raw pointer of a caller
-fn row_of(row: Row) -> Option<RowObj> {
-    // SAFETY: NULL or a live row (the callers' contract)
-    unsafe { RowObj::from_raw(row) }
-}
-
-/// A file row that opens as a folder
-///
-/// # Safety
-/// `row` NULL or a row.
-pub unsafe extern "C" fn archive_tree_row_is_archive(row: Row) -> Gboolean {
-    row_of(row).is_some_and(|r| archive_tree_is_archive(&r)) as Gboolean
-}
-
 /// An archive file row (a file with children)
 pub fn archive_tree_is_archive(row: &RowObj) -> bool {
     row.is("file") && row.is_container()
 }
 
 /// A row inside an archive ("arc_dir" or "arc_file")
-///
-/// # Safety
-/// `row` NULL or a row.
-pub unsafe extern "C" fn archive_tree_is_entry(row: Row) -> Gboolean {
-    row_of(row).is_some_and(|r| r.is("arc_dir") || r.is("arc_file")) as Gboolean
+pub fn archive_tree_is_entry(row: &RowObj) -> bool {
+    row.is("arc_dir") || row.is("arc_file")
 }
 
 /// The archive row above an entry
@@ -128,26 +108,55 @@ fn arc_node_sort(n: &mut ArcNode) {
     }
 }
 
-/// Folder node for clean path (created with its ancestors)
-fn ensure_dir(root: &mut ArcNode, dirs: &mut HashMap<Vec<u8>, *mut ArcNode>, clean: &[u8]) -> *mut ArcNode {
-    if let Some(&found) = dirs.get(clean) {
-        return found;
+/// The tree being built: its nodes, kids by index (root: 0), and the
+/// folder node of each clean path
+struct Builder {
+    nodes: Vec<Option<Box<ArcNode>>>,
+    kids: Vec<Vec<usize>>,
+    dirs: HashMap<Vec<u8>, usize>,
+}
+
+impl Builder {
+    fn new() -> Builder {
+        Builder { nodes: vec![Some(ArcNode::new(b"", b"", None, true))], kids: vec![Vec::new()], dirs: HashMap::new() }
     }
-    let slash = clean.iter().rposition(|&c| c == b'/');
-    let parent: *mut ArcNode = match slash {
-        Some(i) => ensure_dir(root, dirs, &clean[..i]),
-        None => root,
-    };
-    let name = match slash {
-        Some(i) => &clean[i + 1..],
-        None => clean,
-    };
-    let mut dir = ArcNode::new(name, clean, None, true);
-    let p: *mut ArcNode = &mut *dir;
-    // SAFETY: parent is root or a boxed node of root's tree: boxes do not move
-    unsafe { (*parent).kids.push(dir) };
-    dirs.insert(clean.to_vec(), p);
-    p
+
+    fn add(&mut self, parent: usize, node: Box<ArcNode>) -> usize {
+        self.nodes.push(Some(node));
+        self.kids.push(Vec::new());
+        let i = self.nodes.len() - 1;
+        self.kids[parent].push(i);
+        i
+    }
+
+    /// Folder node for clean path (created with its ancestors)
+    fn ensure_dir(&mut self, clean: &[u8]) -> usize {
+        if let Some(&found) = self.dirs.get(clean) {
+            return found;
+        }
+        let slash = clean.iter().rposition(|&c| c == b'/');
+        let parent = match slash {
+            Some(i) => self.ensure_dir(&clean[..i]),
+            None => 0,
+        };
+        let name = match slash {
+            Some(i) => &clean[i + 1..],
+            None => clean,
+        };
+        let i = self.add(parent, ArcNode::new(name, clean, None, true));
+        self.dirs.insert(clean.to_vec(), i);
+        i
+    }
+
+    /// Node i with its kids in place, in the order they came
+    fn take(&mut self, i: usize) -> Box<ArcNode> {
+        let mut node = self.nodes[i].take().unwrap_or_else(|| ArcNode::new(b"", b"", None, true));
+        for k in std::mem::take(&mut self.kids[i]) {
+            let kid = self.take(k);
+            node.kids.push(kid);
+        }
+        node
+    }
 }
 
 /// What a listing brings back
@@ -169,27 +178,25 @@ fn list_thread(archive: &[u8]) -> ListData {
         }
     };
     d.incomplete = l.incomplete || l.n_entries as usize > l.entries.len();
-    let mut root = ArcNode::new(b"", b"", None, true);
-    let mut dirs: HashMap<Vec<u8>, *mut ArcNode> = HashMap::new();
+    let mut b = Builder::new();
     for e in &l.entries {
         let Some(clean) = archive_extract_clean_path(g::until_nul(&e.path)) else { continue };
         if e.kind == ENTRY_DIR {
-            ensure_dir(&mut root, &mut dirs, &clean);
+            b.ensure_dir(&clean);
         } else {
             let slash = clean.iter().rposition(|&c| c == b'/');
-            let parent: *mut ArcNode = match slash {
-                Some(i) => ensure_dir(&mut root, &mut dirs, &clean[..i]),
-                None => &mut *root,
+            let parent = match slash {
+                Some(i) => b.ensure_dir(&clean[..i]),
+                None => 0,
             };
             let name = match slash {
                 Some(i) => &clean[i + 1..],
                 None => &clean[..],
             };
-            // SAFETY: parent is root or a boxed node of root's tree: boxes do
-            // not move
-            unsafe { (*parent).kids.push(ArcNode::new(name, &clean, Some(g::until_nul(&e.path)), false)) };
+            b.add(parent, ArcNode::new(name, &clean, Some(g::until_nul(&e.path)), false));
         }
     }
+    let mut root = b.take(0);
     arc_node_sort(&mut root);
     d.root = Some(root);
     d
@@ -287,30 +294,26 @@ fn start_listing(app: *mut AppData, row: &RowObj) {
     });
 }
 
-/// Row expanded or collapsed: lists the archive on first expansion. TRUE
+/// Row expanded or collapsed: lists the archive on first expansion. True
 /// when the row is an archive or an entry (nothing else to do).
-///
-/// # Safety
-/// `app` the application, `row` NULL or a row.
-pub unsafe extern "C" fn archive_tree_handle_row_toggled(app: *mut AppData, row: Row, expanded: Gboolean) -> Gboolean {
-    let Some(row) = row_of(row) else { return FALSE };
+pub fn archive_tree_handle_row_toggled(app: *mut AppData, row: &RowObj, expanded: bool) -> bool {
     if row.is("arc_dir") {
-        return TRUE;
+        return true;
     }
-    if !archive_tree_is_archive(&row) {
-        return FALSE;
+    if !archive_tree_is_archive(row) {
+        return false;
     }
-    if expanded != FALSE {
+    if expanded {
         if !row.loaded() {
-            start_listing(app, &row);
+            start_listing(app, row);
         }
-    } else if !is_loading(&row) {
+    } else if !is_loading(row) {
         // Drop the entries: the next expansion reads the archive again
         row.remove_children();
-        append_note(&row, b"...");
+        append_note(row, b"...");
         row.set_loaded(false);
     }
-    TRUE
+    true
 }
 
 // ---- Extraction -------------------------------------------------------
@@ -340,24 +343,24 @@ fn on_extracted(app: *mut AppData, row: &RowObj, dest: &[u8], result: Result<(),
     }
 }
 
-/// Cache file holding the content of an "arc_file" row; NULL while it is
+/// Cache file holding the content of an "arc_file" row; None while it is
 /// extracted in the background (the selection is signalled again, or an
-/// error shown, once done).
-///
-/// # Safety
-/// `app` the application, `row` NULL or a row.
-pub unsafe extern "C" fn archive_tree_resolve(app: *mut AppData, row: Row) -> *mut c_char {
-    let Some(row) = row_of(row).filter(|r| r.is("arc_file")) else { return null_mut() };
-    let Some(arc) = archive_of(&row) else { return null_mut() };
+/// error shown, once done), and for another row.
+pub fn archive_tree_resolve(app: *mut AppData, row: &RowObj) -> Option<Vec<u8>> {
+    if !row.is("arc_file") {
+        return None;
+    }
+    let row = row.clone();
+    let arc = archive_of(&row)?;
     let archive = arc.path_bytes();
     let path = row.path_bytes();
     let entry = path.get(archive.len() + 2..).unwrap_or_default().to_vec(); // skip "!/"
-    let Some(dest) = archive_extract_cache_path(&archive, &entry) else { return null_mut() };
+    let dest = archive_extract_cache_path(&archive, &entry)?;
     if g::path_from_bytes(&dest).is_file() {
-        return g::strdup(&dest);
+        return Some(dest);
     }
     if !IN_FLIGHT.with_borrow_mut(|set| set.insert(dest.clone())) {
-        return null_mut();
+        return None;
     }
     glib::MainContext::default().spawn_local(async move {
         let to = dest.clone();
@@ -373,5 +376,5 @@ pub unsafe extern "C" fn archive_tree_resolve(app: *mut AppData, row: Row) -> *m
             on_extracted(app, &row, &dest, result.map(|_| ()));
         }
     });
-    null_mut()
+    None
 }
