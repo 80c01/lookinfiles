@@ -8,7 +8,8 @@
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
+use crate::editor::editor_defs::{app_base_dir, app_tabs, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
@@ -246,20 +247,8 @@ fn path_under(dir: &[u8], path: &[u8]) -> bool {
 
 /// Files open in the editor tabs of the shown workspace (canonical paths,
 /// as the diagnostics are keyed)
-///
-/// # Safety
-/// `app` is the application's data.
-unsafe fn workspace_open_paths(app: *mut AppData) -> HashSet<Vec<u8>> {
-    let mut set = HashSet::new();
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        if let Some(path) = if t.is_null() { None } else { g::cstr((*t).path) } {
-            set.insert(g::canonicalize_filename(path, None));
-        }
-        l = (*l).next;
-    }
-    set
+fn workspace_open_paths(app: *mut AppData) -> HashSet<Vec<u8>> {
+    app_tabs(app).into_iter().filter_map(|t| tab_path(t)).map(|p| g::canonicalize_filename(&p, None)).collect()
 }
 
 fn in_workspace(base: Option<&[u8]>, open: &HashSet<Vec<u8>>, path: &[u8]) -> bool {
@@ -282,10 +271,7 @@ fn populate(pp: &ProblemsPage) {
     if pp.app.is_null() {
         return;
     }
-    // SAFETY: the application outlives its pages
-    let (all, base_dir, open) = unsafe {
-        (code_diag_all(pp.app), g::cstr((*pp.app).base_dir).map(<[u8]>::to_vec), workspace_open_paths(pp.app))
-    };
+    let (all, base_dir, open) = (code_diag_all(pp.app), app_base_dir(pp.app), workspace_open_paths(pp.app));
     let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
     let mut kept: Vec<&CodeDiagEntry> = Vec::new();
 
@@ -539,8 +525,7 @@ unsafe fn ensure_page(app: *mut AppData) -> Option<Rc<ProblemsPage>> {
             }
             (it.path.clone(), it.line, it.column)
         };
-        // SAFETY: the application outlives its pages; a C string
-        unsafe { editor_open_at(p.app, path.as_ptr(), line, column) };
+        editor_goto(p.app, path.to_bytes(), line, column);
     }));
     focus_route::attach_list(app, &list, &selection);
 
@@ -737,24 +722,20 @@ pub unsafe extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolea
 }
 
 /// Jump to the next (forward) or previous diagnostic in tab and report its
-/// message via message(); TRUE if a diagnostic was jumped to
-///
-/// # Safety
-/// `app` and `tab` are NULL or the application's data and an editor tab.
-pub unsafe fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward: Gboolean,
-                                            message: CodeNavMessageFunc) -> Gboolean {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() || (*tab).view.is_null() {
-        return FALSE;
+/// message via message(); true if a diagnostic was jumped to
+pub fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward: bool, message: CodeNavMessageFunc) -> bool {
+    let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return false };
+    if app.is_null() {
+        return false;
     }
-    let buffer: gtk4::TextBuffer = from_glib_none((*tab).buffer);
     let cur = buffer.iter_at_mark(&buffer.get_insert());
     let (line, idx) = (cur.line(), cur.line_index());
 
-    let Some((target_line, target_idx, diag)) = code_diag_step(app, tab, line, idx, forward != FALSE) else {
+    let Some((target_line, target_idx, diag)) = code_diag_step(app, tab, line, idx, forward) else {
         if let Some(m) = message {
             m(tab, &tr("No diagnostics in this file"));
         }
-        return FALSE;
+        return false;
     };
 
     let lines = buffer.line_count();
@@ -765,7 +746,6 @@ pub unsafe fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward
     }
     dst.set_line_index(target_idx.clamp(0, eol.line_index()));
     buffer.place_cursor(&dst);
-    let view: gtk4::TextView = from_glib_none((*tab).view.cast::<gtk::GtkTextView>());
     view.scroll_to_mark(&buffer.get_insert(), 0.15, false, 0.0, 0.3);
 
     if let Some(m) = message {
@@ -774,7 +754,7 @@ pub unsafe fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward
         let msg = g::cstring(format!("[{tag}] {flat} ({}:{})", target_line + 1, target_idx + 1).as_bytes());
         m(tab, &msg);
     }
-    TRUE
+    true
 }
 
 /// The Problems tab, opened where code_problems_show() puts it when

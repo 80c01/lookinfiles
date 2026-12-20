@@ -727,7 +727,7 @@ fn on_diagnostic_step(data: *mut c_void, forward: Gboolean) -> Gboolean {
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        code_problems_step((*tab).app, tab, forward, message_fn())
+        code_problems_step((*tab).app, tab, forward != FALSE, message_fn()) as Gboolean
     }
 }
 

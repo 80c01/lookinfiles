@@ -864,7 +864,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F8) && !ctrl && !alt {
-        code_problems_step(app, tab, (!shift) as Gboolean, message_fn());
+        code_problems_step(app, tab, !shift, message_fn());
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F2) && shift && !ctrl && !alt {

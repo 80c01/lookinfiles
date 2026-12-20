@@ -149,10 +149,10 @@ unsafe fn c_problems(a: *mut AppData, t: *mut EditorTab) {
     code_problems_show(a, t);
 }
 unsafe fn c_next_problem(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_step(a, t, TRUE, MSG);
+    code_problems_step(a, t, true, MSG);
 }
 unsafe fn c_prev_problem(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_step(a, t, FALSE, MSG);
+    code_problems_step(a, t, false, MSG);
 }
 unsafe fn c_help(a: *mut AppData, t: *mut EditorTab) {
     code_help_show(a, t);

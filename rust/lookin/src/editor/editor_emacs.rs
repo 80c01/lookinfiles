@@ -1201,9 +1201,9 @@ unsafe fn meta_g_key(tab: *mut EditorTab, keyval: c_uint) -> Gboolean {
     } else if is_key(gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
         code_workspace_symbols_show(app, tab, message_fn());
     } else if is_key(gdk::GDK_KEY_n, gdk::GDK_KEY_N) {
-        code_problems_step(app, tab, TRUE, message_fn());
+        code_problems_step(app, tab, true, message_fn());
     } else if is_key(gdk::GDK_KEY_p, gdk::GDK_KEY_P) {
-        code_problems_step(app, tab, FALSE, message_fn());
+        code_problems_step(app, tab, false, message_fn());
     }
     TRUE
 }

@@ -221,19 +221,19 @@ fn page() {
         // Stepping: forward from the start of the tab, wrapping; nothing in
         // a clean file
         log_clear();
-        assert_ne!(code_problems_step(app, tab, 1, Some(on_message)), 0);
-        assert_ne!(code_problems_step(app, tab, 1, Some(on_message)), 0);
-        assert_ne!(code_problems_step(app, tab, 1, Some(on_message)), 0);
+        assert_ne!(code_problems_step(app, tab, true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app, tab, true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app, tab, true, Some(on_message)), false);
         assert_eq!(log(), concat!(
             "message [warning] unused x (1:5);message [error] expected ';' here (2:6);",
             "message [warning] unused x (1:5);"
         ));
         assert_eq!(cursor_offset((*tab).buffer), 4);
-        assert_ne!(code_problems_step(app, tab, 0, None), 0);
+        assert_ne!(code_problems_step(app, tab, false, None), false);
         assert_eq!(cursor_offset((*tab).buffer), 12);
         forget(app, "/q/open.c");
         log_clear();
-        assert_eq!(code_problems_step(app, tab, 1, Some(on_message)), 0);
+        assert_eq!(code_problems_step(app, tab, true, Some(on_message)), false);
         assert_eq!(log(), "message No diagnostics in this file;");
         code_problems_refresh(app);
         assert_page(app, "1 error · 0 warnings|Errors|Warnings|Info|Filter…|far.c  (1)|error  elsewhere   (1:1)|");
