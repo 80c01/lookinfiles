@@ -319,7 +319,7 @@ fn choose(p: &Picker, edit: bool) {
     if is_folder {
         // A recent folder becomes the explorer's folder
         tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-        // SAFETY: the picker's application (raw until step 6); a C string
+        // SAFETY: the picker's application; a C string
         unsafe { reload_directory(app, path_c.as_ptr()) };
         if let Some(tree) = widget_of::<gtk4::Widget>(app.tree_view.ptr()) {
             tree.grab_focus();

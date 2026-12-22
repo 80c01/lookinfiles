@@ -67,7 +67,7 @@ thread_local! {
     static STATUS_PENDING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-// ---- Boundaries with AppData, EditorTab and the modules still raw ----
+// ---- Boundaries with the modules still on raw pointers ----
 
 /// The bytes of a C string, None for NULL
 fn bytes_of(s: *const c_char) -> Option<Vec<u8>> {
@@ -1498,7 +1498,6 @@ pub unsafe fn editor_tab_write(tab: &Tab, path: *const c_char, error: *mut *mut 
 }
 
 // Safe Rust twins of the C-ABI entry points, for the Rust callers
-// (AppData and EditorTab stay raw pointers until step 6)
 
 /// editor_open_file() of Rust strings
 pub fn editor_open(app: App, name: &[u8], full: &[u8]) {

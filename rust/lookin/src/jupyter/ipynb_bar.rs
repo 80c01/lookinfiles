@@ -29,7 +29,7 @@ fn on_edit_json(t: &IpynbTab) {
         return; // a file to open first
     }
     ipynb_tab_save_now(t);
-    // SAFETY: the application (step 6: still raw); the tab's strings, alive
+    // SAFETY: the application; the tab's strings, alive
     // during the call
     unsafe { editor_open_text_file(t.app(), t.name.get(), t.path.get()) };
 }

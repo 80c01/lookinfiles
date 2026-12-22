@@ -117,7 +117,7 @@ fn file_uri(path: &CStr) -> Option<CString> {
 /// modal dialogs)
 fn run_action(app: App, action: Action, path_c: &CStr) {
     let path = path_c.as_ptr();
-    // SAFETY: the application's data (step 6), alive while its window is; a
+    // SAFETY: the application's data, alive while its window is; a
     // C string
     unsafe {
         match action {
@@ -305,7 +305,7 @@ fn fill_folder_menu(m: &Menu, base_dir: &CStr) {
 }
 
 fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    // SAFETY: the application's data (step 6) and its tree, alive while its
+    // SAFETY: the application's data and its tree, alive while its
     // window is
     unsafe {
         if app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
@@ -357,7 +357,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
 
 /// The mouse's back / forward buttons: the folder shown before / after
 fn on_side_button(app: App, gesture: &gtk4::GestureClick) {
-    // SAFETY: a live gesture; the application's data (step 6)
+    // SAFETY: a live gesture; the application's data
     unsafe {
         let button = crate::test_hooks::gtk_gesture_single_get_current_button(gesture.as_ptr().cast());
         if button != 8 && button != 9 {

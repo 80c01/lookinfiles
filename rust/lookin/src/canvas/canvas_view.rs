@@ -4,7 +4,7 @@
 //! canvas_drag.rs.
 //!
 //! The page (canvas_page_private.rs) is held by its root; the handlers
-//! hold it weakly. The application (AppData) is still a raw pointer.
+//! hold it weakly.
 
 use crate::canvas::canvas_bind::canvas_bind_release;
 use crate::canvas::canvas_doc::canvas_doc_export_path;

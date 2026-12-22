@@ -5,10 +5,10 @@
 //! activation and the right-click menu are in remote_menu.rs.
 //!
 //! Rows are RowObj and the dialogs AppDialog of gtk4-rs. The machines and
-//! folders are the shared values of remote_store, and AppData a raw pointer
-//! (step 6). The C used the machine or folder it had before a dialog once
-//! the dialog was answered (its main loop runs the interface meanwhile):
-//! here it is found again by its id, and a copy is used while it runs.
+//! folders are the shared values of remote_store. The C used the machine or
+//! folder it had before a dialog once the dialog was answered (its main loop
+//! runs the interface meanwhile): here it is found again by its id, and a
+//! copy is used while it runs.
 
 use crate::core::app_events::APP_EVENT_CHROME_CHANGED;
 use crate::core::app_types::App;
@@ -64,7 +64,7 @@ use crate::widgets::dialog::{APP_RESPONSE_APPLY, APP_RESPONSE_CANCEL, APP_RESPON
 const REMOTE: &str = "remote";
 const REMOTE_FOLDER: &str = "remote_folder";
 
-// ---- The application, machines and folders (raw until step 6) -----------
+// ---- The application, machines and folders -----------
 
 fn emit(app: App, event: c_int) {
     crate::core::app_events::emit(app, event);

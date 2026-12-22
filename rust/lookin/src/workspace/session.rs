@@ -3,9 +3,6 @@
 //! open files and where they are, panels, split sizes and terminal panes are
 //! saved (session_store); a launch without arguments restores them. A
 //! workspace on its own, in a file of the same format (a workspace bookmark).
-//!
-//! AppData stays a raw pointer until step 6: the functions taking `app`
-//! want NULL or the application.
 
 use crate::workspace::workspace::{workspace_add, workspace_restore_state, workspace_switch};
 #[cfg(have_vte)]

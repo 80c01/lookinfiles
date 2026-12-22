@@ -131,7 +131,7 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
 /// run is called with the one chosen (`app` the application's data)
 pub fn task_picker_show(app: App, project: &CStr, tasks: &[TaskDef], chosen: Option<&TaskDef>,
                         run: impl Fn(App, &TaskDef, &CStr) + 'static) {
-    // SAFETY: the application (step 6); its window NULL or live
+    // SAFETY: the application; its window NULL or live
     let Some(window) = (unsafe { dialog::window_of(app.window.ptr()) }).map(|w| (*w).clone()) else { return };
     if dialog::is_open(&window) {
         return;

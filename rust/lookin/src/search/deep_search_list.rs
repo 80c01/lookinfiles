@@ -414,9 +414,7 @@ fn add_column(view: &gtk4::ColumnView, title: &str, col: i32, expand: bool, dl: 
     c
 }
 
-/// The list in its scrolled window (DeepSearchList::widget()); app is the
-/// application's data, alive as long as the list (AppData stays raw until
-/// step 6)
+/// The list in its scrolled window (DeepSearchList::widget())
 pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
     let range: Rc<Cell<Option<DeepSearchRange>>> = Rc::default();
     let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {

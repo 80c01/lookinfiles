@@ -329,4 +329,4 @@ Phases (the percentage moves mostly with 6.3 and 6.4):
 | 6.2d | tabs owned by Rc, Weak links | done |
 | 6.3 | safe module bodies (3 agents in parallel) | done |
 | 6.4 | public signatures take references | done |
-| 6.5 | cleanup of the bridges, docs | running |
+| 6.5 | cleanup of the bridges, docs | done |

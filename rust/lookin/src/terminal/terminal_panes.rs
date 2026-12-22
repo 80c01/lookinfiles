@@ -649,8 +649,7 @@ fn preview_notebook(app: App) -> Option<Notebook> {
 }
 
 /// The workspace is hidden: its terminal tabs of the preview notebook leave
-/// with it (app the application's data, ws NULL or a workspace: raw until
-/// step 6)
+/// with it
 pub fn terminal_workspace_hidden(app: App, ws: &VirtualLayout) {
     let (Some(nb), Some(t)) = (preview_notebook(app), ws_term(ws)) else { return };
     let mut p = nb.n_pages() as i32 - 1;

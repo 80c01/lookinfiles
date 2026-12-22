@@ -102,7 +102,7 @@ fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-// --- The application's raw fields (AppData stays raw until step 6) ---
+// --- The application's raw fields ---
 
 /// A widget of AppData, or None
 fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {

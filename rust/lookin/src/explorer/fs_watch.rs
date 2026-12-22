@@ -70,7 +70,7 @@ fn cancel_monitor(monitor: Option<gio::FileMonitor>) {
 
 /// The path of the file shown in the preview
 fn preview_path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: the application's data (step 6); a C string or NULL
+    // SAFETY: the application's data; a C string or NULL
     unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
 }
 
@@ -97,7 +97,7 @@ fn deferred_refresh(app: App) {
     } else if git_changed {
         emit(app, APP_EVENT_GIT_STATUS_CHANGED);
     }
-    // SAFETY: the application's data (step 6)
+    // SAFETY: the application's data
     unsafe {
         if git_changed {
             git_tab_reload(app); // .git changed: commits may have been added

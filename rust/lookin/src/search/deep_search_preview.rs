@@ -46,8 +46,7 @@ fn viewer_box_of(app: App) -> Option<gtk4::Widget> {
     widget_of(app.viewer_box.ptr())
 }
 
-/// Show the preview panel when hidden; app is the application's data
-/// (AppData stays raw until step 6)
+/// Show the preview panel when hidden
 pub fn deep_search_show_preview_panel(app: App) {
     let viewer = viewer_box_of(app);
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
@@ -137,7 +136,7 @@ fn is_focus_in(view: &gtk4::Widget) -> bool {
 
 impl DeepSearchPreview {
     /// The preview of the results list of page, the tab; app is the
-    /// application's data, alive as long as the page (raw until step 6)
+    /// application's data
     pub fn new(app: App, page: &gtk4::Widget, list: &DeepSearchList) -> Self {
         let inner = Rc::new(Inner {
             app: app,

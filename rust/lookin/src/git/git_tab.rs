@@ -5,7 +5,7 @@
 //! Remote views. A remote machine's repository is shown from a copy of its
 //! .git (git_mirror), synced on a worker thread; its Changes run git there.
 //!
-//! Written with gtk4-rs; its state is reached through app->git (step 6).
+//! Written with gtk4-rs; its state is in the application's Ext.
 
 use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::core::vfs::vfs_is_remote;

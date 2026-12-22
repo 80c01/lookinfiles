@@ -3,7 +3,7 @@
 //! and lookups. No widgets (unit-tested in tests/).
 //!
 //! The machines and folders are Rust values held as `Rc<RefCell<..>>` in a
-//! list owned by Rust; AppData keeps only an opaque pointer to it (step 6).
+//! list owned by Rust; AppData keeps only an opaque pointer to it.
 //! Borrow a machine briefly: never across a call that can run the main
 //! loop (a dialog, a connection) or change the store; take a copy
 //! (`machine_copy()`) for such calls.

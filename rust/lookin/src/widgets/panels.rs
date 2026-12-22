@@ -6,8 +6,8 @@
 //! natural and default widths.
 //!
 //! Rust API: `nav_style()`, `use_thin_handle()`, `wire_paned()`; the
-//! others take the application state (`AppData`, raw until step 6), read
-//! in the few `app_*` helpers below.
+//! others take the application's data (App), read in the few `app_*` helpers
+//! below.
 
 use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};

@@ -2,9 +2,6 @@
 //! rename, move to the trash, with the editor tabs and expanded folders
 //! following, and undo of the last one. On a remote machine (vfs.rs) they go
 //! over SFTP.
-//!
-//! AppData stays a raw pointer until step 6: the functions taking `app`
-//! want NULL or the application.
 
 use crate::core::app_events::notice;
 use crate::core::app_types::App;

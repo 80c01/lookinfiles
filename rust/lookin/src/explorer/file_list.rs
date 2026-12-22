@@ -3,8 +3,7 @@
 //! rows shown, folders read when expanded, the git badges read after the
 //! listing. The navigation and the actions are in file_list_nav.rs.
 //!
-//! Rows are RowObj, the workers gio::spawn_blocking; the application stays
-//! a raw pointer until step 6 (read through the few helpers below).
+//! Rows are RowObj, the workers gio::spawn_blocking.
 
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};

@@ -232,7 +232,7 @@ pub unsafe fn select_by_path(app: App, full_path: *const c_char) -> Gboolean {
 /// Block (or unblock) the preview update on selection changes (while the
 /// tree is rebuilt). No-op until main.c has connected the handler.
 pub fn block_selection_handler(app: App, block: bool) {
-    // SAFETY: app NULL or the application (step 6); its tree NULL or live
+    // SAFETY: app NULL or the application; its tree NULL or live
     unsafe {
         if !app.tree.is_set() || app.selection_changed_id.get() == 0 {
             return;

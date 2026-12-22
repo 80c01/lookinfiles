@@ -168,7 +168,7 @@ impl DebugTab {
     }
 }
 
-// --- The fields of AppData this module uses (AppData stays raw: step 6) ---
+// --- The fields of AppData this module uses ---
 
 /// A page pointer of AppData
 #[derive(Clone, Copy)]

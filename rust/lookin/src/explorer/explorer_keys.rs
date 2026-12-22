@@ -104,7 +104,7 @@ fn is_files_view(app: App) -> bool {
 
 /// The path of the file shown in the preview
 fn previewed_path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: the application (step 6); the path a C string or NULL
+    // SAFETY: the application; the path a C string or NULL
     unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
 }
 
@@ -138,7 +138,7 @@ fn selected_folder(app: App) -> Option<std::ffi::CString> {
 /// Shift+S: the disk usage of the selected folder
 fn show_disk_usage(app: App) {
     if let Some(path) = selected_folder(app) {
-        // SAFETY: the application (step 6), a C string
+        // SAFETY: the application, a C string
         unsafe { disk_usage_tab_show(app, path.as_ptr()) };
     }
 }
@@ -146,7 +146,7 @@ fn show_disk_usage(app: App) {
 /// Shift+F: a deep search in the selected folder
 fn show_deep_search(app: App) {
     if let Some(path) = selected_folder(app) {
-        // SAFETY: the application (step 6), a C string
+        // SAFETY: the application, a C string
         unsafe { deep_search_tab_show(app, path.as_ptr()) };
     }
 }
@@ -180,7 +180,7 @@ fn open_selected_dedicated(app: App, focus_editor: bool) {
     let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
     // copies: the row may go away while opening
     let (name, full) = (crate::glib::cstring(&row.name_bytes()), crate::glib::cstring(&row.path_bytes()));
-    // SAFETY: the application (step 6), C strings
+    // SAFETY: the application, C strings
     unsafe { editor_open_dedicated(app, name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { app.tree_view.ptr() }) };
 }
 

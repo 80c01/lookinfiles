@@ -64,8 +64,7 @@ impl Default for WsSearch {
     }
 }
 
-/// The search of a workspace (in its Ext); the workspaces stay raw until
-/// step 6
+/// The search of a workspace (in its Ext)
 type WsSearchRef = Rc<RefCell<WsSearch>>;
 
 /// The search kept by ws, if any (ws NULL or one of the workspaces)

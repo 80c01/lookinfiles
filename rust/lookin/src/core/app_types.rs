@@ -455,9 +455,9 @@ impl AppData {
 }
 
 impl<T: gtk4::glib::object::ObjectType> Slot<T> {
-    /// Point at the object of a raw pointer (NULL: unset), for the modules
-    /// that still have one (step 6 transition: deleted in 6.5); no reference
-    /// taken, a floating object stays floating
+    /// Point at the object of a raw pointer (NULL: unset), for the bodies
+    /// still on the C API; no reference taken, a floating object stays
+    /// floating
     ///
     /// # Safety
     /// p is NULL or a live object of type T
@@ -477,8 +477,7 @@ impl<T: gtk4::glib::object::ObjectType> Slot<T> {
 
 impl<T: gtk4::glib::object::ObjectType> Held<T> {
     /// Hold a new reference to the object of a raw pointer (NULL: unset),
-    /// for the modules that still have one (step 6 transition: deleted in
-    /// 6.5)
+    /// for the bodies still on the C API
     ///
     /// # Safety
     /// p is NULL or a live object of type T
@@ -491,7 +490,7 @@ impl<T: gtk4::glib::object::ObjectType> Held<T> {
     }
 
     /// Hold the reference of a raw pointer (NULL: unset): the caller's
-    /// reference moves here (step 6 transition: deleted in 6.5)
+    /// reference moves here
     ///
     /// # Safety
     /// p is NULL or a live object of type T, whose reference the caller owns
@@ -504,7 +503,7 @@ impl<T: gtk4::glib::object::ObjectType> Held<T> {
     }
 
     /// Give up the object held as a raw pointer with its reference (NULL:
-    /// none), to be released by the caller (step 6 transition)
+    /// none), to be released by the caller
     pub fn take_ptr(&self) -> *mut T::GlibType {
         self.take().map_or(std::ptr::null_mut(), |o| gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(o))
     }

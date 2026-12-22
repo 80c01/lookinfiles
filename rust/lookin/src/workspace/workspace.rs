@@ -2,8 +2,7 @@
 //! top-bar workspace minimap (workspace/workspace.rs; the minimap is in
 //! workspace_minimap.rs).
 //!
-//! The workspaces live in AppData (a raw pointer until step 6); the widgets
-//! are handled through gtk4-rs.
+//! The workspaces live in AppData; the widgets are handled through gtk4-rs.
 
 use crate::canvas::canvas_view::{canvas_view_workspace_hidden, canvas_view_workspace_removed, canvas_view_workspace_shown};
 use crate::chrome::help_guide::{help_guide_workspace_hidden, help_guide_workspace_removed, help_guide_workspace_shown};

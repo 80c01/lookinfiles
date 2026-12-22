@@ -3,9 +3,6 @@
 //! the saved ones, Auto and the presets; arrows or the pointer preview the
 //! selected one in full after a short delay, Enter or a click applies it,
 //! Escape puts the panels back; Edit Layouts… opens the dialog.
-//!
-//! AppData stays a raw pointer until step 6: the functions taking `app`
-//! want the application.
 
 #![forbid(unsafe_code)]
 

@@ -467,7 +467,7 @@ fn chosen_in(file: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
 /// pipes only, no tty), the folder there and the machine's name
 fn locate_remote(t: &IpynbTab, dir: &[u8]) -> Option<(Vec<Vec<u8>>, Vec<u8>, Vec<u8>)> {
     let dir = crate::glib::cstring(dir);
-    // SAFETY: the application (step 6: still raw), a C string; the target
+    // SAFETY: the application, a C string; the target
     // filled with strings of the application, the outputs and the argv
     // taken (freed here)
     unsafe {

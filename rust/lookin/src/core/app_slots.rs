@@ -1,5 +1,5 @@
 //! The typed fields of the application's data (AppData, VirtualLayout,
-//! EditorTab), for step 6 of the unsafe reduction (docs/rust.md):
+//! EditorTab), shared by the whole program on the GTK thread (docs/rust.md):
 //! - `Slot<T>`: a weak reference to a GObject (a field cleared on close);
 //! - `Held<T>`: a value owned (parked pages, GObjects of hot paths);
 //! - `Bytes`: a string that may be NULL, "" or not UTF-8 (a path);
@@ -54,9 +54,8 @@ impl<T: ObjectType> Slot<T> {
         self.get().is_some()
     }
 
-    /// The object's raw pointer (NULL: unset or gone), for the modules that
-    /// still take one (step 6 transition: deleted in 6.5); alive as long as
-    /// its owner keeps it
+    /// The object's raw pointer (NULL: unset or gone), for the bodies still
+    /// on the C API; alive as long as its owner keeps it
     pub fn ptr(&self) -> *mut T::GlibType {
         self.get().map_or(std::ptr::null_mut(), |o| o.as_ptr())
     }
@@ -112,8 +111,8 @@ impl<T: Clone> Held<T> {
 }
 
 impl<T: ObjectType> Held<T> {
-    /// The raw pointer of the object held (NULL: none), for the modules
-    /// that still take one (step 6 transition: deleted in 6.5)
+    /// The raw pointer of the object held (NULL: none), for the bodies
+    /// still on the C API
     pub fn ptr(&self) -> *mut T::GlibType {
         self.0.borrow().as_ref().map_or(std::ptr::null_mut(), |o| o.as_ptr())
     }
@@ -155,7 +154,7 @@ impl Bytes {
     }
 
     /// The bytes as a C string, cut at a NUL byte (None: unset), for the
-    /// modules that still take a `*const c_char` (step 6 transition)
+    /// bodies that still take a `*const c_char`
     pub fn cstring(&self) -> Option<std::ffi::CString> {
         self.with(|b| {
             b.map(|b| {

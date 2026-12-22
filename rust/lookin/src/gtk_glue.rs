@@ -207,8 +207,7 @@ pub fn widget_array_free(list: &PageList<gtk4::Widget>) {
 /// An object of AppData (NULL: None), referenced without sinking it
 pub fn app_object<T: gtk4::glib::object::ObjectType>(p: *mut T::GlibType) -> Option<T>
 where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
-    // SAFETY: NULL or a live object of type T (AppData's fields are; they
-    // stay raw until step 6)
+    // SAFETY: NULL or a live object of type T (the caller's contract)
     unsafe { (!p.is_null()).then(|| from_glib_borrow::<_, T>(p).clone()) }
 }
 

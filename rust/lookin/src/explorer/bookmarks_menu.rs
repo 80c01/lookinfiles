@@ -86,7 +86,7 @@ pub fn bookmarks_activate_selected(app: App) {
     let target_c = crate::glib::cstring(&target);
     // Web pages in a browser tab when there are browser tabs
     if browser_available() != FALSE && web_address_is_web(&target) {
-        // SAFETY: the application (step 6), a C string
+        // SAFETY: the application, a C string
         unsafe { browser_open(app, target_c.as_ptr()) };
         return;
     }
@@ -122,7 +122,7 @@ pub fn bookmarks_activate_selected(app: App) {
     }
 
     tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-    // SAFETY: the application (step 6), a C string
+    // SAFETY: the application, a C string
     unsafe { navigate_to_path(app, target_c.as_ptr()) };
 }
 

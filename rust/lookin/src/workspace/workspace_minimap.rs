@@ -1,9 +1,6 @@
 //! The top-bar workspace minimap (a part of workspace.rs, see
 //! workspace/workspace.rs): a miniature of each workspace's panels, the
 //! '+' button, and its clicks, hover and scroll.
-//!
-//! AppData stays a raw pointer until step 6: the functions taking `app`
-//! want the application.
 
 #![forbid(unsafe_code)]
 

@@ -54,7 +54,7 @@ struct MsgData {
 }
 
 // ---------------------------------------------------------------------------
-// The application (AppData stays a raw pointer until step 6)
+// The application
 // ---------------------------------------------------------------------------
 
 /// The widget of a raw pointer, None for NULL; a plain reference (a

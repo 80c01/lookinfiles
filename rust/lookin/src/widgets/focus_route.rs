@@ -9,8 +9,8 @@
 //! `preview_from()` / `preview_back()`, `focus_changed()`,
 //! `panel_action()`, `attach_notebook()`, `attach_list()`,
 //! `list_search()`. The focus_route_* functions are thin wrappers for the
-//! callers holding raw pointers. The application state (`AppData`) is read
-//! in the few `app_*` helpers below.
+//! callers holding raw pointers. The application's state is read in the few
+//! `app_*` helpers below.
 
 use crate::core::app_types::Tab;
 use crate::core::app_types::App;
@@ -78,7 +78,7 @@ pub struct FocusInfo {
     pub nav_keys: Gboolean,
 }
 
-// --- The application state (AppData stays raw until step 6)
+// --- The application state 
 
 fn widget_field(app: App, get: fn(&AppData) -> *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
     // SAFETY: app is the application's state (callers' contract); the

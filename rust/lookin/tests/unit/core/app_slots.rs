@@ -1,7 +1,6 @@
 //! app_slots: the typed fields of the application's data: weak and held
 //! objects, byte strings, page lists, module states made on demand; and
-//! the AppData / EditorTab constructors and the transition bridges of
-//! app_types.
+//! the AppData / EditorTab constructors of app_types.
 
 use crate::support::Suite;
 use gtk4::glib;

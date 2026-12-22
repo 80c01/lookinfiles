@@ -141,7 +141,7 @@ pub fn bookmark_default_name(target: Option<&[u8]>) -> Vec<u8> {
 
 /// The main window of the application
 fn app_window(app: App) -> Option<gtk4::Window> {
-    // SAFETY: the application (step 6); NULL or its window
+    // SAFETY: the application; NULL or its window
     let w: Option<gtk4::Widget> = unsafe { from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
     w.and_then(|w| w.downcast().ok())
 }

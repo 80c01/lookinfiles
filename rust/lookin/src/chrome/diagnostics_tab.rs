@@ -189,7 +189,7 @@ fn ensure_css() {
 .diagnostics listview row { padding: 3px 10px; }");
 }
 
-// --- The application's data (a raw pointer until step 6) ---
+// --- The application's data ---
 
 fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
     // SAFETY: NULL or a live widget of the application (maybe floating:

@@ -910,9 +910,12 @@ Layers, from bottom to top
 
 **2. Shared types, events & leaf helpers — may use `AppData` and layer 1 only:**
 - `app_types.rs` — `AppData`, `EditorTab`, `VirtualLayout`, `FileEntry`,
-  `SORT_*`, `SIDEBAR_VIEW_*`, `PREVIEW_*` constants.
-- `app_slots` — the typed fields of `AppData` and its tabs and layouts
-  (step 6 of the unsafe reduction): `Slot` (a weak GObject), `Held` (a
+  `SORT_*`, `SIDEBAR_VIEW_*`, `PREVIEW_*` constants. The one `AppData` is
+  made by `AppData::new()` and never freed: functions take it as `App`
+  (`&'static AppData`). An open editor tab is a `Tab` (`Rc<EditorTab>`).
+  Their ownership rules are in [rust.md](rust.md).
+- `app_slots` — the typed fields of `AppData` and its tabs and layouts:
+  `Slot` (a weak GObject), `Held` (a
   value owned), `Bytes` (NULL, "" or a non-UTF-8 path), `PageList` (pages
   held or weak), `Ext` (the state of a module, one value per type, made on
   demand and taken back by the module's `*_free`). No accessor returns a
@@ -2197,10 +2200,11 @@ applied. `app_layout_hold()` holds without the snapshot.
 ### Feature state (keep it out of `AppData`)
 
 A feature keeps its widgets and state in a private struct defined in its own
-module, with a pointer in `AppData` (`audio`, `audio.rs`): created by its
-`*_init()`, freed by its `*_free()`, never read by other modules. Another
-module that needs something gets a function of the feature's module, not a
-field. Do not add feature fields to `AppData`.
+module, stored in an `Ext` (`app.ext`, a workspace's or a tab's `ext`), which
+holds one value per type: made on first use (`get_or_init()`), dropped or
+taken back by the feature's `*_free()`. The type stays private, so no other
+module can read it: a module that needs something gets a function of the
+feature's module, not a field. Do not add feature fields to `AppData`.
 
 ### Known coupling (avoid making it worse)
 

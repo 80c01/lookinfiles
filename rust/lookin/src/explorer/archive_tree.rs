@@ -332,7 +332,7 @@ fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>
     match result {
         Ok(()) => tree.emit_by_name::<()>("selection-changed", &[]),
         Err(reason) => {
-            // SAFETY: the application's data (step 6): its buffer NULL or live
+            // SAFETY: the application's data: its buffer NULL or live
             let buffer: Option<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_none(app.buffer.ptr()) };
             if let Some(buffer) = buffer {
                 let text = g::printf_strs(&tr("%1$s\n\nCannot show this entry: %2$s\n"),

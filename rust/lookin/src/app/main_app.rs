@@ -4,8 +4,8 @@
 //! (main_window.rs), the file, folder or note to open, the main loop, then
 //! everything freed in order.
 //!
-//! The command line and the window are Rust and gtk4-rs; AppData stays a
-//! raw pointer (step 6), and so do the calls of modules still on it.
+//! The command line and the window are Rust and gtk4-rs; the AppData the
+//! window creates is never freed, its members are released here.
 
 use super::main_window::{main_window_build, APP_NAME, APP_VERSION};
 use crate::canvas::canvas_view::canvas_view_open_dir;

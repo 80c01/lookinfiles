@@ -228,7 +228,7 @@ pub fn local_machine_open_dir(app: App, dir: &[u8]) {
     local_machine_make_current(app);
     tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
     let c = g::cstring(dir);
-    // SAFETY: the application (step 6), a C string
+    // SAFETY: the application, a C string
     unsafe { reload_directory(app, c.as_ptr()) };
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
@@ -296,7 +296,7 @@ fn unmount_disk(app: App, v: &DiskVolume) {
     let base = base.as_deref();
     if path_under(base, v.path.as_deref().map(CStr::to_bytes).unwrap_or_default()) {
         let home = g::cstring(&g::path_bytes(&glib::home_dir()));
-        // SAFETY: the application (step 6), a C string
+        // SAFETY: the application, a C string
         unsafe { reload_directory(app, home.as_ptr()) };
     }
     let op = gio::MountOperation::new();

@@ -87,7 +87,7 @@ fn ensure_css() {
 .welcome .welcome-key { font-family: @font_code; font-size: @size_code; color: @fg_text;  background-color: @bg_block; border-radius: 4px; padding: 1px 6px; }");
 }
 
-// --- The application's raw widgets (AppData stays raw until step 6) ---
+// --- The application's raw widgets ---
 
 /// A widget of AppData, or None
 fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {

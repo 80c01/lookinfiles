@@ -274,7 +274,7 @@ fn close_tab(t: &IpynbTab) {
     pages_remove(app, &root);
     let nb = notebook_of(&root);
     if nb.is_some() && tab_shown(t) {
-        // SAFETY: the application (step 6: still raw), the page held
+        // SAFETY: the application, the page held
         unsafe { editor_remove_page(app, root.as_ptr()) };
     } else if let Some(nb) = nb {
         // In the editor panel of a hidden workspace: a notebook left empty
@@ -352,7 +352,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         let Some(t) = weak.upgrade() else { return };
         if t.closed.get() == 0 {
-            // SAFETY: the application (step 6: still raw), the tab's live
+            // SAFETY: the application, the tab's live
             // page and label
             unsafe {
                 editor_page_show_context_menu(t.app(), t.root.get(), t.tab_label.get(), Some(std::rc::Rc::new(|c| on_menu_close(c))));

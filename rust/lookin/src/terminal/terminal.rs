@@ -4,8 +4,7 @@
 //! Without VTE, terminal_open() toggles the panel's notice. Shares
 //! terminal.rs with term_layout.
 //!
-//! The panel's widgets are gtk4-rs objects; AppData stays a raw pointer
-//! (step 6), read through app_widget().
+//! The panel's widgets are gtk4-rs objects, read through app_widget().
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
@@ -21,11 +20,9 @@ mod vte_panel;
 #[cfg(have_vte)]
 pub use vte_panel::*;
 
-/// A widget field of the application, None for NULL or no application
-/// (AppData stays raw until step 6)
+/// A widget field of the application, None when unset or without an application
 fn app_widget(app: App, f: impl FnOnce(&AppData) -> *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
-    // SAFETY: NULL or the application's data, whose widget fields are NULL
-    // or live widgets
+    // SAFETY: the application's widget fields give NULL or live widgets
     unsafe { Some(f(app)).filter(|p| !p.is_null()).map(|p| borrow_c(p).clone()) }
 }
 
@@ -55,7 +52,6 @@ fn open_terminal(app: App, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Wi
 /// Show the terminal panel with a new terminal tab (its shell as
 /// terminal_open()) and text typed at its prompt, not run. Nothing without
 /// VTE.
-/// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open_typed(app: App, text: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
@@ -73,7 +69,6 @@ pub fn terminal_open_typed(app: App, text: Option<&[u8]>) {
 /// Show the terminal panel with a new terminal tab running argv (a local
 /// program, found in PATH) in cwd (None: the home folder) instead of a
 /// shell. Nothing for an empty argv. Without VTE, as terminal_open().
-/// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open_command(app: App, argv: &[Vec<u8>], cwd: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
@@ -94,7 +89,6 @@ pub fn terminal_open_command(app: App, argv: &[Vec<u8>], cwd: Option<&[u8]>) {
 /// Show the terminal panel with a new terminal tab running a shell on the
 /// machine machine_id, in its remote folder (nothing for None). Without
 /// VTE, as terminal_open().
-/// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open_remote(app: App, machine_id: Option<&[u8]>) {
     #[cfg(have_vte)]
     {
@@ -113,7 +107,6 @@ pub fn terminal_open_remote(app: App, machine_id: Option<&[u8]>) {
 /// Show the terminal panel with a new terminal tab (or, new_row, a pane
 /// below the focused one), its shell in cwd (None: the explorer's
 /// directory). Without VTE, toggles the panel's notice.
-/// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open(app: App, new_row: bool, cwd: Option<&[u8]>) {
     #[cfg(have_vte)]
     {

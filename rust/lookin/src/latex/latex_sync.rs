@@ -1,7 +1,7 @@
 //! The PDF preview follows the cursor of a LaTeX source (latex/latex_sync.rs)
 //!
-//! The state is an Rc held by the AppData (latex_sync, step 6: still a raw
-//! pointer); the signal handlers, timeouts and synctex runs hold it weakly.
+//! The state is an Rc held by the application's Ext; the signal handlers,
+//! timeouts and synctex runs hold it weakly.
 
 use crate::core::app_types::{App, Tab};
 use crate::editor::editor::editor_open_at;

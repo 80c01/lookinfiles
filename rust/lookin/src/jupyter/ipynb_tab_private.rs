@@ -265,7 +265,7 @@ impl IpynbTab {
         }
     }
 
-    /// The application (step 6: still a raw AppData)
+    /// The application
     pub fn app(&self) -> App {
         self.app
     }

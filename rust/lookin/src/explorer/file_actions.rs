@@ -2,9 +2,6 @@
 //! new file / new folder (a / Shift+A), rename (F2 / r) and move to trash
 //! (d / Delete), with their dialogs. Each runs its dialog and the
 //! filesystem change, then returns the path to select (or None).
-//!
-//! AppData stays a raw pointer until step 6: the functions taking `app`
-//! want NULL or the application.
 
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, App};
 use crate::core::remote_path;
@@ -37,7 +34,7 @@ fn text(b: &[u8]) -> String {
 
 /// The main window of the application
 fn app_window(app: App) -> Option<gtk4::Window> {
-    // SAFETY: the application (step 6); its window NULL or a live window
+    // SAFETY: the application; its window NULL or a live window
     let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
     w.and_then(|w| w.downcast().ok())
 }
@@ -298,7 +295,7 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
 /// editor_open_file() of name at full
 fn open_in_editor(app: App, name: &[u8], full: &[u8]) {
     let (n, f) = (g::cstring(name), g::cstring(full));
-    // SAFETY: the application (step 6), C strings
+    // SAFETY: the application, C strings
     unsafe { editor_open_file(app, n.as_ptr(), f.as_ptr()) };
 }
 

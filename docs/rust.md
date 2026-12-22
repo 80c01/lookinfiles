@@ -57,6 +57,31 @@ functions on raw pointers, GLib memory); new code may be idiomatic Rust.
   `GSubprocessFlags` bit silences a pipe without any error. A constant of
   the project is defined once, in its module, and used from there.
 
+## Shared state: ownership and borrows
+
+The whole application runs on the GTK thread and shares these values
+(`core/app_types.rs`, their fields in `core/app_slots.rs`):
+
+- `App` is `&'static AppData`. `main_window.rs` makes the only one with
+  `AppData::new()`, which leaks it: it is copied into closures freely and is
+  never freed (`main_app.rs` releases its members at exit). There is no raw
+  pointer to it and no NULL: a place that may have none holds an
+  `Option<App>`.
+- `Tab` is `Rc<EditorTab>`. The lists of tabs own it; a function is lent a
+  `&Tab`. A closure or object data holds a `Weak<EditorTab>`, never a `Tab`:
+  a widget of the tab holding it strongly would be a cycle, and a closed tab
+  would never be freed. Two tabs are the same one by `Rc::ptr_eq`.
+- Fields change through shared references: `Cell`, `Slot` (a weak GObject),
+  `Held` (a value owned), `Bytes`, `PageList`, `Ext`. Their getters return
+  clones, so no borrow escapes. `ptr()` and `set_ptr()` are only for bodies
+  that still call the C API of GTK; new code uses `get()`, `set()` and
+  `is_set()`.
+- A `RefCell` borrow (of a list of tabs as of any other) never lasts across a
+  call out of the module. `for t in app.editors.borrow().clone()` keeps the
+  borrow for the whole loop, as do the heads of `match`, `if let` and
+  `while let`: take the snapshot with `let` first, or use `app_tabs(app)`.
+- A GTK handler is a closure capturing the `App` (and a `Weak` for a tab).
+
 ## Unsafe code
 
 The port kept the C shape, so most of the code is `unsafe`. Its share goes
