@@ -6,6 +6,9 @@
 //! / org_time; this module maps keys to commands and applies their result
 //! to the buffer (one undo step, folds and cursor kept).
 
+use std::rc::Rc;
+use crate::core::app_types::Tab;
+use crate::editor::editor_defs::tab_share;
 use crate::editor::editor::editor_open;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
@@ -57,7 +60,7 @@ unsafe fn gstrdup(b: &[u8]) -> *mut c_char {
 }
 
 /// Echo a message built in Rust (up to a NUL byte, as C read it)
-fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
+fn echo_bytes(tab: &Tab, msg: &[u8]) {
     org_echo_str(tab, &String::from_utf8_lossy(crate::glib::until_nul(msg)));
 }
 
@@ -67,82 +70,84 @@ fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
 
 /// The tab edits an Org file in Org-mode (tab NULL or an editor tab)
 pub fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
-    tab_ref(tab).is_some_and(|t| {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
+    tab_ref(EditorTab::as_raw(tab)).is_some_and(|t| {
         !t.buffer.ptr().is_null()
             && (t.mode.get() == EDITOR_MODE_ORGMODE
-                || (!t.text_mode.get() && tab_name(tab).is_some_and(|n| is_org_file(&n))))
+                || (!t.text_mode.get() && tab_name(EditorTab::as_raw(tab)).is_some_and(|n| is_org_file(&n))))
     }) as Gboolean
 }
 
-unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
-    mode_state(tab)
+unsafe fn state_of(tab: &Tab) -> *mut EditorModeState {
+    mode_state(EditorTab::as_raw(tab))
 }
 
-fn tab_mode(tab: *mut EditorTab) -> c_int {
-    tab_ref(tab).map_or(-1, |t| t.mode.get())
+fn tab_mode(tab: &Tab) -> c_int {
+    tab_ref(EditorTab::as_raw(tab)).map_or(-1, |t| t.mode.get())
 }
 
-fn emacs_like(tab: *mut EditorTab) -> bool {
+fn emacs_like(tab: &Tab) -> bool {
     matches!(tab_mode(tab), EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE)
 }
 
 /// Show a message in the bar of the tab's mode
-fn org_echo_str(tab: *mut EditorTab, msg: &str) {
+fn org_echo_str(tab: &Tab, msg: &str) {
     match tab_mode(tab) {
-        EDITOR_MODE_VIM => vim_echo(tab, msg),
+        EDITOR_MODE_VIM => vim_echo(EditorTab::as_raw(tab), msg),
         EDITOR_MODE_NOTEPAD => {
-            if let Some(Some(l)) = with_state(tab, |s| s.np_status_label.clone()) {
+            if let Some(Some(l)) = with_state(EditorTab::as_raw(tab), |s| s.np_status_label.clone()) {
                 l.set_text(msg);
             }
         }
-        _ => emacs_echo(tab, msg),
+        _ => emacs_echo(EditorTab::as_raw(tab), msg),
     }
 }
 
-unsafe fn org_echo(tab: *mut EditorTab, msg: *const c_char) {
+unsafe fn org_echo(tab: &Tab, msg: *const c_char) {
     org_echo_str(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
 }
 
 /// The tab's buffer (an editor tab has one)
-fn buf(tab: *mut EditorTab) -> gtk4::TextBuffer {
-    tab_buffer(tab).expect("an editor tab has its buffer")
+fn buf(tab: &Tab) -> gtk4::TextBuffer {
+    tab_buffer(EditorTab::as_raw(tab)).expect("an editor tab has its buffer")
 }
 
-fn buffer_lines(tab: *mut EditorTab) -> org_doc::Lines {
+fn buffer_lines(tab: &Tab) -> org_doc::Lines {
     let b = buf(tab);
     let (s, e) = b.bounds();
     org_doc::org_lines_new(b.text(&s, &e, true).as_bytes())
 }
 
-fn cursor_pos(tab: *mut EditorTab) -> OrgPos {
+fn cursor_pos(tab: &Tab) -> OrgPos {
     let b = buf(tab);
     let it = b.iter_at_mark(&b.get_insert());
     OrgPos { line: it.line(), col: it.line_offset() }
 }
 
 /// The text of a line (owned by GLib)
-unsafe fn line_text(tab: *mut EditorTab, line: c_int) -> *mut c_char {
+unsafe fn line_text(tab: &Tab, line: c_int) -> *mut c_char {
     let mut s: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line((*tab).buffer.ptr(), &mut s, line);
+    gtk::gtk_text_buffer_get_iter_at_line(tab.buffer.ptr(), &mut s, line);
     let mut e = s;
     if gtk::gtk_text_iter_ends_line(&e) == FALSE {
         gtk::gtk_text_iter_forward_to_line_end(&mut e);
     }
-    gtk::gtk_text_buffer_get_text((*tab).buffer.ptr(), &s, &e, TRUE)
+    gtk::gtk_text_buffer_get_text(tab.buffer.ptr(), &s, &e, TRUE)
 }
 
-fn has_selection(tab: *mut EditorTab) -> bool {
+fn has_selection(tab: &Tab) -> bool {
     buf(tab).has_selection()
 }
 
-fn place_cursor(tab: *mut EditorTab, line: c_int, col: c_int) {
+fn place_cursor(tab: &Tab, line: c_int, col: c_int) {
     let b = buf(tab);
     let count = b.line_count();
     let line = if line >= count { count - 1 } else { line };
     if let Some(it) = b.iter_at_line_offset(line.max(0), col.max(0)) {
         b.place_cursor(&it);
     }
-    if let Some(v) = tab_view(tab) {
+    if let Some(v) = tab_view(EditorTab::as_raw(tab)) {
         v.scroll_mark_onscreen(&b.get_insert());
     }
 }
@@ -177,7 +182,7 @@ fn line_start_iter(b: &gtk4::TextBuffer, line: c_int) -> gtk4::TextIter {
 }
 
 /// Hide or show lines [from, to)
-fn set_lines_hidden(tab: *mut EditorTab, from: c_int, to: c_int, hide: bool) {
+fn set_lines_hidden(tab: &Tab, from: c_int, to: c_int, hide: bool) {
     if to <= from {
         return;
     }
@@ -190,7 +195,7 @@ fn set_lines_hidden(tab: *mut EditorTab, from: c_int, to: c_int, hide: bool) {
     }
 }
 
-fn line_hidden(tab: *mut EditorTab, line: c_int) -> bool {
+fn line_hidden(tab: &Tab, line: c_int) -> bool {
     let b = buf(tab);
     if line < 0 || line >= b.line_count() {
         return false;
@@ -198,19 +203,19 @@ fn line_hidden(tab: *mut EditorTab, line: c_int) -> bool {
     b.iter_at_line(line).is_some_and(|it| it.has_tag(&fold_tag(&b)))
 }
 
-fn show_all(tab: *mut EditorTab) {
+fn show_all(tab: &Tab) {
     let b = buf(tab);
     let (s, e) = b.bounds();
     b.remove_tag(&fold_tag(&b), &s, &e);
 }
 
 /// Set the "revealing" flag of the tab's mode state (no state: nothing)
-fn set_revealing(tab: *mut EditorTab, on: bool) {
-    with_state(tab, |s| s.org_revealing = on as Gboolean);
+fn set_revealing(tab: &Tab, on: bool) {
+    with_state(EditorTab::as_raw(tab), |s| s.org_revealing = on as Gboolean);
 }
 
 /// Folding hid the cursor: move it to the visible line above
-fn fix_cursor(tab: *mut EditorTab) {
+fn fix_cursor(tab: &Tab) {
     let pos = cursor_pos(tab);
     if !line_hidden(tab, pos.line) {
         return;
@@ -225,7 +230,7 @@ fn fix_cursor(tab: *mut EditorTab) {
 }
 
 /// Show the entry under the cursor and the headings above it (org-reveal)
-fn reveal_cursor(tab: *mut EditorTab) {
+fn reveal_cursor(tab: &Tab) {
     let pos = cursor_pos(tab);
     if !line_hidden(tab, pos.line) {
         return;
@@ -246,8 +251,9 @@ fn reveal_cursor(tab: *mut EditorTab) {
 
 /// The cursor moved into a folded heading: reveal it (the tab of the
 /// buffer's handler, disconnected when the tab is released)
-fn on_org_cursor_moved(tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
-    if with_state(tab, |s| s.org_revealing != FALSE).unwrap_or(true) || orgmode_editor_is_org(tab) == FALSE {
+fn on_org_cursor_moved(tab: &Tab, buffer: &gtk4::TextBuffer) {
+    if with_state(EditorTab::as_raw(tab), |s| s.org_revealing != FALSE).unwrap_or(true)
+        || orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
         return;
     }
     let Some(t) = buffer.tag_table().lookup(FOLD_TAG.to_str().unwrap_or_default()) else { return };
@@ -261,16 +267,25 @@ fn on_org_cursor_moved(tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
 
 /// Watch the cursor of tab (an editor tab with a buffer)
 pub fn orgmode_editor_init(tab: *mut EditorTab) {
-    if let Some(buffer) = tab_buffer(tab) {
-        let id = buffer.connect_notify_local(Some("cursor-position"), move |b, _| on_org_cursor_moved(tab, b));
-        tab_keep_handler(tab, &buffer, id);
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if let Some(buffer) = tab_buffer(EditorTab::as_raw(tab)) {
+        let held = Rc::downgrade(tab);
+        let id = buffer.connect_notify_local(Some("cursor-position"), move |b, _| {
+            if let Some(tab) = held.upgrade() {
+                on_org_cursor_moved(&tab, b);
+            }
+        });
+        tab_keep_handler(EditorTab::as_raw(tab), &buffer, id);
     }
-    orgmode_editor_reset_visibility(tab);
+    orgmode_editor_reset_visibility(EditorTab::as_raw(tab));
 }
 
 /// Fold the file as it opens (tab: an editor tab with a buffer)
 pub fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
-    if orgmode_editor_is_org(tab) == FALSE {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
         show_all(tab); // text-mode: nothing stays hidden
         return;
     }
@@ -282,7 +297,7 @@ pub fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
 }
 
 /// TAB on a heading (FOLDED -> CHILDREN -> SUBTREE), a drawer or a block
-unsafe fn cycle_at(tab: *mut EditorTab, lines: &[Vec<u8>], line: c_int) -> bool {
+unsafe fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
     let mut last = line;
     let kind = org_doc::org_fold_kind(lines, line, &mut last);
     if kind == ORG_FOLD_NONE {
@@ -327,8 +342,8 @@ unsafe fn cycle_at(tab: *mut EditorTab, lines: &[Vec<u8>], line: c_int) -> bool 
 }
 
 /// Global visibility: 0 SHOW ALL, 1 OVERVIEW, 2 CONTENTS (OrgStartupVisibility)
-unsafe fn set_global_visibility(tab: *mut EditorTab, lines: &[Vec<u8>], state: c_int) {
-    gobject::g_object_set_data((*tab).buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr(), state as isize as *mut c_void);
+unsafe fn set_global_visibility(tab: &Tab, lines: &[Vec<u8>], state: c_int) {
+    gobject::g_object_set_data(tab.buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr(), state as isize as *mut c_void);
     show_all(tab);
     let n = lines.len() as c_int;
     let mut i = 0;
@@ -346,12 +361,12 @@ unsafe fn set_global_visibility(tab: *mut EditorTab, lines: &[Vec<u8>], state: c
     }
 }
 
-unsafe fn global_state(tab: *mut EditorTab) -> c_int {
-    gobject::g_object_get_data((*tab).buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr()) as isize as c_int
+unsafe fn global_state(tab: &Tab) -> c_int {
+    gobject::g_object_get_data(tab.buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr()) as isize as c_int
 }
 
 /// Shift+TAB: OVERVIEW -> CONTENTS -> SHOW ALL
-unsafe fn global_cycle(tab: *mut EditorTab) {
+unsafe fn global_cycle(tab: &Tab) {
     let state = (global_state(tab) + 1) % 3;
     let lines = buffer_lines(tab);
     set_global_visibility(tab, &lines, state);
@@ -435,8 +450,8 @@ unsafe fn replace_diff(b: *mut GtkTextBuffer, base: c_int, a: &[u8], c: &[u8]) {
 
 /// Write the new lines over the old ones, touching only what changed, so
 /// that folds and marks elsewhere stay
-unsafe fn apply_lines(tab: *mut EditorTab, old: &[Vec<u8>], nw: &[Vec<u8>]) {
-    let b = (*tab).buffer.ptr();
+unsafe fn apply_lines(tab: &Tab, old: &[Vec<u8>], nw: &[Vec<u8>]) {
+    let b = tab.buffer.ptr();
     if old.len() == nw.len() {
         for i in (0..old.len()).rev() {
             if old[i] != nw[i] {
@@ -458,7 +473,7 @@ fn now_local() -> Option<Now> {
 
 /// Run cmd on the buffer. remap: the command may swap blocks of lines
 /// (moves): their folds travel with them.
-unsafe fn org_run(tab: *mut EditorTab, cmd: OrgCmd, args: Option<OrgArgs>, remap: bool) -> bool {
+unsafe fn org_run(tab: &Tab, cmd: OrgCmd, args: Option<OrgArgs>, remap: bool) -> bool {
     let mut lines = buffer_lines(tab);
     let orig = lines.clone();
     let mut pos = cursor_pos(tab);
@@ -473,9 +488,9 @@ unsafe fn org_run(tab: *mut EditorTab, cmd: OrgCmd, args: Option<OrgArgs>, remap
     let ok = cmd(&mut lines, &mut pos, &mut local, &mut msg);
     if ok {
         set_revealing(tab, true);
-        gtk::gtk_text_buffer_begin_user_action((*tab).buffer.ptr());
+        gtk::gtk_text_buffer_begin_user_action(tab.buffer.ptr());
         apply_lines(tab, &orig, &lines);
-        gtk::gtk_text_buffer_end_user_action((*tab).buffer.ptr());
+        gtk::gtk_text_buffer_end_user_action(tab.buffer.ptr());
         if remap && local.swapped {
             let sw = &local.swap;
             let first = sw.end - sw.mid;
@@ -487,7 +502,7 @@ unsafe fn org_run(tab: *mut EditorTab, cmd: OrgCmd, args: Option<OrgArgs>, remap
         place_cursor(tab, pos.line, pos.col);
         set_revealing(tab, false);
         reveal_cursor(tab);
-        editor_tab_label_update(tab);
+        editor_tab_label_update(EditorTab::as_raw(tab));
     }
     if let Some(msg) = msg {
         echo_bytes(tab, &msg);
@@ -595,13 +610,13 @@ fn keep_msg(msg: &mut Option<Vec<u8>>, f: impl FnOnce(&mut Option<Vec<u8>>) -> b
     r
 }
 
-unsafe fn run_table(tab: *mut EditorTab, f: TableFn) -> bool {
+unsafe fn run_table(tab: &Tab, f: TableFn) -> bool {
     let mut a = OrgArgs::new();
     a.table_fn = Some(f);
     org_run(tab, cmd_table, Some(a), false)
 }
 
-unsafe fn run_table_dir(tab: *mut EditorTab, f: TableDirFn, dir: c_int) -> bool {
+unsafe fn run_table_dir(tab: &Tab, f: TableDirFn, dir: c_int) -> bool {
     let mut a = OrgArgs::new();
     a.table_dir_fn = Some(f);
     a.arg = dir;
@@ -645,7 +660,7 @@ fn cmd_insert_text(l: &mut org_doc::Lines, p: &mut OrgPos, a: &mut OrgArgs, _msg
 // Prompts (Emacs minibuffer)
 // ---------------------------------------------------------------------------
 
-unsafe fn can_prompt(tab: *mut EditorTab) -> bool {
+unsafe fn can_prompt(tab: &Tab) -> bool {
     if emacs_like(tab) {
         return true;
     }
@@ -654,12 +669,16 @@ unsafe fn can_prompt(tab: *mut EditorTab) -> bool {
 }
 
 /// A minibuffer answer handler of bytes (text, data: None for none)
-fn prompt_cb(f: fn(*mut EditorTab, Option<&[u8]>, Option<&[u8]>)) -> EmacsPromptFunc {
-    Some(std::rc::Rc::new(move |tab, text, data| f(tab, text.map(str::as_bytes), data.map(str::as_bytes))))
+fn prompt_cb(f: fn(&Tab, Option<&[u8]>, Option<&[u8]>)) -> EmacsPromptFunc {
+    Some(std::rc::Rc::new(move |tab, text, data| {
+        if let Some(tab) = tab_share(tab) {
+            f(&tab, text.map(str::as_bytes), data.map(str::as_bytes));
+        }
+    }))
 }
 
 /// data: "SCHEDULED", "DEADLINE", "<" (active timestamp) or "[" (inactive)
-fn on_date_answer(tab: *mut EditorTab, text: Option<&[u8]>, data: Option<&[u8]>) {
+fn on_date_answer(tab: &Tab, text: Option<&[u8]>, data: Option<&[u8]>) {
     let text = text.unwrap_or_default();
     let mut data = data.unwrap_or_default();
     // A leading '@' asks for the time of day too (C-u C-c . / C-u C-c !)
@@ -707,7 +726,7 @@ fn on_date_answer(tab: *mut EditorTab, text: Option<&[u8]>, data: Option<&[u8]>)
     }
 }
 
-unsafe fn prompt_date(tab: *mut EditorTab, what: &CStr) {
+unsafe fn prompt_date(tab: &Tab, what: &CStr) {
     if !can_prompt(tab) {
         return;
     }
@@ -727,17 +746,17 @@ unsafe fn prompt_date(tab: *mut EditorTab, what: &CStr) {
         [&low[..], b" (today, +3, +2w, mon, 2026-11-02 10:00, none): "].concat()
     };
     let data = String::from_utf8_lossy(&[if with_time { &b"@"[..] } else { &b""[..] }, w].concat()).into_owned();
-    emacs_prompt(tab, &String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
+    emacs_prompt(EditorTab::as_raw(tab), &String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
 }
 
-fn on_tags_answer(tab: *mut EditorTab, text: Option<&[u8]>, _data: Option<&[u8]>) {
+fn on_tags_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
     let mut a = OrgArgs::new();
     a.text = text.map(<[u8]>::to_vec);
     // SAFETY: the tab of the minibuffer, open while it asks
     unsafe { org_run(tab, cmd_tags, Some(a), false) };
 }
 
-unsafe fn prompt_tags(tab: *mut EditorTab) {
+unsafe fn prompt_tags(tab: &Tab) {
     if !can_prompt(tab) {
         return;
     }
@@ -750,12 +769,12 @@ unsafe fn prompt_tags(tab: *mut EditorTab) {
     let cfg = org_doc::org_todo_config_new(&lines);
     let tags = org_doc::org_get_tags(&lines, h, Some(&cfg)).unwrap_or_default();
     let initial = String::from_utf8_lossy(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" }).into_owned();
-    emacs_prompt(tab, "Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
+    emacs_prompt(EditorTab::as_raw(tab), "Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
     let tag_names = org_doc::org_collect_tags(&lines, Some(&cfg)).iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
-    emacs_prompt_set_completions(tab, tag_names, true);
+    emacs_prompt_set_completions(EditorTab::as_raw(tab), tag_names, true);
 }
 
-fn on_link_desc_answer(tab: *mut EditorTab, text: Option<&[u8]>, target: Option<&[u8]>) {
+fn on_link_desc_answer(tab: &Tab, text: Option<&[u8]>, target: Option<&[u8]>) {
     let link = org_doc::org_link_format(target.unwrap_or_default(), text);
     let mut a = OrgArgs::new();
     a.text = Some(link);
@@ -763,21 +782,21 @@ fn on_link_desc_answer(tab: *mut EditorTab, text: Option<&[u8]>, target: Option<
     unsafe { org_run(tab, cmd_insert_text, Some(a), false) };
 }
 
-fn on_link_answer(tab: *mut EditorTab, text: Option<&[u8]>, _data: Option<&[u8]>) {
+fn on_link_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
     let text = String::from_utf8_lossy(text.unwrap_or_default()).into_owned();
     let target = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')); // g_strstrip()
     if target.is_empty() {
         org_echo_str(tab, "No link inserted");
         return;
     }
-    emacs_prompt(tab, "Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
+    emacs_prompt(EditorTab::as_raw(tab), "Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
 }
 
-unsafe fn prompt_link(tab: *mut EditorTab) {
+unsafe fn prompt_link(tab: &Tab) {
     if !can_prompt(tab) {
         return;
     }
-    emacs_prompt(tab, "Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
+    emacs_prompt(EditorTab::as_raw(tab), "Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
     // Tab completes internal links to the headings of the file
     let lines = buffer_lines(tab);
     let cfg = org_doc::org_todo_config_new(&lines);
@@ -788,14 +807,14 @@ unsafe fn prompt_link(tab: *mut EditorTab) {
             targets.push(format!("*{}", String::from_utf8_lossy(&title)));
         }
     }
-    emacs_prompt_set_completions(tab, targets, false);
+    emacs_prompt_set_completions(EditorTab::as_raw(tab), targets, false);
 }
 
 // ---------------------------------------------------------------------------
 // Links, navigation, sparse trees
 // ---------------------------------------------------------------------------
 
-unsafe fn goto_line(tab: *mut EditorTab, line: c_int) {
+unsafe fn goto_line(tab: &Tab, line: c_int) {
     place_cursor(tab, line, 0); // the cursor handler reveals it
 }
 
@@ -805,7 +824,7 @@ unsafe fn launch_uri(app: App, uri: *const c_char) {
     gobject::g_object_unref(launcher.cast());
 }
 
-unsafe fn open_link(tab: *mut EditorTab) {
+unsafe fn open_link(tab: &Tab) {
     let pos = cursor_pos(tab);
     let l = line_text(tab, pos.line);
     let found = org_doc::org_link_at(cbytes(l), org_doc::col_to_byte(cbytes(l), pos.col) as c_int);
@@ -816,7 +835,7 @@ unsafe fn open_link(tab: *mut EditorTab) {
     };
     let target_c = crate::glib::cstring(&found);
     let target = target_c.as_ptr();
-    let app = (*tab).app;
+    let app = tab.app;
     let tb = cbytes(target);
     if !glib::g_strstr_len(target, -1, c"://".as_ptr()).is_null() || tb.starts_with(b"mailto:") {
         launch_uri(app_static(app), target);
@@ -846,8 +865,9 @@ unsafe fn open_link(tab: *mut EditorTab) {
         let p = glib::g_build_filename(glib::g_get_home_dir(), path.add(2), null::<c_char>());
         glib::g_free(path.cast());
         path = p;
-    } else if glib::g_path_is_absolute(path) == FALSE && (*tab).path.is_set() {
-        let dir = glib::g_path_get_dirname((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+    } else if glib::g_path_is_absolute(path) == FALSE && tab.path.is_set() {
+        let dir = glib::g_path_get_dirname(tab.path.cstring().as_deref()
+            .map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         let p = glib::g_build_filename(dir, path, null::<c_char>());
         glib::g_free(dir.cast());
         glib::g_free(path.cast());
@@ -885,7 +905,7 @@ enum OrgNav {
     Up,
 }
 
-unsafe fn navigate(tab: *mut EditorTab, nav: OrgNav) {
+unsafe fn navigate(tab: &Tab, nav: OrgNav) {
     let lines = buffer_lines(tab);
     let line = cursor_pos(tab).line;
     let target = match nav {
@@ -917,7 +937,7 @@ unsafe fn navigate(tab: *mut EditorTab, nav: OrgNav) {
 
 /// Show only the headings that match (TODO entries, or a regexp) and the
 /// headings above them
-unsafe fn sparse_tree(tab: *mut EditorTab, re: Option<&gtk4::glib::Regex>) {
+unsafe fn sparse_tree(tab: &Tab, re: Option<&gtk4::glib::Regex>) {
     let lines = buffer_lines(tab);
     let cfg = org_doc::org_todo_config_new(&lines);
     let n = lines.len() as c_int;
@@ -982,7 +1002,7 @@ unsafe fn sparse_tree(tab: *mut EditorTab, re: Option<&gtk4::glib::Regex>) {
     echo_bytes(tab, m.as_bytes());
 }
 
-fn on_regexp_answer(tab: *mut EditorTab, text: Option<&[u8]>, _data: Option<&[u8]>) {
+fn on_regexp_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
     let Some(text) = text.filter(|t| !t.is_empty()) else { return };
     let pattern = String::from_utf8_lossy(text).into_owned();
     match gtk4::glib::Regex::new(&pattern, gtk4::glib::RegexCompileFlags::CASELESS, gtk4::glib::RegexMatchFlags::DEFAULT) {
@@ -1094,7 +1114,7 @@ struct LineCtx {
     item: bool,
 }
 
-unsafe fn line_ctx(tab: *mut EditorTab) -> LineCtx {
+unsafe fn line_ctx(tab: &Tab) -> LineCtx {
     let l = line_text(tab, cursor_pos(tab).line);
     let heading = org_doc::heading_level(cbytes(l)) > 0;
     let table = org_table::org_table_is_line(cbytes(l));
@@ -1103,7 +1123,7 @@ unsafe fn line_ctx(tab: *mut EditorTab) -> LineCtx {
     LineCtx { heading, table, item }
 }
 
-unsafe fn run_simple(tab: *mut EditorTab, cmd: OrgCmd, arg: c_int, ch: u8, remap: bool) -> bool {
+unsafe fn run_simple(tab: &Tab, cmd: OrgCmd, arg: c_int, ch: u8, remap: bool) -> bool {
     let mut a = OrgArgs::new();
     a.arg = arg;
     a.ch = ch;
@@ -1116,7 +1136,7 @@ fn item_has_checkbox(lines: &[Vec<u8>], item: c_int) -> bool {
 }
 
 /// C-c C-c: what makes sense on the cursor line
-unsafe fn ctrl_c_ctrl_c(tab: *mut EditorTab) {
+unsafe fn ctrl_c_ctrl_c(tab: &Tab) {
     let c = line_ctx(tab);
     if c.table {
         run_table(tab, org_table::org_table_align);
@@ -1143,7 +1163,7 @@ unsafe fn ctrl_c_ctrl_c(tab: *mut EditorTab) {
     }
 }
 
-unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
+unsafe fn do_action(tab: &Tab, act: Act) -> bool {
     match act {
         Act::Cycle => {
             let lines = buffer_lines(tab);
@@ -1159,7 +1179,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
         }
         Act::ShowAll => {
             show_all(tab);
-            gobject::g_object_set_data((*tab).buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr(), null_mut());
+            gobject::g_object_set_data(tab.buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr(), null_mut());
             org_echo_str(tab, "SHOW ALL");
             true
         }
@@ -1244,7 +1264,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
         }
         Act::RegexpTree => {
             if can_prompt(tab) {
-                emacs_prompt(tab, "Regexp: ", "", prompt_cb(on_regexp_answer), None);
+                emacs_prompt(EditorTab::as_raw(tab), "Regexp: ", "", prompt_cb(on_regexp_answer), None);
             }
             true
         }
@@ -1262,7 +1282,9 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn orgmode_editor_add_command_names(tab: *mut EditorTab, names: &mut Vec<String>) {
-    if orgmode_editor_is_org(tab) == FALSE {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
         return;
     }
     names.extend(COMMANDS.iter().map(|(name, _)| name.to_string_lossy().into_owned()));
@@ -1271,7 +1293,9 @@ pub unsafe fn orgmode_editor_add_command_names(tab: *mut EditorTab, names: &mut 
 /// # Safety
 /// `tab` is NULL or an editor tab, `name` NULL or a C string.
 pub unsafe extern "C" fn orgmode_editor_command(tab: *mut EditorTab, name: *const c_char) -> Gboolean {
-    if orgmode_editor_is_org(tab) == FALSE {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
+    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
         return FALSE;
     }
     for &(n, act) in COMMANDS {
@@ -1286,14 +1310,14 @@ pub unsafe extern "C" fn orgmode_editor_command(tab: *mut EditorTab, name: *cons
 // Keys
 // ---------------------------------------------------------------------------
 
-unsafe fn undefined_key(tab: *mut EditorTab, prefix: &[u8], keyval: c_uint, ctrl: bool) {
+unsafe fn undefined_key(tab: &Tab, prefix: &[u8], keyval: c_uint, ctrl: bool) {
     let name = gdk::gdk_keyval_name(keyval);
     let name = if name.is_null() { &b"?"[..] } else { cbytes(name) };
     echo_bytes(tab, &[prefix, b" ", if ctrl { &b"C-"[..] } else { &b""[..] }, name, b" is undefined"].concat());
 }
 
 /// Second key of C-c, C-c C-x, C-c /, C-c ,
-unsafe fn handle_prefix(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+unsafe fn handle_prefix(tab: &Tab, st: *mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
     let prefix: OrgPrefix = (*st).org_prefix;
     (*st).org_prefix = ORG_PREFIX_NONE;
     org_echo_str(tab, ""); // commands below may echo their own message
@@ -1386,7 +1410,9 @@ unsafe fn handle_prefix(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn orgmode_editor_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if orgmode_editor_is_org(tab) == FALSE || mode_state(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
+    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE || mode_state(EditorTab::as_raw(tab)).is_null() {
         return FALSE;
     }
     if (*state_of(tab)).org_prefix != ORG_PREFIX_NONE {
@@ -1408,7 +1434,7 @@ pub unsafe extern "C" fn orgmode_editor_claims_key(tab: *mut EditorTab, keyval: 
 }
 
 /// Alt (+Shift) + arrows: structure editing
-unsafe fn handle_meta_arrow(tab: *mut EditorTab, keyval: c_uint, shift: bool) -> bool {
+unsafe fn handle_meta_arrow(tab: &Tab, keyval: c_uint, shift: bool) -> bool {
     let c = line_ctx(tab);
     let horizontal = keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right);
     let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Down) { 1 } else { -1 };
@@ -1461,7 +1487,7 @@ unsafe fn handle_meta_arrow(tab: *mut EditorTab, keyval: c_uint, shift: bool) ->
 }
 
 /// Shift + arrows: timestamps, TODO keywords, priorities, bullets
-unsafe fn handle_shift_arrow(tab: *mut EditorTab, keyval: c_uint) -> bool {
+unsafe fn handle_shift_arrow(tab: &Tab, keyval: c_uint) -> bool {
     if has_selection(tab) {
         return false;
     }
@@ -1492,7 +1518,7 @@ unsafe fn handle_shift_arrow(tab: *mut EditorTab, keyval: c_uint) -> bool {
 }
 
 /// TAB without modifiers
-unsafe fn handle_tab(tab: *mut EditorTab, can_insert: bool) -> bool {
+unsafe fn handle_tab(tab: &Tab, can_insert: bool) -> bool {
     let c = line_ctx(tab);
     if c.table {
         run_table(tab, org_table::org_table_next_field);
@@ -1520,7 +1546,9 @@ unsafe fn handle_tab(tab: *mut EditorTab, can_insert: bool) -> bool {
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut EditorTab, keyval: c_uint,
                                                    state: c_uint) -> Gboolean {
-    if orgmode_editor_is_org(tab) == FALSE || mode_state(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
+    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE || mode_state(EditorTab::as_raw(tab)).is_null() {
         return FALSE;
     }
     let st = state_of(tab);
@@ -1531,7 +1559,7 @@ pub unsafe extern "C" fn orgmode_editor_handle_key(_app: *mut AppData, tab: *mut
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let can_insert = !((*tab).mode.get() == EDITOR_MODE_VIM && vim_is_inserting(tab) == FALSE);
+    let can_insert = !(tab.mode.get() == EDITOR_MODE_VIM && vim_is_inserting(EditorTab::as_raw(tab)) == FALSE);
 
     if (*st).org_prefix != ORG_PREFIX_NONE {
         return handle_prefix(tab, st, keyval, state) as Gboolean;
