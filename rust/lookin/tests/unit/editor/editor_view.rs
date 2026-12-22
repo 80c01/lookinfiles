@@ -25,6 +25,7 @@ use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
+use lookin::editor::editor_view::{active_of, set_active};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_modes::editor_modes_free_tab;
 use lookin::editor::editor_modes_private::EditorModeState;
@@ -289,9 +290,9 @@ fn split() {
         assert!(editor_view_twin(app, null_mut()).is_null());
         assert!(editor_view_active(null_mut()).is_null());
         // No view with the cursor recorded: the tab itself
-        glib::gobject_ffi::g_object_set_data(b.cast(), c"editor-active-view".as_ptr(), null_mut());
+        set_active(b, None);
         assert!(editor_view_active(c) == c);
-        glib::gobject_ffi::g_object_set_data(b.cast(), c"editor-active-view".as_ptr(), a.cast());
+        set_active(b, Some(&crate::support::editor::tab_rc(a)));
 
         // c moves its own cursor while a has it; activated, it gets its own
         let mut it = iter();
@@ -367,7 +368,7 @@ fn split() {
 
         // The last view closed: no view left with the cursor
         tab_free(app, a);
-        assert!(glib::gobject_ffi::g_object_get_data(b.cast(), c"editor-active-view".as_ptr()).is_null());
+        assert!(active_of(b).is_none());
         unref(b);
     }
 }
