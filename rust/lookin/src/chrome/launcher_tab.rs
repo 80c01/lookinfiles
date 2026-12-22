@@ -454,8 +454,7 @@ pub unsafe fn launcher_tab_open(app: App, nb: *mut gtk::ffi::GtkNotebook) {
 }
 
 pub fn launcher_tab_close_shown(app: App) -> Gboolean {
-    let a = app;
-    let window = widget_of(a.window.ptr().cast()).and_downcast::<gtk::Window>();
+    let window = widget_of(app.window.ptr().cast()).and_downcast::<gtk::Window>();
     let mut w = window.and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
     while let (Some(cur), None) = (w.clone(), &lt) {

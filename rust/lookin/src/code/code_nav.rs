@@ -12,7 +12,7 @@
 use crate::core::app_types::Tab;
 use crate::code::code_intel::{code_intel_definition, code_intel_server_label};
 use crate::editor::editor::{editor_goto, editor_tab_of_path};
-use crate::editor::editor_defs::{tab_alive, app_ref, app_tabs, tab_buffer, tab_path, tab_path_or_name};
+use crate::editor::editor_defs::{tab_alive, app_tabs, tab_buffer, tab_path, tab_path_or_name};
 use crate::preview::preview_state::{preview_state_kind, preview_state_path};
 use crate::code::code_index::{code_index_find, code_index_project_files, code_index_project_root, CodeMatch, CodeQuery,
                               CodeTexts};
@@ -281,7 +281,7 @@ fn on_preview_click(app: App, view: &gtk4::TextView, gesture: &gtk4::GestureClic
 /// Ctrl+Click in the read-only preview of a source file: open the file in
 /// an editor tab at the place clicked, then go to the definition there
 pub fn code_nav_attach_preview(app: App, message: CodeNavMessageFunc) {
-    let Some(text_view) = app_ref(app).map(|a| a.text_view.ptr()).filter(|v| !v.is_null()) else { return };
+    let Some(text_view) = Some(app.text_view.ptr()).filter(|v| !v.is_null()) else { return };
     // SAFETY: the preview's text view, alive with the application
     let view: gtk4::TextView = unsafe { from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>()) };
     let click = gtk4::GestureClick::new();

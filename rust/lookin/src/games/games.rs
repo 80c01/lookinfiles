@@ -66,9 +66,8 @@ fn notebook_of(app: App) -> Option<gtk::Notebook> {
 }
 
 pub fn games_init(app: App) {
-    let a = app;
-    a.game_mode_unlocked.set(false);
-    a.game_mode_just_unlocked.set(false);
+    app.game_mode_unlocked.set(false);
+    app.game_mode_just_unlocked.set(false);
 }
 
 /// The token of a key of the sequence: U, D, L, R, A, B, E (Enter), X (other)
@@ -146,13 +145,12 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     let (help_window, left_vbox) = {
-        let a = app;
-        a.game_mode_unlocked.set(true);
-        a.game_mode_just_unlocked.set(true);
-        if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-            a.workspaces[a.current_ws.get() as usize].games_unlocked.set(true);
+        app.game_mode_unlocked.set(true);
+        app.game_mode_just_unlocked.set(true);
+        if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
+            app.workspaces[app.current_ws.get() as usize].games_unlocked.set(true);
         }
-        (widget_of(a.help_window.ptr()), widget_of(a.left_vbox.ptr()))
+        (widget_of(app.help_window.ptr()), widget_of(app.left_vbox.ptr()))
     };
 
     // The keyboard shortcuts cheat sheet closed if open
@@ -399,8 +397,7 @@ pub fn games_append_rows(root: &RowObj) {
 
 /// The Games view filled again, the selection kept when it still is there
 pub fn games_refresh(app: App) {
-    let a = app;
-    if a.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
+    if app.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
         return;
     }
     let Some(tree) = tree_nav_tree(app) else { return };

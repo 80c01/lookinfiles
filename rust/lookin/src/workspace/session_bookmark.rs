@@ -71,17 +71,16 @@ pub fn session_bookmark_save(app: App) {
     if !bookmarks_loaded(app) {
         return;
     }
-    let a = app;
-    let ws = a.session_save_ws.get().clamp(0, (a.num_workspaces.get() - 1).max(0));
+    let ws = app.session_save_ws.get().clamp(0, (app.num_workspaces.get() - 1).max(0));
     // The current workspace keeps its folder in app->base_dir until it is left
-    let dir = if ws == a.current_ws.get() { a.base_dir.get() } else { a.workspaces[ws as usize].base_dir.get() }.unwrap_or_default();
+    let dir = if ws == app.current_ws.get() { app.base_dir.get() } else { app.workspaces[ws as usize].base_dir.get() }.unwrap_or_default();
     if dir.is_empty() {
         bookmark_message(app, &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
                          &tr_text("_Close"), None);
         return;
     }
     let initial = String::from_utf8_lossy(basename(&dir)).into_owned();
-    let Some(name) = ask_name(a, &initial) else { return };
+    let Some(name) = ask_name(app, &initial) else { return };
 
     let id = session_snapshot_new_id();
     let result = match (session_snapshot_path(&id), session_target_make(&id)) {

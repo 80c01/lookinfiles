@@ -554,12 +554,11 @@ fn palette_of(dialog: &AppDialog) -> Option<Rc<Palette>> {
 
 /// Show the palette over the application's window
 pub fn show(app: App) {
-    let a = app;
-    if a.window.ptr().is_null() {
+    if app.window.ptr().is_null() {
         return;
     }
     // SAFETY: the main window, alive (borrowed, then referenced)
-    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.ptr()) }).clone();
+    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(app.window.ptr()) }).clone();
     if app_dialog::is_open(&window) {
         return;
     }

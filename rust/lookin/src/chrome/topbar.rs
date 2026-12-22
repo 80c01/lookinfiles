@@ -145,8 +145,7 @@ fn grab(w: *mut gtk::ffi::GtkWidget) {
 }
 
 fn editor_shown(app: App) -> bool {
-    let a = app;
-    a.editor_dedicated.get() && visible(a.editor_box.ptr())
+    app.editor_dedicated.get() && visible(app.editor_box.ptr())
 }
 
 fn has_dockable_tabs(app: App) -> bool {
@@ -235,11 +234,10 @@ pub fn toggle_files_pill(app: App) {
     set_visible(app.left_vbox.ptr(), !cur);
     update_path_label(app);
     emit(app, APP_EVENT_LAYOUT_REBUILT);
-    let a = app;
     if !cur {
-        grab(a.tree_view.ptr().cast());
+        grab(app.tree_view.ptr().cast());
     } else if preview_vis {
-        grab(a.text_view.ptr());
+        grab(app.text_view.ptr());
     } else if editor_vis {
         let view = editor_current_tab(app).as_ref().map_or(null_mut(), |t| t.view.ptr());
         grab(view);
@@ -248,14 +246,13 @@ pub fn toggle_files_pill(app: App) {
 
 /// The Preview pill: show or hide the preview panel (`app` the application)
 pub fn toggle_preview_pill(app: App) {
-    let a = app;
-    if a.viewer_box.ptr().is_null() {
+    if app.viewer_box.ptr().is_null() {
         return;
     }
-    let cur = visible(a.viewer_box.ptr());
-    let files_vis = visible(a.left_vbox.ptr());
+    let cur = visible(app.viewer_box.ptr());
+    let files_vis = visible(app.left_vbox.ptr());
     let editor_vis = editor_shown(app);
-    let term_vis = visible(a.term_scroll.ptr());
+    let term_vis = visible(app.term_scroll.ptr());
     if cur && !files_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
@@ -272,13 +269,12 @@ pub fn toggle_preview_pill(app: App) {
 }
 
 fn on_term_pill_clicked(app: App) {
-    let a = app;
-    if a.term_scroll.ptr().is_null() {
+    if app.term_scroll.ptr().is_null() {
         return;
     }
-    let cur = visible(a.term_scroll.ptr());
-    let files_vis = visible(a.left_vbox.ptr());
-    let preview_vis = visible(a.viewer_box.ptr());
+    let cur = visible(app.term_scroll.ptr());
+    let files_vis = visible(app.left_vbox.ptr());
+    let preview_vis = visible(app.viewer_box.ptr());
     let editor_vis = editor_shown(app);
     if cur {
         if !files_vis && !preview_vis && !editor_vis {
@@ -745,14 +741,13 @@ pub fn update_path_label(app: App) {
         }
     }
 
-    let a = app;
-    let files_vis = visible_or_none(a.left_vbox.ptr());
-    let preview_vis = visible_or_none(a.viewer_box.ptr());
+    let files_vis = visible_or_none(app.left_vbox.ptr());
+    let preview_vis = visible_or_none(app.viewer_box.ptr());
     let editor_vis = editor_shown(app);
-    let term_vis = visible(a.term_scroll.ptr());
+    let term_vis = visible(app.term_scroll.ptr());
 
-    set_visible(a.editor_paned.ptr(), preview_vis || editor_vis);
-    set_visible(a.right_paned.ptr(), preview_vis || editor_vis || term_vis);
+    set_visible(app.editor_paned.ptr(), preview_vis || editor_vis);
+    set_visible(app.right_paned.ptr(), preview_vis || editor_vis || term_vis);
 
     if let Some(b) = &t.files_btn {
         set_class(b, "pill-active", files_vis);

@@ -50,19 +50,6 @@ pub const CASE_UPPER: c_int = 1;
 pub const CASE_TOGGLE: c_int = 2;
 pub const CASE_CAPITALIZE: c_int = 3;
 
-/// The application's fields, to change (None for NULL)
-pub fn app_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
-    // SAFETY: NULL or the application's data, changed on the GTK thread
-    // only (AppData stays raw until step 6)
-    unsafe { app.as_mut() }
-}
-
-/// The application's fields, read (None for NULL)
-pub fn app_ref<'a>(app: *const AppData) -> Option<&'a AppData> {
-    // SAFETY: NULL or the application's data, alive while its widgets are
-    unsafe { app.as_ref() }
-}
-
 /// The name of a tab (its file's base name, a buffer's name)
 pub fn tab_name(tab: &EditorTab) -> Option<Vec<u8>> {
     tab.name.get()
@@ -132,14 +119,13 @@ pub fn tab_open_anywhere(app: App, tab: &EditorTab) -> bool {
 
 /// The window of the application app (None: none)
 pub fn app_window(app: App) -> Option<gtk4::Window> {
-    let a = app_ref(app)?;
     // SAFETY: the application's window is NULL or a live GtkWindow
-    unsafe { crate::widgets::dialog::window_of(a.window.ptr()).map(|w| (*w).clone()) }
+    unsafe { crate::widgets::dialog::window_of(app.window.ptr()).map(|w| (*w).clone()) }
 }
 
 /// The application's current folder (app->base_dir; None: none)
 pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
-    app_ref(app)?.base_dir.get()
+    app.base_dir.get()
 }
 
 /// The scrolled window of a tab's view (None without one)

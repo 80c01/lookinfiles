@@ -7,7 +7,6 @@
 //!
 //! Written with gtk4-rs; its state is reached through app->git (step 6).
 
-use crate::core::app_types::AppData;
 use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::tr;
@@ -28,7 +27,6 @@ use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::core::app_types::app_data;
 use crate::gtk_glue::app_widget;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
@@ -189,7 +187,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
     let Some(g) = tab_of(app) else { return };
 
     // No Git tab in the Bookmarks, Notes or Remote view
-    let Some(view) = app_data(app).map(|a| a.sidebar_view.get()) else { return };
+    let Some(view) = Some(app.sidebar_view.get()) else { return };
     if view == SIDEBAR_VIEW_BOOKMARKS || view == SIDEBAR_VIEW_NOTES || view == SIDEBAR_VIEW_REMOTE {
         g.page.set_visible(false);
         return;
@@ -212,7 +210,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
 
 /// Reload the history of the current repository (after .git changed)
 pub fn git_tab_reload(app: App) {
-    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), true);
+    update_root(app, app.base_dir_bytes().as_deref(), true);
 }
 
 /// Show the Git tab for dir's repository; reloads the history only when the
@@ -250,7 +248,7 @@ fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::Modi
 
 /// Initialize the Git tab in the preview panel notebook
 pub fn git_tab_init(app: App) {
-    let Some(notebook) = app_data(app).and_then(|a| app_widget::<gtk4::Notebook>(a.notebook.ptr())) else { return };
+    let Some(notebook) = app_widget::<gtk4::Notebook>(app.notebook.ptr()) else { return };
     theme_add_css_str(c".git-switcher { margin: 4px 8px 2px 8px; }");
 
     let switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
@@ -339,7 +337,7 @@ pub fn git_tab_init(app: App) {
     let tab_label = icon_label(c"document-open-recent", Some(&tr("Git")));
     notebook.append_page(&tab_box, Some(&tab_label));
 
-    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), false);
+    update_root(app, app.base_dir_bytes().as_deref(), false);
 }
 
 /// The Git tab in front of its notebook, on the History view, with the

@@ -640,9 +640,8 @@ pub fn ipynb_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 pub fn ipynb_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     // Its tabs close with it: every change saved first
     ipynb_tab_save_all(app);
-    let a = app;
-    let cur = a.current_ws.get();
-    if cur >= 0 && cur < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[cur as usize]) {
+    let cur = app.current_ws.get();
+    if cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize]) {
         ipynb_tab_workspace_hidden(app, ws);
     }
     ws.ipynb_pages.clear();

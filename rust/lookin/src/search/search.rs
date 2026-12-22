@@ -8,7 +8,6 @@
 
 use crate::core::app_types::App;
 use crate::editor::editor_modes::editor_modes_load_css;
-use crate::core::app_types::app_data;
 use crate::explorer::explorer_row::RowObj;
 use crate::gtk_glue::{app_object, app_widget};
 use crate::explorer::nav_keys::nav_keys_search_lookup;
@@ -103,11 +102,11 @@ fn wrap<T: IsA<gtk4::Widget>>(w: *mut Widget) -> Option<T> {
 
 /// The text of the preview, or None
 fn viewer_buffer(app: App) -> Option<gtk4::TextBuffer> {
-    app_object(app_data(app)?.buffer.ptr())
+    app_object(app.buffer.ptr())
 }
 
 fn text_view(app: App) -> Option<gtk4::TextView> {
-    wrap(app_data(app)?.text_view.ptr())
+    wrap(app.text_view.ptr())
 }
 
 /// Search state: created before the bars, freed at exit (`app` the
@@ -643,7 +642,7 @@ pub fn hide_search(app: App) {
         }
     }
     // Return to the panel that opened the bar
-    let back = app_data(app).map_or(std::ptr::null_mut(), |a| if s.in_viewer.get() { a.text_view.ptr() } else { a.tree_view.ptr() });
+    let back = if s.in_viewer.get() { app.text_view.ptr() } else { app.tree_view.ptr() };
     if let Some(w) = wrap::<gtk4::Widget>(back) {
         w.grab_focus();
     }

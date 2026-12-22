@@ -191,9 +191,8 @@ pub fn workspaces_init(app: App) {
 pub fn workspace_save_current(app: App) {
     // SAFETY: the widgets of the application's fields, used on the GTK thread
     unsafe {
-        let a = app;
-        if a.switching_ws.get() || a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() || a.left_vbox.ptr().is_null()
-           || a.viewer_box.ptr().is_null() || a.term_scroll.ptr().is_null() {
+        if app.switching_ws.get() || app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() || app.left_vbox.ptr().is_null()
+           || app.viewer_box.ptr().is_null() || app.term_scroll.ptr().is_null() {
             return;
         }
         let v = view_get(app);

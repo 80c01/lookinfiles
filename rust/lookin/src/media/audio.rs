@@ -3,7 +3,7 @@
 //! over the session's media_player stream; in the raw view, the file's
 //! details and a hex dump of its header.
 
-use crate::core::app_types::{App, app_data, app_data_mut};
+use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
 use crate::gettext::tr;
 use crate::glib::{path_from_bytes, printf, Arg};
@@ -51,7 +51,7 @@ pub fn audio_preview_ready(app: App) -> bool {
 
 /// The preview pane's stack (borrowed: it may still be floating, a test's)
 pub(crate) fn preview_stack(app: App) -> Option<Borrowed<gtk4::Stack>> {
-    let stack = app_data(app)?.preview_stack.ptr();
+    let stack = app.preview_stack.ptr();
     // SAFETY: the application's stack, NULL or a live GtkStack
     unsafe { (!stack.is_null()).then(|| from_glib_borrow(stack.cast::<gtk4::ffi::GtkStack>())) }
 }
@@ -505,7 +505,7 @@ fn on_audio_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellab
 
 /// app->preview_cancellable cancelled and dropped (`app` an AppData)
 pub(crate) fn cancel_preview(app: App) {
-    let Some(d) = app_data_mut(app.as_raw()) else { return };
+    let d = app;
     let c = d.preview_cancellable.take_ptr();
     // SAFETY: NULL or the app's reference, taken back once
     let c: Option<gtk4::gio::Cancellable> = unsafe { (!c.is_null()).then(|| from_glib_full(c)) };
@@ -518,9 +518,7 @@ pub(crate) fn cancel_preview(app: App) {
 pub(crate) fn new_preview_cancellable(app: App) -> gtk4::gio::Cancellable {
     cancel_preview(app);
     let cancellable = gtk4::gio::Cancellable::new();
-    if let Some(d) = app_data_mut(app.as_raw()) {
-        d.preview_cancellable.set(Some(cancellable.clone())); // it keeps the reference
-    }
+    app.preview_cancellable.set(Some(cancellable.clone())); // it keeps the reference;
     cancellable
 }
 

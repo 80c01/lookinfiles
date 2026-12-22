@@ -210,7 +210,7 @@ fn term_remove_leaf(w: &Widget) {
 
 /// A widget field of the application, None for NULL or no application
 fn field(app: App, f: impl FnOnce(&AppData) -> *mut CWidget) -> Option<Widget> {
-    app_widget(f(app_ref(app)?))
+    app_widget(f(app))
 }
 
 /// The focus of the main window
@@ -240,7 +240,7 @@ fn term_panel_closed(app: App) {
     let files_vis = visible(field(app, |a| a.left_vbox.ptr()));
     let viewer_box = field(app, |a| a.viewer_box.ptr());
     let mut preview_vis = visible(viewer_box.clone());
-    let editor_vis = app_ref(app).is_some_and(|a| a.editor_dedicated.get()) && visible(field(app, |a| a.editor_box.ptr()));
+    let editor_vis = app.editor_dedicated.get() && visible(field(app, |a| a.editor_box.ptr()));
     if !files_vis && !preview_vis && !editor_vis {
         if let Some(vb) = &viewer_box {
             vb.set_visible(true);
@@ -733,12 +733,11 @@ pub fn terminal_init_in(app: App, panel: Option<&gtk4::ScrolledWindow>) {
 
 /// Free the terminal state of every workspace (at exit)
 pub fn terminal_free(app: App) {
-    let a = app;
-    let n = (a.num_workspaces.get().max(0) as usize).min(a.workspaces.len());
-    for ws in &a.workspaces[..n] {
+    let n = (app.num_workspaces.get().max(0) as usize).min(app.workspaces.len());
+    for ws in &app.workspaces[..n] {
         term_workspace_free(ws);
     }
-    drop(a.ext.take::<RefCell<Terminal>>());
+    drop(app.ext.take::<RefCell<Terminal>>());
     // The notebooks dropped above may have queued it: it would read the app
     // after its end (a test frees it)
     if let Some(id) = CLOSE_IF_EMPTY_PENDING.take() {

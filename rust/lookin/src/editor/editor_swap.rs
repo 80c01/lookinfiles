@@ -13,21 +13,19 @@ use gtk4::prelude::*;
 
 /// The current workspace's layout
 fn current_ws(app: App) -> Option<&'static VirtualLayout> {
-    let a = app;
-    let i = usize::try_from(a.current_ws.get()).ok().filter(|_| a.current_ws.get() < a.num_workspaces.get())?;
-    a.workspaces.get(i)
+    let i = usize::try_from(app.current_ws.get()).ok().filter(|_| app.current_ws.get() < app.num_workspaces.get())?;
+    app.workspaces.get(i)
 }
 
 /// The paned holding the preview and the editor panel, with both
 fn panes(app: App) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)> {
     // SAFETY: NULL or the application's data; its widgets NULL or live
     unsafe {
-        let a = app;
-        if a.editor_paned.ptr().is_null() || a.viewer_box.ptr().is_null() || a.editor_box.ptr().is_null() {
+        if app.editor_paned.ptr().is_null() || app.viewer_box.ptr().is_null() || app.editor_box.ptr().is_null() {
             return None;
         }
-        let paned: gtk4::Widget = from_glib_none(a.editor_paned.ptr());
-        Some((paned.downcast().ok()?, from_glib_none(a.viewer_box.ptr()), from_glib_none(a.editor_box.ptr())))
+        let paned: gtk4::Widget = from_glib_none(app.editor_paned.ptr());
+        Some((paned.downcast().ok()?, from_glib_none(app.viewer_box.ptr()), from_glib_none(app.editor_box.ptr())))
     }
 }
 

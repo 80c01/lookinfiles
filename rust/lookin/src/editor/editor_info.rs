@@ -17,7 +17,7 @@ use crate::git::git_utils::{find_git_root, git_read_branch};
 use crate::glib::{Gboolean, FALSE, TRUE};
 #[cfg(have_gsv)]
 use crate::editor::editor_defs::tab_buffer;
-use crate::editor::editor_defs::{app_ref, tab_name, tab_path, tab_view};
+use crate::editor::editor_defs::{tab_name, tab_path, tab_view};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -74,7 +74,7 @@ fn file_place_new(app: App, tab: &Tab) -> FilePlace {
     let branch = git_read_branch(&dir);
     let mut relpath = path_below(&p, root.as_deref());
     if relpath.is_none() {
-        relpath = path_below(&p, app_ref(app).and_then(|a| a.base_dir.get()).as_deref());
+        relpath = path_below(&p, app.base_dir.get().as_deref());
     }
     if relpath.is_none() {
         let home = crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned();

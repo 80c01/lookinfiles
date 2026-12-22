@@ -102,12 +102,11 @@ fn lossy(b: &[u8]) -> String {
 
 /// The application's window (None without one)
 fn app_window(app: App) -> Option<gtk::Window> {
-    let a = app;
-    if a.window.ptr().is_null() {
+    if app.window.ptr().is_null() {
         return None;
     }
     // SAFETY: the main window, alive with the application (borrowed, then referenced)
-    Some((*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.ptr().cast()) }).clone())
+    Some((*unsafe { from_glib_borrow::<_, gtk::Window>(app.window.ptr().cast()) }).clone())
 }
 
 fn emit(app: App, event: c_int) {

@@ -606,14 +606,13 @@ pub fn toggle_help_panel(app: App) {
     panel.set_visible(!vis);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-    let a = app;
     if vis {
-        if widget_of(a.left_vbox.ptr()).is_none_or(|l| l.get_visible()) {
-            if let Some(tree) = widget_of(a.tree_view.ptr()) {
+        if widget_of(app.left_vbox.ptr()).is_none_or(|l| l.get_visible()) {
+            if let Some(tree) = widget_of(app.tree_view.ptr()) {
                 tree.grab_focus();
             }
-        } else if widget_of(a.viewer_box.ptr()).is_some_and(|v| v.get_visible()) {
-            if let Some(text) = widget_of(a.text_view.ptr()) {
+        } else if widget_of(app.viewer_box.ptr()).is_some_and(|v| v.get_visible()) {
+            if let Some(text) = widget_of(app.text_view.ptr()) {
                 text.grab_focus();
             }
         }

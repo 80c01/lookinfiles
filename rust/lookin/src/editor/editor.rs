@@ -12,7 +12,7 @@ use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_ki
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{tab_alive, app_mut, app_ref, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{tab_alive, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
 use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, nbk,
@@ -95,7 +95,7 @@ fn preview_set_file(app: App, path: &[u8], name: Option<&[u8]>) {
 
 /// The path of the row selected in the explorer
 fn selected_path(app: App) -> Option<Vec<u8>> {
-    let tree: crate::explorer::explorer_tree::Tree = app_ref(app)?.tree.ptr().cast();
+    let tree: crate::explorer::explorer_tree::Tree = app.tree.ptr().cast();
     if tree.is_null() {
         return None;
     }
@@ -214,9 +214,9 @@ fn tab_of_child(app: App, child: &impl IsA<gtk4::Widget>) -> Option<Tab> {
 }
 
 /// The workspace shown
-fn current_ws<'a>(app: App) -> Option<&'a mut VirtualLayout> {
-    let a = app_mut(app.as_raw())?;
-    (a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()).then(|| &mut a.workspaces[a.current_ws.get() as usize])
+fn current_ws(app: App) -> Option<&'static VirtualLayout> {
+    let shown = app.current_ws.get();
+    (shown >= 0 && shown < app.num_workspaces.get()).then(|| &app.workspaces[shown as usize])
 }
 
 fn set_last_focused(app: App, tab: Option<&Tab>) {
@@ -225,17 +225,17 @@ fn set_last_focused(app: App, tab: Option<&Tab>) {
 
 /// A widget field of the application
 fn app_widget(app: App, f: impl Fn(&AppData) -> *mut GtkWidget) -> Option<gtk4::Widget> {
-    widget_of(app_ref(app).map_or(null_mut(), f))
+    widget_of(f(app))
 }
 
 /// The preview notebook (app->notebook)
 fn preview_notebook(app: App) -> Option<gtk4::Notebook> {
-    nbk(app_ref(app).map_or(null_mut(), |a| a.notebook.ptr()))
+    nbk(app.notebook.ptr())
 }
 
 /// Whether nb is the preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app_ref(app).is_some_and(|a| a.notebook.ptr() == nb.upcast_ref::<gtk4::Widget>().as_ptr())
+    app.notebook.ptr() == nb.upcast_ref::<gtk4::Widget>().as_ptr()
 }
 
 /// Show box (the editor panel or the viewer) when hidden
@@ -244,9 +244,7 @@ fn show_box(app: App, b: Option<gtk4::Widget>, dedicated: bool) {
     app_layout_begin(app);
     b.set_visible(true);
     if dedicated {
-        if let Some(a) = app_mut(app.as_raw()) {
-            a.editor_dedicated.set(true);
-        }
+        app.editor_dedicated.set(true);
         if let Some(ws) = current_ws(app) {
             ws.editor_dedicated.set(true);
         }
@@ -257,7 +255,7 @@ fn show_box(app: App, b: Option<gtk4::Widget>, dedicated: bool) {
 
 /// The panel a new tab goes to shows
 fn show_target_panel(app: App) {
-    if app_ref(app).is_some_and(|a| a.editor_dedicated.get()) {
+    if app.editor_dedicated.get() {
         show_box(app, app_widget(app, |a| a.editor_box.ptr()), true);
     } else {
         show_box(app, app_widget(app, |a| a.viewer_box.ptr()), false);
@@ -431,7 +429,7 @@ pub unsafe fn editor_open_dedicated(app: App, name: *const c_char, full: *const 
 /// shows its file there (as saved; a LaTeX document: its PDF when built)
 fn show_tab_in_preview(app: App, tab: &Tab) {
     let Some(path) = tab_path(tab) else { return };
-    if app_ref(app).is_none_or(|a| a.switching_ws.get())
+    if app.switching_ws.get()
        || editor_tab_updates_preview(tab) == FALSE
        || editor_preview_paused(app, Some(&path))
        || preview_path(app).as_deref() == Some(&path)
@@ -451,7 +449,7 @@ fn show_tab_in_preview(app: App, tab: &Tab) {
 /// explorer: no tab switch)
 fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
     view_build(app, tab, buffer);
-    let paused = app_ref(app).is_some_and(|a| a.settings.get().update_preview == FALSE); // Preferences → Editor
+    let paused = app.settings.get().update_preview == FALSE; // Preferences → Editor
     tab.preview_paused.set(paused);
     let focus = gtk4::EventControllerFocus::new();
     let held = Rc::downgrade(tab);
@@ -502,7 +500,7 @@ fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
 
     editors_update(app, tab, true);
     set_last_focused(app, Some(tab));
-    if let Some(b) = app_widget(app, |a| a.editor_box.ptr()).filter(|_| app_ref(app).is_some_and(|a| a.editor_dedicated.get())) {
+    if let Some(b) = app_widget(app, |a| a.editor_box.ptr()).filter(|_| app.editor_dedicated.get()) {
         b.set_visible(true);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
@@ -531,7 +529,7 @@ pub unsafe fn editor_open_file(app: App, name: *const c_char, full: *const c_cha
 
 /// Set the text of the main viewer's buffer to msg
 fn viewer_message(app: App, msg: &[u8]) {
-    if let Some(b) = buffer_of(app_ref(app).map_or(null_mut(), |a| a.buffer.ptr())) {
+    if let Some(b) = buffer_of(app.buffer.ptr()) {
         b.set_text(&String::from_utf8_lossy(msg));
     }
 }
@@ -646,7 +644,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
     let mode = if is_org_file(name.unwrap_or_default()) {
         EDITOR_MODE_ORGMODE
     } else {
-        app_ref(app).map_or(0, |a| a.default_editor_mode.get())
+        app.default_editor_mode.get()
     };
     {
         let t = &tab;
@@ -930,8 +928,7 @@ pub unsafe fn editor_open_at(app: App, path: *const c_char, line: c_int, index: 
 
 /// A page of notebook (an editor notebook or the preview) is shown
 pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint) {
-    let Some(a) = app_ref(app) else { return };
-    let switching = a.switching_ws.get();
+    let switching = app.switching_ws.get();
 
     if !switching {
         if let Some(ws) = current_ws(app) {
@@ -954,9 +951,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
                     label_update(&t);
                 }
             }
-            if let Some(a) = app_mut(app.as_raw()) {
-                a.file_dirty.set(false);
-            }
+            app.file_dirty.set(false);
             if !editor_preview_paused(app, viewed.as_deref()) {
                 app_emit(app, APP_EVENT_PREVIEW_STALE);
             }
@@ -1071,7 +1066,7 @@ pub fn editor_close(app: App, tab: &Tab) {
     }
 
     if current_ws(app).is_some() {
-        let editor_nb = nbk(app_ref(app).map_or(null_mut(), |a| a.editor_notebook.ptr()));
+        let editor_nb = nbk(app.editor_notebook.ptr());
         let cur = match editor_nb {
             Some(enb) if app_widget(app, |a| a.editor_box.ptr()).is_some_and(|b| b.get_visible()) => num(enb.current_page()),
             _ => preview_notebook(app).map_or(0, |p| num(p.current_page())),
@@ -1094,9 +1089,7 @@ pub fn editor_close(app: App, tab: &Tab) {
             if !is_viewed {
                 preview_set_file(app, &closed_path, Some(crate::glib::basename(&closed_path)));
             }
-            if let Some(a) = app_mut(app.as_raw()) {
-                a.file_dirty.set(false);
-            }
+            app.file_dirty.set(false);
             app_emit(app, APP_EVENT_PREVIEW_STALE);
         }
     }
@@ -1131,7 +1124,7 @@ pub fn editor_close_current(app: App) {
 /// The editor tabs leave the window (their workspace is hidden): the
 /// content of the editor panel, returned
 fn detach_tabs(app: App) -> Option<gtk4::Widget> {
-    let window = app_ref(app)?.window.ptr();
+    let window = app.window.ptr();
     // At exit the window is gone with the panels AppData still points to
     let alive = window.is_null() || gtk4::Window::list_toplevels().iter().any(|w| w.as_ptr().cast() == window);
     if !alive {
@@ -1167,11 +1160,10 @@ fn detach_tabs(app: App) -> Option<gtk4::Widget> {
 /// The tabs of the application leave it for the workspace shown, which owns
 /// them while it is hidden
 fn park_tabs(app: App) {
-    let Some(a) = app_ref(app) else { return };
-    a.editor_notebook.clear();
-    let tabs = std::mem::take(&mut *a.editors.borrow_mut());
-    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-        *a.workspaces[a.current_ws.get() as usize].editors.borrow_mut() = tabs;
+    app.editor_notebook.clear();
+    let tabs = std::mem::take(&mut *app.editors.borrow_mut());
+    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
+        *app.workspaces[app.current_ws.get() as usize].editors.borrow_mut() = tabs;
     }
 }
 
@@ -1196,12 +1188,10 @@ fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
     }
     drop(panel);
     let first = panel_notebooks(app).into_iter().next();
-    if let Some(a) = app_mut(app.as_raw()) {
-        // SAFETY: a live widget
-        unsafe { a.editor_notebook.set_ptr(first.map_or(null_mut(), |n| n.upcast_ref::<gtk4::Widget>().as_ptr())) };
-    }
+    // SAFETY: a live widget
+    unsafe { app.editor_notebook.set_ptr(first.map_or(null_mut(), |n| n.upcast_ref::<gtk4::Widget>().as_ptr())) };
 
-    let preview = app_ref(app).map_or(null_mut(), |a| a.notebook.ptr());
+    let preview = app.notebook.ptr();
     for tab in &editors {
         if !tab.tab_label.ptr().is_null() && tab.nb.ptr() == preview {
             if let (Some(nb), Some(c)) = (nbk(preview), tab_container(tab)) {
@@ -1211,9 +1201,7 @@ fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
         }
         tab_minimap_update(tab);
     }
-    if let Some(a) = app_ref(app) {
-        *a.editors.borrow_mut() = editors;
-    }
+    *app.editors.borrow_mut() = editors;
     update_panel_visibilities(app);
 }
 
@@ -1308,7 +1296,7 @@ fn dock_page_to_keep(app: App, dedicated: bool) -> Option<gtk4::Widget> {
 /// Move the editor tabs and movable pages to the editor panel (dedicated)
 /// or to the preview notebook
 pub fn set_dedicated(app: App, dedicated: bool) {
-    let Some(preview) = app_ref(app).map(|a| a.notebook.ptr()).filter(|n| !n.is_null()) else { return };
+    let Some(preview) = Some(app.notebook.ptr()).filter(|n| !n.is_null()) else { return };
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     // Each move makes the moved tab current: keep the current one instead
     let keep_page = dock_page_to_keep(app, dedicated);
@@ -1359,9 +1347,7 @@ pub fn editor_set_dedicated(app: App, dedicated: Gboolean) {
 }
 
 pub fn editor_toggle_dedicated(app: App) {
-    if let Some(a) = app_ref(app) {
-        set_dedicated(app, !a.editor_dedicated.get());
-    }
+    set_dedicated(app, !app.editor_dedicated.get());
 }
 
 pub fn editor_save_all_buffers(app: App) {
@@ -1403,9 +1389,7 @@ fn update_preview_after_save(app: App, tab: &Tab) {
             monitor_file(app, cpath);
         }
     }
-    if let Some(a) = app_mut(app.as_raw()) {
-        a.file_dirty.set(false);
-    }
+    app.file_dirty.set(false);
     app_emit(app, APP_EVENT_PREVIEW_STALE);
     app_emit(app, APP_EVENT_STATUS_CHANGED);
     // SAFETY: the application, NULL or a C string

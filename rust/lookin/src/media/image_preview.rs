@@ -59,7 +59,7 @@ fn buffer_of(app: App) -> Borrowed<gtk4::TextBuffer> {
 
 /// Whether c is the preview's current cancellable
 fn is_current(app: App, c: &gtk4::gio::Cancellable) -> bool {
-    crate::core::app_types::app_data(app).is_some_and(|a| a.preview_cancellable.ptr() == c.to_glib_none().0)
+    app.preview_cancellable.ptr() == c.to_glib_none().0
 }
 
 /// The preview's state (preview_state), read
@@ -256,7 +256,7 @@ fn set_zoom(app: App, zoom: f64) {
     if zoom == state_zoom(app) {
         return;
     }
-    if state(app).slides && crate::core::app_types::app_data(app).is_some_and(|a| !a.text_view.ptr().is_null()) {
+    if state(app).slides && !app.text_view.ptr().is_null() {
         preview_doc_keep_top(&text_view(app), state(app).path.as_deref());
     }
     preview_state_set_zoom(app, zoom);

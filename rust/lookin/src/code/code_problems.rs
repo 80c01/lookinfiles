@@ -10,7 +10,7 @@ use crate::code::code_nav::CodeNavMessageFunc;
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_defs::{app_base_dir, app_mut, app_ref, app_tabs, app_window, tab_buffer, tab_path, tab_view,
+use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_buffer, tab_path, tab_view,
                                  widget_of};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movable};
@@ -89,8 +89,8 @@ struct ProblemsPage {
 impl Drop for ProblemsPage {
     fn drop(&mut self) {
         // (the application outlives its pages)
-        if let Some(a) = app_mut(self.app.as_raw()).filter(|a| a.problems_page.ptr() == self.page) {
-            a.problems_page.clear();
+        if self.app.problems_page.ptr() == self.page {
+            self.app.problems_page.clear();
         }
     }
 }
@@ -107,7 +107,7 @@ fn page_state(page: *mut Widget) -> Option<Rc<ProblemsPage>> {
 
 /// The application's Problems page
 fn app_page(app: App) -> *mut Widget {
-    app_ref(app).map_or(null_mut(), |a| a.problems_page.ptr())
+    app.problems_page.ptr()
 }
 
 /// The notebook holding page (the preview notebook, an editor notebook or a
@@ -119,7 +119,7 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// Whether nb is app's preview notebook
 fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
-    app_ref(app).is_some_and(|a| nb.upcast_ref::<gtk4::Widget>().as_ptr() == a.notebook.ptr())
+    nb.upcast_ref::<gtk4::Widget>().as_ptr() == app.notebook.ptr()
 }
 
 /// Take page out of the notebook holding it (an editor notebook left empty
@@ -139,8 +139,8 @@ fn close_page(w: &gtk4::Widget) {
     let app = pp.app;
     let focus_back = focus_route::return_target(app, w);
     let keep = w.clone();
-    if let Some(a) = app_mut(app.as_raw()).filter(|a| a.problems_page.ptr() == w.as_ptr()) {
-        a.problems_page.clear();
+    if app.problems_page.ptr() == w.as_ptr() {
+        app.problems_page.clear();
     }
     remove_page(app, w);
     focus_route::return_focus(app, focus_back, w);
@@ -393,13 +393,12 @@ fn ensure_css() {
 /// Put the page in app->notebook, after the Git, References and Search
 /// tabs; it moves from there like an editor tab (drag, tab menu)
 fn insert_page(app: App, pp: &ProblemsPage) {
-    let Some(a) = app_mut(app.as_raw()) else { return };
-    let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook.ptr()) else { return };
+    let Some(nb) = widget_of::<gtk4::Notebook>(app.notebook.ptr()) else { return };
     let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
     let num = |p: *mut Widget| widget_of::<gtk4::Widget>(p).and_then(|w| nb.page_num(&w));
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
-    for p in [a.refs_page.ptr(), a.search_page.ptr()] {
+    for p in [app.refs_page.ptr(), app.search_page.ptr()] {
         if !p.is_null() {
             after = after.max(num(p).map_or(-1, |n| n as c_int));
         }
@@ -408,7 +407,7 @@ fn insert_page(app: App, pp: &ProblemsPage) {
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
     // SAFETY: a live object
-    unsafe { a.problems_page.set_ptr(pp.page) };
+    unsafe { app.problems_page.set_ptr(pp.page) };
 }
 
 fn filter_button(weak: &Weak<ProblemsPage>, bar: &gtk4::Box, label: &str) -> gtk4::ToggleButton {
@@ -432,7 +431,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     if let Some(found) = page_state(app_page(app)) {
         return Some(found);
     }
-    if app_ref(app)?.notebook.ptr().is_null() {
+    if app.notebook.ptr().is_null() {
         return None;
     }
     ensure_css();
@@ -551,7 +550,7 @@ pub fn code_problems_show(app: App, _tab: &Tab) {
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
     if is_preview(app, &nb) {
-        if let Some(viewer) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.viewer_box.ptr())) {
+        if let Some(viewer) = widget_of::<gtk4::Widget>(app.viewer_box.ptr()) {
             if !viewer.get_visible() {
                 viewer.set_visible(true);
             }
@@ -591,9 +590,7 @@ fn detach_page(app: App) -> *mut Widget {
             root.set_focus(None::<&gtk4::Widget>);
         }
     }
-    if let Some(a) = app_mut(app.as_raw()) {
-        a.problems_page.clear();
-    }
+    app.problems_page.clear();
     if let Some(nb) = page_notebook(&w).filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&w));
     }
@@ -637,8 +634,7 @@ pub fn code_problems_workspace_shown(app: App, ws: &VirtualLayout) {
 pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        let a = app;
-        if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
+        if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize]) {
             let page = detach_page(app);
             if !page.is_null() {
                 let owned: gtk4::Widget = glib::translate::from_glib_full(page);
@@ -652,8 +648,7 @@ pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
 /// Close the Problems tab if it has the focus or is the current page of
 /// app->notebook (Ctrl+W); TRUE when closed
 pub fn code_problems_close_shown(app: App) -> Gboolean {
-    let Some(a) = app_ref(app) else { return FALSE };
-    let (Some(nb), Some(w)) = (widget_of::<gtk4::Notebook>(a.notebook.ptr()), widget_of::<gtk4::Widget>(a.problems_page.ptr()))
+    let (Some(nb), Some(w)) = (widget_of::<gtk4::Notebook>(app.notebook.ptr()), widget_of::<gtk4::Widget>(app.problems_page.ptr()))
     else {
         return FALSE;
     };

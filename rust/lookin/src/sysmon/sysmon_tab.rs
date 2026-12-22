@@ -1016,9 +1016,8 @@ pub fn sysmon_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// A workspace is removed: its tab goes
 pub fn sysmon_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    let a = app;
-    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()
-       && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
+    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get()
+       && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
         if let Some(tab) = detach_page(app).and_then(|p| tab_of(&p)) {
             stop(&tab);

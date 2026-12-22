@@ -608,12 +608,11 @@ fn page_focus(p: &Preferences) -> Option<gtk::Widget> {
 /// Show the dialog (section: the page shown, None: the last one) and wait
 /// for its answer
 pub fn show(app: App, section: Option<&str>) {
-    let a = app;
-    if a.window.ptr().is_null() {
+    if app.window.ptr().is_null() {
         return;
     }
     // SAFETY: the main window, alive (borrowed, then referenced)
-    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.ptr().cast()) }).clone();
+    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(app.window.ptr().cast()) }).clone();
     if app_dialog::is_open(&window) {
         return;
     }
@@ -631,7 +630,7 @@ pub fn show(app: App, section: Option<&str>) {
     let appearance = page_box();
     appearance.append(&themes.widget());
     stack.add_titled(&appearance, Some(s(PREFERENCES_APPEARANCE)), s(tr_static_cstr("Appearance")));
-    let (editor, mode, checks, ruler, ruler_column) = editor_page(a);
+    let (editor, mode, checks, ruler, ruler_column) = editor_page(app);
     stack.add_titled(&editor, Some("editor"), s(tr_static_cstr("Editor")));
     let (window_box, width, height, welcome) = window_page(&dialog, &st);
     stack.add_titled(&window_box, Some("window"), s(tr_static_cstr("Window")));

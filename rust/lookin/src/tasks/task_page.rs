@@ -700,8 +700,7 @@ pub fn task_page_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// The Build page of ws dropped with it
 pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
-    let a = app;
-    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
+    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize]) {
         if let Some(page) = detach_page(app) {
             remove_page(app, &page); // still in the editor panel shown
         }

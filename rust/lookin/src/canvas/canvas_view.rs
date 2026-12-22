@@ -31,7 +31,7 @@ use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
-use crate::editor::editor_defs::{app_mut, app_ref, app_window, widget_of};
+use crate::editor::editor_defs::{app_window, widget_of};
 use crate::gtk_glue::{adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
@@ -339,7 +339,7 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
 
 /// The preview notebook of the application
 fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    widget_of::<gtk::Widget>(app_ref(app)?.notebook.ptr()).and_then(|w| w.downcast().ok())
+    widget_of::<gtk::Widget>(app.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
 /// In the window: a tab of the workspace shown
@@ -349,7 +349,7 @@ fn page_shown(p: &CanvasPage) -> bool {
 
 /// The page roots of the application
 fn pages(app: App) -> Vec<gtk::Widget> {
-    app_ref(app).map_or_else(Vec::new, |a| widget_array(&a.canvas_pages))
+    widget_array(&app.canvas_pages)
 }
 
 /// The open pages
@@ -390,9 +390,8 @@ fn close_page(p: &CanvasPage) {
     let Some(root) = p.root() else {
         return;
     };
-    let Some(a) = app_ref(app) else { return };
-    widget_array_remove(&a.canvas_pages, &root);
-    let n_ws = a.num_workspaces.get().max(0) as usize;
+    widget_array_remove(&app.canvas_pages, &root);
+    let n_ws = app.num_workspaces.get().max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
         remove_page(app, &root);
@@ -402,9 +401,7 @@ fn close_page(p: &CanvasPage) {
         nb.remove_page(nb.page_num(&root));
     } else {
         for i in 0..n_ws {
-            if let Some(a) = app_ref(app) {
-                widget_array_remove(&a.workspaces[i].canvas_pages, &root);
-            }
+            widget_array_remove(&app.workspaces[i].canvas_pages, &root);
         }
     }
 }
@@ -432,9 +429,7 @@ fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
     if let Some(id) = p.save_source.borrow_mut().take() {
         id.remove();
     }
-    if let Some(a) = app_ref(p.app) {
-        widget_array_remove(&a.canvas_pages, root);
-    }
+    widget_array_remove(&p.app.canvas_pages, root);
 }
 
 /// The tab label: the icon and the canvas name; its text label
@@ -589,9 +584,7 @@ fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     root.connect_destroy(move |r| with(&a, |p| on_root_destroy(r.upcast_ref(), p)));
     let a = w.clone();
     root.connect_map(move |r| with(&a, |p| on_root_map(r.upcast_ref(), p)));
-    if let Some(a) = app_mut(app.as_raw()) {
-        widget_array_add(&a.canvas_pages, &root_widget); // it holds no reference
-    }
+    widget_array_add(&app.canvas_pages, &root_widget); // it holds no reference;
     (p, root_widget)
 }
 
@@ -782,10 +775,10 @@ pub fn canvas_view_workspace_shown(app: App, ws: &VirtualLayout) {
 pub fn canvas_view_workspace_removed(app: App, ws: &VirtualLayout) {
     // Its tabs close with it: every change saved first
     canvas_view_save(app);
-    let current = app_ref(app).is_some_and(|a| {
-        let cur = a.current_ws.get();
-        cur >= 0 && cur < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[cur as usize])
-    });
+    let current = {
+        let cur = app.current_ws.get();
+        cur >= 0 && cur < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[cur as usize])
+    };
     if current {
         canvas_view_workspace_hidden(app, ws);
     }

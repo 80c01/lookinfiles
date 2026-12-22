@@ -14,7 +14,7 @@ use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
-use crate::editor::editor_defs::{app_ref, app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
+use crate::editor::editor_defs::{app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
 use crate::gettext::tr;
@@ -820,7 +820,7 @@ fn detach(bw: &Bw) {
 
 /// The application closes: stop every monitor and the pending check
 pub fn editor_watch_free(app: App) {
-    let Some(a) = app_ref(app) else { return };
+    let a = app;
     let mut tabs = app_tabs(app);
     for i in 0..a.num_workspaces.get().max(0) as usize {
         tabs.extend(a.workspaces[i].editors.borrow().iter().cloned());

@@ -107,13 +107,7 @@ unsafe fn widget(p: *mut CWidget) -> Option<Borrowed<Widget>> {
     (!p.is_null()).then(|| borrow_c(p))
 }
 
-/// The application's data, read (None for NULL; AppData stays raw until
-/// step 6)
-fn app_ref<'a>(app: App) -> Option<&'a AppData> {
-    Some(app)
-}
-
-/// A widget field of the application (app_ref()), None for NULL
+/// A widget field of the application, None for NULL
 fn app_widget(p: *mut CWidget) -> Option<Widget> {
     // SAFETY: a widget field of the application: NULL or a live widget
     unsafe { widget(p).map(|w| w.clone()) }
@@ -153,13 +147,12 @@ fn ws_term(ws: &VirtualLayout) -> Option<TermWs> {
 
 /// The workspaces of the application in use
 fn workspaces<'a>(app: App) -> &'a [VirtualLayout] {
-    app_ref(app).map_or(&[], |a| &a.workspaces[..(a.num_workspaces.get().max(0) as usize).min(a.workspaces.len())])
+    &app.workspaces[..(app.num_workspaces.get().max(0) as usize).min(app.workspaces.len())]
 }
 
 /// The shown workspace
 fn cur_ws<'a>(app: App) -> Option<&'a VirtualLayout> {
-    let a = app_ref(app)?;
-    usize::try_from(a.current_ws.get()).ok().and_then(|i| workspaces(app).get(i))
+    usize::try_from(app.current_ws.get()).ok().and_then(|i| workspaces(app).get(i))
 }
 
 fn cur_term(app: App) -> Option<TermWs> {
@@ -416,7 +409,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
     let dir = match cwd {
         Some(c) => Some(c.to_vec()),
         // SAFETY: the application's base_dir, NULL or a C string, copied at once
-        None => app_ref(app).and_then(|a| a.base_dir.get()),
+        None => app.base_dir.get(),
     };
     spawn_in(app, term, dir.as_deref(), &[user_shell()]);
 }

@@ -53,11 +53,10 @@ fn recent_save() {
 /// The history of the current workspace (made on first use), None without
 /// one; borrowed briefly, never across a call out of this file
 fn history_of(app: App) -> Option<Rc<HistoryCell>> {
-    let a = app;
-    if a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() {
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return None;
     }
-    Some(a.workspaces[a.current_ws.get() as usize].ext.get_or_init::<HistoryCell>())
+    Some(app.workspaces[app.current_ws.get() as usize].ext.get_or_init::<HistoryCell>())
 }
 
 /// The folder the explorer shows (app->base_dir)

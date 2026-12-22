@@ -7,7 +7,7 @@ use crate::editor::editor::{editor_current, editor_switch_page};
 use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{app_static, App};
-use crate::editor::editor_defs::{app_mut, app_ref, app_tabs, tab_container, tab_minimap, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use crate::editor::editor_defs::{app_tabs, tab_container, tab_minimap, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -71,29 +71,27 @@ fn editors(app: App) -> Vec<Tab> {
 
 /// Whether w is app->notebook, the preview notebook
 fn is_preview<W: IsA<Widget>>(app: App, w: &W) -> bool {
-    app_ref(app).is_some_and(|a| a.notebook.ptr() == ptr(w))
+    app.notebook.ptr() == ptr(w)
 }
 
 /// The preview notebook
 fn preview_nb(app: App) -> Option<Notebook> {
-    nbk(app_ref(app).map_or(null_mut(), |a| a.notebook.ptr()))
+    nbk(app.notebook.ptr())
 }
 
 /// The editor panel (app->editor_box)
 fn editor_box(app: App) -> Option<Widget> {
-    wid(app_ref(app).map_or(null_mut(), |a| a.editor_box.ptr()))
+    wid(app.editor_box.ptr())
 }
 
 /// app->editor_notebook
 fn editor_nb(app: App) -> Option<Notebook> {
-    nbk(app_ref(app)?.editor_notebook.ptr())
+    nbk(app.editor_notebook.ptr())
 }
 
 fn set_editor_nb(app: App, nb: Option<&Notebook>) {
-    if let Some(a) = app_mut(app.as_raw()) {
-        // SAFETY: a live object
-        unsafe { a.editor_notebook.set_ptr(nb.map_or(null_mut(), ptr)) };
-    }
+    // SAFETY: a live object
+    unsafe { app.editor_notebook.set_ptr(nb.map_or(null_mut(), ptr)) };
 }
 
 fn set_last_focused(app: App, tab: Option<&Tab>) {
@@ -332,8 +330,7 @@ pub fn editor_notebook_new(app: App) -> *mut GtkWidget {
 
 /// The notebook new editor tabs go to
 pub fn target_notebook(app: App) -> Option<Notebook> {
-    let a = app_ref(app)?;
-    if let Some(last) = a.last_focused() {
+    if let Some(last) = app.last_focused() {
         if let Some(nb) = tab_nb(&last) {
             if editors(app).iter().any(|t| Rc::ptr_eq(t, &last)) {
                 return Some(nb);
@@ -419,8 +416,7 @@ fn editor_cleanup_notebook_tree(app: App, nb: &Widget, parent: &Widget) {
 
 /// Show the editor panel while it has pages, hide it when empty
 pub fn update_panel_visibilities(app: App) {
-    let Some(a) = app_ref(app) else { return };
-    let preview = a.notebook.ptr();
+    let preview = app.notebook.ptr();
     let mut dedicated_count: u32 = 0;
     for t in editors(app) {
         if tab_nb(&t).is_some_and(|nb| ptr(&nb) != preview) {
@@ -437,23 +433,18 @@ pub fn update_panel_visibilities(app: App) {
         }
     }
     let dedicated = dedicated_count > 0;
-    let with_ws = |f: &mut dyn FnMut(&mut crate::core::app_types::VirtualLayout)| {
-        if let Some(a) = app_mut(app.as_raw()) {
-            if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-                f(&mut a.workspaces[a.current_ws.get() as usize]);
-            }
+    let with_ws = |f: &dyn Fn(&crate::core::app_types::VirtualLayout)| {
+        if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
+            f(&app.workspaces[app.current_ws.get() as usize]);
         }
     };
-    if let Some(a) = app_mut(app.as_raw()) {
-        a.editor_dedicated.set(dedicated);
-    }
-    with_ws(&mut |ws| ws.editor_dedicated.set(dedicated));
+    app.editor_dedicated.set(dedicated);
+    with_ws(&|ws| ws.editor_dedicated.set(dedicated));
     if let Some(b) = editor_box(app) {
         b.set_visible(dedicated);
     }
-    let Some(a) = app_ref(app) else { return };
     let (left_vbox, viewer_box, term_scroll, tree_view, editor_paned, switching) =
-        (a.left_vbox.ptr(), a.viewer_box.ptr(), a.term_scroll.ptr(), a.tree_view.ptr(), a.editor_paned.ptr(), a.switching_ws.get());
+        (app.left_vbox.ptr(), app.viewer_box.ptr(), app.term_scroll.ptr(), app.tree_view.ptr(), app.editor_paned.ptr(), app.switching_ws.get());
     let shown = |p: *mut GtkWidget| wid(p).is_some_and(|w| w.get_visible());
     // The dedicated panel was the only one shown (explorer hidden while
     // editing): bring the explorer back rather than leave an empty window
@@ -468,7 +459,7 @@ pub fn update_panel_visibilities(app: App) {
         if let Some(l) = wid(left_vbox) {
             l.set_visible(true);
         }
-        with_ws(&mut |ws| ws.files_vis.set(true));
+        with_ws(&|ws| ws.files_vis.set(true));
         if let Some(t) = wid(tree_view) {
             t.grab_focus();
         }
@@ -485,7 +476,7 @@ pub fn editor_update_panel_visibilities(app: App) {
 }
 
 fn sync_editors_order_from_notebook(app: App, nb: &Notebook) {
-    if app_ref(app).is_none_or(|a| a.editors.borrow().is_empty()) {
+    if app.editors.borrow().is_empty() {
         return;
     }
     let tabs = editors(app);
@@ -945,7 +936,7 @@ pub fn add_like_file(app: App, child: &Widget, label: Option<&Widget>) {
         return;
     };
     add_movable_page(app, &nb, child, label);
-    if let Some(v) = wid(app_ref(app).map_or(null_mut(), |a| a.viewer_box.ptr())).filter(|v| !v.get_visible()) {
+    if let Some(v) = wid(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         v.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -1018,8 +1009,7 @@ pub fn editor_move_other_pages(app: App, dedicated: Gboolean) {
 }
 
 pub fn editor_has_dockable_tabs(app: App) -> Gboolean {
-    let Some(a) = app_ref(app) else { return FALSE };
-    if !a.editors.borrow().is_empty() {
+    if !app.editors.borrow().is_empty() {
         return TRUE;
     }
     (!other_pages(app, true).is_empty() || !other_pages(app, false).is_empty()) as Gboolean

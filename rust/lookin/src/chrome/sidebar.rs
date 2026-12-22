@@ -442,9 +442,8 @@ fn section_texts(app: App, base_dir: Option<&[u8]>) -> (String, String) {
 /// Show the current view in the header (title, active switch, its action
 /// bar, hidden files toggle, folder section); FALSE before create_sidebar_header()
 pub fn sidebar_header_update(app: App) -> Gboolean {
-    let a = app;
-    let Some(h) = a.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return FALSE };
-    let view = a.sidebar_view.get();
+    let Some(h) = app.ext.get::<HeaderSlot>().and_then(|slot| slot.get()) else { return FALSE };
+    let view = app.sidebar_view.get();
     let files = view == SIDEBAR_VIEW_FILES;
     let bookmarks = view == SIDEBAR_VIEW_BOOKMARKS;
     let notes = view == SIDEBAR_VIEW_NOTES;
@@ -468,17 +467,17 @@ pub fn sidebar_header_update(app: App) -> Gboolean {
     set_active(&h.bm_btn, bookmarks);
     set_active(&h.notes_btn, notes);
     set_active(&h.remote_btn, remote);
-    h.games_btn.set_visible(a.game_mode_unlocked.get());
+    h.games_btn.set_visible(app.game_mode_unlocked.get());
     set_active(&h.games_btn, games);
     h.files_toolbar.set_visible(files);
     h.bm_toolbar.set_visible(bookmarks);
     h.notes_toolbar.set_visible(notes);
     h.remote_toolbar.set_visible(remote);
     h.games_toolbar.set_visible(games);
-    set_active(&h.files_hidden_btn, a.show_hidden.get());
+    set_active(&h.files_hidden_btn, app.show_hidden.get());
 
-    if a.base_dir.is_set() {
-        let base_dir = a.base_dir.get();
+    if app.base_dir.is_set() {
+        let base_dir = app.base_dir.get();
         let (section, shown) = section_texts(app, base_dir.as_deref());
         h.section.set_text(&section);
         h.section.set_tooltip_text(Some(&shown));
