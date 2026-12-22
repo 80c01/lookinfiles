@@ -3,7 +3,7 @@
 //! The state is an Rc held by the AppData (latex_sync, step 6: still a raw
 //! pointer); the signal handlers, timeouts and synctex runs hold it weakly.
 
-use crate::core::app_types::{app_static, App, AppData, Tab};
+use crate::core::app_types::{App, Tab};
 use crate::editor::editor::editor_open_at;
 use crate::glib::path_from_bytes;
 use crate::latex::latex_synctex;
@@ -341,7 +341,7 @@ impl LatexSync {
         self.keep_align.set(click.align);
         let cinput = crate::glib::cstring(&input);
         // SAFETY: the AppData of the state; a C string
-        let tab = unsafe { editor_open_at(self.app.as_raw(), cinput.as_ptr(), line, 0) };
+        let tab = unsafe { editor_open_at(self.app, cinput.as_ptr(), line, 0) };
         if let Some(tab) = self.app.tab_of(tab) {
             self.track_tab(&tab);
         }
@@ -404,11 +404,8 @@ struct SyncSlot(RefCell<Option<Rc<LatexSync>>>);
 
 /// The state of the application, None before latex_sync_init(); app NULL
 /// or the AppData
-fn state(app: *mut AppData) -> Option<Rc<LatexSync>> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.get::<SyncSlot>().and_then(|s| s.0.borrow().clone())
+fn state(app: App) -> Option<Rc<LatexSync>> {
+    app.ext.get::<SyncSlot>().and_then(|s| s.0.borrow().clone())
 }
 
 /// The state of app is there (latex_sync_init() to latex_sync_free())
@@ -417,14 +414,10 @@ pub fn latex_sync_exists(app: App) -> bool {
 }
 
 /// Follow the editor tabs focused in the window
-///
-/// # Safety
-/// `app` is the AppData.
-pub unsafe fn latex_sync_init(app: *mut AppData) {
+pub fn latex_sync_init(app: App) {
     if state(app).is_some() {
         return;
     }
-    let app = app_static(app);
     let Some(window) = app.window.get().and_downcast::<gtk4::Window>() else { return };
     let st = Rc::new(LatexSync {
         app,
@@ -458,12 +451,9 @@ pub unsafe fn latex_sync_init(app: *mut AppData) {
 }
 
 /// Follow the Ctrl+Clicks on the preview (app->text_view, once set)
-///
-/// # Safety
-/// `app` is NULL or the AppData.
-pub unsafe fn latex_sync_attach_preview(app: *mut AppData) {
+pub fn latex_sync_attach_preview(app: App) {
     let Some(st) = state(app) else { return };
-    let Some(view) = app_static(app).text_view.get() else { return };
+    let Some(view) = app.text_view.get() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gdk::GDK_BUTTON_PRIMARY as u32);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -478,12 +468,8 @@ pub unsafe fn latex_sync_attach_preview(app: *mut AppData) {
 
 /// A compilation showed its PDF: bring the cursor's line into it once its
 /// pages are in the preview
-///
-/// # Safety
-/// `app` is the AppData.
-pub unsafe fn latex_sync_after_build(app: *mut AppData) {
+pub fn latex_sync_after_build(app: App) {
     let Some(st) = state(app) else { return };
-    let app = app_static(app);
     let last = app.last_focused_editor.borrow().upgrade();
     if let Some(last) = last.filter(|l| buffer_tab(app, st.tracked_buffer().as_ref()).is_none() && is_tex(tab_path(l).as_deref())) {
         st.track_tab(&last);
@@ -511,14 +497,8 @@ pub unsafe fn latex_sync_after_build(app: *mut AppData) {
 }
 
 /// Stop following and free the state
-///
-/// # Safety
-/// `app` is NULL or the AppData.
-pub unsafe fn latex_sync_free(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let Some(st) = app_static(app).ext.take::<SyncSlot>().and_then(|s| s.0.take()) else { return };
+pub fn latex_sync_free(app: App) {
+    let Some(st) = app.ext.take::<SyncSlot>().and_then(|s| s.0.take()) else { return };
     if let Some(c) = st.running.take() {
         c.cancel();
     }

@@ -59,7 +59,7 @@ fn highlight_of(view: &gtk4::Widget) -> Option<H> {
 
 fn cancel_request(h: &mut Highlight) {
     if h.request != 0 {
-        code_intel_cancel(h.app, h.tab, h.request);
+        code_intel_cancel(app_static(h.app), h.tab, h.request);
     }
     h.request = 0;
 }
@@ -142,7 +142,7 @@ fn on_server_highlights(app: App, tab: *mut EditorTab, result: Option<&JsonValue
     ensure_tag(&buf);
     for p in &places {
         let path = tab_path(tab).unwrap_or_default();
-        let byte = |line, column| code_intel_byte_index(app.as_raw(), &path, line, column, utf8);
+        let byte = |line, column| code_intel_byte_index(app, &path, line, column, utf8);
         let (Some(s), Some(e)) = (iter_at(&buf, p.line, byte(p.line, p.column)),
                                   iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
         else {
@@ -198,18 +198,18 @@ fn on_timer(h: &H) {
         (hm.app, hm.tab, hm.serial, hm.buffer.clone())
     };
     let mut request = 0;
-    if code_intel_provides(app, tab, CODE_INTEL_READY, Some(PROVIDER)) {
+    if code_intel_provides(app_static(app), tab, CODE_INTEL_READY, Some(PROVIDER)) {
         let params = |path: &CStr, utf8: bool| {
-            let column = code_intel_server_column(app, path.to_bytes(), line, ws, utf8);
+            let column = code_intel_server_column(app_static(app), path.to_bytes(), line, ws, utf8);
             Some(lsp_params_position(path.to_bytes(), line, column, -1))
         };
         let weak = Rc::downgrade(h);
         let looked_up = word.clone();
         // code_intel answers with the app and an open tab
         let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| {
-            on_server_highlights(app_static(app), tab, result, utf8, &weak, serial, &looked_up)
+            on_server_highlights(app, tab, result, utf8, &weak, serial, &looked_up)
         });
-        request = code_intel_request_with(app, tab, CODE_INTEL_READY, Some(PROVIDER),
+        request = code_intel_request_with(app_static(app), tab, CODE_INTEL_READY, Some(PROVIDER),
                                           c"textDocument/documentHighlight", params, func);
         h.borrow_mut().request = request;
     }
@@ -272,13 +272,13 @@ pub fn code_highlight_detach(tab: *mut EditorTab) {
 
 /// Mark the occurrences of the identifier at the cursor of tab (once per
 /// view)
-pub fn code_highlight_attach(app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_highlight_attach(app: App, tab: *mut EditorTab) {
     let Some(view) = view_of(tab) else { return };
     let Some(buffer) = tab_buffer(tab) else { return };
     if highlight_of(&view).is_some() {
         return;
     }
-    let h: H = Rc::new(RefCell::new(Highlight { app, tab, buffer: buffer.clone(), timer: None, serial: 0, request: 0,
+    let h: H = Rc::new(RefCell::new(Highlight { app: app.as_raw(), tab, buffer: buffer.clone(), timer: None, serial: 0, request: 0,
                                                 shown: false, line: -1, start: 0, end: 0, handlers: Vec::new(),
                                                 destroy_handler: None }));
     set_rust_data(&view, HIGHLIGHT_KEY, h.clone());

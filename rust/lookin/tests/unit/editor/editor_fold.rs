@@ -18,6 +18,7 @@
 //! texts the real editor_mode_message() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
+use lookin::core::app_types::app_static;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
@@ -269,7 +270,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
             fake_lsp::ready((*w).app, EditorTab::as_raw(&(*w).tab));
         }
         events_clear();
-        editor_fold_attach((*w).app, EditorTab::as_raw(&(*w).tab));
+        editor_fold_attach(app_static((*w).app), EditorTab::as_raw(&(*w).tab));
         wait_reading(); // the first reading, the scan or the server's
         w
     }
@@ -282,7 +283,7 @@ fn world_new(text: &str, path: &str, mode: c_int) -> *mut World {
 fn world_free(w: *mut World) {
     // SAFETY: a world of world_server(), freed once
     unsafe {
-        code_intel_shutdown((*w).app);
+        code_intel_shutdown(app_static((*w).app));
         editor_fold_release(EditorTab::as_raw(&(*w).tab));
         g::gtk_window_destroy((*w).win.cast());
         (*(*w).app).editors.borrow_mut().clear();
@@ -698,7 +699,7 @@ fn gutter() {
     unsafe {
         editor_fold_release(null_mut());
         // Attached again: the folds kept
-        editor_fold_attach((*w).app, tabp(w));
+        editor_fold_attach(app_static((*w).app), tabp(w));
     }
     click_fold(w, 7);
     assert_hidden(w, "8-8");
@@ -973,7 +974,7 @@ fn split() {
         let st2 = Planted::new();
         view_init(w, EditorTab::as_raw(&t2), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
-        editor_fold_attach((*w).app, EditorTab::as_raw(&t2));
+        editor_fold_attach(app_static((*w).app), EditorTab::as_raw(&t2));
         // The folds are the buffer's: one per buffer, shared
         let tags = g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*w).buffer));
         run_at(w, 0, EDITOR_FOLD_CLOSE);
@@ -1000,9 +1001,8 @@ fn split() {
         t2.name.clear();
         // No app, no buffer, no view: nothing attached
         let none = EditorTab::new_tab();
-        editor_fold_attach((*w).app, EditorTab::as_raw(&none));
-        editor_fold_attach(null_mut(), tabp(w));
-        editor_fold_attach((*w).app, null_mut());
+        editor_fold_attach(app_static((*w).app), EditorTab::as_raw(&none));
+        editor_fold_attach(app_static((*w).app), null_mut());
         editor_fold_release(EditorTab::as_raw(&none));
     }
     world_free(w);
@@ -1032,7 +1032,7 @@ fn last_view() {
         let st2 = Planted::new();
         view_init(w, EditorTab::as_raw(&t2), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
-        editor_fold_attach((*w).app, EditorTab::as_raw(&t2));
+        editor_fold_attach(app_static((*w).app), EditorTab::as_raw(&t2));
         insert_end(w, " ");
         let r0 = readings();
         editor_fold_release(EditorTab::as_raw(&t2));
@@ -1044,7 +1044,7 @@ fn last_view() {
         editor_fold_release(tabp(w));
         wait_ms(900);
         assert_eq!(readings(), r0);
-        editor_fold_attach((*w).app, tabp(w));
+        editor_fold_attach(app_static((*w).app), tabp(w));
         wait_reading();
         assert!(readings() > r0);
         glib::gobject_ffi::g_object_unref(t2.view.ptr().cast());

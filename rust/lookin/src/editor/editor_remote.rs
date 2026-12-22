@@ -2,8 +2,7 @@
 //! (editor/editor_remote.rs): read over SFTP on a worker thread, the tab
 //! opened once the text is there.
 
-use crate::core::app_types::app_static;
-use crate::core::app_types::AppData;
+use crate::core::app_types::App;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::{editor_open_bytes, editor_open_text};
 use crate::editor::editor_defs::{app_tabs, tab_path, EDIT_MAX_BYTES};
@@ -45,8 +44,8 @@ pub fn editor_remote_get_contents(path: &[u8]) -> Result<Vec<u8>, glib::Error> {
 
 /// The read is done: the tab, or a message in the preview (app the
 /// application's data)
-fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error>, size: u64) {
-    if app_tabs(app_static(app)).into_iter().any(|t| tab_path(t).as_deref() == Some(full)) {
+fn on_read(app: App, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error>, size: u64) {
+    if app_tabs(app).into_iter().any(|t| tab_path(t).as_deref() == Some(full)) {
         // opened meanwhile: show that tab
         editor_open_text(app, name, full);
         return;
@@ -62,7 +61,7 @@ fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, gl
     if let Some(msg) = msg {
         // SAFETY: the application's data, its buffer NULL or a live buffer
         let buffer: Option<gtk4::TextBuffer> =
-            unsafe { app.as_ref().filter(|a| !a.buffer.ptr().is_null()).map(|a| from_glib_none(a.buffer.ptr())) };
+            unsafe { Some(app).filter(|a| !a.buffer.ptr().is_null()).map(|a| from_glib_none(a.buffer.ptr())) };
         if let Some(buffer) = buffer {
             buffer.set_text(&msg);
         }
@@ -73,7 +72,7 @@ fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, gl
 
 /// Open the remote file full in an editor tab once read (app the
 /// application's data, alive until the read ends)
-pub fn editor_remote_open(app: *mut AppData, name: &[u8], full: &[u8]) {
+pub fn editor_remote_open(app: App, name: &[u8], full: &[u8]) {
     let (name, full) = (name.to_vec(), full.to_vec());
     let path = full.clone();
     let read = gtk4::gio::spawn_blocking(move || read_remote(&path, Some(EDIT_MAX_BYTES as u64 + 1)));

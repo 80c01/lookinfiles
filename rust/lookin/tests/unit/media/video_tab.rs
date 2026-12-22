@@ -165,7 +165,7 @@ fn nth(a: *mut glib::GPtrArray, i: usize) -> *mut c_void {
 fn editor_nb(app: *mut AppData) -> W {
     // SAFETY: the app; the array released here
     unsafe {
-        let nbs = editor_get_all_notebooks(app);
+        let nbs = editor_get_all_notebooks(app_static(app));
         let nb = if (*nbs).len > 0 { nth(nbs.cast(), 0) as W } else { null_mut() };
         glib::g_ptr_array_unref(nbs.cast());
         nb
@@ -785,11 +785,11 @@ fn switch_ws(f: &Fixture) {
     unsafe {
         let cur = (*app).current_ws.get() as usize;
         video_tab_workspace_hidden(app_static(app), ws(app, cur));
-        (*ws(app, cur)).editor_panel.set_ptr(editor_detach_tabs(app));
+        (*ws(app, cur)).editor_panel.set_ptr(editor_detach_tabs(app_static(app)));
         (*app).current_ws.set((1 - cur) as c_int);
         let panel = (*ws(app, 1 - cur)).editor_panel.ptr();
         (*ws(app, 1 - cur)).editor_panel.clear();
-        editor_attach_tabs(app, Vec::new(), panel);
+        editor_attach_tabs(app_static(app), Vec::new(), panel);
         video_tab_workspace_shown(app_static(app), ws(app, 1 - cur));
     }
 }

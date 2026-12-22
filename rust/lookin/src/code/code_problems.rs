@@ -128,8 +128,7 @@ fn remove_page(app: App, w: &gtk4::Widget) {
     if is_preview(app, &nb) {
         nb.remove_page(nb.page_num(w));
     } else {
-        // SAFETY: the application's data
-        unsafe { editor_notebooks::remove_page(app.as_raw(), w) };
+        editor_notebooks::remove_page(app, w);
     }
 }
 
@@ -260,7 +259,7 @@ fn populate(pp: &ProblemsPage) {
     if pp.app.is_null() {
         return;
     }
-    let (all, base_dir, open) = (code_diag_all(pp.app), app_base_dir(app_static(pp.app)), workspace_open_paths(app_static(pp.app)));
+    let (all, base_dir, open) = (code_diag_all(app_static(pp.app)), app_base_dir(app_static(pp.app)), workspace_open_paths(app_static(pp.app)));
     let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
     let mut kept: Vec<&CodeDiagEntry> = Vec::new();
 
@@ -514,7 +513,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
             }
             (it.path.clone(), it.line, it.column)
         };
-        editor_goto(p.app, path.to_bytes(), line, column);
+        editor_goto(app_static(p.app), path.to_bytes(), line, column);
     }));
     focus_route::attach_list(app, &list, &selection);
 
@@ -539,7 +538,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     rclick.connect_pressed(move |g, _, _, _| {
         g.set_state(gtk4::EventSequenceState::Claimed);
         // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe { editor_page_show_context_menu(app.as_raw(), page_ptr, label_ptr, Some(on_menu_close), null_mut()) };
+        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(on_menu_close), null_mut()) };
     });
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref());
@@ -550,16 +549,13 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
 }
 
 /// Open and focus the Problems tab in the preview notebook
-pub extern "C" fn code_problems_show(app: *mut AppData, _tab: *mut EditorTab) {
-    if app.is_null() {
-        return;
-    }
-    let Some(pp) = ensure_page(app_static(app)) else { return };
+pub fn code_problems_show(app: App, _tab: *mut EditorTab) {
+    let Some(pp) = ensure_page(app) else { return };
     populate(&pp);
     let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
-    if is_preview(app_static(app), &nb) {
+    if is_preview(app, &nb) {
         if let Some(viewer) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.viewer_box.ptr())) {
             if !viewer.get_visible() {
                 viewer.set_visible(true);
@@ -610,69 +606,63 @@ fn detach_page(app: App) -> *mut Widget {
 }
 
 /// The Problems tab of the workspace left, set aside in ws
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe extern "C" fn code_problems_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
+pub fn code_problems_workspace_hidden(app: App, ws: &VirtualLayout) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let page = detach_page(app);
+        if page.is_null() {
+            return;
+        }
+        // the workspace takes the reference of detach_page(); the page held before is dropped
+        ws.problems_page.set_ptr_full(page);
     }
-    let page = detach_page(app_static(app));
-    if page.is_null() {
-        return;
-    }
-    // the workspace takes the reference of detach_page(); the page held before is dropped
-    (*ws).problems_page.set_ptr_full(page);
 }
 
 /// The Problems tab of ws put back (refreshed)
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe extern "C" fn code_problems_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).problems_page.ptr().is_null() {
-        return;
-    }
-    let w: gtk4::Widget = (*ws).problems_page.take().expect("a page held"); // the workspace's reference
-    let page = w.as_ptr();
-    if let Some(pp) = page_state(page).filter(|_| !(*app).notebook.ptr().is_null() && (*app).problems_page.ptr().is_null()) {
-        if page_notebook(&w).is_some() {
-            (*app).problems_page.set_ptr(page); // back with the editor panel or the terminal panes
-        } else {
-            insert_page(app_static(app), &pp);
+pub fn code_problems_workspace_shown(app: App, ws: &VirtualLayout) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if ws.problems_page.ptr().is_null() {
+            return;
         }
-        populate(&pp);
+        let w: gtk4::Widget = ws.problems_page.take().expect("a page held"); // the workspace's reference
+        let page = w.as_ptr();
+        if let Some(pp) = page_state(page).filter(|_| !app.notebook.ptr().is_null() && app.problems_page.ptr().is_null()) {
+            if page_notebook(&w).is_some() {
+                app.problems_page.set_ptr(page); // back with the editor panel or the terminal panes
+            } else {
+                insert_page(app, &pp);
+            }
+            populate(&pp);
+        }
     }
 }
 
 /// The Problems tab of ws dropped with it
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe extern "C" fn code_problems_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let a = &mut *app;
-    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
-        let page = detach_page(app_static(app));
-        if !page.is_null() {
-            let owned: gtk4::Widget = glib::translate::from_glib_full(page);
-            remove_page(app_static(app), &owned); // still in the editor panel shown
+pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let a = app;
+        if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
+            let page = detach_page(app);
+            if !page.is_null() {
+                let owned: gtk4::Widget = glib::translate::from_glib_full(page);
+                remove_page(app, &owned); // still in the editor panel shown
+            }
         }
+        ws.problems_page.clear();
     }
-    (*ws).problems_page.clear();
 }
 
 /// Close the Problems tab if it has the focus or is the current page of
 /// app->notebook (Ctrl+W); TRUE when closed
-pub extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolean {
+pub fn code_problems_close_shown(app: App) -> Gboolean {
     let Some(a) = app_ref(app) else { return FALSE };
     let (Some(nb), Some(w)) = (widget_of::<gtk4::Notebook>(a.notebook.ptr()), widget_of::<gtk4::Widget>(a.problems_page.ptr()))
     else {
         return FALSE;
     };
-    let focus = app_window(app_static(app)).and_then(|win| GtkWindowExt::focus(&win));
+    let focus = app_window(app).and_then(|win| GtkWindowExt::focus(&win));
     let focused = focus.is_some_and(|f| f == w || f.is_ancestor(&w));
     if !focused && (nb.current_page().is_none() || nb.current_page() != nb.page_num(&w)) {
         return FALSE;
@@ -686,11 +676,8 @@ pub extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolean {
 
 /// Jump to the next (forward) or previous diagnostic in tab and report its
 /// message via message(); true if a diagnostic was jumped to
-pub fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward: bool, message: CodeNavMessageFunc) -> bool {
+pub fn code_problems_step(app: App, tab: *mut EditorTab, forward: bool, message: CodeNavMessageFunc) -> bool {
     let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return false };
-    if app.is_null() {
-        return false;
-    }
     let cur = buffer.iter_at_mark(&buffer.get_insert());
     let (line, idx) = (cur.line(), cur.line_index());
 
@@ -722,21 +709,15 @@ pub fn code_problems_step(app: *mut AppData, tab: *mut EditorTab, forward: bool,
 
 /// The Problems tab, opened where code_problems_show() puts it when
 /// closed, not shown nor focused; NULL without a preview
-pub extern "C" fn code_problems_open(app: *mut AppData) -> *mut Widget {
-    if app.is_null() {
-        return std::ptr::null_mut();
-    }
-    let Some(pp) = ensure_page(app_static(app)) else { return null_mut() };
+pub fn code_problems_open(app: App) -> *mut Widget {
+    let Some(pp) = ensure_page(app) else { return null_mut() };
     populate(&pp);
     pp.page
 }
 
 /// Close the Problems tab if it is open
-pub extern "C" fn code_problems_close(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    if let Some(w) = widget_of::<gtk4::Widget>(app_page(app_static(app))) {
+pub fn code_problems_close(app: App) {
+    if let Some(w) = widget_of::<gtk4::Widget>(app_page(app)) {
         close_page(&w);
     }
 }

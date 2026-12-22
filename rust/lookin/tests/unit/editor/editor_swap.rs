@@ -15,7 +15,6 @@ use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
 use lookin::editor::editor_swap::*;
 use std::cell::RefCell;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "editor_swap",
@@ -98,19 +97,19 @@ impl Drop for Fixture {
 }
 
 fn is_active(app: *mut AppData) -> bool {
-    editor_swap_active(app) != 0
+    editor_swap_active(app_static(app)) != 0
 }
 
 fn side(app: *mut AppData) -> i32 {
-    editor_swap_preview_side(app)
+    editor_swap_preview_side(app_static(app))
 }
 
 fn place_(app: *mut AppData) {
-    editor_swap_place(app);
+    editor_swap_place(app_static(app));
 }
 
 fn toggle_(app: *mut AppData) {
-    editor_swap_flip(app);
+    editor_swap_flip(app_static(app));
 }
 
 fn held(app: *mut AppData) -> bool {
@@ -123,7 +122,6 @@ fn active() {
     }
     let f = Fixture::new();
     let app = f.app;
-    assert!(!is_active(null_mut()));
     assert!(!is_active(app));
     // SAFETY: the fixture's AppData
     unsafe {
@@ -139,7 +137,6 @@ fn active() {
         (*app).current_ws.set(-1);
         assert!(!is_active(app));
     }
-    assert_eq!(side(null_mut()), EDITOR_MOVE_LEFT);
 }
 
 fn place() {
@@ -167,7 +164,6 @@ fn place() {
         place_(app);
         assert_eq!(f.start(), f.viewer);
     }
-    place_(null_mut());
 }
 
 fn toggle() {
@@ -202,5 +198,4 @@ fn toggle() {
         assert_eq!(events(), "");
         assert!(!held(app));
     }
-    toggle_(null_mut());
 }

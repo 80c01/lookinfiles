@@ -6,10 +6,10 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::App;
 use crate::code::lsp_edit::lsp_edit_apply;
 use crate::code::lsp_protocol::lsp_column_to_byte;
 use crate::code::lsp_protocol::{LspFileEdits, LspTextEdit, LspWorkspaceEdit};
-use crate::core::app_types::AppData;
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::tab_buffer;
@@ -20,7 +20,7 @@ use std::ffi::{c_int, c_uint, CStr};
 
 /// Called once the edits are applied: how many edits, in how many files,
 /// and the files that could not be read or written
-pub type CodeEditsDoneFunc = Box<dyn FnOnce(*mut AppData, c_uint, c_uint, c_uint)>;
+pub type CodeEditsDoneFunc = Box<dyn FnOnce(App, c_uint, c_uint, c_uint)>;
 
 /// The text of line in buf (no newline; "" out of range)
 pub fn code_edits_line(buf: &gtk4::TextBuffer, line: c_int) -> glib::GString {
@@ -107,7 +107,7 @@ fn write_files(files: &[LspFileEdits], utf8: bool) -> (c_uint, c_uint, c_uint) {
 
 /// Apply edit: its open files at once, the others on a worker; done (may
 /// be None) is called once all are, at once when every file is open
-pub fn code_edits_apply(app: *mut AppData, edit: &LspWorkspaceEdit, utf8: bool, done: Option<CodeEditsDoneFunc>) {
+pub fn code_edits_apply(app: App, edit: &LspWorkspaceEdit, utf8: bool, done: Option<CodeEditsDoneFunc>) {
     let (mut edits, mut done_files) = (0, 0);
     let mut files = Vec::new(); // a copy for the worker
     for fe in &edit.files {

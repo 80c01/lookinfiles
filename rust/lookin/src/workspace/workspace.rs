@@ -491,7 +491,7 @@ unsafe fn show_ws_panels(app: App, ws: *const VirtualLayout) {
     set_visible(app.left_vbox.ptr(), i32::from(ws.files_vis.get()));
     set_visible(app.viewer_box.ptr(), i32::from(ws.preview_vis.get()));
     set_visible(app.editor_box.ptr(), i32::from(ws.editor_dedicated.get()));
-    editor_swap_place(app.as_raw());
+    editor_swap_place(app);
     if let Some(right) = paned_of(app.right_paned.ptr()) {
         right.set_orientation(orientation(ws.right_orient.get()));
         right.set_visible(ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get());
@@ -516,10 +516,10 @@ unsafe fn tabs_workspace_hidden(app: App, ws: *mut VirtualLayout) {
     welcome_tab_workspace_hidden(app.as_raw(), ws);
     disk_usage_tab_workspace_hidden(app, &*ws);
     deep_search_tab_workspace_hidden(app.as_raw(), ws);
-    code_problems_workspace_hidden(app.as_raw(), ws);
-    code_refs_workspace_hidden(app.as_raw(), ws);
+    code_problems_workspace_hidden(app, &*ws);
+    code_refs_workspace_hidden(app, &*ws);
     task_page_workspace_hidden(app.as_raw(), ws);
-    debug_tab_workspace_hidden(app.as_raw(), ws);
+    debug_tab_workspace_hidden(app, &*ws);
     browser_workspace_hidden(app, &*ws);
     canvas_view_workspace_hidden(app.as_raw(), ws);
     video_tab_workspace_hidden(app, &*ws);
@@ -539,10 +539,10 @@ unsafe fn tabs_workspace_shown(app: App, ws: *mut VirtualLayout) {
     welcome_tab_workspace_shown(app.as_raw(), ws);
     disk_usage_tab_workspace_shown(app, &*ws);
     deep_search_tab_workspace_shown(app.as_raw(), ws);
-    code_problems_workspace_shown(app.as_raw(), ws);
-    code_refs_workspace_shown(app.as_raw(), ws);
+    code_problems_workspace_shown(app, &*ws);
+    code_refs_workspace_shown(app, &*ws);
     task_page_workspace_shown(app.as_raw(), ws);
-    debug_tab_workspace_shown(app.as_raw(), ws);
+    debug_tab_workspace_shown(app, &*ws);
     browser_workspace_shown(app, &*ws);
     launcher_tab_workspace_shown(app.as_raw(), ws);
     canvas_view_workspace_shown(app.as_raw(), ws);
@@ -576,7 +576,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     if ws_changed {
         audio_preview_stop(app);
         video_preview_stop(app);
-        let panel = editor_detach_tabs(app.as_raw());
+        let panel = editor_detach_tabs(app);
         if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
             let cur = ws_at(app, app.current_ws.get());
             (*cur).editor_panel.set_ptr_full(panel);
@@ -597,7 +597,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     if ws_changed {
         let panel = (*ws).editor_panel.take_ptr();
         let tabs = std::mem::take(&mut *(*ws).editors.borrow_mut());
-        editor_attach_tabs(app.as_raw(), tabs, panel);
+        editor_attach_tabs(app, tabs, panel);
         editor_watch_check_all(app);
         tabs_workspace_shown(app, ws);
     }
@@ -693,7 +693,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     let focus = if (*ws).files_vis.get() && !app.tree_view.ptr().is_null() {
         widget_of(app.tree_view.ptr())
     } else if (*ws).notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
-        let cur_tab = editor_current_tab(app.as_raw());
+        let cur_tab = editor_current_tab(app);
         if !cur_tab.is_null() && !(*cur_tab).view.ptr().is_null() { widget_of((*cur_tab).view.ptr()) } else { text_view }
     } else {
         text_view
@@ -855,7 +855,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
         return;
     }
     let rm = ws_at(app_static(app), idx);
-    if !(*rm).editors.borrow().is_empty() && editor_confirm_discard_workspace(app, &(*rm).editors) == FALSE {
+    if !(*rm).editors.borrow().is_empty() && editor_confirm_discard_workspace(app_static(app), &(*rm).editors) == FALSE {
         return;
     }
 
@@ -865,7 +865,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     diff_tab_workspace_removed(app_static(app), &*rm);
     games_workspace_removed(app_static(app), &*rm);
     if idx == (*app).current_ws.get() {
-        let panel = editor_detach_tabs(app);
+        let panel = editor_detach_tabs(app_static(app));
         if !panel.is_null() {
             gobject::g_object_unref(panel.cast());
         }
@@ -895,17 +895,17 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     welcome_tab_workspace_removed(app, rm);
     disk_usage_tab_workspace_removed(app_static(app), &*rm);
     deep_search_tab_workspace_removed(app, rm);
-    code_problems_workspace_removed(app, rm);
-    code_refs_workspace_removed(app, rm);
+    code_problems_workspace_removed(app_static(app), &*rm);
+    code_refs_workspace_removed(app_static(app), &*rm);
     task_page_workspace_removed(app, rm);
-    debug_tab_workspace_removed(app, rm);
+    debug_tab_workspace_removed(app_static(app), &*rm);
     browser_workspace_removed(app_static(app), &*rm);
     launcher_tab_workspace_removed(app, rm);
     #[cfg(have_vte)]
     crate::terminal::terminal::terminal_workspace_removed(app, rm);
 
     let tabs = std::mem::take(&mut *(*rm).editors.borrow_mut());
-    editor_free_tabs(app, tabs, FALSE);
+    editor_free_tabs(app_static(app), tabs, FALSE);
     (*rm).editor_panel.clear();
 
     let n = (*app).num_workspaces.get();

@@ -236,7 +236,7 @@ mod vte {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app, tabs, 1);
+            editor_free_tabs(app_static(app), tabs, 1);
             (*app).editors.borrow_mut().clear();
             (*app).workspaces[0].editors.borrow_mut().clear();
             (*app).workspaces[1].editors.borrow_mut().clear();
@@ -344,8 +344,8 @@ mod vte {
         let app = app();
         // SAFETY: the AppData, tabs and layout of the case
         unsafe {
-            let a: *mut EditorTab = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
-            let b: *mut EditorTab = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            let a: *mut EditorTab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            let b: *mut EditorTab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
             let mut l = SavedLayout::new(b"X");
             let lf = &mut l;
             lf.files_vis = 1;

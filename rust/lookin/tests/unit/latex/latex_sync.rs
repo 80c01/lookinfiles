@@ -315,7 +315,7 @@ fn teardown() {
     let app = app();
     // SAFETY: the suite's AppData, tabs and window, freed here
     unsafe {
-        latex_sync_free(app);
+        latex_sync_free(app_static(app));
         spin(50);
         if !(*app).preview_cancellable.ptr().is_null() {
             gio::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
@@ -400,12 +400,9 @@ fn cursor_followed() {
         return;
     }
     setup();
-    // SAFETY: the suite's AppData
-    unsafe {
-        latex_sync_init(app());
-        latex_sync_init(app()); // once
-        assert!(latex_sync_exists(app_static(app())));
-    }
+    latex_sync_init(app_static(app()));
+    latex_sync_init(app_static(app())); // once
+    assert!(latex_sync_exists(app_static(app())));
     focus(1); // the first view may have the focus already
     focus(0);
     move_to(0, 3);
@@ -440,8 +437,7 @@ fn not_followed() {
         return;
     }
     setup();
-    // SAFETY: the suite's AppData
-    unsafe { latex_sync_init(app()) };
+    latex_sync_init(app_static(app()));
     focus(1);
     focus(0);
     // No SyncTeX data
@@ -473,18 +469,14 @@ fn after_build() {
         return;
     }
     setup();
-    // SAFETY: the suite's AppData
-    unsafe {
-        latex_sync_init(app());
-        latex_sync_after_build(app()); // nothing followed yet, no tab: no run
-    }
+    latex_sync_init(app_static(app()));
+    latex_sync_after_build(app_static(app())); // nothing followed yet, no tab: no run;
     still_at_top(200);
     assert_eq!(runs(), "");
     // SAFETY: the suite's AppData
     unsafe { (*app()).set_last_focused(tab(1)) };
     move_to(1, 1);
-    // SAFETY: the suite's AppData
-    unsafe { latex_sync_after_build(app()) }; // follows the last tab, asks at once
+    latex_sync_after_build(app_static(app())); // follows the last tab, asks at once
     wait_run();
     wait_line_shown(1, 1);
     assert_eq!(runs(), "view -i 2:0:D/ch.tex -o D/doc.pdf\n");
@@ -497,8 +489,7 @@ fn after_build() {
         assert!(pdf_preview_show_point(app_static(app()), 2, 20.5, 0.6));
         let keep = height_of(2, 20.5);
         assert!(keep > 0.5);
-        // SAFETY: the suite's AppData
-        unsafe { latex_sync_after_build(app()) };
+        latex_sync_after_build(app_static(app()));
         scroll_top();
         wait_run();
         wait_shown(2, 20.5, keep);
@@ -565,13 +556,10 @@ fn ctrl_click_poppler() {
     use lookin::preview::pdf::pdf_preview_show_point;
     setup();
     let app = app();
-    // SAFETY: the suite's AppData
-    unsafe {
-        latex_sync_attach_preview(app); // not initialised: nothing
-        assert!(!latex_sync_exists(app_static(app)));
-        latex_sync_init(app);
-        latex_sync_attach_preview(app);
-    }
+    latex_sync_attach_preview(app_static(app)); // not initialised: nothing
+    assert!(!latex_sync_exists(app_static(app)));
+    latex_sync_init(app_static(app));
+    latex_sync_attach_preview(app_static(app));
     focus(1);
     focus(0); // doc.tex followed
     // A point of the second page's picture (its left half), in the view's
@@ -641,8 +629,7 @@ fn ctrl_click_poppler() {
     assert!(pdf_preview_show_point(app_static(app), 1, py, 0.4));
     let keep = height_of(1, py);
     assert!(keep > 0.3);
-    // SAFETY: the suite's AppData
-    unsafe { latex_sync_after_build(app) };
+    latex_sync_after_build(app_static(app));
     wait_run();
     wait_shown(7, 70.5, keep);
     assert_eq!(runs(), "view -i 7:0:D/ch.tex -o D/doc.pdf\n");
@@ -651,18 +638,11 @@ fn ctrl_click_poppler() {
     move_to(1, 0);
     MODS.set(gdk::GDK_CONTROL_MASK);
     press(x, y);
-    // SAFETY: the suite's AppData
-    unsafe {
-        latex_sync_free(app);
-        assert!(!latex_sync_exists(app_static(app)));
-    }
+    latex_sync_free(app_static(app));
+    assert!(!latex_sync_exists(app_static(app)));
     spin(300);
     assert_eq!(insert_line(1).0, 0);
-    // SAFETY: the suite's AppData, NULL
-    unsafe {
-        latex_sync_free(app);
-        latex_sync_free(null_mut());
-    }
+    latex_sync_free(app_static(app));
     teardown();
 }
 

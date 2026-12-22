@@ -13,6 +13,8 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
+use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
 use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
 use crate::markup::markdown::{ensure_markdown_tags, render_markdown_to_buffer};
@@ -490,7 +492,7 @@ fn index_lookup(hp: &H, name: &CStr) {
             on_found(&h, m, doc, root);
         }
     });
-    let found = code_nav_find(hp.app, hp.tab, name.to_bytes(), Some(func));
+    let found = code_nav_find(app_static(hp.app), hp.tab, name.to_bytes(), Some(func));
     if !found && hp.asked.get() == CardKind::Help {
         hp.say(&tr("No code information for this file type"));
     }
@@ -508,7 +510,7 @@ fn show_diagnostics(h: &CodeHelp, it: &gtk4::TextIter, kind: CardKind, diagnosti
 
 /// Help for the identifier at it (from the keyboard, or under the mouse)
 fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
-    let diagnostics = code_diag_at(hp.app, hp.tab, it.line(), it.line_index());
+    let diagnostics = code_diag_at(app_static(hp.app), hp.tab, it.line(), it.line_index());
     if !hp.is_code() {
         if let Some(d) = diagnostics {
             show_diagnostics(hp, it, kind, d);
@@ -544,14 +546,14 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
             }
         }
     });
-    if !code_intel_hover(hp.app, hp.tab, hp.anchor_line.get(), ws, func) {
+    if !code_intel_hover(app_static(hp.app), hp.tab, hp.anchor_line.get(), ws, func) {
         let word = hp.word.borrow().clone();
         index_lookup(hp, &word);
     }
 }
 
 /// Help card for the identifier at the cursor
-pub fn code_help_show(_app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_help_show(_app: App, tab: *mut EditorTab) {
     if let Some(h) = help_of(tab) {
         if let Some(cursor) = h.cursor() {
             request_help(&h, &cursor, CardKind::Help);
@@ -625,14 +627,14 @@ fn request_signature(hp: &H, explicit: bool) {
             on_signature(&h, sig);
         }
     });
-    if !code_intel_signature(hp.app, hp.tab, hp.anchor_line.get(), index, func) {
+    if !code_intel_signature(app_static(hp.app), hp.tab, hp.anchor_line.get(), index, func) {
         let call = hp.call.borrow().clone();
         index_lookup(hp, &call);
     }
 }
 
 /// Signature help for the call at the cursor
-pub fn code_help_signature(_app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_help_signature(_app: App, tab: *mut EditorTab) {
     if let Some(h) = help_of(tab) {
         request_signature(&h, true);
     }
@@ -658,7 +660,7 @@ fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
     }
     let open_card = hp.showing.get() == CardKind::Signature || hp.asked.get() == CardKind::Signature;
     let c = text.first().copied().unwrap_or(0);
-    let triggers = code_intel_signature_triggers(hp.app, hp.tab);
+    let triggers = code_intel_signature_triggers(app_static(hp.app), hp.tab);
     // strchr() finds the terminating NUL too
     let trigger = len == 1 && (c == 0 || triggers.contains(&c) || c == b')');
     if trigger {
@@ -768,14 +770,14 @@ pub fn code_help_detach(tab: *mut EditorTab) {
 
 /// Install the mouse, key and buffer handlers on a new tab (once); message
 /// shows one-line messages of the tab's mode
-pub fn code_help_attach(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub fn code_help_attach(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     let Some(view) = view_of(tab) else { return };
     let Some(buffer) = tab_buffer(tab) else { return };
     if help_of_view(&view).is_some() {
         return;
     }
     let h: H = Rc::new(CodeHelp {
-        app,
+        app: app.as_raw(),
         tab,
         message,
         card: RefCell::new(None),

@@ -6,13 +6,14 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{App, AppData, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{printf, utf8_strdown, Arg};
@@ -130,7 +131,7 @@ impl Picker {
         // destroyed (the picker with it), then the jump made
         let path = tab_path(tab).unwrap_or_default();
         self.destroy_dialog();
-        code_nav_jump(app, tab, &path, line, col);
+        code_nav_jump(app_static(app), tab, &path, line, col);
     }
 }
 
@@ -366,11 +367,8 @@ fn on_outline(app: App, tab: *mut EditorTab, entries: &[CodeOutlineEntry], sourc
     show_picker(app, tab, store, source);
 }
 
-pub fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    if app.is_null() {
-        return;
-    }
-    if tab_buffer(tab).is_none() || app_window(app_static(app)).is_none() {
+pub fn code_symbols_show(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+    if tab_buffer(tab).is_none() || app_window(app).is_none() {
         return;
     }
     if !code_outline_supported(tab) {
@@ -380,5 +378,5 @@ pub fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
         return;
     }
     // The outline answers while app and tab live
-    code_outline_collect(app, tab, None, Box::new(move |entries, source| on_outline(app_static(app), tab, entries, source, message)));
+    code_outline_collect(app, tab, None, Box::new(move |entries, source| on_outline(app, tab, entries, source, message)));
 }

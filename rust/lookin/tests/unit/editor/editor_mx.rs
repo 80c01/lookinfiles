@@ -2,6 +2,7 @@
 //! tabs (Notepad mode): their messages in the status label, the tagbar
 //! toggled, the Problems page opened, names that are not theirs refused.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr, spin};
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, set_contents, setenv, tmp_dir, Suite};
@@ -92,9 +93,9 @@ impl World {
         let (n, p) = (cstr(name), cstr(path.to_str().unwrap()));
         // SAFETY: the world's AppData, C strings
         let tab = unsafe {
-            editor_open_file(self.app, n.as_ptr(), p.as_ptr());
+            editor_open_file(app_static(self.app), n.as_ptr(), p.as_ptr());
             spin(50);
-            editor_find_tab(self.app, p.as_ptr())
+            editor_find_tab(app_static(self.app), p.as_ptr())
         };
         assert!(!tab.is_null());
         tab

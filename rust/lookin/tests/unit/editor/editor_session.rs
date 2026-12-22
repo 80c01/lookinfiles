@@ -421,7 +421,7 @@ fn assert_pages(app: *mut AppData, nb: *mut GtkWidget, expected: &str) {
 fn n_notebooks(app: *mut AppData) -> u32 {
     // SAFETY: an app; the array returned is ours
     unsafe {
-        let nbs = editor_get_all_notebooks(app);
+        let nbs = editor_get_all_notebooks(app_static(app));
         let items = lookin::glib::ptr_array_items::<GtkWidget>(nbs.cast());
         let n = items.len() as u32;
         for &nb in items {
@@ -457,7 +457,7 @@ fn capture_into(app: *mut AppData, ws: c_int, list: *mut glib::ffi::GPtrArray) -
     // SAFETY: NULL or an app, an array of strings; the trees given back are
     // g_malloc'd or NULL
     unsafe {
-        editor_session_capture(app, ws, list.cast(), &mut p, &mut e);
+        editor_session_capture(app_static(app), ws, list.cast(), &mut p, &mut e);
         assert!(p != unset.as_ptr() as *mut c_char && e != unset.as_ptr() as *mut c_char);
         (crate::support::owned(p), crate::support::owned(e))
     }
@@ -688,7 +688,6 @@ fn capture_hidden() {
         (*app).num_workspaces.set(1); // the one set aside now past the end
         capture(app, 1, "", None, None);
         (*app).num_workspaces.set(3);
-        capture(null_mut(), 0, "", None, None);
         // The shown one with nothing but the preview, no preview notebook
         let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
         g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 1);
@@ -739,7 +738,7 @@ fn restore(app: *mut AppData, files: Option<&Files>, preview: Option<&str>, edit
     let e = editor.map(cstr);
     // SAFETY: NULL or an app, NULL or a NULL-terminated array of strings
     unsafe {
-        editor_session_restore(app, files.map_or(std::ptr::null(), |f| f.as_ptr()),
+        editor_session_restore(app_static(app), files.map_or(std::ptr::null(), |f| f.as_ptr()),
                                p.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
                                e.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()));
     }
@@ -800,7 +799,6 @@ fn restore_preview() {
         }
 
         // No app or no files: nothing
-        restore(null_mut(), Some(&files), Some("[0]"), None);
         restore(app, None, Some("[0]"), None);
         assert_eq!(calls(), "");
     }
@@ -847,7 +845,7 @@ fn restore_panel() {
         assert_pages(app, (*app).notebook.ptr(), "[preview*,file:$D/e.ipynb]");
         assert!((*app).last_focused() == crate::support::editor::list_ptrs(&(*app).editors)[0]);
         for t in crate::support::editor::list_ptrs(&(*app).editors) {
-            let first = editor_find_tab(app, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+            let first = editor_find_tab(app_static(app), (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             assert!(!first.is_null());
             assert!((*t).buffer.ptr() == (*first).buffer.ptr());
         }

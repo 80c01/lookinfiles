@@ -252,7 +252,7 @@ fn open_item(bp: &BuildPage, position: u32) {
     if let Some(path) = path {
         let path = cstring(&path);
         // SAFETY: the application's data, a C string
-        unsafe { editor_open_at(bp.app, path.as_ptr(), (line - 1).max(0), (column - 1).max(0)) };
+        unsafe { editor_open_at(app_static(bp.app), path.as_ptr(), (line - 1).max(0), (column - 1).max(0)) };
     }
 }
 
@@ -262,8 +262,7 @@ fn remove_page(app: App, page: &Widget) {
     if is_preview(app, &nb) {
         nb.remove_page(nb.page_num(page));
     } else {
-        // SAFETY: the application's data
-        unsafe { crate::editor::editor_notebooks::remove_page(app.as_raw(), page) };
+        crate::editor::editor_notebooks::remove_page(app, page);
     }
 }
 
@@ -440,7 +439,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
         let page = bp.page_ptr.get();
         // SAFETY: the application's data, the page and its tab label (live)
         unsafe {
-            editor_page_show_context_menu(bp.app, page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(on_menu_close),
+            editor_page_show_context_menu(app_static(bp.app), page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(on_menu_close),
                                           null_mut())
         };
     });

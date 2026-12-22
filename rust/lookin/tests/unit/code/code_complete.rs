@@ -8,6 +8,7 @@
 //! once with it; Escape and a newline hide; a stale answer is ignored;
 //! can_auto FALSE does not ask.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{set_text, text};
@@ -90,7 +91,7 @@ fn world_new(content: &str) -> World {
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
         AUTO_OK.set(true);
-        code_complete_attach(app, tab, Some(can_auto));
+        code_complete_attach(app_static(app), tab, Some(can_auto));
         World { app, tab, win }
     }
 }
@@ -99,7 +100,7 @@ fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
         code_complete_detach(w.tab);
-        code_intel_shutdown(w.app);
+        code_intel_shutdown(app_static(w.app));
         g::gtk_window_destroy(w.win.cast());
         (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).view.ptr());
@@ -204,7 +205,7 @@ fn key(w: &World, keyval: u32, state: gdk::GdkModifierType) -> bool {
 }
 
 fn trigger(w: &World) {
-    code_complete_trigger(w.app, w.tab);
+    code_complete_trigger(app_static(w.app), w.tab);
 }
 
 fn insert(w: &World, s: &str) {

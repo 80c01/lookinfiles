@@ -10,6 +10,7 @@
 //! Emacs minibuffer is real; Vim tabs have a real engine (Insert mode
 //! unless set otherwise).
 
+use lookin::core::app_types::app_static;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
@@ -309,7 +310,7 @@ fn cursor_is(w: *mut World, line: i32, col: i32) {
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
     // SAFETY: the world's app and tab
-    unsafe { orgmode_editor_handle_key((*w).app, tabp(w), keyval as c_uint, mods as c_uint) != 0 }
+    unsafe { orgmode_editor_handle_key(app_static((*w).app), tabp(w), keyval as c_uint, mods as c_uint) != 0 }
 }
 
 fn claims(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {

@@ -165,14 +165,14 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
     }
     let mut nbs: Vec<*mut Widget> = Vec::new();
     if !app.editor_box.ptr().is_null() && gtk::gtk_widget_get_visible(app.editor_box.ptr()) != FALSE {
-        let arr = editor_get_all_notebooks(app.as_raw()).cast::<gffi::GPtrArray>();
+        let arr = editor_get_all_notebooks(app).cast::<gffi::GPtrArray>();
         for &nb in ptr_array_items(arr) {
             nbs.push(nb.cast());
         }
         gffi::g_ptr_array_unref(arr);
     }
     if app.viewer_box.ptr().is_null() || gtk::gtk_widget_get_visible(app.viewer_box.ptr()) != FALSE {
-        if editor_swap_active(app.as_raw()) != FALSE {
+        if editor_swap_active(app) != FALSE {
             nbs.push(app.notebook.ptr());
         } else {
             nbs.insert(0, app.notebook.ptr());
@@ -269,17 +269,17 @@ pub fn close_shown_tab(app: App) {
             {
                 return;
             }
-            if code_problems_close_shown(app.as_raw()) != FALSE
-               || code_refs_close_shown(app.as_raw()) != FALSE
+            if code_problems_close_shown(app) != FALSE
+               || code_refs_close_shown(app) != FALSE
                || task_page_close_shown(app.as_raw()) != FALSE
-               || debug_tab_close_shown(app.as_raw())
+               || debug_tab_close_shown(app)
             {
                 return;
             }
         }
-        let t = if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() { info.tab } else { editor_current_tab(app.as_raw()) };
+        let t = if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() { info.tab } else { editor_current_tab(app) };
         if !t.is_null() && !(*t).container.ptr().is_null() && gtk::gtk_widget_get_mapped((*t).container.ptr()) != FALSE {
-            editor_close_tab(app.as_raw(), t);
+            editor_close_tab(app, t);
         }
     }
 }
@@ -308,7 +308,7 @@ fn focus_in_terminal(app: App) -> bool {
 pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
     let app = app_static(app);
     for i in 0..app.num_workspaces.get() as usize {
-        if editor_confirm_discard_workspace(app.as_raw(), &(&app.workspaces)[i].editors) == FALSE {
+        if editor_confirm_discard_workspace(app, &(&app.workspaces)[i].editors) == FALSE {
             return FALSE;
         }
     }
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     // Keys the focused editor tab needs (Org-mode C-c prefixes, Alt+arrows)
-    if editor_modes_claims_key(app, keyval, state) != FALSE {
+    if editor_modes_claims_key(app_static(app), keyval, state) != FALSE {
         return FALSE;
     }
 
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
        && nav_keys_lookup(app_nav_style(app_static(app)), (*app).nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
     {
         (*app).nav_prefix.set(NAV_PREFIX_NONE);
-        code_workspace_symbols_show(app, null_mut(), None);
+        code_workspace_symbols_show(app_static(app), null_mut(), None);
         return TRUE;
     }
 
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // themselves)
     let focused = window_focus(app_static(app));
     let in_build = !(*app).build_page.ptr().is_null() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, (*app).build_page.ptr()) != FALSE;
-    if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app), keyval, state) {
+    if (debug_tab_has_focus(app_static(app)) || in_build) && debug_handle_key(app_static(app), editor_current_tab(app_static(app)), keyval, state) {
         return TRUE;
     }
 
@@ -599,7 +599,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if info.area != FOCUS_AREA_EDITOR && state & CONTROL != 0 && state & ALT != 0 && state & SHIFT == 0
        && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint]) && !focus_in_terminal(app_static(app))
     {
-        code_workspace_symbols_show(app, null_mut(), None);
+        code_workspace_symbols_show(app_static(app), null_mut(), None);
         return TRUE;
     }
 
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
             if ipynb_tab_save_focused(app) != FALSE {
                 return TRUE;
             }
-            return editor_save_current(app);
+            return editor_save_current(app_static(app));
         }
         // A terminal keeps Ctrl+W (the shell erases the word before)
         if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]) && !focus_in_terminal(app_static(app)) {
@@ -642,29 +642,29 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         if dir >= 0 && !focus_in_terminal(app_static(app)) {
             let mut info: FocusInfo = std::mem::zeroed();
             focus_route_get(app_static(app), &mut info);
-            if info.tab.is_null() && !info.page.is_null() && editor_move_page_direction(app, info.page, dir) != FALSE {
+            if info.tab.is_null() && !info.page.is_null() && editor_move_page_direction(app_static(app), info.page, dir) != FALSE {
                 return TRUE;
             }
         }
         if right {
-            editor_move_tab_direction(app, null_mut(), EDITOR_MOVE_RIGHT);
+            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_RIGHT);
             return TRUE;
         }
         if left {
-            editor_move_tab_direction(app, null_mut(), EDITOR_MOVE_LEFT);
+            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_LEFT);
             return TRUE;
         }
         if down {
-            editor_move_tab_direction(app, null_mut(), EDITOR_MOVE_DOWN);
+            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_DOWN);
             return TRUE;
         }
         if up {
-            editor_move_tab_direction(app, null_mut(), EDITOR_MOVE_UP);
+            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_UP);
             return TRUE;
         }
         // Ctrl+Alt+N: line numbers of the current editor tab
         if is_key(keyval, &[GDK_KEY_n as c_uint, GDK_KEY_N as c_uint]) {
-            editor_toggle_line_numbers(app, null_mut());
+            editor_toggle_line_numbers(app_static(app), null_mut());
             return TRUE;
         }
     }

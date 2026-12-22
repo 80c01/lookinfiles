@@ -137,7 +137,7 @@ fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
         let tabs = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
         let mut preview_tabs: *mut c_char = std::ptr::null_mut();
         let mut editor_tabs: *mut c_char = std::ptr::null_mut();
-        editor_session_capture(app.as_raw(), i, tabs.cast(), &mut preview_tabs, &mut editor_tabs);
+        editor_session_capture(app, i, tabs.cast(), &mut preview_tabs, &mut editor_tabs);
         let list: Vec<Vec<u8>> =
             g::ptr_array_items::<c_char>(tabs.cast()).iter().map(|&t| g::cstr(t).unwrap_or_default().to_vec()).collect();
         glib::ffi::g_ptr_array_unref(tabs);
@@ -195,7 +195,7 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
         app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id.to_bytes()));
     }
     // SAFETY: as above
-    unsafe { editor_session_restore(app.as_raw(), tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs)) };
+    unsafe { editor_session_restore(app, tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs)) };
     if let Some(panels) = &sw.panels {
         restore_panels(app, panels);
     }

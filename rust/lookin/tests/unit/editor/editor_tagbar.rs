@@ -207,7 +207,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), t.tab.view.ptr());
         g::gtk_widget_set_hexpand(sw, 1);
-        t.paned = editor_tagbar_wrap(w.app, EditorTab::as_raw(&t.tab), sw);
+        t.paned = editor_tagbar_wrap(app_static(w.app), EditorTab::as_raw(&t.tab), sw);
         g::gtk_widget_set_vexpand(t.paned, 1);
         g::gtk_box_append(w.bx.cast(), t.paned);
         t.statusline = g::gtk_label_new(c"status".as_ptr());
@@ -234,7 +234,7 @@ fn tab_clear(t: &mut Tab) {
 fn world_clear(w: &World) {
     // SAFETY: a world of world_init()
     unsafe {
-        code_intel_shutdown(w.app);
+        code_intel_shutdown(app_static(w.app));
         g::gtk_window_destroy(w.win.cast());
         spin(30);
         (*w.app).editors.borrow_mut().clear();
@@ -417,7 +417,7 @@ fn available(t: &mut Tab) -> bool {
 
 fn toggle(app: *mut AppData, t: *mut EditorTab, with_message: bool) {
     // SAFETY: NULL or an app and a tab
-    unsafe { editor_tagbar_toggle(app, t, if with_message { Some(message) } else { None }) };
+    unsafe { editor_tagbar_toggle(app_static(app), t, if with_message { Some(message) } else { None }) };
 }
 
 fn move_to_ws1(w: &World, t: &mut Tab) {
@@ -460,7 +460,6 @@ fn show() {
     toggle(w.app, tp(&mut txt), true);
     check_calls("[message plain.txt: No tagbar for this file type (code and Markdown files)]");
     toggle(w.app, tp(&mut txt), false);
-    toggle(null_mut(), tp(&mut c), true);
     toggle(w.app, null_mut(), true);
     check_calls("");
     assert!(shown(&mut c));
@@ -480,18 +479,15 @@ fn show() {
     move_to_ws1(&w, &mut md);
     // SAFETY: the world's app
     unsafe {
-        editor_tagbar_set_shown(w.app, 0);
+        editor_tagbar_set_shown(app_static(w.app), 0);
         assert_eq!((*w.app).settings.get().tagbar, 0);
     }
     assert!(!shown(&mut c));
     assert!(!shown(&mut md));
-    // SAFETY: NULL
-    unsafe { editor_tagbar_set_shown(null_mut(), 1) };
     // A tab opened next: hidden
     let mut c2 = tab_init(&w, Some("/p/two.c"), "two.c", C_TEXT);
     assert!(!shown(&mut c2));
-    // SAFETY: the world's app
-    unsafe { editor_tagbar_set_shown(w.app, 1) };
+    editor_tagbar_set_shown(app_static(w.app), 1);
     assert!(shown(&mut md));
     assert!(shown(&mut c2));
     assert!(!shown(&mut txt));
@@ -500,12 +496,11 @@ fn show() {
     // SAFETY: the panes, the world's app
     unsafe {
         let before = g::gtk_paned_get_position(c.paned.cast());
-        editor_tagbar_set_width(w.app, 300);
+        editor_tagbar_set_width(app_static(w.app), 300);
         spin(100);
         assert_eq!((*w.app).editor_tagbar_width.get(), 300);
         assert_eq!(g::gtk_paned_get_position(c.paned.cast()), before - 100);
         assert_eq!(g::gtk_paned_get_position(md.paned.cast()), before - 100);
-        editor_tagbar_set_width(null_mut(), 10);
     }
     check_calls("[symbols two.c]");
     tab_clear(&mut c);
@@ -820,39 +815,39 @@ fn states() {
     move_to_ws1(&w, &mut d);
     // SAFETY: the world's app and tabs; states taken and freed once
     unsafe {
-        let s0 = editor_tagbar_states_take(w.app);
+        let s0 = editor_tagbar_states_take(app_static(w.app));
         assert_ne!(editor_tagbar_states_same(s0, s0), 0);
         assert_eq!(editor_tagbar_states_same(s0, null_mut()), 0);
         assert_eq!(editor_tagbar_states_same(null_mut(), s0), 0);
         assert_ne!(editor_tagbar_states_same(null_mut(), null_mut()), 0);
         // Only the preference differs
         (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
-        let pref = editor_tagbar_states_take(w.app);
+        let pref = editor_tagbar_states_take(app_static(w.app));
         assert_eq!(editor_tagbar_states_same(s0, pref), 0);
         editor_tagbar_states_free(pref);
         (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
         toggle(w.app, tp(&mut b), false);
         toggle(w.app, tp(&mut d), false);
-        let s1 = editor_tagbar_states_take(w.app);
+        let s1 = editor_tagbar_states_take(app_static(w.app));
         assert_eq!(editor_tagbar_states_same(s0, s1), 0);
         // Back: the tabs and the preference
-        editor_tagbar_set_shown(w.app, 1);
-        let s2 = editor_tagbar_states_take(w.app);
+        editor_tagbar_set_shown(app_static(w.app), 1);
+        let s2 = editor_tagbar_states_take(app_static(w.app));
         assert_eq!(editor_tagbar_states_same(s1, s2), 0); // the preference
-        editor_tagbar_states_restore(w.app, s0);
+        editor_tagbar_states_restore(app_static(w.app), s0);
         assert_eq!((*w.app).settings.get().tagbar, 0);
         assert!(!shown(&mut a));
         assert!(!shown(&mut b));
         assert!(!shown(&mut d));
-        let s3 = editor_tagbar_states_take(w.app);
+        let s3 = editor_tagbar_states_take(app_static(w.app));
         assert_ne!(editor_tagbar_states_same(s0, s3), 0);
-        editor_tagbar_states_restore(w.app, s1);
+        editor_tagbar_states_restore(app_static(w.app), s1);
         assert!(shown(&mut b));
         assert!(shown(&mut d));
         assert!(!shown(&mut a));
         // A tab released or closed meanwhile: skipped
         editor_tagbar_release(tp(&mut a));
-        editor_tagbar_states_restore(w.app, s2);
+        editor_tagbar_states_restore(app_static(w.app), s2);
         assert!(!shown(&mut a));
         let gone = editor_tagbar_ptr(&b.tab);
         g::gtk_box_remove(w.bx.cast(), b.paned);
@@ -861,12 +856,11 @@ fn states() {
                                                                 null_mut(), null_mut(), gone);
         editor_tagbar_forget(&b.tab); // the tab closed
         crate::support::editor::list_remove(&(*w.app).editors, tp(&mut b));
-        editor_tagbar_states_restore(w.app, s0);
+        editor_tagbar_states_restore(app_static(w.app), s0);
         assert!(editor_tagbar_states_same(s1, s0) == 0);
-        editor_tagbar_states_restore(null_mut(), s0);
-        editor_tagbar_states_restore(w.app, null_mut());
+        editor_tagbar_states_restore(app_static(w.app), null_mut());
         // Only the panes still alive in both count
-        let s4 = editor_tagbar_states_take(w.app);
+        let s4 = editor_tagbar_states_take(app_static(w.app));
         assert!(!shown(&mut d));
         assert_ne!(editor_tagbar_states_same(s3, s4), 0);
         editor_tagbar_states_free(s0);

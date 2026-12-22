@@ -7,6 +7,7 @@
 //! a missing file, a dead machine and a file over the editing cap, and the
 //! tab already open shown again. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -145,7 +146,7 @@ fn set_text(buffer: *mut GtkTextBuffer, text: &str) {
 }
 
 fn remote_open(app: *mut AppData, name: &CStr, full: &CStr) {
-    editor_remote_open(app, name.to_bytes(), full.to_bytes());
+    editor_remote_open(app_static(app), name.to_bytes(), full.to_bytes());
 }
 
 fn open() {
@@ -192,7 +193,7 @@ fn open() {
         remote_open(app, c"open.txt", c"/virtual/er/open.txt");
         spin_until(buf, "before", app, 1);
         assert_eq!((*app).editors.borrow().len() as u32, 2);
-        let tab = editor_find_tab(app, c"/virtual/er/open.txt".as_ptr());
+        let tab = editor_find_tab(app_static(app), c"/virtual/er/open.txt".as_ptr());
         assert!(!tab.is_null());
         assert_eq!(CStr::from_ptr((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_str().unwrap(), "open.txt");
         assert_eq!(buffer_text((*tab).buffer.ptr()), "line one\nline two"); // the final newline kept aside

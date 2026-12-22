@@ -133,8 +133,7 @@ impl VideoTab {
         let nb = notebook_of(&root);
         let n_ws = a.num_workspaces.get().max(0) as usize;
         if nb.is_some() && self.shown() {
-            // SAFETY: the tab's application (raw until step 6)
-            unsafe { remove_page(app.as_raw(), &root) };
+            remove_page(app, &root);
         } else if let Some(nb) = nb {
             // In the editor panel of a hidden workspace: a notebook left empty
             // goes when the workspace shows again
@@ -281,7 +280,7 @@ fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget 
         let Some(root) = vt.root() else { return };
         // SAFETY: the tab's app and widgets
         unsafe {
-            editor_page_show_context_menu(vt.app.as_raw(), ptr(&root), ptr(&vt.tab_label), Some(on_menu_close), null_mut())
+            editor_page_show_context_menu(vt.app, ptr(&root), ptr(&vt.tab_label), Some(on_menu_close), null_mut())
         };
     }));
     bx.add_controller(rclick);
@@ -412,8 +411,7 @@ pub fn video_tab_open(app: App, name: &[u8], path: &[u8]) {
         Some(t) => t,
         None => {
             let (t, root) = tab_new(app, name, path);
-            // SAFETY: the application
-            unsafe { add_page(app.as_raw(), root.upcast_ref(), Some(&t.tab_label)) };
+            add_page(app, root.upcast_ref(), Some(&t.tab_label));
             t
         }
     };
@@ -447,14 +445,14 @@ pub unsafe fn video_tab_open_in(app: App, path: *const c_char, nb: *mut gtk::Gtk
     if let Some(vt) = find_tab(app, path) {
         if let Some(root) = vt.root().filter(|_| vt.shown()) {
             if notebook_of(&root).as_ref() != Some(&nb) {
-                move_page_to(app.as_raw(), &root, &nb, -1);
+                move_page_to(app, &root, &nb, -1);
             }
             return ptr(&root);
         }
         vt.close(); // open in another workspace: it moves to this one
     }
     let (vt, root) = tab_new(app, crate::glib::basename(path), path);
-    add_page_to(app.as_raw(), &nb, root.upcast_ref(), Some(&vt.tab_label));
+    add_page_to(app, &nb, root.upcast_ref(), Some(&vt.tab_label));
     ptr(&root)
 }
 

@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
 use super::code_refs::{next_refs_serial, refs_serial, show_references};
 use crate::code::code_index::{code_index_project_files, code_index_project_root, code_index_references, CodeReference,
                               CodeTexts};
@@ -12,7 +13,7 @@ use crate::code::code_intel::{code_intel_references, code_intel_server_label};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path};
@@ -78,14 +79,14 @@ fn start_index_lookup(app: App, tab: *mut EditorTab, name: &CStr, message: CodeN
             return;
         }
         // show_references() checks the tab is still open
-        show_references(app.as_raw(), tab, message, &name, &found.refs, found.root.as_deref(), &tr("whole words in the project"),
+        show_references(app, tab, message, &name, &found.refs, found.root.as_deref(), &tr("whole words in the project"),
                         found.truncated, false);
     });
 }
 
 /// Line of path, from its open tab (None: no tab, or past its end)
 fn read_line(app: App, path: &CStr, line: c_int) -> Option<Vec<u8>> {
-    let buffer = tab_buffer(editor_tab_of_path(app.as_raw(), path.to_bytes()))?;
+    let buffer = tab_buffer(editor_tab_of_path(app, path.to_bytes()))?;
     if line >= buffer.line_count() {
         return None;
     }
@@ -139,26 +140,26 @@ fn show_locations(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, na
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
     let root = code_index_project_root(&origin).map(|r| cstring(&r));
-    let source = code_intel_server_label(app.as_raw(), tab).map_or_else(|| tr("language server"), |s| cstring(s.as_bytes()));
-    show_references(app.as_raw(), tab, message, name, &refs, root.as_deref(), &source, false, implementations);
+    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| cstring(s.as_bytes()));
+    show_references(app, tab, message, name, &refs, root.as_deref(), &source, false, implementations);
 }
 
 /// List the implementations of name (byte columns, from a language
 /// server) in the References tab
-pub fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
+pub fn code_refs_show_implementations(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
                                       locations: &[LspLocation]) {
-    if app.is_null() || crate::editor::editor_defs::tab_path(tab).is_none() {
+    if crate::editor::editor_defs::tab_path(tab).is_none() {
         return;
     }
     next_refs_serial(); // a references lookup still running is dropped
-    show_locations(app_static(app), tab, message, name, locations, true);
+    show_locations(app, tab, message, name, locations, true);
 }
 
 /// References of the identifier at the cursor of tab. FALSE (and a
 /// message) when the tab is not code or the cursor is not on an
 /// identifier.
-pub fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> bool {
-    let Some(buffer) = tab_buffer(tab).filter(|_| !app.is_null()) else { return false };
+pub fn code_refs_find(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) -> bool {
+    let Some(buffer) = tab_buffer(tab) else { return false };
     if !code_nav_is_code(tab) {
         say(message, tab, &tr("No code navigation for this file type"));
         return false;
@@ -180,19 +181,19 @@ pub fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMe
     say(message, tab, &cstring(&printf(&tr("Searching the references of %s..."), &[Arg::S(name.as_bytes())])));
     let serial = next_refs_serial();
     let server_name = name.clone();
-    let answer = Box::new(move |app: *mut AppData, tab: *mut EditorTab, locations: Option<&[LspLocation]>| {
+    let answer = Box::new(move |app: App, tab: *mut EditorTab, locations: Option<&[LspLocation]>| {
         if serial != refs_serial() {
             return;
         }
         // code_intel answers for an open tab of the application
         match locations {
             // The server could not answer: the index searches
-            None => start_index_lookup(app_static(app), tab, &server_name, message),
-            Some(locations) => show_locations(app_static(app), tab, message, &server_name, locations, false),
+            None => start_index_lookup(app_static(app.as_raw()), tab, &server_name, message),
+            Some(locations) => show_locations(app_static(app.as_raw()), tab, message, &server_name, locations, false),
         }
     });
     if !code_intel_references(app, tab, it.line(), ws, answer) {
-        start_index_lookup(app_static(app), tab, &name, message);
+        start_index_lookup(app, tab, &name, message);
     }
     true
 }

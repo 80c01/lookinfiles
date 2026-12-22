@@ -7,6 +7,7 @@
 //! gets no answer; data is destroyed once, also for a file without an
 //! outline.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::set_text;
@@ -135,7 +136,7 @@ fn world_new(name: &str, text: &str) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(w.app);
+        code_intel_shutdown(app_static(w.app));
         (*w.app).editors.borrow_mut().clear();
         glib::gobject_ffi::g_object_unref((*w.tab).buffer.ptr().cast());
         (*w.tab).path.clear();
@@ -148,7 +149,7 @@ fn collect(w: &World, cancellable: *mut gtk4::gio::ffi::GCancellable) {
     // SAFETY: NULL or a live GCancellable of the test
     let cancellable: Option<gtk4::gio::Cancellable> =
         unsafe { (!cancellable.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancellable)) };
-    code_outline_collect(w.app, w.tab, cancellable.as_ref(), func());
+    code_outline_collect(app_static(w.app), w.tab, cancellable.as_ref(), func());
 }
 
 fn supported(tab: *mut EditorTab) -> bool {
@@ -315,8 +316,6 @@ fn unsupported() {
     assert!(!supported(null_mut()));
     collect(&w, null_mut());
     assert_eq!(DESTROYED.get(), 1);
-    code_outline_collect(null_mut(), w.tab, None, func());
-    assert_eq!(DESTROYED.get(), 2);
     spin(50);
     assert_eq!(answers(), "");
     assert_eq!(fake_lsp::count("initialize"), 0);

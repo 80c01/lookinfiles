@@ -12,6 +12,7 @@
 //! documentation, a newer one replaces it; the history walks back and
 //! forward, a file that cannot be opened any more is forgotten.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter, set_text};
@@ -291,7 +292,7 @@ fn world_free() {
     let app = app();
     // SAFETY: the world's app and its tabs
     unsafe {
-        code_intel_shutdown(app);
+        code_intel_shutdown(app_static(app));
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         for t in crate::support::editor::list_ptrs(&(*app).editors) {
             free_tab(t);
@@ -319,11 +320,11 @@ fn is_code_of(t: *mut EditorTab) -> bool {
 }
 
 fn goto_definition(declaration: bool) -> bool {
-    code_nav_goto_definition(app(), tab(), declaration, Some(on_message))
+    code_nav_goto_definition(app_static(app()), tab(), declaration, Some(on_message))
 }
 
 fn goto_symbol(name: &str) -> bool {
-    code_nav_goto_symbol(app(), tab(), name.as_bytes(), false, Some(on_message))
+    code_nav_goto_symbol(app_static(app()), tab(), name.as_bytes(), false, Some(on_message))
 }
 
 fn is_code() {
@@ -407,7 +408,7 @@ fn index() {
     let list_path = cstr(&format!("{}/src/list.c", project()));
     // SAFETY: the world's app; the tab found removed from its list, freed
     unsafe {
-        let list_tab = editor_find_tab(app(), list_path.as_ptr());
+        let list_tab = editor_find_tab(app_static(app()), list_path.as_ptr());
         assert!(!list_tab.is_null());
         crate::support::editor::list_remove(&(*app()).editors, list_tab);
         free_tab(list_tab);
@@ -482,7 +483,7 @@ fn nav_find(name: &str, with_found: bool, data: usize) -> bool {
     let func: Option<CodeNavFoundFunc> = with_found.then(|| -> CodeNavFoundFunc {
         Box::new(move |_a, t, m, doc, root| on_found(t, m, doc, root, data))
     });
-    code_nav_find(app(), tab(), name.as_bytes(), func)
+    code_nav_find(app_static(app()), tab(), name.as_bytes(), func)
 }
 
 fn find() {
@@ -513,15 +514,15 @@ fn find() {
 }
 
 fn back() -> bool {
-    code_nav_back(app(), tab(), Some(on_message))
+    code_nav_back(app_static(app()), tab(), Some(on_message))
 }
 
 fn forward() -> bool {
-    code_nav_forward(app(), tab(), Some(on_message))
+    code_nav_forward(app_static(app()), tab(), Some(on_message))
 }
 
 fn remember(path: &str, line: i32, index: i32) {
-    code_nav_remember(app(), path.as_bytes(), line, index);
+    code_nav_remember(app_static(app()), path.as_bytes(), line, index);
 }
 
 fn history() {
@@ -537,13 +538,12 @@ fn history() {
     let list = format!("{}/src/list.c", project());
     // SAFETY: the world's app and tab, a C string
     unsafe {
-        let list_tab = code_nav_jump(app(), tab(), list.as_bytes(), 3, 4);
+        let list_tab = code_nav_jump(app_static(app()), tab(), list.as_bytes(), 3, 4);
         assert!(!list_tab.is_null());
         assert_eq!(crate::support::text(&(*list_tab).path).as_deref(), Some(list.as_str()));
         remember("/nonexistent/gone.c", 5, 0);
         cursor_at(4, 2);
-        assert!(code_nav_jump(null_mut(), tab(), list.as_bytes(), 3, 4).is_null());
-        assert!(code_nav_jump(app(), tab(), b"", 3, 4).is_null());
+        assert!(code_nav_jump(app_static(app()), tab(), b"", 3, 4).is_null());
     }
     assert_eq!(logged(), "open <p>/src/list.c:3:4;");
     // Back: gone.c cannot be opened, forgotten; then main.c; then nothing

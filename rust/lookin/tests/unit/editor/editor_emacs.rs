@@ -220,10 +220,10 @@ fn world_free(w: *mut World) {
         let st: *mut EditorModeState = (*w).st.ptr();
         let mut t = made_view(w);
         while !t.is_null() {
-            editor_close_tab((*w).app, t);
+            editor_close_tab(app_static((*w).app), t);
             t = made_view(w);
         }
-        editor_watch_free((*w).app); // (save watches the file)
+        editor_watch_free(app_static((*w).app)); // (save watches the file)
         // The test's own tab: its fold timers stopped, or they would read this
         // world's app in a later test's loop
         editor_fold_release(EditorTab::as_raw(&(*w).tab));
@@ -233,7 +233,7 @@ fn world_free(w: *mut World) {
         THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
         g::gtk_window_destroy((*w).win.cast());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        editor_watch_free((*w).app);
+        editor_watch_free(app_static((*w).app));
         go::g_object_unref((*w).tab.buffer.ptr().cast());
         go::g_object_unref((*w).tab.tab_label.ptr().cast());
         (*w).tab.name.clear();
@@ -300,7 +300,7 @@ fn log_split(w: *mut World) {
         assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
-        editor_close_tab((*w).app, twin);
+        editor_close_tab(app_static((*w).app), twin);
         assert!(made_view(w).is_null());
         g::gtk_widget_grab_focus((*w).tab.view.ptr());
         (*(*w).app).set_last_focused(EditorTab::as_raw(&(*w).tab));
@@ -1008,7 +1008,7 @@ fn mx_case() {
         assert_eq!((*dungeon).mode.get(), EDITOR_MODE_EMACS);
         assert!((*dungeon).is_buffer.get());
         assert!((*dungeon).nb.ptr() == (*(*w).app).notebook.ptr());
-        editor_close_tab((*w).app, dungeon);
+        editor_close_tab(app_static((*w).app), dungeon);
         assert!(made_view(w).is_null());
         go::g_object_unref((*(*w).app).notebook.ptr().cast());
         (*(*w).app).notebook.clear();

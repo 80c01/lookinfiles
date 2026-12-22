@@ -290,10 +290,10 @@ fn world_free(w: *mut World) {
     unsafe {
         let mut t = made_view(w);
         while !t.is_null() {
-            editor_close_tab((*w).app, t);
+            editor_close_tab(app_static((*w).app), t);
             t = made_view(w);
         }
-        editor_watch_free((*w).app); // (save as watches the file)
+        editor_watch_free(app_static((*w).app)); // (save as watches the file)
         for i in 0..(*w).n {
             vim_free(tabp(w, i));
         }
@@ -364,7 +364,7 @@ fn idle() {
         assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
-        editor_close_tab((*w).app, twin);
+        editor_close_tab(app_static((*w).app), twin);
         assert!(made_view(w).is_null());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
     }
@@ -1151,8 +1151,8 @@ fn files() {
         ex(w, "only");
         events_are("");
         echo_is(w, "Already only one window", false);
-        editor_add_view((*w).app, t, (*w).ed_nb.cast());
-        editor_add_view((*w).app, t, (*w).ed_nb.cast());
+        editor_add_view(app_static((*w).app), t, (*w).ed_nb.cast());
+        editor_add_view(app_static((*w).app), t, (*w).ed_nb.cast());
         assert_eq!((*(*w).app).editors.borrow().len() as u32, 3);
         g::gtk_widget_grab_focus((*t).view.ptr()); // (the engine back in t0's view)
         (*(*w).app).set_last_focused(t);
@@ -1921,7 +1921,7 @@ fn disk_changed() {
         ex(w, "wq!");
         idle_asking(w);
         events_are("[save t0][close a.txt]");
-        editor_watch_free((*w).app);
+        editor_watch_free(app_static((*w).app));
     }
     world_free(w);
     let _ = std::fs::remove_file(&path);

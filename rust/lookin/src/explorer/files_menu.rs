@@ -123,7 +123,7 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
         match action {
             Action::Open => activate_selected_entry(app),
             Action::OpenSide => {
-                editor_open_dedicated(app.as_raw(), side_name(path_c).as_ptr(), path, null_mut());
+                editor_open_dedicated(app, side_name(path_c).as_ptr(), path, null_mut());
             }
             Action::OpenDefaultApp => open_default_app(app, path),
             Action::OpenBrowser => {

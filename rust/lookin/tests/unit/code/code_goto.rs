@@ -8,6 +8,7 @@
 //! itself left out; a type definition among several goes to the first; a
 //! failed answer is said; a stale answer is ignored.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter_at_line, set_text};
@@ -198,7 +199,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects and the tabs opened, freed once
     unsafe {
-        code_intel_shutdown(w.app);
+        code_intel_shutdown(app_static(w.app));
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         for t in crate::support::editor::list_ptrs(&(*w.app).editors) {
             if !(*t).view.ptr().is_null() {
@@ -238,7 +239,7 @@ fn loc(path: &str, line: i32, col: i32) -> String {
 const C_TEXT: &str = "int area(struct shape* s) {\n    return shape_area(s);\n}\n\n";
 
 fn goto(w: &World, type_def: bool) -> bool {
-    code_goto_implementation(w.app, w.tab, type_def, Some(on_message))
+    code_goto_implementation(app_static(w.app), w.tab, type_def, Some(on_message))
 }
 
 fn refusals() {
@@ -261,7 +262,6 @@ fn refusals() {
     assert!(goto(&w, true));
     assert_eq!(log(), "message main.c: No language server gives type definitions for this file;");
     // SAFETY: no app
-    assert!(!code_goto_implementation(null_mut(), w.tab, true, Some(on_message)));
     world_free(w);
 }
 

@@ -144,9 +144,9 @@ fn capture_entry(app: App) -> Rc<LayoutEntry> {
     let raw = app.as_raw();
     let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
     // SAFETY: the application; the snapshots are owned by the entry
-    let e = unsafe {
+    let e = {
         Rc::new(LayoutEntry { panels: Box::new(layouts_capture(raw, b"")), editor: editor_layout_snapshot(raw),
-                              tagbars: editor_tagbar_states_take(raw),
+                              tagbars: editor_tagbar_states_take(app_static(raw)),
                               #[cfg(have_vte)]
                               terms: term_snapshot_take(raw) })
     };
@@ -362,9 +362,9 @@ fn step(app: App, back: bool) {
     unsafe {
         #[cfg(have_vte)]
         term_snapshot_restore(raw, target.terms, null_mut());
-        editor_remove_empty_notebooks(raw);
+        editor_remove_empty_notebooks(app_static(raw));
         layouts_apply_panels(raw, Some(&target.panels));
-        editor_tagbar_states_restore(raw, target.tagbars);
+        editor_tagbar_states_restore(app_static(raw), target.tagbars);
     }
     app_emit(app_static(raw), APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {

@@ -8,6 +8,7 @@
 //! file lists its headings without the drop-down; a text file gets a
 //! message.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter, iter_at_line, set_text};
@@ -143,7 +144,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(w.app);
+        code_intel_shutdown(app_static(w.app));
         app_dialog_dismiss_top(w.win.cast());
         spin(20);
         g::gtk_window_destroy(w.win.cast());
@@ -242,7 +243,7 @@ const C_TEXT: &str = concat!(
 );
 
 fn show(w: &World) {
-    code_symbols_show(w.app, w.tab, Some(on_message));
+    code_symbols_show(app_static(w.app), w.tab, Some(on_message));
 }
 
 fn c_file() {
@@ -367,7 +368,7 @@ fn markdown() {
         let it = iter_at_line((*w.tab).buffer.ptr(), 4, 0);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &it);
         MESSAGES.with_borrow_mut(String::clear);
-        assert!(code_nav_back(w.app, w.tab, Some(on_message)));
+        assert!(code_nav_back(app_static(w.app), w.tab, Some(on_message)));
         assert_eq!(jumped(&w), "0:0");
         assert_eq!(messages(), "notes.md: Back to notes.md:1;");
     }
@@ -383,8 +384,7 @@ fn not_code() {
     spin(30);
     assert!(dialog_of(&w).is_null());
     assert_eq!(messages(), "notes.txt: No code navigation for this file type;");
-    code_symbols_show(null_mut(), w.tab, Some(on_message));
-    code_symbols_show(w.app, null_mut(), Some(on_message));
+    code_symbols_show(app_static(w.app), null_mut(), Some(on_message));
     world_free(w);
     // A C file without any symbol
     let w = world_new("/nowhere/empty.c", "/* nothing */\n", 0);

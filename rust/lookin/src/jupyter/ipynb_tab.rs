@@ -283,7 +283,7 @@ fn close_tab(t: &IpynbTab) {
     let nb = notebook_of(&root);
     if nb.is_some() && tab_shown(t) {
         // SAFETY: the application (step 6: still raw), the page held
-        unsafe { editor_remove_page(app, root.as_ptr()) };
+        unsafe { editor_remove_page(app_static(app), root.as_ptr()) };
     } else if let Some(nb) = nb {
         // In the editor panel of a hidden workspace: a notebook left empty
         // goes when the workspace shows again
@@ -363,7 +363,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
             // SAFETY: the application (step 6: still raw), the tab's live
             // page and label
             unsafe {
-                editor_page_show_context_menu(t.app(), t.root.get(), t.tab_label.get(), Some(on_menu_close), null_mut());
+                editor_page_show_context_menu(app_static(t.app()), t.root.get(), t.tab_label.get(), Some(on_menu_close), null_mut());
             }
         }
     });
@@ -535,9 +535,9 @@ pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, 
             let (t, page) = tab_new(app_static(app), &base, Some(full), b"", d);
             let (root, label) = (page.upcast_ref::<gtk4::Widget>().to_glib_none().0, t.tab_label.get());
             if dedicated != 0 {
-                editor_add_page(app, root, label);
+                editor_add_page(app_static(app), root, label);
             } else {
-                editor_add_page_like_file(app, root, label);
+                editor_add_page_like_file(app_static(app), root, label);
             }
             t
         }
@@ -573,7 +573,7 @@ pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk4
         n = n.wrapping_add(1);
     };
     let (t, page) = tab_new(app_static(app), name.as_bytes(), None, &dir, IpynbDoc::new());
-    editor_add_page_to(app, nb, page.upcast_ref::<gtk4::Widget>().to_glib_none().0, t.tab_label.get());
+    editor_add_page_to(app_static(app), nb, page.upcast_ref::<gtk4::Widget>().to_glib_none().0, t.tab_label.get());
     ipynb_tab_focus_cell(&t, 0);
 }
 

@@ -78,7 +78,7 @@ fn on_rename_edits(app: App, ctx: RenameCtx, new_name: Vec<u8>, edit: Option<&Ls
     };
     let utf8 = ctx.utf8;
     let done = Box::new(move |_app, edits, files, failed| finish_rename_summary(&ctx, &new_name, edits, files, failed));
-    code_edits_apply(app.as_raw(), edit, utf8, Some(done));
+    code_edits_apply(app, edit, utf8, Some(done));
 }
 
 /// The name of the entry, sent to the server; the dialog closed
@@ -100,10 +100,10 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
     let answered = ctx.clone();
     let answer = Box::new(move |app, _tab, edit: Option<&LspWorkspaceEdit>| {
         if let Some(ctx) = answered.take() {
-            on_rename_edits(app_static(app), ctx, next, edit);
+            on_rename_edits(app, ctx, next, edit);
         }
     });
-    if !code_intel_rename(app, tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
+    if !code_intel_rename(app_static(app), tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
                          name.as_bytes(), answer)
     {
         if let Some(ctx) = ctx.take() {
@@ -180,8 +180,8 @@ fn on_prepare_done(tab: *mut EditorTab, mut ctx: RenameCtx, p: PrepareRenameAnsw
 
 /// Start renaming the symbol under the cursor of tab. Requires a running
 /// language server that supports rename; message may be NULL.
-pub fn code_rename_start(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    let Some(buffer) = tab_buffer(tab).filter(|_| !app.is_null()) else { return };
+pub fn code_rename_start(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+    let Some(buffer) = tab_buffer(tab) else { return };
     let tell = |text: &CStr| {
         if let Some(message) = message {
             message(tab, text);
@@ -208,7 +208,7 @@ pub fn code_rename_start(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
         return;
     };
 
-    let ctx = RenameCtx { app, tab, message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) };
+    let ctx = RenameCtx { app: app.as_raw(), tab, message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) };
     // The context comes back if the request cannot be sent
     let slot = Rc::new(RefCell::new(Some(ctx)));
     let answered = slot.clone();

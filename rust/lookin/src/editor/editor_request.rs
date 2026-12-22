@@ -13,7 +13,7 @@ use crate::glib::{basename, printf_strs};
 pub fn editor_edit_requested(app: App) {
     let path = app.edit_request_path.take();
     let Some(path) = path else { return };
-    if editor_goto(app.as_raw(), &path, 0, 0).is_null() {
+    if editor_goto(app, &path, 0, 0).is_null() {
         let msg = printf_strs(&tr("Cannot edit “%s”"), &[basename(&path)]);
         notice(app, Some(&msg), false);
     }

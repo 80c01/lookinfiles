@@ -2,6 +2,7 @@
 //! the adapter launched and configured, its events, the configurations,
 //! the program asked, the build first, Python.
 
+use crate::core::app_types::App;
 use crate::core::app_types::app_static;
 use super::*;
 use crate::widgets::dialog::{window_of, AppDialog};
@@ -142,7 +143,7 @@ pub(super) fn on_launched(msg: Option<&DapMessage>, r: &Req) {
     }
     if !msg.is_some_and(|m| m.success) {
         report_failure(&r.s, msg, tr_cstr("The program could not be started"));
-        debug_stop(r.s.app);
+        debug_stop(app_static(r.s.app));
     }
 }
 
@@ -153,7 +154,7 @@ pub(super) fn on_initialized(msg: Option<&DapMessage>, r: &Req) {
     let s = &r.s;
     if !msg.is_some_and(|m| m.success) {
         report_failure(s, msg, tr_cstr("The debug adapter did not start"));
-        debug_stop(s.app);
+        debug_stop(app_static(s.app));
         return;
     }
     s.caps.set(dap_parse_capabilities(msg.and_then(|m| m.body())));
@@ -163,8 +164,8 @@ pub(super) fn on_initialized(msg: Option<&DapMessage>, r: &Req) {
 
 /// Start the adapter of the session's argv with its launch arguments
 pub(super) fn launch(s: &S) {
-    debug_tab_show(s.app, true);
-    debug_tab_clear(s.app);
+    debug_tab_show(app_static(s.app), true);
+    debug_tab_clear(app_static(s.app));
     s.generation.set(s.generation.get().wrapping_add(1));
     let argv_v = s.adapter_argv.borrow().clone();
     let argv_p: Vec<std::path::PathBuf> = argv_v.iter().map(|a| crate::glib::path_from_bytes(a)).collect();
@@ -405,19 +406,16 @@ pub(super) fn remembered_program(s: &S, root: &[u8]) -> Option<Program> {
 // The build before debugging a compiled program: its program is asked when
 // none is remembered for the project (or Ctrl+F5) once it is built
 
-pub(super) unsafe extern "C" fn on_built(app: *mut AppData, result: c_int, _data: *mut c_void) {
+pub(super) unsafe fn on_built(app: App, result: c_int, _data: *mut c_void) {
     // After the task module's own end of the task: the dialog may run a loop
     glib::idle_add_local_once(move || built(app, result));
 }
 
-pub(super) fn built(app: *mut AppData, result: c_int) {
-    if app.is_null() {
-        return;
-    }
-    let Some(s) = session_of(app_static(app)) else { return }; // gone at exit
+pub(super) fn built(app: App, result: c_int) {
+    let Some(s) = session_of(app) else { return }; // gone at exit
     let Some(p) = s.pending.take() else { return };
     if result == TASK_RUN_FAILED {
-        msg_tab(app_static(app), tr_cstr("The build failed or was stopped: not debugging (Build tab)"));
+        msg_tab(app, tr_cstr("The build failed or was stopped: not debugging (Build tab)"));
         return;
     }
     let chosen = if p.ask { None } else { remembered_program(&s, &p.root) };
@@ -432,8 +430,7 @@ pub(super) fn built(app: *mut AppData, result: c_int) {
 pub(super) fn start_python(s: &S, tab: *mut EditorTab, path: &[u8], root: Option<Vec<u8>>) {
     let (_, buffer) = tab_info(tab);
     if buffer.is_some_and(|b| b.is_modified()) && tab == current_tab(app_static(s.app)) {
-        // SAFETY: the session's application
-        unsafe { editor_save_current(s.app) };
+        editor_save_current(app_static(s.app));
     }
     let cfg = s.configs.borrow_mut().get(&root_text(root.as_deref())).clone();
     let path = path.to_vec();

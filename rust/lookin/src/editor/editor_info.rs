@@ -8,7 +8,7 @@
 use crate::code::code_intel::code_intel_server_status;
 use crate::code::code_diag::code_diag_line;
 use crate::code::code_nav::code_nav_backend_label;
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::core::file_types::file_extension;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
@@ -142,10 +142,10 @@ fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
 /// What the bar of tab tells (the branch and path are read once per file,
 /// until editor_info_forget(); app and tab NULL or the application and
 /// one of its tabs)
-pub fn editor_info_get(app: *mut AppData, tab: *mut EditorTab) -> EditorInfo {
+pub fn editor_info_get(app: App, tab: *mut EditorTab) -> EditorInfo {
     let mut info = EditorInfo::default();
-    let Some(view) = tab_view(tab).filter(|_| !app.is_null()) else { return info };
-    let place = file_place(app_static(app), tab, &view);
+    let Some(view) = tab_view(tab) else { return info };
+    let place = file_place(app, tab, &view);
     info.branch = place.branch.clone();
     info.relpath = place.relpath.clone();
     fill_language(tab, &mut info);
@@ -168,7 +168,7 @@ pub fn editor_info_clear_diag_classes(label: &gtk4::Widget) {
 /// Show the most severe diagnostic on 0-based line_zero in target (styled
 /// per tab->mode), or clear back to clear_text when *shown was TRUE and the
 /// line is now clean (app the application, tab NULL or one of its tabs).
-pub fn editor_info_update_line_diag(app: *mut AppData, tab: *mut EditorTab, target: Option<&gtk4::Label>, clear_text: &str,
+pub fn editor_info_update_line_diag(app: App, tab: *mut EditorTab, target: Option<&gtk4::Label>, clear_text: &str,
                                            line_zero: c_int, shown: Option<&mut Gboolean>) {
     let (Some(target), Some(shown), false) = (target, shown, tab.is_null()) else { return };
     let Some((diag, sev)) = code_diag_line(app, tab, line_zero) else {

@@ -139,7 +139,7 @@ fn run_viewer_nav(app: App, action: c_int) {
                     let name = glib::g_strdup(preview_state_name(app));
                     let full = glib::g_strdup(preview_state_path(app));
                     let keep = if action == nav_keys::DISPLAY_DEDICATED { app.text_view.ptr() } else { null_mut() };
-                    editor_open_dedicated(app.as_raw(), name, full, keep);
+                    editor_open_dedicated(app, name, full, keep);
                     glib::g_free(name.cast());
                     glib::g_free(full.cast());
                 }
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
                 if file_kind_is_media(preview_state_kind(app_static(app))) {
                     return FALSE;
                 }
-                editor_open_file(app, preview_state_name(app_static(app)), preview_state_path(app_static(app)));
+                editor_open_file(app_static(app), preview_state_name(app_static(app)), preview_state_path(app_static(app)));
                 return TRUE;
             }
             FALSE

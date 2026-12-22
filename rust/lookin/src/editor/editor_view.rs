@@ -3,6 +3,7 @@
 //! one buffer (one cursor: the others keep theirs in view_insert /
 //! view_bound).
 
+use crate::core::app_types::App;
 use crate::core::app_types::tab_ptrs;
 use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
 use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
@@ -10,7 +11,7 @@ use crate::editor::editor_watch::editor_watch_check_tab;
 use crate::code::code_complete::code_complete_detach;
 use crate::code::code_help::code_help_detach;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::EditorTab;
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gtk_glue::{clear_rust_data, get_data_ptr, rust_data, set_data_ptr, set_rust_data};
@@ -94,21 +95,27 @@ pub unsafe extern "C" fn editor_view_active(tab: *mut EditorTab) -> *mut EditorT
     active_of(t.buffer.ptr()).map_or(tab, |active| EditorTab::as_raw(&active))
 }
 
-unsafe fn save_cursor(tab: &Tab) {
-    let buf = tab.buffer.ptr();
-    let (mut ins, mut bound) = (iter(), iter());
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, gtk::gtk_text_buffer_get_insert(buf));
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, gtk::gtk_text_buffer_get_selection_bound(buf));
-    gtk::gtk_text_buffer_move_mark(buf, tab.view_insert.ptr(), &ins);
-    gtk::gtk_text_buffer_move_mark(buf, tab.view_bound.ptr(), &bound);
+fn save_cursor(tab: &Tab) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let buf = tab.buffer.ptr();
+        let (mut ins, mut bound) = (iter(), iter());
+        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, gtk::gtk_text_buffer_get_insert(buf));
+        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, gtk::gtk_text_buffer_get_selection_bound(buf));
+        gtk::gtk_text_buffer_move_mark(buf, tab.view_insert.ptr(), &ins);
+        gtk::gtk_text_buffer_move_mark(buf, tab.view_bound.ptr(), &bound);
+    }
 }
 
-unsafe fn restore_cursor(tab: &Tab) {
-    let buf = tab.buffer.ptr();
-    let (mut ins, mut bound) = (iter(), iter());
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, tab.view_insert.ptr());
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, tab.view_bound.ptr());
-    gtk::gtk_text_buffer_select_range(buf, &ins, &bound);
+fn restore_cursor(tab: &Tab) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let buf = tab.buffer.ptr();
+        let (mut ins, mut bound) = (iter(), iter());
+        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, tab.view_insert.ptr());
+        gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, tab.view_bound.ptr());
+        gtk::gtk_text_buffer_select_range(buf, &ins, &bound);
+    }
 }
 
 /// Give the buffer's cursor to tab's view (the one focused or clicked):
@@ -143,16 +150,19 @@ fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
         .is_some_and(|a| a.view.ptr() != view.as_ptr())
 }
 
-unsafe fn on_editor_focus_enter(tab: &Tab) {
-    if !tab.app.is_null() {
-        let app = tab.app;
-        let tab = EditorTab::as_raw(tab);
-        editor_view_activate(tab);
-        app_static(app).set_last_focused(tab);
-        update_active_panel_highlight(app_static(app));
-        app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
-        editor_modes_update_status(tab);
-        editor_watch_check_tab(app, tab, false);
+fn on_editor_focus_enter(tab: &Tab) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if !tab.app.is_null() {
+            let app = tab.app;
+            let tab = EditorTab::as_raw(tab);
+            editor_view_activate(tab);
+            app_static(app).set_last_focused(tab);
+            update_active_panel_highlight(app_static(app));
+            app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
+            editor_modes_update_status(tab);
+            editor_watch_check_tab(app_static(app), tab, false);
+        }
     }
 }
 
@@ -193,7 +203,7 @@ fn on_editor_view_key_press(view: Option<&gtk4::Widget>, tab: &Tab, keyval: c_ui
     }
     let app = tab.app;
     // SAFETY: the application and a tab
-    if !app.is_null() && unsafe { editor_modes_handle_key(app, EditorTab::as_raw(tab), keyval, keycode, state) } != 0 {
+    if !app.is_null() && unsafe { editor_modes_handle_key(app_static(app), EditorTab::as_raw(tab), keyval, keycode, state) } != 0 {
         return gtk4::glib::Propagation::Stop;
     }
     gtk4::glib::Propagation::Proceed
@@ -412,7 +422,7 @@ pub fn editor_view_watch_scroll(tab: *mut EditorTab, follow_cursor: bool) {
 /// # Safety
 /// `app` is the application, `tab` a new editor tab, `buffer` its buffer
 /// (a GtkSourceBuffer with GtkSourceView).
-pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTab, buffer: *mut gtk::GtkTextBuffer) {
+pub unsafe fn editor_view_build(app: App, tab: *mut EditorTab, buffer: *mut gtk::GtkTextBuffer) {
     crate::gtk_glue::adopt();
     let Some(tab) = tab_share(tab) else { return };
     let tab = &tab;
@@ -467,8 +477,7 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
         let weak = Rc::downgrade(tab);
         focus_ctrl.connect_enter(move |_| {
             if let Some(tab) = weak.upgrade() {
-                // SAFETY: a tab and its application
-                unsafe { on_editor_focus_enter(&tab) };
+                on_editor_focus_enter(&tab);
             }
         });
         v.add_controller(focus_ctrl);
@@ -496,10 +505,10 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     diff_gutter_attach(view, TRUE);
     diff_gutter_set_file(view, tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
     // Preferences of new tabs
-    if (*app).settings.get().line_numbers != 0 {
+    if app.settings.get().line_numbers != 0 {
         diff_gutter_set_line_numbers(view, 0);
     }
-    if (*app).settings.get().wrap != 0 {
+    if app.settings.get().wrap != 0 {
         gtk::gtk_text_view_set_wrap_mode(tv, gtk::GTK_WRAP_WORD_CHAR);
     }
 
@@ -514,7 +523,7 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     gtk::gtk_widget_set_hexpand(hbox, TRUE);
     gtk::gtk_widget_set_vexpand(hbox, TRUE);
     gtk::gtk_box_append(hbox.cast(), filler_lines_wrap(color_column_wrap(scroll, view), view));
-    color_column_set(view, (*app).settings.get().color_column);
+    color_column_set(view, app.settings.get().color_column);
     if !tab.minimap.ptr().is_null() {
         gtk::gtk_box_append(hbox.cast(), tab.minimap.ptr());
     }
@@ -598,7 +607,7 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
     }
     if active_of(tab.buffer.ptr()).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
         // The view left takes its own cursor back
-        let twin = tab_share(editor_view_twin(tab.app, EditorTab::as_raw(tab)));
+        let twin = tab_share(editor_view_twin(app_static(tab.app), EditorTab::as_raw(tab)));
         set_active(tab.buffer.ptr(), twin.as_ref());
         if let Some(twin) = twin {
             twin.view_passive.set(false);
@@ -617,9 +626,9 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
 ///
 /// # Safety
 /// `app` and `tab` are NULL or the application and one of its tabs.
-pub unsafe extern "C" fn editor_view_twin(app: *mut AppData, tab: *mut EditorTab) -> *mut EditorTab {
-    let Some(own) = tab_share(tab).filter(|t| !app.is_null() && !t.buffer.ptr().is_null()) else { return null_mut() };
-    for t in tab_ptrs(&(*app).editors) {
+pub unsafe fn editor_view_twin(app: App, tab: *mut EditorTab) -> *mut EditorTab {
+    let Some(own) = tab_share(tab).filter(|t| !t.buffer.ptr().is_null()) else { return null_mut() };
+    for t in tab_ptrs(&app.editors) {
         if !t.is_null() && t != tab && (*t).buffer.ptr() == own.buffer.ptr() {
             return t;
         }

@@ -34,7 +34,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, CStr, CString};
-use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 
 const CODE_NAV_HISTORY: c_uint = 100;
@@ -48,7 +47,7 @@ pub type CodeNavMessageFunc = Option<fn(tab: *mut EditorTab, message: &CStr)>;
 /// CodeNavFoundFunc: answer of code_nav_find(): the best symbol named so
 /// (NULL when none), its documentation comment (or NULL) and the project
 /// root
-pub type CodeNavFoundFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&CodeMatch>, Option<&CStr>, Option<&CStr>)>;
+pub type CodeNavFoundFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&CodeMatch>, Option<&CStr>, Option<&CStr>)>;
 
 struct CodeNav {
     jumps: JumpList,
@@ -184,7 +183,7 @@ fn jump(app: App, from: *mut EditorTab, path: &[u8], line: c_int, index: c_int) 
     // A tab without a buffer has no cursor to remember (the C read an
     // uninitialised iterator there)
     let origin = tab_buffer(from).filter(|_| tab_path(from).is_some()).map(|b| (canonical(from), cursor_of(&b)));
-    let dest = editor_goto(app.as_raw(), path, line, index);
+    let dest = editor_goto(app, path, line, index);
     if let Some((origin, (l, c))) = origin.filter(|_| !dest.is_null()) {
         nav(app).borrow_mut().jumps.push(&origin, l, c);
     }
@@ -278,18 +277,15 @@ fn on_preview_click(app: App, view: &gtk4::TextView, gesture: &gtk4::GestureClic
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
     let Some(it) = view.iter_at_location(bx, by) else { return };
     gesture.set_state(gtk4::EventSequenceState::Claimed);
-    let tab = editor_goto(app.as_raw(), &path, it.line(), it.line_index());
+    let tab = editor_goto(app, &path, it.line(), it.line_index());
     if !tab.is_null() {
-        code_nav_goto_definition(app.as_raw(), tab, false, message);
+        code_nav_goto_definition(app, tab, false, message);
     }
 }
 
 /// Ctrl+Click in the read-only preview of a source file: open the file in
 /// an editor tab at the place clicked, then go to the definition there
-pub fn code_nav_attach_preview(app: *mut AppData, message: CodeNavMessageFunc) {
-    if app.is_null() {
-        return;
-    }
+pub fn code_nav_attach_preview(app: App, message: CodeNavMessageFunc) {
     let Some(text_view) = app_ref(app).map(|a| a.text_view.ptr()).filter(|v| !v.is_null()) else { return };
     // SAFETY: the preview's text view, alive with the application
     let view: gtk4::TextView = unsafe { from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>()) };
@@ -299,7 +295,7 @@ pub fn code_nav_attach_preview(app: *mut AppData, message: CodeNavMessageFunc) {
     let weak = view.downgrade();
     click.connect_pressed(move |gesture, n_press, x, y| {
         if let Some(view) = weak.upgrade() {
-            on_preview_click(app_static(app), &view, gesture, n_press, x, y, message);
+            on_preview_click(app, &view, gesture, n_press, x, y, message);
         }
     });
     view.add_controller(click);
@@ -307,20 +303,14 @@ pub fn code_nav_attach_preview(app: *mut AppData, message: CodeNavMessageFunc) {
 
 /// Jump from the cursor of tab (remembered in the history) to path:line
 /// (byte index); the tab of the destination, NULL when it cannot be opened
-pub fn code_nav_jump(app: *mut AppData, from: *mut EditorTab, path: &[u8], line: c_int, index: c_int) -> *mut EditorTab {
-    if app.is_null() {
-        return null_mut();
-    }
-    jump(app_static(app), from, path, line, index)
+pub fn code_nav_jump(app: App, from: *mut EditorTab, path: &[u8], line: c_int, index: c_int) -> *mut EditorTab {
+    jump(app, from, path, line, index)
 }
 
 /// Remember path:line (byte index) in the history, as the start of a jump
 /// made elsewhere
-pub fn code_nav_remember(app: *mut AppData, path: &[u8], line: c_int, index: c_int) {
-    if app.is_null() {
-        return;
-    }
-    nav(app_static(app)).borrow_mut().jumps.push(&g::canonicalize_filename(path, None), line, index);
+pub fn code_nav_remember(app: App, path: &[u8], line: c_int, index: c_int) {
+    nav(app).borrow_mut().jumps.push(&g::canonicalize_filename(path, None), line, index);
 }
 
 /// What a lookup's answer goes to
@@ -475,7 +465,7 @@ fn run_lookup(app: App, tab: *mut EditorTab, name: &CStr, declaration: bool, at_
         }
         if let Some(found) = k.found.take() {
             nav_cell.borrow_mut().find_cancellable = None;
-            found(app, k.tab, answer.matches.first(), answer.doc.as_deref(), answer.root.as_deref());
+            found(app_static(app), k.tab, answer.matches.first(), answer.doc.as_deref(), answer.root.as_deref());
             return;
         }
         nav_cell.borrow_mut().cancellable = None;
@@ -492,13 +482,13 @@ fn start_lookup(app: App, tab: *mut EditorTab, name: &CStr, declaration: bool, a
 /// Look name up with the built-in index without jumping (help cards,
 /// signature help); a newer code_nav_find() replaces this one. False when
 /// the tab is not code.
-pub fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: &[u8], func: Option<CodeNavFoundFunc>) -> bool {
+pub fn code_nav_find(app: App, tab: *mut EditorTab, name: &[u8], func: Option<CodeNavFoundFunc>) -> bool {
     let Some(buffer) = tab_buffer(tab) else { return false };
-    if app.is_null() || func.is_none() || !code_nav_is_code(tab) {
+    if func.is_none() || !code_nav_is_code(tab) {
         return false;
     }
     let (line, col) = cursor_of(&buffer);
-    run_lookup(app_static(app), tab, &g::cstring(name), false, false, line, col, None, func);
+    run_lookup(app, tab, &g::cstring(name), false, false, line, col, None, func);
     true
 }
 
@@ -541,7 +531,7 @@ fn on_server_definition(app: App, tab: *mut EditorTab, locations: Option<&[LspLo
         return;
     };
     let root = code_index_project_root(&sl.origin).map(|r| g::cstring(&r));
-    let by = code_intel_server_label(app.as_raw(), tab).map_or_else(|| tr("language server"), |s| g::cstring(s.as_bytes()));
+    let by = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| g::cstring(s.as_bytes()));
     let dest = jump(app, tab, target.path.as_bytes(), target.line, target.column);
     let decl = sl.declaration;
     let path = shown_path(&target.path, root.as_deref());
@@ -587,9 +577,9 @@ fn printf5_by(format: &CStr, name: &CStr, path: &CStr, line: c_int, count: c_uin
 /// Look up the definition (or declaration) of the identifier at the cursor
 /// and jump to it. False (and a message) when the tab is not code or the
 /// cursor is not on an identifier.
-pub fn code_nav_goto_definition(app: *mut AppData, tab: *mut EditorTab, declaration: bool, message: CodeNavMessageFunc)
+pub fn code_nav_goto_definition(app: App, tab: *mut EditorTab, declaration: bool, message: CodeNavMessageFunc)
                                 -> bool {
-    let Some(buffer) = tab_buffer(tab).filter(|_| !app.is_null()) else { return false };
+    let Some(buffer) = tab_buffer(tab) else { return false };
     if !code_nav_is_code(tab) {
         say(message, tab, &tr("No code navigation for this file type"));
         return false;
@@ -609,7 +599,7 @@ pub fn code_nav_goto_definition(app: *mut AppData, tab: *mut EditorTab, declarat
     let name = g::cstring(&text.as_bytes()[ws as usize..we as usize]);
     let line = it.line();
     // The language server first, when one serves this file
-    let nav_cell = nav(app_static(app));
+    let nav_cell = nav(app);
     let serial = {
         let mut nav = nav_cell.borrow_mut();
         if let Some(c) = nav.cancellable.take() {
@@ -620,17 +610,17 @@ pub fn code_nav_goto_definition(app: *mut AppData, tab: *mut EditorTab, declarat
     };
     let sl = ServerLookup { serial, name: name.clone(), declaration, line, start: ws, end: we, origin: canonical(tab),
                             message };
-    let answer = Box::new(move |a, t, locations: Option<&[LspLocation]>| on_server_definition(app_static(a), t, locations, sl));
+    let answer = Box::new(move |a, t, locations: Option<&[LspLocation]>| on_server_definition(a, t, locations, sl));
     if !code_intel_definition(app, tab, line, ws, declaration, answer) {
-        start_lookup(app_static(app), tab, &name, declaration, true, line, ws, message);
+        start_lookup(app, tab, &name, declaration, true, line, ws, message);
     }
     true
 }
 
 /// Same for a name typed by the user (Vim :tag)
-pub fn code_nav_goto_symbol(app: *mut AppData, tab: *mut EditorTab, name: &[u8], declaration: bool,
+pub fn code_nav_goto_symbol(app: App, tab: *mut EditorTab, name: &[u8], declaration: bool,
                             message: CodeNavMessageFunc) -> bool {
-    let Some(buffer) = tab_buffer(tab).filter(|_| !app.is_null()) else { return false };
+    let Some(buffer) = tab_buffer(tab) else { return false };
     let clean = g::cstring(g::strip(name));
     if clean.is_empty() {
         say(message, tab, &tr("Argument required: the name to look up"));
@@ -641,7 +631,7 @@ pub fn code_nav_goto_symbol(app: *mut AppData, tab: *mut EditorTab, name: &[u8],
         return false;
     }
     let (line, col) = cursor_of(&buffer);
-    start_lookup(app_static(app), tab, &clean, declaration, false, line, col, message);
+    start_lookup(app, tab, &clean, declaration, false, line, col, message);
     true
 }
 
@@ -663,8 +653,8 @@ fn walk_history(app: App, tab: *mut EditorTab, back: bool, message: CodeNavMessa
             return false;
         };
         // Show the location; false when its file cannot be opened
-        if !editor_goto(app.as_raw(), &loc.path, loc.line, loc.column).is_null() {
-            let dest = editor_tab_of_path(app.as_raw(), &loc.path);
+        if !editor_goto(app, &loc.path, loc.line, loc.column).is_null() {
+            let dest = editor_tab_of_path(app, &loc.path);
             let base = g::basename(&loc.path);
             let format = if back { tr("Back to %1$s:%2$d") } else { tr("Forward to %1$s:%2$d") };
             let msg = g::cstring(&g::printf(&format, &[Arg::S(base), Arg::D(loc.line + 1)]));
@@ -678,17 +668,11 @@ fn walk_history(app: App, tab: *mut EditorTab, back: bool, message: CodeNavMessa
 
 /// Back to where the last jump started. tab: where the cursor is now
 /// (NULL: none). False (and a message) at the end of the history.
-pub fn code_nav_back(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    walk_history(app_static(app), tab, true, message)
+pub fn code_nav_back(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) -> bool {
+    walk_history(app, tab, true, message)
 }
 
 /// Forward again; false (and a message) at the end of the history
-pub fn code_nav_forward(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    walk_history(app_static(app), tab, false, message)
+pub fn code_nav_forward(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) -> bool {
+    walk_history(app, tab, false, message)
 }

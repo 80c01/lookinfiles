@@ -5,6 +5,7 @@
 //! opens them in that notebook; a menu of a notebook gone opens nothing.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, iterate, setenv, tmp_dir, Suite};
 use glib::gobject_ffi as gobject;
@@ -224,11 +225,11 @@ fn editor_notebooks() {
     // SAFETY (the calls of the case): the world's AppData and widgets; the
     // menu and the notebook referenced while out of the window
     unsafe {
-        let before = editor_notebook_new(app);
+        let before = editor_notebook_new(app_static(app));
         g::gtk_box_append((*app).editor_box.ptr().cast(), before);
         assert!(plus_of(before).is_null());
         new_tab_menu_init();
-        let enb = editor_notebook_new(app);
+        let enb = editor_notebook_new(app_static(app));
         g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         settle();
         let plus = plus_of(enb);

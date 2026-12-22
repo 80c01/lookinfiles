@@ -219,7 +219,7 @@ mod vte {
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[0]);
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
             app_events_subscribe(app_static(app), APP_EVENT_QUIT, Some(on_quit));
             for e in 0..APP_EVENT_COUNT as c_int {
@@ -250,7 +250,7 @@ mod vte {
             spin(30);
             glib::ffi::g_source_remove(DISMISSER.get());
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app, tabs, 1);
+            editor_free_tabs(app_static(app), tabs, 1);
             (*app).editors.borrow_mut().clear();
             (*app).workspaces[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
@@ -542,8 +542,8 @@ mod vte {
         // (the preview notebook: closing put the editor panel back anew)
         // SAFETY: the live AppData and its preview notebook
         unsafe {
-            editor_open_untitled(app(), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
-            editor_open_untitled(app(), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            editor_open_untitled(app_static(app()), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            editor_open_untitled(app_static(app()), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
             spin(30);
             assert_eq!(editor_layout_file_count(app()), 2);
         }

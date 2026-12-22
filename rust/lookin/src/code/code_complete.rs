@@ -6,6 +6,8 @@
 //! The rows are BoxedAnyObjects of Item; the state is an Rc in the data of
 //! the tab's view.
 
+use crate::core::app_types::app_static;
+use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
@@ -235,7 +237,7 @@ impl CodeComplete {
         self.pending_trigger.take();
         let id = self.lsp_req_id.replace(0);
         if id > 0 {
-            code_intel_cancel(self.app, self.tab, id);
+            code_intel_cancel(app_static(self.app), self.tab, id);
         }
     }
 
@@ -561,7 +563,7 @@ fn start_completion(cc: &C, trigger_char: Option<&CStr>, manual: bool) {
             on_lsp_completions(&cc, list, manual);
         }
     });
-    let id = code_intel_completion(cc.app, cc.tab, p.line, p.cur_col, trigger_char, func);
+    let id = code_intel_completion(app_static(cc.app), cc.tab, p.line, p.cur_col, trigger_char, func);
     if id > 0 {
         cc.lsp_req_id.set(id);
     } else if trigger_char.is_none() && (manual || p.text.len() >= 2) {
@@ -590,7 +592,7 @@ pub fn code_complete_hide(tab: *mut EditorTab) {
 }
 
 /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
-pub fn code_complete_trigger(_app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_complete_trigger(_app: App, tab: *mut EditorTab) {
     let Some(cc) = comp_of(tab) else { return };
     if tab_buffer(tab).is_none() || tab_ref(tab).is_some_and(|t| t.mode.get() == MODE_ORGMODE) {
         return;
@@ -648,7 +650,7 @@ fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
     if text.len() != 1 {
         return false;
     }
-    let Some(srv) = code_intel_completion_triggers(cc.app, cc.tab) else { return false };
+    let Some(srv) = code_intel_completion_triggers(app_static(cc.app), cc.tab) else { return false };
     // strchr() finds the terminating NUL too
     text[0] == 0 || srv.contains(&text[0])
 }
@@ -751,13 +753,13 @@ pub fn code_complete_detach(tab: *mut EditorTab) {
 
 /// Complete in tab: as it is typed (when can_auto says so, may be NULL)
 /// and on demand
-pub fn code_complete_attach(app: *mut AppData, tab: *mut EditorTab, can_auto: CodeCompleteCanAutoFunc) {
+pub fn code_complete_attach(app: App, tab: *mut EditorTab, can_auto: CodeCompleteCanAutoFunc) {
     let Some(view) = view_of(tab) else { return };
     let Some(buffer) = tab_buffer(tab) else { return };
     if comp_of_view(&view).is_some() {
         return;
     }
-    let cc: C = Rc::new(CodeComplete { app,
+    let cc: C = Rc::new(CodeComplete { app: app.as_raw(),
                                        tab,
                                        can_auto,
                                        ui: RefCell::new(None),

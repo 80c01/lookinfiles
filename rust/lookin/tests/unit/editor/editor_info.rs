@@ -3,6 +3,7 @@
 //! the Dungeon buffer, the backend without a server, the line diagnostic in
 //! each mode's style and its clearing.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::set_text;
@@ -83,7 +84,7 @@ fn info_new() -> EditorInfo {
 }
 
 fn get(app: *mut AppData, t: *mut EditorTab, info: &mut EditorInfo) {
-    *info = editor_info_get(app, t);
+    *info = editor_info_get(app_static(app), t);
 }
 
 fn clear(info: &mut EditorInfo) {
@@ -190,7 +191,6 @@ fn place() {
         assert_eq!(s(&info.language_id), Some("dungeon"));
         clear(&mut info);
         // Nothing without a view, a tab or an app
-        get(null_mut(), t, &mut info);
         assert!(info.relpath.is_none());
         let view = (*t).view.ptr();
         (*t).view.clear();
@@ -206,14 +206,14 @@ fn place() {
 
 fn store(app: *mut AppData, path: &str, line: i32, sev: c_int, msg: &str) {
     let d = LspDiagnostic { line, end_line: line, end_column: 1, severity: sev, message: cstr(msg), ..Default::default() };
-    code_diag_store(app, path.as_bytes(), None, vec![d]);
+    code_diag_store(app_static(app), path.as_bytes(), None, vec![d]);
 }
 
 fn update(app: *mut AppData, t: *mut EditorTab, label: *mut GtkWidget, clear: Option<&str>, line: i32, shown: Option<&mut i32>) {
     // SAFETY: NULL or a label
     let label: Option<glib::translate::Borrowed<gtk4::Label>> =
         (!label.is_null()).then(|| unsafe { glib::translate::from_glib_borrow(label.cast::<g::GtkLabel>()) });
-    editor_info_update_line_diag(app, t, label.as_deref(), clear.unwrap_or(""), line, shown);
+    editor_info_update_line_diag(app_static(app), t, label.as_deref(), clear.unwrap_or(""), line, shown);
 }
 
 fn text(label: *mut GtkWidget) -> String {
@@ -296,7 +296,7 @@ fn line_diag() {
         assert!(!has_class(label, "editor-diag-warning"));
         assert!(!has_class(label, "editor-diag-info"));
         assert_eq!(tooltip(label), None);
-        code_diag_shutdown(app);
+        code_diag_shutdown(app_static(app));
         unref(label);
         tab_free(t);
     }

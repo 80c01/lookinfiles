@@ -7,6 +7,7 @@
 //! note), the kind drop-down counts and filters them; a server that fails
 //! leaves the search to the index; Escape closes.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::iter;
@@ -90,7 +91,7 @@ fn jumped(app: *mut AppData, path: &str) -> String {
     let p = cstr(path);
     // SAFETY: an app; its tab, if any
     unsafe {
-        let tab = editor_find_tab(app, p.as_ptr());
+        let tab = editor_find_tab(app_static(app), p.as_ptr());
         if tab.is_null() {
             return String::new();
         }
@@ -215,11 +216,11 @@ fn world_free(w: World) {
     unsafe {
         app_dialog_dismiss_top(w.win.cast());
         spin(20);
-        code_intel_shutdown(w.app);
+        code_intel_shutdown(app_static(w.app));
         // The tabs editor_open_at opened
         crate::support::editor::list_remove(&(*w.app).editors, w.tab);
         let tabs = (*w.app).editors.borrow().clone();
-        editor_free_tabs(w.app, tabs, 1);
+        editor_free_tabs(app_static(w.app), tabs, 1);
         crate::support::editor::list_set(&(*w.app).editors, &[w.tab]);
         g::gtk_window_destroy(w.win.cast());
         spin(20);
@@ -284,7 +285,7 @@ fn key(entry: *mut GtkWidget, keyval: u32, mods: gdk::GdkModifierType) -> bool {
 }
 
 fn show(w: &World) {
-    code_workspace_symbols_show(w.app, w.tab, None);
+    code_workspace_symbols_show(app_static(w.app), w.tab, None);
 }
 
 fn n_editors(w: &World) -> u32 {

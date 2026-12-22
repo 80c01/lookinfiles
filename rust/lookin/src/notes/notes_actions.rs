@@ -164,7 +164,7 @@ fn open_note(app: App, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
         if type_ == NOTE_TYPE_CANVAS {
             canvas_view_open(app.as_raw(), path.as_ptr(), title.as_ptr());
         } else {
-            editor_open_file(app.as_raw(), name.as_ptr(), path.as_ptr());
+            editor_open_file(app, name.as_ptr(), path.as_ptr());
         }
     }
 }

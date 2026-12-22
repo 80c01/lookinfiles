@@ -402,8 +402,7 @@ fn close_page(p: &CanvasPage) {
     let n_ws = a.num_workspaces.get().max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
-        // SAFETY: the application
-        unsafe { remove_page(app, &root) };
+        remove_page(app_static(app), &root);
     } else if let Some(nb) = nb {
         // In the editor panel of a hidden workspace: a notebook left empty
         // goes when the workspace shows again
@@ -432,7 +431,7 @@ fn on_label_right_click(p: &CanvasPage) {
     let ui = p.ui();
     let (r, t): (*mut Widget, *mut Widget) = (root.to_glib_none().0, ui.tab_label.to_glib_none().0);
     // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(p.app, r, t, Some(on_menu_close), null_mut()) };
+    unsafe { editor_page_show_context_menu(app_static(p.app), r, t, Some(on_menu_close), null_mut()) };
 }
 
 fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
@@ -623,8 +622,7 @@ pub fn canvas_view_open_dir(app: *mut AppData, dir: &Path, title: Option<&str>) 
         }
         None => {
             let (p, root) = page_new(app_static(app));
-            // SAFETY: the application
-            unsafe { add_page_like_file(app, &root, Some(&p.ui().tab_label)) };
+            add_page_like_file(app_static(app), &root, Some(&p.ui().tab_label));
             canvas_page_load(&p, dir, title);
             (p, root)
         }

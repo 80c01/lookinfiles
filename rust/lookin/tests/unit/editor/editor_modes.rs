@@ -70,6 +70,11 @@ thread_local! {
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
+/// A spare app, nothing subscribed: its events go nowhere
+fn no_events() -> lookin::core::app_types::App {
+    lookin::core::app_types::app_static(crate::support::app::app_new())
+}
+
 fn init() {
     setenv("LANGUAGE", "C");
 }
@@ -160,7 +165,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
         (*t).nb.set_ptr(nb);
         crate::support::editor::list_set(&(*app).editors, &[t]);
         editor_modes_init_watch_hooks();
-        editor_modes_init_tab(app, t);
+        editor_modes_init_tab(app_static(app), t);
         g::gtk_window_present(win.cast());
         g::gtk_notebook_set_current_page(nb.cast(), 1);
         wait_ms(30);
@@ -173,7 +178,7 @@ fn world_free(w: World) {
     let t = w.tab;
     // SAFETY: the world of world_new(), freed once
     unsafe {
-        editor_watch_free(w.app);
+        editor_watch_free(app_static(w.app));
         glib::gobject_ffi::g_signal_handlers_disconnect_matched((*t).buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(), t.cast());
@@ -312,7 +317,7 @@ fn file_text(path: &str) -> Option<String> {
 
 fn key(w: &World, keyval: i32, state: gdk::GdkModifierType) -> bool {
     // SAFETY: the world's app and tab
-    unsafe { editor_modes_handle_key(w.app, w.tab, keyval as c_uint, 0, state) != 0 }
+    unsafe { editor_modes_handle_key(app_static(w.app), w.tab, keyval as c_uint, 0, state) != 0 }
 }
 
 fn visible(w: *mut GtkWidget) -> bool {
@@ -339,7 +344,7 @@ fn replace(w: &World, q: &str, r: Option<&str>, all: bool) -> c_int {
 fn save_as(app: *mut AppData, t: *mut EditorTab, path: Option<&str>) -> bool {
     let c = path.map(cstr);
     // SAFETY: NULL or the app and tab, a path or NULL
-    unsafe { editor_save_tab_as(app, t, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) != 0 }
+    unsafe { editor_save_tab_as(app_static(app), t, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) != 0 }
 }
 
 fn file_text_of(t: *mut EditorTab) -> Option<String> {
@@ -391,7 +396,7 @@ fn init_apply_free() {
         assert!(visible((*st).np_find_bar.p()));
         events_clear();
         g::gtk_text_view_set_overwrite((*t).view.ptr().cast(), 1);
-        editor_modes_apply_mode(w.app, t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(app_static(w.app), t, EDITOR_MODE_EMACS);
         assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
         assert!(!visible((*st).np_box.p()));
         assert!(visible((*st).emacs_box.p()));
@@ -401,31 +406,31 @@ fn init_apply_free() {
         assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt");
         // Vim, without app: no event
         events_clear();
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         assert!(visible((*st).vim_box.p()));
         assert!(!visible((*st).emacs_box.p()));
         assert_eq!(label((*st).vim_sl_mode.p()), "NORMAL");
         assert_eq!(events_now(), "");
         // Org-mode: text mode off
         (*t).text_mode.set(true);
-        editor_modes_apply_mode(w.app, t, EDITOR_MODE_ORGMODE);
+        editor_modes_apply_mode(app_static(w.app), t, EDITOR_MODE_ORGMODE);
         assert!(!(*t).text_mode.get());
         assert!(visible((*st).emacs_box.p()));
         assert!(!visible((*st).vim_box.p()));
         // Back to Notepad
         g::gtk_text_view_set_overwrite((*t).view.ptr().cast(), 1);
-        editor_modes_apply_mode(w.app, t, EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(app_static(w.app), t, EDITOR_MODE_NOTEPAD);
         assert!(visible((*st).np_box.p()));
         assert_eq!(g::gtk_text_view_get_overwrite((*t).view.ptr().cast()), 0);
         // NULL tab, NULL state: nothing
-        editor_modes_apply_mode(w.app, null_mut(), EDITOR_MODE_VIM);
-        editor_modes_init_tab(w.app, null_mut());
+        editor_modes_apply_mode(app_static(w.app), null_mut(), EDITOR_MODE_VIM);
+        editor_modes_init_tab(app_static(w.app), null_mut());
         editor_modes_free_tab(null_mut());
         // Freed: the state gone, twice is nothing
         editor_modes_free_tab(t);
         assert!(mode_state(t).is_null());
         editor_modes_free_tab(t);
-        editor_modes_apply_mode(w.app, t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(app_static(w.app), t, EDITOR_MODE_VIM);
         assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
     }
     world_free(w);
@@ -765,7 +770,7 @@ fn save_as_case() {
         assert!(label((*st).emacs_mb_echo.p()).starts_with("Cannot save to "));
         assert_eq!(events_now(), "");
         // Vim: its message, written as Vim says
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         assert!(!save_as(w.app, t, Some(&missing)));
         assert!(label((*st).vim_cl_echo.p()).starts_with("Cannot save to "));
         let dd = d(&["sub", "d.txt"]);
@@ -802,7 +807,7 @@ fn file_text_case() {
         let ps: *mut EditorTab = EditorTab::as_raw(&stranger);
         crate::support::editor::list_push(&(*w.app).editors, po);
         crate::support::editor::list_push(&(*w.app).editors, ps);
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         (*t).final_break.set(Some(c""));
         (*t).line_ending.set(Some(c"Windows (CRLF)"));
         assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
@@ -868,7 +873,7 @@ fn status() {
         // A diagnostic shown, none on the line now: cleared ("Ready" in
         // Notepad), unless a prompt, a prefix, a chord or a sticky message
         // holds the place
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_NOTEPAD);
         (*st).diag_shown = 1;
         (*st).np_chord_k = 1;
         set_label((*st).np_status_label.p(), "chord");
@@ -878,7 +883,7 @@ fn status() {
         editor_modes_update_status(t);
         assert_eq!(label((*st).np_status_label.p()), "Ready");
         assert_eq!((*st).diag_shown, 0);
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         (*st).diag_shown = 1;
         (*st).emacs_mini_mode = EMACS_MINI_GOTO_LINE;
         set_label((*st).emacs_mb_echo.p(), "held");
@@ -895,7 +900,7 @@ fn status() {
         (*st).emacs_prefix = EMACS_PREFIX_NONE;
         editor_modes_update_status(t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "");
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         (*st).diag_shown = 1;
         set_label((*st).vim_cl_echo.p(), "held");
         (*st).vim_echo_sticky = 1;
@@ -908,7 +913,7 @@ fn status() {
         (*st).vim_ctrl_w = 0;
         editor_modes_update_status(t);
         assert_eq!(label((*st).vim_cl_echo.p()), "");
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         // No name: the facts kept until Git's refresh forgets them (an empty
         // path then, never *scratch* nor [No Name]); Vim's info: the word, the
         // type, the line ending
@@ -918,12 +923,6 @@ fn status() {
         editor_modes_refresh_git(app_static(w.app)); // forgotten, read again
         assert_eq!(label((*st).emacs_ml_bufname.p()), ""); // (an empty path, never *scratch*)
         assert_eq!(label((*st).vim_sl_file.p()), " [+]"); // (never [No Name])
-        // No app: no facts, *scratch* / [No Name] (the name if any)
-        (*st).app = null_mut();
-        editor_modes_update_status(t);
-        assert_eq!(label((*st).emacs_ml_bufname.p()), "*scratch*");
-        assert_eq!(label((*st).vim_sl_file.p()), "[No Name] [+]");
-        (*st).app = w.app;
         (*t).name.set(lookin::glib::take(gstr("a.py")).as_deref());
         editor_modes_refresh_git(app_static(w.app));
         assert_eq!(label((*st).vim_sl_info.p()), "three  py  utf-8[dos]"); // word, type, line ending
@@ -938,7 +937,7 @@ fn status() {
             // shown "python"
             let real = (*t).path.get();
             (*t).path.set(lookin::glib::take(gstr(&w.dir.join("a.py").to_string_lossy())).as_deref());
-            editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+            editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
             let lang = gtk_source_buffer_get_language((*t).buffer.ptr().cast());
             assert!(!lang.is_null());
             assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("python3"));
@@ -946,11 +945,11 @@ fn status() {
             assert!(label((*st).vim_sl_info.p()).contains("  python  "));
             (*t).path.clear();
             (*t).path.set(real.as_deref());
-            editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+            editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
             editor_modes_refresh_git(app_static(w.app));
         }
         // Vim's Visual mode, either way: the column of Vim's cursor
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         cursor_at(&w, 0);
         key(&w, gdk::GDK_KEY_v, 0);
         key(&w, gdk::GDK_KEY_l, 0);
@@ -963,7 +962,7 @@ fn status() {
         assert!(label((*st).vim_sl_ruler.p()).ends_with(":  2"));
         // A passive view: the cursor it keeps
         key(&w, gdk::GDK_KEY_Escape, 0);
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         let mut at = iter();
         g::gtk_text_buffer_get_iter_at_offset((*t).buffer.ptr(), &mut at, 9);
         (*t).view_insert.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null_mut(), &at, 0));
@@ -1043,25 +1042,25 @@ fn keys() {
         key(&w, gdk::GDK_KEY_b, ctrl);
         assert_eq!((*st).emacs_last_set_mark, 0);
         // Vim: C-u is not the argument
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         key(&w, gdk::GDK_KEY_u, ctrl);
         assert_eq!((*st).emacs_universal_arg, 0);
         // The tab keys: Notepad / Vim Ctrl+PgDn steps the notebook
         assert_eq!(page(&w), 1);
         assert!(key(&w, gdk::GDK_KEY_Page_Down, ctrl));
         assert_eq!(page(&w), 2);
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_NOTEPAD);
         assert!(key(&w, gdk::GDK_KEY_Page_Up, ctrl));
         assert_eq!(page(&w), 1);
         assert!(key(&w, gdk::GDK_KEY_Tab, ctrl));
         assert_eq!(page(&w), 2);
         // Emacs: not those
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         key(&w, gdk::GDK_KEY_Page_Down, ctrl);
         assert_eq!(page(&w), 2);
         // Ctrl+Q never; no state, no tab
         assert!(!key(&w, gdk::GDK_KEY_q, ctrl));
-        assert_eq!(editor_modes_handle_key(w.app, null_mut(), gdk::GDK_KEY_u as c_uint, 0, ctrl), 0);
+        assert_eq!(editor_modes_handle_key(app_static(w.app), null_mut(), gdk::GDK_KEY_u as c_uint, 0, ctrl), 0);
         // step_tab: the notebook holding the page; the tab's nb; none
         g::gtk_notebook_set_current_page(w.nb.cast(), 1);
         editor_modes_step_tab(t, -1);
@@ -1111,7 +1110,7 @@ fn attached_keys() {
     // SAFETY: the world's app, tab and state
     unsafe {
         (*w.tab).path.set(lookin::glib::take(gstr(&w.dir.join("main.c").to_string_lossy())).as_deref());
-        editor_fold_attach(w.app, w.tab);
+        editor_fold_attach(app_static(w.app), w.tab);
         assert!(key(&w, gdk::GDK_KEY_bracketright, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
         assert_eq!(label((*st_of(&w)).np_status_label.p()), "No fold here");
         editor_fold_release(w.tab);
@@ -1120,8 +1119,7 @@ fn attached_keys() {
 }
 
 fn claims(w: &World, keyval: i32, state: gdk::GdkModifierType) -> bool {
-    // SAFETY: the world's app
-    unsafe { editor_modes_claims_key(w.app, keyval as c_uint, state) != 0 }
+    editor_modes_claims_key(app_static(w.app), keyval as c_uint, state) != 0
 }
 
 fn claims_cancel() {
@@ -1153,14 +1151,13 @@ fn claims_cancel() {
         (*w.app).window.clear();
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         (*w.app).window.set_ptr(w.win.cast());
-        assert_eq!(editor_modes_claims_key(null_mut(), gdk::GDK_KEY_Right as c_uint, alt), 0);
         // Vim's keys (Ctrl+R: redo): claimed in Vim only
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         assert!(claims(&w, gdk::GDK_KEY_r, gdk::GDK_CONTROL_MASK));
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_NOTEPAD);
         assert!(!claims(&w, gdk::GDK_KEY_r, gdk::GDK_CONTROL_MASK));
         // Cancel: the prefixes and C-u gone, the message cleared
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         (*st).emacs_prefix = EMACS_PREFIX_CTRL_X;
         (*st).org_prefix = ORG_PREFIX_C_C;
         (*st).emacs_universal_arg = 1;
@@ -1182,7 +1179,7 @@ fn claims_cancel() {
         editor_modes_cancel_pending(t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "");
         // Vim: its pending keys cancelled (its command line cleared)
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         key(&w, gdk::GDK_KEY_d, 0);
         (*st).emacs_universal_arg = 1;
         set_label((*st).vim_cl_echo.p(), "x");
@@ -1218,14 +1215,14 @@ fn message_label() {
         assert_eq!(g::gtk_widget_has_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr()), 0);
         message(t, None);
         assert_eq!(label((*st).np_status_label.p()), "");
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         message(t, Some("em"));
         assert_eq!(label((*st).emacs_mb_echo.p()), "em");
         assert_eq!(label((*st).np_status_label.p()), "");
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_ORGMODE);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_ORGMODE);
         message(t, Some("org"));
         assert_eq!(label((*st).emacs_mb_echo.p()), "org");
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         (*st).diag_shown = 1;
         message(t, Some("vi"));
         assert_eq!(label((*st).vim_cl_echo.p()), "vi");
@@ -1308,58 +1305,58 @@ fn watch_hooks() {
         let now = glib::ffi::g_date_time_new_now_utc();
         let later = glib::ffi::g_date_time_add_seconds(now, 10.0);
         set_mtime(f, info, later);
-        editor_watch_check_tab(w.app, t, false);
+        editor_watch_check_tab(app_static(w.app), t, false);
         assert_text(&w, "new"); // (the final break apart)
         assert!(notice(w.app).is_some());
         // Emacs: not reloaded without auto-revert, said in the echo area
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         set_contents(&path, "newer\n");
         let later2 = glib::ffi::g_date_time_add_seconds(now, 20.0);
         set_mtime(f, info, later2);
         set_label((*st).emacs_mb_echo.p(), "-");
-        editor_watch_check_tab(w.app, t, true);
+        editor_watch_check_tab(app_static(w.app), t, true);
         assert_text(&w, "new"); // (the final break apart)
         assert_ne!(label((*st).emacs_mb_echo.p()), "-");
         // Modified in Notepad: not reloaded, the conflict banner (first in the
         // page) shown; hidden in Emacs, shown again back in Notepad
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_NOTEPAD);
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
         let later4 = glib::ffi::g_date_time_add_seconds(now, 25.0);
         set_mtime(f, info, later4);
         glib::ffi::g_date_time_unref(later4);
-        editor_watch_check_tab(w.app, t, false);
+        editor_watch_check_tab(app_static(w.app), t, false);
         assert_text(&w, "new");
         let banner = g::gtk_widget_get_first_child((*t).container.ptr());
         assert!(banner != (*t).scroll.ptr());
         assert!(visible(banner));
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         assert!(!visible(banner));
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_NOTEPAD);
         assert!(visible(banner));
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_EMACS);
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         // With auto-revert: reloaded
         (*st).emacs_auto_revert = 1;
         let later3 = glib::ffi::g_date_time_add_seconds(now, 30.0);
         set_mtime(f, info, later3);
-        editor_watch_check_tab(w.app, t, false);
+        editor_watch_check_tab(app_static(w.app), t, false);
         assert_text(&w, "newer");
         // Vim with 'noautoread': not reloaded, said on its command line; with
         // 'autoread': reloaded
-        editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), t, EDITOR_MODE_VIM);
         let o = &(*st).vim.as_ref().unwrap().opt;
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 0, ..o.get() });
         set_contents(&path, "newest\n");
         let later5 = glib::ffi::g_date_time_add_seconds(now, 40.0);
         set_mtime(f, info, later5);
         set_label((*st).vim_cl_echo.p(), "-");
-        editor_watch_check_tab(w.app, t, true);
+        editor_watch_check_tab(app_static(w.app), t, true);
         assert_text(&w, "newer");
         assert_ne!(label((*st).vim_cl_echo.p()), "-");
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 1, ..o.get() });
         let later6 = glib::ffi::g_date_time_add_seconds(now, 50.0);
         set_mtime(f, info, later6);
-        editor_watch_check_tab(w.app, t, false);
+        editor_watch_check_tab(app_static(w.app), t, false);
         assert_text(&w, "newest");
         for d in [later5, later6, later, later2, later3, now] {
             glib::ffi::g_date_time_unref(d);

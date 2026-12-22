@@ -104,13 +104,13 @@ unsafe fn open_start_file(app: App, path: &[u8]) {
     let c_path = crate::glib::cstring(path);
     select_by_path(app, c_path.as_ptr());
     let name = crate::glib::cstring(crate::glib::basename(path));
-    editor_open_file(app.as_raw(), name.as_ptr(), c_path.as_ptr());
-    let tab = editor_current_tab(app.as_raw());
+    editor_open_file(app, name.as_ptr(), c_path.as_ptr());
+    let tab = editor_current_tab(app);
     if tab.is_null() || (*tab).path.get().as_deref() != Some(path) {
         return; // not editable (media, too large...): keep the preview
     }
     if !app.editor_dedicated.get() {
-        editor_set_dedicated(app.as_raw(), TRUE);
+        editor_set_dedicated(app, TRUE);
     }
     let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
     if visible(app.left_vbox.ptr()) {
@@ -452,15 +452,15 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
 
     audio_preview_free(app);
     video_preview_free(app);
-    editor_save_all_buffers(app.as_raw());
-    code_intel_shutdown(app.as_raw()); // language servers: shutdown, exit
-    code_diag_shutdown(app.as_raw());
-    debug_free(app.as_raw()); // a debug session ended
-    latex_build_free(app.as_raw()); // a running compilation stopped
+    editor_save_all_buffers(app);
+    code_intel_shutdown(app); // language servers: shutdown, exit
+    code_diag_shutdown(app);
+    debug_free(app); // a debug session ended
+    latex_build_free(app); // a running compilation stopped
     task_run_free(app.as_raw()); // a running task stopped
-    latex_sync_free(app.as_raw());
+    latex_sync_free(app);
     fs_watch_free(app);
-    editor_watch_free(app.as_raw());
+    editor_watch_free(app);
     diff_tab_free(app);
     git_tab_cleanup(app.as_raw());
     panels_free(app);
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         if i == (*app).current_ws.get() {
             tabs.extend((*app).editors.borrow().iter().cloned()); // the shown workspace's
         }
-        editor_free_tabs(app.as_raw(), tabs, glib::ffi::GFALSE);
+        editor_free_tabs(app, tabs, glib::ffi::GFALSE);
         if !(*ws).editor_panel.ptr().is_null() {
             (*ws).editor_panel.clear();
         }

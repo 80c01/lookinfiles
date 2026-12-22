@@ -15,7 +15,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{app_static, AppData};
+use lookin::core::app_types::{app_static, App, AppData};
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::app_dialog_window_overlay_new;
@@ -67,7 +67,7 @@ fn spin(ms: u64) {
     }
 }
 
-unsafe extern "C" fn on_done(app: *mut AppData, result: c_int, data: *mut c_void) {
+unsafe fn on_done(app: App, result: c_int, data: *mut c_void) {
     // SAFETY: the data given, a C string
     let data = unsafe { borrowed(data as *const c_char) }.unwrap();
     let r = if result == TASK_RUN_OK {
@@ -77,7 +77,8 @@ unsafe extern "C" fn on_done(app: *mut AppData, result: c_int, data: *mut c_void
     } else {
         "no task"
     };
-    TOLD.with(|t| t.borrow_mut().push_str(&format!("[{} {} {}]", data, !app.is_null() as i32, r)));
+    let _ = app; // an App: never NULL
+    TOLD.with(|t| t.borrow_mut().push_str(&format!("[{data} 1 {r}]")));
 }
 
 fn write_text(dir: &Path, rel: &str, text: &str) {

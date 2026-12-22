@@ -181,7 +181,7 @@ fn open_selected_dedicated(app: App, focus_editor: bool) {
     // copies: the row may go away while opening
     let (name, full) = (crate::glib::cstring(&row.name_bytes()), crate::glib::cstring(&row.path_bytes()));
     // SAFETY: the application (step 6), C strings
-    unsafe { editor_open_dedicated(app.as_raw(), name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { app.tree_view.ptr() }) };
+    unsafe { editor_open_dedicated(app, name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { app.tree_view.ptr() }) };
 }
 
 fn run_nav(app: App, action: c_int) {

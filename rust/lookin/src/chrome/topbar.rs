@@ -154,8 +154,7 @@ fn editor_shown(app: App) -> bool {
 }
 
 fn has_dockable_tabs(app: App) -> bool {
-    // SAFETY: the application
-    unsafe { editor_has_dockable_tabs(app.as_raw()) != 0 }
+    editor_has_dockable_tabs(app) != 0
 }
 
 /// remote_path_display() of path (machine:path, not the mount)
@@ -248,7 +247,7 @@ pub fn toggle_files_pill(app: *mut AppData) {
         grab(a.text_view.ptr());
     } else if editor_vis {
         // SAFETY: the application; its current tab NULL or alive
-        let view = unsafe { editor_current_tab(app.as_raw()).as_ref() }.map_or(null_mut(), |t| t.view.ptr());
+        let view = unsafe { editor_current_tab(app).as_ref() }.map_or(null_mut(), |t| t.view.ptr());
         grab(view);
     }
 }
@@ -927,11 +926,11 @@ fn tab_action_button_new(icon: &CStr, name: &str, tooltip: &'static CStr) -> gtk
 pub fn topbar_split_button_new(app: *mut AppData) -> gtk::Widget {
     let split_btn = tab_action_button_new(c"view-dual", "tab-split-btn", tr_static_cstr("Split Preview Tab from Main Panel"));
     // SAFETY: the application (both buttons)
-    split_btn.connect_clicked(move |_| unsafe { editor_toggle_dedicated(app) });
+    split_btn.connect_clicked(move |_| editor_toggle_dedicated(app_static(app)));
     let swap_btn = tab_action_button_new(c"swap-horizontal", "tab-swap-btn", tr_static_cstr("Swap Preview and Editor Panels"));
     swap_btn.set_visible(false);
     // SAFETY: as above
-    swap_btn.connect_clicked(move |_| unsafe { editor_swap_toggle(app) });
+    swap_btn.connect_clicked(move |_| editor_swap_toggle(app_static(app)));
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.append(&split_btn);
     b.append(&swap_btn);

@@ -56,23 +56,23 @@ pub const CODE_INTEL_CODE_ACTIONS: c_int = 2;
 
 /// Called with the locations (None: no answer); dropped unanswered when the
 /// tab closes or the request fails
-pub type CodeIntelLocationsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspLocation]>)>;
+pub type CodeIntelLocationsFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&[LspLocation]>)>;
 /// Called with the hover text in Markdown (None: no answer or nothing);
 /// dropped unanswered when the tab closes or the request fails
-pub type CodeIntelTextFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&CStr>)>;
+pub type CodeIntelTextFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&CStr>)>;
 /// Called with the signature (None: no answer or none); dropped unanswered
-pub type CodeIntelSignatureFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspSignature>)>;
+pub type CodeIntelSignatureFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&LspSignature>)>;
 /// Called with the symbols (None: no answer); dropped unanswered when the
 /// tab closes or the server goes
-pub type CodeIntelSymbolsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspSymbol]>)>;
+pub type CodeIntelSymbolsFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&[LspSymbol]>)>;
 /// Called with the completions (None: no answer); dropped unanswered
-pub type CodeIntelCompletionFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspCompletionList>)>;
+pub type CodeIntelCompletionFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&LspCompletionList>)>;
 /// Called with whether the symbol can be renamed, its placeholder and its
 /// range (byte columns; -1 when unknown); dropped unanswered when the tab
 /// closes or the request fails
-pub type CodeIntelPrepareRenameFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, PrepareRenameAnswer<'_>)>;
+pub type CodeIntelPrepareRenameFunc = Box<dyn FnOnce(App, *mut EditorTab, PrepareRenameAnswer<'_>)>;
 /// Called with the edit (None: no answer); dropped unanswered
-pub type CodeIntelWorkspaceEditFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspWorkspaceEdit>)>;
+pub type CodeIntelWorkspaceEditFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&LspWorkspaceEdit>)>;
 
 /// The answer to textDocument/prepareRename
 pub struct PrepareRenameAnswer<'a> {
@@ -86,17 +86,17 @@ pub struct PrepareRenameAnswer<'a> {
 /// Called with whether the server answered, its edits and whether it
 /// counts bytes; dropped unanswered when the tab closes or the request
 /// fails (the same for the two below)
-pub type CodeIntelEditsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, bool, Option<&[LspTextEdit]>, bool)>;
+pub type CodeIntelEditsFunc = Box<dyn FnOnce(App, *mut EditorTab, bool, Option<&[LspTextEdit]>, bool)>;
 /// Called with the actions (None: no answer) and whether the server counts
 /// bytes
-pub type CodeIntelActionsFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&[LspCodeAction]>, bool)>;
+pub type CodeIntelActionsFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&[LspCodeAction]>, bool)>;
 /// Called with the resolved action (None: no answer) and whether the
 /// server counts bytes
-pub type CodeIntelActionFunc = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&LspCodeAction>, bool)>;
+pub type CodeIntelActionFunc = Box<dyn FnOnce(App, *mut EditorTab, Option<&LspCodeAction>, bool)>;
 /// Called with the raw result of code_intel_request_with() (None: no
 /// answer or an error) and whether the server counts bytes; dropped
 /// unanswered when the tab closes or the server goes
-pub type CodeIntelResultFn = Box<dyn FnOnce(*mut AppData, *mut EditorTab, Option<&JsonValue>, bool)>;
+pub type CodeIntelResultFn = Box<dyn FnOnce(App, *mut EditorTab, Option<&JsonValue>, bool)>;
 
 const RESTART_DELAY_US: i64 = 60 * 1_000_000;
 const SYNC_DELAY_MS: u64 = 600;
@@ -384,7 +384,7 @@ fn sync_documents(app: App, client: &LspClient, origin: *mut EditorTab) {
 
 /// Text of a line of path: from its open tab, else from the file
 fn line_text(app: App, path: &[u8], line: c_int) -> Vec<u8> {
-    if let Some(buffer) = tab_buffer(editor_tab_of_path(app.as_raw(), path)) {
+    if let Some(buffer) = tab_buffer(editor_tab_of_path(app, path)) {
         if line < 0 || line >= buffer.line_count() {
             return Vec::new();
         }
@@ -441,15 +441,15 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: *mut E
             for loc in locs.iter_mut().flatten() {
                 loc.column = to_byte(app, loc.path.to_bytes(), loc.line, loc.column, utf8);
             }
-            f(app.as_raw(), tab, locs.as_deref());
+            f(app, tab, locs.as_deref());
         }
         Func::Hover(f) => {
             let text = if answered { lsp_parse_hover(result) } else { None };
-            f(app.as_raw(), tab, text.as_deref());
+            f(app, tab, text.as_deref());
         }
         Func::Signature(f) => {
             let sig = if answered { lsp_parse_signature_help(result) } else { None };
-            f(app.as_raw(), tab, sig.as_ref());
+            f(app, tab, sig.as_ref());
         }
         Func::Symbols(f) => {
             let mut syms = answered.then(|| lsp_parse_symbols(result));
@@ -458,7 +458,7 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: *mut E
                 let p = s.path.as_ref().map_or(&path[..], |p| p.to_bytes());
                 s.column = to_byte(app, p, s.line, s.column, utf8);
             }
-            f(app.as_raw(), tab, syms.as_deref());
+            f(app, tab, syms.as_deref());
         }
         Func::Completion(f) => {
             let mut cl = answered.then(|| lsp_parse_completions(result));
@@ -470,7 +470,7 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: *mut E
                 it.edit_start_col = to_byte(app, &path, it.edit_start_line, it.edit_start_col, utf8);
                 it.edit_end_col = to_byte(app, &path, it.edit_end_line, it.edit_end_col, utf8);
             }
-            f(app.as_raw(), tab, cl.as_ref());
+            f(app, tab, cl.as_ref());
         }
         Func::PrepareRename(f) => {
             let p = answered.then(|| lsp_parse_prepare_rename(result)).unwrap_or_default();
@@ -482,26 +482,26 @@ fn on_answer(client: &LspClient, msg: Option<&LspMessage>, app: App, tab: *mut E
                 sc = to_byte(app, &path, sl, sc, utf8);
                 ec = to_byte(app, &path, el, ec, utf8);
             }
-            f(app.as_raw(), tab, PrepareRenameAnswer { ok, placeholder: p.placeholder.as_deref(), start_line: sl, start_col: sc,
+            f(app, tab, PrepareRenameAnswer { ok, placeholder: p.placeholder.as_deref(), start_line: sl, start_col: sc,
                                               end_line: el, end_col: ec });
         }
         Func::Rename(f) => {
             let edit = if answered { lsp_parse_workspace_edit(result) } else { None };
-            f(app.as_raw(), tab, edit.as_ref());
+            f(app, tab, edit.as_ref());
         }
         Func::TextEdits(f) => {
             let edits = if answered { lsp_parse_text_edits(result) } else { None };
-            f(app.as_raw(), tab, answered, edits.as_deref(), utf8);
+            f(app, tab, answered, edits.as_deref(), utf8);
         }
         Func::CodeActions(f) => {
             let actions = if answered { lsp_parse_code_actions(result) } else { None };
-            f(app.as_raw(), tab, actions.as_deref(), utf8);
+            f(app, tab, actions.as_deref(), utf8);
         }
         Func::CodeAction(f) => {
             let action = if answered { lsp_parse_code_action(result) } else { None };
-            f(app.as_raw(), tab, action.as_ref(), utf8);
+            f(app, tab, action.as_ref(), utf8);
         }
-        Func::Result(f) => f(app.as_raw(), tab, result, utf8),
+        Func::Result(f) => f(app, tab, result, utf8),
         Func::None => {}
     }
 }
@@ -552,11 +552,11 @@ fn has_capability(client: &LspClient, cap: Capability) -> bool {
 
 /// The server of tab, started or not as when asks (None when none can take
 /// the request now)
-fn usable_server(app: *mut AppData, tab: *mut EditorTab, when: c_int) -> Option<LspClient> {
-    if app.is_null() || tab_path(tab).is_none() || tab_ref(tab).is_none_or(|t| t.buffer.ptr().is_null()) {
+fn usable_server(app: App, tab: *mut EditorTab, when: c_int) -> Option<LspClient> {
+    if tab_path(tab).is_none() || tab_ref(tab).is_none_or(|t| t.buffer.ptr().is_null()) {
         return None;
     }
-    let s = server_for(app_static(app), tab, when == CODE_INTEL_START)?;
+    let s = server_for(app, tab, when == CODE_INTEL_START)?;
     if when == CODE_INTEL_READY && s.state() != CLIENT_READY {
         return None;
     }
@@ -565,7 +565,7 @@ fn usable_server(app: *mut AppData, tab: *mut EditorTab, when: c_int) -> Option<
 
 /// A server of tab with cap, as when asks
 fn server_with(app: App, tab: *mut EditorTab, when: c_int, cap: Capability) -> Option<LspClient> {
-    usable_server(app.as_raw(), tab, when).filter(|s| has_capability(s, cap))
+    usable_server(app, tab, when).filter(|s| has_capability(s, cap))
 }
 
 /// The one way requests go out: the open tabs first, then method with
@@ -594,137 +594,107 @@ fn position_request(app: App, tab: *mut EditorTab, when: c_int, cap: Capability,
 }
 
 /// The definition (declaration) of the symbol at line, byte index of tab
-pub fn code_intel_definition(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int, declaration: bool,
+pub fn code_intel_definition(app: App, tab: *mut EditorTab, line: c_int, index: c_int, declaration: bool,
                              func: CodeIntelLocationsFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
     let (cap, method) = if declaration {
         (Capability::Declaration, "textDocument/declaration")
     } else {
         (Capability::Definition, "textDocument/definition")
     };
-    position_request(app_static(app), tab, CODE_INTEL_START, cap, method, line, index, -1, Func::Locations(func))
+    position_request(app, tab, CODE_INTEL_START, cap, method, line, index, -1, Func::Locations(func))
 }
 
 /// The references of the symbol at line, byte index of tab
-pub fn code_intel_references(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub fn code_intel_references(app: App, tab: *mut EditorTab, line: c_int, index: c_int,
                              func: CodeIntelLocationsFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    position_request(app_static(app), tab, CODE_INTEL_START, Capability::References, "textDocument/references", line, index, 1,
+    position_request(app, tab, CODE_INTEL_START, Capability::References, "textDocument/references", line, index, 1,
                      Func::Locations(func))
 }
 
 /// The hover text of line, byte index of tab
-pub fn code_intel_hover(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int, func: CodeIntelTextFunc)
+pub fn code_intel_hover(app: App, tab: *mut EditorTab, line: c_int, index: c_int, func: CodeIntelTextFunc)
                         -> bool {
-    if app.is_null() {
-        return false;
-    }
-    position_request(app_static(app), tab, CODE_INTEL_START, Capability::Hover, "textDocument/hover", line, index, -1, Func::Hover(func))
+    position_request(app, tab, CODE_INTEL_START, Capability::Hover, "textDocument/hover", line, index, -1, Func::Hover(func))
 }
 
 /// The signature at line, byte index of tab
-pub fn code_intel_signature(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub fn code_intel_signature(app: App, tab: *mut EditorTab, line: c_int, index: c_int,
                             func: CodeIntelSignatureFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    position_request(app_static(app), tab, CODE_INTEL_START, Capability::Signature, "textDocument/signatureHelp", line, index, -1,
+    position_request(app, tab, CODE_INTEL_START, Capability::Signature, "textDocument/signatureHelp", line, index, -1,
                      Func::Signature(func))
 }
 
 /// The symbols of tab's file
-pub fn code_intel_document_symbols(app: *mut AppData, tab: *mut EditorTab, func: CodeIntelSymbolsFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_START, Capability::Symbols) else { return false };
+pub fn code_intel_document_symbols(app: App, tab: *mut EditorTab, func: CodeIntelSymbolsFunc) -> bool {
+    let Some(s) = server_with(app, tab, CODE_INTEL_START, Capability::Symbols) else { return false };
     let params = lsp_params_document(&canonical(&tab_path(tab).unwrap_or_default()));
-    send_to(app_static(app), tab, &s, "textDocument/documentSymbol", &params, Func::Symbols(func)) > 0
+    send_to(app, tab, &s, "textDocument/documentSymbol", &params, Func::Symbols(func)) > 0
 }
 
 /// The symbols of the project of tab matching query: the request id (0:
 /// not sent)
-pub fn code_intel_workspace_symbols(app: *mut AppData, tab: *mut EditorTab, query: &[u8], func: CodeIntelSymbolsFunc)
+pub fn code_intel_workspace_symbols(app: App, tab: *mut EditorTab, query: &[u8], func: CodeIntelSymbolsFunc)
                                     -> i64 {
-    if app.is_null() {
-        return 0;
-    }
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_START, Capability::WorkspaceSymbols) else { return 0 };
+    let Some(s) = server_with(app, tab, CODE_INTEL_START, Capability::WorkspaceSymbols) else { return 0 };
     let params = lsp_params_workspace_symbol(query);
-    send_to(app_static(app), tab, &s, "workspace/symbol", &params, Func::Symbols(func))
+    send_to(app, tab, &s, "workspace/symbol", &params, Func::Symbols(func))
 }
 
 /// The completions at line, byte index of tab: the request id (0: not sent)
-pub fn code_intel_completion(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub fn code_intel_completion(app: App, tab: *mut EditorTab, line: c_int, index: c_int,
                              trigger_char: Option<&CStr>, func: CodeIntelCompletionFunc) -> i64 {
-    if app.is_null() {
-        return 0;
-    }
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_RUNNING, Capability::Completion) else { return 0 };
+    let Some(s) = server_with(app, tab, CODE_INTEL_RUNNING, Capability::Completion) else { return 0 };
     let path = canonical(&tab_path(tab).unwrap_or_default());
-    let column = server_column(app_static(app), &s, &path, line, index);
+    let column = server_column(app, &s, &path, line, index);
     let params = lsp_params_completion(&path, line, column, trigger_char.map(CStr::to_bytes));
-    send_to(app_static(app), tab, &s, "textDocument/completion", &params, Func::Completion(func))
+    send_to(app, tab, &s, "textDocument/completion", &params, Func::Completion(func))
 }
 
 /// Cancel the request req_id of tab's server (its function dropped)
-pub fn code_intel_cancel(app: *mut AppData, tab: *mut EditorTab, req_id: i64) {
-    if app.is_null() || tab.is_null() || req_id <= 0 {
+pub fn code_intel_cancel(app: App, tab: *mut EditorTab, req_id: i64) {
+    if tab.is_null() || req_id <= 0 {
         return;
     }
-    if let Some(s) = server_for(app_static(app), tab, false) {
+    if let Some(s) = server_for(app, tab, false) {
         s.cancel(req_id);
     }
 }
 
 /// Whether tab's server (ready) renames
-pub fn code_intel_supports_rename(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    server_with(app_static(app), tab, CODE_INTEL_READY, Capability::Rename).is_some()
+pub fn code_intel_supports_rename(app: App, tab: *mut EditorTab) -> bool {
+    server_with(app, tab, CODE_INTEL_READY, Capability::Rename).is_some()
 }
 
 /// Whether tab's server counts bytes
-pub fn code_intel_utf8_positions(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    if app.is_null() || tab.is_null() {
+pub fn code_intel_utf8_positions(app: App, tab: *mut EditorTab) -> bool {
+    if tab.is_null() {
         return false;
     }
-    server_for(app_static(app), tab, false).is_some_and(|s| utf8_positions(&s))
+    server_for(app, tab, false).is_some_and(|s| utf8_positions(&s))
 }
 
 /// Whether the symbol at line, byte index of tab can be renamed
-pub fn code_intel_prepare_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int,
+pub fn code_intel_prepare_rename(app: App, tab: *mut EditorTab, line: c_int, index: c_int,
                                  func: CodeIntelPrepareRenameFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    position_request(app_static(app), tab, CODE_INTEL_READY, Capability::PrepareRename, "textDocument/prepareRename", line, index, -1,
+    position_request(app, tab, CODE_INTEL_READY, Capability::PrepareRename, "textDocument/prepareRename", line, index, -1,
                      Func::PrepareRename(func))
 }
 
 /// The edit renaming the symbol at line, byte index of tab to new_name
-pub fn code_intel_rename(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int, new_name: &[u8],
+pub fn code_intel_rename(app: App, tab: *mut EditorTab, line: c_int, index: c_int, new_name: &[u8],
                          func: CodeIntelWorkspaceEditFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_RUNNING, Capability::Rename) else { return false };
+    let Some(s) = server_with(app, tab, CODE_INTEL_RUNNING, Capability::Rename) else { return false };
     let path = canonical(&tab_path(tab).unwrap_or_default());
-    let column = server_column(app_static(app), &s, &path, line, index);
+    let column = server_column(app, &s, &path, line, index);
     let params = lsp_params_rename(&path, line, column, new_name);
-    send_to(app_static(app), tab, &s, "textDocument/rename", &params, Func::Rename(func)) > 0
+    send_to(app, tab, &s, "textDocument/rename", &params, Func::Rename(func)) > 0
 }
 
 // --- Any request (the features added since: code_fold...) ---
 
 /// Whether tab's server, as when asks, gives provider (None: any server;
 /// unknown while it starts: true)
-pub fn code_intel_provides(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: Option<&CStr>) -> bool {
+pub fn code_intel_provides(app: App, tab: *mut EditorTab, when: c_int, provider: Option<&CStr>) -> bool {
     let Some(s) = usable_server(app, tab, when) else { return false };
     if s.state() == CLIENT_STARTING {
         return true; // unknown yet: try
@@ -737,29 +707,26 @@ pub fn code_intel_provides(app: *mut AppData, tab: *mut EditorTab, when: c_int, 
 /// path of tab and whether the server counts bytes (None: not sent).
 /// Returns the request id, 0 when nothing was sent (params and func
 /// dropped).
-pub fn code_intel_request_with(app: *mut AppData, tab: *mut EditorTab, when: c_int, provider: Option<&CStr>,
+pub fn code_intel_request_with(app: App, tab: *mut EditorTab, when: c_int, provider: Option<&CStr>,
                                method: &CStr, params: impl FnOnce(&CStr, bool) -> Option<Vec<u8>>,
                                func: CodeIntelResultFn) -> i64 {
-    if app.is_null() {
-        return 0;
-    }
     if !code_intel_provides(app, tab, when, provider) {
         return 0;
     }
     let Some(s) = usable_server(app, tab, when) else { return 0 };
     let path = cstring(&canonical(&tab_path(tab).unwrap_or_default()));
     let Some(json) = params(&path, utf8_positions(&s)) else { return 0 };
-    send_to(app_static(app), tab, &s, &String::from_utf8_lossy(method.to_bytes()), &json, Func::Result(func))
+    send_to(app, tab, &s, &String::from_utf8_lossy(method.to_bytes()), &json, Func::Result(func))
 }
 
 /// The server column of a byte index in line of path
-pub fn code_intel_server_column(app: *mut AppData, path: &[u8], line: c_int, index: c_int, utf8: bool) -> c_int {
-    lsp_byte_to_column(&line_text(app_static(app), path, line), index, utf8)
+pub fn code_intel_server_column(app: App, path: &[u8], line: c_int, index: c_int, utf8: bool) -> c_int {
+    lsp_byte_to_column(&line_text(app, path, line), index, utf8)
 }
 
 /// The byte index of a server column in line of path
-pub fn code_intel_byte_index(app: *mut AppData, path: &[u8], line: c_int, column: c_int, utf8: bool) -> c_int {
-    to_byte(app_static(app), path, line, column, utf8)
+pub fn code_intel_byte_index(app: App, path: &[u8], line: c_int, column: c_int, utf8: bool) -> c_int {
+    to_byte(app, path, line, column, utf8)
 }
 
 // --- Formatting and code actions ---
@@ -767,47 +734,38 @@ pub fn code_intel_byte_index(app: *mut AppData, path: &[u8], line: c_int, column
 // later would surprise)
 
 /// Whether tab's server (ready) gives feature (CODE_INTEL_FORMAT...)
-pub fn code_intel_supports(app: *mut AppData, tab: *mut EditorTab, feature: c_int) -> bool {
-    if app.is_null() {
-        return false;
-    }
+pub fn code_intel_supports(app: App, tab: *mut EditorTab, feature: c_int) -> bool {
     let cap = match feature {
         CODE_INTEL_FORMAT => Capability::Formatting,
         CODE_INTEL_FORMAT_RANGE => Capability::RangeFormatting,
         _ => Capability::CodeAction,
     };
-    server_with(app_static(app), tab, CODE_INTEL_READY, cap).is_some()
+    server_with(app, tab, CODE_INTEL_READY, cap).is_some()
 }
 
 /// The edits formatting tab (start_line < 0: the whole file), else the range
 #[allow(clippy::too_many_arguments)]
-pub fn code_intel_format(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int, end_line: c_int,
+pub fn code_intel_format(app: App, tab: *mut EditorTab, start_line: c_int, start_index: c_int, end_line: c_int,
                          end_index: c_int, tab_size: c_int, insert_spaces: bool, func: CodeIntelEditsFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
     let range = start_line >= 0;
     let cap = if range { Capability::RangeFormatting } else { Capability::Formatting };
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_READY, cap) else { return false };
+    let Some(s) = server_with(app, tab, CODE_INTEL_READY, cap) else { return false };
     let path = canonical(&tab_path(tab).unwrap_or_default());
     let params = if range {
-        let sc = server_column(app_static(app), &s, &path, start_line, start_index);
-        let ec = server_column(app_static(app), &s, &path, end_line, end_index);
+        let sc = server_column(app, &s, &path, start_line, start_index);
+        let ec = server_column(app, &s, &path, end_line, end_index);
         lsp_params_range_formatting(&path, start_line, sc, end_line, ec, tab_size, insert_spaces)
     } else {
         lsp_params_formatting(&path, tab_size, insert_spaces)
     };
     let method = if range { "textDocument/rangeFormatting" } else { "textDocument/formatting" };
-    send_to(app_static(app), tab, &s, method, &params, Func::TextEdits(func)) > 0
+    send_to(app, tab, &s, method, &params, Func::TextEdits(func)) > 0
 }
 
 /// The code actions of a range of tab, sent with the diagnostics it touches
-pub fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
+pub fn code_intel_code_actions(app: App, tab: *mut EditorTab, start_line: c_int, start_index: c_int,
                                end_line: c_int, end_index: c_int, func: CodeIntelActionsFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_READY, Capability::CodeAction) else { return false };
+    let Some(s) = server_with(app, tab, CODE_INTEL_READY, Capability::CodeAction) else { return false };
     let path = canonical(&tab_path(tab).unwrap_or_default());
     // The diagnostics the range touches, in the server's columns
     let mut diags = Vec::new();
@@ -819,40 +777,34 @@ pub fn code_intel_code_actions(app: *mut AppData, tab: *mut EditorTab, start_lin
         }
         diags.push(LspDiagnostic {
             line: d.line,
-            column: server_column(app_static(app), &s, &path, d.line, d.column),
+            column: server_column(app, &s, &path, d.line, d.column),
             end_line: d.end_line,
-            end_column: server_column(app_static(app), &s, &path, d.end_line, d.end_column),
+            end_column: server_column(app, &s, &path, d.end_line, d.end_column),
             severity: d.severity,
             message: d.message,
             source: d.source,
         });
     }
-    let sc = server_column(app_static(app), &s, &path, start_line, start_index);
-    let ec = server_column(app_static(app), &s, &path, end_line, end_index);
+    let sc = server_column(app, &s, &path, start_line, start_index);
+    let ec = server_column(app, &s, &path, end_line, end_index);
     let params = lsp_params_code_action(&path, start_line, sc, end_line, ec, &diags);
-    send_to(app_static(app), tab, &s, "textDocument/codeAction", &params, Func::CodeActions(func)) > 0
+    send_to(app, tab, &s, "textDocument/codeAction", &params, Func::CodeActions(func)) > 0
 }
 
 /// The action resolved (its edit) by tab's server
-pub fn code_intel_resolve_action(app: *mut AppData, tab: *mut EditorTab, action: Option<&LspCodeAction>,
+pub fn code_intel_resolve_action(app: App, tab: *mut EditorTab, action: Option<&LspCodeAction>,
                                  func: CodeIntelActionFunc) -> bool {
-    if app.is_null() {
-        return false;
-    }
     let Some(action) = action else { return false };
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_READY, Capability::CodeActionResolve) else { return false };
-    send_to(app_static(app), tab, &s, "codeAction/resolve", action.json.to_bytes(), Func::CodeAction(func)) > 0
+    let Some(s) = server_with(app, tab, CODE_INTEL_READY, Capability::CodeActionResolve) else { return false };
+    send_to(app, tab, &s, "codeAction/resolve", action.json.to_bytes(), Func::CodeAction(func)) > 0
 }
 
 /// Run a command of tab's server, with its arguments (JSON)
-pub fn code_intel_execute_command(app: *mut AppData, tab: *mut EditorTab, command: &[u8], arguments: Option<&[u8]>)
+pub fn code_intel_execute_command(app: App, tab: *mut EditorTab, command: &[u8], arguments: Option<&[u8]>)
                                   -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let Some(s) = server_with(app_static(app), tab, CODE_INTEL_READY, Capability::ExecuteCommand) else { return false };
+    let Some(s) = server_with(app, tab, CODE_INTEL_READY, Capability::ExecuteCommand) else { return false };
     let params = lsp_params_execute_command(command, arguments);
-    send_to(app_static(app), tab, &s, "workspace/executeCommand", &params, Func::None) > 0
+    send_to(app, tab, &s, "workspace/executeCommand", &params, Func::None) > 0
 }
 
 /// workspace/applyEdit (after a command): applied to the tabs and files
@@ -861,35 +813,32 @@ fn on_server_request(app: App, client: &LspClient, msg: &LspMessage) -> Option<V
         return None;
     }
     let Some(edit) = lsp_parse_apply_edit(msg.params()) else { return Some(b"{\"applied\":false}".to_vec()) };
-    code_edits_apply(app.as_raw(), &edit, utf8_positions(client), None);
+    code_edits_apply(app, &edit, utf8_positions(client), None);
     Some(b"{\"applied\":true}".to_vec())
 }
 
 /// The capabilities of tab's server when it runs, read by f
-fn with_caps<T>(app: *mut AppData, tab: *mut EditorTab, f: impl FnOnce(&LspCapabilities) -> T) -> Option<T> {
-    let s = if app.is_null() { None } else { server_for(app_static(app), tab, false) }?;
+fn with_caps<T>(app: App, tab: *mut EditorTab, f: impl FnOnce(&LspCapabilities) -> T) -> Option<T> {
+    let s = server_for(app, tab, false)?;
     s.capabilities().map(f)
 }
 
 /// The characters starting a signature help
-pub fn code_intel_signature_triggers(app: *mut AppData, tab: *mut EditorTab) -> Vec<u8> {
+pub fn code_intel_signature_triggers(app: App, tab: *mut EditorTab) -> Vec<u8> {
     with_caps(app, tab, |c| c.signature_triggers.to_bytes().to_vec()).filter(|t| !t.is_empty())
                                                                     .unwrap_or_else(|| b"(,".to_vec())
 }
 
 /// The characters starting a completion (None: none known)
-pub fn code_intel_completion_triggers(app: *mut AppData, tab: *mut EditorTab) -> Option<Vec<u8>> {
+pub fn code_intel_completion_triggers(app: App, tab: *mut EditorTab) -> Option<Vec<u8>> {
     with_caps(app, tab, |c| c.completion_triggers.to_bytes().to_vec()).filter(|t| !t.is_empty())
 }
 
 /// The name of tab's server ("name (starting)", "name (not running)",
 /// "built-in"; None: none) and the errors and warnings of its file
-pub fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab) -> (Option<Vec<u8>>, c_uint, c_uint) {
-    if app.is_null() {
-        return (None, 0, 0);
-    }
-    let Some(ci) = intel(app_static(app), false) else { return (None, 0, 0) };
-    if let Some(s) = server_for(app_static(app), tab, false) {
+pub fn code_intel_server_status(app: App, tab: *mut EditorTab) -> (Option<Vec<u8>>, c_uint, c_uint) {
+    let Some(ci) = intel(app, false) else { return (None, 0, 0) };
+    if let Some(s) = server_for(app, tab, false) {
         match s.state() {
             CLIENT_READY => {
                 let (e, w) = code_diag_count(app, tab);
@@ -929,7 +878,7 @@ pub fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab) -> (Opti
 
 /// The status bar's label of tab's server: its name and the errors and
 /// warnings of the file (None: no server)
-pub fn code_intel_server_label(app: *mut AppData, tab: *mut EditorTab) -> Option<String> {
+pub fn code_intel_server_label(app: App, tab: *mut EditorTab) -> Option<String> {
     let (name, errors, warnings) = code_intel_server_status(app, tab);
     let mut label = String::from_utf8_lossy(&name?).into_owned();
     if errors == 0 && warnings == 0 {
@@ -947,10 +896,8 @@ pub fn code_intel_server_label(app: *mut AppData, tab: *mut EditorTab) -> Option
 }
 
 /// The servers shut down (application exit; a new one starts on demand)
-pub fn code_intel_shutdown(app: *mut AppData) {
-    if !app.is_null() {
-        drop(app_static(app).ext.take::<RefCell<CodeIntel>>());
-    }
+pub fn code_intel_shutdown(app: App) {
+    drop(app.ext.take::<RefCell<CodeIntel>>());
 }
 
 // --- Diagnostics and document follow-up ---
@@ -961,8 +908,8 @@ fn on_server_notify(app: App, client: &LspClient, msg: &LspMessage) {
     }
     let Some((path, mut diags)) = lsp_parse_diagnostics(msg.params()) else { return };
     let canon = canonical(path.to_bytes());
-    if editor_tab_of_path(app.as_raw(), &canon).is_null() {
-        code_diag_forget(app.as_raw(), &canon);
+    if editor_tab_of_path(app, &canon).is_null() {
+        code_diag_forget(app, &canon);
         return;
     }
     let utf8 = utf8_positions(client);
@@ -970,7 +917,7 @@ fn on_server_notify(app: App, client: &LspClient, msg: &LspMessage) {
         d.column = to_byte(app, &canon, d.line, d.column, utf8);
         d.end_column = to_byte(app, &canon, d.end_line, d.end_column, utf8);
     }
-    code_diag_store(app.as_raw(), &canon, None, diags);
+    code_diag_store(app, &canon, None, diags);
 }
 
 /// Kept on the buffer, which the views of a split file share: the tab is
@@ -1052,7 +999,7 @@ fn lint_done(app: App, ss: &Weak<SyncState>, serial: c_uint, canon_path: &[u8], 
     if server_for(app, tab, false).is_some() {
         return;
     }
-    code_diag_store(app.as_raw(), canon_path, Some(&buffer), diags);
+    code_diag_store(app, canon_path, Some(&buffer), diags);
 }
 
 fn on_sync_timer(ss: &Rc<SyncState>) {
@@ -1093,16 +1040,13 @@ fn on_buffer_changed(ss: &Rc<SyncState>) {
 
 /// Follow tab: its edits sent to its server (started), else checked by the
 /// built-in checker; the diagnostics known for its file underlined
-pub fn code_intel_attach(app: *mut AppData, tab: *mut EditorTab) {
+pub fn code_intel_attach(app: App, tab: *mut EditorTab) {
     let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return };
-    if app.is_null() {
-        return;
-    }
-    let Some(ci) = intel(app_static(app), true) else { return };
+    let Some(ci) = intel(app, true) else { return };
     if rust_data::<_, SyncState>(&buffer, SYNC_TIMER_KEY).is_some() {
         return;
     }
-    let ss = Rc::new(SyncState { app, buffer: buffer.downgrade(), timer: RefCell::new(None),
+    let ss = Rc::new(SyncState { app: app.as_raw(), buffer: buffer.downgrade(), timer: RefCell::new(None),
                                  lint_canc: RefCell::new(None), lint_serial: Cell::new(0) });
     // the buffer owns the state and drops it with itself
     set_rust_data(&buffer, SYNC_TIMER_KEY, ss.clone());
@@ -1125,18 +1069,15 @@ pub fn code_intel_attach(app: *mut AppData, tab: *mut EditorTab) {
 
 /// Stop following tab: its document closed on its server and its
 /// diagnostics forgotten, unless another tab has its file
-pub fn code_intel_detach(app: *mut AppData, tab: *mut EditorTab) {
-    if app.is_null() {
-        return;
-    }
+pub fn code_intel_detach(app: App, tab: *mut EditorTab) {
     let Some(path) = tab_path(tab) else { return };
-    if intel(app_static(app), false).is_none() {
+    if intel(app, false).is_none() {
         return;
     }
     let canon = canonical(&path);
-    let still_open = app_tabs(app_static(app)).into_iter().any(|t| t != tab && tab_path(t).is_some_and(|p| canonical(&p) == canon));
+    let still_open = app_tabs(app).into_iter().any(|t| t != tab && tab_path(t).is_some_and(|p| canonical(&p) == canon));
     if !still_open {
-        if let Some(s) = server_for(app_static(app), tab, false) {
+        if let Some(s) = server_for(app, tab, false) {
             s.close_document(&canon);
         }
         code_diag_forget(app, &canon);

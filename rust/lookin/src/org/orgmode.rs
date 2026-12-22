@@ -262,7 +262,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
                 return 1;
             } else if std::path::Path::new(target).exists() {
                 let t = crate::glib::cstring(target.as_bytes());
-                editor_open_file(app.as_raw(), t.as_ptr(), t.as_ptr());
+                editor_open_file(app, t.as_ptr(), t.as_ptr());
                 return 1;
             }
         }

@@ -213,8 +213,7 @@ fn close_tab(dt: &DiffTab) {
         return;
     };
     let focus_back = focus_route::return_target(app, root.upcast_ref());
-    // SAFETY: the application and the page root (held here while it goes)
-    unsafe { remove_page(app.as_raw(), &root) };
+    remove_page(app, &root);
     focus_route::return_focus(app, focus_back, &root);
 }
 
@@ -230,7 +229,7 @@ fn on_tab_right_click(dt: &DiffTab) {
         return;
     };
     // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(dt.app.as_raw(), raw(&root), raw(&dt.tab_label), Some(on_close_page), null_mut()) };
+    unsafe { editor_page_show_context_menu(dt.app, raw(&root), raw(&dt.tab_label), Some(on_close_page), null_mut()) };
 }
 
 fn on_root_destroy(root: &gtk::Widget, app: App, dt: &Weak<DiffTab>) {
@@ -608,7 +607,7 @@ fn open_current_in_editor(dt: &DiffTab) {
     if let Some(target) = target.or(rpath).or(lpath) {
         let target = crate::glib::cstring(target);
         // SAFETY: the application and a C string
-        unsafe { editor_open_at(dt.app.as_raw(), target.as_ptr(), line, 0) };
+        unsafe { editor_open_at(dt.app, target.as_ptr(), line, 0) };
     }
 }
 
@@ -957,11 +956,8 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
     set_rust_data(&root_w, DIFF_TAB_KEY, dt.clone());
     root_w.connect_destroy(glib::clone!(#[strong] weak, move |root| on_root_destroy(root, app, &weak)));
 
-    // SAFETY: the application and its array of Diff page roots (unowned)
-    unsafe {
-        app.diff_pages.push_weak(&root_w);
-        add_page_like_file(app.as_raw(), &root_w, Some(&dt.tab_label));
-    }
+    app.diff_pages.push_weak(&root_w);
+    add_page_like_file(app, &root_w, Some(&dt.tab_label));
     if let Some(nb) = notebook_of(&root_w) {
         nb.set_current_page(nb.page_num(&root_w));
     }

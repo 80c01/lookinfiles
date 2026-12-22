@@ -275,7 +275,7 @@ fn search_done(app: App, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, a
     let root = j.root.as_deref().map(cstring);
     if current_ws(app).and_then(ws_search_get).is_some_and(|cur| Rc::ptr_eq(&cur, st)) {
         // SAFETY: the application's data; C strings (root and note NULL or not)
-        unsafe { code_refs_show_search(app.as_raw(), query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area) };
+        unsafe { code_refs_show_search(app, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area) };
     } else if let Some(page) = &page {
         // seen on return
         // SAFETY: a Search page; C strings as above
@@ -309,7 +309,7 @@ fn start_search(app: App, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearch
     }
     let (q, r) = (cstring(&j.query), j.root.as_deref().map(cstring));
     // SAFETY: the application's data; C strings (root NULL or not)
-    unsafe { code_refs_show_searching(app.as_raw(), q.as_ptr(), c_ptr(&r)) };
+    unsafe { code_refs_show_searching(app, q.as_ptr(), c_ptr(&r)) };
     let st = Rc::downgrade(&st);
 
     glib::MainContext::default().spawn_local(async move {
@@ -327,7 +327,7 @@ fn start_search(app: App, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearch
 
 /// The selection of the current editor tab when it is on one line
 fn selected_text(app: App) -> Option<Vec<u8>> {
-    let buffer = tab_buffer(editor_current(app.as_raw()))?;
+    let buffer = tab_buffer(editor_current(app))?;
     let (a, b) = buffer.selection_bounds()?;
     let text = buffer.text(&a, &b, false).as_bytes().to_vec();
     if text.is_empty() || text.contains(&b'\n') {
@@ -624,7 +624,7 @@ fn detach_search(app: App) -> Option<gtk4::Widget> {
     // SAFETY: app is NULL or the application's data; the result NULL or a
     // widget whose reference is given
     unsafe {
-        let page = code_refs_detach_search(app.as_raw());
+        let page = code_refs_detach_search(app);
         (!page.is_null()).then(|| from_glib_full(page))
     }
 }
@@ -649,7 +649,7 @@ pub fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout)
     let page = st.borrow_mut().page.take();
     if let Some(page) = page {
         // SAFETY: the application's data; a Search page, its ref given
-        unsafe { code_refs_attach_search(app, page.into_glib_ptr()) };
+        unsafe { code_refs_attach_search(app_static(app), page.into_glib_ptr()) };
     }
 }
 

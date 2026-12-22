@@ -19,7 +19,7 @@ use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::remote_path;
 use crate::code::code_index::CodeReference;
-use crate::core::app_types::{app_static, App, AppData, EditorTab, VirtualLayout};
+use crate::core::app_types::{app_static, App, EditorTab, VirtualLayout};
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
@@ -146,27 +146,13 @@ fn page_state(page: Option<&gtk4::Widget>) -> Option<Rc<RefsPage>> {
 }
 
 /// The References page, or NULL when it is not open
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn code_refs_page(app: *mut AppData) -> *mut Widget {
-    if app.is_null() {
-        null_mut()
-    } else {
-        app_static(app).refs_page.ptr()
-    }
+pub fn code_refs_page(app: App) -> *mut Widget {
+    app.refs_page.ptr()
 }
 
 /// The Search page, or NULL when it is not open
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn code_refs_search_page(app: *mut AppData) -> *mut Widget {
-    if app.is_null() {
-        null_mut()
-    } else {
-        app_static(app).search_page.ptr()
-    }
+pub fn code_refs_search_page(app: App) -> *mut Widget {
+    app.search_page.ptr()
 }
 
 /// A translated sentence with %s and %u arguments put in Pango markup: the
@@ -323,9 +309,9 @@ impl RefsPage {
             }
         }
         // The jump starts where the lookup did: back (Ctrl-O...) returns there
-        if !editor_goto(self.app.as_raw(), path.to_bytes(), line, column).is_null() {
+        if !editor_goto(self.app, path.to_bytes(), line, column).is_null() {
             if let Some(origin) = self.origin.borrow().as_ref() {
-                code_nav_remember(self.app.as_raw(), origin.to_bytes(), self.origin_line.get(), self.origin_column.get());
+                code_nav_remember(self.app, origin.to_bytes(), self.origin_line.get(), self.origin_column.get());
             }
         }
     }
@@ -382,7 +368,7 @@ fn remove_page(app: App, page: &gtk4::Widget) {
         nb.remove_page(nb.page_num(page));
     } else {
         // SAFETY: the application's data and a live widget
-        unsafe { editor_remove_page(app.as_raw(), page.to_glib_none().0) };
+        unsafe { editor_remove_page(app, page.to_glib_none().0) };
     }
 }
 
@@ -493,7 +479,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
             return glib::Propagation::Proceed;
         };
         rp.app.nav_prefix.set(NAV_PREFIX_NONE);
-        editor_goto(rp.app.as_raw(), origin.to_bytes(), rp.origin_line.get(), rp.origin_column.get());
+        editor_goto(rp.app, origin.to_bytes(), rp.origin_line.get(), rp.origin_column.get());
         glib::Propagation::Stop
     }));
     list.add_controller(keys);
@@ -520,7 +506,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         // The tab menu, as for an editor tab: move, close
         // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe { editor_page_show_context_menu(app.as_raw(), page_ptr, label_ptr, Some(on_menu_close), null_mut()) };
+        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(on_menu_close), null_mut()) };
     });
     label.add_controller(rclick);
     // SAFETY: the page, a live widget; a static C string
@@ -594,18 +580,14 @@ fn present_page(app: App, rp: &RefsPage, any: bool) {
 
 /// Show the references of name (app: the application's data)
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
+pub(crate) fn show_references(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
                               refs: &[CodeReference], root: Option<&CStr>, source: &CStr, truncated: bool,
                               implementations: bool) {
-    if app.is_null() {
-        return;
-    }
     let app_raw = app;
-    let app = app_static(app);
     let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
     let (name, source) = (name.to_bytes(), source.to_bytes());
     rp.origin.replace(None);
-    let listed = tab_alive(app_static(app_raw), tab);
+    let listed = tab_alive(app_static(app_raw.as_raw()), tab);
     if let (true, Some(path), Some(buffer)) = (listed, tab_path(tab), tab_buffer(tab)) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
         rp.origin.replace(Some(g::cstring(&path)));
@@ -634,7 +616,7 @@ pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: C
     set_markup(&rp.header, &sentence);
     present_page(app, &rp, n > 0);
     if let Some(message) = message {
-        if tab_alive(app_static(app_raw), tab) {
+        if tab_alive(app_static(app_raw.as_raw()), tab) {
             let format = if implementations {
                 ntr("%1$u implementation of %2$s (References tab)", "%1$u implementations of %2$s (References tab)",
                     n as u64)
@@ -651,12 +633,11 @@ pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: C
 ///
 /// # Safety
 /// `app` is the application's data; `query` and `root` C strings.
-pub unsafe extern "C" fn code_refs_show_searching(app: *mut AppData, query: *const c_char, root: *const c_char) {
+pub unsafe fn code_refs_show_searching(app: App, query: *const c_char, root: *const c_char) {
     let app_raw = app;
-    let app = app_static(app);
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
     rp.store.remove_all();
-    let base = g::cstr(root).and_then(|r| remote_path::display_name(app_static(app_raw), r)).unwrap_or_default(); // a machine's name, not its folder's
+    let base = g::cstr(root).and_then(|r| remote_path::display_name(app_static(app_raw.as_raw()), r)).unwrap_or_default(); // a machine's name, not its folder's
     let markup = markup_sentence(&tr("Searching for %1$s in %2$s…"),
                                  &[Arg::S(&bold(g::cstr(query).unwrap_or_default())), Arg::S(&g::markup_escape(&base))]);
     set_markup(&rp.header, &markup);
@@ -695,10 +676,9 @@ fn set_search(rp: &RefsPage, query: &[u8], refs: &[CodeReference], root: Option<
 /// # Safety
 /// `app` is the application's data; the strings C strings (note may be
 /// NULL).
-pub unsafe fn code_refs_show_search(app: *mut AppData, query: *const c_char, refs: &[CodeReference],
+pub unsafe fn code_refs_show_search(app: App, query: *const c_char, refs: &[CodeReference],
                                                root: *const c_char, how: *const c_char, note: *const c_char,
                                                area: Option<SearchArea>) {
-    let app = app_static(app);
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
     set_search(&rp, g::cstr(query).unwrap_or_default(), refs, g::cstr(root), g::cstr(how).unwrap_or_default(), g::cstr(note),
                area);
@@ -749,56 +729,44 @@ fn attach_slot(app: App, slot: Slot, w: &gtk4::Widget) {
 
 /// The Search page taken out of the notebook with its tab (an owned ref,
 /// or NULL when it is not open)
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn code_refs_detach_search(app: *mut AppData) -> *mut Widget {
-    if app.is_null() {
-        null_mut()
-    } else {
-        detach_slot(app_static(app), Slot::Search).map_or(null_mut(), |w| w.to_glib_full())
-    }
+pub fn code_refs_detach_search(app: App) -> *mut Widget {
+    detach_slot(app, Slot::Search).map_or(null_mut(), |w| w.to_glib_full())
 }
 
 /// The Search page put back (takes the ref)
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `page` NULL or a Search page.
-pub unsafe extern "C" fn code_refs_attach_search(app: *mut AppData, page: *mut Widget) {
+pub unsafe fn code_refs_attach_search(app: App, page: *mut Widget) {
     if page.is_null() {
         return;
     }
     let w: gtk4::Widget = from_glib_full(page);
-    if !app.is_null() {
-        attach_slot(app_static(app), Slot::Search, &w);
-    }
+    attach_slot(app, Slot::Search, &w);
 }
 
 /// The References page of the workspace left, set aside in ws (a lookup
 /// still running is dropped)
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe extern "C" fn code_refs_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
+pub fn code_refs_workspace_hidden(app: App, ws: &VirtualLayout) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        next_refs_serial(); // a lookup still running is for the workspace left: dropped
+        let Some(page) = detach_slot(app, Slot::Refs) else { return };
+        ws.refs_page.set_ptr_full(page.to_glib_full()); // the page held before is dropped
     }
-    next_refs_serial(); // a lookup still running is for the workspace left: dropped
-    let Some(page) = detach_slot(app_static(app), Slot::Refs) else { return };
-    (*ws).refs_page.set_ptr_full(page.to_glib_full()); // the page held before is dropped
 }
 
 /// The References page of ws put back
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe extern "C" fn code_refs_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).refs_page.ptr().is_null() {
-        return;
-    }
-    let page = (*ws).refs_page.take_ptr();
-    if let Some(w) = widget_full(page) {
-        attach_slot(app_static(app), Slot::Refs, &w);
+pub fn code_refs_workspace_shown(app: App, ws: &VirtualLayout) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if ws.refs_page.ptr().is_null() {
+            return;
+        }
+        let page = ws.refs_page.take_ptr();
+        if let Some(w) = widget_full(page) {
+            attach_slot(app, Slot::Refs, &w);
+        }
     }
 }
 
@@ -811,21 +779,14 @@ unsafe fn widget_full(page: *mut Widget) -> Option<gtk4::Widget> {
 }
 
 /// The References page of ws dropped with it
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe extern "C" fn code_refs_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn code_refs_workspace_removed(app: App, ws: &VirtualLayout) {
     let current = app.current_ws.get();
     if current >= 0 && current < app.num_workspaces.get() && std::ptr::eq(ws, &app.workspaces[current as usize]) {
         if let Some(page) = detach_slot(app, Slot::Refs) {
             remove_page(app, &page); // still in the editor panel shown
         }
     }
-    (*ws).refs_page.clear();
+    ws.refs_page.clear();
 }
 
 /// page has the focus, or is the current page of the preview notebook,
@@ -842,14 +803,7 @@ fn page_shown(app: App, w: &gtk4::Widget) -> bool {
 
 /// Close the References or Search tab if it has the focus or is the
 /// current page of app->notebook (Ctrl+W); TRUE when closed
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn code_refs_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return FALSE;
-    }
-    let app = app_static(app);
+pub fn code_refs_close_shown(app: App) -> Gboolean {
     for slot in [Slot::Refs, Slot::Search] {
         let page = slot_of(app, slot).get();
         if page.as_ref().is_some_and(|p| page_state(Some(p)).is_some() && page_shown(app, p)) {
@@ -862,14 +816,7 @@ pub unsafe extern "C" fn code_refs_close_shown(app: *mut AppData) -> Gboolean {
 
 /// The References (search FALSE) or Search page, opened empty where it
 /// goes when closed, not shown nor focused; NULL without a preview
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn code_refs_open(app: *mut AppData, search: Gboolean) -> *mut Widget {
-    if app.is_null() {
-        return null_mut();
-    }
-    let app = app_static(app);
+pub fn code_refs_open(app: App, search: Gboolean) -> *mut Widget {
     let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
     let fresh = !slot_of(app, slot).is_set();
     let Some(rp) = ensure_page(app, slot, &if search != FALSE { tr("Search") } else { tr("References") }) else {
@@ -887,14 +834,7 @@ pub unsafe extern "C" fn code_refs_open(app: *mut AppData, search: Gboolean) -> 
 }
 
 /// Close the References or Search page when open
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn code_refs_close(app: *mut AppData, search: Gboolean) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn code_refs_close(app: App, search: Gboolean) {
     let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
     if page_state(slot_of(app, slot).get().as_ref()).is_some() {
         close_slot(app, slot);

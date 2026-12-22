@@ -13,7 +13,7 @@
 
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path, tab_ref};
 use crate::glib::{canonicalize_filename, cstring};
@@ -48,11 +48,7 @@ struct CodeDiag {
 
 /// The tables of app (made on first use when create), None for a NULL app
 /// or before any diagnostic. Never borrowed across a call out of the module.
-fn tables(app: *mut AppData, create: bool) -> Option<Rc<RefCell<CodeDiag>>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+fn tables(app: App, create: bool) -> Option<Rc<RefCell<CodeDiag>>> {
     if create {
         Some(app.ext.get_or_init())
     } else {
@@ -61,10 +57,8 @@ fn tables(app: *mut AppData, create: bool) -> Option<Rc<RefCell<CodeDiag>>> {
 }
 
 /// Free everything (application exit)
-pub fn code_diag_shutdown(app: *mut AppData) {
-    if !app.is_null() {
-        drop(app_static(app).ext.take::<RefCell<CodeDiag>>());
-    }
+pub fn code_diag_shutdown(app: App) {
+    drop(app.ext.take::<RefCell<CodeDiag>>());
 }
 
 /// The tables of app exist (from the first diagnostic until
@@ -136,17 +130,14 @@ fn file_of(cd: &CodeDiag, path: &[u8]) -> Vec<LspDiagnostic> {
 /// checker's) and the last task's, except a task's on a line where the
 /// server reports one of the same severity (the compiler and its server
 /// say the same thing twice). Empty when there is none.
-pub fn code_diag_file(app: *mut AppData, path: &[u8]) -> Vec<LspDiagnostic> {
+pub fn code_diag_file(app: App, path: &[u8]) -> Vec<LspDiagnostic> {
     tables(app, false).map_or_else(Vec::new, |cd| file_of(&cd.borrow(), path))
 }
 
 /// Underline the diagnostics of path in buf again
-pub fn code_diag_apply_buffer(app: *mut AppData, buf: &TextBuffer, path: &[u8]) {
-    if app.is_null() {
-        return;
-    }
+pub fn code_diag_apply_buffer(app: App, buf: &TextBuffer, path: &[u8]) {
     apply_buffer(buf, &code_diag_file(app, path));
-    for t in app_tabs(app_static(app)) {
+    for t in app_tabs(app) {
         if tab_ref(t).is_some_and(|t| t.buffer.ptr() == buf.as_ptr()) {
             if let Some(minimap) = tab_minimap(t) {
                 minimap.queue_draw();
@@ -204,8 +195,8 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
 
 /// Highlight and underline the diagnostics of path in its open tab
 fn apply_diagnostics(app: App, path: &[u8]) {
-    if let Some(buffer) = tab_buffer(editor_tab_of_path(app.as_raw(), path)) {
-        code_diag_apply_buffer(app.as_raw(), &buffer, path);
+    if let Some(buffer) = tab_buffer(editor_tab_of_path(app, path)) {
+        code_diag_apply_buffer(app, &buffer, path);
     }
 }
 
@@ -224,7 +215,7 @@ fn cmp_diag_entry(da: &CodeDiagEntry, db: &CodeDiagEntry) -> c_int {
 }
 
 /// Snapshot of all diagnostics across all files, sorted by path/line/col
-pub fn code_diag_all(app: *mut AppData) -> Vec<CodeDiagEntry> {
+pub fn code_diag_all(app: App) -> Vec<CodeDiagEntry> {
     let Some(cd) = tables(app, false) else { return Vec::new() };
     let cd = cd.borrow();
     let paths: BTreeSet<&Vec<u8>> = cd.diagnostics.keys().chain(cd.task_diagnostics.keys()).collect();
@@ -240,7 +231,7 @@ pub fn code_diag_all(app: *mut AppData) -> Vec<CodeDiagEntry> {
 
 /// The diagnostics of the file of tab
 fn tab_diags(app: App, tab: *mut EditorTab) -> Vec<LspDiagnostic> {
-    match (tables(app.as_raw(), false), tab_path(tab)) {
+    match (tables(app, false), tab_path(tab)) {
         (Some(cd), Some(path)) => file_of(&cd.borrow(), &canonicalize_filename(&path, None)),
         _ => Vec::new(),
     }
@@ -258,12 +249,9 @@ fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
 
 /// Next (forward) or previous diagnostic in tab, wrapping around: its line,
 /// byte index and a copy; None when tab has no diagnostics
-pub fn code_diag_step(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int, forward: bool)
+pub fn code_diag_step(app: App, tab: *mut EditorTab, line: c_int, index: c_int, forward: bool)
                       -> Option<(c_int, c_int, LspDiagnostic)> {
-    if app.is_null() {
-        return None;
-    }
-    let mut list = tab_diags(app_static(app), tab);
+    let mut list = tab_diags(app, tab);
     if list.is_empty() {
         return None;
     }
@@ -284,11 +272,8 @@ const SEVERITY_NAMES: [&str; 5] = ["(null)", "error", "warning", "info", "hint"]
 
 /// Diagnostics at the position (line, byte index) of tab as Markdown, or
 /// None when there is none
-pub fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int) -> Option<Vec<u8>> {
-    if app.is_null() {
-        return None;
-    }
-    let diags = tab_diags(app_static(app), tab);
+pub fn code_diag_at(app: App, tab: *mut EditorTab, line: c_int, index: c_int) -> Option<Vec<u8>> {
+    let diags = tab_diags(app, tab);
     let mut out: Option<Vec<u8>> = None;
     for d in &diags {
         let after_start = line > d.line || (line == d.line && index >= d.column);
@@ -326,14 +311,11 @@ pub fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: 
 /// Most severe diagnostic covering 0-based line of tab as a single plain
 /// line (for the editor status bar / echo area) and its severity, or None
 /// when the line has none
-pub fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, line: c_int) -> Option<(Vec<u8>, c_int)> {
-    if app.is_null() {
-        return None;
-    }
+pub fn code_diag_line(app: App, tab: *mut EditorTab, line: c_int) -> Option<(Vec<u8>, c_int)> {
     if line < 0 {
         return None;
     }
-    let diags = tab_diags(app_static(app), tab);
+    let diags = tab_diags(app, tab);
     let mut best: Option<&LspDiagnostic> = None;
     for d in &diags {
         if line < d.line || line > d.end_line {
@@ -366,12 +348,9 @@ pub fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, line: c_int) -> Op
 }
 
 /// The errors and warnings of tab's file
-pub fn code_diag_count(app: *mut AppData, tab: *mut EditorTab) -> (c_uint, c_uint) {
-    if app.is_null() {
-        return (0, 0);
-    }
+pub fn code_diag_count(app: App, tab: *mut EditorTab) -> (c_uint, c_uint) {
     let (mut errors, mut warnings) = (0, 0);
-    for d in tab_diags(app_static(app), tab) {
+    for d in tab_diags(app, tab) {
         if d.severity == SEVERITY_ERROR {
             errors += 1;
         } else if d.severity == SEVERITY_WARNING {
@@ -384,7 +363,7 @@ pub fn code_diag_count(app: *mut AppData, tab: *mut EditorTab) -> (c_uint, c_uin
 /// The byte index of the 0-based character column in line of path, from
 /// its open tab (a closed file is not read: the column is taken as bytes)
 fn task_column_to_byte(app: App, path: &[u8], line: c_int, column: c_int) -> c_int {
-    let buf = tab_buffer(editor_tab_of_path(app.as_raw(), path));
+    let buf = tab_buffer(editor_tab_of_path(app, path));
     let Some(buf) = buf.filter(|_| column > 0) else { return column.max(0) };
     if line < 0 || line >= buf.line_count() {
         return column;
@@ -397,10 +376,7 @@ fn task_column_to_byte(app: App, path: &[u8], line: c_int, column: c_int) -> c_i
 
 /// The messages of the last build or test task, replacing the previous
 /// task's (empty: none)
-pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
-    if app.is_null() {
-        return;
-    }
+pub fn code_diag_set_task(app: App, entries: &[CodeDiagEntry]) {
     let Some(cd) = tables(app, true) else { return };
     if cd.borrow().task_diagnostics.is_empty() && entries.is_empty() {
         return;
@@ -410,7 +386,7 @@ pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
     let mut touched: BTreeSet<Vec<u8>> = old.into_keys().collect();
     for e in entries {
         let canon = canonicalize_filename(e.path.to_bytes(), None);
-        let column = task_column_to_byte(app_static(app), &canon, e.diag.line, e.diag.column);
+        let column = task_column_to_byte(app, &canon, e.diag.line, e.diag.column);
         cd.borrow_mut().task_diagnostics.entry(canon.clone()).or_default().push(LspDiagnostic {
             line: e.diag.line,
             column,
@@ -423,41 +399,38 @@ pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
         touched.insert(canon);
     }
     for path in &touched {
-        apply_diagnostics(app_static(app), path);
+        apply_diagnostics(app, path);
     }
-    emit(app_static(app), APP_EVENT_STATUS_CHANGED);
-    emit(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app, APP_EVENT_STATUS_CHANGED);
+    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
 }
 
 /// The diagnostics of path (canonical) published by its server or checker,
 /// replacing the previous ones, underlined in buffer (None: the open tab of
 /// path)
-pub fn code_diag_store(app: *mut AppData, path: &[u8], buffer: Option<&TextBuffer>, diags: Vec<LspDiagnostic>) {
-    if app.is_null() {
-        return;
-    }
+pub fn code_diag_store(app: App, path: &[u8], buffer: Option<&TextBuffer>, diags: Vec<LspDiagnostic>) {
     let Some(cd) = tables(app, true) else { return };
     cd.borrow_mut().diagnostics.insert(path.to_vec(), diags);
     match buffer {
         Some(buffer) => code_diag_apply_buffer(app, buffer, path),
-        None => apply_diagnostics(app_static(app), path),
+        None => apply_diagnostics(app, path),
     }
-    emit(app_static(app), APP_EVENT_STATUS_CHANGED);
-    emit(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app, APP_EVENT_STATUS_CHANGED);
+    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
 }
 
 /// Drop the server's diagnostics of path (closed)
-pub fn code_diag_forget(app: *mut AppData, path: &[u8]) {
+pub fn code_diag_forget(app: App, path: &[u8]) {
     let Some(cd) = tables(app, false) else { return };
     let removed = cd.borrow_mut().diagnostics.remove(path).is_some();
     if removed {
-        emit(app_static(app), APP_EVENT_STATUS_CHANGED);
-        emit(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED);
+        emit(app, APP_EVENT_STATUS_CHANGED);
+        emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
     }
 }
 
 /// Whether path has any diagnostic (server or task)
-pub fn code_diag_known(app: *mut AppData, path: &[u8]) -> bool {
+pub fn code_diag_known(app: App, path: &[u8]) -> bool {
     tables(app, false).is_some_and(|cd| {
         let cd = cd.borrow();
         cd.diagnostics.contains_key(path) || cd.task_diagnostics.contains_key(path)

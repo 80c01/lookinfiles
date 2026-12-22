@@ -2,6 +2,7 @@
 //! the mode state of a tab, its prefixes, and the functions of the mode
 //! files.
 
+use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
@@ -276,9 +277,9 @@ impl<T: gtk4::prelude::IsA<gtk4::Widget>> WidgetPtr for Option<T> {
 pub type ModeState = Rc<RefCell<EditorModeState>>;
 
 /// A new mode state of tab in app (mode_state_put() gives it to the tab)
-pub fn mode_state_new(tab: *mut EditorTab, app: *mut AppData) -> ModeState {
+pub fn mode_state_new(tab: *mut EditorTab, app: App) -> ModeState {
     let tab = crate::editor::editor_defs::tab_share(tab).as_ref().map_or_else(std::rc::Weak::new, Rc::downgrade);
-    Rc::new(RefCell::new(EditorModeState { tab, app, ..Default::default() }))
+    Rc::new(RefCell::new(EditorModeState { tab, app: app.as_raw(), ..Default::default() }))
 }
 
 /// The mode state of a tab, in its Ext (editor_modes_init_tab() to

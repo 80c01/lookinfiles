@@ -13,7 +13,7 @@ use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page
 use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab_to, terminal_workspace_preview_tab_count};
-use crate::core::app_types::{app_static, App, AppData, EditorTab, VirtualLayout};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::glib::{cstr, cstring, Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, set_data_full, widget_array, widget_array_raw};
 use crate::workspace::tab_tree::{
@@ -190,17 +190,17 @@ fn tree_text(node: Option<TabTreeNode>) -> *mut c_char {
 /// # Safety
 /// `app` NULL or the application; `files` a GPtrArray of strings; the
 /// outputs writable.
-pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut glib::GPtrArray,
+pub unsafe fn editor_session_capture(app: App, ws: c_int, files: *mut glib::GPtrArray,
                                      preview_tabs: *mut *mut c_char, editor_tabs: *mut *mut c_char) {
     *preview_tabs = null_mut();
     *editor_tabs = null_mut();
-    if app.is_null() || ws < 0 || ws >= (*app).num_workspaces.get() {
+    if ws < 0 || ws >= app.num_workspaces.get() {
         return;
     }
-    let shown = ws == (*app).current_ws.get();
-    let w = std::ptr::addr_of_mut!((*app).workspaces).cast::<VirtualLayout>().add(ws as usize);
-    let editors = tabs_of(if shown { &(*app).editors } else { &(*w).editors });
-    let focused = if shown { (*app).last_focused() } else { null_mut() };
+    let shown = ws == app.current_ws.get();
+    let w = &app.workspaces[ws as usize];
+    let editors = tabs_of(if shown { &app.editors } else { &w.editors });
+    let focused = if shown { app.last_focused() } else { null_mut() };
     let info = |t: *mut EditorTab| TabInfo {
         container: widget((*t).container.ptr()),
         path: (*t).path.get(),
@@ -218,7 +218,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     // The preview notebook: its pages when shown; otherwise its editor
     // tabs, taken out in order, are those of the workspace's list
     let mut preview: Option<TabTreeNode> = None;
-    let notebook = widget((*app).notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
+    let notebook = widget(app.notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
     if shown {
         if let Some(nb) = &notebook {
             preview = capture_notebook(&c, nb);
@@ -226,20 +226,20 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     } else {
         let mut nb = tab_tree_notebook_new();
         for &t in &editors {
-            if !t.is_null() && !(*t).nb.ptr().is_null() && (*t).nb.ptr() == (*app).notebook.ptr() {
+            if !t.is_null() && !(*t).nb.ptr().is_null() && (*t).nb.ptr() == app.notebook.ptr() {
                 add_tab(&c, &mut nb, &info(t), false);
             }
         }
         // set aside with the workspace: Canvas notes, browser, video and
         // Jupyter tabs
-        for page in widget_array(&(*w).canvas_pages) {
+        for page in widget_array(&w.canvas_pages) {
             let dir = canvas_view_page_dir_of(&page).map(|d| crate::glib::path_bytes(&d).into_owned());
             add_path(&c, &mut nb, dir.as_deref(), false, false);
         }
-        for page in widget_array(&(*w).browser_pages) {
+        for page in widget_array(&w.browser_pages) {
             add_path(&c, &mut nb, cstr(browser_page_uri(raw(&page))), false, false);
         }
-        for page in widget_array(&(*w).video_pages).into_iter().chain(widget_array(&(*w).ipynb_pages)) {
+        for page in widget_array(&w.video_pages).into_iter().chain(widget_array(&w.ipynb_pages)) {
             add_path(&c, &mut nb, cstr(editor_page_file(raw(&page))), false, false);
         }
         #[cfg(have_vte)]
@@ -253,7 +253,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     }
     *preview_tabs = tree_text(preview);
 
-    let panel = if shown { widget((*app).editor_box.ptr()).and_then(|b| b.first_child()) } else { widget((*w).editor_panel.ptr()) };
+    let panel = if shown { widget(app.editor_box.ptr()).and_then(|b| b.first_child()) } else { widget(w.editor_panel.ptr()) };
     *editor_tabs = tree_text(capture_widget(&c, panel));
     // The files added, in order
     for f in &c.files.borrow()[n_known..] {
@@ -284,14 +284,17 @@ fn is_canvas_dir(path: &[u8]) -> bool {
 }
 
 /// The Canvas note in dir as a page of nb
-unsafe fn place_canvas(app: App, dir: &[u8], nb: &Notebook) -> Option<Widget> {
-    let base = crate::glib::basename(dir);
-    let title = String::from_utf8_lossy(&base[..base.len() - ".canvas".len()]);
-    let page = canvas_view_open_dir(app.as_raw(), &crate::glib::path_from_bytes(dir), Some(&title))?;
-    if notebook_of(&page).as_ref() != Some(nb) {
-        editor_move_page_to(app.as_raw(), raw(&page), nb.to_glib_none().0, -1);
+fn place_canvas(app: App, dir: &[u8], nb: &Notebook) -> Option<Widget> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let base = crate::glib::basename(dir);
+        let title = String::from_utf8_lossy(&base[..base.len() - ".canvas".len()]);
+        let page = canvas_view_open_dir(app.as_raw(), &crate::glib::path_from_bytes(dir), Some(&title))?;
+        if notebook_of(&page).as_ref() != Some(nb) {
+            editor_move_page_to(app, raw(&page), nb.to_glib_none().0, -1);
+        }
+        Some(page)
     }
-    Some(page)
 }
 
 /// The page of nb editing path (editor_page_file()), or None
@@ -300,24 +303,30 @@ unsafe fn notebook_file_page(nb: &Notebook, path: &[u8]) -> Option<Widget> {
 }
 
 /// The editor notebooks of the application
-unsafe fn all_notebooks(app: App) -> Vec<Notebook> {
-    let nbs = editor_get_all_notebooks(app.as_raw());
-    let out = widget_array_raw(nbs).into_iter().filter_map(|w| w.downcast().ok()).collect();
-    glib::g_ptr_array_unref(nbs);
-    out
+fn all_notebooks(app: App) -> Vec<Notebook> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let nbs = editor_get_all_notebooks(app);
+        let out = widget_array_raw(nbs).into_iter().filter_map(|w| w.downcast().ok()).collect();
+        glib::g_ptr_array_unref(nbs);
+        out
+    }
 }
 
 /// The page opened for path in place of an editor tab (a Jupyter
 /// notebook), moved to nb; None when there is none
-unsafe fn place_file_page(app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
-    let preview = widget(app.notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
-    let page = preview
-        .and_then(|p| notebook_file_page(&p, path))
-        .or_else(|| all_notebooks(app).iter().find_map(|n| notebook_file_page(n, path)))?;
-    if notebook_file_page(nb, path).as_ref() != Some(&page) {
-        editor_move_page_to(app.as_raw(), raw(&page), nb.to_glib_none().0, -1);
+fn place_file_page(app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let preview = widget(app.notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
+        let page = preview
+            .and_then(|p| notebook_file_page(&p, path))
+            .or_else(|| all_notebooks(app).iter().find_map(|n| notebook_file_page(n, path)))?;
+        if notebook_file_page(nb, path).as_ref() != Some(&page) {
+            editor_move_page_to(app, raw(&page), nb.to_glib_none().0, -1);
+        }
+        Some(page)
     }
-    Some(page)
 }
 
 struct Restore {
@@ -333,12 +342,12 @@ struct Restore {
 /// already open in another editor notebook. NULL when it cannot be edited.
 unsafe fn place_view(app: App, path: &[u8], nb: &Notebook) -> *mut EditorTab {
     let nbp: *mut gtk::GtkNotebook = nb.to_glib_none().0;
-    let open = editor_tab_of_path(app.as_raw(), path);
+    let open = editor_tab_of_path(app, path);
     if open.is_null() {
-        editor_open(app.as_raw(), crate::glib::basename(path), path);
-        let tab = editor_tab_of_path(app.as_raw(), path);
+        editor_open(app, crate::glib::basename(path), path);
+        let tab = editor_tab_of_path(app, path);
         if !tab.is_null() && (*tab).nb.ptr() != nbp.cast() {
-            editor_move_tab_to(app.as_raw(), tab, nbp, -1, FALSE); // the notebooks still empty stay
+            editor_move_tab_to(app, tab, nbp, -1, FALSE); // the notebooks still empty stay
         }
         if !tab.is_null() {
             editor_view_watch_scroll(tab, true); // the layout settles under it
@@ -353,7 +362,7 @@ unsafe fn place_view(app: App, path: &[u8], nb: &Notebook) -> *mut EditorTab {
     }
     // The preview notebook has no split views
     if nbp.cast() != app.notebook.ptr() {
-        add_view(app.as_raw(), open, nb)
+        add_view(app, open, nb)
     } else {
         null_mut()
     }
@@ -426,7 +435,7 @@ unsafe fn restore_tree(r: &mut Restore, node: Option<&TabTreeNode>, nb: &Noteboo
         restore_notebook(r, node, nb);
         return;
     }
-    let second = widget(editor_notebook_split(r.app, nb.to_glib_none().0, node.vertical as Gboolean).cast())
+    let second = widget(editor_notebook_split(app_static(r.app), nb.to_glib_none().0, node.vertical as Gboolean).cast())
         .and_then(|w| w.downcast::<Notebook>().ok());
     let Some(second) = second else {
         restore_tree(r, node.first.as_deref(), nb);
@@ -443,58 +452,64 @@ unsafe fn restore_tree(r: &mut Restore, node: Option<&TabTreeNode>, nb: &Noteboo
 }
 
 /// The notebook the dedicated panel starts from
-unsafe fn panel_notebook(app: App) -> Option<Notebook> {
-    let editor_box = widget(app.editor_box.ptr())?;
-    if editor_box.first_child().is_none() {
-        let nb = editor_notebook_new(app.as_raw());
-        if let Some(b) = editor_box.downcast_ref::<gtk4::Box>() {
-            b.append(&crate::gtk_glue::take_c(nb));
+fn panel_notebook(app: App) -> Option<Notebook> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let editor_box = widget(app.editor_box.ptr())?;
+        if editor_box.first_child().is_none() {
+            let nb = editor_notebook_new(app);
+            if let Some(b) = editor_box.downcast_ref::<gtk4::Box>() {
+                b.append(&crate::gtk_glue::take_c(nb));
+            }
+            app.editor_notebook.set_ptr(nb);
         }
-        app.editor_notebook.set_ptr(nb);
+        all_notebooks(app).into_iter().next()
     }
-    all_notebooks(app).into_iter().next()
 }
 
 /// Diagnostic (LOOKIN_DEBUG_VIEWS=1): state of every editor view some time
 /// after a restore
-unsafe fn dump_views(app: App) {
-    for t in tabs_of(&app.editors) {
-        let Some(v) = widget((*t).view.ptr()).and_then(|w| w.downcast::<gtk4::TextView>().ok()) else { continue };
-        let a = v.vadjustment();
-        let vis = v.visible_rect();
-        let buffer = v.buffer();
-        let ins = buffer.iter_at_mark(&buffer.get_insert());
-        let (y, h) = v.line_yrange(&ins);
-        let scroll = widget((*t).scroll.ptr());
-        let same = scroll
-            .as_ref()
-            .and_then(|s| s.downcast_ref::<gtk4::ScrolledWindow>())
-            .is_some_and(|s| a.as_ref() == Some(&s.vadjustment()));
-        let adj = |f: fn(&gtk4::Adjustment) -> f64| a.as_ref().map_or(0.0, f);
-        eprint!(
-            "view {}: mapped={} view={}x{} scroll={}x{} wrap={} lines={} cursor_line={} cursor_y={}+{} \
-             vadj(v={:.0} lo={:.0} up={:.0} page={:.0}) visible(y={} h={}) vadj_same_as_scroll={}\n",
-            String::from_utf8_lossy((*t).path.get().as_deref().unwrap_or(b"?")),
-            v.is_mapped() as c_int,
-            v.width(),
-            v.height(),
-            scroll.as_ref().map_or(-1, |s| s.width()),
-            scroll.as_ref().map_or(-1, |s| s.height()),
-            v.wrap_mode().into_glib(),
-            buffer.line_count(),
-            ins.line(),
-            y,
-            h,
-            adj(|a| a.value()),
-            adj(|a| a.lower()),
-            adj(|a| a.upper()),
-            adj(|a| a.page_size()),
-            vis.y(),
-            vis.height(),
-            same as c_int
-        );
+fn dump_views(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        for t in tabs_of(&app.editors) {
+            let Some(v) = widget((*t).view.ptr()).and_then(|w| w.downcast::<gtk4::TextView>().ok()) else { continue };
+            let a = v.vadjustment();
+            let vis = v.visible_rect();
+            let buffer = v.buffer();
+            let ins = buffer.iter_at_mark(&buffer.get_insert());
+            let (y, h) = v.line_yrange(&ins);
+            let scroll = widget((*t).scroll.ptr());
+            let same = scroll
+                .as_ref()
+                .and_then(|s| s.downcast_ref::<gtk4::ScrolledWindow>())
+                .is_some_and(|s| a.as_ref() == Some(&s.vadjustment()));
+            let adj = |f: fn(&gtk4::Adjustment) -> f64| a.as_ref().map_or(0.0, f);
+            eprint!(
+                "view {}: mapped={} view={}x{} scroll={}x{} wrap={} lines={} cursor_line={} cursor_y={}+{} \
+                 vadj(v={:.0} lo={:.0} up={:.0} page={:.0}) visible(y={} h={}) vadj_same_as_scroll={}\n",
+                String::from_utf8_lossy((*t).path.get().as_deref().unwrap_or(b"?")),
+                v.is_mapped() as c_int,
+                v.width(),
+                v.height(),
+                scroll.as_ref().map_or(-1, |s| s.width()),
+                scroll.as_ref().map_or(-1, |s| s.height()),
+                v.wrap_mode().into_glib(),
+                buffer.line_count(),
+                ins.line(),
+                y,
+                h,
+                adj(|a| a.value()),
+                adj(|a| a.lower()),
+                adj(|a| a.upper()),
+                adj(|a| a.page_size()),
+                vis.y(),
+                vis.height(),
+                same as c_int
+            );
+        }
+        eprint!("--\n");
     }
-    eprint!("--\n");
 }
 
 /// Reopen files in the current workspace where editor_session_capture()
@@ -504,9 +519,9 @@ unsafe fn dump_views(app: App) {
 /// # Safety
 /// `app` NULL or the application; `files` NULL or a NULL-terminated array;
 /// the texts NULL or C strings.
-pub unsafe fn editor_session_restore(app: *mut AppData, files: *const *const c_char, preview_tabs: *const c_char,
+pub unsafe fn editor_session_restore(app: App, files: *const *const c_char, preview_tabs: *const c_char,
                                      editor_tabs: *const c_char) {
-    if app.is_null() || files.is_null() {
+    if files.is_null() {
         return;
     }
     let mut list = Vec::new();
@@ -523,7 +538,7 @@ pub unsafe fn editor_session_restore(app: *mut AppData, files: *const *const c_c
             }
         })
         .collect();
-    let mut r = Restore { app, files: list, usable, currents: Vec::new(), focused: null_mut() };
+    let mut r = Restore { app: app.as_raw(), files: list, usable, currents: Vec::new(), focused: null_mut() };
     let preview = tab_tree_parse(cstr(preview_tabs).unwrap_or_default());
     let panel = tab_tree_parse(cstr(editor_tabs).unwrap_or_default());
     if preview.is_none() && panel.is_none() {
@@ -534,11 +549,11 @@ pub unsafe fn editor_session_restore(app: *mut AppData, files: *const *const c_c
             }
         }
     }
-    if let Some(first) = panel.as_ref().and_then(|_| panel_notebook(app_static(app))) {
+    if let Some(first) = panel.as_ref().and_then(|_| panel_notebook(app)) {
         restore_tree(&mut r, panel.as_ref(), &first);
         editor_remove_empty_notebooks(app);
     }
-    let notebook = widget((*app).notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
+    let notebook = widget(app.notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
     if let (Some(preview), Some(nb)) = (preview.as_ref(), notebook) {
         restore_notebook(&mut r, preview, &nb);
         if preview.current < 0 {
@@ -551,13 +566,12 @@ pub unsafe fn editor_session_restore(app: *mut AppData, files: *const *const c_c
         }
     }
     if !r.focused.is_null() {
-        (*app).set_last_focused(r.focused); // new files open beside it
+        app.set_last_focused(r.focused); // new files open beside it
     }
     if std::env::var_os("LOOKIN_DEBUG_VIEWS").is_some() {
         for ms in [1500, 5000] {
             gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
-                // SAFETY: the application outlives its main loop
-                unsafe { dump_views(app_static(app)) }
+                dump_views(app)
             });
         }
     }

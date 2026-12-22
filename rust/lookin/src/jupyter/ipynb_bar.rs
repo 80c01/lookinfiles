@@ -4,6 +4,7 @@
 //! rarer actions (Clear Outputs, Edit as JSON) always in sight at the right
 //! end.
 
+use crate::core::app_types::app_static;
 use crate::editor::editor::editor_open_text_file;
 use crate::gettext::tr;
 use crate::jupyter::ipynb_tab_private::*;
@@ -31,7 +32,7 @@ fn on_edit_json(t: &IpynbTab) {
     ipynb_tab_save_now(t);
     // SAFETY: the application (step 6: still raw); the tab's strings, alive
     // during the call
-    unsafe { editor_open_text_file(t.app(), t.name.get(), t.path.get()) };
+    unsafe { editor_open_text_file(app_static(t.app()), t.name.get(), t.path.get()) };
 }
 
 /// The tab of a handler, while it lives

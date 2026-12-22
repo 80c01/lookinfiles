@@ -192,7 +192,7 @@ fn msg_tab(app: App, text: &CStr) {
 
 /// debug_tab_append() of the session
 fn append(s: &DebugSession, text: &[u8], kind: c_int) {
-    debug_tab_append(s.app, text, kind);
+    debug_tab_append(app_static(s.app), text, kind);
 }
 
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
@@ -215,8 +215,7 @@ fn tab_info(tab: *mut EditorTab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) 
 
 /// The current editor tab
 fn current_tab(app: App) -> *mut EditorTab {
-    // SAFETY: app is NULL or the application's data
-    unsafe { editor_current_tab(app.as_raw()) }
+    editor_current_tab(app)
 }
 
 fn clamp(v: c_int, low: c_int, high: c_int) -> c_int {
@@ -342,11 +341,8 @@ fn on_gutter_click(s: &S, view: &gtk4::TextView, line: c_int) {
 
 /// Toggle a breakpoint on the cursor's line of tab (`app` and `tab` NULL or
 /// the application's data and one of its tabs)
-pub fn debug_toggle_breakpoint(app: *mut AppData, tab: *mut EditorTab) {
-    if app.is_null() {
-        return;
-    }
-    let Some(s) = session_of(app_static(app)) else { return };
+pub fn debug_toggle_breakpoint(app: App, tab: *mut EditorTab) {
+    let Some(s) = session_of(app) else { return };
     let (Some(path), Some(buffer)) = tab_info(tab) else { return };
     let line = buffer.iter_at_mark(&buffer.get_insert()).line() + 1;
     toggle_at(&s, &path, Some(&buffer), line);
@@ -434,7 +430,7 @@ fn request(s: &S, command: &str, args: Option<String>, func: Answer, data: ReqDa
 
 fn set_state(s: &DebugSession, state: c_int, text: Option<&[u8]>) {
     s.state.set(state);
-    debug_tab_set_state(s.app, state, text);
+    debug_tab_set_state(app_static(s.app), state, text);
 }
 
 /// set_state() with the program as text
@@ -485,11 +481,8 @@ fn on_disconnected(_msg: Option<&DapMessage>, r: &Req) {
 }
 
 /// Stop the session (`app` NULL or the application's data)
-pub fn debug_stop(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let Some(s) = session_of(app_static(app)) else { return };
+pub fn debug_stop(app: App) {
+    let Some(s) = session_of(app) else { return };
     if !s.running() {
         return;
     }
@@ -543,7 +536,7 @@ fn on_scopes(msg: Option<&DapMessage>, r: &Req) {
         item.set_unfold(!sc.expensive && !sc.name.eq_ignore_ascii_case("registers"));
         store.append(&item);
     }
-    debug_tab_set_scopes(r.s.app, Some(&store));
+    debug_tab_set_scopes(app_static(r.s.app), Some(&store));
 }
 
 /// A frame's file when it has one that exists
@@ -558,7 +551,7 @@ fn show_frame(s: &S, index: c_uint) {
         Some(path) => {
             let path = cstring(path.as_bytes());
             // SAFETY: the session's application; a C string
-            let tab = unsafe { editor_open_at(s.app, path.as_ptr(), f.line - 1, 0) };
+            let tab = unsafe { editor_open_at(app_static(s.app), path.as_ptr(), f.line - 1, 0) };
             show_current(s, tab, f.line);
         }
         None => clear_current(s),
@@ -591,14 +584,14 @@ fn on_stack(msg: Option<&DapMessage>, r: &Req) {
     s.frames.replace(frames.clone());
     if frames.is_empty() {
         report_failure(s, msg, tr_cstr("The call stack could not be read"));
-        debug_tab_set_frames(s.app, &[], 0);
+        debug_tab_set_frames(app_static(s.app), &[], 0);
         return;
     }
     let rows: Vec<String> = frames.iter().map(frame_text).collect();
     // the first frame with a source shown (not a library)
     let shown = frames.iter().position(|f| frame_file(f).is_some()).unwrap_or(0) as c_uint;
     let strs: Vec<&str> = rows.iter().map(String::as_str).collect();
-    debug_tab_set_frames(s.app, &strs, shown);
+    debug_tab_set_frames(app_static(s.app), &strs, shown);
     show_frame(s, shown);
     let where_ = s.frames.borrow().get(shown as usize).map(frame_text).unwrap_or_default();
     let reason = match r.text() {
@@ -627,7 +620,7 @@ fn on_threads(msg: Option<&DapMessage>, r: &Req) {
 fn on_stopped(s: &S, body: Option<&JsonValue>) {
     let Some(st) = dap_parse_stopped(body) else { return };
     s.state.set(DEBUG_STATE_STOPPED);
-    debug_tab_reopen_closed(s.app); // its tab back when it was closed
+    debug_tab_reopen_closed(app_static(s.app)); // its tab back when it was closed
     let reason = cstring(st.text.as_deref().unwrap_or(&st.reason).as_bytes()).into_bytes();
     if st.thread_id > 0 {
         s.thread_id.set(st.thread_id);
@@ -655,7 +648,7 @@ fn resume(s: &S, command: &str) {
     request(s, command, Some(dap_args_thread(s.thread_id.get())), on_resumed, ReqData::None);
     set_state_program(s, DEBUG_STATE_RUNNING);
     clear_current(s);
-    debug_tab_set_scopes(s.app, None);
+    debug_tab_set_scopes(app_static(s.app), None);
 }
 
 fn on_paused(msg: Option<&DapMessage>, r: &Req) {
@@ -699,7 +692,7 @@ fn evaluate(expression: &str) {
 fn start(app: App, tab: *mut EditorTab, ask: bool) {
     let Some(s) = session_of(app) else { return };
     if s.running() {
-        debug_tab_show(app.as_raw(), true); // reopened when it was closed
+        debug_tab_show(app, true); // reopened when it was closed
         if s.state.get() == DEBUG_STATE_STOPPED && !ask {
             resume(&s, "continue");
         }
@@ -737,7 +730,7 @@ fn start(app: App, tab: *mut EditorTab, ask: bool) {
     let build_first = s.configs.borrow_mut().get(&root_text(root.as_deref())).build_first;
     s.pending.replace(root.map(|root| Pending { argv: found.argv, name: found.name, root, adapter: found.adapter, ask }));
     if !build_first {
-        built(app.as_raw(), TASK_RUN_NO_TASK);
+        built(app, TASK_RUN_NO_TASK);
         return;
     }
     msg_tab(app, tr_cstr("Building before debugging…"));
@@ -747,26 +740,20 @@ fn start(app: App, tab: *mut EditorTab, ask: bool) {
 
 /// Start debugging the program of tab's file, or continue when paused
 /// (`app` and `tab` NULL or the application's data and one of its tabs)
-pub fn debug_start_or_continue(app: *mut AppData, tab: *mut EditorTab) {
-    if app.is_null() {
-        return;
-    }
-    start(app_static(app), tab, false);
+pub fn debug_start_or_continue(app: App, tab: *mut EditorTab) {
+    start(app, tab, false);
 }
 
 /// The same, the program of a compiled project asked again (Ctrl+F5)
-pub fn debug_choose_and_start(app: *mut AppData, tab: *mut EditorTab) {
-    if app.is_null() {
-        return;
-    }
-    start(app_static(app), tab, true);
+pub fn debug_choose_and_start(app: App, tab: *mut EditorTab) {
+    start(app, tab, true);
 }
 
 fn act(action: c_int) {
     let Some(s) = current() else { return };
     let app = s.app;
     match action {
-        DEBUG_ACT_CONTINUE => debug_start_or_continue(app, current_tab(app_static(app))),
+        DEBUG_ACT_CONTINUE => debug_start_or_continue(app_static(app), current_tab(app_static(app))),
         DEBUG_ACT_PAUSE => pause_program(&s),
         DEBUG_ACT_STEP_OVER => resume(&s, "next"),
         DEBUG_ACT_STEP_INTO => resume(&s, "stepIn"),
@@ -774,17 +761,17 @@ fn act(action: c_int) {
         DEBUG_ACT_RESTART => {
             if s.running() {
                 s.restart.set(true);
-                debug_stop(app);
+                debug_stop(app_static(app));
             }
         }
-        DEBUG_ACT_STOP => debug_stop(app),
+        DEBUG_ACT_STOP => debug_stop(app_static(app)),
         _ => {}
     }
 }
 
-/// Whether a session runs (`app` NULL or the application's data)
-pub fn debug_active(app: *mut AppData) -> bool {
-    !app.is_null() && session_of(app_static(app)).is_some_and(|s| s.running())
+/// Whether a session runs
+pub fn debug_active(app: App) -> bool {
+    session_of(app).is_some_and(|s| s.running())
 }
 
 const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
@@ -798,11 +785,8 @@ use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
 /// The keys of debug_session.rs; true when taken (`app` and `tab` NULL or
 /// the application's data and one of its tabs)
-pub fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let Some(s) = session_of(app_static(app)) else { return false };
+pub fn debug_handle_key(app: App, tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> bool {
+    let Some(s) = session_of(app) else { return false };
     let mods = state & (CONTROL_MASK | SHIFT_MASK | ALT_MASK);
     match keyval {
         KEY_F5 => {
@@ -859,13 +843,13 @@ pub fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint, 
 
 /// Set the gutter's mark functions and the Debug tab's actions (once;
 /// `app` NULL or the application's data, alive until debug_free())
-pub fn debug_init(app: *mut AppData) {
-    if app.is_null() || session_of(app_static(app)).is_some() {
+pub fn debug_init(app: App) {
+    if session_of(app).is_some() {
         return;
     }
     let configs = Rc::new(RefCell::new(DebugConfigStore::new(Some(config_file("debug.ini")))));
     let s = Rc::new(DebugSession {
-        app,
+        app: app.as_raw(),
         breakpoints: RefCell::new(Vec::new()),
         configs: configs.clone(),
         pending: RefCell::new(None),
@@ -888,7 +872,7 @@ pub fn debug_init(app: *mut AppData) {
         cur_line: Cell::new(0),
     });
     debug_config_view_set_store(Some(configs));
-    drop(app_static(app).ext.get_or_init::<AppSession>().0.replace(Some(s.clone())));
+    drop(app.ext.get_or_init::<AppSession>().0.replace(Some(s.clone())));
     SESSION.with(|c| c.replace(Some(s.clone())));
     let weak = Rc::downgrade(&s);
     let marks: diff_gutter::LineFunc =
@@ -906,11 +890,8 @@ pub fn debug_init(app: *mut AppData) {
 
 /// End the session, free the breakpoints (application exit; `app` NULL or
 /// the application's data)
-pub fn debug_free(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let Some(s) = session_of(app_static(app)) else { return };
+pub fn debug_free(app: App) {
+    let Some(s) = session_of(app) else { return };
     diff_gutter::set_mark_funcs(None, None);
     let client = s.client.borrow_mut().take();
     drop(client); // closes its input: the adapter ends
@@ -923,5 +904,5 @@ pub fn debug_free(app: *mut AppData) {
     drop(breakpoints);
     debug_config_view_set_store(None); // its changes written
     SESSION.with(|c| c.replace(None));
-    drop(app_static(app).ext.take::<AppSession>());
+    drop(app.ext.take::<AppSession>());
 }

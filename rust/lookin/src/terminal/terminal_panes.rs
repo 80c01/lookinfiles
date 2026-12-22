@@ -602,7 +602,7 @@ fn term_close_pane(app: App, term_w: &Widget) {
     let Some(nb) = notebook_of(term_w) else { return };
     if !is_term_notebook(&nb) {
         // SAFETY: the application and a live page
-        unsafe { editor_remove_page(app.as_raw(), raw(term_w)) }; // a terminal moved to the editor area
+        unsafe { editor_remove_page(app, raw(term_w)) }; // a terminal moved to the editor area
         return;
     }
     let box_ = term_root_box(app, nb.upcast_ref());

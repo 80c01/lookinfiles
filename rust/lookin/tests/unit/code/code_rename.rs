@@ -149,7 +149,7 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(w.app);
+        code_intel_shutdown(app_static(w.app));
         app_dialog_dismiss_top(w.win.cast());
         spin(20);
         g::gtk_window_destroy(w.win.cast());
@@ -259,7 +259,7 @@ fn wait_message() {
 const C_TEXT: &str = "int count(void);\nint total = count();\n";
 
 fn start(w: &World, with_message: bool) {
-    code_rename_start(w.app, w.tab, if with_message { Some(on_message) } else { None });
+    code_rename_start(app_static(w.app), w.tab, if with_message { Some(on_message) } else { None });
 }
 
 fn refusals() {

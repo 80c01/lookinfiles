@@ -158,7 +158,7 @@ fn close_page(lt: &LauncherTab, give_back: bool) {
         root.set_focus(None::<&gtk::Widget>);
     }
     // SAFETY: the application, a page of one of its notebooks
-    unsafe { editor_remove_page(app.as_raw(), page.as_ptr()) }; // an editor notebook left empty goes
+    unsafe { editor_remove_page(app, page.as_ptr()) }; // an editor notebook left empty goes
     if give_back {
         focus_route::return_focus(app, back, &page);
     }
@@ -181,23 +181,23 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
             LaunchKind::Canvas => {
                 let canvas = notes_new_canvas(app);
                 if !canvas.is_null() {
-                    editor_move_page_to(app.as_raw(), canvas, nb_ptr, -1);
+                    editor_move_page_to(app, canvas, nb_ptr, -1);
                 }
             }
             LaunchKind::Org => {
-                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_ORGMODE);
+                editor_open_untitled(app, nb_ptr, EDITOR_MODE_ORGMODE);
             }
             LaunchKind::Markdown => {
-                editor_open_untitled_as(app.as_raw(), nb_ptr, (*app).default_editor_mode.get(), c".md".as_ptr());
+                editor_open_untitled_as(app, nb_ptr, (*app).default_editor_mode.get(), c".md".as_ptr());
             }
             LaunchKind::Vim => {
-                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_VIM);
+                editor_open_untitled(app, nb_ptr, EDITOR_MODE_VIM);
             }
             LaunchKind::Emacs => {
-                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_EMACS);
+                editor_open_untitled(app, nb_ptr, EDITOR_MODE_EMACS);
             }
             LaunchKind::Notepad => {
-                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_NOTEPAD);
+                editor_open_untitled(app, nb_ptr, EDITOR_MODE_NOTEPAD);
             }
         }
     }

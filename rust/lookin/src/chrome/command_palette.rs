@@ -80,25 +80,25 @@ fn msg(tab: *mut EditorTab, text: &CStr) {
 const MSG: CodeNavMessageFunc = Some(msg);
 
 unsafe fn c_format(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_format(a, t, true, MSG);
+    code_actions_format(app_static(a), t, true, MSG);
 }
 unsafe fn c_format_sel(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_format(a, t, false, MSG);
+    code_actions_format(app_static(a), t, false, MSG);
 }
 unsafe fn c_actions(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_show(a, t, MSG);
+    code_actions_show(app_static(a), t, MSG);
 }
 unsafe fn c_rename(a: *mut AppData, t: *mut EditorTab) {
-    code_rename_start(a, t, MSG);
+    code_rename_start(app_static(a), t, MSG);
 }
 unsafe fn c_definition(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_goto_definition(a, t, false, MSG);
+    code_nav_goto_definition(app_static(a), t, false, MSG);
 }
 unsafe fn c_declaration(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_goto_definition(a, t, true, MSG);
+    code_nav_goto_definition(app_static(a), t, true, MSG);
 }
 unsafe fn c_references(a: *mut AppData, t: *mut EditorTab) {
-    code_refs_find(a, t, MSG);
+    code_refs_find(app_static(a), t, MSG);
 }
 unsafe fn c_expand(_a: *mut AppData, t: *mut EditorTab) {
     if editor_expand_run(t, TRUE, 1) == FALSE {
@@ -111,10 +111,10 @@ unsafe fn c_shrink(_a: *mut AppData, t: *mut EditorTab) {
     }
 }
 unsafe fn c_implementation(a: *mut AppData, t: *mut EditorTab) {
-    code_goto_implementation(a, t, false, MSG);
+    code_goto_implementation(app_static(a), t, false, MSG);
 }
 unsafe fn c_type_definition(a: *mut AppData, t: *mut EditorTab) {
-    code_goto_implementation(a, t, true, MSG);
+    code_goto_implementation(app_static(a), t, true, MSG);
 }
 unsafe fn fold(t: *mut EditorTab, action: c_int) {
     if editor_fold_run(t, action) == FALSE {
@@ -134,34 +134,34 @@ unsafe fn c_unfold_all(_a: *mut AppData, t: *mut EditorTab) {
     fold(t, EDITOR_FOLD_OPEN_EVERYTHING);
 }
 unsafe fn c_back(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_back(a, t, MSG);
+    code_nav_back(app_static(a), t, MSG);
 }
 unsafe fn c_forward(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_forward(a, t, MSG);
+    code_nav_forward(app_static(a), t, MSG);
 }
 unsafe fn c_symbols(a: *mut AppData, t: *mut EditorTab) {
-    code_symbols_show(a, t, MSG);
+    code_symbols_show(app_static(a), t, MSG);
 }
 unsafe fn c_ws_symbols(a: *mut AppData, t: *mut EditorTab) {
-    code_workspace_symbols_show(a, t, MSG);
+    code_workspace_symbols_show(app_static(a), t, MSG);
 }
 unsafe fn c_problems(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_show(a, t);
+    code_problems_show(app_static(a), t);
 }
 unsafe fn c_next_problem(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_step(a, t, true, MSG);
+    code_problems_step(app_static(a), t, true, MSG);
 }
 unsafe fn c_prev_problem(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_step(a, t, false, MSG);
+    code_problems_step(app_static(a), t, false, MSG);
 }
 unsafe fn c_help(a: *mut AppData, t: *mut EditorTab) {
-    code_help_show(a, t);
+    code_help_show(app_static(a), t);
 }
 unsafe fn c_signature(a: *mut AppData, t: *mut EditorTab) {
-    code_help_signature(a, t);
+    code_help_signature(app_static(a), t);
 }
 unsafe fn c_tagbar(a: *mut AppData, t: *mut EditorTab) {
-    editor_tagbar_toggle(a, t, MSG);
+    editor_tagbar_toggle(app_static(a), t, MSG);
 }
 unsafe fn c_comment(_a: *mut AppData, t: *mut EditorTab) {
     if editor_lines_toggle_comment(t) == FALSE {
@@ -199,28 +199,28 @@ unsafe fn c_wrap(_a: *mut AppData, t: *mut EditorTab) {
     editor_mode_toggle_wrap(t);
 }
 unsafe fn c_numbers(a: *mut AppData, t: *mut EditorTab) {
-    editor_toggle_line_numbers(a, t);
+    editor_toggle_line_numbers(app_static(a), t);
 }
 unsafe fn c_save(a: *mut AppData, _t: *mut EditorTab) {
-    editor_save_current(a);
+    editor_save_current(app_static(a));
 }
 unsafe fn c_save_all(a: *mut AppData, _t: *mut EditorTab) {
-    editor_save_all_buffers(a);
+    editor_save_all_buffers(app_static(a));
 }
 unsafe fn c_close(a: *mut AppData, _t: *mut EditorTab) {
-    editor_close_current(a);
+    editor_close_current(app_static(a));
 }
 unsafe fn c_debug(a: *mut AppData, t: *mut EditorTab) {
-    debug_start_or_continue(a, t);
+    debug_start_or_continue(app_static(a), t);
 }
 unsafe fn c_debug_stop(a: *mut AppData, _t: *mut EditorTab) {
-    debug_stop(a);
+    debug_stop(app_static(a));
 }
 unsafe fn c_debug_choose(a: *mut AppData, t: *mut EditorTab) {
-    debug_choose_and_start(a, t);
+    debug_choose_and_start(app_static(a), t);
 }
 unsafe fn c_breakpoint(a: *mut AppData, t: *mut EditorTab) {
-    debug_toggle_breakpoint(a, t);
+    debug_toggle_breakpoint(app_static(a), t);
 }
 unsafe fn c_quick_open(a: *mut AppData, _t: *mut EditorTab) {
     quick_open_show(a);
@@ -542,7 +542,7 @@ pub fn show(app: *mut AppData) {
         return;
     }
     // SAFETY: the application
-    let tab = unsafe { editor_current_tab(app) };
+    let tab = editor_current_tab(app_static(app));
     let dialog = AppDialog::new(Some(&tr("Commands").to_string_lossy()), Some(&window));
     dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dialog.add_button(&tr("_Run").to_string_lossy(), RESPONSE_RUN);

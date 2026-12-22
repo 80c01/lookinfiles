@@ -331,7 +331,7 @@ fn choose(p: &Picker, edit: bool) {
     // SAFETY: as above
     unsafe { reveal_path_in_tree(app_static(app), path_c.as_ptr()) };
     if edit {
-        editor_open(app, crate::glib::basename(&path), &path);
+        editor_open(app_static(app), crate::glib::basename(&path), &path);
     } else {
         focus_preview_tab(app_static(app));
     }

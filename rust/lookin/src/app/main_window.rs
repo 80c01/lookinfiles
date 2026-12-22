@@ -336,7 +336,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).window.set_ptr(window.as_ptr());
     (*app).main_loop = main_loop.into_glib_ptr(); // unreferenced by lookin_main
     (*app).buffer.set_ptr(text_view.buffer().as_ptr()); // held by the text view
-    latex_sync_init(app);
+    latex_sync_init(app_static(app));
     #[cfg(have_gsv)]
     crate::theme::text_style::vscode_scheme(&text_view.buffer(), &text_view);
     (*app).default_editor_mode.set(default_editor_mode);
@@ -387,8 +387,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     profile::mark("tree");
     (*app).text_view.set_ptr(raw(&text_view));
     crate::gtk_glue::set_data_ptr(&text_view, c"app", app.cast());
-    code_nav_attach_preview(app, Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
-    latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
+    code_nav_attach_preview(app_static(app), Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
+    latex_sync_attach_preview(app_static(app)); // Ctrl+Click in a LaTeX PDF
     let top_row = topbar::topbar_new(app, ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());
     // Left-aligned action widget inside preview notebook tab header: Split/Dock button
     notebook.set_action_widget(&topbar::topbar_split_button_new(app), gtk4::PackType::Start);
@@ -416,7 +416,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     video_preview_init(app_static(app));
     audio_preview_init(app_static(app));
     git_tab_init(app);
-    debug_init(app);
+    debug_init(app_static(app));
     profile::mark("media and git");
     editor_set_open_hook(Some(ipynb_tab_open)); // Jupyter notebooks: a tab of their own
     preview_source_use_for_images(); // pictures of remote documents: copies
@@ -427,8 +427,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     for nb in [&notebook, &editor_notebook] {
         connect(nb.as_ptr().cast(), c"page-reordered", on_notebook_page_reordered as *const (), app.cast());
     }
-    editor_notebook_enable_tab_drop(app, raw(&notebook));
-    editor_notebook_enable_tab_drop(app, raw(&editor_notebook));
+    editor_notebook_enable_tab_drop(app_static(app), raw(&notebook));
+    editor_notebook_enable_tab_drop(app_static(app), raw(&editor_notebook));
 
     create_help_panel(window.as_ptr(), app);
 

@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::App;
 use crate::core::app_types::app_static;
 use crate::code::code_intel::{code_intel_document_symbols, code_intel_server_label};
 use crate::code::code_nav::code_nav_is_code;
@@ -173,16 +174,16 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         let q = r.borrow();
         (q.app, q.tab)
     };
-    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
+    let source = code_intel_server_label(app_static(app), tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
     answer(&r, entries, &source);
 }
 
 /// Collect the outline of tab and call func on the UI thread, unless tab
 /// was closed or cancellable cancelled meanwhile
-pub fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cancellable: Option<&gio::Cancellable>,
+pub fn code_outline_collect(app: App, tab: *mut EditorTab, cancellable: Option<&gio::Cancellable>,
                             func: CodeOutlineFunc) {
     let r = Rc::new(RefCell::new(Request {
-        app,
+        app: app.as_raw(),
         tab,
         cancellable: cancellable.cloned(),
         func: Some(func),
@@ -190,7 +191,7 @@ pub fn code_outline_collect(app: *mut AppData, tab: *mut EditorTab, cancellable:
         scanning: false,
         answered: false,
     }));
-    if app.is_null() || !code_outline_supported(tab) {
+    if !code_outline_supported(tab) {
         return;
     }
     if is_markdown(tab) {

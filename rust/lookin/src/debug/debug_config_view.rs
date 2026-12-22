@@ -324,7 +324,7 @@ fn refresh(v: &View) {
     // SAFETY: the section's application, alive as long as it; its current
     // tab NULL or an editor tab
     let path = unsafe {
-        let tab = editor_current_tab(v.app);
+        let tab = editor_current_tab(app_static(v.app));
         if tab.is_null() { None } else { (*tab).path.get() }
     };
     let Some(path) = path else {
@@ -434,7 +434,7 @@ fn check(label: &CStr, tooltip: &CStr) -> gtk4::CheckButton {
 
 /// A section, folded (`app` the application's data, alive as long as the
 /// section)
-pub fn debug_config_view_new(app: *mut AppData) -> gtk4::Widget {
+pub fn debug_config_view_new(app: App) -> gtk4::Widget {
     ensure_css();
     let expander = gtk4::Expander::new(None);
     expander.add_css_class("debug-config");
@@ -484,7 +484,7 @@ pub fn debug_config_view_new(app: *mut AppData) -> gtk4::Widget {
     bx.append(&grid);
     expander.set_child(Some(&bx));
 
-    let v = Rc::new(View { app,
+    let v = Rc::new(View { app: app.as_raw(),
                            title,
                            empty,
                            grid,

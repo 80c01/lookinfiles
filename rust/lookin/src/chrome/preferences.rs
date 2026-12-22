@@ -549,11 +549,11 @@ fn save_settings(p: &Preferences) {
     unsafe {
         let old = &(*app).settings.get();
         if s.tagbar != old.tagbar {
-            editor_tagbar_set_shown(app.as_raw(), s.tagbar); // every tab: only when changed
+            editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
             ipynb_tab_set_tagbar_shown(app.as_raw(), s.tagbar);
         }
         if s.update_preview != old.update_preview {
-            editor_set_all_preview_paused(app.as_raw(), (s.update_preview == FALSE) as Gboolean); // every tab: only when changed
+            editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean); // every tab: only when changed
         }
         if s.preview_tagbar != old.preview_tagbar {
             workspace_set_preview_tagbar(app.as_raw(), s.preview_tagbar); // every workspace: only when changed
@@ -693,7 +693,7 @@ pub fn show(app: *mut AppData, section: Option<&str>) {
     if let Some(path) = lsp_to_edit {
         let full = crate::glib::cstring(crate::glib::path_bytes(&path).as_ref());
         // SAFETY: the application; C strings
-        unsafe { editor_open_file(app, c"lsp.ini".as_ptr(), full.as_ptr()) };
+        unsafe { editor_open_file(app_static(app), c"lsp.ini".as_ptr(), full.as_ptr()) };
     }
 }
 

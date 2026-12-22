@@ -13,6 +13,7 @@
 //! left alone in another mode (and holding the buffer's selection in Visual
 //! mode).
 
+use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, set_text};
@@ -146,7 +147,7 @@ fn check_calls(want: &str) {
 
 #[repr(C)]
 struct World {
-    app: AppData,
+    app: App,
     tab: lookin::core::app_types::Tab,
     st: Planted,
     win: *mut GtkWidget,
@@ -168,9 +169,9 @@ fn engine(w: &World) -> &VimEngine {
 fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
     // SAFETY: zeroed as the C test made it (memset); GTK started
     unsafe {
-        let mut w = Box::new(World { app: AppData::default(), tab: EditorTab::new_tab(), st: Planted::new(),
+        let mut w = Box::new(World { app: AppData::new(), tab: EditorTab::new_tab(), st: Planted::new(),
                                      win: std::ptr::null_mut() });
-        std::rc::Rc::get_mut(&mut w.tab).unwrap().app = &mut w.app;
+        std::rc::Rc::get_mut(&mut w.tab).unwrap().app = w.app.as_raw();
         // "/p/": the project
         w.tab.path.set(lookin::glib::take(crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap())).as_deref());
         crate::support::editor::list_set(&w.app.editors, &[EditorTab::as_raw(&w.tab)]);
@@ -199,11 +200,11 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
 
 /// The fake server started for the tab, ready, with caps
 fn server_start(w: &mut World, caps: &str) {
-    code_intel_shutdown(&mut w.app);
+    code_intel_shutdown(w.app);
     fake_lsp::reset();
     ANSWERED.set(0);
     fake_lsp::caps(caps);
-    fake_lsp::ready(&mut w.app, EditorTab::as_raw(&w.tab));
+    fake_lsp::ready(w.app.as_raw(), EditorTab::as_raw(&w.tab));
 }
 
 fn drain() {
@@ -214,7 +215,7 @@ fn drain() {
 fn world_clear(mut w: Box<World>) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(&mut w.app);
+        code_intel_shutdown(w.app);
         w.app.editors.borrow_mut().clear();
         w.tab.path.clear();
         w.st.vim = None; // the engine goes

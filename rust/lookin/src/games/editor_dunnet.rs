@@ -81,7 +81,7 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
 pub unsafe fn editor_dunnet_open(app: App) -> *mut EditorTab {
-    let raw = editor_open_buffer(app.as_raw(), DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
+    let raw = editor_open_buffer(app, DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
     let Some(tab) = tab_share(raw) else { return null_mut() };
     let tab = &tab;
     let Some(buf) = buffer_of(tab) else { return null_mut() };
@@ -92,7 +92,7 @@ pub unsafe fn editor_dunnet_open(app: App) -> *mut EditorTab {
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
     if tab.mode.get() != EDITOR_MODE_EMACS {
-        editor_set_tab_mode(app.as_raw(), raw, EDITOR_MODE_EMACS);
+        editor_set_tab_mode(app, raw, EDITOR_MODE_EMACS);
     }
 
     match dunnet_buffer_get(tab) {

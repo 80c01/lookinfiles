@@ -212,7 +212,7 @@ fn empty() {
     let app = new_app();
     // SAFETY (the calls of the case): the view of the case, freed here
     unsafe {
-        let view_w = debug_config_view_new(app);
+        let view_w = debug_config_view_new(app_static(app));
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         assert!(g::gtk_widget_has_css_class(view, c"debug-config".as_ptr()) != 0);
         assert!(g::gtk_expander_get_expanded(view.cast()) == 0);
@@ -245,7 +245,7 @@ fn compiled() {
         let tab = new_tab(&put("c/src/main.c", "int main(void) { return 0; }\n"));
         let app = new_app();
         set_editors(app, tab);
-        let view_w = debug_config_view_new(app);
+        let view_w = debug_config_view_new(app_static(app));
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         let win = show(view);
         g::gtk_expander_set_expanded(view.cast(), 1);
@@ -315,7 +315,7 @@ fn python() {
         let tab = new_tab(&put("py/tool.py", "print(1)\n"));
         let app = new_app();
         set_editors(app, tab);
-        let view_w = debug_config_view_new(app);
+        let view_w = debug_config_view_new(app_static(app));
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         g::gtk_expander_set_expanded(view.cast(), 1);
         let win = show(view);

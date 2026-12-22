@@ -269,7 +269,7 @@ pub unsafe extern "C" fn task_run_again(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `done` takes data.
-pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDoneFunc, data: *mut c_void) {
+pub unsafe fn task_run_build_then(app: *mut AppData, done: TaskRunDoneFunc, data: *mut c_void) {
     if app.is_null() {
         return;
     }

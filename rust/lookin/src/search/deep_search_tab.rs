@@ -410,7 +410,7 @@ fn on_reveal(app: App, path: &CStr) {
 
 fn on_open(app: App, path: &CStr, line: c_int, column: c_int) {
     // SAFETY: the application's data, alive as long as its pages; a C string
-    if unsafe { editor_open_at(app.as_raw(), path.as_ptr(), line, column) }.is_null() {
+    if unsafe { editor_open_at(app, path.as_ptr(), line, column) }.is_null() {
         on_reveal(app, path);
     }
 }
@@ -470,7 +470,7 @@ fn remove_page(app: App, page: &gtk4::Widget) {
         nb.remove_page(nb.page_num(page));
     } else {
         // SAFETY: the application's data; a live page
-        unsafe { editor_remove_page(app.as_raw(), page.as_ptr().cast()) };
+        unsafe { editor_remove_page(app, page.as_ptr().cast()) };
     }
 }
 
@@ -515,12 +515,12 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
     }
     // SAFETY: the application's data, alive as long as its pages; a live page
     unsafe {
-        let away = if editor_swap_preview_side(app) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
-        if editor_move_page_direction(app, page.as_ptr().cast(), away) == FALSE {
+        let away = if editor_swap_preview_side(app_static(app)) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
+        if editor_move_page_direction(app_static(app), page.as_ptr().cast(), away) == FALSE {
             return;
         }
-        if editor_swap_active(app) == FALSE {
-            editor_swap_toggle(app);
+        if editor_swap_active(app_static(app)) == FALSE {
+            editor_swap_toggle(app_static(app));
         }
     }
     glib::idle_add_local_once(move || focus_after_move(&page));
@@ -723,7 +723,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
             let Some(page) = dt.page() else { return };
             // SAFETY: the application's data; live widgets; C strings
             unsafe {
-                editor_page_show_context_menu_extra(app.as_raw(), page.as_ptr().cast(), dt.label.as_ptr().cast(),
+                editor_page_show_context_menu_extra(app, page.as_ptr().cast(), dt.label.as_ptr().cast(),
                                                     Some(on_menu_close), app.as_raw().cast(),
                                                     tr("Save as Bookmark…").as_ptr(), Some(on_menu_bookmark));
             }

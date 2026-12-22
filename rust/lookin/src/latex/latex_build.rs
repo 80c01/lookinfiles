@@ -4,7 +4,7 @@ use crate::preview::preview_state::{preview_state_path, preview_state_set_file, 
                                  preview_state_set_raw, preview_state_set_zoom};
 use crate::preview::viewer_text::load_file_content;
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::fs_watch::monitor_file;
 use crate::glib::{cstr, cstring};
@@ -39,12 +39,12 @@ fn is_tex(path: &[u8]) -> bool {
 ///
 /// # Safety
 /// `app` is NULL or the AppData; `path` NULL or a C string.
-pub unsafe extern "C" fn latex_build_saved(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || !cstr(path).is_some_and(is_tex) || (*app).settings.get().latex_on_save == 0 {
+pub unsafe fn latex_build_saved(app: App, path: *const c_char) {
+    if !cstr(path).is_some_and(is_tex) || app.settings.get().latex_on_save == 0 {
         return;
     }
-    (*app).latex_saved_path.set(crate::glib::cstr(path));
-    app_emit(app_static(app), APP_EVENT_LATEX_SAVED);
+    app.latex_saved_path.set(crate::glib::cstr(path));
+    app_emit(app, APP_EVENT_LATEX_SAVED);
 }
 
 /// A compilation made pdf: show it in the preview (reloaded where it was
@@ -52,25 +52,22 @@ pub unsafe extern "C" fn latex_build_saved(app: *mut AppData, path: *const c_cha
 ///
 /// # Safety
 /// `app` is NULL or the AppData; `pdf` NULL or a C string.
-pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c_char) {
+pub unsafe fn latex_build_show_built(app: App, pdf: *const c_char) {
     let Some(path) = cstr(pdf) else { return };
-    if app.is_null() {
-        return;
-    }
-    if cstr(preview_state_path(app_static(app))) == Some(path) {
-        app_emit(app_static(app), APP_EVENT_PREVIEW_STALE);
+    if cstr(preview_state_path(app)) == Some(path) {
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
     } else {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
         let name = cstring(crate::glib::basename(path));
-        preview_state_set_raw(app_static(app), 0);
-        preview_state_set_zoom(app_static(app), 1.0);
-        (*app).file_dirty.set(false);
-        load_file_content(app_static(app), name.as_ptr(), pdf);
-        preview_state_set_file(app_static(app), pdf, name.as_ptr());
-        preview_state_set_from_editor(app_static(app)); // the PDF of an editor tab's document
-        monitor_file(app_static(app), pdf);
-        app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
+        preview_state_set_raw(app, 0);
+        preview_state_set_zoom(app, 1.0);
+        app.file_dirty.set(false);
+        load_file_content(app, name.as_ptr(), pdf);
+        preview_state_set_file(app, pdf, name.as_ptr());
+        preview_state_set_from_editor(app); // the PDF of an editor tab's document
+        monitor_file(app, pdf);
+        app_emit(app, APP_EVENT_STATUS_CHANGED);
     }
     latex_sync_after_build(app);
 }
@@ -89,12 +86,9 @@ fn find_pdf(saved: &CString) -> Option<CString> {
 /// # Safety
 /// `app` is NULL or the AppData, alive until latex_build_free(); `path`
 /// NULL or a C string.
-pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_char) {
+pub unsafe fn latex_build_show_pdf(app: App, path: *const c_char) {
     let Some(saved) = cstr(path).filter(|p| is_tex(p)).map(cstring) else { return };
-    if app.is_null() {
-        return;
-    }
-    let ext = &app_static(app).ext;
+    let ext = &app.ext;
     if let Some(old) = ext.with_mut(|st: &mut LatexBuild| st.finding.take()) {
         old.cancel();
     }
@@ -107,14 +101,14 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
             return; // another tab, or at exit
         }
         // The AppData is alive: latex_build_free() cancels first
-        app_static(app).ext.with_mut(|st: &mut LatexBuild| st.finding = None);
+        app.ext.with_mut(|st: &mut LatexBuild| st.finding = None);
         // Still the selected tab
-        let tab = (*app).last_focused();
+        let tab = app.last_focused();
         let Some(pdf) = pdf else { return };
         if tab.is_null() || (*tab).path.get().as_deref() != Some(saved.as_bytes()) {
             return;
         }
-        if cstr(preview_state_path(app_static(app))) == Some(pdf.as_bytes()) {
+        if cstr(preview_state_path(app)) == Some(pdf.as_bytes()) {
             return;
         }
         latex_build_show_built(app, pdf.as_ptr());
@@ -122,17 +116,14 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
 }
 
 /// Stop the search of a PDF (at exit)
-///
-/// # Safety
-/// `app` is the AppData.
-pub unsafe extern "C" fn latex_build_free(app: *mut AppData) {
-    if let Some(st) = app_static(app).ext.take::<RefCell<LatexBuild>>() {
+pub fn latex_build_free(app: App) {
+    if let Some(st) = app.ext.take::<RefCell<LatexBuild>>() {
         let finding = st.borrow_mut().finding.take();
         drop(st);
         if let Some(finding) = finding {
             finding.cancel();
         }
     }
-    (*app).latex_saved_path.clear();
-    (*app).latex_saved_path.clear();
+    app.latex_saved_path.clear();
+    app.latex_saved_path.clear();
 }

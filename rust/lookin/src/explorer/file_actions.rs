@@ -299,7 +299,7 @@ fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<
 fn open_in_editor(app: App, name: &[u8], full: &[u8]) {
     let (n, f) = (g::cstring(name), g::cstring(full));
     // SAFETY: the application (step 6), C strings
-    unsafe { editor_open_file(app.as_raw(), n.as_ptr(), f.as_ptr()) };
+    unsafe { editor_open_file(app, n.as_ptr(), f.as_ptr()) };
 }
 
 /// New file (opened in the editor) in the selected directory

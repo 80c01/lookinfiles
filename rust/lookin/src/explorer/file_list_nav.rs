@@ -287,7 +287,7 @@ pub fn activate_selected_entry(app: App) {
         } else if type_is(row, &[c"arc_file"]) {
             if let Some(cached) = RowObj::from_raw(row).and_then(|r| archive_tree_resolve(app, &r)) {
                 let (name, cached) = (row_text((*row).name), g::cstring(&cached));
-                editor_open_file(app.as_raw(), name.as_ptr(), cached.as_ptr());
+                editor_open_file(app, name.as_ptr(), cached.as_ptr());
             }
         } else if type_is(row, &[c"file"]) && *(*row).path != 0 {
             let kind = if g::cstr((*row).path) == g::cstr(preview_state_path(app)) {
@@ -312,7 +312,7 @@ pub fn activate_selected_entry(app: App) {
             } else {
                 // copies: the row may go away while opening
                 let (name, full) = (row_text((*row).name), row_text((*row).path));
-                editor_open_file(app.as_raw(), name.as_ptr(), full.as_ptr());
+                editor_open_file(app, name.as_ptr(), full.as_ptr());
             }
         }
     }

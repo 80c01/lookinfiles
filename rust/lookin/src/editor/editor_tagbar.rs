@@ -12,7 +12,7 @@ use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{app_static, App, AppData, EditorTab, Tab};
+use crate::core::app_types::{App, EditorTab, Tab};
 use crate::editor::editor_defs::{tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -121,7 +121,7 @@ fn go_to(tb: &Tagbar, entry: &CodeOutlineEntry) {
     let Some(tab) = tb.tab() else { return };
     let raw = EditorTab::as_raw(&tab);
     let dest = if tab.path.with(|p| p.is_some_and(|p| !p.is_empty())) {
-        code_nav_jump(tb.app.as_raw(), raw, &tab_path(raw).unwrap_or_default(), entry.line, entry.column)
+        code_nav_jump(tb.app, raw, &tab_path(raw).unwrap_or_default(), entry.line, entry.column)
     } else {
         if let Some(buffer) = tab.buffer.get() {
             // A column off the line goes to the line's end, a line off the buffer to its end
@@ -341,7 +341,7 @@ fn refresh_now(tb: &Rc<Tagbar>) {
         tb.pane().set_entries(entries.clone(), source == c"Markdown headings", Some(&source.to_string_lossy()));
         update_status(&tb); // headings are in file order; the file may have a new name
     };
-    code_outline_collect(tb.app.as_raw(), EditorTab::as_raw(&tab), Some(&cancellable), Box::new(on_outline));
+    code_outline_collect(tb.app, EditorTab::as_raw(&tab), Some(&cancellable), Box::new(on_outline));
 }
 
 fn update_visibility(tb: &Rc<Tagbar>) {
@@ -380,9 +380,8 @@ fn on_buffer_changed(tb: &Rc<Tagbar>) {
 ///
 /// # Safety
 /// `app` is the application, `tab` an editor tab with a buffer, `content` a widget.
-pub unsafe fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content: *mut gtk::GtkWidget)
+pub unsafe fn editor_tagbar_wrap(app: App, tab: *mut EditorTab, content: *mut gtk::GtkWidget)
                                             -> *mut gtk::GtkWidget {
-    let app = app_static(app);
     let tab = EditorTab::from_raw(tab).expect("a tab to wrap");
     let (status, status_order, status_file) = status_new();
     let tb = Rc::new(Tagbar {
@@ -487,14 +486,7 @@ fn update_tabs(tabs: &[Tab], shown: bool) {
 
 /// Show or hide the tagbar in every code and Markdown tab, and in the tabs
 /// opened next (not saved, focus unchanged)
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe fn editor_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn editor_tagbar_set_shown(app: App, shown: Gboolean) {
     app.settings_update(|s| s.tagbar = shown);
     let tabs = app.editors.borrow().clone();
     update_tabs(&tabs, shown != 0);
@@ -513,14 +505,10 @@ fn place_tabs(tabs: &[Tab]) {
 
 /// Set the tagbar width (pixels, 0 = default) shared by the tabs and the
 /// preview, and move the handles of the editor tabs to it (not saved)
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe fn editor_tagbar_set_width(app: *mut AppData, width: c_int) {
-    if app.is_null() || app_static(app).editor_tagbar_width.get() == width {
+pub fn editor_tagbar_set_width(app: App, width: c_int) {
+    if app.editor_tagbar_width.get() == width {
         return;
     }
-    let app = app_static(app);
     app.editor_tagbar_width.set(width);
     let tabs = app.editors.borrow().clone();
     place_tabs(&tabs);
@@ -556,11 +544,10 @@ fn toggle(app: App, tab: &Tab, message: CodeNavMessageFunc) {
 ///
 /// # Safety
 /// `app` is NULL or the application, `tab` NULL or one of its tabs.
-pub unsafe fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    if app.is_null() || tagbar_of(tab).is_none() {
+pub unsafe fn editor_tagbar_toggle(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+    if tagbar_of(tab).is_none() {
         return;
     }
-    let app = app_static(app);
     if let Some(tab) = EditorTab::from_raw(tab) {
         toggle(app, &tab, message);
     }
@@ -657,10 +644,7 @@ fn take_tabs(st: &mut EditorTagbarStates, tabs: &[Tab]) {
     }
 }
 
-/// # Safety
-/// `app` is the application.
-pub unsafe fn editor_tagbar_states_take(app: *mut AppData) -> *mut EditorTagbarStates {
-    let app = app_static(app);
+pub fn editor_tagbar_states_take(app: App) -> *mut EditorTagbarStates {
     let mut st = Box::new(EditorTagbarStates { panes: Vec::new(), last: app.settings.get().tagbar });
     let tabs = app.editors.borrow().clone();
     take_tabs(&mut st, &tabs);
@@ -674,12 +658,12 @@ pub unsafe fn editor_tagbar_states_take(app: *mut AppData) -> *mut EditorTagbarS
 ///
 /// # Safety
 /// `app` is NULL or the application, `st` NULL or from editor_tagbar_states_take().
-pub unsafe fn editor_tagbar_states_restore(app: *mut AppData, st: *const EditorTagbarStates) {
-    if app.is_null() || st.is_null() {
+pub unsafe fn editor_tagbar_states_restore(app: App, st: *const EditorTagbarStates) {
+    if st.is_null() {
         return;
     }
     let st = &*st;
-    app_static(app).settings_update(|s| s.tagbar = st.last);
+    app.settings_update(|s| s.tagbar = st.last);
     for (pane, wanted) in &st.panes {
         let Some(pane) = pane.upgrade() else { continue }; // closed meanwhile
         if let Some(tb) = tagbar_of_pane(&pane).filter(|tb| tb.tab().is_some()) {

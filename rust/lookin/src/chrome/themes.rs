@@ -826,7 +826,7 @@ impl ThemesPage {
         if let Some(path) = to_edit {
             let base = crate::glib::cstring(crate::glib::basename(path.to_bytes()));
             // SAFETY: the application; C strings
-            unsafe { editor_open_file(p.app.as_raw(), base.as_ptr(), path.as_ptr()) };
+            unsafe { editor_open_file(p.app, base.as_ptr(), path.as_ptr()) };
         }
     }
 }

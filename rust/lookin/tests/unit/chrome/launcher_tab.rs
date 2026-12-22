@@ -6,6 +6,7 @@
 //! and closes on Escape or a middle click; workspaces hidden, shown and
 //! removed; close_shown. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -320,7 +321,7 @@ fn open() {
             assert_eq!(current(nb), 3);
         }
         // An editor notebook: the tab goes there
-        let enb = editor_notebook_new(app);
+        let enb = editor_notebook_new(app_static(app));
         g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         settle();
         launcher_tab_open(app, enb.cast());

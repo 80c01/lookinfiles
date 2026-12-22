@@ -104,7 +104,7 @@ impl WsPicker {
         }
         let id = self.lsp_req_id.replace(0);
         if id > 0 && self.tab_open() {
-            code_intel_cancel(self.app, self.tab, id);
+            code_intel_cancel(app_static(self.app), self.tab, id);
         }
         if let Some(c) = self.cancellable.take() {
             c.cancel();
@@ -163,7 +163,7 @@ impl WsPicker {
         if let Some(d) = self.dialog.upgrade() {
             d.destroy();
         }
-        code_nav_jump(app, tab, path.to_bytes(), line, col);
+        code_nav_jump(app_static(app), tab, path.to_bytes(), line, col);
     }
 }
 
@@ -293,7 +293,7 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: *mut EditorTab, symbols: Option<&[LspSy
         };
         p.add_row(&s.name, detail.as_deref(), code_symbol_kind_name(s.kind), path, s.line, s.column);
     }
-    let srv = code_intel_server_label(p.app, tab);
+    let srv = code_intel_server_label(app_static(p.app), tab);
     p.update_note(srv.as_deref().map_or(&b"LSP"[..], str::as_bytes), more);
 }
 
@@ -311,7 +311,7 @@ fn run_search(pp: &Rc<WsPicker>) {
                 on_lsp_symbols(&p, tab, symbols, &q);
             }
         });
-        let id = code_intel_workspace_symbols(pp.app, pp.tab, &query, func);
+        let id = code_intel_workspace_symbols(app_static(pp.app), pp.tab, &query, func);
         if id > 0 {
             pp.lsp_req_id.set(id);
             return;
@@ -389,12 +389,12 @@ fn factory() -> gtk4::SignalListItemFactory {
 /// Open the Workspace Symbols picker for the project (git root, else the
 /// folder) of tab's file, or of app->base_dir when tab is NULL or has no
 /// file. message may be NULL.
-pub fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    let Some(window) = app_window(app_static(app)) else { return };
+pub fn code_workspace_symbols_show(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+    let Some(window) = app_window(app) else { return };
     if is_open(&window) {
         return;
     }
-    let Some(root) = code_index_project_root(&tab_path(tab).or_else(|| app_base_dir(app_static(app))).unwrap_or_default()) else {
+    let Some(root) = code_index_project_root(&tab_path(tab).or_else(|| app_base_dir(app)).unwrap_or_default()) else {
         if let (Some(message), false) = (message, tab.is_null()) {
             message(tab, &tr("No project folder open"));
         }
@@ -432,7 +432,7 @@ pub fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, messa
                 run_search(&p);
             }
         })));
-        WsPicker { app,
+        WsPicker { app: app.as_raw(),
                    tab,
                    root,
                    lang: tab_path(tab).map_or(LANG_NONE, |p| code_lang_from_name(&p)),

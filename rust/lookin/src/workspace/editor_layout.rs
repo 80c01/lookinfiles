@@ -78,38 +78,33 @@ impl App {
     }
 
     fn notebooks(self) -> Vec<Notebook> {
-        // SAFETY: the application's data
-        unsafe { editor_notebooks(self.0.as_raw()) }
+        editor_notebooks(self.0)
     }
 
     fn move_tab(self, tab: &Tab, nb: &Notebook) {
         // SAFETY: the application's data, one of its editor tabs
-        unsafe { move_tab_to(self.0.as_raw(), EditorTab::as_raw(&tab.0), nb, -1, false) }
+        unsafe { move_tab_to(self.0, EditorTab::as_raw(&tab.0), nb, -1, false) }
     }
 
     fn move_page(self, page: &Widget, nb: &Notebook) {
-        // SAFETY: the application's data
-        unsafe { move_page_to(self.0.as_raw(), page, nb, -1) }
+        move_page_to(self.0, page, nb, -1)
     }
 
     fn remove_empty_notebooks(self) {
-        // SAFETY: the application's data
-        unsafe { editor_remove_empty_notebooks(self.0.as_raw()) }
+        editor_remove_empty_notebooks(self.0)
     }
 
     fn split(self, nb: &Notebook, vertical: bool) -> Option<Notebook> {
-        // SAFETY: the application's data
-        unsafe { split_notebook(self.0.as_raw(), nb, if vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT }) }
+        split_notebook(self.0, nb, if vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT })
     }
 
     fn new_notebook(self) -> Notebook {
-        // SAFETY: the application's data
-        unsafe { notebook_new(self.0.as_raw()) }
+        notebook_new(self.0)
     }
 
     fn close_tab(self, tab: &Tab) {
         // SAFETY: the application's data, one of its editor tabs (closed)
-        unsafe { editor_close_tab(self.0.as_raw(), EditorTab::as_raw(&tab.0)) }
+        unsafe { editor_close_tab(self.0, EditorTab::as_raw(&tab.0)) }
     }
 
     #[cfg(have_vte)]

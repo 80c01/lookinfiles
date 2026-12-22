@@ -381,7 +381,7 @@ fn close_tab(bt: &BrowserTab) {
             r.cast::<c_void>() == window.cast()
         }) {
             let focus_back = focus_route::return_target(app, &closed);
-            editor_remove_page(app.as_raw(), raw); // an editor notebook left empty goes
+            editor_remove_page(app, raw); // an editor notebook left empty goes
             focus_route::return_focus(app, focus_back, &closed);
         } else if let Some(nb) = nb {
             // In the editor panel of a hidden workspace: a notebook left empty
@@ -705,7 +705,7 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
         let label: *mut GtkWidget = bt.label.to_glib_none().0;
         // SAFETY: the application's data, the page and its label; C strings
         unsafe {
-            editor_page_show_context_menu_extra(bt.app.as_raw(), bt.page_ptr(), label, Some(on_menu_close), null_mut(),
+            editor_page_show_context_menu_extra(bt.app, bt.page_ptr(), label, Some(on_menu_close), null_mut(),
                                                 tr_static("Add Bookmark…"), Some(on_menu_bookmark))
         };
     });

@@ -4,6 +4,7 @@
 //! edit applied to an open tab at once and to a closed file on a worker,
 //! done called with the counts, a missing file counted as failed.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
@@ -118,7 +119,7 @@ fn file_edits(path: &std::path::Path, edits: Vec<LspTextEdit>) -> LspFileEdits {
 }
 
 fn apply(app: *mut AppData, e: &LspWorkspaceEdit) {
-    code_edits_apply(app, e, true, Some(on_done("data")));
+    code_edits_apply(app_static(app), e, true, Some(on_done("data")));
 }
 
 fn workspace() {

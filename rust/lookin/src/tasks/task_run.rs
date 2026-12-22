@@ -66,7 +66,7 @@ pub const TASK_RUN_OK: c_int = 1;
 pub const TASK_RUN_FAILED: c_int = 2;
 
 /// TaskRunDoneFunc: how a build asked by task_run_build_then() went
-pub type TaskRunDoneFunc = Option<unsafe extern "C" fn(app: *mut AppData, result: c_int, data: *mut c_void)>;
+pub type TaskRunDoneFunc = Option<unsafe fn(app: App, result: c_int, data: *mut c_void)>;
 
 /// A task run, held by the state while it is the current one and by the
 /// calls under way (reads, the wait for its end, the remote machine's calls)
@@ -177,7 +177,7 @@ fn notice(app: App, text: &[u8]) {
 fn call_then(app: App, then: TaskRunDoneFunc, data: *mut c_void, result: c_int) {
     if let Some(then) = then {
         // SAFETY: the function and data task_run_build_then() was given
-        unsafe { then(app.as_raw(), result, data) };
+        unsafe { then(app, result, data) };
     }
 }
 
@@ -366,7 +366,7 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
         };
         entries.push(CodeDiagEntry { path: cstring(file), diag });
     }
-    code_diag_set_task(r.app, &entries);
+    code_diag_set_task(app_static(r.app), &entries);
 }
 
 fn count_kind(msgs: &[Message], kind: c_int) -> c_uint {
@@ -409,7 +409,7 @@ fn finish_run(r: &Rc<Run>) {
         if let Some(pdf) = pdf {
             let pdf = cstring(&pdf);
             // SAFETY: the application's data, a C string
-            unsafe { latex_build_show_built(app, pdf.as_ptr()) };
+            unsafe { latex_build_show_built(app_static(app), pdf.as_ptr()) };
         } else {
             page_present(r.page.as_ref());
         }
@@ -634,7 +634,7 @@ fn save_under(app: App, dir: &[u8]) -> c_uint {
         // SAFETY: the application's data, one of its tabs (checked above);
         // the error set on failure, freed here
         unsafe {
-            if editor_watch_before_save(app.as_raw(), tab) != EDITOR_WATCH_SAVE_OK {
+            if editor_watch_before_save(app, tab) != EDITOR_WATCH_SAVE_OK {
                 continue;
             }
             let mut error: *mut glib::ffi::GError = null_mut();
@@ -834,7 +834,7 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
     // SAFETY: the application's data
     let save_first = { app.settings.get().task_save_first != 0 };
     let saved = if !quiet && save_first { save_under(app, project) } else { 0 };
-    code_diag_set_task(app.as_raw(), &[]); // the last task's messages are old now
+    code_diag_set_task(app, &[]); // the last task's messages are old now
 
     // A LaTeX document: its PDF in the preview comes first
     let page = page_begin(app, def, !quiet && def.tex_root.is_none());

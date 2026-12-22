@@ -6,6 +6,7 @@
 //! ignored; an edit clears the marks; a passive view moving the cursor does
 //! nothing; detach stops it.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{insert_at_end, place_cursor, select_range, set_text, tag_ranges};
@@ -65,7 +66,7 @@ impl World {
             let win = window((*tab).view.ptr());
             fake_lsp::reset();
             fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
-            code_highlight_attach(app, tab);
+            code_highlight_attach(app_static(app), tab);
             World { app, tab, win }
         }
     }
@@ -88,7 +89,7 @@ impl World {
         // SAFETY: the world's objects, freed once
         unsafe {
             code_highlight_detach(self.tab);
-            code_intel_shutdown(self.app);
+            code_intel_shutdown(app_static(self.app));
             g::gtk_window_destroy(self.win.cast());
             (*self.app).editors.borrow_mut().clear();
             unref((*self.tab).view.ptr());

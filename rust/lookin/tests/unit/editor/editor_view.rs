@@ -12,6 +12,7 @@
 //! no language server (support::fake_lsp turns them off: folds from the
 //! built-in scan).
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, set_text};
@@ -92,7 +93,7 @@ fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) ->
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).mode.set(mode);
-        editor_view_build(app, t, b);
+        editor_view_build(app_static(app), t, b);
         glib::gobject_ffi::g_object_ref_sink((*t).container.ptr().cast());
         crate::support::editor::list_push(&(*app).editors, t);
         t
@@ -236,7 +237,7 @@ fn build() {
         assert!(!(*t).view_insert.ptr().is_null());
         assert!(!(*t).view_passive.get());
         assert!(editor_view_active(t) == t);
-        assert!(editor_view_twin(app, t).is_null());
+        assert!(editor_view_twin(app_static(app), t).is_null());
         assert!(!controller((*t).view.ptr(), g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE).is_null());
         assert!(!controller((*t).view.ptr(), g::gtk_event_controller_legacy_get_type(), g::GTK_PHASE_CAPTURE).is_null());
         // A new view watched from the start (not following the cursor)
@@ -284,10 +285,9 @@ fn split() {
         assert_eq!(offset_of(b, (*c).view_insert.ptr()), 3);
         assert_eq!(offset_of(b, (*c).view_bound.ptr()), 5);
         assert!(editor_view_active(c) == a);
-        assert!(editor_view_twin(app, a) == c);
-        assert!(editor_view_twin(app, c) == a);
-        assert!(editor_view_twin(null_mut(), a).is_null());
-        assert!(editor_view_twin(app, null_mut()).is_null());
+        assert!(editor_view_twin(app_static(app), a) == c);
+        assert!(editor_view_twin(app_static(app), c) == a);
+        assert!(editor_view_twin(app_static(app), null_mut()).is_null());
         assert!(editor_view_active(null_mut()).is_null());
         // No view with the cursor recorded: the tab itself
         set_active(b, None);

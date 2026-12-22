@@ -164,7 +164,7 @@ fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>
 fn world_free(w: &World) {
     // SAFETY: a world of world(), its tabs
     unsafe {
-        editor_watch_free(w.app);
+        editor_watch_free(app_static(w.app));
         g::gtk_window_destroy(w.win.cast());
         (*w.app).diff_pages.clear();
         for t in crate::support::editor::list_ptrs(&(*w.app).editors) {
@@ -364,14 +364,14 @@ unsafe extern "C" fn on_changed(b: *mut GtkTextBuffer, _data: *mut c_void) {
 
 /// editor_watch_reload_tab(): its result and its error (owned)
 fn reload_err(app: *mut AppData, t: *mut EditorTab, notice: bool) -> (bool, Option<String>) {
-    match editor_watch_reload_tab(app, t, notice) {
+    match editor_watch_reload_tab(app_static(app), t, notice) {
         Ok(()) => (true, None),
         Err(e) => (false, Some(e)),
     }
 }
 
 fn reload_tab(app: *mut AppData, t: *mut EditorTab, notice: bool) -> bool {
-    editor_watch_reload_tab(app, t, notice).is_ok()
+    editor_watch_reload_tab(app_static(app), t, notice).is_ok()
 }
 
 fn reload() {
@@ -467,11 +467,6 @@ fn reload() {
         let want = format!("[changed 1][changed 1][(null): Reloaded {} (changed on disk) 0][changed 1][changed 1]",
                            crate::support::text(&(*t).path).as_deref().unwrap_or(""));
         check_calls(&want);
-        (*split).final_break.set(Some(c"\n"));
-        (*t).final_break.set(Some(c"\n"));
-        assert!(reload_tab(null_mut(), t, false));
-        assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
-        assert_eq!((*split).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
         (*t).name.set(lookin::glib::take(gstr("r.txt")).as_deref());
     }
     world_free(&w);
@@ -492,7 +487,7 @@ fn notice_default() {
 }
 
 fn check_tab(app: *mut AppData, t: *mut EditorTab, force: bool) {
-    editor_watch_check_tab(app, t, force);
+    editor_watch_check_tab(app_static(app), t, force);
 }
 
 fn check() {
@@ -572,7 +567,6 @@ fn check() {
     check_tab(w.app, t, false);
     check_calls("[c.txt: c.txt is now a binary file: not reloaded 1]");
     assert_eq!(banner_text(t, &mut shown).as_deref(), Some("This file changed on disk."));
-    check_tab(null_mut(), t, false);
     check_tab(w.app, null_mut(), false);
     world_free(&w);
 }
@@ -676,7 +670,7 @@ fn check_all() {
     assert_eq!(s, "u2");
     // After editor_watch_free(): no more
     // SAFETY: the world's app
-    editor_watch_free(w.app);
+    editor_watch_free(app_static(w.app));
     put("u.txt", b"u3\n");
     let end = Instant::now() + Duration::from_millis(400);
     while Instant::now() < end {
@@ -755,7 +749,7 @@ fn answer_source(w: &World) -> u32 {
 }
 
 fn before(app: *mut AppData, t: *mut EditorTab) -> c_int {
-    editor_watch_before_save(app, t)
+    editor_watch_before_save(app_static(app), t)
 }
 
 fn before_save() {
@@ -791,7 +785,6 @@ fn before_save() {
     ANSWER.set(1);
     assert_eq!(before(w.app, t), EDITOR_WATCH_SAVE_OK);
     check_calls("{“v.txt” was removed from disk. Save the current buffer anyway?}<_Cancel><_Save>");
-    assert_eq!(before(null_mut(), t), EDITOR_WATCH_SAVE_OK);
     check_calls("");
     // SAFETY: the source added here
     unsafe { glib::ffi::g_source_remove(src) };
@@ -811,22 +804,22 @@ fn reload_interactive() {
     // SAFETY: the app and the tab of the world
     unsafe {
         ANSWER.set(0);
-        editor_watch_reload_interactive(w.app, t);
+        editor_watch_reload_interactive(app_static(w.app), t);
         check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>");
         check_text(t, "mine");
         ANSWER.set(1);
-        editor_watch_reload_interactive(w.app, t);
+        editor_watch_reload_interactive(app_static(w.app), t);
         check_text(t, "disk");
         check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
                      [i.txt: Reloaded i.txt (changed on disk) 0]");
         // A buffer tab (*scratch*): no question
         set_text(t, "mine");
         (*t).is_buffer.set(true);
-        editor_watch_reload_interactive(w.app, t);
+        editor_watch_reload_interactive(app_static(w.app), t);
         check_text(t, "disk");
         check_calls("[i.txt: Reloaded i.txt (changed on disk) 0]");
         drop_file("i.txt");
-        editor_watch_reload_interactive(w.app, t);
+        editor_watch_reload_interactive(app_static(w.app), t);
         check_calls("[i.txt: Cannot read i.txt: file does not exist 1]");
         glib::ffi::g_source_remove(src);
     }

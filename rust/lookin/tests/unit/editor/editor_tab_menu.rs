@@ -402,7 +402,7 @@ fn events_clear() {
 #[allow(non_snake_case)]
 fn SHOW(w: &World) {
     // SAFETY: the world's app and tab
-    unsafe { editor_tab_show_context_menu(w.app, w.tab, (*w.tab).tab_label.ptr()) };
+    unsafe { editor_tab_show_context_menu(app_static(w.app), w.tab, (*w.tab).tab_label.ptr()) };
 }
 
 fn tl(w: &World) -> *mut GtkWidget {
@@ -521,10 +521,8 @@ fn tab_menu_items() {
         let t = menu_text(tl(&w));
         assert!(t.starts_with("Move Right [Ctrl+Alt+Right];-;(Tab Mode)"));
         close_menu(tl(&w));
-        // NULL arguments: no menu
-        editor_tab_show_context_menu(null_mut(), w.tab, tl(&w));
-        editor_tab_show_context_menu(w.app, null_mut(), tl(&w));
-        editor_tab_show_context_menu(w.app, w.tab, null_mut());
+        editor_tab_show_context_menu(app_static(w.app), null_mut(), tl(&w));
+        editor_tab_show_context_menu(app_static(w.app), w.tab, null_mut());
         assert!(popover_of(tl(&w)).is_null());
     }
     world_free(w);
@@ -577,7 +575,7 @@ fn tab_menu_actions() {
     let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's app, tab and widgets
     unsafe {
-        editor_modes_init_tab(w.app, w.tab); // its modes' state: the modes switch
+        editor_modes_init_tab(app_static(w.app), w.tab); // its modes' state: the modes switch
         append(w.ed_nb, label_new(c"2"), null_mut());
         add_up_neighbor(&mut w);
         let items: [(&str, &str); 9] = [
@@ -614,7 +612,7 @@ fn tab_menu_actions() {
                 assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
                 assert!(g::gtk_orientable_get_orientation(paned.cast())
                     == if i == 0 { g::GTK_ORIENTATION_HORIZONTAL } else { g::GTK_ORIENTATION_VERTICAL });
-                editor_close_tab(w.app, twin);
+                editor_close_tab(app_static(w.app), twin);
                 assert_eq!(editors_len(w.app), 1);
                 wait_ms(20);
             }
@@ -803,37 +801,37 @@ fn page_menu() {
         let target = label_new(c"target");
         g::gtk_box_append(g::gtk_widget_get_parent((*w.app).editor_box.ptr()).cast(), target);
         wait_allocated(target);
-        editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), child, target, Some(on_close), D);
         assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         click(target, "Close Tab");
         events_are("[on_close page d]");
         // No close: no Close Tab
-        editor_page_show_context_menu(w.app, child, target, None, D);
+        editor_page_show_context_menu(app_static(w.app), child, target, None, D);
         assert_menu(target, "Move Left [Ctrl+Alt+Left]");
         close_menu(target);
         // An extra item first
-        editor_page_show_context_menu_extra(w.app, child, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
+        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
         assert_menu(target, "Extra;-;Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         click(target, "Extra");
         events_are("[on_extra page d]");
         // Without its function: no extra item
-        editor_page_show_context_menu_extra(w.app, child, target, Some(on_close), D, c"Extra".as_ptr(), None);
+        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(on_close), D, c"Extra".as_ptr(), None);
         assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         close_menu(target);
         // Outside the editor box (the terminal panel), in no notebook: no moves
         let outside = g::gtk_notebook_get_nth_page(w.outside_nb.cast(), 0);
         g::gtk_widget_set_name(outside, c"out".as_ptr());
-        editor_page_show_context_menu_extra(w.app, outside, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
+        editor_page_show_context_menu_extra(app_static(w.app), outside, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
         assert_menu(target, "Extra;-;Close Tab [Ctrl+W]");
         close_menu(target);
         let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(label_new(c"loose").cast()).cast();
-        editor_page_show_context_menu(w.app, loose, target, Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), loose, target, Some(on_close), D);
         assert_menu(target, "Close Tab [Ctrl+W]");
         close_menu(target);
         glib::gobject_ffi::g_object_unref(loose.cast());
         // Move Left: into the preview notebook; ed_nb left empty goes, the
         // editor panel hides
-        editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), child, target, Some(on_close), D);
         click(target, "Move Left");
         assert_current_in(child, (*w.app).notebook.ptr());
         assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()), 2);
@@ -848,7 +846,7 @@ fn page_menu() {
         let mut panel_nb: *mut GtkWidget = null_mut();
         for mv in MOVES {
             g::gtk_notebook_set_current_page((*w.app).notebook.ptr().cast(), 1);
-            editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
+            editor_page_show_context_menu(app_static(w.app), child, target, Some(on_close), D);
             assert_menu(target,
                         "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
             click(target, mv);
@@ -861,14 +859,12 @@ fn page_menu() {
             assert_current_in(child, panel_nb);
             assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box.ptr()), 0);
             assert_eq!(g::gtk_notebook_get_current_page((*w.app).notebook.ptr().cast()), 0);
-            editor_move_page_to(w.app, child, (*w.app).notebook.ptr().cast(), -1);
+            editor_move_page_to(app_static(w.app), child, (*w.app).notebook.ptr().cast(), -1);
             assert_current_in(child, (*w.app).notebook.ptr());
         }
         events_are("");
-        // NULL arguments: no menu
-        editor_page_show_context_menu(null_mut(), child, target, Some(on_close), D);
-        editor_page_show_context_menu(w.app, null_mut(), target, Some(on_close), D);
-        editor_page_show_context_menu(w.app, child, null_mut(), Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), null_mut(), target, Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), child, null_mut(), Some(on_close), D);
         assert!(popover_of(target).is_null());
     }
     world_free(w);

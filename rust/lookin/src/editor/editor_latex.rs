@@ -80,25 +80,33 @@ unsafe fn borrow_opt(w: *mut GtkWidget) -> Option<gtk4::Widget> {
     (!w.is_null()).then(|| borrow_c(w).clone())
 }
 
-unsafe fn is_latex(tab: &Tab) -> bool {
-    let Some(path) = tab.path.get() else { return false };
-    if code_lang_from_name(&path) != LANG_LATEX {
-        return false;
-    }
-    let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);
-    !ext.is_some_and(|e| e.eq_ignore_ascii_case(b".bib"))
-}
-
-unsafe fn view_of(tab: &Tab) -> LV {
-    if !tab.view.ptr().is_null() {
-        get_data_ptr(&*borrow_c(tab.view.ptr()), VIEW_KEY) as LV
-    } else {
-        null_mut()
+fn is_latex(tab: &Tab) -> bool {
+    {
+        let Some(path) = tab.path.get() else { return false };
+        if code_lang_from_name(&path) != LANG_LATEX {
+            return false;
+        }
+        let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);
+        !ext.is_some_and(|e| e.eq_ignore_ascii_case(b".bib"))
     }
 }
 
-unsafe fn buffer_of(tab: &Tab) -> TextBuffer {
-    TextBuffer::from_glib_none(tab.buffer.ptr())
+fn view_of(tab: &Tab) -> LV {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if !tab.view.ptr().is_null() {
+            get_data_ptr(&*borrow_c(tab.view.ptr()), VIEW_KEY) as LV
+        } else {
+            null_mut()
+        }
+    }
+}
+
+fn buffer_of(tab: &Tab) -> TextBuffer {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        TextBuffer::from_glib_none(tab.buffer.ptr())
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -161,11 +169,14 @@ fn blank_after(it: &TextIter) -> bool {
     blank_slice(it, &e)
 }
 
-unsafe fn place_cursor(tab: &Tab, it: &TextIter) {
-    let b = buffer_of(tab);
-    b.place_cursor(it);
-    if let Ok(view) = borrow_c(tab.view.ptr()).clone().downcast::<gtk4::TextView>() {
-        view.scroll_mark_onscreen(&b.get_insert());
+fn place_cursor(tab: &Tab, it: &TextIter) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let b = buffer_of(tab);
+        b.place_cursor(it);
+        if let Ok(view) = borrow_c(tab.view.ptr()).clone().downcast::<gtk4::TextView>() {
+            view.scroll_mark_onscreen(&b.get_insert());
+        }
     }
 }
 
@@ -178,162 +189,171 @@ fn insert(b: &TextBuffer, it: &mut TextIter, text: &[u8]) {
 // ---------------------------------------------------------------------------
 
 /// \name{selection}, or \name{} with the cursor between the braces
-unsafe fn wrap_command(tab: &Tab, name: &[u8]) {
-    let b = buffer_of(tab);
-    b.begin_user_action();
-    if let Some((mut s, mut e)) = b.selection_bounds() {
-        let sel = s.slice(&e);
-        let mut text = b"\\".to_vec();
-        text.extend_from_slice(name);
-        text.push(b'{');
-        text.extend_from_slice(sel.as_bytes());
-        text.push(b'}');
-        b.delete(&mut s, &mut e);
-        insert(&b, &mut s, &text);
-        place_cursor(tab, &s);
-    } else {
-        let mut s = cursor_iter(&b);
-        let mut text = b"\\".to_vec();
-        text.extend_from_slice(name);
-        text.extend_from_slice(b"{}");
-        insert(&b, &mut s, &text);
-        s.backward_char();
-        place_cursor(tab, &s);
+fn wrap_command(tab: &Tab, name: &[u8]) {
+    {
+        let b = buffer_of(tab);
+        b.begin_user_action();
+        if let Some((mut s, mut e)) = b.selection_bounds() {
+            let sel = s.slice(&e);
+            let mut text = b"\\".to_vec();
+            text.extend_from_slice(name);
+            text.push(b'{');
+            text.extend_from_slice(sel.as_bytes());
+            text.push(b'}');
+            b.delete(&mut s, &mut e);
+            insert(&b, &mut s, &text);
+            place_cursor(tab, &s);
+        } else {
+            let mut s = cursor_iter(&b);
+            let mut text = b"\\".to_vec();
+            text.extend_from_slice(name);
+            text.extend_from_slice(b"{}");
+            insert(&b, &mut s, &text);
+            s.backward_char();
+            place_cursor(tab, &s);
+        }
+        b.end_user_action();
     }
-    b.end_user_action();
 }
 
 /// The lines of the selection inside \begin{name} ... \end{name}, indented;
 /// without a selection, an empty environment at the cursor
-unsafe fn insert_env(tab: &Tab, name: &[u8]) {
-    let b = buffer_of(tab);
-    b.begin_user_action();
-    if let Some((mut s, mut e)) = b.selection_bounds() {
-        s.set_line_offset(0);
-        if e.starts_line() && e > s {
-            e.backward_char();
-        }
-        if !e.ends_line() {
-            e.forward_to_line_end();
-        }
-        let indent = line_indent(&s);
-        let ind = indent.as_bytes();
-        let body = s.slice(&e);
-        let mut out: Vec<u8> = Vec::new();
-        out.extend_from_slice(ind);
-        out.extend_from_slice(b"\\begin{");
-        out.extend_from_slice(name);
-        out.extend_from_slice(b"}\n");
-        for l in body.as_bytes().split(|&c| c == b'\n') {
-            if !l.is_empty() {
-                out.extend_from_slice(INDENT_UNIT.as_bytes());
+fn insert_env(tab: &Tab, name: &[u8]) {
+    {
+        let b = buffer_of(tab);
+        b.begin_user_action();
+        if let Some((mut s, mut e)) = b.selection_bounds() {
+            s.set_line_offset(0);
+            if e.starts_line() && e > s {
+                e.backward_char();
             }
-            out.extend_from_slice(l);
-            out.push(b'\n');
-        }
-        out.extend_from_slice(ind);
-        out.extend_from_slice(b"\\end{");
-        out.extend_from_slice(name);
-        out.push(b'}');
-        b.delete(&mut s, &mut e);
-        let at = b.create_mark(None, &s, true);
-        insert(&b, &mut s, &out);
-        let mut s = b.iter_at_mark(&at);
-        b.delete_mark(&at);
-        if !s.ends_line() {
-            s.forward_to_line_end();
-        }
-        place_cursor(tab, &s);
-    } else {
-        let mut s = cursor_iter(&b);
-        let indent = line_indent(&s);
-        let ind = indent.as_bytes();
-        let break_before = !blank_before(&s);
-        let break_after = !blank_after(&s);
-        let mut out: Vec<u8> = Vec::new();
-        if break_before {
+            if !e.ends_line() {
+                e.forward_to_line_end();
+            }
+            let indent = line_indent(&s);
+            let ind = indent.as_bytes();
+            let body = s.slice(&e);
+            let mut out: Vec<u8> = Vec::new();
+            out.extend_from_slice(ind);
+            out.extend_from_slice(b"\\begin{");
+            out.extend_from_slice(name);
+            out.extend_from_slice(b"}\n");
+            for l in body.as_bytes().split(|&c| c == b'\n') {
+                if !l.is_empty() {
+                    out.extend_from_slice(INDENT_UNIT.as_bytes());
+                }
+                out.extend_from_slice(l);
+                out.push(b'\n');
+            }
+            out.extend_from_slice(ind);
+            out.extend_from_slice(b"\\end{");
+            out.extend_from_slice(name);
+            out.push(b'}');
+            b.delete(&mut s, &mut e);
+            let at = b.create_mark(None, &s, true);
+            insert(&b, &mut s, &out);
+            let mut s = b.iter_at_mark(&at);
+            b.delete_mark(&at);
+            if !s.ends_line() {
+                s.forward_to_line_end();
+            }
+            place_cursor(tab, &s);
+        } else {
+            let mut s = cursor_iter(&b);
+            let indent = line_indent(&s);
+            let ind = indent.as_bytes();
+            let break_before = !blank_before(&s);
+            let break_after = !blank_after(&s);
+            let mut out: Vec<u8> = Vec::new();
+            if break_before {
+                out.push(b'\n');
+                out.extend_from_slice(ind);
+            }
+            out.extend_from_slice(b"\\begin{");
+            out.extend_from_slice(name);
+            out.extend_from_slice(b"}\n");
+            out.extend_from_slice(ind);
+            out.extend_from_slice(INDENT_UNIT.as_bytes());
+            let inner = out.len();
             out.push(b'\n');
             out.extend_from_slice(ind);
+            out.extend_from_slice(b"\\end{");
+            out.extend_from_slice(name);
+            out.push(b'}');
+            if break_after {
+                out.push(b'\n');
+                out.extend_from_slice(ind);
+            }
+            let chars = String::from_utf8_lossy(&out[..inner]).chars().count() as i32;
+            let offset = s.offset() + chars;
+            insert(&b, &mut s, &out);
+            place_cursor(tab, &b.iter_at_offset(offset));
         }
-        out.extend_from_slice(b"\\begin{");
-        out.extend_from_slice(name);
-        out.extend_from_slice(b"}\n");
-        out.extend_from_slice(ind);
-        out.extend_from_slice(INDENT_UNIT.as_bytes());
-        let inner = out.len();
-        out.push(b'\n');
-        out.extend_from_slice(ind);
-        out.extend_from_slice(b"\\end{");
-        out.extend_from_slice(name);
-        out.push(b'}');
-        if break_after {
-            out.push(b'\n');
-            out.extend_from_slice(ind);
-        }
-        let chars = String::from_utf8_lossy(&out[..inner]).chars().count() as i32;
-        let offset = s.offset() + chars;
-        insert(&b, &mut s, &out);
-        place_cursor(tab, &b.iter_at_offset(offset));
+        b.end_user_action();
     }
-    b.end_user_action();
 }
 
 /// Enter after an open \begin{name}: the new line, then \end{name}
-unsafe fn close_on_enter(tab: &Tab) -> bool {
-    let b = buffer_of(tab);
-    if b.has_selection() {
-        return false;
+fn close_on_enter(tab: &Tab) -> bool {
+    {
+        let b = buffer_of(tab);
+        if b.has_selection() {
+            return false;
+        }
+        let mut cur = cursor_iter(&b);
+        let text = buffer_text(&b);
+        let Some(name) = latex_edit::env_to_close(text.as_bytes(), byte_of(&text, &cur)) else { return false };
+        let indent = line_indent(&cur);
+        let ind = indent.as_bytes();
+        let mut inner = b"\n".to_vec();
+        inner.extend_from_slice(ind);
+        inner.extend_from_slice(if ind.contains(&b'\t') { b"\t" } else { INDENT_UNIT.as_bytes() });
+        let mut end = b"\n".to_vec();
+        end.extend_from_slice(ind);
+        end.extend_from_slice(b"\\end{");
+        end.extend_from_slice(&name);
+        end.push(b'}');
+        b.begin_user_action();
+        insert(&b, &mut cur, &inner);
+        let at = b.create_mark(None, &cur, true);
+        insert(&b, &mut cur, &end);
+        let cur = b.iter_at_mark(&at);
+        b.delete_mark(&at);
+        place_cursor(tab, &cur);
+        b.end_user_action();
+        true
     }
-    let mut cur = cursor_iter(&b);
-    let text = buffer_text(&b);
-    let Some(name) = latex_edit::env_to_close(text.as_bytes(), byte_of(&text, &cur)) else { return false };
-    let indent = line_indent(&cur);
-    let ind = indent.as_bytes();
-    let mut inner = b"\n".to_vec();
-    inner.extend_from_slice(ind);
-    inner.extend_from_slice(if ind.contains(&b'\t') { b"\t" } else { INDENT_UNIT.as_bytes() });
-    let mut end = b"\n".to_vec();
-    end.extend_from_slice(ind);
-    end.extend_from_slice(b"\\end{");
-    end.extend_from_slice(&name);
-    end.push(b'}');
-    b.begin_user_action();
-    insert(&b, &mut cur, &inner);
-    let at = b.create_mark(None, &cur, true);
-    insert(&b, &mut cur, &end);
-    let cur = b.iter_at_mark(&at);
-    b.delete_mark(&at);
-    place_cursor(tab, &cur);
-    b.end_user_action();
-    true
 }
 
 /// Emacs C-c ]: \end{name} of the environment left open around the cursor
-unsafe fn close_env(tab: &Tab) {
-    let b = buffer_of(tab);
-    let mut cur = cursor_iter(&b);
-    let text = buffer_text(&b);
-    let all = text.as_bytes();
-    let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
-        editor_mode_message(EditorTab::as_raw(tab), c"No open environment here".as_ptr());
-        return;
-    };
-    let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
-    b.begin_user_action();
-    if blank_before(&cur) {
-        let mut ls = cur;
-        ls.set_line_offset(0);
-        b.delete(&mut ls, &mut cur);
-    } else {
-        insert(&b, &mut cur, b"\n");
+fn close_env(tab: &Tab) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let b = buffer_of(tab);
+        let mut cur = cursor_iter(&b);
+        let text = buffer_text(&b);
+        let all = text.as_bytes();
+        let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
+            editor_mode_message(EditorTab::as_raw(tab), c"No open environment here".as_ptr());
+            return;
+        };
+        let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
+        b.begin_user_action();
+        if blank_before(&cur) {
+            let mut ls = cur;
+            ls.set_line_offset(0);
+            b.delete(&mut ls, &mut cur);
+        } else {
+            insert(&b, &mut cur, b"\n");
+        }
+        let mut out = indent.into_bytes();
+        out.extend_from_slice(b"\\end{");
+        out.extend_from_slice(&all[begin.name_start..begin.name_end]);
+        out.push(b'}');
+        insert(&b, &mut cur, &out);
+        place_cursor(tab, &cur);
+        b.end_user_action();
     }
-    let mut out = indent.into_bytes();
-    out.extend_from_slice(b"\\end{");
-    out.extend_from_slice(&all[begin.name_start..begin.name_end]);
-    out.push(b'}');
-    insert(&b, &mut cur, &out);
-    place_cursor(tab, &cur);
-    b.end_user_action();
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -343,32 +363,35 @@ enum GoTo {
     End,   // after the \end around the cursor (again: the one around that)
 }
 
-unsafe fn go_to(tab: &Tab, wher: GoTo) {
-    let b = buffer_of(tab);
-    let cur = cursor_iter(&b);
-    let text = buffer_text(&b);
-    let all = text.as_bytes();
-    let at = byte_of(&text, &cur);
-    let mut dest = None;
-    if let Some(tok) = latex_edit::token_at(all, at, false).filter(|_| wher == GoTo::Match) {
-        dest = latex_edit::partner(all, &tok).map(|other| other.start);
-    } else if let Some((begin, end)) = latex_edit::enclosing_env(all, at) {
-        if wher != GoTo::End {
-            dest = Some(begin.start);
-        } else if end.is_some_and(|e| e.end == at) {
-            // Already there: the end of the environment around this one
-            if let Some((_, Some(outer))) = latex_edit::enclosing_env(all, begin.start) {
-                dest = Some(outer.end);
+fn go_to(tab: &Tab, wher: GoTo) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let b = buffer_of(tab);
+        let cur = cursor_iter(&b);
+        let text = buffer_text(&b);
+        let all = text.as_bytes();
+        let at = byte_of(&text, &cur);
+        let mut dest = None;
+        if let Some(tok) = latex_edit::token_at(all, at, false).filter(|_| wher == GoTo::Match) {
+            dest = latex_edit::partner(all, &tok).map(|other| other.start);
+        } else if let Some((begin, end)) = latex_edit::enclosing_env(all, at) {
+            if wher != GoTo::End {
+                dest = Some(begin.start);
+            } else if end.is_some_and(|e| e.end == at) {
+                // Already there: the end of the environment around this one
+                if let Some((_, Some(outer))) = latex_edit::enclosing_env(all, begin.start) {
+                    dest = Some(outer.end);
+                }
+            } else if let Some(e) = end {
+                dest = Some(e.end);
             }
-        } else if let Some(e) = end {
-            dest = Some(e.end);
         }
-    }
-    match dest {
-        Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
-        None => {
-            let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
-            editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
+        match dest {
+            Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
+            None => {
+                let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
+                editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
+            }
         }
     }
 }
@@ -384,43 +407,47 @@ fn default_name(env: bool) -> Vec<u8> {
 }
 
 /// Use the name answered (the default when empty): TRUE when valid
-unsafe fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
-    // g_strchug() and g_strchomp()
-    let space = |c: &u8| ascii_space(*c as char);
-    let first = answer.iter().position(|c| !space(c)).unwrap_or(answer.len());
-    let last = answer.iter().rposition(|c| !space(c)).map_or(first, |l| l + 1);
-    let trimmed = &answer[first..last];
-    let mut name = trimmed.strip_prefix(b"\\").filter(|_| !env).unwrap_or(trimmed).to_vec();
-    if name.is_empty() {
-        name = default_name(env);
+fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        // g_strchug() and g_strchomp()
+        let space = |c: &u8| ascii_space(*c as char);
+        let first = answer.iter().position(|c| !space(c)).unwrap_or(answer.len());
+        let last = answer.iter().rposition(|c| !space(c)).map_or(first, |l| l + 1);
+        let trimmed = &answer[first..last];
+        let mut name = trimmed.strip_prefix(b"\\").filter(|_| !env).unwrap_or(trimmed).to_vec();
+        if name.is_empty() {
+            name = default_name(env);
+        }
+        if !latex_edit::valid_name(&name) {
+            let msg = if env { c"Not an environment name" } else { c"Not a command name" };
+            editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
+            return false;
+        }
+        if env {
+            insert_env(tab, &name);
+        } else {
+            wrap_command(tab, &name);
+        }
+        let last = if env { &LAST_ENV } else { &LAST_COMMAND };
+        *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
+        true
     }
-    if !latex_edit::valid_name(&name) {
-        let msg = if env { c"Not an environment name" } else { c"Not a command name" };
-        editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
-        return false;
-    }
-    if env {
-        insert_env(tab, &name);
-    } else {
-        wrap_command(tab, &name);
-    }
-    let last = if env { &LAST_ENV } else { &LAST_COMMAND };
-    *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
-    true
 }
 
 fn on_emacs_answer(tab: *mut EditorTab, text: Option<&str>, data: Option<&str>) {
     let Some(tab) = tab_share(tab) else { return };
-    // SAFETY: a tab and its widgets
-    unsafe { take_answer(&tab, text.unwrap_or_default().as_bytes(), data == Some("env")) };
+    take_answer(&tab, text.unwrap_or_default().as_bytes(), data == Some("env"));
 }
 
-unsafe fn emacs_ask(tab: &Tab, env: bool) {
-    let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
-    text.extend_from_slice(&default_name(env));
-    text.extend_from_slice(b"): ");
-    emacs_prompt(EditorTab::as_raw(tab), &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
-                 Some(if env { "env" } else { "command" }.to_string()));
+fn emacs_ask(tab: &Tab, env: bool) {
+    {
+        let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
+        text.extend_from_slice(&default_name(env));
+        text.extend_from_slice(b"): ");
+        emacs_prompt(EditorTab::as_raw(tab), &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
+                     Some(if env { "env" } else { "command" }.to_string()));
+    }
 }
 
 /// tr() as a Rust string
@@ -429,41 +456,44 @@ fn trs(msgid: &str) -> String {
 }
 
 /// Notepad: the name in an AppDialog
-unsafe fn dialog_ask(tab: &Tab, env: bool) {
-    let app = tab.app;
-    let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
-    let window = window_of((*app).window.ptr());
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
-    dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
-    let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);
-    ok.add_css_class("suggested-action");
-    dlg.set_default_response(APP_RESPONSE_OK);
-    dlg.set_width(380);
-    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
-    bx.set_margin_top(14);
-    bx.set_margin_bottom(14);
-    bx.set_margin_start(16);
-    bx.set_margin_end(16);
-    dlg.content_area().append(&bx);
-    let label = gtk4::Label::new(Some(&if env {
-        trs("Environment name (itemize, figure, align*...)")
-    } else {
-        trs("Command name, without the backslash (emph, textbf, underline...)")
-    }));
-    label.set_xalign(0.0);
-    label.set_wrap(true);
-    bx.append(&label);
-    let entry = gtk4::Entry::new();
-    entry.set_text(&String::from_utf8_lossy(&default_name(env)));
-    entry.set_activates_default(true);
-    bx.append(&entry);
-    let mut answer = None;
-    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
-        answer = Some(entry.text());
-    }
-    dlg.destroy();
-    if let Some(answer) = answer {
-        take_answer(tab, answer.as_bytes(), env);
+fn dialog_ask(tab: &Tab, env: bool) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let app = tab.app;
+        let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
+        let window = window_of((*app).window.ptr());
+        let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
+        dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
+        let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);
+        ok.add_css_class("suggested-action");
+        dlg.set_default_response(APP_RESPONSE_OK);
+        dlg.set_width(380);
+        let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+        bx.set_margin_top(14);
+        bx.set_margin_bottom(14);
+        bx.set_margin_start(16);
+        bx.set_margin_end(16);
+        dlg.content_area().append(&bx);
+        let label = gtk4::Label::new(Some(&if env {
+            trs("Environment name (itemize, figure, align*...)")
+        } else {
+            trs("Command name, without the backslash (emph, textbf, underline...)")
+        }));
+        label.set_xalign(0.0);
+        label.set_wrap(true);
+        bx.append(&label);
+        let entry = gtk4::Entry::new();
+        entry.set_text(&String::from_utf8_lossy(&default_name(env)));
+        entry.set_activates_default(true);
+        bx.append(&entry);
+        let mut answer = None;
+        if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
+            answer = Some(entry.text());
+        }
+        dlg.destroy();
+        if let Some(answer) = answer {
+            take_answer(tab, answer.as_bytes(), env);
+        }
     }
 }
 
@@ -699,7 +729,7 @@ fn on_cursor_moved(b: &TextBuffer, lv: &mut LatexView) {
     }
     let Some(tab) = lv.tab.upgrade() else { return };
     // SAFETY: a tab and its widgets
-    if !unsafe { is_latex(&tab) } {
+    if !{ is_latex(&tab) } {
         return;
     }
     // Cheap test first: the line holds a \begin or an \end

@@ -38,6 +38,7 @@ fn init() {
 
 #[cfg(have_vte)]
 mod vte_cases {
+    use lookin::core::app_types::app_static;
     use crate::support::display::{self, no_display};
     use crate::support::{cstr, setenv, tmp_dir};
     use glib::ffi as gffi;
@@ -116,7 +117,7 @@ mod vte_cases {
             g::gtk_window_set_default_size(win.cast(), 900, 500);
             (*app).window.set_ptr(win.cast());
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
         }
     }
@@ -126,7 +127,7 @@ mod vte_cases {
         unsafe {
             let app = app();
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app, tabs, 1);
+            editor_free_tabs(app_static(app), tabs, 1);
             (*app).editors.borrow_mut().clear();
             (&mut (*app).workspaces)[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
@@ -154,7 +155,7 @@ mod vte_cases {
 
     fn tab_in(nb: *mut GtkNotebook) -> *mut EditorTab {
         // SAFETY: the suite's AppData, a notebook
-        unsafe { editor_open_untitled(app(), nb, EDITOR_MODE_NOTEPAD) }
+        unsafe { editor_open_untitled(app_static(app()), nb, EDITOR_MODE_NOTEPAD) }
     }
 
     // The key is kept, not copied (a static string)
@@ -202,7 +203,7 @@ mod vte_cases {
 
     fn split(nb: *mut GtkNotebook, vertical: bool) -> *mut GtkWidget {
         // SAFETY: the suite's AppData, a notebook
-        unsafe { editor_notebook_split(app(), nb, vertical as gffi::gboolean) }
+        unsafe { editor_notebook_split(app_static(app()), nb, vertical as gffi::gboolean) }
     }
 
     fn add_terminal(nb: *mut GtkNotebook) -> *mut GtkWidget {
@@ -353,7 +354,7 @@ mod vte_cases {
         let a = tab_in(root());
         let right = split(root(), false);
         // SAFETY: the suite's AppData, a tab, a notebook
-        let v = unsafe { editor_add_view(app(), a, right.cast()) };
+        let v = unsafe { editor_add_view(app_static(app()), a, right.cast()) };
         assert!(!v.is_null());
         assert_eq!(n_editors(), 2);
         // SAFETY: the suite's AppData
@@ -445,7 +446,7 @@ mod vte_cases {
             // Everything in one pane, reordered
             apply_text("[0,t]");
             spin(30);
-            editor_move_tab_to(app, d, root(), 0, 0);
+            editor_move_tab_to(app_static(app), d, root(), 0, 0);
             (*app).set_last_focused(c);
             let s1 = snap();
             assert!(!same(&s0, &s1));

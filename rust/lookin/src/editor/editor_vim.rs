@@ -433,7 +433,7 @@ fn tab_is_modified(tab: &Tab) -> bool {
 fn save_as(tab: &Tab, path: &[u8]) -> bool {
     let path = crate::glib::cstring(path);
     // SAFETY: the application of a live tab, the tab, a C string
-    unsafe { editor_save_tab_as(tab_app(EditorTab::as_raw(tab)), EditorTab::as_raw(tab), path.as_ptr()) != FALSE }
+    unsafe { editor_save_tab_as(app_static(tab_app(EditorTab::as_raw(tab))), EditorTab::as_raw(tab), path.as_ptr()) != FALSE }
 }
 
 fn save_tab(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
@@ -448,7 +448,7 @@ fn save_tab(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
     if let Some(a) = app_mut(app) {
         a.set_last_focused(EditorTab::as_raw(tab));
     }
-    editor_save_current_force(app);
+    editor_save_current_force(app_static(app));
     if tab_is_modified(tab) {
         let mut m = b"E212: Cannot open file for writing: ".to_vec();
         m.extend_from_slice(&file);
@@ -466,7 +466,7 @@ fn defer_close(tab: &Tab) {
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
         if tab_alive(app_static(app), EditorTab::as_raw(&tab)) {
-            editor_close(app, EditorTab::as_raw(&tab));
+            editor_close(app_static(app), EditorTab::as_raw(&tab));
         }
     });
 }
@@ -474,7 +474,7 @@ fn defer_close(tab: &Tab) {
 fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
     // SAFETY: the application of a live tab, the tab
-    let twin = !unsafe { editor_view_twin(tab_app(EditorTab::as_raw(tab)), EditorTab::as_raw(tab)) }.is_null();
+    let twin = !unsafe { editor_view_twin(app_static(tab_app(EditorTab::as_raw(tab))), EditorTab::as_raw(tab)) }.is_null();
     let is_buffer = tab_ref(EditorTab::as_raw(tab)).is_some_and(|t| t.is_buffer.get());
     if !twin && !force && tab_is_modified(tab) && !is_buffer {
         return Err(b"E37: No write since last change (add ! to override)".to_vec());
@@ -496,14 +496,14 @@ fn defer_split(tab: &Tab, dir: EditorMoveDirection) {
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
         if tab_alive(app_static(app), EditorTab::as_raw(&tab)) {
-            editor_split_tab(app, EditorTab::as_raw(&tab), dir);
+            editor_split_tab(app_static(app), EditorTab::as_raw(&tab), dir);
         }
     });
 }
 
 /// :only, Ctrl+W o: the other views of the file close
 fn only_view(tab: &Tab) {
-    if editor_close_other_views(tab_app(EditorTab::as_raw(tab)), EditorTab::as_raw(tab)) == 0 {
+    if editor_close_other_views(app_static(tab_app(EditorTab::as_raw(tab))), EditorTab::as_raw(tab)) == 0 {
         set_echo(tab, "Already only one window", false);
     }
 }
@@ -515,18 +515,18 @@ fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
     let is = |names: &[&[u8]]| names.contains(&arg);
     if is(&[b"number", b"nu"]) {
         if !shown {
-            editor_toggle_line_numbers(app, EditorTab::as_raw(tab));
+            editor_toggle_line_numbers(app_static(app), EditorTab::as_raw(tab));
         }
         return true;
     }
     if is(&[b"nonumber", b"nonu"]) {
         if shown {
-            editor_toggle_line_numbers(app, EditorTab::as_raw(tab));
+            editor_toggle_line_numbers(app_static(app), EditorTab::as_raw(tab));
         }
         return true;
     }
     if is(&[b"number!", b"nu!", b"invnumber", b"invnu"]) {
-        editor_toggle_line_numbers(app, EditorTab::as_raw(tab));
+        editor_toggle_line_numbers(app_static(app), EditorTab::as_raw(tab));
         return true;
     }
     if is(&[b"number?", b"nu?"]) {
@@ -594,7 +594,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         }
         b"tag" => {
             // :tag {name}: its definition; :tag! {name}: its declaration
-            code_nav_goto_symbol(app, EditorTab::as_raw(tab), args, bang, message_fn());
+            code_nav_goto_symbol(app_static(app), EditorTab::as_raw(tab), args, bang, message_fn());
         }
         b"write" | b"update" | b"wall" => {
             if name[0] == b'u' && !tab_is_modified(tab) {
@@ -625,12 +625,12 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         }
         b"only" => only_view(tab),
         b"quit" | b"qall" | b"close" => return done(close_tab(tab, bang)),
-        b"checktime" => editor_watch_check_tab(app, EditorTab::as_raw(tab), true),
+        b"checktime" => editor_watch_check_tab(app_static(app), EditorTab::as_raw(tab), true),
         b"edit" if args.is_empty() => {
             if !bang && tab_is_modified(tab) {
                 return (true, Some(b"E37: No write since last change (add ! to override)".to_vec()));
             }
-            if let Err(e) = editor_watch_reload_tab(app, EditorTab::as_raw(tab), false) {
+            if let Err(e) = editor_watch_reload_tab(app_static(app), EditorTab::as_raw(tab), false) {
                 return (true, Some(e.into_bytes()));
             }
             let name = tab_name(EditorTab::as_raw(tab))
@@ -648,7 +648,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
                 crate::glib::path_bytes(&crate::glib::path_from_bytes(&dir).join(crate::glib::path_from_bytes(args)))
                     .into_owned()
             };
-            editor_open(app, crate::glib::basename(&full), &full);
+            editor_open(app_static(app), crate::glib::basename(&full), &full);
         }
         // SAFETY: a live tab
         b"tabnext" | b"tabprevious" => unsafe { editor_modes_step_tab(EditorTab::as_raw(tab),
@@ -664,13 +664,13 @@ fn on_goto_definition(tab: &Tab, declaration: Gboolean) -> Gboolean {
     if !code_nav_is_code(EditorTab::as_raw(tab)) {
         return FALSE;
     }
-    code_nav_goto_definition(tab.app, EditorTab::as_raw(tab), declaration != 0, message_fn()) as Gboolean
+    code_nav_goto_definition(app_static(tab.app), EditorTab::as_raw(tab), declaration != 0, message_fn()) as Gboolean
 }
 
 /// gi / gy: the implementations / the type definition in code files
 fn on_goto_implementation(tab: &Tab, type_definition: Gboolean) -> Gboolean {
     (code_nav_is_code(EditorTab::as_raw(tab))
-     && code_goto_implementation(tab.app, EditorTab::as_raw(tab), type_definition != FALSE, message_fn())) as Gboolean
+     && code_goto_implementation(app_static(tab.app), EditorTab::as_raw(tab), type_definition != FALSE, message_fn())) as Gboolean
 }
 
 /// K: the help card of the identifier under the cursor
@@ -678,18 +678,18 @@ fn on_keyword_help(tab: &Tab) -> Gboolean {
     if !code_nav_is_code(EditorTab::as_raw(tab)) {
         return FALSE;
     }
-    code_help_show(tab.app, EditorTab::as_raw(tab));
+    code_help_show(app_static(tab.app), EditorTab::as_raw(tab));
     TRUE
 }
 
 /// gr: the References tab
 fn on_references(tab: &Tab) -> Gboolean {
-    code_refs_find(tab.app, EditorTab::as_raw(tab), message_fn()) as Gboolean
+    code_refs_find(app_static(tab.app), EditorTab::as_raw(tab), message_fn()) as Gboolean
 }
 
 /// ]d / [d: next / previous diagnostic in the file
 fn on_diagnostic_step(tab: &Tab, forward: Gboolean) -> Gboolean {
-    code_problems_step(tab.app, EditorTab::as_raw(tab), forward != FALSE, message_fn()) as Gboolean
+    code_problems_step(app_static(tab.app), EditorTab::as_raw(tab), forward != FALSE, message_fn()) as Gboolean
 }
 
 /// za zc zo zA zC zO zM zR zj zk: the tab's folds
@@ -716,21 +716,24 @@ fn on_fold(tab: &Tab, command: u32) -> Gboolean {
 fn on_jump_history(tab: &Tab, older: Gboolean) -> Gboolean {
     let app = tab.app;
     if older != FALSE {
-        code_nav_back(app, EditorTab::as_raw(tab), message_fn()) as Gboolean
+        code_nav_back(app_static(app), EditorTab::as_raw(tab), message_fn()) as Gboolean
     } else {
-        code_nav_forward(app, EditorTab::as_raw(tab), message_fn()) as Gboolean
+        code_nav_forward(app_static(app), EditorTab::as_raw(tab), message_fn()) as Gboolean
     }
 }
 
-unsafe fn line_height(tab: &Tab) -> c_int {
-    let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_mark(tab.buffer.ptr(), &mut it, gtk::gtk_text_buffer_get_insert(tab.buffer.ptr()));
-    let (mut y, mut h) = (0, 0);
-    gtk::gtk_text_view_get_line_yrange(tab.view.ptr().cast(), &it, &mut y, &mut h);
-    if h > 0 {
-        h
-    } else {
-        16
+fn line_height(tab: &Tab) -> c_int {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let mut it = iter();
+        gtk::gtk_text_buffer_get_iter_at_mark(tab.buffer.ptr(), &mut it, gtk::gtk_text_buffer_get_insert(tab.buffer.ptr()));
+        let (mut y, mut h) = (0, 0);
+        gtk::gtk_text_view_get_line_yrange(tab.view.ptr().cast(), &it, &mut y, &mut h);
+        if h > 0 {
+            h
+        } else {
+            16
+        }
     }
 }
 
@@ -1080,7 +1083,7 @@ fn on_vim_info_clicked(tab: &Tab) {
     // The tab of the status line (vim_build_ui()), which it outlives
     let app = tab_app(EditorTab::as_raw(tab));
     if !app.is_null() {
-        code_problems_show(app, EditorTab::as_raw(tab));
+        code_problems_show(app_static(app), EditorTab::as_raw(tab));
     }
 }
 
@@ -1582,7 +1585,7 @@ pub fn vim_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gbo
        && state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) == 0
        && keyval == key(gdk::GDK_KEY_space)
     {
-        code_complete_trigger(tab_app(EditorTab::as_raw(tab)), EditorTab::as_raw(tab));
+        code_complete_trigger(app_static(tab_app(EditorTab::as_raw(tab))), EditorTab::as_raw(tab));
         return TRUE;
     }
     let k = vim_key_from_gdk(keyval, state);

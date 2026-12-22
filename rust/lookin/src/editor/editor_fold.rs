@@ -4,6 +4,7 @@
 //! the folded lines hidden by an invisible tag; the fold column of the
 //! gutter; the commands of each mode.
 
+use crate::core::app_types::App;
 use crate::core::app_types::app_static;
 use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
 use crate::editor::editor_modes::mode_message;
@@ -427,11 +428,11 @@ fn on_timer(f: &F) {
     f.serial.set(f.serial.get() + 1);
     stop(&f.wait_timer);
     if f.request.get() > 0 {
-        code_intel_cancel(f.app, tab, f.request.get());
+        code_intel_cancel(app_static(f.app), tab, f.request.get());
         f.request.set(0);
     }
     let job = job_new(f);
-    let request = code_intel_request_with(f.app, tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
+    let request = code_intel_request_with(app_static(f.app), tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
                                           c"textDocument/foldingRange",
                                           |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
                                           Box::new(move |_app, _tab, result, _utf8| on_server_ranges(job, result)));
@@ -502,11 +503,8 @@ fn gutter_click(view: &gtk4::TextView, tab: *mut EditorTab, line: c_int) {
 
 /// Fold tab's buffer (once per buffer: the views of a split file share it)
 /// and show the fold column in its gutter
-pub fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
+pub fn editor_fold_attach(app: App, tab: *mut EditorTab) {
     let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
-    if app.is_null() {
-        return;
-    }
     // (the tab lives until editor_fold_release() takes the functions back)
     diff_gutter::set_fold_funcs(&view, Some(Rc::new(move |_, line| gutter_state(tab, line))),
                                 Some(Rc::new(move |v, line| gutter_click(v, tab, line))));
@@ -520,7 +518,7 @@ pub fn editor_fold_attach(app: *mut AppData, tab: *mut EditorTab) {
     }
     let tag = buffer.create_tag(None, &[("invisible", &true)]).expect("an anonymous tag");
     let f = Rc::new(Folds {
-        app,
+        app: app.as_raw(),
         buffer: buffer.downgrade(),
         tag,
         ranges: RefCell::new(Vec::new()),

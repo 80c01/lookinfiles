@@ -202,10 +202,10 @@ fn setup() -> Fixture {
         let py = tab_init(app, "proj/app.py", "a = 1\nb = 2\nc = 3\n");
         let c = tab_init(app, "proj/main.c", "int main(void) {\n    return 0;\n}\n");
         let txt = tab_init(app, "proj/readme.txt", "read me\n");
-        debug_init(app);
+        debug_init(app_static(app));
         let session = debug_session_key(app_static(app));
         assert!(session != 0);
-        debug_init(app); // once
+        debug_init(app_static(app)); // once
         assert!(debug_session_key(app_static(app)) == session);
         Fixture { app, win, py, c, txt }
     }
@@ -214,9 +214,9 @@ fn setup() -> Fixture {
 fn teardown(f: &Fixture) {
     // SAFETY: the fixture of setup(), not used after
     unsafe {
-        debug_free(f.app);
+        debug_free(app_static(f.app));
         assert!(debug_session_key(app_static(f.app)) == 0);
-        debug_free(f.app);
+        debug_free(app_static(f.app));
         spin(100);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
@@ -237,11 +237,11 @@ fn teardown(f: &Fixture) {
 }
 
 fn key(app: *mut AppData, tab: *mut EditorTab, keyval: u32, state: u32) -> bool {
-    debug_handle_key(app, tab, keyval, state)
+    debug_handle_key(app_static(app), tab, keyval, state)
 }
 
 fn active(app: *mut AppData) -> bool {
-    debug_active(app)
+    debug_active(app_static(app))
 }
 
 fn notice(app: *mut AppData) -> Option<&'static str> {
@@ -264,14 +264,13 @@ fn keys() {
     assert!(!key(app, f.py, gdk::GDK_KEY_F5 as u32, gdk::GDK_ALT_MASK));
     assert!(!key(app, null_mut(), gdk::GDK_KEY_F9 as u32, 0));
     assert!(!key(app, f.py, gdk::GDK_KEY_F9 as u32, gdk::GDK_CONTROL_MASK));
-    assert!(!key(null_mut(), f.py, gdk::GDK_KEY_F5 as u32, 0));
     assert!(!active(app));
     // F5 without a tab, on a file without a debugger, on C without one
     assert!(key(app, null_mut(), gdk::GDK_KEY_F5 as u32, 0));
     assert_eq!(notice(app), Some("Open a file of the program to debug, then F5"));
     assert!(key(app, f.txt, gdk::GDK_KEY_F5 as u32, 0));
     assert_eq!(notice(app), Some("No debugger for this kind of file"));
-    debug_start_or_continue(app, f.c);
+    debug_start_or_continue(app_static(app), f.c);
     assert_eq!(notice(app), Some("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
     assert!(!active(app));
     // F9 toggles a breakpoint (the line of the cursor)
@@ -302,7 +301,7 @@ fn session() {
     }
     let f = setup();
     let app = f.app;
-    debug_toggle_breakpoint(app, f.py);
+    debug_toggle_breakpoint(app_static(app), f.py);
     assert!(key(app, f.py, gdk::GDK_KEY_F5 as u32, 0));
     assert!(active(app));
     assert!(has_page(app));

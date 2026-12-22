@@ -830,7 +830,7 @@ fn save() {
         let want_file = format!("{want}\n");
         assert_eq!(std::fs::read_to_string(&path).expect("saved"), want_file);
         assert_eq!(g::gtk_text_buffer_get_modified(buf(w)), 0);
-        editor_watch_free((*w).app);
+        editor_watch_free(app_static((*w).app));
         (*(*w).app).editors.borrow_mut().clear();
         (*(*w).app).editors.borrow_mut().clear();
         let _ = std::fs::remove_file(&path);

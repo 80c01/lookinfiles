@@ -177,7 +177,7 @@ mod vte {
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[0]);
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
             app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
             for e in 0..APP_EVENT_COUNT as c_int {
@@ -206,7 +206,7 @@ mod vte {
             assert!(!layout_history_is_made(&(*app).workspaces[0]));
             assert!(!layout_history_is_made(&(*app).workspaces[1]));
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app, tabs, 1);
+            editor_free_tabs(app_static(app), tabs, 1);
             (*app).editors.borrow_mut().clear();
             (*app).workspaces[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
@@ -321,8 +321,8 @@ mod vte {
             // An editor split is a step
             let plain = length(0);
             let enb: *mut GtkNotebook = (*app).editor_notebook.ptr().cast();
-            let a = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
-            let b = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
+            let a = editor_open_untitled(app_static(app), enb, EDITOR_MODE_NOTEPAD);
+            let b = editor_open_untitled(app_static(app), enb, EDITOR_MODE_NOTEPAD);
             app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
             wait_length(0, plain + 1);
             let before = length(0);
@@ -355,13 +355,13 @@ mod vte {
             let left = notebook_of(a);
             settle_history();
             let without_c = length(0);
-            let c = editor_open_untitled(app, left.cast(), EDITOR_MODE_NOTEPAD);
+            let c = editor_open_untitled(app_static(app), left.cast(), EDITOR_MODE_NOTEPAD);
             app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, without_c + 1);
             settle_history();
             let with_c = length(0);
             assert_eq!(with_c, without_c + 1);
-            editor_move_tab_to(app, c, notebook_of(b).cast(), -1, 0);
+            editor_move_tab_to(app_static(app), c, notebook_of(b).cast(), -1, 0);
             app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, with_c + 1);
             assert_eq!(length(0), with_c + 1);
