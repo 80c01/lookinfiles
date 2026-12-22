@@ -8,7 +8,7 @@ use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::preview::preview_state::preview_state_path;
 use crate::explorer::tree_nav::tree_nav_selected;
 use crate::preview::viewer_text::load_file_content;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::file_types::file_extension;
 use crate::gettext::{ntr, tr_static_cstr};
 use crate::glib::{cstring, Gboolean};
@@ -119,9 +119,9 @@ fn note_create_on_disk(type_: c_int, path: &[u8], title: &[u8]) -> bool {
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn note_delete_on_disk(app: *mut AppData, type_: c_int, path: &CStr) {
+unsafe fn note_delete_on_disk(app: App, type_: c_int, path: &CStr) {
     if type_ == NOTE_TYPE_CANVAS {
-        canvas_view_close_path(app, path.as_ptr());
+        canvas_view_close_path(app.as_raw(), path.as_ptr());
         canvas_doc_delete(&path_of(path.to_bytes()));
     } else {
         let _ = std::fs::remove_file(path_of(path.to_bytes()));
@@ -132,11 +132,11 @@ unsafe fn note_delete_on_disk(app: *mut AppData, type_: c_int, path: &CStr) {
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn open_note(app: *mut AppData, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
+unsafe fn open_note(app: App, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
     if type_ == NOTE_TYPE_CANVAS {
-        canvas_view_open(app, path.as_ptr(), title.as_ptr());
+        canvas_view_open(app.as_raw(), path.as_ptr(), title.as_ptr());
     } else {
-        editor_open_file(app, name.as_ptr(), path.as_ptr());
+        editor_open_file(app.as_raw(), name.as_ptr(), path.as_ptr());
     }
 }
 
@@ -145,13 +145,13 @@ unsafe fn open_note(app: *mut AppData, type_: c_int, name: &CStr, title: &CStr, 
 ///
 /// # Safety
 /// `app` is the application's data, `nb` one of its notebooks.
-unsafe fn create_note(app: *mut AppData, nb: *mut NotebookItem, title: &[u8], type_: c_int) -> CString {
+unsafe fn create_note(app: App, nb: *mut NotebookItem, title: &[u8], type_: c_int) -> CString {
     let nb = &mut *nb;
     let (filename, file_path) = free_note_name(nb.path.to_bytes(), title, type_);
     note_create_on_disk(type_, &file_path, title);
     nb.notes.push(NoteItem::new(&filename, title, &file_path, type_));
     nb.expanded = true;
-    notes_save(app);
+    notes_save(app.as_raw());
     cstring(&file_path)
 }
 
@@ -169,10 +169,11 @@ fn untitled(mgr: &mut NotesManager) -> Vec<u8> {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_new_note(app: *mut AppData) {
-    let Some(mgr) = notes_mgr_of(app).as_mut() else { return };
+    let app = app_static(app);
+    let Some(mgr) = notes_mgr_of(app.as_raw()).as_mut() else { return };
 
     let mut target_nb: *mut NotebookItem = null_mut();
-    let sel = notes_selected_info(app, &mut target_nb, null_mut(), null_mut());
+    let sel = notes_selected_info(app.as_raw(), &mut target_nb, null_mut(), null_mut());
     if sel == SEL_TRASH || sel == SEL_TRASH_NOTE || target_nb.is_null() {
         target_nb = first_notebook(mgr);
     }
@@ -181,7 +182,7 @@ pub unsafe extern "C" fn notes_new_note(app: *mut AppData) {
     }
 
     let default_title = cstring(&untitled(mgr));
-    let Some((title, type_)) = notes_prompt_note((*app).window.ptr(), tr_static_cstr("New Note"), tr_static_cstr("_Create"),
+    let Some((title, type_)) = notes_prompt_note(app.window.ptr(), tr_static_cstr("New Note"), tr_static_cstr("_Create"),
                                                  Some(&default_title), NOTE_TYPE_MARKDOWN, false, None, false)
     else {
         return;
@@ -190,23 +191,24 @@ pub unsafe extern "C" fn notes_new_note(app: *mut AppData) {
     let file_path = create_note(app, target_nb, title.to_bytes(), type_);
     // Open the new note to edit it
     open_note(app, type_, &title, &title, &file_path);
-    notes_refresh(app);
-    notes_select_path(app, &file_path);
+    notes_refresh(app.as_raw());
+    notes_select_path(app.as_raw(), &file_path);
 }
 
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_new_canvas(app: *mut AppData) -> *mut GtkWidget {
-    let Some(mgr) = notes_mgr_of(app).as_mut() else { return null_mut() };
+    let app = app_static(app);
+    let Some(mgr) = notes_mgr_of(app.as_raw()).as_mut() else { return null_mut() };
     let mut target_nb: *mut NotebookItem = null_mut();
-    let sel = notes_selected_info(app, &mut target_nb, null_mut(), null_mut());
+    let sel = notes_selected_info(app.as_raw(), &mut target_nb, null_mut(), null_mut());
     if sel == SEL_TRASH || sel == SEL_TRASH_NOTE || target_nb.is_null() {
         target_nb = if !mgr.notebooks.is_empty() { first_notebook(mgr) } else { notes_ensure_notebook(mgr, b"General") };
     }
     let title = cstring(&untitled(mgr));
     let file_path = create_note(app, target_nb, title.to_bytes(), NOTE_TYPE_CANVAS);
-    let page = canvas_view_open(app, file_path.as_ptr(), title.as_ptr());
-    notes_refresh(app);
+    let page = canvas_view_open(app.as_raw(), file_path.as_ptr(), title.as_ptr());
+    notes_refresh(app.as_raw());
     page
 }
 
@@ -283,9 +285,10 @@ pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_new_notebook(app: *mut AppData) {
-    let Some(mgr) = notes_mgr_of(app).as_mut() else { return };
+    let app = app_static(app);
+    let Some(mgr) = notes_mgr_of(app.as_raw()).as_mut() else { return };
 
-    let Some((name, icon)) = notes_prompt_notebook((*app).window.ptr(), tr_static_cstr("New Notebook"), tr_static_cstr("_Create"),
+    let Some((name, icon)) = notes_prompt_notebook(app.window.ptr(), tr_static_cstr("New Notebook"), tr_static_cstr("_Create"),
                                                    Some(tr_static_cstr("Notebook")), Some(NOTEBOOK_ICON_DEFAULT))
     else {
         return;
@@ -293,34 +296,35 @@ pub unsafe extern "C" fn notes_new_notebook(app: *mut AppData) {
 
     let dir_path = build2(&notes_root_dir(), name.to_bytes());
     if exists(&dir_path) {
-        notes_notice(app, tr_static_cstr("Notebook Exists"),
+        notes_notice(app.as_raw(), tr_static_cstr("Notebook Exists"),
                      tr_static_cstr("A notebook with that name already exists. Please choose a different name.").to_bytes());
         return;
     }
     mkdir_with_parents(&dir_path);
     push_notebook(mgr, NotebookItem::new(name.to_bytes(), Some(icon.to_bytes()), &dir_path));
 
-    notes_save(app);
-    notes_refresh(app);
-    notes_select_path(app, &cstring(&dir_path));
+    notes_save(app.as_raw());
+    notes_refresh(app.as_raw());
+    notes_select_path(app.as_raw(), &cstring(&dir_path));
 }
 
 /// Show the note again in the preview when one is shown
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn reload_preview(app: *mut AppData, note: &NoteItem) {
+unsafe fn reload_preview(app: App, note: &NoteItem) {
     if !preview_state_path(app).is_null() {
-        load_file_content(app, note.filename.as_ptr(), note.path.as_ptr());
+        load_file_content(app.as_raw(), note.filename.as_ptr(), note.path.as_ptr());
     }
 }
 
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_convert_selected_type(app: *mut AppData, target_type: c_int) {
+    let app = app_static(app);
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
-    let sel = notes_selected_info(app, &mut nb, &mut note, null_mut());
+    let sel = notes_selected_info(app.as_raw(), &mut nb, &mut note, null_mut());
     if sel != SEL_NOTE {
         return;
     }
@@ -337,20 +341,20 @@ pub unsafe extern "C" fn notes_convert_selected_type(app: *mut AppData, target_t
     let new_path = build2(nb.path.to_bytes(), &new_filename);
 
     if exists(&new_path) && new_path != note.path.to_bytes() {
-        notes_notice(app, tr_static_cstr("Note Exists"),
+        notes_notice(app.as_raw(), tr_static_cstr("Note Exists"),
                      tr_static_cstr("A note with this name and format already exists in this notebook.").to_bytes());
         return;
     }
 
     if rename(note.path.to_bytes(), &new_path) {
         let new_path = cstring(&new_path);
-        notes_update_open_editors(app, &note.path, &new_path, Some(&note.title));
+        notes_update_open_editors(app.as_raw(), &note.path, &new_path, Some(&note.title));
         note.filename = cstring(&new_filename);
         note.path = new_path;
         note.type_ = target_type;
 
-        notes_save(app);
-        notes_refresh(app);
+        notes_save(app.as_raw());
+        notes_refresh(app.as_raw());
 
         reload_preview(app, note);
     }
@@ -392,12 +396,12 @@ pub unsafe extern "C" fn notes_export_selected_markdown(app: *mut AppData) {
 /// # Safety
 /// `app` is the application's data, `nb` one of its notebooks and `note`
 /// one of its notes.
-unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut NoteItem, focus_notebook: bool) {
-    let Some(mgr) = notes_mgr_of(app).as_mut() else { return };
+unsafe fn notes_edit_note(app: App, nb: *mut NotebookItem, note: *mut NoteItem, focus_notebook: bool) {
+    let Some(mgr) = notes_mgr_of(app.as_raw()).as_mut() else { return };
 
     let mut dest_nb = nb;
     let notebooks: Vec<*mut NotebookItem> = mgr.notebooks.iter_mut().map(|nb| std::ptr::from_mut(&mut **nb)).collect();
-    let Some((new_title, new_type)) = notes_prompt_note((*app).window.ptr(), tr_static_cstr("Edit Note"), tr_static_cstr("_Save"),
+    let Some((new_title, new_type)) = notes_prompt_note(app.window.ptr(), tr_static_cstr("Edit Note"), tr_static_cstr("_Save"),
                                                         Some(&(*note).title), (*note).type_, true,
                                                         Some((&notebooks, &mut dest_nb)), focus_notebook)
     else {
@@ -422,7 +426,7 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
         } else {
             tr_static_cstr("A note with that title and format already exists in this notebook.")
         };
-        notes_notice(app, tr_static_cstr("Note Exists"), message.to_bytes());
+        notes_notice(app.as_raw(), tr_static_cstr("Note Exists"), message.to_bytes());
         return;
     }
 
@@ -431,7 +435,7 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
     }
 
     let new_path = cstring(&new_path);
-    notes_update_open_editors(app, &note.path, &new_path, Some(&new_title));
+    notes_update_open_editors(app.as_raw(), &note.path, &new_path, Some(&new_title));
     note.filename = cstring(&new_filename);
     note.title = new_title;
     note.path = new_path;
@@ -445,10 +449,10 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
         (*dest_nb).expanded = true;
     }
 
-    notes_save(app);
-    notes_refresh(app);
+    notes_save(app.as_raw());
+    notes_refresh(app.as_raw());
     if nb_changed {
-        notes_select_path(app, &(*note).path);
+        notes_select_path(app.as_raw(), &(*note).path);
     }
 
     reload_preview(app, &*note);
@@ -458,8 +462,8 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
 ///
 /// # Safety
 /// `app` is the application's data, `nb` one of its notebooks.
-unsafe fn notes_edit_notebook(app: *mut AppData, nb: &mut NotebookItem) {
-    let Some((new_name, new_icon)) = notes_prompt_notebook((*app).window.ptr(), tr_static_cstr("Edit Notebook"),
+unsafe fn notes_edit_notebook(app: App, nb: &mut NotebookItem) {
+    let Some((new_name, new_icon)) = notes_prompt_notebook(app.window.ptr(), tr_static_cstr("Edit Notebook"),
                                                            tr_static_cstr("_Save"), Some(&nb.name), Some(&nb.icon))
     else {
         return;
@@ -474,7 +478,7 @@ unsafe fn notes_edit_notebook(app: *mut AppData, nb: &mut NotebookItem) {
     if name_changed {
         let new_dir = build2(&notes_root_dir(), new_name.to_bytes());
         if exists(&new_dir) {
-            notes_notice(app, tr_static_cstr("Notebook Exists"),
+            notes_notice(app.as_raw(), tr_static_cstr("Notebook Exists"),
                          tr_static_cstr("A notebook with that name already exists.").to_bytes());
             return;
         }
@@ -483,7 +487,7 @@ unsafe fn notes_edit_notebook(app: *mut AppData, nb: &mut NotebookItem) {
         }
 
         let new_dir = cstring(&new_dir);
-        notes_update_open_editors(app, &nb.path, &new_dir, None);
+        notes_update_open_editors(app.as_raw(), &nb.path, &new_dir, None);
         nb.name = new_name;
         nb.path = new_dir;
 
@@ -496,17 +500,18 @@ unsafe fn notes_edit_notebook(app: *mut AppData, nb: &mut NotebookItem) {
         nb.icon = new_icon;
     }
 
-    notes_save(app);
-    notes_refresh(app);
+    notes_save(app.as_raw());
+    notes_refresh(app.as_raw());
 }
 
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_edit_selected(app: *mut AppData) {
+    let app = app_static(app);
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
     let mut tnote: *mut TrashNoteItem = null_mut();
-    let sel = notes_selected_info(app, &mut nb, &mut note, &mut tnote);
+    let sel = notes_selected_info(app.as_raw(), &mut nb, &mut note, &mut tnote);
 
     if sel == SEL_NOTE && !note.is_null() && !nb.is_null() {
         notes_edit_note(app, nb, note, false);
@@ -520,17 +525,18 @@ pub unsafe extern "C" fn notes_edit_selected(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_move_selected(app: *mut AppData) {
-    let Some(mgr) = notes_mgr_of(app).as_ref() else { return };
+    let app = app_static(app);
+    let Some(mgr) = notes_mgr_of(app.as_raw()).as_ref() else { return };
 
     let mut src_nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
-    let sel = notes_selected_info(app, &mut src_nb, &mut note, null_mut());
+    let sel = notes_selected_info(app.as_raw(), &mut src_nb, &mut note, null_mut());
 
     if sel != SEL_NOTE || note.is_null() || src_nb.is_null() {
         return;
     }
     if mgr.notebooks.len() < 2 {
-        notes_notice(app, tr_static_cstr("Move Note"),
+        notes_notice(app.as_raw(), tr_static_cstr("Move Note"),
                      tr_static_cstr("There are no other notebooks to move this note to. Create another notebook first.").to_bytes());
         return;
     }
@@ -542,7 +548,8 @@ pub unsafe extern "C" fn notes_move_selected(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_delete_selected(app: *mut AppData) {
-    let mgr = notes_mgr_of(app);
+    let app = app_static(app);
+    let mgr = notes_mgr_of(app.as_raw());
     if mgr.is_null() {
         return;
     }
@@ -550,7 +557,7 @@ pub unsafe extern "C" fn notes_delete_selected(app: *mut AppData) {
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
     let mut tnote: *mut TrashNoteItem = null_mut();
-    let sel = notes_selected_info(app, &mut nb, &mut note, &mut tnote);
+    let sel = notes_selected_info(app.as_raw(), &mut nb, &mut note, &mut tnote);
 
     if sel == SEL_NOTE && !note.is_null() && !nb.is_null() {
         // Move note to Trash
@@ -558,26 +565,26 @@ pub unsafe extern "C" fn notes_delete_selected(app: *mut AppData) {
         let t_filename = trash_filename(n.filename.to_bytes());
         let t_path = build2(&notes_trash_dir(), &t_filename);
 
-        canvas_view_close_path(app, n.path.as_ptr());
+        canvas_view_close_path(app.as_raw(), n.path.as_ptr());
         if rename(n.path.to_bytes(), &t_path) {
             let item = TrashNoteItem::new(&t_filename, n.title.to_bytes(), &t_path, (*nb).name.to_bytes(), now(), n.type_);
             (*mgr).trash.push(item);
 
             drop(take_item(&mut (*nb).notes, note));
 
-            notes_save(app);
-            notes_refresh(app);
+            notes_save(app.as_raw());
+            notes_refresh(app.as_raw());
         }
     } else if sel == SEL_NOTEBOOK && !nb.is_null() {
         let count = (*nb).notes.len() as c_uint;
         let format = ntr("Move notebook '%s' and its %u note to Trash?", "Move notebook '%s' and its %u notes to Trash?",
                          count as u64);
         let msg = crate::glib::printf_su(&format, (*nb).name.to_bytes(), &[count]);
-        if !notes_confirm(app, tr_static_cstr("Delete Notebook"), &msg, tr_static_cstr("_Move to Trash"), true) {
+        if !notes_confirm(app.as_raw(), tr_static_cstr("Delete Notebook"), &msg, tr_static_cstr("_Move to Trash"), true) {
             return;
         }
 
-        canvas_view_close_path(app, (*nb).path.as_ptr());
+        canvas_view_close_path(app.as_raw(), (*nb).path.as_ptr());
         let trash_dir = notes_trash_dir();
         for n in (*nb).notes.iter() {
             let t_filename = trash_filename(n.filename.to_bytes());
@@ -591,21 +598,21 @@ pub unsafe extern "C" fn notes_delete_selected(app: *mut AppData) {
         let _ = std::fs::remove_dir(path_of((*nb).path.to_bytes()));
         drop(take_item(&mut (*mgr).notebooks, nb));
 
-        notes_save(app);
-        notes_refresh(app);
+        notes_save(app.as_raw());
+        notes_refresh(app.as_raw());
     } else if sel == SEL_TRASH_NOTE && !tnote.is_null() {
         // Permanently delete from trash
         let msg = crate::glib::printf_strs(tr_static_cstr("Permanently delete '%s'? This action cannot be undone."),
                                            &[(*tnote).title.to_bytes()]);
-        if notes_confirm(app, tr_static_cstr("Delete Permanently"), &msg, tr_static_cstr("_Delete"), true) {
+        if notes_confirm(app.as_raw(), tr_static_cstr("Delete Permanently"), &msg, tr_static_cstr("_Delete"), true) {
             note_delete_on_disk(app, (*tnote).type_, &(*tnote).path);
             drop(take_item(&mut (*mgr).trash, tnote));
 
-            notes_save(app);
-            notes_refresh(app);
+            notes_save(app.as_raw());
+            notes_refresh(app.as_raw());
         }
     } else if sel == SEL_TRASH {
-        notes_empty_trash(app);
+        notes_empty_trash(app.as_raw());
     }
 }
 
@@ -655,18 +662,19 @@ pub unsafe extern "C" fn notes_restore_selected(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn notes_empty_trash(app: *mut AppData) {
-    let Some(mgr) = notes_mgr_of(app).as_mut() else { return };
+    let app = app_static(app);
+    let Some(mgr) = notes_mgr_of(app.as_raw()).as_mut() else { return };
 
     let count = mgr.trash.len() as c_uint;
     if count == 0 {
-        notes_notice(app, tr_static_cstr("Empty Trash"), tr_static_cstr("The Trash bin is already empty.").to_bytes());
+        notes_notice(app.as_raw(), tr_static_cstr("Empty Trash"), tr_static_cstr("The Trash bin is already empty.").to_bytes());
         return;
     }
 
     let format = ntr("Permanently delete the %u item in the Trash? This cannot be undone.",
                      "Permanently delete all %u items in the Trash? This cannot be undone.", count as u64);
     let msg = crate::glib::printf_u(&format, &[count]);
-    if !notes_confirm(app, tr_static_cstr("Empty Trash"), &msg, tr_static_cstr("_Empty Trash"), true) {
+    if !notes_confirm(app.as_raw(), tr_static_cstr("Empty Trash"), &msg, tr_static_cstr("_Empty Trash"), true) {
         return;
     }
 
@@ -675,8 +683,8 @@ pub unsafe extern "C" fn notes_empty_trash(app: *mut AppData) {
     }
     mgr.trash.clear();
 
-    notes_save(app);
-    notes_refresh(app);
+    notes_save(app.as_raw());
+    notes_refresh(app.as_raw());
 }
 
 /// Swap item (by address) in list with the one before (delta < 0) or
@@ -769,10 +777,11 @@ pub unsafe extern "C" fn notes_toggle_collapse_expand(app: *mut AppData) {
 }
 
 pub unsafe extern "C" fn notes_activate_selected(app: *mut AppData) {
+    let app = app_static(app);
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
     let mut tnote: *mut TrashNoteItem = null_mut();
-    let sel = notes_selected_info(app, &mut nb, &mut note, &mut tnote);
+    let sel = notes_selected_info(app.as_raw(), &mut nb, &mut note, &mut tnote);
 
     if sel == SEL_NOTE && !note.is_null() {
         let note = &*note;
@@ -782,11 +791,11 @@ pub unsafe extern "C" fn notes_activate_selected(app: *mut AppData) {
         let msg = crate::glib::printf_strs(
             tr_static_cstr("Note '%s' is in the Trash bin.\nDo you want to restore it so you can edit it?"),
             &[(*tnote).title.to_bytes()]);
-        if notes_confirm(app, tr_static_cstr("Restore Note"), &msg, tr_static_cstr("_Restore"), false) {
-            notes_restore_selected(app);
+        if notes_confirm(app.as_raw(), tr_static_cstr("Restore Note"), &msg, tr_static_cstr("_Restore"), false) {
+            notes_restore_selected(app.as_raw());
         }
     } else if sel == SEL_NOTEBOOK || sel == SEL_TRASH {
         // Toggle expand / collapse
-        explorer_tree_toggle_expanded((*app).tree.ptr().cast(), tree_nav_selected(app));
+        explorer_tree_toggle_expanded(app.tree.ptr().cast(), tree_nav_selected(app.as_raw()));
     }
 }

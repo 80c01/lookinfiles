@@ -13,7 +13,7 @@ use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root
 use crate::explorer::tree_nav::{reveal_row, reveal_row_quietly, select_first_row, select_row, tree_nav_block_selection_handler,
                                 tree_nav_selected, tree_nav_unblock_selection_handler};
 use crate::core::app_events::app_emit;
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{App, app_static, AppData};
 use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_child,
                                     explorer_row_find_by_path, explorer_row_is, explorer_row_n_children,
                                     explorer_row_set_badge, explorer_row_set_glyph, explorer_row_set_icon_name,
@@ -223,10 +223,14 @@ fn esc(s: &CStr) -> String {
 }
 
 pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut AppData) {
-    if root.is_null() || app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() {
         return;
     }
-    let mgr = notes_mgr_of(app);
+    let app = app_static(app);
+    if root.is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return;
+    }
+    let mgr = notes_mgr_of(app.as_raw());
     if mgr.is_null() {
         return;
     }
@@ -291,15 +295,19 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
 }
 
 pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
-    if app.is_null() || (*app).tree.ptr().is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() {
         return;
     }
-    let mgr = notes_mgr_of(app);
+    let app = app_static(app);
+    if app.tree.ptr().is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return;
+    }
+    let mgr = notes_mgr_of(app.as_raw());
     if mgr.is_null() {
         return;
     }
 
-    let root = explorer_tree_get_root((*app).tree.ptr().cast());
+    let root = explorer_tree_get_root(app.tree.ptr().cast());
     let mut i: c_uint = 0;
     while i < explorer_row_n_children(root) {
         let row = explorer_row_child(root, i);
@@ -307,19 +315,23 @@ pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
         if explorer_row_is(row, c"notebook".as_ptr()) != 0 {
             let name = cstr_bytes((*row).name);
             if (*mgr).notebooks.iter().any(|nb| Some(nb.name.to_bytes()) == name && nb.expanded) {
-                explorer_tree_set_expanded((*app).tree.ptr().cast(), row, 1);
+                explorer_tree_set_expanded(app.tree.ptr().cast(), row, 1);
             }
         } else if explorer_row_is(row, c"trash".as_ptr()) != 0 && (*mgr).trash_expanded {
-            explorer_tree_set_expanded((*app).tree.ptr().cast(), row, 1);
+            explorer_tree_set_expanded(app.tree.ptr().cast(), row, 1);
         }
     }
 }
 
 pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut ExplorerRow, expanded: Gboolean) -> Gboolean {
-    if app.is_null() || row.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() {
         return 0;
     }
-    let mgr = notes_mgr_of(app);
+    let app = app_static(app);
+    if row.is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return 0;
+    }
+    let mgr = notes_mgr_of(app.as_raw());
     if mgr.is_null() {
         return 0;
     }
@@ -329,13 +341,13 @@ pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut E
         if let Some(nb) = (*mgr).notebooks.iter_mut().find(|nb| Some(nb.name.to_bytes()) == name) {
             nb.expanded = expanded != 0;
             let nb: *const NotebookItem = &**nb;
-            notes_save(app);
+            notes_save(app.as_raw());
             apply_notebook_icon(row, nb);
         }
         1
     } else if explorer_row_is(row, c"trash".as_ptr()) != 0 {
         (*mgr).trash_expanded = expanded != 0;
-        notes_save(app);
+        notes_save(app.as_raw());
         1
     } else {
         0
@@ -344,34 +356,39 @@ pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut E
 
 /// Select the row of a note or notebook by path, showing it if needed
 pub(crate) unsafe fn notes_select_path(app: *mut AppData, path: &CStr) {
-    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree.ptr().cast()), path.as_ptr());
-    reveal_row(app, row);
+    let app = app_static(app);
+    let row = explorer_row_find_by_path(explorer_tree_get_root(app.tree.ptr().cast()), path.as_ptr());
+    reveal_row(app.as_raw(), row);
 }
 
 pub unsafe extern "C" fn notes_refresh(app: *mut AppData) {
-    if app.is_null() || (*app).tree.ptr().is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if app.tree.ptr().is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
 
-    let selected = tree_nav_selected(app);
+    let selected = tree_nav_selected(app.as_raw());
     let sel_path = if !selected.is_null() && *(*selected).path != 0 { gffi::g_strdup((*selected).path) } else { null_mut() };
 
-    tree_nav_block_selection_handler(app);
-    explorer_tree_clear((*app).tree.ptr().cast());
-    notes_append_rows(explorer_tree_get_root((*app).tree.ptr().cast()), app);
-    notes_reexpand(app);
-    tree_nav_unblock_selection_handler(app);
+    tree_nav_block_selection_handler(app.as_raw());
+    explorer_tree_clear(app.tree.ptr().cast());
+    notes_append_rows(explorer_tree_get_root(app.tree.ptr().cast()), app.as_raw());
+    notes_reexpand(app.as_raw());
+    tree_nav_unblock_selection_handler(app.as_raw());
 
-    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree.ptr().cast()), sel_path);
+    let row = explorer_row_find_by_path(explorer_tree_get_root(app.tree.ptr().cast()), sel_path);
     // The same row again (e.g. a note saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
-    if !row.is_null() && reveal_row_quietly(app, row) != 0 {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+    if !row.is_null() && reveal_row_quietly(app.as_raw(), row) != 0 {
+        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
     } else {
-        select_first_row(app);
+        select_first_row(app.as_raw());
     }
     gffi::g_free(sel_path.cast());
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -390,16 +407,20 @@ pub(crate) unsafe fn notes_selected_info(app: *mut AppData, out_nb: *mut *mut No
     if !out_trash.is_null() {
         *out_trash = null_mut();
     }
-    if app.is_null() || (*app).tree.ptr().is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() {
+        return SEL_NONE;
+    }
+    let app = app_static(app);
+    if app.tree.ptr().is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return SEL_NONE;
     }
 
-    let row = tree_nav_selected(app);
+    let row = tree_nav_selected(app.as_raw());
     if row.is_null() {
         return SEL_NONE;
     }
 
-    let mgr = notes_mgr_of(app);
+    let mgr = notes_mgr_of(app.as_raw());
     if mgr.is_null() {
         return SEL_NONE;
     }
@@ -453,11 +474,12 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     let new_name = new_name.map_or(std::ptr::null(), CStr::as_ptr);
     let (old_path, new_path) = (old_path.as_ptr(), new_path.as_ptr());
     let old_len = libc::strlen(old_path);
-    for w in 0..(*app).num_workspaces.get().max(0) as usize {
-        for tab in tab_ptrs(&(*app).workspaces[w].editors) {
+    for w in 0..app.num_workspaces.get().max(0) as usize {
+        for tab in tab_ptrs(&app.workspaces[w].editors) {
             if tab.is_null() || !(*tab).path.is_set() {
                 continue;
             }
@@ -479,7 +501,7 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
             }
         }
     }
-    canvas_view_path_moved(app, old_path, new_path, new_name);
+    canvas_view_path_moved(app.as_raw(), old_path, new_path, new_name);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -487,7 +509,11 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
 /* ------------------------------------------------------------------------- */
 
 pub unsafe extern "C" fn notes_handle_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    if app.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() {
+        return 0;
+    }
+    let app = app_static(app);
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return 0;
     }
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
@@ -500,46 +526,46 @@ pub unsafe extern "C" fn notes_handle_key(app: *mut AppData, keyval: c_uint, sta
             if ctrl {
                 return 0; // Ctrl+A: toggle bookmarks
             }
-            notes_new_note(app);
+            notes_new_note(app.as_raw());
         }
         gdk::GDK_KEY_A => {
             if ctrl {
                 return 0;
             }
-            notes_new_notebook(app);
+            notes_new_notebook(app.as_raw());
         }
         gdk::GDK_KEY_r | gdk::GDK_KEY_R => {
             if !ctrl && keyval as c_int == gdk::GDK_KEY_R {
-                notes_restore_selected(app);
+                notes_restore_selected(app.as_raw());
             } else {
-                notes_edit_selected(app);
+                notes_edit_selected(app.as_raw());
             }
         }
-        gdk::GDK_KEY_F2 => notes_edit_selected(app),
-        gdk::GDK_KEY_m => notes_move_selected(app),
+        gdk::GDK_KEY_F2 => notes_edit_selected(app.as_raw()),
+        gdk::GDK_KEY_m => notes_move_selected(app.as_raw()),
         gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
             if ctrl {
                 return 0;
             }
-            notes_delete_selected(app);
+            notes_delete_selected(app.as_raw());
         }
-        gdk::GDK_KEY_Delete | gdk::GDK_KEY_KP_Delete => notes_delete_selected(app),
+        gdk::GDK_KEY_Delete | gdk::GDK_KEY_KP_Delete => notes_delete_selected(app.as_raw()),
         gdk::GDK_KEY_J => {
             if ctrl {
                 return 0;
             }
-            notes_move_reorder(app, 1);
+            notes_move_reorder(app.as_raw(), 1);
         }
         gdk::GDK_KEY_K => {
             if ctrl {
                 return 0;
             }
-            notes_move_reorder(app, -1);
+            notes_move_reorder(app.as_raw(), -1);
         }
         _ => return 0,
     }
 
-    (*app).nav_prefix.set(0); // NAV_PREFIX_NONE
+    app.nav_prefix.set(0); // NAV_PREFIX_NONE
     1
 }
 
@@ -551,30 +577,30 @@ pub unsafe extern "C" fn notes_handle_key(app: *mut AppData, keyval: c_uint, sta
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn notes_run_menu_action(app: *mut AppData, action: c_int) {
+unsafe fn notes_run_menu_action(app: App, action: c_int) {
     match action {
-        NOTE_ACTION_OPEN => notes_activate_selected(app),
-        NOTE_ACTION_NEW_NOTE => notes_new_note(app),
-        NOTE_ACTION_NEW_NOTEBOOK => notes_new_notebook(app),
-        NOTE_ACTION_RENAME => notes_edit_selected(app),
-        NOTE_ACTION_MOVE => notes_move_selected(app),
-        NOTE_ACTION_DELETE => notes_delete_selected(app),
-        NOTE_ACTION_RESTORE => notes_restore_selected(app),
-        NOTE_ACTION_EMPTY_TRASH => notes_empty_trash(app),
-        NOTE_ACTION_MOVE_UP => notes_move_reorder(app, -1),
-        NOTE_ACTION_MOVE_DOWN => notes_move_reorder(app, 1),
-        NOTE_ACTION_SORT => notes_toggle_sort(app),
-        NOTE_ACTION_COLLAPSE => notes_toggle_collapse_expand(app),
-        NOTE_ACTION_CONVERT_TEXT => notes_convert_selected_type(app, NOTE_TYPE_TEXT),
-        NOTE_ACTION_CONVERT_MARKDOWN => notes_convert_selected_type(app, NOTE_TYPE_MARKDOWN),
-        NOTE_ACTION_CONVERT_ORG => notes_convert_selected_type(app, NOTE_TYPE_ORG),
-        NOTE_ACTION_EXPORT_MARKDOWN => notes_export_selected_markdown(app),
+        NOTE_ACTION_OPEN => notes_activate_selected(app.as_raw()),
+        NOTE_ACTION_NEW_NOTE => notes_new_note(app.as_raw()),
+        NOTE_ACTION_NEW_NOTEBOOK => notes_new_notebook(app.as_raw()),
+        NOTE_ACTION_RENAME => notes_edit_selected(app.as_raw()),
+        NOTE_ACTION_MOVE => notes_move_selected(app.as_raw()),
+        NOTE_ACTION_DELETE => notes_delete_selected(app.as_raw()),
+        NOTE_ACTION_RESTORE => notes_restore_selected(app.as_raw()),
+        NOTE_ACTION_EMPTY_TRASH => notes_empty_trash(app.as_raw()),
+        NOTE_ACTION_MOVE_UP => notes_move_reorder(app.as_raw(), -1),
+        NOTE_ACTION_MOVE_DOWN => notes_move_reorder(app.as_raw(), 1),
+        NOTE_ACTION_SORT => notes_toggle_sort(app.as_raw()),
+        NOTE_ACTION_COLLAPSE => notes_toggle_collapse_expand(app.as_raw()),
+        NOTE_ACTION_CONVERT_TEXT => notes_convert_selected_type(app.as_raw(), NOTE_TYPE_TEXT),
+        NOTE_ACTION_CONVERT_MARKDOWN => notes_convert_selected_type(app.as_raw(), NOTE_TYPE_MARKDOWN),
+        NOTE_ACTION_CONVERT_ORG => notes_convert_selected_type(app.as_raw(), NOTE_TYPE_ORG),
+        NOTE_ACTION_EXPORT_MARKDOWN => notes_export_selected_markdown(app.as_raw()),
         _ => {}
     }
 }
 
 /// A menu item: the popover goes down, the action runs once idle
-fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: *mut AppData, text: &CStr, hint: Option<&str>,
+fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &CStr, hint: Option<&str>,
                   action: c_int) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
@@ -609,27 +635,27 @@ fn note_menu_separator(bx: &gtk4::Box) {
 
 /// # Safety
 /// `app` is the application's data.
-unsafe fn notes_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
-    if (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+unsafe fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: c_double) {
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-    let row = explorer_tree_row_at((*app).tree.ptr().cast(), x, y);
+    let row = explorer_tree_row_at(app.tree.ptr().cast(), x, y);
     if !row.is_null() {
-        select_row(app, row);
+        select_row(app.as_raw(), row);
     } else {
-        explorer_tree_unselect_all((*app).tree.ptr().cast());
+        explorer_tree_unselect_all(app.tree.ptr().cast());
     }
 
     let mut nb: *mut NotebookItem = null_mut();
     let mut note: *mut NoteItem = null_mut();
     let mut tnote: *mut TrashNoteItem = null_mut();
-    let sel = notes_selected_info(app, &mut nb, &mut note, &mut tnote);
+    let sel = notes_selected_info(app.as_raw(), &mut nb, &mut note, &mut tnote);
     let note_type = note.as_ref().map(|n| n.type_);
 
     let popover = gtk4::Popover::new();
-    popover.set_parent(&*borrow_c((*app).tree_view.ptr()));
+    popover.set_parent(&*borrow_c(app.tree_view.ptr()));
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
@@ -699,12 +725,16 @@ unsafe fn notes_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, 
 }
 
 pub unsafe extern "C" fn notes_attach_context_menu(app: *mut AppData) {
-    if app.is_null() || (*app).tree_view.ptr().is_null() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if app.tree_view.ptr().is_null() {
         return;
     }
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);
     // SAFETY: the application's data lives as long as its tree view
     click.connect_pressed(move |gesture, _, x, y| unsafe { notes_on_right_click(app, gesture, x, y) });
-    borrow_c((*app).tree_view.ptr()).add_controller(click);
+    borrow_c(app.tree_view.ptr()).add_controller(click);
 }
