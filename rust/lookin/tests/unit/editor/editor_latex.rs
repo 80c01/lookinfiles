@@ -1160,7 +1160,8 @@ fn linked_vim_and_views() {
         tab2.buffer.set_ptr((*w).buffer);
         let mut st2 = Planted::new();
         std::ptr::write(st2.ptr(), std::ptr::read((*w).st.ptr()));
-        st2.tab = std::rc::Rc::downgrade(&tab2);
+        // Written over the copy's link, which holds no count of its own
+        std::ptr::write(&mut st2.tab, std::rc::Rc::downgrade(&tab2));
         st2.plant(&tab2);
         // Its own view
         tab2.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
