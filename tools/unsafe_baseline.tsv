@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	7976	10366	1288	0	0	48
+# total	7975	10363	1288	0	0	48
 rust/lookin/src/app/main_app.rs	4	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	15	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -127,7 +127,7 @@ rust/lookin/src/explorer/file_list_nav.rs	28	33	24	0	0	0
 rust/lookin/src/explorer/file_moves.rs	5	9	0	0	0	0
 rust/lookin/src/explorer/files_menu.rs	10	9	2	0	0	0
 rust/lookin/src/explorer/folder_suggest.rs	0	1	0	0	0	0
-rust/lookin/src/explorer/fs_watch.rs	10	9	7	0	0	0
+rust/lookin/src/explorer/fs_watch.rs	9	9	7	0	0	0
 rust/lookin/src/explorer/local_machine.rs	4	14	0	0	0	0
 rust/lookin/src/explorer/machine_containers.rs	1	12	0	0	0	0
 rust/lookin/src/explorer/machine_disks.rs	1	9	0	0	0	0
@@ -204,7 +204,7 @@ rust/lookin/src/preview/preview_source.rs	2	6	0	0	0	0
 rust/lookin/src/preview/preview_state.rs	19	34	19	0	0	0
 rust/lookin/src/preview/preview_summary.rs	6	7	0	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	2	2	0	0	0	0
-rust/lookin/src/preview/preview_sync.rs	24	12	0	0	0	0
+rust/lookin/src/preview/preview_sync.rs	24	9	0	0	0	0
 rust/lookin/src/preview/preview_tagbar.rs	13	19	0	0	0	0
 rust/lookin/src/preview/text_chunks.rs	6	6	0	0	0	0
 rust/lookin/src/preview/viewer.rs	19	24	5	0	0	0

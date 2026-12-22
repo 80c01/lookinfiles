@@ -77,18 +77,8 @@ fn preview_path(app: App) -> Option<Vec<u8>> {
 /// Whether an editor tab has path open (paused: only one whose Update
 /// Preview is unchecked)
 fn editor_has(app: App, path: &[u8], paused: bool) -> bool {
-    // SAFETY: the application's data (step 6): its editors, a GList of
-    // EditorTab
-    unsafe {
-        for tab in crate::core::app_types::tab_ptrs(&app.editors) {
-            if !tab.is_null() && (!paused || (*tab).preview_paused.get())
-                && (*tab).path.get().as_deref() == Some(path)
-            {
-                return true;
-            }
-        }
-    }
-    false
+    app.editors.borrow().iter()
+        .any(|tab| (!paused || tab.preview_paused.get()) && tab.path.get().as_deref() == Some(path))
 }
 
 fn deferred_refresh(app: App) {

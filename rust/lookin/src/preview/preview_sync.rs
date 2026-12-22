@@ -6,7 +6,6 @@
 //! Rendered documents map their source lines (MdOut.sources), text
 //! previews are shown line by line, other previews keep their offset.
 
-use crate::core::app_types::tab_ptrs;
 use crate::core::app_types::{App, app_static, AppData, EditorTab};
 use crate::glib::cstr;
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
@@ -17,7 +16,6 @@ use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 type Gboolean = glib::ffi::gboolean;
@@ -364,51 +362,42 @@ unsafe fn scroll_settled(app: App, s: &PreviewSync, offset: c_int, align: f64, d
     }
 }
 
-/// The editor tabs of the application
-///
-/// # Safety
-/// `app` the application's data; its editors a GList of live tabs.
-fn editor_tabs(app: App) -> Vec<*mut EditorTab> {
-    let mut tabs = Vec::new();
-    for t in tab_ptrs(&app.editors) {
-        if !t.is_null() {
-            tabs.push(t);
-        }
-    }
-    tabs
+/// The editor tabs of the workspace shown (a snapshot)
+fn editor_tabs(app: App) -> Vec<Rc<EditorTab>> {
+    app.editors.borrow().clone()
 }
 
 /// An editor tab's view and buffer, its path
-struct Tab {
+struct CursorTab {
     view: gtk4::TextView,
     buffer: gtk4::TextBuffer,
     path: Option<Vec<u8>>,
-    ptr: *mut EditorTab,
+    tab: Rc<EditorTab>,
 }
 
 /// The editor tab of buffer that has its cursor (a split view shares it)
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<Tab> {
+unsafe fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<CursorTab> {
     let buffer = buffer?;
-    let mut found: *mut EditorTab = null_mut();
+    let mut found: Option<Rc<EditorTab>> = None;
     for t in editor_tabs(app) {
-        if (*t).buffer.ptr() == buffer.as_ptr() && !(*t).view.ptr().is_null() {
-            if !(*t).view_passive.get() {
-                found = t;
+        if t.buffer.ptr() == buffer.as_ptr() && !t.view.ptr().is_null() {
+            if !t.view_passive.get() {
+                found = Some(t);
                 break;
             }
-            if found.is_null() {
-                found = t;
+            if found.is_none() {
+                found = Some(t);
             }
         }
     }
-    (!found.is_null()).then(|| Tab {
-        view: from_glib_none((*found).view.ptr().cast::<gtk4::ffi::GtkTextView>()),
+    found.map(|t| CursorTab {
+        view: from_glib_none(t.view.ptr().cast::<gtk4::ffi::GtkTextView>()),
         buffer: buffer.clone(),
-        path: (*found).path.get(),
-        ptr: found,
+        path: t.path.get(),
+        tab: t,
     })
 }
 
@@ -417,7 +406,7 @@ unsafe fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<Tab>
 ///
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &Tab, settle: bool) -> bool {
+unsafe fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &CursorTab, settle: bool) -> bool {
     let cursor = tab.buffer.iter_at_mark(&tab.buffer.get_insert());
     let offset = line_offset(app, s, cursor.line());
     if offset < 0 {
@@ -480,8 +469,8 @@ unsafe fn track_editor(app: App, s: &PreviewSync) {
     let path = s.path.borrow().clone();
     if path.is_some() {
         for t in editor_tabs(app) {
-            if !(*t).buffer.ptr().is_null() && (*t).path.get().as_deref() == path.as_deref() {
-                buffer = Some(from_glib_none((*t).buffer.ptr()));
+            if !t.buffer.ptr().is_null() && t.path.get().as_deref() == path.as_deref() {
+                buffer = Some(from_glib_none(t.buffer.ptr()));
                 break;
             }
         }
@@ -527,7 +516,7 @@ unsafe fn scroll_when_shown(app: App) {
     let tab = cursor_tab(app, s.tracked_buffer().as_ref());
     let editing = tab.as_ref().is_some_and(|tab| {
         !text_view_opt(app).is_some_and(|v| v.has_focus())
-            && (tab.view.has_focus() || tab.ptr == app.last_focused())
+            && (tab.view.has_focus() || EditorTab::as_raw(&tab.tab) == app.last_focused())
             && tab.view.is_mapped()
     });
     if s.restore.get() {

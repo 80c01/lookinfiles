@@ -4,7 +4,7 @@
 //!
 //! Written on the C API of GTK, as the C was (src/preview/viewer.c).
 
-use crate::core::app_types::{tab_ptrs, app_static, App};
+use crate::core::app_types::{app_static, App, EditorTab};
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
@@ -713,14 +713,15 @@ unsafe fn show_selected_row(app: App) {
     } else {
         // If there's an open editor tab for this file with modified/buffered
         // content, flush it
-        for t in tab_ptrs(&app.editors) {
-            if !t.is_null() && glib::g_strcmp0((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
-                if !(*t).buffer.ptr().is_null()
-                    && ((*t).is_buffer.get() || gtk::gtk_text_buffer_get_modified((*t).buffer.ptr()) != FALSE)
+        let tabs = app.editors.borrow().clone();
+        for t in &tabs {
+            if glib::g_strcmp0(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
+                if !t.buffer.ptr().is_null()
+                    && (t.is_buffer.get() || gtk::gtk_text_buffer_get_modified(t.buffer.ptr()) != FALSE)
                 {
-                    editor_tab_write(t, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
-                    gtk::gtk_text_buffer_set_modified((*t).buffer.ptr(), FALSE);
-                    editor_tab_label_update(t);
+                    editor_tab_write(EditorTab::as_raw(t), t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
+                    gtk::gtk_text_buffer_set_modified(t.buffer.ptr(), FALSE);
+                    editor_tab_label_update(EditorTab::as_raw(t));
                     app.file_dirty.set(true);
                 }
                 break;
