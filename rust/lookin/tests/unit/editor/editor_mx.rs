@@ -144,10 +144,10 @@ fn text_file() {
     run_code(&tab, None);
     assert_eq!(status(&tab), "");
     // The Problems page
-    assert!((*w.app).problems_page.ptr().is_null());
+    assert!(!(*w.app).problems_page.is_set());
     assert!(run_ex(&tab, Some("Problems")));
     spin(30);
-    assert!(!(*w.app).problems_page.ptr().is_null());
+    assert!((*w.app).problems_page.is_set());
     w.clear();
 }
 

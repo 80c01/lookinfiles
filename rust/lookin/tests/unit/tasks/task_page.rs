@@ -546,7 +546,7 @@ fn workspaces() {
         assert!(!(*app).build_page.is_set());
         task_page_workspace_shown(app, ws(app, 0));
         assert!((*app).build_page.ptr() == page);
-        assert!((*ws(app, 0)).build_page.ptr().is_null());
+        assert!(!(*ws(app, 0)).build_page.is_set());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Removed: the one shown takes its page away
         (*app).current_ws.set(1);
@@ -559,7 +559,7 @@ fn workspaces() {
         let _ = page;
         task_page_workspace_hidden(app, ws(app, 0));
         task_page_workspace_removed(app, ws(app, 0));
-        assert!((*ws(app, 0)).build_page.ptr().is_null());
+        assert!(!(*ws(app, 0)).build_page.is_set());
         // Calls on NULL; no notebook
         let notebook = (*app).notebook.ptr();
         (*app).notebook.clear();

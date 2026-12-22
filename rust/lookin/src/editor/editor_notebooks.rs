@@ -482,14 +482,12 @@ fn sync_editors_order_from_notebook(app: App, nb: &Notebook) {
     for p in 0..nb.n_pages() {
         let Some(child) = nb.nth_page(Some(p)) else { continue };
         if let Some(t) = tabs.iter().find(|t| t.container.ptr() == ptr(&child)) {
-            // SAFETY: a live widget
-            unsafe { t.nb.set_ptr(ptr(nb)) };
+            t.nb.set(Some(nb.upcast_ref()));
         }
     }
 }
 
-/// # Safety
-/// `notebook` a notebook, `data` the application.
+/// The notebooks' "page-reordered": the tabs take the pages' order
 pub fn on_notebook_page_reordered(app: App, notebook: &gtk4::Notebook) {
     sync_editors_order_from_notebook(app, notebook);
 }
@@ -543,8 +541,7 @@ pub fn move_tab(app: App, tab: &Tab, new_nb: &Notebook, target_pos: c_int, clean
     page_set_draggable(new_nb, &container);
     new_nb.set_current_page(Some(new_page));
 
-    // SAFETY: a live widget
-    unsafe { tab.nb.set_ptr(ptr(new_nb)) };
+    tab.nb.set(Some(new_nb.upcast_ref()));
     set_last_focused(app, Some(tab));
 
     if cleanup && !is_preview(app, &old_nb) && old_nb.n_pages() == 0 {

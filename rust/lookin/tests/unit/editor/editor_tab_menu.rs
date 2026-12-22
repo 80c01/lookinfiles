@@ -858,7 +858,7 @@ fn page_menu() {
             assert_menu(target,
                         "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
             click(target, mv);
-            assert!(!(*w.app).editor_notebook.ptr().is_null());
+            assert!((*w.app).editor_notebook.is_set());
             if panel_nb.is_null() {
                 panel_nb = (*w.app).editor_notebook.ptr();
             }

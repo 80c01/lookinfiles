@@ -337,7 +337,7 @@ fn current_folder() {
     spin(100);
     {
         assert!(!(*w.app).deep_search_open_target.is_set());
-        assert!(!(*w.app).deep_search_page.ptr().is_null());
+        assert!((*w.app).deep_search_page.is_set());
         let back = deep_search_tab_read_saved(w.app).expect("criteria");
         assert_eq!(st(&back.extensions), Some("c, h"));
         assert_eq!(st(&back.min_size), Some("1024"));
@@ -403,6 +403,6 @@ fn open_missing() {
     assert_eq!(a.seen, 1);
     assert_eq!(a.message.as_deref(), Some("Could not open this saved search."));
     assert!(!(*w.app).deep_search_open_target.is_set());
-    assert!((*w.app).deep_search_page.ptr().is_null());
+    assert!(!(*w.app).deep_search_page.is_set());
     world_free(w);
 }

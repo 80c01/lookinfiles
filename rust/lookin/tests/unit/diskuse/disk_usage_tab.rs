@@ -635,7 +635,7 @@ fn workspaces() {
         assert!(!(*app).disk_usage_page.is_set());
         disk_usage_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).disk_usage_page.ptr() == page);
-        assert!((*ws(app, 0)).disk_usage_page.ptr().is_null());
+        assert!(!(*ws(app, 0)).disk_usage_page.is_set());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2);
         assert!(!find_label(g::gtk_notebook_get_tab_label(nb, page), "Disk Usage").is_null());
         // Removed: the workspace shown takes its page away, another its own
@@ -650,7 +650,7 @@ fn workspaces() {
         let _ = page;
         disk_usage_tab_workspace_hidden(app, ws(app, 0));
         disk_usage_tab_workspace_removed(app, ws(app, 0));
-        assert!((*ws(app, 0)).disk_usage_page.ptr().is_null());
+        assert!(!(*ws(app, 0)).disk_usage_page.is_set());
         assert!(!(*app).disk_usage_page.is_set());
         spin(300); // the reading stopped ends
         // Calls on NULL

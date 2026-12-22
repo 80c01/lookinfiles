@@ -885,7 +885,7 @@ fn workspaces() {
         assert!((*ws(app, 1)).video_pages.is_empty());
         assert_eq!(video_pages(app, None).len() as u32, 1); // d2, in its panel
         video_tab_workspace_removed(app, ws(app, 1));
-        if !(*ws(app, 1)).editor_panel.ptr().is_null() {
+        if (*ws(app, 1)).editor_panel.is_set() {
             gobject::g_object_unref((*ws(app, 1)).editor_panel.ptr().cast());
             (*ws(app, 1)).editor_panel.clear();
         }

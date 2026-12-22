@@ -121,7 +121,7 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects
     unsafe {
-        if !(*w.app).preview_cancellable.ptr().is_null() {
+        if (*w.app).preview_cancellable.is_set() {
             gio::g_cancellable_cancel((*w.app).preview_cancellable.ptr());
             (*w.app).preview_cancellable.clear();
             (*w.app).preview_cancellable.clear();

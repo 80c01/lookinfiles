@@ -220,7 +220,7 @@ fn teardown(f: &Fixture) {
         spin(100);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
-        if !(*f.app).debug_parked_page.ptr().is_null() {
+        if (*f.app).debug_parked_page.is_set() {
             (*f.app).debug_parked_page.clear();
             (*f.app).debug_parked_page.clear();
         }

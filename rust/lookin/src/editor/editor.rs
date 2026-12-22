@@ -976,8 +976,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
     viewer_minimap_update(app);
 }
 
-/// # Safety
-/// `notebook` a notebook, `data` the application.
+/// The editor notebooks' "switch-page"
 pub fn on_editor_switch_page_changed(app: App, notebook: &gtk4::Notebook, page_num: c_uint) {
     editor_switch_page(app, notebook, page_num);
 }

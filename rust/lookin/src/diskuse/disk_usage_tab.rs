@@ -764,7 +764,7 @@ fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
             after = after.max(num(page).map_or(-1, |n| n as c_int));
         }
         nb.insert_page(page, Some(label), Some((after + 1) as u32));
-        app.disk_usage_page.set_ptr(page.as_ptr());
+        app.disk_usage_page.set(Some(page));
         app_emit(app, APP_EVENT_CHROME_CHANGED);
     }
 }

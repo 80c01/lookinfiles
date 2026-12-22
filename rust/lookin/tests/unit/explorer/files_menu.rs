@@ -263,7 +263,7 @@ fn show(rel: &str) {
     unsafe { reload_directory(app(), dir.as_ptr()) };
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
-    while i < 100 && { !(*app()).dir_cancellable.ptr().is_null() || (*app()).dir_scan_pending.get() } {
+    while i < 100 && { (*app()).dir_cancellable.is_set() || (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }

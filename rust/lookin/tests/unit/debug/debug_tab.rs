@@ -142,7 +142,7 @@ fn teardown(f: &Fixture) {
         debug_tab_set_actions(None);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
-        if !(*f.app).debug_parked_page.ptr().is_null() {
+        if (*f.app).debug_parked_page.is_set() {
             (*f.app).debug_parked_page.clear();
             (*f.app).debug_parked_page.clear();
         }
@@ -395,9 +395,9 @@ fn close_reopen() {
         (*app).current_ws.set(0);
         debug_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).debug_page.ptr() == page);
-        assert!((*ws(app, 0)).debug_page.ptr().is_null());
+        assert!(!(*ws(app, 0)).debug_page.is_set());
         debug_tab_workspace_removed(app, ws(app, 1));
-        assert!((*ws(app, 1)).debug_page.ptr().is_null());
+        assert!(!(*ws(app, 1)).debug_page.is_set());
         debug_tab_close(app);
         assert!(!(*app).debug_page.is_set());
         assert!(!(*app).debug_parked_page.is_set()); // not the session's: gone

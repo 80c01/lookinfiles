@@ -321,9 +321,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     subscribe(app, APP_EVENT_SHOW_WELCOME, welcome_tab_show);
     subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
     subscribe(app, APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
-    app.window.set_ptr(window.as_ptr());
+    app.window.set(Some(window.upcast_ref()));
     app.main_loop.set(main_loop.into_glib_ptr()); // unreferenced by lookin_main
-    app.buffer.set_ptr(text_view.buffer().as_ptr()); // held by the text view
+    app.buffer.set(Some(&text_view.buffer())); // held by the text view
     latex_sync_init(app);
     #[cfg(have_gsv)]
     crate::theme::text_style::vscode_scheme(&text_view.buffer(), &text_view);

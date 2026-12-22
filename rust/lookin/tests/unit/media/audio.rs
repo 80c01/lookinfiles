@@ -126,11 +126,11 @@ fn fixture_free(f: &Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
         audio_preview_free(f.app);
-        if !(*f.app).preview_cancellable.ptr().is_null() {
+        if (*f.app).preview_cancellable.is_set() {
             gtk4::gio::ffi::g_cancellable_cancel((*f.app).preview_cancellable.ptr().cast());
         }
         spin(50);
-        if !(*f.app).preview_cancellable.ptr().is_null() {
+        if (*f.app).preview_cancellable.is_set() {
             (*f.app).preview_cancellable.clear();
             (*f.app).preview_cancellable.clear();
         }

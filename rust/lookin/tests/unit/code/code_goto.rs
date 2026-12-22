@@ -307,7 +307,7 @@ fn several() {
     assert_eq!(log(), "message main.c: 2 implementations of shape_area (References tab);");
     // SAFETY: the world's app and its References page
     unsafe {
-        assert!(!(*w.app).refs_page.ptr().is_null());
+        assert!((*w.app).refs_page.is_set());
         let mut shown = String::new();
         labels(&mut shown, (*w.app).refs_page.ptr());
         assert_eq!(shown, "Implementations of shape_area: 2 in 2 files (clangd; Enter opens)|");

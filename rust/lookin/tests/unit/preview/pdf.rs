@@ -296,7 +296,7 @@ fn world_free(w: World) {
     }
     // SAFETY: the world's app and window; the app freed once
     unsafe {
-        if !(*w.app).preview_cancellable.ptr().is_null() {
+        if (*w.app).preview_cancellable.is_set() {
             (*w.app).preview_cancellable.clear();
             (*w.app).preview_cancellable.clear();
         }
@@ -808,7 +808,7 @@ fn disabled() {
     // SAFETY: our reference; the app
     unsafe {
         assert_ne!(gtk4::gio::ffi::g_cancellable_is_cancelled(old.cast()), 0);
-        assert!((*w.app).preview_cancellable.ptr().is_null());
+        assert!(!(*w.app).preview_cancellable.is_set());
         gobject::g_object_unref(old);
     }
     assert_eq!(buffer_text(&w),

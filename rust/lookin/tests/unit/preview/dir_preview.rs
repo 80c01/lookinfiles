@@ -125,7 +125,7 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's app and window; the app freed once
     unsafe {
-        if !(*w.app).preview_cancellable.ptr().is_null() {
+        if (*w.app).preview_cancellable.is_set() {
             gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
             wait_job(&w);
             (*w.app).preview_cancellable.clear();

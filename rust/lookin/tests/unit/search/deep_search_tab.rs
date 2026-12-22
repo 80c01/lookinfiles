@@ -717,7 +717,7 @@ fn close_and_workspaces() {
         assert_eq!(g::gtk_notebook_page_num(nb, pg), -1);
         deep_search_tab_workspace_shown(app, ws(0));
         assert!(page(&w) == pg);
-        assert!((&(*app).workspaces)[0].deep_search_page.ptr().is_null());
+        assert!(!(&(*app).workspaces)[0].deep_search_page.is_set());
         assert_eq!(g::gtk_notebook_page_num(nb, pg), 2);
         assert_eq!(field_text(&w, F_NAME), "kept");
         // Removed: the one shown goes, the one aside too
@@ -730,7 +730,7 @@ fn close_and_workspaces() {
         assert!(deep_search_tab_open(app).is_some());
         deep_search_tab_workspace_hidden(app, ws(0));
         deep_search_tab_workspace_removed(app, ws(0));
-        assert!((&(*app).workspaces)[0].deep_search_page.ptr().is_null());
+        assert!(!(&(*app).workspaces)[0].deep_search_page.is_set());
         deep_search_tab_workspace_shown(app, ws(0)); // nothing aside
         assert!(page(&w).is_null());
         app_events_free(app);

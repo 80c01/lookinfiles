@@ -174,7 +174,7 @@ fn world_free(w: World) {
     // SAFETY: the world's app and window
     unsafe {
         gobject::g_signal_handler_disconnect((*w.app).tree.ptr().cast(), (*w.app).selection_changed_id.get());
-        if !(*w.app).preview_cancellable.ptr().is_null() {
+        if (*w.app).preview_cancellable.is_set() {
             gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
             wait_job(&w);
             (*w.app).preview_cancellable.clear();

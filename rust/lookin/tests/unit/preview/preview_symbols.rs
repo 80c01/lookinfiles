@@ -204,7 +204,7 @@ fn dropped() {
         (*f.app).preview_cancellable.clear(); // its last reference
         assert!(gobject::g_weak_ref_get(&mut r).is_null());
         gobject::g_weak_ref_clear(&mut r);
-        assert!((*f.app).preview_cancellable.ptr().is_null());
+        assert!(!(*f.app).preview_cancellable.is_set());
         (*f.app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
 
         // The preview replaced (not cancelled) while it scans: dropped

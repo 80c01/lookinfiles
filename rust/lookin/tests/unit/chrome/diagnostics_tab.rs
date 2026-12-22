@@ -505,7 +505,7 @@ fn workspaces() {
         assert!(!(*app).diagnostics_page.is_set());
         diagnostics_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).diagnostics_page.ptr() == page);
-        assert!(ws(app, 0).diagnostics_page.ptr().is_null());
+        assert!(!ws(app, 0).diagnostics_page.is_set());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Another workspace removed: the tab stays; the shown one: it goes
         diagnostics_tab_workspace_removed(app, ws(app, 1));
