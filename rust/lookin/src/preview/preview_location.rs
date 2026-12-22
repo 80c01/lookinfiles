@@ -91,7 +91,7 @@ unsafe fn update_current(app: *mut AppData) {
     if l.borrow().shown.is_none() {
         return;
     }
-    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>());
+    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
     let offset = buffer.iter_at_mark(&buffer.get_insert()).offset();
     let path = l.borrow().path_at(offset).cloned();
     set_current(app, &l, path);
@@ -124,7 +124,7 @@ pub unsafe fn preview_location_shown(app: *mut AppData, doc: Option<&PreviewDoc>
         l.shown_path = Some(path.to_vec());
         l.shown = Some(points);
     }
-    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>());
+    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
     let same = l.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
     if !same {
         l.borrow_mut().untrack();
@@ -161,7 +161,7 @@ pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_copy(app: *mut AppData) -> Gboolean {
     let Some(path) = cstr(preview_location_current(app)).map(<[u8]>::to_vec) else { return FALSE };
-    let view: gtk4::Widget = from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkWidget>());
+    let view: gtk4::Widget = from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkWidget>());
     view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
     let notice = crate::glib::cstring(&crate::glib::printf_s(&tr("Copied %s"), &path));

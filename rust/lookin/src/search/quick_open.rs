@@ -282,7 +282,7 @@ fn on_bind(p: &Picker, item: &gtk4::ListItem) {
 /// Show the preview panel if hidden, switch to its Preview tab and focus it
 fn focus_preview_tab(app: *mut AppData) {
     let Some(a) = app_ref(app) else { return };
-    if let Some(viewer) = widget_of::<gtk4::Widget>(a.viewer_box) {
+    if let Some(viewer) = widget_of::<gtk4::Widget>(a.viewer_box.ptr()) {
         if !viewer.get_visible() {
             app_layout_begin(app);
             viewer.set_visible(true);
@@ -290,7 +290,7 @@ fn focus_preview_tab(app: *mut AppData) {
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }
-    let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook) else { return };
+    let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook.ptr()) else { return };
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
     if let Some(page) = page {
@@ -322,7 +322,7 @@ fn choose(p: &Picker, edit: bool) {
         tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
         // SAFETY: the picker's application (raw until step 6); a C string
         unsafe { reload_directory(app, path_c.as_ptr()) };
-        if let Some(tree) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.tree_view)) {
+        if let Some(tree) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.tree_view.ptr())) {
             tree.grab_focus();
         }
         return;

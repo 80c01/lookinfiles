@@ -139,7 +139,7 @@ fn setup() {
         (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
-            (*app).tree.cast(),
+            (*app).tree.ptr().cast(),
             c"row-toggled".as_ptr(),
             Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(on_tree_row_toggled as *const ())),
             app.cast(),
@@ -148,25 +148,25 @@ fn setup() {
         );
         crate::support::app::with_viewer(app);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"p".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"p".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         let entry = g::gtk_entry_new();
         ENTRY.set(entry);
-        g::gtk_box_append((*app).viewer_box.cast(), entry);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), entry);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(scroll, 300, 300);
-        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
-        g::gtk_box_append((*app).left_vbox.cast(), scroll);
+        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), scroll);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         let win = g::gtk_window_new();
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 700, 500);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
         g::gtk_window_present(win.cast());
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
         bookmarks_init(app);
@@ -177,7 +177,7 @@ fn setup() {
         reload_directory(app, r.as_ptr());
         let header = create_sidebar_header(app);
         HEADER.set(header);
-        g::gtk_box_prepend((*app).left_vbox.cast(), header);
+        g::gtk_box_prepend((*app).left_vbox.ptr().cast(), header);
     }
     // The title comes with the first update
     assert_eq!(title_text(), "");
@@ -248,7 +248,7 @@ fn tree_focused() -> bool {
     // SAFETY: the suite's window and AppData
     unsafe {
         let f = g::gtk_window_get_focus(WIN.get().cast());
-        !f.is_null() && (f == (*app()).tree_view || g::gtk_widget_is_ancestor(f, (*app()).tree_view) != 0)
+        !f.is_null() && (f == (*app()).tree_view.ptr() || g::gtk_widget_is_ancestor(f, (*app()).tree_view.ptr()) != 0)
     }
 }
 
@@ -478,7 +478,7 @@ fn clicks() {
 
 fn tree() -> *mut std::ffi::c_void {
     // SAFETY: the suite's AppData
-    unsafe { (*app()).tree }
+    unsafe { (*app()).tree.ptr().cast() }
 }
 
 fn row_named(name: &str) -> *mut ExplorerRow {
@@ -573,10 +573,10 @@ fn free() {
     // Made again: the new widgets are updated
     // SAFETY: the suite's AppData and header
     unsafe {
-        g::gtk_box_remove((*app()).left_vbox.cast(), header());
+        g::gtk_box_remove((*app()).left_vbox.ptr().cast(), header());
         let header = create_sidebar_header(app());
         HEADER.set(header);
-        g::gtk_box_prepend((*app()).left_vbox.cast(), header);
+        g::gtk_box_prepend((*app()).left_vbox.ptr().cast(), header);
     }
     show_view(SIDEBAR_VIEW_NOTES);
     assert_eq!(title_text(), "NOTES");

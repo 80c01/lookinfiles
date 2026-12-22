@@ -213,7 +213,7 @@ fn setup() {
         (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
-            (*app).tree.cast(),
+            (*app).tree.ptr().cast(),
             c"row-toggled".as_ptr(),
             Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(on_tree_row_toggled as *const ())),
             app.cast(),
@@ -222,37 +222,37 @@ fn setup() {
         );
         crate::support::app::with_viewer(app);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), (*app).text_view, g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"2".as_ptr()), g::gtk_label_new(c"Two".as_ptr()));
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), (*app).text_view.ptr(), g::gtk_label_new(c"Preview".as_ptr()));
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()), g::gtk_label_new(c"Two".as_ptr()));
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
         let preview_bar_w = create_preview_bar(app); // held until appended
         let preview_bar = preview_bar_w.as_ptr();
         PREVIEW_BAR.set(preview_bar);
-        g::gtk_box_append((*app).viewer_box.cast(), preview_bar);
-        (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), preview_bar);
+        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(scroll, 300, 300);
-        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
-        g::gtk_box_append((*app).left_vbox.cast(), scroll);
+        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), scroll);
         let explorer_bar_w = create_explorer_bar(app);
         let explorer_bar = explorer_bar_w.as_ptr();
         EXPLORER_BAR.set(explorer_bar);
-        g::gtk_box_append((*app).left_vbox.cast(), explorer_bar);
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), explorer_bar);
         let notice_box_w = create_topbar_notice(app);
         let notice_box = notice_box_w.as_ptr();
         NOTICE_BOX.set(notice_box);
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(outer.cast(), notice_box);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         g::gtk_box_append(outer.cast(), bx);
         let win = g::gtk_window_new();
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 800, 500);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(outer));
         g::gtk_window_present(win.cast());
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
         app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
@@ -267,7 +267,7 @@ fn setup() {
 fn row_named(name: &str) -> *mut ExplorerRow {
     // SAFETY: the tree's root row and its children
     unsafe {
-        let r = explorer_tree_get_root((*app()).tree.cast());
+        let r = explorer_tree_get_root((*app()).tree.ptr().cast());
         for i in 0..explorer_row_n_children(r) {
             let c = explorer_row_child(r, i as c_uint);
             if borrowed((*c).name) == Some(name) {
@@ -409,7 +409,7 @@ fn notice_case() {
     assert!(!visible(undo()));
     // The explorer hidden: in the top bar
     // SAFETY: the AppData's widgets
-    unsafe { g::gtk_widget_set_visible((*app()).left_vbox, 0) };
+    unsafe { g::gtk_widget_set_visible((*app()).left_vbox.ptr(), 0) };
     app_notice_text(Some("Renamed"), true);
     assert!(visible(NOTICE_BOX.get()));
     // SAFETY: the notice box's children
@@ -419,7 +419,7 @@ fn notice_case() {
     }
     assert!(!visible(notice()));
     // SAFETY: the AppData's widgets
-    unsafe { g::gtk_widget_set_visible((*app()).left_vbox, 1) };
+    unsafe { g::gtk_widget_set_visible((*app()).left_vbox.ptr(), 1) };
     app_notice_text(None, false);
     assert!(!visible(notice()));
     assert!(!visible(NOTICE_BOX.get()));
@@ -449,7 +449,7 @@ fn preview_bar_case() {
     let app = app();
     // Nothing selected: only the bar
     // SAFETY: the AppData's tree
-    unsafe { explorer_tree_unselect_all((*app).tree.cast()) };
+    unsafe { explorer_tree_unselect_all((*app).tree.ptr().cast()) };
     update();
     assert!(!visible(pv(0)));
     assert!(!visible(pv(3)));
@@ -490,7 +490,7 @@ fn preview_bar_case() {
     assert!(visible(pv(4)));
     // An editor tab's file shown, not selected: the bar is the file's
     // SAFETY: the AppData's tree
-    unsafe { explorer_tree_unselect_all((*app).tree.cast()) };
+    unsafe { explorer_tree_unselect_all((*app).tree.ptr().cast()) };
     let mut tab: EditorTab = EditorTab::default();
     tab.path.set(Some(full_c.to_bytes()));
     tab.name.set(Some(b"tab-name"));
@@ -515,7 +515,7 @@ fn preview_bar_case() {
     unsafe {
         let mut doc = PreviewDoc::new();
         doc.add_path(0, b"$.a");
-        g::gtk_text_buffer_set_text((*app).buffer.cast(), c"{\"a\": 1}\n".as_ptr(), -1);
+        g::gtk_text_buffer_set_text((*app).buffer.ptr().cast(), c"{\"a\": 1}\n".as_ptr(), -1);
         preview_location_shown(app, Some(&doc), full_c.as_ptr());
     }
     assert!(visible(pv(1)));
@@ -529,11 +529,11 @@ fn preview_bar_case() {
     unsafe { preview_state_set_file(app, null(), null()) };
     // Another page: the bar hidden
     // SAFETY: the AppData's notebook
-    unsafe { g::gtk_notebook_set_current_page((*app).notebook.cast(), 1) };
+    unsafe { g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 1) };
     update();
     assert!(!visible(PREVIEW_BAR.get()));
     // SAFETY: the AppData's notebook
-    unsafe { g::gtk_notebook_set_current_page((*app).notebook.cast(), 0) };
+    unsafe { g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 0) };
     update();
     assert!(visible(PREVIEW_BAR.get()));
 }

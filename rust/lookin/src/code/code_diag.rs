@@ -145,7 +145,7 @@ pub fn code_diag_apply_buffer(app: *mut AppData, buf: &TextBuffer, path: &[u8]) 
     }
     apply_buffer(buf, &code_diag_file(app, path));
     for t in app_tabs(app) {
-        if tab_ref(t).is_some_and(|t| t.buffer == buf.as_ptr()) {
+        if tab_ref(t).is_some_and(|t| t.buffer.ptr() == buf.as_ptr()) {
             if let Some(minimap) = tab_minimap(t) {
                 minimap.queue_draw();
             }

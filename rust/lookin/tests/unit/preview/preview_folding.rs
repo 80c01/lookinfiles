@@ -81,10 +81,10 @@ fn setup() -> Fixture {
         let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 500, 300);
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view);
+        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
         g::gtk_window_set_child(win.cast(), sw);
         g::gtk_window_present(win.cast());
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
@@ -109,7 +109,7 @@ fn teardown(f: Fixture) {
         preview_folding_free(f.app);
         assert!(!preview_folding_made(f.app));
         // The buffer's cursor no longer followed
-        assert_eq!(handlers_of((*f.app).buffer, f.app), 0);
+        assert_eq!(handlers_of((*f.app).buffer.ptr(), f.app), 0);
         g::gtk_window_destroy(f.win.cast());
     }
     spin();
@@ -124,7 +124,7 @@ fn text() -> String {
 fn set_text(f: &Fixture, t: &str) {
     let c = cstr(t);
     // SAFETY: a live buffer; valid UTF-8
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer, c.as_ptr(), -1) };
+    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), c.as_ptr(), -1) };
 }
 
 fn add_fold(doc: &mut PreviewDoc, start: c_int, end: c_int, id: &str) {
@@ -166,8 +166,8 @@ fn cursor_to(f: &Fixture, offset: c_int) {
     let mut it = iter();
     // SAFETY: a live buffer
     unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer, &mut it, offset);
-        g::gtk_text_buffer_place_cursor((*f.app).buffer, &it);
+        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer.ptr(), &mut it, offset);
+        g::gtk_text_buffer_place_cursor((*f.app).buffer.ptr(), &it);
     }
 }
 
@@ -175,7 +175,7 @@ fn cursor(f: &Fixture) -> c_int {
     let mut it = iter();
     // SAFETY: a live buffer
     unsafe {
-        let b = (*f.app).buffer;
+        let b = (*f.app).buffer.ptr();
         g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_insert(b));
         g::gtk_text_iter_get_offset(&it)
     }
@@ -184,7 +184,7 @@ fn cursor(f: &Fixture) -> c_int {
 fn lookup(f: &Fixture, tag: &str) -> *mut g::GtkTextTag {
     let n = cstr(tag);
     // SAFETY: a live buffer
-    unsafe { g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table((*f.app).buffer), n.as_ptr()) }
+    unsafe { g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table((*f.app).buffer.ptr()), n.as_ptr()) }
 }
 
 fn tagged(f: &Fixture, tag: &str, offset: c_int) -> bool {
@@ -192,7 +192,7 @@ fn tagged(f: &Fixture, tag: &str, offset: c_int) -> bool {
     let t = lookup(f, tag);
     // SAFETY: a live buffer and tag
     unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer, &mut it, offset);
+        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer.ptr(), &mut it, offset);
         !t.is_null() && g::gtk_text_iter_has_tag(&it, t) != 0
     }
 }
@@ -247,7 +247,7 @@ fn restoring(f: &Fixture, path: &str) -> bool {
 
 fn char_count(f: &Fixture) -> c_int {
     // SAFETY: a live buffer
-    unsafe { g::gtk_text_buffer_get_char_count((*f.app).buffer) }
+    unsafe { g::gtk_text_buffer_get_char_count((*f.app).buffer.ptr()) }
 }
 
 fn marks() {
@@ -275,7 +275,7 @@ fn marks() {
     // A tag of the preview made after the marks'
     // SAFETY: a live buffer; an int property, NULL-terminated
     unsafe {
-        g::gtk_text_buffer_create_tag((*f.app).buffer, c"later".as_ptr(), c"weight".as_ptr(), PANGO_WEIGHT_BOLD,
+        g::gtk_text_buffer_create_tag((*f.app).buffer.ptr(), c"later".as_ptr(), c"weight".as_ptr(), PANGO_WEIGHT_BOLD,
                                       null::<c_char>());
     }
     cursor_to(&f, 28);
@@ -295,7 +295,7 @@ fn marks() {
     // SAFETY: a live tag and buffer
     unsafe {
         assert_eq!(g::gtk_text_tag_get_priority(line),
-                   g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*f.app).buffer)) - 1);
+                   g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*f.app).buffer.ptr())) - 1);
     }
     // On a line of block o: o marked, i not
     cursor_to(&f, 12);
@@ -425,9 +425,9 @@ fn point_of(f: &Fixture, offset: c_int) -> (f64, f64) {
     let mut it = iter();
     // SAFETY: a live buffer and view
     unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer, &mut it, offset);
+        g::gtk_text_buffer_get_iter_at_offset((*f.app).buffer.ptr(), &mut it, offset);
         let mut r: gdk::GdkRectangle = std::mem::zeroed();
-        let view = (*f.app).text_view.cast();
+        let view = (*f.app).text_view.ptr().cast();
         g::gtk_text_view_get_iter_location(view, &it, &mut r);
         let (mut wx, mut wy) = (0, 0);
         g::gtk_text_view_buffer_to_window_coords(view, g::GTK_TEXT_WINDOW_WIDGET, r.x + (r.width / 2).max(1),
@@ -454,7 +454,7 @@ fn click() {
     unsafe {
         let gutter = g::gtk_label_new(c"gutter".as_ptr());
         g::gtk_widget_set_size_request(gutter, 60, -1);
-        let view = (*f.app).text_view.cast();
+        let view = (*f.app).text_view.ptr().cast();
         g::gtk_text_view_set_gutter(view, g::GTK_TEXT_WINDOW_LEFT, gutter);
         g::gtk_text_view_set_left_margin(view, 40);
         g::gtk_text_view_set_top_margin(view, 30);
@@ -525,11 +525,11 @@ fn buffer_replaced() {
     // A new buffer: its cursor followed, the old one's no more
     // SAFETY: live view and buffers; the old one kept by its reference
     let old = unsafe {
-        let old = gobject::g_object_ref((*f.app).buffer.cast()) as *mut g::GtkTextBuffer;
+        let old = gobject::g_object_ref((*f.app).buffer.ptr().cast()) as *mut g::GtkTextBuffer;
         let b = g::gtk_text_buffer_new(null_mut());
-        g::gtk_text_view_set_buffer((*f.app).text_view.cast(), b);
+        g::gtk_text_view_set_buffer((*f.app).text_view.ptr().cast(), b);
         gobject::g_object_unref(b.cast());
-        (*f.app).buffer = b;
+        (*f.app).buffer.set_ptr(b);
         old
     };
     show(&f, Some("/a.json"));
@@ -553,11 +553,11 @@ fn cursor_lines(f: &Fixture) -> (gdk::GdkRectangle, gdk::GdkRectangle) {
     let mut it = iter();
     // SAFETY: a live buffer and view
     unsafe {
-        let b = (*f.app).buffer;
+        let b = (*f.app).buffer.ptr();
         g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_insert(b));
         let mut visible: gdk::GdkRectangle = std::mem::zeroed();
         let mut line: gdk::GdkRectangle = std::mem::zeroed();
-        let view = (*f.app).text_view.cast();
+        let view = (*f.app).text_view.ptr().cast();
         g::gtk_text_view_get_visible_rect(view, &mut visible);
         g::gtk_text_view_get_iter_location(view, &it, &mut line);
         (visible, line)
@@ -602,7 +602,7 @@ fn scroll_back() {
     cursor_to(&f, start + 10);
     // SAFETY: a live view and buffer
     unsafe {
-        g::gtk_text_view_scroll_to_mark((*f.app).text_view.cast(), g::gtk_text_buffer_get_insert((*f.app).buffer),
+        g::gtk_text_view_scroll_to_mark((*f.app).text_view.ptr().cast(), g::gtk_text_buffer_get_insert((*f.app).buffer.ptr()),
                                         0.0, 1, 0.0, 0.5);
     }
     wait_visible(&f);
@@ -611,7 +611,7 @@ fn scroll_back() {
     // The rebuild starts at the top: the cursor and the view come back
     set_text(&f, &t);
     // SAFETY: a live view
-    let v = unsafe { g::gtk_scrollable_get_vadjustment((*f.app).text_view.cast()) };
+    let v = unsafe { g::gtk_scrollable_get_vadjustment((*f.app).text_view.ptr().cast()) };
     // SAFETY: a live adjustment
     unsafe { g::gtk_adjustment_set_value(v, 0.0) };
     spin();

@@ -257,14 +257,14 @@ fn setup() {
         let app = crate::support::app::app_new();
         APP.set(app);
         (*app).num_workspaces.set(1);
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let win = g::gtk_window_new();
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 700, 500);
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).text_view));
+        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).text_view.ptr()));
         g::gtk_window_present(win.cast());
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
         app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
@@ -437,7 +437,7 @@ fn page_open() {
     // SAFETY: the AppData's window; on_response has response's signature
     // (AppDialog*, gint, gpointer); the page's widget put in the dialog
     unsafe {
-        let dialog = app_dialog_new_empty(c"Preferences".as_ptr(), (*app()).window);
+        let dialog = app_dialog_new_empty(c"Preferences".as_ptr(), (*app()).window.ptr());
         app_dialog_add_button(dialog.cast(), c"_Cancel".as_ptr(), APP_RESPONSE_CANCEL);
         DIALOG.set(dialog);
         let f: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) = on_response;

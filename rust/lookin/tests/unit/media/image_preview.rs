@@ -108,8 +108,8 @@ fn world_new() -> World {
         preview_busy_attach(app, wrap);
         let notice = g::gtk_widget_get_last_child(wrap);
         let busy = gio::g_cancellable_new();
-        (*app).text_view = view;
-        (*app).buffer = g::gtk_text_view_get_buffer(view.cast());
+        (*app).text_view.set_ptr(view);
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
         World { win, view, app, notice, busy, dir }
@@ -123,10 +123,10 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects
     unsafe {
-        if !(*w.app).preview_cancellable.is_null() {
-            gio::g_cancellable_cancel((*w.app).preview_cancellable);
-            gobject::g_object_unref((*w.app).preview_cancellable.cast());
-            (*w.app).preview_cancellable = null_mut();
+        if !(*w.app).preview_cancellable.ptr().is_null() {
+            gio::g_cancellable_cancel((*w.app).preview_cancellable.ptr());
+            (*w.app).preview_cancellable.clear();
+            (*w.app).preview_cancellable.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -190,7 +190,7 @@ fn render_wait(w: &World, path: &str) {
 fn buffer_text(w: &World) -> String {
     // SAFETY: the app's buffer
     unsafe {
-        let buffer = (*w.app).buffer;
+        let buffer = (*w.app).buffer.ptr();
         let (mut a, mut b): (g::GtkTextIter, g::GtkTextIter) = (std::mem::zeroed(), std::mem::zeroed());
         g::gtk_text_buffer_get_bounds(buffer, &mut a, &mut b);
         owned(g::gtk_text_buffer_get_slice(buffer, &a, &b, 1)).unwrap()
@@ -200,7 +200,7 @@ fn buffer_text(w: &World) -> String {
 fn first_paintable(w: &World, at: &mut g::GtkTextIter) -> *mut gdk::GdkPaintable {
     // SAFETY: the app's buffer; iterators of it
     unsafe {
-        g::gtk_text_buffer_get_start_iter((*w.app).buffer, at);
+        g::gtk_text_buffer_get_start_iter((*w.app).buffer.ptr(), at);
         while g::gtk_text_iter_is_end(at) == 0 {
             let p = g::gtk_text_iter_get_paintable(at);
             if !p.is_null() && gobject::g_type_check_instance_is_a(p.cast(), gdk::gdk_texture_get_type()) != 0 {
@@ -237,7 +237,7 @@ fn render() {
         // A viewer search left its match at "p" (offset 2)
         search_init(app);
         let bar = gobject::g_object_ref_sink(search_bar_new(app, true).cast()) as *mut g::GtkWidget;
-        g::gtk_text_buffer_set_text((*app).buffer, c"abp".as_ptr(), -1);
+        g::gtk_text_buffer_set_text((*app).buffer.ptr(), c"abp".as_ptr(), -1);
         show_search(app, true, false);
         let mut entry = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(bar));
         while !entry.is_null() && gobject::g_type_check_instance_is_a(entry.cast(), g::gtk_entry_get_type()) == 0 {
@@ -250,7 +250,7 @@ fn render() {
         // one after offset 2. Offsets count the text without the picture (the
         // search reads gtk_text_buffer_get_text())
         do_viewer_search(app, 1);
-        let buffer = (*app).buffer;
+        let buffer = (*app).buffer.ptr();
         let (mut ms, mut me, mut first, mut last): (g::GtkTextIter, g::GtkTextIter, g::GtkTextIter, g::GtkTextIter) =
             (std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed());
         g::gtk_text_buffer_get_selection_bounds(buffer, &mut ms, &mut me);
@@ -323,11 +323,11 @@ fn render() {
     render_start(&w, "big.png", &big);
     // SAFETY: the app and its buffer
     unsafe {
-        if !(*app).preview_cancellable.is_null() {
-            gobject::g_object_unref((*app).preview_cancellable.cast());
+        if !(*app).preview_cancellable.ptr().is_null() {
+            (*app).preview_cancellable.clear();
         }
-        (*app).preview_cancellable = gio::g_cancellable_new();
-        g::gtk_text_buffer_set_text((*app).buffer, c"other".as_ptr(), -1);
+        (*app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
+        g::gtk_text_buffer_set_text((*app).buffer.ptr(), c"other".as_ptr(), -1);
     }
     spin(1500);
     assert!(notice_visible(&w));

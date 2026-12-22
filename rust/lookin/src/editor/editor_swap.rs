@@ -23,11 +23,11 @@ fn panes(app: *mut AppData) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)>
     // SAFETY: NULL or the application's data; its widgets NULL or live
     unsafe {
         let a = app.as_ref()?;
-        if a.editor_paned.is_null() || a.viewer_box.is_null() || a.editor_box.is_null() {
+        if a.editor_paned.ptr().is_null() || a.viewer_box.ptr().is_null() || a.editor_box.ptr().is_null() {
             return None;
         }
-        let paned: gtk4::Widget = from_glib_none(a.editor_paned);
-        Some((paned.downcast().ok()?, from_glib_none(a.viewer_box), from_glib_none(a.editor_box)))
+        let paned: gtk4::Widget = from_glib_none(a.editor_paned.ptr());
+        Some((paned.downcast().ok()?, from_glib_none(a.viewer_box.ptr()), from_glib_none(a.editor_box.ptr())))
     }
 }
 

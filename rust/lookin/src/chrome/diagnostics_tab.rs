@@ -29,7 +29,7 @@ use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use gtk4 as gtk;
 use gtk4::gio;
-use gtk4::glib::{self, subclass::prelude::*, translate::from_glib_borrow, translate::IntoGlibPtr};
+use gtk4::glib::{self, subclass::prelude::*, translate::from_glib_borrow};
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
@@ -200,17 +200,17 @@ fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
 
 fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
     // SAFETY: app is the application
-    widget_of(unsafe { (*app).notebook }).and_downcast::<gtk::Notebook>()
+    widget_of(unsafe { (*app).notebook.ptr() }).and_downcast::<gtk::Notebook>()
 }
 
 fn diag_page(app: *mut AppData) -> Option<gtk::Widget> {
     // SAFETY: app is the application
-    widget_of(unsafe { (*app).diagnostics_page })
+    widget_of(unsafe { (*app).diagnostics_page.ptr() })
 }
 
 fn set_diag_page(app: *mut AppData, page: Option<&gtk::Widget>) {
     // SAFETY: app is the application; the page is held by the notebook
-    unsafe { (*app).diagnostics_page = page.map_or(null_mut(), |p| p.as_ptr()) };
+    unsafe { (*app).diagnostics_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
 }
 
 fn emit(app: *mut AppData, event: c_int) {
@@ -921,7 +921,7 @@ fn insert_page(app: *mut AppData, tab: &DiagTab) {
     let git_page = widget_of(git_tab_page(app));
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
     // SAFETY: the application
-    let pages = unsafe { [(*app).refs_page, (*app).search_page, (*app).help_page, (*app).sysmon_page] };
+    let pages = unsafe { [(*app).refs_page.ptr(), (*app).search_page.ptr(), (*app).help_page.ptr(), (*app).sysmon_page.ptr()] };
     for p in pages.into_iter().filter_map(widget_of) {
         after = after.max(num(Some(p)));
     }
@@ -1067,7 +1067,7 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
     }
     // The preview panel holds the tab: show it when hidden
     // SAFETY: the application
-    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.get_visible()) {
+    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box.ptr() }).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
@@ -1105,22 +1105,19 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_hidden(app: *mut AppData, ws:
     }
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
-    if !(*ws).diagnostics_page.is_null() {
-        glib::gobject_ffi::g_object_unref((*ws).diagnostics_page.cast());
-    }
-    (*ws).diagnostics_page = page.into_glib_ptr();
+    (*ws).diagnostics_page.set(Some(page));
 }
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn diagnostics_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).diagnostics_page.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).diagnostics_page.ptr().is_null() {
         return;
     }
     // The workspace's reference, taken over
-    let page: gtk::Widget = glib::translate::from_glib_full(std::mem::replace(&mut (*ws).diagnostics_page, null_mut()));
+    let page: gtk::Widget = (*ws).diagnostics_page.take().expect("a page held");
     if let Some(tab) = rust_data::<_, DiagTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && (*app).diagnostics_page.is_null() {
+        if notebook(app).is_some() && (*app).diagnostics_page.ptr().is_null() {
             insert_page(app, &tab);
         }
     }
@@ -1138,8 +1135,8 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_removed(app: *mut AppData, ws
     {
         drop(detach_page(app));
     }
-    if !(*ws).diagnostics_page.is_null() {
-        let p = std::mem::replace(&mut (*ws).diagnostics_page, null_mut());
+    if !(*ws).diagnostics_page.ptr().is_null() {
+        let p = (*ws).diagnostics_page.take_ptr();
         glib::gobject_ffi::g_object_unref(p.cast());
     }
 }

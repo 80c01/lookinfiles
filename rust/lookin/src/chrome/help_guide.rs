@@ -28,7 +28,7 @@ use crate::widgets::minimap;
 use crate::widgets::panels::app_nav_style;
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlibPtr, translate::IntoGlib};
+use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlib};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
@@ -101,17 +101,17 @@ fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
 
 fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
     // SAFETY: app is the application
-    widget_of(unsafe { (*app).notebook }).and_downcast::<gtk::Notebook>()
+    widget_of(unsafe { (*app).notebook.ptr() }).and_downcast::<gtk::Notebook>()
 }
 
 fn help_page(app: *mut AppData) -> Option<gtk::Widget> {
     // SAFETY: app is the application
-    widget_of(unsafe { (*app).help_page })
+    widget_of(unsafe { (*app).help_page.ptr() })
 }
 
 fn set_help_page(app: *mut AppData, page: Option<&gtk::Widget>) {
     // SAFETY: app is the application; the page is held by the notebook
-    unsafe { (*app).help_page = page.map_or(null_mut(), |p| p.as_ptr()) };
+    unsafe { (*app).help_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
 }
 
 fn emit(app: *mut AppData, event: c_int) {
@@ -510,7 +510,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         gdk::Key::question => unsafe { toggle_help_panel(app) },
         gdk::Key::Escape => {
             // SAFETY: the application
-            if widget_of(unsafe { (*app).help_window }).is_some_and(|w| w.get_visible()) {
+            if widget_of(unsafe { (*app).help_window.ptr() }).is_some_and(|w| w.get_visible()) {
                 // SAFETY: the application
                 unsafe { toggle_help_panel(app) };
                 return Stop;
@@ -544,7 +544,7 @@ fn insert_page(app: *mut AppData, hg: &HelpGuide) {
     let git_page = widget_of(git_tab_page(app));
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
     // SAFETY: the application
-    let (refs, search) = unsafe { (widget_of((*app).refs_page), widget_of((*app).search_page)) };
+    let (refs, search) = unsafe { (widget_of((*app).refs_page.ptr()), widget_of((*app).search_page.ptr())) };
     if refs.is_some() {
         after = after.max(num(refs));
     }
@@ -727,7 +727,7 @@ pub fn help_guide_show(app: *mut AppData, page: Option<&[u8]>) {
     }
     // The preview panel holds the tab: show it when hidden
     // SAFETY: the application
-    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box }).filter(|v| !v.get_visible()) {
+    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box.ptr() }).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
@@ -766,22 +766,19 @@ pub unsafe extern "C" fn help_guide_workspace_hidden(app: *mut AppData, ws: *mut
     }
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
-    if !(*ws).help_page.is_null() {
-        glib::gobject_ffi::g_object_unref((*ws).help_page.cast());
-    }
-    (*ws).help_page = page.into_glib_ptr();
+    (*ws).help_page.set(Some(page));
 }
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn help_guide_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).help_page.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).help_page.ptr().is_null() {
         return;
     }
     // The workspace's reference, taken over
-    let page: gtk::Widget = glib::translate::from_glib_full(std::mem::replace(&mut (*ws).help_page, null_mut()));
+    let page: gtk::Widget = (*ws).help_page.take().expect("a page held");
     if let Some(hg) = rust_data::<_, HelpGuide>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && (*app).help_page.is_null() {
+        if notebook(app).is_some() && (*app).help_page.ptr().is_null() {
             insert_page(app, &hg);
         }
     }
@@ -799,8 +796,8 @@ pub unsafe extern "C" fn help_guide_workspace_removed(app: *mut AppData, ws: *mu
     {
         drop(detach_page(app));
     }
-    if !(*ws).help_page.is_null() {
-        let p = std::mem::replace(&mut (*ws).help_page, null_mut());
+    if !(*ws).help_page.ptr().is_null() {
+        let p = (*ws).help_page.take_ptr();
         glib::gobject_ffi::g_object_unref(p.cast());
     }
 }

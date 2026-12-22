@@ -108,7 +108,7 @@ fn tr_text(msgid: &str) -> String {
 /// The main window of the application
 fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
     // SAFETY: NULL or the application (step 6); NULL or its window
-    let w: Option<gtk4::Widget> = unsafe { app.as_ref().and_then(|a| from_glib_none(a.window.cast::<gtk4::ffi::GtkWidget>())) };
+    let w: Option<gtk4::Widget> = unsafe { app.as_ref().and_then(|a| from_glib_none(a.window.ptr().cast::<gtk4::ffi::GtkWidget>())) };
     w.and_then(|w| w.downcast().ok())
 }
 

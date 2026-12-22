@@ -15,12 +15,12 @@ use crate::search::search::search_forget_viewer_match;
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::text_style::{apply_viewer_language, view_monospace, view_text_padding};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, Borrowed, IntoGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, Borrowed};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::CStr;
 use std::io::Read;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use std::rc::Rc;
 const USEC_PER_SEC: i64 = glib::ffi::G_USEC_PER_SEC as i64;
 
@@ -54,7 +54,7 @@ pub fn audio_preview_ready(app: *mut AppData) -> bool {
 
 /// The preview pane's stack (borrowed: it may still be floating, a test's)
 pub(crate) fn preview_stack(app: *mut AppData) -> Option<Borrowed<gtk4::Stack>> {
-    let stack = app_data(app)?.preview_stack;
+    let stack = app_data(app)?.preview_stack.ptr();
     // SAFETY: the application's stack, NULL or a live GtkStack
     unsafe { (!stack.is_null()).then(|| from_glib_borrow(stack.cast::<gtk4::ffi::GtkStack>())) }
 }
@@ -62,7 +62,7 @@ pub(crate) fn preview_stack(app: *mut AppData) -> Option<Borrowed<gtk4::Stack>> 
 /// The viewer's text view and buffer
 fn viewer_text(app: *mut AppData) -> (gtk4::TextView, gtk4::TextBuffer) {
     // SAFETY: app is an AppData with its preview widgets (callers' contract)
-    unsafe { (from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>()), from_glib_none((*app).buffer)) }
+    unsafe { (from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>()), from_glib_none((*app).buffer.ptr())) }
 }
 
 fn set_label(label: &gtk4::Label, text: &[u8]) {
@@ -510,7 +510,7 @@ fn on_audio_tags_ready(app: *mut AppData, path: &[u8], cancellable: &gtk4::gio::
 /// app->preview_cancellable cancelled and dropped (`app` an AppData)
 pub(crate) fn cancel_preview(app: *mut AppData) {
     let Some(d) = app_data_mut(app) else { return };
-    let c = std::mem::replace(&mut d.preview_cancellable, null_mut());
+    let c = d.preview_cancellable.take_ptr();
     // SAFETY: NULL or the app's reference, taken back once
     let c: Option<gtk4::gio::Cancellable> = unsafe { (!c.is_null()).then(|| from_glib_full(c)) };
     if let Some(c) = c {
@@ -523,7 +523,7 @@ pub(crate) fn new_preview_cancellable(app: *mut AppData) -> gtk4::gio::Cancellab
     cancel_preview(app);
     let cancellable = gtk4::gio::Cancellable::new();
     if let Some(d) = app_data_mut(app) {
-        d.preview_cancellable = cancellable.clone().into_glib_ptr(); // it keeps the reference
+        d.preview_cancellable.set(Some(cancellable.clone())); // it keeps the reference
     }
     cancellable
 }

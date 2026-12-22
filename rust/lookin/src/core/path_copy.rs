@@ -47,7 +47,7 @@ pub fn copy_path(app: *mut AppData, path: &[u8], kind: c_int) {
     // SAFETY: app is the application (not NULL); its window NULL or a
     // live widget, taken with a reference of its own
     let window: Option<gtk4::Widget> = unsafe {
-        let w = (*app).window;
+        let w = (*app).window.ptr();
         (!w.is_null()).then(|| from_glib_none(w.cast()))
     };
     if let Some(window) = window {

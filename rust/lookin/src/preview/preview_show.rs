@@ -25,7 +25,7 @@ use std::ptr::null;
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
 pub unsafe fn preview_show_path(app: *mut AppData, path: *const c_char, line: c_int) {
-    if app.is_null() || (*app).buffer.is_null() {
+    if app.is_null() || (*app).buffer.ptr().is_null() {
         return;
     }
     let Some(p) = crate::glib::cstr(path) else { return };

@@ -123,8 +123,8 @@ fn world_new(name: &str, text: &str) -> World {
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, text);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), text);
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         ANSWERS.with_borrow_mut(String::clear);
         DESTROYED.set(0);
@@ -137,7 +137,7 @@ fn world_free(w: World) {
     unsafe {
         code_intel_shutdown(w.app);
         glib::ffi::g_list_free((*w.app).editors.cast());
-        glib::gobject_ffi::g_object_unref((*w.tab).buffer.cast());
+        glib::gobject_ffi::g_object_unref((*w.tab).buffer.ptr().cast());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
         glib::ffi::g_free(w.tab.cast());

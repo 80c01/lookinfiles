@@ -290,7 +290,7 @@ pub unsafe extern "C" fn notes_append_rows(root: *mut ExplorerRow, app: *mut App
 }
 
 pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || (*app).tree.ptr().is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
     let mgr = notes_mgr_of(app);
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
         return;
     }
 
-    let root = explorer_tree_get_root((*app).tree);
+    let root = explorer_tree_get_root((*app).tree.ptr().cast());
     let mut i: c_uint = 0;
     while i < explorer_row_n_children(root) {
         let row = explorer_row_child(root, i);
@@ -306,10 +306,10 @@ pub unsafe extern "C" fn notes_reexpand(app: *mut AppData) {
         if explorer_row_is(row, c"notebook".as_ptr()) != 0 {
             let name = cstr_bytes((*row).name);
             if (*mgr).notebooks.iter().any(|nb| Some(nb.name.to_bytes()) == name && nb.expanded) {
-                explorer_tree_set_expanded((*app).tree, row, 1);
+                explorer_tree_set_expanded((*app).tree.ptr().cast(), row, 1);
             }
         } else if explorer_row_is(row, c"trash".as_ptr()) != 0 && (*mgr).trash_expanded {
-            explorer_tree_set_expanded((*app).tree, row, 1);
+            explorer_tree_set_expanded((*app).tree.ptr().cast(), row, 1);
         }
     }
 }
@@ -343,12 +343,12 @@ pub unsafe extern "C" fn notes_handle_row_toggled(app: *mut AppData, row: *mut E
 
 /// Select the row of a note or notebook by path, showing it if needed
 pub(crate) unsafe fn notes_select_path(app: *mut AppData, path: &CStr) {
-    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree), path.as_ptr());
+    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree.ptr().cast()), path.as_ptr());
     reveal_row(app, row);
 }
 
 pub unsafe extern "C" fn notes_refresh(app: *mut AppData) {
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || (*app).tree.ptr().is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
 
@@ -356,12 +356,12 @@ pub unsafe extern "C" fn notes_refresh(app: *mut AppData) {
     let sel_path = if !selected.is_null() && *(*selected).path != 0 { gffi::g_strdup((*selected).path) } else { null_mut() };
 
     tree_nav_block_selection_handler(app);
-    explorer_tree_clear((*app).tree);
-    notes_append_rows(explorer_tree_get_root((*app).tree), app);
+    explorer_tree_clear((*app).tree.ptr().cast());
+    notes_append_rows(explorer_tree_get_root((*app).tree.ptr().cast()), app);
     notes_reexpand(app);
     tree_nav_unblock_selection_handler(app);
 
-    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree), sel_path);
+    let row = explorer_row_find_by_path(explorer_tree_get_root((*app).tree.ptr().cast()), sel_path);
     // The same row again (e.g. a note saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
     if !row.is_null() && reveal_row_quietly(app, row) != 0 {
@@ -389,7 +389,7 @@ pub(crate) unsafe fn notes_selected_info(app: *mut AppData, out_nb: *mut *mut No
     if !out_trash.is_null() {
         *out_trash = null_mut();
     }
-    if app.is_null() || (*app).tree.is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+    if app.is_null() || (*app).tree.ptr().is_null() || (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return SEL_NONE;
     }
 
@@ -470,7 +470,7 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
                 }
                 editor_tab_label_update(tab);
                 if !new_name.is_null() {
-                    editor_apply_language((*tab).buffer, new_name);
+                    editor_apply_language((*tab).buffer.ptr(), new_name);
                 }
             } else if gffi::g_str_has_prefix((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), old_path) != 0
                 && (*tab).path.with(|p| matches!(p.and_then(|p| p.get(old_len)), Some(b'/') | None))
@@ -617,11 +617,11 @@ unsafe fn notes_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, 
     }
     gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-    let row = explorer_tree_row_at((*app).tree, x, y);
+    let row = explorer_tree_row_at((*app).tree.ptr().cast(), x, y);
     if !row.is_null() {
         select_row(app, row);
     } else {
-        explorer_tree_unselect_all((*app).tree);
+        explorer_tree_unselect_all((*app).tree.ptr().cast());
     }
 
     let mut nb: *mut NotebookItem = null_mut();
@@ -631,7 +631,7 @@ unsafe fn notes_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, 
     let note_type = note.as_ref().map(|n| n.type_);
 
     let popover = gtk4::Popover::new();
-    popover.set_parent(&*borrow_c((*app).tree_view));
+    popover.set_parent(&*borrow_c((*app).tree_view.ptr()));
     popover.set_has_arrow(false);
     popover.set_position(gtk4::PositionType::Bottom);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as c_int, y as c_int, 1, 1)));
@@ -701,12 +701,12 @@ unsafe fn notes_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, 
 }
 
 pub unsafe extern "C" fn notes_attach_context_menu(app: *mut AppData) {
-    if app.is_null() || (*app).tree_view.is_null() {
+    if app.is_null() || (*app).tree_view.ptr().is_null() {
         return;
     }
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);
     // SAFETY: the application's data lives as long as its tree view
     click.connect_pressed(move |gesture, _, x, y| unsafe { notes_on_right_click(app, gesture, x, y) });
-    borrow_c((*app).tree_view).add_controller(click);
+    borrow_c((*app).tree_view.ptr()).add_controller(click);
 }

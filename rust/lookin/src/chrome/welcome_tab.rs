@@ -11,7 +11,7 @@ use crate::widgets::add_button;
 use crate::widgets::focus_route;
 use gtk4 as gtk;
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlibPtr};
+use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
@@ -99,17 +99,17 @@ fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
 
 fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
     // SAFETY: app is the application
-    widget_of(unsafe { (*app).notebook }).and_downcast::<gtk::Notebook>()
+    widget_of(unsafe { (*app).notebook.ptr() }).and_downcast::<gtk::Notebook>()
 }
 
 fn welcome_page(app: *mut AppData) -> Option<gtk::Widget> {
     // SAFETY: app is the application
-    widget_of(unsafe { (*app).welcome_page })
+    widget_of(unsafe { (*app).welcome_page.ptr() })
 }
 
 fn set_welcome_page(app: *mut AppData, page: Option<&gtk::Widget>) {
     // SAFETY: app is the application; the page is held by the notebook
-    unsafe { (*app).welcome_page = page.map_or(null_mut(), |p| p.as_ptr()) };
+    unsafe { (*app).welcome_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
 }
 
 fn emit(app: *mut AppData, event: c_int) {
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn welcome_tab_show(app: *mut AppData) {
     crate::gtk_glue::adopt();
     let Some(st) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = widget_of((*app).viewer_box).filter(|v| !v.get_visible()) {
+    if let Some(viewer) = widget_of((*app).viewer_box.ptr()).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -426,22 +426,19 @@ pub unsafe extern "C" fn welcome_tab_workspace_hidden(app: *mut AppData, ws: *mu
     }
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
-    if !(*ws).welcome_page.is_null() {
-        glib::gobject_ffi::g_object_unref((*ws).welcome_page.cast());
-    }
-    (*ws).welcome_page = page.into_glib_ptr();
+    (*ws).welcome_page.set(Some(page));
 }
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn welcome_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).welcome_page.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).welcome_page.ptr().is_null() {
         return;
     }
     // The workspace's reference, taken over
-    let page: gtk::Widget = glib::translate::from_glib_full(std::mem::replace(&mut (*ws).welcome_page, null_mut()));
+    let page: gtk::Widget = (*ws).welcome_page.take().expect("a page held");
     if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && (*app).welcome_page.is_null() {
+        if notebook(app).is_some() && (*app).welcome_page.ptr().is_null() {
             insert_page(app, &st);
         }
     }
@@ -459,8 +456,8 @@ pub unsafe extern "C" fn welcome_tab_workspace_removed(app: *mut AppData, ws: *m
     {
         drop(detach_page(app));
     }
-    if !(*ws).welcome_page.is_null() {
-        let p = std::mem::replace(&mut (*ws).welcome_page, null_mut());
+    if !(*ws).welcome_page.ptr().is_null() {
+        let p = (*ws).welcome_page.take_ptr();
         glib::gobject_ffi::g_object_unref(p.cast());
     }
 }

@@ -183,7 +183,7 @@ fn open_selected_dedicated(app: *mut AppData, focus_editor: bool) {
     // copies: the row may go away while opening
     let (name, full) = (crate::glib::cstring(&row.name_bytes()), crate::glib::cstring(&row.path_bytes()));
     // SAFETY: the application (step 6), C strings
-    unsafe { editor_open_dedicated(app, name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { (*app).tree_view }) };
+    unsafe { editor_open_dedicated(app, name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { (*app).tree_view.ptr() }) };
 }
 
 unsafe fn run_nav(app: *mut AppData, action: c_int) {
@@ -219,10 +219,10 @@ unsafe fn run_nav(app: *mut AppData, action: c_int) {
         nav::DISPLAY_DEDICATED => open_selected_dedicated(app, false),
         // The tabs of the preview notebook; the explorer keeps the focus
         nav::TAB_NEXT => {
-            focus_route_step_tab(app, (*app).notebook.cast(), 1, FALSE);
+            focus_route_step_tab(app, (*app).notebook.ptr().cast(), 1, FALSE);
         }
         nav::TAB_PREV => {
-            focus_route_step_tab(app, (*app).notebook.cast(), -1, FALSE);
+            focus_route_step_tab(app, (*app).notebook.ptr().cast(), -1, FALSE);
         }
         _ => {} // NAV_PENDING, NAV_CANCEL
     }
@@ -425,7 +425,7 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
             if ctrl {
                 return false;
             }
-            toggle_fullscreen((*app).window);
+            toggle_fullscreen((*app).window.ptr());
             true
         }
         KEY_M | KEY_M_UPPER => {
@@ -440,7 +440,7 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
             false
         }
         KEY_ESCAPE => {
-            if !(*app).help_window.is_null() && gtk::gtk_widget_get_visible((*app).help_window) != FALSE {
+            if !(*app).help_window.ptr().is_null() && gtk::gtk_widget_get_visible((*app).help_window.ptr()) != FALSE {
                 toggle_help_panel(app);
                 return true;
             }

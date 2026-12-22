@@ -501,7 +501,7 @@ fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
 
 /// The help panel and its widgets, once made
 fn help_panel(app: *mut AppData) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
-    let panel = widget_of(app_ref(app)?.help_window)?;
+    let panel = widget_of(app_ref(app)?.help_window.ptr())?;
     let st = rust_data::<_, HelpPanel>(&panel, PANEL_KEY)?;
     Some((panel, st))
 }
@@ -586,7 +586,7 @@ fn fill_help_panel(app: *mut AppData, st: &HelpPanel) {
 pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
     let Some((panel, st)) = help_panel(app) else { return };
     let a = &mut *app;
-    if let Some(paned) = widget_of(a.main_paned).and_downcast::<gtk::Paned>() {
+    if let Some(paned) = widget_of(a.main_paned.ptr()).and_downcast::<gtk::Paned>() {
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
             let cur_pos = paned.position();
             let total_w = workspace_width(app);
@@ -616,12 +616,12 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
     app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     let a = &*app;
     if vis {
-        if widget_of(a.left_vbox).is_none_or(|l| l.get_visible()) {
-            if let Some(tree) = widget_of(a.tree_view) {
+        if widget_of(a.left_vbox.ptr()).is_none_or(|l| l.get_visible()) {
+            if let Some(tree) = widget_of(a.tree_view.ptr()) {
                 tree.grab_focus();
             }
-        } else if widget_of(a.viewer_box).is_some_and(|v| v.get_visible()) {
-            if let Some(text) = widget_of(a.text_view) {
+        } else if widget_of(a.viewer_box.ptr()).is_some_and(|v| v.get_visible()) {
+            if let Some(text) = widget_of(a.text_view.ptr()) {
                 text.grab_focus();
             }
         }
@@ -736,5 +736,5 @@ pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, ap
     panel.add_controller(key_ctrl);
 
     // The window holds the panel once it is packed (main_window.rs)
-    (*app).help_window = crate::gtk_glue::to_c(panel);
+    (*app).help_window.set_ptr(crate::gtk_glue::to_c(panel));
 }

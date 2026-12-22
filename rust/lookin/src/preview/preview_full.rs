@@ -91,7 +91,7 @@ fn confirm_large(pf: &PreviewFull) -> bool {
     label.set_margin_start(16);
     label.set_margin_end(16);
     // SAFETY: the application's window, alive while the program runs
-    let window = unsafe { window_of((*pf.app.as_raw()).window) };
+    let window = unsafe { window_of((*pf.app.as_raw()).window.ptr()) };
     let dlg = AppDialog::new(Some(&tr("Load Whole File").to_string_lossy()), window.as_deref());
     let cancel = dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr("_Load").to_string_lossy(), APP_RESPONSE_OK);

@@ -68,7 +68,7 @@ fn echo_bytes(tab: *mut EditorTab, msg: &[u8]) {
 /// The tab edits an Org file in Org-mode (tab NULL or an editor tab)
 pub fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
     tab_ref(tab).is_some_and(|t| {
-        !t.buffer.is_null()
+        !t.buffer.ptr().is_null()
             && (t.mode.get() == EDITOR_MODE_ORGMODE
                 || (!t.text_mode.get() && tab_name(tab).is_some_and(|n| is_org_file(&n))))
     }) as Gboolean
@@ -123,12 +123,12 @@ fn cursor_pos(tab: *mut EditorTab) -> OrgPos {
 /// The text of a line (owned by GLib)
 unsafe fn line_text(tab: *mut EditorTab, line: c_int) -> *mut c_char {
     let mut s: GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_line((*tab).buffer, &mut s, line);
+    gtk::gtk_text_buffer_get_iter_at_line((*tab).buffer.ptr(), &mut s, line);
     let mut e = s;
     if gtk::gtk_text_iter_ends_line(&e) == FALSE {
         gtk::gtk_text_iter_forward_to_line_end(&mut e);
     }
-    gtk::gtk_text_buffer_get_text((*tab).buffer, &s, &e, TRUE)
+    gtk::gtk_text_buffer_get_text((*tab).buffer.ptr(), &s, &e, TRUE)
 }
 
 fn has_selection(tab: *mut EditorTab) -> bool {
@@ -328,7 +328,7 @@ unsafe fn cycle_at(tab: *mut EditorTab, lines: &[Vec<u8>], line: c_int) -> bool 
 
 /// Global visibility: 0 SHOW ALL, 1 OVERVIEW, 2 CONTENTS (OrgStartupVisibility)
 unsafe fn set_global_visibility(tab: *mut EditorTab, lines: &[Vec<u8>], state: c_int) {
-    gobject::g_object_set_data((*tab).buffer.cast(), GLOBAL_STATE_KEY.as_ptr(), state as isize as *mut c_void);
+    gobject::g_object_set_data((*tab).buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr(), state as isize as *mut c_void);
     show_all(tab);
     let n = lines.len() as c_int;
     let mut i = 0;
@@ -347,7 +347,7 @@ unsafe fn set_global_visibility(tab: *mut EditorTab, lines: &[Vec<u8>], state: c
 }
 
 unsafe fn global_state(tab: *mut EditorTab) -> c_int {
-    gobject::g_object_get_data((*tab).buffer.cast(), GLOBAL_STATE_KEY.as_ptr()) as isize as c_int
+    gobject::g_object_get_data((*tab).buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr()) as isize as c_int
 }
 
 /// Shift+TAB: OVERVIEW -> CONTENTS -> SHOW ALL
@@ -436,7 +436,7 @@ unsafe fn replace_diff(b: *mut GtkTextBuffer, base: c_int, a: &[u8], c: &[u8]) {
 /// Write the new lines over the old ones, touching only what changed, so
 /// that folds and marks elsewhere stay
 unsafe fn apply_lines(tab: *mut EditorTab, old: &[Vec<u8>], nw: &[Vec<u8>]) {
-    let b = (*tab).buffer;
+    let b = (*tab).buffer.ptr();
     if old.len() == nw.len() {
         for i in (0..old.len()).rev() {
             if old[i] != nw[i] {
@@ -473,9 +473,9 @@ unsafe fn org_run(tab: *mut EditorTab, cmd: OrgCmd, args: Option<OrgArgs>, remap
     let ok = cmd(&mut lines, &mut pos, &mut local, &mut msg);
     if ok {
         set_revealing(tab, true);
-        gtk::gtk_text_buffer_begin_user_action((*tab).buffer);
+        gtk::gtk_text_buffer_begin_user_action((*tab).buffer.ptr());
         apply_lines(tab, &orig, &lines);
-        gtk::gtk_text_buffer_end_user_action((*tab).buffer);
+        gtk::gtk_text_buffer_end_user_action((*tab).buffer.ptr());
         if remap && local.swapped {
             let sw = &local.swap;
             let first = sw.end - sw.mid;
@@ -801,7 +801,7 @@ unsafe fn goto_line(tab: *mut EditorTab, line: c_int) {
 
 unsafe fn launch_uri(app: *mut AppData, uri: *const c_char) {
     let launcher = gtk::gtk_uri_launcher_new(uri);
-    crate::test_hooks::gtk_uri_launcher_launch(launcher.cast(), (*app).window.cast(), null_mut(), null_mut(), null_mut());
+    crate::test_hooks::gtk_uri_launcher_launch(launcher.cast(), (*app).window.ptr().cast(), null_mut(), null_mut(), null_mut());
     gobject::g_object_unref(launcher.cast());
 }
 
@@ -1159,7 +1159,7 @@ unsafe fn do_action(tab: *mut EditorTab, act: Act) -> bool {
         }
         Act::ShowAll => {
             show_all(tab);
-            gobject::g_object_set_data((*tab).buffer.cast(), GLOBAL_STATE_KEY.as_ptr(), null_mut());
+            gobject::g_object_set_data((*tab).buffer.ptr().cast(), GLOBAL_STATE_KEY.as_ptr(), null_mut());
             org_echo_str(tab, "SHOW ALL");
             true
         }

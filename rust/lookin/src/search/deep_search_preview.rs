@@ -43,7 +43,7 @@ pub fn deep_search_page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> 
 }
 
 fn viewer_box_of(app: *mut AppData) -> Option<gtk4::Widget> {
-    widget_of(app_ref(app)?.viewer_box)
+    widget_of(app_ref(app)?.viewer_box.ptr())
 }
 
 /// Show the preview panel when hidden; app is the application's data
@@ -60,7 +60,7 @@ pub fn deep_search_show_preview_panel(app: *mut AppData) {
 
 impl Inner {
     fn preview_notebook(&self) -> Option<gtk4::Widget> {
-        widget_of(app_ref(self.app)?.notebook)
+        widget_of(app_ref(self.app)?.notebook.ptr())
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {

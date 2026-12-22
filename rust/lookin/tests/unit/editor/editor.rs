@@ -285,27 +285,27 @@ fn world_new() -> *mut AppData {
         (*app).current_ws.set(0);
         (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
         (*app).settings_update(|s| s.update_preview = 1);
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), label_new(c"preview"), label_new(c"Preview"));
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_hexpand((*app).viewer_box, 1);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).text_view);
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_hexpand((*app).editor_box, 1);
-        g::gtk_widget_set_visible((*app).editor_box, 0);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), label_new(c"preview"), label_new(c"Preview"));
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_hexpand((*app).viewer_box.ptr(), 1);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
-        g::gtk_box_append(bx.cast(), (*app).editor_box);
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
+        g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         let win = window(app_dialog_window_overlay_new(bx));
         THE_WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 1000, 600);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let handler: unsafe extern "C" fn(*mut g::GtkNotebook, *mut GtkWidget, c_uint, *mut c_void) =
             on_editor_switch_page_changed;
-        glib::gobject_ffi::g_signal_connect_data((*app).notebook.cast(), c"switch-page".as_ptr(),
+        glib::gobject_ffi::g_signal_connect_data((*app).notebook.ptr().cast(), c"switch-page".as_ptr(),
                                                  Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)),
                                                  app.cast(), None, 0);
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
@@ -341,7 +341,7 @@ fn world_free() {
         spin(20);
         editor_watch_free(app);
         let _ = std::fs::remove_dir_all(dir());
-        glib::gobject_ffi::g_object_unref((*app).buffer.cast());
+        glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
         preview_state_free(app);
     }
     THE_APP.set(null_mut());
@@ -383,14 +383,14 @@ fn assert_text(b: *mut g::GtkTextBuffer, expected: &str) {
 
 fn page_of(nb: *mut GtkWidget, t: *mut EditorTab) -> c_int {
     // SAFETY: a notebook, a tab
-    unsafe { g::gtk_notebook_page_num(nb.cast(), (*t).container) }
+    unsafe { g::gtk_notebook_page_num(nb.cast(), (*t).container.ptr()) }
 }
 
 fn cursor(t: *mut EditorTab) -> (c_int, c_int) {
     // SAFETY: a tab's buffer
     unsafe {
         let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         (g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
     }
 }
@@ -484,15 +484,15 @@ fn open() {
         let t = (*(*app).editors).data as *mut EditorTab;
         assert_eq!(crate::support::text(&(*t).name).as_deref(), Some("a.txt"));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(a.as_str()));
-        assert!((*t).nb == (*app).notebook);
-        assert_text((*t).buffer, "one\ntwo"); // the final break kept apart
+        assert!((*t).nb.ptr() == (*app).notebook.ptr());
+        assert_text((*t).buffer.ptr(), "one\ntwo"); // the final break kept apart
         assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
         assert_eq!((*t).line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
-        assert!(!modified((*t).buffer));
+        assert!(!modified((*t).buffer.ptr()));
         assert!(!(*t).is_buffer.get());
         assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
-        assert_eq!(page_of((*app).notebook, t), 1);
-        assert_eq!(cur_page((*app).notebook), 1);
+        assert_eq!(page_of((*app).notebook.ptr(), t), 1);
+        assert_eq!(cur_page((*app).notebook.ptr()), 1);
         assert!((*app).last_focused_editor == t);
         let (line, index) = cursor(t);
         assert_eq!(line, 0);
@@ -502,11 +502,11 @@ fn open() {
         assert!(events_now().contains("[chrome]"));
         events_clear();
         // Again: the same tab, made current
-        set_page((*app).notebook, 0);
+        set_page((*app).notebook.ptr(), 0);
         (*app).last_focused_editor = null_mut();
         open_file(app, "a.txt", &a);
         assert_eq!(len((*app).editors.cast()), 1);
-        assert_eq!(cur_page((*app).notebook), 1);
+        assert_eq!(cur_page((*app).notebook.ptr()), 1);
         assert!((*app).last_focused_editor == t);
         // CRLF, no final break; an Org file in Org mode
         open_file(app, "dos.txt", &dos);
@@ -514,7 +514,7 @@ fn open() {
         assert!(!d.is_null());
         assert_eq!((*d).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
         assert_eq!((*d).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
-        assert_eq!(page_of((*app).notebook, d), 2);
+        assert_eq!(page_of((*app).notebook.ptr(), d), 2);
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         open_file(app, "plan.org", &org);
         let o = find_tab(app, Some(&org));
@@ -529,7 +529,7 @@ fn open() {
         // Missing: said in the viewer
         let gone = path_in("gone.txt");
         open_file(app, "gone.txt", &gone);
-        assert_text((*app).buffer, "[ Cannot read: gone.txt ]");
+        assert_text((*app).buffer.ptr(), "[ Cannot read: gone.txt ]");
         assert_eq!(len((*app).editors.cast()), 3);
         // Too large: said
         let big = file_in("big.txt", None);
@@ -540,26 +540,26 @@ fn open() {
             f.write_all(b"x").expect("written");
         }
         open_file(app, "big.txt", &big);
-        assert_text((*app).buffer, "[ big.txt is too large to edit (2097153 bytes, limit 2097152) ]");
+        assert_text((*app).buffer.ptr(), "[ big.txt is too large to edit (2097153 bytes, limit 2097152) ]");
         assert_eq!(len((*app).editors.cast()), 3);
         // Media: the viewer shown on the preview, no tab
         let png = path_in("pic.png");
         write_bytes(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR");
-        g::gtk_widget_set_visible((*app).viewer_box, 0);
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         events_clear();
         open_file(app, "pic.png", &png);
-        assert!(visible((*app).viewer_box));
-        assert_eq!(cur_page((*app).notebook), 0);
+        assert!(visible((*app).viewer_box.ptr()));
+        assert_eq!(cur_page((*app).notebook.ptr()), 0);
         assert_eq!(len((*app).editors.cast()), 3);
         assert!(events_now().contains("[chrome][rebuilt]"));
         // The preview's kind when it shows the file: an image kind previews a
         // text file, a text kind opens
         let txt = file_in("shown.txt", Some("text\n"));
         shows(app, Some(&txt), FILE_KIND_IMAGE);
-        set_page((*app).notebook, 1);
+        set_page((*app).notebook.ptr(), 1);
         open_file(app, "shown.txt", &txt);
         assert!(find_tab(app, Some(&txt)).is_null());
-        assert_eq!(cur_page((*app).notebook), 0);
+        assert_eq!(cur_page((*app).notebook.ptr()), 0);
         preview_state_set_detected(app, FILE_KIND_TEXT, std::ptr::null(), std::ptr::null());
         open_file(app, "shown.txt", &txt);
         assert!(!find_tab(app, Some(&txt)).is_null());
@@ -575,19 +575,19 @@ fn open() {
         open_file(app, "latin.txt", &latin);
         let l = find_tab(app, Some(&latin));
         assert!(!l.is_null());
-        let lt = text_of((*l).buffer); // valid UTF-8: a Rust String
+        let lt = text_of((*l).buffer.ptr()); // valid UTF-8: a Rust String
         assert!(lt.starts_with("caf") && lt.len() > 3);
         let n = notice(app).unwrap_or_default();
         assert!(n.contains("latin.txt read as "));
         assert!(n.ends_with(": saving writes UTF-8"));
         // No notebook: nothing
-        let nb = (*app).notebook;
-        (*app).notebook = null_mut();
+        let nb = (*app).notebook.ptr();
+        (*app).notebook.clear();
         (*app).last_focused_editor = null_mut();
         let c = file_in("c.txt", Some("c"));
         open_file(app, "c.txt", &c);
         assert!(find_tab(app, Some(&c)).is_null());
-        (*app).notebook = nb;
+        (*app).notebook.set_ptr(nb);
         // Just the limit: opened
         let mut full = String::new();
         while full.len() < 2 * 1024 * 1024 {
@@ -627,7 +627,7 @@ fn hook_and_dedicated() {
         editor_set_open_hook(Some(on_hook));
         HOOK_TAKES.set(true);
         let keep = g::gtk_entry_new();
-        g::gtk_box_append((*app).viewer_box.cast(), keep);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), keep);
         open_file(app, "a.txt", &a);
         assert!((*app).editors.is_null());
         assert!(open_dedicated(app, "b.txt", Some(&b), keep).is_null());
@@ -649,9 +649,9 @@ fn hook_and_dedicated() {
         events_clear();
         let tb = open_dedicated(app, "b.txt", Some(&b), null_mut());
         assert!(!tb.is_null());
-        assert!((*tb).nb != (*app).notebook);
-        assert!(is_ancestor((*tb).nb, (*app).editor_box));
-        assert!(visible((*app).editor_box));
+        assert!((*tb).nb.ptr() != (*app).notebook.ptr());
+        assert!(is_ancestor((*tb).nb.ptr(), (*app).editor_box.ptr()));
+        assert!(visible((*app).editor_box.ptr()));
         assert!((*app).last_focused_editor == tb);
         assert!(open_dedicated(null_mut(), "b.txt", Some(&b), null_mut()).is_null());
         assert!(open_dedicated(app, "b.txt", None, null_mut()).is_null());
@@ -661,34 +661,34 @@ fn hook_and_dedicated() {
         g::gtk_widget_grab_focus(keep);
         (*app).last_focused_editor = ta;
         assert!(open_dedicated(app, "a.txt", Some(&a), keep) == ta);
-        assert!((*ta).nb == (*tb).nb);
+        assert!((*ta).nb.ptr() == (*tb).nb.ptr());
         let f = focus();
         assert!(!f.is_null() && (f == keep || is_ancestor(f, keep)));
         // Docked back: every tab in the preview; then to the panel again
         (*app).editor_dedicated.set(true);
         events_clear();
         editor_toggle_dedicated(app);
-        assert!((*ta).nb == (*app).notebook);
-        assert!((*tb).nb == (*app).notebook);
+        assert!((*ta).nb.ptr() == (*app).notebook.ptr());
+        assert!((*tb).nb.ptr() == (*app).notebook.ptr());
         assert!(events_now().starts_with("[layout]"));
         assert!(events_now().contains("[rebuilt]"));
         editor_set_dedicated(app, 1);
-        assert!((*ta).nb != (*app).notebook);
-        assert!((*tb).nb == (*ta).nb);
+        assert!((*ta).nb.ptr() != (*app).notebook.ptr());
+        assert!((*tb).nb.ptr() == (*ta).nb.ptr());
         // the tab in front kept in front (each move makes the moved one current)
-        set_page((*ta).nb, g::gtk_notebook_page_num((*ta).nb.cast(), (*ta).container));
-        g::gtk_widget_grab_focus((*ta).view);
+        set_page((*ta).nb.ptr(), g::gtk_notebook_page_num((*ta).nb.ptr().cast(), (*ta).container.ptr()));
+        g::gtk_widget_grab_focus((*ta).view.ptr());
         (*app).last_focused_editor = ta;
         editor_set_dedicated(app, 0);
-        assert!((*ta).nb == (*app).notebook);
-        assert_eq!(cur_page((*app).notebook), page_of((*app).notebook, ta));
+        assert!((*ta).nb.ptr() == (*app).notebook.ptr());
+        assert_eq!(cur_page((*app).notebook.ptr()), page_of((*app).notebook.ptr(), ta));
         assert!((*app).last_focused_editor == ta);
         editor_toggle_dedicated(null_mut());
-        let nb = (*app).notebook;
-        (*app).notebook = null_mut();
+        let nb = (*app).notebook.ptr();
+        (*app).notebook.clear();
         editor_set_dedicated(app, 1); // no preview notebook: nothing
-        (*app).notebook = nb;
-        assert!((*ta).nb == (*app).notebook);
+        (*app).notebook.set_ptr(nb);
+        assert!((*ta).nb.ptr() == (*app).notebook.ptr());
     }
     world_free();
 }
@@ -701,32 +701,32 @@ fn buffers() {
     // SAFETY: the app, its tabs and widgets
     unsafe {
         // Untitled: the first free number, an extension; no notebook: none
-        let u1 = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_EMACS);
+        let u1 = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_EMACS);
         assert_eq!(crate::support::text(&(*u1).name).as_deref(), Some("Untitled-1"));
         assert!(!(*u1).path.is_set());
         assert_eq!((*u1).mode.get(), EDITOR_MODE_EMACS);
         assert_eq!((*u1).line_ending.get().map(|c| c.to_str().unwrap()), Some("Unix (LF)"));
         assert_eq!((*u1).final_break.get().map(|c| c.to_str().unwrap()), Some("\n"));
         assert!(!(*u1).is_buffer.get());
-        let u2 = editor_open_untitled_as(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD, c".md".as_ptr());
+        let u2 = editor_open_untitled_as(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD, c".md".as_ptr());
         assert_eq!(crate::support::text(&(*u2).name).as_deref(), Some("Untitled-1.md"));
-        let u3 = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
+        let u3 = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
         assert_eq!(crate::support::text(&(*u3).name).as_deref(), Some("Untitled-2"));
         assert!(editor_open_untitled(app, null_mut(), EDITOR_MODE_NOTEPAD).is_null());
-        assert!(editor_open_untitled(null_mut(), (*app).notebook.cast(), EDITOR_MODE_NOTEPAD).is_null());
-        assert_eq!(page_of((*app).notebook, u3), 3);
+        assert!(editor_open_untitled(null_mut(), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).is_null());
+        assert_eq!(page_of((*app).notebook.ptr(), u3), 3);
         assert!((*app).last_focused_editor == u3);
         // In a notebook of its own; the dedicated panel hidden: shown
         let own = g::gtk_notebook_new();
-        g::gtk_box_append((*app).viewer_box.cast(), own);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), own);
         (*app).editor_dedicated.set(true);
         events_clear();
         let u4 = editor_open_untitled(app, own.cast(), EDITOR_MODE_NOTEPAD);
         assert!((*app).last_focused_editor == u4);
-        assert!(visible((*app).editor_box));
+        assert!(visible((*app).editor_box.ptr()));
         assert!(events_now().contains("[rebuilt]"));
         (*app).editor_dedicated.set(false);
-        g::gtk_widget_set_visible((*app).editor_box, 0);
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
         (*app).last_focused_editor = u3;
         // A named buffer: once; its mode
         let s = editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_EMACS);
@@ -734,16 +734,16 @@ fn buffers() {
         assert!((*s).is_buffer.get());
         assert!(!(*s).path.is_set());
         assert_eq!((*s).mode.get(), EDITOR_MODE_EMACS);
-        set_page((*app).notebook, 0);
+        set_page((*app).notebook.ptr(), 0);
         assert!(editor_open_buffer(app, c"*scratch*".as_ptr(), EDITOR_MODE_VIM) == s);
-        assert_eq!(cur_page((*app).notebook), page_of((*app).notebook, s));
+        assert_eq!(cur_page((*app).notebook.ptr()), page_of((*app).notebook.ptr(), s));
         assert!(editor_open_buffer(app, std::ptr::null(), EDITOR_MODE_EMACS).is_null());
         assert!(editor_open_buffer(null_mut(), c"*x*".as_ptr(), EDITOR_MODE_EMACS).is_null());
-        let nb = (*app).notebook;
-        (*app).notebook = null_mut();
+        let nb = (*app).notebook.ptr();
+        (*app).notebook.clear();
         (*app).last_focused_editor = null_mut();
         assert!(editor_open_buffer(app, c"*other*".as_ptr(), EDITOR_MODE_EMACS).is_null());
-        (*app).notebook = nb;
+        (*app).notebook.set_ptr(nb);
         // A file of the configuration folder: a buffer, saved as it changes
         let cfg_dir = borrowed(glib::ffi::g_get_user_config_dir()).unwrap_or("").to_string();
         let cfg = format!("{cfg_dir}/test_editor-notes.txt");
@@ -753,27 +753,27 @@ fn buffers() {
         let n = find_tab(app, Some(&cfg));
         assert!(!n.is_null());
         assert!((*n).is_buffer.get());
-        set_text((*n).buffer, "changed");
-        assert!(!modified((*n).buffer)); // written at once
+        set_text((*n).buffer.ptr(), "changed");
+        assert!(!modified((*n).buffer.ptr())); // written at once
         assert_eq!(read(&cfg), "changed\n");
         // save_all_buffers: the buffers with a file written
         (*n).is_buffer.set(false); // (not at once)
-        set_text((*n).buffer, "later");
+        set_text((*n).buffer.ptr(), "later");
         (*n).is_buffer.set(true);
         editor_save_all_buffers(app);
         editor_save_all_buffers(null_mut());
-        assert!(!modified((*n).buffer));
+        assert!(!modified((*n).buffer.ptr()));
         assert_eq!(read(&cfg), "later\n");
         // A new tab while dedicated and the panel hidden: the panel shown, the
         // workspace dedicated too
         (*app).editor_dedicated.set(true);
         (&mut (*app).workspaces)[0].editor_dedicated.set(false);
-        g::gtk_widget_set_visible((*app).editor_box, 0);
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
         assert!(!editor_open_buffer(app, c"*new*".as_ptr(), EDITOR_MODE_EMACS).is_null());
-        assert!(visible((*app).editor_box));
+        assert!(visible((*app).editor_box.ptr()));
         assert!((&(*app).workspaces)[0].editor_dedicated.get());
         (*app).editor_dedicated.set(false);
-        g::gtk_widget_set_visible((*app).editor_box, 0);
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
         // the handler without a tab
         on_editor_modified_changed(null_mut());
         let _ = std::fs::remove_file(&cfg);
@@ -807,17 +807,17 @@ fn open_at() {
         open_at_path(app, Some(&a), 1, 8);
         assert_eq!(cursor(t), (1, 7));
         // Already open elsewhere: switched to
-        set_page((*app).notebook, 0);
+        set_page((*app).notebook.ptr(), 0);
         (*app).last_focused_editor = null_mut();
         assert!(open_at_path(app, Some(&a), 0, 2) == t);
-        assert_eq!(cur_page((*app).notebook), 1);
+        assert_eq!(cur_page((*app).notebook.ptr()), 1);
         assert!((*app).last_focused_editor == t);
         // Missing, a folder, NULL: nothing
         let gone = path_in("gone.txt");
-        set_text((*app).buffer, "");
+        set_text((*app).buffer.ptr(), "");
         assert!(open_at_path(app, Some(&gone), 0, 0).is_null());
         assert!(open_at_path(app, Some(&dir().to_string_lossy()), 0, 0).is_null());
-        assert_text((*app).buffer, ""); // not tried: nothing said
+        assert_text((*app).buffer.ptr(), ""); // not tried: nothing said
         assert!(open_at_path(app, None, 0, 0).is_null());
         assert!(open_at_path(null_mut(), Some(&a), 0, 0).is_null());
         // A media file: previewed only
@@ -832,7 +832,7 @@ fn open_at() {
         let longf = file_in("long.txt", Some(&lines));
         let lt = open_at_path(app, Some(&longf), 300, 0);
         assert!(!lt.is_null());
-        let v = g::gtk_scrollable_get_vadjustment((*lt).view.cast());
+        let v = g::gtk_scrollable_get_vadjustment((*lt).view.ptr().cast());
         let mut i = 0;
         while i < 100 && g::gtk_adjustment_get_value(v) == 0.0 {
             spin(20);
@@ -855,48 +855,48 @@ fn views() {
         open_file(app, "a.txt", &a);
         let t = find_tab(app, Some(&a));
         // Line numbers toggled
-        let numbers = diff_gutter_get_line_numbers((*t).view);
+        let numbers = diff_gutter_get_line_numbers((*t).view.ptr());
         editor_toggle_line_numbers(app, t);
-        assert_eq!(diff_gutter_get_line_numbers((*t).view) != 0, numbers == 0);
+        assert_eq!(diff_gutter_get_line_numbers((*t).view.ptr()) != 0, numbers == 0);
         (*app).last_focused_editor = t;
         editor_toggle_line_numbers(app, null_mut()); // the current tab
-        assert_eq!(diff_gutter_get_line_numbers((*t).view), numbers);
+        assert_eq!(diff_gutter_get_line_numbers((*t).view.ptr()), numbers);
         // Split: the preview tab moved to the panel first, a second view of
         // the file in a notebook right of it, alike
-        g::gtk_text_view_set_wrap_mode((*t).view.cast(), g::GTK_WRAP_WORD);
+        g::gtk_text_view_set_wrap_mode((*t).view.ptr().cast(), g::GTK_WRAP_WORD);
         editor_split_tab(app, t, EDITOR_MOVE_RIGHT);
         assert_eq!(len((*app).editors.cast()), 2);
         let v = last_tab(app);
-        assert!((*t).nb != (*app).notebook);
-        assert!((*v).buffer == (*t).buffer);
+        assert!((*t).nb.ptr() != (*app).notebook.ptr());
+        assert!((*v).buffer.ptr() == (*t).buffer.ptr());
         assert_eq!(crate::support::text(&(*v).path).as_deref(), Some(a.as_str()));
         assert_eq!(crate::support::text(&(*v).name).as_deref(), Some("a.txt"));
-        assert!((*v).nb != (*t).nb);
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*v).view.cast()), g::GTK_WRAP_WORD);
-        assert_eq!(diff_gutter_get_line_numbers((*v).view), diff_gutter_get_line_numbers((*t).view));
-        let paned = g::gtk_widget_get_parent((*v).nb);
+        assert!((*v).nb.ptr() != (*t).nb.ptr());
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*v).view.ptr().cast()), g::GTK_WRAP_WORD);
+        assert_eq!(diff_gutter_get_line_numbers((*v).view.ptr()), diff_gutter_get_line_numbers((*t).view.ptr()));
+        let paned = g::gtk_widget_get_parent((*v).nb.ptr());
         assert!(glib::gobject_ffi::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
         assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL);
-        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*v).nb);
+        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*v).nb.ptr());
         assert!((*app).last_focused_editor == v);
         // find_tab: the view in use
         assert!(find_tab(app, Some(&a)) == v);
         // Down, left, up
         editor_split_tab(app, t, EDITOR_MOVE_DOWN);
         let w = last_tab(app);
-        let paned = g::gtk_widget_get_parent((*w).nb);
+        let paned = g::gtk_widget_get_parent((*w).nb.ptr());
         assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_VERTICAL);
-        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*w).nb);
+        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*w).nb.ptr());
         editor_split_tab(app, t, EDITOR_MOVE_LEFT);
         let x = last_tab(app);
-        let paned = g::gtk_widget_get_parent((*x).nb);
+        let paned = g::gtk_widget_get_parent((*x).nb.ptr());
         assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL);
-        assert!(g::gtk_paned_get_start_child(paned.cast()) == (*x).nb);
+        assert!(g::gtk_paned_get_start_child(paned.cast()) == (*x).nb.ptr());
         editor_split_tab(app, t, EDITOR_MOVE_UP);
         let y = last_tab(app);
-        let paned = g::gtk_widget_get_parent((*y).nb);
+        let paned = g::gtk_widget_get_parent((*y).nb.ptr());
         assert!(g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_VERTICAL);
-        assert!(g::gtk_paned_get_start_child(paned.cast()) == (*y).nb);
+        assert!(g::gtk_paned_get_start_child(paned.cast()) == (*y).nb.ptr());
         // The others closed: t focused
         assert_eq!(editor_close_other_views(app, t), 4);
         assert_eq!(len((*app).editors.cast()), 1);
@@ -905,9 +905,9 @@ fn views() {
         assert_eq!(editor_close_other_views(null_mut(), t), 0);
         assert_eq!(editor_close_other_views(app, null_mut()), 0);
         // add_view into a notebook
-        let z = editor_add_view(app, t, (*t).nb.cast());
-        assert!((*z).nb == (*t).nb);
-        assert!((*z).buffer == (*t).buffer);
+        let z = editor_add_view(app, t, (*t).nb.ptr().cast());
+        assert!((*z).nb.ptr() == (*t).nb.ptr());
+        assert!((*z).buffer.ptr() == (*t).buffer.ptr());
         assert_eq!(editor_close_other_views(app, z), 1);
         // No tab given: the current one
         (*app).last_focused_editor = z; // (t closed above)
@@ -947,17 +947,17 @@ fn current_and_switch() {
         (*app).last_focused_editor = ta;
         assert!(editor_current_tab(app) == ta);
         (*app).last_focused_editor = app.cast(); // not a tab
-        g::gtk_widget_grab_focus((*tb).view);
+        g::gtk_widget_grab_focus((*tb).view.ptr());
         assert!(editor_current_tab(app) == tb);
         assert!((*app).last_focused_editor == tb);
         (*app).last_focused_editor = null_mut();
         let other = g::gtk_entry_new();
-        g::gtk_box_append((*app).viewer_box.cast(), other);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), other);
         g::gtk_widget_grab_focus(other);
-        set_page((*app).notebook, 2);
+        set_page((*app).notebook.ptr(), 2);
         (*app).last_focused_editor = null_mut();
         assert!(editor_current_tab(app) == tb); // the preview's page
-        set_page((*app).notebook, 0);
+        set_page((*app).notebook.ptr(), 0);
         (*app).last_focused_editor = null_mut();
         g::gtk_widget_grab_focus(other);
         let mut stale: EditorTab = EditorTab::default();
@@ -967,47 +967,47 @@ fn current_and_switch() {
         // The panel's current page first when shown
         open_dedicated(app, "b.txt", Some(&b), null_mut());
         g::gtk_widget_grab_focus(other);
-        set_page((*app).notebook, 1);
+        set_page((*app).notebook.ptr(), 1);
         (*app).last_focused_editor = null_mut();
         assert!(editor_current_tab(app) == tb);
         // switch-page: the workspace's page, the tab last focused, the status
         // refreshed once
         editor_set_dedicated(app, 0);
-        set_page((*app).notebook, 0);
+        set_page((*app).notebook.ptr(), 0);
         spin(20);
         (*app).last_focused_editor = null_mut();
         events_clear();
-        set_page((*app).notebook, page_of((*app).notebook, tb));
+        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), tb));
         assert!((*app).last_focused_editor == tb);
-        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook, tb));
-        set_page((*app).notebook, page_of((*app).notebook, ta));
+        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook.ptr(), tb));
+        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), ta));
         spin_events();
         assert_eq!(events_now(), "[status]");
         events_clear();
         // Not while a workspace switches
         (*app).switching_ws.set(true);
-        set_page((*app).notebook, 0);
-        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook, ta));
+        set_page((*app).notebook.ptr(), 0);
+        assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook.ptr(), ta));
         (*app).switching_ws.set(false);
-        set_page((*app).notebook, page_of((*app).notebook, ta));
+        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), ta));
         // Back to the preview showing a modified tab's file: written, the
         // preview made stale; paused: not
         shows(app, Some(&a), FILE_KIND_TEXT);
-        set_text((*ta).buffer, "edited");
+        set_text((*ta).buffer.ptr(), "edited");
         events_clear();
-        set_page((*app).notebook, 0);
-        assert!(!modified((*ta).buffer));
+        set_page((*app).notebook.ptr(), 0);
+        assert!(!modified((*ta).buffer.ptr()));
         assert_eq!(read(&a), "edited\n");
         assert!(events_now().starts_with("[stale]"));
-        set_page((*app).notebook, page_of((*app).notebook, ta));
+        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), ta));
         (*ta).preview_paused.set(true);
         (*app).file_dirty.set(true);
         events_clear();
-        set_page((*app).notebook, 0);
+        set_page((*app).notebook.ptr(), 0);
         assert!(!(*app).file_dirty.get());
         assert!(!events_now().contains("[stale]"));
         (*ta).preview_paused.set(false);
-        on_editor_switch_page_changed((*app).notebook.cast(), null_mut(), 0, null_mut());
+        on_editor_switch_page_changed((*app).notebook.ptr().cast(), null_mut(), 0, null_mut());
     }
     world_free();
 }
@@ -1031,10 +1031,10 @@ fn close() {
         // Unmodified: closed without a question
         editor_close_tab(app, tb);
         assert!(find_tab(app, Some(&b)).is_null());
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 3);
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 3);
         // Modified: asked; Cancel keeps it, OK closes
-        set_text((*ta).buffer, "changed");
-        assert!(modified((*ta).buffer));
+        set_text((*ta).buffer.ptr(), "changed");
+        assert!(modified((*ta).buffer.ptr()));
         ANSWER.set(0);
         QUIET_STATUS.set(true); // (the status refreshed as the question goes)
         events_clear();
@@ -1050,7 +1050,7 @@ fn close() {
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
         assert!(editor_confirm_discard(null_mut(), null_mut()));
         // a second view keeps the changes: no question
-        let v = editor_add_view(app, ta, (*app).notebook.cast());
+        let v = editor_add_view(app, ta, (*app).notebook.ptr().cast());
         assert!(editor_confirm_discard(app, ta));
         let both = glib::ffi::g_list_append(glib::ffi::g_list_append(null_mut(), ta.cast()), v.cast());
         ANSWER.set(0);
@@ -1068,8 +1068,8 @@ fn close() {
         // A buffer with a file: written when it closes
         let tc = find_tab(app, Some(&c));
         (*tc).is_buffer.set(true);
-        set_text((*tc).buffer, "kept"); // (written at once too)
-        editor_close_page(app, page_of((*app).notebook, tc));
+        set_text((*tc).buffer.ptr(), "kept"); // (written at once too)
+        editor_close_page(app, page_of((*app).notebook.ptr(), tc));
         assert!(find_tab(app, Some(&c)).is_null());
         assert_eq!(read(&c), "kept\n");
         // The current tab; the preview's file closed: the preview stale
@@ -1090,14 +1090,14 @@ fn close() {
         editor_close_tab(app, null_mut());
         // The panel left empty: hidden
         open_dedicated(app, "b.txt", Some(&b), null_mut());
-        assert!(visible((*app).editor_box));
+        assert!(visible((*app).editor_box.ptr()));
         (*app).file_dirty.set(true); // (the preview shows b.txt: made stale)
         events_clear();
         editor_close_tab(app, find_tab(app, Some(&b)));
         assert!(!(*app).file_dirty.get());
         assert!(events_now().contains("[stale]"));
-        assert!(!visible((*app).editor_box));
-        assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
+        assert!(!visible((*app).editor_box.ptr()));
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         ANSWER.set(-1);
         QUIET_STATUS.set(false);
     }
@@ -1117,23 +1117,23 @@ fn workspace() {
         open_dedicated(app, "b.txt", Some(&b), null_mut());
         let ta = find_tab(app, Some(&a));
         let tb = find_tab(app, Some(&b));
-        let panel_nb = (*tb).nb;
+        let panel_nb = (*tb).nb.ptr();
         // Detached: the preview keeps its own page, the panel's content taken
         let editors = (*app).editors;
         let panel = editor_detach_tabs(app);
         assert!(!panel.is_null());
         assert!((*app).editors.is_null());
-        assert!((*app).editor_notebook.is_null());
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
+        assert!((*app).editor_notebook.ptr().is_null());
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         assert!(is_ancestor(panel_nb, panel) || panel == panel_nb);
         assert!(editor_detach_tabs(null_mut()).is_null());
         // Attached back
         editor_attach_tabs(app, editors.cast(), panel);
         assert!((*app).editors == editors);
-        assert_eq!(page_of((*app).notebook, ta), 1);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box) == panel);
-        assert!((*app).editor_notebook == panel_nb);
+        assert_eq!(page_of((*app).notebook.ptr(), ta), 1);
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()) == panel);
+        assert!((*app).editor_notebook.ptr() == panel_nb);
         editor_attach_tabs(null_mut(), null_mut(), null_mut());
         let extra: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(label_new(c"x").cast()).cast();
         editor_attach_tabs(null_mut(), null_mut(), glib::gobject_ffi::g_object_ref(extra.cast()).cast()); // its reference dropped
@@ -1145,8 +1145,8 @@ fn workspace() {
         (*app).editors = null_mut();
         (&mut (*app).workspaces)[0].editors = null_mut();
         assert!((*app).last_focused_editor.is_null());
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         editor_free_tabs(null_mut(), null_mut(), 0);
     }
     world_free();
@@ -1167,28 +1167,28 @@ fn save() {
         open_file(app, "a.md", &a);
         spin(30); // (the status refreshed after the switch)
         let t = find_tab(app, Some(&a));
-        set_text((*t).buffer, "new\nlines");
+        set_text((*t).buffer.ptr(), "new\nlines");
         shows(app, None, FILE_KIND_TEXT); // (the preview elsewhere)
         events_clear();
         // Written with the file's final break; the preview of
         // a renderable file updated
         assert_ne!(editor_save_current(app), 0);
         assert_eq!(read(&a), "new\nlines\r\n"); // the lines as they are, the final break kept
-        assert!(!modified((*t).buffer));
+        assert!(!modified((*t).buffer.ptr()));
         events_are("[files][preview a.md a.md raw 0 zoom 1.0 from editor][stale][status]");
         // Shown already: stale only
         assert!(editor_save_current_force(app));
         events_are("[files][stale][status]");
         // Focused again, its file shown already: nothing; another file shown:
         // this one shown
-        g::gtk_widget_grab_focus((*app).text_view);
+        g::gtk_widget_grab_focus((*app).text_view.ptr());
         spin(30);
         events_clear();
-        g::gtk_widget_grab_focus((*t).view);
+        g::gtk_widget_grab_focus((*t).view.ptr());
         events_are("[status]"); // (the status follows the focus)
-        g::gtk_widget_grab_focus((*app).text_view);
+        g::gtk_widget_grab_focus((*app).text_view.ptr());
         shows(app, Some(&tex), FILE_KIND_TEXT);
-        g::gtk_widget_grab_focus((*t).view);
+        g::gtk_widget_grab_focus((*t).view.ptr());
         events_are("[preview a.md a.md raw 0 zoom 1.0 from editor][stale][status][status]");
         // Paused: no preview
         editor_set_preview_paused(app, t, true);
@@ -1203,7 +1203,7 @@ fn save() {
         set_contents(&a, "other\n");
         std::thread::sleep(std::time::Duration::from_millis(20));
         set_contents(&a, "other text\n");
-        set_text((*t).buffer, "mine");
+        set_text((*t).buffer.ptr(), "mine");
         ANSWER.set(0);
         events_clear();
         assert_eq!(editor_save_current(app), 0);
@@ -1236,14 +1236,14 @@ fn save() {
         let gone = dir().join("no").join("where.c").to_string_lossy().into_owned();
         (*tc).path.set(lookin::glib::take(gstr(&gone)).as_deref());
         editor_watch_record(tc);
-        set_text((*tc).buffer, "int y;");
+        set_text((*tc).buffer.ptr(), "int y;");
         events_clear();
         assert!(editor_save_current_force(app));
         events_are("[status]"); // (the notice shown)
-        assert!(modified((*tc).buffer));
+        assert!(modified((*tc).buffer.ptr()));
         assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
         // No path: nothing
-        let u = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
+        let u = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
         spin(30);
         (*app).last_focused_editor = u;
         assert_eq!(editor_save_current(app), 0);
@@ -1264,7 +1264,7 @@ fn save() {
         editor_set_all_preview_paused(app, 0);
         assert!(!((*tc).preview_paused.get() || (*t).preview_paused.get()));
         editor_set_all_preview_paused(null_mut(), 1);
-        let tv2 = editor_add_view(app, t, (*app).notebook.cast());
+        let tv2 = editor_add_view(app, t, (*app).notebook.ptr().cast());
         editor_set_preview_paused(app, tv2, true);
         assert!((*t).preview_paused.get());
         assert!(!(*tc).preview_paused.get());
@@ -1313,14 +1313,14 @@ fn modes_and_language() {
                 fn gtk_source_language_get_id(language: *mut c_void) -> *const c_char;
                 fn gtk_source_buffer_get_highlight_syntax(buffer: *mut c_void) -> c_int;
             }
-            let buf: *mut c_void = (*t).buffer.cast();
+            let buf: *mut c_void = (*t).buffer.ptr().cast();
             let lang = gtk_source_buffer_get_language(buf);
             assert!(!lang.is_null());
             assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("c"));
-            editor_apply_language((*t).buffer, c"notes.unknownext".as_ptr());
+            editor_apply_language((*t).buffer.ptr(), c"notes.unknownext".as_ptr());
             assert!(gtk_source_buffer_get_language(buf).is_null());
             assert_eq!(gtk_source_buffer_get_highlight_syntax(buf), 0);
-            editor_apply_language((*t).buffer, c"x.py".as_ptr());
+            editor_apply_language((*t).buffer.ptr(), c"x.py".as_ptr());
             assert_ne!(gtk_source_buffer_get_highlight_syntax(buf), 0);
             assert!(borrowed(gtk_source_language_get_id(gtk_source_buffer_get_language(buf)))
                 .unwrap_or("")

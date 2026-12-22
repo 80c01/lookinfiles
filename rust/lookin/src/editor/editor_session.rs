@@ -211,7 +211,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     let editors = tabs_of(if shown { (*app).editors } else { (*w).editors });
     let focused = if shown { (*app).last_focused_editor } else { null_mut() };
     let info = |t: *mut EditorTab| TabInfo {
-        container: widget((*t).container),
+        container: widget((*t).container.ptr()),
         path: (*t).path.get(),
         focused: t == focused,
     };
@@ -227,7 +227,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     // The preview notebook: its pages when shown; otherwise its editor
     // tabs, taken out in order, are those of the workspace's list
     let mut preview: Option<TabTreeNode> = None;
-    let notebook = widget((*app).notebook).and_then(|w| w.downcast::<Notebook>().ok());
+    let notebook = widget((*app).notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
     if shown {
         if let Some(nb) = &notebook {
             preview = capture_notebook(&c, nb);
@@ -235,7 +235,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     } else {
         let mut nb = tab_tree_notebook_new();
         for &t in &editors {
-            if !t.is_null() && !(*t).nb.is_null() && (*t).nb == (*app).notebook {
+            if !t.is_null() && !(*t).nb.ptr().is_null() && (*t).nb.ptr() == (*app).notebook.ptr() {
                 add_tab(&c, &mut nb, &info(t), false);
             }
         }
@@ -262,7 +262,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     }
     *preview_tabs = tree_text(preview);
 
-    let panel = if shown { widget((*app).editor_box).and_then(|b| b.first_child()) } else { widget((*w).editor_panel) };
+    let panel = if shown { widget((*app).editor_box.ptr()).and_then(|b| b.first_child()) } else { widget((*w).editor_panel.ptr()) };
     *editor_tabs = tree_text(capture_widget(&c, panel));
     // The files added, in order
     for f in &c.files.borrow()[n_known..] {
@@ -319,7 +319,7 @@ unsafe fn all_notebooks(app: *mut AppData) -> Vec<Notebook> {
 /// The page opened for path in place of an editor tab (a Jupyter
 /// notebook), moved to nb; None when there is none
 unsafe fn place_file_page(app: *mut AppData, path: &[u8], nb: &Notebook) -> Option<Widget> {
-    let preview = widget((*app).notebook).and_then(|w| w.downcast::<Notebook>().ok());
+    let preview = widget((*app).notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
     let page = preview
         .and_then(|p| notebook_file_page(&p, path))
         .or_else(|| all_notebooks(app).iter().find_map(|n| notebook_file_page(n, path)))?;
@@ -346,7 +346,7 @@ unsafe fn place_view(app: *mut AppData, path: &[u8], nb: &Notebook) -> *mut Edit
     if open.is_null() {
         editor_open(app, crate::glib::basename(path), path);
         let tab = editor_tab_of_path(app, path);
-        if !tab.is_null() && (*tab).nb != nbp.cast() {
+        if !tab.is_null() && (*tab).nb.ptr() != nbp.cast() {
             editor_move_tab_to(app, tab, nbp, -1, FALSE); // the notebooks still empty stay
         }
         if !tab.is_null() {
@@ -356,12 +356,12 @@ unsafe fn place_view(app: *mut AppData, path: &[u8], nb: &Notebook) -> *mut Edit
     }
     if let Some(t) = tabs_of((*app).editors)
         .into_iter()
-        .find(|&t| (*t).nb == nbp.cast() && (*t).path.get().as_deref() == (*open).path.get().as_deref())
+        .find(|&t| (*t).nb.ptr() == nbp.cast() && (*t).path.get().as_deref() == (*open).path.get().as_deref())
     {
         return t; // one view of a file per notebook
     }
     // The preview notebook has no split views
-    if nbp.cast() != (*app).notebook {
+    if nbp.cast() != (*app).notebook.ptr() {
         add_view(app, open, nb)
     } else {
         null_mut()
@@ -414,7 +414,7 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         }
         let tab = place_view(r.app, &file, nb);
         if !tab.is_null() && is_current {
-            current = widget((*tab).container);
+            current = widget((*tab).container.ptr());
         }
         let other = if tab.is_null() { place_file_page(r.app, &file, nb) } else { None };
         if other.is_some() && is_current {
@@ -453,13 +453,13 @@ unsafe fn restore_tree(r: &mut Restore, node: Option<&TabTreeNode>, nb: &Noteboo
 
 /// The notebook the dedicated panel starts from
 unsafe fn panel_notebook(app: *mut AppData) -> Option<Notebook> {
-    let editor_box = widget((*app).editor_box)?;
+    let editor_box = widget((*app).editor_box.ptr())?;
     if editor_box.first_child().is_none() {
         let nb = editor_notebook_new(app);
         if let Some(b) = editor_box.downcast_ref::<gtk4::Box>() {
             b.append(&crate::gtk_glue::take_c(nb));
         }
-        (*app).editor_notebook = nb;
+        (*app).editor_notebook.set_ptr(nb);
     }
     all_notebooks(app).into_iter().next()
 }
@@ -468,13 +468,13 @@ unsafe fn panel_notebook(app: *mut AppData) -> Option<Notebook> {
 /// after a restore
 unsafe fn dump_views(app: *mut AppData) {
     for t in tabs_of((*app).editors) {
-        let Some(v) = widget((*t).view).and_then(|w| w.downcast::<gtk4::TextView>().ok()) else { continue };
+        let Some(v) = widget((*t).view.ptr()).and_then(|w| w.downcast::<gtk4::TextView>().ok()) else { continue };
         let a = v.vadjustment();
         let vis = v.visible_rect();
         let buffer = v.buffer();
         let ins = buffer.iter_at_mark(&buffer.get_insert());
         let (y, h) = v.line_yrange(&ins);
-        let scroll = widget((*t).scroll);
+        let scroll = widget((*t).scroll.ptr());
         let same = scroll
             .as_ref()
             .and_then(|s| s.downcast_ref::<gtk4::ScrolledWindow>())
@@ -547,7 +547,7 @@ pub unsafe fn editor_session_restore(app: *mut AppData, files: *const *const c_c
         restore_tree(&mut r, panel.as_ref(), &first);
         editor_remove_empty_notebooks(app);
     }
-    let notebook = widget((*app).notebook).and_then(|w| w.downcast::<Notebook>().ok());
+    let notebook = widget((*app).notebook.ptr()).and_then(|w| w.downcast::<Notebook>().ok());
     if let (Some(preview), Some(nb)) = (preview.as_ref(), notebook) {
         restore_notebook(&mut r, preview, &nb);
         if preview.current < 0 {

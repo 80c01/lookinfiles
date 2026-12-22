@@ -342,10 +342,10 @@ fn setup() {
             let win = g::gtk_window_new();
             g::gtk_window_set_child(win.cast(), scroll);
             g::gtk_window_present(win.cast());
-            (*app).tree = tree;
+            (*app).tree.set_ptr(tree.cast());
             TREE.set(tree);
-            (*app).text_view = gobject::g_object_ref_sink(g::gtk_text_view_new().cast()).cast();
-            (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+            (*app).text_view.set_ptr(gobject::g_object_ref_sink(g::gtk_text_view_new().cast()).cast());
+            (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
             (*app).expanded_paths =
                 gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         }

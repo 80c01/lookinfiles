@@ -186,21 +186,21 @@ fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> *mut Ed
             Some(p) => glib::ffi::g_path_get_basename(cstr(p).as_ptr()),
             None => gstr("*scratch*"),
         }).as_deref());
-        (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         #[cfg(have_gsv)]
         {
-            (*t).buffer = gtk_source_buffer_new(null_mut()); // a second view shares it
+            (*t).buffer.set_ptr(gtk_source_buffer_new(null_mut())); // a second view shares it
         }
         #[cfg(not(have_gsv))]
         {
-            (*t).buffer = g::gtk_text_buffer_new(null_mut());
+            (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         }
-        (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
-        g::gtk_box_append((*t).container.cast(), (*t).view);
-        (*t).tab_label = g::gtk_label_new((*t).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
-        (*t).nb = nb;
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
+        g::gtk_box_append((*t).container.ptr().cast(), (*t).view.ptr());
+        (*t).tab_label.set_ptr(g::gtk_label_new((*t).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
+        (*t).nb.set_ptr(nb);
         if !nb.is_null() {
-            g::gtk_notebook_append_page(nb.cast(), (*t).container, (*t).tab_label);
+            g::gtk_notebook_append_page(nb.cast(), (*t).container.ptr(), (*t).tab_label.ptr());
         }
         TABS.with(|v| v.borrow_mut().push(t));
         t
@@ -235,11 +235,11 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
         return 1;
     }
     if full_s.ends_with(".ipynb") {
-        g::gtk_notebook_append_page((*app).notebook.cast(), page_new(Some("file"), &full_s),
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page_new(Some("file"), &full_s),
                                     g::gtk_label_new(c"tab".as_ptr()));
         return 1;
     }
-    append_editor(app, tab_new(app, Some(&full_s), (*app).notebook));
+    append_editor(app, tab_new(app, Some(&full_s), (*app).notebook.ptr()));
     1
 }
 
@@ -305,15 +305,15 @@ fn world_new(panel: bool) -> World {
         let app = crate::support::app::app_new();
         (*app).num_workspaces.set(1);
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_hexpand((*app).notebook, 1);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
+        g::gtk_widget_set_hexpand((*app).notebook.ptr(), 1);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).notebook);
+        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
         if panel {
-            (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            g::gtk_widget_set_hexpand((*app).editor_box, 1);
-            g::gtk_widget_set_size_request((*app).editor_box, 400, 300);
-            g::gtk_box_append(bx.cast(), (*app).editor_box);
+            (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+            g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
+            g::gtk_widget_set_size_request((*app).editor_box.ptr(), 400, 300);
+            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         }
         let win = window(bx);
         TABS.with(|v| v.borrow_mut().clear());
@@ -329,10 +329,7 @@ fn world_clear(w: &World) {
         for i in 1..(*w.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*w.app).workspaces)[i];
             glib::ffi::g_list_free(ws.editors.cast());
-            if !ws.editor_panel.is_null() {
-                glib::gobject_ffi::g_object_unref(ws.editor_panel.cast());
-                ws.editor_panel = null_mut();
-            }
+            ws.editor_panel.clear();
             for a in [ws.canvas_pages, ws.browser_pages, ws.video_pages, ws.ipynb_pages] {
                 if !a.is_null() {
                     glib::ffi::g_ptr_array_unref(a.cast());
@@ -395,10 +392,10 @@ fn pages(app: *mut AppData, nb: *mut GtkWidget) -> String {
                 while !l.is_null() && !found {
                     let t = (*l).data as *mut EditorTab;
                     l = (*l).next;
-                    if (*t).container != p {
+                    if (*t).container.ptr() != p {
                         continue;
                     }
-                    assert!((*t).nb == nb);
+                    assert!((*t).nb.ptr() == nb);
                     s.push_str(&format!("tab:{}{}", rel(crate::support::text(&(*t).path).as_deref()),
                                         if t == (*app).last_focused_editor { "!" } else { "" }));
                     found = true;
@@ -511,7 +508,7 @@ fn capture_shown() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        let pnb = (*app).notebook;
+        let pnb = (*app).notebook.ptr();
         open_tab(app, "a.c", pnb);
         let web = web_page(app, "https://example.org/x");
         if !web.is_null() {
@@ -537,7 +534,7 @@ fn capture_shown() {
         let nb2 = g::gtk_notebook_new();
         g::gtk_paned_set_start_child(paned.cast(), nb1);
         g::gtk_paned_set_end_child(paned.cast(), nb2);
-        g::gtk_box_append((*app).editor_box.cast(), paned);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), paned);
         open_tab(app, "a.c", nb1);
         open_tab(app, "c.txt", nb1);
         set_current(nb1, 0);
@@ -567,18 +564,18 @@ fn capture_shown() {
         glib::ffi::g_ptr_array_unref(list);
 
         // A small split: its saved share, or one half
-        g::gtk_widget_set_size_request((*app).editor_box, -1, -1);
-        g::gtk_widget_set_visible((*app).editor_box, 0);
+        g::gtk_widget_set_size_request((*app).editor_box.ptr(), -1, -1);
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
         wait_ms(50);
         let vpaned = g::gtk_paned_new(g::GTK_ORIENTATION_VERTICAL);
         glib::gobject_ffi::g_object_ref(paned.cast());
-        g::gtk_box_remove((*app).editor_box.cast(), paned);
+        g::gtk_box_remove((*app).editor_box.ptr().cast(), paned);
         g::gtk_paned_set_start_child(vpaned.cast(), paned);
         glib::gobject_ffi::g_object_unref(paned.cast());
         let nb3 = g::gtk_notebook_new();
         g::gtk_paned_set_end_child(vpaned.cast(), nb3);
         open_tab(app, "b.md", nb3);
-        g::gtk_box_append((*app).editor_box.cast(), vpaned);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), vpaned);
         let saved = glib::ffi::g_malloc(std::mem::size_of::<f64>()) as *mut f64;
         *saved = 0.25;
         glib::gobject_ffi::g_object_set_data_full(vpaned.cast(), c"term-paned-frac".as_ptr(), saved.cast(),
@@ -589,8 +586,8 @@ fn capture_shown() {
         glib::ffi::g_ptr_array_unref(list);
 
         // No panel box: no panel tree
-        let bx = (*app).editor_box;
-        (*app).editor_box = null_mut();
+        let bx = (*app).editor_box.ptr();
+        (*app).editor_box.clear();
         if cfg!(have_webkit) {
             capture(app, 0, "$D/a.c https://example.org/x $D/g.canvas $D/e.ipynb $D/b.md",
                     Some(&format!("[0,1,2,3{T},4]")), None);
@@ -604,7 +601,7 @@ fn capture_shown() {
             set_current(pnb, 2);
             capture(app, 0, "$D/a.c $D/g.canvas $D/e.ipynb $D/b.md", Some(&format!("[0,1*,2{T},3]")), None);
         }
-        (*app).editor_box = bx;
+        (*app).editor_box.set_ptr(bx);
     }
     world_clear(&w);
 }
@@ -629,15 +626,15 @@ fn capture_hidden() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        open_tab(app, "a.c", (*app).notebook); // of the shown workspace
+        open_tab(app, "a.c", (*app).notebook.ptr()); // of the shown workspace
         (*app).num_workspaces.set(3);
         (*app).current_ws.set(0);
         let ws = &mut (&mut (*app).workspaces)[1] as *mut lookin::core::app_types::VirtualLayout;
-        let x = tab_new(app, None, (*app).notebook);
+        let x = tab_new(app, None, (*app).notebook.ptr());
         (*x).path.set(lookin::glib::take(gstr(&file_of("x.c"))).as_deref());
         (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), x.cast()).cast();
         (*ws).editors =
-            glib::ffi::g_list_append((*ws).editors.cast(), tab_new(app, None, (*app).notebook).cast()).cast(); // in memory
+            glib::ffi::g_list_append((*ws).editors.cast(), tab_new(app, None, (*app).notebook.ptr()).cast()).cast(); // in memory
         (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), null_mut()).cast();
         let canvas = file_of("g.canvas");
         let mp4 = file_of("f.mp4");
@@ -658,7 +655,7 @@ fn capture_hidden() {
             // Two terminal tabs set aside with it (the real terminal_workspace_hidden())
             terminal_workspace_init(app, ws);
             for _ in 0..2 {
-                g::gtk_notebook_append_page((*app).notebook.cast(), terminal_new(), g::gtk_label_new(c"t".as_ptr()));
+                g::gtk_notebook_append_page((*app).notebook.ptr().cast(), terminal_new(), g::gtk_label_new(c"t".as_ptr()));
             }
             terminal_workspace_hidden(app, ws);
         }
@@ -676,7 +673,7 @@ fn capture_hidden() {
         *saved = 0.25;
         glib::gobject_ffi::g_object_set_data_full(v.cast(), c"term-paned-frac".as_ptr(), saved.cast(),
                                                   Some(glib::ffi::g_free));
-        (*ws).editor_panel = glib::gobject_ffi::g_object_ref_sink(v.cast()).cast();
+        (*ws).editor_panel.set_ptr_full(glib::gobject_ffi::g_object_ref_sink(v.cast()).cast());
         let y = tab_new(app, None, nb1);
         (*y).path.set(lookin::glib::take(gstr(&file_of("y.c"))).as_deref());
         (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), y.cast()).cast();
@@ -705,12 +702,12 @@ fn capture_hidden() {
         // The shown one with nothing but the preview, no preview notebook
         let editors = (*app).editors;
         (*app).editors = null_mut();
-        g::gtk_notebook_remove_page((*app).notebook.cast(), 1);
+        g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 1);
         capture(app, 0, "", None, None);
-        let nb = (*app).notebook;
-        (*app).notebook = null_mut();
+        let nb = (*app).notebook.ptr();
+        (*app).notebook.clear();
         capture(app, 0, "", None, None);
-        (*app).notebook = nb;
+        (*app).notebook.set_ptr(nb);
         (*app).editors = editors;
     }
     world_clear(&w);
@@ -767,28 +764,28 @@ fn restore_preview() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        g::gtk_widget_set_visible((*app).editor_box, 0); // the editor panel, empty
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0); // the editor panel, empty
         let files = session_files();
         // No panel box: its tree is left
-        let bx = (*app).editor_box;
-        (*app).editor_box = null_mut();
+        let bx = (*app).editor_box.ptr();
+        (*app).editor_box.clear();
         restore(app, Some(&files), None, Some("[2]"));
         assert_eq!(calls(), "");
-        (*app).editor_box = bx;
+        (*app).editor_box.set_ptr(bx);
         editor_session_set_page_hook(Some(video_hook));
         restore(app, Some(&files), Some("[0,4,5,6,7,8,9,3,t,40,o,1*!]"), None);
         wait_ms(30);
         // a.c and b.md opened in place; the panel stays hidden
-        assert_pages(app, (*app).notebook,
+        assert_pages(app, (*app).notebook.ptr(),
                      &format!("[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
                               web("web:https://example.org/ok,web:https://example.org/fail,")));
         assert_eq!(crate::support::text(&(*(*app).last_focused_editor).name).as_deref(), Some("b.md"));
-        assert_eq!(g::gtk_widget_get_visible((*app).editor_box), 0);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
+        assert_eq!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         // The Canvas page is the real one, titled from its folder (the editor
         // panel hidden: editor_add_page_like_file() puts it in the preview)
         let canvas_at = if cfg!(have_webkit) { 4 } else { 2 };
-        let cp = canvas_page_of(&*widget(g::gtk_notebook_get_nth_page((*app).notebook.cast(), canvas_at)));
+        let cp = canvas_page_of(&*widget(g::gtk_notebook_get_nth_page((*app).notebook.ptr().cast(), canvas_at)));
         assert!(cp.is_some());
         assert_eq!(cp.unwrap().ui().title.text(), "g");
         assert_eq!(calls(),
@@ -805,12 +802,12 @@ fn restore_preview() {
         // page is: a tab more); no current page: the preview in front
         editor_session_set_page_hook(None);
         restore(app, Some(&files), Some("[1,0,4]"), None);
-        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.cast()), 0);
+        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.ptr().cast()), 0);
         assert_eq!(calls(), "");
         if cfg!(have_webkit) {
-            assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 10);
+            assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 10);
         } else {
-            assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 7);
+            assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 7);
         }
 
         // No app or no files: nothing
@@ -835,9 +832,9 @@ fn restore_panel() {
         wait_ms(30);
         // The panel's first notebook made, split twice
         assert_eq!(n_notebooks(app), 3);
-        let h = g::gtk_widget_get_first_child((*app).editor_box);
+        let h = g::gtk_widget_get_first_child((*app).editor_box.ptr());
         assert!(glib::gobject_ffi::g_type_check_instance_is_a(h.cast(), g::gtk_paned_get_type()) != 0);
-        assert!((*app).editor_notebook == g::gtk_paned_get_start_child(h.cast()));
+        assert!((*app).editor_notebook.ptr() == g::gtk_paned_get_start_child(h.cast()));
         let frac = glib::gobject_ffi::g_object_get_data(h.cast(), c"term-paned-frac".as_ptr()) as *mut f64;
         assert!(!frac.is_null());
         assert_eq!(*frac, 0.3);
@@ -850,7 +847,7 @@ fn restore_panel() {
         // Jupyter page opened in the preview and moved to the panel, opened
         // again for the preview's own entry; the real Canvas page goes into
         // the panel's notebook, the target of editor_add_page_like_file()
-        assert_pages(app, (*app).editor_notebook, "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
+        assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/a.c!,tab:$D/c.txt*,canvas:$D/g.canvas]");
         assert_pages(app, g::gtk_paned_get_start_child(v.cast()),
                      "[tab:$D/b.md,tab:$D/c.txt,file:$D/e.ipynb,file:$D/f.mp4*]");
         if cfg!(have_webkit) {
@@ -858,7 +855,7 @@ fn restore_panel() {
         } else {
             assert_pages(app, g::gtk_paned_get_end_child(v.cast()), "[tab:$D/a.c*]");
         }
-        assert_pages(app, (*app).notebook, "[preview*,file:$D/e.ipynb]");
+        assert_pages(app, (*app).notebook.ptr(), "[preview*,file:$D/e.ipynb]");
         let first_list = glib::ffi::g_list_first((*app).editors.cast());
         assert!((*app).last_focused_editor == (*first_list).data as *mut EditorTab);
         let mut l = (*app).editors as *mut glib::ffi::GList;
@@ -866,7 +863,7 @@ fn restore_panel() {
             let t = (*l).data as *mut EditorTab;
             let first = editor_find_tab(app, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             assert!(!first.is_null());
-            assert!((*t).buffer == (*first).buffer);
+            assert!((*t).buffer.ptr() == (*first).buffer.ptr());
             l = (*l).next;
         }
         assert_eq!(calls(),
@@ -893,13 +890,13 @@ fn restore_panel() {
     unsafe {
         let files = session_files();
         restore(app, Some(&files), None, Some("[1]"));
-        assert_pages(app, (*app).editor_notebook, "[tab:$D/b.md!*]");
+        assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/b.md!*]");
         calls_clear();
         restore(app, Some(&files), None, Some("[9,0]"));
         assert_eq!(n_notebooks(app), 1);
         assert_eq!(calls(), "[hook $D/d.bin][open $D/d.bin][name d.bin][hook $D/a.c][open $D/a.c][name a.c]");
-        assert_pages(app, (*app).editor_notebook, "[tab:$D/b.md,tab:$D/a.c!*]");
-        assert_ne!(g::gtk_widget_get_visible((*app).editor_box), 0);
+        assert_pages(app, (*app).editor_notebook.ptr(), "[tab:$D/b.md,tab:$D/a.c!*]");
+        assert_ne!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
         editor_session_set_page_hook(None);
     }
     world_clear(&w);
@@ -912,10 +909,10 @@ fn restore_current(preview: &str, expected: &str) {
     // SAFETY: the world's app and widgets
     unsafe {
         let files = session_files();
-        append((*app).notebook, g::gtk_label_new(c"other".as_ptr()));
-        set_current((*app).notebook, 1);
+        append((*app).notebook.ptr(), g::gtk_label_new(c"other".as_ptr()));
+        set_current((*app).notebook.ptr(), 1);
         restore(app, Some(&files), Some(preview), None);
-        assert_pages(app, (*app).notebook, expected);
+        assert_pages(app, (*app).notebook.ptr(), expected);
         calls_clear();
     }
     world_clear(&w);
@@ -956,7 +953,7 @@ fn restore_old() {
         assert_eq!(calls(),
                    "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
                     [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]");
-        assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         assert!((*app).last_focused_editor.is_null());
     }
     world_clear(&w);

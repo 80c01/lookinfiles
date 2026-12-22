@@ -91,22 +91,22 @@ fn world_new() -> World {
         (*app).current_ws.set(0);
         (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
         (*app).settings_update(|s| s.update_preview = 1);
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(gobject::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
         crate::support::app::with_notebook(app);
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).text_view);
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
-        g::gtk_box_append(bx.cast(), (*app).editor_box);
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
+        g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         let win = display::window(app_dialog_window_overlay_new(bx));
         g::gtk_window_set_default_size(win.cast(), 900, 700);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         settle();
         World { app, win }
     }
@@ -130,7 +130,7 @@ fn world_free(w: &World) {
 
 fn nb_of(app: *mut AppData) -> *mut GtkNotebook {
     // SAFETY: the world's AppData
-    unsafe { (*app).notebook.cast() }
+    unsafe { (*app).notebook.ptr().cast() }
 }
 
 fn launcher_at(app: *mut AppData, i: c_int) -> *mut GtkWidget {
@@ -304,7 +304,7 @@ fn open() {
         assert_eq!(gffi::g_list_length((*app).editors.cast()), 1);
         let tab = (*(*app).editors).data as *mut EditorTab;
         assert_eq!((*tab).mode.get(), EDITOR_MODE_VIM);
-        assert_eq!(g::gtk_notebook_page_num(nb, (*tab).container), 1);
+        assert_eq!(g::gtk_notebook_page_num(nb, (*tab).container.ptr()), 1);
         assert_eq!(current(nb), 1);
         // A click on Notepad, and on the web browser (left as it is without
         // a browser)
@@ -324,7 +324,7 @@ fn open() {
         }
         // An editor notebook: the tab goes there
         let enb = editor_notebook_new(app);
-        g::gtk_box_append((*app).editor_box.cast(), enb);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         settle();
         launcher_tab_open(app, enb.cast());
         settle();
@@ -368,7 +368,7 @@ fn workspaces() {
         settle();
         assert_eq!(n_pages(nb), 4);
         // close_shown: the current one only, when the focus is in it or not
-        g::gtk_widget_grab_focus((*app).text_view);
+        g::gtk_widget_grab_focus((*app).text_view.ptr());
         g::gtk_notebook_set_current_page(nb, 0);
         settle();
         assert!(!close_shown(app));

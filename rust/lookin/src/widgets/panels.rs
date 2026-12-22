@@ -190,14 +190,14 @@ pub fn workspace_width(app: *mut AppData) -> c_int {
         return 0;
     }
     adopt();
-    if let Some(w) = app_widget(app, |a| a.workspace_hbox).map(|w| w.width()).filter(|&w| w > 60) {
+    if let Some(w) = app_widget(app, |a| a.workspace_hbox.ptr()).map(|w| w.width()).filter(|&w| w > 60) {
         return w;
     }
-    if let Some(w) = app_widget(app, |a| a.window.cast()).map(|w| w.width()).filter(|&w| w > 60) {
+    if let Some(w) = app_widget(app, |a| a.window.ptr().cast()).map(|w| w.width()).filter(|&w| w > 60) {
         return w;
     }
-    if let Some(main) = app_widget(app, |a| a.main_paned) {
-        let help = app_widget(app, |a| a.help_window).filter(|h| h.get_visible());
+    if let Some(main) = app_widget(app, |a| a.main_paned.ptr()) {
+        let help = app_widget(app, |a| a.help_window.ptr()).filter(|h| h.get_visible());
         let mut help_w = help.as_ref().map_or(0, |h| h.width());
         if help.is_some() && help_w <= 0 {
             help_w = 400;
@@ -227,10 +227,10 @@ fn last_editor_container(app: *mut AppData) -> Option<gtk4::Widget> {
     // SAFETY: the application's state; its editor list holds EditorTabs
     unsafe {
         let last: *mut EditorTab = (*app).last_focused_editor;
-        if last.is_null() || glib::ffi::g_list_find((*app).editors, last.cast()).is_null() || (*last).container.is_null() {
+        if last.is_null() || glib::ffi::g_list_find((*app).editors, last.cast()).is_null() || (*last).container.ptr().is_null() {
             return None;
         }
-        Some(from_glib_borrow::<_, gtk4::Widget>((*last).container).clone())
+        Some(from_glib_borrow::<_, gtk4::Widget>((*last).container.ptr()).clone())
     }
 }
 
@@ -267,13 +267,13 @@ fn focused_notebook(app: *mut AppData, panel: Option<&gtk4::Widget>, focus: Opti
 /// # Safety
 /// `app` is NULL or an AppData.
 pub unsafe fn update_active_panel_highlight(app: *mut AppData) -> Gboolean {
-    let Some(window) = app_widget(app, |a| a.window.cast()).and_then(|w| w.downcast::<gtk4::Window>().ok()) else {
+    let Some(window) = app_widget(app, |a| a.window.ptr().cast()).and_then(|w| w.downcast::<gtk4::Window>().ok()) else {
         return FALSE;
     };
     adopt();
     let focused = GtkWindowExt::focus(&window);
     let panels: [fn(&AppData) -> *mut GtkWidget; 5] =
-        [|a| a.left_vbox, |a| a.viewer_box, |a| a.editor_box, |a| a.term_scroll, |a| a.help_window];
+        [|a| a.left_vbox.ptr(), |a| a.viewer_box.ptr(), |a| a.editor_box.ptr(), |a| a.term_scroll.ptr(), |a| a.help_window.ptr()];
     let panels: Vec<gtk4::Widget> = panels.iter().filter_map(|get| app_widget(app, *get)).collect();
     let mut target = None;
     let mut w = focused.clone();
@@ -402,7 +402,7 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
     }
     let Some(ws) = current_layout(app) else { return };
 
-    if is_app_paned(app, paned, |a| a.main_paned) {
+    if is_app_paned(app, paned, |a| a.main_paned.ptr()) {
         // SAFETY: ws is the shown workspace of app (read again after each call out)
         let (files, preview, dedicated, term) =
             unsafe { ((*ws).files_vis.get(), (*ws).preview_vis.get(), (*ws).editor_dedicated.get(), (*ws).term_vis.get()) };
@@ -419,7 +419,7 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
                     (*ws).main_frac.set(clamp(pos as f64 / total_w as f64, lo, hi));
                     ((*ws).right_orient.get() == HORIZONTAL, (*ws).right_frac.get())
                 };
-                let right = app_widget(app, |a| a.right_paned).and_then(|w| w.downcast::<gtk4::Paned>().ok());
+                let right = app_widget(app, |a| a.right_paned.ptr()).and_then(|w| w.downcast::<gtk4::Paned>().ok());
                 if let Some(right) = right.filter(|_| (preview || dedicated) && term && horizontal) {
                     let rw = mw - pos;
                     if rw > 40 {
@@ -431,7 +431,7 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
                 }
             }
         }
-    } else if is_app_paned(app, paned, |a| a.editor_paned) {
+    } else if is_app_paned(app, paned, |a| a.editor_paned.ptr()) {
         // SAFETY: as above
         if unsafe { (*ws).preview_vis.get() && (*ws).editor_dedicated.get() } {
             let (len, pos) = length_and_position(paned, false);
@@ -442,7 +442,7 @@ fn record_paned_fraction(app: *mut AppData, paned: &gtk4::Paned, exact: bool) {
                 unsafe { (*ws).editor_frac.set(clamp(if (*ws).editor_first.get() { 1.0 - start } else { start }, lo, hi)) };
             }
         }
-    } else if is_app_paned(app, paned, |a| a.right_paned) {
+    } else if is_app_paned(app, paned, |a| a.right_paned.ptr()) {
         // SAFETY: as above
         let (shown, vertical) = unsafe {
             (((*ws).preview_vis.get() || (*ws).editor_dedicated.get()) && (*ws).term_vis.get(), (*ws).right_orient.get() == VERTICAL)
@@ -473,15 +473,15 @@ fn split_menu_sides(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
     if panels_resizing(app) {
         return -1;
     }
-    if is_app_paned(app, paned, |a| a.editor_paned) {
+    if is_app_paned(app, paned, |a| a.editor_paned.ptr()) {
         // SAFETY: the shown workspace of app
         let editor_first = current_layout(app).is_some_and(|ws| unsafe { (*ws).editor_first.get() });
         return if editor_first { SIDE_START } else { SIDE_END };
     }
-    if is_app_paned(app, paned, |a| a.main_paned) {
+    if is_app_paned(app, paned, |a| a.main_paned.ptr()) {
         return SIDE_END; // the explorer is the start side
     }
-    if is_app_paned(app, paned, |a| a.right_paned) {
+    if is_app_paned(app, paned, |a| a.right_paned.ptr()) {
         return SIDE_START; // the terminal panel is the end side
     }
     SIDE_START | SIDE_END
@@ -489,7 +489,7 @@ fn split_menu_sides(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
 
 /// The explorer is a side panel: an absolute default width, fitted, or a half
 fn split_menu_shares(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
-    if is_app_paned(app, paned, |a| a.main_paned) {
+    if is_app_paned(app, paned, |a| a.main_paned.ptr()) {
         SHARES_SIDE
     } else {
         SHARES_EVEN
@@ -499,7 +499,7 @@ fn split_menu_shares(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
 /// The explorer fits its widest visible row, at most as wide as the Auto
 /// layout lets it be
 fn split_menu_fit(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
-    if !is_app_paned(app, paned, |a| a.main_paned) {
+    if !is_app_paned(app, paned, |a| a.main_paned.ptr()) {
         return -1;
     }
     split_ratio_fit(explorer_natural_width(app), workspace_width(app), SIDE_MAX_SHARE)
@@ -507,7 +507,7 @@ fn split_menu_fit(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
 
 /// The explorer's default width (SPLIT_SIDE_DEFAULT_WIDTH)
 fn split_menu_default(paned: &gtk4::Paned, app: *mut AppData) -> c_int {
-    if !is_app_paned(app, paned, |a| a.main_paned) {
+    if !is_app_paned(app, paned, |a| a.main_paned.ptr()) {
         return -1;
     }
     explorer_default_width(app)
@@ -522,7 +522,7 @@ fn split_menu_apply(paned: &gtk4::Paned, pos: c_int, app: *mut AppData) {
 /// Default width of the explorer in pixels (0 without an explorer; app
 /// NULL or the AppData)
 pub fn explorer_default_width(app: *mut AppData) -> c_int {
-    if app_widget(app, |a| a.left_vbox).is_some() {
+    if app_widget(app, |a| a.left_vbox.ptr()).is_some() {
         SIDE_DEFAULT_WIDTH
     } else {
         0
@@ -532,7 +532,7 @@ pub fn explorer_default_width(app: *mut AppData) -> c_int {
 /// Width the explorer needs for its widest visible row and its bars (0 when
 /// hidden or not laid out yet; app NULL or the AppData)
 pub fn explorer_natural_width(app: *mut AppData) -> c_int {
-    let Some(left) = app_widget(app, |a| a.left_vbox) else {
+    let Some(left) = app_widget(app, |a| a.left_vbox.ptr()) else {
         return 0;
     };
     adopt();

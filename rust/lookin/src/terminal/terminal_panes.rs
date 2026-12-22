@@ -214,7 +214,7 @@ fn field(app: *mut AppData, f: impl FnOnce(&AppData) -> *mut CWidget) -> Option<
 
 /// The focus of the main window
 fn window_focus(app: *mut AppData) -> Option<Widget> {
-    let window = field(app, |a| a.window.cast())?.downcast::<gtk4::Window>().ok()?;
+    let window = field(app, |a| a.window.ptr().cast())?.downcast::<gtk4::Window>().ok()?;
     gtk4::prelude::GtkWindowExt::focus(&window)
 }
 
@@ -227,7 +227,7 @@ fn term_panel_closed(app: *mut AppData) {
     // The focus moves only if it was in the panel (not on a terminal that
     // went to the editor area)
     let focus = window_focus(app);
-    let term_scroll = field(app, |a| a.term_scroll);
+    let term_scroll = field(app, |a| a.term_scroll.ptr());
     let move_focus = match &focus {
         None => true,
         Some(f) => term_scroll.as_ref().is_some_and(|ts| f.is_ancestor(ts)),
@@ -236,10 +236,10 @@ fn term_panel_closed(app: *mut AppData) {
     if let Some(ts) = &term_scroll {
         ts.set_visible(false);
     }
-    let files_vis = visible(field(app, |a| a.left_vbox));
-    let viewer_box = field(app, |a| a.viewer_box);
+    let files_vis = visible(field(app, |a| a.left_vbox.ptr()));
+    let viewer_box = field(app, |a| a.viewer_box.ptr());
     let mut preview_vis = visible(viewer_box.clone());
-    let editor_vis = app_ref(app).is_some_and(|a| a.editor_dedicated.get()) && visible(field(app, |a| a.editor_box));
+    let editor_vis = app_ref(app).is_some_and(|a| a.editor_dedicated.get()) && visible(field(app, |a| a.editor_box.ptr()));
     if !files_vis && !preview_vis && !editor_vis {
         if let Some(vb) = &viewer_box {
             vb.set_visible(true);
@@ -252,11 +252,11 @@ fn term_panel_closed(app: *mut AppData) {
         return;
     }
     if files_vis {
-        if let Some(tv) = field(app, |a| a.tree_view.cast()) {
+        if let Some(tv) = field(app, |a| a.tree_view.ptr().cast()) {
             tv.grab_focus();
         }
     } else if preview_vis {
-        if let Some(tv) = field(app, |a| a.text_view) {
+        if let Some(tv) = field(app, |a| a.text_view.ptr()) {
             tv.grab_focus();
         }
     }
@@ -266,7 +266,7 @@ fn term_panel_closed(app: *mut AppData) {
 /// went to the editor area)
 fn term_close_panel_if_empty(app: *mut AppData) {
     let Some(b) = cur_box(app) else { return };
-    if !visible(field(app, |a| a.term_scroll)) {
+    if !visible(field(app, |a| a.term_scroll.ptr())) {
         return;
     }
     if panes_in(Some(&b)).is_empty() {
@@ -647,7 +647,7 @@ fn on_term_child_exited(app: *mut AppData, term: &Term, status: c_int) {
 
 /// The preview notebook
 fn preview_notebook(app: *mut AppData) -> Option<Notebook> {
-    field(app, |a| a.notebook).and_then(|w| w.downcast().ok())
+    field(app, |a| a.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
 /// The workspace is hidden: its terminal tabs of the preview notebook leave

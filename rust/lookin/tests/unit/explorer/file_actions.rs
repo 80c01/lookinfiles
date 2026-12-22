@@ -301,8 +301,8 @@ fn world_new() -> World {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
         g::gtk_window_present(win.cast());
         WIN.set(win);
-        (*app).window = win.cast();
-        (*app).tree = tree;
+        (*app).window.set_ptr(win.cast());
+        (*app).tree.set_ptr(tree.cast());
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir.set(lookin::glib::take(gstr(&at("w"))).as_deref());
         (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();

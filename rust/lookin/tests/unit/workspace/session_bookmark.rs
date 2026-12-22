@@ -127,7 +127,7 @@ fn new_app(dir: &Path, load: bool) -> *mut AppData {
     unsafe {
         let win = window(app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
         WIN.set(win);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         (*app).num_workspaces.set(1);
         (*app).workspaces[0].base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
         (*app).base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());

@@ -183,15 +183,15 @@ fn check() {
     // tree's widget goes into the test's window
     let (app, win) = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).tree = explorer_tree_new();
+        (*app).tree.set_ptr(explorer_tree_new().cast());
         (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        let win = window(explorer_tree_get_widget((*app).tree).cast());
+        let win = window(explorer_tree_get_widget((*app).tree.ptr().cast()).cast());
         (app, win)
     };
     // SAFETY: the case's app
-    let tree = unsafe { (*app).tree };
+    let tree = unsafe { (*app).tree.ptr() };
     // SAFETY: a live tree
-    let top = unsafe { explorer_tree_get_root(tree) };
+    let top = unsafe { explorer_tree_get_root(tree.cast()) };
     let (g, e) = (cstr("g"), cstr(""));
     // SAFETY: a live row, C strings
     let group = unsafe { explorer_row_append_container(top, c"folder".as_ptr(), g.as_ptr(), g.as_ptr(), e.as_ptr()) };
@@ -200,8 +200,8 @@ fn check() {
     let to_other = append(top, "bookmark", "other", "old", &other);
     // SAFETY: the live tree and its rows; a handler of the signal's signature
     unsafe {
-        explorer_tree_set_expanded(tree, group, 1);
-        explorer_tree_select(tree, link);
+        explorer_tree_set_expanded(tree.cast(), group, 1);
+        explorer_tree_select(tree.cast(), link);
         let cb: unsafe extern "C" fn(*mut c_void, *mut c_void) = on_selection;
         gobject::g_signal_connect_data(
             tree.cast(),
@@ -266,7 +266,7 @@ fn check() {
     // SAFETY: the case's app and tree
     unsafe {
         (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        explorer_tree_select(tree, to_other);
+        explorer_tree_select(tree.cast(), to_other);
     }
     EMITTED.set(0);
     std::fs::create_dir(&target_path).unwrap();
@@ -281,7 +281,7 @@ fn check() {
     assert_eq!(EMITTED.get(), 0);
     // A row not a link selected, to the target: not selected again
     // SAFETY: the case's tree
-    unsafe { explorer_tree_select(tree, not_link) };
+    unsafe { explorer_tree_select(tree.cast(), not_link) };
     EMITTED.set(0);
     let _ = std::fs::remove_dir(&target_path);
     path_kind_clear();
@@ -297,14 +297,14 @@ fn check() {
     let _ = std::fs::remove_dir(&target_path);
     path_kind_clear();
     // SAFETY: the case's app
-    unsafe { (*app).tree = null_mut() };
+    unsafe { (*app).tree.clear() };
     icon_check(app, &target);
     wait_kind(&target);
     // SAFETY: a live row
     assert_eq!(s(unsafe { (*link).label }), Some("kept"));
     // SAFETY: the case's app, window and tree
     unsafe {
-        (*app).tree = tree;
+        (*app).tree.set_ptr(tree);
         std::fs::create_dir(&target_path).unwrap();
         gtk4::ffi::gtk_window_destroy(win.cast());
         gobject::g_object_unref(tree.cast());

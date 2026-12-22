@@ -179,31 +179,31 @@ mod vte {
             (*app).num_workspaces.set(2);
             (*app).current_ws.set(1);
             (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-            (*app).text_view = g::gtk_text_view_new();
-            (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
+            (*app).text_view.set_ptr(g::gtk_text_view_new());
+            (*app).buffer.set_ptr(glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
             crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-            (*app).viewer_box = vbox();
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).text_view);
-            (*app).editor_box = vbox();
-            g::gtk_widget_set_hexpand((*app).editor_box, 1);
-            (*app).term_scroll = g::gtk_scrolled_window_new();
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+            (*app).viewer_box.set_ptr(vbox());
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
+            (*app).editor_box.set_ptr(vbox());
+            g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
+            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box);
-            g::gtk_box_append(bx.cast(), (*app).editor_box);
-            g::gtk_box_append(bx.cast(), (*app).term_scroll);
+            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
+            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
+            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
             let win = window(app_dialog_window_overlay_new(bx));
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             // The explorer the real workspace lists into (outside the window)
-            (*app).tree = explorer_tree_new();
-            (*app).tree_view = glib::gobject_ffi::g_object_ref_sink(explorer_tree_get_widget((*app).tree).cast()).cast();
+            (*app).tree.set_ptr(explorer_tree_new().cast());
+            (*app).tree_view.set_ptr(glib::gobject_ffi::g_object_ref_sink(explorer_tree_get_widget((*app).tree.ptr().cast()).cast()).cast());
             (*app).expanded_paths =
                 glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal), Some(glib::ffi::g_free), None)
                     .cast();
-            terminal_init(app, (*app).term_scroll.cast());
+            terminal_init(app, (*app).term_scroll.ptr().cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
                 (*ws).files_vis.set(true);
@@ -233,19 +233,19 @@ mod vte {
         // SAFETY: the AppData and window of setup()
         unsafe {
             // The listing the real workspace started ends with the window
-            if !(*app).dir_cancellable.is_null() {
-                gio::ffi::g_cancellable_cancel((*app).dir_cancellable.cast());
+            if !(*app).dir_cancellable.ptr().is_null() {
+                gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
             editor_free_tabs(app, (*app).editors, 1);
             (*app).editors = null_mut();
             (*app).workspaces[0].editors = null_mut();
             (*app).workspaces[1].editors = null_mut();
             g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll = null_mut();
+            (*app).term_scroll.clear();
             spin(30);
             terminal_free(app);
             app_events_free(app);
-            glib::gobject_ffi::g_object_unref((*app).buffer.cast());
+            glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks of the tool tabs may still point to it
         }
     }
@@ -344,8 +344,8 @@ mod vte {
         let app = app();
         // SAFETY: the AppData, tabs and layout of the case
         unsafe {
-            let a: *mut EditorTab = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
-            let b: *mut EditorTab = editor_open_untitled(app, (*app).notebook.cast(), EDITOR_MODE_NOTEPAD);
+            let a: *mut EditorTab = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            let b: *mut EditorTab = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
             let mut l = SavedLayout::new(b"X");
             let lf = &mut l;
             lf.files_vis = 1;
@@ -364,13 +364,13 @@ mod vte {
             assert!((*app).editor_dedicated.get());
             assert!((*app).workspaces[1].editor_dedicated.get() && (*app).workspaces[1].term_vis.get());
             assert!(!(*app).workspaces[0].term_vis.get());
-            let top = g::gtk_widget_get_first_child((*app).editor_box);
+            let top = g::gtk_widget_get_first_child((*app).editor_box.ptr());
             assert!(is_type(top, g::gtk_paned_get_type()));
             let right = g::gtk_paned_get_end_child(top.cast());
-            assert!(!(*app).problems_page.is_null());
-            assert!(notebook_of((*app).problems_page) == right);
-            assert!(notebook_of((*a).container) != (*app).notebook);
-            assert!(notebook_of((*b).container) != (*app).notebook);
+            assert!(!(*app).problems_page.ptr().is_null());
+            assert!(notebook_of((*app).problems_page.ptr()) == right);
+            assert!(notebook_of((*a).container.ptr()) != (*app).notebook.ptr());
+            assert!(notebook_of((*b).container.ptr()) != (*app).notebook.ptr());
             assert_eq!(terminals(), 2);
             let settings = std::fs::read_to_string(settings_store_path()).unwrap_or_default();
             assert!(settings.contains("[Preview]\ntagbar=true"));
@@ -405,14 +405,14 @@ mod vte {
             layouts_preview_show(&mut p, Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
-            assert!(!(*app).build_page.is_null());
-            assert!(!(*app).problems_page.is_null());
+            assert!(!(*app).build_page.ptr().is_null());
+            assert!(!(*app).problems_page.ptr().is_null());
             assert!((*app).workspaces[1].term_vis.get());
             assert!(!(*app).workspaces[1].files_vis.get());
             // The start again: the tool tabs it opened close
             layouts_preview_show(&mut p, None);
-            assert!((*app).build_page.is_null());
-            assert!((*app).problems_page.is_null());
+            assert!((*app).build_page.ptr().is_null());
+            assert!((*app).problems_page.ptr().is_null());
             assert!(!(*app).workspaces[1].term_vis.get());
             assert!((*app).workspaces[1].files_vis.get());
             assert!(!layouts_preview_end(p, None));
@@ -427,7 +427,7 @@ mod vte {
             assert_eq!(SWITCHES.get(), 1);
             assert_eq!(CHANGED.get(), 3);
             assert_eq!(terminals(), 3);
-            assert!(!(*app).build_page.is_null());
+            assert!(!(*app).build_page.ptr().is_null());
         }
         teardown();
     }

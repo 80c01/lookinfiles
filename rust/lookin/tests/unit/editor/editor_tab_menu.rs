@@ -123,15 +123,15 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
     unsafe {
         let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         crate::support::app::with_notebook(app);
-        append((*app).notebook, label_new(c"preview"), null_mut());
-        g::gtk_box_append(root.cast(), (*app).notebook);
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(root.cast(), (*app).editor_box);
+        append((*app).notebook.ptr(), label_new(c"preview"), null_mut());
+        g::gtk_box_append(root.cast(), (*app).notebook.ptr());
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append(root.cast(), (*app).editor_box.ptr());
         let ed_nb = g::gtk_notebook_new();
-        g::gtk_box_append((*app).editor_box.cast(), ed_nb);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), ed_nb);
         let outside_nb = g::gtk_notebook_new();
         append(outside_nb, label_new(c"x"), null_mut());
         append(outside_nb, label_new(c"y"), null_mut());
@@ -145,30 +145,30 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
             extern "C" {
                 fn gtk_source_buffer_new(table: *mut c_void) -> *mut g::GtkTextBuffer;
             }
-            (*t).buffer = gtk_source_buffer_new(null_mut());
+            (*t).buffer.set_ptr(gtk_source_buffer_new(null_mut()));
         }
         #[cfg(not(have_gsv))]
         {
-            (*t).buffer = g::gtk_text_buffer_new(null_mut());
+            (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         }
-        g::gtk_text_buffer_set_text((*t).buffer, c"buffer text\n".as_ptr(), -1);
-        g::gtk_text_buffer_set_modified((*t).buffer, 0);
+        g::gtk_text_buffer_set_text((*t).buffer.ptr(), c"buffer text\n".as_ptr(), -1);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         // The view's own cursor, as editor_view_build() keeps it (a split's
         // second view closed gives it back)
         let mut start = iter();
-        g::gtk_text_buffer_get_start_iter((*t).buffer, &mut start);
-        (*t).view_insert = g::gtk_text_buffer_create_mark((*t).buffer, null_mut(), &start, 0);
-        (*t).view_bound = g::gtk_text_buffer_create_mark((*t).buffer, null_mut(), &start, 0);
-        (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
-        diff_gutter_attach((*t).view, 1);
-        (*t).tab_label = label_new(c"tab");
+        g::gtk_text_buffer_get_start_iter((*t).buffer.ptr(), &mut start);
+        (*t).view_insert.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null_mut(), &start, 0));
+        (*t).view_bound.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null_mut(), &start, 0));
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
+        diff_gutter_attach((*t).view.ptr(), 1);
+        (*t).tab_label.set_ptr(label_new(c"tab"));
         let page = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_widget_set_name(page, c"page".as_ptr());
-        g::gtk_box_append(page.cast(), (*t).view);
-        append(ed_nb, page, (*t).tab_label);
-        (*t).container = glib::gobject_ffi::g_object_ref(page.cast()).cast(); // the editor's refs: editor_close_tab() drops them
-        glib::gobject_ffi::g_object_ref((*t).tab_label.cast());
-        (*t).nb = ed_nb;
+        g::gtk_box_append(page.cast(), (*t).view.ptr());
+        append(ed_nb, page, (*t).tab_label.ptr());
+        (*t).container.set_ptr(glib::gobject_ffi::g_object_ref(page.cast()).cast()); // the editor's refs: editor_close_tab() drops them
+        glib::gobject_ffi::g_object_ref((*t).tab_label.ptr().cast());
+        (*t).nb.set_ptr(ed_nb);
         (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
         g::gtk_window_set_child(win.cast(), root);
         g::gtk_window_present(win.cast());
@@ -196,14 +196,14 @@ fn add_up_neighbor(w: &mut World) {
     unsafe {
         w.up_nb = g::gtk_notebook_new();
         append(w.up_nb, label_new(c"u"), null_mut());
-        g::gtk_box_prepend((*w.app).editor_box.cast(), w.up_nb);
+        g::gtk_box_prepend((*w.app).editor_box.ptr().cast(), w.up_nb);
     }
     wait_allocated(w.up_nb);
 }
 
 fn remove_up_neighbor(w: &mut World) {
     // SAFETY: the world's widgets
-    unsafe { g::gtk_box_remove((*w.app).editor_box.cast(), w.up_nb) };
+    unsafe { g::gtk_box_remove((*w.app).editor_box.ptr().cast(), w.up_nb) };
     w.up_nb = null_mut();
     wait_ms(30);
 }
@@ -401,12 +401,12 @@ fn events_clear() {
 #[allow(non_snake_case)]
 fn SHOW(w: &World) {
     // SAFETY: the world's app and tab
-    unsafe { editor_tab_show_context_menu(w.app, w.tab, (*w.tab).tab_label) };
+    unsafe { editor_tab_show_context_menu(w.app, w.tab, (*w.tab).tab_label.ptr()) };
 }
 
 fn tl(w: &World) -> *mut GtkWidget {
     // SAFETY: the world's tab
-    unsafe { (*w.tab).tab_label }
+    unsafe { (*w.tab).tab_label.ptr() }
 }
 
 fn set_name(w: &World, name: Option<&str>) {
@@ -455,13 +455,13 @@ fn tab_menu_items() {
         append(w.ed_nb, label_new(c"2"), null_mut());
         add_up_neighbor(&mut w);
         (*w.tab).mode.set(EDITOR_MODE_VIM);
-        diff_gutter_set_line_numbers((*w.tab).view, 1);
-        g::gtk_text_view_set_wrap_mode((*w.tab).view.cast(), g::GTK_WRAP_WORD_CHAR);
+        diff_gutter_set_line_numbers((*w.tab).view.ptr(), 1);
+        g::gtk_text_view_set_wrap_mode((*w.tab).view.ptr().cast(), g::GTK_WRAP_WORD_CHAR);
         set_name(&w, Some("main.md")); // renderable: its saves update the preview
-        g::gtk_text_buffer_set_modified((*w.tab).buffer, 1);
+        g::gtk_text_buffer_set_modified((*w.tab).buffer.ptr(), 1);
         select_compare(Some("/x/other.c"));
-        (*w.tab).minimap = minimap_new_for_view((*w.tab).view.cast(), c"editor".as_ptr()).cast();
-        minimap_view_set_enabled((*w.tab).minimap.cast(), 0);
+        (*w.tab).minimap.set_ptr(minimap_new_for_view((*w.tab).view.ptr().cast(), c"editor".as_ptr()).cast());
+        minimap_view_set_enabled((*w.tab).minimap.ptr().cast(), 0);
         SHOW(&w);
         assert_menu(tl(&w),
                     concat!("Move Right [Ctrl+Alt+Right];Move Left [Ctrl+Alt+Left];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;",
@@ -472,7 +472,7 @@ fn tab_menu_items() {
         close_menu(tl(&w));
 
         // The preview notebook: every move but toward the preview's side; Org-mode
-        (*w.tab).nb = (*w.app).notebook;
+        (*w.tab).nb.set_ptr((*w.app).notebook.ptr());
         (*w.tab).mode.set(EDITOR_MODE_ORGMODE);
         (*w.tab).preview_paused.set(true);
         let own = crate::support::text(&(*w.tab).path).as_deref().map(str::to_string);
@@ -496,23 +496,23 @@ fn tab_menu_items() {
         close_menu(tl(&w));
         // No notebook of its own: the target notebook's moves (the editor
         // panel's first notebook, one page, ed_nb below it)
-        (*w.tab).nb = null_mut();
+        (*w.tab).nb.clear();
         SHOW(&w);
         let t = menu_text(tl(&w));
         assert!(t.starts_with("Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];-;(Tab Mode)"));
         close_menu(tl(&w));
         // No notebook at all: no moves
-        let preview = (*w.app).notebook;
-        (*w.app).notebook = null_mut();
-        g::gtk_widget_set_visible((*w.app).editor_box, 0);
+        let preview = (*w.app).notebook.ptr();
+        (*w.app).notebook.clear();
+        g::gtk_widget_set_visible((*w.app).editor_box.ptr(), 0);
         SHOW(&w);
         let t = menu_text(tl(&w));
         assert!(t.starts_with("(Tab Mode);Notepad;*Emacs;Vim;-;"));
         close_menu(tl(&w));
-        (*w.app).notebook = preview;
-        g::gtk_widget_set_visible((*w.app).editor_box, 1);
+        (*w.app).notebook.set_ptr(preview);
+        g::gtk_widget_set_visible((*w.app).editor_box.ptr(), 1);
         // A lone page of an editor notebook moving away from the preview, no neighbour: not offered
-        (*w.tab).nb = w.ed_nb;
+        (*w.tab).nb.set_ptr(w.ed_nb);
         g::gtk_notebook_remove_page(w.ed_nb.cast(), 1);
         remove_up_neighbor(&mut w);
         wait_allocated(w.ed_nb);
@@ -591,7 +591,7 @@ fn tab_menu_actions() {
             ("Compare with HEAD", "[diff main.c (HEAD)|main.c (HEAD)|main.c (Working Tree)|+1  -0  · 1 hunk||disk text]"),
         ];
         for (i, (item, ev)) in items.iter().enumerate() {
-            let numbers = diff_gutter_get_line_numbers((*w.tab).view) != 0;
+            let numbers = diff_gutter_get_line_numbers((*w.tab).view.ptr()) != 0;
             SHOW(&w);
             click(tl(&w), item);
             take_diffs(&w);
@@ -607,10 +607,10 @@ fn tab_menu_actions() {
                 assert_eq!(editors_len(w.app), 2);
                 let twin = (*glib::ffi::g_list_last((*w.app).editors.cast())).data as *mut EditorTab;
                 assert_eq!(crate::support::text(&(*twin).path).as_deref(), crate::support::text(&(*w.tab).path).as_deref());
-                assert!((*twin).buffer == (*w.tab).buffer);
-                let paned = g::gtk_widget_get_parent((*twin).nb);
+                assert!((*twin).buffer.ptr() == (*w.tab).buffer.ptr());
+                let paned = g::gtk_widget_get_parent((*twin).nb.ptr());
                 assert!(is_a(paned, g::gtk_paned_get_type()));
-                assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb);
+                assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
                 assert!(g::gtk_orientable_get_orientation(paned.cast())
                     == if i == 0 { g::GTK_ORIENTATION_HORIZONTAL } else { g::GTK_ORIENTATION_VERTICAL });
                 editor_close_tab(w.app, twin);
@@ -619,14 +619,14 @@ fn tab_menu_actions() {
             }
             // Line Numbers: the view's numbers toggled (the real
             // editor_toggle_line_numbers())
-            assert_eq!(diff_gutter_get_line_numbers((*w.tab).view) != 0, if i == 2 { !numbers } else { numbers });
+            assert_eq!(diff_gutter_get_line_numbers((*w.tab).view.ptr()) != 0, if i == 2 { !numbers } else { numbers });
             // The modes: the tab's (the real editor_set_tab_mode())
             if (4..=6).contains(&i) {
                 assert_eq!((*w.tab).mode.get(),
                            if i == 4 { EDITOR_MODE_EMACS } else if i == 5 { EDITOR_MODE_VIM } else { EDITOR_MODE_NOTEPAD });
             }
             // Wrap Lines: the view's wrapping toggled (editor_mode_toggle_wrap)
-            assert_eq!(g::gtk_text_view_get_wrap_mode((*w.tab).view.cast()),
+            assert_eq!(g::gtk_text_view_get_wrap_mode((*w.tab).view.ptr().cast()),
                        if i >= 3 { g::GTK_WRAP_WORD_CHAR } else { g::GTK_WRAP_NONE });
         }
         // Copies: the notice says what
@@ -653,16 +653,16 @@ fn tab_menu_actions() {
         events_are("");
         set_name(&w, Some("main.c"));
         // Minimap: this tab's toggled
-        (*w.tab).minimap = minimap_new_for_view((*w.tab).view.cast(), c"editor".as_ptr()).cast();
-        minimap_view_set_enabled((*w.tab).minimap.cast(), 1);
+        (*w.tab).minimap.set_ptr(minimap_new_for_view((*w.tab).view.ptr().cast(), c"editor".as_ptr()).cast());
+        minimap_view_set_enabled((*w.tab).minimap.ptr().cast(), 1);
         SHOW(&w);
         click(tl(&w), "Minimap");
-        assert_eq!(minimap_view_enabled((*w.tab).minimap.cast()), 0);
+        assert_eq!(minimap_view_enabled((*w.tab).minimap.ptr().cast()), 0);
         SHOW(&w);
         click(tl(&w), "Minimap");
-        assert_ne!(minimap_view_enabled((*w.tab).minimap.cast()), 0);
+        assert_ne!(minimap_view_enabled((*w.tab).minimap.ptr().cast()), 0);
         // Compare with Saved, with HEAD on a modified buffer, with the selected file
-        g::gtk_text_buffer_set_modified((*w.tab).buffer, 1);
+        g::gtk_text_buffer_set_modified((*w.tab).buffer.ptr(), 1);
         SHOW(&w);
         click(tl(&w), "Compare with Saved");
         take_diffs(&w);
@@ -694,16 +694,16 @@ fn tab_menu_actions() {
         events_are("");
         // Reload from Disk: the buffer reads the file again
         set_contents(&w.in_repo, "new disk\n");
-        g::gtk_text_buffer_set_modified((*w.tab).buffer, 0);
+        g::gtk_text_buffer_set_modified((*w.tab).buffer.ptr(), 0);
         SHOW(&w);
         click(tl(&w), "Reload from Disk");
         let (mut a, mut e) = (iter(), iter());
-        g::gtk_text_buffer_get_bounds((*w.tab).buffer, &mut a, &mut e);
-        let text = owned(g::gtk_text_buffer_get_text((*w.tab).buffer, &a, &e, 1));
+        g::gtk_text_buffer_get_bounds((*w.tab).buffer.ptr(), &mut a, &mut e);
+        let text = owned(g::gtk_text_buffer_get_text((*w.tab).buffer.ptr(), &a, &e, 1));
         assert_eq!(text.as_deref(), Some("new disk")); // the reload drops the last newline
         // Close Tab: the real editor_close_tab(), its page gone
-        g::gtk_text_buffer_set_modified((*w.tab).buffer, 0);
-        let page = (*w.tab).container;
+        g::gtk_text_buffer_set_modified((*w.tab).buffer.ptr(), 0);
+        let page = (*w.tab).container.ptr();
         assert!(g::gtk_notebook_page_num(w.ed_nb.cast(), page) >= 0);
         SHOW(&w);
         click(tl(&w), "Close Tab");
@@ -728,21 +728,21 @@ fn tab_menu_moves() {
         add_up_neighbor(&mut w);
         // SAFETY: the world's app, tab and widgets
         unsafe {
-            let page = (*w.tab).container;
+            let page = (*w.tab).container.ptr();
             SHOW(&w);
             click(tl(&w), mv);
             events_are("");
-            let nb = (*w.tab).nb;
+            let nb = (*w.tab).nb.ptr();
             assert!((*w.app).last_focused_editor == w.tab);
-            assert!(g::gtk_notebook_get_tab_label(nb.cast(), page) == (*w.tab).tab_label);
+            assert!(g::gtk_notebook_get_tab_label(nb.cast(), page) == (*w.tab).tab_label.ptr());
             assert_ne!(g::gtk_notebook_get_tab_reorderable(nb.cast(), page), 0);
             assert_ne!(g::gtk_notebook_get_tab_detachable(nb.cast(), page), 0);
             assert_current_in(page, nb);
             assert_current_in(other, w.ed_nb); // left alone in ed_nb
-            assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box), 0);
+            assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box.ptr()), 0);
             if i == 1 {
                 // toward the preview: into it
-                assert!(nb == (*w.app).notebook);
+                assert!(nb == (*w.app).notebook.ptr());
                 assert_eq!(g::gtk_notebook_page_num(nb.cast(), page), 1);
             } else if i == 2 {
                 // the neighbour
@@ -751,7 +751,7 @@ fn tab_menu_moves() {
                 // ed_nb split: the new notebook right of it, or below
                 let paned = g::gtk_widget_get_parent(nb);
                 assert!(is_a(paned, g::gtk_paned_get_type()));
-                assert!(g::gtk_widget_get_parent(paned) == (*w.app).editor_box);
+                assert!(g::gtk_widget_get_parent(paned) == (*w.app).editor_box.ptr());
                 assert!(g::gtk_paned_get_start_child(paned.cast()) == w.ed_nb);
                 assert!(g::gtk_paned_get_end_child(paned.cast()) == nb);
                 assert_eq!(g::gtk_orientable_get_orientation(paned.cast()),
@@ -800,7 +800,7 @@ fn page_menu() {
         glib::ffi::g_list_free((*w.app).editors.cast());
         (*w.app).editors = null_mut();
         let target = label_new(c"target");
-        g::gtk_box_append(g::gtk_widget_get_parent((*w.app).editor_box).cast(), target);
+        g::gtk_box_append(g::gtk_widget_get_parent((*w.app).editor_box.ptr()).cast(), target);
         wait_allocated(target);
         editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
         assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
@@ -834,11 +834,11 @@ fn page_menu() {
         // editor panel hides
         editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
         click(target, "Move Left");
-        assert_current_in(child, (*w.app).notebook);
-        assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.cast()), 2);
-        assert!(g::gtk_widget_get_first_child((*w.app).editor_box).is_null());
-        assert_eq!(g::gtk_widget_get_visible((*w.app).editor_box), 0);
-        assert_ne!(g::gtk_notebook_get_tab_detachable((*w.app).notebook.cast(), child), 0);
+        assert_current_in(child, (*w.app).notebook.ptr());
+        assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()), 2);
+        assert!(g::gtk_widget_get_first_child((*w.app).editor_box.ptr()).is_null());
+        assert_eq!(g::gtk_widget_get_visible((*w.app).editor_box.ptr()), 0);
+        assert_ne!(g::gtk_notebook_get_tab_detachable((*w.app).notebook.ptr().cast(), child), 0);
         w.ed_nb = null_mut();
         // The preview notebook: away from the preview's side only, each into a
         // notebook of the editor panel (made when there is none), the preview
@@ -846,22 +846,22 @@ fn page_menu() {
         const MOVES: [&str; 3] = ["Move Up", "Move Down", "Move Right"];
         let mut panel_nb: *mut GtkWidget = null_mut();
         for mv in MOVES {
-            g::gtk_notebook_set_current_page((*w.app).notebook.cast(), 1);
+            g::gtk_notebook_set_current_page((*w.app).notebook.ptr().cast(), 1);
             editor_page_show_context_menu(w.app, child, target, Some(on_close), D);
             assert_menu(target,
                         "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
             click(target, mv);
-            assert!(!(*w.app).editor_notebook.is_null());
+            assert!(!(*w.app).editor_notebook.ptr().is_null());
             if panel_nb.is_null() {
-                panel_nb = (*w.app).editor_notebook;
+                panel_nb = (*w.app).editor_notebook.ptr();
             }
-            assert!((*w.app).editor_notebook == panel_nb); // made once
-            assert!(g::gtk_widget_get_parent(panel_nb) == (*w.app).editor_box);
+            assert!((*w.app).editor_notebook.ptr() == panel_nb); // made once
+            assert!(g::gtk_widget_get_parent(panel_nb) == (*w.app).editor_box.ptr());
             assert_current_in(child, panel_nb);
-            assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box), 0);
-            assert_eq!(g::gtk_notebook_get_current_page((*w.app).notebook.cast()), 0);
-            editor_move_page_to(w.app, child, (*w.app).notebook.cast(), -1);
-            assert_current_in(child, (*w.app).notebook);
+            assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box.ptr()), 0);
+            assert_eq!(g::gtk_notebook_get_current_page((*w.app).notebook.ptr().cast()), 0);
+            editor_move_page_to(w.app, child, (*w.app).notebook.ptr().cast(), -1);
+            assert_current_in(child, (*w.app).notebook.ptr());
         }
         events_are("");
         // NULL arguments: no menu
@@ -909,7 +909,7 @@ fn label_clicks() {
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as c_uint, c"pressed");
         assert!((*w.app).last_focused_editor == w.tab);
         wait_ms(20);
-        assert_ne!(g::gtk_widget_has_focus((*w.tab).view), 0);
+        assert_ne!(g::gtk_widget_has_focus((*w.tab).view.ptr()), 0);
         events_are("");
         // No app: nothing
         (*w.tab).app = null_mut();

@@ -143,7 +143,7 @@ unsafe fn tab_of_raw(page: *mut GtkWidget) -> Option<Rc<BrowserTab>> {
 unsafe fn launch_external(app: *mut AppData, uri: &CStr) {
     let launcher = gtk4::UriLauncher::new(uri.to_str().unwrap_or_default());
     let raw: *mut gtk::GtkUriLauncher = launcher.to_glib_none().0;
-    crate::test_hooks::gtk_uri_launcher_launch(raw.cast(), (*app).window.cast(), null_mut(), null_mut(), null_mut());
+    crate::test_hooks::gtk_uri_launcher_launch(raw.cast(), (*app).window.ptr().cast(), null_mut(), null_mut(), null_mut());
 }
 
 /// TRUE when built with a web engine (browser tabs available)
@@ -178,7 +178,7 @@ fn notebook_ptr(nb: &gtk4::Notebook) -> *mut gtk::GtkNotebook {
 /// # Safety
 /// `app` the application's data, its notebook set.
 unsafe fn preview_notebook(app: *mut AppData) -> Borrowed<gtk4::Notebook> {
-    from_glib_borrow((*app).notebook.cast::<gtk::GtkNotebook>())
+    from_glib_borrow((*app).notebook.ptr().cast::<gtk::GtkNotebook>())
 }
 
 /// The tab holding the keyboard focus
@@ -186,10 +186,10 @@ unsafe fn preview_notebook(app: *mut AppData) -> Borrowed<gtk4::Notebook> {
 /// # Safety
 /// `app` the application's data.
 unsafe fn focused_tab(app: *mut AppData) -> Option<Rc<BrowserTab>> {
-    if (*app).window.is_null() {
+    if (*app).window.ptr().is_null() {
         return None;
     }
-    let window: Borrowed<gtk4::Window> = from_glib_borrow((*app).window);
+    let window: Borrowed<gtk4::Window> = from_glib_borrow((*app).window.ptr());
     let mut w = gtk4::prelude::GtkWindowExt::focus(&*window);
     while let Some(widget) = w {
         if let Some(bt) = tab_of(&widget) {
@@ -205,7 +205,7 @@ unsafe fn focused_tab(app: *mut AppData) -> Option<Rc<BrowserTab>> {
 /// # Safety
 /// `app` the application's data.
 unsafe fn notebook_pages(app: *mut AppData) -> Vec<gtk4::Widget> {
-    if (*app).notebook.is_null() {
+    if (*app).notebook.ptr().is_null() {
         return Vec::new();
     }
     let nb = preview_notebook(app);
@@ -303,10 +303,10 @@ unsafe extern "C" fn on_changed(data: *mut c_void, what: c_uint) {
 /// # Safety
 /// `app` the application's data.
 unsafe fn show_preview_panel(app: *mut AppData) {
-    if (*app).viewer_box.is_null() {
+    if (*app).viewer_box.ptr().is_null() {
         return;
     }
-    let viewer: Borrowed<gtk4::Widget> = from_glib_borrow((*app).viewer_box);
+    let viewer: Borrowed<gtk4::Widget> = from_glib_borrow((*app).viewer_box.ptr());
     if viewer.get_visible() {
         return;
     }
@@ -321,7 +321,7 @@ fn show_tab(bt: &BrowserTab, focus_page: bool) {
     let Some(page) = bt.page() else { return };
     let Some(nb) = notebook_of(page.upcast_ref()) else { return };
     // SAFETY: the application's data
-    if unsafe { notebook_ptr(&nb).cast() == (*app).notebook } {
+    if unsafe { notebook_ptr(&nb).cast() == (*app).notebook.ptr() } {
         // SAFETY: as above
         unsafe { show_preview_panel(app) };
     }
@@ -378,7 +378,7 @@ fn close_tab(bt: &BrowserTab) {
     let nb = notebook_of(&closed);
     // SAFETY: the application's data; the page referenced while it is closed
     unsafe {
-        let window = (*app).window;
+        let window = (*app).window.ptr();
         if nb.is_some() && !window.is_null() && closed.root().is_some_and(|r| {
             let r: *mut gtk::GtkRoot = r.to_glib_none().0;
             r.cast::<c_void>() == window.cast()
@@ -771,7 +771,7 @@ pub unsafe extern "C" fn browser_open(app: *mut AppData, uri: *const c_char) {
         open_without_engine(app, uri);
         return;
     }
-    if (*app).notebook.is_null() {
+    if (*app).notebook.ptr().is_null() {
         return;
     }
     let (bt, _page) = tab_new(app, null_mut());
@@ -794,7 +794,7 @@ pub unsafe extern "C" fn browser_new_tab_in(app: *mut AppData, nb: *mut gtk::Gtk
         open_without_engine(app, None);
         return;
     }
-    if (*app).notebook.is_null() {
+    if (*app).notebook.ptr().is_null() {
         return;
     }
     let (bt, _page) = tab_new(app, null_mut());
@@ -822,7 +822,7 @@ pub unsafe extern "C" fn browser_page_uri(page: *mut GtkWidget) -> *const c_char
 /// `app` NULL or the application's data; uri NULL or a C string; nb NULL
 /// or a notebook.
 pub unsafe extern "C" fn browser_open_in(app: *mut AppData, uri: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut GtkWidget {
-    if app.is_null() || (*app).notebook.is_null() || uri.is_null() || nb.is_null() || web_engine_available() == 0 {
+    if app.is_null() || (*app).notebook.ptr().is_null() || uri.is_null() || nb.is_null() || web_engine_available() == 0 {
         return null_mut();
     }
     let (bt, _page) = tab_new(app, null_mut());
@@ -841,7 +841,7 @@ pub unsafe extern "C" fn browser_close_shown(app: *mut AppData) -> Gboolean {
         return glib::ffi::GFALSE;
     }
     let mut bt = focused_tab(app);
-    if bt.is_none() && !(*app).notebook.is_null() {
+    if bt.is_none() && !(*app).notebook.ptr().is_null() {
         // Else the current page of the preview notebook
         let nb = preview_notebook(app);
         let page = nb.current_page().and_then(|i| nb.nth_page(Some(i)));
@@ -887,7 +887,7 @@ pub unsafe extern "C" fn browser_workspace_shown(app: *mut AppData, ws: *mut Vir
     (*ws).browser_pages = null_mut();
     for &page in crate::glib::ptr_array_items::<GtkWidget>(pages.cast()) {
         if let Some(bt) = tab_of_raw(page) {
-            if !(*app).notebook.is_null() {
+            if !(*app).notebook.ptr().is_null() {
                 insert_page(app, &bt, None, None);
             }
         }

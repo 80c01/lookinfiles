@@ -557,7 +557,7 @@ fn has_capability(client: &LspClient, cap: Capability) -> bool {
 /// The server of tab, started or not as when asks (None when none can take
 /// the request now)
 fn usable_server(app: *mut AppData, tab: *mut EditorTab, when: c_int) -> Option<LspClient> {
-    if app.is_null() || tab_path(tab).is_none() || tab_ref(tab).is_none_or(|t| t.buffer.is_null()) {
+    if app.is_null() || tab_path(tab).is_none() || tab_ref(tab).is_none_or(|t| t.buffer.ptr().is_null()) {
         return None;
     }
     let s = server_for(app, tab, when == CODE_INTEL_START)?;
@@ -952,7 +952,7 @@ fn tab_of_buffer(app: *mut AppData, buffer: *mut gtk4::ffi::GtkTextBuffer) -> *m
     if buffer.is_null() {
         return null_mut();
     }
-    app_tabs(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer == buffer)).unwrap_or(null_mut())
+    app_tabs(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer.ptr() == buffer)).unwrap_or(null_mut())
 }
 
 impl SyncState {

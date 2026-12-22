@@ -71,27 +71,28 @@ fn editors(app: *mut AppData) -> Vec<*mut EditorTab> {
 
 /// Whether w is app->notebook, the preview notebook
 fn is_preview<W: IsA<Widget>>(app: *mut AppData, w: &W) -> bool {
-    app_ref(app).is_some_and(|a| a.notebook == ptr(w))
+    app_ref(app).is_some_and(|a| a.notebook.ptr() == ptr(w))
 }
 
 /// The preview notebook
 fn preview_nb(app: *mut AppData) -> Option<Notebook> {
-    nbk(app_ref(app).map_or(null_mut(), |a| a.notebook))
+    nbk(app_ref(app).map_or(null_mut(), |a| a.notebook.ptr()))
 }
 
 /// The editor panel (app->editor_box)
 fn editor_box(app: *mut AppData) -> Option<Widget> {
-    wid(app_ref(app).map_or(null_mut(), |a| a.editor_box))
+    wid(app_ref(app).map_or(null_mut(), |a| a.editor_box.ptr()))
 }
 
 /// app->editor_notebook
 fn editor_nb(app: *mut AppData) -> Option<Notebook> {
-    nbk(app_ref(app)?.editor_notebook)
+    nbk(app_ref(app)?.editor_notebook.ptr())
 }
 
 fn set_editor_nb(app: *mut AppData, nb: Option<&Notebook>) {
     if let Some(a) = app_mut(app) {
-        a.editor_notebook = nb.map_or(null_mut(), ptr);
+        // SAFETY: a live object
+        unsafe { a.editor_notebook.set_ptr(nb.map_or(null_mut(), ptr)) };
     }
 }
 
@@ -103,7 +104,7 @@ fn set_last_focused(app: *mut AppData, tab: *mut EditorTab) {
 
 /// The notebook of a tab (None for none)
 fn tab_nb(tab: *mut EditorTab) -> Option<Notebook> {
-    nbk(tab_ref(tab)?.nb)
+    nbk(tab_ref(tab)?.nb.ptr())
 }
 
 /// A page number of GTK (-1 for none) from an Option
@@ -433,7 +434,7 @@ fn editor_cleanup_notebook_tree(app: *mut AppData, nb: &Widget, parent: &Widget)
 /// Show the editor panel while it has pages, hide it when empty
 pub fn update_panel_visibilities(app: *mut AppData) {
     let Some(a) = app_ref(app) else { return };
-    let preview = a.notebook;
+    let preview = a.notebook.ptr();
     let mut dedicated_count: u32 = 0;
     for t in editors(app) {
         if tab_nb(t).is_some_and(|nb| ptr(&nb) != preview) {
@@ -466,7 +467,7 @@ pub fn update_panel_visibilities(app: *mut AppData) {
     }
     let Some(a) = app_ref(app) else { return };
     let (left_vbox, viewer_box, term_scroll, tree_view, editor_paned, switching) =
-        (a.left_vbox, a.viewer_box, a.term_scroll, a.tree_view, a.editor_paned, a.switching_ws.get());
+        (a.left_vbox.ptr(), a.viewer_box.ptr(), a.term_scroll.ptr(), a.tree_view.ptr(), a.editor_paned.ptr(), a.switching_ws.get());
     let shown = |p: *mut GtkWidget| wid(p).is_some_and(|w| w.get_visible());
     // The dedicated panel was the only one shown (explorer hidden while
     // editing): bring the explorer back rather than leave an empty window
@@ -506,8 +507,9 @@ fn sync_editors_order_from_notebook(app: *mut AppData, nb: &Notebook) {
     let tabs = editors(app);
     for p in 0..nb.n_pages() {
         let Some(child) = nb.nth_page(Some(p)) else { continue };
-        if let Some(t) = tabs.iter().find(|&&t| tab_ref(t).is_some_and(|t| t.container == ptr(&child))).and_then(|&t| tab_mut(t)) {
-            t.nb = ptr(nb);
+        if let Some(t) = tabs.iter().find(|&&t| tab_ref(t).is_some_and(|t| t.container.ptr() == ptr(&child))).and_then(|&t| tab_mut(t)) {
+            // SAFETY: a live widget
+        unsafe { t.nb.set_ptr(ptr(nb)) };
         }
     }
 }
@@ -550,7 +552,7 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
     if &old_nb == new_nb {
         return;
     }
-    let (Some(container), label) = (tab_container(tab), wid(tab_ref(tab).map_or(null_mut(), |t| t.tab_label))) else { return };
+    let (Some(container), label) = (tab_container(tab), wid(tab_ref(tab).map_or(null_mut(), |t| t.tab_label.ptr()))) else { return };
 
     let mut old_page = old_nb.page_num(&container);
     if old_page.is_none() && !is_preview(app, &old_nb) {
@@ -574,7 +576,8 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
     new_nb.set_current_page(Some(new_page));
 
     if let Some(t) = tab_mut(tab) {
-        t.nb = ptr(new_nb);
+        // SAFETY: a live widget
+        unsafe { t.nb.set_ptr(ptr(new_nb)) };
     }
     set_last_focused(app, tab);
 
@@ -819,7 +822,7 @@ pub fn neighbor_notebook(app: *mut AppData, cur_nb: &Notebook, dir: EditorMoveDi
 }
 
 fn editor_tab_of_page(app: *mut AppData, child: &Widget) -> *mut EditorTab {
-    editors(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.container == ptr(child))).unwrap_or(null_mut())
+    editors(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.container.ptr() == ptr(child))).unwrap_or(null_mut())
 }
 
 /// The notebook holding child as a page
@@ -999,7 +1002,7 @@ pub fn add_like_file(app: *mut AppData, child: &Widget, label: Option<&Widget>) 
         return;
     };
     add_movable_page(app, &nb, child, label);
-    if let Some(v) = wid(app_ref(app).map_or(null_mut(), |a| a.viewer_box)).filter(|v| !v.get_visible()) {
+    if let Some(v) = wid(app_ref(app).map_or(null_mut(), |a| a.viewer_box.ptr())).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         v.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);

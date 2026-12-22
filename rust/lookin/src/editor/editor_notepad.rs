@@ -99,12 +99,12 @@ impl Np {
 
     fn buffer(&self) -> TextBuffer {
         // SAFETY: the tab is alive (Np::of()) and has its buffer
-        unsafe { TextBuffer::from_glib_none((*self.tab).buffer) }
+        unsafe { TextBuffer::from_glib_none((*self.tab).buffer.ptr()) }
     }
 
     fn view(&self) -> Option<TextView> {
         // SAFETY: the tab is alive (Np::of()); its view NULL or a text view
-        let v = unsafe { (*self.tab).view };
+        let v = unsafe { (*self.tab).view.ptr() };
         (!v.is_null()).then(|| unsafe { Widget::from_glib_none(v) }).and_then(|w| w.downcast().ok())
     }
 
@@ -657,7 +657,7 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
         s.np_find_bar = Some(find_bar.clone());
     });
     // Disconnected with the tab (on_np_buffer_changed())
-    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.cast()) {
+    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.ptr().cast()) {
         let id = buffer.connect_changed(move |_| on_np_buffer_changed(tab));
         tab_keep_handler(tab, &buffer, id);
     }

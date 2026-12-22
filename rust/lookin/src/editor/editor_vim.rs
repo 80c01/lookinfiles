@@ -151,7 +151,7 @@ pub unsafe extern "C" fn vim_cursor_get(tab: *mut EditorTab, it: *mut GtkTextIte
     if let Some(e) = tab_engine(tab) {
         *it = *engine::cursor(&e).0.to_glib_none().0;
     } else {
-        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
+        gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), it, gtk::gtk_text_buffer_get_insert((*tab).buffer.ptr()));
     }
 }
 
@@ -730,9 +730,9 @@ fn on_jump_history(data: *mut c_void, older: Gboolean) -> Gboolean {
 
 unsafe fn line_height(tab: *mut EditorTab) -> c_int {
     let mut it = iter();
-    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, gtk::gtk_text_buffer_get_insert((*tab).buffer));
+    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, gtk::gtk_text_buffer_get_insert((*tab).buffer.ptr()));
     let (mut y, mut h) = (0, 0);
-    gtk::gtk_text_view_get_line_yrange((*tab).view.cast(), &it, &mut y, &mut h);
+    gtk::gtk_text_view_get_line_yrange((*tab).view.ptr().cast(), &it, &mut y, &mut h);
     if h > 0 {
         h
     } else {
@@ -744,15 +744,15 @@ fn on_scroll(data: *mut c_void, how: c_int, lines: c_int) {
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        let v: *mut gtk::GtkTextView = (*tab).view.cast();
-        let ins = gtk::gtk_text_buffer_get_insert((*tab).buffer);
+        let v: *mut gtk::GtkTextView = (*tab).view.ptr().cast();
+        let ins = gtk::gtk_text_buffer_get_insert((*tab).buffer.ptr());
         with_state(tab, |st| st.vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean);
         match how {
             VIM_SCROLL_CURSOR_CENTER => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.5),
             VIM_SCROLL_CURSOR_TOP => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.0),
             VIM_SCROLL_CURSOR_BOTTOM => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 1.0),
             VIM_SCROLL_LINES => {
-                let adj = gtk::gtk_scrolled_window_get_vadjustment((*tab).scroll.cast());
+                let adj = gtk::gtk_scrolled_window_get_vadjustment((*tab).scroll.ptr().cast());
                 if adj.is_null() {
                     return;
                 }
@@ -769,7 +769,7 @@ fn on_visible_lines(data: *mut c_void, first: *mut c_int, last: *mut c_int) -> G
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        let v: *mut gtk::GtkTextView = (*tab).view.cast();
+        let v: *mut gtk::GtkTextView = (*tab).view.ptr().cast();
         let mut r: gdk::GdkRectangle = std::mem::zeroed();
         gtk::gtk_text_view_get_visible_rect(v, &mut r);
         if r.height <= 0 {
@@ -798,7 +798,7 @@ fn on_clipboard_set(data: *mut c_void, text: *const c_char) {
     // SAFETY: data is the hosting tab (TabHost), open while it hosts
     unsafe {
         let tab: *mut EditorTab = data.cast();
-        gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*tab).view), text);
+        gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard((*tab).view.ptr()), text);
     }
 }
 
@@ -1212,7 +1212,7 @@ pub unsafe extern "C" fn vim_build_ui(tab: *mut EditorTab, st: *mut EditorModeSt
     // Each window has its status line (the tagbar has its own); the
     // command line is under them all
     statusline.set_visible(false);
-    let holder = widget_of::<gtk4::Box>((*tab).window).unwrap_or_else(|| vim_box.clone());
+    let holder = widget_of::<gtk4::Box>((*tab).window.ptr()).unwrap_or_else(|| vim_box.clone());
     holder.append(&statusline);
     vim_box.append(&commandline);
 

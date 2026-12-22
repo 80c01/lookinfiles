@@ -56,7 +56,7 @@ fn format1(format: &str, arg: &[u8]) -> std::ffi::CString {
 
 /// The buffer of tab (NULL: None)
 unsafe fn tab_buffer(tab: *mut EditorTab) -> Option<gtk4::TextBuffer> {
-    (!(*tab).buffer.is_null()).then(|| gtk4::TextBuffer::from_glib_none((*tab).buffer))
+    (!(*tab).buffer.ptr().is_null()).then(|| gtk4::TextBuffer::from_glib_none((*tab).buffer.ptr()))
 }
 
 unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_int) {
@@ -74,7 +74,7 @@ unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_i
         TAB_ACTION_TAGBAR => editor_tagbar_toggle(app, tab, None),
         TAB_ACTION_MINIMAP => {
             // This tab only; Preferences → Editor sets every tab
-            minimap_view_set_enabled((*tab).minimap, (minimap_view_enabled((*tab).minimap) == FALSE) as Gboolean);
+            minimap_view_set_enabled((*tab).minimap.ptr(), (minimap_view_enabled((*tab).minimap.ptr()) == FALSE) as Gboolean);
         }
         TAB_ACTION_CLOSE => editor_close(app, tab),
         TAB_ACTION_COPY_NAME => path_copy(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_NAME),
@@ -213,7 +213,7 @@ unsafe fn notebook_can_move_tab(app: *mut AppData, cur_nb: *mut GtkNotebook, dir
         return false;
     }
     let to_preview = editor_swap_preview_side(app);
-    if cur_nb.cast::<GtkWidget>() == (*app).notebook {
+    if cur_nb.cast::<GtkWidget>() == (*app).notebook.ptr() {
         return dir != to_preview;
     }
     if dir == to_preview || nbk(cur_nb).and_then(|nb| neighbor_notebook(app, &nb, dir)).is_some() {
@@ -319,7 +319,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
 
     let vim = mode == EDITOR_MODE_VIM;
     let emacs = mode == EDITOR_MODE_EMACS || org;
-    m.toggle_item(&trs("Line Numbers"), Some("Ctrl+Alt+N"), diff_gutter_get_line_numbers((*tab).view) != FALSE,
+    m.toggle_item(&trs("Line Numbers"), Some("Ctrl+Alt+N"), diff_gutter_get_line_numbers((*tab).view.ptr()) != FALSE,
                   TAB_ACTION_LINE_NUMBERS);
     m.toggle_item(&trs("Wrap Lines"), None, editor_mode_get_wrap(tab) != FALSE, TAB_ACTION_WRAP);
     if editor_tagbar_available(tab) != FALSE {
@@ -332,8 +332,8 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
         };
         m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(tab) != FALSE, TAB_ACTION_TAGBAR);
     }
-    if !(*tab).minimap.is_null() {
-        m.toggle_item(&trs("Minimap"), None, minimap_view_enabled((*tab).minimap) != FALSE, TAB_ACTION_MINIMAP);
+    if !(*tab).minimap.ptr().is_null() {
+        m.toggle_item(&trs("Minimap"), None, minimap_view_enabled((*tab).minimap.ptr()) != FALSE, TAB_ACTION_MINIMAP);
     }
     if editor_tab_updates_preview(tab) != FALSE {
         m.toggle_item(&trs("Update Preview"), None, !editor_preview_paused(app, tab_path(tab).as_deref()),
@@ -400,16 +400,16 @@ unsafe fn click(label: &Widget, button: i32, released: bool, tab: *mut EditorTab
 }
 
 unsafe fn on_tab_label_right_click(_g: &gtk4::GestureClick, tab: *mut EditorTab) {
-    if !(*tab).app.is_null() && !(*tab).tab_label.is_null() {
-        editor_tab_show_context_menu((*tab).app, tab, (*tab).tab_label);
+    if !(*tab).app.is_null() && !(*tab).tab_label.ptr().is_null() {
+        editor_tab_show_context_menu((*tab).app, tab, (*tab).tab_label.ptr());
     }
 }
 
 unsafe fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: *mut EditorTab) {
     if !(*tab).app.is_null() {
         (*(*tab).app).last_focused_editor = tab;
-        if !(*tab).view.is_null() {
-            borrow_c((*tab).view).grab_focus();
+        if !(*tab).view.ptr().is_null() {
+            borrow_c((*tab).view.ptr()).grab_focus();
         }
     }
 }
@@ -426,7 +426,7 @@ unsafe fn on_tab_label_middle_click(g: &gtk4::GestureClick, tab: *mut EditorTab)
 /// # Safety
 /// `tab` is an editor tab with its label.
 pub unsafe fn editor_tab_label_connect(tab: *mut EditorTab) {
-    let label = borrow_c((*tab).tab_label);
+    let label = borrow_c((*tab).tab_label.ptr());
     click(&label, gtk4::gdk::BUTTON_SECONDARY as i32, false, tab, on_tab_label_right_click);
     click(&label, gtk4::gdk::BUTTON_PRIMARY as i32, false, tab, on_tab_label_left_click);
     click(&label, gtk4::gdk::BUTTON_MIDDLE as i32, true, tab, on_tab_label_middle_click);
@@ -515,8 +515,8 @@ pub unsafe fn editor_page_show_context_menu_extra(app: *mut AppData, child: *mut
     // Only the moves that would do something (none in the terminal panel)
     let cur_nb = wid(child).and_then(|c| notebook_of_page(&c)).map_or(null_mut(), |n| n.as_ptr());
     let movable = !cur_nb.is_null()
-        && (cur_nb.cast::<GtkWidget>() == (*app).notebook
-            || (!(*app).editor_box.is_null() && borrow_c(cur_nb.cast()).is_ancestor(&*borrow_c((*app).editor_box))));
+        && (cur_nb.cast::<GtkWidget>() == (*app).notebook.ptr()
+            || (!(*app).editor_box.ptr().is_null() && borrow_c(cur_nb.cast()).is_ancestor(&*borrow_c((*app).editor_box.ptr()))));
     let mut any_move = false;
     for (i, &(_, key, dir, action)) in TAB_MOVES.iter().enumerate() {
         if !movable {

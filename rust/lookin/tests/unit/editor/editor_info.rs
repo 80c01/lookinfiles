@@ -60,9 +60,9 @@ fn tab_new(app: *mut AppData, path: &Path, name: &str) -> *mut EditorTab {
     unsafe {
         let t = crate::support::editor::tab_new(app, Some(path.to_str().unwrap()));
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*t).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*t).buffer, "one\ntwo\nthree\n");
-        (*t).view = sink(g::gtk_text_view_new_with_buffer((*t).buffer));
+        (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*t).buffer.ptr(), "one\ntwo\nthree\n");
+        (*t).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr())));
         t
     }
 }
@@ -70,8 +70,8 @@ fn tab_new(app: *mut AppData, path: &Path, name: &str) -> *mut EditorTab {
 fn tab_free(t: *mut EditorTab) {
     // SAFETY: a tab of tab_new(), freed once
     unsafe {
-        unref((*t).view);
-        unref((*t).buffer);
+        unref((*t).view.ptr());
+        unref((*t).buffer.ptr());
         (*t).path.clear();
         (*t).name.clear();
         crate::support::editor::tab_free(t);
@@ -192,12 +192,12 @@ fn place() {
         // Nothing without a view, a tab or an app
         get(null_mut(), t, &mut info);
         assert!(info.relpath.is_none());
-        let view = (*t).view;
-        (*t).view = null_mut();
+        let view = (*t).view.ptr();
+        (*t).view.clear();
         get(app, t, &mut info);
         assert!(info.language.is_none());
         forget(t);
-        (*t).view = view;
+        (*t).view.set_ptr(view);
         forget(null_mut());
         tab_free(t);
         (*app).base_dir.clear();

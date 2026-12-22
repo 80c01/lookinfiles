@@ -136,7 +136,7 @@ unsafe fn on_chunk_ready(app: *mut AppData, path: &[u8], chunk: Option<(Vec<u8>,
         let at_end = c.offset + bytes as i64 >= c.size;
         (text, bytes, at_end)
     };
-    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer);
+    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.ptr());
     let mut len = text.len();
     // The file's final line break ends its last line (no empty line after)
     if at_end {
@@ -150,7 +150,7 @@ unsafe fn on_chunk_ready(app: *mut AppData, path: &[u8], chunk: Option<(Vec<u8>,
         (c.offset, c.size, c.loaded, c.first_line, c.line_numbers, c.path.clone())
     };
     if line_numbers {
-        diff_gutter_set_line_numbers((*app).text_view, first_line);
+        diff_gutter_set_line_numbers((*app).text_view.ptr(), first_line);
     }
     preview_full_update(app, file.as_deref().map(crate::glib::path_from_bytes).as_deref(), offset, size);
     if offset >= size || loaded >= TEXT_CHUNKS_MAX_BYTES {
@@ -164,7 +164,7 @@ unsafe fn on_chunk_ready(app: *mut AppData, path: &[u8], chunk: Option<(Vec<u8>,
     }
     // Inserting text hid the column line
     if line_numbers {
-        color_column_set((*app).text_view, (*app).settings.get().color_column);
+        color_column_set((*app).text_view.ptr(), (*app).settings.get().color_column);
     }
 }
 
@@ -201,7 +201,7 @@ unsafe fn load_next(app: *mut AppData) {
 /// # Safety
 /// `app` the application's data, its text_view a GtkTextView.
 pub unsafe fn text_chunks_attach(app: *mut AppData) {
-    let view: gtk4::TextView = from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>());
+    let view: gtk4::TextView = from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>());
     if let Some(vadj) = view.vadjustment() {
         let app = app_static(app);
         // Near the end of what is shown: load more

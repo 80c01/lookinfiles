@@ -103,7 +103,7 @@ fn fixture_new() -> Fixture {
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree).cast());
         let win = window(scroll);
-        (*app).tree = tree;
+        (*app).tree.set_ptr(tree.cast());
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         let root = explorer_tree_get_root(tree);
         let local = append(root, LOCAL_MACHINE_ROW, "host", "", true);

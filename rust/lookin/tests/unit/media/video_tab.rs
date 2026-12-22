@@ -298,36 +298,36 @@ fn fixture_init() -> Fixture {
     unsafe {
         (*app).num_workspaces.set(2);
         let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).tree_view = g::gtk_button_new_with_label(c"tree".as_ptr());
-        g::gtk_box_append((*app).left_vbox.cast(), (*app).tree_view);
-        g::gtk_box_append(root.cast(), (*app).left_vbox);
-        (*app).editor_paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        g::gtk_widget_set_hexpand((*app).editor_paned, 1);
-        g::gtk_box_append(root.cast(), (*app).editor_paned);
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        (*app).tree_view.set_ptr(g::gtk_button_new_with_label(c"tree".as_ptr()));
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), (*app).tree_view.ptr());
+        g::gtk_box_append(root.cast(), (*app).left_vbox.ptr());
+        (*app).editor_paned.set_ptr(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
+        g::gtk_widget_set_hexpand((*app).editor_paned.ptr(), 1);
+        g::gtk_box_append(root.cast(), (*app).editor_paned.ptr());
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_set_scrollable((*app).notebook.cast(), 1);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        (*app).preview_stack = g::gtk_stack_new();
-        (*app).text_view = g::gtk_text_view_new();
-        g::gtk_stack_add_named((*app).preview_stack.cast(), (*app).text_view, c"text".as_ptr());
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast()).cast();
-        g::gtk_notebook_append_page((*app).notebook.cast(), (*app).preview_stack, g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_hexpand((*app).editor_box, 1);
-        g::gtk_paned_set_start_child((*app).editor_paned.cast(), (*app).viewer_box);
-        g::gtk_paned_set_end_child((*app).editor_paned.cast(), (*app).editor_box);
-        g::gtk_paned_set_shrink_start_child((*app).editor_paned.cast(), 0);
-        g::gtk_paned_set_shrink_end_child((*app).editor_paned.cast(), 0);
-        g::gtk_paned_set_position((*app).editor_paned.cast(), 450);
+        g::gtk_notebook_set_scrollable((*app).notebook.ptr().cast(), 1);
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        (*app).preview_stack.set_ptr(g::gtk_stack_new());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        g::gtk_stack_add_named((*app).preview_stack.ptr().cast(), (*app).text_view.ptr(), c"text".as_ptr());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast());
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), (*app).preview_stack.ptr(), g::gtk_label_new(c"Preview".as_ptr()));
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
+        g::gtk_paned_set_start_child((*app).editor_paned.ptr().cast(), (*app).viewer_box.ptr());
+        g::gtk_paned_set_end_child((*app).editor_paned.ptr().cast(), (*app).editor_box.ptr());
+        g::gtk_paned_set_shrink_start_child((*app).editor_paned.ptr().cast(), 0);
+        g::gtk_paned_set_shrink_end_child((*app).editor_paned.ptr().cast(), 0);
+        g::gtk_paned_set_position((*app).editor_paned.ptr().cast(), 450);
         let entry = g::gtk_entry_new();
         g::gtk_box_append(root.cast(), entry);
         video_preview_init(app);
         g::gtk_widget_set_size_request(root, 1000, 400);
         let win = window(root);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         spin(50);
         Fixture { app, win, entry }
     }
@@ -343,16 +343,13 @@ fn fixture_free(f: &Fixture) {
                 glib::g_ptr_array_unref(ws.video_pages);
                 ws.video_pages = null_mut();
             }
-            if !ws.editor_panel.is_null() {
-                gobject::g_object_unref(ws.editor_panel.cast());
-                ws.editor_panel = null_mut();
-            }
+            ws.editor_panel.clear();
         }
         video_preview_free(app);
         spin(50);
-        if !(*app).preview_cancellable.is_null() {
-            gobject::g_object_unref((*app).preview_cancellable.cast());
-            (*app).preview_cancellable = null_mut();
+        if !(*app).preview_cancellable.ptr().is_null() {
+            (*app).preview_cancellable.clear();
+            (*app).preview_cancellable.clear();
         }
         preview_state_free(app);
         g::gtk_window_destroy(f.win.cast());
@@ -471,7 +468,7 @@ fn open() {
     render_video_preview(app, b"clip.mkv", clip.as_bytes());
     // SAFETY: the app
     let pv = unsafe {
-        g::gtk_video_get_media_stream(find_named((*app).preview_stack, "video-player").cast())
+        g::gtk_video_get_media_stream(find_named((*app).preview_stack.ptr(), "video-player").cast())
     };
     assert!(poll_until(is_prepared, pv));
     video_preview_toggle_play(app);
@@ -483,7 +480,7 @@ fn open() {
     assert!(!nb.is_null());
     assert_eq!(n_pages(nb), 1);
     // SAFETY: the app
-    assert_eq!(n_pages(unsafe { (*app).notebook }), 1);
+    assert_eq!(n_pages(unsafe { (*app).notebook.ptr() }), 1);
     let root = current(nb);
     assert_eq!(page_file(root).as_deref(), Some(movie.as_str()));
     // SAFETY: the tab's widgets
@@ -712,7 +709,7 @@ fn close() {
     let movie = path_of("movie.mkv");
     let clip = path_of("clip.mkv");
     // SAFETY: the app
-    let pnb: *mut g::GtkNotebook = unsafe { (*app).notebook.cast() };
+    let pnb: *mut g::GtkNotebook = unsafe { (*app).notebook.ptr().cast() };
     // Nothing to close
     assert!(!close_shown(app));
     // The tab with the focus: stopped (the pipeline gone), forgotten
@@ -746,9 +743,9 @@ fn close() {
         spin(50);
         assert!(!close_shown(app)); // not the page shown
         g::gtk_notebook_set_current_page(pnb, 1);
-        g::gtk_widget_set_visible((*app).viewer_box, 0);
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         assert!(!close_shown(app)); // shown, but out of sight
-        g::gtk_widget_set_visible((*app).viewer_box, 1);
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
     }
     spin(50);
     assert!(close_shown(app));
@@ -797,10 +794,10 @@ fn switch_ws(f: &Fixture) {
     unsafe {
         let cur = (*app).current_ws.get() as usize;
         video_tab_workspace_hidden(app, ws(app, cur));
-        (*ws(app, cur)).editor_panel = editor_detach_tabs(app);
+        (*ws(app, cur)).editor_panel.set_ptr(editor_detach_tabs(app));
         (*app).current_ws.set((1 - cur) as c_int);
-        let panel = (*ws(app, 1 - cur)).editor_panel;
-        (*ws(app, 1 - cur)).editor_panel = null_mut();
+        let panel = (*ws(app, 1 - cur)).editor_panel.ptr();
+        (*ws(app, 1 - cur)).editor_panel.clear();
         editor_attach_tabs(app, null_mut(), panel);
         video_tab_workspace_shown(app, ws(app, 1 - cur));
     }
@@ -817,7 +814,7 @@ fn workspaces() {
     let notes = path_of("notes.mkv");
     let dir = DIR.with_borrow(|d| d.clone());
     // SAFETY: the app
-    let pnb: *mut g::GtkNotebook = unsafe { (*app).notebook.cast() };
+    let pnb: *mut g::GtkNotebook = unsafe { (*app).notebook.ptr().cast() };
     // open_in: not a video, no notebook; a tab paused, movable
     assert!(open_in(app, Some(&dir), pnb).is_null());
     assert!(open_in(app, Some(&movie), null_mut()).is_null());
@@ -865,7 +862,7 @@ fn workspaces() {
     assert!(nth(kept, 0) as W == b);
     assert!(nth(kept, 1) as W == a);
     // SAFETY: the workspace
-    assert!(!unsafe { (*ws(app, 0)).editor_panel }.is_null());
+    assert!(!unsafe { (*ws(app, 0)).editor_panel.ptr() }.is_null());
     assert!(editor_nb(app).is_null());
     assert_eq!(len(video_pages(app)), 3);
     // Opened while its workspace is hidden: a new tab here, the kept one
@@ -902,9 +899,9 @@ fn workspaces() {
         assert!((*ws(app, 1)).video_pages.is_null());
         assert_eq!(len(video_pages(app)), 1); // d2, in its panel
         video_tab_workspace_removed(app, ws(app, 1));
-        if !(*ws(app, 1)).editor_panel.is_null() {
-            gobject::g_object_unref((*ws(app, 1)).editor_panel.cast());
-            (*ws(app, 1)).editor_panel = null_mut();
+        if !(*ws(app, 1)).editor_panel.ptr().is_null() {
+            gobject::g_object_unref((*ws(app, 1)).editor_panel.ptr().cast());
+            (*ws(app, 1)).editor_panel.clear();
         }
     }
     assert_eq!(len(video_pages(app)), 0);
@@ -932,15 +929,15 @@ fn null_case() {
         video_tab_workspace_shown(bare, ws(bare, 0));
         video_tab_workspace_removed(bare, ws(bare, 0));
         assert!((*ws(bare, 0)).video_pages.is_null());
-        (*bare).notebook = gobject::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
+        (*bare).notebook.set_ptr(gobject::g_object_ref_sink(g::gtk_notebook_new().cast()).cast());
     }
     tab_open(bare, None, Some("/a.mkv"));
     tab_open(bare, Some("a.mkv"), None);
     assert!(video_pages(bare).is_null());
     // SAFETY: the bare app
-    assert!(open_in(bare, None, unsafe { (*bare).notebook.cast() }).is_null());
+    assert!(open_in(bare, None, unsafe { (*bare).notebook.ptr().cast() }).is_null());
     // SAFETY: our reference and the bare app
     unsafe {
-        gobject::g_object_unref((*bare).notebook.cast());
+        gobject::g_object_unref((*bare).notebook.ptr().cast());
     }
 }

@@ -156,7 +156,7 @@ fn tab_of(f: &Folds) -> *mut EditorTab {
     let Some(b) = f.buffer() else { return null_mut() };
     // f.app is the application (its list of tabs); the timers of its folds
     // stop with the buffer's last view (editor_fold_release())
-    app_tabs(f.app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer == b.as_ptr())).unwrap_or(null_mut())
+    app_tabs(f.app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer.ptr() == b.as_ptr())).unwrap_or(null_mut())
 }
 
 // --- Folded ranges ---
@@ -575,7 +575,7 @@ pub fn editor_fold_release(tab: *mut EditorTab) {
     if f.app.is_null() {
         return;
     }
-    if app_tabs(f.app).into_iter().any(|t| t != tab && tab_ref(t).is_some_and(|t| t.buffer == buffer.as_ptr())) {
+    if app_tabs(f.app).into_iter().any(|t| t != tab && tab_ref(t).is_some_and(|t| t.buffer.ptr() == buffer.as_ptr())) {
         return; // another view (a split) keeps it
     }
     for timer in [&f.timer, &f.wait_timer] {

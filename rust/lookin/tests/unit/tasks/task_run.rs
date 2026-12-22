@@ -119,7 +119,7 @@ fn nth(w: *mut GtkWidget, t: glib::ffi::GType, mut k: i32) -> *mut GtkWidget {
 
 fn build_page(app: *mut AppData) -> *mut GtkWidget {
     // SAFETY: the world's AppData
-    unsafe { (*app).build_page }
+    unsafe { (*app).build_page.ptr() }
 }
 
 fn header(app: *mut AppData) -> String {
@@ -206,11 +206,11 @@ fn world_new(base: &str) -> World {
     let w = unsafe {
         let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_button_new_with_label(c"p".as_ptr()), g::gtk_label_new(c"t".as_ptr()));
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook));
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_button_new_with_label(c"p".as_ptr()), g::gtk_label_new(c"t".as_ptr()));
+        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook.ptr()));
         g::gtk_window_present(win.cast());
         let dir = TMP.with(|t| t.borrow().clone()).unwrap().join(base);
         (*app).base_dir.set(lookin::glib::take(dup(&dir)).as_deref());
@@ -258,7 +258,7 @@ fn no_task() {
         let want = format!("No build file in {} or above (Makefile, Cargo.toml, package.json, go.mod…)", base.display());
         assert_ne!(serial_of(app), before);
         assert_eq!(notice_of(app), Some(want.as_str()));
-        assert!((*app).build_page.is_null());
+        assert!((*app).build_page.ptr().is_null());
         assert!(task_run_stop(app) == 0);
         // A broken tasks file: said
         write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
@@ -341,8 +341,8 @@ fn run() {
             };
             (*tab).path.set(lookin::glib::take(dup(&path)).as_deref());
             (*tab).name.set(lookin::glib::take(dup(Path::new(path.file_name().unwrap()))).as_deref());
-            (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-            g::gtk_text_buffer_set_modified((*tab).buffer, 1);
+            (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+            g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 1);
             (*tab).is_buffer.set(i == 2);
             (*app).editors = gffi::g_list_append((*app).editors.cast(), tab.cast()).cast();
             tabs.push(tab);
@@ -351,10 +351,10 @@ fn run() {
         task_run_build_then(app, Some(on_done), data(c"a"));
         wait_notice(app, before);
         assert_eq!(notice_of(app), Some("Running first <b>… (1 unsaved file)"));
-        assert!(!(*app).build_page.is_null());
+        assert!(!(*app).build_page.ptr().is_null());
         assert!(
-            g::gtk_notebook_get_current_page((*app).notebook.cast())
-                == g::gtk_notebook_page_num((*app).notebook.cast(), (*app).build_page)
+            g::gtk_notebook_get_current_page((*app).notebook.ptr().cast())
+                == g::gtk_notebook_page_num((*app).notebook.ptr().cast(), (*app).build_page.ptr())
         );
         wait_told(1);
         assert_eq!(told(), "[a 1 failed]");
@@ -413,15 +413,15 @@ fn run() {
         wait_notice(app, before);
         assert_eq!(notice_of(app), Some("Running long…")); // the one chosen; d waits for it
         spin(100);
-        g::gtk_widget_grab_focus(nth((*app).build_page, g::gtk_text_view_get_type(), 0));
-        assert!(g::gtk_widget_is_ancestor(g::gtk_window_get_focus((*app).window), (*app).build_page) != 0);
+        g::gtk_widget_grab_focus(nth((*app).build_page.ptr(), g::gtk_text_view_get_type(), 0));
+        assert!(g::gtk_widget_is_ancestor(g::gtk_window_get_focus((*app).window.ptr()), (*app).build_page.ptr()) != 0);
         let before = serial_of(app);
         task_run_again(app);
         assert_ne!(serial_of(app), before); // at once: no search
         assert_eq!(notice_of(app), Some("Running long…"));
         assert_eq!(told(), "[c 1 failed][d 1 failed]"); // d's run replaced
         // The Build page's Run Again: replaces the run (stopped)
-        gobject::g_signal_emit_by_name(nth((*app).build_page, g::gtk_button_get_type(), 0).cast(), c"clicked".as_ptr());
+        gobject::g_signal_emit_by_name(nth((*app).build_page.ptr(), g::gtk_button_get_type(), 0).cast(), c"clicked".as_ptr());
         assert_eq!(notice_of(app), Some("Running long…"));
         spin(100);
         // Freed while it runs
@@ -431,7 +431,7 @@ fn run() {
         for tab in tabs {
             (*tab).path.clear();
             (*tab).name.clear();
-            gobject::g_object_unref((*tab).buffer.cast());
+            gobject::g_object_unref((*tab).buffer.ptr().cast());
             crate::support::editor::tab_free(tab);
         }
     }

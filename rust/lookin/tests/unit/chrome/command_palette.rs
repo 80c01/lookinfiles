@@ -309,16 +309,16 @@ fn setup() {
         (*app).num_workspaces.set(1);
         (*app).settings.set(Settings::default());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*tab).view = g::gtk_text_view_new();
+        (*tab).view.set_ptr(g::gtk_text_view_new());
         (*tab).name.set(lookin::glib::take(gffi::g_strdup(c"tab.txt".as_ptr())).as_deref());
         TAB.set(tab);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(bx.cast(), (*tab).view);
+        g::gtk_box_append(bx.cast(), (*tab).view.ptr());
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 820, 610);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
         g::gtk_window_present(win.cast());
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         WIN.set(win);
         APP.set(app);
         app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
@@ -363,7 +363,7 @@ fn not_shown() {
         let bare = crate::support::app::app_new();
         command_palette_show(bare);
         assert!(palette().is_null());
-        let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window);
+        let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window.ptr());
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
         app_dialog_present(other.cast());
         show();

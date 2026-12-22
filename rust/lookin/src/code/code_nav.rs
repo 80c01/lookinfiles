@@ -292,7 +292,7 @@ fn on_preview_click(app: *mut AppData, view: &gtk4::TextView, gesture: &gtk4::Ge
 /// Ctrl+Click in the read-only preview of a source file: open the file in
 /// an editor tab at the place clicked, then go to the definition there
 pub fn code_nav_attach_preview(app: *mut AppData, message: CodeNavMessageFunc) {
-    let Some(text_view) = app_ref(app).map(|a| a.text_view).filter(|v| !v.is_null()) else { return };
+    let Some(text_view) = app_ref(app).map(|a| a.text_view.ptr()).filter(|v| !v.is_null()) else { return };
     // SAFETY: the preview's text view, alive with the application
     let view: gtk4::TextView = unsafe { from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>()) };
     let click = gtk4::GestureClick::new();

@@ -294,7 +294,7 @@ fn show(rel: &str) {
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     // SAFETY: the app
-    while i < 100 && unsafe { !(*app()).dir_cancellable.is_null() || (*app()).dir_scan_pending.get() } {
+    while i < 100 && unsafe { !(*app()).dir_cancellable.ptr().is_null() || (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -313,20 +313,20 @@ fn setup() {
             crate::support::app::with_tree(app);
             let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, Row, glib::gboolean, *mut c_void),
                                                 unsafe extern "C" fn()>(on_tree_row_toggled);
-            gobject::g_signal_connect_data((*app).tree.cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(),
+            gobject::g_signal_connect_data((*app).tree.ptr().cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(),
                                            None, 0);
             crate::support::app::with_viewer(app);
             crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"p".as_ptr()),
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"p".as_ptr()),
                                         g::gtk_label_new(c"Preview".as_ptr()));
-            g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"2".as_ptr()),
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()),
                                         g::gtk_label_new(c"Two".as_ptr()));
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
             create_help_panel(null_mut(), app); // the real cheat sheet
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).help_window);
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).help_window.ptr());
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(scroll, 300, -1);
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
+            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             g::gtk_widget_set_vexpand(scroll, 1);
             search_init(app);
             let search_bar = search_bar_new(app, false).cast::<g::GtkWidget>();
@@ -336,7 +336,7 @@ fn setup() {
             g::gtk_box_append(left.cast(), search_bar);
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
             g::gtk_box_append(bx.cast(), left);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box);
+            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
             let decoy = g::gtk_entry_new();
             DECOY.set(decoy);
             g::gtk_box_append(bx.cast(), decoy);
@@ -346,7 +346,7 @@ fn setup() {
             g::gtk_window_set_default_size(win.cast(), 700, 600);
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
             g::gtk_window_present(win.cast());
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
             app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
             app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
@@ -367,7 +367,7 @@ fn setup() {
         (*app).nav_recenter_step.set(0);
         (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
         preview_state_free(app); // nothing shown, rendered, zoom 1
-        g::gtk_widget_set_visible((*app).help_window, 0);
+        g::gtk_widget_set_visible((*app).help_window.ptr(), 0);
     }
     show("");
     calls_clear();
@@ -397,7 +397,7 @@ fn first_entry(w: W) -> W {
 fn deep_folder() -> String {
     // SAFETY: the app; its page and entry
     unsafe {
-        let page = (*app()).deep_search_page;
+        let page = (*app()).deep_search_page.ptr();
         if page.is_null() {
             return "-".to_string();
         }
@@ -432,7 +432,7 @@ fn media_begin() {
         let stack = gobject::g_object_ref_sink(g::gtk_stack_new().cast()).cast::<g::GtkWidget>();
         MEDIA_STACK.set(stack);
         g::gtk_stack_add_named(stack.cast(), g::gtk_label_new(c"text".as_ptr()), c"text".as_ptr());
-        (*app()).preview_stack = stack;
+        (*app()).preview_stack.set_ptr(stack);
         audio_preview_init(app());
         video_preview_init(app());
         g::gtk_media_stream_set_muted(audio_stream(), 1);
@@ -458,18 +458,18 @@ fn media_end() {
         let v = video_stream();
         video_preview_free(app);
         g::gtk_media_file_clear(v.cast());
-        if !(*app).preview_cancellable.is_null() {
-            gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.cast());
+        if !(*app).preview_cancellable.ptr().is_null() {
+            gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
         }
     }
     spin(50);
     // SAFETY: as above
     unsafe {
-        if !(*app).preview_cancellable.is_null() {
-            gobject::g_object_unref((*app).preview_cancellable.cast());
-            (*app).preview_cancellable = null_mut();
+        if !(*app).preview_cancellable.ptr().is_null() {
+            (*app).preview_cancellable.clear();
+            (*app).preview_cancellable.clear();
         }
-        (*app).preview_stack = null_mut();
+        (*app).preview_stack.clear();
         gobject::g_object_unref(MEDIA_STACK.get().cast());
         MEDIA_STACK.set(null_mut());
     }
@@ -487,7 +487,7 @@ fn key(keyval: c_uint, state: c_uint) -> bool {
         // SAFETY: the window and the tree view
         let tree = unsafe {
             let focus = g::gtk_root_get_focus(WIN.get().cast());
-            let view = (*app()).tree_view;
+            let view = (*app()).tree_view.ptr();
             !focus.is_null() && (focus == view || g::gtk_widget_is_ancestor(focus, view) != 0)
         };
         calls_push(if tree { " tree]" } else { " focus]" });
@@ -526,7 +526,7 @@ fn search_prompt() -> String {
 
 fn root_row() -> Row {
     // SAFETY: the app's tree
-    unsafe { explorer_tree_get_root((*app()).tree) }
+    unsafe { explorer_tree_get_root((*app()).tree.ptr().cast()) }
 }
 
 fn select_name(name: &str) {
@@ -583,14 +583,14 @@ fn wait_children(row: Row) {
 fn scroll_value() -> f64 {
     // SAFETY: the tree view's scrolled window
     unsafe {
-        let scroll = g::gtk_widget_get_ancestor((*app()).tree_view, g::gtk_scrolled_window_get_type());
+        let scroll = g::gtk_widget_get_ancestor((*app()).tree_view.ptr(), g::gtk_scrolled_window_get_type());
         g::gtk_adjustment_get_value(g::gtk_scrolled_window_get_vadjustment(scroll.cast()))
     }
 }
 
 fn sel_expanded() -> bool {
     // SAFETY: the app's tree, a live row
-    unsafe { explorer_tree_is_expanded((*app()).tree, tree_nav_selected(app())) != 0 }
+    unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) != 0 }
 }
 
 fn visible(w: W) -> bool {
@@ -600,7 +600,7 @@ fn visible(w: W) -> bool {
 
 fn help_visible() -> bool {
     // SAFETY: the app
-    visible(unsafe { (*app()).help_window })
+    visible(unsafe { (*app()).help_window.ptr() })
 }
 
 fn set_mode(mode: c_int) {
@@ -645,7 +645,7 @@ fn set_default_size(w: c_int, h: c_int) {
 
 fn n_pages() -> c_int {
     // SAFETY: the app's notebook
-    unsafe { g::gtk_notebook_get_n_pages((*app()).notebook.cast()) }
+    unsafe { g::gtk_notebook_get_n_pages((*app()).notebook.ptr().cast()) }
 }
 
 fn hide_search_bar() {
@@ -709,7 +709,7 @@ fn navigation() {
     assert!(key(gdk::GDK_KEY_g as c_uint, 0));
     assert!(key(gdk::GDK_KEY_t as c_uint, 0));
     // SAFETY: the app's notebook
-    assert_eq!(unsafe { g::gtk_notebook_get_current_page((*app()).notebook.cast()) }, 1);
+    assert_eq!(unsafe { g::gtk_notebook_get_current_page((*app()).notebook.ptr().cast()) }, 1);
     // / and n: the search bar opens (Vim's), its text selects, n and N move
     calls_clear();
     assert!(key(gdk::GDK_KEY_slash as c_uint, 0));

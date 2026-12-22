@@ -70,9 +70,9 @@ impl Fixture {
             let editor = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_paned_set_start_child(paned.cast(), viewer);
             g::gtk_paned_set_end_child(paned.cast(), editor);
-            (*app).editor_paned = paned;
-            (*app).viewer_box = viewer;
-            (*app).editor_box = editor;
+            (*app).editor_paned.set_ptr(paned);
+            (*app).viewer_box.set_ptr(viewer);
+            (*app).editor_box.set_ptr(editor);
             Fixture { app, paned, viewer, editor }
         }
     }
@@ -161,7 +161,7 @@ fn place() {
         assert_eq!(f.end(), f.editor);
         // Without the editor box: nothing moves
         (&mut (*app).workspaces)[0].editor_first.set(true);
-        (*app).editor_box = null_mut();
+        (*app).editor_box.clear();
         place_(app);
         assert_eq!(f.start(), f.viewer);
     }

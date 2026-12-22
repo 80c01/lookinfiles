@@ -154,7 +154,7 @@ fn grab(w: *mut gtk::ffi::GtkWidget) {
 
 fn editor_shown(app: *mut AppData) -> bool {
     let a = app_ref(app);
-    a.editor_dedicated.get() && visible(a.editor_box)
+    a.editor_dedicated.get() && visible(a.editor_box.ptr())
 }
 
 fn has_dockable_tabs(app: *mut AppData) -> bool {
@@ -230,28 +230,28 @@ fn on_breadcrumb_clicked(app: *mut AppData, btn: &gtk::Button, target: &[u8]) {
 /// The Explorer pill: show or hide the explorer panel (`app` the application)
 pub fn toggle_files_pill(app: *mut AppData) {
     let a = app_ref(app);
-    if a.left_vbox.is_null() {
+    if a.left_vbox.ptr().is_null() {
         return;
     }
-    let cur = visible(a.left_vbox);
-    let preview_vis = visible(a.viewer_box);
-    let term_vis = visible(a.term_scroll);
+    let cur = visible(a.left_vbox.ptr());
+    let preview_vis = visible(a.viewer_box.ptr());
+    let term_vis = visible(a.term_scroll.ptr());
     let editor_vis = editor_shown(app);
     if cur && !preview_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
     layout_begin(app);
-    set_visible(app_ref(app).left_vbox, !cur);
+    set_visible(app_ref(app).left_vbox.ptr(), !cur);
     update_path_label(app);
     emit(app, APP_EVENT_LAYOUT_REBUILT);
     let a = app_ref(app);
     if !cur {
-        grab(a.tree_view.cast());
+        grab(a.tree_view.ptr().cast());
     } else if preview_vis {
-        grab(a.text_view);
+        grab(a.text_view.ptr());
     } else if editor_vis {
         // SAFETY: the application; its current tab NULL or alive
-        let view = unsafe { editor_current_tab(app).as_ref() }.map_or(null_mut(), |t| t.view);
+        let view = unsafe { editor_current_tab(app).as_ref() }.map_or(null_mut(), |t| t.view.ptr());
         grab(view);
     }
 }
@@ -259,55 +259,55 @@ pub fn toggle_files_pill(app: *mut AppData) {
 /// The Preview pill: show or hide the preview panel (`app` the application)
 pub fn toggle_preview_pill(app: *mut AppData) {
     let a = app_ref(app);
-    if a.viewer_box.is_null() {
+    if a.viewer_box.ptr().is_null() {
         return;
     }
-    let cur = visible(a.viewer_box);
-    let files_vis = visible(a.left_vbox);
+    let cur = visible(a.viewer_box.ptr());
+    let files_vis = visible(a.left_vbox.ptr());
     let editor_vis = editor_shown(app);
-    let term_vis = visible(a.term_scroll);
+    let term_vis = visible(a.term_scroll.ptr());
     if cur && !files_vis && !term_vis && !editor_vis {
         return; // keep at least one panel visible
     }
     layout_begin(app);
-    set_visible(app_ref(app).viewer_box, !cur);
+    set_visible(app_ref(app).viewer_box.ptr(), !cur);
     update_path_label(app);
     emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !cur {
         // SAFETY: the application
         unsafe { minimap_update_visibility(app) };
-        grab(app_ref(app).text_view);
+        grab(app_ref(app).text_view.ptr());
     } else if files_vis {
-        grab(app_ref(app).tree_view.cast());
+        grab(app_ref(app).tree_view.ptr().cast());
     }
 }
 
 fn on_term_pill_clicked(app: *mut AppData) {
     let a = app_ref(app);
-    if a.term_scroll.is_null() {
+    if a.term_scroll.ptr().is_null() {
         return;
     }
-    let cur = visible(a.term_scroll);
-    let files_vis = visible(a.left_vbox);
-    let preview_vis = visible(a.viewer_box);
+    let cur = visible(a.term_scroll.ptr());
+    let files_vis = visible(a.left_vbox.ptr());
+    let preview_vis = visible(a.viewer_box.ptr());
     let editor_vis = editor_shown(app);
     if cur {
         if !files_vis && !preview_vis && !editor_vis {
             return; // keep at least one panel visible
         }
         layout_begin(app);
-        set_visible(app_ref(app).term_scroll, false);
+        set_visible(app_ref(app).term_scroll.ptr(), false);
         update_path_label(app);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
         if files_vis {
-            grab(app_ref(app).tree_view.cast());
+            grab(app_ref(app).tree_view.ptr().cast());
         } else if preview_vis {
-            grab(app_ref(app).text_view);
+            grab(app_ref(app).text_view.ptr());
         }
     } else {
         layout_begin(app);
-        set_visible(app_ref(app).right_paned, true);
-        set_visible(app_ref(app).term_scroll, true);
+        set_visible(app_ref(app).right_paned.ptr(), true);
+        set_visible(app_ref(app).term_scroll.ptr(), true);
         #[cfg(have_vte)]
         {
             let panes = visible_panes(app);
@@ -764,13 +764,13 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     }
 
     let a = app_ref(app);
-    let files_vis = visible_or_none(a.left_vbox);
-    let preview_vis = visible_or_none(a.viewer_box);
+    let files_vis = visible_or_none(a.left_vbox.ptr());
+    let preview_vis = visible_or_none(a.viewer_box.ptr());
     let editor_vis = editor_shown(app);
-    let term_vis = visible(a.term_scroll);
+    let term_vis = visible(a.term_scroll.ptr());
 
-    set_visible(a.editor_paned, preview_vis || editor_vis);
-    set_visible(a.right_paned, preview_vis || editor_vis || term_vis);
+    set_visible(a.editor_paned.ptr(), preview_vis || editor_vis);
+    set_visible(a.right_paned.ptr(), preview_vis || editor_vis || term_vis);
 
     if let Some(b) = &t.files_btn {
         set_class(b, "pill-active", files_vis);
@@ -822,7 +822,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     }
     if let Some(b) = &t.help_btn {
         // Lit while the cheat sheet or the Help tab is open
-        let help_vis = visible(app_ref(app).help_window) || help_guide_is_open(app);
+        let help_vis = visible(app_ref(app).help_window.ptr()) || help_guide_is_open(app);
         set_class(b, "pill-active", help_vis);
     }
 

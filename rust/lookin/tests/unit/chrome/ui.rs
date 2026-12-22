@@ -93,24 +93,24 @@ fn setup() -> *mut AppData {
         ws.base_dir.set(lookin::glib::cstr(dir.as_ptr()));
         ws.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         a.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
-        a.tree_view = g::gtk_entry_new();
-        a.left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(a.left_vbox.cast(), a.tree_view);
-        a.text_view = g::gtk_text_view_new();
-        a.buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer(a.text_view.cast()).cast()).cast();
-        a.notebook = g::gtk_notebook_new();
-        g::gtk_notebook_append_page(a.notebook.cast(), a.text_view, g::gtk_label_new(c"Preview".as_ptr()));
-        a.viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(a.viewer_box.cast(), a.notebook);
-        a.term_scroll = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_visible(a.term_scroll, 0);
-        a.main_paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        g::gtk_paned_set_start_child(a.main_paned.cast(), a.left_vbox);
-        g::gtk_paned_set_position(a.main_paned.cast(), 200);
-        let win = display::window(app_dialog_window_overlay_new(a.main_paned));
+        a.tree_view.set_ptr(g::gtk_entry_new());
+        a.left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append(a.left_vbox.ptr().cast(), a.tree_view.ptr());
+        a.text_view.set_ptr(g::gtk_text_view_new());
+        a.buffer.set_ptr(gobject::g_object_ref(g::gtk_text_view_get_buffer(a.text_view.ptr().cast()).cast()).cast());
+        a.notebook.set_ptr(g::gtk_notebook_new());
+        g::gtk_notebook_append_page(a.notebook.ptr().cast(), a.text_view.ptr(), g::gtk_label_new(c"Preview".as_ptr()));
+        a.viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append(a.viewer_box.ptr().cast(), a.notebook.ptr());
+        a.term_scroll.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_visible(a.term_scroll.ptr(), 0);
+        a.main_paned.set_ptr(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
+        g::gtk_paned_set_start_child(a.main_paned.ptr().cast(), a.left_vbox.ptr());
+        g::gtk_paned_set_position(a.main_paned.ptr().cast(), 200);
+        let win = display::window(app_dialog_window_overlay_new(a.main_paned.ptr()));
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 800, 500);
-        a.window = win.cast();
+        a.window.set_ptr(win.cast());
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
         REBUILT.set(0);
@@ -125,7 +125,7 @@ fn teardown() {
     unsafe {
         g::gtk_window_destroy(WIN.get().cast());
         app_events_free(app);
-        gobject::g_object_unref((*app).buffer.cast());
+        gobject::g_object_unref((*app).buffer.ptr().cast());
     }
 }
 
@@ -142,23 +142,23 @@ fn layout() {
     // SAFETY (the calls of the case): the AppData of setup() and its widgets
     unsafe {
         layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
-        let rp = (*app).right_paned;
+        let rp = (*app).right_paned.ptr();
         assert!(gobject::g_type_check_instance_is_a(rp.cast(), g::gtk_paned_get_type()) != 0);
-        assert!(g::gtk_paned_get_end_child((*app).main_paned.cast()) == rp);
-        assert!(g::gtk_paned_get_start_child(rp.cast()) == (*app).viewer_box);
-        assert!(g::gtk_paned_get_end_child(rp.cast()) == (*app).term_scroll);
+        assert!(g::gtk_paned_get_end_child((*app).main_paned.ptr().cast()) == rp);
+        assert!(g::gtk_paned_get_start_child(rp.cast()) == (*app).viewer_box.ptr());
+        assert!(g::gtk_paned_get_end_child(rp.cast()) == (*app).term_scroll.ptr());
         assert!(g::gtk_paned_get_resize_start_child(rp.cast()) == 0);
         assert!(g::gtk_paned_get_resize_end_child(rp.cast()) != 0);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) != 0); // beside: the viewer shrinks
         assert!(g::gtk_paned_get_shrink_end_child(rp.cast()) != 0);
         let (mut w, mut h) = (0, 0);
-        g::gtk_widget_get_size_request((*app).term_scroll, &mut w, &mut h);
+        g::gtk_widget_get_size_request((*app).term_scroll.ptr(), &mut w, &mut h);
         assert_eq!(w, 120);
         assert_eq!(h, 80);
         assert_eq!(REBUILT.get(), 1);
         // Built again: the same pair, stacked; the viewer no longer shrinks
         layout_build(app, g::GTK_ORIENTATION_VERTICAL);
-        assert!((*app).right_paned == rp);
+        assert!((*app).right_paned.ptr() == rp);
         assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_VERTICAL);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) == 0);
         assert_eq!(REBUILT.get(), 2);
@@ -191,7 +191,7 @@ fn focus_of() -> *mut GtkWidget {
 
 fn in_tree(app: *mut AppData, f: *mut GtkWidget) -> bool {
     // SAFETY: the AppData of setup(); f NULL or a widget
-    unsafe { f == (*app).tree_view || (!f.is_null() && g::gtk_widget_is_ancestor(f, (*app).tree_view) != 0) }
+    unsafe { f == (*app).tree_view.ptr() || (!f.is_null() && g::gtk_widget_is_ancestor(f, (*app).tree_view.ptr()) != 0) }
 }
 
 fn focus() {
@@ -203,31 +203,31 @@ fn focus() {
     unsafe {
         layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
         spin(100);
-        g::gtk_widget_grab_focus((*app).tree_view);
+        g::gtk_widget_grab_focus((*app).tree_view.ptr());
         focus_next_panel(app);
         spin(30);
-        assert!(focus_of() == (*app).text_view);
+        assert!(focus_of() == (*app).text_view.ptr());
         focus_next_panel(app); // two panels: back to the explorer
         spin(30);
         assert!(in_tree(app, focus_of()));
         focus_prev_panel(app);
         spin(30);
-        assert!(focus_of() == (*app).text_view);
+        assert!(focus_of() == (*app).text_view.ptr());
         // Alt+Left / Alt+Right: the same cycle
         assert!(key(app, gdk::GDK_KEY_Left, gdk::GDK_ALT_MASK));
         spin(30);
         assert!(in_tree(app, focus_of()));
         // The explorer hidden: only the preview
-        g::gtk_widget_set_visible((*app).left_vbox, 0);
+        g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
         focus_adjacent_panel(1, app);
         spin(30);
-        assert!(focus_of() == (*app).text_view);
+        assert!(focus_of() == (*app).text_view.ptr());
         focus_adjacent_panel(-1, app);
         spin(30);
-        assert!(focus_of() == (*app).text_view);
+        assert!(focus_of() == (*app).text_view.ptr());
         // Nothing to close
         close_shown_tab(app);
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
     }
     teardown();
 }

@@ -101,13 +101,13 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(glib::g_strdup(name)).as_deref());
         (*t).path.set(lookin::glib::take(glib::g_strdup(full)).as_deref());
-        (*t).buffer = g::gtk_text_buffer_new(null_mut());
+        (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let mut s = String::new();
         for i in 0..300 {
             s.push_str(&format!("line {i}\n"));
         }
         let c = cstr(&s);
-        g::gtk_text_buffer_set_text((*t).buffer, c.as_ptr(), -1);
+        g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1);
         (*app).editors = glib::g_list_append((*app).editors, t.cast());
     }
     1
@@ -139,7 +139,7 @@ fn editor_line(w: &World, name: &str) -> c_int {
             // SAFETY: a stand-in tab's buffer
             unsafe {
                 let mut it: g::GtkTextIter = std::mem::zeroed();
-                g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
+                g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
                 return g::gtk_text_iter_get_line(&it);
             }
         }
@@ -154,8 +154,8 @@ fn set_editor_line(w: &World, name: &str, line: c_int) {
             // SAFETY: a stand-in tab's buffer
             unsafe {
                 let mut it: g::GtkTextIter = std::mem::zeroed();
-                g::gtk_text_buffer_get_iter_at_line((*t).buffer, &mut it, line);
-                g::gtk_text_buffer_place_cursor((*t).buffer, &it);
+                g::gtk_text_buffer_get_iter_at_line((*t).buffer.ptr(), &mut it, line);
+                g::gtk_text_buffer_place_cursor((*t).buffer.ptr(), &it);
             }
         }
     }
@@ -195,22 +195,22 @@ fn world() -> World {
         let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         let other = g::gtk_entry_new();
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         (*app).num_workspaces.set(2);
         g::gtk_window_set_default_size(win.cast(), 900, 500);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_hexpand((*app).viewer_box, 1);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_hexpand((*app).viewer_box.ptr(), 1);
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()),
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()),
                                     g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         // hidden: the tabs go to the preview
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_visible((*app).editor_box, 0);
-        g::gtk_box_append(bx.cast(), (*app).editor_box);
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
+        g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         g::gtk_box_append(bx.cast(), other);
         g::gtk_window_set_child(win.cast(), bx);
         g::gtk_window_present(win.cast());
@@ -264,7 +264,7 @@ fn world_free(w: World) {
             (*w.app).diff_pages = null_mut();
         }
         for t in editor_tabs(&w) {
-            gobject::g_object_unref((*t).buffer.cast());
+            gobject::g_object_unref((*t).buffer.ptr().cast());
             (*t).name.clear();
             (*t).path.clear();
             drop(Box::from_raw(t));
@@ -284,7 +284,7 @@ fn put(name: &str, data: &[u8]) {
 
 fn notebook(w: &World) -> *mut g::GtkNotebook {
     // SAFETY: the app
-    unsafe { (*w.app).notebook.cast() }
+    unsafe { (*w.app).notebook.ptr().cast() }
 }
 
 fn n_pages(w: &World) -> c_int {
@@ -551,12 +551,12 @@ fn texts() {
     // No app, no notebook: nothing
     open_texts(null_mut(), Some("t"), None, None, Some(LEFT), None, None, Some(RIGHT), None);
     // SAFETY: the app
-    let nb = unsafe { (*w.app).notebook };
+    let nb = unsafe { (*w.app).notebook.ptr() };
     // SAFETY: the app
-    unsafe { (*w.app).notebook = null_mut() };
+    unsafe { (*w.app).notebook.clear() };
     open_texts(w.app, Some("t"), None, None, Some(LEFT), None, None, Some(RIGHT), None);
     // SAFETY: the app
-    unsafe { (*w.app).notebook = nb };
+    unsafe { (*w.app).notebook.set_ptr(nb) };
     assert_eq!(n_pages(&w), 1);
 
     open_texts(w.app, Some("Saved ↔ Buffer of a long name"), Some("Saved"), None, Some(LEFT), Some("Buffer"), None,
@@ -1019,11 +1019,11 @@ fn close() {
     let three = last_tab(&w);
     grab_focus(w.other);
     // SAFETY: the app's viewer box
-    unsafe { g::gtk_widget_set_visible((*w.app).viewer_box, 0) };
+    unsafe { g::gtk_widget_set_visible((*w.app).viewer_box.ptr(), 0) };
     spin(30);
     assert!(!close_shown(w.app));
     // SAFETY: as above
-    unsafe { g::gtk_widget_set_visible((*w.app).viewer_box, 1) };
+    unsafe { g::gtk_widget_set_visible((*w.app).viewer_box.ptr(), 1) };
     // Middle click on its tab
     let tab = tab_label(&w, three);
     // SAFETY: the tab's middle-button gesture; its signal's arguments

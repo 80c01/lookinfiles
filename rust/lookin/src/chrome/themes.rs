@@ -104,11 +104,11 @@ fn lossy(b: &[u8]) -> String {
 fn app_window(app: *mut AppData) -> Option<gtk::Window> {
     // SAFETY: NULL or the application
     let a = unsafe { app.as_ref() }?;
-    if a.window.is_null() {
+    if a.window.ptr().is_null() {
         return None;
     }
     // SAFETY: the main window, alive with the application (borrowed, then referenced)
-    Some((*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.cast()) }).clone())
+    Some((*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.ptr().cast()) }).clone())
 }
 
 fn emit(app: *mut AppData, event: c_int) {
@@ -198,8 +198,8 @@ fn refresh_editor_tabs(app: *mut AppData) {
             while !l.is_null() {
                 let tab = (*l).data.cast::<EditorTab>();
                 if !tab.is_null() && seen.insert(tab) {
-                    if !(*tab).minimap.is_null() {
-                        view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>((*tab).minimap));
+                    if !(*tab).minimap.ptr().is_null() {
+                        view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>((*tab).minimap.ptr()));
                     }
                     editor_modes_update_status(tab);
                 }

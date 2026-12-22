@@ -134,38 +134,38 @@ fn world_new() -> World {
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).tree_view = g::gtk_button_new_with_label(c"tree".as_ptr());
-        g::gtk_box_append((*app).left_vbox.cast(), (*app).tree_view);
-        g::gtk_box_append(root.cast(), (*app).left_vbox);
-        (*app).editor_paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        g::gtk_widget_set_hexpand((*app).editor_paned, 1);
-        g::gtk_box_append(root.cast(), (*app).editor_paned);
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        (*app).tree_view.set_ptr(g::gtk_button_new_with_label(c"tree".as_ptr()));
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), (*app).tree_view.ptr());
+        g::gtk_box_append(root.cast(), (*app).left_vbox.ptr());
+        (*app).editor_paned.set_ptr(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
+        g::gtk_widget_set_hexpand((*app).editor_paned.ptr(), 1);
+        g::gtk_box_append(root.cast(), (*app).editor_paned.ptr());
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        g::gtk_widget_set_size_request((*app).notebook, 300, 300);
-        g::gtk_notebook_set_group_name((*app).notebook.cast(), c"editor-tabs".as_ptr());
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        g::gtk_widget_set_size_request((*app).notebook.ptr(), 300, 300);
+        g::gtk_notebook_set_group_name((*app).notebook.ptr().cast(), c"editor-tabs".as_ptr());
         let first = label_new("preview");
         g::gtk_widget_set_name(first, c"preview".as_ptr());
-        g::gtk_notebook_append_page((*app).notebook.cast(), first, null_mut());
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_hexpand((*app).editor_box, 1);
-        g::gtk_widget_set_size_request((*app).editor_box, 400, 300);
-        g::gtk_paned_set_start_child((*app).editor_paned.cast(), (*app).viewer_box);
-        g::gtk_paned_set_end_child((*app).editor_paned.cast(), (*app).editor_box);
-        (*app).term_scroll = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), first, null_mut());
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
+        g::gtk_widget_set_size_request((*app).editor_box.ptr(), 400, 300);
+        g::gtk_paned_set_start_child((*app).editor_paned.ptr().cast(), (*app).viewer_box.ptr());
+        g::gtk_paned_set_end_child((*app).editor_paned.ptr().cast(), (*app).editor_box.ptr());
+        (*app).term_scroll.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let term_nb = g::gtk_notebook_new();
         g::gtk_notebook_set_group_name(term_nb.cast(), c"editor-tabs".as_ptr());
-        g::gtk_box_append((*app).term_scroll.cast(), term_nb);
-        g::gtk_box_append(root.cast(), (*app).term_scroll);
+        g::gtk_box_append((*app).term_scroll.ptr().cast(), term_nb);
+        g::gtk_box_append(root.cast(), (*app).term_scroll.ptr());
         let overlay = g::gtk_overlay_new();
         g::gtk_overlay_set_child(overlay.cast(), root);
         let win = window(overlay);
         g::gtk_window_set_default_size(win.cast(), 1100, 500);
-        (*app).window = win.cast();
-        editor_notebook_enable_tab_drop(app, (*app).notebook);
+        (*app).window.set_ptr(win.cast());
+        editor_notebook_enable_tab_drop(app, (*app).notebook.ptr());
         editor_notebook_enable_tab_drop(app, term_nb); // as the terminal panel's
         log_clear();
         spin(50);
@@ -192,17 +192,17 @@ fn tab_new(app: *mut AppData, name: &str, nb: *mut GtkWidget) -> *mut EditorTab 
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_name((*t).container, c.as_ptr());
-        (*t).view = g::gtk_text_view_new();
-        g::gtk_box_append((*t).container.cast(), (*t).view);
-        glib::gobject_ffi::g_object_ref_sink((*t).container.cast());
-        (*t).tab_label = glib::gobject_ffi::g_object_ref_sink(label_new(name).cast()).cast();
+        (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_name((*t).container.ptr(), c.as_ptr());
+        (*t).view.set_ptr(g::gtk_text_view_new());
+        g::gtk_box_append((*t).container.ptr().cast(), (*t).view.ptr());
+        glib::gobject_ffi::g_object_ref_sink((*t).container.ptr().cast());
+        (*t).tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(label_new(name).cast()).cast());
         if !nb.is_null() {
-            g::gtk_notebook_append_page(nb.cast(), (*t).container, (*t).tab_label);
-            editor_page_set_draggable(nb.cast(), (*t).container);
+            g::gtk_notebook_append_page(nb.cast(), (*t).container.ptr(), (*t).tab_label.ptr());
+            editor_page_set_draggable(nb.cast(), (*t).container.ptr());
         }
-        (*t).nb = nb;
+        (*t).nb.set_ptr(nb);
         (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
         t
     }
@@ -258,7 +258,7 @@ fn panel_notebook(app: *mut AppData) -> *mut GtkWidget {
     // SAFETY: the app's editor box
     unsafe {
         let nb = editor_notebook_new(app);
-        g::gtk_box_append((*app).editor_box.cast(), nb);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), nb);
         nb
     }
 }
@@ -448,7 +448,7 @@ fn notebooks() {
         assert_eq!(borrowed(g::gtk_notebook_get_group_name(nb.cast())), Some("editor-tabs"));
         assert_eq!(glib::gobject_ffi::g_object_get_data(nb.cast(), c"hooked".as_ptr()) as isize, 1);
         assert!(!glib::gobject_ffi::g_object_get_data(nb.cast(), c"tab-drop".as_ptr()).is_null());
-        assert!(!glib::gobject_ffi::g_object_get_data((*app).notebook.cast(), c"tab-drop".as_ptr()).is_null());
+        assert!(!glib::gobject_ffi::g_object_get_data((*app).notebook.ptr().cast(), c"tab-drop".as_ptr()).is_null());
         editor_set_notebook_hook(None);
         let nb2 = editor_notebook_new(app);
         glib::gobject_ffi::g_object_ref_sink(nb2.cast());
@@ -476,7 +476,7 @@ fn notebooks() {
         g::gtk_paned_set_end_child(paned.cast(), b);
         g::gtk_box_append(bx.cast(), label_new("not one"));
         g::gtk_box_append(bx.cast(), paned);
-        g::gtk_box_append((*app).editor_box.cast(), bx);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), bx);
         let all = editor_get_all_notebooks(app);
         assert_eq!((*all).len, 3);
         let items = lookin::glib::ptr_array_items::<GtkWidget>(all.cast());
@@ -490,8 +490,8 @@ fn notebooks() {
         // notebook_of_page
         let x = g::gtk_notebook_get_nth_page(nb.cast(), 0);
         assert!(nbw(editor_notebook_of_page(x)) == nb);
-        assert!(editor_notebook_of_page((*app).tree_view).is_null());
-        assert!(editor_notebook_of_page((*app).left_vbox).is_null()); // no notebook above
+        assert!(editor_notebook_of_page((*app).tree_view.ptr()).is_null());
+        assert!(editor_notebook_of_page((*app).left_vbox.ptr()).is_null()); // no notebook above
         let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(label_new("loose").cast()).cast();
         assert!(editor_notebook_of_page(loose).is_null());
         glib::gobject_ffi::g_object_unref(loose.cast());
@@ -508,37 +508,37 @@ fn target() {
     // SAFETY: the world's app and widgets
     unsafe {
         assert!(editor_target_notebook(null_mut()).is_null());
-        assert!(nbw(editor_target_notebook(app)) == (*app).notebook);
+        assert!(nbw(editor_target_notebook(app)) == (*app).notebook.ptr());
         let a = panel_notebook(app);
         let b = panel_notebook(app);
         assert!(nbw(editor_target_notebook(app)) == a); // the first
-        (*app).editor_notebook = b;
+        (*app).editor_notebook.set_ptr(b);
         assert!(nbw(editor_target_notebook(app)) == b);
-        set_visible((*app).editor_box, false); // hidden: the preview
-        assert!(nbw(editor_target_notebook(app)) == (*app).notebook);
-        set_visible((*app).editor_box, true);
+        set_visible((*app).editor_box.ptr(), false); // hidden: the preview
+        assert!(nbw(editor_target_notebook(app)) == (*app).notebook.ptr());
+        set_visible((*app).editor_box.ptr(), true);
         // The tab last focused, while open
         let t = tab_new(app, "t", a);
         (*app).last_focused_editor = t;
         assert!(nbw(editor_target_notebook(app)) == a);
         assert!(nbw(editor_tab_notebook(app, t)) == a);
         assert!(nbw(editor_tab_notebook(app, null_mut())) == a);
-        (*t).nb = null_mut(); // no notebook: not it, kept
+        (*t).nb.clear(); // no notebook: not it, kept
         assert!(nbw(editor_target_notebook(app)) == b);
         assert!((*app).last_focused_editor == t);
         assert!(nbw(editor_tab_notebook(app, t)) == b);
-        (*t).nb = a;
+        (*t).nb.set_ptr(a);
         remove_tab(app, t); // closed: forgotten
         assert!(nbw(editor_target_notebook(app)) == b);
         assert!((*app).last_focused_editor.is_null());
-        (*app).editor_notebook = null_mut();
+        (*app).editor_notebook.clear();
         assert!(nbw(editor_target_notebook(app)) == a);
-        let preview = (*app).notebook;
-        g::gtk_box_remove((*app).editor_box.cast(), a);
-        g::gtk_box_remove((*app).editor_box.cast(), b);
-        (*app).notebook = null_mut();
+        let preview = (*app).notebook.ptr();
+        g::gtk_box_remove((*app).editor_box.ptr().cast(), a);
+        g::gtk_box_remove((*app).editor_box.ptr().cast(), b);
+        (*app).notebook.clear();
         assert!(editor_target_notebook(app).is_null());
-        (*app).notebook = preview;
+        (*app).notebook.set_ptr(preview);
     }
     world_free(&w);
 }
@@ -577,7 +577,7 @@ fn split() {
             assert!(g::gtk_paned_get_shrink_start_child(p) != 0 && g::gtk_paned_get_shrink_end_child(p) != 0);
             // the paned took nb's place
             if i == 0 {
-                assert!(parent(paned) == (*app).editor_box);
+                assert!(parent(paned) == (*app).editor_box.ptr());
             } else if was_start {
                 assert!(start_child(par) == paned);
             } else {
@@ -607,19 +607,19 @@ fn cleanup() {
     // SAFETY: the world's app and widgets
     unsafe {
         // Ignored: the preview, NULL, no parent
-        editor_cleanup_notebook(app, (*app).notebook);
+        editor_cleanup_notebook(app, (*app).notebook.ptr());
         editor_cleanup_notebook(app, null_mut());
-        editor_cleanup_notebook(null_mut(), (*app).notebook);
-        assert!(parent((*app).notebook) == (*app).viewer_box);
+        editor_cleanup_notebook(null_mut(), (*app).notebook.ptr());
+        assert!(parent((*app).notebook.ptr()) == (*app).viewer_box.ptr());
         let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
         editor_cleanup_notebook(app, loose);
         glib::gobject_ffi::g_object_unref(loose.cast());
         // In the box: removed, editor_notebook cleared
         let a = panel_notebook(app);
-        (*app).editor_notebook = a;
+        (*app).editor_notebook.set_ptr(a);
         editor_cleanup_notebook(app, a);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
-        assert!((*app).editor_notebook.is_null());
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
+        assert!((*app).editor_notebook.ptr().is_null());
         // In a paned in the box: the sibling takes the paned's place; the
         // focus kept; editor_notebook the first one left
         let a = panel_notebook(app);
@@ -627,29 +627,29 @@ fn cleanup() {
         let b = editor_split_notebook(app, a.cast(), PANE_ZONE_RIGHT);
         let c = editor_split_notebook(app, b.cast(), PANE_ZONE_BOTTOM);
         spin(30);
-        g::gtk_widget_grab_focus((*t).view);
-        (*app).editor_notebook = b;
+        g::gtk_widget_grab_focus((*t).view.ptr());
+        (*app).editor_notebook.set_ptr(b);
         editor_cleanup_notebook(app, b); // in a paned in a paned
-        let top = g::gtk_widget_get_first_child((*app).editor_box);
+        let top = g::gtk_widget_get_first_child((*app).editor_box.ptr());
         assert!(is_paned(top));
         assert!(start_child(top) == a);
         assert!(end_child(top) == c);
-        assert!((*app).editor_notebook == a);
-        assert!(focus(&w) == (*t).view);
+        assert!((*app).editor_notebook.ptr() == a);
+        assert!(focus(&w) == (*t).view.ptr());
         // the start child going, as the end child: the other kept
         let d = editor_split_notebook(app, c.cast(), PANE_ZONE_TOP);
         editor_cleanup_notebook(app, d);
         assert!(end_child(top) == c);
-        (*app).editor_notebook = c;
+        (*app).editor_notebook.set_ptr(c);
         editor_cleanup_notebook(app, a);
-        assert!(g::gtk_widget_get_first_child((*app).editor_box) == c);
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()) == c);
         assert!(g::gtk_widget_get_next_sibling(c).is_null());
-        assert!((*app).editor_notebook == c); // not the one removed
+        assert!((*app).editor_notebook.ptr() == c); // not the one removed
         // The focus in the notebook removed: none after
         let x = tab_new(app, "x", c);
         spin(20);
-        g::gtk_widget_grab_focus((*x).view);
-        assert!(focus(&w) == (*x).view);
+        g::gtk_widget_grab_focus((*x).view.ptr());
+        assert!(focus(&w) == (*x).view.ptr());
         let _e = editor_split_notebook(app, c.cast(), PANE_ZONE_RIGHT);
         editor_cleanup_notebook(app, c);
         assert!(focus(&w).is_null());
@@ -668,90 +668,90 @@ fn visibility() {
         editor_update_panel_visibilities(null_mut());
         // Nothing in the panel: hidden
         editor_update_panel_visibilities(app);
-        assert!(!visible((*app).editor_box));
+        assert!(!visible((*app).editor_box.ptr()));
         assert!(!(*app).editor_dedicated.get());
         assert!(!(&(*app).workspaces)[0].editor_dedicated.get());
-        assert!(visible((*app).editor_paned)); // the preview shows
+        assert!(visible((*app).editor_paned.ptr())); // the preview shows
         assert_log("chrome;rebuilt;");
         // A tab there: shown
         let nb = panel_notebook(app);
         let t = tab_new(app, "t", nb);
         editor_update_panel_visibilities(app);
-        assert!(visible((*app).editor_box));
+        assert!(visible((*app).editor_box.ptr()));
         assert!((*app).editor_dedicated.get());
         assert!((&(*app).workspaces)[0].editor_dedicated.get());
         assert!(!(&(*app).workspaces)[1].editor_dedicated.get());
         // a tab of the preview does not count
-        (*t).nb = (*app).notebook;
+        (*t).nb.set_ptr((*app).notebook.ptr());
         editor_update_panel_visibilities(app);
-        assert!(visible((*app).editor_box)); // its page is still there
+        assert!(visible((*app).editor_box.ptr())); // its page is still there
         g::gtk_notebook_remove_page(nb.cast(), 0);
-        (*t).nb = null_mut();
+        (*t).nb.clear();
         editor_update_panel_visibilities(app);
-        assert!(!visible((*app).editor_box));
+        assert!(!visible((*app).editor_box.ptr()));
         // A page other than a tab keeps it
         page_new("term", nb);
         editor_update_panel_visibilities(app);
-        assert!(visible((*app).editor_box));
+        assert!(visible((*app).editor_box.ptr()));
         g::gtk_notebook_remove_page(nb.cast(), 0);
         // A tab in a notebook outside the box counts
-        (*t).nb = w.term_nb;
+        (*t).nb.set_ptr(w.term_nb);
         (&mut (*app).workspaces)[0].editor_dedicated.set(false);
         (*app).current_ws.set(2); // no such workspace (two): its flags untouched
         editor_update_panel_visibilities(app);
         assert!((*app).editor_dedicated.get());
         assert!(!(&(*app).workspaces)[0].editor_dedicated.get());
         assert!(!(&(*app).workspaces)[2].editor_dedicated.get());
-        (*t).nb = null_mut();
+        (*t).nb.clear();
         (*app).current_ws.set(-1);
         editor_update_panel_visibilities(app);
         assert!(!(*app).editor_dedicated.get());
         (*app).current_ws.set(0);
         // The panel was all that showed: the explorer back, focused
-        set_visible((*app).left_vbox, false);
-        set_visible((*app).viewer_box, false);
-        set_visible((*app).term_scroll, false);
+        set_visible((*app).left_vbox.ptr(), false);
+        set_visible((*app).viewer_box.ptr(), false);
+        set_visible((*app).term_scroll.ptr(), false);
         log_clear();
         g::gtk_root_set_focus(w.win.cast(), null_mut());
         editor_update_panel_visibilities(app);
-        assert!(visible((*app).left_vbox));
+        assert!(visible((*app).left_vbox.ptr()));
         assert!((&(*app).workspaces)[0].files_vis.get());
         assert!(!(&(*app).workspaces)[1].files_vis.get());
         assert_ne!(app_layout_held(app), 0);
-        assert!(focus(&w) == (*app).tree_view);
+        assert!(focus(&w) == (*app).tree_view.ptr());
         app_layout_release(app);
         spin(20);
-        assert!(!visible((*app).editor_paned)); // neither preview nor panel
+        assert!(!visible((*app).editor_paned.ptr())); // neither preview nor panel
         assert_log("chrome;rebuilt;");
         // Not while a workspace switches; not when another panel shows
         let keep: [(bool, bool, bool, bool); 4] =
             [(true, false, false, false), (false, true, false, false), (false, false, true, false),
              (false, false, false, true)];
         for (switching, viewer, terms, left) in keep {
-            set_visible((*app).left_vbox, left);
+            set_visible((*app).left_vbox.ptr(), left);
             (&mut (*app).workspaces)[0].files_vis.set(false);
             (*app).switching_ws.set(switching);
-            set_visible((*app).viewer_box, viewer);
-            set_visible((*app).term_scroll, terms);
+            set_visible((*app).viewer_box.ptr(), viewer);
+            set_visible((*app).term_scroll.ptr(), terms);
             editor_update_panel_visibilities(app);
-            assert_eq!(visible((*app).left_vbox), left);
+            assert_eq!(visible((*app).left_vbox.ptr()), left);
             assert!(!(&(*app).workspaces)[0].files_vis.get());
             assert_eq!(app_layout_held(app), 0);
-            assert_eq!(visible((*app).editor_paned), viewer);
+            assert_eq!(visible((*app).editor_paned.ptr()), viewer);
         }
         (*app).switching_ws.set(false);
         // Without the boxes: no crash; the explorer box alone
-        let viewer = (*app).viewer_box;
-        let terms = (*app).term_scroll;
-        let tree = (*app).tree_view;
-        (*app).viewer_box = null_mut();
-        (*app).term_scroll = null_mut();
-        (*app).tree_view = null_mut();
+        let viewer = (*app).viewer_box.ptr();
+        let terms = (*app).term_scroll.ptr();
+        let tree = (*app).tree_view.ptr();
+        (*app).viewer_box.clear();
+        (*app).term_scroll.clear();
+        (*app).tree_view.clear();
         editor_update_panel_visibilities(app);
-        assert!(visible((*app).left_vbox));
-        (*app).viewer_box = viewer;
-        (*app).term_scroll = terms;
-        (*app).tree_view = tree;
+        assert!(visible((*app).left_vbox.ptr()));
+        (*app).viewer_box.set_ptr(viewer);
+        (*app).term_scroll.set_ptr(terms);
+        (*app).tree_view.set_ptr(tree);
     }
     world_free(&w);
 }
@@ -767,20 +767,20 @@ fn reordered() {
         let nb = panel_notebook(app);
         let a = tab_new(app, "a", nb);
         let b = tab_new(app, "b", nb);
-        (*a).nb = null_mut();
-        (*b).nb = (*app).notebook;
-        g::gtk_notebook_reorder_child(nb.cast(), (*a).container, 1);
-        assert!((*a).nb == nb);
-        assert!((*b).nb == nb);
+        (*a).nb.clear();
+        (*b).nb.set_ptr((*app).notebook.ptr());
+        g::gtk_notebook_reorder_child(nb.cast(), (*a).container.ptr(), 1);
+        assert!((*a).nb.ptr() == nb);
+        assert!((*b).nb.ptr() == nb);
         // NULL app or notebook, no tabs: nothing
-        (*a).nb = null_mut();
-        on_notebook_page_reordered(nb.cast(), (*a).container, 0, null_mut());
-        on_notebook_page_reordered(null_mut(), (*a).container, 0, app.cast());
-        assert!((*a).nb.is_null());
+        (*a).nb.clear();
+        on_notebook_page_reordered(nb.cast(), (*a).container.ptr(), 0, null_mut());
+        on_notebook_page_reordered(null_mut(), (*a).container.ptr(), 0, app.cast());
+        assert!((*a).nb.ptr().is_null());
         let editors = (*app).editors;
         (*app).editors = null_mut();
-        on_notebook_page_reordered(nb.cast(), (*a).container, 0, app.cast());
-        assert!((*a).nb.is_null());
+        on_notebook_page_reordered(nb.cast(), (*a).container.ptr(), 0, app.cast());
+        assert!((*a).nb.ptr().is_null());
         (*app).editors = editors;
     }
     world_free(&w);
@@ -794,13 +794,13 @@ fn git_page() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        let nb = (*app).notebook;
+        let nb = (*app).notebook.ptr();
         editor_after_current_removed(app, nb.cast(), 1); // no Git tab
         git_tab_init(app);
         let git: *mut GtkWidget = git_tab_page(app).cast();
         assert!(!git.is_null());
         set_visible(git, true); // (hidden without a repository)
-        page_new("x", (*app).notebook);
+        page_new("x", (*app).notebook.ptr());
         let gp = g::gtk_notebook_page_num(nb.cast(), git);
         set_current(nb, gp);
         editor_after_current_removed(app, nb.cast(), 0);
@@ -819,8 +819,8 @@ fn git_page() {
         editor_remove_page(app, x);
         assert_eq!(current(nb), 0);
         // Moving the current tab away from in front of it: the same
-        let t = tab_new(app, "t", (*app).notebook);
-        set_current(nb, g::gtk_notebook_page_num(nb.cast(), (*t).container));
+        let t = tab_new(app, "t", (*app).notebook.ptr());
+        set_current(nb, g::gtk_notebook_page_num(nb.cast(), (*t).container.ptr()));
         editor_move_tab_to(app, t, panel_notebook(app).cast(), -1, 1);
         assert_eq!(current(nb), 0);
     }
@@ -853,13 +853,13 @@ fn move_tab() {
         editor_move_tab_to(app, t, b.cast(), 0, 1);
         assert_pages(a, "u*");
         assert_pages(b, "t* v");
-        assert!((*t).nb == b);
+        assert!((*t).nb.ptr() == b);
         assert!((*app).last_focused_editor == t);
-        assert!(g::gtk_notebook_get_tab_label(b.cast(), (*t).container) == (*t).tab_label);
-        assert_ne!(g::gtk_notebook_get_tab_reorderable(b.cast(), (*t).container), 0);
-        assert_ne!(g::gtk_notebook_get_tab_detachable(b.cast(), (*t).container), 0);
+        assert!(g::gtk_notebook_get_tab_label(b.cast(), (*t).container.ptr()) == (*t).tab_label.ptr());
+        assert_ne!(g::gtk_notebook_get_tab_reorderable(b.cast(), (*t).container.ptr()), 0);
+        assert_ne!(g::gtk_notebook_get_tab_detachable(b.cast(), (*t).container.ptr()), 0);
         spin(20);
-        assert!(focus(&w) == (*t).view);
+        assert!(focus(&w) == (*t).view.ptr());
         assert!(log_now().ends_with("chrome;rebuilt;"));
         // Appended; the notebook left empty goes (cleanup)
         editor_move_tab_to(app, u, b.cast(), -1, 1);
@@ -874,24 +874,24 @@ fn move_tab() {
         assert_pages(b, "");
         assert_pages(c, "v t u*");
         // The preview left empty of tabs is never removed
-        editor_move_tab_to(app, t, (*app).notebook.cast(), -1, 1);
+        editor_move_tab_to(app, t, (*app).notebook.ptr().cast(), -1, 1);
         editor_move_tab_to(app, t, c.cast(), 1, 1);
-        assert!(parent((*app).notebook) == (*app).viewer_box);
+        assert!(parent((*app).notebook.ptr()) == (*app).viewer_box.ptr());
         assert_pages(c, "v t* u");
         // Its notebook wrong: found in the preview
         set_current(c, 0);
-        editor_move_tab_to(app, v, (*app).notebook.cast(), -1, 1);
-        (*v).nb = c;
+        editor_move_tab_to(app, v, (*app).notebook.ptr().cast(), -1, 1);
+        (*v).nb.set_ptr(c);
         editor_move_tab_to(app, v, b.cast(), -1, 1);
         assert_pages(b, "v*");
-        assert_eq!(g::gtk_notebook_page_num((*app).notebook.cast(), (*v).container), -1);
+        assert_eq!(g::gtk_notebook_page_num((*app).notebook.ptr().cast(), (*v).container.ptr()), -1);
         // Not in its notebook nor the preview: nothing
-        (*v).nb = c;
-        editor_move_tab_to(app, v, (*app).notebook.cast(), -1, 1);
+        (*v).nb.set_ptr(c);
+        editor_move_tab_to(app, v, (*app).notebook.ptr().cast(), -1, 1);
         assert_pages(b, "v*");
-        (*v).nb = b;
+        (*v).nb.set_ptr(b);
         // A tab not detachable is removed the same
-        g::gtk_notebook_set_tab_detachable(b.cast(), (*v).container, 0);
+        g::gtk_notebook_set_tab_detachable(b.cast(), (*v).container.ptr(), 0);
         editor_move_tab_to(app, v, c.cast(), -1, 1);
         assert_pages(c, "t u v*");
         assert_eq!(n_notebooks(app), 1);
@@ -907,8 +907,8 @@ fn dedicated() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        let t = tab_new(app, "t", (*app).notebook);
-        let u = tab_new(app, "u", (*app).notebook);
+        let t = tab_new(app, "t", (*app).notebook.ptr());
+        let u = tab_new(app, "u", (*app).notebook.ptr());
         editor_move_tab_dedicated(null_mut(), t);
         let editors = (*app).editors;
         (*app).editors = null_mut();
@@ -919,30 +919,30 @@ fn dedicated() {
         // the current tab (the real editor_current_tab(): the last focused)
         (*app).last_focused_editor = t;
         editor_move_tab_dedicated(app, null_mut());
-        assert!(!(*app).editor_notebook.is_null());
-        assert!(parent((*app).editor_notebook) == (*app).editor_box);
-        assert_pages((*app).editor_notebook, "t*");
-        assert_pages((*app).notebook, "preview* u");
-        assert!(visible((*app).editor_box));
+        assert!(!(*app).editor_notebook.ptr().is_null());
+        assert!(parent((*app).editor_notebook.ptr()) == (*app).editor_box.ptr());
+        assert_pages((*app).editor_notebook.ptr(), "t*");
+        assert_pages((*app).notebook.ptr(), "preview* u");
+        assert!(visible((*app).editor_box.ptr()));
         // The panel's first notebook when editor_notebook is unset
-        let first = (*app).editor_notebook;
-        (*app).editor_notebook = null_mut();
+        let first = (*app).editor_notebook.ptr();
+        (*app).editor_notebook.clear();
         editor_move_tab_dedicated(app, u);
         assert_pages(first, "t u*");
-        assert!((*app).editor_notebook.is_null());
-        (*app).editor_notebook = first;
+        assert!((*app).editor_notebook.ptr().is_null());
+        (*app).editor_notebook.set_ptr(first);
         // Back to the preview; the empty notebook goes
         editor_move_tab_dedicated(app, u);
         editor_move_tab_dedicated(app, t);
-        assert_pages((*app).notebook, "preview u t*");
+        assert_pages((*app).notebook.ptr(), "preview u t*");
         assert_eq!(n_notebooks(app), 0);
-        assert!(!visible((*app).editor_box));
+        assert!(!visible((*app).editor_box.ptr()));
         // No notebook at all: nothing
-        (*t).nb = null_mut();
-        let preview = (*app).notebook;
-        (*app).notebook = null_mut();
+        (*t).nb.clear();
+        let preview = (*app).notebook.ptr();
+        (*app).notebook.clear();
         editor_move_tab_dedicated(app, t);
-        (*app).notebook = preview;
+        (*app).notebook.set_ptr(preview);
     }
     world_free(&w);
 }
@@ -955,8 +955,8 @@ fn directions() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        let t = tab_new(app, "t", (*app).notebook);
-        let u = tab_new(app, "u", (*app).notebook);
+        let t = tab_new(app, "t", (*app).notebook.ptr());
+        let u = tab_new(app, "u", (*app).notebook.ptr());
         spin(30);
         editor_move_tab_direction(null_mut(), t, EDITOR_MOVE_RIGHT);
         let editors = (*app).editors;
@@ -965,21 +965,21 @@ fn directions() {
         (*app).editors = editors;
         // From the preview: toward it nothing, else the panel
         editor_move_tab_direction(app, t, EDITOR_MOVE_LEFT);
-        assert!((*t).nb == (*app).notebook);
+        assert!((*t).nb.ptr() == (*app).notebook.ptr());
         (*app).last_focused_editor = t;
         editor_move_tab_direction(app, null_mut(), EDITOR_MOVE_UP);
-        let a = (*app).editor_notebook;
-        assert!((*t).nb == a);
+        let a = (*app).editor_notebook.ptr();
+        assert!((*t).nb.ptr() == a);
         // A lone tab of a notebook with no neighbour: no split
         editor_move_tab_direction(app, t, EDITOR_MOVE_RIGHT);
         editor_move_tab_direction(app, t, EDITOR_MOVE_DOWN);
-        assert!((*t).nb == a);
-        assert!(parent(a) == (*app).editor_box);
+        assert!((*t).nb.ptr() == a);
+        assert!(parent(a) == (*app).editor_box.ptr());
         // Two tabs: split right, then the neighbour back left
         editor_move_tab_direction(app, u, EDITOR_MOVE_RIGHT);
-        assert!((*u).nb == a);
+        assert!((*u).nb.ptr() == a);
         editor_move_tab_direction(app, t, EDITOR_MOVE_RIGHT);
-        let b = (*t).nb;
+        let b = (*t).nb.ptr();
         assert!(b != a);
         let paned = parent(a);
         assert!(end_child(paned) == b);
@@ -990,11 +990,11 @@ fn directions() {
         assert!(editor_neighbor_notebook(app, a.cast(), EDITOR_MOVE_LEFT).is_null());
         assert!(editor_neighbor_notebook(app, a.cast(), EDITOR_MOVE_UP).is_null());
         assert!(editor_neighbor_notebook(app, a.cast(), EDITOR_MOVE_DOWN).is_null());
-        assert!(nbw(editor_neighbor_notebook(app, (*app).notebook.cast(), EDITOR_MOVE_RIGHT)) == a); // from outside
+        assert!(nbw(editor_neighbor_notebook(app, (*app).notebook.ptr().cast(), EDITOR_MOVE_RIGHT)) == a); // from outside
         // Up and down: splits of b, the neighbours above and below
         let v = tab_new(app, "v", b);
         editor_move_tab_direction(app, v, EDITOR_MOVE_UP);
-        let c = (*v).nb;
+        let c = (*v).nb.ptr();
         let vp = parent(c);
         assert_eq!(orientation(vp), g::GTK_ORIENTATION_VERTICAL);
         assert!(start_child(vp) == c);
@@ -1002,21 +1002,21 @@ fn directions() {
         assert!(nbw(editor_neighbor_notebook(app, b.cast(), EDITOR_MOVE_UP)) == c);
         assert!(nbw(editor_neighbor_notebook(app, c.cast(), EDITOR_MOVE_DOWN)) == b);
         editor_move_tab_direction(app, v, EDITOR_MOVE_DOWN); // to the neighbour; c goes
-        assert!((*v).nb == b);
+        assert!((*v).nb.ptr() == b);
         assert_eq!(n_notebooks(app), 2);
         editor_move_tab_direction(app, v, EDITOR_MOVE_DOWN); // split below
-        let d = (*v).nb;
+        let d = (*v).nb.ptr();
         assert!(end_child(parent(d)) == d);
         // Left past the last pane: into the preview
         spin(50);
         editor_move_tab_direction(app, u, EDITOR_MOVE_LEFT);
-        assert!((*u).nb == (*app).notebook);
+        assert!((*u).nb.ptr() == (*app).notebook.ptr());
         // The preview on the right (swapped): right goes to it, left splits
         (&mut (*app).workspaces)[0].editor_first.set(true);
         editor_move_tab_direction(app, u, EDITOR_MOVE_RIGHT);
-        assert!((*u).nb == (*app).notebook);
+        assert!((*u).nb.ptr() == (*app).notebook.ptr());
         editor_move_tab_direction(app, u, EDITOR_MOVE_LEFT);
-        assert!((*u).nb != (*app).notebook);
+        assert!((*u).nb.ptr() != (*app).notebook.ptr());
     }
     world_free(&w);
 }
@@ -1031,14 +1031,14 @@ fn pages() {
     unsafe {
         // Added: to a notebook (the preview's without the layout event)
         let p = page_new("p", null_mut());
-        editor_add_page_to(null_mut(), (*app).notebook.cast(), p, null_mut());
+        editor_add_page_to(null_mut(), (*app).notebook.ptr().cast(), p, null_mut());
         editor_add_page_to(app, null_mut(), p, null_mut());
-        editor_add_page_to(app, (*app).notebook.cast(), null_mut(), null_mut());
+        editor_add_page_to(app, (*app).notebook.ptr().cast(), null_mut(), null_mut());
         assert!(parent(p).is_null());
         log_clear();
-        editor_add_page_to(app, (*app).notebook.cast(), p, label_new("p"));
-        assert_pages((*app).notebook, "preview p*");
-        assert_ne!(g::gtk_notebook_get_tab_detachable((*app).notebook.cast(), p), 0);
+        editor_add_page_to(app, (*app).notebook.ptr().cast(), p, label_new("p"));
+        assert_pages((*app).notebook.ptr(), "preview p*");
+        assert_ne!(g::gtk_notebook_get_tab_detachable((*app).notebook.ptr().cast(), p), 0);
         assert_log("chrome;rebuilt;"); // (no switch handler on this preview)
         let q: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(label_new("q").cast()).cast();
         g::gtk_widget_set_name(q, c"q".as_ptr());
@@ -1054,74 +1054,74 @@ fn pages() {
         assert!(parent(r).is_null());
         editor_add_page(app, r, label_new("r"));
         assert_pages(nb, "q r*");
-        assert!((*app).editor_notebook == nb);
+        assert!((*app).editor_notebook.ptr() == nb);
         let nb2 = editor_split_notebook(app, nb.cast(), PANE_ZONE_RIGHT);
         let t = tab_new(app, "t", nb2);
         (*app).last_focused_editor = t;
         editor_add_page(app, page_new("s", null_mut()), label_new("s"));
         assert_pages(nb2, "t s*");
-        (*t).nb = (*app).notebook; // in the preview: not that one
+        (*t).nb.set_ptr((*app).notebook.ptr()); // in the preview: not that one
         editor_add_page(app, page_new("s2", null_mut()), label_new("s2"));
         assert_pages(nb, "q r s2*");
         remove_tab(app, t); // closed: not that one
-        (*t).nb = nb2;
-        (*app).editor_notebook = null_mut();
+        (*t).nb.set_ptr(nb2);
+        (*app).editor_notebook.clear();
         editor_add_page(app, page_new("s3", null_mut()), label_new("s3"));
         assert_pages(nb, "q r s2 s3*");
         (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
         // add_page_like_file: the target notebook; the preview shown
         (*app).last_focused_editor = null_mut();
-        (*app).editor_notebook = null_mut();
+        (*app).editor_notebook.clear();
         let f = page_new("f", null_mut());
         editor_add_page_like_file(app, f, label_new("f"));
         assert_pages(nb, "q r s2 s3 f*"); // the panel's first
         editor_add_page_like_file(null_mut(), f, null_mut());
         editor_add_page_like_file(app, null_mut(), null_mut());
-        set_visible((*app).editor_box, false);
-        set_visible((*app).viewer_box, false);
+        set_visible((*app).editor_box.ptr(), false);
+        set_visible((*app).viewer_box.ptr(), false);
         log_clear();
         let gp = page_new("g", null_mut());
         editor_add_page_like_file(app, gp, label_new("g"));
-        assert_pages((*app).notebook, "preview p g*");
-        assert!(visible((*app).viewer_box));
+        assert_pages((*app).notebook.ptr(), "preview p g*");
+        assert!(visible((*app).viewer_box.ptr()));
         assert_ne!(app_layout_held(app), 0);
         app_layout_release(app);
         assert!(log_now().ends_with("layout;chrome;rebuilt;"));
-        assert!(visible((*app).editor_box)); // the panel's pages shown again
-        set_visible((*app).editor_box, false);
+        assert!(visible((*app).editor_box.ptr())); // the panel's pages shown again
+        set_visible((*app).editor_box.ptr(), false);
         log_clear();
         editor_add_page_like_file(app, page_new("h", null_mut()), label_new("h"));
         assert_eq!(log_now(), "chrome;rebuilt;"); // the preview shown already
         // No editor box: nothing
-        let bx = (*app).editor_box;
-        (*app).editor_box = null_mut();
+        let bx = (*app).editor_box.ptr();
+        (*app).editor_box.clear();
         let none = page_new("none", null_mut());
         editor_add_page(app, none, null_mut());
         editor_add_page_like_file(app, none, null_mut());
         assert!(parent(none).is_null());
-        (*app).editor_box = bx;
-        set_visible((*app).editor_box, true);
+        (*app).editor_box.set_ptr(bx);
+        set_visible((*app).editor_box.ptr(), true);
         // Moved: with its label, current, draggable
-        let label = g::gtk_notebook_get_tab_label((*app).notebook.cast(), gp);
+        let label = g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), gp);
         editor_move_page_to(app, gp, nb2.cast(), 0);
         assert_pages(nb2, "g* t s");
         assert!(g::gtk_notebook_get_tab_label(nb2.cast(), gp) == label);
         assert_ne!(g::gtk_notebook_get_tab_reorderable(nb2.cast(), gp), 0);
         editor_move_page_to(app, gp, nb2.cast(), -1); // the same notebook: nothing
-        editor_move_page_to(null_mut(), gp, (*app).notebook.cast(), -1);
-        editor_move_page_to(app, null_mut(), (*app).notebook.cast(), -1);
+        editor_move_page_to(null_mut(), gp, (*app).notebook.ptr().cast(), -1);
+        editor_move_page_to(app, null_mut(), (*app).notebook.ptr().cast(), -1);
         editor_move_page_to(app, gp, null_mut(), -1);
         editor_move_page_to(app, none, nb2.cast(), -1); // in no notebook
         assert_pages(nb2, "g* t s");
         g::gtk_notebook_set_tab_detachable(nb2.cast(), gp, 0);
-        editor_move_page_to(app, gp, (*app).notebook.cast(), -1);
-        assert_pages((*app).notebook, "preview p h g*");
+        editor_move_page_to(app, gp, (*app).notebook.ptr().cast(), -1);
+        assert_pages((*app).notebook.ptr(), "preview p h g*");
         // Removed: the notebook left empty goes
         editor_remove_page(null_mut(), gp);
         editor_remove_page(app, null_mut());
         editor_remove_page(app, none);
         editor_remove_page(app, gp);
-        assert_pages((*app).notebook, "preview p h*");
+        assert_pages((*app).notebook.ptr(), "preview p h*");
         g::gtk_notebook_set_tab_detachable(nb.cast(), q, 0);
         editor_remove_page(app, q);
         assert_pages(nb, "r s2 s3 f*");
@@ -1131,10 +1131,10 @@ fn pages() {
         assert_eq!(n_notebooks(app), 3);
         editor_remove_page(app, only);
         assert_eq!(n_notebooks(app), 2);
-        g::gtk_notebook_remove_page((*app).notebook.cast(), 2);
-        g::gtk_notebook_remove_page((*app).notebook.cast(), 1);
-        editor_remove_page(app, g::gtk_notebook_get_nth_page((*app).notebook.cast(), 0));
-        assert!(parent((*app).notebook) == (*app).viewer_box); // the preview stays
+        g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 2);
+        g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 1);
+        editor_remove_page(app, g::gtk_notebook_get_nth_page((*app).notebook.ptr().cast(), 0));
+        assert!(parent((*app).notebook.ptr()) == (*app).viewer_box.ptr()); // the preview stays
         glib::gobject_ffi::g_object_unref(q.cast());
     }
     world_free(&w);
@@ -1152,25 +1152,25 @@ fn other_pages() {
         assert_eq!(editor_has_dockable_tabs(app), 0);
         let fixed = label_new("fixed");
         g::gtk_widget_set_name(fixed, c"fixed".as_ptr());
-        g::gtk_notebook_append_page((*app).notebook.cast(), fixed, null_mut()); // not movable
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), fixed, null_mut()); // not movable
         assert_eq!(editor_has_dockable_tabs(app), 0);
-        let t = tab_new(app, "t", (*app).notebook);
+        let t = tab_new(app, "t", (*app).notebook.ptr());
         assert_ne!(editor_has_dockable_tabs(app), 0); // a tab
         (*app).editors = null_mut();
         assert_eq!(editor_has_dockable_tabs(app), 0); // no tabs: its page is not movable
-        page_new("a", (*app).notebook);
-        page_new("b", (*app).notebook);
+        page_new("a", (*app).notebook.ptr());
+        page_new("b", (*app).notebook.ptr());
         assert_ne!(editor_has_dockable_tabs(app), 0);
         (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
-        editor_page_set_movable((*t).container); // still a tab: never taken
+        editor_page_set_movable((*t).container.ptr()); // still a tab: never taken
         editor_move_other_pages(null_mut(), 1);
         // To the panel: the pages but the tabs; the preview on its first page
-        set_current((*app).notebook, 2);
+        set_current((*app).notebook.ptr(), 2);
         editor_move_other_pages(app, 1);
-        let nb = (*app).editor_notebook;
+        let nb = (*app).editor_notebook.ptr();
         assert!(!nb.is_null());
         assert_pages(nb, "a b*");
-        assert_pages((*app).notebook, "preview* fixed t");
+        assert_pages((*app).notebook.ptr(), "preview* fixed t");
         (*app).editors = null_mut();
         assert_ne!(editor_has_dockable_tabs(app), 0); // in the panel
         (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
@@ -1179,26 +1179,26 @@ fn other_pages() {
         page_new("c", nb2);
         let u = tab_new(app, "u", nb2);
         editor_move_other_pages(app, 0);
-        assert_pages((*app).notebook, "preview fixed t a b c*");
+        assert_pages((*app).notebook.ptr(), "preview fixed t a b c*");
         assert_eq!(n_notebooks(app), 1);
-        assert!((*u).nb == nb2);
+        assert!((*u).nb.ptr() == nb2);
         // Nothing to move: the preview's page kept
-        set_current((*app).notebook, 1);
+        set_current((*app).notebook.ptr(), 1);
         editor_move_other_pages(app, 0);
-        editor_move_tab_to(app, u, (*app).notebook.cast(), -1, 1);
-        set_current((*app).notebook, 1);
-        g::gtk_notebook_remove_page((*app).notebook.cast(), 5);
-        g::gtk_notebook_remove_page((*app).notebook.cast(), 4);
-        g::gtk_notebook_remove_page((*app).notebook.cast(), 3);
+        editor_move_tab_to(app, u, (*app).notebook.ptr().cast(), -1, 1);
+        set_current((*app).notebook.ptr(), 1);
+        g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 5);
+        g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 4);
+        g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 3);
         editor_move_other_pages(app, 1);
-        assert_eq!(current((*app).notebook), 1);
+        assert_eq!(current((*app).notebook.ptr()), 1);
         // No editor box: nothing
-        page_new("d", (*app).notebook);
-        let bx = (*app).editor_box;
-        (*app).editor_box = null_mut();
+        page_new("d", (*app).notebook.ptr());
+        let bx = (*app).editor_box.ptr();
+        (*app).editor_box.clear();
         editor_move_other_pages(app, 1);
-        (*app).editor_box = bx;
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 5);
+        (*app).editor_box.set_ptr(bx);
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 5);
     }
     world_free(&w);
 }
@@ -1211,52 +1211,52 @@ fn page_directions() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        let p = page_new("p", (*app).notebook);
-        let t = tab_new(app, "t", (*app).notebook);
+        let p = page_new("p", (*app).notebook.ptr());
+        let t = tab_new(app, "t", (*app).notebook.ptr());
         let term = page_new("term", w.term_nb);
         let fixed = label_new("fixed");
         g::gtk_widget_set_name(fixed, c"fixed".as_ptr());
-        g::gtk_notebook_append_page((*app).notebook.cast(), fixed, null_mut());
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), fixed, null_mut());
         spin(30);
         // Refused: NULL, a tab, not movable, in no notebook, the terminal panel
         assert_eq!(editor_move_page_direction(null_mut(), p, EDITOR_MOVE_RIGHT), 0);
         assert_eq!(editor_move_page_direction(app, null_mut(), EDITOR_MOVE_RIGHT), 0);
-        assert_eq!(editor_move_page_direction(app, (*t).container, EDITOR_MOVE_RIGHT), 0);
-        editor_page_set_movable((*t).container);
-        assert_eq!(editor_move_page_direction(app, (*t).container, EDITOR_MOVE_RIGHT), 0);
+        assert_eq!(editor_move_page_direction(app, (*t).container.ptr(), EDITOR_MOVE_RIGHT), 0);
+        editor_page_set_movable((*t).container.ptr());
+        assert_eq!(editor_move_page_direction(app, (*t).container.ptr(), EDITOR_MOVE_RIGHT), 0);
         assert_eq!(editor_move_page_direction(app, fixed, EDITOR_MOVE_RIGHT), 0);
         let loose = page_new("loose", null_mut());
         glib::gobject_ffi::g_object_ref_sink(loose.cast());
         assert_eq!(editor_move_page_direction(app, loose, EDITOR_MOVE_RIGHT), 0);
         glib::gobject_ffi::g_object_unref(loose.cast());
         assert_eq!(editor_move_page_direction(app, term, EDITOR_MOVE_RIGHT), 0);
-        let bx = (*app).editor_box;
-        (*app).editor_box = null_mut();
+        let bx = (*app).editor_box.ptr();
+        (*app).editor_box.clear();
         assert_eq!(editor_move_page_direction(app, term, EDITOR_MOVE_RIGHT), 0);
-        (*app).editor_box = bx;
+        (*app).editor_box.set_ptr(bx);
         log_clear();
         // From the preview: toward it nothing (but handled)
         assert_ne!(editor_move_page_direction(app, p, EDITOR_MOVE_LEFT), 0);
-        assert_pages((*app).notebook, "preview* p t fixed");
+        assert_pages((*app).notebook.ptr(), "preview* p t fixed");
         assert!(log_now().starts_with("layout;"));
         // Else into the panel, the preview on its first page (not the next)
-        set_current((*app).notebook, 1);
+        set_current((*app).notebook.ptr(), 1);
         assert_ne!(editor_move_page_direction(app, p, EDITOR_MOVE_UP), 0);
-        let a = (*app).editor_notebook;
+        let a = (*app).editor_notebook.ptr();
         assert_pages(a, "p*");
-        assert_pages((*app).notebook, "preview* t fixed");
+        assert_pages((*app).notebook.ptr(), "preview* t fixed");
         spin(20);
         assert!(focus(&w) == p);
         // Alone: no split; toward the preview: back into it, its notebook gone
         assert_ne!(editor_move_page_direction(app, p, EDITOR_MOVE_RIGHT), 0);
         assert_pages(a, "p*");
         assert_ne!(editor_move_page_direction(app, p, EDITOR_MOVE_LEFT), 0);
-        assert_pages((*app).notebook, "preview t fixed p*");
+        assert_pages((*app).notebook.ptr(), "preview t fixed p*");
         assert_eq!(n_notebooks(app), 0);
-        assert!(!visible((*app).editor_box));
+        assert!(!visible((*app).editor_box.ptr()));
         // Two pages: splits, then to the neighbours
         assert_ne!(editor_move_page_direction(app, p, EDITOR_MOVE_DOWN), 0);
-        let a = (*app).editor_notebook;
+        let a = (*app).editor_notebook.ptr();
         let q = page_new("q", a);
         assert_ne!(editor_move_page_direction(app, q, EDITOR_MOVE_RIGHT), 0);
         let b = nbw(editor_notebook_of_page(q));
@@ -1277,12 +1277,12 @@ fn page_directions() {
         assert_ne!(editor_move_page_direction(app, q, EDITOR_MOVE_LEFT), 0); // the neighbour a
         assert!(nbw(editor_notebook_of_page(q)) == a);
         // No preview notebook: left stays
-        let preview = (*app).notebook;
-        (*app).notebook = null_mut();
+        let preview = (*app).notebook.ptr();
+        (*app).notebook.clear();
         spin(50);
         assert_ne!(editor_move_page_direction(app, q, EDITOR_MOVE_LEFT), 0);
         assert!(nbw(editor_notebook_of_page(q)) == a);
-        (*app).notebook = preview;
+        (*app).notebook.set_ptr(preview);
     }
     world_free(&w);
 }
@@ -1363,41 +1363,41 @@ fn drops() {
     let app = w.app;
     // SAFETY: the world's app and widgets
     unsafe {
-        let t = tab_new(app, "t", (*app).notebook);
-        tab_new(app, "u", (*app).notebook);
+        let t = tab_new(app, "t", (*app).notebook.ptr());
+        tab_new(app, "u", (*app).notebook.ptr());
         let a = panel_notebook(app);
         let v = tab_new(app, "v", a);
         spin(80);
         // A tab onto a notebook's page: moved into it
-        drag((*app).notebook, (*t).container, a, 0.5, 0.5);
+        drag((*app).notebook.ptr(), (*t).container.ptr(), a, 0.5, 0.5);
         assert_pages(a, "v t*");
-        assert!((*t).nb == a);
+        assert!((*t).nb.ptr() == a);
         // Onto the tab bar of its own notebook: reordered there
-        drag(a, (*t).container, a, 0.02, -1.0);
+        drag(a, (*t).container.ptr(), a, 0.02, -1.0);
         assert_pages(a, "t* v");
         // Near an edge of the panel's notebook: a split, the tab in it
-        drag(a, (*v).container, a, 0.97, 0.5);
-        let b = (*v).nb;
+        drag(a, (*v).container.ptr(), a, 0.97, 0.5);
+        let b = (*v).nb.ptr();
         assert!(b != a);
         assert!(end_child(parent(a)) == b);
         spin(50);
         // The last tab of a notebook dropped elsewhere: that notebook goes
         // after the drop
-        drag(b, (*v).container, a, 0.5, 0.5);
+        drag(b, (*v).container.ptr(), a, 0.5, 0.5);
         assert_pages(a, "t v*");
         spin(50);
         assert_eq!(n_notebooks(app), 1);
-        assert!(parent(a) == (*app).editor_box);
+        assert!(parent(a) == (*app).editor_box.ptr());
         // Its only tab near its own edge: nothing
         let c = editor_split_notebook(app, a.cast(), PANE_ZONE_BOTTOM);
         editor_move_tab_to(app, v, c.cast(), -1, 1);
         spin(50);
-        drag(c, (*v).container, c, 0.97, 0.5);
-        assert!((*v).nb == c);
+        drag(c, (*v).container.ptr(), c, 0.97, 0.5);
+        assert!((*v).nb.ptr() == c);
         assert_eq!(n_notebooks(app), 2);
         // Onto the preview: into it (no splits there)
-        drag(c, (*v).container, (*app).notebook, 0.97, 0.5);
-        assert!((*v).nb == (*app).notebook);
+        drag(c, (*v).container.ptr(), (*app).notebook.ptr(), 0.97, 0.5);
+        assert!((*v).nb.ptr() == (*app).notebook.ptr());
         spin(50);
         assert_eq!(n_notebooks(app), 1);
         // A movable page: into a notebook, near an edge (a split), back on its
@@ -1418,15 +1418,15 @@ fn drops() {
         spin(30);
         drag(d, p, d, 0.9, -1.0); // the tab bar of its own: reordered
         assert_pages(d, "q p*");
-        drag(d, p, (*app).notebook, 0.5, 0.5);
-        assert_pages((*app).notebook, "preview u v p*");
+        drag(d, p, (*app).notebook.ptr(), 0.5, 0.5);
+        assert_pages((*app).notebook.ptr(), "preview u v p*");
         let q = g::gtk_notebook_get_nth_page(d.cast(), 0);
         REFILL.set(d); // not empty any more when its cleanup comes: kept
-        drag(d, q, (*app).notebook, 0.5, 0.5);
+        drag(d, q, (*app).notebook.ptr(), 0.5, 0.5);
         spin(50);
         assert_eq!(n_notebooks(app), 2);
         let r = g::gtk_notebook_get_nth_page(d.cast(), 0);
-        drag(d, r, (*app).notebook, 0.5, 0.5);
+        drag(d, r, (*app).notebook.ptr(), 0.5, 0.5);
         spin(50);
         assert_eq!(n_notebooks(app), 1);
         // A page neither a tab nor movable: not taken by another group, stays
@@ -1434,7 +1434,7 @@ fn drops() {
         g::gtk_widget_set_name(fixed, c"fixed".as_ptr());
         let other = g::gtk_notebook_new();
         g::gtk_notebook_set_group_name(other.cast(), c"other".as_ptr());
-        g::gtk_box_append((*app).term_scroll.cast(), other);
+        g::gtk_box_append((*app).term_scroll.ptr().cast(), other);
         g::gtk_notebook_append_page(other.cast(), fixed, label_new("fixed"));
         g::gtk_notebook_append_page(other.cast(), label_new("second"), label_new("2"));
         g::gtk_notebook_set_tab_detachable(other.cast(), fixed, 1);

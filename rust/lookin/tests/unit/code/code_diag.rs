@@ -134,8 +134,8 @@ fn store() {
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/p/a.c"));
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        let buf = (*tab).buffer;
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        let buf = (*tab).buffer.ptr();
         set_text(buf, TEXT);
         (*app).editors = gf::g_list_append(null_mut(), tab.cast());
 

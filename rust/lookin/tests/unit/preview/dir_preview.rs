@@ -67,7 +67,7 @@ fn spin(ms: i64) {
 fn job_refs(w: &World) -> u32 {
     // SAFETY: the app; a live cancellable when not NULL
     unsafe {
-        let c = (*w.app).preview_cancellable;
+        let c = (*w.app).preview_cancellable.ptr();
         if c.is_null() {
             0
         } else {
@@ -101,19 +101,19 @@ fn world_new() -> World {
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         let view = g::gtk_text_view_new();
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).text_view = view;
-        (*app).buffer = g::gtk_text_view_get_buffer(view.cast());
+        (*app).text_view.set_ptr(view);
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         let wrapped = dir_preview_wrap(app, &gtk4::glib::translate::from_glib_none(sw));
         let wrapped: &gtk4::Widget = gtk4::prelude::Cast::upcast_ref(&wrapped);
         g::gtk_box_append(bx.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(wrapped).0);
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         g::gtk_window_set_child(win.cast(), bx);
         g::gtk_window_present(win.cast());
         World { win, view, app, dir }
@@ -125,11 +125,11 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's app and window; the app freed once
     unsafe {
-        if !(*w.app).preview_cancellable.is_null() {
-            gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.cast());
+        if !(*w.app).preview_cancellable.ptr().is_null() {
+            gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
             wait_job(&w);
-            gobject::g_object_unref((*w.app).preview_cancellable.cast());
-            (*w.app).preview_cancellable = null_mut();
+            (*w.app).preview_cancellable.clear();
+            (*w.app).preview_cancellable.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -168,7 +168,7 @@ fn iter() -> g::GtkTextIter {
 
 fn buffer(w: &World) -> *mut g::GtkTextBuffer {
     // SAFETY: the app
-    unsafe { (*w.app).buffer }
+    unsafe { (*w.app).buffer.ptr() }
 }
 
 /// The text, paintables as U+FFFC: offsets kept
@@ -331,7 +331,7 @@ fn overview() {
     };
     assert!(!visible(buttons(&w)));
     // SAFETY: the app
-    unsafe { (*w.app).buffer = other };
+    unsafe { (*w.app).buffer.set_ptr(other) };
     show(&w, &top);
     wait_job(&w);
     assert!(visible(buttons(&w)));
@@ -560,7 +560,7 @@ fn tooltip(widget: *mut g::GtkWidget) -> Option<String> {
 
 fn pages(w: &World) -> c_int {
     // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_n_pages((*w.app).notebook.cast()) }
+    unsafe { g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()) }
 }
 
 fn buttons_case() {

@@ -88,15 +88,15 @@ unsafe fn is_latex(tab: *mut EditorTab) -> bool {
 }
 
 unsafe fn view_of(tab: *mut EditorTab) -> LV {
-    if !tab.is_null() && !(*tab).view.is_null() {
-        get_data_ptr(&*borrow_c((*tab).view), VIEW_KEY) as LV
+    if !tab.is_null() && !(*tab).view.ptr().is_null() {
+        get_data_ptr(&*borrow_c((*tab).view.ptr()), VIEW_KEY) as LV
     } else {
         null_mut()
     }
 }
 
 unsafe fn buffer_of(tab: *mut EditorTab) -> TextBuffer {
-    TextBuffer::from_glib_none((*tab).buffer)
+    TextBuffer::from_glib_none((*tab).buffer.ptr())
 }
 
 // ---------------------------------------------------------------------------
@@ -162,7 +162,7 @@ fn blank_after(it: &TextIter) -> bool {
 unsafe fn place_cursor(tab: *mut EditorTab, it: &TextIter) {
     let b = buffer_of(tab);
     b.place_cursor(it);
-    if let Ok(view) = borrow_c((*tab).view).clone().downcast::<gtk4::TextView>() {
+    if let Ok(view) = borrow_c((*tab).view.ptr()).clone().downcast::<gtk4::TextView>() {
         view.scroll_mark_onscreen(&b.get_insert());
     }
 }
@@ -429,7 +429,7 @@ fn trs(msgid: &str) -> String {
 unsafe fn dialog_ask(tab: *mut EditorTab, env: bool) {
     let app = (*tab).app;
     let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
-    let window = window_of((*app).window);
+    let window = window_of((*app).window.ptr());
     let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
     dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
     let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);
@@ -595,7 +595,7 @@ fn is_modifier(keyval: c_uint) -> bool {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_null() || (*tab).buffer.is_null() {
+    if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_null() || (*tab).buffer.ptr().is_null() {
         return FALSE;
     }
     let st = mode_state(tab);
@@ -800,7 +800,7 @@ pub fn editor_latex_detach(tab: *mut EditorTab) {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_latex_attach(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).view.is_null() || (*tab).buffer.is_null() || !view_of(tab).is_null() {
+    if tab.is_null() || (*tab).view.ptr().is_null() || (*tab).buffer.ptr().is_null() || !view_of(tab).is_null() {
         return;
     }
     let buffer = buffer_of(tab);
@@ -814,7 +814,7 @@ pub unsafe fn editor_latex_attach(tab: *mut EditorTab) {
         linked: false,
         prefix: PREFIX_NONE,
     }));
-    let view = borrow_c((*tab).view).clone();
+    let view = borrow_c((*tab).view.ptr()).clone();
     crate::gtk_glue::set_data_full(&view, VIEW_KEY, lv.cast(), Some(latex_view_free));
     VIEWS.with(|v| v.borrow_mut().push((tab as usize, view.downgrade())));
     // Disconnected once the view is disposed

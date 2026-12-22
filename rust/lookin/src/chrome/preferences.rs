@@ -265,8 +265,8 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 /// workspace (the preview shows line numbers for code only)
 unsafe fn apply_color_column(app: *mut AppData) {
     let column = (*app).settings.get().color_column;
-    if !(*app).text_view.is_null() {
-        let view = crate::gtk_glue::borrow_c((*app).text_view);
+    if !(*app).text_view.ptr().is_null() {
+        let view = crate::gtk_glue::borrow_c((*app).text_view.ptr());
         if diff_gutter::line_numbers(&*view) {
             color_column::set(&*view, column);
         }
@@ -274,8 +274,8 @@ unsafe fn apply_color_column(app: *mut AppData) {
     let set_all = |mut l: *mut glib::ffi::GList| {
         while !l.is_null() {
             let tab = (*l).data.cast::<crate::core::app_types::EditorTab>();
-            if !(*tab).view.is_null() {
-                color_column::set(&*crate::gtk_glue::borrow_c((*tab).view), column);
+            if !(*tab).view.ptr().is_null() {
+                color_column::set(&*crate::gtk_glue::borrow_c((*tab).view.ptr()), column);
             }
             l = (*l).next;
         }
@@ -609,11 +609,11 @@ fn page_focus(p: &Preferences) -> Option<gtk::Widget> {
 pub fn show(app: *mut AppData, section: Option<&str>) {
     // SAFETY: NULL or the application
     let Some(a) = (unsafe { app.as_ref() }) else { return };
-    if a.window.is_null() {
+    if a.window.ptr().is_null() {
         return;
     }
     // SAFETY: the main window, alive (borrowed, then referenced)
-    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.cast()) }).clone();
+    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.ptr().cast()) }).clone();
     if app_dialog::is_open(&window) {
         return;
     }

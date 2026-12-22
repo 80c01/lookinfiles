@@ -145,25 +145,25 @@ mod vte {
             (*app).base_dir.set(lookin::glib::take(gstr(DIR.get().unwrap().to_str().unwrap())).as_deref());
             (*app).num_workspaces.set(2);
             (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-            (*app).text_view = g::gtk_text_view_new();
-            (*app).buffer = gtk4::glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
+            (*app).text_view.set_ptr(g::gtk_text_view_new());
+            (*app).buffer.set_ptr(gtk4::glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
             crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-            (*app).viewer_box = vbox();
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).text_view);
-            (*app).editor_box = vbox();
-            g::gtk_widget_set_hexpand((*app).editor_box, 1);
-            (*app).term_scroll = g::gtk_scrolled_window_new();
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+            (*app).viewer_box.set_ptr(vbox());
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
+            (*app).editor_box.set_ptr(vbox());
+            g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
+            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box);
-            g::gtk_box_append(bx.cast(), (*app).editor_box);
-            g::gtk_box_append(bx.cast(), (*app).term_scroll);
+            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
+            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
+            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
             let win = window(app_dialog_window_overlay_new(bx));
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
-            (*app).window = win.cast();
-            terminal_init(app, (*app).term_scroll.cast());
+            (*app).window.set_ptr(win.cast());
+            terminal_init(app, (*app).term_scroll.ptr().cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
                 (*ws).files_vis.set(true);
@@ -175,8 +175,8 @@ mod vte {
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[0]);
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook = editor_notebook_new(app);
-            g::gtk_box_append((*app).editor_box.cast(), (*app).editor_notebook);
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
+            g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
             app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
             for e in 0..APP_EVENT_COUNT as c_int {
                 if e != APP_EVENT_CHROME_CHANGED {
@@ -196,8 +196,8 @@ mod vte {
         // SAFETY: the AppData and window of setup()
         unsafe {
             // A listing the real workspace started ends with the window
-            if !(*app).dir_cancellable.is_null() {
-                gio::ffi::g_cancellable_cancel((*app).dir_cancellable.cast());
+            if !(*app).dir_cancellable.ptr().is_null() {
+                gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
             layout_history_free(app);
             assert!(!layout_history_has_state(app));
@@ -207,11 +207,11 @@ mod vte {
             (*app).editors = null_mut();
             (*app).workspaces[0].editors = null_mut();
             g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll = null_mut();
+            (*app).term_scroll.clear();
             spin(30);
             terminal_free(app);
             app_events_free(app);
-            gtk4::glib::gobject_ffi::g_object_unref((*app).buffer.cast());
+            gtk4::glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks may still point to it
         }
     }
@@ -277,12 +277,12 @@ mod vte {
 
     fn notebook_of(tab: *mut EditorTab) -> *mut GtkWidget {
         // SAFETY: a live tab
-        unsafe { g::gtk_widget_get_ancestor((*tab).container, g::gtk_notebook_get_type()) }
+        unsafe { g::gtk_widget_get_ancestor((*tab).container.ptr(), g::gtk_notebook_get_type()) }
     }
 
     fn first_child_is(t: glib::ffi::GType) -> bool {
         // SAFETY: the live AppData's box
-        is_type(unsafe { g::gtk_widget_get_first_child((*app()).editor_box) }, t)
+        is_type(unsafe { g::gtk_widget_get_first_child((*app()).editor_box.ptr()) }, t)
     }
 
     pub fn record_step() {
@@ -317,7 +317,7 @@ mod vte {
             assert!(!can_go(false));
             // An editor split is a step
             let plain = length(0);
-            let enb: *mut GtkNotebook = (*app).editor_notebook.cast();
+            let enb: *mut GtkNotebook = (*app).editor_notebook.ptr().cast();
             let a = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
             let b = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
             app_emit(app, APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step

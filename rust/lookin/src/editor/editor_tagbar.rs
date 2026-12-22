@@ -107,13 +107,13 @@ unsafe fn cursor_line(tb: T) -> c_int {
     if tab.is_null() {
         return -1;
     }
-    let mark = if (*tab).view_passive.get() && !(*tab).view_insert.is_null() {
-        (*tab).view_insert
+    let mark = if (*tab).view_passive.get() && !(*tab).view_insert.ptr().is_null() {
+        (*tab).view_insert.ptr()
     } else {
-        gtk::gtk_text_buffer_get_insert((*tab).buffer)
+        gtk::gtk_text_buffer_get_insert((*tab).buffer.ptr())
     };
     let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, mark);
+    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, mark);
     gtk::gtk_text_iter_get_line(&it)
 }
 
@@ -126,19 +126,19 @@ unsafe fn go_to(tb: T, entry: &CodeOutlineEntry) {
         code_nav_jump((*tb).app, tab, &crate::editor::editor_defs::tab_path(tab).unwrap_or_default(), entry.line, entry.column)
     } else {
         let mut where_: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_line_index((*tab).buffer, &mut where_, entry.line, entry.column);
-        gtk::gtk_text_buffer_place_cursor((*tab).buffer, &where_);
+        gtk::gtk_text_buffer_get_iter_at_line_index((*tab).buffer.ptr(), &mut where_, entry.line, entry.column);
+        gtk::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &where_);
         editor_center_cursor(tab);
         tab
     };
-    if !dest.is_null() && !(*dest).view.is_null() {
-        gtk::gtk_widget_grab_focus((*dest).view);
+    if !dest.is_null() && !(*dest).view.ptr().is_null() {
+        gtk::gtk_widget_grab_focus((*dest).view.ptr());
     }
 }
 
 unsafe fn escape(tb: T) {
-    if !(*tb).tab.is_null() && !(*(*tb).tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*(*tb).tab).view);
+    if !(*tb).tab.is_null() && !(*(*tb).tab).view.ptr().is_null() {
+        gtk::gtk_widget_grab_focus((*(*tb).tab).view.ptr());
     }
 }
 
@@ -368,7 +368,7 @@ pub unsafe fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content
     let id = bar.connect_visible_notify(move |bar| on_search_bar_visible(bar, &*tb));
     (*tb).handlers.push((bar.upcast(), id));
     set_data_full(&paned, TAGBAR_KEY, tb.cast(), Some(tagbar_free));
-    let buffer = gtk4::TextBuffer::from_glib_none((*tab).buffer);
+    let buffer = gtk4::TextBuffer::from_glib_none((*tab).buffer.ptr());
     let id = buffer.connect_mark_set(move |b, _, mark| on_mark_set(b, mark, tb));
     (*tb).handlers.push((buffer.clone().upcast(), id));
     let id = buffer.connect_local("changed", true, move |_| {
@@ -489,8 +489,8 @@ pub unsafe fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, messa
     update_visibility(tb);
     if (*tb).wanted && (*tb).pane().shown() {
         (*tb).pane().focus();
-    } else if !(*tab).view.is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view);
+    } else if !(*tab).view.ptr().is_null() {
+        gtk::gtk_widget_grab_focus((*tab).view.ptr());
     }
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
 }

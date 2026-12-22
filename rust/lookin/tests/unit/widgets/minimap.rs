@@ -192,13 +192,13 @@ fn viewer() {
         assert!(minimap_viewer_is_hidden(app) == 0);
         minimap_update_visibility(app); // before it exists: nothing
         let row = row_of(&mut w);
-        (*app).text_view = w.view;
+        (*app).text_view.set_ptr(w.view);
         let nb = g::gtk_notebook_new();
         g::gtk_notebook_append_page(nb.cast(), row, g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Git".as_ptr()));
-        (*app).notebook = nb;
+        (*app).notebook.set_ptr(nb);
         w.minimap = minimap_viewer_new(app);
-        assert!((*app).viewer_minimap == w.minimap);
+        assert!((*app).viewer_minimap.ptr() == w.minimap);
         g::gtk_box_append(row.cast(), w.minimap);
         w.win = display::window(nb);
         set_lines(&w, 300);
@@ -221,7 +221,7 @@ fn viewer() {
         assert!(minimap_viewer_is_hidden(app) == 0);
         minimap_viewer_set_enabled(app, 1);
         minimap_viewer_cache_clear(app);
-        invalidate(&*lookin::gtk_glue::borrow_c((*app).viewer_minimap));
+        invalidate(&*lookin::gtk_glue::borrow_c((*app).viewer_minimap.ptr()));
         spin(100);
         assert!(visible_soon(w.minimap, true));
         g::gtk_window_destroy(w.win.cast());

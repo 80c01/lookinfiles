@@ -115,12 +115,12 @@ fn follow() {
     unsafe {
         app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
         EVENTS.set(0);
-        (*app).text_view = g::gtk_text_view_new();
-        gobject::g_object_ref_sink((*app).text_view.cast());
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        gobject::g_object_ref_sink((*app).text_view.ptr().cast());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
     }
     // SAFETY: the case's app
-    let buffer = move || unsafe { (*app).buffer };
+    let buffer = move || unsafe { (*app).buffer.ptr() };
     set_text(buffer(), "{\n  \"a\": 1,\n  \"b\": [2]\n}\n");
     set_file(app, "/x/data.json", "data.json");
 
@@ -160,7 +160,7 @@ fn follow() {
     assert!(!key(app, gdk::GDK_KEY_x as c_uint, 0));
     assert!(key(app, gdk::GDK_KEY_y as c_uint, 0));
     // SAFETY: the case's app
-    assert_eq!(clipboard_text(unsafe { (*app).text_view }).as_deref(), Some("$.a"));
+    assert_eq!(clipboard_text(unsafe { (*app).text_view.ptr() }).as_deref(), Some("$.a"));
     // SAFETY: the case's app; the notice lives in it
     assert_eq!(unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }, Some("Copied $.a"));
 
@@ -192,9 +192,9 @@ fn follow() {
         let next = g::gtk_text_buffer_new(null_mut());
         set_text(next, "[1, 2, 3]\n");
         cursor_at(next, 0);
-        g::gtk_text_view_set_buffer((*app).text_view.cast(), next);
+        g::gtk_text_view_set_buffer((*app).text_view.ptr().cast(), next);
         gobject::g_object_unref(next.cast());
-        (*app).buffer = next;
+        (*app).buffer.set_ptr(next);
     }
     let mut doc = PreviewDoc::new();
     add_path(&mut doc, 0, "$");
@@ -229,7 +229,7 @@ fn follow() {
     cursor_at(buffer(), 0); // disconnected: no call into freed state
     // SAFETY: the case's view, state and app
     unsafe {
-        gobject::g_object_unref((*app).text_view.cast());
+        gobject::g_object_unref((*app).text_view.ptr().cast());
         preview_state_free(app);
         app_events_free(app);
     }

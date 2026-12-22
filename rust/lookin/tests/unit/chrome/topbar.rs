@@ -243,7 +243,7 @@ fn setup() {
         search_init(app);
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
-            (*app).tree.cast(),
+            (*app).tree.ptr().cast(),
             c"row-toggled".as_ptr(),
             Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(on_tree_row_toggled as *const ())),
             app.cast(),
@@ -251,18 +251,18 @@ fn setup() {
             0,
         );
         crate::support::app::with_viewer(app);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).text_view);
-        (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
+        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(scroll, 200, 200);
-        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
-        g::gtk_box_append((*app).left_vbox.cast(), scroll);
-        (*app).term_scroll = g::gtk_label_new(c"terminal".as_ptr());
-        g::gtk_widget_set_visible((*app).term_scroll, 0);
+        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), scroll);
+        (*app).term_scroll.set_ptr(g::gtk_label_new(c"terminal".as_ptr()));
+        g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
         let panels = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(panels.cast(), (*app).left_vbox);
-        g::gtk_box_append(panels.cast(), (*app).viewer_box);
-        g::gtk_box_append(panels.cast(), (*app).term_scroll);
+        g::gtk_box_append(panels.cast(), (*app).left_vbox.ptr());
+        g::gtk_box_append(panels.cast(), (*app).viewer_box.ptr());
+        g::gtk_box_append(panels.cast(), (*app).term_scroll.ptr());
         let bar_w = topbar_new(
             app,
             &gtk4::Label::new(Some("ws")).upcast(),
@@ -283,7 +283,7 @@ fn setup() {
         g::gtk_window_set_default_size(win.cast(), 1200, 400);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(outer));
         g::gtk_window_present(win.cast());
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
@@ -418,25 +418,25 @@ fn pills() {
         // Explorer hidden, the preview focused
         clear_events();
         clicked(files);
-        assert!(!visible((*app).left_vbox));
+        assert!(!visible((*app).left_vbox.ptr()));
         assert!(!has_class(files, c"pill-active"));
-        assert!(has_focus((*app).text_view));
+        assert!(has_focus((*app).text_view.ptr()));
         assert!(events().contains("[rebuilt]"));
         // The preview is the last panel: kept
         clicked(preview);
-        assert!(visible((*app).viewer_box));
+        assert!(visible((*app).viewer_box.ptr()));
         // Explorer back, focused; then the preview hidden
         clicked(files);
-        assert!(visible((*app).left_vbox));
-        assert!(has_focus((*app).tree_view) || g::gtk_widget_is_ancestor(g::gtk_root_get_focus(WIN.get().cast()), (*app).tree_view) != 0);
+        assert!(visible((*app).left_vbox.ptr()));
+        assert!(has_focus((*app).tree_view.ptr()) || g::gtk_widget_is_ancestor(g::gtk_root_get_focus(WIN.get().cast()), (*app).tree_view.ptr()) != 0);
         clicked(preview);
-        assert!(!visible((*app).viewer_box));
+        assert!(!visible((*app).viewer_box.ptr()));
         assert!(!has_class(preview, c"pill-active"));
         // The explorer is the last panel: kept
         clicked(files);
-        assert!(visible((*app).left_vbox));
+        assert!(visible((*app).left_vbox.ptr()));
         clicked(preview);
-        assert!(visible((*app).viewer_box));
+        assert!(visible((*app).viewer_box.ptr()));
         // Split and swap: no tab, hidden
         update();
         let split = SPLIT.get();

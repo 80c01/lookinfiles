@@ -130,7 +130,7 @@ fn setup() {
     unsafe {
         let app = crate::support::app::app_new();
         let tree = explorer_tree_new();
-        (*app).tree = tree;
+        (*app).tree.set_ptr(tree.cast());
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 600);
         let scroll = g::gtk_scrolled_window_new();
@@ -155,8 +155,8 @@ fn teardown() {
         g::gtk_window_destroy(WIN.get().cast());
         gobject::g_object_unref(tree().cast());
         let app = app();
-        if !(*app).buffer.is_null() {
-            gobject::g_object_unref((*app).buffer.cast());
+        if !(*app).buffer.ptr().is_null() {
+            gobject::g_object_unref((*app).buffer.ptr().cast());
         }
     }
     APP.set(null_mut());
@@ -483,7 +483,7 @@ fn errors() {
 
 fn buffer() -> *mut g::GtkTextBuffer {
     // SAFETY: the suite's app
-    unsafe { (*app()).buffer.cast() }
+    unsafe { (*app()).buffer.ptr().cast() }
 }
 
 fn buffer_starts(prefix: &str) -> bool {
@@ -509,7 +509,7 @@ fn resolve() {
     }
     setup();
     // SAFETY: the suite's app
-    unsafe { (*app()).buffer = g::gtk_text_buffer_new(null_mut()).cast() };
+    unsafe { (*app()).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()).cast()) };
     make_main("r.zip");
     let arc = add_archive("r.zip");
     expand(arc, true);
@@ -579,8 +579,8 @@ fn resolve() {
     assert_eq!(text(buffer()), "kept");
     // SAFETY: the suite's app; its buffer dropped (g_clear_object)
     unsafe {
-        gobject::g_object_unref((*app()).buffer.cast());
-        (*app()).buffer = null_mut();
+        gobject::g_object_unref((*app()).buffer.ptr().cast());
+        (*app()).buffer.clear();
     }
     let za = find(arc, "a");
     assert!(select(za));

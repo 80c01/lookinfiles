@@ -117,18 +117,18 @@ fn set_inserting(w: *mut World, on: bool) {
     unsafe {
         if (*w).st.vim.is_none() {
             // (from_glib_none) the world's buffer, a GObject
-            (*w).st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).tab.buffer), None));
+            (*w).st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).tab.buffer.ptr()), None));
         }
         let e = (*w).st.vim.clone().unwrap();
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_mark((*w).tab.buffer, &mut it, g::gtk_text_buffer_get_insert((*w).tab.buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*w).tab.buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*w).tab.buffer.ptr()));
         let at = g::gtk_text_iter_get_offset(&it);
         vim_reset(&e);
         if on {
             vim_feed(&e, 'i' as u32);
         }
-        g::gtk_text_buffer_get_iter_at_offset((*w).tab.buffer, &mut it, at);
-        g::gtk_text_buffer_place_cursor((*w).tab.buffer, &it);
+        g::gtk_text_buffer_get_iter_at_offset((*w).tab.buffer.ptr(), &mut it, at);
+        g::gtk_text_buffer_place_cursor((*w).tab.buffer.ptr(), &it);
     }
 }
 
@@ -177,9 +177,9 @@ fn flush_prompt() {
 fn label_was(w: *mut World, text: &str) {
     // SAFETY: the world's tab label
     unsafe {
-        let label = g::gtk_widget_get_last_child((*w).tab.tab_label);
+        let label = g::gtk_widget_get_last_child((*w).tab.tab_label.ptr());
         assert_eq!(borrowed(g::gtk_label_get_text(label.cast())), Some(text));
-        assert_ne!(g::gtk_image_get_storage_type(g::gtk_widget_get_first_child((*w).tab.tab_label).cast()),
+        assert_ne!(g::gtk_image_get_storage_type(g::gtk_widget_get_first_child((*w).tab.tab_label.ptr()).cast()),
                    g::GTK_IMAGE_EMPTY);
         g::gtk_label_set_text(label.cast(), c"-".as_ptr());
     }
@@ -196,25 +196,24 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
-        (*(*w).app).window = (*w).win.cast();
+        (*(*w).app).window.set_ptr((*w).win.cast());
         (*w).tab.app = (*w).app;
         (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.mode.set(mode);
         mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = &mut (*w).tab;
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
-        (*w).tab.buffer = g::gtk_text_buffer_new(null_mut());
+        (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);
-        g::gtk_text_buffer_set_text((*w).tab.buffer, c.as_ptr(), -1);
+        g::gtk_text_buffer_set_text((*w).tab.buffer.ptr(), c.as_ptr(), -1);
         let mut s = iter();
-        g::gtk_text_buffer_get_start_iter((*w).tab.buffer, &mut s);
-        g::gtk_text_buffer_place_cursor((*w).tab.buffer, &s);
-        (*w).tab.view = g::gtk_text_view_new_with_buffer((*w).tab.buffer);
-        g::gtk_window_set_child((*w).win.cast(), (*w).tab.view);
-        (*w).tab.tab_label =
-            glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast();
-        g::gtk_box_append((*w).tab.tab_label.cast(), g::gtk_image_new());
-        g::gtk_box_append((*w).tab.tab_label.cast(), g::gtk_label_new(c"-".as_ptr()));
+        g::gtk_text_buffer_get_start_iter((*w).tab.buffer.ptr(), &mut s);
+        g::gtk_text_buffer_place_cursor((*w).tab.buffer.ptr(), &s);
+        (*w).tab.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).tab.buffer.ptr()));
+        g::gtk_window_set_child((*w).win.cast(), (*w).tab.view.ptr());
+        (*w).tab.tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_image_new());
+        g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_label_new(c"-".as_ptr()));
         emacs_build_ui(&mut (*w).tab, &mut (*w).st);
         CUR.set(w);
         events_clear();
@@ -229,13 +228,13 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
 fn world_free(w: *mut World) {
     // SAFETY: a world of world_new(), freed once
     unsafe {
-        glib::gobject_ffi::g_signal_handlers_disconnect_matched((*w).tab.buffer.cast(),
+        glib::gobject_ffi::g_signal_handlers_disconnect_matched((*w).tab.buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(),
                                                                 (&mut (*w).tab as *mut EditorTab).cast());
         g::gtk_window_destroy((*w).win.cast());
-        glib::gobject_ffi::g_object_unref((*w).tab.buffer.cast());
-        glib::gobject_ffi::g_object_unref((*w).tab.tab_label.cast());
+        glib::gobject_ffi::g_object_unref((*w).tab.buffer.ptr().cast());
+        glib::gobject_ffi::g_object_unref((*w).tab.tab_label.ptr().cast());
         (*w).st.vim = None; // the engine goes
         (*w).tab.name.clear();
         (*w).tab.path.clear();
@@ -253,7 +252,7 @@ fn tabp(w: *mut World) -> *mut EditorTab {
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
     // SAFETY: a world
-    unsafe { (*w).tab.buffer }
+    unsafe { (*w).tab.buffer.ptr() }
 }
 
 fn text_of(w: *mut World) -> String {

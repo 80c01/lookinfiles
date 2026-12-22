@@ -8,7 +8,6 @@
 
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::gobject_ffi::g_object_unref;
 use glib::translate::{from_glib_none, IntoGlib};
 use gtk4::prelude::*;
 use lookin::gtk_glue::{rust_data, set_rust_data};
@@ -198,7 +197,7 @@ fn render() {
 /// The buffer of the app
 fn app_buffer(app: *mut AppData) -> gtk4::TextBuffer {
     // SAFETY: an AppData of ours, with a live buffer
-    unsafe { from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>()) }
+    unsafe { from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>()) }
 }
 
 fn cursor_at(app: *mut AppData, line: c_int) {
@@ -234,7 +233,7 @@ fn keys() {
     let app = unsafe {
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        (*app).buffer = gtk_text_buffer_new(null_mut()).cast();
+        (*app).buffer.set_ptr(gtk_text_buffer_new(null_mut()).cast());
         preview_state_set_file(app, pc.as_ptr(), c"doc.org".as_ptr());
         app
     };
@@ -296,7 +295,7 @@ fn keys() {
         assert!(orgmode_handle_click(null_mut(), 0.0, 0.0) == 0);
         assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
         org_fold_free(app);
-        g_object_unref((*app).buffer.cast());
+        glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
     }
     std::fs::remove_file(&path).unwrap();
 }

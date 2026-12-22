@@ -85,7 +85,7 @@ fn raw_query(f: unsafe extern "C" fn(*mut AppData) -> Gboolean) -> impl Fn(*mut 
 }
 
 fn tree_view(app: *mut AppData) -> Option<gtk::Widget> {
-    let w = app_ref(app).map_or(null_mut(), |a| a.tree_view);
+    let w = app_ref(app).map_or(null_mut(), |a| a.tree_view.ptr());
     // SAFETY: NULL or the explorer's list view, alive for the call
     (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }

@@ -339,7 +339,7 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
 
 /// The preview notebook of the application
 fn app_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    widget_of::<gtk::Widget>(app_ref(app)?.notebook).and_then(|w| w.downcast().ok())
+    widget_of::<gtk::Widget>(app_ref(app)?.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
 /// A workspace's fields (None for NULL)

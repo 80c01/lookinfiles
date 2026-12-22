@@ -92,7 +92,7 @@ fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) ->
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).mode.set(mode);
         editor_view_build(app, t, b);
-        glib::gobject_ffi::g_object_ref_sink((*t).container.cast());
+        glib::gobject_ffi::g_object_ref_sink((*t).container.ptr().cast());
         (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
         t
     }
@@ -103,7 +103,7 @@ fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) ->
 fn tab_drop(t: *mut EditorTab) {
     // SAFETY: a tab of tab_new(), freed once
     unsafe {
-        unref((*t).container);
+        unref((*t).container.ptr());
         editor_modes_free_tab(t);
         (*t).name.clear();
         crate::support::editor::tab_free(t);
@@ -162,7 +162,7 @@ fn select_offsets(b: *mut GtkTextBuffer, ins: i32, bound: i32) {
 fn status_text(t: *mut EditorTab) -> String {
     // SAFETY: a tab with its status bar and its "label"
     unsafe {
-        let label = glib::gobject_ffi::g_object_get_data((*t).status_bar.cast(), c"label".as_ptr());
+        let label = glib::gobject_ffi::g_object_get_data((*t).status_bar.ptr().cast(), c"label".as_ptr());
         borrowed(g::gtk_label_get_text(label.cast())).unwrap_or("").to_string()
     }
 }
@@ -206,38 +206,38 @@ fn build() {
     unsafe {
         // The modes' state made, their bars in the container
         assert!(!mode_state(t).is_null());
-        assert!(g::gtk_widget_get_parent((*st(t)).np_box.p()) == (*t).container);
+        assert!(g::gtk_widget_get_parent((*st(t)).np_box.p()) == (*t).container.ptr());
         assert_ne!(g::gtk_widget_get_visible((*st(t)).np_box.p()), 0);
         assert!(lookin::editor::editor_fold::editor_fold_attached(&gtk4::glib::translate::from_glib_none::<_, gtk4::TextBuffer>(b))); // folding attached
-        assert!((*t).buffer == b);
-        let view: *mut g::GtkTextView = (*t).view.cast();
+        assert!((*t).buffer.ptr() == b);
+        let view: *mut g::GtkTextView = (*t).view.ptr().cast();
         assert!(g::gtk_text_view_get_buffer(view) == b);
         #[cfg(have_gsv)]
-        assert!(is_type((*t).view, gtk_source_view_get_type()));
-        assert!(g::gtk_scrolled_window_get_child((*t).scroll.cast()) == (*t).view);
+        assert!(is_type((*t).view.ptr(), gtk_source_view_get_type()));
+        assert!(g::gtk_scrolled_window_get_child((*t).scroll.ptr().cast()) == (*t).view.ptr());
         assert_ne!(g::gtk_text_view_get_editable(view), 0);
         assert_eq!(g::gtk_text_view_get_left_margin(view), PREVIEW_TEXT_PADDING_X);
         assert_eq!(g::gtk_text_view_get_right_margin(view), PREVIEW_TEXT_PADDING_X + TEXT_SCROLLBAR_CLEARANCE);
         assert_eq!(g::gtk_text_view_get_top_margin(view), PREVIEW_TEXT_PADDING_Y);
         assert_eq!(g::gtk_text_view_get_bottom_margin(view), PREVIEW_TEXT_PADDING_Y + TEXT_SCROLLBAR_CLEARANCE);
-        assert!(has_class((*t).view, "monospace"));
+        assert!(has_class((*t).view.ptr(), "monospace"));
         assert_eq!(g::gtk_text_view_get_wrap_mode(view), g::GTK_WRAP_NONE);
-        assert_eq!(diff_gutter_get_line_numbers((*t).view), 0);
-        assert_eq!(color_column_get((*t).view), 0);
-        assert!(!(*t).minimap.is_null());
-        assert_ne!(g::gtk_widget_is_ancestor((*t).view, (*t).window), 0);
-        assert_ne!(g::gtk_widget_is_ancestor((*t).minimap, (*t).window), 0);
-        assert_ne!(g::gtk_widget_is_ancestor((*t).window, (*t).container), 0);
-        assert!(g::gtk_widget_get_parent((*t).status_bar) == (*t).container);
-        assert!(has_class((*t).status_bar, "editor-statusbar"));
+        assert_eq!(diff_gutter_get_line_numbers((*t).view.ptr()), 0);
+        assert_eq!(color_column_get((*t).view.ptr()), 0);
+        assert!(!(*t).minimap.ptr().is_null());
+        assert_ne!(g::gtk_widget_is_ancestor((*t).view.ptr(), (*t).window.ptr()), 0);
+        assert_ne!(g::gtk_widget_is_ancestor((*t).minimap.ptr(), (*t).window.ptr()), 0);
+        assert_ne!(g::gtk_widget_is_ancestor((*t).window.ptr(), (*t).container.ptr()), 0);
+        assert!(g::gtk_widget_get_parent((*t).status_bar.ptr()) == (*t).container.ptr());
+        assert!(has_class((*t).status_bar.ptr(), "editor-statusbar"));
         assert_eq!(status_text(t), "Notepad mode");
         // Its own cursor marks, the first view active
-        assert!(!(*t).view_insert.is_null());
+        assert!(!(*t).view_insert.ptr().is_null());
         assert!(!(*t).view_passive.get());
         assert!(editor_view_active(t) == t);
         assert!(editor_view_twin(app, t).is_null());
-        assert!(!controller((*t).view, g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE).is_null());
-        assert!(!controller((*t).view, g::gtk_event_controller_legacy_get_type(), g::GTK_PHASE_CAPTURE).is_null());
+        assert!(!controller((*t).view.ptr(), g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE).is_null());
+        assert!(!controller((*t).view.ptr(), g::gtk_event_controller_legacy_get_type(), g::GTK_PHASE_CAPTURE).is_null());
         // A new view watched from the start (not following the cursor)
         assert!(editor_view_scroll_watch(t).is_some());
 
@@ -247,9 +247,9 @@ fn build() {
         (*app).settings_update(|s| s.color_column = 81);
         let vim = tab_new(app, "b.c", EDITOR_MODE_VIM, buffer_new(""));
         assert_eq!(status_text(vim), "VIM -- NORMAL --");
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*vim).view.cast()), g::GTK_WRAP_WORD_CHAR);
-        assert_ne!(diff_gutter_get_line_numbers((*vim).view), 0);
-        assert_eq!(color_column_get((*vim).view), 81);
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*vim).view.ptr().cast()), g::GTK_WRAP_WORD_CHAR);
+        assert_ne!(diff_gutter_get_line_numbers((*vim).view.ptr()), 0);
+        assert_eq!(color_column_get((*vim).view.ptr()), 81);
         let emacs = tab_new(app, "c.c", EDITOR_MODE_EMACS, buffer_new(""));
         assert_eq!(status_text(emacs), "Emacs mode");
         let org = tab_new(app, "d.org", EDITOR_MODE_NOTEPAD, buffer_new(""));
@@ -257,7 +257,7 @@ fn build() {
         let org2 = tab_new(app, "e.txt", EDITOR_MODE_ORGMODE, buffer_new(""));
         assert!(status_text(org2).starts_with("Org-mode (Emacs keys)"));
         for x in [vim, emacs, org, org2] {
-            let own = (*x).buffer;
+            let own = (*x).buffer.ptr();
             tab_free(app, x);
             unref(own);
         }
@@ -280,8 +280,8 @@ fn split() {
         // The second view is passive until focused, its marks at the cursor
         assert!((*c).view_passive.get());
         assert!(!(*a).view_passive.get());
-        assert_eq!(offset_of(b, (*c).view_insert), 3);
-        assert_eq!(offset_of(b, (*c).view_bound), 5);
+        assert_eq!(offset_of(b, (*c).view_insert.ptr()), 3);
+        assert_eq!(offset_of(b, (*c).view_bound.ptr()), 5);
         assert!(editor_view_active(c) == a);
         assert!(editor_view_twin(app, a) == c);
         assert!(editor_view_twin(app, c) == a);
@@ -296,29 +296,29 @@ fn split() {
         // c moves its own cursor while a has it; activated, it gets its own
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_offset(b, &mut it, 14);
-        g::gtk_text_buffer_move_mark(b, (*c).view_insert, &it);
-        g::gtk_text_buffer_move_mark(b, (*c).view_bound, &it);
+        g::gtk_text_buffer_move_mark(b, (*c).view_insert.ptr(), &it);
+        g::gtk_text_buffer_move_mark(b, (*c).view_bound.ptr(), &it);
         select_offsets(b, 7, 2);
         editor_view_activate(c);
         assert!((*a).view_passive.get());
         assert!(!(*c).view_passive.get());
         assert!(editor_view_active(a) == c);
-        assert_eq!(offset_of(b, (*a).view_insert), 7);
-        assert_eq!(offset_of(b, (*a).view_bound), 2);
+        assert_eq!(offset_of(b, (*a).view_insert.ptr()), 7);
+        assert_eq!(offset_of(b, (*a).view_bound.ptr()), 2);
         assert_eq!(insert_of(b), 14);
         assert_eq!(bound_of(b), 14);
         // Again: nothing moves (its own marks kept as they were)
         select_offsets(b, 1, 1);
         editor_view_activate(c);
-        assert_eq!(offset_of(b, (*a).view_insert), 7);
-        assert_eq!(offset_of(b, (*c).view_insert), 14);
+        assert_eq!(offset_of(b, (*a).view_insert.ptr()), 7);
+        assert_eq!(offset_of(b, (*c).view_insert.ptr()), 14);
         assert!(!(*c).view_passive.get());
         assert_eq!(insert_of(b), 1);
         // Back to a: its selection again
         editor_view_activate(a);
         assert_eq!(insert_of(b), 7);
         assert_eq!(bound_of(b), 2);
-        assert_eq!(offset_of(b, (*c).view_insert), 1);
+        assert_eq!(offset_of(b, (*c).view_insert.ptr()), 1);
         assert!((*c).view_passive.get());
         editor_view_activate(null_mut());
 
@@ -326,7 +326,7 @@ fn split() {
         let info: *mut g::GtkLabel = (*st(c)).np_info_label.p().cast();
         g::gtk_label_set_text(info, c"-".as_ptr());
         // (each focus controller of the view: the modes add theirs)
-        let ctl = g::gtk_widget_observe_controllers((*c).view);
+        let ctl = g::gtk_widget_observe_controllers((*c).view.ptr());
         let mut focus_ctls = 0;
         for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctl) {
             let f = gtk4::gio::ffi::g_list_model_get_item(ctl, i) as *mut g::GtkEventController;
@@ -354,8 +354,8 @@ fn split() {
         assert!(!(*a).view_passive.get());
         assert_eq!(insert_of(b), 7);
         assert_eq!(bound_of(b), 2);
-        assert!((*c).view_insert.is_null());
-        assert!((*c).view_bound.is_null());
+        assert!((*c).view_insert.ptr().is_null());
+        assert!((*c).view_bound.ptr().is_null());
         // Released, it cannot take the cursor
         editor_view_activate(c);
         assert!(editor_view_active(a) == a);
@@ -396,18 +396,18 @@ fn handlers_released() {
     let c = tab_new(app, "c", EDITOR_MODE_NOTEPAD, b);
     // SAFETY: the tabs made
     unsafe {
-        let view = (*c).view;
+        let view = (*c).view.ptr();
         // mark-set and changed among those on the view (the gutter, minimap...)
         let on_view = handlers(b, view.cast(), true);
         assert!(on_view >= 2);
-        let on_a = handlers(b, (*a).view.cast(), true);
+        let on_a = handlers(b, (*a).view.ptr().cast(), true);
         assert_eq!(on_a, on_view);
         remove_tab(app, c);
         editor_view_release(c);
         assert_eq!(handlers(b, view.cast(), false), 0);
         assert_eq!(handlers(b, c.cast(), false), 0);
         // a's are still there
-        assert_eq!(handlers(b, (*a).view.cast(), true), on_a);
+        assert_eq!(handlers(b, (*a).view.ptr().cast(), true), on_a);
         tab_drop(c);
         tab_free(app, a);
         unref(b);
@@ -427,13 +427,13 @@ fn key_pressed(keys: *mut g::GtkEventController, keyval: u32, state: gdk::GdkMod
 
 fn pointer_down(t: *mut EditorTab) -> bool {
     // SAFETY: a tab with its view
-    unsafe { !glib::gobject_ffi::g_object_get_data((*t).view.cast(), c"editor-pointer-down".as_ptr()).is_null() }
+    unsafe { !glib::gobject_ffi::g_object_get_data((*t).view.ptr().cast(), c"editor-pointer-down".as_ptr()).is_null() }
 }
 
 fn set_pointer_down(t: *mut EditorTab, down: bool) {
     // SAFETY: a tab with its view
     unsafe {
-        glib::gobject_ffi::g_object_set_data((*t).view.cast(), c"editor-pointer-down".as_ptr(),
+        glib::gobject_ffi::g_object_set_data((*t).view.ptr().cast(), c"editor-pointer-down".as_ptr(),
                                              if down { 1usize as *mut c_void } else { null_mut() });
     }
 }
@@ -447,7 +447,7 @@ fn keys() {
     let t = tab_new(app, "k", EDITOR_MODE_NOTEPAD, b);
     // SAFETY: the tab made, its widgets
     unsafe {
-        let keys = controller((*t).view, g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE);
+        let keys = controller((*t).view.ptr(), g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE);
         // Ctrl+F taken by Notepad (its find bar), Down not
         let find = (*st(t)).np_find_bar.p();
         assert!(key_pressed(keys, gdk::GDK_KEY_f as u32, gdk::GDK_CONTROL_MASK));
@@ -478,8 +478,8 @@ fn cursor_at(t: *mut EditorTab, line: i32, k: i32) -> gdk::GdkRectangle {
     // SAFETY: a tab with its view
     unsafe {
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_line_offset((*t).buffer, &mut it, line, k);
-        g::gtk_text_view_get_cursor_locations((*t).view.cast(), &it, &mut c, null_mut());
+        g::gtk_text_buffer_get_iter_at_line_offset((*t).buffer.ptr(), &mut it, line, k);
+        g::gtk_text_view_get_cursor_locations((*t).view.ptr().cast(), &it, &mut c, null_mut());
     }
     c
 }
@@ -488,8 +488,8 @@ fn place(t: *mut EditorTab, line: i32, k: i32) {
     // SAFETY: a tab
     unsafe {
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_line_offset((*t).buffer, &mut it, line, k);
-        g::gtk_text_buffer_place_cursor((*t).buffer, &it);
+        g::gtk_text_buffer_get_iter_at_line_offset((*t).buffer.ptr(), &mut it, line, k);
+        g::gtk_text_buffer_place_cursor((*t).buffer.ptr(), &it);
     }
     wait_ms(300);
 }
@@ -497,7 +497,7 @@ fn place(t: *mut EditorTab, line: i32, k: i32) {
 fn adjustment(t: *mut EditorTab, vertical: bool) -> *mut g::GtkAdjustment {
     // SAFETY: a tab with its view
     unsafe {
-        let s: *mut g::GtkScrollable = (*t).view.cast();
+        let s: *mut g::GtkScrollable = (*t).view.ptr().cast();
         if vertical {
             g::gtk_scrollable_get_vadjustment(s)
         } else {
@@ -544,10 +544,10 @@ fn cursor_clear() {
         g::gtk_widget_set_visible((*st(t)).np_box.p(), 0);
         g::gtk_widget_set_visible((*st(p)).np_box.p(), 0);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_widget_set_size_request((*t).container, 400, 300);
-        g::gtk_widget_set_size_request((*p).container, 400, 300);
-        g::gtk_box_append(bx.cast(), (*t).container);
-        g::gtk_box_append(bx.cast(), (*p).container);
+        g::gtk_widget_set_size_request((*t).container.ptr(), 400, 300);
+        g::gtk_widget_set_size_request((*p).container.ptr(), 400, 300);
+        g::gtk_box_append(bx.cast(), (*t).container.ptr());
+        g::gtk_box_append(bx.cast(), (*p).container.ptr());
         let win = window(bx);
         wait_ms(300);
         let h = adjustment(t, false);
@@ -646,7 +646,7 @@ unsafe extern "C" fn count_value_changed(_adj: *mut g::GtkAdjustment, data: *mut
 
 fn revalidate_queued(t: *mut EditorTab) -> bool {
     // SAFETY: a tab with its view
-    unsafe { !glib::gobject_ffi::g_object_get_data((*t).view.cast(), c"editor-revalidate".as_ptr()).is_null() }
+    unsafe { !glib::gobject_ffi::g_object_get_data((*t).view.ptr().cast(), c"editor-revalidate".as_ptr()).is_null() }
 }
 
 fn revalidate() {
@@ -658,7 +658,7 @@ fn revalidate() {
     let t = tab_new(app, "r", EDITOR_MODE_NOTEPAD, b);
     // SAFETY: the tab made, its widgets; the counter alive while connected
     unsafe {
-        let win = window((*t).container);
+        let win = window((*t).container.ptr());
         wait_ms(100);
         let v = adjustment(t, true);
         let mut changed = 0i32;
@@ -667,14 +667,14 @@ fn revalidate() {
             v.cast(), c"value-changed".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)),
             (&mut changed as *mut i32).cast(), None, 0);
         // Queued once however many times asked
-        editor_view_queue_revalidate((*t).view);
-        editor_view_queue_revalidate((*t).view);
+        editor_view_queue_revalidate((*t).view.ptr());
+        editor_view_queue_revalidate((*t).view.ptr());
         assert!(revalidate_queued(t));
         wait_ms(100);
         assert_eq!(changed, 1);
         assert!(!revalidate_queued(t));
         // Asked again later: again
-        editor_view_queue_revalidate((*t).view);
+        editor_view_queue_revalidate((*t).view.ptr());
         wait_ms(100);
         assert_eq!(changed, 2);
         // An edit queues one
@@ -706,7 +706,7 @@ fn wait_watch_ended(t: *mut EditorTab) {
 fn visible_rect(t: *mut EditorTab) -> gdk::GdkRectangle {
     let mut r = gdk::GdkRectangle { x: 0, y: 0, width: 0, height: 0 };
     // SAFETY: a tab with its view
-    unsafe { g::gtk_text_view_get_visible_rect((*t).view.cast(), &mut r) };
+    unsafe { g::gtk_text_view_get_visible_rect((*t).view.ptr().cast(), &mut r) };
     r
 }
 
@@ -718,7 +718,7 @@ fn desync(t: *mut EditorTab, y: f64) {
     set_value(t, true, y);
     // SAFETY: the view's adjustment
     unsafe {
-        let view = (*t).view.cast();
+        let view = (*t).view.ptr().cast();
         g_signal_handlers_block_matched(v.cast(), G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), view);
         g::gtk_adjustment_set_value(v, 0.0);
         g_signal_handlers_unblock_matched(v.cast(), G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(), view);
@@ -731,9 +731,9 @@ fn cursor_in_page(t: *mut EditorTab) -> f64 {
     // SAFETY: a tab with its view
     unsafe {
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         let (mut y, mut h) = (0, 0);
-        g::gtk_text_view_get_line_yrange((*t).view.cast(), &it, &mut y, &mut h);
+        g::gtk_text_view_get_line_yrange((*t).view.ptr().cast(), &it, &mut y, &mut h);
         let r = visible_rect(t);
         (y - r.y) as f64 / r.height as f64
     }
@@ -774,16 +774,16 @@ fn watch_scroll() {
         drop(w);
         watch(null_mut(), true);
         // No view: nothing
-        let view = (*t).view;
-        (*t).view = null_mut();
+        let view = (*t).view.ptr();
+        (*t).view.clear();
         watch(t, false);
-        (*t).view = view;
+        (*t).view.set_ptr(view);
 
         // Shown: watched for its first 60 frames, then left
-        g::gtk_widget_set_size_request((*t).container, 300, 300);
-        let win = window((*t).container);
+        g::gtk_widget_set_size_request((*t).container.ptr(), 300, 300);
+        let win = window((*t).container.ptr());
         let mut frames = 0i32;
-        g::gtk_widget_add_tick_callback((*t).view, Some(count_tick), (&mut frames as *mut i32).cast(), None);
+        g::gtk_widget_add_tick_callback((*t).view.ptr(), Some(count_tick), (&mut frames as *mut i32).cast(), None);
         wait_watch_ended(t);
         assert!(frames >= 55);
 
@@ -808,7 +808,7 @@ fn watch_scroll() {
         // aligned at a third)
         let page = visible_rect(t);
         let mut it = iter();
-        g::gtk_text_view_get_line_at_y((*t).view.cast(), &mut it, (0.4 * page.height as f64) as i32, null_mut());
+        g::gtk_text_view_get_line_at_y((*t).view.ptr().cast(), &mut it, (0.4 * page.height as f64) as i32, null_mut());
         g::gtk_text_buffer_place_cursor(b, &it);
         wait_ms(300);
         desync(t, 3000.0);

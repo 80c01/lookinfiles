@@ -155,7 +155,7 @@ fn new_dir_cancellable(app: *mut AppData) -> gio::Cancellable {
     cancel_dir_scan(app);
     let c = gio::Cancellable::new();
     // SAFETY: the application keeps a reference of its own
-    unsafe { (*app).dir_cancellable = c.to_glib_full() };
+    unsafe { (*app).dir_cancellable.set(Some(c.clone())) };
     c
 }
 
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn cancel_git_status_scan(_app: *mut AppData) {
 /// Read the git status badges of app->base_dir off the UI thread
 pub(crate) fn start_async_git_scan(app: *mut AppData) {
     let a = app_ref(app);
-    if a.tree.is_null() || !a.base_dir.is_set() || a.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+    if a.tree.ptr().is_null() || !a.base_dir.is_set() || a.sidebar_view.get() != SIDEBAR_VIEW_FILES {
         cancel_git_scan();
         return;
     }
@@ -329,7 +329,7 @@ pub(crate) fn toggle_sidebar_view(app: *mut AppData, view_asked: c_int) {
     if app.is_null() {
         return;
     }
-    if let Some(vbox) = app_widget(app_ref(app).left_vbox).filter(|v| !v.get_visible()) {
+    if let Some(vbox) = app_widget(app_ref(app).left_vbox.ptr()).filter(|v| !v.get_visible()) {
         vbox.set_visible(true);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
@@ -838,13 +838,13 @@ fn preview_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
     if a.editor_dedicated.get() {
         return None;
     }
-    app_widget(a.notebook)?.downcast().ok()
+    app_widget(a.notebook.ptr())?.downcast().ok()
 }
 
 fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: Option<(DirScanNode, PathSet)>) {
     let app = scan.app;
     let current: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
-    if cancellable.is_cancelled() || current != app_ref(app).dir_cancellable {
+    if cancellable.is_cancelled() || current != app_ref(app).dir_cancellable.ptr() {
         return;
     }
     set_dir_scan_pending(app, false);

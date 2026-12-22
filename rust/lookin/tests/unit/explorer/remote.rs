@@ -256,7 +256,7 @@ fn took_terminal(remote: bool) {
     let _ = std::fs::remove_file(&log);
     // its ssh ended (no command here): the terminal closed with the panel
     // SAFETY: the suite's app and its panel
-    while unsafe { g::gtk_widget_get_visible((*app()).term_scroll) } != 0 && Instant::now() < end {
+    while unsafe { g::gtk_widget_get_visible((*app()).term_scroll.ptr()) } != 0 && Instant::now() < end {
         if !iterate(false) {
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -487,21 +487,21 @@ fn setup(sample: bool) {
             (*app).current_ws.set(1);
             let tree = explorer_tree_new();
             TREE.set(tree);
-            (*app).tree = tree;
-            (*app).tree_view = explorer_tree_get_widget(tree).cast();
+            (*app).tree.set_ptr(tree.cast());
+            (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
             let tog: unsafe extern "C" fn(Tree, Row, c_int, *mut c_void) = on_toggled;
             gobject::g_signal_connect_data(tree.cast(), c"row-toggled".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(tog)),
                                            app.cast(), None, 0);
-            (*app).text_view = g::gtk_text_view_new();
-            (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+            (*app).text_view.set_ptr(g::gtk_text_view_new());
+            (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
             let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
+            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             let win = g::gtk_window_new();
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 600, 900);
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
             g::gtk_window_present(win.cast());
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
             remote_attach_context_menu(app);
             gffi::g_timeout_add(20, Some(answer), null_mut());
@@ -807,7 +807,7 @@ fn find_popover() -> W {
     let mut found = null_mut();
     // SAFETY: the suite's app and its view
     unsafe {
-        for c in children((*app()).tree_view) {
+        for c in children((*app()).tree_view.ptr()) {
             if is_a(c, g::gtk_popover_get_type()) && g::gtk_widget_get_visible(c) != 0 {
                 found = c;
             }
@@ -821,7 +821,7 @@ fn find_popover() -> W {
 fn menu_text() -> String {
     // SAFETY: the suite's app, its view and controllers
     unsafe {
-        let list = g::gtk_widget_observe_controllers((*app()).tree_view);
+        let list = g::gtk_widget_observe_controllers((*app()).tree_view.ptr());
         for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(list) {
             let c = gtk4::gio::ffi::g_list_model_get_item(list, i);
             if is_a(c.cast(), g::gtk_gesture_click_get_type()) && g::gtk_gesture_single_get_button(c.cast()) == GDK_BUTTON_SECONDARY {
@@ -960,7 +960,7 @@ fn keys_and_menu() {
     // The menus closed go away (one popover left per right-click before)
     spin(50);
     // SAFETY: the suite's app and its view; a type function
-    let (view, pt) = unsafe { ((*app).tree_view, g::gtk_popover_get_type()) };
+    let (view, pt) = unsafe { ((*app).tree_view.ptr(), g::gtk_popover_get_type()) };
     let left = children(view).into_iter().filter(|&c| is_a(c, pt)).count();
     assert_eq!(left, 0);
     set_script("");

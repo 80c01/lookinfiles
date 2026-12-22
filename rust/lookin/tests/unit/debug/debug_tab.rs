@@ -124,10 +124,10 @@ fn setup() -> Fixture {
         let app = crate::support::app::app_new();
         (*app).num_workspaces.set(2);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        let win = display::window((*app).notebook);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
+        let win = display::window((*app).notebook.ptr());
         g::gtk_window_set_default_size(win.cast(), 900, 700);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let a = DebugTabActions { act: Some(act), select_frame: Some(select_frame), fetch: Some(fetch), evaluate: Some(evaluate) };
         debug_tab_set_actions(Some(&a));
         CALLS.with(|c| c.borrow_mut().clear());
@@ -141,16 +141,13 @@ fn teardown(f: &Fixture) {
         debug_tab_set_actions(None);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
-        if !(*f.app).debug_parked_page.is_null() {
-            gobject::g_object_unref((*f.app).debug_parked_page.cast());
-            (*f.app).debug_parked_page = null_mut();
+        if !(*f.app).debug_parked_page.ptr().is_null() {
+            (*f.app).debug_parked_page.clear();
+            (*f.app).debug_parked_page.clear();
         }
         for i in 0..(*f.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*f.app).workspaces)[i];
-            if !ws.debug_page.is_null() {
-                gobject::g_object_unref(ws.debug_page.cast());
-                ws.debug_page = null_mut();
-            }
+            ws.debug_page.clear();
         }
     }
     // f.app kept: the page freed later may still point to it
@@ -178,7 +175,7 @@ fn sensitive(w: *mut GtkWidget) -> bool {
 
 fn page_of(f: &Fixture) -> *mut GtkWidget {
     // SAFETY: the fixture's AppData
-    unsafe { (*f.app).debug_page }
+    unsafe { (*f.app).debug_page.ptr() }
 }
 
 fn state() {
@@ -191,8 +188,8 @@ fn state() {
         debug_tab_show(f.app, true);
         let page = page_of(&f);
         assert!(!page.is_null());
-        assert!((*f.app).debug_session_page == page);
-        let nb: *mut GtkNotebook = (*f.app).notebook.cast();
+        assert!((*f.app).debug_session_page.ptr() == page);
+        let nb: *mut GtkNotebook = (*f.app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
         assert_eq!(g::gtk_notebook_get_current_page(nb), 1);
         assert!(g::gtk_notebook_get_tab_reorderable(nb, page) != 0);
@@ -372,39 +369,39 @@ fn close_reopen() {
     // SAFETY (the calls of the case): the fixture's AppData and widgets
     unsafe {
         debug_tab_show(app, true);
-        let page = (*app).debug_page;
+        let page = (*app).debug_page.ptr();
         debug_tab_append(app, b"kept\n", DEBUG_OUT_INFO);
         spin(30);
         assert!(debug_tab_close_shown(app));
-        assert!((*app).debug_page.is_null());
-        assert!((*app).debug_parked_page == page);
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
+        assert!((*app).debug_page.ptr().is_null());
+        assert!((*app).debug_parked_page.ptr() == page);
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
         assert!(!debug_tab_close_shown(app));
         debug_tab_append(app, b"more\n", DEBUG_OUT_INFO); // still written to
         debug_tab_reopen_closed(app);
-        assert!((*app).debug_page == page);
-        assert!((*app).debug_parked_page.is_null());
+        assert!((*app).debug_page.ptr() == page);
+        assert!((*app).debug_parked_page.ptr().is_null());
         assert_eq!(buffer_text(console_buffer(page)), "kept\nmore\n");
         // Another workspace: the page parked with the one left, back with it
         debug_tab_workspace_hidden(app, ws(app, 0));
-        assert!((*app).debug_page.is_null());
-        assert!((*ws(app, 0)).debug_page == page);
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 1);
+        assert!((*app).debug_page.ptr().is_null());
+        assert!((*ws(app, 0)).debug_page.ptr() == page);
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
         (*app).current_ws.set(1);
         debug_tab_show(app, false); // a tab of its own takes the session
-        let other = (*app).debug_page;
+        let other = (*app).debug_page.ptr();
         assert!(!other.is_null() && other != page);
-        assert!((*app).debug_session_page == other);
+        assert!((*app).debug_session_page.ptr() == other);
         debug_tab_workspace_hidden(app, ws(app, 1));
         (*app).current_ws.set(0);
         debug_tab_workspace_shown(app, ws(app, 0));
-        assert!((*app).debug_page == page);
-        assert!((*ws(app, 0)).debug_page.is_null());
+        assert!((*app).debug_page.ptr() == page);
+        assert!((*ws(app, 0)).debug_page.ptr().is_null());
         debug_tab_workspace_removed(app, ws(app, 1));
-        assert!((*ws(app, 1)).debug_page.is_null());
+        assert!((*ws(app, 1)).debug_page.ptr().is_null());
         debug_tab_close(app);
-        assert!((*app).debug_page.is_null());
-        assert!((*app).debug_parked_page.is_null()); // not the session's: gone
+        assert!((*app).debug_page.ptr().is_null());
+        assert!((*app).debug_parked_page.ptr().is_null()); // not the session's: gone
     }
     teardown(&f);
 }

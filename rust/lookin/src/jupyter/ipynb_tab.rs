@@ -128,7 +128,7 @@ fn pages_remove(app: *mut AppData, page: &gtk4::Widget) {
 fn app_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
     // SAFETY: the application (step 6: still raw); its notebook, NULL or live
     unsafe {
-        let nb = (*app).notebook;
+        let nb = (*app).notebook.ptr();
         (!nb.is_null()).then(|| from_glib_none(nb.cast::<gtk4::ffi::GtkNotebook>()))
     }
 }
@@ -534,7 +534,7 @@ fn present(t: &IpynbTab) {
 pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, full: *const c_char,
                                         dedicated: Gboolean) -> Gboolean {
     let Some(full) = crate::glib::cstr(full) else { return 0 };
-    if app.is_null() || (*app).notebook.is_null() {
+    if app.is_null() || (*app).notebook.ptr().is_null() {
         return 0;
     }
     if !full.to_ascii_lowercase().ends_with(b".ipynb") {

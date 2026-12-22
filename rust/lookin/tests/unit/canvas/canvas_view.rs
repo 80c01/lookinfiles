@@ -226,7 +226,7 @@ fn save_close() {
         canvas_page_move_selected(p, 8, 0);
         assert_ne!(canvas_view_close_path(app, b.as_ptr()), 0);
         assert_eq!(pages_len((*app).canvas_pages.cast()), 0);
-        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.cast()), 0);
+        assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 0);
         assert_eq!(canvas_view_close_path(app, b.as_ptr()), 0);
         assert_eq!(canvas_view_close_path(app, null()), 0);
     }
@@ -269,7 +269,7 @@ fn workspaces() {
         let root2 = canvas_view_open(app, second.as_ptr(), c"Second".as_ptr());
         assert!(!root2.is_null());
         let q = page_of_raw(root2).expect("a page");
-        let nb: *mut g::GtkNotebook = (*app).notebook.cast();
+        let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         if g::gtk_notebook_page_num(nb, root2) < 0 {
             g::gtk_notebook_append_page(nb, root2, raw(&q.ui().tab_label));
         }
@@ -426,11 +426,11 @@ fn actions() {
         glib::gobject_ffi::g_object_unref(list.cast());
         assert!(!middle.is_null());
         // (another tab stays: GTK warns on the empty notebook's tabs here)
-        g::gtk_notebook_append_page((*t.app).notebook.cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
+        g::gtk_notebook_append_page((*t.app).notebook.ptr().cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
         glib::gobject_ffi::g_signal_emit_by_name(middle.cast(), c"released".as_ptr(), 1i32, 1.0f64, 1.0f64);
         page_test_run(30);
         assert_eq!(pages_len((*t.app).canvas_pages.cast()), 0);
-        assert_eq!(g::gtk_notebook_get_n_pages((*t.app).notebook.cast()), 1);
+        assert_eq!(g::gtk_notebook_get_n_pages((*t.app).notebook.ptr().cast()), 1);
     }
     page_test_close(t);
 }

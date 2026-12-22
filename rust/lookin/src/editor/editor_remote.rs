@@ -61,7 +61,7 @@ fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, gl
     if let Some(msg) = msg {
         // SAFETY: the application's data, its buffer NULL or a live buffer
         let buffer: Option<gtk4::TextBuffer> =
-            unsafe { app.as_ref().filter(|a| !a.buffer.is_null()).map(|a| from_glib_none(a.buffer)) };
+            unsafe { app.as_ref().filter(|a| !a.buffer.ptr().is_null()).map(|a| from_glib_none(a.buffer.ptr())) };
         if let Some(buffer) = buffer {
             buffer.set_text(&msg);
         }

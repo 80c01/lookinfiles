@@ -62,7 +62,7 @@ fn jumped(w: &World) -> String {
             return String::new();
         }
         (*w.app).last_focused_editor = null_mut();
-        let b = (*w.tab).buffer;
+        let b = (*w.tab).buffer.ptr();
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_insert(b));
         format!("{}:{}", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
@@ -125,15 +125,15 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
         (*tab).name.set(lookin::glib::take(gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap())).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, content);
-        let it = iter_at_line((*tab).buffer, cursor_line, 0);
-        g::gtk_text_buffer_place_cursor((*tab).buffer, &it);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), content);
+        let it = iter_at_line((*tab).buffer.ptr(), cursor_line, 0);
+        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"editor".as_ptr())));
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         g::gtk_window_present(win.cast());
         MESSAGES.with_borrow_mut(String::clear);
         World { app, tab, win }
@@ -149,7 +149,7 @@ fn world_free(w: World) {
         g::gtk_window_destroy(w.win.cast());
         spin(20);
         glib::ffi::g_list_free((*w.app).editors.cast());
-        unref((*w.tab).buffer);
+        unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
         glib::ffi::g_free(w.tab.cast());
@@ -364,8 +364,8 @@ fn markdown() {
         assert_eq!(jumped(&w), "4:3");
         // The jump was remembered: once the cursor moved (the
         // destination), Back returns to the cursor it started from
-        let it = iter_at_line((*w.tab).buffer, 4, 0);
-        g::gtk_text_buffer_place_cursor((*w.tab).buffer, &it);
+        let it = iter_at_line((*w.tab).buffer.ptr(), 4, 0);
+        g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &it);
         MESSAGES.with_borrow_mut(String::clear);
         assert!(code_nav_back(w.app, w.tab, Some(on_message)));
         assert_eq!(jumped(&w), "0:0");

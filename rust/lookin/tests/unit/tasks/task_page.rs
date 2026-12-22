@@ -182,17 +182,17 @@ fn world_new() -> World {
     let w = unsafe {
         let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         crate::support::app::with_notebook(app);
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         for _ in 0..4 {
             g::gtk_notebook_append_page(nb, g::gtk_label_new(c"p".as_ptr()), g::gtk_label_new(c"t".as_ptr()));
         }
         let refs = g::gtk_notebook_get_nth_page(nb, 2);
-        (*app).refs_page = refs;
+        (*app).refs_page.set_ptr(refs);
         (*app).num_workspaces.set(2);
-        g::gtk_window_set_child(win.cast(), (*app).notebook);
+        g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
         g::gtk_window_present(win.cast());
         World { app, win, refs }
     };
@@ -318,12 +318,12 @@ fn run() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         task_page_set_actions(Some(act_again), Some(act_stop));
         // Opened empty
         let mut page = open(app);
         assert!(!page.is_null());
-        assert!(page == (*app).build_page);
+        assert!(page == (*app).build_page.ptr());
         assert!(g::gtk_widget_has_css_class(page, c"task-build".as_ptr()) != 0);
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3); // after the references
         assert_eq!(g::gtk_notebook_get_current_page(nb), 0);
@@ -479,7 +479,7 @@ fn run() {
         g::gtk_notebook_set_current_page(nb, 3);
         spin(30);
         assert!(close_shown(app));
-        assert!((*app).build_page.is_null());
+        assert!((*app).build_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         assert!(!close_shown(app));
         assert!(!step(app, true));
@@ -492,10 +492,10 @@ fn run() {
         page = open(app);
         let other = g::gtk_notebook_new();
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        gobject::g_object_ref((*app).notebook.cast());
+        gobject::g_object_ref((*app).notebook.ptr().cast());
         g::gtk_window_set_child(w.win.cast(), bx);
-        g::gtk_box_append(bx.cast(), (*app).notebook);
-        gobject::g_object_unref((*app).notebook.cast());
+        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
+        gobject::g_object_unref((*app).notebook.ptr().cast()); // balances the reference above
         g::gtk_box_append(bx.cast(), other);
         gobject::g_object_ref(page.cast());
         g::gtk_notebook_remove_page(nb, g::gtk_notebook_page_num(nb, page));
@@ -505,21 +505,21 @@ fn run() {
         spin(30);
         assert!(g::gtk_widget_get_mapped(page) != 0);
         assert!(!close_shown(app));
-        assert!((*app).build_page == page);
+        assert!((*app).build_page.ptr() == page);
         gobject::g_object_ref(page.cast());
         g::gtk_notebook_remove_page(other.cast(), 0);
         g::gtk_notebook_append_page(nb, page, g::gtk_label_new(c"b".as_ptr()));
         gobject::g_object_unref(page.cast());
         task_page_close(app);
-        assert!((*app).build_page.is_null());
+        assert!((*app).build_page.ptr().is_null());
 
         // The close button; the middle click on the tab
         page = open(app);
         clicked(button(page, 2));
-        assert!((*app).build_page.is_null());
+        assert!((*app).build_page.ptr().is_null());
         page = open(app);
         middle_release(g::gtk_notebook_get_tab_label(nb, page));
-        assert!((*app).build_page.is_null());
+        assert!((*app).build_page.ptr().is_null());
         task_page_close(app);
         task_page_close(null_mut());
         assert!(open(null_mut()).is_null());
@@ -540,41 +540,41 @@ fn workspaces() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData, NULL
     unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         let mut page = open(app);
         task_page_workspace_hidden(app, ws(app, 0));
-        assert!((*app).build_page.is_null());
-        assert!((*ws(app, 0)).build_page == page);
+        assert!((*app).build_page.ptr().is_null());
+        assert!((*ws(app, 0)).build_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         task_page_workspace_shown(app, ws(app, 1)); // none there
-        assert!((*app).build_page.is_null());
+        assert!((*app).build_page.ptr().is_null());
         task_page_workspace_shown(app, ws(app, 0));
-        assert!((*app).build_page == page);
-        assert!((*ws(app, 0)).build_page.is_null());
+        assert!((*app).build_page.ptr() == page);
+        assert!((*ws(app, 0)).build_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Removed: the one shown takes its page away
         (*app).current_ws.set(1);
         task_page_workspace_removed(app, ws(app, 0));
-        assert!((*app).build_page == page);
+        assert!((*app).build_page.ptr() == page);
         task_page_workspace_removed(app, ws(app, 1));
-        assert!((*app).build_page.is_null());
+        assert!((*app).build_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         page = open(app);
         let _ = page;
         task_page_workspace_hidden(app, ws(app, 0));
         task_page_workspace_removed(app, ws(app, 0));
-        assert!((*ws(app, 0)).build_page.is_null());
+        assert!((*ws(app, 0)).build_page.ptr().is_null());
         // Calls on NULL; no notebook
         task_page_workspace_hidden(null_mut(), ws(app, 0));
         task_page_workspace_hidden(app, null_mut());
         task_page_workspace_shown(app, null_mut());
         task_page_workspace_removed(null_mut(), null_mut());
         assert!(!close_shown(null_mut()));
-        let notebook = (*app).notebook;
-        (*app).notebook = null_mut();
+        let notebook = (*app).notebook.ptr();
+        (*app).notebook.clear();
         assert!(open(app).is_null());
         assert!(begin(app, Some("x"), "/x", true).is_null());
-        (*app).notebook = notebook;
+        (*app).notebook.set_ptr(notebook);
     }
     world_free(&w);
 }

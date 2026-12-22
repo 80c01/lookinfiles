@@ -182,7 +182,7 @@ pub unsafe extern "C" fn is_code_file(name: *const c_char) -> c_int {
 /// # Safety
 /// `app` is the AppData; name and content_type NULL or C strings.
 pub unsafe extern "C" fn apply_viewer_language(app: *mut AppData, name: *const c_char, content_type: *const c_char) -> c_int {
-    let buffer = buffer_of((*app).buffer);
+    let buffer = buffer_of((*app).buffer.ptr());
     let ctype = bytes_of(content_type).map(String::from_utf8_lossy);
     viewer_language(buffer.as_deref(), bytes_of(name), ctype.as_deref()) as c_int
 }

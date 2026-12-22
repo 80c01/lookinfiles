@@ -27,7 +27,7 @@ use crate::widgets::panels::use_thin_handle;
 use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr};
+use gtk4::glib::translate::from_glib_none;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, c_void, CStr};
@@ -186,8 +186,8 @@ fn slot(app: *mut AppData, s: Slot) -> Option<gtk4::Widget> {
     // page pointers are NULL or live Debug pages (cleared when they go)
     unsafe {
         let page = match s {
-            Slot::Page => (*app).debug_page,
-            Slot::Session => (*app).debug_session_page,
+            Slot::Page => (*app).debug_page.ptr(),
+            Slot::Session => (*app).debug_session_page.ptr(),
         };
         (!page.is_null()).then(|| from_glib_none(page))
     }
@@ -202,8 +202,8 @@ fn set_slot(app: *mut AppData, s: Slot, page: Option<&gtk4::Widget>) {
     // SAFETY: as slot()
     unsafe {
         match s {
-            Slot::Page => (*app).debug_page = page,
-            Slot::Session => (*app).debug_session_page = page,
+            Slot::Page => (*app).debug_page.set_ptr(page),
+            Slot::Session => (*app).debug_session_page.set_ptr(page),
         }
     }
 }
@@ -214,8 +214,8 @@ fn forget_page(app: *mut AppData, page: &gtk4::Widget) {
         // SAFETY: as slot(); only the pointers are compared (page is being destroyed)
         let is = !app.is_null() && unsafe {
             match s {
-                Slot::Page => (*app).debug_page == page.as_ptr(),
-                Slot::Session => (*app).debug_session_page == page.as_ptr(),
+                Slot::Page => (*app).debug_page.ptr() == page.as_ptr(),
+                Slot::Session => (*app).debug_session_page.ptr() == page.as_ptr(),
             }
         };
         if is {
@@ -227,7 +227,7 @@ fn forget_page(app: *mut AppData, page: &gtk4::Widget) {
 /// Whether the session's closed tab is kept aside (AppData owns a reference)
 fn has_parked(app: *mut AppData) -> bool {
     // SAFETY: as slot()
-    !app.is_null() && unsafe { !(*app).debug_parked_page.is_null() }
+    !app.is_null() && unsafe { !(*app).debug_parked_page.ptr().is_null() }
 }
 
 /// Take the parked page out (its reference with it)
@@ -235,28 +235,21 @@ fn take_parked(app: *mut AppData) -> Option<gtk4::Widget> {
     if app.is_null() {
         return None;
     }
-    // SAFETY: as slot(); the parked page is an owned reference or NULL
-    unsafe {
-        let page = std::mem::replace(&mut (*app).debug_parked_page, null_mut());
-        (!page.is_null()).then(|| from_glib_full(page))
-    }
+    // SAFETY: as slot()
+    unsafe { (*app).debug_parked_page.take() }
 }
 
 /// Park a page (the one parked before dropped)
 fn park(app: *mut AppData, page: gtk4::Widget) {
     drop(take_parked(app));
     // SAFETY: as slot(); AppData keeps the reference
-    unsafe { (*app).debug_parked_page = page.into_glib_ptr() };
+    unsafe { (*app).debug_parked_page.set(Some(page)) };
 }
 
 /// A workspace's parked page taken out (its reference with it)
 fn ws_take(ws: *mut VirtualLayout) -> Option<gtk4::Widget> {
-    // SAFETY: ws is one of the application's workspaces (callers' contract);
-    // its page is an owned reference or NULL
-    unsafe {
-        let page = std::mem::replace(&mut (*ws).debug_page, null_mut());
-        (!page.is_null()).then(|| from_glib_full(page))
-    }
+    // SAFETY: ws is one of the application's workspaces (callers' contract)
+    unsafe { (*ws).debug_page.take() }
 }
 
 /// The preview notebook
@@ -266,7 +259,7 @@ fn app_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
     }
     // SAFETY: as slot(); the notebook is NULL or a live GtkNotebook
     unsafe {
-        let nb = (*app).notebook;
+        let nb = (*app).notebook.ptr();
         (!nb.is_null()).then(|| from_glib_none(nb.cast::<gtk::GtkNotebook>()))
     }
 }
@@ -813,7 +806,7 @@ pub fn debug_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     let Some(page) = detach_page(app) else { return };
     drop(ws_take(ws));
     // SAFETY: ws is one of the application's workspaces; it keeps the reference
-    unsafe { (*ws).debug_page = page.into_glib_ptr() };
+    unsafe { (*ws).debug_page.set(Some(page)) };
 }
 
 /// Put back when ws is shown (as debug_tab_workspace_hidden())

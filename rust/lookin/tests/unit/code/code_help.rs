@@ -120,16 +120,16 @@ fn world_new(name: &str, content: &str) -> World {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, content);
-        (*tab).view = sink(g::gtk_text_view_new_with_buffer((*tab).buffer));
-        (*tab).container = g::gtk_overlay_new();
-        g::gtk_overlay_set_child((*tab).container.cast(), (*tab).view);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), content);
+        (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
+        (*tab).container.set_ptr(g::gtk_overlay_new());
+        g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
-        let win = window((*tab).container);
-        g::gtk_widget_grab_focus((*tab).view);
+        let win = window((*tab).container.ptr());
+        g::gtk_widget_grab_focus((*tab).view.ptr());
         let until = Instant::now() + Duration::from_secs(2);
-        while g::gtk_widget_has_focus((*tab).view) == 0 && Instant::now() < until {
+        while g::gtk_widget_has_focus((*tab).view.ptr()) == 0 && Instant::now() < until {
             g::gtk_window_present(win.cast());
             glib::ffi::g_main_context_iteration(null_mut(), 0);
         }
@@ -150,7 +150,7 @@ fn set_diag(w: &World, severity: c_int, message: Option<&str>) {
             return;
         };
         let d = LspDiagnostic { end_column: 40, severity, message: cstr(message), ..Default::default() };
-        let buffer: gtk4::TextBuffer = glib::translate::from_glib_none((*w.tab).buffer);
+        let buffer: gtk4::TextBuffer = glib::translate::from_glib_none((*w.tab).buffer.ptr());
         code_diag_store(w.app, CStr::from_ptr((*w.tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes(), Some(&buffer), vec![d]);
     }
 }
@@ -163,15 +163,15 @@ fn world_free(w: World) {
         code_help_detach(w.tab);
         g::gtk_window_destroy(w.win.cast());
         glib::ffi::g_list_free((*w.app).editors.cast());
-        unref((*w.tab).view);
-        unref((*w.tab).buffer);
+        unref((*w.tab).view.ptr());
+        unref((*w.tab).buffer.ptr());
         // tab and app leak: the view's data may still point at them
     }
 }
 
 fn buffer(w: &World) -> *mut g::GtkTextBuffer {
     // SAFETY: the world's tab
-    unsafe { (*w.tab).buffer }
+    unsafe { (*w.tab).buffer.ptr() }
 }
 
 fn cursor_at(w: &World, offset: i32) {
@@ -181,7 +181,7 @@ fn cursor_at(w: &World, offset: i32) {
 fn popover_of(w: &World) -> *mut GtkWidget {
     // SAFETY: the world's container
     unsafe {
-        let mut c = g::gtk_widget_get_first_child((*w.tab).container);
+        let mut c = g::gtk_widget_get_first_child((*w.tab).container.ptr());
         while !c.is_null() {
             if is_type(c, g::gtk_popover_get_type()) {
                 return c;

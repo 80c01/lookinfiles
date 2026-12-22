@@ -6,6 +6,7 @@ use crate::core::app_types::AppData;
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::glib::{Gboolean, FALSE};
+use gtk4::prelude::Cast;
 use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
@@ -20,7 +21,7 @@ pub fn tree_nav_tree(app: *mut AppData) -> Option<ExplorerTreeObj> {
         if app.is_null() {
             None
         } else {
-            ExplorerTreeObj::from_raw((*app).tree)
+            (*app).tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
         }
     }
 }
@@ -29,7 +30,7 @@ pub fn tree_nav_tree(app: *mut AppData) -> Option<ExplorerTreeObj> {
 /// (`app` NULL or the application)
 pub fn tree_nav_view(app: *mut AppData) -> Option<gtk4::Widget> {
     // SAFETY: NULL or the application (step 6); its list view NULL or live
-    unsafe { app.as_ref().and_then(|a| gtk4::glib::translate::from_glib_none(a.tree_view)) }
+    unsafe { app.as_ref().and_then(|a| a.tree_view.get()) }
 }
 
 /// The selected row (`app` NULL or the application)
@@ -266,13 +267,13 @@ pub unsafe extern "C" fn select_by_path(app: *mut AppData, full_path: *const c_c
 pub fn block_selection_handler(app: *mut AppData, block: bool) {
     // SAFETY: app NULL or the application (step 6); its tree NULL or live
     unsafe {
-        if app.is_null() || (*app).tree.is_null() || (*app).selection_changed_id.get() == 0 {
+        if app.is_null() || (*app).tree.ptr().is_null() || (*app).selection_changed_id.get() == 0 {
             return;
         }
         if block {
-            gobject::g_signal_handler_block((*app).tree.cast(), (*app).selection_changed_id.get());
+            gobject::g_signal_handler_block((*app).tree.ptr().cast(), (*app).selection_changed_id.get());
         } else {
-            gobject::g_signal_handler_unblock((*app).tree.cast(), (*app).selection_changed_id.get());
+            gobject::g_signal_handler_unblock((*app).tree.ptr().cast(), (*app).selection_changed_id.get());
         }
     }
 }
@@ -320,11 +321,7 @@ pub fn tree_nav_set_view(app: *mut AppData, view: c_int) -> bool {
 pub fn cancel_dir_scan(app: *mut AppData) {
     // SAFETY: the application's cancellable, NULL or a reference it owns
     // (handed over here)
-    let c: Option<gtk4::gio::Cancellable> = unsafe {
-        let c = (*app).dir_cancellable;
-        (*app).dir_cancellable = null_mut();
-        gtk4::glib::translate::from_glib_full(c)
-    };
+    let c: Option<gtk4::gio::Cancellable> = unsafe { (*app).dir_cancellable.take() };
     if let Some(c) = c {
         gtk4::gio::prelude::CancellableExt::cancel(&c);
     }

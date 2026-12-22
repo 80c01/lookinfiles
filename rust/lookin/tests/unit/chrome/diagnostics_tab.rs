@@ -123,7 +123,7 @@ fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
 fn info_text(app: *mut AppData) -> String {
     // SAFETY: the page's header
     unsafe {
-        let bar = g::gtk_widget_get_first_child((*app).diagnostics_page);
+        let bar = g::gtk_widget_get_first_child((*app).diagnostics_page.ptr());
         borrowed(g::gtk_label_get_text(g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(bar)).cast())).unwrap().to_owned()
     }
 }
@@ -131,7 +131,7 @@ fn info_text(app: *mut AppData) -> String {
 fn header_button(app: *mut AppData, close: bool) -> *mut GtkWidget {
     // SAFETY: the page's header
     unsafe {
-        let bar = g::gtk_widget_get_first_child((*app).diagnostics_page);
+        let bar = g::gtk_widget_get_first_child((*app).diagnostics_page.ptr());
         let last = g::gtk_widget_get_last_child(bar);
         if close { last } else { g::gtk_widget_get_prev_sibling(last) }
     }
@@ -139,7 +139,7 @@ fn header_button(app: *mut AppData, close: bool) -> *mut GtkWidget {
 
 fn main_list(app: *mut AppData) -> *mut GtkWidget {
     // SAFETY: the page; GTK types
-    unsafe { find_type(g::gtk_widget_get_last_child((*app).diagnostics_page), g::gtk_list_view_get_type()) }
+    unsafe { find_type(g::gtk_widget_get_last_child((*app).diagnostics_page.ptr()), g::gtk_list_view_get_type()) }
 }
 
 fn iterate_for(ms: u64) {
@@ -236,24 +236,24 @@ fn world_new() -> World {
         (*app).base_dir.set(lookin::glib::cstr(proj.as_ptr()));
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         crate::support::app::with_notebook(app);
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        (*app).help_page = g::gtk_label_new(c"help".as_ptr());
-        let help = (*app).help_page;
-        g::gtk_notebook_append_page(nb, (*app).help_page, null_mut());
+        (*app).help_page.set_ptr(g::gtk_label_new(c"help".as_ptr()));
+        let help = (*app).help_page.ptr();
+        g::gtk_notebook_append_page(nb, (*app).help_page.ptr(), null_mut());
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), null_mut());
-        (*app).refs_page = g::gtk_label_new(c"refs".as_ptr());
-        let refs = (*app).refs_page;
-        g::gtk_notebook_insert_page(nb, (*app).refs_page, null_mut(), 1);
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_widget_set_visible((*app).viewer_box, 0);
-        g::gtk_widget_set_size_request((*app).viewer_box, 900, 900);
+        (*app).refs_page.set_ptr(g::gtk_label_new(c"refs".as_ptr()));
+        let refs = (*app).refs_page.ptr();
+        g::gtk_notebook_insert_page(nb, (*app).refs_page.ptr(), null_mut(), 1);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
+        g::gtk_widget_set_size_request((*app).viewer_box.ptr(), 900, 900);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         g::gtk_box_append(bx.cast(), g::gtk_entry_new());
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         let win = display::window(bx);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         (*app).num_workspaces.set(2);
         World { app, win, refs, help }
     }
@@ -265,10 +265,7 @@ fn world_free(w: World) {
     unsafe {
         for k in 0..(*app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*app).workspaces)[k];
-            if !ws.diagnostics_page.is_null() {
-                gobject::g_object_unref(ws.diagnostics_page.cast());
-                ws.diagnostics_page = null_mut();
-            }
+            ws.diagnostics_page.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -307,18 +304,18 @@ fn local() {
     let app = w.app;
     // SAFETY (the reads of the case): the world's AppData and widgets
     unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         assert!(!is_open(app));
         assert!(!close_shown(app));
         show(null_mut(), None);
         CHROME_EVENTS.set(0);
         show(app, Some("c"));
         assert!(is_open(app));
-        assert!(!(*app).diagnostics_page.is_null());
-        assert!(visible((*app).viewer_box));
+        assert!(!(*app).diagnostics_page.ptr().is_null());
+        assert!(visible((*app).viewer_box.ptr()));
         assert_eq!(CHROME_EVENTS.get(), 2); // inserted, then the viewer shown
         // After the References and Help pages
-        assert_eq!(g::gtk_notebook_page_num(nb, (*app).diagnostics_page), 3);
+        assert_eq!(g::gtk_notebook_page_num(nb, (*app).diagnostics_page.ptr()), 3);
         assert_eq!(g::gtk_notebook_get_current_page(nb), 3);
         assert_eq!(info_text(app), "Checking…");
         wait_checked(app);
@@ -383,7 +380,7 @@ fn local() {
         g::gtk_notebook_set_current_page(nb, 3);
         iterate_for(100);
         assert!(close_shown(app));
-        assert!((*app).diagnostics_page.is_null());
+        assert!((*app).diagnostics_page.ptr().is_null());
         assert!(!is_open(app));
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
     }
@@ -422,7 +419,7 @@ fn set_remote(app: *mut AppData, id: &str) {
 
 fn drop_down(app: *mut AppData) -> *mut GtkWidget {
     // SAFETY: the page's header; GTK types
-    unsafe { find_type(g::gtk_widget_get_first_child((*app).diagnostics_page), g::gtk_drop_down_get_type()) }
+    unsafe { find_type(g::gtk_widget_get_first_child((*app).diagnostics_page.ptr()), g::gtk_drop_down_get_type()) }
 }
 
 fn remote() {
@@ -497,38 +494,38 @@ fn workspaces() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         show(app, None);
         wait_checked(app);
-        let page = (*app).diagnostics_page;
+        let page = (*app).diagnostics_page.ptr();
         (*app).current_ws.set(0);
         diagnostics_tab_workspace_hidden(app, null_mut());
-        assert!((*app).diagnostics_page == page);
+        assert!((*app).diagnostics_page.ptr() == page);
         diagnostics_tab_workspace_hidden(app, ws(app, 0));
-        assert!((*app).diagnostics_page.is_null());
-        assert!((*ws(app, 0)).diagnostics_page == page);
+        assert!((*app).diagnostics_page.ptr().is_null());
+        assert!((*ws(app, 0)).diagnostics_page.ptr() == page);
         assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
         assert!(!is_open(app));
         diagnostics_tab_workspace_shown(app, ws(app, 1)); // none there
-        assert!((*app).diagnostics_page.is_null());
+        assert!((*app).diagnostics_page.ptr().is_null());
         diagnostics_tab_workspace_shown(app, ws(app, 0));
-        assert!((*app).diagnostics_page == page);
-        assert!((*ws(app, 0)).diagnostics_page.is_null());
+        assert!((*app).diagnostics_page.ptr() == page);
+        assert!((*ws(app, 0)).diagnostics_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Another workspace removed: the tab stays; the shown one: it goes
         diagnostics_tab_workspace_removed(app, ws(app, 1));
-        assert!((*app).diagnostics_page == page);
+        assert!((*app).diagnostics_page.ptr() == page);
         diagnostics_tab_workspace_removed(app, ws(app, 0));
-        assert!((*app).diagnostics_page.is_null());
+        assert!((*app).diagnostics_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         // The close button and the label's middle click
         show(app, None);
         wait_checked(app);
         clicked(header_button(app, true));
-        assert!((*app).diagnostics_page.is_null());
+        assert!((*app).diagnostics_page.ptr().is_null());
         show(app, None);
         wait_checked(app);
-        let label = g::gtk_notebook_get_tab_label(nb, (*app).diagnostics_page);
+        let label = g::gtk_notebook_get_tab_label(nb, (*app).diagnostics_page.ptr());
         let ctls = g::gtk_widget_observe_controllers(label);
         for k in 0..gio::g_list_model_get_n_items(ctls) {
             let c = gio::g_list_model_get_item(ctls, k);
@@ -538,7 +535,7 @@ fn workspaces() {
             gobject::g_object_unref(c.cast());
         }
         gobject::g_object_unref(ctls.cast());
-        assert!((*app).diagnostics_page.is_null());
+        assert!((*app).diagnostics_page.ptr().is_null());
     }
     world_free(w);
 }

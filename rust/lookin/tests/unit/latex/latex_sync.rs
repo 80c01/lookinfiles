@@ -125,7 +125,7 @@ fn height_of(page: c_int, y: f64) -> f64 {
 
 fn vadj() -> *mut g::GtkAdjustment {
     // SAFETY: the preview's text view
-    unsafe { g::gtk_scrollable_get_vadjustment((*app()).text_view.cast()) }
+    unsafe { g::gtk_scrollable_get_vadjustment((*app()).text_view.ptr().cast()) }
 }
 
 /// The preview scrolled to its top (a place shown later moves it)
@@ -141,7 +141,7 @@ fn seen_at(align: f64) -> f64 {
     // SAFETY: the preview's view and adjustment
     unsafe {
         let mut visible: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_visible_rect((*app()).text_view.cast(), &mut visible);
+        g::gtk_text_view_get_visible_rect((*app()).text_view.ptr().cast(), &mut visible);
         let page = g::gtk_adjustment_get_page_size(vadj());
         (g::gtk_adjustment_get_value(vadj()) + align * page - visible.y as f64) / visible.height as f64
     }
@@ -218,8 +218,8 @@ fn preview_text() -> String {
     unsafe {
         let mut a: g::GtkTextIter = std::mem::zeroed();
         let mut b: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_bounds((*app()).buffer, &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*app()).buffer, &a, &b, 0)).unwrap()
+        g::gtk_text_buffer_get_bounds((*app()).buffer.ptr(), &mut a, &mut b);
+        owned(g::gtk_text_buffer_get_text((*app()).buffer.ptr(), &a, &b, 0)).unwrap()
     }
 }
 
@@ -257,27 +257,27 @@ fn setup() {
             let t = tab(i);
             let p = cstr(&in_dir(name));
             (*t).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
-            (*t).buffer = g::gtk_text_buffer_new(null_mut());
-            g::gtk_text_buffer_set_text((*t).buffer, c"a\nb\nc\nd\ne\nf\ng\nh\ni\nj".as_ptr(), -1);
-            (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
+            (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+            g::gtk_text_buffer_set_text((*t).buffer.ptr(), c"a\nb\nc\nd\ne\nf\ng\nh\ni\nj".as_ptr(), -1);
+            (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
             let sw = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(sw, 100, 300);
-            g::gtk_scrolled_window_set_child(sw.cast(), (*t).view);
+            g::gtk_scrolled_window_set_child(sw.cast(), (*t).view.ptr());
             // a page of a notebook of its own (editor_open_at() shows it)
             let nb = g::gtk_notebook_new();
             g::gtk_notebook_set_show_tabs(nb.cast(), 0);
             g::gtk_notebook_set_show_border(nb.cast(), 0);
             g::gtk_notebook_append_page(nb.cast(), sw, null_mut());
-            (*t).nb = nb;
-            (*t).container = sw;
+            (*t).nb.set_ptr(nb);
+            (*t).container.set_ptr(sw);
             g::gtk_box_append(bx.cast(), nb);
             (*app).editors = gffi::g_list_append((*app).editors.cast(), t.cast()).cast();
         }
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let preview = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(preview, 300, 300);
-        g::gtk_scrolled_window_set_child(preview.cast(), (*app).text_view);
+        g::gtk_scrolled_window_set_child(preview.cast(), (*app).text_view.ptr());
         g::gtk_box_append(bx.cast(), preview);
         let win = display::window(bx);
         WIN.set(win);
@@ -286,9 +286,9 @@ fn setup() {
         let mut r: gdk::GdkRectangle = std::mem::zeroed();
         while r.height == 0 && Instant::now() < end {
             gffi::g_main_context_iteration(null_mut(), 0);
-            g::gtk_text_view_get_visible_rect((*tab(1)).view.cast(), &mut r);
+            g::gtk_text_view_get_visible_rect((*tab(1)).view.ptr().cast(), &mut r);
         }
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         // The PDF previewed, its ten pages shown
         let pdf = cstr(&in_dir("doc.pdf"));
         preview_state_set_file(app, pdf.as_ptr(), c"doc.pdf".as_ptr());
@@ -319,22 +319,22 @@ fn teardown() {
     unsafe {
         latex_sync_free(app);
         spin(50);
-        if !(*app).preview_cancellable.is_null() {
-            gio::g_cancellable_cancel((*app).preview_cancellable.cast());
+        if !(*app).preview_cancellable.ptr().is_null() {
+            gio::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
         }
         spin(50);
         g::gtk_window_destroy(WIN.get().cast());
         for i in 0..2 {
             let t = tab(i);
-            if !(*t).buffer.is_null() {
-                gobject::g_object_unref((*t).buffer.cast());
-                (*t).buffer = null_mut();
+            if !(*t).buffer.ptr().is_null() {
+                gobject::g_object_unref((*t).buffer.ptr().cast());
+                (*t).buffer.clear();
             }
             (*t).path.clear();
         }
-        if !(*app).preview_cancellable.is_null() {
-            gobject::g_object_unref((*app).preview_cancellable.cast());
-            (*app).preview_cancellable = null_mut();
+        if !(*app).preview_cancellable.ptr().is_null() {
+            (*app).preview_cancellable.clear();
+            (*app).preview_cancellable.clear();
         }
         preview_state_set_file(app, null(), null());
         preview_state_free(app);
@@ -349,15 +349,15 @@ fn move_to(t: usize, line: c_int) {
     // SAFETY: the tab's buffer
     unsafe {
         let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line((*tab(t)).buffer, &mut it, line);
-        g::gtk_text_buffer_place_cursor((*tab(t)).buffer, &it);
+        g::gtk_text_buffer_get_iter_at_line((*tab(t)).buffer.ptr(), &mut it, line);
+        g::gtk_text_buffer_place_cursor((*tab(t)).buffer.ptr(), &it);
     }
 }
 
 fn focus(t: usize) {
     // SAFETY: the tab's view
     unsafe {
-        let v = (*tab(t)).view;
+        let v = (*tab(t)).view.ptr();
         g::gtk_widget_grab_focus(v);
         let end = Instant::now() + Duration::from_secs(2);
         while g::gtk_widget_has_focus(v) == 0 && Instant::now() < end {
@@ -372,11 +372,11 @@ fn line_align(t: usize, line: c_int) -> f64 {
     // SAFETY: the tab's buffer and view
     unsafe {
         let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_iter_at_line((*tab(t)).buffer, &mut it, line);
+        g::gtk_text_buffer_get_iter_at_line((*tab(t)).buffer.ptr(), &mut it, line);
         let mut visible: gdk::GdkRectangle = std::mem::zeroed();
         let mut at: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_visible_rect((*tab(t)).view.cast(), &mut visible);
-        g::gtk_text_view_get_iter_location((*tab(t)).view.cast(), &it, &mut at);
+        g::gtk_text_view_get_visible_rect((*tab(t)).view.ptr().cast(), &mut visible);
+        g::gtk_text_view_get_iter_location((*tab(t)).view.ptr().cast(), &it, &mut at);
         assert!(visible.height > 0);
         ((at.y - visible.y) as f64 / visible.height as f64).clamp(0.0, 1.0)
     }
@@ -511,8 +511,8 @@ fn after_build() {
         // SAFETY: the preview's buffer
         unsafe {
             let mut end: g::GtkTextIter = std::mem::zeroed();
-            g::gtk_text_buffer_get_end_iter((*app()).buffer, &mut end);
-            g::gtk_text_buffer_insert((*app()).buffer, &mut end, c"page\n".as_ptr(), -1);
+            g::gtk_text_buffer_get_end_iter((*app()).buffer.ptr(), &mut end);
+            g::gtk_text_buffer_insert((*app()).buffer.ptr(), &mut end, c"page\n".as_ptr(), -1);
         }
         wait_shown(2, 20.5, keep);
     }
@@ -526,7 +526,7 @@ fn press(x: c_int, y: c_int) {
         // SAFETY: the view's controllers (kept by it); pressed (gint,
         // gdouble, gdouble)
         unsafe {
-            let list = g::gtk_widget_observe_controllers((*app()).text_view);
+            let list = g::gtk_widget_observe_controllers((*app()).text_view.ptr());
             let c = gio::g_list_model_get_item(list, i);
             gobject::g_object_unref(list.cast());
             assert!(!c.is_null());
@@ -555,7 +555,7 @@ fn insert_line(t: usize) -> (c_int, c_int) {
     // SAFETY: the tab's buffer
     unsafe {
         let mut at: g::GtkTextIter = std::mem::zeroed();
-        let b = (*tab(t)).buffer;
+        let b = (*tab(t)).buffer.ptr();
         g::gtk_text_buffer_get_iter_at_mark(b, &mut at, g::gtk_text_buffer_get_insert(b));
         (g::gtk_text_iter_get_line(&at), g::gtk_text_iter_get_line_offset(&at))
     }
@@ -583,7 +583,7 @@ fn ctrl_click_poppler() {
     let (x, y, py, want_edit) = unsafe {
         assert!(pdf_preview_show_point(app, 1, 0.0, 0.1));
         let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_start_iter((*app).buffer, &mut it);
+        g::gtk_text_buffer_get_start_iter((*app).buffer.ptr(), &mut it);
         let mut n = 0;
         let mut picture: *mut gdk::GdkPaintable = null_mut();
         loop {
@@ -602,11 +602,11 @@ fn ctrl_click_poppler() {
         assert!(!picture.is_null());
         let scale = *(gobject::g_object_get_data(picture.cast(), c"pdf-page-scale".as_ptr()) as *const f64);
         let mut r: gdk::GdkRectangle = std::mem::zeroed();
-        g::gtk_text_view_get_iter_location((*app).text_view.cast(), &it, &mut r);
+        g::gtk_text_view_get_iter_location((*app).text_view.ptr().cast(), &it, &mut r);
         let bx = r.x + 20;
         let by = r.y + r.height - gdk::gdk_paintable_get_intrinsic_height(picture) + 30;
         let (mut x, mut y): (c_int, c_int) = (0, 0);
-        g::gtk_text_view_buffer_to_window_coords((*app).text_view.cast(), g::GTK_TEXT_WINDOW_WIDGET, bx, by, &mut x, &mut y);
+        g::gtk_text_view_buffer_to_window_coords((*app).text_view.ptr().cast(), g::GTK_TEXT_WINDOW_WIDGET, bx, by, &mut x, &mut y);
         let py = 30.0 / scale;
         let arg = String::from_utf8(edit_arg(1, 20.0 / scale, py, in_dir("doc.pdf").as_bytes())).unwrap();
         let want_edit = format!("edit -o {arg}\n").replace(&dir(), "D");

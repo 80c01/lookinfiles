@@ -304,7 +304,7 @@ pub fn session_restore(app: *mut AppData) -> bool {
     } else {
         // SAFETY: the application (step 6); its widgets NULL or live
         let (tree_view, left_vbox): (Option<gtk4::Widget>, Option<gtk4::Widget>) = unsafe {
-            (glib::translate::from_glib_none((*app).tree_view), glib::translate::from_glib_none((*app).left_vbox))
+            (glib::translate::from_glib_none((*app).tree_view.ptr()), glib::translate::from_glib_none((*app).left_vbox.ptr()))
         };
         if let (Some(tree_view), Some(left_vbox)) = (tree_view, left_vbox) {
             if left_vbox.get_visible() {

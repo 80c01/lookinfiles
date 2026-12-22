@@ -104,14 +104,14 @@ fn world_new() -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()),
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()),
                                     g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        let win = window(app_dialog_window_overlay_new((*app).viewer_box));
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        let win = window(app_dialog_window_overlay_new((*app).viewer_box.ptr()));
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
         World { app, win, dir }
     }

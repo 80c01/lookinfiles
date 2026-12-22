@@ -104,7 +104,7 @@ fn buffer_tab(app: *mut AppData, buffer: Option<&TextBuffer>) -> *mut EditorTab 
     for t in editor_tabs(app) {
         // SAFETY: a live tab of the list
         unsafe {
-            if (*t).buffer == ptr && !(*t).view.is_null() && is_tex(tab_path(t).as_deref()) {
+            if (*t).buffer.ptr() == ptr && !(*t).view.ptr().is_null() && is_tex(tab_path(t).as_deref()) {
                 if !(*t).view_passive.get() {
                     return t;
                 }
@@ -133,18 +133,18 @@ fn synced_pdf(app: *mut AppData) -> Option<Vec<u8>> {
 /// # Safety
 /// `tab` is a live editor tab with a buffer.
 unsafe fn tab_buffer(tab: *mut EditorTab) -> TextBuffer {
-    from_glib_none((*tab).buffer)
+    from_glib_none((*tab).buffer.ptr())
 }
 
 /// Height of the cursor in its editor view (0: top, 1: bottom)
 fn cursor_align(tab: *mut EditorTab) -> f64 {
     // SAFETY: NULL or a live tab
-    if tab.is_null() || unsafe { (*tab).view.is_null() } {
+    if tab.is_null() || unsafe { (*tab).view.ptr().is_null() } {
         return 0.3;
     }
     // SAFETY: a live tab with a text view and a buffer
     let (view, buffer): (TextView, TextBuffer) =
-        unsafe { (from_glib_none((*tab).view.cast::<gtk4::ffi::GtkTextView>()), tab_buffer(tab)) };
+        unsafe { (from_glib_none((*tab).view.ptr().cast::<gtk4::ffi::GtkTextView>()), tab_buffer(tab)) };
     let cursor = buffer.iter_at_mark(&buffer.get_insert());
     let visible = view.visible_rect();
     let line = view.iter_location(&cursor);
@@ -301,7 +301,7 @@ impl LatexSync {
         let tab = buffer_tab(self.app, Some(buffer));
         // The user moves in the editor (not a reload of the tab)
         // SAFETY: a live tab with a view
-        if tab.is_null() || unsafe { gtk4::ffi::gtk_widget_has_focus((*tab).view) } == 0 || synced_pdf(self.app).is_none() {
+        if tab.is_null() || unsafe { gtk4::ffi::gtk_widget_has_focus((*tab).view.ptr()) } == 0 || synced_pdf(self.app).is_none() {
             return;
         }
         self.keep_align.set(-1.0);
@@ -344,7 +344,7 @@ impl LatexSync {
     /// The tab's buffer followed (a tab without a buffer: nothing)
     fn track_tab(&self, tab: *mut EditorTab) {
         // SAFETY: a live tab
-        if unsafe { (*tab).buffer.is_null() } {
+        if unsafe { (*tab).buffer.ptr().is_null() } {
             return;
         }
         // SAFETY: a live tab with a buffer
@@ -357,7 +357,7 @@ impl LatexSync {
         let focus_ptr: *mut gtk4::ffi::GtkWidget = focus.to_glib_none().0;
         for t in editor_tabs(self.app) {
             // SAFETY: a live tab of the list
-            if unsafe { (*t).view == focus_ptr && is_tex(tab_path(t).as_deref()) } {
+            if unsafe { (*t).view.ptr() == focus_ptr && is_tex(tab_path(t).as_deref()) } {
                 self.track_tab(t);
                 return;
             }
@@ -466,10 +466,10 @@ pub fn latex_sync_exists(app: App) -> bool {
 /// # Safety
 /// `app` is the AppData.
 pub unsafe fn latex_sync_init(app: *mut AppData) {
-    if state(app).is_some() || (*app).window.is_null() {
+    if state(app).is_some() || (*app).window.ptr().is_null() {
         return;
     }
-    let window: gtk4::Window = from_glib_none((*app).window);
+    let window: gtk4::Window = from_glib_none((*app).window.ptr());
     let st = Rc::new(LatexSync {
         app,
         me: RefCell::new(Weak::new()),
@@ -507,10 +507,10 @@ pub unsafe fn latex_sync_init(app: *mut AppData) {
 /// `app` is NULL or the AppData.
 pub unsafe fn latex_sync_attach_preview(app: *mut AppData) {
     let Some(st) = state(app) else { return };
-    if (*app).text_view.is_null() {
+    if (*app).text_view.ptr().is_null() {
         return;
     }
-    let view: gtk4::Widget = from_glib_none((*app).text_view);
+    let view: gtk4::Widget = from_glib_none((*app).text_view.ptr());
     let click = gtk4::GestureClick::new();
     click.set_button(gdk::GDK_BUTTON_PRIMARY as u32);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -544,8 +544,8 @@ pub unsafe fn latex_sync_after_build(app: *mut AppData) {
     // The new PDF and its pages come in over the next moments
     st.follow_until.set(glib::monotonic_time() + BUILD_FOLLOW_US);
     let following = st.buffer_handler.borrow().is_some();
-    if !following && !(*app).buffer.is_null() {
-        let buffer: TextBuffer = from_glib_none((*app).buffer);
+    if !following && !(*app).buffer.ptr().is_null() {
+        let buffer: TextBuffer = from_glib_none((*app).buffer.ptr());
         let weak = Rc::downgrade(&st);
         let id = buffer.connect_changed(move |_| {
             if let Some(st) = weak.upgrade() {

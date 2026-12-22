@@ -72,10 +72,10 @@ unsafe fn iter() -> gtk::GtkTextIter {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn editor_view_active(tab: *mut EditorTab) -> *mut EditorTab {
-    if tab.is_null() || (*tab).buffer.is_null() {
+    if tab.is_null() || (*tab).buffer.ptr().is_null() {
         return tab;
     }
-    let active = active_of((*tab).buffer);
+    let active = active_of((*tab).buffer.ptr());
     if active.is_null() {
         tab
     } else {
@@ -84,19 +84,19 @@ pub unsafe extern "C" fn editor_view_active(tab: *mut EditorTab) -> *mut EditorT
 }
 
 unsafe fn save_cursor(tab: *mut EditorTab) {
-    let buf = (*tab).buffer;
+    let buf = (*tab).buffer.ptr();
     let (mut ins, mut bound) = (iter(), iter());
     gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, gtk::gtk_text_buffer_get_insert(buf));
     gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, gtk::gtk_text_buffer_get_selection_bound(buf));
-    gtk::gtk_text_buffer_move_mark(buf, (*tab).view_insert, &ins);
-    gtk::gtk_text_buffer_move_mark(buf, (*tab).view_bound, &bound);
+    gtk::gtk_text_buffer_move_mark(buf, (*tab).view_insert.ptr(), &ins);
+    gtk::gtk_text_buffer_move_mark(buf, (*tab).view_bound.ptr(), &bound);
 }
 
 unsafe fn restore_cursor(tab: *mut EditorTab) {
-    let buf = (*tab).buffer;
+    let buf = (*tab).buffer.ptr();
     let (mut ins, mut bound) = (iter(), iter());
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, (*tab).view_insert);
-    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, (*tab).view_bound);
+    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut ins, (*tab).view_insert.ptr());
+    gtk::gtk_text_buffer_get_iter_at_mark(buf, &mut bound, (*tab).view_bound.ptr());
     gtk::gtk_text_buffer_select_range(buf, &ins, &bound);
 }
 
@@ -106,10 +106,10 @@ unsafe fn restore_cursor(tab: *mut EditorTab) {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn editor_view_activate(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).buffer.is_null() || (*tab).view_insert.is_null() {
+    if tab.is_null() || (*tab).buffer.ptr().is_null() || (*tab).view_insert.ptr().is_null() {
         return;
     }
-    let active = active_of((*tab).buffer);
+    let active = active_of((*tab).buffer.ptr());
     if active == tab {
         return;
     }
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn editor_view_activate(tab: *mut EditorTab) {
         (*active).view_passive.set(true);
     }
     (*tab).view_passive.set(false);
-    set_data((*tab).buffer.cast(), ACTIVE_VIEW_KEY, tab.cast());
+    set_data((*tab).buffer.ptr().cast(), ACTIVE_VIEW_KEY, tab.cast());
     if !active.is_null() {
         restore_cursor(tab);
     }
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn editor_view_activate(tab: *mut EditorTab) {
 /// Another view of the buffer moved the cursor: this view stays where it is
 fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
     let active = get_data_ptr(buffer, ACTIVE_VIEW_KEY) as *const EditorTab;
-    tab_ref(active).is_some_and(|a| a.view != view.as_ptr())
+    tab_ref(active).is_some_and(|a| a.view.ptr() != view.as_ptr())
 }
 
 unsafe fn on_editor_focus_enter(tab: *mut EditorTab) {
@@ -431,14 +431,14 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     gtk::gtk_widget_set_hexpand(scroll, TRUE);
     gtk::gtk_widget_set_vexpand(scroll, TRUE);
 
-    (*tab).buffer = buffer;
-    (*tab).scroll = scroll;
-    (*tab).view = view;
+    (*tab).buffer.set_ptr(buffer);
+    (*tab).scroll.set_ptr(scroll);
+    (*tab).view.set_ptr(view);
     let (mut ins, mut bound) = (iter(), iter());
     gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut ins, gtk::gtk_text_buffer_get_insert(buffer));
     gtk::gtk_text_buffer_get_iter_at_mark(buffer, &mut bound, gtk::gtk_text_buffer_get_selection_bound(buffer));
-    (*tab).view_insert = gtk::gtk_text_buffer_create_mark(buffer, std::ptr::null(), &ins, FALSE);
-    (*tab).view_bound = gtk::gtk_text_buffer_create_mark(buffer, std::ptr::null(), &bound, FALSE);
+    (*tab).view_insert.set_ptr(gtk::gtk_text_buffer_create_mark(buffer, std::ptr::null(), &ins, FALSE));
+    (*tab).view_bound.set_ptr(gtk::gtk_text_buffer_create_mark(buffer, std::ptr::null(), &bound, FALSE));
     if active_of(buffer).is_null() {
         set_data(buffer.cast(), ACTIVE_VIEW_KEY, tab.cast());
     } else {
@@ -479,8 +479,8 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
         gtk::gtk_text_view_set_wrap_mode(tv, gtk::GTK_WRAP_WORD_CHAR);
     }
 
-    (*tab).minimap = minimap_new_for_view(view, c"editor".as_ptr());
-    diff_gutter_add_companion(view, (*tab).minimap);
+    (*tab).minimap.set_ptr(minimap_new_for_view(view, c"editor".as_ptr()));
+    diff_gutter_add_companion(view, (*tab).minimap.ptr());
 
     let container = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
     gtk::gtk_widget_set_hexpand(container, TRUE);
@@ -491,19 +491,19 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
     gtk::gtk_widget_set_vexpand(hbox, TRUE);
     gtk::gtk_box_append(hbox.cast(), filler_lines_wrap(color_column_wrap(scroll, view), view));
     color_column_set(view, (*app).settings.get().color_column);
-    if !(*tab).minimap.is_null() {
-        gtk::gtk_box_append(hbox.cast(), (*tab).minimap);
+    if !(*tab).minimap.ptr().is_null() {
+        gtk::gtk_box_append(hbox.cast(), (*tab).minimap.ptr());
     }
     // Vim mode puts the window's status line under it (editor_vim)
-    (*tab).window = gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0);
-    gtk::gtk_widget_set_hexpand((*tab).window, TRUE);
-    gtk::gtk_widget_set_vexpand((*tab).window, TRUE);
-    gtk::gtk_box_append((*tab).window.cast(), hbox);
-    gtk::gtk_box_append(container.cast(), editor_tagbar_wrap(app, tab, (*tab).window));
+    (*tab).window.set_ptr(gtk::gtk_box_new(gtk::GTK_ORIENTATION_VERTICAL, 0));
+    gtk::gtk_widget_set_hexpand((*tab).window.ptr(), TRUE);
+    gtk::gtk_widget_set_vexpand((*tab).window.ptr(), TRUE);
+    gtk::gtk_box_append((*tab).window.ptr().cast(), hbox);
+    gtk::gtk_box_append(container.cast(), editor_tagbar_wrap(app, tab, (*tab).window.ptr()));
 
     // Status line for this editor
-    (*tab).status_bar = gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk::gtk_widget_add_css_class((*tab).status_bar, c"editor-statusbar".as_ptr());
+    (*tab).status_bar.set_ptr(gtk::gtk_box_new(gtk::GTK_ORIENTATION_HORIZONTAL, 8));
+    gtk::gtk_widget_add_css_class((*tab).status_bar.ptr(), c"editor-statusbar".as_ptr());
     let stat_lbl = gtk::gtk_label_new(std::ptr::null());
     gtk::gtk_label_set_xalign(stat_lbl.cast(), 0.0);
     gtk::gtk_widget_set_hexpand(stat_lbl, TRUE);
@@ -517,10 +517,10 @@ pub unsafe extern "C" fn editor_view_build(app: *mut AppData, tab: *mut EditorTa
         tr_static("Notepad mode")
     };
     gtk::gtk_label_set_text(stat_lbl.cast(), text);
-    set_data((*tab).status_bar.cast(), c"label", stat_lbl.cast());
-    gtk::gtk_box_append((*tab).status_bar.cast(), stat_lbl);
-    gtk::gtk_box_append(container.cast(), (*tab).status_bar);
-    (*tab).container = container;
+    set_data((*tab).status_bar.ptr().cast(), c"label", stat_lbl.cast());
+    gtk::gtk_box_append((*tab).status_bar.ptr().cast(), stat_lbl);
+    gtk::gtk_box_append(container.cast(), (*tab).status_bar.ptr());
+    (*tab).container.set_ptr(container);
     editor_modes_init_tab(app, tab);
     editor_fold_attach(app, tab);
 
@@ -558,32 +558,32 @@ unsafe fn disconnect_by_data(instance: *mut c_void, data: *mut c_void) {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).buffer.is_null() {
+    if tab.is_null() || (*tab).buffer.ptr().is_null() {
         return;
     }
     code_help_detach(tab);
     code_complete_detach(tab);
     editor_tagbar_release(tab);
     editor_fold_release(tab);
-    disconnect_by_data((*tab).buffer.cast(), tab.cast());
+    disconnect_by_data((*tab).buffer.ptr().cast(), tab.cast());
     tab_release_handlers(tab);
-    if !(*tab).view.is_null() {
-        disconnect_by_data((*tab).buffer.cast(), (*tab).view.cast());
+    if !(*tab).view.ptr().is_null() {
+        disconnect_by_data((*tab).buffer.ptr().cast(), (*tab).view.ptr().cast());
     }
-    if active_of((*tab).buffer) == tab {
+    if active_of((*tab).buffer.ptr()) == tab {
         // The view left takes its own cursor back
         let twin = editor_view_twin((*tab).app, tab);
-        set_data((*tab).buffer.cast(), ACTIVE_VIEW_KEY, twin.cast());
+        set_data((*tab).buffer.ptr().cast(), ACTIVE_VIEW_KEY, twin.cast());
         if !twin.is_null() {
             (*twin).view_passive.set(false);
             restore_cursor(twin);
         }
     }
-    if !(*tab).view_insert.is_null() {
-        gtk::gtk_text_buffer_delete_mark((*tab).buffer, (*tab).view_insert);
-        gtk::gtk_text_buffer_delete_mark((*tab).buffer, (*tab).view_bound);
-        (*tab).view_insert = null_mut();
-        (*tab).view_bound = null_mut();
+    if !(*tab).view_insert.ptr().is_null() {
+        gtk::gtk_text_buffer_delete_mark((*tab).buffer.ptr(), (*tab).view_insert.ptr());
+        gtk::gtk_text_buffer_delete_mark((*tab).buffer.ptr(), (*tab).view_bound.ptr());
+        (*tab).view_insert.clear();
+        (*tab).view_bound.clear();
     }
 }
 
@@ -592,13 +592,13 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
 /// # Safety
 /// `app` and `tab` are NULL or the application and one of its tabs.
 pub unsafe extern "C" fn editor_view_twin(app: *mut AppData, tab: *mut EditorTab) -> *mut EditorTab {
-    if app.is_null() || tab.is_null() || (*tab).buffer.is_null() {
+    if app.is_null() || tab.is_null() || (*tab).buffer.ptr().is_null() {
         return null_mut();
     }
     let mut l = (*app).editors;
     while !l.is_null() {
         let t = (*l).data as *mut EditorTab;
-        if !t.is_null() && t != tab && (*t).buffer == (*tab).buffer {
+        if !t.is_null() && t != tab && (*t).buffer.ptr() == (*tab).buffer.ptr() {
             return t;
         }
         l = (*l).next;

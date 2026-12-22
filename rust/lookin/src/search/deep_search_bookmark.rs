@@ -65,7 +65,7 @@ pub unsafe extern "C" fn deep_search_bookmark_save(app: *mut AppData) {
     let initial = saved_deep_search_default_name(Some(saved));
     let (folders, def_folder) = bookmarks_folder_names(app);
 
-    let window = window_of((*app).window);
+    let window = window_of((*app).window.ptr());
     let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_deref());
     dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     let ok = dlg.add_button(&tr("_Save").to_string_lossy(), APP_RESPONSE_OK);

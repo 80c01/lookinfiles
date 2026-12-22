@@ -333,7 +333,7 @@ fn on_extracted(app: *mut AppData, row: &RowObj, dest: &[u8], result: Result<(),
         Ok(()) => tree.emit_by_name::<()>("selection-changed", &[]),
         Err(reason) => {
             // SAFETY: the application's data (step 6): its buffer NULL or live
-            let buffer: Option<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_none((*app).buffer) };
+            let buffer: Option<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_none((*app).buffer.ptr()) };
             if let Some(buffer) = buffer {
                 let text = g::printf_strs(&tr("%1$s\n\nCannot show this entry: %2$s\n"),
                                           &[&row.name_bytes(), reason.to_bytes()]);

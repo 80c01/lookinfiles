@@ -58,11 +58,11 @@ impl World {
             let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
             (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
             (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
-            (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-            set_text((*tab).buffer, text);
-            (*tab).view = sink(g::gtk_text_view_new_with_buffer((*tab).buffer));
+            (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+            set_text((*tab).buffer.ptr(), text);
+            (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
             (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
-            let win = window((*tab).view);
+            let win = window((*tab).view.ptr());
             fake_lsp::reset();
             fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
             code_highlight_attach(app, tab);
@@ -72,7 +72,7 @@ impl World {
 
     fn buffer(&self) -> *mut g::GtkTextBuffer {
         // SAFETY: the world's tab
-        unsafe { (*self.tab).buffer }
+        unsafe { (*self.tab).buffer.ptr() }
     }
 
     fn cursor_at(&self, offset: i32) {
@@ -91,8 +91,8 @@ impl World {
             code_intel_shutdown(self.app);
             g::gtk_window_destroy(self.win.cast());
             glib::ffi::g_list_free((*self.app).editors.cast());
-            unref((*self.tab).view);
-            unref((*self.tab).buffer);
+            unref((*self.tab).view.ptr());
+            unref((*self.tab).buffer.ptr());
             (*self.tab).path.clear();
             (*self.tab).name.clear();
             glib::ffi::g_free(self.tab.cast());

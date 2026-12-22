@@ -55,15 +55,15 @@ fn setup() -> Fixture {
         let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 500, 300);
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view);
+        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
         // As the viewer: line numbers and the colour column dropped by any
         // change of the buffer
-        diff_gutter_attach((*app).text_view, 0);
-        let overlay = color_column_wrap(sw, (*app).text_view);
-        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(lookin::gtk_glue::borrow_c((*app).text_view).clone()).expect("a text view");
+        diff_gutter_attach((*app).text_view.ptr(), 0);
+        let overlay = color_column_wrap(sw, (*app).text_view.ptr());
+        let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(lookin::gtk_glue::borrow_c((*app).text_view.ptr()).clone()).expect("a text view");
         lookin::widgets::color_column::hide_on_change(&view);
         (*app).settings_update(|s| s.color_column = 80);
         let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(overlay)));
@@ -80,7 +80,7 @@ fn teardown(f: Fixture) {
     unsafe {
         text_chunks_stop(f.app);
         // The scroll handler stays on the adjustment: the view kept
-        gobject::g_object_ref((*f.app).text_view.cast());
+        gobject::g_object_ref((*f.app).text_view.ptr().cast());
         g::gtk_window_destroy(f.win.cast());
     }
     let _ = std::fs::remove_dir_all(&f.dir);
@@ -95,7 +95,7 @@ fn write_file(f: &Fixture, name: &str, data: &[u8]) -> String {
 fn all_text(f: &Fixture) -> Vec<u8> {
     // SAFETY: the app's buffer; the text freed here
     unsafe {
-        let b = (*f.app).buffer;
+        let b = (*f.app).buffer.ptr();
         let mut s: g::GtkTextIter = std::mem::zeroed();
         let mut e: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_bounds(b, &mut s, &mut e);
@@ -108,17 +108,17 @@ fn all_text(f: &Fixture) -> Vec<u8> {
 
 fn chars(f: &Fixture) -> c_int {
     // SAFETY: the app's buffer
-    unsafe { g::gtk_text_buffer_get_char_count((*f.app).buffer) }
+    unsafe { g::gtk_text_buffer_get_char_count((*f.app).buffer.ptr()) }
 }
 
 fn set_text(f: &Fixture, data: &[u8], len: usize) {
     // SAFETY: the app's buffer; len bytes of data (valid UTF-8 there)
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer, data.as_ptr().cast(), len as c_int) };
+    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), data.as_ptr().cast(), len as c_int) };
 }
 
 fn vadj(f: &Fixture) -> *mut g::GtkAdjustment {
     // SAFETY: the app's view
-    unsafe { g::gtk_scrollable_get_vadjustment((*f.app).text_view.cast()) }
+    unsafe { g::gtk_scrollable_get_vadjustment((*f.app).text_view.ptr().cast()) }
 }
 
 fn scroll_end(f: &Fixture) {
@@ -406,7 +406,7 @@ fn limit() {
 fn gutter_width(f: &Fixture) -> c_int {
     // SAFETY: the app's view and its gutter
     unsafe {
-        let gutter = g::gtk_text_view_get_gutter((*f.app).text_view.cast(), g::GTK_TEXT_WINDOW_LEFT);
+        let gutter = g::gtk_text_view_get_gutter((*f.app).text_view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT);
         let mut w = -1;
         g::gtk_widget_measure(gutter, g::GTK_ORIENTATION_HORIZONTAL, -1, &mut w, std::ptr::null_mut(),
                               std::ptr::null_mut(), std::ptr::null_mut());
@@ -416,7 +416,7 @@ fn gutter_width(f: &Fixture) -> c_int {
 
 fn view(f: &Fixture) -> W {
     // SAFETY: the app
-    unsafe { (*f.app).text_view }
+    unsafe { (*f.app).text_view.ptr() }
 }
 
 fn line_numbers() {

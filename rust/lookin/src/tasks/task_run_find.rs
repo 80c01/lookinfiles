@@ -233,7 +233,7 @@ fn ensure_actions() {
 /// The focus is in the Build page
 fn in_build_page(app: *mut AppData) -> bool {
     // SAFETY: the application's data, its widgets NULL or live
-    let (window, page) = unsafe { ((*app).window, (*app).build_page) };
+    let (window, page) = unsafe { ((*app).window.ptr(), (*app).build_page.ptr()) };
     if window.is_null() || page.is_null() {
         return false;
     }

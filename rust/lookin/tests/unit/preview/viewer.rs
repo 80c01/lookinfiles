@@ -100,7 +100,7 @@ fn spin(ms: i64) {
 fn job_refs(w: &World) -> u32 {
     // SAFETY: the app; a live cancellable when not NULL
     unsafe {
-        let c = (*w.app).preview_cancellable;
+        let c = (*w.app).preview_cancellable.ptr();
         if c.is_null() {
             0
         } else {
@@ -135,26 +135,26 @@ fn world_new() -> World {
         g::gtk_window_set_default_size(win.cast(), 700, 400);
         let view = g::gtk_text_view_new();
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).window = win.cast();
-        (*app).text_view = view;
-        (*app).buffer = g::gtk_text_view_get_buffer(view.cast());
+        (*app).window.set_ptr(win.cast());
+        (*app).text_view.set_ptr(view);
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
         let sw = g::gtk_scrolled_window_new();
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_widget_set_vexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), color_column_wrap(sw, view),
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), color_column_wrap(sw, view),
                                     g::gtk_label_new(c"Preview".as_ptr()));
         (*app).settings_update(|s| s.color_column = 80);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"other".as_ptr()),
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"other".as_ptr()),
                                     g::gtk_label_new(c"Other".as_ptr()));
         crate::support::app::with_tree(app);
         let tsw = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(tsw, 150, 200);
-        g::gtk_scrolled_window_set_child(tsw.cast(), (*app).tree_view.cast());
+        g::gtk_scrolled_window_set_child(tsw.cast(), (*app).tree_view.ptr().cast());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         g::gtk_box_append(bx.cast(), tsw);
-        g::gtk_box_append(bx.cast(), (*app).notebook);
+        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
         g::gtk_window_set_child(win.cast(), bx);
         g::gtk_window_present(win.cast());
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
@@ -163,7 +163,7 @@ fn world_new() -> World {
         let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void), unsafe extern "C" fn()>(
             on_selection_changed,
         );
-        (*app).selection_changed_id.set(gobject::g_signal_connect_data((*app).tree.cast(),
+        (*app).selection_changed_id.set(gobject::g_signal_connect_data((*app).tree.ptr().cast(),
                                                                      c"selection-changed".as_ptr(), Some(handler),
                                                                      app.cast(), None, 0));
         World { win, view, app, dir }
@@ -175,12 +175,12 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's app and window
     unsafe {
-        gobject::g_signal_handler_disconnect((*w.app).tree.cast(), (*w.app).selection_changed_id.get());
-        if !(*w.app).preview_cancellable.is_null() {
-            gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.cast());
+        gobject::g_signal_handler_disconnect((*w.app).tree.ptr().cast(), (*w.app).selection_changed_id.get());
+        if !(*w.app).preview_cancellable.ptr().is_null() {
+            gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
             wait_job(&w);
-            gobject::g_object_unref((*w.app).preview_cancellable.cast());
-            (*w.app).preview_cancellable = null_mut();
+            (*w.app).preview_cancellable.clear();
+            (*w.app).preview_cancellable.clear();
         }
     }
     spin(80); // a pending selection's frame wait
@@ -192,7 +192,7 @@ fn world_free(w: World) {
     spin(30);
     // SAFETY: as above; the AppData kept: a watch's source may still hold it
     unsafe {
-        gobject::g_object_unref((*w.app).tree.cast());
+        gobject::g_object_unref((*w.app).tree.ptr().cast());
         preview_state_free(w.app);
         app_events_free(w.app);
     }
@@ -213,7 +213,7 @@ fn iter() -> g::GtkTextIter {
 
 fn buffer(w: &World) -> *mut g::GtkTextBuffer {
     // SAFETY: the app
-    unsafe { (*w.app).buffer }
+    unsafe { (*w.app).buffer.ptr() }
 }
 
 fn text_of(w: &World) -> String {
@@ -551,14 +551,14 @@ fn add_row(w: &World, pos: c_uint, container: bool, type_: &str, name: &str, pat
     let (t, n, p) = (cstr(type_), cstr(name), cstr(path));
     // SAFETY: the tree's root; strings
     unsafe {
-        explorer_row_insert(explorer_tree_get_root((*w.app).tree), pos, container as _, t.as_ptr(), n.as_ptr(),
+        explorer_row_insert(explorer_tree_get_root((*w.app).tree.ptr().cast()), pos, container as _, t.as_ptr(), n.as_ptr(),
                             n.as_ptr(), p.as_ptr())
     }
 }
 
 fn select(w: &World, row: *mut ExplorerRow) -> bool {
     // SAFETY: the tree and one of its rows
-    unsafe { explorer_tree_select((*w.app).tree, row) != 0 }
+    unsafe { explorer_tree_select((*w.app).tree.ptr().cast(), row) != 0 }
 }
 
 /// Select row, then wait for the explorer's frame and the preview's job
@@ -570,12 +570,12 @@ fn select_row_now(w: &World, row: *mut ExplorerRow) {
 
 fn current_page(w: &World) -> c_int {
     // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_get_current_page((*w.app).notebook.cast()) }
+    unsafe { g::gtk_notebook_get_current_page((*w.app).notebook.ptr().cast()) }
 }
 
 fn set_page(w: &World, n: c_int) {
     // SAFETY: a live notebook
-    unsafe { g::gtk_notebook_set_current_page((*w.app).notebook.cast(), n) };
+    unsafe { g::gtk_notebook_set_current_page((*w.app).notebook.ptr().cast(), n) };
 }
 
 fn state_path(w: &World) -> Option<String> {

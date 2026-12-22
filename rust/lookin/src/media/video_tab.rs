@@ -76,7 +76,7 @@ fn ws_mut<'a>(ws: *mut VirtualLayout) -> Option<&'a mut VirtualLayout> {
 
 /// The preview notebook of the application
 fn app_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
-    widget_of(app_ref(app)?.notebook)
+    widget_of(app_ref(app)?.notebook.ptr())
 }
 
 fn ensure_css() {
@@ -115,7 +115,7 @@ impl VideoTab {
 
     /// In the window: a tab of the workspace shown
     fn shown(&self) -> bool {
-        let Some(window) = app_ref(self.app).map(|a| a.window).filter(|w| !w.is_null()) else { return false };
+        let Some(window) = app_ref(self.app).map(|a| a.window.ptr()).filter(|w| !w.is_null()) else { return false };
         self.root().and_then(|r| r.root()).is_some_and(|r| r.as_ptr().cast() == window)
     }
 
@@ -402,7 +402,7 @@ fn tab_new(app: *mut AppData, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::
 /// played when it is not open; a tab of another workspace moves to this one
 /// (app NULL or the application, raw until step 6)
 pub fn video_tab_open(app: *mut AppData, name: &[u8], path: &[u8]) {
-    if app_ref(app).is_none_or(|a| a.notebook.is_null()) {
+    if app_ref(app).is_none_or(|a| a.notebook.ptr().is_null()) {
         return;
     }
     crate::gtk_glue::adopt();

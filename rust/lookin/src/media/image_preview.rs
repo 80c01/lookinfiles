@@ -48,18 +48,18 @@ struct ImageRequest {
 /// The preview's text view (borrowed: it may be floating in a test)
 fn text_view(app: *mut AppData) -> Borrowed<gtk4::TextView> {
     // SAFETY: app is the AppData with its text view (every caller's contract)
-    unsafe { from_glib_borrow((*app).text_view.cast::<gtk::GtkTextView>()) }
+    unsafe { from_glib_borrow((*app).text_view.ptr().cast::<gtk::GtkTextView>()) }
 }
 
 /// The preview's buffer
 fn buffer_of(app: *mut AppData) -> Borrowed<gtk4::TextBuffer> {
     // SAFETY: as text_view()
-    unsafe { from_glib_borrow((*app).buffer) }
+    unsafe { from_glib_borrow((*app).buffer.ptr()) }
 }
 
 /// Whether c is the preview's current cancellable
 fn is_current(app: *mut AppData, c: &gtk4::gio::Cancellable) -> bool {
-    crate::core::app_types::app_data(app).is_some_and(|a| a.preview_cancellable == c.to_glib_none().0)
+    crate::core::app_types::app_data(app).is_some_and(|a| a.preview_cancellable.ptr() == c.to_glib_none().0)
 }
 
 /// The preview's state (preview_state), read
@@ -256,7 +256,7 @@ fn set_zoom(app: *mut AppData, zoom: f64) {
     if zoom == state_zoom(app) {
         return;
     }
-    if state(app).slides && crate::core::app_types::app_data(app).is_some_and(|a| !a.text_view.is_null()) {
+    if state(app).slides && crate::core::app_types::app_data(app).is_some_and(|a| !a.text_view.ptr().is_null()) {
         preview_doc_keep_top(&text_view(app), state(app).path.as_deref());
     }
     // SAFETY: the AppData

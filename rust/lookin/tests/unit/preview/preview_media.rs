@@ -42,10 +42,10 @@ type W = *mut g::GtkWidget;
 fn page(app: *mut AppData) -> String {
     // SAFETY: the app and its stack
     unsafe {
-        if (*app).preview_stack.is_null() {
+        if (*app).preview_stack.ptr().is_null() {
             "-".to_owned()
         } else {
-            borrowed(g::gtk_stack_get_visible_child_name((*app).preview_stack.cast())).unwrap_or("(null)").to_owned()
+            borrowed(g::gtk_stack_get_visible_child_name((*app).preview_stack.ptr().cast())).unwrap_or("(null)").to_owned()
         }
     }
 }
@@ -80,7 +80,7 @@ fn find_named(root: W, name: &str) -> W {
 fn playing_file(f: &Fixture, video: bool) -> String {
     // SAFETY: the app's stack and its players
     unsafe {
-        let w = find_named((*f.app).preview_stack, if video { "video-player" } else { "audio-controls" });
+        let w = find_named((*f.app).preview_stack.ptr(), if video { "video-player" } else { "audio-controls" });
         let st = if video {
             g::gtk_video_get_media_stream(w.cast())
         } else {
@@ -108,13 +108,13 @@ fn setup() -> Fixture {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 300);
         let view = g::gtk_text_view_new();
-        (*app).text_view = view;
-        (*app).buffer = g::gtk_text_view_get_buffer(view.cast());
+        (*app).text_view.set_ptr(view);
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
         let stack = g::gtk_stack_new();
         g::gtk_stack_add_named(stack.cast(), view, c"text".as_ptr());
         g::gtk_window_set_child(win.cast(), stack);
-        (*app).preview_stack = stack;
-        (*app).window = win.cast();
+        (*app).preview_stack.set_ptr(stack);
+        (*app).window.set_ptr(win.cast());
         audio_preview_init(app);
         video_preview_init(app);
         g::gtk_window_present(win.cast());
@@ -129,10 +129,10 @@ fn teardown(f: Fixture) {
         audio_preview_free(app);
         video_preview_free(app);
         preview_state_free(app);
-        if !(*app).preview_cancellable.is_null() {
-            gio::g_cancellable_cancel((*app).preview_cancellable);
-            gobject::g_object_unref((*app).preview_cancellable.cast());
-            (*app).preview_cancellable = null_mut();
+        if !(*app).preview_cancellable.ptr().is_null() {
+            gio::g_cancellable_cancel((*app).preview_cancellable.ptr());
+            (*app).preview_cancellable.clear();
+            (*app).preview_cancellable.clear();
         }
         g::gtk_window_destroy(f.win.cast());
     }
@@ -140,7 +140,7 @@ fn teardown(f: Fixture) {
 
 fn label_text(f: &Fixture, name: &str) -> String {
     // SAFETY: the app's stack; a label
-    unsafe { borrowed(g::gtk_label_get_text(find_named((*f.app).preview_stack, name).cast())).unwrap().to_owned() }
+    unsafe { borrowed(g::gtk_label_get_text(find_named((*f.app).preview_stack.ptr(), name).cast())).unwrap().to_owned() }
 }
 
 fn buffer_text(app: *mut AppData) -> String {
@@ -148,8 +148,8 @@ fn buffer_text(app: *mut AppData) -> String {
     unsafe {
         let mut a: g::GtkTextIter = std::mem::zeroed();
         let mut b: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_bounds((*app).buffer, &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*app).buffer, &a, &b, 0)).unwrap()
+        g::gtk_text_buffer_get_bounds((*app).buffer.ptr(), &mut a, &mut b);
+        owned(g::gtk_text_buffer_get_text((*app).buffer.ptr(), &a, &b, 0)).unwrap()
     }
 }
 
@@ -222,7 +222,7 @@ fn players() {
     assert_files(&f, "-", "-");
     assert!(pdf_message(f.app, "Doc.pdf"));
     // SAFETY: the app's buffer
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer, c"".as_ptr(), -1) };
+    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), c"".as_ptr(), -1) };
     // Leaving: the text page, both stopped
     show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
     leave(&f);
@@ -237,10 +237,10 @@ fn players() {
     show(&f, FILE_KIND_VIDEO, "v.mkv", &v);
     // SAFETY: the app
     unsafe {
-        let stack = (*f.app).preview_stack;
-        (*f.app).preview_stack = null_mut();
+        let stack = (*f.app).preview_stack.ptr();
+        (*f.app).preview_stack.clear();
         preview_media_leave_players(f.app);
-        (*f.app).preview_stack = stack;
+        (*f.app).preview_stack.set_ptr(stack);
     }
     assert_files(&f, "-", "-");
     assert_eq!(page(f.app), "video");
@@ -288,7 +288,7 @@ fn image() {
     // SAFETY: a new tree, released below; the app
     let tree = unsafe {
         let tree = explorer_tree_new();
-        (*f.app).tree = tree.cast();
+        (*f.app).tree.set_ptr(tree.cast());
         let root = explorer_tree_get_root(tree);
         let mut rows: Vec<*mut ExplorerRow> = Vec::new();
         for (i, n) in names.iter().enumerate() {
@@ -354,7 +354,7 @@ fn image() {
     // SAFETY: the tree, released here; the app
     unsafe {
         gobject::g_object_unref(tree.cast());
-        (*f.app).tree = null_mut();
+        (*f.app).tree.clear();
     }
     teardown(f);
     let _ = std::fs::remove_dir(&dir);

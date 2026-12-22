@@ -123,7 +123,7 @@ fn world() -> World {
             win: g::gtk_window_new(),
             bx: g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0),
         };
-        (*w.app).window = w.win.cast();
+        (*w.app).window.set_ptr(w.win.cast());
         g::gtk_window_set_child(w.win.cast(), app_dialog_window_overlay_new(w.bx));
         g::gtk_window_present(w.win.cast());
         w
@@ -137,24 +137,24 @@ fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>
         (*t).app = w.app;
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).path.set(lookin::glib::take(gstr(&path_of(name))).as_deref());
-        (*t).buffer = if shared.is_null() {
+        (*t).buffer.set_ptr(if shared.is_null() {
             g::gtk_text_buffer_new(null_mut())
         } else {
             glib::gobject_ffi::g_object_ref(shared.cast()).cast()
-        };
+        });
         if shared.is_null() {
             let c = cstr(text.unwrap_or(""));
-            g::gtk_text_buffer_set_text((*t).buffer, c.as_ptr(), -1);
-            g::gtk_text_buffer_set_modified((*t).buffer, 0);
+            g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1);
+            g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         }
         (*t).final_break.set(Some(c"\n"));
         (*t).line_ending.set(Some(c"Unix (LF)"));
-        (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
-        (*t).scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child((*t).scroll.cast(), (*t).view);
-        (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*t).container.cast(), (*t).scroll);
-        g::gtk_box_append(w.bx.cast(), (*t).container);
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
+        (*t).scroll.set_ptr(g::gtk_scrolled_window_new());
+        g::gtk_scrolled_window_set_child((*t).scroll.ptr().cast(), (*t).view.ptr());
+        (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append((*t).container.ptr().cast(), (*t).scroll.ptr());
+        g::gtk_box_append(w.bx.cast(), (*t).container.ptr());
         (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), t.cast()).cast();
         t
     }
@@ -172,7 +172,7 @@ fn world_free(w: &World) {
         let mut l = (*w.app).editors as *mut glib::ffi::GList;
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;
-            glib::gobject_ffi::g_object_unref((*t).buffer.cast());
+            glib::gobject_ffi::g_object_unref((*t).buffer.ptr().cast());
             (*t).name.clear();
             (*t).path.clear();
             crate::support::editor::tab_free(t);
@@ -190,8 +190,8 @@ fn text_of(t: *mut EditorTab) -> String {
     // SAFETY: a tab's buffer
     unsafe {
         let (mut a, mut b) = (std::mem::zeroed::<g::GtkTextIter>(), std::mem::zeroed::<g::GtkTextIter>());
-        g::gtk_text_buffer_get_bounds((*t).buffer, &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*t).buffer, &a, &b, 1)).unwrap_or_default()
+        g::gtk_text_buffer_get_bounds((*t).buffer.ptr(), &mut a, &mut b);
+        owned(g::gtk_text_buffer_get_text((*t).buffer.ptr(), &a, &b, 1)).unwrap_or_default()
     }
 }
 
@@ -209,8 +209,8 @@ fn check_calls(want: &str) {
 fn banner(t: *mut EditorTab) -> *mut GtkWidget {
     // SAFETY: a tab's container
     unsafe {
-        let b = g::gtk_widget_get_first_child((*t).container);
-        if b == (*t).scroll {
+        let b = g::gtk_widget_get_first_child((*t).container.ptr());
+        if b == (*t).scroll.ptr() {
             null_mut()
         } else {
             b
@@ -262,7 +262,7 @@ fn cursor(t: *mut EditorTab) -> i32 {
     // SAFETY: a tab's buffer
     unsafe {
         let mut c = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut c, g::gtk_text_buffer_get_insert((*t).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut c, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         g::gtk_text_iter_get_offset(&c)
     }
 }
@@ -271,8 +271,8 @@ fn place(t: *mut EditorTab, line: i32, col: i32) {
     // SAFETY: a tab's buffer
     unsafe {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line_offset((*t).buffer, &mut it, line, col);
-        g::gtk_text_buffer_place_cursor((*t).buffer, &it);
+        g::gtk_text_buffer_get_iter_at_line_offset((*t).buffer.ptr(), &mut it, line, col);
+        g::gtk_text_buffer_place_cursor((*t).buffer.ptr(), &it);
     }
 }
 
@@ -283,17 +283,17 @@ fn changed(t: *mut EditorTab, removed: Option<&mut bool>) -> bool {
 fn set_text(t: *mut EditorTab, text: &str) {
     let c = cstr(text);
     // SAFETY: a tab's buffer
-    unsafe { g::gtk_text_buffer_set_text((*t).buffer, c.as_ptr(), -1) };
+    unsafe { g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1) };
 }
 
 fn set_modified(t: *mut EditorTab, m: bool) {
     // SAFETY: a tab's buffer
-    unsafe { g::gtk_text_buffer_set_modified((*t).buffer, m as c_int) };
+    unsafe { g::gtk_text_buffer_set_modified((*t).buffer.ptr(), m as c_int) };
 }
 
 fn modified(t: *mut EditorTab) -> bool {
     // SAFETY: a tab's buffer
-    unsafe { g::gtk_text_buffer_get_modified((*t).buffer) != 0 }
+    unsafe { g::gtk_text_buffer_get_modified((*t).buffer.ptr()) != 0 }
 }
 
 fn disk_changed() {
@@ -341,17 +341,17 @@ fn disk_changed() {
         bt.name.set(lookin::glib::cstr(c"big.txt".as_ptr() as *mut c_char));
         bt.final_break.set(Some(c""));
         bt.path.set(lookin::glib::take(gstr(&path_of("big.txt"))).as_deref());
-        bt.buffer = g::gtk_text_buffer_new(null_mut());
-        g::gtk_text_buffer_set_text(bt.buffer, big.as_ptr().cast(), n as c_int);
+        bt.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        g::gtk_text_buffer_set_text(bt.buffer.ptr(), big.as_ptr().cast(), n as c_int);
         editor_watch_record(&mut bt);
         put("big.txt", &big);
         assert!(changed(&mut bt, Some(&mut removed)));
         put("big.txt", b"x");
-        g::gtk_text_buffer_set_text(bt.buffer, c"x".as_ptr(), -1);
+        g::gtk_text_buffer_set_text(bt.buffer.ptr(), c"x".as_ptr(), -1);
         editor_watch_record(&mut bt);
         put("big.txt", b"x");
         assert!(!changed(&mut bt, Some(&mut removed))); // small: compared
-        glib::gobject_ffi::g_object_unref(bt.buffer.cast());
+        glib::gobject_ffi::g_object_unref(bt.buffer.ptr().cast());
         bt.path.clear();
     }
     world_free(&w);
@@ -389,7 +389,7 @@ fn reload() {
     put("r.txt", b"alpha\nbeta\ngamma\n");
     let t = tab_new(&w, "r.txt", null_mut(), Some("alpha\nbeta\ngamma"));
     // SAFETY: the tab's buffer
-    let split = tab_new(&w, "r.txt", unsafe { (*t).buffer }, None);
+    let split = tab_new(&w, "r.txt", unsafe { (*t).buffer.ptr() }, None);
     // SAFETY: the tabs of the world
     unsafe {
         (*t).mode.set(EDITOR_MODE_VIM);
@@ -416,7 +416,7 @@ fn reload() {
         // Reloaded: CRLF without a final break, one user action, the cursor kept
         let handler: unsafe extern "C" fn(*mut GtkTextBuffer, *mut c_void) = on_changed;
         glib::gobject_ffi::g_signal_connect_data(
-            (*t).buffer.cast(), c"changed".as_ptr(),
+            (*t).buffer.ptr().cast(), c"changed".as_ptr(),
             Some(std::mem::transmute::<unsafe extern "C" fn(*mut GtkTextBuffer, *mut c_void), unsafe extern "C" fn()>(handler)),
             null_mut(), None, 0);
         put("r.txt", b"alpha\r\nBETA!\r\nc");
@@ -428,13 +428,13 @@ fn reload() {
         check_text(t, "alpha\r\nBETA!\r\nc");
         assert_eq!(cursor(t), 7 + 3);
         assert!(!modified(t));
-        assert_eq!(reloading((*t).buffer), 0);
+        assert_eq!(reloading((*t).buffer.ptr()), 0);
         assert_eq!((*t).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
         assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
         assert_eq!((*split).line_ending.get().map(|c| c.to_str().unwrap()), Some("Windows (CRLF)"));
         assert_eq!((*split).final_break.get().map(|c| c.to_str().unwrap()), Some(""));
         check_calls("[changed 1][changed 1][r.txt: \"r.txt\" reloaded (changed on disk) 0]");
-        g::gtk_text_buffer_undo((*t).buffer);
+        g::gtk_text_buffer_undo((*t).buffer.ptr());
         check_text(t, "alpha\nbeta\ngamma");
         calls_clear();
         // Latin-1, the cursor clamped to the shorter line then the last line
@@ -591,11 +591,11 @@ fn banner_buttons() {
     // Where Diff tabs open: the preview notebook (the editor panel hidden)
     // SAFETY: the world's app and widgets
     unsafe {
-        (*w.app).notebook = g::gtk_notebook_new();
-        g::gtk_box_append(w.bx.cast(), (*w.app).notebook);
-        (*w.app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_visible((*w.app).editor_box, 0);
-        g::gtk_box_append(w.bx.cast(), (*w.app).editor_box);
+        (*w.app).notebook.set_ptr(g::gtk_notebook_new());
+        g::gtk_box_append(w.bx.cast(), (*w.app).notebook.ptr());
+        (*w.app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_visible((*w.app).editor_box.ptr(), 0);
+        g::gtk_box_append(w.bx.cast(), (*w.app).editor_box.ptr());
     }
     put("b.txt", b"disk\n");
     let t = tab_new(&w, "b.txt", null_mut(), Some("mine"));
@@ -644,7 +644,7 @@ fn check_all() {
     put("u.txt", b"u\n");
     let active = tab_new(&w, "s.txt", null_mut(), Some("s"));
     // SAFETY: the tab's buffer
-    let passive = tab_new(&w, "s.txt", unsafe { (*active).buffer }, None);
+    let passive = tab_new(&w, "s.txt", unsafe { (*active).buffer.ptr() }, None);
     let other = tab_new(&w, "u.txt", null_mut(), Some("u"));
     // SAFETY: the tabs and the app of the world
     unsafe {

@@ -91,7 +91,7 @@ fn settle() {
 fn page_text(app: *mut AppData) -> String {
     let mut s = String::new();
     // SAFETY: the app's Problems page
-    labels(&mut s, unsafe { (*app).problems_page });
+    labels(&mut s, unsafe { (*app).problems_page.ptr() });
     s
 }
 
@@ -133,24 +133,24 @@ fn page() {
     unsafe {
         (*app).base_dir.set(lookin::glib::take(gstr("/p")).as_deref());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/q/open.c"));
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, "int x;\nint y\nint z\n");
-        (*tab).view = g::gtk_text_view_new_with_buffer((*tab).buffer);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), "int x;\nint y\nint z\n");
+        (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         crate::support::app::with_notebook(app);
-        let nb: *mut g::GtkNotebook = (*app).notebook.cast();
+        let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
         git_tab_init(app); // the real Git tab, second
         let _git_page = git_tab_page(app);
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), null_mut());
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_widget_set_visible((*app).viewer_box, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*tab).view);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_box_append(bx.cast(), (*tab).view.ptr());
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         let win = window(bx);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
 
         store(app, "/q/open.c", vec![
             diag(1, 5, LSP_SEVERITY_ERROR, "expected ';'\r\nhere", Some("clang")),
@@ -160,19 +160,19 @@ fn page() {
         store(app, "/z/far.c", vec![diag(0, 0, LSP_SEVERITY_ERROR, "elsewhere", None)]); // neither
 
         code_problems_show(app, tab);
-        assert!(!(*app).problems_page.is_null());
-        assert_ne!(g::gtk_widget_get_visible((*app).viewer_box), 0);
-        assert_eq!(g::gtk_notebook_page_num(nb, (*app).problems_page), 2); // after Git
+        assert!(!(*app).problems_page.ptr().is_null());
+        assert_ne!(g::gtk_widget_get_visible((*app).viewer_box.ptr()), 0);
+        assert_eq!(g::gtk_notebook_page_num(nb, (*app).problems_page.ptr()), 2); // after Git
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
         assert_eq!(log(), "");
-        assert_eq!(borrowed(editor_page_layout_key((*app).problems_page)), Some("problems"));
-        assert_ne!(editor_page_is_movable((*app).problems_page), 0);
+        assert_eq!(borrowed(editor_page_layout_key((*app).problems_page.ptr())), Some("problems"));
+        assert_ne!(editor_page_is_movable((*app).problems_page.ptr()), 0);
         assert_page(app, concat!(
             "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
             "sub/b.py  (1)|info  note   (3:1)|",
             "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|"
         ));
-        let list = find((*app).problems_page, g::gtk_list_view_get_type(), 0);
+        let list = find((*app).problems_page.ptr(), g::gtk_list_view_get_type(), 0);
         let sel = g::gtk_list_view_get_model(list.cast());
         assert_eq!(g::gtk_single_selection_get_selected(sel.cast()), 1); // the first row
 
@@ -180,23 +180,23 @@ fn page() {
         // there); headers nothing
         log_clear();
         glib::gobject_ffi::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), 4u32);
-        assert_eq!(cursor_line_index((*tab).buffer), (1, 5));
+        assert_eq!(cursor_line_index((*tab).buffer.ptr()), (1, 5));
         assert_eq!((*app).last_focused_editor, tab);
         let mut at = iter();
-        g::gtk_text_buffer_get_start_iter((*tab).buffer, &mut at);
-        g::gtk_text_buffer_place_cursor((*tab).buffer, &at);
+        g::gtk_text_buffer_get_start_iter((*tab).buffer.ptr(), &mut at);
+        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &at);
         glib::gobject_ffi::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), 0u32);
-        assert_eq!(cursor_offset((*tab).buffer), 0);
+        assert_eq!(cursor_offset((*tab).buffer.ptr()), 0);
         assert_eq!(log(), "");
 
         // Filters: the warnings off, then a text
-        let warn = g::gtk_widget_get_next_sibling(find((*app).problems_page, g::gtk_toggle_button_get_type(), 0));
+        let warn = g::gtk_widget_get_next_sibling(find((*app).problems_page.ptr(), g::gtk_toggle_button_get_type(), 0));
         g::gtk_toggle_button_set_active(warn.cast(), 0);
         assert_page(app, concat!(
             "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",
             "sub/b.py  (1)|info  note   (3:1)|open.c  (1)|error  expected ';' here   [clang] (2:6)|"
         ));
-        let entry = find((*app).problems_page, g::gtk_search_entry_get_type(), 0);
+        let entry = find((*app).problems_page.ptr(), g::gtk_search_entry_get_type(), 0);
         g::gtk_editable_set_text(entry.cast(), c"CLANG".as_ptr());
         glib::gobject_ffi::g_signal_emit_by_name(entry.cast(), c"search-changed".as_ptr());
         assert_page(app, concat!(
@@ -226,9 +226,9 @@ fn page() {
             "message [warning] unused x (1:5);message [error] expected ';' here (2:6);",
             "message [warning] unused x (1:5);"
         ));
-        assert_eq!(cursor_offset((*tab).buffer), 4);
+        assert_eq!(cursor_offset((*tab).buffer.ptr()), 4);
         assert_ne!(code_problems_step(app, tab, false, None), false);
-        assert_eq!(cursor_offset((*tab).buffer), 12);
+        assert_eq!(cursor_offset((*tab).buffer.ptr()), 12);
         forget(app, "/q/open.c");
         log_clear();
         assert_eq!(code_problems_step(app, tab, true, Some(on_message)), false);
@@ -243,14 +243,14 @@ fn page() {
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
         let ws = (&mut (*app).workspaces).as_mut_ptr();
-        let page = (*app).problems_page;
+        let page = (*app).problems_page.ptr();
         code_problems_workspace_hidden(app, ws);
-        assert!((*app).problems_page.is_null());
-        assert_eq!((*ws).problems_page, page);
+        assert!((*app).problems_page.ptr().is_null());
+        assert!((*ws).problems_page.ptr() == page);
         assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
         code_problems_workspace_shown(app, ws);
-        assert_eq!((*app).problems_page, page);
-        assert!((*ws).problems_page.is_null());
+        assert!((*app).problems_page.ptr() == page);
+        assert!((*ws).problems_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2);
 
         // Close it when it is the current page; not when another one is
@@ -260,7 +260,7 @@ fn page() {
         g::gtk_notebook_set_current_page(nb, g::gtk_notebook_page_num(nb, page));
         settle();
         assert_ne!(code_problems_close_shown(app), 0);
-        assert!((*app).problems_page.is_null());
+        assert!((*app).problems_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         assert_eq!(code_problems_close_shown(app), 0);
 
@@ -268,26 +268,26 @@ fn page() {
         assert!(!code_problems_open(app).is_null());
         g::gtk_notebook_set_current_page(nb, 0);
         code_problems_close(app);
-        assert!((*app).problems_page.is_null());
+        assert!((*app).problems_page.ptr().is_null());
         code_problems_open(app);
         code_problems_workspace_removed(app, ws);
-        assert!((*app).problems_page.is_null());
+        assert!((*app).problems_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
 
         // In an editor notebook (the real editor_remove_page): closed, the
         // notebook left empty goes and the editor panel hides
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).editor_box);
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
+        g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         let enb = g::gtk_notebook_new();
-        g::gtk_box_append((*app).editor_box.cast(), enb);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         let page = code_problems_open(app);
         editor_move_page_to(app, page.cast(), enb.cast(), -1);
         assert_eq!(page_notebook(page.cast()), enb.cast());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         code_problems_close(app);
-        assert!((*app).problems_page.is_null());
-        assert!(g::gtk_widget_get_first_child((*app).editor_box).is_null());
-        assert_eq!(g::gtk_widget_get_visible((*app).editor_box), 0);
+        assert!((*app).problems_page.ptr().is_null());
+        assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
+        assert_eq!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
 
         g::gtk_window_destroy(win.cast());

@@ -105,8 +105,8 @@ fn tab_new(app: *mut AppData, name: &str, content: &str) -> *mut EditorTab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
         let t = crate::support::editor::tab_new(app, Some(&in_project(name)));
-        (*t).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*t).buffer, content);
+        (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*t).buffer.ptr(), content);
         (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
         t
     }
@@ -116,7 +116,7 @@ fn tab_free(app: *mut AppData, t: *mut EditorTab) {
     // SAFETY: a tab of tab_new(), freed once
     unsafe {
         (*app).editors = glib::ffi::g_list_remove((*app).editors.cast(), t.cast()).cast();
-        unref((*t).buffer);
+        unref((*t).buffer.ptr());
         (*t).path.clear();
         crate::support::editor::tab_free(t);
     }
@@ -177,7 +177,7 @@ fn logged(line: &str) -> bool {
 
 fn buffer_text(t: *mut EditorTab) -> String {
     // SAFETY: a tab
-    text(unsafe { (*t).buffer })
+    text(unsafe { (*t).buffer.ptr() })
 }
 
 fn data(n: usize) -> *mut c_void {
@@ -288,7 +288,7 @@ fn server() {
     // An edit: sent after the delay
     // SAFETY: the world's tab
     unsafe {
-        let b = (*w.tab).buffer;
+        let b = (*w.tab).buffer.ptr();
         let mut end = crate::support::text::iter();
         g::gtk_text_buffer_get_end_iter(b, &mut end);
         g::gtk_text_buffer_insert(b, &mut end, c"// added\n".as_ptr(), -1);
@@ -446,7 +446,7 @@ fn builtin() {
     assert!(label(&w).unwrap().starts_with("built-in: 1 error"));
     // Fixed: no diagnostic after the delay
     // SAFETY: the world's tab
-    set_text(unsafe { (*w.tab).buffer }, "{\"a\": [1, 2]}\n");
+    set_text(unsafe { (*w.tab).buffer.ptr() }, "{\"a\": [1, 2]}\n");
     fake_lsp::spin_until(|| label(&w).as_deref() == Some("built-in"));
     world_free(w);
     fake_lsp::serve(Some("c"));

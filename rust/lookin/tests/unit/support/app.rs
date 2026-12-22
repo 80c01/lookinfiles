@@ -27,8 +27,8 @@ pub fn app_new() -> *mut AppData {
 pub fn with_notebook(app: *mut AppData) -> *mut GtkWidget {
     // SAFETY: GTK started; app a live AppData
     unsafe {
-        (*app).notebook = g::gtk_notebook_new();
-        (*app).notebook
+        (*app).notebook.set_ptr(g::gtk_notebook_new());
+        (*app).notebook.ptr()
     }
 }
 
@@ -38,11 +38,11 @@ pub fn with_notebook(app: *mut AppData) -> *mut GtkWidget {
 pub fn with_editor_area(app: *mut AppData) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
-        (*app).editor_paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).editor_notebook = g::gtk_notebook_new();
-        g::gtk_box_append((*app).editor_box.cast(), (*app).editor_notebook);
-        g::gtk_paned_set_end_child((*app).editor_paned.cast(), (*app).editor_box);
+        (*app).editor_paned.set_ptr(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        (*app).editor_notebook.set_ptr(g::gtk_notebook_new());
+        g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
+        g::gtk_paned_set_end_child((*app).editor_paned.ptr().cast(), (*app).editor_box.ptr());
     }
 }
 
@@ -52,9 +52,9 @@ pub fn with_editor_area(app: *mut AppData) {
 pub fn with_viewer(app: *mut AppData) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
     }
 }
 
@@ -62,8 +62,8 @@ pub fn with_viewer(app: *mut AppData) {
 pub fn with_tree(app: *mut AppData) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
-        (*app).tree = explorer_tree_new();
-        (*app).tree_view = explorer_tree_get_widget((*app).tree).cast();
+        (*app).tree.set_ptr(explorer_tree_new().cast());
+        (*app).tree_view.set_ptr(explorer_tree_get_widget((*app).tree.ptr().cast()).cast());
     }
 }
 
@@ -81,15 +81,15 @@ pub fn with_workspaces(app: *mut AppData) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
         let tree = explorer_tree_new();
-        (*app).tree = tree;
-        (*app).tree_view = explorer_tree_get_widget(tree).cast();
-        gobject::g_object_ref_sink((*app).tree_view.cast());
+        (*app).tree.set_ptr(tree.cast());
+        (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
+        gobject::g_object_ref_sink((*app).tree_view.ptr().cast());
         (*app).expanded_paths = glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal),
                                                                  Some(glib::ffi::g_free), None);
-        (*app).left_vbox = sunk_box();
-        (*app).viewer_box = sunk_box();
-        (*app).term_scroll = sunk_box();
-        g::gtk_widget_set_visible((*app).term_scroll, 0);
+        (*app).left_vbox.set_ptr(sunk_box());
+        (*app).viewer_box.set_ptr(sunk_box());
+        (*app).term_scroll.set_ptr(sunk_box());
+        g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
         workspaces_init(app);
     }
 }

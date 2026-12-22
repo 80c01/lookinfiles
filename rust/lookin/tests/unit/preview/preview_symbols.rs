@@ -36,7 +36,7 @@ fn setup() -> Fixture {
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
         (*app).settings_update(|s| s.preview_tagbar = 1);
-        (*app).preview_cancellable = gio::g_cancellable_new();
+        (*app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 400);
         let view = g::gtk_text_view_new();
@@ -57,12 +57,12 @@ fn setup() -> Fixture {
 fn teardown(f: Fixture) {
     // SAFETY: the fixture's objects
     unsafe {
-        gio::g_cancellable_cancel((*f.app).preview_cancellable);
+        gio::g_cancellable_cancel((*f.app).preview_cancellable.ptr());
         g::gtk_window_destroy(f.win.cast());
         gobject::g_object_unref(f.buffer.cast());
         gobject::g_object_unref(f.vadj.cast());
-        gobject::g_object_unref((*f.app).preview_cancellable.cast());
-        (*f.app).preview_cancellable = null_mut();
+        (*f.app).preview_cancellable.clear();
+        (*f.app).preview_cancellable.clear();
     }
     // app kept (leaked): a scan cancelled meanwhile still reads it when it returns
 }
@@ -143,10 +143,10 @@ fn new_preview(f: &Fixture, cancel: bool) {
     // SAFETY: the fixture's app
     unsafe {
         if cancel {
-            gio::g_cancellable_cancel((*f.app).preview_cancellable);
+            gio::g_cancellable_cancel((*f.app).preview_cancellable.ptr());
         }
-        gobject::g_object_unref((*f.app).preview_cancellable.cast());
-        (*f.app).preview_cancellable = gio::g_cancellable_new();
+        (*f.app).preview_cancellable.clear();
+        (*f.app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
     }
 }
 
@@ -198,22 +198,20 @@ fn dropped() {
     start(null_mut(), "a.c", Some(C_TEXT), 0);
     // SAFETY: the fixture's app and its cancellable
     unsafe {
-        let keep = (*f.app).preview_cancellable;
-        (*f.app).preview_cancellable = null_mut();
+        let keep = (*f.app).preview_cancellable.take_ptr();
         start(f.app, "a.c", Some(C_TEXT), 0);
-        (*f.app).preview_cancellable = keep;
+        (*f.app).preview_cancellable.set_ptr_full(keep);
         // A scan holds a reference to its preview's cancellable: none
         let mut r: gobject::GWeakRef = std::mem::zeroed();
         gobject::g_weak_ref_init(&mut r, keep.cast());
-        gobject::g_object_add_weak_pointer(keep.cast(), (&mut (*f.app).preview_cancellable as *mut *mut gio::GCancellable).cast());
-        gobject::g_object_unref(keep.cast());
+        (*f.app).preview_cancellable.clear(); // its last reference
         assert!(gobject::g_weak_ref_get(&mut r).is_null());
         gobject::g_weak_ref_clear(&mut r);
-        assert!((*f.app).preview_cancellable.is_null());
-        (*f.app).preview_cancellable = gio::g_cancellable_new();
+        assert!((*f.app).preview_cancellable.ptr().is_null());
+        (*f.app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
 
         // The preview replaced (not cancelled) while it scans: dropped
-        let old = gobject::g_object_ref((*f.app).preview_cancellable.cast()).cast::<gio::GCancellable>();
+        let old = gobject::g_object_ref((*f.app).preview_cancellable.ptr().cast()).cast::<gio::GCancellable>();
         start(f.app, "a.c", Some(C_TEXT), 0);
         new_preview(&f, false);
         wait_scan_end(old);

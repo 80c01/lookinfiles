@@ -532,11 +532,11 @@ fn palette_of(dialog: &AppDialog) -> Option<Rc<Palette>> {
 pub fn show(app: *mut AppData) {
     // SAFETY: NULL or the application
     let Some(a) = (unsafe { app.as_ref() }) else { return };
-    if a.window.is_null() {
+    if a.window.ptr().is_null() {
         return;
     }
     // SAFETY: the main window, alive (borrowed, then referenced)
-    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(a.window) }).clone();
+    let window: gtk::Window = (*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.ptr()) }).clone();
     if app_dialog::is_open(&window) {
         return;
     }

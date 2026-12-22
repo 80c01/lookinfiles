@@ -148,13 +148,13 @@ fn borrowed(w: *mut GtkWidget) -> Option<Borrowed<gtk::Widget>> {
 /// The main window of the application
 fn app_window(app: *mut AppData) -> Option<gtk::Window> {
     // SAFETY: the application (AppData stays raw until step 6); its window
-    unsafe { borrowed((*app).window.cast()).and_then(|w| w.downcast_ref::<gtk::Window>().cloned()) }
+    unsafe { borrowed((*app).window.ptr().cast()).and_then(|w| w.downcast_ref::<gtk::Window>().cloned()) }
 }
 
 /// The preview notebook of the application
 fn app_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
     // SAFETY: as above
-    unsafe { borrowed((*app).notebook).and_then(|w| w.downcast_ref::<gtk::Notebook>().cloned()) }
+    unsafe { borrowed((*app).notebook.ptr()).and_then(|w| w.downcast_ref::<gtk::Notebook>().cloned()) }
 }
 
 // ---------------------------------------------------------------------------
@@ -1005,7 +1005,7 @@ fn label_text(p: *const c_char, dflt: &str) -> String {
 /// Whether the application has its preview notebook
 fn has_notebook(app: *mut AppData) -> bool {
     // SAFETY: NULL or the application
-    !app.is_null() && unsafe { !(*app).notebook.is_null() }
+    !app.is_null() && unsafe { !(*app).notebook.ptr().is_null() }
 }
 
 /// # Safety

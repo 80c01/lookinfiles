@@ -258,7 +258,7 @@ fn on_page_key(app: *mut AppData, page: &gtk4::Widget, keyval: gdk::Key, state: 
 /// Initialize the Git tab in the preview panel notebook (app NULL or the
 /// application's data)
 pub fn git_tab_init(app: *mut AppData) {
-    let Some(notebook) = app_data(app).and_then(|a| app_widget::<gtk4::Notebook>(a.notebook)) else { return };
+    let Some(notebook) = app_data(app).and_then(|a| app_widget::<gtk4::Notebook>(a.notebook.ptr())) else { return };
     theme_add_css_str(c".git-switcher { margin: 4px 8px 2px 8px; }");
 
     let switcher = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);

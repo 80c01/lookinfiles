@@ -347,7 +347,7 @@ pub(crate) unsafe fn notes_prompt_notebook(parent_win: *mut gtk4::ffi::GtkWindow
 /// # Safety
 /// `app` is NULL or the application's data.
 unsafe fn message_dialog(app: *mut AppData, title: &CStr, message: &[u8]) -> (AppDialog, gtk4::Label) {
-    let window = app.as_ref().map_or(std::ptr::null_mut(), |a| a.window);
+    let window = app.as_ref().map_or(std::ptr::null_mut(), |a| a.window.ptr());
     let dlg = AppDialog::new(Some(&title.to_string_lossy()), window_of(window).as_deref());
     let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(message)));
     lbl.set_wrap(true);

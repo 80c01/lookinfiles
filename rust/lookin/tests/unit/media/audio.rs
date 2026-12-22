@@ -110,12 +110,12 @@ fn fixture_init() -> Fixture {
         let stack = g::gtk_stack_new();
         let view = g::gtk_text_view_new();
         g::gtk_stack_add_named(stack.cast(), view, c"text".as_ptr());
-        (*app).preview_stack = stack.cast();
-        (*app).text_view = view.cast();
-        (*app).buffer = g::gtk_text_view_get_buffer(view.cast()).cast();
+        (*app).preview_stack.set_ptr(stack.cast());
+        (*app).text_view.set_ptr(view.cast());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()).cast());
         audio_preview_init(app);
         let win = window(stack);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let f = Fixture { app, win, stack };
         g::gtk_media_stream_set_muted(stream_of(&f), 1);
         f
@@ -126,13 +126,13 @@ fn fixture_free(f: &Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
         audio_preview_free(f.app);
-        if !(*f.app).preview_cancellable.is_null() {
-            gtk4::gio::ffi::g_cancellable_cancel((*f.app).preview_cancellable.cast());
+        if !(*f.app).preview_cancellable.ptr().is_null() {
+            gtk4::gio::ffi::g_cancellable_cancel((*f.app).preview_cancellable.ptr().cast());
         }
         spin(50);
-        if !(*f.app).preview_cancellable.is_null() {
-            gobject::g_object_unref((*f.app).preview_cancellable.cast());
-            (*f.app).preview_cancellable = null_mut();
+        if !(*f.app).preview_cancellable.ptr().is_null() {
+            (*f.app).preview_cancellable.clear();
+            (*f.app).preview_cancellable.clear();
         }
         preview_state_free(f.app);
         g::gtk_window_destroy(f.win.cast());
@@ -169,8 +169,8 @@ fn buffer_text(f: &Fixture) -> String {
     unsafe {
         let mut a = std::mem::zeroed::<g::GtkTextIter>();
         let mut b = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_bounds((*f.app).buffer.cast(), &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*f.app).buffer.cast(), &a, &b, 0)).unwrap()
+        g::gtk_text_buffer_get_bounds((*f.app).buffer.ptr().cast(), &mut a, &mut b);
+        owned(g::gtk_text_buffer_get_text((*f.app).buffer.ptr().cast(), &a, &b, 0)).unwrap()
     }
 }
 
@@ -223,7 +223,7 @@ fn card() {
     render(f.app, Some("song.mp3"), Some(&song));
     assert_eq!(stack_page(&f).as_deref(), Some("audio"));
     // SAFETY: the app
-    assert!(!unsafe { (*f.app).preview_cancellable }.is_null());
+    assert!(!unsafe { (*f.app).preview_cancellable.ptr() }.is_null());
     assert_eq!(label_of(&f, "audio-title"), "song.mp3");
     poll_label(&f, "audio-title", "Band — Song");
     let tags = find_named(f.stack, "audio-tags");
@@ -303,8 +303,8 @@ fn raw() {
     assert_eq!(stack_page(&f).as_deref(), Some("text"));
     // SAFETY: the text view
     unsafe {
-        assert!(g::gtk_text_view_get_wrap_mode((*f.app).text_view.cast()) == 0);
-        assert!(g::gtk_text_view_get_monospace((*f.app).text_view.cast()) != 0);
+        assert!(g::gtk_text_view_get_wrap_mode((*f.app).text_view.ptr().cast()) == 0);
+        assert!(g::gtk_text_view_get_monospace((*f.app).text_view.ptr().cast()) != 0);
     }
     let text = buffer_text(&f);
     assert!(text.starts_with("Song.MP3\n═══"));

@@ -105,7 +105,7 @@ fn preview_set_file(app: *mut AppData, path: &[u8], name: Option<&[u8]>) {
 
 /// The path of the row selected in the explorer
 fn selected_path(app: *mut AppData) -> Option<Vec<u8>> {
-    let tree = app_ref(app)?.tree;
+    let tree: crate::explorer::explorer_tree::Tree = app_ref(app)?.tree.ptr().cast();
     if tree.is_null() {
         return None;
     }
@@ -224,7 +224,7 @@ fn tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
 /// The tab whose container is child, or NULL
 fn tab_of_child(app: *mut AppData, child: &impl IsA<gtk4::Widget>) -> *mut EditorTab {
     let child = child.upcast_ref::<gtk4::Widget>().as_ptr();
-    tabs(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.container == child)).unwrap_or(null_mut())
+    tabs(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.container.ptr() == child)).unwrap_or(null_mut())
 }
 
 /// The workspace shown
@@ -246,12 +246,12 @@ fn app_widget(app: *mut AppData, f: impl Fn(&AppData) -> *mut GtkWidget) -> Opti
 
 /// The preview notebook (app->notebook)
 fn preview_notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
-    nbk(app_ref(app).map_or(null_mut(), |a| a.notebook))
+    nbk(app_ref(app).map_or(null_mut(), |a| a.notebook.ptr()))
 }
 
 /// Whether nb is the preview notebook
 fn is_preview(app: *mut AppData, nb: &gtk4::Notebook) -> bool {
-    app_ref(app).is_some_and(|a| a.notebook == nb.upcast_ref::<gtk4::Widget>().as_ptr())
+    app_ref(app).is_some_and(|a| a.notebook.ptr() == nb.upcast_ref::<gtk4::Widget>().as_ptr())
 }
 
 /// Show box (the editor panel or the viewer) when hidden
@@ -274,9 +274,9 @@ fn show_box(app: *mut AppData, b: Option<gtk4::Widget>, dedicated: bool) {
 /// The panel a new tab goes to shows
 fn show_target_panel(app: *mut AppData) {
     if app_ref(app).is_some_and(|a| a.editor_dedicated.get()) {
-        show_box(app, app_widget(app, |a| a.editor_box), true);
+        show_box(app, app_widget(app, |a| a.editor_box.ptr()), true);
     } else {
-        show_box(app, app_widget(app, |a| a.viewer_box), false);
+        show_box(app, app_widget(app, |a| a.viewer_box.ptr()), false);
     }
 }
 
@@ -285,9 +285,9 @@ fn switch_to(app: *mut AppData, t: *mut EditorTab) -> *mut EditorTab {
     let t = view_active(t); // split: the view in use
     let t_nb = tab_notebook(app, t);
     if !t_nb.as_ref().is_some_and(|nb| is_preview(app, nb)) {
-        show_box(app, app_widget(app, |a| a.editor_box), false);
+        show_box(app, app_widget(app, |a| a.editor_box.ptr()), false);
     } else {
-        show_box(app, app_widget(app, |a| a.viewer_box), false);
+        show_box(app, app_widget(app, |a| a.viewer_box.ptr()), false);
     }
     if let (Some(nb), Some(c)) = (&t_nb, tab_container(t)) {
         if let Some(page) = nb.page_num(&c) {
@@ -336,7 +336,7 @@ pub fn editor_current(app: *mut AppData) -> *mut EditorTab {
         let child = nb.current_page().and_then(|p| nb.nth_page(Some(p)))?;
         Some(tab_of_child(app, &child)).filter(|t| !t.is_null())
     };
-    if app_widget(app, |a| a.editor_box).is_some_and(|b| b.get_visible()) {
+    if app_widget(app, |a| a.editor_box.ptr()).is_some_and(|b| b.get_visible()) {
         if let Some(t) = panel_notebooks(app).iter().find_map(&shown_tab) {
             return t;
         }
@@ -496,7 +496,8 @@ fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb: &gtk4:
     let name = cstring(&tab_name(tab).unwrap_or_default());
     let label = file_type_label(&name, Some(c""));
     if let Some(t) = tab_mut(tab) {
-        t.tab_label = label.upcast_ref::<gtk4::Widget>().as_ptr();
+        // SAFETY: a live object
+        unsafe { t.tab_label.set_ptr(label.upcast_ref::<gtk4::Widget>().as_ptr()) };
     }
     label_update(tab);
 
@@ -524,7 +525,7 @@ fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb: &gtk4:
 
     editors_update(app, tab, true);
     set_last_focused(app, tab);
-    if let Some(b) = app_widget(app, |a| a.editor_box).filter(|_| app_ref(app).is_some_and(|a| a.editor_dedicated.get())) {
+    if let Some(b) = app_widget(app, |a| a.editor_box.ptr()).filter(|_| app_ref(app).is_some_and(|a| a.editor_dedicated.get())) {
         b.set_visible(true);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
@@ -555,7 +556,7 @@ pub unsafe extern "C" fn editor_open_file(app: *mut AppData, name: *const c_char
 
 /// Set the text of the main viewer's buffer to msg
 fn viewer_message(app: *mut AppData, msg: &[u8]) {
-    if let Some(b) = buffer_of(app_ref(app).map_or(null_mut(), |a| a.buffer)) {
+    if let Some(b) = buffer_of(app_ref(app).map_or(null_mut(), |a| a.buffer.ptr())) {
         b.set_text(&String::from_utf8_lossy(msg));
     }
 }
@@ -579,7 +580,7 @@ pub fn open_text_file(app: *mut AppData, name: Option<&[u8]>, full: Option<&[u8]
     };
     if file_kind_is_media(kind) {
         // Images, PDFs, Videos, and Audio are previewed in the main viewer tab
-        if let Some(v) = app_widget(app, |a| a.viewer_box).filter(|v| !v.get_visible()) {
+        if let Some(v) = app_widget(app, |a| a.viewer_box.ptr()).filter(|v| !v.get_visible()) {
             app_layout_begin(app);
             v.set_visible(true);
             app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -677,7 +678,8 @@ fn open_contents(app: *mut AppData, name: Option<&[u8]>, full: &[u8], contents: 
         t.path.set(Some(full));
         t.name.set(name);
         t.app = app;
-        t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        // SAFETY: a live widget
+        unsafe { t.nb.set_ptr(target_nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         t.line_ending.set(Some(line_ending));
         t.final_break.set(Some(final_break));
         t.is_buffer.set(is_buffer);
@@ -714,7 +716,8 @@ pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut Edi
         t.name.set(Some(name));
         t.is_buffer.set(true);
         t.app = app;
-        t.nb = target_nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        // SAFETY: a live widget
+        unsafe { t.nb.set_ptr(target_nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         t.line_ending.set(Some(c"Unix (LF)"));
         t.final_break.set(Some(c"\n"));
         t.mode.set(mode);
@@ -762,7 +765,8 @@ pub fn open_untitled(app: *mut AppData, nb: Option<&gtk4::Notebook>, mode: Edito
     if let Some(t) = tab_mut(tab) {
         t.name.set(Some(&name));
         t.app = app;
-        t.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        // SAFETY: a live widget
+        unsafe { t.nb.set_ptr(nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         t.line_ending.set(Some(c"Unix (LF)"));
         t.final_break.set(Some(c"\n"));
         t.mode.set(mode);
@@ -822,7 +826,8 @@ pub fn add_view(app: *mut AppData, tab: *mut EditorTab, nb: &gtk4::Notebook) -> 
         w.path.set(tab_path(tab).as_deref());
         w.name.set(tab_name(tab).as_deref());
         w.app = app;
-        w.nb = nb.upcast_ref::<gtk4::Widget>().as_ptr();
+        // SAFETY: a live widget
+        unsafe { w.nb.set_ptr(nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         w.is_buffer.set(t.is_buffer.get());
         w.line_ending.set(t.line_ending.get());
         w.final_break.set(t.final_break.get());
@@ -1094,7 +1099,7 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
     let container = tab_container(tab);
     let focus_back = container.as_ref().and_then(|c| focus_route::return_target(app, c));
 
-    let tab_nb = tab_ref(tab).map_or(null_mut(), |t| t.nb);
+    let tab_nb = tab_ref(tab).map_or(null_mut(), |t| t.nb.ptr());
     let nb = if !tab_nb.is_null() { nbk(tab_nb) } else { target_notebook(app) };
     if let (Some(nb), Some(c)) = (&nb, &container) {
         if let Some(page_idx) = nb.page_num(c) {
@@ -1120,9 +1125,9 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
 
     let editors = app_ref(app).map_or(null_mut(), |a| a.editors);
     if current_ws(app).is_some() {
-        let editor_nb = nbk(app_ref(app).map_or(null_mut(), |a| a.editor_notebook));
+        let editor_nb = nbk(app_ref(app).map_or(null_mut(), |a| a.editor_notebook.ptr()));
         let cur = match editor_nb {
-            Some(enb) if app_widget(app, |a| a.editor_box).is_some_and(|b| b.get_visible()) => num(enb.current_page()),
+            Some(enb) if app_widget(app, |a| a.editor_box.ptr()).is_some_and(|b| b.get_visible()) => num(enb.current_page()),
             _ => preview_notebook(app).map_or(0, |p| num(p.current_page())),
         };
         if let Some(ws) = current_ws(app) {
@@ -1131,8 +1136,8 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
         }
     }
     if let Some(t) = tab_ref(tab) {
-        drop_kept(t.container);
-        drop_kept(t.tab_label);
+        drop_kept(t.container.ptr());
+        drop_kept(t.tab_label.ptr());
     }
     drop(container);
     tab_free(tab);
@@ -1189,12 +1194,12 @@ pub unsafe extern "C" fn editor_close_current(app: *mut AppData) {
 /// The editor tabs leave the window (their workspace is hidden): the
 /// content of the editor panel, returned
 fn detach_tabs(app: *mut AppData) -> Option<gtk4::Widget> {
-    let window = app_ref(app)?.window;
+    let window = app_ref(app)?.window.ptr();
     // At exit the window is gone with the panels AppData still points to
     let alive = window.is_null() || gtk4::Window::list_toplevels().iter().any(|w| w.as_ptr().cast() == window);
     if !alive {
         if let Some(a) = app_mut(app) {
-            a.editor_notebook = null_mut();
+            a.editor_notebook.clear();
             a.editors = null_mut();
         }
         return None;
@@ -1210,7 +1215,7 @@ fn detach_tabs(app: *mut AppData) -> Option<gtk4::Widget> {
     // The dedicated panel keeps its notebooks, splits and tabs: the whole
     // content leaves the panel and belongs to the workspace until it returns
     let mut panel = None;
-    if let Some(editor_box) = app_widget(app, |a| a.editor_box).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
+    if let Some(editor_box) = app_widget(app, |a| a.editor_box.ptr()).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
         if let Some(child) = editor_box.first_child() {
             if let Some(root) = child.root() {
                 if root.focus().is_some_and(|f| f.is_ancestor(&child)) {
@@ -1222,7 +1227,7 @@ fn detach_tabs(app: *mut AppData) -> Option<gtk4::Widget> {
         }
     }
     if let Some(a) = app_mut(app) {
-        a.editor_notebook = null_mut();
+        a.editor_notebook.clear();
         a.editors = null_mut();
     }
     panel
@@ -1241,7 +1246,7 @@ fn attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: Option<gtk4:
         return;
     }
     if let Some(panel) = &panel {
-        if let Some(b) = app_widget(app, |a| a.editor_box).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
+        if let Some(b) = app_widget(app, |a| a.editor_box.ptr()).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
             b.append(panel);
         }
         // A page closed while the workspace was hidden (a canvas) may have
@@ -1255,15 +1260,16 @@ fn attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: Option<gtk4:
     drop(panel);
     let first = panel_notebooks(app).into_iter().next();
     if let Some(a) = app_mut(app) {
-        a.editor_notebook = first.map_or(null_mut(), |n| n.upcast_ref::<gtk4::Widget>().as_ptr());
+        // SAFETY: a live widget
+        unsafe { a.editor_notebook.set_ptr(first.map_or(null_mut(), |n| n.upcast_ref::<gtk4::Widget>().as_ptr())) };
     }
 
-    let preview = app_ref(app).map_or(null_mut(), |a| a.notebook);
+    let preview = app_ref(app).map_or(null_mut(), |a| a.notebook.ptr());
     for tab in list_tabs(editors) {
         let Some(t) = tab_ref(tab) else { continue };
-        if !t.tab_label.is_null() && t.nb == preview {
+        if !t.tab_label.ptr().is_null() && t.nb.ptr() == preview {
             if let (Some(nb), Some(c)) = (nbk(preview), tab_container(tab)) {
-                nb.append_page(&c, widget_of::<gtk4::Widget>(t.tab_label).as_ref());
+                nb.append_page(&c, widget_of::<gtk4::Widget>(t.tab_label.ptr()).as_ref());
                 page_set_draggable(&nb, &c);
             }
         }
@@ -1287,9 +1293,9 @@ pub unsafe extern "C" fn editor_attach_tabs(app: *mut AppData, editors: *mut gli
 /// with unsaved changes
 pub fn confirm_discard_tabs(app: *mut AppData, editors: &[*mut EditorTab]) -> bool {
     for (i, &tab) in editors.iter().enumerate() {
-        let buffer = tab_ref(tab).map_or(null_mut(), |t| t.buffer);
+        let buffer = tab_ref(tab).map_or(null_mut(), |t| t.buffer.ptr());
         // the file of a split view: asked once
-        let seen = !tab.is_null() && editors[..i].iter().any(|&p| tab_ref(p).is_some_and(|p| p.buffer == buffer));
+        let seen = !tab.is_null() && editors[..i].iter().any(|&p| tab_ref(p).is_some_and(|p| p.buffer.ptr() == buffer));
         if !seen && tab_buffer(tab).is_some_and(|b| b.is_modified()) && !editor_confirm_discard(app, tab) {
             return false;
         }
@@ -1323,10 +1329,10 @@ pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib:
         }
         editor_view_release(tab);
         if let Some(t) = tab_mut(tab) {
-            drop_kept(t.container);
-            t.container = null_mut();
-            drop_kept(t.tab_label);
-            t.tab_label = null_mut();
+            drop_kept(t.container.ptr());
+            t.container.clear();
+            drop_kept(t.tab_label.ptr());
+            t.tab_label.clear();
         }
         if shared {
             (*app).editors = glib::g_list_remove((*app).editors, tab.cast());
@@ -1365,7 +1371,7 @@ fn movable_current_page(nb: Option<&gtk4::Notebook>) -> Option<gtk4::Widget> {
 fn dock_page_to_keep(app: *mut AppData, dedicated: bool) -> Option<gtk4::Widget> {
     let nb = focus_route::get(app).notebook;
     if let Some(nb) = &nb {
-        let from_panel = app_widget(app, |a| a.editor_box).is_some_and(|b| nb.is_ancestor(&b));
+        let from_panel = app_widget(app, |a| a.editor_box.ptr()).is_some_and(|b| nb.is_ancestor(&b));
         if if dedicated { is_preview(app, nb) } else { from_panel } {
             if let Some(page) = movable_current_page(Some(nb)) {
                 return Some(page);
@@ -1383,16 +1389,16 @@ fn dock_page_to_keep(app: *mut AppData, dedicated: bool) -> Option<gtk4::Widget>
 /// Move the editor tabs and movable pages to the editor panel (dedicated)
 /// or to the preview notebook
 pub fn set_dedicated(app: *mut AppData, dedicated: bool) {
-    let Some(preview) = app_ref(app).map(|a| a.notebook).filter(|n| !n.is_null()) else { return };
+    let Some(preview) = app_ref(app).map(|a| a.notebook.ptr()).filter(|n| !n.is_null()) else { return };
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     // Each move makes the moved tab current: keep the current one instead
     let keep_page = dock_page_to_keep(app, dedicated);
     let keep_ptr = keep_page.as_ref().map_or(null_mut(), |p| p.as_ptr());
-    let keep = tabs(app).into_iter().filter(|&t| !keep_ptr.is_null() && tab_ref(t).is_some_and(|t| t.container == keep_ptr))
+    let keep = tabs(app).into_iter().filter(|&t| !keep_ptr.is_null() && tab_ref(t).is_some_and(|t| t.container.ptr() == keep_ptr))
                         .last().unwrap_or(null_mut());
 
     let to_move: Vec<*mut EditorTab> =
-        tabs(app).into_iter().filter(|&t| tab_ref(t).is_some_and(|t| (t.nb == preview) == dedicated)).collect();
+        tabs(app).into_iter().filter(|&t| tab_ref(t).is_some_and(|t| (t.nb.ptr() == preview) == dedicated)).collect();
     for t in to_move {
         move_tab_dedicated(app, t);
     }

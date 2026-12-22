@@ -100,10 +100,10 @@ fn world_new() -> World {
         (*app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 600);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         crate::support::app::with_tree(app);
         let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
+        g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
         g::gtk_window_present(win.cast());
         notes_init(app);
@@ -124,7 +124,7 @@ fn world_free(w: World) {
     spin(20);
     // SAFETY: as above
     unsafe {
-        gobject::g_object_unref((*w.app).tree.cast());
+        gobject::g_object_unref((*w.app).tree.ptr().cast());
     }
 }
 
@@ -138,7 +138,7 @@ fn exists(rel: &str) -> bool {
 
 fn tree(w: &World) -> *mut std::ffi::c_void {
     // SAFETY: the world's AppData
-    unsafe { (*w.app).tree }
+    unsafe { (*w.app).tree.ptr().cast() }
 }
 
 fn top(w: &World) -> *mut ExplorerRow {
@@ -558,7 +558,7 @@ fn menu() {
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
         notes_attach_context_menu(w.app);
-        let list = g::gtk_widget_observe_controllers((*w.app).tree_view);
+        let list = g::gtk_widget_observe_controllers((*w.app).tree_view.ptr());
         let mut menu = null_mut();
         for i in 0..gio::g_list_model_get_n_items(list) {
             let c = gio::g_list_model_get_item(list, i);
@@ -575,14 +575,14 @@ fn menu() {
         gobject::g_signal_emit_by_name(menu.cast(), c"pressed".as_ptr(), 1 as c_int, 10.0f64, 500.0f64);
         spin(30);
         assert!(tree_nav_selected(w.app).is_null());
-        let pop = find_type((*w.app).tree_view, g::gtk_popover_get_type());
+        let pop = find_type((*w.app).tree_view.ptr(), g::gtk_popover_get_type());
         assert!(!pop.is_null());
         assert!(g::gtk_widget_get_visible(pop) != 0);
         let first = find_type(pop, g::gtk_label_get_type());
         assert_eq!(s(g::gtk_label_get_text(first.cast())), Some("New Note"));
         g::gtk_popover_popdown(pop.cast());
         spin(50);
-        assert!(find_type((*w.app).tree_view, g::gtk_popover_get_type()).is_null()); // unparented
+        assert!(find_type((*w.app).tree_view.ptr(), g::gtk_popover_get_type()).is_null()); // unparented
     }
     world_free(w);
 }

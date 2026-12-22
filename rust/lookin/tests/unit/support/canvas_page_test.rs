@@ -75,17 +75,17 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
         let app = app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         crate::support::app::with_notebook(app);
         // (dialogs on the window's overlay, as in main.c)
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook));
+        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook.ptr()));
         g::gtk_window_present(win.cast());
         let root = canvas_view_open(app, d.as_ptr(), c"Note".as_ptr());
         assert!(!root.is_null());
         let page = canvas_page_of(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root)).expect("a page");
-        if g::gtk_notebook_page_num((*app).notebook.cast(), root.cast()) < 0 {
+        if g::gtk_notebook_page_num((*app).notebook.ptr().cast(), root.cast()) < 0 {
             let label: *mut GtkWidget = page.ui().tab_label.to_glib_none().0;
-            g::gtk_notebook_append_page((*app).notebook.cast(), root.cast(), label);
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), root.cast(), label);
         }
         let end = Instant::now() + Duration::from_secs(3);
         while !page.surface().is_mapped() && Instant::now() < end {

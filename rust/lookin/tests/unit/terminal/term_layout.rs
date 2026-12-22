@@ -95,17 +95,17 @@ mod vte {
             let app = crate::support::app::app_new();
             (*app).base_dir.set(lookin::glib::cstr(cstr(dir.to_str().unwrap()).as_ptr()));
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            (*app).term_scroll = g::gtk_scrolled_window_new();
-            g::gtk_widget_set_hexpand((*app).term_scroll, 1);
-            g::gtk_box_append(bx.cast(), (*app).term_scroll);
+            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
+            g::gtk_widget_set_hexpand((*app).term_scroll.ptr(), 1);
+            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
             let other = g::gtk_notebook_new();
             g::gtk_box_append(bx.cast(), other);
-            terminal_init(app, (*app).term_scroll);
+            terminal_init(app, (*app).term_scroll.ptr());
             (*app).num_workspaces.set(2);
             terminal_workspace_init(app, &mut (*app).workspaces[0]);
             terminal_workspace_init(app, &mut (*app).workspaces[1]);
             let win = window(bx);
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             APP.set(app);
             WIN.set(win);
             OTHER_NB.set(other);
@@ -127,7 +127,7 @@ mod vte {
         // SAFETY: the window and AppData of setup()
         unsafe {
             g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll = null_mut(); // the panel's "close when empty" idle comes after
+            (*app).term_scroll.clear(); // the panel's "close when empty" idle comes after
             spin(20);
             terminal_free(app);
             (*app).base_dir.clear();
@@ -540,13 +540,13 @@ mod vte {
             // The last focused terminal set aside (it was in spare): forgotten (the
             // panel hidden: a, put back, does not take the focus)
             assert!(terminal_last_focused(app) == b);
-            g::gtk_widget_set_visible((*app).term_scroll, 0);
+            g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
             apply_spare_text("T", spare);
             assert_eq!(len(spare), 1);
             assert!(item(spare, 0) == b);
             spin(50);
             assert!(terminal_last_focused(app).is_null());
-            g::gtk_widget_set_visible((*app).term_scroll, 1);
+            g::gtk_widget_set_visible((*app).term_scroll.ptr(), 1);
             // A split's fraction kept by its snapshot (not laid out yet: the saved one)
             apply_spare_text("V:0.300(T2,T)", spare);
             let snap = term_snapshot_take(app);

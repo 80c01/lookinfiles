@@ -111,10 +111,10 @@ fn tab_on(app: *mut AppData, path: &str) -> *mut EditorTab {
         let p = cstr(path);
         (*tab).name.set(lookin::glib::take(gffi::g_path_get_basename(p.as_ptr())).as_deref());
         (*tab).is_buffer.set(true);
-        (*tab).tab_label = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        gobject::g_object_ref_sink((*tab).tab_label.cast());
-        g::gtk_box_append((*tab).tab_label.cast(), g::gtk_image_new());
-        g::gtk_box_append((*tab).tab_label.cast(), g::gtk_label_new((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
+        (*tab).tab_label.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
+        gobject::g_object_ref_sink((*tab).tab_label.ptr().cast());
+        g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_image_new());
+        g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_label_new((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
         (*app).editors = gffi::g_list_append((*app).editors, tab.cast());
         tab
     }
@@ -127,7 +127,7 @@ fn s(p: *const c_char) -> Option<&'static str> {
 
 fn label_of(tab: *mut EditorTab) -> Option<&'static str> {
     // SAFETY: a tab of tab_on()
-    s(unsafe { g::gtk_label_get_text(g::gtk_widget_get_last_child((*tab).tab_label).cast()) })
+    s(unsafe { g::gtk_label_get_text(g::gtk_widget_get_last_child((*tab).tab_label.ptr()).cast()) })
 }
 
 fn path(tab: *mut EditorTab) -> Option<String> {
@@ -213,9 +213,9 @@ fn free_app(app: *mut AppData) {
             }
             (*tab).path.clear();
             (*tab).name.clear();
-            gobject::g_object_unref((*tab).tab_label.cast());
-            if !(*tab).buffer.is_null() {
-                gobject::g_object_unref((*tab).buffer.cast());
+            gobject::g_object_unref((*tab).tab_label.ptr().cast());
+            if !(*tab).buffer.ptr().is_null() {
+                gobject::g_object_unref((*tab).buffer.ptr().cast());
             }
             crate::support::editor::tab_free(tab);
         }
@@ -359,7 +359,7 @@ fn watch() {
     // SAFETY: a tab of tab_on(), GTK started
     unsafe {
         (*tab).app = app;
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         editor_watch_record(tab);
     }
     std::fs::write(&w1, "longer text").unwrap();

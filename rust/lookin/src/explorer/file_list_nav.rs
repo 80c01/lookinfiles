@@ -42,9 +42,8 @@ use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
@@ -63,10 +62,9 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: &[u8], sel
     if !vfs_file_test(new_dir, FILE_TEST_IS_DIR) {
         return;
     }
-    if !(*app).preview_cancellable.is_null() {
-        gio::g_cancellable_cancel((*app).preview_cancellable);
-        gobject::g_object_unref((*app).preview_cancellable.cast());
-        (*app).preview_cancellable = null_mut();
+    if !(*app).preview_cancellable.ptr().is_null() {
+        gio::g_cancellable_cancel((*app).preview_cancellable.ptr());
+        (*app).preview_cancellable.clear();
     }
 
     // A copy: new_dir may be app->base_dir (or a string the reload frees,
@@ -100,13 +98,13 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: &[u8], sel
     // Clear right pane
     audio_preview_stop(app);
     video_preview_stop(app);
-    if !(*app).preview_stack.is_null() {
-        gtk::gtk_stack_set_visible_child_name((*app).preview_stack.cast(), c"text".as_ptr());
+    if !(*app).preview_stack.ptr().is_null() {
+        gtk::gtk_stack_set_visible_child_name((*app).preview_stack.ptr().cast(), c"text".as_ptr());
     }
-    gtk::gtk_text_view_set_wrap_mode((*app).text_view.cast(), gtk::GTK_WRAP_NONE);
-    set_view_text_padding((*app).text_view);
-    set_view_monospace((*app).text_view, FALSE);
-    gtk::gtk_text_buffer_set_text((*app).buffer, c"".as_ptr(), -1);
+    gtk::gtk_text_view_set_wrap_mode((*app).text_view.ptr().cast(), gtk::GTK_WRAP_NONE);
+    set_view_text_padding((*app).text_view.ptr());
+    set_view_monospace((*app).text_view.ptr(), FALSE);
+    gtk::gtk_text_buffer_set_text((*app).buffer.ptr(), c"".as_ptr(), -1);
     search_forget_viewer_match(app);
 
     // Stop monitoring previous viewed file
@@ -174,8 +172,8 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
     if app.is_null() || path.is_null() || !(*app).base_dir.is_set() {
         return;
     }
-    if !(*app).left_vbox.is_null() && gtk::gtk_widget_get_visible((*app).left_vbox) == FALSE {
-        gtk::gtk_widget_set_visible((*app).left_vbox, TRUE);
+    if !(*app).left_vbox.ptr().is_null() && gtk::gtk_widget_get_visible((*app).left_vbox.ptr()) == FALSE {
+        gtk::gtk_widget_set_visible((*app).left_vbox.ptr(), TRUE);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
     explorer_set_view(app, SIDEBAR_VIEW_FILES);
@@ -295,14 +293,14 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
         remote_activate_selected(app);
     } else if type_is(row, &[c"game", c"game_folder"]) || (*app).sidebar_view.get() == SIDEBAR_VIEW_GAMES {
         if type_is(row, &[c"game_folder"]) {
-            explorer_tree_toggle_expanded((*app).tree, row);
+            explorer_tree_toggle_expanded((*app).tree.ptr().cast(), row);
         } else {
             games_activate_selected(app);
         }
     } else if type_is(row, &[c"dir"]) || RowObj::from_raw(row).is_some_and(|r| archive_tree_is_archive(&r))
         || type_is(row, &[c"arc_dir"])
     {
-        explorer_tree_toggle_expanded((*app).tree, row);
+        explorer_tree_toggle_expanded((*app).tree.ptr().cast(), row);
     } else if type_is(row, &[c"arc_file"]) {
         if let Some(cached) = RowObj::from_raw(row).and_then(|r| archive_tree_resolve(app, &r)) {
             let (name, cached) = (row_text((*row).name), g::cstring(&cached));
@@ -319,14 +317,14 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
             let (name, full) = (row_text((*row).name), row_text((*row).path));
             video_tab_open(app, name.to_bytes(), full.to_bytes());
         } else if file_kind_is_media(kind) {
-            if !(*app).viewer_box.is_null() && gtk::gtk_widget_get_visible((*app).viewer_box) == FALSE {
+            if !(*app).viewer_box.ptr().is_null() && gtk::gtk_widget_get_visible((*app).viewer_box.ptr()) == FALSE {
                 app_layout_begin(app);
-                gtk::gtk_widget_set_visible((*app).viewer_box, TRUE);
+                gtk::gtk_widget_set_visible((*app).viewer_box.ptr(), TRUE);
                 app_emit(app, APP_EVENT_CHROME_CHANGED);
                 app_emit(app, APP_EVENT_LAYOUT_REBUILT);
             }
-            if !(*app).notebook.is_null() {
-                gtk::gtk_notebook_set_current_page((*app).notebook.cast(), 0);
+            if !(*app).notebook.ptr().is_null() {
+                gtk::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 0);
             }
         } else {
             // copies: the row may go away while opening

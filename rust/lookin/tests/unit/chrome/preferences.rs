@@ -216,19 +216,19 @@ fn setup() {
         (*app).num_workspaces.set(1);
         search_init(app);
         (*app).settings.set(Settings::default());
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         let (ws, b1, b2) = (gtk4::Label::new(Some("ws")), gtk4::Button::new(), gtk4::Button::new());
         let top = topbar_new(app, ws.upcast_ref(), b1.upcast_ref(), b2.upcast_ref());
         g::gtk_box_append(bx.cast(), gtk4::prelude::ObjectType::as_ptr(&top));
-        g::gtk_box_append(bx.cast(), (*app).text_view);
+        g::gtk_box_append(bx.cast(), (*app).text_view.ptr());
         let win = g::gtk_window_new();
         WIN.with(|w| w.set(win));
         g::gtk_window_set_default_size(win.cast(), 820, 610);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
         g::gtk_window_present(win.cast());
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         editor_set_open_hook(Some(open_hook));
         gffi::g_timeout_add(10, Some(drive), null_mut());
@@ -404,7 +404,7 @@ fn lsp() {
     // An open dialog: not shown again
     // SAFETY: the test's AppData and window; the dialog destroyed here
     unsafe {
-        let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window);
+        let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window.ptr());
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
         app_dialog_present(other.cast());
         SHOWN_SECTION.with(|s| *s.borrow_mut() = None);

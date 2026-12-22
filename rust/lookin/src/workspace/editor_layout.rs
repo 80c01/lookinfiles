@@ -69,7 +69,7 @@ impl App {
     /// The widgets of AppData: (editor_box, notebook) and editor_dedicated
     fn fields(self) -> (Option<gtk4::Box>, Option<Notebook>, bool) {
         // SAFETY: the application's data, its fields NULL or live widgets
-        let (b, nb, dedicated) = unsafe { ((*self.0).editor_box, (*self.0).notebook, (*self.0).editor_dedicated.get()) };
+        let (b, nb, dedicated) = unsafe { ((*self.0).editor_box.ptr(), (*self.0).notebook.ptr(), (*self.0).editor_dedicated.get()) };
         (widget_of(b).and_then(|w| w.downcast().ok()), widget_of(nb).and_then(|w| w.downcast().ok()), dedicated)
     }
 
@@ -96,7 +96,7 @@ impl App {
 
     fn set_editor_notebook(self, nb: &Notebook) {
         // SAFETY: the application's data; nb lives in the editor panel
-        unsafe { (*self.0).editor_notebook = nb.upcast_ref::<Widget>().as_ptr() }
+        unsafe { (*self.0).editor_notebook.set_ptr(nb.upcast_ref::<Widget>().as_ptr()) }
     }
 
     fn notebooks(self) -> Vec<Notebook> {
@@ -162,7 +162,7 @@ impl Tab {
     /// (container, notebook, buffer)
     fn fields(self) -> (*mut GtkWidget, *mut GtkWidget, *mut c_void) {
         // SAFETY: a tab of the application's list, alive until closed
-        unsafe { ((*self.0).container, (*self.0).nb, (*self.0).buffer.cast()) }
+        unsafe { ((*self.0).container.ptr(), (*self.0).nb.ptr(), (*self.0).buffer.ptr().cast()) }
     }
 
     fn is_page(self, page: &Widget) -> bool {

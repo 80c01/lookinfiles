@@ -174,25 +174,25 @@ fn add_view(w: *mut World, window: bool) {
         (*t).path.set(lookin::glib::take((*w).path.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(EDITOR_MODE_VIM);
         mode_state_set(&*t, st.cast());
-        (*t).buffer = go::g_object_ref((*w).buffer.cast()).cast();
+        (*t).buffer.set_ptr(go::g_object_ref((*w).buffer.cast()).cast());
         (*st).tab = t;
         (*st).app = (*w).app;
-        (*t).view = g::gtk_text_view_new_with_buffer((*w).buffer);
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         // the view's own cursor, as editor_view_build() keeps it (a split's
         // view closed gives it back)
         let mut start = iter();
         g::gtk_text_buffer_get_start_iter((*w).buffer, &mut start);
-        (*t).view_insert = g::gtk_text_buffer_create_mark((*w).buffer, null(), &start, 0);
-        (*t).view_bound = g::gtk_text_buffer_create_mark((*w).buffer, null(), &start, 0);
-        (*t).scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child((*t).scroll.cast(), (*t).view);
-        g::gtk_widget_set_size_request((*t).scroll, 300, 80);
+        (*t).view_insert.set_ptr(g::gtk_text_buffer_create_mark((*w).buffer, null(), &start, 0));
+        (*t).view_bound.set_ptr(g::gtk_text_buffer_create_mark((*w).buffer, null(), &start, 0));
+        (*t).scroll.set_ptr(g::gtk_scrolled_window_new());
+        g::gtk_scrolled_window_set_child((*t).scroll.ptr().cast(), (*t).view.ptr());
+        g::gtk_widget_set_size_request((*t).scroll.ptr(), 300, 80);
         (*w).holder[i] = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*w).holder[i].cast(), color_column_wrap((*t).scroll, (*t).view));
-        (*t).window = if window { (*w).holder[i] } else { null_mut() };
-        (*t).tab_label = go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast();
-        g::gtk_box_append((*t).tab_label.cast(), g::gtk_image_new());
-        g::gtk_box_append((*t).tab_label.cast(), g::gtk_label_new(null()));
+        g::gtk_box_append((*w).holder[i].cast(), color_column_wrap((*t).scroll.ptr(), (*t).view.ptr()));
+        (*t).window.set_ptr(if window { (*w).holder[i] } else { null_mut() });
+        (*t).tab_label.set_ptr(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
+        g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(null()));
         vim_build_ui(t, st);
         g::gtk_box_append((*w).bx.cast(), (*w).holder[i]);
         g::gtk_box_append((*w).bx.cast(), (*st).vim_box.p());
@@ -221,7 +221,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
         (*w).win = g::gtk_window_new();
-        (*(*w).app).window = (*w).win.cast();
+        (*(*w).app).window.set_ptr((*w).win.cast());
         app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_window_set_child((*w).win.cast(), app_dialog_window_overlay_new((*w).bx));
@@ -256,16 +256,16 @@ fn in_panel(w: *mut World) {
     // SAFETY: the world's widgets
     unsafe {
         g::gtk_window_set_default_size((*w).win.cast(), 1000, 700);
-        (*(*w).app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_prepend((*w).bx.cast(), (*(*w).app).editor_box);
+        (*(*w).app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_prepend((*w).bx.cast(), (*(*w).app).editor_box.ptr());
         (*w).ed_nb = g::gtk_notebook_new();
-        g::gtk_box_append((*(*w).app).editor_box.cast(), (*w).ed_nb);
+        g::gtk_box_append((*(*w).app).editor_box.ptr().cast(), (*w).ed_nb);
         go::g_object_ref((*w).holder[0].cast());
         g::gtk_box_remove((*w).bx.cast(), (*w).holder[0]);
         g::gtk_notebook_append_page((*w).ed_nb.cast(), (*w).holder[0], null_mut());
         go::g_object_unref((*w).holder[0].cast());
-        (*w).tab[0].container = (*w).holder[0];
-        (*w).tab[0].nb = (*w).ed_nb;
+        (*w).tab[0].container.set_ptr((*w).holder[0]);
+        (*w).tab[0].nb.set_ptr((*w).ed_nb);
     }
 }
 
@@ -304,8 +304,8 @@ fn world_free(w: *mut World) {
             let t = tabp(w, i);
             go::g_signal_handlers_disconnect_matched((*w).buffer.cast(), go::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
                                                      null_mut(), t.cast());
-            go::g_object_unref((*t).buffer.cast());
-            go::g_object_unref((*t).tab_label.cast());
+            go::g_object_unref((*t).buffer.ptr().cast());
+            go::g_object_unref((*t).tab_label.ptr().cast());
             (*t).name.clear();
             (*t).path.clear();
         }
@@ -358,10 +358,10 @@ fn idle() {
         if twin.is_null() {
             return;
         }
-        assert!((*twin).buffer == (*w).buffer);
-        let paned = g::gtk_widget_get_parent((*twin).nb);
+        assert!((*twin).buffer.ptr() == (*w).buffer);
+        let paned = g::gtk_widget_get_parent((*twin).nb.ptr());
         assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
-        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb);
+        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
         editor_close_tab((*w).app, twin);
@@ -648,14 +648,14 @@ fn modes() {
     let t = tabp(w, 0);
     // SAFETY: the world's state and widgets
     unsafe {
-        let v: *mut g::GtkTextView = (*t).view.cast();
+        let v: *mut g::GtkTextView = (*t).view.ptr().cast();
         g::gtk_text_view_set_overwrite(v, 1);
         vim_activate(t);
         assert!(!(*st).vim.is_none());
         assert!(host(t) == t);
         assert!(visible((*st).vim_statusline.p()));
         assert_eq!(g::gtk_text_view_get_overwrite(v), 0);
-        assert!(focus(w) == (*t).view);
+        assert!(focus(w) == (*t).view.ptr());
         assert_eq!(badge(w), "NORMAL");
         assert_ne!((*st).emacs_block_on, 0);
         assert_eq!(vim_is_inserting(t), 0);
@@ -731,7 +731,7 @@ fn modes() {
         assert!(!visible((*st).vim_cl_entry.p()));
         assert!(!visible((*st).vim_cl_prompt.p()));
         assert!(visible((*st).vim_cl_echo.p()));
-        assert!(focus(w) == (*t).view);
+        assert!(focus(w) == (*t).view.ptr());
         // keys the engine does not take
         assert!(!key(w, gdk::GDK_KEY_Shift_L, gdk::GDK_SHIFT_MASK));
         assert!(!key(w, gdk::GDK_KEY_F1, 0));
@@ -897,12 +897,12 @@ fn set() {
     let t = tabp(w, 0);
     // SAFETY: the world's tab and widgets
     unsafe {
-        let v: *mut g::GtkTextView = (*t).view.cast();
-        let numbers = || diff_gutter_get_line_numbers((*t).view) != 0;
+        let v: *mut g::GtkTextView = (*t).view.ptr().cast();
+        let numbers = || diff_gutter_get_line_numbers((*t).view.ptr()) != 0;
         vim_activate(t);
         // number: the line numbers are off in the view; toggled by the real
         // editor_toggle_line_numbers()
-        diff_gutter_attach((*t).view, 1);
+        diff_gutter_attach((*t).view.ptr(), 1);
         assert!(!numbers());
         ex(w, "set nu");
         assert!(numbers());
@@ -929,32 +929,32 @@ fn set() {
         ex(w, "set cc");
         echo_is(w, "  colorcolumn=", false);
         ex(w, "set cc=80");
-        assert_eq!(color_column_get((*t).view), 80);
+        assert_eq!(color_column_get((*t).view.ptr()), 80);
         ex(w, "set cc?");
         echo_is(w, "  colorcolumn=80", false);
         ex(w, "set colorcolumn=1000");
-        assert_eq!(color_column_get((*t).view), 1000);
+        assert_eq!(color_column_get((*t).view.ptr()), 1000);
         ex(w, "set colorcolumn");
         echo_is(w, "  colorcolumn=1000", false);
         ex(w, "set colorcolumn?");
         echo_is(w, "  colorcolumn=1000", false);
         ex(w, "set cc=1");
-        assert_eq!(color_column_get((*t).view), 1);
+        assert_eq!(color_column_get((*t).view.ptr()), 1);
         const BAD: [&str; 5] = ["set cc=0", "set cc=1001", "set cc=abc", "set cc=5x", "set cc=-3"];
         for b in BAD {
             vecho(t, Some(""));
             ex(w, b);
             echo_is(w, "E474: Invalid argument: colorcolumn (one column, 1 to 1000)", true);
-            assert_eq!(color_column_get((*t).view), 1);
+            assert_eq!(color_column_get((*t).view.ptr()), 1);
         }
         ex(w, "set cc=");
-        assert_eq!(color_column_get((*t).view), 0);
+        assert_eq!(color_column_get((*t).view.ptr()), 0);
         echo_is(w, "", false);
         // other names than cc: engine options
         ex(w, "set ccx");
-        assert_eq!(color_column_get((*t).view), 0);
+        assert_eq!(color_column_get((*t).view.ptr()), 0);
         ex(w, "set c=3");
-        assert_eq!(color_column_get((*t).view), 0);
+        assert_eq!(color_column_get((*t).view.ptr()), 0);
         // wrap
         ex(w, "set wrap");
         assert_eq!(g::gtk_text_view_get_wrap_mode(v), g::GTK_WRAP_WORD_CHAR);
@@ -973,7 +973,7 @@ fn set() {
         ex(w, "set nosuchoption");
         echo_is(w, "E518: Unknown option: nosuchoption", true);
         // line numbers shown
-        diff_gutter_set_line_numbers((*t).view, 0);
+        diff_gutter_set_line_numbers((*t).view.ptr(), 0);
         assert!(numbers());
         ex(w, "set nu");
         assert!(numbers());
@@ -1151,7 +1151,7 @@ fn files() {
         editor_add_view((*w).app, t, (*w).ed_nb.cast());
         editor_add_view((*w).app, t, (*w).ed_nb.cast());
         assert_eq!(glib::ffi::g_list_length((*(*w).app).editors), 3);
-        g::gtk_widget_grab_focus((*t).view); // (the engine back in t0's view)
+        g::gtk_widget_grab_focus((*t).view.ptr()); // (the engine back in t0's view)
         (*(*w).app).last_focused_editor = t;
         vecho(t, Some(""));
         ex(w, "only");
@@ -1176,7 +1176,7 @@ fn files() {
         for _ in 0..3 {
             g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"p".as_ptr()), null_mut());
         }
-        (*t).container = g::gtk_notebook_get_nth_page(nb.cast(), 1);
+        (*t).container.set_ptr(g::gtk_notebook_get_nth_page(nb.cast(), 1));
         g::gtk_notebook_set_current_page(nb.cast(), 1);
         ex(w, "tabnext");
         assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 2);
@@ -1184,7 +1184,7 @@ fn files() {
         ex(w, "tabprevious");
         assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 0);
         events_are("");
-        (*t).container = null_mut();
+        (*t).container.clear();
         go::g_object_unref(nb.cast());
         // unknown; known to the engine but not done here
         ex(w, "nosuch");
@@ -1231,7 +1231,7 @@ fn cmdline() {
         cl_type(w, "gam");
         assert!(cl_key(w, gdk::GDK_KEY_Escape, 0));
         assert!(!visible((*st).vim_cl_entry.p()));
-        assert!(focus(w) == (*t).view);
+        assert!(focus(w) == (*t).view.ptr());
         assert_eq!(badge(w), "NORMAL");
         assert_eq!(cursor(w), 0);
         // Enter submits
@@ -1259,7 +1259,7 @@ fn cmdline() {
         // losing the focus cancels
         key(w, gdk::GDK_KEY_colon, shift);
         cl_type(w, "set nu");
-        g::gtk_widget_grab_focus((*t).view);
+        g::gtk_widget_grab_focus((*t).view.ptr());
         assert!(!visible((*st).vim_cl_entry.p()));
         assert_eq!(badge(w), "NORMAL");
         events_are("");
@@ -1507,7 +1507,7 @@ fn window_keys() {
 
 fn grab(t: *mut EditorTab) {
     // SAFETY: a tab's view
-    unsafe { g::gtk_widget_grab_focus((*t).view) };
+    unsafe { g::gtk_widget_grab_focus((*t).view.ptr()) };
 }
 
 fn shared() {
@@ -1610,7 +1610,7 @@ fn shared() {
 fn laid_out(w: *mut World) -> bool {
     // SAFETY: the world's scroll; the default main context
     unsafe {
-        let adj = g::gtk_scrolled_window_get_vadjustment((*w).tab[0].scroll.cast());
+        let adj = g::gtk_scrolled_window_get_vadjustment((*w).tab[0].scroll.ptr().cast());
         let end = glib::ffi::g_get_monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
         while glib::ffi::g_get_monotonic_time() < end {
             glib::ffi::g_main_context_iteration(null_mut(), 0);
@@ -1669,8 +1669,8 @@ fn scroll() {
     let t = tabp(w, 0);
     // SAFETY: the world's view, scroll and buffer
     unsafe {
-        let v: *mut g::GtkTextView = (*t).view.cast();
-        let adj = g::gtk_scrolled_window_get_vadjustment((*t).scroll.cast());
+        let v: *mut g::GtkTextView = (*t).view.ptr().cast();
+        let adj = g::gtk_scrolled_window_get_vadjustment((*t).scroll.ptr().cast());
         vim_activate(t);
         if !laid_out(w) {
             skip("the view was not laid out");

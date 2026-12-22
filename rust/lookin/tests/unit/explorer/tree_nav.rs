@@ -108,11 +108,11 @@ fn setup() -> Fixture {
     let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the fixture's app
     let tree = unsafe {
-        (*app).tree = explorer_tree_new();
-        (*app).tree
+        (*app).tree.set_ptr(explorer_tree_new().cast());
+        (*app).tree.ptr()
     };
     // SAFETY: a live tree
-    let root = unsafe { explorer_tree_get_root(tree) };
+    let root = unsafe { explorer_tree_get_root(tree.cast()) };
     let bm = append(root, "bookmark", "in", "mark", "/d1/in", false);
     let d1 = append(root, "dir", "d1", "d1", "/d1", true);
     let inn = append(d1, "file", "in", "in", "/d1/in", false);
@@ -129,13 +129,13 @@ fn setup() -> Fixture {
     unsafe {
         let sel: unsafe extern "C" fn(*mut c_void, *mut c_void) = on_selection;
         let tog: unsafe extern "C" fn(*mut c_void, Row, c_int, *mut c_void) = on_toggled;
-        (*app).selection_changed_id.set(connect(tree, c"selection-changed", std::mem::transmute::<_, unsafe extern "C" fn()>(sel)));
-        connect(tree, c"row-toggled", std::mem::transmute::<_, unsafe extern "C" fn()>(tog));
+        (*app).selection_changed_id.set(connect(tree.cast(), c"selection-changed", std::mem::transmute::<_, unsafe extern "C" fn()>(sel)));
+        connect(tree.cast(), c"row-toggled", std::mem::transmute::<_, unsafe extern "C" fn()>(tog));
     }
     // SAFETY: GTK is started; the tree's widget goes into the test's window
     let win = unsafe {
         let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree).cast());
+        g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree.cast()).cast());
         g::gtk_widget_set_size_request(scroll, 200, 150);
         window(scroll)
     };
@@ -149,13 +149,13 @@ fn teardown(fx: Fixture) {
     spin(20);
     // SAFETY: as above
     unsafe {
-        gobject::g_object_unref((*fx.app).tree.cast());
+        gobject::g_object_unref((*fx.app).tree.ptr().cast());
     }
 }
 
 fn tree(fx: &Fixture) -> Tree {
     // SAFETY: the fixture's app
-    unsafe { (*fx.app).tree }
+    unsafe { (*fx.app).tree.ptr().cast() }
 }
 
 fn selected_row(fx: &Fixture) -> Row {

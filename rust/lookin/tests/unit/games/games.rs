@@ -75,23 +75,23 @@ fn world_init() -> World {
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         crate::support::app::with_tree(app);
-        (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let scrolled = g::gtk_scrolled_window_new();
         g::gtk_widget_set_size_request(scrolled, 200, 300);
-        g::gtk_scrolled_window_set_child(scrolled.cast(), (*app).tree_view);
-        g::gtk_box_append((*app).left_vbox.cast(), scrolled);
+        g::gtk_scrolled_window_set_child(scrolled.cast(), (*app).tree_view.ptr());
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), scrolled);
         crate::support::app::with_notebook(app);
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"guide".as_ptr()), g::gtk_label_new(c"Guide".as_ptr()));
-        g::gtk_widget_set_hexpand((*app).notebook, 1);
-        (*app).help_window = g::gtk_label_new(c"help".as_ptr());
+        g::gtk_widget_set_hexpand((*app).notebook.ptr(), 1);
+        (*app).help_window.set_ptr(g::gtk_label_new(c"help".as_ptr()));
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox);
-        g::gtk_box_append(bx.cast(), (*app).notebook);
-        g::gtk_box_append(bx.cast(), (*app).help_window);
+        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
+        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
+        g::gtk_box_append(bx.cast(), (*app).help_window.ptr());
         g::gtk_widget_set_size_request(bx, 800, 500);
         let win = display::window(bx);
         World { app, win }
@@ -114,14 +114,14 @@ fn world_free(w: &World) {
     spin(30);
     // SAFETY: as above
     unsafe {
-        gobject::g_object_unref((*app).tree.cast());
+        gobject::g_object_unref((*app).tree.ptr().cast());
         app_events_free(app);
     }
 }
 
 fn nb_of(w: &World) -> *mut GtkNotebook {
     // SAFETY: the world's AppData
-    unsafe { (*w.app).notebook.cast() }
+    unsafe { (*w.app).notebook.ptr().cast() }
 }
 
 fn text(p: *const c_char) -> Option<&'static str> {
@@ -304,8 +304,8 @@ fn sequence() {
         assert!(!keys(app, &SEQ_AB[..10]));
         // A modifier alone keeps the sequence; the last key ends it
         assert!(!help_key(app, gdk::GDK_KEY_Shift_L, 0));
-        g::gtk_notebook_set_current_page((*app).notebook.cast(), 1);
-        g::gtk_widget_set_visible((*app).left_vbox, 0);
+        g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 1);
+        g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
         CHROME.set(0);
         assert!(help_key(app, gdk::GDK_KEY_KP_Enter, 0));
         assert!((*app).game_mode_unlocked.get());
@@ -313,16 +313,16 @@ fn sequence() {
         assert!((&(*app).workspaces)[0].games_unlocked.get());
         assert!(!(&(*app).workspaces)[1].games_unlocked.get());
         assert_eq!((*app).sidebar_view.get(), SIDEBAR_GAMES);
-        assert!(g::gtk_widget_get_visible((*app).help_window) == 0);
-        assert!(g::gtk_widget_get_visible((*app).left_vbox) != 0);
-        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.cast()), 0);
+        assert!(g::gtk_widget_get_visible((*app).help_window.ptr()) == 0);
+        assert!(g::gtk_widget_get_visible((*app).left_vbox.ptr()) != 0);
+        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.ptr().cast()), 0);
         assert_eq!(CHROME.get(), 2); // the view changed, the rows refreshed
-        let sel = explorer_tree_get_selected((*app).tree);
+        let sel = explorer_tree_get_selected((*app).tree.ptr().cast());
         assert!(!sel.is_null());
         assert_eq!(text((*sel).path), Some("game:pacman"));
         assert_eq!(text(app_notice_get(app, null_mut(), null_mut())), Some("★ Game Mode Unlocked! Select a game to play ★"));
         let focus = g::gtk_window_get_focus(w.win.cast());
-        assert!(focus == (*app).tree_view || g::gtk_widget_is_ancestor(focus, (*app).tree_view) != 0);
+        assert!(focus == (*app).tree_view.ptr() || g::gtk_widget_is_ancestor(focus, (*app).tree_view.ptr()) != 0);
         // Matched: the history starts again (the last key does not count twice)
         assert!(!help_key(app, gdk::GDK_KEY_Return, 0));
         // B A ending, keys of the keypad and vim
@@ -438,30 +438,30 @@ fn view() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        let tree = (*app).tree;
+        let tree = (*app).tree.ptr();
         // Not in the Games view: nothing
         games_refresh(app);
-        assert_eq!(n_children(explorer_tree_get_root(tree)), 0);
+        assert_eq!(n_children(explorer_tree_get_root(tree.cast())), 0);
         (*app).sidebar_view.set(SIDEBAR_GAMES);
         CHROME.set(0);
         games_refresh(app);
         assert_eq!(CHROME.get(), 1);
-        let root = explorer_tree_get_root(tree);
+        let root = explorer_tree_get_root(tree.cast());
         assert_eq!(n_children(root), 7);
-        assert_eq!(text((*explorer_tree_get_selected(tree)).path), Some("game:pacman"));
+        assert_eq!(text((*explorer_tree_get_selected(tree.cast())).path), Some("game:pacman"));
         // The folder opened and closed by activation
         let folder = explorer_row_child(root, 5);
-        assert!(explorer_tree_select(tree, folder) != 0);
+        assert!(explorer_tree_select(tree.cast(), folder) != 0);
         games_activate_selected(app);
-        assert!(explorer_tree_is_expanded(tree, folder) != 0);
+        assert!(explorer_tree_is_expanded(tree.cast(), folder) != 0);
         games_activate_selected(app);
-        assert!(explorer_tree_is_expanded(tree, folder) == 0);
+        assert!(explorer_tree_is_expanded(tree.cast(), folder) == 0);
         assert_eq!(n_pages(nb_of(&w)), 2);
         // A game in the folder: selected, kept by a refresh, launched
         games_activate_selected(app);
-        assert!(explorer_tree_select(tree, explorer_row_child(folder, 2)) != 0);
+        assert!(explorer_tree_select(tree.cast(), explorer_row_child(folder, 2)) != 0);
         games_refresh(app);
-        let sel = explorer_tree_get_selected(tree);
+        let sel = explorer_tree_get_selected(tree.cast());
         assert_eq!(text((*sel).path), Some("game:cards_memory"));
         games_activate_selected(app);
         assert_eq!(page_id(&w, 2).as_deref(), Some("game:cards_memory"));

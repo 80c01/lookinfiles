@@ -370,7 +370,7 @@ fn make_tree() {
 fn video_tab_shown() -> String {
     // SAFETY: the app's widgets
     unsafe {
-        let nb = g::gtk_widget_get_first_child((*app()).editor_box);
+        let nb = g::gtk_widget_get_first_child((*app()).editor_box.ptr());
         if nb.is_null() || gobject::g_type_check_instance_is_a(nb.cast(), g::gtk_notebook_get_type()) == 0 {
             return "none".to_string();
         }
@@ -407,29 +407,29 @@ fn setup(dir: &str) {
             (*app).num_workspaces.set(1);
             let t = explorer_tree_new();
             TREE.set(t);
-            (*app).tree = t.cast();
-            (*app).tree_view = explorer_tree_get_widget(t);
+            (*app).tree.set_ptr(t.cast());
+            (*app).tree_view.set_ptr(explorer_tree_get_widget(t));
             connect(t.cast(), c"row-toggled", on_tree_row_toggled as *const (), app.cast());
             connect(t.cast(), c"row-activated", on_row_activated as *const (), app.cast());
             crate::support::app::with_viewer(app);
-            (*app).preview_stack = g::gtk_stack_new();
-            g::gtk_stack_add_named((*app).preview_stack.cast(), (*app).text_view, c"text".as_ptr());
+            (*app).preview_stack.set_ptr(g::gtk_stack_new());
+            g::gtk_stack_add_named((*app).preview_stack.ptr().cast(), (*app).text_view.ptr(), c"text".as_ptr());
             crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.cast(), (*app).preview_stack, null_mut());
-            g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"x".as_ptr()), null_mut());
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), (*app).preview_stack.ptr(), null_mut());
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"x".as_ptr()), null_mut());
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
             let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
+            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
             g::gtk_box_append(bx.cast(), scroll);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box);
-            (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0); // video tabs
-            g::gtk_box_append(bx.cast(), (*app).editor_box);
+            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
+            (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0)); // video tabs
+            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
             let win = g::gtk_window_new();
             g::gtk_window_set_default_size(win.cast(), 600, 900);
             g::gtk_window_set_child(win.cast(), bx);
             g::gtk_window_present(win.cast());
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
             app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
             app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
@@ -817,15 +817,15 @@ fn activate() {
     reset_calls();
     // SAFETY: the app's widgets
     unsafe {
-        g::gtk_widget_set_visible((*app()).viewer_box, 0);
-        g::gtk_notebook_set_current_page((*app()).notebook.cast(), 1);
+        g::gtk_widget_set_visible((*app()).viewer_box.ptr(), 0);
+        g::gtk_notebook_set_current_page((*app()).notebook.ptr().cast(), 1);
     }
     select(find("d/pic.png"));
     call(activate_selected_entry);
     // SAFETY: the app's widgets
     unsafe {
-        assert!(g::gtk_widget_get_visible((*app()).viewer_box) != 0);
-        assert_eq!(g::gtk_notebook_get_current_page((*app()).notebook.cast()), 0);
+        assert!(g::gtk_widget_get_visible((*app()).viewer_box.ptr()) != 0);
+        assert_eq!(g::gtk_notebook_get_current_page((*app()).notebook.ptr().cast()), 0);
     }
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     // A text: the editor (a double click as Enter)

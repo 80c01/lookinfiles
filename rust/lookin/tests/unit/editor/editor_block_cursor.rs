@@ -56,14 +56,14 @@ fn world_init(text: &str) -> Box<World> {
     // pointers, zero numbers; GTK started
     unsafe {
         let mut w = Box::new(World { tab: EditorTab::default(), st: EditorModeState::default(), win: null_mut() });
-        w.tab.buffer = g::gtk_text_buffer_new(null_mut());
-        set_text(w.tab.buffer, text);
+        w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text(w.tab.buffer.ptr(), text);
         mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
         w.st.tab = &mut w.tab;
         w.tab.mode.set(EDITOR_MODE_EMACS);
-        w.tab.view = g::gtk_text_view_new_with_buffer(w.tab.buffer);
+        w.tab.view.set_ptr(g::gtk_text_view_new_with_buffer(w.tab.buffer.ptr()));
         let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), w.tab.view);
+        g::gtk_scrolled_window_set_child(scroll.cast(), w.tab.view.ptr());
         g::gtk_widget_set_size_request(scroll, 300, 200);
         w.win = window(scroll);
         spin(50);
@@ -76,11 +76,11 @@ fn world_clear(mut w: Box<World>) {
     unsafe {
         emacs_block_cursor_free(&mut w.tab);
         glib::gobject_ffi::g_signal_handlers_disconnect_matched(
-            w.tab.buffer.cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(),
+            w.tab.buffer.ptr().cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(),
             (&mut w.tab as *mut EditorTab).cast());
         g::gtk_window_destroy(w.win.cast());
         spin(20);
-        unref(w.tab.buffer);
+        unref(w.tab.buffer.ptr());
     }
 }
 
@@ -142,15 +142,15 @@ fn block() {
         return;
     }
     let mut w = world_init("abc\ndef");
-    let b = w.tab.buffer;
+    let b = w.tab.buffer.ptr();
     // SAFETY: the world's tab, buffer, view and widgets
     unsafe {
         g::gtk_text_buffer_create_tag(b, c"other".as_ptr(), c"weight".as_ptr(), 700i32, null::<i8>());
         place(b, 1);
         emacs_block_cursor_set(&mut w.tab, 1);
         assert_ne!(w.st.emacs_block_on, 0);
-        assert!(has_class(w.tab.view, "emacs-block-cursor"));
-        assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).p() == w.tab.view);
+        assert!(has_class(w.tab.view.ptr(), "emacs-block-cursor"));
+        assert!(w.st.emacs_block_view.as_ref().and_then(|v| v.upgrade()).p() == w.tab.view.ptr());
         check_tagged(b, "1-2");
         let tag = block_tag(b);
         assert_eq!(g::gtk_text_tag_get_priority(tag), top_priority(b));
@@ -169,7 +169,7 @@ fn block() {
         assert_eq!(g::gtk_widget_get_can_target(eol), 0);
         let (mut bw, mut bh) = (0, 0);
         g::gtk_widget_get_size_request(eol, &mut bw, &mut bh);
-        let m = g::gtk_widget_create_pango_layout(w.tab.view, c"M".as_ptr());
+        let m = g::gtk_widget_create_pango_layout(w.tab.view.ptr(), c"M".as_ptr());
         let (mut mw, mut mh) = (0, 0);
         gtk4::pango::ffi::pango_layout_get_pixel_size(m, &mut mw, &mut mh);
         glib::gobject_ffi::g_object_unref(m.cast());
@@ -224,7 +224,7 @@ fn block() {
         // Off: no tag, no class, no box
         emacs_block_cursor_set(&mut w.tab, 0);
         check_tagged(b, "");
-        assert!(!has_class(w.tab.view, "emacs-block-cursor"));
+        assert!(!has_class(w.tab.view.ptr(), "emacs-block-cursor"));
         place(b, 5);
         check_tagged(b, "");
         assert!(!visible(w.st.emacs_block_eol.p()));

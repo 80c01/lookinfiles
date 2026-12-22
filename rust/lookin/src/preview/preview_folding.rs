@@ -111,13 +111,13 @@ pub fn preview_folding_made(app: *mut AppData) -> bool {
 /// # Safety
 /// `app` the application's data.
 unsafe fn buffer_of(app: *mut AppData) -> gtk4::TextBuffer {
-    from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>())
+    from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
 }
 
 /// # Safety
 /// `app` the application's data.
 unsafe fn view_of(app: *mut AppData) -> gtk4::TextView {
-    from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>())
+    from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
 }
 
 /// A copy of the fold state of a file for the preview worker, None if it
@@ -210,7 +210,7 @@ pub unsafe fn preview_folding_shown(app: *mut AppData, doc: Option<&PreviewDoc>,
     }
     let points = doc.map_or_else(Vec::new, doc_folds);
     let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
-        if !(*app).buffer.is_null() {
+        if !(*app).buffer.ptr().is_null() {
             update_marks(app);
         }
         return;

@@ -94,7 +94,7 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
 /// step 6)
 pub fn canvas_preview_show(app: *mut AppData, dir: Option<&[u8]>) -> Gboolean {
     let (Some(a), Some(dir)) = (app_ref(app), dir) else { return FALSE };
-    let Some(stack) = widget_of::<gtk::Widget>(a.preview_stack) else { return FALSE };
+    let Some(stack) = widget_of::<gtk::Widget>(a.preview_stack.ptr()) else { return FALSE };
     let Some(stack) = stack.downcast_ref::<gtk::Stack>() else {
         return FALSE;
     };

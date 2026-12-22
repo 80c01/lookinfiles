@@ -38,9 +38,9 @@ pub unsafe fn setup(app: *mut AppData) {
     setenv("SHELL", dir.join("shell").to_str().unwrap());
     unsafe {
         let a = &mut *app;
-        let own = a.term_scroll.is_null();
+        let own = a.term_scroll.ptr().is_null();
         if own {
-            a.term_scroll = glib::gobject_ffi::g_object_ref_sink(gtk4::ffi::gtk_scrolled_window_new().cast()).cast();
+            a.term_scroll.set_ptr(glib::gobject_ffi::g_object_ref_sink(gtk4::ffi::gtk_scrolled_window_new().cast()).cast());
         }
         if a.num_workspaces.get() < 1 {
             a.num_workspaces.set(1);
@@ -48,7 +48,7 @@ pub unsafe fn setup(app: *mut AppData) {
         // The panel exists with VTE only (terminal/terminal.rs)
         #[cfg(have_vte)]
         {
-            terminal_init(app, a.term_scroll.cast());
+            terminal_init(app, a.term_scroll.ptr().cast());
             for i in 0..a.num_workspaces.get() as usize {
                 terminal_workspace_init(app, &mut a.workspaces[i]);
             }
@@ -88,9 +88,9 @@ pub fn next() -> Option<String> {
 pub unsafe fn teardown(app: *mut AppData) {
     let spy = SPY.take();
     unsafe {
-        if spy.own_panel && !(*app).term_scroll.is_null() {
-            glib::gobject_ffi::g_object_unref((*app).term_scroll.cast());
-            (*app).term_scroll = std::ptr::null_mut();
+        if spy.own_panel && !(*app).term_scroll.ptr().is_null() {
+            glib::gobject_ffi::g_object_unref((*app).term_scroll.ptr().cast());
+            (*app).term_scroll.clear();
         }
         #[cfg(have_vte)]
         terminal_free(app);

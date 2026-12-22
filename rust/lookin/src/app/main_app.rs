@@ -59,7 +59,6 @@ use crate::theme::theme::theme_apply_saved;
 use crate::widgets::dialog;
 use crate::widgets::panels::panels_free;
 use gtk4::glib::ffi as gffi;
-use gtk4::glib::gobject_ffi as gobject;
 use gtk4::prelude::*;
 use gtk4::glib;
 use std::ffi::{c_char, c_int, CStr};
@@ -115,14 +114,14 @@ unsafe fn open_start_file(app: *mut AppData, path: &[u8]) {
         editor_set_dedicated(app, TRUE);
     }
     let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
-    if visible((*app).left_vbox) {
+    if visible((*app).left_vbox.ptr()) {
         topbar::toggle_files_pill(app);
     }
-    if visible((*app).viewer_box) {
+    if visible((*app).viewer_box.ptr()) {
         topbar::toggle_preview_pill(app);
     }
-    if !(*tab).view.is_null() {
-        crate::gtk_glue::borrow_c((*tab).view).grab_focus();
+    if !(*tab).view.ptr().is_null() {
+        crate::gtk_glue::borrow_c((*tab).view.ptr()).grab_focus();
     }
 }
 
@@ -486,16 +485,14 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     layout_history::layout_history_free(app);
     workspace::workspace_view_free(app);
     status_bar_free(app);
-    if !(*app).dir_cancellable.is_null() {
-        gtk4::gio::ffi::g_cancellable_cancel((*app).dir_cancellable);
-        gobject::g_object_unref((*app).dir_cancellable.cast());
-        (*app).dir_cancellable = null_mut();
+    if !(*app).dir_cancellable.ptr().is_null() {
+        gtk4::gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr());
+        (*app).dir_cancellable.clear();
     }
     cancel_git_status_scan(app);
-    if !(*app).preview_cancellable.is_null() {
-        gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable);
-        gobject::g_object_unref((*app).preview_cancellable.cast());
-        (*app).preview_cancellable = null_mut();
+    if !(*app).preview_cancellable.ptr().is_null() {
+        gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr());
+        (*app).preview_cancellable.clear();
     }
     for i in 0..(*app).num_workspaces.get() {
         let ws = (&raw mut (*app).workspaces).cast::<VirtualLayout>().add(i as usize);
@@ -503,10 +500,8 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         // the main loop), the notebooks AppData points to are freed
         editor_free_tabs(app, (*ws).editors, glib::ffi::GFALSE);
         (*ws).editors = null_mut();
-        if !(*ws).editor_panel.is_null() {
-            let panel = (*ws).editor_panel;
-            (*ws).editor_panel = null_mut();
-            gobject::g_object_unref(panel.cast());
+        if !(*ws).editor_panel.ptr().is_null() {
+            (*ws).editor_panel.clear();
         }
         (*ws).remote_id.clear();
         (*ws).remote_id.clear();

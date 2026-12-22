@@ -116,7 +116,7 @@ fn view() {
         let w: *mut GtkWidget = git_changes_widget(&c).as_ptr();
         g::gtk_widget_set_size_request(w, 700, 700);
         let win = display::window(w);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let list = gv::nth(w, g::gtk_list_view_get_type(), 0);
         let sel: *mut g::GtkSingleSelection = g::gtk_list_view_get_model(list.cast()).cast();
         set_root(&c, &root);

@@ -40,14 +40,14 @@ fn scan(text: &[u8], lang: c_int, first_line: c_int, cancel: &gio::Cancellable) 
 /// `app` NULL or the application's data, alive until the scan ends.
 pub unsafe fn preview_symbols_start(app: *mut AppData, name: &[u8], text: Option<&[u8]>, first_line: c_int) {
     let Some(text) = text else { return };
-    if app.is_null() || (*app).preview_cancellable.is_null() {
+    if app.is_null() || (*app).preview_cancellable.ptr().is_null() {
         return;
     }
     let lang = code_lang_detect(name, Some(text));
     if !code_scan_supported(lang) {
         return;
     }
-    let owner: gio::Cancellable = from_glib_none((*app).preview_cancellable);
+    let owner: gio::Cancellable = from_glib_none((*app).preview_cancellable.ptr());
     let text = text.to_vec();
     let cancel = owner.clone();
     let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));
@@ -56,7 +56,7 @@ pub unsafe fn preview_symbols_start(app: *mut AppData, name: &[u8], text: Option
         let owner_ptr: *mut gio::ffi::GCancellable = owner.to_glib_none().0;
         // SAFETY: the caller keeps app alive until the scan ends
         unsafe {
-            if (*app).preview_cancellable == owner_ptr && !owner.is_cancelled() {
+            if (*app).preview_cancellable.ptr() == owner_ptr && !owner.is_cancelled() {
                 preview_tagbar_set_outline(app, owner_ptr, Some(Rc::new(entries)));
             }
         }

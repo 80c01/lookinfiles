@@ -224,7 +224,7 @@ fn menu() {
         // tab
         let preview_nb: *mut g::GtkWidget = go::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
         g::gtk_notebook_append_page(preview_nb.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        (*(*t).app.get()).notebook = preview_nb;
+        (*(*t).app.get()).notebook.set_ptr(preview_nb);
         let dir = tmp_dir("test_ipynb_bar-XXXXXX");
         let path = dir.join("Saved.ipynb");
         let path_c = cstr(path.to_str().unwrap());
@@ -238,7 +238,7 @@ fn menu() {
         assert!(!text.is_null());
         assert_eq!(n_tabs, 1);
         assert_eq!(crate::support::text(&(*text).name).as_deref(), Some("Test.ipynb"));
-        assert_eq!(g::gtk_notebook_page_num(preview_nb.cast(), (*text).container), 1);
+        assert_eq!(g::gtk_notebook_page_num(preview_nb.cast(), (*text).container.ptr()), 1);
         g::gtk_notebook_set_current_page(preview_nb.cast(), 0);
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("");
@@ -248,7 +248,7 @@ fn menu() {
         assert_eq!(g::gtk_notebook_get_current_page(preview_nb.cast()), 1);
         editor_free_tabs((*t).app.get(), (*(*t).app.get()).editors, 1);
         (*(*t).app.get()).editors = null_mut();
-        (*(*t).app.get()).notebook = null_mut();
+        (*(*t).app.get()).notebook.clear();
         go::g_object_unref(preview_nb.cast());
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);

@@ -118,7 +118,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 600, 300);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let nb = g::gtk_notebook_new();
         g::gtk_window_set_child(win.cast(), nb);
         let t = crate::support::editor::tab_new(app, None);
@@ -129,34 +129,33 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
             extern "C" {
                 fn gtk_source_buffer_new(table: *mut c_void) -> *mut g::GtkTextBuffer;
             }
-            (*t).buffer = gtk_source_buffer_new(null_mut());
+            (*t).buffer.set_ptr(gtk_source_buffer_new(null_mut()));
         }
         #[cfg(not(have_gsv))]
         {
-            (*t).buffer = g::gtk_text_buffer_new(null_mut());
+            (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         }
         let c = cstr(text);
-        g::gtk_text_buffer_set_text((*t).buffer, c.as_ptr(), -1);
-        g::gtk_text_buffer_set_modified((*t).buffer, 0);
+        g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         let mut s = iter();
-        g::gtk_text_buffer_get_start_iter((*t).buffer, &mut s);
-        g::gtk_text_buffer_place_cursor((*t).buffer, &s);
-        (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
-        (*t).scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child((*t).scroll.cast(), (*t).view);
-        g::gtk_widget_set_vexpand((*t).scroll, 1);
-        (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*t).container.cast(), (*t).scroll);
-        (*t).status_bar = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append((*t).container.cast(), (*t).status_bar);
-        (*t).tab_label =
-            glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast();
-        g::gtk_box_append((*t).tab_label.cast(), g::gtk_image_new());
-        g::gtk_box_append((*t).tab_label.cast(), g::gtk_label_new(c"-".as_ptr()));
+        g::gtk_text_buffer_get_start_iter((*t).buffer.ptr(), &mut s);
+        g::gtk_text_buffer_place_cursor((*t).buffer.ptr(), &s);
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
+        (*t).scroll.set_ptr(g::gtk_scrolled_window_new());
+        g::gtk_scrolled_window_set_child((*t).scroll.ptr().cast(), (*t).view.ptr());
+        g::gtk_widget_set_vexpand((*t).scroll.ptr(), 1);
+        (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append((*t).container.ptr().cast(), (*t).scroll.ptr());
+        (*t).status_bar.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
+        g::gtk_box_append((*t).container.ptr().cast(), (*t).status_bar.ptr());
+        (*t).tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
+        g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(c"-".as_ptr()));
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"first".as_ptr()), null_mut());
-        g::gtk_notebook_append_page(nb.cast(), (*t).container, (*t).tab_label);
+        g::gtk_notebook_append_page(nb.cast(), (*t).container.ptr(), (*t).tab_label.ptr());
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"third".as_ptr()), null_mut());
-        (*t).nb = nb;
+        (*t).nb.set_ptr(nb);
         (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
         editor_modes_init_watch_hooks();
         editor_modes_init_tab(app, t);
@@ -173,14 +172,14 @@ fn world_free(w: World) {
     // SAFETY: the world of world_new(), freed once
     unsafe {
         editor_watch_free(w.app);
-        glib::gobject_ffi::g_signal_handlers_disconnect_matched((*t).buffer.cast(),
+        glib::gobject_ffi::g_signal_handlers_disconnect_matched((*t).buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(), t.cast());
         editor_modes_free_tab(t);
         g::gtk_window_destroy(w.win.cast());
         wait_ms(10);
-        glib::gobject_ffi::g_object_unref((*t).tab_label.cast());
-        glib::gobject_ffi::g_object_unref((*t).buffer.cast());
+        glib::gobject_ffi::g_object_unref((*t).tab_label.ptr().cast());
+        glib::gobject_ffi::g_object_unref((*t).buffer.ptr().cast());
         (*t).path.clear();
         (*t).name.clear();
         crate::support::editor::tab_free(t);
@@ -197,7 +196,7 @@ fn st_of(w: &World) -> *mut EditorModeState {
 
 fn buf(w: &World) -> *mut g::GtkTextBuffer {
     // SAFETY: the world's tab
-    unsafe { (*w.tab).buffer }
+    unsafe { (*w.tab).buffer.ptr() }
 }
 
 fn text_of(w: &World) -> String {
@@ -269,7 +268,7 @@ fn set_label(l: *mut GtkWidget, text: &str) {
 
 fn tab_title(w: &World) -> String {
     // SAFETY: the world's tab label
-    label(unsafe { g::gtk_widget_get_last_child((*w.tab).tab_label) })
+    label(unsafe { g::gtk_widget_get_last_child((*w.tab).tab_label.ptr()) })
 }
 
 /// The tag ranges of name as "[a b]"
@@ -361,15 +360,15 @@ fn init_apply_free() {
         assert!((*st).tab == t);
         assert!((*st).app == w.app);
         // The three bars after the old status line, hidden; Notepad's shown
-        assert!(!visible((*t).status_bar));
-        assert!(g::gtk_widget_get_next_sibling((*t).status_bar) == (*st).np_box.p());
+        assert!(!visible((*t).status_bar.ptr()));
+        assert!(g::gtk_widget_get_next_sibling((*t).status_bar.ptr()) == (*st).np_box.p());
         assert!(g::gtk_widget_get_next_sibling((*st).np_box.p()) == (*st).emacs_box.p());
         assert!(g::gtk_widget_get_next_sibling((*st).emacs_box.p()) == (*st).vim_box.p());
         assert!(visible((*st).np_box.p()));
         assert!(!visible((*st).emacs_box.p()));
         assert!(!visible((*st).vim_box.p()));
         // The alignment tags made
-        let table = g::gtk_text_buffer_get_tag_table((*t).buffer);
+        let table = g::gtk_text_buffer_get_tag_table((*t).buffer.ptr());
         let tags: [(&std::ffi::CStr, g::GtkJustification); 4] = [
             (c"align-left", g::GTK_JUSTIFY_LEFT),
             (c"align-center", g::GTK_JUSTIFY_CENTER),
@@ -389,12 +388,12 @@ fn init_apply_free() {
         assert!(key(&w, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK));
         assert!(visible((*st).np_find_bar.p()));
         events_clear();
-        g::gtk_text_view_set_overwrite((*t).view.cast(), 1);
+        g::gtk_text_view_set_overwrite((*t).view.ptr().cast(), 1);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_EMACS);
         assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
         assert!(!visible((*st).np_box.p()));
         assert!(visible((*st).emacs_box.p()));
-        assert_eq!(g::gtk_text_view_get_overwrite((*t).view.cast()), 0);
+        assert_eq!(g::gtk_text_view_get_overwrite((*t).view.ptr().cast()), 0);
         assert!(!visible((*st).np_find_bar.p()));
         assert_eq!(events_now(), "[status]");
         assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt");
@@ -412,10 +411,10 @@ fn init_apply_free() {
         assert!(visible((*st).emacs_box.p()));
         assert!(!visible((*st).vim_box.p()));
         // Back to Notepad
-        g::gtk_text_view_set_overwrite((*t).view.cast(), 1);
+        g::gtk_text_view_set_overwrite((*t).view.ptr().cast(), 1);
         editor_modes_apply_mode(w.app, t, EDITOR_MODE_NOTEPAD);
         assert!(visible((*st).np_box.p()));
-        assert_eq!(g::gtk_text_view_get_overwrite((*t).view.cast()), 0);
+        assert_eq!(g::gtk_text_view_get_overwrite((*t).view.ptr().cast()), 0);
         // NULL tab, NULL state: nothing
         editor_modes_apply_mode(w.app, null_mut(), EDITOR_MODE_VIM);
         editor_modes_init_tab(w.app, null_mut());
@@ -627,7 +626,7 @@ fn find_replace() {
     cursor_at(&w, 0);
     wait_ms(50);
     // SAFETY: the world's view
-    let v = unsafe { g::gtk_scrollable_get_vadjustment((*w.tab).view.cast()) };
+    let v = unsafe { g::gtk_scrollable_get_vadjustment((*w.tab).view.ptr().cast()) };
     // SAFETY: an adjustment
     assert_eq!(unsafe { g::gtk_adjustment_get_value(v) }, 0.0);
     assert!(find(&w, Some("target"), true, false));
@@ -702,12 +701,12 @@ fn goto_wrap() {
         let t = w.tab;
         assert_eq!(editor_mode_get_wrap(t), 0);
         assert_ne!(editor_mode_toggle_wrap(t), 0);
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*t).view.cast()), g::GTK_WRAP_WORD_CHAR);
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*t).view.ptr().cast()), g::GTK_WRAP_WORD_CHAR);
         assert_ne!(editor_mode_get_wrap(t), 0);
-        g::gtk_text_view_set_wrap_mode((*t).view.cast(), g::GTK_WRAP_CHAR);
+        g::gtk_text_view_set_wrap_mode((*t).view.ptr().cast(), g::GTK_WRAP_CHAR);
         assert_ne!(editor_mode_get_wrap(t), 0);
         assert_eq!(editor_mode_toggle_wrap(t), 0);
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*t).view.cast()), g::GTK_WRAP_NONE);
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*t).view.ptr().cast()), g::GTK_WRAP_NONE);
         assert_eq!(editor_mode_get_wrap(null_mut()), 0);
         assert_eq!(editor_mode_toggle_wrap(null_mut()), 0);
     }
@@ -730,7 +729,7 @@ fn save_as_case() {
     };
     // SAFETY: the world's app, tab, state and widgets
     unsafe {
-        g::gtk_text_buffer_set_modified((*t).buffer, 1);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
         // Relative without a path: as the C did, by the base folder taken as a
         // file (in its parent folder)
         (*w.app).base_dir.set(lookin::glib::take(gstr(&d(&["base"]))).as_deref());
@@ -739,7 +738,7 @@ fn save_as_case() {
         assert_eq!(file_text(&a).as_deref(), Some("body"));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(a.as_str()));
         assert_eq!(crate::support::text(&(*t).name).as_deref(), Some("a.txt"));
-        assert_eq!(g::gtk_text_buffer_get_modified((*t).buffer), 0);
+        assert_eq!(g::gtk_text_buffer_get_modified((*t).buffer.ptr()), 0);
         assert_eq!(tab_title(&w), "a.txt");
         assert_eq!(events_now(), "[files][status]");
         let wrote = format!("Wrote {a}");
@@ -757,10 +756,10 @@ fn save_as_case() {
         // A missing folder: FALSE, the message, the tab unchanged
         events_clear();
         let missing = d(&["no", "x.txt"]);
-        g::gtk_text_buffer_set_modified((*t).buffer, 1);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
         assert!(!save_as(w.app, t, Some(&missing)));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
-        assert_ne!(g::gtk_text_buffer_get_modified((*t).buffer), 0);
+        assert_ne!(g::gtk_text_buffer_get_modified((*t).buffer.ptr()), 0);
         assert!(label((*st).emacs_mb_echo.p()).starts_with("Cannot save to "));
         assert_eq!(events_now(), "");
         // Vim: its message, written as Vim says
@@ -794,9 +793,9 @@ fn file_text_case() {
         assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
         // Vim's fixeol: a break of the line ending, for every view
         let mut other: EditorTab = EditorTab::default();
-        other.buffer = (*t).buffer;
+        other.buffer.set_ptr((*t).buffer.ptr());
         let mut stranger: EditorTab = EditorTab::default();
-        stranger.buffer = g::gtk_text_buffer_new(null_mut());
+        stranger.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let po: *mut EditorTab = &mut other;
         let ps: *mut EditorTab = &mut stranger;
         (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), po.cast()).cast();
@@ -817,7 +816,7 @@ fn file_text_case() {
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), po.cast()).cast();
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), null_mut()).cast();
         (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), ps.cast()).cast();
-        glib::gobject_ffi::g_object_unref((*ps).buffer.cast());
+        glib::gobject_ffi::g_object_unref((*ps).buffer.ptr().cast());
     }
     world_free(w);
 }
@@ -842,7 +841,7 @@ fn status() {
         assert_eq!(label((*st).emacs_ml_status.p()), "-U\\--- "); // \\ : DOS
         assert!(label((*st).vim_sl_info.p()).contains("dos"));
         // Modified: each bar says so
-        g::gtk_text_buffer_set_modified((*t).buffer, 1);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
         assert_eq!(label((*st).emacs_ml_status.p()), "-U\\**- ");
         assert!(label((*st).vim_sl_file.p()).contains("[+]"));
         // The labels follow the cursor and edits
@@ -941,7 +940,7 @@ fn status() {
             let real = (*t).path.get();
             (*t).path.set(lookin::glib::take(gstr(&w.dir.join("a.py").to_string_lossy())).as_deref());
             editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
-            let lang = gtk_source_buffer_get_language((*t).buffer.cast());
+            let lang = gtk_source_buffer_get_language((*t).buffer.ptr().cast());
             assert!(!lang.is_null());
             assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("python3"));
             editor_modes_refresh_git(w.app);
@@ -967,8 +966,8 @@ fn status() {
         key(&w, gdk::GDK_KEY_Escape, 0);
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
         let mut at = iter();
-        g::gtk_text_buffer_get_iter_at_offset((*t).buffer, &mut at, 9);
-        (*t).view_insert = g::gtk_text_buffer_create_mark((*t).buffer, null_mut(), &at, 0);
+        g::gtk_text_buffer_get_iter_at_offset((*t).buffer.ptr(), &mut at, 9);
+        (*t).view_insert.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null_mut(), &at, 0));
         (*t).view_passive.set(true);
         cursor_at(&w, 0);
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L3 C2");
@@ -1068,23 +1067,23 @@ fn keys() {
         g::gtk_notebook_set_current_page(w.nb.cast(), 1);
         editor_modes_step_tab(t, -1);
         assert_eq!(page(&w), 0);
-        (*t).nb = null_mut(); // the notebook holding the page, whatever tab->nb says
+        (*t).nb.clear(); // the notebook holding the page, whatever tab->nb says
         editor_modes_step_tab(t, -1); // around
         assert_eq!(page(&w), 2);
-        (*t).nb = w.nb;
+        (*t).nb.set_ptr(w.nb);
         let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(c"loose".as_ptr()).cast()).cast();
-        let container = (*t).container;
-        (*t).container = loose;
+        let container = (*t).container.ptr();
+        (*t).container.set_ptr(loose);
         editor_modes_step_tab(t, 1);
         assert_eq!(page(&w), 0);
-        (*t).nb = null_mut();
+        (*t).nb.clear();
         editor_modes_step_tab(t, 1);
         assert_eq!(page(&w), 0);
-        (*t).container = null_mut();
+        (*t).container.clear();
         editor_modes_step_tab(t, 1);
         editor_modes_step_tab(null_mut(), 1);
-        (*t).container = container;
-        (*t).nb = w.nb;
+        (*t).container.set_ptr(container);
+        (*t).nb.set_ptr(w.nb);
         glib::gobject_ffi::g_object_unref(loose.cast());
         g::gtk_notebook_set_current_page(w.nb.cast(), 1);
         // Without a state
@@ -1139,23 +1138,23 @@ fn claims_cancel() {
     unsafe {
         // Claimed: Org's M-Right, with the focus in the view
         (*w.app).last_focused_editor = t;
-        g::gtk_widget_grab_focus((*t).view);
+        g::gtk_widget_grab_focus((*t).view.ptr());
         wait_ms(20);
         assert!(claims(&w, gdk::GDK_KEY_Right, alt));
         assert!(!claims(&w, gdk::GDK_KEY_a, 0));
         // Focus elsewhere, no tab, no window, no app, no state
         g::gtk_root_set_focus(w.win.cast(), null_mut());
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
-        g::gtk_widget_grab_focus((*t).view);
+        g::gtk_widget_grab_focus((*t).view.ptr());
         (*w.app).last_focused_editor = null_mut();
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         (*w.app).last_focused_editor = t;
         mode_state_set(&*t, null_mut());
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         mode_state_set(&*t, st.cast());
-        (*w.app).window = null_mut();
+        (*w.app).window.clear();
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
-        (*w.app).window = w.win.cast();
+        (*w.app).window.set_ptr(w.win.cast());
         assert_eq!(editor_modes_claims_key(null_mut(), gdk::GDK_KEY_Right as c_uint, alt), 0);
         // Vim's keys (Ctrl+R: redo): claimed in Vim only
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
@@ -1238,9 +1237,9 @@ fn message_label() {
         // icon
         editor_tab_label_update(t);
         assert_eq!(tab_title(&w), "notes.txt");
-        assert_ne!(g::gtk_image_get_storage_type(g::gtk_widget_get_first_child((*t).tab_label).cast()),
+        assert_ne!(g::gtk_image_get_storage_type(g::gtk_widget_get_first_child((*t).tab_label.ptr()).cast()),
                    g::GTK_IMAGE_EMPTY);
-        g::gtk_text_buffer_set_modified((*t).buffer, 1);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
         editor_tab_label_update(t);
         assert_eq!(tab_title(&w), "notes.txt  \u{2022}");
         (*t).is_buffer.set(true);
@@ -1326,21 +1325,21 @@ fn watch_hooks() {
         // Modified in Notepad: not reloaded, the conflict banner (first in the
         // page) shown; hidden in Emacs, shown again back in Notepad
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
-        g::gtk_text_buffer_set_modified((*t).buffer, 1);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
         let later4 = glib::ffi::g_date_time_add_seconds(now, 25.0);
         set_mtime(f, info, later4);
         glib::ffi::g_date_time_unref(later4);
         editor_watch_check_tab(w.app, t, false);
         assert_text(&w, "new");
-        let banner = g::gtk_widget_get_first_child((*t).container);
-        assert!(banner != (*t).scroll);
+        let banner = g::gtk_widget_get_first_child((*t).container.ptr());
+        assert!(banner != (*t).scroll.ptr());
         assert!(visible(banner));
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
         assert!(!visible(banner));
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_NOTEPAD);
         assert!(visible(banner));
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
-        g::gtk_text_buffer_set_modified((*t).buffer, 0);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         // With auto-revert: reloaded
         (*st).emacs_auto_revert = 1;
         let later3 = glib::ffi::g_date_time_add_seconds(now, 30.0);

@@ -113,10 +113,10 @@ fn text_view_type() -> glib::ffi::GType {
 fn console_text(app: *mut AppData) -> String {
     // SAFETY: the case's AppData; its debug tab's console
     unsafe {
-        if (*app).debug_page.is_null() {
+        if (*app).debug_page.ptr().is_null() {
             return String::new();
         }
-        let buf = g::gtk_text_view_get_buffer(nth((*app).debug_page, text_view_type(), 0).cast());
+        let buf = g::gtk_text_view_get_buffer(nth((*app).debug_page.ptr(), text_view_type(), 0).cast());
         let mut a = MaybeUninit::<GtkTextIter>::uninit();
         let mut b = MaybeUninit::<GtkTextIter>::uninit();
         g::gtk_text_buffer_get_bounds(buf, a.as_mut_ptr(), b.as_mut_ptr());
@@ -142,12 +142,12 @@ fn wait_console(app: *mut AppData, text: &str) -> bool {
 
 fn status_text(app: *mut AppData) -> &'static str {
     // SAFETY: the case's AppData; its debug tab's first label
-    unsafe { borrowed(g::gtk_label_get_text(nth((*app).debug_page, g::gtk_label_get_type(), 0).cast())).unwrap_or("") }
+    unsafe { borrowed(g::gtk_label_get_text(nth((*app).debug_page.ptr(), g::gtk_label_get_type(), 0).cast())).unwrap_or("") }
 }
 
 fn has_page(app: *mut AppData) -> bool {
     // SAFETY: the case's AppData
-    unsafe { !(*app).debug_page.is_null() }
+    unsafe { !(*app).debug_page.ptr().is_null() }
 }
 
 fn wait_status(app: *mut AppData, prefix: &str) -> bool {
@@ -178,10 +178,10 @@ fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        g::gtk_text_buffer_set_text((*tab).buffer, t.as_ptr(), -1);
-        g::gtk_text_buffer_set_modified((*tab).buffer, 0);
-        (*tab).view = g::gtk_text_view_new_with_buffer((*tab).buffer);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        g::gtk_text_buffer_set_text((*tab).buffer.ptr(), t.as_ptr(), -1);
+        g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
+        (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
         (*tab).app = app;
         (*app).editors = gffi::g_list_append((*app).editors.cast(), tab.cast()).cast();
         tab
@@ -194,10 +194,10 @@ fn setup() -> Fixture {
         let app = crate::support::app::app_new();
         (*app).num_workspaces.set(1);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        let win = display::window((*app).notebook);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
+        let win = display::window((*app).notebook.ptr());
         g::gtk_window_set_default_size(win.cast(), 900, 700);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         put("proj/.git/HEAD", "ref: refs/heads/main\n");
         let py = tab_init(app, "proj/app.py", "a = 1\nb = 2\nc = 3\n");
         let c = tab_init(app, "proj/main.c", "int main(void) {\n    return 0;\n}\n");
@@ -220,15 +220,15 @@ fn teardown(f: &Fixture) {
         spin(100);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
-        if !(*f.app).debug_parked_page.is_null() {
-            gobject::g_object_unref((*f.app).debug_parked_page.cast());
-            (*f.app).debug_parked_page = null_mut();
+        if !(*f.app).debug_parked_page.ptr().is_null() {
+            (*f.app).debug_parked_page.clear();
+            (*f.app).debug_parked_page.clear();
         }
         for t in [f.py, f.c, f.txt] {
             (*t).path.clear();
-            gobject::g_object_ref_sink((*t).view.cast());
-            gobject::g_object_unref((*t).view.cast());
-            gobject::g_object_unref((*t).buffer.cast());
+            gobject::g_object_ref_sink((*t).view.ptr().cast());
+            gobject::g_object_unref((*t).view.ptr().cast());
+            gobject::g_object_unref((*t).buffer.ptr().cast());
             crate::support::editor::tab_free(t);
         }
         gffi::g_list_free((*f.app).editors.cast());
@@ -278,8 +278,8 @@ fn keys() {
     // SAFETY: the tab's buffer
     unsafe {
         let mut it = MaybeUninit::<GtkTextIter>::uninit();
-        g::gtk_text_buffer_get_iter_at_line((*f.py).buffer, it.as_mut_ptr(), 1);
-        g::gtk_text_buffer_place_cursor((*f.py).buffer, it.as_ptr());
+        g::gtk_text_buffer_get_iter_at_line((*f.py).buffer.ptr(), it.as_mut_ptr(), 1);
+        g::gtk_text_buffer_place_cursor((*f.py).buffer.ptr(), it.as_ptr());
     }
     assert!(key(app, f.py, gdk::GDK_KEY_F9 as u32, 0));
     assert!(key(app, f.py, gdk::GDK_KEY_F9 as u32, 0));
@@ -313,7 +313,7 @@ fn session() {
     assert_eq!(status_text(app), "Paused  main  main.c:7 (breakpoint)");
     // SAFETY (the calls of the case): the debug tab's widgets
     unsafe {
-        let page = (*app).debug_page;
+        let page = (*app).debug_page.ptr();
         let frames: *mut gio::GListModel = g::gtk_list_view_get_model(nth(page, g::gtk_list_view_get_type(), 0).cast()).cast();
         assert_eq!(gio::g_list_model_get_n_items(frames), 2);
         assert_eq!(item_string(frames, 0), "main  main.c:7");
@@ -347,7 +347,7 @@ fn session() {
     // The program's output without a tag, the session's messages dimmed
     // SAFETY: the debug tab's console
     unsafe {
-        let buf = g::gtk_text_view_get_buffer(nth((*app).debug_page, text_view_type(), 0).cast());
+        let buf = g::gtk_text_view_get_buffer(nth((*app).debug_page.ptr(), text_view_type(), 0).cast());
         let mut it = MaybeUninit::<GtkTextIter>::uninit();
         g::gtk_text_buffer_get_iter_at_offset(buf, it.as_mut_ptr(), offset);
         let tags = g::gtk_text_iter_get_tags(it.as_ptr());

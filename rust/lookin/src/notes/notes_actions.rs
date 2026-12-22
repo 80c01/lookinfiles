@@ -181,7 +181,7 @@ pub unsafe extern "C" fn notes_new_note(app: *mut AppData) {
     }
 
     let default_title = cstring(&untitled(mgr));
-    let Some((title, type_)) = notes_prompt_note((*app).window, tr_static_cstr("New Note"), tr_static_cstr("_Create"),
+    let Some((title, type_)) = notes_prompt_note((*app).window.ptr(), tr_static_cstr("New Note"), tr_static_cstr("_Create"),
                                                  Some(&default_title), NOTE_TYPE_MARKDOWN, false, None, false)
     else {
         return;
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn notes_find_or_create(app: *mut AppData, spec: *const c_
 pub unsafe extern "C" fn notes_new_notebook(app: *mut AppData) {
     let Some(mgr) = notes_mgr_of(app).as_mut() else { return };
 
-    let Some((name, icon)) = notes_prompt_notebook((*app).window, tr_static_cstr("New Notebook"), tr_static_cstr("_Create"),
+    let Some((name, icon)) = notes_prompt_notebook((*app).window.ptr(), tr_static_cstr("New Notebook"), tr_static_cstr("_Create"),
                                                    Some(tr_static_cstr("Notebook")), Some(NOTEBOOK_ICON_DEFAULT))
     else {
         return;
@@ -397,7 +397,7 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
 
     let mut dest_nb = nb;
     let notebooks: Vec<*mut NotebookItem> = mgr.notebooks.iter_mut().map(|nb| std::ptr::from_mut(&mut **nb)).collect();
-    let Some((new_title, new_type)) = notes_prompt_note((*app).window, tr_static_cstr("Edit Note"), tr_static_cstr("_Save"),
+    let Some((new_title, new_type)) = notes_prompt_note((*app).window.ptr(), tr_static_cstr("Edit Note"), tr_static_cstr("_Save"),
                                                         Some(&(*note).title), (*note).type_, true,
                                                         Some((&notebooks, &mut dest_nb)), focus_notebook)
     else {
@@ -459,7 +459,7 @@ unsafe fn notes_edit_note(app: *mut AppData, nb: *mut NotebookItem, note: *mut N
 /// # Safety
 /// `app` is the application's data, `nb` one of its notebooks.
 unsafe fn notes_edit_notebook(app: *mut AppData, nb: &mut NotebookItem) {
-    let Some((new_name, new_icon)) = notes_prompt_notebook((*app).window, tr_static_cstr("Edit Notebook"),
+    let Some((new_name, new_icon)) = notes_prompt_notebook((*app).window.ptr(), tr_static_cstr("Edit Notebook"),
                                                            tr_static_cstr("_Save"), Some(&nb.name), Some(&nb.icon))
     else {
         return;
@@ -787,6 +787,6 @@ pub unsafe extern "C" fn notes_activate_selected(app: *mut AppData) {
         }
     } else if sel == SEL_NOTEBOOK || sel == SEL_TRASH {
         // Toggle expand / collapse
-        explorer_tree_toggle_expanded((*app).tree, tree_nav_selected(app));
+        explorer_tree_toggle_expanded((*app).tree.ptr().cast(), tree_nav_selected(app));
     }
 }

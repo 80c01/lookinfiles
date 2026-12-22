@@ -128,7 +128,7 @@ fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
 }
 
 fn preview_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    widget_of(app_ref(app)?.notebook).and_downcast::<gtk::Notebook>()
+    widget_of(app_ref(app)?.notebook.ptr()).and_downcast::<gtk::Notebook>()
 }
 
 fn ensure_css() {
@@ -467,7 +467,7 @@ pub unsafe extern "C" fn launcher_tab_open(app: *mut AppData, nb: *mut gtk::ffi:
 /// `app` NULL or the application.
 pub unsafe extern "C" fn launcher_tab_close_shown(app: *mut AppData) -> Gboolean {
     let Some(a) = app_ref(app) else { return FALSE };
-    let window = widget_of(a.window.cast()).and_downcast::<gtk::Window>();
+    let window = widget_of(a.window.ptr().cast()).and_downcast::<gtk::Window>();
     let mut w = window.and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
     while let (Some(cur), None) = (w.clone(), &lt) {

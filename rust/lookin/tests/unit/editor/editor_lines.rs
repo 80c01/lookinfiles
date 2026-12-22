@@ -65,8 +65,8 @@ fn tab_new(path: Option<&str>, name: &str, t: &str) -> *mut EditorTab {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, t);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), t);
         tab
     }
 }
@@ -74,7 +74,7 @@ fn tab_new(path: Option<&str>, name: &str, t: &str) -> *mut EditorTab {
 fn tab_free(tab: *mut EditorTab) {
     // SAFETY: a tab of tab_new(), freed once
     unsafe {
-        unref((*tab).buffer);
+        unref((*tab).buffer.ptr());
         (*tab).path.clear();
         (*tab).name.clear();
         crate::support::editor::tab_free(tab);
@@ -83,7 +83,7 @@ fn tab_free(tab: *mut EditorTab) {
 
 fn buf(tab: *mut EditorTab) -> *mut GtkTextBuffer {
     // SAFETY: a live tab
-    unsafe { (*tab).buffer }
+    unsafe { (*tab).buffer.ptr() }
 }
 
 fn toggle(tab: *mut EditorTab) -> bool {

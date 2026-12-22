@@ -49,10 +49,10 @@ fn world_init() -> World {
     unsafe {
         let app = crate::support::app::app_new();
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_size_request((*app).notebook, 600, 400);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        let win = display::window((*app).notebook);
-        (*app).window = win.cast();
+        g::gtk_widget_set_size_request((*app).notebook.ptr(), 600, 400);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+        let win = display::window((*app).notebook.ptr());
+        (*app).window.set_ptr(win.cast());
         World { app, win }
     }
 }
@@ -73,8 +73,8 @@ fn all_text(tab: *mut EditorTab) -> String {
     let (mut a, mut b) = (iter(), iter());
     // SAFETY: a live tab's buffer; the text is handed over
     unsafe {
-        g::gtk_text_buffer_get_bounds((*tab).buffer, &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*tab).buffer, &a, &b, 1)).unwrap()
+        g::gtk_text_buffer_get_bounds((*tab).buffer.ptr(), &mut a, &mut b);
+        owned(g::gtk_text_buffer_get_text((*tab).buffer.ptr(), &a, &b, 1)).unwrap()
     }
 }
 
@@ -82,7 +82,7 @@ fn cursor(tab: *mut EditorTab) -> c_int {
     let mut it = iter();
     // SAFETY: a live tab's buffer
     unsafe {
-        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, g::gtk_text_buffer_get_insert((*tab).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*tab).buffer.ptr()));
         g::gtk_text_iter_get_offset(&it)
     }
 }
@@ -91,7 +91,7 @@ fn prompt_at(tab: *mut EditorTab) -> c_int {
     let mut it = iter();
     // SAFETY: a live tab's buffer and its mark
     unsafe {
-        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, g::gtk_text_buffer_get_mark((*tab).buffer, c"dunnet_prompt".as_ptr()));
+        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, g::gtk_text_buffer_get_mark((*tab).buffer.ptr(), c"dunnet_prompt".as_ptr()));
         g::gtk_text_iter_get_offset(&it)
     }
 }
@@ -100,16 +100,16 @@ fn input(tab: *mut EditorTab) -> String {
     let (mut a, mut b) = (iter(), iter());
     // SAFETY: a live tab's buffer and its mark; the text is handed over
     unsafe {
-        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut a, g::gtk_text_buffer_get_mark((*tab).buffer, c"dunnet_prompt".as_ptr()));
-        g::gtk_text_buffer_get_end_iter((*tab).buffer, &mut b);
-        owned(g::gtk_text_buffer_get_text((*tab).buffer, &a, &b, 1)).unwrap()
+        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut a, g::gtk_text_buffer_get_mark((*tab).buffer.ptr(), c"dunnet_prompt".as_ptr()));
+        g::gtk_text_buffer_get_end_iter((*tab).buffer.ptr(), &mut b);
+        owned(g::gtk_text_buffer_get_text((*tab).buffer.ptr(), &a, &b, 1)).unwrap()
     }
 }
 
 fn insert(tab: *mut EditorTab, text: &str) {
     let t = cstr(text);
     // SAFETY: a live tab's buffer, a C string
-    unsafe { g::gtk_text_buffer_insert_at_cursor((*tab).buffer, t.as_ptr(), -1) };
+    unsafe { g::gtk_text_buffer_insert_at_cursor((*tab).buffer.ptr(), t.as_ptr(), -1) };
 }
 
 fn key(tab: *mut EditorTab, keyval: c_int, state: u32) -> bool {
@@ -125,8 +125,8 @@ fn place(tab: *mut EditorTab, offset: c_int) {
     let mut it = iter();
     // SAFETY: a live tab's buffer
     unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut it, offset);
-        g::gtk_text_buffer_place_cursor((*tab).buffer, &it);
+        g::gtk_text_buffer_get_iter_at_offset((*tab).buffer.ptr(), &mut it, offset);
+        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
     }
 }
 
@@ -136,12 +136,12 @@ fn chars(text: &str) -> c_int {
 
 fn char_count(tab: *mut EditorTab) -> c_int {
     // SAFETY: a live tab's buffer
-    unsafe { g::gtk_text_buffer_get_char_count((*tab).buffer) }
+    unsafe { g::gtk_text_buffer_get_char_count((*tab).buffer.ptr()) }
 }
 
 fn modified(tab: *mut EditorTab) -> bool {
     // SAFETY: a live tab's buffer
-    unsafe { g::gtk_text_buffer_get_modified((*tab).buffer) != 0 }
+    unsafe { g::gtk_text_buffer_get_modified((*tab).buffer.ptr()) != 0 }
 }
 
 fn open() {
@@ -158,7 +158,7 @@ fn open() {
         assert!(editor_dunnet_is_dungeon(tab) != 0);
         assert_eq!(crate::support::text(&(*tab).name).as_deref(), Some("*dungeon*"));
         assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*tab).view.cast()), g::GTK_WRAP_WORD_CHAR);
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*tab).view.ptr().cast()), g::GTK_WRAP_WORD_CHAR);
         let text = all_text(tab);
         assert!(text.starts_with("Dead end\n"));
         assert!(text.ends_with("\n>"));
@@ -173,10 +173,10 @@ fn open() {
         assert_eq!(before, after);
         // Another buffer is not the dungeon
         let mut other: EditorTab = EditorTab::default();
-        other.buffer = g::gtk_text_buffer_new(null_mut());
+        other.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         assert!(editor_dunnet_is_dungeon(&other) == 0);
         assert!(!key(&mut other, gdk::GDK_KEY_Return, 0));
-        glib::gobject_ffi::g_object_unref(other.buffer.cast());
+        glib::gobject_ffi::g_object_unref(other.buffer.ptr().cast());
     }
     world_free(&w);
 }
@@ -212,9 +212,9 @@ fn command() {
     let (mut a, mut b) = (iter(), iter());
     // SAFETY: the tab's buffer
     unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*tab).buffer, &mut a, prompt_at(tab) - 3);
-        g::gtk_text_buffer_get_end_iter((*tab).buffer, &mut b);
-        g::gtk_text_buffer_select_range((*tab).buffer, &a, &b);
+        g::gtk_text_buffer_get_iter_at_offset((*tab).buffer.ptr(), &mut a, prompt_at(tab) - 3);
+        g::gtk_text_buffer_get_end_iter((*tab).buffer.ptr(), &mut b);
+        g::gtk_text_buffer_select_range((*tab).buffer.ptr(), &a, &b);
     }
     assert!(key(tab, gdk::GDK_KEY_BackSpace, 0));
     assert!(key(tab, gdk::GDK_KEY_w, gdk::GDK_CONTROL_MASK));

@@ -210,7 +210,7 @@ fn tab_info(tab: *mut EditorTab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) 
     // contract); its buffer NULL or a live GtkTextBuffer
     unsafe {
         let path = (*tab).path.get();
-        let buffer = (*tab).buffer;
+        let buffer = (*tab).buffer.ptr();
         (path, (!buffer.is_null()).then(|| from_glib_none(buffer)))
     }
 }
@@ -257,7 +257,7 @@ fn buffer_path(s: &DebugSession, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
         let mut l = (*s.app).editors;
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;
-            if !t.is_null() && (*t).buffer == want {
+            if !t.is_null() && (*t).buffer.ptr() == want {
                 return (*t).path.get();
             }
             l = (*l).next;

@@ -100,9 +100,9 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
     (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
     (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).unwrap();
-    (*t).buffer = g::gtk_text_buffer_new(null_mut());
-    set_text((*t).buffer, &text);
-    (*t).view = glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer).cast()).cast();
+    (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+    set_text((*t).buffer.ptr(), &text);
+    (*t).view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()).cast()).cast());
     (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
     1
 }
@@ -117,7 +117,7 @@ fn log_opened() {
             return;
         }
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         log_push("open ");
         log_rooted(crate::support::text(&(*t).path).as_deref());
         log_push(&format!(" {}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
@@ -226,27 +226,27 @@ fn world_new(server: bool) -> World {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).name.set(lookin::glib::take(gstr("a.c")).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(r.join("a.c").to_str().unwrap())).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, "int count;\nint f(void) { return count + 1; }\n");
-        g::gtk_text_buffer_set_modified((*tab).buffer, 1); // not saved: its text is searched
-        let it = iter_at_line((*tab).buffer, 1, 23);
-        g::gtk_text_buffer_place_cursor((*tab).buffer, &it);
-        (*tab).view = g::gtk_text_view_new_with_buffer((*tab).buffer);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), "int count;\nint f(void) { return count + 1; }\n");
+        g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 1); // not saved: its text is searched
+        let it = iter_at_line((*tab).buffer.ptr(), 1, 23);
+        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
+        (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         THE_APP.set(app);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
         git_tab_init(app); // the real Git tab, second
         let _git_page = git_tab_page(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_size_request((*app).viewer_box, 600, 400);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_size_request((*app).viewer_box.ptr(), 600, 400);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*tab).view);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_box_append(bx.cast(), (*tab).view.ptr());
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         let win = window(bx);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         log_clear();
         World { app, tab, win }
     }
@@ -330,7 +330,7 @@ fn server() {
     unsafe {
         let page = code_refs_page(w.app);
         assert!(!page.is_null());
-        let nb: *mut g::GtkNotebook = (*w.app).notebook.cast();
+        let nb: *mut g::GtkNotebook = (*w.app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2); // after Git
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
         assert_eq!(borrowed(editor_page_layout_key(page)), Some("references"));
@@ -362,13 +362,13 @@ fn server() {
         // The cursor of the lookup was remembered in the jump history: once
         // the cursor moved, Back returns there
         let mut start = iter();
-        g::gtk_text_buffer_get_start_iter((*w.tab).buffer, &mut start);
-        g::gtk_text_buffer_place_cursor((*w.tab).buffer, &start);
+        g::gtk_text_buffer_get_start_iter((*w.tab).buffer.ptr(), &mut start);
+        g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &start);
         log_clear();
         assert!(code_nav_back(w.app, w.tab, Some(on_message)));
         assert_eq!(logged(), "open <p>/a.c 1:23;message Back to a.c:2;");
-        g::gtk_text_buffer_get_iter_at_line_index((*w.tab).buffer, &mut start, 1, 23);
-        g::gtk_text_buffer_place_cursor((*w.tab).buffer, &start);
+        g::gtk_text_buffer_get_iter_at_line_index((*w.tab).buffer.ptr(), &mut start, 1, 23);
+        g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &start);
 
         // None found: said in the page
         find(&w);
@@ -417,8 +417,8 @@ fn index() {
     log_clear();
     // SAFETY: the world's tab
     unsafe {
-        let it = iter_at_line((*w.tab).buffer, 1, 12); // on "{"
-        g::gtk_text_buffer_place_cursor((*w.tab).buffer, &it);
+        let it = iter_at_line((*w.tab).buffer.ptr(), 1, 12); // on "{"
+        g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &it);
         assert!(!find(&w));
         (*w.tab).path.set(lookin::glib::take(gstr(PathBuf::from(root()).join("notes.txt").to_str().unwrap())).as_deref());
     }
@@ -508,7 +508,7 @@ fn pages() {
     let w = world_new(false);
     // SAFETY: the world's app and notebook; its workspaces
     unsafe {
-        let nb: *mut g::GtkNotebook = (*w.app).notebook.cast();
+        let nb: *mut g::GtkNotebook = (*w.app).notebook.ptr().cast();
         let refs = code_refs_open(w.app, 0);
         let search = code_refs_open(w.app, 1);
         assert!(!refs.is_null());
@@ -531,7 +531,7 @@ fn pages() {
         let ws0 = &mut (&mut (*w.app).workspaces)[0] as *mut _;
         code_refs_workspace_hidden(w.app, ws0);
         assert!(code_refs_page(w.app).is_null());
-        assert!((*ws0).refs_page == refs);
+        assert!((*ws0).refs_page.ptr() == refs);
         code_refs_workspace_shown(w.app, ws0);
         assert!(code_refs_page(w.app) == refs);
         assert_eq!(g::gtk_notebook_page_num(nb, refs), 2);

@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8187 | -12154 |
-| raw_ptr | 38798 | 11429 | -27369 |
+| unsafe | 20341 | 8199 | -12142 |
+| raw_ptr | 38798 | 11370 | -27428 |
 | extern_fn | 6957 | 1300 | -5657 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -267,9 +267,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 72.3 %
+## Step 5: widgets and features (layers 2 to 5): 72.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7664 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7621 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -278,10 +278,10 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | chrome/ | 13 | 0 | 1817 | 552 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 395 |
-| core/ | 24 | 1 | 2028 | 1763 |
+| core/ | 24 | 1 | 2028 | 1713 |
 | debug/ | 8 | 4 | 1160 | 91 |
 | diskuse/ | 7 | 0 | 761 | 237 |
-| editor/ | 25 | 1 | 2646 | 1295 |
+| editor/ | 25 | 1 | 2646 | 1304 |
 | explorer/ | 24 | 0 | 1914 | 669 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 71 |
@@ -292,7 +292,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | notes/ | 4 | 0 | 359 | 157 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 1 | 110 | 23 |
-| preview/ | 28 | 6 | 2357 | 825 |
+| preview/ | 28 | 6 | 2357 | 823 |
 | search/ | 11 | 2 | 1089 | 144 |
 | sysmon/ | 3 | 0 | 310 | 53 |
 | tasks/ | 6 | 1 | 553 | 170 |
@@ -303,14 +303,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | widgets/ | 19 | 10 | 1493 | 239 |
 | workspace/ | 11 | 0 | 636 | 270 |
 
-## Step 6: AppData and tabs owned by Rust: 3.2 %
+## Step 6: AppData and tabs owned by Rust: 3.4 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3879 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3871 now).
 
 | what | start | now |
 |---|---:|---:|
 | `*mut AppData` | 1968 | 1983 |
-| `(*app).` dereferences | 1041 | 903 |
+| `(*app).` dereferences | 1041 | 895 |
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 245 |

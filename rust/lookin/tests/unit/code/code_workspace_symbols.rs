@@ -95,7 +95,7 @@ fn jumped(app: *mut AppData, path: &str) -> String {
             return String::new();
         }
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer, &mut it, g::gtk_text_buffer_get_insert((*tab).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*tab).buffer.ptr()));
         format!("{} {}:{}", crate::support::text(&(*tab).name).as_deref().unwrap(), g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
     }
 }
@@ -196,15 +196,15 @@ fn world_new(file: &str) -> World {
         (*app).base_dir.set(lookin::glib::take(gstr(project.to_str().unwrap())).as_deref());
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(project.join(file).to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(file)).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 900, 700);
         // The preview notebook: where editor_open_at opens a file
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook));
-        (*app).window = win.cast();
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
+        g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook.ptr()));
+        (*app).window.set_ptr(win.cast());
         g::gtk_window_present(win.cast());
         World { app, tab, win }
     }
@@ -223,7 +223,7 @@ fn world_free(w: World) {
         g::gtk_window_destroy(w.win.cast());
         spin(20);
         glib::ffi::g_list_free((*w.app).editors.cast());
-        unref((*w.tab).buffer);
+        unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
         glib::ffi::g_free(w.tab.cast());

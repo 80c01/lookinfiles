@@ -80,7 +80,7 @@ fn setup() -> Fixture {
         assert!(is_a(label, g::gtk_label_get_type()));
         assert!(is_a(button, g::gtk_button_get_type()));
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(wrap));
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         g::gtk_window_present(win.cast());
         Fixture { app, win, bar, label, button }
     }

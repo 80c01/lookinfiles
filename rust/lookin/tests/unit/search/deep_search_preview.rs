@@ -112,18 +112,18 @@ fn world_new() -> World {
         let editor = g::gtk_notebook_new();
         g::gtk_widget_set_hexpand(editor, 1);
         g::gtk_notebook_append_page(editor.cast(), g::gtk_label_new(c"editor".as_ptr()), g::gtk_label_new(c"Editor".as_ptr()));
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_hexpand((*app).viewer_box, 1);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_hexpand((*app).viewer_box.ptr(), 1);
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_button_new_with_label(c"preview".as_ptr()),
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_button_new_with_label(c"preview".as_ptr()),
                                     g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
         g::gtk_box_append(hbox.cast(), editor);
-        g::gtk_box_append(hbox.cast(), (*app).viewer_box);
+        g::gtk_box_append(hbox.cast(), (*app).viewer_box.ptr());
         let win = window(hbox);
         g::gtk_window_set_default_size(win.cast(), 1000, 600);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview_path));
         app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         let page: W = gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast();
@@ -205,8 +205,8 @@ fn notebook() {
         let app = w.app;
         assert!(page_notebook(null_mut()).is_null());
         assert!(page_notebook(w.page).is_null());
-        put_in(&w, (*app).notebook);
-        assert!(page_notebook(w.page) == (*app).notebook);
+        put_in(&w, (*app).notebook.ptr());
+        assert!(page_notebook(w.page) == (*app).notebook.ptr());
         put_in(&w, w.editor);
         assert!(page_notebook(w.page) == w.editor);
         // In a box that is a page: not a page of the notebook
@@ -217,9 +217,9 @@ fn notebook() {
         assert!(page_notebook(w.page).is_null());
         g::gtk_box_remove(holder.cast(), w.page);
         // show_preview_panel
-        set_visible((*app).viewer_box, false);
+        set_visible((*app).viewer_box.ptr(), false);
         deep_search_show_preview_panel(app);
-        assert!(g::gtk_widget_get_visible((*app).viewer_box) != 0);
+        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
         assert_eq!(seen(), "[chrome]");
         deep_search_show_preview_panel(app); // already shown: nothing
         assert_eq!(seen(), "[chrome]");
@@ -234,20 +234,20 @@ fn asked() {
     let w = world_new();
     let app = w.app;
     // SAFETY: the app
-    put_in(&w, unsafe { (*app).notebook });
+    put_in(&w, unsafe { (*app).notebook.ptr() });
     add_hits(&w);
     spin(30);
     // SAFETY: the app
-    set_visible(unsafe { (*app).viewer_box }, false);
+    set_visible(unsafe { (*app).viewer_box.ptr() }, false);
     seen_clear();
     result(&w.dp, "/r/a.txt", 4, true);
     assert_eq!(seen(), "[chrome][/r/a.txt 4]");
     // SAFETY: the app and its widgets
     unsafe {
         assert!(!(*app).preview_request_path.is_set());
-        assert!(g::gtk_widget_get_visible((*app).viewer_box) != 0);
+        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
         // In the preview notebook: the Preview page in front
-        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.cast()), 0);
+        assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.ptr().cast()), 0);
     }
     world_free(w);
 }
@@ -276,7 +276,7 @@ fn moved_to() {
     assert_eq!(seen(), "");
     // The focus elsewhere: nothing
     // SAFETY: the app's notebook
-    grab(unsafe { g::gtk_notebook_get_nth_page((*w.app).notebook.cast(), 0) });
+    grab(unsafe { g::gtk_notebook_get_nth_page((*w.app).notebook.ptr().cast(), 0) });
     spin(20);
     result(&w.dp, "/r/c.txt", -1, false);
     spin(150);
@@ -284,7 +284,7 @@ fn moved_to() {
     // The preview panel hidden: nothing
     grab(list_view(&w));
     // SAFETY: the app
-    set_visible(unsafe { (*w.app).viewer_box }, false);
+    set_visible(unsafe { (*w.app).viewer_box.ptr() }, false);
     spin(20);
     result(&w.dp, "/r/c.txt", -1, false);
     spin(150);
@@ -299,7 +299,7 @@ fn in_preview_notebook() {
     let w = world_new();
     add_hits(&w);
     // SAFETY: the app
-    put_in(&w, unsafe { (*w.app).notebook });
+    put_in(&w, unsafe { (*w.app).notebook.ptr() });
     grab(list_view(&w));
     spin(30);
     seen_clear();
@@ -317,7 +317,7 @@ fn moved_beside() {
     let w = world_new();
     add_hits(&w);
     // SAFETY: the app
-    put_in(&w, unsafe { (*w.app).notebook });
+    put_in(&w, unsafe { (*w.app).notebook.ptr() });
     seen_clear();
     // Moved beside the preview: the result selected (the first) previewed, the focus in the results
     put_in(&w, w.editor);

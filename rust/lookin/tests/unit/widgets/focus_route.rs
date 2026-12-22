@@ -150,15 +150,15 @@ fn world() -> Box<World> {
         let row = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
 
         let explorer = new_list(5, None);
-        (*app).tree_view = explorer;
+        (*app).tree_view.set_ptr(explorer);
         g::gtk_box_append(row.cast(), explorer);
 
         let preview_nb = g::gtk_notebook_new();
-        (*app).notebook = preview_nb;
+        (*app).notebook.set_ptr(preview_nb);
         let preview = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        (*app).text_view = g::gtk_text_view_new();
-        mark_nav(&*borrow((*app).text_view).unwrap());
-        g::gtk_box_append(preview.cast(), (*app).text_view);
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        mark_nav(&*borrow((*app).text_view.ptr()).unwrap());
+        g::gtk_box_append(preview.cast(), (*app).text_view.ptr());
         g::gtk_notebook_append_page(preview_nb.cast(), preview, null_mut());
         let list_page = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         let filter = g::gtk_entry_new();
@@ -189,10 +189,10 @@ fn world() -> Box<World> {
         let tabs = Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>();
         for i in 0..2 {
             let t = tabs.add(i);
-            (*t).container = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            (*t).view = g::gtk_text_view_new();
-            g::gtk_box_append((*t).container.cast(), (*t).view);
-            g::gtk_notebook_append_page(editor_nb.cast(), (*t).container, null_mut());
+            (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+            (*t).view.set_ptr(g::gtk_text_view_new());
+            g::gtk_box_append((*t).container.ptr().cast(), (*t).view.ptr());
+            g::gtk_notebook_append_page(editor_nb.cast(), (*t).container.ptr(), null_mut());
             (*app).editors = gffi::g_list_append((*app).editors.cast(), t.cast()).cast();
         }
         g::gtk_box_append(row.cast(), editor_nb);
@@ -205,7 +205,7 @@ fn world() -> Box<World> {
         g::gtk_box_append(row.cast(), terms);
 
         let win = display::window(row);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         gobject::g_signal_connect_data(
             win.cast(),
             c"notify::focus-widget".as_ptr(),
@@ -248,7 +248,7 @@ fn world_free(w: Box<World>) {
             w.app.cast(),
         );
         // The program's window outlives its idles; this one does not
-        (*w.app).window = null_mut();
+        (*w.app).window.clear();
         g::gtk_window_destroy(w.win.cast());
     }
     spin(30);
@@ -264,17 +264,17 @@ fn tab(w: &World, i: usize) -> *mut EditorTab {
 
 fn view(w: &World, i: usize) -> *mut GtkWidget {
     // SAFETY: one of the two tabs
-    unsafe { (*tab(w, i)).view }
+    unsafe { (*tab(w, i)).view.ptr() }
 }
 
 fn container(w: &World, i: usize) -> *mut GtkWidget {
     // SAFETY: one of the two tabs
-    unsafe { (*tab(w, i)).container }
+    unsafe { (*tab(w, i)).container.ptr() }
 }
 
 fn text_view(w: &World) -> *mut GtkWidget {
     // SAFETY: the world's AppData
-    unsafe { (*w.app).text_view }
+    unsafe { (*w.app).text_view.ptr() }
 }
 
 fn info_of(app: *mut AppData) -> FocusInfo {

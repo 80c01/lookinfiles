@@ -19,8 +19,8 @@ use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_PDF, FILE_KIND_VIDEO};
 pub unsafe fn preview_media_leave_players(app: *mut AppData) {
     // Leave the player page before stopping it (its controls must not be
     // redrawn unallocated)
-    if !(*app).preview_stack.is_null() {
-        let stack: gtk4::Stack = from_glib_none((*app).preview_stack.cast::<gtk4::ffi::GtkStack>());
+    if !(*app).preview_stack.ptr().is_null() {
+        let stack: gtk4::Stack = from_glib_none((*app).preview_stack.ptr().cast::<gtk4::ffi::GtkStack>());
         stack.set_visible_child_name("text");
     }
     audio_preview_stop(app);

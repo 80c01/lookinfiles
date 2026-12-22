@@ -75,7 +75,7 @@ fn world_new() -> World {
         let view: W = list.view().to_glib_none().0;
         let win = window(list.widget().to_glib_none().0);
         g::gtk_window_set_default_size(win.cast(), 1000, 500);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         World { win, list, view, calls }
     }
 }

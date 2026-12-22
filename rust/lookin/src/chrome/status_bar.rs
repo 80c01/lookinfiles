@@ -137,7 +137,7 @@ fn update_notice(app: *mut AppData, b: &Bars) {
     let message = message.map(|m| lossy(&m));
     let shown = message.is_some();
     // SAFETY: the application; left_vbox NULL or a widget
-    let left = unsafe { (*app).left_vbox };
+    let left = unsafe { (*app).left_vbox.ptr() };
     let in_explorer = left.is_null() || {
         // SAFETY: a live widget (borrowed)
         unsafe { from_glib_borrow::<_, gtk::Widget>(left) }.get_visible()
@@ -785,7 +785,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
     show_location(app, &b);
     // Only under the preview page: editor, Git and Help tabs have their own bars
     // SAFETY: the application; notebook NULL or a notebook (borrowed)
-    let nb = unsafe { (*app).notebook };
+    let nb = unsafe { (*app).notebook.ptr() };
     if let (Some(bar), false) = (&b.preview_bar, nb.is_null()) {
         // SAFETY: as above
         let nb = unsafe { from_glib_borrow::<_, gtk::Notebook>(nb.cast()) };

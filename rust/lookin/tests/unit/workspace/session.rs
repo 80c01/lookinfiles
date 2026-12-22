@@ -152,22 +152,22 @@ fn setup(n: c_int) {
     // SAFETY: GTK initialized; the AppData given the widgets the modules use
     unsafe {
         (*app).num_workspaces.set(n);
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(glib::gobject_ffi::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
         crate::support::app::with_notebook(app);
-        (*app).left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         (*app).base_dir.set(lookin::glib::take(gstr(&d())).as_deref());
         (*app).start_dir.set(lookin::glib::take(gstr(&d())).as_deref());
         (*app).expanded_paths = str_set().cast();
         crate::support::app::with_tree(app);
-        g::gtk_box_append((*app).left_vbox.cast(), (*app).tree_view);
+        g::gtk_box_append((*app).left_vbox.ptr().cast(), (*app).tree_view.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).left_vbox);
-        g::gtk_box_append(bx.cast(), (*app).notebook);
-        g::gtk_box_append(bx.cast(), (*app).text_view);
+        g::gtk_box_append(bx.cast(), (*app).left_vbox.ptr());
+        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
+        g::gtk_box_append(bx.cast(), (*app).text_view.ptr());
         let win = window(app_dialog_window_overlay_new(bx));
         WIN.set(win);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         for i in 0..n as usize {
             init_workspace(&mut (*app).workspaces[i]);
         }
@@ -182,12 +182,12 @@ fn teardown() {
     // SAFETY: the AppData and window of setup()
     unsafe {
         // The listing the real workspace started ends with the window
-        if !(*app).dir_cancellable.is_null() {
-            gio::ffi::g_cancellable_cancel((*app).dir_cancellable.cast());
+        if !(*app).dir_cancellable.ptr().is_null() {
+            gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
         }
         g::gtk_window_destroy(WIN.get().cast());
         app_events_free(app);
-        glib::gobject_ffi::g_object_unref((*app).buffer.cast());
+        glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
     }
 }
 
@@ -449,8 +449,8 @@ fn focus() -> *mut GtkWidget {
 fn hide_explorer_focus_text() {
     // SAFETY: the live AppData's widgets
     unsafe {
-        g::gtk_widget_set_visible((*app()).left_vbox, 0);
-        g::gtk_widget_grab_focus((*app()).text_view);
+        g::gtk_widget_set_visible((*app()).left_vbox.ptr(), 0);
+        g::gtk_widget_grab_focus((*app()).text_view.ptr());
     }
 }
 
@@ -477,7 +477,7 @@ fn restore() {
     assert_ws(0, "a 0 - 0 0 0");
     assert_ws(1, "b 0 - 0 0 0");
     // SAFETY: the live AppData
-    assert!(focus() == unsafe { (*app()).tree_view });
+    assert!(focus() == unsafe { (*app()).tree_view.ptr() });
     teardown();
     // The first current: shown again; the explorer hidden keeps the focus
     setup(1);
@@ -492,7 +492,7 @@ fn restore() {
     assert_ws(0, "a 0 - 0 0 0");
     assert_ws(1, "b 0 - 0 0 0");
     // SAFETY: the live AppData
-    assert!(focus() == unsafe { (*app()).text_view });
+    assert!(focus() == unsafe { (*app()).text_view.ptr() });
     teardown();
     // A machine unknown counts as shown
     setup(1);
@@ -506,7 +506,7 @@ fn restore() {
     assert_eq!(current(), 1);
     assert_ws(1, "b 0 - 0 0 0");
     // SAFETY: the live AppData
-    assert!(focus() == unsafe { (*app()).text_view });
+    assert!(focus() == unsafe { (*app()).text_view.ptr() });
     teardown();
     // At most MAX_VIRTUAL_LAYOUTS
     setup(1);

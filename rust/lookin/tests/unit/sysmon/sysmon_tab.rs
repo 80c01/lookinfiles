@@ -49,12 +49,12 @@ struct World {
 
 fn nb(app: *mut AppData) -> *mut g::GtkNotebook {
     // SAFETY: the world's AppData
-    unsafe { (*app).notebook.cast() }
+    unsafe { (*app).notebook.ptr().cast() }
 }
 
 fn page(app: *mut AppData) -> *mut g::GtkWidget {
     // SAFETY: the world's AppData
-    unsafe { (*app).sysmon_page }
+    unsafe { (*app).sysmon_page.ptr() }
 }
 
 /// Workspace k of the AppData
@@ -65,27 +65,27 @@ fn ws(app: *mut AppData, k: usize) -> *mut VirtualLayout {
 
 fn ws_page(app: *mut AppData, k: usize) -> *mut g::GtkWidget {
     // SAFETY: a workspace of the world's AppData
-    unsafe { (*ws(app, k)).sysmon_page }
+    unsafe { (*ws(app, k)).sysmon_page.ptr() }
 }
 
 fn world_new() -> World {
     // SAFETY: a zeroed AppData (g_new0) and the widgets of its window
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
         let n = nb(app);
         g::gtk_notebook_append_page(n, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        (*app).help_page = g::gtk_label_new(c"help".as_ptr());
-        g::gtk_notebook_append_page(n, (*app).help_page, g::gtk_label_new(c"Help".as_ptr()));
+        (*app).help_page.set_ptr(g::gtk_label_new(c"help".as_ptr()));
+        g::gtk_notebook_append_page(n, (*app).help_page.ptr(), g::gtk_label_new(c"Help".as_ptr()));
         g::gtk_notebook_append_page(n, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
-        let win = window((*app).viewer_box);
+        let win = window((*app).viewer_box.ptr());
         g::gtk_window_set_default_size(win.cast(), 1100, 800);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         World { app, win }
     }
 }
@@ -179,13 +179,13 @@ fn open() {
     let n = nb(app);
     // SAFETY: widgets of the world
     unsafe {
-        g::gtk_widget_set_visible((*app).viewer_box, 0);
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         assert!(!is_open(app));
         assert!(!close_shown(app)); // nothing to close
         show(app);
         spin(50);
         assert!(is_open(app));
-        assert!(g::gtk_widget_get_visible((*app).viewer_box) != 0);
+        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
         assert!(!page(app).is_null());
         // After the help page, before the others
         assert_eq!(g::gtk_notebook_page_num(n, page(app)), 2);

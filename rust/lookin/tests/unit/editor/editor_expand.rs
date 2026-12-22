@@ -155,8 +155,8 @@ struct World {
 fn view_window(w: &mut World) -> *mut GtkWidget {
     // SAFETY: the world's buffer; GTK started
     unsafe {
-        w.tab.view = g::gtk_text_view_new_with_buffer(w.tab.buffer);
-        window(w.tab.view)
+        w.tab.view.set_ptr(g::gtk_text_view_new_with_buffer(w.tab.buffer.ptr()));
+        window(w.tab.view.ptr())
     }
 }
 
@@ -174,8 +174,8 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
         // "/p/": the project
         w.tab.path.set(lookin::glib::take(crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap())).as_deref());
         w.app.editors = glib::ffi::g_list_append(null_mut(), (&mut w.tab as *mut EditorTab).cast()).cast();
-        w.tab.buffer = g::gtk_text_buffer_new(null_mut());
-        set_text(w.tab.buffer, text);
+        w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text(w.tab.buffer.ptr(), text);
         w.tab.mode.set(mode);
         mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
         w.st.tab = &mut w.tab;
@@ -188,7 +188,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
         w.st.vim_cl_echo = widget_of(ml);
         if mode == EDITOR_MODE_VIM {
             // SAFETY: (from_glib_none) the world's buffer, a GObject
-            w.st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none(w.tab.buffer), None));
+            w.st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none(w.tab.buffer.ptr()), None));
         }
         w.win = view_window(&mut w);
         fake_lsp::reset();
@@ -220,7 +220,7 @@ fn world_clear(mut w: Box<World>) {
         w.st.vim = None; // the engine goes
         g::gtk_window_destroy(w.win.cast());
         drain();
-        unref(w.tab.buffer);
+        unref(w.tab.buffer.ptr());
     }
     calls_clear();
 }
@@ -229,9 +229,9 @@ fn place(w: &World, a: i32, b: i32) {
     // SAFETY: the world's buffer
     unsafe {
         let (mut ia, mut ib) = (iter(), iter());
-        g::gtk_text_buffer_get_iter_at_offset(w.tab.buffer, &mut ia, a);
-        g::gtk_text_buffer_get_iter_at_offset(w.tab.buffer, &mut ib, b);
-        g::gtk_text_buffer_select_range(w.tab.buffer, &ib, &ia);
+        g::gtk_text_buffer_get_iter_at_offset(w.tab.buffer.ptr(), &mut ia, a);
+        g::gtk_text_buffer_get_iter_at_offset(w.tab.buffer.ptr(), &mut ib, b);
+        g::gtk_text_buffer_select_range(w.tab.buffer.ptr(), &ib, &ia);
     }
 }
 
@@ -248,9 +248,9 @@ fn sel(w: &World) -> String {
             a = *s.0.to_glib_none().0;
             b = *t.0.to_glib_none().0;
         } else {
-            any = g::gtk_text_buffer_get_selection_bounds(w.tab.buffer, &mut a, &mut b) != 0;
+            any = g::gtk_text_buffer_get_selection_bounds(w.tab.buffer.ptr(), &mut a, &mut b) != 0;
             if !any {
-                g::gtk_text_buffer_get_iter_at_mark(w.tab.buffer, &mut a, g::gtk_text_buffer_get_insert(w.tab.buffer));
+                g::gtk_text_buffer_get_iter_at_mark(w.tab.buffer.ptr(), &mut a, g::gtk_text_buffer_get_insert(w.tab.buffer.ptr()));
             }
         }
         if !any {
@@ -273,8 +273,8 @@ fn insert_end(w: &World, text: &std::ffi::CStr) {
     // SAFETY: the world's buffer
     unsafe {
         let mut end = iter();
-        g::gtk_text_buffer_get_end_iter(w.tab.buffer, &mut end);
-        g::gtk_text_buffer_insert(w.tab.buffer, &mut end, text.as_ptr(), -1);
+        g::gtk_text_buffer_get_end_iter(w.tab.buffer.ptr(), &mut end);
+        g::gtk_text_buffer_insert(w.tab.buffer.ptr(), &mut end, text.as_ptr(), -1);
     }
 }
 
@@ -302,7 +302,7 @@ fn builtin() {
     // SAFETY: the world's buffer
     unsafe {
         let mut ins = iter();
-        g::gtk_text_buffer_get_iter_at_mark(w.tab.buffer, &mut ins, g::gtk_text_buffer_get_insert(w.tab.buffer));
+        g::gtk_text_buffer_get_iter_at_mark(w.tab.buffer.ptr(), &mut ins, g::gtk_text_buffer_get_insert(w.tab.buffer.ptr()));
         assert_eq!(g::gtk_text_iter_get_offset(&ins), 17);
     }
     assert!(run(&mut w, true, 2));
@@ -442,7 +442,7 @@ fn server() {
         g::gtk_window_destroy(w.win.cast());
         drain();
         let changed = glib::gobject_ffi::g_signal_lookup(c"changed".as_ptr(), g::gtk_text_buffer_get_type());
-        assert_eq!(glib::gobject_ffi::g_signal_has_handler_pending(w.tab.buffer.cast(), changed, 0, 0), 0);
+        assert_eq!(glib::gobject_ffi::g_signal_has_handler_pending(w.tab.buffer.ptr().cast(), changed, 0, 0), 0);
     }
     w.win = view_window(&mut w);
     world_clear(w);
@@ -520,8 +520,8 @@ fn vim() {
     let mut it = iter();
     // SAFETY: the world's buffer and engine
     unsafe {
-        g::gtk_text_buffer_get_iter_at_offset(w.tab.buffer, &mut it, 11);
-        g::gtk_text_buffer_place_cursor(w.tab.buffer, &it);
+        g::gtk_text_buffer_get_iter_at_offset(w.tab.buffer.ptr(), &mut it, 11);
+        g::gtk_text_buffer_place_cursor(w.tab.buffer.ptr(), &it);
         assert!(run(&mut w, true, 2));
         assert_eq!(vim_mode(engine(&w)), MODE_VISUAL);
         check_sel(&w, "10-16");
@@ -547,24 +547,24 @@ fn vim() {
         assert!(run(&mut w, true, 1));
         assert_eq!(vim_mode(engine(&w)), MODE_NORMAL);
         let (mut a, mut b) = (iter(), iter());
-        assert_ne!(g::gtk_text_buffer_get_selection_bounds(w.tab.buffer, &mut a, &mut b), 0);
+        assert_ne!(g::gtk_text_buffer_get_selection_bounds(w.tab.buffer.ptr(), &mut a, &mut b), 0);
         assert_eq!(g::gtk_text_iter_get_offset(&a), 10);
         assert_eq!(g::gtk_text_iter_get_offset(&b), 12);
         // The engine kept in Visual mode: it holds the buffer's selection
         w.tab.mode.set(EDITOR_MODE_VIM);
-        g::gtk_text_buffer_place_cursor(w.tab.buffer, &it);
+        g::gtk_text_buffer_place_cursor(w.tab.buffer.ptr(), &it);
         assert!(run(&mut w, true, 1));
         w.tab.mode.set(EDITOR_MODE_NOTEPAD);
         const CURSOR_AFTER: [i32; 4] = [12, 12, 12, 11];
         for (i, &after) in CURSOR_AFTER.iter().enumerate() {
             assert!(run(&mut w, i < 2, 1)); // grow twice, shrink twice
             let (mut x, mut y) = (iter(), iter());
-            assert_eq!(g::gtk_text_buffer_get_selection_bounds(w.tab.buffer, &mut x, &mut y), 0);
+            assert_eq!(g::gtk_text_buffer_get_selection_bounds(w.tab.buffer.ptr(), &mut x, &mut y), 0);
             assert_eq!(g::gtk_text_iter_get_offset(&x), after);
         }
         vim_feed(engine(&w), KEY_ESC);
         w.tab.mode.set(EDITOR_MODE_VIM);
-        g::gtk_text_buffer_place_cursor(w.tab.buffer, &it);
+        g::gtk_text_buffer_place_cursor(w.tab.buffer.ptr(), &it);
         // A Vim tab without its engine: the buffer's selection
         let engine = w.st.vim.take();
         assert!(run(&mut w, true, 1));

@@ -161,7 +161,7 @@ fn neighbours() {
         g::gtk_window_set_default_size(win.cast(), 400, 300);
         g::gtk_window_present(win.cast());
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).text_view = view;
+        (*app).text_view.set_ptr(view);
         (win, app)
     };
 
@@ -172,7 +172,7 @@ fn neighbours() {
     // SAFETY: a new tree held by the case
     let tree = unsafe { explorer_tree_new() };
     // SAFETY: the case's app
-    unsafe { (*app).tree = tree };
+    unsafe { (*app).tree.set_ptr(tree.cast()) };
     // SAFETY: a live tree
     let root = unsafe { explorer_tree_get_root(tree) };
     add(root, "file", "x.txt", true); // 0
@@ -213,7 +213,7 @@ fn neighbours() {
     // SAFETY: the case's tree, app and window
     unsafe {
         gobject::g_object_unref(tree.cast());
-        (*app).tree = std::ptr::null_mut();
+        (*app).tree.clear();
         image_prefetch_neighbours(app);
     }
     serve_until_quiet("");

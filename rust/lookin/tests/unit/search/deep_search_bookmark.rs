@@ -106,16 +106,16 @@ fn world_new(with_tab: bool) -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     let w = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()),
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()),
                                     g::gtk_label_new(c"Preview".as_ptr()));
         (*app).num_workspaces.set(1);
-        let win = window(app_dialog_window_overlay_new((*app).viewer_box));
+        let win = window(app_dialog_window_overlay_new((*app).viewer_box.ptr()));
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let dir = tmp_dir("dsbm-XXXXXX").to_str().unwrap().to_owned();
         (*app).base_dir.set(lookin::glib::take(glib::g_strdup(c"/".as_ptr())).as_deref());
         bookmarks_init(app);
@@ -140,7 +140,7 @@ fn world_new(with_tab: bool) -> World {
         }
         spin(100);
         // SAFETY: the app
-        assert!(!unsafe { (*w.app).deep_search_page }.is_null());
+        assert!(!unsafe { (*w.app).deep_search_page.ptr() }.is_null());
     }
     w
 }
@@ -347,7 +347,7 @@ fn current_folder() {
     // SAFETY: the app; a zeroed SavedDeepSearch filled and cleared here
     unsafe {
         assert!(!(*w.app).deep_search_open_target.is_set());
-        assert!(!(*w.app).deep_search_page.is_null());
+        assert!(!(*w.app).deep_search_page.ptr().is_null());
         let back = deep_search_tab_read_saved(w.app).expect("criteria");
         assert_eq!(st(&back.extensions), Some("c, h"));
         assert_eq!(st(&back.min_size), Some("1024"));
@@ -420,7 +420,7 @@ fn open_missing() {
     // SAFETY: the app
     unsafe {
         assert!(!(*w.app).deep_search_open_target.is_set());
-        assert!((*w.app).deep_search_page.is_null());
+        assert!((*w.app).deep_search_page.ptr().is_null());
     }
     world_free(w);
 }

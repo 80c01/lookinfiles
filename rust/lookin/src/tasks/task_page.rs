@@ -20,7 +20,7 @@ use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route::{self, focus_route_return, focus_route_return_target};
 use crate::widgets::panels::use_thin_handle;
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::translate::{from_glib_full, IntoGlibPtr};
+use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, pango, Notebook, Widget};
 use std::cell::{Cell, RefCell};
@@ -67,18 +67,18 @@ fn widget_of(p: *mut GtkWidget) -> Option<Widget> {
 /// (app->build_page, app->notebook, app->window)
 fn app_widgets(app: *mut AppData) -> (*mut GtkWidget, Option<Notebook>, Option<gtk4::Window>) {
     // SAFETY: the application's data, its widgets NULL or live
-    let (page, nb, window) = unsafe { ((*app).build_page, (*app).notebook, (*app).window) };
+    let (page, nb, window) = unsafe { ((*app).build_page.ptr(), (*app).notebook.ptr(), (*app).window.ptr()) };
     (page, widget_of(nb).and_then(|w| w.downcast().ok()), widget_of(window.cast()).and_then(|w| w.downcast().ok()))
 }
 
 fn set_build_page(app: *mut AppData, page: *mut GtkWidget) {
     // SAFETY: the application's data
-    unsafe { (*app).build_page = page };
+    unsafe { (*app).build_page.set_ptr(page) };
 }
 
 fn is_preview(app: *mut AppData, nb: &Notebook) -> bool {
     // SAFETY: the application's data
-    unsafe { (*app).notebook == nb.upcast_ref::<Widget>().as_ptr() }
+    unsafe { (*app).notebook.ptr() == nb.upcast_ref::<Widget>().as_ptr() }
 }
 
 // ---------------------------------------------------------------------------
@@ -116,7 +116,7 @@ struct BuildPage {
 impl Drop for BuildPage {
     fn drop(&mut self) {
         // SAFETY: NULL or the application's data
-        if !self.app.is_null() && unsafe { (*self.app).build_page } == self.page_ptr.get() {
+        if !self.app.is_null() && unsafe { (*self.app).build_page.ptr() } == self.page_ptr.get() {
             set_build_page(self.app, null_mut());
         }
         if let Some(id) = self.flush_id.take() {
@@ -296,7 +296,7 @@ fn insert_page(app: *mut AppData, bp: &BuildPage, page: &Widget) {
     let Some(nb) = app_widgets(app).1 else { return };
     let num = |p: *mut GtkWidget| widget_of(p).and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as c_int);
     // SAFETY: the application's data, its pages NULL or live
-    let (git_page, refs_page, search_page) = unsafe { (git_tab_page(app), (*app).refs_page, (*app).search_page) };
+    let (git_page, refs_page, search_page) = unsafe { (git_tab_page(app), (*app).refs_page.ptr(), (*app).search_page.ptr()) };
     let mut after = if git_page.is_null() { 0 } else { num(git_page) };
     if !refs_page.is_null() {
         after = after.max(num(refs_page));
@@ -690,10 +690,7 @@ pub unsafe fn task_page_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayo
         return;
     }
     let Some(page) = detach_page(app) else { return };
-    if !(*ws).build_page.is_null() {
-        drop(from_glib_full::<_, Widget>((*ws).build_page));
-    }
-    (*ws).build_page = page.into_glib_ptr();
+    (*ws).build_page.set(Some(page));
 }
 
 /// The Build page of ws put back
@@ -701,10 +698,10 @@ pub unsafe fn task_page_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayo
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
 pub unsafe fn task_page_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).build_page.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).build_page.ptr().is_null() {
         return;
     }
-    let page: Widget = from_glib_full(std::mem::replace(&mut (*ws).build_page, null_mut()));
+    let page: Widget = (*ws).build_page.take().expect("a page held");
     let (build_page, nb, _) = app_widgets(app);
     if let Some(bp) = page_state(&page).filter(|_| nb.is_some() && build_page.is_null()) {
         if notebook_of_page(&page).is_some() {
@@ -729,8 +726,8 @@ pub unsafe fn task_page_workspace_removed(app: *mut AppData, ws: *mut VirtualLay
             remove_page(app, &page); // still in the editor panel shown
         }
     }
-    if !(*ws).build_page.is_null() {
-        drop(from_glib_full::<_, Widget>(std::mem::replace(&mut (*ws).build_page, null_mut())));
+    if !(*ws).build_page.ptr().is_null() {
+        drop((*ws).build_page.take().expect("a page held"));
     }
 }
 

@@ -33,7 +33,7 @@ unsafe fn prefetchable(row: *mut ExplorerRow) -> bool {
 /// # Safety
 /// `app` the application's data.
 pub unsafe extern "C" fn image_prefetch_neighbours(app: *mut AppData) {
-    let tree = (*app).tree;
+    let tree: crate::explorer::explorer_tree::Tree = (*app).tree.ptr().cast();
     let sel = if tree.is_null() { std::ptr::null_mut() } else { explorer_tree_get_selected(tree) };
     let pos = if sel.is_null() { -1 } else { explorer_tree_position(tree, sel) };
     let mut paths: Vec<&[u8]> = Vec::with_capacity(NEIGHBOUR_OFFSETS.len());

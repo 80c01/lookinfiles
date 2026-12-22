@@ -127,8 +127,8 @@ fn buffer_text(w: &World) -> String {
     let mut b: g::GtkTextIter = unsafe_zeroed();
     // SAFETY: a live buffer; the text handed over
     unsafe {
-        g::gtk_text_buffer_get_bounds((*w.app).buffer, &mut a, &mut b);
-        owned(g::gtk_text_buffer_get_text((*w.app).buffer, &a, &b, 0)).unwrap()
+        g::gtk_text_buffer_get_bounds((*w.app).buffer.ptr(), &mut a, &mut b);
+        owned(g::gtk_text_buffer_get_text((*w.app).buffer.ptr(), &a, &b, 0)).unwrap()
     }
 }
 
@@ -218,8 +218,8 @@ fn world_new() -> World {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 900, 600);
         let view = g::gtk_text_view_new();
-        (*app).text_view = view;
-        (*app).buffer = g::gtk_text_view_get_buffer(view.cast());
+        (*app).text_view.set_ptr(view);
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
         let sw = g::gtk_scrolled_window_new();
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
@@ -275,14 +275,14 @@ fn world_free(w: World) {
         // owner) only
         // SAFETY: the app; our reference to its cancellable
         let old = unsafe {
-            let c = (*w.app).preview_cancellable;
+            let c = (*w.app).preview_cancellable.ptr();
             if c.is_null() { null_mut() } else { gobject::g_object_ref(c.cast()) }
         };
         show(&w, "gone.pdf", false);
         wait_text(&w, "Cannot open PDF: gone.pdf");
         let end = now() + 10_000_000;
         // SAFETY: the app
-        let current = || unsafe { (*w.app).preview_cancellable as *mut c_void };
+        let current = || unsafe { (*w.app).preview_cancellable.ptr().cast::<c_void>() };
         while ((!old.is_null() && ref_count(old.cast()) > 2) || ref_count(current()) > 1) && now() < end {
             if !iterate(false) {
                 // SAFETY: a plain GLib call
@@ -298,9 +298,9 @@ fn world_free(w: World) {
     }
     // SAFETY: the world's app and window; the app freed once
     unsafe {
-        if !(*w.app).preview_cancellable.is_null() {
-            gobject::g_object_unref((*w.app).preview_cancellable.cast());
-            (*w.app).preview_cancellable = null_mut();
+        if !(*w.app).preview_cancellable.ptr().is_null() {
+            (*w.app).preview_cancellable.clear();
+            (*w.app).preview_cancellable.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -330,7 +330,7 @@ mod poppler_cases {
         let mut it: g::GtkTextIter = unsafe_zeroed();
         // SAFETY: a live buffer; the paintables kept by it
         unsafe {
-            g::gtk_text_buffer_get_start_iter((*w.app).buffer, &mut it);
+            g::gtk_text_buffer_get_start_iter((*w.app).buffer.ptr(), &mut it);
             loop {
                 let p = g::gtk_text_iter_get_paintable(&it);
                 if !p.is_null() && !gobject::g_object_get_data(p.cast(), c"pdf-page-scale".as_ptr()).is_null() {
@@ -377,7 +377,7 @@ mod poppler_cases {
         let mut r: gdk::GdkRectangle = unsafe_zeroed();
         // SAFETY: a live buffer and view
         unsafe {
-            g::gtk_text_buffer_get_iter_at_offset((*w.app).buffer, &mut it, offset);
+            g::gtk_text_buffer_get_iter_at_offset((*w.app).buffer.ptr(), &mut it, offset);
             g::gtk_text_view_get_iter_location(w.view.cast(), &it, &mut r);
         }
         let h = height(p);
@@ -471,7 +471,7 @@ mod poppler_cases {
         }
         // SAFETY: a live buffer and view
         unsafe {
-            assert!(!gobject::g_object_get_data((*w.app).buffer.cast(), c"minimap_paged".as_ptr()).is_null());
+            assert!(!gobject::g_object_get_data((*w.app).buffer.ptr().cast(), c"minimap_paged".as_ptr()).is_null());
             assert_eq!(g::gtk_text_view_get_wrap_mode(w.view.cast()), g::GTK_WRAP_WORD_CHAR);
         }
 
@@ -487,7 +487,7 @@ mod poppler_cases {
             // SAFETY: a live list view and buffer
             unsafe {
                 gobject::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), i as u32);
-                let b = (*w.app).buffer;
+                let b = (*w.app).buffer.ptr();
                 g::gtk_text_buffer_get_iter_at_mark(b, &mut at, g::gtk_text_buffer_get_insert(b));
                 // the badge line of its page: the line before the picture's, less the blank one
                 g::gtk_text_buffer_get_iter_at_offset(b, &mut badge, offsets[page]);
@@ -516,7 +516,7 @@ mod poppler_cases {
         let mut from: g::GtkTextIter = unsafe_zeroed();
         // SAFETY: a live buffer and view
         unsafe {
-            g::gtk_text_buffer_get_start_iter((*w.app).buffer, &mut from);
+            g::gtk_text_buffer_get_start_iter((*w.app).buffer.ptr(), &mut from);
             for y in badge_y.iter_mut() {
                 let mut a: g::GtkTextIter = unsafe_zeroed();
                 let mut b: g::GtkTextIter = unsafe_zeroed();
@@ -616,7 +616,7 @@ mod poppler_cases {
         assert!(text.contains("naïve façade"));
         assert!(!text.contains("Text shown up to"));
         // SAFETY: a live buffer
-        assert!(unsafe { gobject::g_object_get_data((*w.app).buffer.cast(), c"minimap_paged".as_ptr()) }.is_null());
+        assert!(unsafe { gobject::g_object_get_data((*w.app).buffer.ptr().cast(), c"minimap_paged".as_ptr()) }.is_null());
         assert_eq!(pictures(&w).0.len(), 0);
         wait_rows(&w, 4);
         assert_eq!(tagbar_rows(&w), 4);
@@ -812,14 +812,14 @@ fn disabled() {
     let w = world_new();
     // SAFETY: the app; our reference to its new cancellable
     let old = unsafe {
-        (*w.app).preview_cancellable = gtk4::gio::ffi::g_cancellable_new();
-        gobject::g_object_ref((*w.app).preview_cancellable.cast())
+        (*w.app).preview_cancellable.set_ptr_full(gtk4::gio::ffi::g_cancellable_new());
+        gobject::g_object_ref((*w.app).preview_cancellable.ptr().cast())
     };
     show(&w, "doc.pdf", false);
     // SAFETY: our reference; the app
     unsafe {
         assert_ne!(gtk4::gio::ffi::g_cancellable_is_cancelled(old.cast()), 0);
-        assert!((*w.app).preview_cancellable.is_null());
+        assert!((*w.app).preview_cancellable.ptr().is_null());
         gobject::g_object_unref(old);
     }
     assert_eq!(buffer_text(&w),

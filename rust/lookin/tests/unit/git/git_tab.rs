@@ -74,14 +74,14 @@ fn tab() {
         assert!(git_tab_page(app).is_null());
         git_tab_init(app); // no notebook: nothing
         assert!(git_tab_page(app).is_null());
-        (*app).notebook = g::gtk_notebook_new().cast();
+        (*app).notebook.set_ptr(g::gtk_notebook_new().cast());
         (*app).base_dir.set(lookin::glib::cstr(root_c.as_ptr()));
-        let win = display::window((*app).notebook.cast());
-        (*app).window = win.cast();
+        let win = display::window((*app).notebook.ptr().cast());
+        (*app).window.set_ptr(win.cast());
         git_tab_init(app);
         let page: *mut GtkWidget = git_tab_page(app).cast();
         assert!(!page.is_null());
-        let notebook: *mut g::GtkNotebook = (*app).notebook.cast();
+        let notebook: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_get_n_pages(notebook), 1);
         assert!(g::gtk_widget_get_visible(page) != 0);
         let stack = gv::nth(page, g::gtk_stack_get_type(), 0);

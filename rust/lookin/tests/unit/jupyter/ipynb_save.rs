@@ -175,7 +175,7 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
         g::gtk_window_set_child(dialog_win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"explorer".as_ptr())));
         g::gtk_window_present(dialog_win.cast());
         DIALOG_WIN.set(dialog_win);
-        (*(*t).app.get()).window = dialog_win.cast();
+        (*(*t).app.get()).window.set_ptr(dialog_win.cast());
         // The tabs open: this one, another on Open.ipynb
         let (other, other_win) = tab(Some(IPYNB_TEST_DOC));
         OTHER_WIN.set(other_win);

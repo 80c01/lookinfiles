@@ -59,17 +59,17 @@ fn setup(minimap: bool) -> Fixture {
     let f = unsafe {
         let app: *mut AppData = crate::support::app::app_new();
         let win = g::gtk_window_new();
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         g::gtk_window_set_default_size(win.cast(), 600, 400);
         crate::support::app::with_notebook(app);
-        (*app).text_view = g::gtk_text_view_new();
-        (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
+        (*app).text_view.set_ptr(g::gtk_text_view_new());
+        (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view);
-        let page = preview_tagbar_wrap(app, sw, (*app).text_view);
+        g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
+        let page = preview_tagbar_wrap(app, sw, (*app).text_view.ptr());
         let label = g::gtk_label_new(c"Preview".as_ptr());
-        g::gtk_notebook_append_page((*app).notebook.cast(), page, label);
-        g::gtk_window_set_child(win.cast(), (*app).notebook);
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
+        g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
         if minimap {
             minimap_viewer_new(app);
         }
@@ -231,7 +231,7 @@ fn click_row(f: &Fixture, name: &str) {
 fn set_headings(f: &Fixture) {
     // SAFETY: the app's buffer
     unsafe {
-        let b = (*f.app).buffer;
+        let b = (*f.app).buffer.ptr();
         g::gtk_text_buffer_create_tag(b, c"md_h1".as_ptr(), null::<c_char>());
         let mut end: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_end_iter(b, &mut end);
@@ -264,8 +264,8 @@ fn items() {
         doc.add_path(0, b"$.a");
         preview_location_shown(f.app, Some(&doc), repo_c.as_ptr());
         let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_start_iter((*f.app).buffer, &mut it);
-        g::gtk_text_buffer_place_cursor((*f.app).buffer, &it);
+        g::gtk_text_buffer_get_start_iter((*f.app).buffer.ptr(), &mut it);
+        g::gtk_text_buffer_place_cursor((*f.app).buffer.ptr(), &it);
     }
     assert!(right_click(&f));
     let mut buttons = Vec::new();
@@ -350,14 +350,14 @@ fn no_label() {
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
         crate::support::app::with_notebook(app);
-        gobject::g_object_ref_sink((*app).notebook.cast());
+        gobject::g_object_ref_sink((*app).notebook.ptr().cast());
         // A page added without a tab label (none until the notebook is
         // shown): nothing attached, nothing broken
         let page = g::gtk_label_new(c"page".as_ptr());
-        g::gtk_notebook_append_page((*app).notebook.cast(), page, null_mut());
-        assert!(g::gtk_notebook_get_tab_label((*app).notebook.cast(), page).is_null());
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, null_mut());
+        assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
         preview_menu_attach(app);
-        assert!(g::gtk_notebook_get_tab_label((*app).notebook.cast(), page).is_null());
-        gobject::g_object_unref((*app).notebook.cast());
+        assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
+        gobject::g_object_unref((*app).notebook.ptr().cast()); // balances the reference above
     }
 }

@@ -140,7 +140,7 @@ fn finish(s: Rc<Switcher>) {
     if !applied {
         if let Some(focus) = &s.focus {
             // SAFETY: the application (step 6)
-            let window = widget(unsafe { (*app).window.cast() });
+            let window = widget(unsafe { (*app).window.ptr().cast() });
             if window.is_some() && focus.root().map(|r| r.upcast::<gtk4::Widget>()) == window {
                 focus.grab_focus();
             }
@@ -202,7 +202,7 @@ fn rows(app: *mut AppData) -> (Vec<SavedLayout>, usize) {
     // Auto: the open files in a grid fitted to the window
     // SAFETY: the application (step 6); its settings and widgets
     let (files, area, st) = unsafe {
-        let area = if !(*app).main_paned.is_null() { (*app).main_paned } else { (*app).window.cast() };
+        let area = if !(*app).main_paned.ptr().is_null() { (*app).main_paned.ptr() } else { (*app).window.ptr().cast() };
         (editor_layout_file_count(app), widget(area), &(*app).settings.get())
     };
     let place = st.auto_terminal_place;
@@ -241,14 +241,14 @@ pub fn layout_switcher_open(app: *mut AppData) {
         return;
     }
     // SAFETY: the application (step 6)
-    let button = widget(unsafe { (*app).layouts_btn }).filter(|b| b.is_mapped());
+    let button = widget(unsafe { (*app).layouts_btn.ptr() }).filter(|b| b.is_mapped());
     let Some(button) = button else {
         layouts_show_dialog(app);
         return;
     };
 
     // SAFETY: the application (step 6); its window NULL or live
-    let window: Option<gtk4::Window> = widget(unsafe { (*app).window.cast() }).and_then(|w| w.downcast().ok());
+    let window: Option<gtk4::Window> = widget(unsafe { (*app).window.ptr().cast() }).and_then(|w| w.downcast().ok());
     let focus = window.and_then(|w| GtkWindowExt::focus(&w));
     let preview = layouts_preview_begin(app);
     let (layouts, first_preset) = rows(app);

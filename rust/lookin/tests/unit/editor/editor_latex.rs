@@ -209,22 +209,22 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         g::gtk_window_set_child((*w).main_win.cast(),
                                 app_dialog_window_overlay_new(g::gtk_label_new(c"main".as_ptr())));
         g::gtk_window_present((*w).main_win.cast());
-        (*(*w).app).window = (*w).main_win.cast();
+        (*(*w).app).window.set_ptr((*w).main_win.cast());
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         // (from_glib_none) the world's buffer, a GObject
         (*w).vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).buffer), None));
         let t = &mut (*w).tab as *mut EditorTab;
         (*t).app = (*w).app;
         (*t).path.set(lookin::glib::take(path.map_or(null_mut(), crate::support::app::gstr)).as_deref());
-        (*t).buffer = (*w).buffer;
+        (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
         mode_state_set(&*t, (&mut (*w).st as *mut EditorModeState).cast());
         (*w).st.tab = t;
         (*w).st.vim = (*w).vim.clone();
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("Ctrl+K")));
-        (*t).view = g::gtk_text_view_new_with_buffer((*w).buffer);
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*t).view);
+        g::gtk_scrolled_window_set_child(sw.cast(), (*t).view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 200);
         (*w).win = window(sw);
         emacs_build_ui(t, &mut (*w).st);
@@ -426,9 +426,9 @@ fn files() {
         mode_state_set(&(*w).tab, null_mut());
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
         mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
-        (*w).tab.buffer = null_mut();
+        (*w).tab.buffer.clear();
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
-        (*w).tab.buffer = (*w).buffer;
+        (*w).tab.buffer.set_ptr((*w).buffer);
         let mut it = iter();
         g::gtk_text_buffer_get_start_iter(buf(w), &mut it);
         assert!(!match_pair(tabp(w), None));
@@ -569,7 +569,7 @@ fn enter() {
 
 fn fold_prefix(w: *mut World) -> isize {
     // SAFETY: a world's view
-    unsafe { glib::gobject_ffi::g_object_get_data((*w).tab.view.cast(), c"editor-fold-prefix".as_ptr()) as isize }
+    unsafe { glib::gobject_ffi::g_object_get_data((*w).tab.view.ptr().cast(), c"editor-fold-prefix".as_ptr()) as isize }
 }
 
 fn emacs() {
@@ -613,7 +613,7 @@ fn emacs() {
     assert!(key(w, gdk::GDK_KEY_at, 0));
     assert_ne!(fold_prefix(w), 0);
     // SAFETY: the world's view
-    unsafe { glib::gobject_ffi::g_object_set_data((*w).tab.view.cast(), c"editor-fold-prefix".as_ptr(), null_mut()) };
+    unsafe { glib::gobject_ffi::g_object_set_data((*w).tab.view.ptr().cast(), c"editor-fold-prefix".as_ptr(), null_mut()) };
     key(w, gdk::GDK_KEY_c, CTL);
     key(w, gdk::GDK_KEY_at, CTL);
     key(w, gdk::GDK_KEY_c, CTL);
@@ -1159,8 +1159,10 @@ fn linked_vim_and_views() {
         let mut st2: EditorModeState = std::ptr::read(&(*w).st);
         st2.tab = &mut tab2;
         mode_state_set(&tab2, (&mut st2 as *mut EditorModeState).cast());
-        tab2.view = g::gtk_text_view_new_with_buffer((*w).buffer);
-        glib::gobject_ffi::g_object_ref_sink(tab2.view.cast());
+        // Its own view slot (the bit copy shares the world tab's)
+        std::ptr::write(&mut tab2.view, Default::default());
+        tab2.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
+        glib::gobject_ffi::g_object_ref_sink(tab2.view.ptr().cast());
         editor_latex_attach(&mut tab2);
         editor_latex_attach(&mut tab2);
         cursor_at(w, 8);
@@ -1169,7 +1171,7 @@ fn linked_vim_and_views() {
         g::gtk_text_buffer_undo(buf(w));
         assert_text(w, "\\begin{a|}\n\\end{a}");
         // The second view gone: the first still renames
-        glib::gobject_ffi::g_object_unref(tab2.view.cast());
+        glib::gobject_ffi::g_object_unref(tab2.view.ptr().cast());
         cursor_at(w, 0);
         cursor_at(w, 8);
         type_text(w, "c");

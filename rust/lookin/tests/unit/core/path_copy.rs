@@ -87,7 +87,7 @@ fn copy() {
     let (app, win) = unsafe {
         let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         (app, win)
     };
     check(app, win, None, 0);

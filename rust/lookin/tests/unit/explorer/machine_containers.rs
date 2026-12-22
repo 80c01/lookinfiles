@@ -255,7 +255,7 @@ fn setup() {
             let win = g::gtk_window_new();
             g::gtk_window_set_child(win.cast(), scroll);
             g::gtk_window_present(win.cast());
-            (*app).tree = tr.cast();
+            (*app).tree.set_ptr(tr.cast());
             crate::support::terminal_spy::setup(app);
         }
     }

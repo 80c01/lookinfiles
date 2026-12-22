@@ -139,7 +139,7 @@ unsafe fn on_tab_right_click(app: *mut AppData, gesture: &gtk4::GestureClick) {
         menu.item(&trs("Copy Value Path"), Some("y"), Action::CopyValuePath);
     }
     let tagbar = preview_tagbar_available(app) != 0;
-    let minimap = !(*app).viewer_minimap.is_null();
+    let minimap = !(*app).viewer_minimap.ptr().is_null();
     if tagbar || minimap {
         menu.separator();
     }
@@ -172,7 +172,7 @@ unsafe fn on_tab_right_click(app: *mut AppData, gesture: &gtk4::GestureClick) {
 /// `app` the application's data, its notebook a GtkNotebook.
 pub unsafe fn preview_menu_attach(app: *mut AppData) {
     // SAFETY: the caller's word: a GtkNotebook
-    let nb: gtk4::Notebook = from_glib_none((*app).notebook.cast::<gtk4::ffi::GtkNotebook>());
+    let nb: gtk4::Notebook = from_glib_none((*app).notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
     let Some(label) = nb.nth_page(Some(0)).and_then(|page| nb.tab_label(&page)) else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);

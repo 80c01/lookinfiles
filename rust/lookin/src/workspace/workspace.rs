@@ -226,15 +226,15 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
         return;
     }
     let a = &mut *app;
-    if a.switching_ws.get() || a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() || a.left_vbox.is_null()
-       || a.viewer_box.is_null() || a.term_scroll.is_null() {
+    if a.switching_ws.get() || a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() || a.left_vbox.ptr().is_null()
+       || a.viewer_box.ptr().is_null() || a.term_scroll.ptr().is_null() {
         return;
     }
     let v = view_get(app);
     let ws = &mut *ws_at(app, (*app).current_ws.get());
-    ws.files_vis.set(is_visible((*app).left_vbox) != 0);
-    ws.preview_vis.set(is_visible((*app).viewer_box) != 0);
-    ws.term_vis.set(is_visible((*app).term_scroll) != 0);
+    ws.files_vis.set(is_visible((*app).left_vbox.ptr()) != 0);
+    ws.preview_vis.set(is_visible((*app).viewer_box.ptr()) != 0);
+    ws.term_vis.set(is_visible((*app).term_scroll.ptr()) != 0);
     ws.show_hidden.set((*app).show_hidden.get());
     ws.sidebar_view.set((*app).sidebar_view.get());
     ws.games_unlocked.set((*app).game_mode_unlocked.get());
@@ -243,10 +243,10 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
     ws.preview_tagbar.set(preview_tagbar_wanted(app) != 0);
     ws.preview_minimap.set(minimap_viewer_enabled(app) != 0);
     ws.editor_dedicated.set((*app).editor_dedicated.get());
-    let nb = if (*app).editor_dedicated.get() && !(*app).editor_notebook.is_null() {
-        notebook_of((*app).editor_notebook)
+    let nb = if (*app).editor_dedicated.get() && !(*app).editor_notebook.ptr().is_null() {
+        notebook_of((*app).editor_notebook.ptr())
     } else {
-        notebook_of((*app).notebook)
+        notebook_of((*app).notebook.ptr())
     };
     if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
         ws.notebook_page.set(cur_page as c_int);
@@ -262,12 +262,12 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
     }
     ws.expanded_paths = clone_ws_paths((*app).expanded_paths);
 
-    if !(*app).tree.is_null() && !(*app).dir_scan_pending.get() {
-        let row = explorer_tree_get_selected((*app).tree);
+    if !(*app).tree.ptr().is_null() && !(*app).dir_scan_pending.get() {
+        let row = explorer_tree_get_selected((*app).tree.ptr().cast());
         ws.selected_path.set(if row.is_null() { None } else { crate::glib::cstr((*row).path) });
     }
 
-    if let Some(right) = paned_of((*app).right_paned) {
+    if let Some(right) = paned_of((*app).right_paned.ptr()) {
         ws.right_orient.set(if right.orientation() == Orientation::Vertical {
             gtk::GTK_ORIENTATION_VERTICAL
         } else {
@@ -318,7 +318,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
         return true;
     }
     let ws = &mut *ws_at(app, (*app).current_ws.get());
-    let main_paned = paned_of((*app).main_paned);
+    let main_paned = paned_of((*app).main_paned.ptr());
     let mut ready = true;
     let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
     let mut total_w = workspace_width(app);
@@ -359,8 +359,8 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
         }
     }
 
-    let editor_paned = paned_of((*app).editor_paned);
-    let right_paned = paned_of((*app).right_paned);
+    let editor_paned = paned_of((*app).editor_paned.ptr());
+    let right_paned = paned_of((*app).right_paned.ptr());
     if let Some(editor_paned) = editor_paned.filter(|_| ws.preview_vis.get() && ws.editor_dedicated.get()) {
         let mut ew = editor_paned.width();
         if ew <= 40 {
@@ -409,7 +409,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
             apply_paned_fractions_recursive(term_box.upcast_ref());
         }
     }
-    if let Some(editor_box) = widget_of((*app).editor_box).filter(|_| ws.editor_dedicated.get()) {
+    if let Some(editor_box) = widget_of((*app).editor_box.ptr()).filter(|_| ws.editor_dedicated.get()) {
         apply_paned_fractions_recursive(&editor_box);
     }
     ready
@@ -453,7 +453,7 @@ unsafe fn workspace_apply_positions_tick(app: *mut AppData) -> gtk4::glib::Contr
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn workspace_apply_positions(app: *mut AppData) {
-    if app.is_null() || (*app).main_paned.is_null() {
+    if app.is_null() || (*app).main_paned.ptr().is_null() {
         return;
     }
     let v = view_get(app);
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn workspace_apply_positions(app: *mut AppData) {
     apply_ws_positions_now(app);
     let v = view_get(app);
     if !v.ticking() {
-        if let Some(main) = widget_of((*app).main_paned) {
+        if let Some(main) = widget_of((*app).main_paned.ptr()) {
             // SAFETY: the application, alive while the main paned runs frames
             let id = main.add_tick_callback(move |_, _| unsafe { workspace_apply_positions_tick(app) });
             v.tick_id.set(Some(id));
@@ -510,15 +510,15 @@ unsafe fn swap_explorer_rows(app: *mut AppData, idx: c_int) -> bool {
 /// preview/terminal orientation (a shown terminal panel gets a terminal)
 unsafe fn show_ws_panels(app: *mut AppData, ws: *const VirtualLayout) {
     let ws = &*ws;
-    set_visible((*app).left_vbox, i32::from(ws.files_vis.get()));
-    set_visible((*app).viewer_box, i32::from(ws.preview_vis.get()));
-    set_visible((*app).editor_box, i32::from(ws.editor_dedicated.get()));
+    set_visible((*app).left_vbox.ptr(), i32::from(ws.files_vis.get()));
+    set_visible((*app).viewer_box.ptr(), i32::from(ws.preview_vis.get()));
+    set_visible((*app).editor_box.ptr(), i32::from(ws.editor_dedicated.get()));
     editor_swap_place(app);
-    if let Some(right) = paned_of((*app).right_paned) {
+    if let Some(right) = paned_of((*app).right_paned.ptr()) {
         right.set_orientation(orientation(ws.right_orient.get()));
         right.set_visible(ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get());
     }
-    set_visible((*app).term_scroll, i32::from(ws.term_vis.get()));
+    set_visible((*app).term_scroll.ptr(), i32::from(ws.term_vis.get()));
 
     #[cfg(have_vte)]
     if ws.term_vis.get() && crate::terminal::terminal::workspace_box(ws).is_some() {
@@ -597,7 +597,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         let panel = editor_detach_tabs(app);
         if (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
             let cur = ws_at(app, (*app).current_ws.get());
-            (*cur).editor_panel = panel;
+            (*cur).editor_panel.set_ptr_full(panel);
             tabs_workspace_hidden(app, cur);
         } else if !panel.is_null() {
             gobject::g_object_unref(panel.cast());
@@ -613,8 +613,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     (*app).editor_dedicated.set((*ws).editor_dedicated.get());
 
     if ws_changed {
-        let panel = (*ws).editor_panel;
-        (*ws).editor_panel = null_mut();
+        let panel = (*ws).editor_panel.take_ptr();
         editor_attach_tabs(app, (*ws).editors.cast(), panel);
         editor_watch_check_all(app);
         tabs_workspace_shown(app, ws);
@@ -650,7 +649,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     }
     preview_tagbar_set_wanted(app, i32::from((*ws).preview_tagbar.get()));
     minimap_viewer_set_enabled(app, i32::from((*ws).preview_minimap.get()));
-    if let Some(notebook) = notebook_of((*app).notebook) {
+    if let Some(notebook) = notebook_of((*app).notebook.ptr()) {
         if (*app).editor_dedicated.get() {
             // The dedicated panel's notebooks kept their own current tab
             notebook.set_current_page(Some(0));
@@ -666,7 +665,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     let files_view = (*app).sidebar_view.get() == SIDEBAR_VIEW_FILES;
     // Selecting a row below goes back to the Preview tab: the workspace's
     // editor tab is put back in front after it
-    let page = match notebook_of((*app).notebook) {
+    let page = match notebook_of((*app).notebook.ptr()) {
         Some(notebook) if !(*app).editor_dedicated.get() => notebook.current_page().map_or(-1, |p| p as c_int),
         _ => -1,
     };
@@ -674,7 +673,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         // The rows are this workspace's own, as it was left: preview its
         // selection now, then check the directory quietly in the background
         if !tree_nav_selected(app).is_null() {
-            gobject::g_signal_emit_by_name((*app).tree.cast(), c"selection-changed".as_ptr());
+            gobject::g_signal_emit_by_name((*app).tree.ptr().cast(), c"selection-changed".as_ptr());
         } else if target_path.is_null() || select_by_path(app, target_path) == FALSE {
             select_first_row(app);
         }
@@ -697,7 +696,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     } else {
         select_first_row(app);
     }
-    if let Some(notebook) = notebook_of((*app).notebook).filter(|nb| page > 0 && page < nb.n_pages() as c_int) {
+    if let Some(notebook) = notebook_of((*app).notebook.ptr()).filter(|nb| page > 0 && page < nb.n_pages() as c_int) {
         notebook.set_current_page(Some(page as u32));
     }
 
@@ -709,12 +708,12 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         layout_history_workspace_changed(app);
     }
 
-    let text_view = widget_of((*app).text_view).filter(|_| (*ws).preview_vis.get());
-    let focus = if (*ws).files_vis.get() && !(*app).tree_view.is_null() {
-        widget_of((*app).tree_view)
+    let text_view = widget_of((*app).text_view.ptr()).filter(|_| (*ws).preview_vis.get());
+    let focus = if (*ws).files_vis.get() && !(*app).tree_view.ptr().is_null() {
+        widget_of((*app).tree_view.ptr())
     } else if (*ws).notebook_page.get() > 0 && !(*app).editors.is_null() {
         let cur_tab = editor_current_tab(app);
-        if !cur_tab.is_null() && !(*cur_tab).view.is_null() { widget_of((*cur_tab).view) } else { text_view }
+        if !cur_tab.is_null() && !(*cur_tab).view.ptr().is_null() { widget_of((*cur_tab).view.ptr()) } else { text_view }
     } else {
         text_view
     };
@@ -913,10 +912,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
 
     editor_free_tabs(app, (*rm).editors.cast(), FALSE);
     (*rm).editors = null_mut();
-    if !(*rm).editor_panel.is_null() {
-        gobject::g_object_unref((*rm).editor_panel.cast());
-        (*rm).editor_panel = null_mut();
-    }
+    (*rm).editor_panel.clear();
 
     let n = (*app).num_workspaces.get();
     // The layouts after idx move down one; the last one is reset

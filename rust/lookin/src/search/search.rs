@@ -106,11 +106,11 @@ fn wrap<T: IsA<gtk4::Widget>>(w: *mut Widget) -> Option<T> {
 
 /// The text of the preview, or None
 fn viewer_buffer(app: *mut AppData) -> Option<gtk4::TextBuffer> {
-    app_object(app_data(app)?.buffer)
+    app_object(app_data(app)?.buffer.ptr())
 }
 
 fn text_view(app: *mut AppData) -> Option<gtk4::TextView> {
-    wrap(app_data(app)?.text_view)
+    wrap(app_data(app)?.text_view.ptr())
 }
 
 /// Search state: created before the bars, freed at exit (`app` the
@@ -649,7 +649,7 @@ pub fn hide_search(app: *mut AppData) {
         }
     }
     // Return to the panel that opened the bar
-    let back = app_data(app).map_or(std::ptr::null_mut(), |a| if s.in_viewer.get() { a.text_view } else { a.tree_view });
+    let back = app_data(app).map_or(std::ptr::null_mut(), |a| if s.in_viewer.get() { a.text_view.ptr() } else { a.tree_view.ptr() });
     if let Some(w) = wrap::<gtk4::Widget>(back) {
         w.grab_focus();
     }

@@ -97,7 +97,7 @@ unsafe fn open_default_app(app: *mut AppData, path: *const c_char) {
     }
     let file = gio::g_file_new_for_path(path);
     let launcher = gtk::gtk_file_launcher_new(file);
-    crate::test_hooks::gtk_file_launcher_launch(launcher.cast(), (*app).window.cast(), null_mut(), Some(on_launch_done),
+    crate::test_hooks::gtk_file_launcher_launch(launcher.cast(), (*app).window.ptr().cast(), null_mut(), Some(on_launch_done),
                                                 app.cast());
     gobject::g_object_unref(file.cast());
 }
@@ -331,7 +331,7 @@ fn on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f6
         };
 
         let popover = gtk4::Popover::new();
-        let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+        let tree_view: gtk4::Widget = from_glib_none((*app).tree_view.ptr());
         popover.set_parent(&tree_view);
         popover.set_has_arrow(false);
         popover.set_position(gtk4::PositionType::Bottom);
@@ -377,10 +377,10 @@ fn on_side_button(app: *mut AppData, gesture: &gtk4::GestureClick) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn files_menu_attach(app: *mut AppData) {
-    if app.is_null() || (*app).tree_view.is_null() {
+    if app.is_null() || (*app).tree_view.ptr().is_null() {
         return;
     }
-    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view);
+    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view.ptr());
     let click = gtk4::GestureClick::new();
     click.set_button(GDK_BUTTON_SECONDARY);
     click.connect_pressed(move |gesture, _n_press, x, y| on_right_click(app, gesture, x, y));

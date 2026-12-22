@@ -82,7 +82,7 @@ fn show() {
         let win = window(stack);
         // No stack, no folder, no app: nothing
         assert!(!show_note(app, Some(&a)));
-        (*app).preview_stack = stack;
+        (*app).preview_stack.set_ptr(stack);
         assert!(!show_note(null_mut(), Some(&a)));
         assert!(!show_note(app, None));
         // An empty, broken or missing note: no page

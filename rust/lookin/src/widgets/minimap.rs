@@ -545,7 +545,7 @@ pub unsafe fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
 /// # Safety
 /// `app` is the application's data.
 unsafe fn viewer_minimap(app: *mut AppData) -> Option<gtk4::Widget> {
-    widget((*app).viewer_minimap)
+    widget((*app).viewer_minimap.ptr())
 }
 
 /// The preview's minimap: a new_for_view() of app->text_view (already in
@@ -556,19 +556,19 @@ unsafe fn viewer_minimap(app: *mut AppData) -> Option<gtk4::Widget> {
 /// `app` is the application's data.
 pub unsafe fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
     crate::gtk_glue::adopt();
-    let text_view = from_glib_borrow::<_, gtk4::Widget>((*app).text_view).clone();
+    let text_view = from_glib_borrow::<_, gtk4::Widget>((*app).text_view.ptr()).clone();
     let minimap = new_for_view(text_view.unsafe_cast_ref::<gtk4::TextView>(), "preview");
     // Only on the Preview page: Git, References or an editor tab may share
     // the notebook, even while editors live in the dedicated panel
     set_shown_if(&minimap, Some(Rc::new(move || {
         // SAFETY: the application outlives its minimap
-        let notebook = unsafe { (*app).notebook };
+        let notebook = unsafe { (*app).notebook.ptr() };
         // SAFETY: the application's notebook, alive with it
         notebook.is_null() || unsafe { gtk4::ffi::gtk_notebook_get_current_page(notebook.cast()) } == 0
     })));
     add_companion(&text_view, Some(minimap.upcast_ref()));
     let minimap = to_c(minimap);
-    (*app).viewer_minimap = minimap;
+    (*app).viewer_minimap.set_ptr(minimap);
     minimap
 }
 

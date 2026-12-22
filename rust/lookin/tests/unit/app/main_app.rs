@@ -230,30 +230,30 @@ fn check_folder_run(app: *mut AppData) {
     // SAFETY: the running application's data and widgets
     unsafe {
         let a = &*app;
-        print(&format!("title {}\n", s(g::gtk_window_get_title(a.window))));
+        print(&format!("title {}\n", s(g::gtk_window_get_title(a.window.ptr()))));
         let (mut w, mut h) = (0, 0);
-        g::gtk_window_get_default_size(a.window, &mut w, &mut h); // the width grows to the panels' minimum
+        g::gtk_window_get_default_size(a.window.ptr(), &mut w, &mut h); // the width grows to the panels' minimum
         print(&format!("size {w}x{h}\n"));
         let work = root().join("work");
         let work = work.to_str().unwrap();
         print(&format!("base {} start {}\n", (crate::support::text(&a.base_dir).as_deref() == Some(work)) as i32, (crate::support::text(&a.start_dir).as_deref() == Some(work)) as i32));
-        print(&format!("panels {} {} {} {}\n", visible(a.left_vbox), visible(a.viewer_box), visible(a.editor_box), visible(a.term_scroll)));
+        print(&format!("panels {} {} {} {}\n", visible(a.left_vbox.ptr()), visible(a.viewer_box.ptr()), visible(a.editor_box.ptr()), visible(a.term_scroll.ptr())));
         print(&format!(
             "names {} {} {} {}\n",
-            s(g::gtk_widget_get_name(a.tree_view)),
-            s(g::gtk_widget_get_name(a.left_vbox)),
-            s(g::gtk_widget_get_name(a.editor_paned)),
-            s(g::gtk_widget_get_name(a.preview_stack))
+            s(g::gtk_widget_get_name(a.tree_view.ptr())),
+            s(g::gtk_widget_get_name(a.left_vbox.ptr())),
+            s(g::gtk_widget_get_name(a.editor_paned.ptr())),
+            s(g::gtk_widget_get_name(a.preview_stack.ptr()))
         ));
         // Preview first, then the Welcome tab of a first launch
-        print(&format!("welcome {}\n", (!a.welcome_page.is_null() && notebook_pages(a.notebook) >= 2) as i32));
+        print(&format!("welcome {}\n", (!a.welcome_page.ptr().is_null() && notebook_pages(a.notebook.ptr()) >= 2) as i32));
         print(&format!(
             "wired {} {} {}\n",
             (a.selection_changed_id.get() != 0) as i32,
-            (!a.help_window.is_null()) as i32,
-            (!a.workspace_hbox.is_null() && g::gtk_widget_get_parent(a.help_window) == a.workspace_hbox) as i32
+            (!a.help_window.ptr().is_null()) as i32,
+            (!a.workspace_hbox.ptr().is_null() && g::gtk_widget_get_parent(a.help_window.ptr()) == a.workspace_hbox.ptr()) as i32
         ));
-        print(&format!("buffer {}\n", (a.buffer == g::gtk_text_view_get_buffer(a.text_view.cast())) as i32));
+        print(&format!("buffer {}\n", (a.buffer.ptr() == g::gtk_text_view_get_buffer(a.text_view.ptr().cast())) as i32));
         print(&format!(
             "prgname {} app {} theme {}\n",
             s(gffi::g_get_prgname()),
@@ -298,13 +298,13 @@ fn check_file_run(app: *mut AppData) {
         print(&format!(
             "dedicated {} panels {} {} {}\n",
             a.editor_dedicated.get() as i32,
-            visible(a.left_vbox),
-            visible(a.viewer_box),
-            visible(a.editor_box)
+            visible(a.left_vbox.ptr()),
+            visible(a.viewer_box.ptr()),
+            visible(a.editor_box.ptr())
         ));
-        print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook)));
-        print(&format!("welcome {}\n", (!a.welcome_page.is_null()) as i32));
-        g::gtk_window_close(a.window);
+        print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.ptr())));
+        print(&format!("welcome {}\n", (!a.welcome_page.ptr().is_null()) as i32));
+        g::gtk_window_close(a.window.ptr());
     }
 }
 

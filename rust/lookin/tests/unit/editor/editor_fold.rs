@@ -222,7 +222,7 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
             None => path.to_owned(),
         }.as_bytes()));
         (*t).name.set(lookin::glib::take(glib::ffi::g_path_get_basename(cstr(path).as_ptr())).as_deref());
-        (*t).buffer = (*w).buffer;
+        (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
         mode_state_set(&*t, st.cast());
         (*st).tab = t;
@@ -233,8 +233,8 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
         (*st).np_status_label = widget_of(m);
         (*st).emacs_mb_echo = widget_of(m);
         (*st).vim_cl_echo = widget_of(m);
-        (*t).view = g::gtk_text_view_new_with_buffer((*w).buffer);
-        diff_gutter_attach((*t).view, 1);
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
+        diff_gutter_attach((*t).view.ptr(), 1);
         (*(*w).app).editors = glib::ffi::g_list_append((*(*w).app).editors.cast(), t.cast()).cast();
     }
 }
@@ -261,7 +261,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
         g::gtk_text_buffer_place_cursor((*w).buffer, &start);
         view_init(w, &mut (*w).tab, &mut (*w).st, path, mode);
         let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*w).tab.view);
+        g::gtk_scrolled_window_set_child(sw.cast(), (*w).tab.view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 400);
         (*w).win = window(sw);
         if caps.is_some() {
@@ -624,7 +624,7 @@ fn edits() {
 fn gutter_of(t: *mut EditorTab) -> *mut GtkWidget {
     // SAFETY: a tab's view and its gutter
     unsafe {
-        let child = g::gtk_text_view_get_gutter((*t).view.cast(), g::GTK_TEXT_WINDOW_LEFT);
+        let child = g::gtk_text_view_get_gutter((*t).view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT);
         let mut c = if child.is_null() { null_mut() } else { g::gtk_widget_get_first_child(child) };
         while !c.is_null() {
             if glib::gobject_ffi::g_type_check_instance_is_a(c.cast(), g::gtk_drawing_area_get_type()) != 0 {
@@ -659,8 +659,8 @@ fn click_fold(w: *mut World, line: i32) {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
         g::gtk_text_buffer_get_iter_at_line((*w).buffer, &mut it, line);
         let (mut y, mut h, mut wy) = (0, 0, 0);
-        g::gtk_text_view_get_line_yrange((*w).tab.view.cast(), &it, &mut y, &mut h);
-        g::gtk_text_view_buffer_to_window_coords((*w).tab.view.cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y + h / 2,
+        g::gtk_text_view_get_line_yrange((*w).tab.view.ptr().cast(), &it, &mut y, &mut h);
+        g::gtk_text_view_buffer_to_window_coords((*w).tab.view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y + h / 2,
                                                  null_mut(), &mut wy);
         glib::gobject_ffi::g_signal_emit_by_name(click.cast(), c"pressed".as_ptr(), 1 as c_int,
                                                  (g::gtk_widget_get_width(gw) - DIFF_GUTTER_WIDTH - 2) as f64,
@@ -858,7 +858,7 @@ fn notepad_keys() {
 
 fn prefix(w: *mut World) -> isize {
     // SAFETY: a world's view
-    unsafe { glib::gobject_ffi::g_object_get_data((*w).tab.view.cast(), c"editor-fold-prefix".as_ptr()) as isize }
+    unsafe { glib::gobject_ffi::g_object_get_data((*w).tab.view.ptr().cast(), c"editor-fold-prefix".as_ptr()) as isize }
 }
 
 fn emacs_keys() {
@@ -971,7 +971,7 @@ fn split() {
         let mut t2: EditorTab = EditorTab::default();
         let mut st2: EditorModeState = EditorModeState::default();
         view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
-        glib::gobject_ffi::g_object_ref_sink(t2.view.cast());
+        glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
         editor_fold_attach((*w).app, &mut t2);
         // The folds are the buffer's: one per buffer, shared
         let tags = g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*w).buffer));
@@ -995,7 +995,7 @@ fn split() {
         wait_ms(900);
         assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));
         editor_fold_release(&mut t2);
-        glib::gobject_ffi::g_object_unref(t2.view.cast());
+        glib::gobject_ffi::g_object_unref(t2.view.ptr().cast());
         t2.path.clear();
         t2.name.clear();
         // No app, no buffer, no view: nothing attached
@@ -1031,7 +1031,7 @@ fn last_view() {
         let mut t2: EditorTab = EditorTab::default();
         let mut st2: EditorModeState = EditorModeState::default();
         view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
-        glib::gobject_ffi::g_object_ref_sink(t2.view.cast());
+        glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
         editor_fold_attach((*w).app, &mut t2);
         insert_end(w, " ");
         let r0 = readings();
@@ -1048,7 +1048,7 @@ fn last_view() {
         editor_fold_attach((*w).app, tabp(w));
         wait_reading();
         assert!(readings() > r0);
-        glib::gobject_ffi::g_object_unref(t2.view.cast());
+        glib::gobject_ffi::g_object_unref(t2.view.ptr().cast());
         t2.path.clear();
         t2.name.clear();
     }
@@ -1191,8 +1191,8 @@ fn fold_cell(w: *mut World, line: i32) -> Vec<u8> {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
         g::gtk_text_buffer_get_iter_at_line((*w).buffer, &mut it, line);
         let (mut y, mut h, mut wy) = (0, 0, 0);
-        g::gtk_text_view_get_line_yrange((*w).tab.view.cast(), &it, &mut y, &mut h);
-        g::gtk_text_view_buffer_to_window_coords((*w).tab.view.cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y, null_mut(),
+        g::gtk_text_view_get_line_yrange((*w).tab.view.ptr().cast(), &it, &mut y, &mut h);
+        g::gtk_text_view_buffer_to_window_coords((*w).tab.view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y, null_mut(),
                                                  &mut wy);
         let mut out = Vec::new();
         let x0 = 0.max(tw - DIFF_GUTTER_WIDTH - 10);
@@ -1237,7 +1237,7 @@ fn reading_more() {
         let other = g::gtk_text_buffer_new(null_mut());
         let mut decoy: EditorTab = EditorTab::default();
         decoy.path.set(Some(b"/p/notes.md"));
-        decoy.buffer = other;
+        decoy.buffer.set_ptr(other);
         (*(*w).app).editors =
             glib::ffi::g_list_prepend((*(*w).app).editors.cast(), (&mut decoy as *mut EditorTab).cast()).cast();
         insert_at_cursor(w, " ");

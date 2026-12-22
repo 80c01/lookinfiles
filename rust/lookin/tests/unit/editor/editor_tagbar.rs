@@ -195,15 +195,15 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
         t.tab.app = w.app;
         t.tab.path.set(lookin::glib::take(path_of(path)).as_deref());
         t.tab.name.set(lookin::glib::take(gstr(name)).as_deref());
-        t.tab.buffer = g::gtk_text_buffer_new(null_mut());
+        t.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);
-        g::gtk_text_buffer_set_text(t.tab.buffer, c.as_ptr(), -1);
+        g::gtk_text_buffer_set_text(t.tab.buffer.ptr(), c.as_ptr(), -1);
         let mut start = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_start_iter(t.tab.buffer, &mut start);
-        g::gtk_text_buffer_place_cursor(t.tab.buffer, &start);
-        t.tab.view = g::gtk_text_view_new_with_buffer(t.tab.buffer);
+        g::gtk_text_buffer_get_start_iter(t.tab.buffer.ptr(), &mut start);
+        g::gtk_text_buffer_place_cursor(t.tab.buffer.ptr(), &start);
+        t.tab.view.set_ptr(g::gtk_text_view_new_with_buffer(t.tab.buffer.ptr()));
         let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), t.tab.view);
+        g::gtk_scrolled_window_set_child(sw.cast(), t.tab.view.ptr());
         g::gtk_widget_set_hexpand(sw, 1);
         t.paned = editor_tagbar_wrap(w.app, &mut t.tab, sw);
         g::gtk_widget_set_vexpand(t.paned, 1);
@@ -223,7 +223,7 @@ fn tab_clear(t: &mut Tab) {
     // SAFETY: a tab of tab_init()
     unsafe {
         editor_tagbar_release(&mut t.tab);
-        glib::gobject_ffi::g_object_unref(t.tab.buffer.cast());
+        glib::gobject_ffi::g_object_unref(t.tab.buffer.ptr().cast());
         t.tab.path.clear();
         t.tab.name.clear();
     }
@@ -288,8 +288,8 @@ fn place_line(t: &mut Tab, line: c_int) {
     // SAFETY: a tab's buffer
     unsafe {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line(t.tab.buffer, &mut it, line);
-        g::gtk_text_buffer_place_cursor(t.tab.buffer, &it);
+        g::gtk_text_buffer_get_iter_at_line(t.tab.buffer.ptr(), &mut it, line);
+        g::gtk_text_buffer_place_cursor(t.tab.buffer.ptr(), &it);
     }
 }
 
@@ -397,9 +397,9 @@ fn append_end(t: &mut Tab, text: &str) {
     // SAFETY: a tab's buffer
     unsafe {
         let mut end = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_end_iter(t.tab.buffer, &mut end);
+        g::gtk_text_buffer_get_end_iter(t.tab.buffer.ptr(), &mut end);
         let c = cstr(text);
-        g::gtk_text_buffer_insert(t.tab.buffer, &mut end, c.as_ptr(), -1);
+        g::gtk_text_buffer_insert(t.tab.buffer.ptr(), &mut end, c.as_ptr(), -1);
     }
 }
 
@@ -465,7 +465,7 @@ fn show() {
     // Hidden, the focus in the view; shown, the focus in the list
     toggle(w.app, tp(&mut c), true);
     assert!(!shown(&mut c));
-    assert!(focus_of(&w) == c.tab.view);
+    assert!(focus_of(&w) == c.tab.view.ptr());
     toggle(w.app, tp(&mut c), true);
     assert!(shown(&mut c));
     spin(30);
@@ -531,7 +531,7 @@ fn follow() {
     wait_rows(&mut c, 8);
     check_calls("[symbols main.c]");
     // The cursor followed
-    grab(c.tab.view);
+    grab(c.tab.view.ptr());
     place_line(&mut c, 8);
     spin(150);
     assert_eq!(selected(&mut c), 4);
@@ -544,26 +544,26 @@ fn follow() {
     grab(unsafe { editor_tagbar_list(tp(&mut c)) });
     place_line(&mut c, 8);
     spin(150);
-    grab(c.tab.view);
+    grab(c.tab.view.ptr());
     spin(30);
     assert_eq!(selected(&mut c), 3);
     // SAFETY: the tab's buffer
     unsafe {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_line(c.tab.buffer, &mut it, 8);
-        g::gtk_text_buffer_create_mark(c.tab.buffer, c"other".as_ptr(), &it, 1);
+        g::gtk_text_buffer_get_iter_at_line(c.tab.buffer.ptr(), &mut it, 8);
+        g::gtk_text_buffer_create_mark(c.tab.buffer.ptr(), c"other".as_ptr(), &it, 1);
     }
     spin(150);
     assert_eq!(selected(&mut c), 3);
     // A passive view: its own cursor
     c.tab.view_passive.set(true);
     // SAFETY: the tab's buffer
-    c.tab.view_insert = unsafe { g::gtk_text_buffer_get_mark(c.tab.buffer, c"other".as_ptr()) };
+    unsafe { c.tab.view_insert.set_ptr(g::gtk_text_buffer_get_mark(c.tab.buffer.ptr(), c"other".as_ptr())) };
     place_line(&mut c, 1);
     spin(150);
     assert_eq!(selected(&mut c), 4);
     c.tab.view_passive.set(false);
-    c.tab.view_insert = null_mut();
+    c.tab.view_insert.clear();
     // Not while the list has the focus
     // SAFETY: the tab
     grab(unsafe { editor_tagbar_list(tp(&mut c)) });
@@ -571,7 +571,7 @@ fn follow() {
     spin(150);
     assert_eq!(selected(&mut c), 4);
     // Hidden: the cursor not followed
-    grab(c.tab.view);
+    grab(c.tab.view.ptr());
     place_line(&mut c, 0);
     spin(150);
     assert_eq!(selected(&mut c), 3);
@@ -598,7 +598,7 @@ fn follow() {
         txt.tab.path.set(lookin::glib::take(path_of(Some("/p/plain.c"))).as_deref());
         txt.tab.name.set(lookin::glib::take(gstr("plain.c")).as_deref());
         assert!(!shown(&mut txt));
-        g::gtk_text_buffer_set_text(txt.tab.buffer, c"int one(void) { return 1; }\n".as_ptr(), -1);
+        g::gtk_text_buffer_set_text(txt.tab.buffer.ptr(), c"int one(void) { return 1; }\n".as_ptr(), -1);
         assert!(shown(&mut txt));
         wait_rows(&mut txt, 2);
         spin(700);
@@ -609,7 +609,7 @@ fn follow() {
         editor_tagbar_release(tp(&mut txt));
         assert!(editor_tagbar_ptr(&txt.tab).is_null());
         assert_eq!(
-            glib::gobject_ffi::g_signal_handler_find(txt.tab.buffer.cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0,
+            glib::gobject_ffi::g_signal_handler_find(txt.tab.buffer.ptr().cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0,
                                                      0, null_mut(), null_mut(), tb),
             0
         );
@@ -637,7 +637,7 @@ fn insert_line(t: &mut Tab) -> (c_int, c_int) {
     // SAFETY: a tab's buffer
     unsafe {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
-        g::gtk_text_buffer_get_iter_at_mark(t.tab.buffer, &mut it, g::gtk_text_buffer_get_insert(t.tab.buffer));
+        g::gtk_text_buffer_get_iter_at_mark(t.tab.buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert(t.tab.buffer.ptr()));
         (g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
     }
 }
@@ -673,12 +673,12 @@ fn activate() {
     assert_eq!(index, 5);
     // SAFETY: the world's app
     assert!(unsafe { (*w.app).last_focused_editor } == tp(&mut c));
-    assert!(focus_of(&w) == c.tab.view);
+    assert!(focus_of(&w) == c.tab.view.ptr());
     // No file: the cursor placed and centred (the real
     // editor_center_cursor(): the view scrolled down to it)
     // SAFETY: the view's adjustment
     unsafe {
-        let vadj = g::gtk_scrollable_get_vadjustment(md.tab.view.cast());
+        let vadj = g::gtk_scrollable_get_vadjustment(md.tab.view.ptr().cast());
         g::gtk_adjustment_set_value(vadj, 0.0);
         spin(30);
         assert_eq!(g::gtk_adjustment_get_value(vadj), 0.0);
@@ -692,7 +692,7 @@ fn activate() {
             i += 1;
         }
         assert!(g::gtk_adjustment_get_value(vadj) > 0.0);
-        assert!(focus_of(&w) == md.tab.view);
+        assert!(focus_of(&w) == md.tab.view.ptr());
         // An empty path is no file either: back to the top
         md.tab.path.set(lookin::glib::take(gstr("")).as_deref());
         activate_row(&mut md, 0);
@@ -710,13 +710,13 @@ fn activate() {
     // SAFETY: the tab
     grab(unsafe { editor_tagbar_list(tp(&mut c)) });
     assert!(key(focus_of(&w), gdk::GDK_KEY_Escape as u32));
-    assert!(focus_of(&w) == c.tab.view);
+    assert!(focus_of(&w) == c.tab.view.ptr());
     assert!(shown(&mut c));
     // SAFETY: the tab
     grab(unsafe { editor_tagbar_list(tp(&mut c)) });
     assert!(key(focus_of(&w), gdk::GDK_KEY_q as u32));
     assert!(!shown(&mut c));
-    assert!(focus_of(&w) == c.tab.view);
+    assert!(focus_of(&w) == c.tab.view.ptr());
     check_calls("[layout]");
     // The close button
     // SAFETY: the tagbar's widgets
@@ -760,7 +760,7 @@ fn vim() {
     emit(sort.cast(), c"clicked");
     assert_eq!(label_text(status, 1), "Name");
     // By the focus: the tagbar's status line or the view's greyed
-    grab(c.tab.view);
+    grab(c.tab.view.ptr());
     spin(30);
     assert!(has_class(status, c"vim-statusline-inactive"));
     assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
@@ -854,7 +854,7 @@ fn states() {
         assert!(!shown(&mut a));
         let gone = editor_tagbar_ptr(&b.tab);
         g::gtk_box_remove(w.bx.cast(), b.paned);
-        glib::gobject_ffi::g_signal_handlers_disconnect_matched(b.tab.buffer.cast(),
+        glib::gobject_ffi::g_signal_handlers_disconnect_matched(b.tab.buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(), gone);
         editor_tagbar_forget(&b.tab); // the tab closed

@@ -86,10 +86,10 @@ enum Slot {
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn slot_of<'a>(app: *mut AppData, slot: Slot) -> &'a mut *mut Widget {
+unsafe fn slot_of<'a>(app: *mut AppData, slot: Slot) -> &'a crate::core::app_slots::Slot<gtk4::Widget> {
     match slot {
-        Slot::Refs => &mut (*app).refs_page,
-        Slot::Search => &mut (*app).search_page,
+        Slot::Refs => &(*app).refs_page,
+        Slot::Search => &(*app).search_page,
     }
 }
 
@@ -113,8 +113,8 @@ impl Drop for RefsPage {
         // SAFETY: the application outlives its pages
         unsafe {
             let slot = slot_of(self.app, self.slot);
-            if *slot == self.page {
-                *slot = null_mut();
+            if slot.ptr() == self.page {
+                slot.clear();
             }
         }
     }
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn code_refs_page(app: *mut AppData) -> *mut Widget {
     if app.is_null() {
         null_mut()
     } else {
-        (*app).refs_page
+        (*app).refs_page.ptr()
     }
 }
 
@@ -161,7 +161,7 @@ pub unsafe extern "C" fn code_refs_search_page(app: *mut AppData) -> *mut Widget
     if app.is_null() {
         null_mut()
     } else {
-        (*app).search_page
+        (*app).search_page.ptr()
     }
 }
 
@@ -371,7 +371,7 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 /// `app` is the application's data.
 unsafe fn is_preview(app: *mut AppData, nb: &gtk4::Notebook) -> bool {
     let p: *mut gtk::GtkNotebook = nb.to_glib_none().0;
-    p.cast() == (*app).notebook
+    p.cast() == (*app).notebook.ptr()
 }
 
 /// Take page out of the notebook holding it (an editor notebook left
@@ -395,13 +395,13 @@ unsafe fn remove_page(app: *mut AppData, page: *mut Widget) {
 /// `app` is the application's data.
 unsafe fn close_slot(app: *mut AppData, slot: Slot) {
     let s = slot_of(app, slot);
-    if (*s).is_null() || (*app).notebook.is_null() {
+    if (*s).ptr().is_null() || (*app).notebook.ptr().is_null() {
         return;
     }
-    let closed = *s;
+    let closed = s.ptr();
     let focus_back = focus_route_return_target(app, closed);
     let keep = widget(closed);
-    *s = null_mut();
+    s.clear();
     remove_page(app, closed);
     focus_route_return(app, focus_back, closed);
     drop(keep); // frees the state
@@ -421,11 +421,11 @@ unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
 /// # Safety
 /// `app` is the application's data, with a preview notebook.
 unsafe fn insert_page(app: *mut AppData, rp: &RefsPage) {
-    let nb: gtk4::Notebook = from_glib_none((*app).notebook.cast::<gtk::GtkNotebook>());
+    let nb: gtk4::Notebook = from_glib_none((*app).notebook.ptr().cast::<gtk::GtkNotebook>());
     let num = |p: *mut Widget| nb.page_num(&widget(p)).map_or(-1, |n| n as c_int);
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_null() { 0 } else { num(git_page) };
-    let other = if rp.slot == Slot::Refs { (*app).search_page } else { (*app).refs_page };
+    let other = if rp.slot == Slot::Refs { (*app).search_page.ptr() } else { (*app).refs_page.ptr() };
     if !other.is_null() {
         after = after.max(num(other));
     }
@@ -433,7 +433,7 @@ unsafe fn insert_page(app: *mut AppData, rp: &RefsPage) {
     nb.insert_page(&page, Some(&rp.label), Some((after + 1) as u32));
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
-    *slot_of(app, rp.slot) = rp.page;
+    slot_of(app, rp.slot).set_ptr(rp.page);
 }
 
 /// The References or Search page (slot), made when missing: right after
@@ -442,10 +442,10 @@ unsafe fn insert_page(app: *mut AppData, rp: &RefsPage) {
 /// # Safety
 /// `app` is the application's data.
 unsafe fn ensure_page(app: *mut AppData, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
-    if let Some(found) = page_state(*slot_of(app, slot)) {
+    if let Some(found) = page_state(slot_of(app, slot).ptr()) {
         return Some(found);
     }
-    if (*app).notebook.is_null() {
+    if (*app).notebook.ptr().is_null() {
         return None;
     }
     ensure_css();
@@ -589,8 +589,8 @@ unsafe fn present_page(app: *mut AppData, rp: &RefsPage, any: bool) {
     let page = widget(rp.page);
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
-    if is_preview(app, &nb) && !(*app).viewer_box.is_null() {
-        let viewer = widget((*app).viewer_box);
+    if is_preview(app, &nb) && !(*app).viewer_box.ptr().is_null() {
+        let viewer = widget((*app).viewer_box.ptr());
         if !viewer.get_visible() {
             viewer.set_visible(true);
         }
@@ -733,8 +733,8 @@ pub unsafe fn code_refs_set_search(page: *mut Widget, query: *const c_char, refs
 /// `app` is the application's data.
 unsafe fn detach_slot(app: *mut AppData, slot: Slot) -> *mut Widget {
     let s = slot_of(app, slot);
-    let page = *s;
-    if page_state(page).is_none() || (*app).notebook.is_null() {
+    let page = s.ptr();
+    if page_state(page).is_none() || (*app).notebook.ptr().is_null() {
         return null_mut();
     }
     let w = widget(page);
@@ -743,7 +743,7 @@ unsafe fn detach_slot(app: *mut AppData, slot: Slot) -> *mut Widget {
             root.set_focus(None::<&gtk4::Widget>);
         }
     }
-    *s = null_mut();
+    s.clear();
     if let Some(nb) = page_notebook(&w).filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&w));
     }
@@ -759,9 +759,9 @@ unsafe fn attach_slot(app: *mut AppData, slot: Slot, page: *mut Widget) {
         return;
     }
     let w: gtk4::Widget = from_glib_full(page);
-    if let Some(rp) = page_state(page).filter(|_| !(*app).notebook.is_null() && (*slot_of(app, slot)).is_null()) {
+    if let Some(rp) = page_state(page).filter(|_| !(*app).notebook.ptr().is_null() && (*slot_of(app, slot)).ptr().is_null()) {
         if page_notebook(&w).is_some() {
-            *slot_of(app, slot) = page; // back with the editor panel or the terminal panes
+            slot_of(app, slot).set_ptr(page); // back with the editor panel or the terminal panes
         } else {
             insert_page(app, &rp);
         }
@@ -807,10 +807,7 @@ pub unsafe extern "C" fn code_refs_workspace_hidden(app: *mut AppData, ws: *mut 
     if page.is_null() {
         return;
     }
-    if !(*ws).refs_page.is_null() {
-        drop(from_glib_full::<_, gtk4::Widget>((*ws).refs_page));
-    }
-    (*ws).refs_page = page;
+    (*ws).refs_page.set_ptr_full(page); // the page held before is dropped
 }
 
 /// The References page of ws put back
@@ -818,11 +815,10 @@ pub unsafe extern "C" fn code_refs_workspace_hidden(app: *mut AppData, ws: *mut 
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
 pub unsafe extern "C" fn code_refs_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).refs_page.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).refs_page.ptr().is_null() {
         return;
     }
-    let page = (*ws).refs_page;
-    (*ws).refs_page = null_mut();
+    let page = (*ws).refs_page.take_ptr();
     attach_slot(app, Slot::Refs, page);
 }
 
@@ -842,10 +838,7 @@ pub unsafe extern "C" fn code_refs_workspace_removed(app: *mut AppData, ws: *mut
             remove_page(app, page); // still in the editor panel shown
         }
     }
-    if !(*ws).refs_page.is_null() {
-        drop(from_glib_full::<_, gtk4::Widget>((*ws).refs_page));
-        (*ws).refs_page = null_mut();
-    }
+    (*ws).refs_page.clear();
 }
 
 /// page has the focus, or is the current page of the preview notebook,
@@ -854,17 +847,17 @@ pub unsafe extern "C" fn code_refs_workspace_removed(app: *mut AppData, ws: *mut
 /// # Safety
 /// `app` is the application's data; `page` NULL or a widget.
 unsafe fn page_shown(app: *mut AppData, page: *mut Widget) -> bool {
-    if page.is_null() || (*app).notebook.is_null() {
+    if page.is_null() || (*app).notebook.ptr().is_null() {
         return false;
     }
     let w = widget(page);
-    let focus = if (*app).window.is_null() {
+    let focus = if (*app).window.ptr().is_null() {
         None
     } else {
-        GtkWindowExt::focus(&from_glib_none::<_, gtk4::Window>((*app).window))
+        GtkWindowExt::focus(&from_glib_none::<_, gtk4::Window>((*app).window.ptr()))
     };
     let focused = focus.is_some_and(|f| f == w || f.is_ancestor(&w));
-    let nb: gtk4::Notebook = from_glib_none((*app).notebook.cast::<gtk::GtkNotebook>());
+    let nb: gtk4::Notebook = from_glib_none((*app).notebook.ptr().cast::<gtk::GtkNotebook>());
     if !focused && (nb.current_page().is_none() || nb.current_page() != nb.page_num(&w)) {
         return false;
     }
@@ -881,7 +874,7 @@ pub unsafe extern "C" fn code_refs_close_shown(app: *mut AppData) -> Gboolean {
         return FALSE;
     }
     for slot in [Slot::Refs, Slot::Search] {
-        let page = *slot_of(app, slot);
+        let page = slot_of(app, slot).ptr();
         if page_state(page).is_some() && page_shown(app, page) {
             close_slot(app, slot);
             return TRUE;
@@ -900,7 +893,7 @@ pub unsafe extern "C" fn code_refs_open(app: *mut AppData, search: Gboolean) -> 
         return null_mut();
     }
     let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
-    let fresh = (*slot_of(app, slot)).is_null();
+    let fresh = (*slot_of(app, slot)).ptr().is_null();
     let Some(rp) = ensure_page(app, slot, &if search != FALSE { tr("Search") } else { tr("References") }) else {
         return null_mut();
     };
@@ -924,7 +917,7 @@ pub unsafe extern "C" fn code_refs_close(app: *mut AppData, search: Gboolean) {
         return;
     }
     let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
-    if page_state(*slot_of(app, slot)).is_some() {
+    if page_state(slot_of(app, slot).ptr()).is_some() {
         close_slot(app, slot);
     }
 }

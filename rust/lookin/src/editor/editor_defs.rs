@@ -99,7 +99,7 @@ pub fn tab_path_or_name(tab: *const EditorTab) -> Option<Vec<u8>> {
 /// The text buffer of a tab
 pub fn tab_buffer(tab: *const EditorTab) -> Option<gtk4::TextBuffer> {
     // SAFETY: NULL or a live editor tab, its buffer NULL or a live buffer
-    unsafe { tab.as_ref().filter(|t| !t.buffer.is_null()).map(|t| from_glib_none(t.buffer)) }
+    unsafe { tab.as_ref().filter(|t| !t.buffer.ptr().is_null()).map(|t| from_glib_none(t.buffer.ptr())) }
 }
 
 /// A widget of a tab, referenced without sinking it (a page not added yet
@@ -112,7 +112,7 @@ where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
 
 /// The text view of a tab
 pub fn tab_view(tab: *const EditorTab) -> Option<gtk4::TextView> {
-    widget_of(tab_ref(tab)?.view)
+    widget_of(tab_ref(tab)?.view.ptr())
 }
 
 /// The editor tabs of a GList of tabs (a workspace's editors), in order
@@ -135,12 +135,12 @@ pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
 
 /// The minimap of a tab (None without one)
 pub fn tab_minimap(tab: *const EditorTab) -> Option<gtk4::Widget> {
-    widget_of(tab_ref(tab)?.minimap)
+    widget_of(tab_ref(tab)?.minimap.ptr())
 }
 
 /// The container of a tab (its page's widget; None without one)
 pub fn tab_container(tab: *const EditorTab) -> Option<gtk4::Widget> {
-    widget_of(tab_ref(tab)?.container)
+    widget_of(tab_ref(tab)?.container.ptr())
 }
 
 /// Whether tab is one of the application's open tabs
@@ -160,7 +160,7 @@ pub fn tab_open_anywhere(app: *const AppData, tab: *const EditorTab) -> bool {
 pub fn app_window(app: *const AppData) -> Option<gtk4::Window> {
     let a = app_ref(app)?;
     // SAFETY: the application's window is NULL or a live GtkWindow
-    unsafe { crate::widgets::dialog::window_of(a.window).map(|w| (*w).clone()) }
+    unsafe { crate::widgets::dialog::window_of(a.window.ptr()).map(|w| (*w).clone()) }
 }
 
 /// The application's current folder (app->base_dir; None: none)
@@ -177,7 +177,7 @@ pub fn tab_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorTab> {
 
 /// The scrolled window of a tab's view (None without one)
 pub fn tab_scroll(tab: *const EditorTab) -> Option<gtk4::ScrolledWindow> {
-    widget_of(tab_ref(tab)?.scroll)
+    widget_of(tab_ref(tab)?.scroll.ptr())
 }
 
 /// The final line break of a tab's file ("" for none or a NULL tab)

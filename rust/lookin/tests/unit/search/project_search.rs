@@ -77,12 +77,12 @@ fn world_new() -> World {
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_set_show_tabs((*app).notebook.cast(), 0); // its tabs' gizmo warns, unthemed
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        let win = window(app_dialog_window_overlay_new((*app).viewer_box));
+        g::gtk_notebook_set_show_tabs((*app).notebook.ptr().cast(), 0); // its tabs' gizmo warns, unthemed
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        let win = window(app_dialog_window_overlay_new((*app).viewer_box.ptr()));
         g::gtk_window_set_default_size(win.cast(), 900, 600);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         World { app, win, dir }
     };
     spin(30);
@@ -243,7 +243,7 @@ fn respond(d: W, r: c_int) {
 
 fn search_page(w: &World) -> W {
     // SAFETY: the app
-    unsafe { (*w.app).search_page }
+    unsafe { (*w.app).search_page.ptr() }
 }
 
 /// The header of the Search tab once the search ended (at most 10 s)
@@ -355,17 +355,17 @@ fn search() {
     let mut tab: Box<EditorTab> = Box::default();
     // SAFETY: a new buffer, released below; the app
     unsafe {
-        tab.buffer = g::gtk_text_buffer_new(null_mut());
-        g::gtk_text_buffer_set_text(tab.buffer, c"int beta;\nnext".as_ptr(), -1);
+        tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        g::gtk_text_buffer_set_text(tab.buffer.ptr(), c"int beta;\nnext".as_ptr(), -1);
     }
     let select = |tab: &EditorTab, from: c_int, to: c_int| {
         // SAFETY: the tab's buffer
         unsafe {
             let mut a: g::GtkTextIter = std::mem::zeroed();
             let mut b: g::GtkTextIter = std::mem::zeroed();
-            g::gtk_text_buffer_get_iter_at_offset(tab.buffer, &mut a, from);
-            g::gtk_text_buffer_get_iter_at_offset(tab.buffer, &mut b, to);
-            g::gtk_text_buffer_select_range(tab.buffer, &a, &b);
+            g::gtk_text_buffer_get_iter_at_offset(tab.buffer.ptr(), &mut a, from);
+            g::gtk_text_buffer_get_iter_at_offset(tab.buffer.ptr(), &mut b, to);
+            g::gtk_text_buffer_select_range(tab.buffer.ptr(), &a, &b);
         }
     };
     select(&tab, 4, 8);
@@ -391,7 +391,7 @@ fn search() {
         (*w.app).last_focused_editor = null_mut();
         glib::g_list_free((*w.app).editors);
         (*w.app).editors = null_mut();
-        gobject::g_object_unref(tab.buffer.cast());
+        gobject::g_object_unref(tab.buffer.ptr().cast());
     }
     world_free(w);
 }
@@ -424,12 +424,12 @@ fn notes_and_workspaces() {
         let app = w.app;
         let ws = move |k: usize| std::ptr::addr_of_mut!((*app).workspaces[k]);
         project_search_workspace_hidden(app, ws(0));
-        assert_eq!(g::gtk_notebook_page_num((*app).notebook.cast(), page), -1);
+        assert_eq!(g::gtk_notebook_page_num((*app).notebook.ptr().cast(), page), -1);
         (*app).current_ws.set(1);
         project_search_workspace_shown(app, ws(1)); // none
         (*app).current_ws.set(0);
         project_search_workspace_shown(app, ws(0));
-        assert!(g::gtk_notebook_page_num((*app).notebook.cast(), page) >= 0);
+        assert!(g::gtk_notebook_page_num((*app).notebook.ptr().cast(), page) >= 0);
     }
     // The notes' search does not change the project's filters
     show(w.app);
@@ -443,7 +443,7 @@ fn notes_and_workspaces() {
     unsafe {
         project_search_workspace_removed(w.app, &mut (&mut (*w.app).workspaces)[0]);
         assert!(!project_search_workspace_has_state(&(&(*w.app).workspaces)[0]));
-        assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.cast()), 0);
+        assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()), 0);
     }
     world_free(w);
 }

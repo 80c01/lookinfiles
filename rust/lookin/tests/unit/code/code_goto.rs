@@ -100,9 +100,9 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
     (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
     (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).expect("the file read");
-    (*t).buffer = g::gtk_text_buffer_new(null_mut());
-    set_text((*t).buffer, &text);
-    (*t).view = sink(g::gtk_text_view_new_with_buffer((*t).buffer));
+    (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+    set_text((*t).buffer.ptr(), &text);
+    (*t).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr())));
     (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
     1
 }
@@ -117,7 +117,7 @@ fn log_jump() {
             return;
         }
         let mut it = crate::support::text::iter();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         log_push("jump ");
         log_path(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
@@ -183,10 +183,10 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, text);
-        let it = iter_at_line((*tab).buffer, line, offset);
-        g::gtk_text_buffer_place_cursor((*tab).buffer, &it);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), text);
+        let it = iter_at_line((*tab).buffer.ptr(), line, offset);
+        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
         log_clear();
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         fake_lsp::reset();
@@ -203,10 +203,10 @@ fn world_free(w: World) {
         let mut l = (*w.app).editors as *mut glib::ffi::GList;
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;
-            if !(*t).view.is_null() {
-                unref((*t).view);
+            if !(*t).view.ptr().is_null() {
+                unref((*t).view.ptr());
             }
-            unref((*t).buffer);
+            unref((*t).buffer.ptr());
             (*t).path.clear();
             (*t).name.clear();
             crate::support::editor::tab_free(t);
@@ -300,7 +300,7 @@ fn several() {
     // Listed in the References tab (the real one, code_refs): a header and
     // a row per file
     // SAFETY: the world's app
-    unsafe { (*w.app).notebook = sink(g::gtk_notebook_new()) };
+    unsafe { (*w.app).notebook.set_ptr(sink(g::gtk_notebook_new())) };
     answer(
         IMPL,
         0,
@@ -310,14 +310,14 @@ fn several() {
     assert_eq!(log(), "message main.c: 2 implementations of shape_area (References tab);");
     // SAFETY: the world's app and its References page
     unsafe {
-        assert!(!(*w.app).refs_page.is_null());
+        assert!(!(*w.app).refs_page.ptr().is_null());
         let mut shown = String::new();
-        labels(&mut shown, (*w.app).refs_page);
+        labels(&mut shown, (*w.app).refs_page.ptr());
         assert_eq!(shown, "Implementations of shape_area: 2 in 2 files (clangd; Enter opens)|");
-        let list = find_list((*w.app).refs_page);
+        let list = find_list((*w.app).refs_page.ptr());
         assert_eq!(gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast()), 4);
-        unref((*w.app).notebook);
-        (*w.app).notebook = null_mut();
+        unref((*w.app).notebook.ptr());
+        (*w.app).notebook.clear();
     }
     // Only the word: nothing found
     log_clear();

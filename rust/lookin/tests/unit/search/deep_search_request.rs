@@ -51,15 +51,15 @@ fn world_new() -> World {
     // what g_new0() gave; the widgets go into the test's window
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
         (*app).num_workspaces.set(1);
-        let win = window((*app).viewer_box);
+        let win = window((*app).viewer_box.ptr());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let dir = tmp_dir("dsreq-XXXXXX");
         (*app).base_dir.set(lookin::glib::cstr(c"/".as_ptr()));
         World { app, win, dir }
@@ -92,7 +92,7 @@ fn run() {
     let mut w = world_new();
     let app = w.app;
     // SAFETY: the world's widgets
-    unsafe { g::gtk_widget_set_visible((*app).viewer_box, 0) };
+    unsafe { g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0) };
     let dir = cstr(w.dir.to_str().unwrap());
     let strs: Vec<CString> = ["c, h", "1024", "10M", "7d", "2030-01-01", "/build"].iter().map(|t| cstr(t)).collect();
     let r = DeepSearchRequest {
@@ -112,10 +112,10 @@ fn run() {
     spin(100);
     // SAFETY: the world's widgets
     unsafe {
-        assert!(!(*app).deep_search_page.is_null());
-        assert!(g::gtk_widget_get_visible((*app).viewer_box) != 0);
-        let nb = (*app).notebook.cast::<g::GtkNotebook>();
-        assert_eq!(g::gtk_notebook_get_current_page(nb), g::gtk_notebook_page_num(nb, (*app).deep_search_page));
+        assert!(!(*app).deep_search_page.ptr().is_null());
+        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
+        let nb = (*app).notebook.ptr().cast::<g::GtkNotebook>();
+        assert_eq!(g::gtk_notebook_get_current_page(nb), g::gtk_notebook_page_num(nb, (*app).deep_search_page.ptr()));
     }
     let sv = read_saved(app);
     assert_eq!(s(&sv.folder), w.dir.to_str());
@@ -187,12 +187,12 @@ fn nothing() {
     unsafe {
         deep_search_request_run(std::ptr::null_mut());
         deep_search_request_run(app); // no request
-        assert!((*app).deep_search_page.is_null());
+        assert!((*app).deep_search_page.ptr().is_null());
         (*app).deep_search_request = (&r as *const DeepSearchRequest).cast::<c_void>();
         deep_search_request_run(app); // no folder
     }
     spin(30);
     // SAFETY: the app's field
-    unsafe { assert!((*app).deep_search_page.is_null()) };
+    unsafe { assert!((*app).deep_search_page.ptr().is_null()) };
     world_free(&mut w);
 }

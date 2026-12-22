@@ -422,7 +422,7 @@ fn setup(mux: bool) {
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
             g::gtk_window_present(win.cast());
             WIN.set(win);
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             let p = cstr(&dirs().program);
             remote_session_init(app, Some(p.to_bytes()));
             assert!(ssh_askpass_address().is_some());
@@ -441,7 +441,7 @@ fn setup(mux: bool) {
     set_mux(mux);
     // SAFETY: the suite's app
     unsafe {
-        (*app).window = WIN.get().cast();
+        (*app).window.set_ptr(WIN.get().cast());
         app_notice(app, null(), 0);
     }
     ANSWER.set(0);
@@ -636,12 +636,12 @@ fn password() {
     // No window: refused without a dialog
     seen_clear();
     // SAFETY: the suite's app
-    unsafe { (*app()).window = null_mut() };
+    unsafe { (*app()).window.clear() };
     ANSWER.set(0);
     assert!(!connect_rm(Some(&rm)).0);
     assert_eq!(seen(), "");
     // SAFETY: the suite's app
-    unsafe { (*app()).window = WIN.get().cast() };
+    unsafe { (*app()).window.set_ptr(WIN.get().cast()) };
     close(Some(&rm));
 }
 

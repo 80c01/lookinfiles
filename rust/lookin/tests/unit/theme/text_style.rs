@@ -186,7 +186,7 @@ fn languages() {
 
     let app: *mut lookin::core::app_types::AppData = crate::support::app::app_new();
     // SAFETY: the case's app
-    unsafe { (*app).buffer = b };
+    unsafe { (*app).buffer.set_ptr(b) };
     assert!(viewer_lang(app, Some("tool.sh"), None));
     assert_eq!(lang_of(b), Some("sh"));
     // The content type given wins (a script without extension)
@@ -198,7 +198,7 @@ fn languages() {
     assert!(!highlight(b));
     // A plain buffer: the language is still reported
     // SAFETY: the case's app
-    unsafe { (*app).buffer = plain };
+    unsafe { (*app).buffer.set_ptr(plain) };
     assert!(viewer_lang(app, Some("a.c"), None));
     unref(plain);
     unref(b);

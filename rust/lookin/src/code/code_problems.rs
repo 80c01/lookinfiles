@@ -88,8 +88,8 @@ struct ProblemsPage {
 impl Drop for ProblemsPage {
     fn drop(&mut self) {
         // (the application outlives its pages)
-        if let Some(a) = app_mut(self.app).filter(|a| a.problems_page == self.page) {
-            a.problems_page = null_mut();
+        if let Some(a) = app_mut(self.app).filter(|a| a.problems_page.ptr() == self.page) {
+            a.problems_page.clear();
         }
     }
 }
@@ -106,7 +106,7 @@ fn page_state(page: *mut Widget) -> Option<Rc<ProblemsPage>> {
 
 /// The application's Problems page
 fn app_page(app: *mut AppData) -> *mut Widget {
-    app_ref(app).map_or(null_mut(), |a| a.problems_page)
+    app_ref(app).map_or(null_mut(), |a| a.problems_page.ptr())
 }
 
 /// The notebook holding page (the preview notebook, an editor notebook or a
@@ -118,7 +118,7 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 
 /// Whether nb is app's preview notebook
 fn is_preview(app: *mut AppData, nb: &gtk4::Notebook) -> bool {
-    app_ref(app).is_some_and(|a| nb.upcast_ref::<gtk4::Widget>().as_ptr() == a.notebook)
+    app_ref(app).is_some_and(|a| nb.upcast_ref::<gtk4::Widget>().as_ptr() == a.notebook.ptr())
 }
 
 /// Take page out of the notebook holding it (an editor notebook left empty
@@ -142,8 +142,8 @@ fn close_page(w: &gtk4::Widget) {
     }
     let focus_back = focus_route::return_target(app, w);
     let keep = w.clone();
-    if let Some(a) = app_mut(app).filter(|a| a.problems_page == w.as_ptr()) {
-        a.problems_page = null_mut();
+    if let Some(a) = app_mut(app).filter(|a| a.problems_page.ptr() == w.as_ptr()) {
+        a.problems_page.clear();
     }
     remove_page(app, w);
     focus_route::return_focus(app, focus_back, w);
@@ -400,12 +400,12 @@ fn ensure_css() {
 /// tabs; it moves from there like an editor tab (drag, tab menu)
 fn insert_page(app: *mut AppData, pp: &ProblemsPage) {
     let Some(a) = app_mut(app) else { return };
-    let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook) else { return };
+    let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook.ptr()) else { return };
     let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
     let num = |p: *mut Widget| widget_of::<gtk4::Widget>(p).and_then(|w| nb.page_num(&w));
     let git_page = git_tab_page(app);
     let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
-    for p in [a.refs_page, a.search_page] {
+    for p in [a.refs_page.ptr(), a.search_page.ptr()] {
         if !p.is_null() {
             after = after.max(num(p).map_or(-1, |n| n as c_int));
         }
@@ -413,7 +413,8 @@ fn insert_page(app: *mut AppData, pp: &ProblemsPage) {
     nb.insert_page(&page, Some(&pp.label), Some((after + 1) as u32));
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
-    a.problems_page = pp.page;
+    // SAFETY: a live object
+    unsafe { a.problems_page.set_ptr(pp.page) };
 }
 
 fn filter_button(weak: &Weak<ProblemsPage>, bar: &gtk4::Box, label: &str) -> gtk4::ToggleButton {
@@ -437,7 +438,7 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<ProblemsPage>> {
     if let Some(found) = page_state(app_page(app)) {
         return Some(found);
     }
-    if app_ref(app)?.notebook.is_null() {
+    if app_ref(app)?.notebook.ptr().is_null() {
         return None;
     }
     ensure_css();
@@ -556,7 +557,7 @@ pub extern "C" fn code_problems_show(app: *mut AppData, _tab: *mut EditorTab) {
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
     if is_preview(app, &nb) {
-        if let Some(viewer) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.viewer_box)) {
+        if let Some(viewer) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.viewer_box.ptr())) {
             if !viewer.get_visible() {
                 viewer.set_visible(true);
             }
@@ -597,7 +598,7 @@ fn detach_page(app: *mut AppData) -> *mut Widget {
         }
     }
     if let Some(a) = app_mut(app) {
-        a.problems_page = null_mut();
+        a.problems_page.clear();
     }
     if let Some(nb) = page_notebook(&w).filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&w));
@@ -617,10 +618,8 @@ pub unsafe extern "C" fn code_problems_workspace_hidden(app: *mut AppData, ws: *
     if page.is_null() {
         return;
     }
-    if !(*ws).problems_page.is_null() {
-        glib::gobject_ffi::g_object_unref((*ws).problems_page.cast());
-    }
-    (*ws).problems_page = page;
+    // the workspace takes the reference of detach_page(); the page held before is dropped
+    (*ws).problems_page.set_ptr_full(page);
 }
 
 /// The Problems tab of ws put back (refreshed)
@@ -628,15 +627,14 @@ pub unsafe extern "C" fn code_problems_workspace_hidden(app: *mut AppData, ws: *
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or a workspace.
 pub unsafe extern "C" fn code_problems_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).problems_page.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).problems_page.ptr().is_null() {
         return;
     }
-    let page = (*ws).problems_page;
-    (*ws).problems_page = null_mut();
-    let w: gtk4::Widget = glib::translate::from_glib_full(page); // the workspace's reference
-    if let Some(pp) = page_state(page).filter(|_| !(*app).notebook.is_null() && (*app).problems_page.is_null()) {
+    let w: gtk4::Widget = (*ws).problems_page.take().expect("a page held"); // the workspace's reference
+    let page = w.as_ptr();
+    if let Some(pp) = page_state(page).filter(|_| !(*app).notebook.ptr().is_null() && (*app).problems_page.ptr().is_null()) {
         if page_notebook(&w).is_some() {
-            (*app).problems_page = page; // back with the editor panel or the terminal panes
+            (*app).problems_page.set_ptr(page); // back with the editor panel or the terminal panes
         } else {
             insert_page(app, &pp);
         }
@@ -660,17 +658,14 @@ pub unsafe extern "C" fn code_problems_workspace_removed(app: *mut AppData, ws: 
             remove_page(app, &owned); // still in the editor panel shown
         }
     }
-    if !(*ws).problems_page.is_null() {
-        glib::gobject_ffi::g_object_unref((*ws).problems_page.cast());
-        (*ws).problems_page = null_mut();
-    }
+    (*ws).problems_page.clear();
 }
 
 /// Close the Problems tab if it has the focus or is the current page of
 /// app->notebook (Ctrl+W); TRUE when closed
 pub extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolean {
     let Some(a) = app_ref(app) else { return FALSE };
-    let (Some(nb), Some(w)) = (widget_of::<gtk4::Notebook>(a.notebook), widget_of::<gtk4::Widget>(a.problems_page))
+    let (Some(nb), Some(w)) = (widget_of::<gtk4::Notebook>(a.notebook.ptr()), widget_of::<gtk4::Widget>(a.problems_page.ptr()))
     else {
         return FALSE;
     };

@@ -94,30 +94,30 @@ mod vte_cases {
             (*app).base_dir.set(lookin::glib::cstr(d.as_ptr()));
             (*app).num_workspaces.set(1);
             (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-            (*app).text_view = g::gtk_text_view_new();
-            (*app).buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.cast()).cast()).cast();
+            (*app).text_view.set_ptr(g::gtk_text_view_new());
+            (*app).buffer.set_ptr(gobject::g_object_ref(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast()).cast());
             crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-            (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            g::gtk_widget_set_hexpand((*app).viewer_box, 1);
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).text_view);
-            (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            g::gtk_widget_set_hexpand((*app).editor_box, 1);
-            (*app).term_scroll = g::gtk_scrolled_window_new();
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+            (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+            g::gtk_widget_set_hexpand((*app).viewer_box.ptr(), 1);
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
+            (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+            g::gtk_widget_set_hexpand((*app).editor_box.ptr(), 1);
+            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box);
-            g::gtk_box_append(bx.cast(), (*app).editor_box);
-            g::gtk_box_append(bx.cast(), (*app).term_scroll);
-            terminal_init(app, (*app).term_scroll);
+            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
+            g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
+            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
+            terminal_init(app, (*app).term_scroll.ptr());
             terminal_workspace_init(app, &mut (&mut (*app).workspaces)[0]);
             let win = display::window(app_dialog_window_overlay_new(bx));
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook = editor_notebook_new(app);
-            g::gtk_box_append((*app).editor_box.cast(), (*app).editor_notebook);
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
+            g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
         }
     }
 
@@ -129,10 +129,10 @@ mod vte_cases {
             (*app).editors = null_mut();
             (&mut (*app).workspaces)[0].editors = null_mut();
             g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll = null_mut();
+            (*app).term_scroll.clear();
             spin(30);
             terminal_free(app);
-            gobject::g_object_unref((*app).buffer.cast());
+            gobject::g_object_unref((*app).buffer.ptr().cast());
             (*app).base_dir.clear();
         }
         APP.set(null_mut());
@@ -143,12 +143,12 @@ mod vte_cases {
 
     fn root() -> *mut GtkNotebook {
         // SAFETY: the suite's AppData
-        unsafe { (*app()).editor_notebook.cast() }
+        unsafe { (*app()).editor_notebook.ptr().cast() }
     }
 
     fn preview() -> *mut GtkNotebook {
         // SAFETY: the suite's AppData
-        unsafe { (*app()).notebook.cast() }
+        unsafe { (*app()).notebook.ptr().cast() }
     }
 
     fn tab_in(nb: *mut GtkNotebook) -> *mut EditorTab {
@@ -231,7 +231,7 @@ mod vte_cases {
 
     fn top() -> *mut GtkWidget {
         // SAFETY: the suite's AppData
-        unsafe { g::gtk_widget_get_first_child((*app()).editor_box) }
+        unsafe { g::gtk_widget_get_first_child((*app()).editor_box.ptr()) }
     }
 
     fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
@@ -309,7 +309,7 @@ mod vte_cases {
             let frac = gobject::g_object_get_data(top.cast(), c"term-paned-frac".as_ptr()) as *const f64;
             assert!(!frac.is_null());
             assert!((*frac - 0.3).abs() < 1e-9);
-            let (na, nb, nc) = ((*a).nb, (*b).nb, (*c).nb);
+            let (na, nb, nc) = ((*a).nb.ptr(), (*b).nb.ptr(), (*c).nb.ptr());
             assert!(na != nb && nb != nc && na != nc);
             assert!(holder(vte) == g::gtk_paned_get_end_child(g::gtk_paned_get_end_child(top.cast()).cast()).cast());
             assert_eq!(terminal_count(app()), 1);
@@ -317,9 +317,9 @@ mod vte_cases {
             apply_text("[0]");
             spin(30);
             assert!(is_a(self::top(), g::gtk_notebook_get_type()));
-            assert!(holder(vte) == (*a).nb.cast());
-            assert!((*a).nb == (*b).nb && (*b).nb == (*c).nb);
-            assert_eq!(g::gtk_notebook_get_n_pages((*a).nb.cast()), 4);
+            assert!(holder(vte) == (*a).nb.ptr().cast());
+            assert!((*a).nb.ptr() == (*b).nb.ptr() && (*b).nb.ptr() == (*c).nb.ptr());
+            assert_eq!(g::gtk_notebook_get_n_pages((*a).nb.ptr().cast()), 4);
             // A terminal tab wanted: one from spare first
             let held = terminal_detach_tab(vte);
             assert!(!held.is_null());
@@ -329,7 +329,7 @@ mod vte_cases {
             spin(30);
             assert_eq!(spare_len(&spare), 0);
             assert!(!holder(held).is_null());
-            assert!(holder(held) != (*a).nb.cast());
+            assert!(holder(held) != (*a).nb.ptr().cast());
             drop(spare);
             // Invalid text: nothing changes
             apply_text("garbage(");
@@ -456,12 +456,12 @@ mod vte_cases {
             assert_eq!(g::gtk_orientable_get_orientation(top.cast()), g::GTK_ORIENTATION_VERTICAL);
             let first: *mut GtkNotebook = g::gtk_paned_get_start_child(top.cast()).cast();
             let second: *mut GtkNotebook = g::gtk_paned_get_end_child(top.cast()).cast();
-            assert!(holder((*a).container) == first && holder((*b).container) == first);
-            assert_eq!(g::gtk_notebook_page_num(first, (*a).container), 0);
-            assert_eq!(g::gtk_notebook_page_num(first, (*b).container), 1);
+            assert!(holder((*a).container.ptr()) == first && holder((*b).container.ptr()) == first);
+            assert_eq!(g::gtk_notebook_page_num(first, (*a).container.ptr()), 0);
+            assert_eq!(g::gtk_notebook_page_num(first, (*b).container.ptr()), 1);
             assert_eq!(g::gtk_notebook_get_current_page(first), 0);
-            assert!(holder((*c).container) == second && holder(vte) == second);
-            assert!(holder((*d).container) == preview());
+            assert!(holder((*c).container.ptr()) == second && holder(vte) == second);
+            assert!(holder((*d).container.ptr()) == preview());
             assert!((*app).last_focused_editor == b);
             let s2 = snap();
             assert!(same(&s0, &s2));
@@ -500,8 +500,8 @@ mod vte_cases {
             assert!(is_a(top, g::gtk_paned_get_type()));
             let first: *mut GtkNotebook = g::gtk_paned_get_start_child(top.cast()).cast();
             let second: *mut GtkNotebook = g::gtk_paned_get_end_child(top.cast()).cast();
-            assert!(holder((*a).container) == first);
-            assert!(holder((*b).container) == second && holder((*c).container) == second);
+            assert!(holder((*a).container.ptr()) == first);
+            assert!(holder((*b).container.ptr()) == second && holder((*c).container.ptr()) == second);
             // Two terminals out of a snapshot go to spare, then come back in that order
             let s0 = snap();
             let x = add_terminal(first);
@@ -523,18 +523,18 @@ mod vte_cases {
             let d = tab_in(preview());
             let e = tab_in(preview());
             let pv = preview();
-            let pd = g::gtk_notebook_page_num(pv, (*d).container);
-            let pe = g::gtk_notebook_page_num(pv, (*e).container);
+            let pd = g::gtk_notebook_page_num(pv, (*d).container.ptr());
+            let pe = g::gtk_notebook_page_num(pv, (*e).container.ptr());
             assert!(pd < pe);
             let s1 = snap();
-            g::gtk_notebook_reorder_child(pv, (*e).container, 0);
+            g::gtk_notebook_reorder_child(pv, (*e).container.ptr(), 0);
             let later = g::gtk_label_new(c"later".as_ptr()); // not in the snapshot: after its pages
             g::gtk_notebook_append_page(pv, later, g::gtk_label_new(c"Later".as_ptr()));
             restore(&s1, None);
             spin(30);
             assert_eq!(g::gtk_notebook_page_num(pv, later), g::gtk_notebook_get_n_pages(pv) - 1);
-            assert_eq!(g::gtk_notebook_page_num(pv, (*d).container), pd);
-            assert_eq!(g::gtk_notebook_page_num(pv, (*e).container), pe);
+            assert_eq!(g::gtk_notebook_page_num(pv, (*d).container.ptr()), pd);
+            assert_eq!(g::gtk_notebook_page_num(pv, (*e).container.ptr()), pe);
             drop(s1);
         }
         teardown();

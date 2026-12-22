@@ -139,7 +139,7 @@ fn world_new() -> World {
         let win = g::gtk_window_new();
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
         g::gtk_window_present(win.cast());
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let mut tasks = vec![task("make", None, "/p/proj"), task("make test", None, "/p/proj/sub"),
                              task("Fast <b>", Some("./run --fast"), "/p/proj")];
         for i in 0..20 {
@@ -302,7 +302,7 @@ fn show() {
 
     // No window: nothing
     // SAFETY: the world's AppData
-    unsafe { (*w.app).window = null_mut() };
+    unsafe { (*w.app).window.clear() };
     picker(&w, "/p/proj", None);
     assert!(!is_open(&w));
     world_free(&w);

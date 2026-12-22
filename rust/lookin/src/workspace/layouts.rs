@@ -141,12 +141,12 @@ const TOOL_TABS: [&str; 6] = ["problems", "references", "search", "build", "deep
 /// The open page of tool tab i in AppData (NULL: closed)
 unsafe fn tool_page(app: *mut AppData, i: usize) -> *mut GtkWidget {
     match i {
-        0 => (*app).problems_page,
-        1 => (*app).refs_page,
-        2 => (*app).search_page,
-        3 => (*app).build_page,
-        4 => (*app).deep_search_page,
-        _ => (*app).debug_page,
+        0 => (*app).problems_page.ptr(),
+        1 => (*app).refs_page.ptr(),
+        2 => (*app).search_page.ptr(),
+        3 => (*app).build_page.ptr(),
+        4 => (*app).deep_search_page.ptr(),
+        _ => (*app).debug_page.ptr(),
     }
 }
 

@@ -7,8 +7,9 @@
 
 use crate::core::app_types::AppData;
 use crate::gettext::tr;
+#[cfg(have_poppler)]
 use gtk4::gio;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_full, Borrowed};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 
@@ -17,7 +18,7 @@ use std::ffi::{c_char, c_int};
 /// # Safety
 /// `app` the application's data.
 unsafe fn buffer_of(app: *mut AppData) -> Option<Borrowed<gtk4::TextBuffer>> {
-    (!(*app).buffer.is_null()).then(|| from_glib_borrow((*app).buffer))
+    (!(*app).buffer.ptr().is_null()).then(|| from_glib_borrow((*app).buffer.ptr()))
 }
 
 /// Cancel the preview's task, if any, and forget its cancellable
@@ -25,11 +26,8 @@ unsafe fn buffer_of(app: *mut AppData) -> Option<Borrowed<gtk4::TextBuffer>> {
 /// # Safety
 /// `app` the application's data.
 unsafe fn cancel_preview(app: *mut AppData) {
-    let old = (*app).preview_cancellable;
-    if !old.is_null() {
-        let old: gio::Cancellable = from_glib_full(old.cast::<gio::ffi::GCancellable>());
+    if let Some(old) = (*app).preview_cancellable.take() {
         old.cancel();
-        (*app).preview_cancellable = std::ptr::null_mut();
     }
 }
 
@@ -59,7 +57,7 @@ mod with_poppler {
     use crate::widgets::minimap::minimap_viewer_is_hidden;
     use crate::widgets::minimap_render::MINIMAP_WIDTH;
     use gtk4::glib;
-    use gtk4::glib::translate::IntoGlibPtr;
+    
     use gtk4::pango::ffi::PANGO_WEIGHT_BOLD as WEIGHT_BOLD;
     use std::cell::RefCell;
     use std::ffi::c_void;
@@ -103,7 +101,7 @@ mod with_poppler {
     /// # Safety
     /// `app` the application's data.
     unsafe fn view_of(app: *mut AppData) -> Option<Borrowed<gtk4::TextView>> {
-        (!(*app).text_view.is_null()).then(|| from_glib_borrow((*app).text_view.cast::<gtk4::ffi::GtkTextView>()))
+        (!(*app).text_view.ptr().is_null()).then(|| from_glib_borrow((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>()))
     }
 
     /// c is the preview's cancellable now
@@ -111,7 +109,7 @@ mod with_poppler {
     /// # Safety
     /// `app` the application's data.
     unsafe fn is_current(app: *mut AppData, c: &gio::Cancellable) -> bool {
-        c.as_ptr() == (*app).preview_cancellable.cast()
+        c.as_ptr() == (*app).preview_cancellable.ptr().cast()
     }
 
     /// The text of bytes known to be UTF-8 (or made so)
@@ -157,7 +155,7 @@ mod with_poppler {
     /// # Safety
     /// `app` the application's data.
     unsafe fn outline_take_marks(app: *mut AppData, task: &mut Task) {
-        let current = (*app).preview_cancellable;
+        let current = (*app).preview_cancellable.ptr();
         with_ui(|ui| {
             let owner_ok = ui.owner.as_ref().is_some_and(|o| o.as_ptr() == current.cast());
             if !owner_ok || ui.marks.is_some() || task.marks.as_ref().is_none_or(|m| m.is_empty()) {
@@ -206,7 +204,7 @@ mod with_poppler {
     /// # Safety
     /// `app` the application's data.
     unsafe fn outline_publish(app: *mut AppData) {
-        let current = (*app).preview_cancellable;
+        let current = (*app).preview_cancellable.ptr();
         let found = with_ui(|ui| {
             let owner = ui.owner.clone().filter(|o| o.as_ptr() == current.cast())?;
             let marks = ui.marks.as_ref()?;
@@ -678,7 +676,7 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData
     pub unsafe fn pdf_preview_refit(app: *mut AppData) {
-        if !shows_pages(app) || (*app).text_view.is_null() {
+        if !shows_pages(app) || (*app).text_view.ptr().is_null() {
             return;
         }
         let w = pdf_fit_width(app);
@@ -693,8 +691,7 @@ mod with_poppler {
     pub unsafe fn render_pdf_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
         cancel_preview(app);
         let cancellable = gio::Cancellable::new();
-        (*app).preview_cancellable =
-            IntoGlibPtr::<*mut gio::ffi::GCancellable>::into_glib_ptr(cancellable.clone()).cast();
+        (*app).preview_cancellable.set(Some(cancellable.clone()));
 
         watch_viewport(app);
         let max_w = pdf_fit_width(app);

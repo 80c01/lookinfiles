@@ -197,17 +197,17 @@ unsafe fn org_preview(app: *mut AppData) -> bool {
 
 /// The preview's text view and buffer, None if not built
 unsafe fn preview_view(app: *mut AppData) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
-    if (*app).text_view.is_null() {
+    if (*app).text_view.ptr().is_null() {
         return None;
     }
     // SAFETY: the preview's live text view (AppData still raw: step 6)
-    Some((from_glib_none((*app).text_view.cast::<gtk::GtkTextView>()), preview_buffer(app)?))
+    Some((from_glib_none((*app).text_view.ptr().cast::<gtk::GtkTextView>()), preview_buffer(app)?))
 }
 
 /// The preview's buffer, None if not built
 unsafe fn preview_buffer(app: *mut AppData) -> Option<gtk4::TextBuffer> {
     // SAFETY: NULL or the preview's live buffer (AppData still raw: step 6)
-    (!(*app).buffer.is_null()).then(|| from_glib_none((*app).buffer))
+    (!(*app).buffer.ptr().is_null()).then(|| from_glib_none((*app).buffer.ptr()))
 }
 
 /// The path of the previewed file
@@ -249,7 +249,7 @@ pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolea
         if target.contains("://") {
             let launcher = gtk4::UriLauncher::new(target);
             // SAFETY: the main window, NULL or live (AppData still raw: step 6)
-            let window: Option<gtk4::Window> = (!(*app).window.is_null()).then(|| from_glib_none((*app).window));
+            let window: Option<gtk4::Window> = (!(*app).window.ptr().is_null()).then(|| from_glib_none((*app).window.ptr()));
             launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
             return 1;
         } else if std::path::Path::new(target).exists() {

@@ -351,22 +351,22 @@ fn setup(xml: Option<&str>) {
             (*app).num_workspaces.set(1);
             let tree = explorer_tree_new();
             TREE.set(tree);
-            (*app).tree = tree;
-            (*app).tree_view = explorer_tree_get_widget(tree).cast();
+            (*app).tree.set_ptr(tree.cast());
+            (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
             let handler = std::mem::transmute::<unsafe extern "C" fn(Tree, Row, glib::gboolean, *mut c_void),
                                                 unsafe extern "C" fn()>(on_toggled);
             gobject::g_signal_connect_data(tree.cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(), None, 0);
-            (*app).text_view = g::gtk_text_view_new();
-            (*app).buffer = g::gtk_text_view_get_buffer((*app).text_view.cast());
-            (*app).notebook = gobject::g_object_ref_sink(g::gtk_notebook_new().cast()).cast(); // browser tabs
+            (*app).text_view.set_ptr(g::gtk_text_view_new());
+            (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
+            (*app).notebook.set_ptr(gobject::g_object_ref_sink(g::gtk_notebook_new().cast()).cast()); // browser tabs
             let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
+            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             let win = g::gtk_window_new();
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 600, 900);
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
             g::gtk_window_present(win.cast());
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
             app_events_subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, Some(on_open_ws));
             glib::g_timeout_add(20, Some(answer), null_mut());
@@ -637,7 +637,7 @@ fn keys_and_activate() {
     if browser_available() != 0 {
         // SAFETY: the app's notebook, its page
         unsafe {
-            let nb = (*app).notebook.cast::<g::GtkNotebook>();
+            let nb = (*app).notebook.ptr().cast::<g::GtkNotebook>();
             assert_eq!(g::gtk_notebook_get_n_pages(nb), 1);
             assert_eq!(borrowed(browser_page_uri(g::gtk_notebook_get_nth_page(nb, 0))), Some("https://example.org/"));
             g::gtk_notebook_remove_page(nb, 0);

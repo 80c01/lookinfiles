@@ -69,7 +69,7 @@ fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
 
 /// The application's preview notebook
 fn notebook_of(app: *mut AppData) -> Option<gtk::Notebook> {
-    widget_of(app_mut(app)?.notebook).and_then(|w| w.downcast().ok())
+    widget_of(app_mut(app)?.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
 /// `app` NULL or the application's data
@@ -163,7 +163,7 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
             a.workspaces[a.current_ws.get() as usize].games_unlocked.set(true);
         }
-        (widget_of(a.help_window), widget_of(a.left_vbox))
+        (widget_of(a.help_window.ptr()), widget_of(a.left_vbox.ptr()))
     };
 
     // The keyboard shortcuts cheat sheet closed if open
@@ -188,7 +188,7 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
     emit(app, APP_EVENT_CHROME_CHANGED);
     games_refresh(app);
 
-    if let Some(tree_view) = app_mut(app).and_then(|a| widget_of(a.tree_view)) {
+    if let Some(tree_view) = app_mut(app).and_then(|a| widget_of(a.tree_view.ptr())) {
         tree_view.grab_focus();
     }
 

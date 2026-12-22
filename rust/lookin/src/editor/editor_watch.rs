@@ -337,7 +337,7 @@ fn sync_banners_for_buffer(app: *mut AppData, buffer: &gtk4::TextBuffer) {
         return;
     }
     for t in app_tabs(app) {
-        if tab_ref(t).is_some_and(|tv| tv.buffer == buffer.as_ptr()) {
+        if tab_ref(t).is_some_and(|tv| tv.buffer.ptr() == buffer.as_ptr()) {
             editor_watch_sync_view(t);
         }
     }
@@ -504,7 +504,7 @@ pub fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_noti
     let mut views: Vec<(*mut EditorTab, f64)> = Vec::new();
     if !app.is_null() {
         for t in app_tabs(app) {
-            let Some(tm) = tab_mut(t).filter(|tm| tm.buffer == buf.as_ptr()) else { continue };
+            let Some(tm) = tab_mut(t).filter(|tm| tm.buffer.ptr() == buf.as_ptr()) else { continue };
             tm.line_ending.set(Some(line_ending));
             tm.final_break.set(Some(final_break));
             views.push((t, tab_scroll(t).map_or(0.0, |s| s.vadjustment().value())));
@@ -704,16 +704,16 @@ pub extern "C" fn editor_watch_check_all(app: *mut AppData) {
     let mut by_buf: Vec<(*mut gtk4::ffi::GtkTextBuffer, *mut EditorTab)> = Vec::new();
     for t in tabs {
         let Some(tv) = tab_ref(t) else { continue };
-        if tv.buffer.is_null() || set_path(t).is_none() {
+        if tv.buffer.ptr().is_null() || set_path(t).is_none() {
             continue;
         }
-        match by_buf.iter_mut().find(|(b, _)| *b == tv.buffer) {
+        match by_buf.iter_mut().find(|(b, _)| *b == tv.buffer.ptr()) {
             Some(e) => {
                 if !tv.view_passive.get() {
                     e.1 = t;
                 }
             }
-            None => by_buf.push((tv.buffer, t)),
+            None => by_buf.push((tv.buffer.ptr(), t)),
         }
     }
     for (_, t) in by_buf {

@@ -68,16 +68,16 @@ fn setup(mode: c_int, text: &str) -> Fixture {
         let app: *mut AppData = crate::support::app::app_new();
         (*app).default_editor_mode.set(mode);
         crate::support::app::with_tree(app);
-        let root = explorer_tree_get_root((*app).tree.cast());
+        let root = explorer_tree_get_root((*app).tree.ptr().cast());
         let mut rows = [null_mut(); 5];
         for (i, name) in ["alpha", "Beta", "gamma", "ALPHABET", "delta"].into_iter().enumerate() {
             let n = cstr(name);
             let p = cstr(&format!("/{name}"));
             rows[i] = explorer_row_append(root, c"file".as_ptr(), n.as_ptr(), n.as_ptr(), p.as_ptr());
         }
-        (*app).buffer = g::gtk_text_buffer_new(null_mut());
-        g::gtk_text_buffer_set_text((*app).buffer, t.as_ptr(), -1);
-        (*app).text_view = g::gtk_text_view_new_with_buffer((*app).buffer);
+        (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        g::gtk_text_buffer_set_text((*app).buffer.ptr(), t.as_ptr(), -1);
+        (*app).text_view.set_ptr(g::gtk_text_view_new_with_buffer((*app).buffer.ptr()));
         search_init(app);
         let hbox = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         let mut bars = [null_mut(); 2];
@@ -85,7 +85,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(scroll, 200, 120);
-            g::gtk_scrolled_window_set_child(scroll.cast(), if k == 0 { (*app).tree_view } else { (*app).text_view });
+            g::gtk_scrolled_window_set_child(scroll.cast(), if k == 0 { (*app).tree_view.ptr() } else { (*app).text_view.ptr() });
             g::gtk_box_append(bx.cast(), scroll);
             *bar = search_bar_new(app, k != 0);
             g::gtk_box_append(bx.cast(), *bar);
@@ -106,8 +106,8 @@ fn teardown(f: Fixture) {
     unsafe {
         search_free(f.app);
         assert!(!search_exists(app_static(f.app)));
-        gobject::g_object_unref((*f.app).buffer.cast());
-        gobject::g_object_unref((*f.app).tree.cast());
+        gobject::g_object_unref((*f.app).buffer.ptr().cast());
+        gobject::g_object_unref((*f.app).tree.ptr().cast());
     }
 }
 
@@ -221,12 +221,12 @@ fn ranges(f: &Fixture, name: &str) -> String {
     let mut s = String::new();
     // SAFETY: the app's buffer
     unsafe {
-        let tag = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table((*f.app).buffer), n.as_ptr());
+        let tag = g::gtk_text_tag_table_lookup(g::gtk_text_buffer_get_tag_table((*f.app).buffer.ptr()), n.as_ptr());
         if tag.is_null() {
             return s;
         }
         let mut it: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_start_iter((*f.app).buffer, &mut it);
+        g::gtk_text_buffer_get_start_iter((*f.app).buffer.ptr(), &mut it);
         while g::gtk_text_iter_starts_tag(&it, tag) != 0 || g::gtk_text_iter_forward_to_tag_toggle(&mut it, tag) != 0 {
             let a = g::gtk_text_iter_get_offset(&it);
             g::gtk_text_iter_forward_to_tag_toggle(&mut it, tag);
@@ -244,7 +244,7 @@ fn selection(f: &Fixture) -> Option<(c_int, c_int)> {
     unsafe {
         let mut a: g::GtkTextIter = std::mem::zeroed();
         let mut b: g::GtkTextIter = std::mem::zeroed();
-        let any = g::gtk_text_buffer_get_selection_bounds((*f.app).buffer, &mut a, &mut b) != 0;
+        let any = g::gtk_text_buffer_get_selection_bounds((*f.app).buffer.ptr(), &mut a, &mut b) != 0;
         any.then(|| (g::gtk_text_iter_get_offset(&a), g::gtk_text_iter_get_offset(&b)))
     }
 }
@@ -254,7 +254,7 @@ fn assert_selection(f: &Fixture, from: c_int, to: c_int) {
     unsafe {
         let mut a: g::GtkTextIter = std::mem::zeroed();
         let mut b: g::GtkTextIter = std::mem::zeroed();
-        g::gtk_text_buffer_get_selection_bounds((*f.app).buffer, &mut a, &mut b);
+        g::gtk_text_buffer_get_selection_bounds((*f.app).buffer.ptr(), &mut a, &mut b);
         assert_eq!(g::gtk_text_iter_get_offset(&a), from);
         assert_eq!(g::gtk_text_iter_get_offset(&b), to);
     }
@@ -372,7 +372,7 @@ fn explorer_notepad() {
     assert!(key(&f, 0, gdk::GDK_KEY_Escape, 0));
     assert!(!visible(f.bars[0]));
     // SAFETY: the app
-    assert!(has_focus(&f, unsafe { (*f.app).tree_view }));
+    assert!(has_focus(&f, unsafe { (*f.app).tree_view.ptr() }));
     // n / N (do_search) after the bar closed
     // SAFETY: the app and its rows throughout
     unsafe {
@@ -464,7 +464,7 @@ fn viewer_emacs() {
     assert_selection(&f, 18, 21);
     assert_eq!(ranges(&f, "viewer-search-match"), "");
     // SAFETY: the app
-    assert!(has_focus(&f, unsafe { (*f.app).text_view }));
+    assert!(has_focus(&f, unsafe { (*f.app).text_view.ptr() }));
     // n from the viewer: the next one, selected
     do_viewer_search(f.app, 1);
     assert_selection(&f, 4, 7);
@@ -480,7 +480,7 @@ fn viewer_emacs() {
     assert_eq!(selection(&f), None);
     // An empty text: failing
     // SAFETY: the app's buffer
-    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer, c"".as_ptr(), -1) };
+    unsafe { g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), c"".as_ptr(), -1) };
     show(&f, true, false);
     set_text(entry(&f, 1), "x");
     assert_eq!(prompt(&f, 1), "Failing I-search: ");

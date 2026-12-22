@@ -141,7 +141,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).win.cast(), 400, 300);
-        (*(*w).app).window = (*w).win.cast();
+        (*(*w).app).window.set_ptr((*w).win.cast());
         let t: *mut EditorTab = &raw mut (*w).tab;
         (*t).app = (*w).app;
         (*t).name.set(lookin::glib::take(name.map_or(null_mut(), gstr)).as_deref());
@@ -152,33 +152,33 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
             extern "C" {
                 fn gtk_source_buffer_new(table: *mut std::ffi::c_void) -> *mut g::GtkTextBuffer;
             }
-            (*t).buffer = gtk_source_buffer_new(null_mut()); // a split's view shares it
+            (*t).buffer.set_ptr(gtk_source_buffer_new(null_mut())); // a split's view shares it
         }
         #[cfg(not(have_gsv))]
         {
-            (*t).buffer = g::gtk_text_buffer_new(null_mut());
+            (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         }
         let c = cstr(text);
-        g::gtk_text_buffer_set_text((*t).buffer, c.as_ptr(), -1);
+        g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1);
         let mut s = iter();
-        g::gtk_text_buffer_get_start_iter((*t).buffer, &mut s);
-        g::gtk_text_buffer_place_cursor((*t).buffer, &s);
+        g::gtk_text_buffer_get_start_iter((*t).buffer.ptr(), &mut s);
+        g::gtk_text_buffer_place_cursor((*t).buffer.ptr(), &s);
         // the view's own cursor, as editor_view_build() keeps it (a split's
         // view closed gives it back)
-        (*t).view_insert = g::gtk_text_buffer_create_mark((*t).buffer, null(), &s, 0);
-        (*t).view_bound = g::gtk_text_buffer_create_mark((*t).buffer, null(), &s, 0);
-        g::gtk_text_buffer_set_modified((*t).buffer, 0);
+        (*t).view_insert.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null(), &s, 0));
+        (*t).view_bound.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null(), &s, 0));
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         (*w).st.tab = t;
         (*w).st.app = (*w).app;
-        (*t).view = g::gtk_text_view_new_with_buffer((*t).buffer);
-        (*t).scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child((*t).scroll.cast(), (*t).view);
-        g::gtk_widget_set_vexpand((*t).scroll, 1);
+        (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
+        (*t).scroll.set_ptr(g::gtk_scrolled_window_new());
+        g::gtk_scrolled_window_set_child((*t).scroll.ptr().cast(), (*t).view.ptr());
+        g::gtk_widget_set_vexpand((*t).scroll.ptr(), 1);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(bx.cast(), (*t).scroll);
-        (*t).tab_label = go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast();
-        g::gtk_box_append((*t).tab_label.cast(), g::gtk_image_new());
-        g::gtk_box_append((*t).tab_label.cast(), g::gtk_label_new(null()));
+        g::gtk_box_append(bx.cast(), (*t).scroll.ptr());
+        (*t).tab_label.set_ptr(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
+        g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(null()));
         let st: *mut EditorModeState = &raw mut (*w).st;
         emacs_build_ui(t, &mut *st);
         // the other modes' bars too: the real editor_set_tab_mode() switches
@@ -233,8 +233,8 @@ fn world_free(w: *mut World) {
         g::gtk_window_destroy((*w).win.cast());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         editor_watch_free((*w).app);
-        go::g_object_unref((*w).tab.buffer.cast());
-        go::g_object_unref((*w).tab.tab_label.cast());
+        go::g_object_unref((*w).tab.buffer.ptr().cast());
+        go::g_object_unref((*w).tab.tab_label.ptr().cast());
         (*w).tab.name.clear();
         (*w).tab.path.clear();
         (*st).emacs_last_search = None;
@@ -293,15 +293,15 @@ fn log_split(w: *mut World) {
     }
     // SAFETY: the world and the view the editor made
     unsafe {
-        assert!((*twin).buffer == (*w).tab.buffer);
-        let paned = g::gtk_widget_get_parent((*twin).nb);
+        assert!((*twin).buffer.ptr() == (*w).tab.buffer.ptr());
+        let paned = g::gtk_widget_get_parent((*twin).nb.ptr());
         assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
-        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb);
+        assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
         editor_close_tab((*w).app, twin);
         assert!(made_view(w).is_null());
-        g::gtk_widget_grab_focus((*w).tab.view);
+        g::gtk_widget_grab_focus((*w).tab.view.ptr());
         (*(*w).app).last_focused_editor = &raw mut (*w).tab;
     }
 }
@@ -329,7 +329,7 @@ fn tabp(w: *mut World) -> *mut EditorTab {
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
     // SAFETY: a world
-    unsafe { (*w).tab.buffer }
+    unsafe { (*w).tab.buffer.ptr() }
 }
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
@@ -733,7 +733,7 @@ fn prompt() {
     let st = st(w);
     // SAFETY: the world's state and widgets
     unsafe {
-        g::gtk_widget_grab_focus((*w).tab.view);
+        g::gtk_widget_grab_focus((*w).tab.view.ptr());
         prompt_(w, "Question: ", Some("init"), answer_cb(), Some("d1"));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         assert_eq!(label((*st).emacs_mb_prompt.p()), "Question: ");
@@ -763,7 +763,7 @@ fn prompt() {
         assert!(!visible((*st).emacs_mb_prompt.p()));
         assert!(!visible((*st).emacs_mb_entry.p()));
         assert!(visible((*st).emacs_mb_echo.p()));
-        assert_ne!(g::gtk_widget_is_focus((*w).tab.view), 0);
+        assert_ne!(g::gtk_widget_is_focus((*w).tab.view.ptr()), 0);
         // no callback: closed only
         prompt_(w, "Q: ", Some(""), None, None);
         activate(w, "x");
@@ -952,19 +952,19 @@ fn mx_case() {
         }
         mx(w, "visual-line-mode");
         events_are("");
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*w).tab.view.cast()), g::GTK_WRAP_WORD_CHAR);
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*w).tab.view.ptr().cast()), g::GTK_WRAP_WORD_CHAR);
         assert_eq!(echo(w), "Visual-Line mode enabled");
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         mx(w, "toggle-truncate-lines");
         events_are("");
-        assert_eq!(g::gtk_text_view_get_wrap_mode((*w).tab.view.cast()), g::GTK_WRAP_NONE);
+        assert_eq!(g::gtk_text_view_get_wrap_mode((*w).tab.view.ptr().cast()), g::GTK_WRAP_NONE);
         assert_eq!(echo(w), "Visual-Line mode disabled");
         // the view's numbers toggled (the real editor_toggle_line_numbers())
-        diff_gutter_attach((*w).tab.view, 1);
-        assert_eq!(diff_gutter_get_line_numbers((*w).tab.view), 0);
+        diff_gutter_attach((*w).tab.view.ptr(), 1);
+        assert_eq!(diff_gutter_get_line_numbers((*w).tab.view.ptr()), 0);
         mx(w, "display-line-numbers-mode");
         events_are("");
-        assert_ne!(diff_gutter_get_line_numbers((*w).tab.view), 0);
+        assert_ne!(diff_gutter_get_line_numbers((*w).tab.view.ptr()), 0);
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         // undo / redo
         set_text(w, "hello world");
@@ -998,7 +998,7 @@ fn mx_case() {
         assert_eq!(echo(w), "[Undefined command: org-cycle]");
         // dunnet: its buffer opened (the real editor_open_buffer(): an Emacs
         // buffer tab in the preview notebook), closed
-        (*(*w).app).notebook = go::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
+        (*(*w).app).notebook.set_ptr(go::g_object_ref_sink(g::gtk_notebook_new().cast()).cast());
         mx(w, " Dunnet ");
         events_are("");
         let dungeon = made_view(w);
@@ -1006,13 +1006,13 @@ fn mx_case() {
         assert_eq!(crate::support::text(&(*dungeon).name).as_deref(), Some("*dungeon*"));
         assert_eq!((*dungeon).mode.get(), EDITOR_MODE_EMACS);
         assert!((*dungeon).is_buffer.get());
-        assert!((*dungeon).nb == (*(*w).app).notebook);
+        assert!((*dungeon).nb.ptr() == (*(*w).app).notebook.ptr());
         editor_close_tab((*w).app, dungeon);
         assert!(made_view(w).is_null());
-        go::g_object_unref((*(*w).app).notebook.cast());
-        (*(*w).app).notebook = null_mut();
+        go::g_object_unref((*(*w).app).notebook.ptr().cast());
+        (*(*w).app).notebook.clear();
         (*(*w).app).last_focused_editor = tabp(w);
-        g::gtk_widget_grab_focus((*w).tab.view);
+        g::gtk_widget_grab_focus((*w).tab.view.ptr());
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         // auto-revert-mode toggles
         mx(w, "auto-revert-mode");
@@ -1274,16 +1274,16 @@ fn prefixes() {
         // shown (the real editor: closes ask, answered Cancel, for the buffer
         // made modified; splits make a second view, closed; C-x 1 has no other
         // view to close)
-        (*(*w).app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append((*w).bx.cast(), (*(*w).app).editor_box);
+        (*(*w).app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append((*w).bx.cast(), (*(*w).app).editor_box.ptr());
         g::gtk_window_set_default_size((*w).win.cast(), 1000, 700);
         let nb: *mut GtkWidget = go::g_object_ref(g::gtk_notebook_new().cast()).cast();
-        g::gtk_box_append((*(*w).app).editor_box.cast(), nb);
+        g::gtk_box_append((*(*w).app).editor_box.ptr().cast(), nb);
         for _ in 0..3 {
             g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"p".as_ptr()), null_mut());
         }
-        (*w).tab.container = g::gtk_notebook_get_nth_page(nb.cast(), 1);
-        (*w).tab.nb = nb;
+        (*w).tab.container.set_ptr(g::gtk_notebook_get_nth_page(nb.cast(), 1));
+        (*w).tab.nb.set_ptr(nb);
         g::gtk_notebook_set_current_page(nb.cast(), 1);
         for (keyval, mods, ev, e) in cx {
             let modified = g::gtk_text_buffer_get_modified(buf(w));
@@ -1304,8 +1304,8 @@ fn prefixes() {
             }
             assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
         }
-        (*w).tab.container = null_mut();
-        (*w).tab.nb = null_mut();
+        (*w).tab.container.clear();
+        (*w).tab.nb.clear();
         go::g_object_unref(nb.cast());
         // C-x u: undo
         let mut it = iter();
@@ -1481,7 +1481,7 @@ fn clipboard_text(w: *mut World) -> Option<String> {
     CLIP_TEXT.with(|c| *c.borrow_mut() = None);
     // SAFETY: the view's clipboard; the default main context
     unsafe {
-        gdk::gdk_clipboard_read_text_async(g::gtk_widget_get_clipboard((*w).tab.view), null_mut(), Some(on_clip_text),
+        gdk::gdk_clipboard_read_text_async(g::gtk_widget_get_clipboard((*w).tab.view.ptr()), null_mut(), Some(on_clip_text),
                                            null_mut());
         let mut i = 0;
         while i < 2000 && CLIP_TEXT.with(|c| c.borrow().is_none()) {
@@ -1640,7 +1640,7 @@ fn pages() {
     // SAFETY: the world's state, view and buffer
     unsafe {
         settle(w, 200);
-        let adj = g::gtk_scrolled_window_get_vadjustment((*w).tab.scroll.cast());
+        let adj = g::gtk_scrolled_window_get_vadjustment((*w).tab.scroll.ptr().cast());
         let page = g::gtk_adjustment_get_page_size(adj);
         assert!(page > 0.0);
         assert!(key(w, gdk::GDK_KEY_v, ctrl));
@@ -1654,7 +1654,7 @@ fn pages() {
         g::gtk_text_buffer_get_iter_at_line(buf(w), &mut it, 100);
         g::gtk_text_buffer_place_cursor(buf(w), &it);
         let (mut y, mut h): (c_int, c_int) = (0, 0);
-        g::gtk_text_view_get_line_yrange((*w).tab.view.cast(), &it, &mut y, &mut h);
+        g::gtk_text_view_get_line_yrange((*w).tab.view.ptr().cast(), &it, &mut y, &mut h);
         assert_eq!((*st).emacs_recenter_step, 0);
         assert!(key(w, gdk::GDK_KEY_l, ctrl));
         settle(w, 50);
@@ -1859,7 +1859,7 @@ fn isearch_exit() {
         assert_eq!(mark_of(w), 1);
         assert_eq!(echo(w), "Mark saved where search started");
         assert_tag(w, "emacs_isearch_lazy", "");
-        assert_ne!(g::gtk_widget_is_focus((*w).tab.view), 0);
+        assert_ne!(g::gtk_widget_is_focus((*w).tab.view.ptr()), 0);
         // a wrapped search accepted: the next one starts unwrapped
         cursor_at(w, 13);
         search(w, true);

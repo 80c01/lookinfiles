@@ -234,7 +234,7 @@ fn ext_reentrant_default() {
 /// AppData::new(): every field NULL, 0 or FALSE (as g_malloc0 gave)
 fn app_data() {
     let app = AppData::new();
-    assert!(app.buffer.is_null() && !app.base_dir.is_set() && app.window.is_null());
+    assert!(app.buffer.ptr().is_null() && !app.base_dir.is_set() && app.window.ptr().is_null());
     assert!(app.editors.is_null() && app.last_focused_editor.is_null());
     assert!(!app.show_hidden.get());
     assert_eq!(app.num_workspaces.get(), 0);
@@ -254,7 +254,7 @@ fn app_data() {
     let raw2 = AppData::new_raw();
     assert!(!raw2.is_null() && raw2 != raw);
     let app2 = app_static(raw2);
-    assert!(app2.text_view.is_null());
+    assert!(app2.text_view.ptr().is_null());
     assert!(std::ptr::eq(app2.as_raw(), raw2));
 }
 
@@ -263,7 +263,7 @@ fn editor_tab() {
     let t = EditorTab::new_raw();
     // SAFETY: a new tab
     let tab = unsafe { &*t };
-    assert!(!tab.path.is_set() && tab.app.is_null() && tab.buffer.is_null());
+    assert!(!tab.path.is_set() && tab.app.is_null() && tab.buffer.ptr().is_null());
     assert!(tab.line_ending.get().is_none());
     assert_eq!(tab.mode.get(), 0);
     assert!(!tab.is_buffer.get());

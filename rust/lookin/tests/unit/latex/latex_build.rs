@@ -70,7 +70,7 @@ fn base(p: *const c_char) -> String {
 unsafe fn note_load(a: *mut AppData) {
     // SAFETY: the case's AppData; the job referenced while seen
     unsafe {
-        let job = (*a).preview_cancellable;
+        let job = (*a).preview_cancellable.ptr();
         if job.is_null() || job == SEEN_LOAD.get() {
             return;
         }
@@ -174,9 +174,9 @@ fn teardown() {
         spin(50);
         monitor_file(app, null());
         preview_state_free(app);
-        if !(*app).preview_cancellable.is_null() {
-            gobject::g_object_unref((*app).preview_cancellable.cast());
-            (*app).preview_cancellable = null_mut();
+        if !(*app).preview_cancellable.ptr().is_null() {
+            (*app).preview_cancellable.clear();
+            (*app).preview_cancellable.clear();
         }
         let seen = SEEN_LOAD.replace(null_mut());
         if !seen.is_null() {
@@ -248,19 +248,19 @@ fn show_built() {
         check_calls("");
         // latex_sync told: it follows the preview's changes from then on
         let win = g::gtk_window_new();
-        (*app).window = win.cast();
-        (*app).buffer = g::gtk_text_buffer_new(null_mut());
+        (*app).window.set_ptr(win.cast());
+        (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         latex_sync_init(app);
         let changed = gobject::g_signal_lookup(c"changed".as_ptr(), g::gtk_text_buffer_get_type());
-        assert!(gobject::g_signal_has_handler_pending((*app).buffer.cast(), changed, 0, 0) == 0);
+        assert!(gobject::g_signal_has_handler_pending((*app).buffer.ptr().cast(), changed, 0, 0) == 0);
         latex_build_show_built(app, pdf.as_ptr());
         check_calls("[stale]");
-        assert!(gobject::g_signal_has_handler_pending((*app).buffer.cast(), changed, 0, 0) != 0);
+        assert!(gobject::g_signal_has_handler_pending((*app).buffer.ptr().cast(), changed, 0, 0) != 0);
         latex_sync_free(app);
-        gobject::g_object_unref((*app).buffer.cast());
-        (*app).buffer = null_mut();
+        gobject::g_object_unref((*app).buffer.ptr().cast());
+        (*app).buffer.clear();
         g::gtk_window_destroy(win.cast());
-        (*app).window = null_mut();
+        (*app).window.clear();
     }
     teardown();
 }

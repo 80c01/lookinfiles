@@ -226,7 +226,7 @@ fn setup(list: &[Answer], base_dir: Option<&str>) -> *mut AppData {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
         g::gtk_window_present(win.cast());
         WIN.set(win);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         (*app).base_dir.set(lookin::glib::take(base_dir.map_or(null_mut(), gstr)).as_deref());
     }
     app

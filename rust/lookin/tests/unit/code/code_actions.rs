@@ -98,15 +98,15 @@ fn world_new(content: &str) -> World {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).name.set(lookin::glib::take(gstr("main.c")).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, content);
-        (*tab).view = g::gtk_text_view_new_with_buffer((*tab).buffer);
-        (*tab).container = g::gtk_overlay_new();
-        g::gtk_overlay_set_child((*tab).container.cast(), (*tab).view);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), content);
+        (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
+        (*tab).container.set_ptr(g::gtk_overlay_new());
+        g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 600, 400);
-        g::gtk_window_set_child(win.cast(), (*tab).container);
+        g::gtk_window_set_child(win.cast(), (*tab).container.ptr());
         g::gtk_window_present(win.cast());
         spin(50);
         log_clear();
@@ -157,14 +157,14 @@ fn world_free(w: World) {
         glib::ffi::g_list_free((*w.app).editors.cast());
         (*w.tab).name.clear();
         (*w.tab).path.clear();
-        unref((*w.tab).buffer);
+        unref((*w.tab).buffer.ptr());
         glib::ffi::g_free(w.tab.cast());
     }
 }
 
 fn buffer(w: &World) -> *mut g::GtkTextBuffer {
     // SAFETY: the world's tab
-    unsafe { (*w.tab).buffer }
+    unsafe { (*w.tab).buffer.ptr() }
 }
 
 fn place(w: &World, line: i32, offset: i32) {
@@ -271,7 +271,7 @@ const ACTIONS_JSON: &str = concat!(
 fn popover_of(w: &World) -> *mut GtkWidget {
     // SAFETY: the world's container
     unsafe {
-        let mut c = g::gtk_widget_get_first_child((*w.tab).container);
+        let mut c = g::gtk_widget_get_first_child((*w.tab).container.ptr());
         while !c.is_null() {
             if is_type(c, g::gtk_popover_get_type()) && g::gtk_widget_get_visible(c) != 0 {
                 return c;

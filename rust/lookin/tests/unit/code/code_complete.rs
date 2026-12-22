@@ -68,25 +68,25 @@ fn world_new(content: &str) -> World {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).name.set(lookin::glib::take(gstr("main.c")).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, content);
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), content);
         let mut end = crate::support::text::iter();
-        g::gtk_text_buffer_get_end_iter((*tab).buffer, &mut end);
-        g::gtk_text_buffer_place_cursor((*tab).buffer, &end);
-        (*tab).view = sink(g::gtk_text_view_new_with_buffer((*tab).buffer));
-        (*tab).container = g::gtk_overlay_new();
-        g::gtk_overlay_set_child((*tab).container.cast(), (*tab).view);
+        g::gtk_text_buffer_get_end_iter((*tab).buffer.ptr(), &mut end);
+        g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &end);
+        (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
+        (*tab).container.set_ptr(g::gtk_overlay_new());
+        g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
         (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
-        let win = window((*tab).container);
-        g::gtk_widget_grab_focus((*tab).view);
+        let win = window((*tab).container.ptr());
+        g::gtk_widget_grab_focus((*tab).view.ptr());
         // Answers are shown only while the view has the focus: the window
         // active
         let until = Instant::now() + Duration::from_secs(2);
-        while g::gtk_widget_has_focus((*tab).view) == 0 && Instant::now() < until {
+        while g::gtk_widget_has_focus((*tab).view.ptr()) == 0 && Instant::now() < until {
             g::gtk_window_present(win.cast());
             glib::ffi::g_main_context_iteration(null_mut(), 0);
         }
-        assert_ne!(g::gtk_widget_has_focus((*tab).view), 0);
+        assert_ne!(g::gtk_widget_has_focus((*tab).view.ptr()), 0);
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
         AUTO_OK.set(true);
@@ -102,8 +102,8 @@ fn world_free(w: World) {
         code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
         glib::ffi::g_list_free((*w.app).editors.cast());
-        unref((*w.tab).view);
-        unref((*w.tab).buffer);
+        unref((*w.tab).view.ptr());
+        unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
         // tab and app leak: the view's data may still point at them
@@ -141,7 +141,7 @@ fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
 fn popover_of(w: &World) -> *mut GtkWidget {
     // SAFETY: the world's container
     unsafe {
-        let mut c = g::gtk_widget_get_first_child((*w.tab).container);
+        let mut c = g::gtk_widget_get_first_child((*w.tab).container.ptr());
         while !c.is_null() {
             if is_type(c, g::gtk_popover_get_type()) {
                 return c;
@@ -196,7 +196,7 @@ fn rows(w: &World) -> String {
 
 fn text_of(w: &World) -> String {
     // SAFETY: the world's tab
-    text(unsafe { (*w.tab).buffer })
+    text(unsafe { (*w.tab).buffer.ptr() })
 }
 
 fn key(w: &World, keyval: u32, state: gdk::GdkModifierType) -> bool {
@@ -209,7 +209,7 @@ fn trigger(w: &World) {
 
 fn insert(w: &World, s: &str) {
     // SAFETY: the world's tab
-    crate::support::text::insert_at_cursor(unsafe { (*w.tab).buffer }, s);
+    crate::support::text::insert_at_cursor(unsafe { (*w.tab).buffer.ptr() }, s);
 }
 
 /// The prefix first, then the prefix in another case, then a substring,

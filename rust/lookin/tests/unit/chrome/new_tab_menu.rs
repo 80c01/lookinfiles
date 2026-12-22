@@ -67,20 +67,20 @@ fn world_new() -> World {
         a.num_workspaces.set(1);
         a.default_editor_mode.set(EDITOR_MODE_EMACS);
         a.settings_update(|s| s.update_preview = 1);
-        a.text_view = g::gtk_text_view_new();
-        a.buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer(a.text_view.cast()).cast()).cast();
-        a.notebook = g::gtk_notebook_new();
-        g::gtk_notebook_append_page(a.notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        a.viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(a.viewer_box.cast(), a.notebook);
-        g::gtk_box_append(a.viewer_box.cast(), a.text_view);
-        a.editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        a.text_view.set_ptr(g::gtk_text_view_new());
+        a.buffer.set_ptr(gobject::g_object_ref(g::gtk_text_view_get_buffer(a.text_view.ptr().cast()).cast()).cast());
+        a.notebook.set_ptr(g::gtk_notebook_new());
+        g::gtk_notebook_append_page(a.notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+        a.viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append(a.viewer_box.ptr().cast(), a.notebook.ptr());
+        g::gtk_box_append(a.viewer_box.ptr().cast(), a.text_view.ptr());
+        a.editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), a.viewer_box);
-        g::gtk_box_append(bx.cast(), a.editor_box);
+        g::gtk_box_append(bx.cast(), a.viewer_box.ptr());
+        g::gtk_box_append(bx.cast(), a.editor_box.ptr());
         let win = display::window(app_dialog_window_overlay_new(bx.cast()).cast());
         g::gtk_window_set_default_size(win.cast(), 900, 700);
-        a.window = win.cast();
+        a.window.set_ptr(win.cast());
         settle();
         World { app, win }
     }
@@ -166,7 +166,7 @@ fn menu() {
     let w = world_new();
     let app = w.app;
     // SAFETY: the notebook of the world
-    let nb = unsafe { (*app).notebook };
+    let nb = unsafe { (*app).notebook.ptr() };
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
         new_tab_menu_attach(null_mut(), nb.cast());
@@ -203,7 +203,7 @@ fn menu() {
         assert_eq!(editors_len(app), 1);
         let tab = (*(*app).editors).data as *mut EditorTab;
         assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
-        assert!(g::gtk_notebook_page_num(nb.cast(), (*tab).container) >= 0);
+        assert!(g::gtk_notebook_page_num(nb.cast(), (*tab).container.ptr()) >= 0);
         // Applications: the Applications tab in that notebook
         click(plus);
         settle();
@@ -225,11 +225,11 @@ fn editor_notebooks() {
     // menu and the notebook referenced while out of the window
     unsafe {
         let before = editor_notebook_new(app);
-        g::gtk_box_append((*app).editor_box.cast(), before);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), before);
         assert!(plus_of(before).is_null());
         new_tab_menu_init();
         let enb = editor_notebook_new(app);
-        g::gtk_box_append((*app).editor_box.cast(), enb);
+        g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         settle();
         let plus = plus_of(enb);
         assert!(!plus.is_null());
@@ -246,7 +246,7 @@ fn editor_notebooks() {
         let menu = menu_of(plus);
         gobject::g_object_ref(menu.cast());
         gobject::g_object_ref(enb.cast());
-        g::gtk_box_remove((*app).editor_box.cast(), enb);
+        g::gtk_box_remove((*app).editor_box.ptr().cast(), enb);
         click_item(menu, 1);
         settle();
         assert_eq!(editors_len(app), 0);

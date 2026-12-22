@@ -31,15 +31,15 @@ fn app_widget(app: *mut AppData, f: impl FnOnce(&AppData) -> *mut gtk4::ffi::Gtk
 /// The panel shown with a new terminal (its shell in cwd); returns it
 #[cfg(have_vte)]
 fn open_terminal(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
-    let was_term_vis = app_widget(app, |a| a.term_scroll).is_some_and(|w| w.get_visible());
+    let was_term_vis = app_widget(app, |a| a.term_scroll.ptr()).is_some_and(|w| w.get_visible());
     if !was_term_vis {
         app_layout_begin(app);
     }
-    if let Some(rp) = app_widget(app, |a| a.right_paned) {
+    if let Some(rp) = app_widget(app, |a| a.right_paned.ptr()) {
         rp.set_visible(true);
     }
     if !was_term_vis {
-        if let Some(ts) = app_widget(app, |a| a.term_scroll) {
+        if let Some(ts) = app_widget(app, |a| a.term_scroll.ptr()) {
             ts.set_visible(true);
         }
     }
@@ -122,14 +122,14 @@ pub fn terminal_open(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) {
     {
         let _ = (new_row, cwd);
         // No VTE installed: the panel is a notice instead of a terminal
-        let was_term_vis = app_widget(app, |a| a.term_scroll).is_some_and(|w| w.get_visible());
+        let was_term_vis = app_widget(app, |a| a.term_scroll.ptr()).is_some_and(|w| w.get_visible());
         app_layout_begin(app);
-        if let Some(ts) = app_widget(app, |a| a.term_scroll) {
+        if let Some(ts) = app_widget(app, |a| a.term_scroll.ptr()) {
             ts.set_visible(!was_term_vis);
         }
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-        if let Some(tv) = app_widget(app, |a| a.tree_view.cast()) {
+        if let Some(tv) = app_widget(app, |a| a.tree_view.ptr().cast()) {
             tv.grab_focus();
         }
     }

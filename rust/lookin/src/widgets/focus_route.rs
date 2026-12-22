@@ -94,20 +94,20 @@ fn app_window(app: *mut AppData) -> Option<gtk::Window> {
         return None;
     }
     // SAFETY: as in widget_field()
-    let ptr = unsafe { (*app).window };
+    let ptr = unsafe { (*app).window.ptr() };
     (!ptr.is_null()).then(|| unsafe { glib::translate::from_glib_none(ptr) })
 }
 
 fn app_tree_view(app: *mut AppData) -> Option<gtk::Widget> {
-    widget_field(app, |a| a.tree_view)
+    widget_field(app, |a| a.tree_view.ptr())
 }
 
 fn app_text_view(app: *mut AppData) -> Option<gtk::Widget> {
-    widget_field(app, |a| a.text_view)
+    widget_field(app, |a| a.text_view.ptr())
 }
 
 fn app_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    widget_field(app, |a| a.notebook).and_then(|w| w.downcast().ok())
+    widget_field(app, |a| a.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
 /// The editor view of an editor tab
@@ -116,7 +116,7 @@ fn tab_view(tab: *mut EditorTab) -> Option<gtk::Widget> {
         return None;
     }
     // SAFETY: a tab of AppData's list (page_tab()), alive; as in widget_field()
-    let ptr = unsafe { (*tab).view };
+    let ptr = unsafe { (*tab).view.ptr() };
     (!ptr.is_null()).then(|| unsafe { glib::translate::from_glib_borrow::<_, gtk::Widget>(ptr) }.clone())
 }
 
@@ -161,7 +161,7 @@ pub fn page_tab(app: *mut AppData, page: &gtk::Widget) -> *mut EditorTab {
         let mut l = (*app).editors;
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;
-            if !t.is_null() && (*t).container == page {
+            if !t.is_null() && (*t).container.ptr() == page {
                 return t;
             }
             l = (*l).next;

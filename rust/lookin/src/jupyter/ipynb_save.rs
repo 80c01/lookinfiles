@@ -132,7 +132,7 @@ struct Dialog(AppDialog);
 impl Dialog {
     fn new(t: &IpynbTab, title: &str, buttons: &[(&str, c_int)], default: c_int) -> Dialog {
         // SAFETY: the application's window (NULL or alive)
-        let window = unsafe { window_of((*t.app()).window) };
+        let window = unsafe { window_of((*t.app()).window.ptr()) };
         let dlg = AppDialog::new(Some(title), window.as_deref());
         for &(label, response) in buttons {
             dlg.add_button(label, response);

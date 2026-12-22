@@ -45,7 +45,7 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_long, c_uint, CStr};
@@ -464,13 +464,13 @@ unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: 
 /// # Safety
 /// `app` the application's data.
 unsafe fn buffer_of(app: *mut AppData) -> gtk4::TextBuffer {
-    from_glib_none((*app).buffer.cast::<gtk4::ffi::GtkTextBuffer>())
+    from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
 }
 
 /// # Safety
 /// `app` the application's data.
 unsafe fn view_of(app: *mut AppData) -> gtk4::TextView {
-    from_glib_none((*app).text_view.cast::<gtk4::ffi::GtkTextView>())
+    from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
 }
 
 /// Fill the buffer with the README alone (Markdown and Org rendered, other
@@ -610,7 +610,7 @@ pub unsafe fn dir_preview_wrap(app: *mut AppData, content: &gtk4::Widget) -> gtk
     bx.set_margin_top(8);
     bx.set_margin_end(20); // clear of the overlay scrollbar
     bx.set_visible(false);
-    if !(*app).text_view.is_null() {
+    if !(*app).text_view.ptr().is_null() {
         let view = view_of(app);
         BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
         hide_on_change(&view.buffer(), &bx);
@@ -647,7 +647,7 @@ fn show_folder_buttons(view: &gtk4::TextView, full: &[u8]) {
 /// # Safety
 /// `app` the application's data.
 unsafe fn current_cancellable(app: *mut AppData) -> *mut gio::ffi::GCancellable {
-    (*app).preview_cancellable.cast()
+    (*app).preview_cancellable.ptr().cast()
 }
 
 /// # Safety
@@ -689,9 +689,9 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
         preview_doc_show(&view, mail, Some(full.to_bytes()), Some(name.to_bytes()), -1);
         return;
     }
-    set_view_monospace((*app).text_view, FALSE);
+    set_view_monospace((*app).text_view.ptr(), FALSE);
     view.set_wrap_mode(gtk4::WrapMode::WordChar);
-    set_view_text_padding((*app).text_view);
+    set_view_text_padding((*app).text_view.ptr());
     search_forget_viewer_match(app);
     ensure_tags(&buffer);
     render_readme(app, job);
@@ -773,14 +773,11 @@ fn job_start(app: *mut AppData, job: Box<DirPreviewJob>, cancellable: gio::Cance
 /// # Safety
 /// `app` the application's data; name and full C strings.
 pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    let old = current_cancellable(app);
-    if !old.is_null() {
-        let old: gio::Cancellable = from_glib_full(old);
+    if let Some(old) = (*app).preview_cancellable.take() {
         old.cancel();
-        (*app).preview_cancellable = null_mut();
     }
     let cancellable = gio::Cancellable::new();
-    (*app).preview_cancellable = IntoGlibPtr::<*mut gio::ffi::GCancellable>::into_glib_ptr(cancellable.clone()).cast();
+    (*app).preview_cancellable.set(Some(cancellable.clone()));
 
     let full_bytes = cstr(full).unwrap_or_default().to_vec();
     let mut job = Box::new(DirPreviewJob {

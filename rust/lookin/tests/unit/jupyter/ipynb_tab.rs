@@ -110,15 +110,15 @@ unsafe fn setup() {
         let win = g::gtk_window_new();
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 800, 600);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         crate::support::app::with_notebook(app);
         // (its tabs left empty warn under Xvfb: GtkGizmo's min height -3)
-        g::gtk_notebook_set_show_tabs((*app).notebook.cast(), 0);
-        (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_widget_set_visible((*app).editor_box, 0);
+        g::gtk_notebook_set_show_tabs((*app).notebook.ptr().cast(), 0);
+        (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
+        g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        g::gtk_box_append(bx.cast(), (*app).notebook);
-        g::gtk_box_append(bx.cast(), (*app).editor_box);
+        g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
+        g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
         g::gtk_window_present(win.cast());
     }
@@ -235,13 +235,13 @@ fn open() {
         let missing = cstr(&file_in("missing.ipynb"));
         assert_eq!(ipynb_tab_open(app, std::ptr::null(), missing.as_ptr(), 0), 0);
         assert_calls("");
-        assert_eq!(n_pages((*app).notebook), 0);
+        assert_eq!(n_pages((*app).notebook.ptr()), 0);
         // A notebook: its cells, in a page like a file's
         let t = open_file("doc.ipynb", None, false, true);
         assert!(!t.is_null());
         assert_calls("");
-        assert_page_in(t, (*app).notebook.cast()); // the editor panel is hidden
-        assert!(ipynb_tab_of(g::gtk_notebook_get_nth_page((*app).notebook.cast(), 0)) == t);
+        assert_page_in(t, (*app).notebook.ptr().cast()); // the editor panel is hidden
+        assert!(ipynb_tab_of(g::gtk_notebook_get_nth_page((*app).notebook.ptr().cast(), 0)) == t);
         assert_eq!((*t).views.len(), 4);
         assert_eq!(label((*t).status.get()), Some("Saved"));
         assert_eq!(label((*t).info.get()), Some("4 cells"));
@@ -265,23 +265,23 @@ fn open() {
         assert!(ipynb_tab_open(app, std::ptr::null(), p.as_ptr(), 1) != 0);
         spin(20);
         assert_calls("");
-        assert_eq!(n_pages((*app).notebook), 1);
+        assert_eq!(n_pages((*app).notebook.ptr()), 1);
         // A blank file: a new notebook; the name given, a page of its own
         let e = open_file("empty.ipynb", Some("Given.ipynb"), true, true);
         assert!(!e.is_null());
         assert_calls("");
-        assert_page_in(e, (*app).editor_notebook.cast()); // in the editor panel, then shown
-        assert!(g::gtk_widget_get_parent((*app).editor_notebook) == (*app).editor_box);
-        assert!(visible((*app).editor_box));
+        assert_page_in(e, (*app).editor_notebook.ptr().cast()); // in the editor panel, then shown
+        assert!(g::gtk_widget_get_parent((*app).editor_notebook.ptr()) == (*app).editor_box.ptr());
+        assert!(visible((*app).editor_box.ptr()));
         assert!((*app).editor_dedicated.get());
         assert_eq!((*e).views.len(), 1); // one empty code cell
         assert_eq!(label((*e).info.get()), Some("1 cell"));
-        assert_eq!(n_pages((*app).notebook), 1);
+        assert_eq!(n_pages((*app).notebook.ptr()), 1);
         // Another one like a file: now the editor panel shows, there
         write_file("empty2.ipynb", "");
         let e2 = open_file("empty2.ipynb", None, false, true);
-        assert_page_in(e2, (*app).editor_notebook.cast());
-        assert_eq!(n_pages((*app).editor_notebook), 2);
+        assert_page_in(e2, (*app).editor_notebook.ptr().cast());
+        assert_eq!(n_pages((*app).editor_notebook.ptr()), 2);
         assert_eq!((*(*app).ipynb_pages).len, 3);
     }
     teardown();
@@ -418,7 +418,7 @@ fn untitled() {
     unsafe {
         setup();
         let app = app();
-        let nb: *mut g::GtkNotebook = (*app).notebook.cast();
+        let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         ipynb_tab_new_untitled(app, nb);
         ipynb_tab_new_untitled(app, nb);
         write_file("Untitled2.ipynb", "");
@@ -433,7 +433,7 @@ fn untitled() {
             assert!(editor_page_is_movable((*u).root.get()) != 0);
         }
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
-        assert!(!visible((*app).editor_box)); // the preview notebook's: no panel
+        assert!(!visible((*app).editor_box.ptr())); // the preview notebook's: no panel
         let t = tab_at(nb, 0);
         assert!((*t).path.get().is_null());
         assert_eq!(borrowed((*t).dir.get()), folder().to_str());
@@ -454,7 +454,7 @@ fn untitled() {
         ipynb_tab_set_tagbar_shown(app, 1);
         assert!(ipynb_tagbar_shown(&*t) != 0);
         assert!(!ipynb_tab_tagbar_list((*t).root.get()).is_null());
-        assert!(ipynb_tab_tagbar_list((*app).notebook).is_null());
+        assert!(ipynb_tab_tagbar_list((*app).notebook.ptr()).is_null());
         ipynb_tab_set_tagbar_shown(app, 0);
         assert_eq!(ipynb_tagbar_shown(&*t), 0);
         // Closing the page shown (nothing to save)
@@ -487,7 +487,7 @@ fn save() {
         let app = app();
         let t = open_file("doc.ipynb", None, false, true);
         assert_calls("");
-        assert_page_in(t, (*app).notebook.cast());
+        assert_page_in(t, (*app).notebook.ptr().cast());
         // No focus in a tab: not this one's Ctrl+S
         g::gtk_root_set_focus(WIN.get().cast(), null_mut());
         assert_eq!(ipynb_tab_save_focused(app), 0);
@@ -511,7 +511,7 @@ fn save() {
         assert_calls("");
         let p = cstr(&path);
         assert!(ipynb_tab_find(app, p.as_ptr()).is_null());
-        assert_eq!(n_pages((*app).notebook), 0);
+        assert_eq!(n_pages((*app).notebook.ptr()), 0);
     }
     teardown();
 }

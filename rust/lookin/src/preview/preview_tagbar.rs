@@ -132,7 +132,7 @@ pub fn preview_tagbar_made(app: *mut AppData) -> bool {
 /// # Safety
 /// `app` the application's data.
 unsafe fn preview_cancellable(app: *mut AppData) -> *mut gio::ffi::GCancellable {
-    (*app).preview_cancellable.cast()
+    (*app).preview_cancellable.ptr().cast()
 }
 
 fn object_ptr(c: &Option<gio::Cancellable>) -> *mut gio::ffi::GCancellable {

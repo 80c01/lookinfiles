@@ -28,11 +28,11 @@ fn app_new() -> (*mut AppData, *mut GtkWidget) {
     let app = zeroed_app();
     // SAFETY: a zeroed AppData, GTK started
     unsafe {
-        (*app).buffer = g::gtk_text_buffer_new(null_mut());
+        (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        let win = window((*app).notebook);
-        (*app).window = win.cast();
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+        let win = window((*app).notebook.ptr());
+        (*app).window.set_ptr(win.cast());
         (app, win)
     }
 }

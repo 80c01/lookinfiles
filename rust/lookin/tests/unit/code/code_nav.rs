@@ -152,9 +152,9 @@ fn tab_on(path: &str, text: &str) -> *mut EditorTab {
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap())).as_deref());
         (*t).path.set(lookin::glib::take(gstr(path)).as_deref());
-        (*t).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*t).buffer, text);
-        (*t).view = glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer).cast()).cast();
+        (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*t).buffer.ptr(), text);
+        (*t).view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()).cast()).cast());
         (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
         t
     }
@@ -186,7 +186,7 @@ fn log_opened() {
             return;
         }
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_mark((*t).buffer, &mut it, g::gtk_text_buffer_get_insert((*t).buffer));
+        g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         log_push("open ");
         log_rooted(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
@@ -269,7 +269,7 @@ fn world_new(rel: &str, text: &str, line: i32, index: i32, server: bool) {
 fn cursor_at(line: i32, index: i32) {
     // SAFETY: the world's tab
     unsafe {
-        let b = (*tab()).buffer;
+        let b = (*tab()).buffer.ptr();
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_line_index(b, &mut it, line, index);
         g::gtk_text_buffer_place_cursor(b, &it);
@@ -279,8 +279,8 @@ fn cursor_at(line: i32, index: i32) {
 fn free_tab(t: *mut EditorTab) {
     // SAFETY: a tab made by tab_on(), freed once
     unsafe {
-        unref((*t).view);
-        unref((*t).buffer);
+        unref((*t).view.ptr());
+        unref((*t).buffer.ptr());
         (*t).path.clear();
         (*t).name.clear();
         crate::support::editor::tab_free(t);
@@ -313,7 +313,7 @@ fn set_path(rel: Option<&str>) {
 
 fn buffer_text(text: &str) {
     // SAFETY: the world's tab
-    set_text(unsafe { (*tab()).buffer }, text);
+    set_text(unsafe { (*tab()).buffer.ptr() }, text);
 }
 
 fn is_code_of(t: *mut EditorTab) -> bool {

@@ -80,24 +80,24 @@ fn world_new() -> World {
         (*app).num_workspaces.set(2);
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         crate::support::app::with_notebook(app);
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
         g::gtk_notebook_append_page(nb, named_page("preview"), null_mut());
-        (*app).refs_page = named_page("refs");
-        g::gtk_notebook_append_page(nb, (*app).refs_page, null_mut());
+        (*app).refs_page.set_ptr(named_page("refs"));
+        g::gtk_notebook_append_page(nb, (*app).refs_page.ptr(), null_mut());
         g::gtk_notebook_append_page(nb, named_page("other"), null_mut());
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_hexpand((*app).viewer_box, 1);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_hexpand((*app).viewer_box.ptr(), 1);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
-        g::gtk_box_append(bx.cast(), (*app).viewer_box);
+        g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
         create_help_panel(null_mut(), app);
-        g::gtk_box_append(bx.cast(), (*app).help_window);
+        g::gtk_box_append(bx.cast(), (*app).help_window.ptr());
         let win = display::window(bx);
         g::gtk_window_set_default_size(win.cast(), 1000, 800);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         World { app, win, entry }
     };
     settle();
@@ -109,10 +109,7 @@ fn world_free(w: &World) {
     unsafe {
         for k in 0..(*w.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*w.app).workspaces)[k];
-            if !ws.help_page.is_null() {
-                gobject::g_object_unref(ws.help_page.cast());
-                ws.help_page = null_mut();
-            }
+            ws.help_page.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -141,7 +138,7 @@ fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
 fn header_child(app: *mut AppData, n: i32) -> *mut GtkWidget {
     // SAFETY: the Help page's header
     unsafe {
-        let mut c = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child((*app).help_page));
+        let mut c = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child((*app).help_page.ptr()));
         for _ in 0..n {
             c = g::gtk_widget_get_next_sibling(c);
         }
@@ -156,7 +153,7 @@ fn title_of(app: *mut AppData) -> String {
 
 fn view_of(app: *mut AppData) -> *mut GtkWidget {
     // SAFETY: the Help page
-    find_type(unsafe { (*app).help_page }, unsafe { g::gtk_text_view_get_type() })
+    find_type(unsafe { (*app).help_page.ptr() }, unsafe { g::gtk_text_view_get_type() })
 }
 
 fn buffer_of(app: *mut AppData) -> *mut GtkTextBuffer {
@@ -262,13 +259,13 @@ fn pages() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         assert!(!is_open(app));
         show(app, None);
         settle();
         assert!(is_open(app));
         // After the References page
-        assert_eq!(g::gtk_notebook_page_num(nb, (*app).help_page), 2);
+        assert_eq!(g::gtk_notebook_page_num(nb, (*app).help_page.ptr()), 2);
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
         assert!(g::gtk_window_get_focus(w.win.cast()) == view_of(app));
         assert_eq!(title_of(app), "LookinFiles User Guide");
@@ -381,7 +378,7 @@ fn search() {
         assert_eq!(tag_count(app, c"help-search-current"), 1);
         // ?: the cheat sheet
         assert!(press(app, gdk::GDK_KEY_question, gdk::GDK_SHIFT_MASK));
-        assert!(g::gtk_widget_get_visible((*app).help_window) != 0);
+        assert!(g::gtk_widget_get_visible((*app).help_window.ptr()) != 0);
     }
     world_free(&w);
 }
@@ -399,7 +396,7 @@ fn close() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        let nb: *mut GtkNotebook = (*app).notebook.cast();
+        let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         show(app, None);
         settle();
         g::gtk_notebook_set_current_page(nb, 0);
@@ -408,10 +405,10 @@ fn close() {
         show(app, None);
         settle();
         // Current but not shown (viewer hidden): not closed
-        g::gtk_widget_set_visible((*app).viewer_box, 0);
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         settle();
         assert!(!help_guide_close_shown(app));
-        g::gtk_widget_set_visible((*app).viewer_box, 1);
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         settle();
         assert!(help_guide_close_shown(app));
         assert!(!is_open(app));
@@ -424,7 +421,7 @@ fn close() {
         assert!(!is_open(app));
         show(app, None);
         settle();
-        let label = g::gtk_notebook_get_tab_label(nb, (*app).help_page);
+        let label = g::gtk_notebook_get_tab_label(nb, (*app).help_page.ptr());
         let ctls = g::gtk_widget_observe_controllers(label);
         for k in 0..gio::g_list_model_get_n_items(ctls) {
             let c = gio::g_list_model_get_item(ctls, k);
@@ -440,12 +437,12 @@ fn close() {
         show(app, Some("user-guide/git.md"));
         settle();
         let title = title_of(app);
-        let page = (*app).help_page;
+        let page = (*app).help_page.ptr();
         help_guide_workspace_hidden(app, ws(app, 0));
         assert!(!is_open(app));
-        assert!((*ws(app, 0)).help_page == page);
+        assert!((*ws(app, 0)).help_page.ptr() == page);
         help_guide_workspace_shown(app, ws(app, 0));
-        assert!((*app).help_page == page);
+        assert!((*app).help_page.ptr() == page);
         assert_eq!(title_of(app), title);
         (*app).current_ws.set(0);
         help_guide_workspace_removed(app, ws(app, 1));

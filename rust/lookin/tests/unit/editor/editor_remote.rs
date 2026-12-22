@@ -156,12 +156,12 @@ fn open() {
     // and window; the tabs it opens are live until the window goes
     unsafe {
         let app = crate::support::app::app_new();
-        (*app).buffer = g::gtk_text_buffer_new(null_mut());
+        (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         crate::support::app::with_notebook(app);
-        g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        let win = window((*app).notebook);
-        (*app).window = win.cast();
-        let buf = (*app).buffer;
+        g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
+        let win = window((*app).notebook.ptr());
+        (*app).window.set_ptr(win.cast());
+        let buf = (*app).buffer.ptr();
         put("open.txt", b"line one\nline two\n");
         // Missing, dead machine: the message in the preview buffer
         set_text(buf, "before");
@@ -186,7 +186,7 @@ fn open() {
         spin_until(buf, "before", app, 0);
         assert_eq!(glib::ffi::g_list_length((*app).editors), 1);
         let cap = (*(*app).editors).data as *mut EditorTab;
-        assert_eq!(g::gtk_text_buffer_get_char_count((*cap).buffer) as i64, EDIT_MAX_BYTES);
+        assert_eq!(g::gtk_text_buffer_get_char_count((*cap).buffer.ptr()) as i64, EDIT_MAX_BYTES);
         // A text file: a tab with its text, named and with the remote path
         set_text(buf, "before");
         remote_open(app, c"open.txt", c"/virtual/er/open.txt");
@@ -195,10 +195,10 @@ fn open() {
         let tab = editor_find_tab(app, c"/virtual/er/open.txt".as_ptr());
         assert!(!tab.is_null());
         assert_eq!(CStr::from_ptr((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_str().unwrap(), "open.txt");
-        assert_eq!(buffer_text((*tab).buffer), "line one\nline two"); // the final newline kept aside
+        assert_eq!(buffer_text((*tab).buffer.ptr()), "line one\nline two"); // the final newline kept aside
         assert_eq!(buffer_text(buf), "before");
         // Opened again: that tab shown, no second one
-        let nb: *mut g::GtkNotebook = (*app).notebook.cast();
+        let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_set_current_page(nb, 0);
         remote_open(app, c"open.txt", c"/virtual/er/open.txt");
         let end = Instant::now() + Duration::from_secs(5);
@@ -208,7 +208,7 @@ fn open() {
             }
         }
         assert_eq!(glib::ffi::g_list_length((*app).editors), 2);
-        assert!(g::gtk_notebook_get_nth_page(nb, g::gtk_notebook_get_current_page(nb)) == (*tab).container);
+        assert!(g::gtk_notebook_get_nth_page(nb, g::gtk_notebook_get_current_page(nb)) == (*tab).container.ptr());
         g::gtk_window_destroy(win.cast());
         for _ in 0..20 {
             iterate(false);

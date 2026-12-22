@@ -4,8 +4,9 @@
 
 use crate::core::app_slots::{Bytes, Ext, Held, Slot};
 use crate::core::settings_store::Settings;
-use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget, GtkWindow};
-use gtk4::gio::ffi::GCancellable;
+use gtk4::glib::Object;
+use gtk4::{TextBuffer, TextMark, Widget, Window};
+use gtk4::gio::Cancellable;
 use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
 use std::cell::Cell;
 use std::ffi::{c_int, c_void, CStr};
@@ -52,22 +53,22 @@ pub struct EditorTab {
     pub path: Bytes,
     pub name: Bytes,
     pub is_buffer: Cell<bool>,
-    pub container: *mut GtkWidget,
-    pub scroll: *mut GtkWidget,
-    pub view: *mut GtkWidget,
-    pub window: *mut GtkWidget,
-    pub buffer: *mut GtkTextBuffer,
-    pub tab_label: *mut GtkWidget,
-    pub minimap: *mut GtkWidget,
-    pub nb: *mut GtkWidget,
+    pub container: Slot<Widget>,
+    pub scroll: Slot<Widget>,
+    pub view: Slot<Widget>,
+    pub window: Slot<Widget>,
+    pub buffer: Slot<TextBuffer>,
+    pub tab_label: Slot<Widget>,
+    pub minimap: Slot<Widget>,
+    pub nb: Slot<Widget>,
     pub app: *mut AppData,
     pub mode: Cell<EditorMode>,
     pub text_mode: Cell<bool>,
-    pub status_bar: *mut GtkWidget,
+    pub status_bar: Slot<Widget>,
     pub line_ending: Cell<Option<&'static CStr>>, // None: unknown
     pub final_break: Cell<Option<&'static CStr>>, // None: unknown
-    pub view_insert: *mut GtkTextMark,
-    pub view_bound: *mut GtkTextMark,
+    pub view_insert: Slot<TextMark>,
+    pub view_bound: Slot<TextMark>,
     pub view_passive: Cell<bool>,
     pub preview_paused: Cell<bool>,
     /// The states of modules for this tab
@@ -93,21 +94,21 @@ pub struct VirtualLayout {
     pub sort_mode: Cell<c_int>,
     pub notebook_page: Cell<c_int>,
     pub editors: *mut GList,
-    pub editor_panel: *mut GtkWidget,
+    pub editor_panel: Held<Widget>,
     pub render_raw: Cell<bool>,
     pub preview_tagbar: Cell<bool>,
     pub preview_minimap: Cell<bool>,
     pub remote_id: Bytes,
-    pub help_page: *mut GtkWidget,
-    pub sysmon_page: *mut GtkWidget,
-    pub diagnostics_page: *mut GtkWidget,
-    pub welcome_page: *mut GtkWidget,
-    pub disk_usage_page: *mut GtkWidget,
-    pub refs_page: *mut GtkWidget,
-    pub build_page: *mut GtkWidget,
-    pub problems_page: *mut GtkWidget,
-    pub deep_search_page: *mut GtkWidget,
-    pub debug_page: *mut GtkWidget,
+    pub help_page: Held<Widget>,
+    pub sysmon_page: Held<Widget>,
+    pub diagnostics_page: Held<Widget>,
+    pub welcome_page: Held<Widget>,
+    pub disk_usage_page: Held<Widget>,
+    pub refs_page: Held<Widget>,
+    pub build_page: Held<Widget>,
+    pub problems_page: Held<Widget>,
+    pub deep_search_page: Held<Widget>,
+    pub debug_page: Held<Widget>,
     pub browser_pages: *mut GPtrArray,
     pub launcher_pages: *mut GPtrArray,
     pub canvas_pages: *mut GPtrArray,
@@ -122,14 +123,14 @@ pub struct VirtualLayout {
 
 /// AppData: the shared application state
 pub struct AppData {
-    pub buffer: *mut GtkTextBuffer,
+    pub buffer: Slot<TextBuffer>,
     pub base_dir: Bytes,
     pub start_dir: Bytes,
-    pub tree: *mut c_void, // ExplorerTree
-    pub tree_view: *mut GtkWidget,
-    pub text_view: *mut GtkWidget,
+    pub tree: Slot<Object>, // the ExplorerTree
+    pub tree_view: Slot<Widget>,
+    pub text_view: Slot<Widget>,
     pub selection_changed_id: Cell<std::ffi::c_ulong>,
-    pub left_vbox: *mut GtkWidget,
+    pub left_vbox: Slot<Widget>,
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<c_int>,
     pub session_save_ws: Cell<c_int>,
@@ -146,59 +147,59 @@ pub struct AppData {
     pub nav_recenter_step: Cell<c_int>,
     pub expanded_paths: *mut GHashTable,
 
-    pub dir_cancellable: *mut GCancellable,
-    pub preview_cancellable: *mut GCancellable,
+    pub dir_cancellable: Held<Cancellable>,
+    pub preview_cancellable: Held<Cancellable>,
     pub file_dirty: Cell<bool>,
 
-    pub term_scroll: *mut GtkWidget,
+    pub term_scroll: Slot<Widget>,
 
-    pub notebook: *mut GtkWidget,
-    pub editor_notebook: *mut GtkWidget,
-    pub editor_box: *mut GtkWidget,
-    pub editor_paned: *mut GtkWidget,
+    pub notebook: Slot<Widget>,
+    pub editor_notebook: Slot<Widget>,
+    pub editor_box: Slot<Widget>,
+    pub editor_paned: Slot<Widget>,
     pub editor_dedicated: Cell<bool>,
     pub editors: *mut GList,
     pub last_focused_editor: *mut EditorTab,
-    pub debug_page: *mut GtkWidget,
-    pub debug_session_page: *mut GtkWidget,
-    pub debug_parked_page: *mut GtkWidget,
-    pub refs_page: *mut GtkWidget,
-    pub search_page: *mut GtkWidget,
-    pub problems_page: *mut GtkWidget,
+    pub debug_page: Slot<Widget>,
+    pub debug_session_page: Slot<Widget>,
+    pub debug_parked_page: Held<Widget>,
+    pub refs_page: Slot<Widget>,
+    pub search_page: Slot<Widget>,
+    pub problems_page: Slot<Widget>,
     pub latex_saved_path: Bytes,
-    pub build_page: *mut GtkWidget,
+    pub build_page: Slot<Widget>,
     pub canvas_pages: *mut GPtrArray,
     pub video_pages: *mut GPtrArray,
     pub ipynb_pages: *mut GPtrArray,
     pub diff_pages: *mut GPtrArray,
-    pub help_page: *mut GtkWidget,
-    pub sysmon_page: *mut GtkWidget,
-    pub diagnostics_page: *mut GtkWidget,
-    pub welcome_page: *mut GtkWidget,
-    pub disk_usage_page: *mut GtkWidget,
-    pub deep_search_page: *mut GtkWidget,
+    pub help_page: Slot<Widget>,
+    pub sysmon_page: Slot<Widget>,
+    pub diagnostics_page: Slot<Widget>,
+    pub welcome_page: Slot<Widget>,
+    pub disk_usage_page: Slot<Widget>,
+    pub deep_search_page: Slot<Widget>,
 
-    pub preview_stack: *mut GtkWidget,
+    pub preview_stack: Slot<Widget>,
 
-    pub help_window: *mut GtkWidget,
-    pub workspace_hbox: *mut GtkWidget,
+    pub help_window: Slot<Widget>,
+    pub workspace_hbox: Slot<Widget>,
 
-    pub window: *mut GtkWindow,
+    pub window: Slot<Window>,
     pub main_loop: *mut GMainLoop,
 
 
-    pub viewer_minimap: *mut GtkWidget,
+    pub viewer_minimap: Slot<Widget>,
 
-    pub viewer_box: *mut GtkWidget,
-    pub main_paned: *mut GtkWidget,
-    pub right_paned: *mut GtkWidget,
+    pub viewer_box: Slot<Widget>,
+    pub main_paned: Slot<Widget>,
+    pub right_paned: Slot<Widget>,
 
     pub workspaces: [VirtualLayout; MAX_VIRTUAL_LAYOUTS],
     pub num_workspaces: Cell<c_int>,
     pub current_ws: Cell<c_int>,
     pub switching_ws: Cell<bool>,
     pub dir_scan_pending: Cell<bool>,
-    pub layouts_btn: *mut GtkWidget,
+    pub layouts_btn: Slot<Widget>,
 
     pub game_mode_unlocked: Cell<bool>,
     pub game_mode_just_unlocked: Cell<bool>,
@@ -216,22 +217,22 @@ impl Default for EditorTab {
             path: Bytes::default(),
             name: Bytes::default(),
             is_buffer: Cell::new(false),
-            container: null_mut(),
-            scroll: null_mut(),
-            view: null_mut(),
-            window: null_mut(),
-            buffer: null_mut(),
-            tab_label: null_mut(),
-            minimap: null_mut(),
-            nb: null_mut(),
+            container: Default::default(),
+            scroll: Default::default(),
+            view: Default::default(),
+            window: Default::default(),
+            buffer: Default::default(),
+            tab_label: Default::default(),
+            minimap: Default::default(),
+            nb: Default::default(),
             app: null_mut(),
             mode: Cell::new(0),
             text_mode: Cell::new(false),
-            status_bar: null_mut(),
+            status_bar: Default::default(),
             line_ending: Cell::new(None),
             final_break: Cell::new(None),
-            view_insert: null_mut(),
-            view_bound: null_mut(),
+            view_insert: Default::default(),
+            view_bound: Default::default(),
             view_passive: Cell::new(false),
             preview_paused: Cell::new(false),
             ext: Ext::default(),
@@ -259,21 +260,21 @@ impl Default for VirtualLayout {
             sort_mode: Cell::new(0),
             notebook_page: Cell::new(0),
             editors: null_mut(),
-            editor_panel: null_mut(),
+            editor_panel: Default::default(),
             render_raw: Cell::new(false),
             preview_tagbar: Cell::new(false),
             preview_minimap: Cell::new(false),
             remote_id: Bytes::default(),
-            help_page: null_mut(),
-            sysmon_page: null_mut(),
-            diagnostics_page: null_mut(),
-            welcome_page: null_mut(),
-            disk_usage_page: null_mut(),
-            refs_page: null_mut(),
-            build_page: null_mut(),
-            problems_page: null_mut(),
-            deep_search_page: null_mut(),
-            debug_page: null_mut(),
+            help_page: Default::default(),
+            sysmon_page: Default::default(),
+            diagnostics_page: Default::default(),
+            welcome_page: Default::default(),
+            disk_usage_page: Default::default(),
+            refs_page: Default::default(),
+            build_page: Default::default(),
+            problems_page: Default::default(),
+            deep_search_page: Default::default(),
+            debug_page: Default::default(),
             browser_pages: null_mut(),
             launcher_pages: null_mut(),
             canvas_pages: null_mut(),
@@ -290,14 +291,14 @@ impl Default for VirtualLayout {
 impl Default for AppData {
     fn default() -> Self {
         AppData {
-            buffer: null_mut(),
+            buffer: Default::default(),
             base_dir: Bytes::default(),
             start_dir: Bytes::default(),
-            tree: null_mut(),
-            tree_view: null_mut(),
-            text_view: null_mut(),
+            tree: Default::default(),
+            tree_view: Default::default(),
+            text_view: Default::default(),
             selection_changed_id: Cell::new(0),
-            left_vbox: null_mut(),
+            left_vbox: Default::default(),
             show_hidden: Cell::new(false),
             sidebar_view: Cell::new(0),
             session_save_ws: Cell::new(0),
@@ -313,50 +314,50 @@ impl Default for AppData {
             nav_prefix: Cell::new(0),
             nav_recenter_step: Cell::new(0),
             expanded_paths: null_mut(),
-            dir_cancellable: null_mut(),
-            preview_cancellable: null_mut(),
+            dir_cancellable: Default::default(),
+            preview_cancellable: Default::default(),
             file_dirty: Cell::new(false),
-            term_scroll: null_mut(),
-            notebook: null_mut(),
-            editor_notebook: null_mut(),
-            editor_box: null_mut(),
-            editor_paned: null_mut(),
+            term_scroll: Default::default(),
+            notebook: Default::default(),
+            editor_notebook: Default::default(),
+            editor_box: Default::default(),
+            editor_paned: Default::default(),
             editor_dedicated: Cell::new(false),
             editors: null_mut(),
             last_focused_editor: null_mut(),
-            debug_page: null_mut(),
-            debug_session_page: null_mut(),
-            debug_parked_page: null_mut(),
-            refs_page: null_mut(),
-            search_page: null_mut(),
-            problems_page: null_mut(),
+            debug_page: Default::default(),
+            debug_session_page: Default::default(),
+            debug_parked_page: Default::default(),
+            refs_page: Default::default(),
+            search_page: Default::default(),
+            problems_page: Default::default(),
             latex_saved_path: Bytes::default(),
-            build_page: null_mut(),
+            build_page: Default::default(),
             canvas_pages: null_mut(),
             video_pages: null_mut(),
             ipynb_pages: null_mut(),
             diff_pages: null_mut(),
-            help_page: null_mut(),
-            sysmon_page: null_mut(),
-            diagnostics_page: null_mut(),
-            welcome_page: null_mut(),
-            disk_usage_page: null_mut(),
-            deep_search_page: null_mut(),
-            preview_stack: null_mut(),
-            help_window: null_mut(),
-            workspace_hbox: null_mut(),
-            window: null_mut(),
+            help_page: Default::default(),
+            sysmon_page: Default::default(),
+            diagnostics_page: Default::default(),
+            welcome_page: Default::default(),
+            disk_usage_page: Default::default(),
+            deep_search_page: Default::default(),
+            preview_stack: Default::default(),
+            help_window: Default::default(),
+            workspace_hbox: Default::default(),
+            window: Default::default(),
             main_loop: null_mut(),
-            viewer_minimap: null_mut(),
-            viewer_box: null_mut(),
-            main_paned: null_mut(),
-            right_paned: null_mut(),
+            viewer_minimap: Default::default(),
+            viewer_box: Default::default(),
+            main_paned: Default::default(),
+            right_paned: Default::default(),
             workspaces: std::array::from_fn(|_| VirtualLayout::default()),
             num_workspaces: Cell::new(0),
             current_ws: Cell::new(0),
             switching_ws: Cell::new(false),
             dir_scan_pending: Cell::new(false),
-            layouts_btn: null_mut(),
+            layouts_btn: Default::default(),
             game_mode_unlocked: Cell::new(false),
             game_mode_just_unlocked: Cell::new(false),
             current_remote_id: Bytes::default(),
@@ -403,17 +404,22 @@ pub fn app_static(app: *mut AppData) -> App {
 
 impl<T: gtk4::glib::object::ObjectType> Slot<T> {
     /// Point at the object of a raw pointer (NULL: unset), for the modules
-    /// that still have one (step 6 transition: deleted in 6.5)
+    /// that still have one (step 6 transition: deleted in 6.5); no reference
+    /// taken, a floating object stays floating
     ///
     /// # Safety
     /// p is NULL or a live object of type T
     pub unsafe fn set_ptr(&self, p: *mut T::GlibType)
     where
-        T: gtk4::glib::translate::FromGlibPtrNone<*mut T::GlibType>,
+        T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType>,
     {
-        // SAFETY: NULL or a live T (the caller's contract), a new reference
-        let obj: Option<T> = (!p.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(p) });
-        self.set(obj.as_ref());
+        if p.is_null() {
+            self.set(None);
+        } else {
+            // SAFETY: a live T (the caller's contract), borrowed: no reference moves
+            let obj = unsafe { <T as gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType>>::from_glib_borrow(p) };
+            self.set(Some(&*obj));
+        }
     }
 }
 
@@ -430,6 +436,25 @@ impl<T: gtk4::glib::object::ObjectType> Held<T> {
     {
         // SAFETY: NULL or a live T (the caller's contract), a new reference
         self.set((!p.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_none(p) }));
+    }
+
+    /// Hold the reference of a raw pointer (NULL: unset): the caller's
+    /// reference moves here (step 6 transition: deleted in 6.5)
+    ///
+    /// # Safety
+    /// p is NULL or a live object of type T, whose reference the caller owns
+    pub unsafe fn set_ptr_full(&self, p: *mut T::GlibType)
+    where
+        T: gtk4::glib::translate::FromGlibPtrFull<*mut T::GlibType>,
+    {
+        // SAFETY: NULL or a live T, its reference given (the caller's contract)
+        self.set((!p.is_null()).then(|| unsafe { gtk4::glib::translate::from_glib_full(p) }));
+    }
+
+    /// Give up the object held as a raw pointer with its reference (NULL:
+    /// none), to be released by the caller (step 6 transition)
+    pub fn take_ptr(&self) -> *mut T::GlibType {
+        self.take().map_or(std::ptr::null_mut(), |o| gtk4::glib::translate::IntoGlibPtr::into_glib_ptr(o))
     }
 }
 

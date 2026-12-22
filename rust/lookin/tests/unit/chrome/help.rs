@@ -75,28 +75,28 @@ fn world_new(mode: c_int) -> World {
         a.default_editor_mode.set(mode);
         let items = [c"a".as_ptr(), c"b".as_ptr(), null()];
         let rows = g::gtk_string_list_new(items.as_ptr());
-        a.tree_view = g::gtk_list_view_new(g::gtk_single_selection_new(rows.cast()).cast(), g::gtk_signal_list_item_factory_new());
-        g::gtk_widget_set_focusable(a.tree_view, 1);
-        a.left_vbox = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_widget_set_size_request(a.left_vbox, 100, -1);
-        g::gtk_box_append(a.left_vbox.cast(), a.tree_view);
-        a.text_view = g::gtk_text_view_new();
-        a.viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(a.viewer_box.cast(), a.text_view);
-        a.main_paned = g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL);
-        g::gtk_paned_set_start_child(a.main_paned.cast(), a.left_vbox);
-        g::gtk_paned_set_end_child(a.main_paned.cast(), a.viewer_box);
-        g::gtk_widget_set_hexpand(a.main_paned, 1);
-        a.workspace_hbox = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
+        a.tree_view.set_ptr(g::gtk_list_view_new(g::gtk_single_selection_new(rows.cast()).cast(), g::gtk_signal_list_item_factory_new()));
+        g::gtk_widget_set_focusable(a.tree_view.ptr(), 1);
+        a.left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_widget_set_size_request(a.left_vbox.ptr(), 100, -1);
+        g::gtk_box_append(a.left_vbox.ptr().cast(), a.tree_view.ptr());
+        a.text_view.set_ptr(g::gtk_text_view_new());
+        a.viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+        g::gtk_box_append(a.viewer_box.ptr().cast(), a.text_view.ptr());
+        a.main_paned.set_ptr(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
+        g::gtk_paned_set_start_child(a.main_paned.ptr().cast(), a.left_vbox.ptr());
+        g::gtk_paned_set_end_child(a.main_paned.ptr().cast(), a.viewer_box.ptr());
+        g::gtk_widget_set_hexpand(a.main_paned.ptr(), 1);
+        a.workspace_hbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
         // A field first: where GTK would put the focus left by the panel
-        g::gtk_box_append(a.workspace_hbox.cast(), g::gtk_entry_new());
-        g::gtk_box_append(a.workspace_hbox.cast(), a.main_paned);
+        g::gtk_box_append(a.workspace_hbox.ptr().cast(), g::gtk_entry_new());
+        g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.main_paned.ptr());
         create_help_panel(null_mut(), app);
-        g::gtk_box_append(a.workspace_hbox.cast(), a.help_window);
-        let win = display::window(a.workspace_hbox);
+        g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.help_window.ptr());
+        let win = display::window(a.workspace_hbox.ptr());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
-        a.window = win.cast();
-        g::gtk_paned_set_position(a.main_paned.cast(), 400);
+        a.window.set_ptr(win.cast());
+        g::gtk_paned_set_position(a.main_paned.ptr().cast(), 400);
         settle();
         World { app, win }
     }
@@ -136,7 +136,7 @@ fn find_type(root: *mut GtkWidget, t: gffi::GType) -> *mut GtkWidget {
 
 fn help(app: *mut AppData) -> *mut GtkWidget {
     // SAFETY: the world's AppData
-    unsafe { (*app).help_window }
+    unsafe { (*app).help_window.ptr() }
 }
 
 /// The grid's labels, one per line (sections marked with #)
@@ -279,14 +279,14 @@ fn toggle() {
         // ?: closed, the focus to the explorer
         assert!(press(app, gdk::GDK_KEY_question, 0));
         assert!(!visible(help(app)));
-        assert!(within(focus(&w), (*app).tree_view));
+        assert!(within(focus(&w), (*app).tree_view.ptr()));
         // Explorer hidden: the focus to the viewer, on Escape
-        g::gtk_widget_set_visible((*app).left_vbox, 0);
+        g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
         toggle_help_panel(app);
         settle();
         assert!(press(app, gdk::GDK_KEY_Escape, 0));
         assert!(!visible(help(app)));
-        assert!(focus(&w) == (*app).text_view);
+        assert!(focus(&w) == (*app).text_view.ptr());
         // The close button
         toggle_help_panel(app);
         settle();

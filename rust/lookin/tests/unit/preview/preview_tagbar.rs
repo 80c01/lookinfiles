@@ -95,7 +95,7 @@ fn setup(pref: bool) -> Fixture {
         let app: *mut AppData = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         (*app).settings_update(|s| s.preview_tagbar = pref as c_int);
-        (*app).preview_cancellable = gio::g_cancellable_new();
+        (*app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 400);
         let view = g::gtk_text_view_new();
@@ -120,7 +120,7 @@ fn teardown(f: Fixture) {
     // SAFETY: the fixture's app
     unsafe {
         assert!(!preview_tagbar_made(f.app));
-        gobject::g_object_unref((*f.app).preview_cancellable.cast());
+        (*f.app).preview_cancellable.clear();
         app_events_free(f.app);
     }
 }
@@ -273,7 +273,7 @@ fn headings() {
     // SAFETY: the app; new entries handed over
     unsafe {
         let e = vec![CodeOutlineEntry::heading(b"Bookmark", 3, 20).unwrap()];
-        preview_tagbar_set_outline(app, (*app).preview_cancellable, Some(std::rc::Rc::new(e)));
+        preview_tagbar_set_outline(app, (*app).preview_cancellable.ptr(), Some(std::rc::Rc::new(e)));
     }
     assert!(wait_for(|| rows(app) == 4));
     // In the order of the lines: Title, Bookmark, Part, Two lines
@@ -283,7 +283,7 @@ fn headings() {
         assert_eq!(cursor_line(&f), line);
     }
     // SAFETY: the app's cancellable
-    unsafe { gio::g_cancellable_cancel((*app).preview_cancellable) };
+    unsafe { gio::g_cancellable_cancel((*app).preview_cancellable.ptr()) };
     fill(&f);
     // Listed again without it (the pane keeps "Title" collapsed: expanded here)
     assert!(wait_for(|| rows(app) == 1));

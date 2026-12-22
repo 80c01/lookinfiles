@@ -266,7 +266,7 @@ fn show(rel: &str) {
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     // SAFETY: the app
-    while i < 100 && unsafe { !(*app()).dir_cancellable.is_null() || (*app()).dir_scan_pending.get() } {
+    while i < 100 && unsafe { !(*app()).dir_cancellable.ptr().is_null() || (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -286,37 +286,37 @@ fn setup() {
             crate::support::app::with_tree(app);
             let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, Row, glib::gboolean, *mut c_void),
                                                 unsafe extern "C" fn()>(on_tree_row_toggled);
-            gobject::g_signal_connect_data((*app).tree.cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(),
+            gobject::g_signal_connect_data((*app).tree.ptr().cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(),
                                            None, 0);
             crate::support::app::with_viewer(app);
             crate::support::app::with_notebook(app);
-            g::gtk_notebook_append_page((*app).notebook.cast(), g::gtk_label_new(c"p".as_ptr()),
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"p".as_ptr()),
                                         g::gtk_label_new(c"Preview".as_ptr()));
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
             // A hidden editor panel: Diff tabs open in the preview notebook
-            (*app).editor_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-            g::gtk_widget_set_visible((*app).editor_box, 0);
-            g::gtk_box_append((*app).viewer_box.cast(), (*app).editor_box);
+            (*app).editor_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
+            g::gtk_widget_set_visible((*app).editor_box.ptr(), 0);
+            g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).editor_box.ptr());
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(scroll, 300, -1);
-            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view);
+            g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
             g::gtk_box_append(bx.cast(), scroll);
-            g::gtk_box_append(bx.cast(), (*app).viewer_box);
+            g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
             let win = g::gtk_window_new();
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 700, 600);
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
             g::gtk_window_present(win.cast());
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
             terminal_spy::setup(app);
             app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
             bookmarks_init(app); // Bookmark…: its dialog
             files_menu_attach(null_mut());
-            let view = (*app).tree_view;
-            (*app).tree_view = null_mut();
+            let view = (*app).tree_view.ptr();
+            (*app).tree_view.clear();
             files_menu_attach(app); // no tree: nothing
-            (*app).tree_view = view;
+            (*app).tree_view.set_ptr(view);
             files_menu_attach(app);
             glib::g_timeout_add(20, Some(answer), null_mut());
         }
@@ -335,7 +335,7 @@ fn setup() {
 
 fn tree_view() -> W {
     // SAFETY: the app
-    unsafe { (*app()).tree_view }
+    unsafe { (*app()).tree_view.ptr() }
 }
 
 fn gesture(b: c_uint) -> *mut g::GtkGesture {
@@ -393,7 +393,7 @@ fn row_y(name: &str) -> f64 {
         while y < 560.0 {
             // SAFETY: the app's tree; a live row
             let found = unsafe {
-                let row = explorer_tree_row_at((*app()).tree, 30.0, y);
+                let row = explorer_tree_row_at((*app()).tree.ptr().cast(), 30.0, y);
                 !row.is_null() && borrowed((*row).name) == Some(name)
             };
             if found {
@@ -489,7 +489,7 @@ fn first_entry(w: W) -> W {
 fn deep_folder() -> String {
     // SAFETY: the app; its page and entry
     unsafe {
-        let page = (*app()).deep_search_page;
+        let page = (*app()).deep_search_page.ptr();
         if page.is_null() {
             return "-".to_string();
         }
@@ -551,7 +551,7 @@ fn base_dir() -> String {
 
 fn n_pages() -> c_int {
     // SAFETY: the app's notebook
-    unsafe { g::gtk_notebook_get_n_pages((*app()).notebook.cast()) }
+    unsafe { g::gtk_notebook_get_n_pages((*app()).notebook.ptr().cast()) }
 }
 
 const FOLDER_MENU: &str = "|New File… (a)|New Folder… (Shift+A)|-|Open Terminal Here|Disk Usage (Shift+S)|\
@@ -673,7 +673,7 @@ fn actions() {
         assert_eq!(n_pages(), n + 1);
         // SAFETY: the app's notebook and its page
         unsafe {
-            let nb = (*app()).notebook.cast::<g::GtkNotebook>();
+            let nb = (*app()).notebook.ptr().cast::<g::GtkNotebook>();
             let tab = g::gtk_notebook_get_nth_page(nb, n);
             let uri = borrowed(browser_page_uri(tab)).unwrap().to_string();
             assert!(uri.starts_with("file:///") && uri.ends_with("/page.html"), "{uri}");
@@ -715,7 +715,7 @@ fn actions() {
     assert_eq!(deep_folder(), "/sub");
     click(Some("sub"), "Open");
     // SAFETY: the app's tree, a live row
-    assert!(unsafe { explorer_tree_is_expanded((*app()).tree, tree_nav_selected(app())) } != 0);
+    assert!(unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) } != 0);
     let pages = n_pages();
     click(Some("sub"), "Disk Usage");
     assert_eq!(n_pages(), pages + 1);

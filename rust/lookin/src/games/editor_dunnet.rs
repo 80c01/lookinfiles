@@ -36,13 +36,13 @@ struct DunnetBuffer {
 /// The text buffer of tab
 fn buffer_of(tab: *const EditorTab) -> Option<gtk::TextBuffer> {
     // SAFETY: NULL or an editor tab, its buffer NULL or a live buffer
-    unsafe { tab.as_ref().filter(|t| !t.buffer.is_null()).map(|t| from_glib_none(t.buffer)) }
+    unsafe { tab.as_ref().filter(|t| !t.buffer.ptr().is_null()).map(|t| from_glib_none(t.buffer.ptr())) }
 }
 
 /// The text view of tab
 fn view_of(tab: *const EditorTab) -> Option<gtk::TextView> {
     // SAFETY: NULL or an editor tab, its view NULL or a live text view
-    unsafe { tab.as_ref().filter(|t| !t.view.is_null()).map(|t| from_glib_none(t.view.cast::<gtk::ffi::GtkTextView>())) }
+    unsafe { tab.as_ref().filter(|t| !t.view.ptr().is_null()).map(|t| from_glib_none(t.view.ptr().cast::<gtk::ffi::GtkTextView>())) }
 }
 
 fn dunnet_buffer_get(tab: *const EditorTab) -> Option<Rc<RefCell<DunnetBuffer>>> {

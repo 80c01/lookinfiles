@@ -234,9 +234,9 @@ fn init_buffer_tags(buffer: &TextBuffer) {
 
 /// The cursor of tab (the passive view's, the Vim cursor, else the insert mark)
 unsafe fn cursor_iter(tab: *mut EditorTab, buffer: &TextBuffer) -> TextIter {
-    if (*tab).view_passive.get() && !(*tab).view_insert.is_null() {
+    if (*tab).view_passive.get() && !(*tab).view_insert.ptr().is_null() {
         // Another view of the split file has the buffer's cursor
-        if let Some(mark) = obj_ref::<gtk4::TextMark>((*tab).view_insert.cast()) {
+        if let Some(mark) = obj_ref::<gtk4::TextMark>((*tab).view_insert.ptr().cast()) {
             return buffer.iter_at_mark(&mark);
         }
     }
@@ -349,8 +349,8 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
     (*tab).path.set(crate::glib::cstr(full_path));
     (*tab).name.set(crate::glib::take(glib::g_path_get_basename(full_path)).as_deref());
     glib::g_free(full_path.cast());
-    diff_gutter_set_file((*tab).view, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
-    gtk::gtk_text_buffer_set_modified((*tab).buffer, FALSE);
+    diff_gutter_set_file((*tab).view.ptr(), (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+    gtk::gtk_text_buffer_set_modified((*tab).buffer.ptr(), FALSE);
     editor_watch_retarget(tab);
 
     editor_tab_label_update(tab);
@@ -949,7 +949,7 @@ pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
     }
     let st = state_of(tab);
     let (line, col, percent, total) = get_cursor_position(tab);
-    let modified = gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE;
+    let modified = gtk::gtk_text_buffer_get_modified((*tab).buffer.ptr()) != FALSE;
     let info: EditorInfo = editor_info_get((*st).app, tab);
 
     if !(*st).np_info_label.is_none() {
@@ -1035,13 +1035,13 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
     emacs_build_ui(tab, &mut *st);
     vim_build_ui(tab, st);
     // Add all 3 boxes to tab container
-    gtk::gtk_box_append((*tab).container.cast(), (*st).np_box.p());
-    gtk::gtk_box_append((*tab).container.cast(), (*st).emacs_box.p());
-    gtk::gtk_box_append((*tab).container.cast(), (*st).vim_box.p());
+    gtk::gtk_box_append((*tab).container.ptr().cast(), (*st).np_box.p());
+    gtk::gtk_box_append((*tab).container.ptr().cast(), (*st).emacs_box.p());
+    gtk::gtk_box_append((*tab).container.ptr().cast(), (*st).vim_box.p());
 
     // Hide the old static status line if present
-    if !(*tab).status_bar.is_null() {
-        gtk::gtk_widget_set_visible((*tab).status_bar, FALSE);
+    if !(*tab).status_bar.ptr().is_null() {
+        gtk::gtk_widget_set_visible((*tab).status_bar.ptr(), FALSE);
     }
 
     // Connect text buffer changes for live status update (disconnected when
@@ -1114,20 +1114,20 @@ pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut Ed
     // Org highlighting follows Org editing (M-x org-mode / text-mode)
     let lang_name =
         if (*tab).path.is_set() { glib::g_path_get_basename((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) } else { glib::g_strdup((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
-    apply_buffer_language((*tab).buffer, lang_name, orgmode_editor_is_org(tab));
+    apply_buffer_language((*tab).buffer.ptr(), lang_name, orgmode_editor_is_org(tab));
     glib::g_free(lang_name.cast());
     if is_emacs_like(mode) {
         gtk::gtk_widget_set_visible((*st).emacs_box.p(), TRUE);
         emacs_close_minibuffer(tab);
-        set_view_monospace((*tab).view, TRUE);
-        gtk::gtk_text_view_set_overwrite((*tab).view.cast(), FALSE);
+        set_view_monospace((*tab).view.ptr(), TRUE);
+        gtk::gtk_text_view_set_overwrite((*tab).view.ptr().cast(), FALSE);
     } else if mode == EDITOR_MODE_VIM {
         gtk::gtk_widget_set_visible((*st).vim_box.p(), TRUE);
-        set_view_monospace((*tab).view, TRUE);
+        set_view_monospace((*tab).view.ptr(), TRUE);
         vim_activate(tab);
     } else {
         gtk::gtk_widget_set_visible((*st).np_box.p(), TRUE);
-        gtk::gtk_text_view_set_overwrite((*tab).view.cast(), FALSE);
+        gtk::gtk_text_view_set_overwrite((*tab).view.ptr().cast(), FALSE);
     }
 
     editor_modes_update_status(tab);
@@ -1156,7 +1156,7 @@ pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_cha
             let mut l = (*(*tab).app).editors;
             while !l.is_null() {
                 let t: *mut EditorTab = (*l).data.cast();
-                if !t.is_null() && (*t).buffer == (*tab).buffer {
+                if !t.is_null() && (*t).buffer.ptr() == (*tab).buffer.ptr() {
                     (*t).final_break.set(Some(fb));
                 }
                 l = (*l).next;
@@ -1334,13 +1334,13 @@ pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut Ed
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
                                                  -> Gboolean {
-    if app.is_null() || (*app).window.is_null() || (*app).last_focused_editor.is_null() {
+    if app.is_null() || (*app).window.ptr().is_null() || (*app).last_focused_editor.is_null() {
         return FALSE;
     }
-    let focus = gtk::gtk_window_get_focus((*app).window.cast());
+    let focus = gtk::gtk_window_get_focus((*app).window.ptr().cast());
     let tab = (*app).last_focused_editor;
     // Only the tab whose view has the focus (the pointer may be stale otherwise)
-    if focus.is_null() || focus != (*tab).view || mode_state(tab).is_null() {
+    if focus.is_null() || focus != (*tab).view.ptr() || mode_state(tab).is_null() {
         return FALSE;
     }
     (((*tab).mode.get() == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state) != FALSE)
@@ -1352,13 +1352,13 @@ pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_ui
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_step_tab(tab: *mut EditorTab, step: c_int) {
-    if tab.is_null() || (*tab).container.is_null() {
+    if tab.is_null() || (*tab).container.ptr().is_null() {
         return;
     }
     // The notebook holding the page now (a dragged tab changed notebook)
-    let mut nb = gtk::gtk_widget_get_ancestor((*tab).container, gtk::gtk_notebook_get_type());
+    let mut nb = gtk::gtk_widget_get_ancestor((*tab).container.ptr(), gtk::gtk_notebook_get_type());
     if nb.is_null() {
-        nb = (*tab).nb;
+        nb = (*tab).nb.ptr();
     }
     if !nb.is_null() {
         focus_route_step_tab((*tab).app, nb.cast(), step, TRUE);
@@ -1423,10 +1423,10 @@ pub fn mode_message(tab: *mut EditorTab, msg: &CStr) {
 /// # Safety
 /// `tab` a tab with its tab label.
 pub unsafe extern "C" fn editor_tab_label_update(tab: *mut EditorTab) {
-    let image = gtk::gtk_widget_get_first_child((*tab).tab_label);
-    let label = gtk::gtk_widget_get_last_child((*tab).tab_label);
+    let image = gtk::gtk_widget_get_first_child((*tab).tab_label.ptr());
+    let label = gtk::gtk_widget_get_last_child((*tab).tab_label.ptr());
     file_type_image_set(image, (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), FALSE);
-    let title = if !(*tab).is_buffer.get() && gtk::gtk_text_buffer_get_modified((*tab).buffer) != FALSE {
+    let title = if !(*tab).is_buffer.get() && gtk::gtk_text_buffer_get_modified((*tab).buffer.ptr()) != FALSE {
         crate::glib::g_strdup_printf(c"%s  \xe2\x80\xa2".as_ptr(), (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
     } else {
         glib::g_strdup((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))

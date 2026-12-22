@@ -137,8 +137,8 @@ fn workspace() {
     // to their arrays
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(open_path.to_str().unwrap()));
-        (*tab).buffer = g::gtk_text_buffer_new(null_mut());
-        set_text((*tab).buffer, "in the tab\n");
+        (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        set_text((*tab).buffer.ptr(), "in the tab\n");
         (*app).editors = gf::g_list_append(null_mut(), tab.cast());
 
         // Only the open tab: done at once
@@ -148,7 +148,7 @@ fn workspace() {
         apply(app, &e);
         assert_eq!(GOT_CALLS.get(), 1);
         assert_eq!(GOT.get(), (1, 1, 0));
-        assert_eq!(text((*tab).buffer), "IN the tab\n");
+        assert_eq!(text((*tab).buffer.ptr()), "IN the tab\n");
 
         // A closed file and a missing one: on a worker
         e.files.push(file_edits(&disk_path, vec![edit_new(0, 4, 0, 7, Some("new")), edit_new(1, 4, 1, 8, Some("new2"))]));
@@ -169,10 +169,10 @@ fn workspace() {
         assert_eq!(std::fs::read_to_string(&disk_path).unwrap(), "int new;\nint new2;\n");
         assert_eq!(std::fs::read_to_string(&open_path).unwrap(), "on disk\n"); // the tab was edited, not the file
         assert!(!missing.exists());
-        assert_eq!(text((*tab).buffer), "IN the tab\n"); // edited again
+        assert_eq!(text((*tab).buffer.ptr()), "IN the tab\n"); // edited again
 
         gf::g_list_free((*app).editors);
-        unref((*tab).buffer);
+        unref((*tab).buffer.ptr());
         (*tab).path.clear();
         crate::support::editor::tab_free(tab);
     }

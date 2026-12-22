@@ -95,11 +95,11 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
             g_hash_table_destroy((*app).expanded_paths.cast());
             (*app).expanded_paths = null_mut();
         }
-        go::g_object_unref((*app).tree_view.cast());
-        go::g_object_unref((*app).left_vbox.cast());
-        go::g_object_unref((*app).viewer_box.cast());
-        go::g_object_unref((*app).term_scroll.cast());
-        go::g_object_unref((*app).tree.cast());
+        go::g_object_unref((*app).tree_view.ptr().cast());
+        go::g_object_unref((*app).left_vbox.ptr().cast());
+        go::g_object_unref((*app).viewer_box.ptr().cast());
+        go::g_object_unref((*app).term_scroll.ptr().cast());
+        go::g_object_unref((*app).tree.ptr().cast());
         (*app).base_dir.clear();
         (*app).start_dir.clear();
         (*app).current_remote_id.clear();

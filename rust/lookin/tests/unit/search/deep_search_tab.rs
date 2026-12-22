@@ -74,19 +74,19 @@ fn world_new() -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        (*app).viewer_box = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
+        (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
-        g::gtk_box_append((*app).viewer_box.cast(), (*app).notebook);
-        let nb = (*app).notebook.cast();
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
+        g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
+        let nb = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        (*app).help_page = g::gtk_label_new(c"help".as_ptr());
-        g::gtk_notebook_append_page(nb, (*app).help_page, g::gtk_label_new(c"Help".as_ptr()));
+        (*app).help_page.set_ptr(g::gtk_label_new(c"help".as_ptr()));
+        g::gtk_notebook_append_page(nb, (*app).help_page.ptr(), g::gtk_label_new(c"Help".as_ptr()));
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Other".as_ptr()));
         (*app).num_workspaces.set(2);
-        let win = window((*app).viewer_box);
+        let win = window((*app).viewer_box.ptr());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         let dir = tmp_dir("dstab-XXXXXX").to_str().unwrap().to_owned();
         write_file(&dir, "a.txt", "hello\n");
         write_file(&dir, "b.c", "int x;\n");
@@ -162,7 +162,7 @@ fn opens_page(w: &World) -> bool {
 
 fn page(w: &World) -> W {
     // SAFETY: the app
-    unsafe { (*w.app).deep_search_page }
+    unsafe { (*w.app).deep_search_page.ptr() }
 }
 
 fn field(w: &World, f: i32) -> W {
@@ -363,7 +363,7 @@ fn show_and_search() {
     let w = world_new();
     let app = w.app;
     // SAFETY: the app
-    unsafe { g::gtk_widget_set_visible((*app).viewer_box, 0) };
+    unsafe { g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0) };
     show(null_mut(), Some(&w.dir));
     show(app, None);
     assert!(page(&w).is_null());
@@ -372,8 +372,8 @@ fn show_and_search() {
     assert!(!page(&w).is_null());
     // SAFETY: the app and its notebook
     unsafe {
-        assert!(g::gtk_widget_get_visible((*app).viewer_box) != 0);
-        let nb = (*app).notebook.cast();
+        assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
+        let nb = (*app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_page_num(nb, page(&w)), 2); // after the help page
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
     }
@@ -665,7 +665,7 @@ fn close_and_workspaces() {
     let app = w.app;
     app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
     // SAFETY: the app
-    let nb: *mut g::GtkNotebook = unsafe { (*app).notebook.cast() };
+    let nb: *mut g::GtkNotebook = unsafe { (*app).notebook.ptr().cast() };
     show(app, Some(&w.dir));
     spin(30);
     // SAFETY: the app, its notebook and window throughout
@@ -676,10 +676,10 @@ fn close_and_workspaces() {
         assert!(!deep_search_tab_close_shown(app));
         assert!(!page(&w).is_null());
         g::gtk_notebook_set_current_page(nb, g::gtk_notebook_page_num(nb, page(&w)));
-        g::gtk_widget_set_visible((*app).viewer_box, 0); // current but not shown
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0); // current but not shown
         spin(30);
         assert!(!deep_search_tab_close_shown(app));
-        g::gtk_widget_set_visible((*app).viewer_box, 1);
+        g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         spin(30);
         CHROME.set(0);
         assert!(deep_search_tab_close_shown(app));
@@ -721,11 +721,11 @@ fn close_and_workspaces() {
         let ws = move |k: usize| std::ptr::addr_of_mut!((*app).workspaces[k]);
         deep_search_tab_workspace_hidden(app, ws(0));
         assert!(page(&w).is_null());
-        assert!((&(*app).workspaces)[0].deep_search_page == pg);
+        assert!((&(*app).workspaces)[0].deep_search_page.ptr() == pg);
         assert_eq!(g::gtk_notebook_page_num(nb, pg), -1);
         deep_search_tab_workspace_shown(app, ws(0));
         assert!(page(&w) == pg);
-        assert!((&(*app).workspaces)[0].deep_search_page.is_null());
+        assert!((&(*app).workspaces)[0].deep_search_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, pg), 2);
         assert_eq!(field_text(&w, F_NAME), "kept");
         // Removed: the one shown goes, the one aside too
@@ -738,7 +738,7 @@ fn close_and_workspaces() {
         assert!(deep_search_tab_open(app).is_some());
         deep_search_tab_workspace_hidden(app, ws(0));
         deep_search_tab_workspace_removed(app, ws(0));
-        assert!((&(*app).workspaces)[0].deep_search_page.is_null());
+        assert!((&(*app).workspaces)[0].deep_search_page.ptr().is_null());
         deep_search_tab_workspace_hidden(null_mut(), null_mut());
         deep_search_tab_workspace_shown(app, ws(0)); // nothing aside
         assert!(page(&w).is_null());

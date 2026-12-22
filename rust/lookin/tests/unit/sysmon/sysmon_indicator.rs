@@ -128,7 +128,7 @@ fn reading() {
 
 fn notebook(app: *mut AppData) -> *mut g::GtkNotebook {
     // SAFETY: the case's AppData
-    unsafe { (*app).notebook.cast() }
+    unsafe { (*app).notebook.ptr().cast() }
 }
 
 fn tab_open(app: *mut AppData) -> bool {
@@ -150,11 +150,11 @@ fn click() {
         let ind = ind_w.as_ptr();
         g::gtk_box_append(outer.cast(), ind);
         crate::support::app::with_notebook(app);
-        g::gtk_widget_set_vexpand((*app).notebook, 1);
+        g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
         g::gtk_notebook_append_page(notebook(app), g::gtk_label_new(c"preview".as_ptr()), g::gtk_label_new(c"Preview".as_ptr()));
-        g::gtk_box_append(outer.cast(), (*app).notebook);
+        g::gtk_box_append(outer.cast(), (*app).notebook.ptr());
         let win = window(outer);
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         sysmon_indicator_sync(Some(&ind_w), app);
         assert!(!has_class(ind, c"pill-active"));
         emit_clicked(ind);

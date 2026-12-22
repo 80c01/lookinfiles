@@ -311,7 +311,7 @@ fn app_new() -> (*mut AppData, *mut GtkWidget) {
     unsafe {
         let app = crate::support::app::app_new();
         let win = g::gtk_window_new();
-        (*app).window = win.cast();
+        (*app).window.set_ptr(win.cast());
         g::gtk_window_set_default_size(win.cast(), 700, 400);
         (app, win)
     }

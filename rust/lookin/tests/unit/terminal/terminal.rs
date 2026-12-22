@@ -175,15 +175,15 @@ mod t {
             crate::support::app::with_notebook(app);
             let preview = g::gtk_text_view_new();
             PREVIEW.set(preview);
-            (*app).text_view = preview;
-            g::gtk_notebook_append_page((*app).notebook.cast(), preview, g::gtk_label_new(c"Preview".as_ptr()));
-            (*app).viewer_box = (*app).notebook;
-            g::gtk_box_append(bx.cast(), (*app).notebook);
-            (*app).term_scroll = g::gtk_scrolled_window_new();
-            g::gtk_widget_set_hexpand((*app).term_scroll, 1);
-            g::gtk_widget_set_visible((*app).term_scroll, 0);
-            g::gtk_box_append(bx.cast(), (*app).term_scroll);
-            terminal_init(app, (*app).term_scroll);
+            (*app).text_view.set_ptr(preview);
+            g::gtk_notebook_append_page((*app).notebook.ptr().cast(), preview, g::gtk_label_new(c"Preview".as_ptr()));
+            (*app).viewer_box.set_ptr((*app).notebook.ptr());
+            g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
+            (*app).term_scroll.set_ptr(g::gtk_scrolled_window_new());
+            g::gtk_widget_set_hexpand((*app).term_scroll.ptr(), 1);
+            g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
+            g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
+            terminal_init(app, (*app).term_scroll.ptr());
             (*app).num_workspaces.set(2);
             terminal_workspace_init(app, ws(0));
             terminal_workspace_init(app, ws(1));
@@ -191,7 +191,7 @@ mod t {
             let win = window(bx);
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 800, 400);
-            (*app).window = win.cast();
+            (*app).window.set_ptr(win.cast());
         }
     }
 
@@ -205,7 +205,7 @@ mod t {
         unsafe {
             let app = app();
             g::gtk_window_destroy(WIN.get().cast());
-            (*app).term_scroll = null_mut(); // the panel's "close when empty" idle comes after
+            (*app).term_scroll.clear(); // the panel's "close when empty" idle comes after
             spin(30);
             terminal_free(app);
             remote_free(app);
@@ -331,7 +331,7 @@ mod t {
             let app = app();
             let sub = cstr(dir().join("sub").to_str().unwrap());
             terminal_open(app, false, Some(sub.to_bytes()));
-            assert!(g::gtk_widget_get_visible((*app).term_scroll) != 0);
+            assert!(g::gtk_widget_get_visible((*app).term_scroll.ptr()) != 0);
             assert_eq!(REBUILDS.get(), 1);
             let a = last_pane();
             assert!(!a.is_null());
@@ -412,17 +412,17 @@ mod t {
             REBUILDS.set(0);
             feed(a, "exit 1\r");
             assert!(wait_for(|| no_terminal()));
-            assert_eq!(g::gtk_widget_get_visible((*app).term_scroll), 0);
+            assert_eq!(g::gtk_widget_get_visible((*app).term_scroll.ptr()), 0);
             assert_eq!(REBUILDS.get(), 1);
             assert!(g::gtk_widget_has_focus(PREVIEW.get()) != 0);
             // Nothing else shown: the preview comes back
-            g::gtk_widget_set_visible((*app).viewer_box, 0);
+            g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
             terminal_open(app, false, None);
             let a = last_pane();
             assert!(wait_for(|| spawned(a)));
             feed(a, "exit 0\r");
             assert!(wait_for(|| no_terminal()));
-            assert!(g::gtk_widget_get_visible((*app).viewer_box) != 0);
+            assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
             teardown();
         }
     }
@@ -549,7 +549,7 @@ mod t {
             terminal_open(app, false, None);
             let a = last_pane();
             // A shell added to the preview notebook, a panel one moved there
-            let pnb = (*app).notebook as *mut g::GtkNotebook;
+            let pnb = (*app).notebook.ptr().cast::<g::GtkNotebook>();
             let p = terminal_add_tab(app, pnb.cast());
             assert_eq!(g::gtk_notebook_page_num(pnb, p), 1);
             assert_eq!(g::gtk_notebook_get_current_page(pnb), 1);
@@ -674,7 +674,7 @@ mod t {
             spin(50);
             assert_eq!(LAYOUT_CHANGES.get(), 0);
             assert_eq!(REBUILDS.get(), 0);
-            assert!(g::gtk_widget_get_visible((*app).term_scroll) != 0);
+            assert!(g::gtk_widget_get_visible((*app).term_scroll.ptr()) != 0);
             assert_eq!(pane_count(), 1);
             // Back to it: one pane left, the closed one forgotten
             terminal_workspace_hidden(app, ws(1));
