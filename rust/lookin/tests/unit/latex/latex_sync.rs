@@ -18,6 +18,7 @@
 // Without poppler, the helpers of its cases are left unused
 #![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
 
+use lookin::core::app_types::Tab;
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, owned, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -26,7 +27,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::{app_static, AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData};
 use lookin::latex::latex_sync::*;
 use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_file, preview_state_set_raw};
@@ -62,7 +63,7 @@ thread_local! {
     static MODS: Cell<gdk::GdkModifierType> = const { Cell::new(0) };
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     /// EditorTab tabs[2] (g_malloc0'd, freed in teardown)
-    static TABS: Cell<[*mut EditorTab; 2]> = const { Cell::new([null_mut(); 2]) };
+    static TABS: RefCell<Vec<Tab>> = const { RefCell::new(Vec::new()) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
 }
 
@@ -98,8 +99,8 @@ fn in_dir(name: &str) -> String {
     DIR.with(|d| d.borrow().join(name).to_str().unwrap().to_owned())
 }
 
-fn tab(i: usize) -> *mut EditorTab {
-    TABS.get()[i]
+fn tab(i: usize) -> Tab {
+    TABS.with_borrow(|t| t[i].clone())
 }
 
 fn write_file(name: &str, text: &str) {
@@ -248,7 +249,7 @@ fn setup() {
     unsafe {
         let app = crate::support::app::app_new();
         APP.set(app);
-        TABS.set([crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
+        TABS.set(vec![crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         const NAMES: [&str; 2] = ["doc.tex", "ch.tex"];
         for (i, name) in NAMES.iter().enumerate() {
@@ -269,7 +270,7 @@ fn setup() {
             (*t).nb.set_ptr(nb);
             (*t).container.set_ptr(sw);
             g::gtk_box_append(bx.cast(), nb);
-            crate::support::editor::list_push(&(*app).editors, t);
+            crate::support::editor::list_push(&(*app).editors, &t);
         }
         (*app).text_view.set_ptr(g::gtk_text_view_new());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
@@ -337,8 +338,8 @@ fn teardown() {
         preview_state_set_file(app_static(app), null(), null());
         preview_state_free(app_static(app));
         (*app).editors.borrow_mut().clear();
-        for t in TABS.get() {
-            crate::support::editor::tab_free(t);
+        for t in TABS.with_borrow(Vec::clone) {
+            drop(t);
         }
     }
     let status = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", dir())).status();
@@ -474,7 +475,7 @@ fn after_build() {
     still_at_top(200);
     assert_eq!(runs(), "");
     // SAFETY: the suite's AppData
-    unsafe { (*app()).set_last_focused(Some(&crate::support::editor::tab_rc(tab(1)))) };
+    unsafe { (*app()).set_last_focused(Some(&tab(1))) };
     move_to(1, 1);
     latex_sync_after_build(app_static(app())); // follows the last tab, asks at once
     wait_run();
@@ -620,7 +621,7 @@ fn ctrl_click_poppler() {
     }
     assert_eq!(insert_line(1), (6, 0));
     // SAFETY: the suite's AppData
-    assert!(unsafe { crate::support::editor::raw((*app).last_focused()) } == tab(1));
+    assert!(crate::support::editor::is_tab(unsafe { (*app).last_focused() }, &tab(1)));
     assert_eq!(runs(), want_edit);
     // ch.tex is followed now (doc.tex had the focus): a compilation asks
     // for its cursor's line (7, where the click opened it), at the height

@@ -300,7 +300,7 @@ fn open() {
         assert_eq!(n_pages(nb), 3);
         assert!(launcher_at(app, 1).is_null());
         assert_eq!((*app).editors.borrow().len() as u32, 1);
-        let tab = crate::support::editor::list_ptrs(&(*app).editors)[0];
+        let tab = crate::support::editor::list_tabs(&(*app).editors)[0].clone();
         assert_eq!((*tab).mode.get(), EDITOR_MODE_VIM);
         assert_eq!(g::gtk_notebook_page_num(nb, (*tab).container.ptr()), 1);
         assert_eq!(current(nb), 1);

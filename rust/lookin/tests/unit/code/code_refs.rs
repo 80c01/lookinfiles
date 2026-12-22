@@ -13,6 +13,7 @@
 //! and a page set aside gets its results; close_shown, open / close, and
 //! the workspaces hidden / shown / removed.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::{app_static, App};
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
@@ -31,7 +32,7 @@ use lookin::code::code_refs::{
     code_refs_workspace_hidden, code_refs_workspace_removed, code_refs_workspace_shown,
 };
 use lookin::code::code_refs_find::code_refs_find;
-use lookin::core::app_types::{AppData, AreaFile, EditorTab, SearchArea};
+use lookin::core::app_types::{AppData, AreaFile, SearchArea};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_notebooks::{editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
@@ -104,7 +105,7 @@ unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated
     (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
     set_text((*t).buffer.ptr(), &text);
     (*t).view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()).cast()).cast());
-    crate::support::editor::list_push(&app.editors, t);
+    crate::support::editor::list_push(&app.editors, &t);
     1
 }
 
@@ -113,10 +114,10 @@ fn log_opened() {
     let app = THE_APP.get();
     // SAFETY: the world's app; its focused tab
     unsafe {
-        let t = if app.is_null() { null_mut() } else { crate::support::editor::raw((*app).last_focused()) };
-        if t.is_null() {
+        let t = if app.is_null() { None } else { (*app).last_focused() };
+        let Some(t) = t else {
             return;
-        }
+        };
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         log_push("open ");
@@ -134,10 +135,10 @@ fn logged() -> String {
 
 fn on_message(_tab: &lookin::core::app_types::Tab, message: &CStr) {
     // SAFETY: a live tab; a C string
-    unsafe { on_message_c(crate::support::editor::raw(_tab), message.as_ptr()) }
+    unsafe { on_message_c(_tab, message.as_ptr()) }
 }
 
-unsafe fn on_message_c(_tab: *mut EditorTab, message: *const c_char) {
+unsafe fn on_message_c(_tab: &Tab, message: *const c_char) {
     log_opened();
     log_push("message ");
     log_rooted(borrowed(message));
@@ -200,7 +201,7 @@ fn assert_labels(page: *mut GtkWidget, expected: &str) {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
 }
 
@@ -233,7 +234,7 @@ fn world_new(server: bool) -> World {
         let it = iter_at_line((*tab).buffer.ptr(), 1, 23);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         THE_APP.set(app);
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -306,7 +307,7 @@ fn activate(list: *mut GtkWidget, position: u32) {
 
 fn find(w: &World) -> bool {
     // SAFETY: the world's app and tab
-    code_refs_find(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message))
+    code_refs_find(app_static(w.app), &w.tab, Some(on_message))
 }
 
 fn server() {
@@ -366,7 +367,7 @@ fn server() {
         g::gtk_text_buffer_get_start_iter((*w.tab).buffer.ptr(), &mut start);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &start);
         log_clear();
-        assert!(code_nav_back(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message)));
+        assert!(code_nav_back(app_static(w.app), &w.tab, Some(on_message)));
         assert_eq!(logged(), "open <p>/a.c 1:23;message Back to a.c:2;");
         g::gtk_text_buffer_get_iter_at_line_index((*w.tab).buffer.ptr(), &mut start, 1, 23);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &start);

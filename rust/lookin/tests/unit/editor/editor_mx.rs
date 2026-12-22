@@ -2,6 +2,7 @@
 //! tabs (Notepad mode): their messages in the status label, the tagbar
 //! toggled, the Problems page opened, names that are not theirs refused.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr, spin};
 use crate::support::display::{no_display, window};
@@ -10,7 +11,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::editor::editor_modes_private::mode_state;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor::{editor_find_tab, editor_open_file};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_mx::*;
@@ -34,12 +35,12 @@ fn mx_is_code(cmd: Option<&str>) -> bool {
     editor_mx_is_code(cmd.unwrap_or_default().as_bytes())
 }
 
-fn run_ex(tab: *mut EditorTab, name: Option<&str>) -> bool {
-    editor_mx_run_ex(&crate::support::editor::tab_rc(tab), name.unwrap_or_default().as_bytes())
+fn run_ex(tab: &Tab, name: Option<&str>) -> bool {
+    editor_mx_run_ex(&tab, name.unwrap_or_default().as_bytes())
 }
 
-fn run_code(tab: *mut EditorTab, cmd: Option<&str>) {
-    editor_mx_run_code(&crate::support::editor::tab_rc(tab), cmd.unwrap_or_default().as_bytes());
+fn run_code(tab: &Tab, cmd: Option<&str>) {
+    editor_mx_run_code(&tab, cmd.unwrap_or_default().as_bytes());
 }
 
 fn is_code() {
@@ -87,7 +88,7 @@ impl World {
         }
     }
 
-    fn open_file(&self, name: &str, text: &str) -> *mut EditorTab {
+    fn open_file(&self, name: &str, text: &str) -> Tab {
         let path = self.dir.join(name);
         set_contents(&path, text);
         let (n, p) = (cstr(name), cstr(path.to_str().unwrap()));
@@ -95,9 +96,8 @@ impl World {
         let tab = unsafe {
             editor_open_file(app_static(self.app), n.as_ptr(), p.as_ptr());
             spin(50);
-            crate::support::editor::raw(editor_find_tab(app_static(self.app), p.as_ptr()))
+            editor_find_tab(app_static(self.app), p.as_ptr()).expect("a tab")
         };
-        assert!(!tab.is_null());
         tab
     }
 
@@ -109,17 +109,17 @@ impl World {
     }
 }
 
-fn status_label(tab: *mut EditorTab) -> *mut GtkWidget {
+fn status_label(tab: &Tab) -> *mut GtkWidget {
     // SAFETY: a live tab; its mode state is an EditorModeState
-    unsafe { (*mode_state(&crate::support::editor::tab_rc(tab))).np_status_label.p() }
+    unsafe { (*mode_state(&tab)).np_status_label.p() }
 }
 
-fn status(tab: *mut EditorTab) -> String {
+fn status(tab: &Tab) -> String {
     // SAFETY: the status label of a live tab
     unsafe { borrowed(g::gtk_label_get_text(status_label(tab).cast())).unwrap().to_string() }
 }
 
-fn status_clear(tab: *mut EditorTab) {
+fn status_clear(tab: &Tab) {
     // SAFETY: the status label of a live tab
     unsafe { g::gtk_label_set_text(status_label(tab).cast(), c"".as_ptr()) };
 }
@@ -131,33 +131,33 @@ fn text_file() {
     let w = World::new();
     let tab = w.open_file("plain.txt", "just words\n");
     // SAFETY: a live tab
-    assert_eq!(unsafe { (*tab).mode.get() }, EDITOR_MODE_NOTEPAD);
-    assert!(run_ex(tab, Some("TypeDefinition")));
-    assert_eq!(status(tab), "No code navigation for this file type");
-    status_clear(tab);
-    run_code(tab, Some("lsp-find-implementation"));
-    assert_eq!(status(tab), "No code navigation for this file type");
-    status_clear(tab);
+    assert_eq!((*tab).mode.get(), EDITOR_MODE_NOTEPAD);
+    assert!(run_ex(&tab, Some("TypeDefinition")));
+    assert_eq!(status(&tab), "No code navigation for this file type");
+    status_clear(&tab);
+    run_code(&tab, Some("lsp-find-implementation"));
+    assert_eq!(status(&tab), "No code navigation for this file type");
+    status_clear(&tab);
     // Not theirs: nothing
-    assert!(!run_ex(tab, Some("Symbol")));
-    assert!(!run_ex(tab, Some("")));
-    assert!(!run_ex(tab, None));
-    run_code(tab, Some("save-buffer"));
-    run_code(tab, None);
-    assert_eq!(status(tab), "");
+    assert!(!run_ex(&tab, Some("Symbol")));
+    assert!(!run_ex(&tab, Some("")));
+    assert!(!run_ex(&tab, None));
+    run_code(&tab, Some("save-buffer"));
+    run_code(&tab, None);
+    assert_eq!(status(&tab), "");
     // The Problems page
     // SAFETY: the world's AppData
     unsafe {
         assert!((*w.app).problems_page.ptr().is_null());
-        assert!(run_ex(tab, Some("Problems")));
+        assert!(run_ex(&tab, Some("Problems")));
         spin(30);
         assert!(!(*w.app).problems_page.ptr().is_null());
     }
     w.clear();
 }
 
-fn shown(tab: *mut EditorTab) -> i32 {
-    editor_tagbar_shown(&crate::support::editor::tab_rc(tab))
+fn shown(tab: &Tab) -> i32 {
+    editor_tagbar_shown(&tab)
 }
 
 fn tagbar() {
@@ -166,15 +166,15 @@ fn tagbar() {
     }
     let w = World::new();
     let tab = w.open_file("main.c", "static int helper(int x) {\n    return x;\n}\n\nint main(void) {\n    return helper(1);\n}\n");
-    let before = shown(tab);
-    run_code(tab, Some("imenu-list-smart-toggle"));
+    let before = shown(&tab);
+    run_code(&tab, Some("imenu-list-smart-toggle"));
     spin(30);
-    assert_ne!(shown(tab), before);
-    assert!(run_ex(tab, Some("TagbarToggle")));
+    assert_ne!(shown(&tab), before);
+    assert!(run_ex(&tab, Some("TagbarToggle")));
     spin(30);
-    assert_eq!(shown(tab), before);
-    run_code(tab, Some("imenu-list"));
+    assert_eq!(shown(&tab), before);
+    run_code(&tab, Some("imenu-list"));
     spin(30);
-    assert_ne!(shown(tab), before);
+    assert_ne!(shown(&tab), before);
     w.clear();
 }

@@ -171,10 +171,10 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
     unsafe {
         let mut w = Box::new(World { app: AppData::new(), tab: EditorTab::new_tab(), st: Planted::new(),
                                      win: std::ptr::null_mut() });
-        std::rc::Rc::get_mut(&mut w.tab).unwrap().app = Some(w.app);
+        w.tab.app.set(Some(w.app));
         // "/p/": the project
         w.tab.path.set(lookin::glib::take(crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap())).as_deref());
-        crate::support::editor::list_set(&w.app.editors, &[EditorTab::as_raw(&w.tab)]);
+        crate::support::editor::list_set(&w.app.editors, &[w.tab.clone()]);
         w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text(w.tab.buffer.ptr(), text);
         w.tab.mode.set(mode);
@@ -204,7 +204,7 @@ fn server_start(w: &mut World, caps: &str) {
     fake_lsp::reset();
     ANSWERED.set(0);
     fake_lsp::caps(caps);
-    fake_lsp::ready(w.app.as_raw(), EditorTab::as_raw(&w.tab));
+    fake_lsp::ready(w.app.as_raw(), &w.tab.clone());
 }
 
 fn drain() {

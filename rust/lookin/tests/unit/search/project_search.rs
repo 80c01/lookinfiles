@@ -371,7 +371,7 @@ fn search() {
     select(&tab, 4, 8);
     // SAFETY: the app; the tab outlives its use
     unsafe {
-        crate::support::editor::list_set(&(*w.app).editors, &[EditorTab::as_raw(&tab)]);
+        crate::support::editor::list_set(&(*w.app).editors, &[tab.clone()]);
         (*w.app).set_last_focused(Some(&tab));
     }
     show(w.app);

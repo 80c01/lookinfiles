@@ -488,7 +488,7 @@ fn on_save_as_confirm(np: Np) {
         let path = cstring(path.as_bytes());
         // SAFETY: the tab is alive (Np::of()); its app is the application
         unsafe {
-            if let Some(app) = np.tab.app {
+            if let Some(app) = np.tab.app.get() {
                 editor_save_tab_as(app, np.tab, path.as_ptr());
             }
         }
@@ -735,7 +735,7 @@ pub unsafe fn notepad_build_ui(tab: &Tab, st: *mut EditorModeState) {
     let held = NpRef::of(np);
     info_click.connect_released(move |_, _, _, _| {
         held.with(|np| {
-            if let Some(app) = np.tab.app {
+            if let Some(app) = np.tab.app.get() {
                 code_problems_show(app, np.tab);
             }
         })
@@ -777,7 +777,7 @@ pub unsafe fn notepad_handle_key(tab: &Tab, st: *mut EditorModeState, keyval: c_
     let np = Np { tab, st };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
 
     if np.get(|s| s.np_chord_k) != FALSE && !is_modifier_keyval(keyval) {
         // Ctrl+K Ctrl+I: help card; Ctrl+K Ctrl+O: tagbar

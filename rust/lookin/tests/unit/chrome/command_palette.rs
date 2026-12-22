@@ -9,6 +9,7 @@
 //! are the real ones (the editor tab is a fake one). Needs a display:
 //! skipped without one.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
@@ -22,7 +23,7 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::command_palette::command_palette_show;
 use lookin::chrome::preferences::preferences_show;
 use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_QUIT};
-use lookin::core::app_types::{AppData, EditorMode, EditorTab};
+use lookin::core::app_types::{AppData, EditorMode};
 use lookin::core::settings_store::Settings;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::widgets::dialog::*;
@@ -49,7 +50,7 @@ thread_local! {
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
-    static TAB: Cell<*mut EditorTab> = const { Cell::new(null_mut()) };
+    static TAB: RefCell<Option<Tab>> = const { RefCell::new(None) };
     static PREFS_SECTION: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The query the entry last reported
     static REPORTED: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -313,7 +314,7 @@ fn setup() {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).view.set_ptr(g::gtk_text_view_new());
         (*tab).name.set(lookin::glib::take(gffi::g_strdup(c"tab.txt".as_ptr())).as_deref());
-        TAB.set(tab);
+        TAB.set(Some(tab.clone()));
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (*tab).view.ptr());
         let win = g::gtk_window_new();
@@ -329,15 +330,15 @@ fn setup() {
 }
 
 fn set_tab(present: bool, mode: EditorMode) {
-    let tab = TAB.get();
+    let tab = TAB.with_borrow(Clone::clone).expect("the suite's tab");
     // SAFETY: the suite's AppData and tab
     unsafe {
         (*app()).editors.borrow_mut().clear();
         (*app()).editors.borrow_mut().clear();
         if present {
-            crate::support::editor::list_push(&(*app()).editors, tab);
+            crate::support::editor::list_push(&(*app()).editors, &tab);
         }
-        let held = present.then(|| crate::support::editor::tab_rc(tab));
+        let held = present.then(|| tab.clone());
         (*app()).set_last_focused(held.as_ref());
         (*tab).mode.set(mode);
     }

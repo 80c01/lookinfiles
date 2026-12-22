@@ -7,13 +7,14 @@
 //! Edit as JSON saving first, then the file opened as text in an editor
 //! tab, nothing opened without a file). Needs a display.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, spin, tab, take_calls, IPYNB_TEST_DOC};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
 use glib::prelude::ObjectType;
 use lookin::jupyter::ipynb_bar::ipynb_bar_new;
@@ -40,8 +41,8 @@ fn init() {
 
 /// The editor tab of path (opened by editor_open_text_file()) and how many
 /// tabs app has
-unsafe fn text_tab(app: *mut AppData, path: *const c_char) -> (*mut EditorTab, u32) {
-    unsafe { (crate::support::editor::raw(editor_find_tab(app_static(app), path)), (*app).editors.borrow().len() as u32) }
+unsafe fn text_tab(app: *mut AppData, path: *const c_char) -> (Tab, u32) {
+    unsafe { (editor_find_tab(app_static(app), path).expect("a tab"), (*app).editors.borrow().len() as u32) }
 }
 
 fn assert_calls(expected: &str) {
@@ -235,7 +236,6 @@ fn menu() {
         assert_eq!((*t).save_source.get(), 0);
         assert!(path.is_file());
         let (text, n_tabs) = text_tab((*t).app.as_raw(), (*t).path.get());
-        assert!(!text.is_null());
         assert_eq!(n_tabs, 1);
         assert_eq!(crate::support::text(&(*text).name).as_deref(), Some("Test.ipynb"));
         assert_eq!(g::gtk_notebook_page_num(preview_nb.cast(), (*text).container.ptr()), 1);
@@ -243,7 +243,7 @@ fn menu() {
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("");
         let (again, n_tabs) = text_tab((*t).app.as_raw(), (*t).path.get());
-        assert!(again == text);
+        assert!(std::rc::Rc::ptr_eq(&again, &text));
         assert_eq!(n_tabs, 1);
         assert_eq!(g::gtk_notebook_get_current_page(preview_nb.cast()), 1);
         let tabs = (*(*t).app.as_raw()).editors.borrow().clone();

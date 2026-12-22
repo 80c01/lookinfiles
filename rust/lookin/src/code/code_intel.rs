@@ -211,7 +211,7 @@ fn commands_for(ci: &RefCell<CodeIntel>, tab: &Tab) -> Command {
 /// there (git status), else its folder
 fn remote_project_root(tab: &Tab) -> Vec<u8> {
     let path = tab_path(tab).unwrap_or_default();
-    let git = tab.app.map_or(std::ptr::null(), |a| git_state_in(&a.ext));
+    let git = tab.app.get().map_or(std::ptr::null(), |a| git_state_in(&a.ext));
     let c_path = cstring(&path);
     // SAFETY: NULL or the explorer's git state; a C string; the root read
     // at once

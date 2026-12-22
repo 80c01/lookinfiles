@@ -1011,7 +1011,7 @@ fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     buffer.place_cursor(&it);
     view.grab_focus();
-    if let Some(app) = tab.app {
+    if let Some(app) = tab.app.get() {
         code_nav_goto_definition(app, tab, false, Some(crate::editor::editor_modes::mode_message));
     }
 }
@@ -1173,7 +1173,7 @@ pub unsafe fn editor_tab_file_text(tab: &Tab) -> *mut c_char {
         // From now on the file ends with a break, for every view of it
         fb = text_encoding::line_break(tab.line_ending.get().map(std::ffi::CStr::to_bytes));
         tab.final_break.set(Some(fb));
-        if let Some(app) = tab.app {
+        if let Some(app) = tab.app.get() {
             let open = app.editors.borrow().clone(); // no borrow held in the loop
             for t in open {
                 if t.buffer.ptr() == tab.buffer.ptr() {
@@ -1213,7 +1213,7 @@ fn watch_hook_notify(tab: &Tab, msg: &str, is_error: bool) {
             }
         } else if is_emacs_like(tab.mode.get()) {
             emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-        } else if let Some(app) = tab.app {
+        } else if let Some(app) = tab.app.get() {
             app_notice(app, msg, FALSE);
         }
     }
@@ -1373,7 +1373,7 @@ pub fn editor_modes_step_tab(tab: &Tab, step: c_int) {
         if nb.is_null() {
             nb = tab.nb.ptr();
         }
-        if let Some(app) = tab.app.filter(|_| !nb.is_null()) {
+        if let Some(app) = tab.app.get().filter(|_| !nb.is_null()) {
             focus_route_step_tab(app, nb.cast(), step, TRUE);
         }
     }

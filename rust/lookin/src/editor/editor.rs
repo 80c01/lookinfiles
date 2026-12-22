@@ -140,7 +140,7 @@ fn status_update(tab: &Tab) {
 fn tab_alloc(app: App) -> Tab {
     let mut tab = EditorTab::new_tab();
     if let Some(t) = std::rc::Rc::get_mut(&mut tab) {
-        t.app = Some(app); // before any pointer to the tab is taken
+        t.app.set(Some(app));
     }
     tab
 }
@@ -457,7 +457,7 @@ fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
     let held = Rc::downgrade(tab);
     focus.connect_enter(move |_| {
         if let Some(tab) = held.upgrade() {
-            let Some(app) = tab.app else { return };
+            let Some(app) = tab.app.get() else { return };
             show_tab_in_preview(app, &tab);
         }
     });

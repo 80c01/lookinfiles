@@ -9,6 +9,7 @@
 //! message in Emacs mode; outside a call it is said; Escape hides the card;
 //! a trigger character asks after the delay.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
@@ -22,7 +23,7 @@ use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_st
 use lookin::code::code_help::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::lsp_protocol::LspDiagnostic;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, CStr};
@@ -99,17 +100,17 @@ fn markdown(text: &str) -> String {
 
 fn on_message(_tab: &lookin::core::app_types::Tab, message: &CStr) {
     // SAFETY: a live tab; a C string
-    unsafe { on_message_c(crate::support::editor::raw(_tab), message.as_ptr()) }
+    unsafe { on_message_c(_tab, message.as_ptr()) }
 }
 
-unsafe fn on_message_c(_tab: *mut EditorTab, message: *const c_char) {
+unsafe fn on_message_c(_tab: &Tab, message: *const c_char) {
     let m = borrowed(message).unwrap();
     LOG.with_borrow_mut(|l| l.push_str(&format!("message {m};")));
 }
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
 }
 
@@ -126,7 +127,7 @@ fn world_new(name: &str, content: &str) -> World {
         (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
         (*tab).container.set_ptr(g::gtk_overlay_new());
         g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         let win = window((*tab).container.ptr());
         g::gtk_widget_grab_focus((*tab).view.ptr());
         let until = Instant::now() + Duration::from_secs(2);
@@ -137,7 +138,7 @@ fn world_new(name: &str, content: &str) -> World {
         log_clear();
         fake_lsp::reset();
         fake_lsp::caps(CAPS_ALL);
-        code_help_attach(app_static(app), &crate::support::editor::tab_rc(tab), Some(on_message));
+        code_help_attach(app_static(app), &tab, Some(on_message));
         World { app, tab, win }
     }
 }
@@ -161,7 +162,7 @@ fn world_free(w: World) {
     unsafe {
         code_intel_shutdown(app_static(w.app));
         code_diag_shutdown(app_static(w.app));
-        code_help_detach(&crate::support::editor::tab_rc(w.tab));
+        code_help_detach(&w.tab);
         g::gtk_window_destroy(w.win.cast());
         (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).view.ptr());
@@ -171,8 +172,7 @@ fn world_free(w: World) {
 }
 
 fn buffer(w: &World) -> *mut g::GtkTextBuffer {
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).buffer.ptr() }
+    (*w.tab).buffer.ptr()
 }
 
 fn cursor_at(w: &World, offset: i32) {
@@ -224,15 +224,15 @@ fn wait_index(w: &World) {
 }
 
 fn show(w: &World) {
-    code_help_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab));
+    code_help_show(app_static(w.app), &w.tab);
 }
 
 fn sig(w: &World) {
-    code_help_signature(app_static(w.app), &crate::support::editor::tab_rc(w.tab));
+    code_help_signature(app_static(w.app), &w.tab);
 }
 
 fn on_key(w: &World, keyval: u32) {
-    code_help_on_key(&crate::support::editor::tab_rc(w.tab), keyval as c_uint);
+    code_help_on_key(&w.tab, keyval as c_uint);
 }
 
 fn help() {
@@ -319,7 +319,7 @@ fn restart(w: &World, caps: &str) {
     code_intel_shutdown(app_static(w.app));
     fake_lsp::reset();
     fake_lsp::caps(caps);
-    fake_lsp::ready(w.app, w.tab);
+    fake_lsp::ready(w.app, &w.tab);
 }
 
 const SIG: &str = concat!(
@@ -339,14 +339,12 @@ fn signature() {
     assert_eq!(card(&w), "int add(int a, int b)  (1 of 2)");
 
     // Emacs: a message, the parameter in brackets
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).mode.set(EDITOR_MODE_EMACS) };
+    (*w.tab).mode.set(EDITOR_MODE_EMACS);
     log_clear();
     sig(&w);
     answer(SIGNATURE, 1, 2, 18, Some(SIG));
     assert_eq!(log(), "message int add(int a, [int b]);");
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).mode.set(EDITOR_MODE_NOTEPAD) };
+    (*w.tab).mode.set(EDITOR_MODE_NOTEPAD);
 
     // No server: the index's signature, the argument in bold
     on_key(&w, gdk::GDK_KEY_Escape as u32);

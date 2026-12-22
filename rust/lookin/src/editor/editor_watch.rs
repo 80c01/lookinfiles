@@ -229,7 +229,7 @@ fn dismiss_conflict(tab: &Tab) {
     let cur = editor_stamp_read(path.as_deref().unwrap_or_default());
     bw.borrow_mut().synced(cur);
     rearm_monitor(&bw, path.as_deref());
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     sync_banners_for_buffer(app, &buffer);
     grab_view_focus(tab);
 }
@@ -243,7 +243,7 @@ fn buffer_text(buffer: &gtk4::TextBuffer) -> glib::GString {
 fn on_banner_compare_clicked(tab: &Tab) {
     let (Some(path), Some(buffer)) = (tab_path(tab),
         tab_buffer(tab)) else { return };
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     let Ok(mut disk) = editor_remote_get_contents(&path) else { return };
     if std::str::from_utf8(&disk).is_err() {
         disk = text_encoding::to_utf8(&disk).0.as_bytes().to_vec();
@@ -258,7 +258,7 @@ fn on_banner_compare_clicked(tab: &Tab) {
 }
 
 fn on_banner_reload_clicked(tab: &Tab) {
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     if let Err(err) = editor_watch_reload_tab(app, tab, true) {
         notice(app, Some(err.as_bytes()), false);
     }
@@ -355,7 +355,7 @@ fn mode_notify(tab: &Tab, msg: &str, is_error: bool) {
         f(tab, msg, is_error);
         return;
     }
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     notice(app, Some(msg.as_bytes()), false);
 }
 
@@ -389,7 +389,7 @@ fn named(format: std::ffi::CString, name: &[u8]) -> String {
 /// any pending conflict state and hides the banners of tab->buffer's views
 pub fn editor_watch_record(tab: &Tab) {
     let (Some(buffer), Some(path)) = (tab_buffer(tab), set_path(tab)) else { return };
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     let bw = buffer_watch_ensure(app, &buffer);
     vfs_watch_forget(&path); // a remote file: read now, not the reading before a save
     let cur = editor_stamp_read(&path);
@@ -449,7 +449,7 @@ fn disk_change(tab: &Tab) -> (bool, bool) {
             b.removed = false;
         }
         rearm_monitor(&bw, Some(&path));
-        let Some(app) = tab.app else { return (false, false) };
+        let Some(app) = tab.app.get() else { return (false, false) };
         sync_banners_for_buffer(app, &buffer);
         return (false, false);
     }

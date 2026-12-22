@@ -7,13 +7,15 @@
 //! transcript jumping to the prompt, a finished game restarted by opening
 //! again. Needs a display: skipped without one.
 
+use lookin::core::app_types::EditorTab;
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 use lookin::games::editor_dunnet::*;
 use std::ffi::c_int;
@@ -70,7 +72,7 @@ fn iter() -> GtkTextIter {
     unsafe { std::mem::zeroed() }
 }
 
-fn all_text(tab: *mut EditorTab) -> String {
+fn all_text(tab: &Tab) -> String {
     let (mut a, mut b) = (iter(), iter());
     // SAFETY: a live tab's buffer; the text is handed over
     unsafe {
@@ -79,7 +81,7 @@ fn all_text(tab: *mut EditorTab) -> String {
     }
 }
 
-fn cursor(tab: *mut EditorTab) -> c_int {
+fn cursor(tab: &Tab) -> c_int {
     let mut it = iter();
     // SAFETY: a live tab's buffer
     unsafe {
@@ -88,7 +90,7 @@ fn cursor(tab: *mut EditorTab) -> c_int {
     }
 }
 
-fn prompt_at(tab: *mut EditorTab) -> c_int {
+fn prompt_at(tab: &Tab) -> c_int {
     let mut it = iter();
     // SAFETY: a live tab's buffer and its mark
     unsafe {
@@ -97,7 +99,7 @@ fn prompt_at(tab: *mut EditorTab) -> c_int {
     }
 }
 
-fn input(tab: *mut EditorTab) -> String {
+fn input(tab: &Tab) -> String {
     let (mut a, mut b) = (iter(), iter());
     // SAFETY: a live tab's buffer and its mark; the text is handed over
     unsafe {
@@ -107,22 +109,22 @@ fn input(tab: *mut EditorTab) -> String {
     }
 }
 
-fn insert(tab: *mut EditorTab, text: &str) {
+fn insert(tab: &Tab, text: &str) {
     let t = cstr(text);
     // SAFETY: a live tab's buffer, a C string
     unsafe { g::gtk_text_buffer_insert_at_cursor((*tab).buffer.ptr(), t.as_ptr(), -1) };
 }
 
-fn key(tab: *mut EditorTab, keyval: c_int, state: u32) -> bool {
-    editor_dunnet_handle_key(&crate::support::editor::tab_rc(tab), keyval as u32, state) != 0
+fn key(tab: &Tab, keyval: c_int, state: u32) -> bool {
+    editor_dunnet_handle_key(&tab, keyval as u32, state) != 0
 }
 
-fn run_command(tab: *mut EditorTab, cmd: &str) {
+fn run_command(tab: &Tab, cmd: &str) {
     insert(tab, cmd);
     assert!(key(tab, gdk::GDK_KEY_Return, 0));
 }
 
-fn place(tab: *mut EditorTab, offset: c_int) {
+fn place(tab: &Tab, offset: c_int) {
     let mut it = iter();
     // SAFETY: a live tab's buffer
     unsafe {
@@ -135,12 +137,12 @@ fn chars(text: &str) -> c_int {
     text.chars().count() as c_int
 }
 
-fn char_count(tab: *mut EditorTab) -> c_int {
+fn char_count(tab: &Tab) -> c_int {
     // SAFETY: a live tab's buffer
     unsafe { g::gtk_text_buffer_get_char_count((*tab).buffer.ptr()) }
 }
 
-fn modified(tab: *mut EditorTab) -> bool {
+fn modified(tab: &Tab) -> bool {
     // SAFETY: a live tab's buffer
     unsafe { g::gtk_text_buffer_get_modified((*tab).buffer.ptr()) != 0 }
 }
@@ -152,29 +154,28 @@ fn open() {
     let w = world_init();
     // SAFETY (the calls of the case): the world's AppData, the tabs
     unsafe {
-        let tab = crate::support::editor::raw(editor_dunnet_open(app_static(w.app)));
-        assert!(!tab.is_null());
-        assert!(editor_dunnet_is_dungeon(&crate::support::editor::tab_rc(tab)) != 0);
+        let tab = editor_dunnet_open(app_static(w.app)).expect("a tab");
+        assert!(editor_dunnet_is_dungeon(&tab) != 0);
         assert_eq!(crate::support::text(&(*tab).name).as_deref(), Some("*dungeon*"));
         assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
         assert_eq!(g::gtk_text_view_get_wrap_mode((*tab).view.ptr().cast()), g::GTK_WRAP_WORD_CHAR);
-        let text = all_text(tab);
+        let text = all_text(&tab);
         assert!(text.starts_with("Dead end\n"));
         assert!(text.ends_with("\n>"));
-        assert_eq!(prompt_at(tab), chars(&text));
-        assert_eq!(cursor(tab), prompt_at(tab));
-        assert!(!modified(tab));
+        assert_eq!(prompt_at(&tab), chars(&text));
+        assert_eq!(cursor(&tab), prompt_at(&tab));
+        assert!(!modified(&tab));
         // Again: the same tab, the game going on
-        run_command(tab, "get shovel");
-        let before = all_text(tab);
-        assert!(crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) == tab);
-        let after = all_text(tab);
+        run_command(&tab, "get shovel");
+        let before = all_text(&tab);
+        assert!(crate::support::editor::is_tab(editor_dunnet_open(app_static(w.app)), &tab));
+        let after = all_text(&tab);
         assert_eq!(before, after);
         // Another buffer is not the dungeon
         let other = EditorTab::new_tab();
         other.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         assert!(editor_dunnet_is_dungeon(&other) == 0);
-        assert!(!key(EditorTab::as_raw(&other), gdk::GDK_KEY_Return, 0));
+        assert!(!key(&other.clone(), gdk::GDK_KEY_Return, 0));
         glib::gobject_ffi::g_object_unref(other.buffer.ptr().cast());
     }
     world_free(&w);
@@ -186,56 +187,56 @@ fn command() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) };
-    let prompt = prompt_at(tab);
-    run_command(tab, "get shovel");
-    let text = all_text(tab);
+    let tab = unsafe { editor_dunnet_open(app_static(w.app)).expect("a tab") };
+    let prompt = prompt_at(&tab);
+    run_command(&tab, "get shovel");
+    let text = all_text(&tab);
     assert!(text.contains(">get shovel\nTaken.\n>"));
     assert!(text.ends_with("Taken.\n>"));
-    assert_eq!(prompt_at(tab), chars(&text));
-    assert!(prompt_at(tab) > prompt);
-    assert_eq!(cursor(tab), prompt_at(tab));
-    assert!(!modified(tab));
+    assert_eq!(prompt_at(&tab), chars(&text));
+    assert!(prompt_at(&tab) > prompt);
+    assert_eq!(cursor(&tab), prompt_at(&tab));
+    assert!(!modified(&tab));
     // Backspace and Delete stop at the prompt; after it, the editor's
-    assert!(key(tab, gdk::GDK_KEY_BackSpace, 0));
-    insert(tab, "ab");
-    assert!(!key(tab, gdk::GDK_KEY_BackSpace, 0));
-    place(tab, prompt_at(tab) - 1);
-    assert!(key(tab, gdk::GDK_KEY_Delete, 0));
-    assert!(key(tab, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
-    assert!(key(tab, gdk::GDK_KEY_k, gdk::GDK_CONTROL_MASK));
-    assert!(key(tab, gdk::GDK_KEY_d, gdk::GDK_ALT_MASK));
-    place(tab, prompt_at(tab));
-    assert!(!key(tab, gdk::GDK_KEY_Delete, 0));
+    assert!(key(&tab, gdk::GDK_KEY_BackSpace, 0));
+    insert(&tab, "ab");
+    assert!(!key(&tab, gdk::GDK_KEY_BackSpace, 0));
+    place(&tab, prompt_at(&tab) - 1);
+    assert!(key(&tab, gdk::GDK_KEY_Delete, 0));
+    assert!(key(&tab, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
+    assert!(key(&tab, gdk::GDK_KEY_k, gdk::GDK_CONTROL_MASK));
+    assert!(key(&tab, gdk::GDK_KEY_d, gdk::GDK_ALT_MASK));
+    place(&tab, prompt_at(&tab));
+    assert!(!key(&tab, gdk::GDK_KEY_Delete, 0));
     // A selection reaching into the transcript
     let (mut a, mut b) = (iter(), iter());
     // SAFETY: the tab's buffer
     unsafe {
-        g::gtk_text_buffer_get_iter_at_offset((*tab).buffer.ptr(), &mut a, prompt_at(tab) - 3);
+        g::gtk_text_buffer_get_iter_at_offset((*tab).buffer.ptr(), &mut a, prompt_at(&tab) - 3);
         g::gtk_text_buffer_get_end_iter((*tab).buffer.ptr(), &mut b);
         g::gtk_text_buffer_select_range((*tab).buffer.ptr(), &a, &b);
     }
-    assert!(key(tab, gdk::GDK_KEY_BackSpace, 0));
-    assert!(key(tab, gdk::GDK_KEY_w, gdk::GDK_CONTROL_MASK));
+    assert!(key(&tab, gdk::GDK_KEY_BackSpace, 0));
+    assert!(key(&tab, gdk::GDK_KEY_w, gdk::GDK_CONTROL_MASK));
     // Home and C-a: after the prompt on its line, the editor's elsewhere
-    place(tab, char_count(tab));
-    assert!(key(tab, gdk::GDK_KEY_Home, 0));
-    assert_eq!(cursor(tab), prompt_at(tab));
-    place(tab, char_count(tab));
-    assert!(key(tab, gdk::GDK_KEY_A, gdk::GDK_CONTROL_MASK));
-    assert_eq!(cursor(tab), prompt_at(tab));
-    place(tab, 2);
-    assert!(!key(tab, gdk::GDK_KEY_Home, 0));
-    assert_eq!(cursor(tab), 2);
+    place(&tab, char_count(&tab));
+    assert!(key(&tab, gdk::GDK_KEY_Home, 0));
+    assert_eq!(cursor(&tab), prompt_at(&tab));
+    place(&tab, char_count(&tab));
+    assert!(key(&tab, gdk::GDK_KEY_A, gdk::GDK_CONTROL_MASK));
+    assert_eq!(cursor(&tab), prompt_at(&tab));
+    place(&tab, 2);
+    assert!(!key(&tab, gdk::GDK_KEY_Home, 0));
+    assert_eq!(cursor(&tab), 2);
     // Typing in the transcript jumps to the end
-    assert!(!key(tab, gdk::GDK_KEY_x, 0));
-    assert_eq!(cursor(tab), char_count(tab));
-    place(tab, 2);
-    assert!(!key(tab, gdk::GDK_KEY_y, gdk::GDK_CONTROL_MASK));
-    assert_eq!(cursor(tab), char_count(tab));
-    place(tab, 2);
-    assert!(!key(tab, gdk::GDK_KEY_Left, 0));
-    assert_eq!(cursor(tab), 2);
+    assert!(!key(&tab, gdk::GDK_KEY_x, 0));
+    assert_eq!(cursor(&tab), char_count(&tab));
+    place(&tab, 2);
+    assert!(!key(&tab, gdk::GDK_KEY_y, gdk::GDK_CONTROL_MASK));
+    assert_eq!(cursor(&tab), char_count(&tab));
+    place(&tab, 2);
+    assert!(!key(&tab, gdk::GDK_KEY_Left, 0));
+    assert_eq!(cursor(&tab), 2);
     world_free(&w);
 }
 
@@ -245,24 +246,24 @@ fn history() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) };
-    run_command(tab, "look");
-    run_command(tab, "look");
-    run_command(tab, "get shovel");
-    run_command(tab, "");
-    assert!(key(tab, gdk::GDK_KEY_Up, 0));
-    assert_eq!(input(tab), "get shovel");
-    assert!(key(tab, gdk::GDK_KEY_p, gdk::GDK_ALT_MASK));
-    assert_eq!(input(tab), "look"); // the same command twice in a row: once
-    assert!(key(tab, gdk::GDK_KEY_Up, 0));
-    assert_eq!(input(tab), "look");
-    assert!(key(tab, gdk::GDK_KEY_n, gdk::GDK_ALT_MASK));
-    assert_eq!(input(tab), "get shovel");
-    assert!(key(tab, gdk::GDK_KEY_Down, 0));
-    assert_eq!(input(tab), "");
-    insert(tab, "typed");
-    assert!(key(tab, gdk::GDK_KEY_Down, 0));
-    assert_eq!(input(tab), "typed"); // past the end: unchanged
+    let tab = unsafe { editor_dunnet_open(app_static(w.app)).expect("a tab") };
+    run_command(&tab, "look");
+    run_command(&tab, "look");
+    run_command(&tab, "get shovel");
+    run_command(&tab, "");
+    assert!(key(&tab, gdk::GDK_KEY_Up, 0));
+    assert_eq!(input(&tab), "get shovel");
+    assert!(key(&tab, gdk::GDK_KEY_p, gdk::GDK_ALT_MASK));
+    assert_eq!(input(&tab), "look"); // the same command twice in a row: once
+    assert!(key(&tab, gdk::GDK_KEY_Up, 0));
+    assert_eq!(input(&tab), "look");
+    assert!(key(&tab, gdk::GDK_KEY_n, gdk::GDK_ALT_MASK));
+    assert_eq!(input(&tab), "get shovel");
+    assert!(key(&tab, gdk::GDK_KEY_Down, 0));
+    assert_eq!(input(&tab), "");
+    insert(&tab, "typed");
+    assert!(key(&tab, gdk::GDK_KEY_Down, 0));
+    assert_eq!(input(&tab), "typed"); // past the end: unchanged
     world_free(&w);
 }
 
@@ -272,17 +273,17 @@ fn restart() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) };
-    run_command(tab, "get shovel");
-    run_command(tab, "quit");
-    let text = all_text(tab);
+    let tab = unsafe { editor_dunnet_open(app_static(w.app)).expect("a tab") };
+    run_command(&tab, "get shovel");
+    run_command(&tab, "quit");
+    let text = all_text(&tab);
     assert!(text.contains(">quit\n"));
     // Over: opening again starts a new game
     // SAFETY: the world's AppData
-    assert!(unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) } == tab);
-    let text = all_text(tab);
+    assert!(std::rc::Rc::ptr_eq(&unsafe { editor_dunnet_open(app_static(w.app)).expect("a tab") }, &tab));
+    let text = all_text(&tab);
     assert!(!text.contains("quit"));
     assert!(text.starts_with("Dead end\n"));
-    assert_eq!(prompt_at(tab), chars(&text));
+    assert_eq!(prompt_at(&tab), chars(&text));
     world_free(&w);
 }

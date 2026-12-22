@@ -5,6 +5,7 @@
 //! window's notice, the checks, the store set to NULL writing the changes.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -14,7 +15,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::debug::debug_config::*;
 use lookin::debug::debug_config_view::*;
 use std::cell::RefCell;
@@ -170,7 +171,7 @@ fn wait_file(file: &Path, needle: &str) -> bool {
 }
 
 /// A zeroed tab (as EditorTab tab = {0}) on path
-fn new_tab(path: &Path) -> *mut EditorTab {
+fn new_tab(path: &Path) -> Tab {
     // SAFETY: a zeroed tab, its path a copy
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
@@ -179,23 +180,20 @@ fn new_tab(path: &Path) -> *mut EditorTab {
     }
 }
 
-fn free_tab(tab: *mut EditorTab) {
-    // SAFETY: a tab of new_tab(), not used after
-    unsafe {
-        (*tab).path.clear();
-        crate::support::editor::tab_free(tab);
-    }
+fn free_tab(tab: Tab) {
+    (*tab).path.clear();
+    drop(tab);
 }
 
 fn new_app() -> *mut AppData {
     crate::support::app::app_new()
 }
 
-fn set_editors(app: *mut AppData, tab: *mut EditorTab) {
+fn set_editors(app: *mut AppData, tab: Option<&Tab>) {
     // SAFETY: the case's AppData; its list of one tab, freed by the case
     unsafe {
         (*app).editors.borrow_mut().clear();
-        if !tab.is_null() {
+        if let Some(tab) = tab {
             crate::support::editor::list_push(&(*app).editors, tab);
         }
     }
@@ -222,11 +220,11 @@ fn empty() {
         assert!(visible(empty_label(view)));
         // A file without a debugger
         let tab = new_tab(&put("t/readme.txt", ""));
-        set_editors(app, tab);
+        set_editors(app, Some(&tab));
         debug_config_view_refresh(&view_w);
         assert_eq!(label_text(empty_label(view)), Some("No debugger for this kind of file"));
         drop(view_w);
-        set_editors(app, null_mut());
+        set_editors(app, None);
         free_tab(tab);
     }
 }
@@ -244,7 +242,7 @@ fn compiled() {
         put("c/.git/HEAD", "ref: refs/heads/main\n");
         let tab = new_tab(&put("c/src/main.c", "int main(void) { return 0; }\n"));
         let app = new_app();
-        set_editors(app, tab);
+        set_editors(app, Some(&tab));
         let view_w = debug_config_view_new(app_static(app));
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         let win = show(view);
@@ -292,7 +290,7 @@ fn compiled() {
         g::gtk_window_destroy(win.cast());
         spin(20);
         drop(store);
-        set_editors(app, null_mut());
+        set_editors(app, None);
         free_tab(tab);
     }
 }
@@ -314,7 +312,7 @@ fn python() {
         debug_config_view_set_store(Some(store.clone()));
         let tab = new_tab(&put("py/tool.py", "print(1)\n"));
         let app = new_app();
-        set_editors(app, tab);
+        set_editors(app, Some(&tab));
         let view_w = debug_config_view_new(app_static(app));
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         g::gtk_expander_set_expanded(view.cast(), 1);
@@ -371,7 +369,7 @@ fn python() {
         }
         assert!(text(app_notice_get(app_static(app), null_mut(), null_mut())).unwrap().starts_with("The debug configuration was not saved: "));
         // No tab: the empty section
-        set_editors(app, null_mut());
+        set_editors(app, None);
         debug_config_view_refresh(&view_w);
         assert!(visible(empty_label(view)));
         assert_eq!(title(view), Some("Configuration"));

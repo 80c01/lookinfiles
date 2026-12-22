@@ -11,10 +11,11 @@
 //! configuration folder, cleanup() in its fini; code_intel_shutdown() ends a
 //! case's servers.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use super::{cstr, iterate, setenv, tmp_dir};
 use lookin::code::code_intel::{code_intel_provides, CODE_INTEL_READY, CODE_INTEL_START};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -191,9 +192,9 @@ pub fn cleanup() {
 }
 
 /// Start the server of tab and wait until it is ready
-pub fn ready(app: *mut AppData, tab: *mut EditorTab) {
-    assert!(code_intel_provides(app_static(app), &crate::support::editor::tab_rc(tab), CODE_INTEL_START, None));
-    spin_until(|| code_intel_provides(app_static(app), &crate::support::editor::tab_rc(tab), CODE_INTEL_READY, None));
+pub fn ready(app: *mut AppData, tab: &Tab) {
+    assert!(code_intel_provides(app_static(app), &tab, CODE_INTEL_START, None));
+    spin_until(|| code_intel_provides(app_static(app), &tab, CODE_INTEL_READY, None));
 }
 
 /// The fake server serves the languages of keys from now on (lsp.ini keys,

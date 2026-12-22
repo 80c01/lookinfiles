@@ -531,7 +531,7 @@ fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, default_v
 /// ("server:~/a.txt" on a mounted machine)
 fn emacs_ask_write_file(tab: &Tab) {
     let shown = tab_path(tab)
-        .zip(tab.app)
+        .zip(tab.app.get())
         .map(|(p, app)| String::from_utf8_lossy(&crate::core::remote_path::display(app, &p)).into_owned());
     emacs_open_minibuffer(tab, EMACS_MINI_WRITE_FILE, "Write file: ", &shown.unwrap_or_default());
 }
@@ -558,7 +558,7 @@ fn answered_yes(text: Option<&str>) -> bool {
 
 /// Save the tab's file (the last focused editor)
 fn save_now(tab: &Tab) {
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     app.set_last_focused(Some(tab));
     editor_save_current_force(app);
 }
@@ -595,7 +595,7 @@ fn emacs_save_buffer(tab: &Tab) {
 }
 
 fn reload(tab: &Tab) {
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     if let Err(err) = editor_watch_reload_tab(app, tab, true) {
         emacs_echo(tab, &err);
     }
@@ -634,7 +634,7 @@ fn run_mx(tab: &Tab, text: &str) {
     let lower = text.to_ascii_lowercase();
     let cmd = lower.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')); // g_strstrip()
     let has = |part: &str| cmd.contains(part);
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     if cmd == "dunnet" {
         emacs_close_minibuffer(tab);
         // SAFETY: the application of a live tab
@@ -736,7 +736,7 @@ fn on_emacs_mb_entry_activate(tab: &Tab) {
             if !text.is_empty() {
                 let path = crate::glib::cstring(text.as_bytes());
                 // SAFETY: a live tab of the application, a C string
-                let Some(app) = tab.app else { return };
+                let Some(app) = tab.app.get() else { return };
                 unsafe { editor_save_tab_as(app, tab, path.as_ptr()) };
             }
             emacs_close_minibuffer(tab);
@@ -1015,7 +1015,7 @@ pub fn emacs_build_ui(tab: &Tab, st: &mut EditorModeState) {
     let held = weak.clone();
     ml_click.connect_released(move |_, _, _, _| {
         let Some(tab) = held.upgrade() else { return };
-        if let Some(app) = tab.app {
+        if let Some(app) = tab.app.get() {
             code_problems_show(app, &tab);
         }
     });
@@ -1153,7 +1153,7 @@ fn page(tab: &Tab, dir: f64) {
 /// The C-x keys
 fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -> Gboolean {
     let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     if ctrl && is_key(gdk::GDK_KEY_s, gdk::GDK_KEY_S) && tab_path(tab).is_some() {
         emacs_save_buffer(tab);
         return TRUE;
@@ -1225,7 +1225,7 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
 /// The M-g keys
 fn meta_g_key(tab: &Tab, keyval: c_uint) -> Gboolean {
     let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     if is_key(gdk::GDK_KEY_g, gdk::GDK_KEY_G) {
         emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
     } else if is_key(gdk::GDK_KEY_i, gdk::GDK_KEY_I) {
@@ -1248,7 +1248,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     let (Some(b), Some(view)) = (tab_buffer(tab),
         tab_view(tab)) else { return FALSE };
     let insert = || b.iter_at_mark(&b.get_insert());

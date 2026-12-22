@@ -11,6 +11,7 @@
 //! compares), the workspaces (hidden, shown, removed). Every comparison is
 //! polled for (up to 10 s). Needs a display: skipped without one.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::diff_tab_spy::{find as diff_tab_spy_find, label as label_text, side as diff_tab_spy_side,
@@ -24,7 +25,7 @@ use gtk4::glib::object::ObjectType as _;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
-use lookin::core::app_types::{AppData, EditorTab, VirtualLayout};
+use lookin::core::app_types::{AppData, VirtualLayout};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_is_page, diff_tab_open_files, diff_tab_open_head,
                                 diff_tab_open_texts, diff_tab_select_for_compare, diff_tab_selected_for_compare,
@@ -94,7 +95,7 @@ unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated
     // SAFETY (whole function): the app and two strings of the caller
     unsafe {
         OPENED.with_borrow_mut(|o| o.push_str(&format!("[open {}]", borrowed(name).unwrap())));
-        for t in crate::support::editor::list_ptrs(&(*app).editors) {
+        for t in crate::support::editor::list_tabs(&(*app).editors) {
             if glib::g_strcmp0((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
                 return 1;
             }
@@ -109,26 +110,25 @@ unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated
         }
         let c = cstr(&s);
         g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1);
-        crate::support::editor::list_push(&(*app).editors, t);
+        crate::support::editor::list_push(&(*app).editors, &t);
     }
     1
 }
 
 /// The stand-in tabs of the app
-fn editor_tabs(w: &World) -> Vec<*mut EditorTab> {
+fn editor_tabs(w: &World) -> Vec<Tab> {
     // SAFETY: the app's list of stand-in tabs
-    crate::support::editor::list_ptrs(unsafe { &(*w.app).editors })
+    crate::support::editor::list_tabs(unsafe { &(*w.app).editors })
 }
 
-fn tab_name(t: *mut EditorTab) -> Option<String> {
-    // SAFETY: a stand-in tab
-    unsafe { crate::support::text(&(*t).name) }
+fn tab_name(t: &Tab) -> Option<String> {
+    crate::support::text(&(*t).name)
 }
 
 /// The cursor line of the stand-in tab of name, -1 without one
 fn editor_line(w: &World, name: &str) -> c_int {
     for t in editor_tabs(w) {
-        if tab_name(t).as_deref() == Some(name) {
+        if tab_name(&t).as_deref() == Some(name) {
             // SAFETY: a stand-in tab's buffer
             unsafe {
                 let mut it: g::GtkTextIter = std::mem::zeroed();
@@ -143,7 +143,7 @@ fn editor_line(w: &World, name: &str) -> c_int {
 /// The stand-in tab of name put on line
 fn set_editor_line(w: &World, name: &str, line: c_int) {
     for t in editor_tabs(w) {
-        if tab_name(t).as_deref() == Some(name) {
+        if tab_name(&t).as_deref() == Some(name) {
             // SAFETY: a stand-in tab's buffer
             unsafe {
                 let mut it: g::GtkTextIter = std::mem::zeroed();
@@ -248,7 +248,7 @@ fn world_free(w: World) {
             gobject::g_object_unref((*t).buffer.ptr().cast());
             (*t).name.clear();
             (*t).path.clear();
-            crate::support::editor::tab_free(t);
+            drop(t);
         }
         (*w.app).editors.borrow_mut().clear();
         app_events_free(app_static(w.app));

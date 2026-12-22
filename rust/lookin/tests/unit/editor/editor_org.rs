@@ -10,6 +10,7 @@
 //! Emacs minibuffer is real; Vim tabs have a real engine (Insert mode
 //! unless set otherwise).
 
+use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::app_static;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
@@ -20,7 +21,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{App, AppData, EditorTab, Tab};
+use lookin::core::app_types::{App, AppData, Tab};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
@@ -199,7 +200,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
-        (*w).tab = crate::support::editor::tab_for((*w).app);
+        (*w).tab = crate::support::editor::tab_new((*w).app, None);
         (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.mode.set(mode);
         (*w).st.plant(&(*w).tab);
@@ -233,7 +234,7 @@ fn world_free(w: *mut World) {
         glib::gobject_ffi::g_signal_handlers_disconnect_matched((*w).tab.buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(),
-                                                                EditorTab::as_raw(&(*w).tab).cast());
+                                                                std::rc::Rc::as_ptr(&(*w).tab).cast_mut().cast());
         g::gtk_window_destroy((*w).win.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.buffer.ptr().cast());
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.ptr().cast());
@@ -247,9 +248,9 @@ fn world_free(w: *mut World) {
     CUR.set(null_mut());
 }
 
-fn tabp(w: *mut World) -> *mut EditorTab {
+fn tabp(w: *mut World) -> Tab {
     // SAFETY: a world
-    unsafe { EditorTab::as_raw(&(*w).tab) }
+    unsafe { (*w).tab.clone() }
 }
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
@@ -310,17 +311,17 @@ fn cursor_is(w: *mut World, line: i32, col: i32) {
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
     // SAFETY: the world's app and tab
-    unsafe { orgmode_editor_handle_key(app_static((*w).app), &crate::support::editor::tab_rc(tabp(w)), keyval as c_uint, mods as c_uint) != 0 }
+    unsafe { orgmode_editor_handle_key(app_static((*w).app), &tabp(w), keyval as c_uint, mods as c_uint) != 0 }
 }
 
 fn claims(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
-    orgmode_editor_claims_key(&crate::support::editor::tab_rc(tabp(w)), keyval as c_uint, mods as c_uint) != 0
+    orgmode_editor_claims_key(&tabp(w), keyval as c_uint, mods as c_uint) != 0
 }
 
 fn command(w: *mut World, name: &str) -> bool {
     let c = cstr(name);
     // SAFETY: the world's tab
-    unsafe { orgmode_editor_command(&crate::support::editor::tab_rc(tabp(w)), c.as_ptr()) != 0 }
+    unsafe { orgmode_editor_command(&tabp(w), c.as_ptr()) != 0 }
 }
 
 /// C-c then a key (with Ctrl or not)
@@ -382,26 +383,26 @@ fn is_org() {
     let w = world_new("a.org", EDITOR_MODE_NOTEPAD, "");
     // SAFETY: the world's tab, NULL
     unsafe {
-        assert_ne!(orgmode_editor_is_org(&crate::support::editor::tab_rc(tabp(w))), 0);
+        assert_ne!(orgmode_editor_is_org(&tabp(w)), 0);
         (*w).tab.text_mode.set(true);
-        assert_eq!(orgmode_editor_is_org(&crate::support::editor::tab_rc(tabp(w))), 0);
+        assert_eq!(orgmode_editor_is_org(&tabp(w)), 0);
         (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
-        assert_ne!(orgmode_editor_is_org(&crate::support::editor::tab_rc(tabp(w))), 0);
+        assert_ne!(orgmode_editor_is_org(&tabp(w)), 0);
         (*w).tab.mode.set(EDITOR_MODE_EMACS);
         (*w).tab.text_mode.set(false);
         (*w).tab.name.set(lookin::glib::take(gstr("a.txt")).as_deref());
-        assert_eq!(orgmode_editor_is_org(&crate::support::editor::tab_rc(tabp(w))), 0);
+        assert_eq!(orgmode_editor_is_org(&tabp(w)), 0);
         (*w).tab.name.clear();
         (*w).tab.name.clear();
-        assert_eq!(orgmode_editor_is_org(&crate::support::editor::tab_rc(tabp(w))), 0);
+        assert_eq!(orgmode_editor_is_org(&tabp(w)), 0);
         // Not Org: keys, commands and names are not taken
         assert!(!key(w, gdk::GDK_KEY_Tab, 0));
         assert!(!command(w, "org-cycle"));
         let mut names: Vec<String> = Vec::new();
-        orgmode_editor_add_command_names(&crate::support::editor::tab_rc(tabp(w)), &mut names);
+        orgmode_editor_add_command_names(&tabp(w), &mut names);
         assert_eq!(names.len(), 0);
         (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
-        orgmode_editor_add_command_names(&crate::support::editor::tab_rc(tabp(w)), &mut names);
+        orgmode_editor_add_command_names(&tabp(w), &mut names);
         assert_eq!(names.len(), 44);
         let name = |i: usize| Some(names[i].as_str());
         assert_eq!(name(0), Some("org-cycle"));
@@ -435,7 +436,7 @@ fn folding() {
     }
     let w = world_new("a.org", EDITOR_MODE_ORGMODE, DOC);
     cursor_at(w, 4, 0);
-    orgmode_editor_init(&crate::support::editor::tab_rc(tabp(w)));
+    orgmode_editor_init(&tabp(w));
     assert_hidden(w, "0011101111");
     cursor_is(w, 1, 0); // the cursor left the hidden lines
     // TAB on a folded heading: its children, then the subtree, then folded
@@ -490,14 +491,14 @@ fn folding() {
     unsafe {
         (*w).tab.text_mode.set(true);
         (*w).tab.mode.set(EDITOR_MODE_EMACS);
-        orgmode_editor_reset_visibility(&crate::support::editor::tab_rc(tabp(w)));
+        orgmode_editor_reset_visibility(&tabp(w));
     }
     assert_hidden(w, "0000000000");
     world_free(w);
 
     // An empty heading, #+STARTUP: content, Vim and Notepad messages
     let w = world_new("a.org", EDITOR_MODE_VIM, "#+STARTUP: content\n* A\n* B\nx\n** C\ny");
-    orgmode_editor_init(&crate::support::editor::tab_rc(tabp(w)));
+    orgmode_editor_init(&tabp(w));
     assert_hidden(w, "000101");
     cursor_at(w, 1, 0);
     assert!(key(w, gdk::GDK_KEY_Tab, 0));
@@ -514,7 +515,7 @@ fn folding() {
     // OVERVIEW folds only the level-1 subtrees; the cursor in a deep fold
     // reveals every parent
     let w = world_new("a.org", EDITOR_MODE_ORGMODE, "#+STARTUP: overview\n** X\nx\n* A\n** B\n*** C\nc");
-    orgmode_editor_init(&crate::support::editor::tab_rc(tabp(w)));
+    orgmode_editor_init(&tabp(w));
     assert_hidden(w, "0000111");
     cursor_at(w, 6, 0);
     assert_hidden(w, "0000000");
@@ -529,7 +530,7 @@ fn structure() {
     let shift = gdk::GDK_SHIFT_MASK;
     let ctrl = gdk::GDK_CONTROL_MASK;
     let w = world_new("a.org", EDITOR_MODE_ORGMODE, "* A\na\n** B\n* C\nc");
-    orgmode_editor_reset_visibility(&crate::support::editor::tab_rc(tabp(w)));
+    orgmode_editor_reset_visibility(&tabp(w));
     command(w, "org-show-all");
     // Demote a heading, then its subtree
     cursor_at(w, 0, 2);

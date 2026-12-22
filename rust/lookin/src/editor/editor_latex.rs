@@ -448,7 +448,7 @@ fn dialog_ask(tab: &Tab, env: bool) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
-        let Some(app) = tab.app else { return };
+        let Some(app) = tab.app.get() else { return };
         let window = window_of(app.window.ptr());
         let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
         dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);

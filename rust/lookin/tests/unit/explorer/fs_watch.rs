@@ -249,12 +249,11 @@ fn preview() {
     unsafe {
         (*tab).path.set(lookin::glib::take(at_dup("p/shown.md")).as_deref());
         (*tab).preview_paused.set(true);
-        crate::support::editor::list_push(&(*app).editors, tab);
+        crate::support::editor::list_push(&(*app).editors, &tab);
     }
     put("p/shown.md", "again");
     assert_events("G");
-    // SAFETY: the tab
-    unsafe { (*tab).preview_paused.set(false) };
+    (*tab).preview_paused.set(false);
     put("p/shown.md", "and again");
     assert_events("GP"); // a tab not paused, outside the configuration
     // Removed: stale too
@@ -313,7 +312,7 @@ fn preview() {
         (*app).editors.borrow_mut().clear();
         (*app).editors.borrow_mut().clear();
         (*tab).path.clear();
-        crate::support::editor::tab_free(tab);
+        drop(tab);
     }
     free_app(app);
 }

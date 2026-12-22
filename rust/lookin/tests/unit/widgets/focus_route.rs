@@ -6,6 +6,7 @@
 //! (their controllers called as GTK would). Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
@@ -17,7 +18,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::widgets::focus_route::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, c_void};
@@ -64,7 +65,7 @@ struct World {
     hidden_page: *mut GtkWidget,
     editor_nb: *mut GtkWidget,
     /// two zeroed EditorTabs (the C test's EditorTab tabs[2])
-    tabs: [*mut EditorTab; 2],
+    tabs: [Tab; 2],
     terms: *mut GtkWidget,
     term: *mut GtkWidget,
 }
@@ -189,12 +190,12 @@ fn world() -> Box<World> {
         g::gtk_notebook_set_group_name(editor_nb.cast(), c"editor-tabs".as_ptr());
         let tabs = [crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)];
         for i in 0..2 {
-            let t = tabs[i];
+            let t = tabs[i].clone();
             (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
             (*t).view.set_ptr(g::gtk_text_view_new());
             g::gtk_box_append((*t).container.ptr().cast(), (*t).view.ptr());
             g::gtk_notebook_append_page(editor_nb.cast(), (*t).container.ptr(), null_mut());
-            crate::support::editor::list_push(&(*app).editors, t);
+            crate::support::editor::list_push(&(*app).editors, &t);
         }
         g::gtk_box_append(row.cast(), editor_nb);
 
@@ -258,18 +259,16 @@ fn world_free(w: Box<World>) {
     // app (and the tabs) leaked: an idle of the module may still name it
 }
 
-fn tab(w: &World, i: usize) -> *mut EditorTab {
-    w.tabs[i]
+fn tab(w: &World, i: usize) -> Tab {
+    w.tabs[i].clone()
 }
 
 fn view(w: &World, i: usize) -> *mut GtkWidget {
-    // SAFETY: one of the two tabs
-    unsafe { (*tab(w, i)).view.ptr() }
+    (*tab(w, i)).view.ptr()
 }
 
 fn container(w: &World, i: usize) -> *mut GtkWidget {
-    // SAFETY: one of the two tabs
-    unsafe { (*tab(w, i)).container.ptr() }
+    (*tab(w, i)).container.ptr()
 }
 
 fn text_view(w: &World) -> *mut GtkWidget {
@@ -316,13 +315,13 @@ fn get() {
     grab(view(&w, 1));
     let info = info_of(w.app);
     assert_eq!(info.area, FOCUS_AREA_EDITOR);
-    assert!(crate::support::editor::raw(&info.tab) == tab(&w, 1));
+    assert!(crate::support::editor::is_tab(&info.tab, &tab(&w, 1)));
     assert!(info.page == container(&w, 1));
     assert!(info.nav_keys == 0);
     // SAFETY: the world's AppData and pages
     unsafe {
-        assert!(crate::support::editor::raw(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(container(&w, 0)).unwrap())) == tab(&w, 0));
-        assert!(crate::support::editor::raw(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(w.list_page).unwrap())).is_null());
+        assert!(crate::support::editor::is_tab(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(container(&w, 0)).unwrap()), &tab(&w, 0)));
+        assert!(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(w.list_page).unwrap()).is_none());
     }
 
     // A terminal page: none of the areas, its mark dropped
@@ -425,7 +424,7 @@ fn return_case() {
     // SAFETY: the world's notebook and AppData
     unsafe {
         g::gtk_notebook_remove_page(w.editor_nb.cast(), 0);
-        crate::support::editor::list_remove(&(*w.app).editors, tab(&w, 0));
+        crate::support::editor::list_remove(&(*w.app).editors, &tab(&w, 0));
         focus_route_return(app_static(w.app), target, null_mut());
     }
     assert!(focus_in(&w, w.explorer)); // a row of the list, or the list

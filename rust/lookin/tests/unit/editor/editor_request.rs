@@ -103,7 +103,7 @@ fn open() {
         assert!(!(*app).edit_request_path.is_set());
         assert_eq!(notice(app), None);
         assert_eq!(n_editors(app), 1);
-        let tab = crate::support::editor::list_ptrs(&(*app).editors)[0];
+        let tab = crate::support::editor::list_tabs(&(*app).editors)[0].clone();
         assert_eq!(crate::support::text(&(*tab).path).as_deref(), Some(p));
         // Asked again: its tab, no second one
         (*app).edit_request_path.set(lookin::glib::take(gstr(p)).as_deref());

@@ -8,6 +8,7 @@
 //! code and the end, then debugged again and stopped with Shift+F5. Needs
 //! a display: skipped without one.
 
+use lookin::core::app_types::Tab;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -17,7 +18,7 @@ use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{app_static, AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData};
 use lookin::debug::debug_session::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
@@ -165,12 +166,12 @@ fn wait_status(app: *mut AppData, prefix: &str) -> bool {
 struct Fixture {
     app: *mut AppData,
     win: *mut GtkWidget,
-    py: *mut EditorTab,
-    c: *mut EditorTab,
-    txt: *mut EditorTab,
+    py: Tab,
+    c: Tab,
+    txt: Tab,
 }
 
-fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
+fn tab_init(app: *mut AppData, rel: &str, text: &str) -> Tab {
     let path = put(rel, text);
     let p = cstr(path.to_str().unwrap());
     let t = cstr(text);
@@ -182,8 +183,8 @@ fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
         g::gtk_text_buffer_set_text((*tab).buffer.ptr(), t.as_ptr(), -1);
         g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        (*tab).app = app.as_ref();
-        crate::support::editor::list_push(&(*app).editors, tab);
+        (*tab).app.set(app.as_ref());
+        crate::support::editor::list_push(&(*app).editors, &tab);
         tab
     }
 }
@@ -224,22 +225,20 @@ fn teardown(f: &Fixture) {
             (*f.app).debug_parked_page.clear();
             (*f.app).debug_parked_page.clear();
         }
-        for t in [f.py, f.c, f.txt] {
+        for t in [f.py.clone(), f.c.clone(), f.txt.clone()] {
             (*t).path.clear();
             gobject::g_object_ref_sink((*t).view.ptr().cast());
             gobject::g_object_unref((*t).view.ptr().cast());
             gobject::g_object_unref((*t).buffer.ptr().cast());
-            crate::support::editor::tab_free(t);
+            drop(t);
         }
         (*f.app).editors.borrow_mut().clear();
         (*f.app).editors.borrow_mut().clear();
     }
 }
 
-fn key(app: *mut AppData, tab: *mut EditorTab, keyval: u32, state: u32) -> bool {
-    // NULL: no current tab
-    let tab = (!tab.is_null()).then(|| crate::support::editor::tab_rc(tab));
-    debug_handle_key(app_static(app), tab.as_ref(), keyval, state)
+fn key(app: *mut AppData, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
+    debug_handle_key(app_static(app), tab, keyval, state)
 }
 
 fn active(app: *mut AppData) -> bool {
@@ -258,21 +257,21 @@ fn keys() {
     let f = setup();
     let app = f.app;
     // Without a session: the stepping keys are not taken
-    assert!(!key(app, f.py, gdk::GDK_KEY_F6 as u32, 0));
-    assert!(!key(app, f.py, gdk::GDK_KEY_F10 as u32, 0));
-    assert!(!key(app, f.py, gdk::GDK_KEY_F11 as u32, 0));
-    assert!(!key(app, f.py, gdk::GDK_KEY_F11 as u32, gdk::GDK_SHIFT_MASK));
-    assert!(!key(app, f.py, gdk::GDK_KEY_F4 as u32, 0));
-    assert!(!key(app, f.py, gdk::GDK_KEY_F5 as u32, gdk::GDK_ALT_MASK));
-    assert!(!key(app, null_mut(), gdk::GDK_KEY_F9 as u32, 0));
-    assert!(!key(app, f.py, gdk::GDK_KEY_F9 as u32, gdk::GDK_CONTROL_MASK));
+    assert!(!key(app, Some(&f.py), gdk::GDK_KEY_F6 as u32, 0));
+    assert!(!key(app, Some(&f.py), gdk::GDK_KEY_F10 as u32, 0));
+    assert!(!key(app, Some(&f.py), gdk::GDK_KEY_F11 as u32, 0));
+    assert!(!key(app, Some(&f.py), gdk::GDK_KEY_F11 as u32, gdk::GDK_SHIFT_MASK));
+    assert!(!key(app, Some(&f.py), gdk::GDK_KEY_F4 as u32, 0));
+    assert!(!key(app, Some(&f.py), gdk::GDK_KEY_F5 as u32, gdk::GDK_ALT_MASK));
+    assert!(!key(app, None, gdk::GDK_KEY_F9 as u32, 0));
+    assert!(!key(app, Some(&f.py), gdk::GDK_KEY_F9 as u32, gdk::GDK_CONTROL_MASK));
     assert!(!active(app));
     // F5 without a tab, on a file without a debugger, on C without one
-    assert!(key(app, null_mut(), gdk::GDK_KEY_F5 as u32, 0));
+    assert!(key(app, None, gdk::GDK_KEY_F5 as u32, 0));
     assert_eq!(notice(app), Some("Open a file of the program to debug, then F5"));
-    assert!(key(app, f.txt, gdk::GDK_KEY_F5 as u32, 0));
+    assert!(key(app, Some(&f.txt), gdk::GDK_KEY_F5 as u32, 0));
     assert_eq!(notice(app), Some("No debugger for this kind of file"));
-    debug_start_or_continue(app_static(app), Some(&crate::support::editor::tab_rc(f.c)));
+    debug_start_or_continue(app_static(app), Some(&f.c));
     assert_eq!(notice(app), Some("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
     assert!(!active(app));
     // F9 toggles a breakpoint (the line of the cursor)
@@ -282,8 +281,8 @@ fn keys() {
         g::gtk_text_buffer_get_iter_at_line((*f.py).buffer.ptr(), it.as_mut_ptr(), 1);
         g::gtk_text_buffer_place_cursor((*f.py).buffer.ptr(), it.as_ptr());
     }
-    assert!(key(app, f.py, gdk::GDK_KEY_F9 as u32, 0));
-    assert!(key(app, f.py, gdk::GDK_KEY_F9 as u32, 0));
+    assert!(key(app, Some(&f.py), gdk::GDK_KEY_F9 as u32, 0));
+    assert!(key(app, Some(&f.py), gdk::GDK_KEY_F9 as u32, 0));
     teardown(&f);
 }
 
@@ -303,8 +302,8 @@ fn session() {
     }
     let f = setup();
     let app = f.app;
-    debug_toggle_breakpoint(app_static(app), Some(&crate::support::editor::tab_rc(f.py)));
-    assert!(key(app, f.py, gdk::GDK_KEY_F5 as u32, 0));
+    debug_toggle_breakpoint(app_static(app), Some(&f.py));
+    assert!(key(app, Some(&f.py), gdk::GDK_KEY_F5 as u32, 0));
     assert!(active(app));
     assert!(has_page(app));
     assert!(wait_console(app, "Debugging app.py with debugpy\n"));
@@ -339,7 +338,7 @@ fn session() {
     }
     assert!(wait_console(app, "> abc\ncba\n"));
     // F5 goes on: the program's output, its end
-    assert!(key(app, f.py, gdk::GDK_KEY_F5 as u32, 0));
+    assert!(key(app, Some(&f.py), gdk::GDK_KEY_F5 as u32, 0));
     assert!(wait_console(app, "The debug session ended\n"));
     let text = console_text(app);
     let at = text.find("hello\nThe program exited with code 3\nThe debug session ended\n");
@@ -365,11 +364,11 @@ fn session() {
     assert!(!active(app));
     assert!(wait_status(app, "Not debugging"));
     // Again, stopped by Shift+F5
-    assert!(key(app, f.py, gdk::GDK_KEY_F5 as u32, 0));
+    assert!(key(app, Some(&f.py), gdk::GDK_KEY_F5 as u32, 0));
     assert!(wait_status(app, "Paused"));
     let text = console_text(app);
     assert!(text.starts_with("Debugging app.py with debugpy\n")); // cleared
-    assert!(key(app, f.py, gdk::GDK_KEY_F5 as u32, gdk::GDK_SHIFT_MASK));
+    assert!(key(app, Some(&f.py), gdk::GDK_KEY_F5 as u32, gdk::GDK_SHIFT_MASK));
     assert!(wait_console(app, "The debug session ended\n"));
     assert!(!active(app));
     teardown(&f);

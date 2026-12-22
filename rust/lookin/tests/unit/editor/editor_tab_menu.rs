@@ -11,6 +11,7 @@
 //! are the real ones, their effects checked; a remote machine is a mount
 //! never reached; no language server (support/fake_lsp.rs turns them off).
 
+use lookin::core::app_types::Tab;
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::core::app_types::app_static;
 use crate::support::app::{gstr, notice};
@@ -18,7 +19,7 @@ use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::core::vfs::{vfs_mount, SshTarget};
 use lookin::editor::editor::editor_close_tab;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -81,7 +82,7 @@ fn select_compare(path: Option<&str>) {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
     ed_nb: *mut GtkWidget,      // an editor notebook (in the editor box)
     outside_nb: *mut GtkWidget, // a notebook outside it
@@ -170,7 +171,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
         (*t).container.set_ptr(glib::gobject_ffi::g_object_ref(page.cast()).cast()); // the editor's refs: editor_close_tab() drops them
         glib::gobject_ffi::g_object_ref((*t).tab_label.ptr().cast());
         (*t).nb.set_ptr(ed_nb);
-        crate::support::editor::list_set(&(*app).editors, &[t]);
+        crate::support::editor::list_set(&(*app).editors, &[t.clone()]);
         g::gtk_window_set_child(win.cast(), root);
         g::gtk_window_present(win.cast());
         wait_ms(50);
@@ -402,12 +403,11 @@ fn events_clear() {
 #[allow(non_snake_case)]
 fn SHOW(w: &World) {
     // SAFETY: the world's app and tab
-    unsafe { editor_tab_show_context_menu(app_static(w.app), &crate::support::editor::tab_rc(w.tab), (*w.tab).tab_label.ptr()) };
+    unsafe { editor_tab_show_context_menu(app_static(w.app), &w.tab, (*w.tab).tab_label.ptr()) };
 }
 
 fn tl(w: &World) -> *mut GtkWidget {
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).tab_label.ptr() }
+    (*w.tab).tab_label.ptr()
 }
 
 fn set_name(w: &World, name: Option<&str>) {
@@ -521,7 +521,7 @@ fn tab_menu_items() {
         let t = menu_text(tl(&w));
         assert!(t.starts_with("Move Right [Ctrl+Alt+Right];-;(Tab Mode)"));
         close_menu(tl(&w));
-        editor_tab_show_context_menu(app_static(w.app), &crate::support::editor::tab_rc(w.tab), null_mut());
+        editor_tab_show_context_menu(app_static(w.app), &w.tab, null_mut());
         assert!(popover_of(tl(&w)).is_null());
     }
     world_free(w);
@@ -574,7 +574,7 @@ fn tab_menu_actions() {
     let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's app, tab and widgets
     unsafe {
-        editor_modes_init_tab(app_static(w.app), &crate::support::editor::tab_rc(w.tab)); // its modes' state: the modes switch
+        editor_modes_init_tab(app_static(w.app), &w.tab); // its modes' state: the modes switch
         append(w.ed_nb, label_new(c"2"), null_mut());
         add_up_neighbor(&mut w);
         let items: [(&str, &str); 9] = [
@@ -603,7 +603,7 @@ fn tab_menu_actions() {
                 // A split (the real editor_split_tab()): a second view of the
                 // file in a notebook of its own, right of or below ed_nb; closed
                 assert_eq!(editors_len(w.app), 2);
-                let twin = *crate::support::editor::list_ptrs(&(*w.app).editors).last().unwrap();
+                let twin = crate::support::editor::list_tabs(&(*w.app).editors).last().unwrap().clone();
                 assert_eq!(crate::support::text(&(*twin).path).as_deref(), crate::support::text(&(*w.tab).path).as_deref());
                 assert!((*twin).buffer.ptr() == (*w.tab).buffer.ptr());
                 let paned = g::gtk_widget_get_parent((*twin).nb.ptr());
@@ -611,7 +611,7 @@ fn tab_menu_actions() {
                 assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
                 assert!(g::gtk_orientable_get_orientation(paned.cast())
                     == if i == 0 { g::GTK_ORIENTATION_HORIZONTAL } else { g::GTK_ORIENTATION_VERTICAL });
-                editor_close_tab(app_static(w.app), &crate::support::editor::tab_rc(twin));
+                editor_close_tab(app_static(w.app), &twin);
                 assert_eq!(editors_len(w.app), 1);
                 wait_ms(20);
             }
@@ -731,7 +731,7 @@ fn tab_menu_moves() {
             click(tl(&w), mv);
             events_are("");
             let nb = (*w.tab).nb.ptr();
-            assert!(crate::support::editor::raw((*w.app).last_focused()) == w.tab);
+            assert!(crate::support::editor::is_tab((*w.app).last_focused(), &w.tab));
             assert!(g::gtk_notebook_get_tab_label(nb.cast(), page) == (*w.tab).tab_label.ptr());
             assert_ne!(g::gtk_notebook_get_tab_reorderable(nb.cast(), page), 0);
             assert_ne!(g::gtk_notebook_get_tab_detachable(nb.cast(), page), 0);
@@ -897,23 +897,23 @@ fn label_clicks() {
     let w = world_new(true, EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's app, tab and widgets
     unsafe {
-        editor_tab_label_connect(&crate::support::editor::tab_rc(w.tab));
+        editor_tab_label_connect(&w.tab);
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
         assert!(!popover_of(tl(&w)).is_null());
         close_menu(tl(&w));
-        assert!(crate::support::editor::raw((*w.app).last_focused()).is_null());
+        assert!((*w.app).last_focused().is_none());
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as c_uint, c"pressed");
-        assert!(crate::support::editor::raw((*w.app).last_focused()) == w.tab);
+        assert!(crate::support::editor::is_tab((*w.app).last_focused(), &w.tab));
         wait_ms(20);
         assert_ne!(g::gtk_widget_has_focus((*w.tab).view.ptr()), 0);
         events_are("");
         // No app: nothing
-        (*w.tab).app = None;
+        (*w.tab).app.set(None);
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"released");
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
         assert!(popover_of(tl(&w)).is_null());
         assert!(!(*w.app).editors.borrow().is_empty());
-        (*w.tab).app = w.app.as_ref();
+        (*w.tab).app.set(w.app.as_ref());
         // The middle button released: closed (the real editor_close_tab())
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"pressed");
         assert!(!(*w.app).editors.borrow().is_empty());

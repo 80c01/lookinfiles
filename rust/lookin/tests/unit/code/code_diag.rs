@@ -7,6 +7,7 @@
 //! dropped), sorted in the snapshot; forget and a new task drop them;
 //! every change is announced.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
@@ -18,7 +19,7 @@ use gtk4::ffi::GtkTextBuffer;
 use lookin::code::code_diag::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{app_static, AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
@@ -91,18 +92,18 @@ fn known(app: *mut AppData, path: &str) -> bool {
     code_diag_known(app_static(app), path.as_bytes())
 }
 
-fn at(app: *mut AppData, tab: *mut EditorTab, line: i32, index: i32) -> Option<String> {
-    code_diag_at(app_static(app), &crate::support::editor::tab_rc(tab), line, index).map(|s| String::from_utf8(s).unwrap())
+fn at(app: *mut AppData, tab: &Tab, line: i32, index: i32) -> Option<String> {
+    code_diag_at(app_static(app), &tab, line, index).map(|s| String::from_utf8(s).unwrap())
 }
 
-fn on_line(app: *mut AppData, tab: *mut EditorTab, line: i32, sev: &mut c_int) -> Option<String> {
-    let (text, severity) = code_diag_line(app_static(app), &crate::support::editor::tab_rc(tab), line).unzip();
+fn on_line(app: *mut AppData, tab: &Tab, line: i32, sev: &mut c_int) -> Option<String> {
+    let (text, severity) = code_diag_line(app_static(app), &tab, line).unzip();
     *sev = severity.unwrap_or(LSP_SEVERITY_ERROR);
     text.map(|s| String::from_utf8(s).unwrap())
 }
 
-fn step(app: *mut AppData, tab: *mut EditorTab, line: i32, index: i32, forward: bool, l: &mut i32, c: &mut i32) -> bool {
-    match code_diag_step(app_static(app), &crate::support::editor::tab_rc(tab), line, index, forward) {
+fn step(app: *mut AppData, tab: &Tab, line: i32, index: i32, forward: bool, l: &mut i32, c: &mut i32) -> bool {
+    match code_diag_step(app_static(app), &tab, line, index, forward) {
         Some((sl, sc, _)) => {
             (*l, *c) = (sl, sc);
             true
@@ -111,8 +112,8 @@ fn step(app: *mut AppData, tab: *mut EditorTab, line: i32, index: i32, forward: 
     }
 }
 
-fn count(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_uint, warnings: &mut c_uint) {
-    (*errors, *warnings) = code_diag_count(app_static(app), &crate::support::editor::tab_rc(tab));
+fn count(app: *mut AppData, tab: &Tab, errors: &mut c_uint, warnings: &mut c_uint) {
+    (*errors, *warnings) = code_diag_count(app_static(app), &tab);
 }
 
 fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
@@ -137,7 +138,7 @@ fn store() {
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let buf = (*tab).buffer.ptr();
         set_text(buf, TEXT);
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
 
         assert!(!known(app, "/p/a.c"));
         assert!(code_diag_file(app_static(app), b"/p/a.c").is_empty());
@@ -158,37 +159,37 @@ fn store() {
         assert_eq!(ranges(buf, "lsp-error-line"), "0-10");
 
         let (mut errors, mut warnings): (c_uint, c_uint) = (9, 9);
-        count(app, tab, &mut errors, &mut warnings);
+        count(app, &tab, &mut errors, &mut warnings);
         assert_eq!(errors, 1);
         assert_eq!(warnings, 1);
 
-        assert_eq!(at(app, tab, 1, 5).as_deref(), Some("**warning** (clang): unused \\*bar\\*"));
+        assert_eq!(at(app, &tab, 1, 5).as_deref(), Some("**warning** (clang): unused \\*bar\\*"));
         // the hint, one past an empty range
-        assert_eq!(at(app, tab, 1, 0).as_deref(), Some("**hint**: hint"));
-        assert_eq!(at(app, tab, 2, 0), None);
+        assert_eq!(at(app, &tab, 1, 0).as_deref(), Some("**hint**: hint"));
+        assert_eq!(at(app, &tab, 2, 0), None);
 
         let mut sev: c_int = 0;
         // the warning before the hint
-        assert_eq!(on_line(app, tab, 1, &mut sev).as_deref(), Some("unused *bar* [clang]"));
+        assert_eq!(on_line(app, &tab, 1, &mut sev).as_deref(), Some("unused *bar* [clang]"));
         assert_eq!(sev, LSP_SEVERITY_WARNING);
-        assert_eq!(on_line(app, tab, 0, &mut sev).as_deref(), Some("expected ';' after y"));
+        assert_eq!(on_line(app, &tab, 0, &mut sev).as_deref(), Some("expected ';' after y"));
         assert_eq!(sev, LSP_SEVERITY_ERROR);
-        assert_eq!(on_line(app, tab, 3, &mut sev), None);
+        assert_eq!(on_line(app, &tab, 3, &mut sev), None);
 
         // Steps: forward from the start, then wrapping; backward
         let (mut l, mut c) = (-1, -1);
-        let (gl, gc, got) = code_diag_step(app_static(app), &crate::support::editor::tab_rc(tab), 0, 0, true).unwrap();
+        let (gl, gc, got) = code_diag_step(app_static(app), &tab, 0, 0, true).unwrap();
         assert_eq!(gl, 0);
         assert_eq!(gc, 9);
         assert_eq!(got.message.to_str(), Ok("expected ';'\nafter y"));
-        assert!(step(app, tab, 1, 0, true, &mut l, &mut c));
+        assert!(step(app, &tab, 1, 0, true, &mut l, &mut c));
         assert_eq!(c, 4);
-        assert!(step(app, tab, 1, 4, true, &mut l, &mut c)); // wraps
+        assert!(step(app, &tab, 1, 4, true, &mut l, &mut c)); // wraps
         assert_eq!(l, 0);
-        assert!(step(app, tab, 1, 4, false, &mut l, &mut c));
+        assert!(step(app, &tab, 1, 4, false, &mut l, &mut c));
         assert_eq!(l, 1);
         assert_eq!(c, 0);
-        assert!(step(app, tab, 0, 0, false, &mut l, &mut c)); // wraps
+        assert!(step(app, &tab, 0, 0, false, &mut l, &mut c)); // wraps
         assert_eq!(c, 4);
 
         // A task: character columns made bytes; the same line and severity as the server's dropped
@@ -216,7 +217,7 @@ fn store() {
                 "/q/z.c 4:7 closed;"
             )
         );
-        count(app, tab, &mut errors, &mut warnings);
+        count(app, &tab, &mut errors, &mut warnings);
         assert_eq!(warnings, 2);
 
         // Forget the server's; an empty task drops the task's
@@ -238,6 +239,6 @@ fn store() {
         (*app).editors.borrow_mut().clear();
         unref(buf);
         (*tab).path.clear();
-        crate::support::editor::tab_free(tab);
+        drop(tab);
     }
 }

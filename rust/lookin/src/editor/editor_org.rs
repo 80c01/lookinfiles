@@ -840,7 +840,7 @@ fn open_link(tab: &Tab) {
         };
         let target_c = crate::glib::cstring(&found);
         let target = target_c.as_ptr();
-        let Some(app) = tab.app else { return };
+        let Some(app) = tab.app.get() else { return };
         let tb = cbytes(target);
         if !glib::g_strstr_len(target, -1, c"://".as_ptr()).is_null() || tb.starts_with(b"mailto:") {
             launch_uri(app, target);

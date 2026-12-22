@@ -11,6 +11,7 @@
 //! preview job, then cancelled: there is no viewer here). Needs a display
 //! (GTK): skipped without one.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -19,7 +20,7 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::{app_static, AppData, EditorTab};
+use lookin::core::app_types::{app_static, AppData};
 use lookin::explorer::fs_watch::monitor_file;
 use lookin::latex::latex_build::*;
 use lookin::latex::latex_sync::{latex_sync_free, latex_sync_init};
@@ -50,7 +51,7 @@ thread_local! {
     static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     /// Two editor tabs (zeroed, g_malloc0), their paths set by setup()
-    static TABS: Cell<[*mut EditorTab; 2]> = const { Cell::new([null_mut(); 2]) };
+    static TABS: RefCell<Vec<Tab>> = const { RefCell::new(Vec::new()) };
     /// The preview job seen last (a reference)
     static SEEN_LOAD: Cell<*mut gio::GCancellable> = const { Cell::new(null_mut()) };
 }
@@ -131,13 +132,12 @@ fn spin(ms: u64) {
     }
 }
 
-fn tab(i: usize) -> *mut EditorTab {
-    TABS.get()[i]
+fn tab(i: usize) -> Tab {
+    TABS.with_borrow(|t| t[i].clone())
 }
 
 fn tab_path(i: usize) -> std::ffi::CString {
-    // SAFETY: a tab of setup()
-    unsafe { (*tab(i)).path.cstring() }.unwrap_or_default()
+    { (*tab(i)).path.cstring() }.unwrap_or_default()
 }
 
 fn setup() -> *mut AppData {
@@ -155,8 +155,8 @@ fn setup() -> *mut AppData {
         app_events_subscribe(app_static(app), APP_EVENT_LATEX_SAVED, Some(on_saved));
         app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-        if TABS.get()[0].is_null() {
-            TABS.set([crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
+        if TABS.with_borrow(Vec::is_empty) {
+            TABS.set(vec![crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
         }
         (*tab(0)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("intro.tex").to_str().unwrap()).as_ptr())).as_deref());
         (*tab(1)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("notes.txt").to_str().unwrap()).as_ptr())).as_deref());
@@ -273,7 +273,7 @@ fn show_pdf() {
     // strings
     unsafe {
         // Not built yet: nothing
-        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab(0))));
+        (*app).set_last_focused(Some(&tab(0)));
         latex_build_show_pdf(app_static(app), tab_path(0).as_ptr());
         assert!(latex_build_exists(app_static(app)));
         spin(300);
@@ -288,7 +288,7 @@ fn show_pdf() {
         check_calls("");
         // Another tab selected meanwhile
         preview_state_set_file(app_static(app), null(), null());
-        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab(1))));
+        (*app).set_last_focused(Some(&tab(1)));
         latex_build_show_pdf(app_static(app), tab_path(0).as_ptr());
         spin(300);
         check_calls("");
@@ -297,7 +297,7 @@ fn show_pdf() {
         latex_build_show_pdf(app_static(app), tab_path(1).as_ptr());
         latex_build_show_pdf(app_static(app), null());
         assert!(!latex_build_exists(app_static(app)));
-        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab(0))));
+        (*app).set_last_focused(Some(&tab(0)));
         latex_build_show_pdf(app_static(app), tab_path(0).as_ptr());
         latex_build_show_pdf(app_static(app), tab_path(1).as_ptr());
         wait_calls("[load main.pdf main.pdf][status]");

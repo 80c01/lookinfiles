@@ -68,7 +68,7 @@ pub struct EditorTab {
     pub minimap: Slot<Widget>,
     pub nb: Slot<Widget>,
     /// None: a tab made without one (the tests')
-    pub app: Option<App>,
+    pub app: Cell<Option<App>>,
     pub mode: Cell<EditorMode>,
     pub text_mode: Cell<bool>,
     pub status_bar: Slot<Widget>,
@@ -233,7 +233,7 @@ impl Default for EditorTab {
             tab_label: Default::default(),
             minimap: Default::default(),
             nb: Default::default(),
-            app: None,
+            app: Cell::new(None),
             mode: Cell::new(0),
             text_mode: Cell::new(false),
             status_bar: Default::default(),
@@ -532,8 +532,8 @@ impl<T: gtk4::glib::object::ObjectType> Held<T> {
     }
 }
 
-/// An open editor tab: the lists of tabs own it, everything else sees it
-/// through a raw pointer (Rc::as_ptr()) or a Weak
+/// An open editor tab: the lists of tabs own it, everything else is lent
+/// it (&Tab) or keeps a Weak
 pub type Tab = Rc<EditorTab>;
 
 impl EditorTab {
@@ -542,30 +542,7 @@ impl EditorTab {
     pub fn new_tab() -> Tab {
         Rc::new(EditorTab::default())
     }
-
-    /// The raw view of a tab (valid while a list owns the tab)
-    pub fn as_raw(tab: &Tab) -> RawTab {
-        Rc::as_ptr(tab).cast_mut()
-    }
-
-    /// The Tab of a raw view, one more strong reference (None for NULL)
-    ///
-    /// # Safety
-    /// tab is NULL or a view of a live Tab (EditorTab::as_raw())
-    pub unsafe fn from_raw(tab: RawTab) -> Option<Tab> {
-        if tab.is_null() {
-            return None;
-        }
-        // SAFETY: a pointer of Rc::as_ptr() whose Rc still lives (the caller's contract)
-        unsafe {
-            Rc::increment_strong_count(tab.cast_const());
-            Some(Rc::from_raw(tab.cast_const()))
-        }
-    }
 }
-
-/// The raw view of a tab (Rc::as_ptr(): valid while a list owns the tab)
-pub type RawTab = *mut EditorTab;
 
 impl AppData {
     /// The tab focused last, None when none or closed

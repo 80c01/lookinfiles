@@ -214,8 +214,8 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         // (from_glib_none) the world's buffer, a GObject
         (*w).vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).buffer), None));
-        (*w).tab = crate::support::editor::tab_for((*w).app);
-        let t = EditorTab::as_raw(&(*w).tab);
+        (*w).tab = crate::support::editor::tab_new((*w).app, None);
+        let t = (*w).tab.clone();
         (*t).path.set(lookin::glib::take(path.map_or(null_mut(), crate::support::app::gstr)).as_deref());
         (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
@@ -228,14 +228,14 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         g::gtk_scrolled_window_set_child(sw.cast(), (*t).view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 200);
         (*w).win = window(sw);
-        emacs_build_ui(&crate::support::editor::tab_rc(t), &mut (*w).st);
+        emacs_build_ui(&t, &mut (*w).st);
         (*w).st.vim_cl_echo = Some(gtk4::Label::new(None));
         mark((*w).st.np_status_label.p(), c"test-message");
         mark((*w).st.np_status_label.p(), c"test-chord");
         mark((*w).st.emacs_mb_echo.p(), c"test-message");
         mark((*w).st.vim_cl_echo.p(), c"test-message");
         CUR.set(w);
-        editor_latex_attach(&crate::support::editor::tab_rc(t));
+        editor_latex_attach(&t);
         set_text((*w).buffer, text);
         events_clear();
         w
@@ -259,13 +259,13 @@ fn world_free(w: *mut World) {
     wait_ms(10);
 }
 
-fn tabp(w: *mut World) -> *mut EditorTab {
+fn tabp(w: *mut World) -> Tab {
     // SAFETY: a world
-    unsafe { EditorTab::as_raw(&(*w).tab) }
+    unsafe { (*w).tab.clone() }
 }
 
 fn key(w: *mut World, keyval: i32, state: gdk::GdkModifierType) -> bool {
-    editor_latex_handle_key(&crate::support::editor::tab_rc(tabp(w)), keyval as c_uint, state as c_uint) != 0
+    editor_latex_handle_key(&tabp(w), keyval as c_uint, state as c_uint) != 0
 }
 
 /// The prompt opened since the last look, as an event: emacs_prompt() sets
@@ -337,7 +337,7 @@ fn env(w: *mut World, args: Option<&str>, error: Option<&mut Option<String>>) ->
     let want = error.is_some();
     // SAFETY: a world's tab; the error is g_malloc'd or NULL
     let ok = unsafe {
-        editor_latex_env_command(&crate::support::editor::tab_rc(tabp(w)), a.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
+        editor_latex_env_command(&tabp(w), a.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
                                  if want { &mut err } else { null_mut() }) != 0
     };
     if let Some(e) = error {
@@ -347,9 +347,9 @@ fn env(w: *mut World, args: Option<&str>, error: Option<&mut Option<String>>) ->
     ok
 }
 
-fn match_pair(t: *mut EditorTab, it: Option<&mut g::GtkTextIter>) -> bool {
+fn match_pair(t: &Tab, it: Option<&mut g::GtkTextIter>) -> bool {
     // SAFETY: NULL or a tab, NULL or an iterator of its buffer
-    unsafe { editor_latex_match_pair(&crate::support::editor::tab_rc(t), it.map_or(null_mut(), |i| i as *mut g::GtkTextIter)) != 0 }
+    unsafe { editor_latex_match_pair(&t, it.map_or(null_mut(), |i| i as *mut g::GtkTextIter)) != 0 }
 }
 
 fn offset(it: &g::GtkTextIter) -> i32 {
@@ -405,7 +405,7 @@ fn files() {
         let mut it = iter();
         // SAFETY: the world's buffer
         unsafe { g::gtk_text_buffer_get_start_iter(buf(w), &mut it) };
-        assert_eq!(match_pair(tabp(w), Some(&mut it)), latex);
+        assert_eq!(match_pair(&tabp(w), Some(&mut it)), latex);
         assert_eq!(offset(&it), if latex { 9 } else { 0 });
         let mut error = None;
         assert_eq!(env(w, Some("x"), Some(&mut error)), latex);
@@ -424,7 +424,7 @@ fn files() {
         (*w).tab.buffer.set_ptr((*w).buffer);
         let mut it = iter();
         g::gtk_text_buffer_get_start_iter(buf(w), &mut it);
-        assert!(!match_pair(tabp(w), None));
+        assert!(!match_pair(&tabp(w), None));
         assert_text(w, "x|");
         // Org-mode: nothing
         (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
@@ -928,13 +928,13 @@ fn moves() {
         g::gtk_text_buffer_insert_paintable(buf(w), &mut it, gdk::gdk_paintable_new_empty(1, 1));
         g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut it, 9);
     }
-    assert!(match_pair(tabp(w), Some(&mut it)));
+    assert!(match_pair(&tabp(w), Some(&mut it)));
     assert_eq!(offset(&it), 13);
-    assert!(match_pair(tabp(w), Some(&mut it)));
+    assert!(match_pair(&tabp(w), Some(&mut it)));
     assert_eq!(offset(&it), 2);
     // SAFETY: the world's buffer
     unsafe { g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut it, 1) };
-    assert!(!match_pair(tabp(w), Some(&mut it)));
+    assert!(!match_pair(&tabp(w), Some(&mut it)));
     assert_eq!(offset(&it), 1);
     // Folded (invisible) text before: offsets still those of the buffer
     plain_set(buf(w), "hidden\n\\begin{ab}\n\\end{ab}");
@@ -948,7 +948,7 @@ fn moves() {
         g::gtk_text_buffer_apply_tag(buf(w), tag, &s0, &s1);
         g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut it, 9);
     }
-    assert!(match_pair(tabp(w), Some(&mut it)));
+    assert!(match_pair(&tabp(w), Some(&mut it)));
     assert_eq!(offset(&it), 18);
     world_free(w);
 }
@@ -1146,7 +1146,7 @@ fn linked_vim_and_views() {
     // SAFETY: a second tab like the world's and a copy of its state (as C
     // copies the structs), alive until the case ends
     unsafe {
-        let tab2 = crate::support::editor::tab_for((*w).app);
+        let tab2 = crate::support::editor::tab_new((*w).app, None);
         tab2.path.set((*w).tab.path.get().as_deref());
         tab2.mode.set((*w).tab.mode.get());
         tab2.buffer.set_ptr((*w).buffer);

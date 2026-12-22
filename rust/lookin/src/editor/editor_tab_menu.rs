@@ -421,14 +421,14 @@ fn click(label: &Widget, button: i32, released: bool, tab: &Tab, handler: fn(&gt
 }
 
 fn on_tab_label_right_click(_g: &gtk4::GestureClick, tab: &Tab) {
-    if let Some(app) = tab.app.filter(|_| !tab.tab_label.ptr().is_null()) {
+    if let Some(app) = tab.app.get().filter(|_| !tab.tab_label.ptr().is_null()) {
         // SAFETY: the application, the tab and its label
         unsafe { editor_tab_show_context_menu(app, tab, tab.tab_label.ptr()) };
     }
 }
 
 fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: &Tab) {
-    if let Some(app) = tab.app {
+    if let Some(app) = tab.app.get() {
         app.set_last_focused(Some(tab));
         if !tab.view.ptr().is_null() {
             // SAFETY: the tab's view
@@ -439,7 +439,7 @@ fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: &Tab) {
 
 fn on_tab_label_middle_click(g: &gtk4::GestureClick, tab: &Tab) {
     g.set_state(gtk4::EventSequenceState::Claimed);
-    if let Some(app) = tab.app {
+    if let Some(app) = tab.app.get() {
         editor_close(app, tab);
     }
 }

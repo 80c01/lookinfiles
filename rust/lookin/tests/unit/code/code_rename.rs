@@ -6,6 +6,7 @@
 //! message, the notice and the events; an unchanged or empty name sends
 //! nothing; a server without edits is said.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr, notice, notice_clear};
@@ -18,7 +19,7 @@ use gtk4::ffi::GtkWidget;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_rename::code_rename_start;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_FILES_CHANGED};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::RefCell;
@@ -66,12 +67,12 @@ fn log_clear() {
 }
 
 fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
-    let tab = crate::support::editor::raw(tab);
+    let tab = tab;
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(tab, message.as_ptr()) }
 }
 
-unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
+unsafe fn on_message_c(tab: &Tab, message: *const c_char) {
     let s = format!("message {}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap());
     LOG.with_borrow_mut(|l| l.push_str(&s));
 }
@@ -113,7 +114,7 @@ fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
 }
 
@@ -131,7 +132,7 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
         set_text((*tab).buffer.ptr(), content);
         let it = iter_at_line((*tab).buffer.ptr(), line, offset);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"editor".as_ptr())));
@@ -141,7 +142,7 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
         fake_lsp::reset();
         if let Some(caps) = caps {
             fake_lsp::caps(caps);
-            fake_lsp::ready(app, tab);
+            fake_lsp::ready(app, &tab);
         }
         World { app, tab, win }
     }
@@ -159,7 +160,7 @@ fn world_free(w: World) {
         unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
-        crate::support::editor::tab_free(w.tab);
+        drop(w.tab);
         notice_clear(w.app);
         app_events_free(app_static(w.app));
     }
@@ -260,7 +261,7 @@ fn wait_message() {
 const C_TEXT: &str = "int count(void);\nint total = count();\n";
 
 fn start(w: &World, with_message: bool) {
-    code_rename_start(app_static(w.app), &crate::support::editor::tab_rc(w.tab), if with_message { Some(on_message) } else { None });
+    code_rename_start(app_static(w.app), &w.tab, if with_message { Some(on_message) } else { None });
 }
 
 fn refusals() {

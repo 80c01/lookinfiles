@@ -417,12 +417,12 @@ fn tab_is_modified(tab: &Tab) -> bool {
 fn save_as(tab: &Tab, path: &[u8]) -> bool {
     let path = crate::glib::cstring(path);
     // SAFETY: the application of a live tab, the tab, a C string
-    let Some(app) = tab.app else { return false };
+    let Some(app) = tab.app.get() else { return false };
     unsafe { editor_save_tab_as(app, tab, path.as_ptr()) != FALSE }
 }
 
 fn save_tab(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
-    let Some(app) = tab.app else { return Err(Vec::new()) };
+    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     if !path.is_empty() {
         return if save_as(tab, path) { Ok(()) } else { Err(Vec::new()) };
     }
@@ -444,7 +444,7 @@ fn save_tab(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
 /// Closing the tab frees the engine, which is still running the command:
 /// it waits for the main loop (the tab used only while still open)
 fn defer_close(tab: &Tab) {
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     let held = Rc::downgrade(tab);
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
@@ -456,7 +456,7 @@ fn defer_close(tab: &Tab) {
 
 fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
-    let Some(app) = tab.app else { return Err(Vec::new()) };
+    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     let twin = editor_view_twin(app, tab).is_some();
     let is_buffer = tab.is_buffer.get();
     if !twin && !force && tab_is_modified(tab) && !is_buffer {
@@ -474,7 +474,7 @@ fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
 /// Splitting builds a view whose engine is this one, still running the
 /// command: it waits for the main loop too
 fn defer_split(tab: &Tab, dir: EditorMoveDirection) {
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     let held = Rc::downgrade(tab);
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
@@ -486,14 +486,14 @@ fn defer_split(tab: &Tab, dir: EditorMoveDirection) {
 
 /// :only, Ctrl+W o: the other views of the file close
 fn only_view(tab: &Tab) {
-    let Some(app) = tab.app else { return };
+    let Some(app) = tab.app.get() else { return };
     if editor_close_other_views(app, tab) == 0 {
         set_echo(tab, "Already only one window", false);
     }
 }
 
 fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
-    let Some(app) = tab.app else { return false };
+    let Some(app) = tab.app.get() else { return false };
     let Some(view) = tab_view(tab) else { return false };
     let shown = line_numbers(&view);
     let is = |names: &[&[u8]]| names.contains(&arg);
@@ -562,7 +562,7 @@ fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
 /// An ex command of the engine the editor runs: whether handled, and the
 /// error to show
 fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Option<ExError>) {
-    let Some(app) = tab.app else { return (false, None) };
+    let Some(app) = tab.app.get() else { return (false, None) };
     let done = |r: Result<(), ExError>| (true, r.err());
     match name {
         b"set" => return (set_view_option(tab, args), None),
@@ -647,14 +647,14 @@ fn on_goto_definition(tab: &Tab, declaration: Gboolean) -> Gboolean {
     if !code_nav_is_code(tab) {
         return FALSE;
     }
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     code_nav_goto_definition(app, tab, declaration != 0, message_fn()) as Gboolean
 }
 
 /// gi / gy: the implementations / the type definition in code files
 fn on_goto_implementation(tab: &Tab, type_definition: Gboolean) -> Gboolean {
     (code_nav_is_code(tab)
-     && tab.app.is_some_and(|app| code_goto_implementation(app, tab, type_definition != FALSE, message_fn()))) as Gboolean
+     && tab.app.get().is_some_and(|app| code_goto_implementation(app, tab, type_definition != FALSE, message_fn()))) as Gboolean
 }
 
 /// K: the help card of the identifier under the cursor
@@ -662,20 +662,20 @@ fn on_keyword_help(tab: &Tab) -> Gboolean {
     if !code_nav_is_code(tab) {
         return FALSE;
     }
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     code_help_show(app, tab);
     TRUE
 }
 
 /// gr: the References tab
 fn on_references(tab: &Tab) -> Gboolean {
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     code_refs_find(app, tab, message_fn()) as Gboolean
 }
 
 /// ]d / [d: next / previous diagnostic in the file
 fn on_diagnostic_step(tab: &Tab, forward: Gboolean) -> Gboolean {
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     code_problems_step(app, tab, forward != FALSE, message_fn()) as Gboolean
 }
 
@@ -701,7 +701,7 @@ fn on_fold(tab: &Tab, command: u32) -> Gboolean {
 
 /// Ctrl-O / Tab past the buffer's jump list: the history across files
 fn on_jump_history(tab: &Tab, older: Gboolean) -> Gboolean {
-    let Some(app) = tab.app else { return FALSE };
+    let Some(app) = tab.app.get() else { return FALSE };
     if older != FALSE {
         code_nav_back(app, tab, message_fn()) as Gboolean
     } else {
@@ -1068,7 +1068,7 @@ fn on_cl_focus_leave(tab: &Tab) {
 
 fn on_vim_info_clicked(tab: &Tab) {
     // The tab of the status line (vim_build_ui()), which it outlives
-    if let Some(app) = tab.app {
+    if let Some(app) = tab.app.get() {
         code_problems_show(app, tab);
     }
 }
@@ -1517,11 +1517,11 @@ fn handle_window_command(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     set_ctrl_w(tab, false);
     set_echo(tab, "", false);
     if action == nav_keys::PANEL_NEXT {
-        if let Some(app) = tab.app {
+        if let Some(app) = tab.app.get() {
             app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL);
         }
     } else if action == nav_keys::PANEL_PREV {
-        if let Some(app) = tab.app {
+        if let Some(app) = tab.app.get() {
             app_emit(app, APP_EVENT_FOCUS_PREV_PANEL);
         }
     } else if action == nav_keys::TAB_CLOSE {
@@ -1560,7 +1560,7 @@ pub fn vim_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
        && state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) == 0
        && keyval == key(gdk::GDK_KEY_space)
     {
-        let Some(app) = tab.app else { return FALSE };
+        let Some(app) = tab.app.get() else { return FALSE };
         code_complete_trigger(app, tab);
         return TRUE;
     }

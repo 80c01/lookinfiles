@@ -51,7 +51,7 @@ mod vte {
     use gtk4::ffi::{GtkListBox, GtkWidget};
     use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT,
                                    APP_EVENT_LAYOUT_CHANGED};
-    use lookin::core::app_types::{AppData, EditorTab, VirtualLayout};
+    use lookin::core::app_types::{AppData, VirtualLayout};
     use lookin::core::settings_store::settings_store_path;
     use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
@@ -343,8 +343,8 @@ mod vte {
         let app = app();
         // SAFETY: the AppData, tabs and layout of the case
         unsafe {
-            let a: *mut EditorTab = crate::support::editor::raw(editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD));
-            let b: *mut EditorTab = crate::support::editor::raw(editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD));
+            let a: lookin::core::app_types::Tab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
+            let b: lookin::core::app_types::Tab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
             let mut l = SavedLayout::new(b"X");
             let lf = &mut l;
             lf.files_vis = 1;

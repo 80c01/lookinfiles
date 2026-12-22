@@ -8,6 +8,7 @@
 //! itself left out; a type definition among several goes to the first; a
 //! failed answer is said; a stale answer is ignored.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::{app_static, App};
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -18,7 +19,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::code::code_goto::code_goto_implementation;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor::editor_set_open_hook;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, CStr};
@@ -104,7 +105,7 @@ unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated
     (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
     set_text((*t).buffer.ptr(), &text);
     (*t).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr())));
-    crate::support::editor::list_push(&app.editors, t);
+    crate::support::editor::list_push(&app.editors, &t);
     1
 }
 
@@ -113,10 +114,10 @@ fn log_jump() {
     let app = THE_APP.get();
     // SAFETY: the world's app, its focused tab
     unsafe {
-        let t = if app.is_null() { null_mut() } else { crate::support::editor::raw((*app).last_focused()) };
-        if t.is_null() {
+        let t = if app.is_null() { None } else { (*app).last_focused() };
+        let Some(t) = t else {
             return;
-        }
+        };
         let mut it = crate::support::text::iter();
         g::gtk_text_buffer_get_iter_at_mark((*t).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*t).buffer.ptr()));
         log_push("jump ");
@@ -162,19 +163,19 @@ fn labels(s: &mut String, w: *mut GtkWidget) {
 }
 
 fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
-    let tab = crate::support::editor::raw(tab);
+    let tab = tab;
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(tab, message.as_ptr()) }
 }
 
-unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
+unsafe fn on_message_c(tab: &Tab, message: *const c_char) {
     log_jump();
     log_push(&format!("message {}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap()));
 }
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
 }
 
 fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
@@ -190,7 +191,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
         let it = iter_at_line((*tab).buffer.ptr(), line, offset);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
         log_clear();
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"implementationProvider\":true,\"typeDefinitionProvider\":true}");
         World { app, tab }
@@ -202,14 +203,14 @@ fn world_free(w: World) {
     unsafe {
         code_intel_shutdown(app_static(w.app));
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        for t in crate::support::editor::list_ptrs(&(*w.app).editors) {
+        for t in crate::support::editor::list_tabs(&(*w.app).editors) {
             if !(*t).view.ptr().is_null() {
                 unref((*t).view.ptr());
             }
             unref((*t).buffer.ptr());
             (*t).path.clear();
             (*t).name.clear();
-            crate::support::editor::tab_free(t);
+            drop(t);
         }
         (*w.app).editors.borrow_mut().clear();
         THE_APP.set(null_mut());
@@ -240,7 +241,7 @@ fn loc(path: &str, line: i32, col: i32) -> String {
 const C_TEXT: &str = "int area(struct shape* s) {\n    return shape_area(s);\n}\n\n";
 
 fn goto(w: &World, type_def: bool) -> bool {
-    code_goto_implementation(app_static(w.app), &crate::support::editor::tab_rc(w.tab), type_def, Some(on_message))
+    code_goto_implementation(app_static(w.app), &w.tab, type_def, Some(on_message))
 }
 
 fn refusals() {
@@ -259,7 +260,7 @@ fn refusals() {
 
     let w = world_new("main.c", C_TEXT, 1, 12);
     fake_lsp::caps("{\"implementationProvider\":true}");
-    fake_lsp::ready(w.app, w.tab);
+    fake_lsp::ready(w.app, &w.tab);
     assert!(goto(&w, true));
     assert_eq!(log(), "message main.c: No language server gives type definitions for this file;");
     // SAFETY: no app

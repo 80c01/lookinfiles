@@ -9,6 +9,7 @@
 //! branches popover (rows, Ctrl+Q, a checkout); status_bar_free(). Needs a
 //! display: skipped without one.
 
+use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
@@ -22,7 +23,7 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::status_bar::*;
 use gtk4::glib::object::ObjectType;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_n_children, ExplorerRow};
 use lookin::explorer::explorer_tree::*;
 use lookin::explorer::file_list::on_tree_row_toggled;
@@ -496,7 +497,7 @@ fn preview_bar_case() {
     tab.name.set(Some(b"tab-name"));
     // SAFETY: the AppData; the tab lives to the list's end below
     unsafe {
-        crate::support::editor::list_set(&(*app).editors, &[EditorTab::as_raw(&tab)]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         preview_state_set_file(app_static(app), full_c.as_ptr(), null());
     }
     update();

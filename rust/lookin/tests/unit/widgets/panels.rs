@@ -170,14 +170,14 @@ fn highlight() {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).container.set_ptr(field_b);
         // (a tab no list owns is no last focused tab)
-        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab)));
-        assert!(crate::support::editor::raw((*app).last_focused()).is_null());
+        (*app).set_last_focused(Some(&tab));
+        assert!((*app).last_focused().is_none());
         g::gtk_widget_grab_focus(editor_button);
         assert!(update_active_panel_highlight(app_static(app)) != 0);
         assert!(css(nb_a, c"notebook-focused"));
         assert!(!css(nb_b, c"notebook-focused"));
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
-        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab)));
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
+        (*app).set_last_focused(Some(&tab));
         assert!(update_active_panel_highlight(app_static(app)) == 0);
         assert!(css(nb_b, c"notebook-focused"));
         assert!(!css(nb_a, c"notebook-focused"));
@@ -204,7 +204,7 @@ fn highlight() {
         g::gtk_window_destroy(win.cast());
         panels_free(app_static(app));
         assert!(!panels_has_state(app_static(app)));
-        crate::support::editor::tab_free(tab);
+        drop(tab);
     }
 }
 

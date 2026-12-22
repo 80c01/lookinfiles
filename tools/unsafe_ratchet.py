@@ -69,8 +69,8 @@ STEP6_PHASES = [
     ("6.2e", "page lists to PageList, expanded paths to a set", "done"),
     ("6.2d", "tabs owned by Rc, Weak links", "done"),
     ("6.3", "safe module bodies (3 agents in parallel)", "done"),
-    ("6.4", "public signatures take references", "running"),
-    ("6.5", "cleanup of the bridges, docs", "to do"),
+    ("6.4", "public signatures take references", "done"),
+    ("6.5", "cleanup of the bridges, docs", "running"),
 ]
 
 STEP6_START = {"`*mut AppData`": 1968, "`(*app).` dereferences": 1041, "`*mut EditorTab`": 673,

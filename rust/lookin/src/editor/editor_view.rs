@@ -148,7 +148,7 @@ fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
 }
 
 fn on_editor_focus_enter(tab: &Tab) {
-    if let Some(app) = tab.app {
+    if let Some(app) = tab.app.get() {
         editor_view_activate(tab);
         app.set_last_focused(Some(tab));
         update_active_panel_highlight(app);
@@ -193,7 +193,7 @@ fn on_editor_view_key_press(view: Option<&gtk4::Widget>, tab: &Tab, keyval: c_ui
     if let Some(view) = view {
         end_stuck_drag(view, state);
     }
-    if tab.app.is_some_and(|app| editor_modes_handle_key(app, tab, keyval, keycode, state) != 0) {
+    if tab.app.get().is_some_and(|app| editor_modes_handle_key(app, tab, keyval, keycode, state) != 0) {
         return gtk4::glib::Propagation::Stop;
     }
     gtk4::glib::Propagation::Proceed
@@ -591,7 +591,7 @@ pub fn editor_view_release(tab: &Tab) {
         }
         if active_of(tab.buffer.ptr()).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
             // The view left takes its own cursor back
-            let twin = tab.app.and_then(|app| editor_view_twin(app, tab));
+            let twin = tab.app.get().and_then(|app| editor_view_twin(app, tab));
             set_active(tab.buffer.ptr(), twin.as_ref());
             if let Some(twin) = twin {
                 twin.view_passive.set(false);

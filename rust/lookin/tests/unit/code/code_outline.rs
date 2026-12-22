@@ -7,6 +7,7 @@
 //! gets no answer; data is destroyed once, also for a file without an
 //! outline.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -16,7 +17,7 @@ use gtk4::ffi as g;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_outline::{code_outline_collect, code_outline_supported, CodeOutlineFunc};
 use lookin::code::code_outline_tree::CodeOutlineEntry;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::path::PathBuf;
@@ -110,7 +111,7 @@ fn spin(ms: u64) {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
 }
 
 /// A tab on name in the project; the fake server serves C when SERVER_ON
@@ -126,7 +127,7 @@ fn world_new(name: &str, text: &str) -> World {
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), text);
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         ANSWERS.with_borrow_mut(String::clear);
         DESTROYED.set(0);
         World { app, tab }
@@ -141,7 +142,7 @@ fn world_free(w: World) {
         glib::gobject_ffi::g_object_unref((*w.tab).buffer.ptr().cast());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
-        crate::support::editor::tab_free(w.tab);
+        drop(w.tab);
     }
 }
 
@@ -149,11 +150,11 @@ fn collect(w: &World, cancellable: *mut gtk4::gio::ffi::GCancellable) {
     // SAFETY: NULL or a live GCancellable of the test
     let cancellable: Option<gtk4::gio::Cancellable> =
         unsafe { (!cancellable.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancellable)) };
-    code_outline_collect(app_static(w.app), &crate::support::editor::tab_rc(w.tab), cancellable.as_ref(), func());
+    code_outline_collect(app_static(w.app), &w.tab, cancellable.as_ref(), func());
 }
 
-fn supported(tab: *mut EditorTab) -> bool {
-    code_outline_supported(&crate::support::editor::tab_rc(tab))
+fn supported(tab: &Tab) -> bool {
+    code_outline_supported(&tab)
 }
 
 const C_TEXT: &str = "int b(void) {\n}\n#define MAX 3\nint a(void) {\n}\n";
@@ -164,7 +165,7 @@ fn scanner() {
     }
     SERVER_ON.set(false);
     let w = world_new("x.c", C_TEXT);
-    assert!(supported(w.tab));
+    assert!(supported(&w.tab));
     collect(&w, null_mut());
     assert_eq!(answers(), ""); // in a worker: later
     spin(100);
@@ -179,7 +180,7 @@ fn markdown() {
     }
     SERVER_ON.set(true);
     let w = world_new("README.md", "# One\n\n```\n# not\n```\n## Two\n");
-    assert!(supported(w.tab));
+    assert!(supported(&w.tab));
     collect(&w, null_mut());
     spin(100);
     assert_eq!(answers(), "Markdown headings: One@0/h1 Two@5/h2;");
@@ -192,7 +193,7 @@ fn markdown() {
 fn symbols(w: &World) -> String {
     const S: [(&str, Option<&str>, i32); 3] = [("run", Some("Tool"), 4), ("Tool", None, 1), ("main", None, 9)];
     // SAFETY: the world's tab
-    let path = unsafe { crate::support::text(&(*w.tab).path) }.unwrap();
+    let path = { crate::support::text(&(*w.tab).path) }.unwrap();
     let path = path.as_str();
     let mut out = String::from("[");
     for (i, (name, container, line)) in S.iter().enumerate() {
@@ -223,7 +224,7 @@ fn server() {
     }
     SERVER_ON.set(true);
     let w = world_new("x.c", C_TEXT);
-    fake_lsp::ready(w.app, w.tab); // a server slow to start would miss the wait
+    fake_lsp::ready(w.app, &w.tab); // a server slow to start would miss the wait
     collect(&w, null_mut());
     fake_lsp::wait(SYMBOLS, 0);
     assert_eq!(answers(), "");
@@ -245,7 +246,7 @@ fn server_empty() {
     }
     SERVER_ON.set(true);
     let w = world_new("x.c", C_TEXT);
-    fake_lsp::ready(w.app, w.tab);
+    fake_lsp::ready(w.app, &w.tab);
     collect(&w, null_mut());
     reply(0, "[]");
     fake_lsp::spin_until(|| !answers().is_empty());
@@ -297,7 +298,7 @@ fn cancelled() {
         // Open in another workspace: it answers
         (*w.app).num_workspaces.set(2);
         (*w.app).current_ws.set(0);
-        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, w.tab);
+        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, &w.tab);
         collect(&w, null_mut());
         spin(100);
         assert_eq!(answers(), "built-in scanner: b@0 MAX@2 a@3;");
@@ -312,7 +313,7 @@ fn unsupported() {
     }
     SERVER_ON.set(true);
     let w = world_new("notes.txt", "# not markdown\n");
-    assert!(!supported(w.tab));
+    assert!(!supported(&w.tab));
     collect(&w, null_mut());
     assert_eq!(DESTROYED.get(), 1);
     spin(50);

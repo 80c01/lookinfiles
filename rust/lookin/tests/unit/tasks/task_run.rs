@@ -338,7 +338,7 @@ fn run() {
             (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
             g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 1);
             (*tab).is_buffer.set(i == 2);
-            crate::support::editor::list_push(&(*app).editors, tab);
+            crate::support::editor::list_push(&(*app).editors, &tab);
             tabs.push(tab);
         }
         let before = serial_of(app);
@@ -426,7 +426,7 @@ fn run() {
             (*tab).path.clear();
             (*tab).name.clear();
             gobject::g_object_unref((*tab).buffer.ptr().cast());
-            crate::support::editor::tab_free(tab);
+            drop(tab);
         }
     }
     world_free(&w);

@@ -7,6 +7,7 @@
 //! dimmed, last), a number key applies one (its edit, then its command), a
 //! disabled one says why, one without edit is resolved first; no actions.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -19,7 +20,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use lookin::code::code_actions::*;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_uint};
 use std::path::PathBuf;
@@ -66,12 +67,12 @@ fn log_clear() {
 }
 
 fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
-    let tab = crate::support::editor::raw(tab);
+    let tab = tab;
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(tab, message.as_ptr()) }
 }
 
-unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
+unsafe fn on_message_c(tab: &Tab, message: *const c_char) {
     let s = format!("message {}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap());
     LOG.with_borrow_mut(|l| l.push_str(&s));
 }
@@ -88,7 +89,7 @@ fn spin(ms: u64) {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
 }
 
@@ -105,7 +106,7 @@ fn world_new(content: &str) -> World {
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
         (*tab).container.set_ptr(g::gtk_overlay_new());
         g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 600, 400);
         g::gtk_window_set_child(win.cast(), (*tab).container.ptr());
@@ -114,7 +115,7 @@ fn world_new(content: &str) -> World {
         log_clear();
         fake_lsp::reset();
         fake_lsp::caps(CAPS_ALL);
-        fake_lsp::ready(app, tab);
+        fake_lsp::ready(app, &tab);
         World { app, tab, win }
     }
 }
@@ -124,7 +125,7 @@ fn restart(w: &World, caps: &str) {
     code_intel_shutdown(app_static(w.app));
     fake_lsp::reset();
     fake_lsp::caps(caps);
-    fake_lsp::ready(w.app, w.tab);
+    fake_lsp::ready(w.app, &w.tab);
 }
 
 /// The nth request of method: its parameters checked to hold each of
@@ -160,13 +161,12 @@ fn world_free(w: World) {
         (*w.tab).name.clear();
         (*w.tab).path.clear();
         unref((*w.tab).buffer.ptr());
-        crate::support::editor::tab_free(w.tab);
+        drop(w.tab);
     }
 }
 
 fn buffer(w: &World) -> *mut g::GtkTextBuffer {
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).buffer.ptr() }
+    (*w.tab).buffer.ptr()
 }
 
 fn place(w: &World, line: i32, offset: i32) {
@@ -176,7 +176,7 @@ fn place(w: &World, line: i32, offset: i32) {
 }
 
 fn fmt(w: &World, whole: bool) {
-    code_actions_format(app_static(w.app), &crate::support::editor::tab_rc(w.tab), whole, Some(on_message));
+    code_actions_format(app_static(w.app), &w.tab, whole, Some(on_message));
 }
 
 fn indent() {
@@ -339,7 +339,7 @@ fn show_actions(w: &World, actions: &str) {
     // (the C waited for any, and pressed on no popover when the answer was
     // slow under load)
     let before = log().len();
-    code_actions_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message));
+    code_actions_show(app_static(w.app), &w.tab, Some(on_message));
     let n = N_ACTIONS.get();
     N_ACTIONS.set(n + 1);
     answer(ACTIONS, n, Some(actions), &[&format!("\"start\":{},\"end\":{}", pos(0, 4), pos(0, 4))]);
@@ -412,7 +412,7 @@ fn actions() {
     // No server
     restart(&w, "{\"documentFormattingProvider\":true,\"documentRangeFormattingProvider\":true}");
     log_clear();
-    code_actions_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message));
+    code_actions_show(app_static(w.app), &w.tab, Some(on_message));
     assert_eq!(log(), "message main.c: Code actions require a running language server;");
     world_free(w);
 }

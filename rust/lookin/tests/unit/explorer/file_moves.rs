@@ -11,6 +11,7 @@
 //! there (refused), a delete. Needs a display (tab labels): skipped without
 //! one.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -20,7 +21,7 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_notice, app_notice_get};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::editor::editor_watch::{editor_watch_disk_changed, editor_watch_record};
@@ -105,7 +106,7 @@ fn there(rel: &str) -> bool {
     std::path::Path::new(&at(rel)).exists()
 }
 
-fn tab_on(app: *mut AppData, path: &str) -> *mut EditorTab {
+fn tab_on(app: *mut AppData, path: &str) -> Tab {
     // SAFETY: a zeroed EditorTab as g_new0(); GTK is started
     unsafe {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
@@ -116,7 +117,7 @@ fn tab_on(app: *mut AppData, path: &str) -> *mut EditorTab {
         gobject::g_object_ref_sink((*tab).tab_label.ptr().cast());
         g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_label_new((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
-        crate::support::editor::list_push(&(*app).editors, tab);
+        crate::support::editor::list_push(&(*app).editors, &tab);
         tab
     }
 }
@@ -126,14 +127,14 @@ fn s(p: *const c_char) -> Option<&'static str> {
     unsafe { borrowed(p) }
 }
 
-fn label_of(tab: *mut EditorTab) -> Option<&'static str> {
+fn label_of(tab: &Tab) -> Option<&'static str> {
     // SAFETY: a tab of tab_on()
     s(unsafe { g::gtk_label_get_text(g::gtk_widget_get_last_child((*tab).tab_label.ptr()).cast()) })
 }
 
-fn path(tab: *mut EditorTab) -> Option<String> {
+fn path(tab: &Tab) -> Option<String> {
     // SAFETY: a live tab
-    crate::support::text(unsafe { &(*tab).path })
+    crate::support::text(&(*tab).path)
 }
 
 fn assert_notice(app: *mut AppData, text: Option<&str>, undo: bool) {
@@ -204,14 +205,14 @@ fn expanded_size(app: *mut AppData) -> u32 {
 fn free_app(app: *mut AppData) {
     // SAFETY: an AppData of this suite, its tabs of tab_on()
     unsafe {
-        for tab in crate::support::editor::list_ptrs(&(*app).editors) {
+        for tab in crate::support::editor::list_tabs(&(*app).editors) {
             (*tab).path.clear();
             (*tab).name.clear();
             gobject::g_object_unref((*tab).tab_label.ptr().cast());
             if !(*tab).buffer.ptr().is_null() {
                 gobject::g_object_unref((*tab).buffer.ptr().cast());
             }
-            crate::support::editor::tab_free(tab);
+            drop(tab);
         }
         (*app).editors.borrow_mut().clear();
         (*app).expanded_paths.borrow_mut().clear();
@@ -243,10 +244,7 @@ fn rename() {
     let other = tab_on(app, &longer);
     let bs = tab_on(app, &back);
     let nopath = tab_on(app, "x");
-    // SAFETY: a tab of tab_on()
-    unsafe {
-        (*nopath).path.clear();
-    }
+    (*nopath).path.clear();
     assert!(!can_undo(app));
 
     let mut err = Err::new();
@@ -254,22 +252,19 @@ fn rename() {
     assert!(!err.is_set());
     assert!(!there("dir"));
     assert!(there("moved/sub"));
-    assert_eq!(path(on_dir).as_deref(), Some(moved.as_str()));
-    // SAFETY: live tabs
-    unsafe {
-        assert_eq!(crate::support::text(&(*on_dir).name).as_deref(), Some("moved"));
-    }
-    assert_eq!(label_of(on_dir), Some("moved"));
+    assert_eq!(path(&on_dir).as_deref(), Some(moved.as_str()));
+    assert_eq!(crate::support::text(&(*on_dir).name).as_deref(), Some("moved"));
+    assert_eq!(label_of(&on_dir), Some("moved"));
     let inner_moved = at("moved/sub/f.c");
-    assert_eq!(path(below).as_deref(), Some(inner_moved.as_str()));
+    assert_eq!(path(&below).as_deref(), Some(inner_moved.as_str()));
     // SAFETY: a live tab
-    assert_eq!(crate::support::text(unsafe { &(*below).name }).as_deref(), Some("f.c"));
-    assert_eq!(label_of(below), Some("f.c"));
-    assert_eq!(path(other).as_deref(), Some(longer.as_str()));
-    assert_eq!(label_of(other), Some("dirx"));
+    assert_eq!(crate::support::text(&(*below).name).as_deref(), Some("f.c"));
+    assert_eq!(label_of(&below), Some("f.c"));
+    assert_eq!(path(&other).as_deref(), Some(longer.as_str()));
+    assert_eq!(label_of(&other), Some("dirx"));
     let back_moved = format!("{moved}\\w.c");
-    assert_eq!(path(bs).as_deref(), Some(back_moved.as_str()));
-    assert_eq!(path(nopath), None);
+    assert_eq!(path(&bs).as_deref(), Some(back_moved.as_str()));
+    assert_eq!(path(&nopath), None);
     assert!(expanded_has(app, &moved));
     assert_notice(app, Some("Renamed “dir” to “moved”"), true);
     assert!(can_undo(app));
@@ -298,8 +293,8 @@ fn rename() {
     unsafe { (*app).expanded_paths.borrow_mut().clear() };
     assert_eq!(undo(app).as_deref(), Some(dir.as_str()));
     assert!(there("dir/sub"));
-    assert_eq!(path(on_dir).as_deref(), Some(dir.as_str()));
-    assert_eq!(path(below).as_deref(), Some(inner.as_str()));
+    assert_eq!(path(&on_dir).as_deref(), Some(dir.as_str()));
+    assert_eq!(path(&below).as_deref(), Some(inner.as_str()));
     assert_notice(app, Some("Renamed back to “dir”"), false);
     assert_eq!(expanded_size(app), 0);
     assert!(!can_undo(app));
@@ -345,17 +340,17 @@ fn watch() {
     let tab = tab_on(app, &w1);
     // SAFETY: a tab of tab_on(), GTK started
     unsafe {
-        (*tab).app = app.as_ref();
+        (*tab).app.set(app.as_ref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        editor_watch_record(&crate::support::editor::tab_rc(tab));
+        editor_watch_record(&tab);
     }
     std::fs::write(&w1, "longer text").unwrap();
     // SAFETY: a live tab
-    assert!(editor_watch_disk_changed(&crate::support::editor::tab_rc(tab), None));
+    assert!(editor_watch_disk_changed(&tab, None));
     assert!(rename_p(app, &w1, &w2, &mut Err::new()));
-    assert_eq!(path(tab).as_deref(), Some(w2.as_str()));
+    assert_eq!(path(&tab).as_deref(), Some(w2.as_str()));
     // SAFETY: a live tab
-    assert!(!editor_watch_disk_changed(&crate::support::editor::tab_rc(tab), None)); // read again at the rename
+    assert!(!editor_watch_disk_changed(&tab, None)); // read again at the rename
     let _ = std::fs::remove_file(&w2);
 }
 

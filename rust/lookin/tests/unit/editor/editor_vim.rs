@@ -12,6 +12,7 @@
 //! :only closes the other views, :set number toggles the view's numbers, :e
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
@@ -107,7 +108,7 @@ unsafe fn on_open(_app: App, name: *const c_char, full: *const c_char, _dedicate
 
 /// A save by the real editor_save_current_force(): the files changed
 fn on_files_changed(app: App) {
-    events_push(&format!("[save {}]", tab_id(crate::support::editor::raw(app.last_focused()))));
+    events_push(&format!("[save {}]", tab_id(app.last_focused().as_ref())));
 }
 
 fn on_next_panel(_app: App) {
@@ -137,9 +138,9 @@ fn the_world() -> *mut World {
     THE_WORLD.with(Cell::get)
 }
 
-fn tabp(w: *mut World, i: usize) -> *mut EditorTab {
+fn tabp(w: *mut World, i: usize) -> Tab {
     // SAFETY: a world
-    unsafe { EditorTab::as_raw(&(&(*w).tab)[i]) }
+    unsafe { (&(*w).tab)[i].clone() }
 }
 
 fn stp(w: *mut World, i: usize) -> *mut EditorModeState {
@@ -147,13 +148,14 @@ fn stp(w: *mut World, i: usize) -> *mut EditorModeState {
     unsafe { (&(*w).st)[i].ptr() }
 }
 
-fn tab_id(tab: *mut EditorTab) -> &'static str {
+fn tab_id(tab: Option<&Tab>) -> &'static str {
     let w = the_world();
-    if tab == tabp(w, 0) {
+    let is = |i: usize| tab.is_some_and(|t| std::rc::Rc::ptr_eq(t, &tabp(w, i)));
+    if is(0) {
         "t0"
-    } else if tab == tabp(w, 1) {
+    } else if is(1) {
         "t1"
-    } else if tab == tabp(w, 2) {
+    } else if is(2) {
         "t2"
     } else {
         "?"
@@ -177,7 +179,7 @@ fn add_view(w: *mut World, window: bool) {
         (*t).mode.set(EDITOR_MODE_VIM);
         (&(*w).st)[i].plant(&*t);
         (*t).buffer.set_ptr(go::g_object_ref((*w).buffer.cast()).cast());
-        (*st).tab = std::rc::Rc::downgrade(&crate::support::editor::tab_rc(t));
+        (*st).tab = std::rc::Rc::downgrade(&t);
         (*st).app = (*w).app.as_ref();
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         // the view's own cursor, as editor_view_build() keeps it (a split's
@@ -195,10 +197,10 @@ fn add_view(w: *mut World, window: bool) {
         (*t).tab_label.set_ptr(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(null()));
-        vim_build_ui(&crate::support::editor::tab_rc(t), st);
+        vim_build_ui(&t, st);
         g::gtk_box_append((*w).bx.cast(), (*w).holder[i]);
         g::gtk_box_append((*w).bx.cast(), (*st).vim_box.p());
-        crate::support::editor::list_push(&(*(*w).app).editors, t);
+        crate::support::editor::list_push(&(*(*w).app).editors, &t);
     }
 }
 
@@ -219,7 +221,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
         }));
         THE_WORLD.with(|c| c.set(w));
         (*w).app = crate::support::app::app_new();
-        (*w).tab = std::array::from_fn(|_| crate::support::editor::tab_for((*w).app));
+        (*w).tab = std::array::from_fn(|_| crate::support::editor::tab_new((*w).app, None));
         (*(*w).app).base_dir.set(lookin::glib::take(gstr("/base")).as_deref());
         app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
         app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
@@ -273,29 +275,27 @@ fn in_panel(w: *mut World) {
 }
 
 /// The views the real editor makes (a split's), not the test's
-fn made_view(w: *mut World) -> *mut EditorTab {
+fn made_view(w: *mut World) -> Option<Tab> {
     // SAFETY: the world's editor list
     unsafe {
-        for t in crate::support::editor::list_ptrs(&(*(*w).app).editors) {
-            if t != tabp(w, 0) && t != tabp(w, 1) && t != tabp(w, 2) {
-                return t;
+        for t in crate::support::editor::list_tabs(&(*(*w).app).editors) {
+            if !std::rc::Rc::ptr_eq(&t, &tabp(w, 0)) && !std::rc::Rc::ptr_eq(&t, &tabp(w, 1)) && !std::rc::Rc::ptr_eq(&t, &tabp(w, 2)) {
+                return Some(t);
             }
         }
     }
-    null_mut()
+    None
 }
 
 fn world_free(w: *mut World) {
     // SAFETY: a world of world_new(), freed once
     unsafe {
-        let mut t = made_view(w);
-        while !t.is_null() {
-            editor_close_tab(app_static((*w).app), &crate::support::editor::tab_rc(t));
-            t = made_view(w);
+        while let Some(t) = made_view(w) {
+            editor_close_tab(app_static((*w).app), &t);
         }
         editor_watch_free(app_static((*w).app)); // (save as watches the file)
         for i in 0..(*w).n {
-            vim_free(&crate::support::editor::tab_rc(tabp(w, i)));
+            vim_free(&tabp(w, i));
         }
         THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
         g::gtk_window_destroy((*w).win.cast());
@@ -303,7 +303,7 @@ fn world_free(w: *mut World) {
         for i in 0..(*w).n {
             let t = tabp(w, i);
             go::g_signal_handlers_disconnect_matched((*w).buffer.cast(), go::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(),
-                                                     null_mut(), t.cast());
+                                                     null_mut(), std::rc::Rc::as_ptr(&t).cast_mut().cast());
             go::g_object_unref((*t).buffer.ptr().cast());
             go::g_object_unref((*t).tab_label.ptr().cast());
             (*t).name.clear();
@@ -332,7 +332,7 @@ fn saved_as(w: *mut World, dir: &std::path::Path, name: &str, text: &str) {
 }
 
 fn key_on(w: *mut World, i: usize, keyval: i32, mods: gdk::GdkModifierType) -> bool {
-    vim_handle_key(&crate::support::editor::tab_rc(tabp(w, i)), keyval as c_uint, mods as c_uint) != 0
+    vim_handle_key(&tabp(w, i), keyval as c_uint, mods as c_uint) != 0
 }
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
@@ -354,18 +354,18 @@ fn idle() {
     unsafe {
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         let w = the_world();
-        let twin = if !w.is_null() { made_view(w) } else { null_mut() };
-        if twin.is_null() {
+        let twin = if !w.is_null() { made_view(w) } else { None };
+        let Some(twin) = twin else {
             return;
-        }
+        };
         assert!((*twin).buffer.ptr() == (*w).buffer);
         let paned = g::gtk_widget_get_parent((*twin).nb.ptr());
         assert!(go::g_type_check_instance_is_a(paned.cast(), g::gtk_paned_get_type()) != 0);
         assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
-        editor_close_tab(app_static((*w).app), &crate::support::editor::tab_rc(twin));
-        assert!(made_view(w).is_null());
+        editor_close_tab(app_static((*w).app), &twin);
+        assert!(made_view(w).is_none());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
     }
 }
@@ -413,10 +413,10 @@ fn idle_asking(w: *mut World) {
         let modified = g::gtk_text_buffer_get_modified((*w).buffer);
         let is_buffer = (*t).is_buffer.get();
         let editors = std::mem::take(&mut *(*(*w).app).editors.borrow_mut());
-        let listed = editors.iter().any(|e| std::ptr::eq(std::rc::Rc::as_ptr(e), t.cast_const()));
+        let listed = editors.iter().any(|e| std::ptr::eq(std::rc::Rc::as_ptr(e), std::rc::Rc::as_ptr(&t)));
         (*(*w).app).editors.borrow_mut().clear();
         if listed {
-            crate::support::editor::list_push(&(*(*w).app).editors, t);
+            crate::support::editor::list_push(&(*(*w).app).editors, &t);
         }
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
         (*t).is_buffer.set(false);
@@ -559,17 +559,17 @@ fn ex(w: *mut World, cmd: &str) {
     assert!(!visible(unsafe { (*w).st[0].vim_cl_entry.p() }));
 }
 
-fn vecho(t: *mut EditorTab, msg: Option<&str>) {
-    vim_echo(&crate::support::editor::tab_rc(t), msg.unwrap_or_default());
+fn vecho(t: &Tab, msg: Option<&str>) {
+    vim_echo(&t, msg.unwrap_or_default());
 }
 
-fn vecho_error(t: *mut EditorTab, msg: &str) {
-    vim_echo_error(&crate::support::editor::tab_rc(t), msg);
+fn vecho_error(t: &Tab, msg: &str) {
+    vim_echo_error(&t, msg);
 }
 
 /// The tab hosting the engine of t's buffer
-fn host(t: *mut EditorTab) -> *mut EditorTab {
-    crate::support::editor::raw(vim_host_tab(&crate::support::editor::tab_rc(t)))
+fn host(t: &Tab) -> Tab {
+    vim_host_tab(&t).expect("a tab")
 }
 
 /// The engine of a mode state, for identity checks (NULL: none)
@@ -633,8 +633,8 @@ fn build() {
         (*w).tab[1].name.clear();
         (*w).tab[1].name.clear();
         let mut st2: EditorModeState = EditorModeState::default();
-        st2.tab = std::rc::Rc::downgrade(&crate::support::editor::tab_rc(tabp(w, 1)));
-        vim_build_ui(&crate::support::editor::tab_rc(tabp(w, 1)), &mut st2);
+        st2.tab = std::rc::Rc::downgrade(&tabp(w, 1));
+        vim_build_ui(&tabp(w, 1), &mut st2);
         assert_eq!(label(st2.vim_sl_file.p()), "[No Name]");
         go::g_object_ref_sink(st2.vim_box.p().cast());
         go::g_object_unref(st2.vim_box.p().cast());
@@ -653,15 +653,15 @@ fn modes() {
     unsafe {
         let v: *mut g::GtkTextView = (*t).view.ptr().cast();
         g::gtk_text_view_set_overwrite(v, 1);
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         assert!(!(*st).vim.is_none());
-        assert!(host(t) == t);
+        assert!(std::rc::Rc::ptr_eq(&host(&t), &t));
         assert!(visible((*st).vim_statusline.p()));
         assert_eq!(g::gtk_text_view_get_overwrite(v), 0);
         assert!(focus(w) == (*t).view.ptr());
         assert_eq!(badge(w), "NORMAL");
         assert_ne!((*st).emacs_block_on, 0);
-        assert_eq!(vim_is_inserting(&crate::support::editor::tab_rc(t)), 0);
+        assert_eq!(vim_is_inserting(&t), 0);
         // Insert
         assert!(key(w, gdk::GDK_KEY_i, 0));
         assert_eq!(badge(w), "INSERT");
@@ -669,13 +669,13 @@ fn modes() {
         assert!(has_class((*st).vim_sl_ruler.p(), c"vim-mode-insert"));
         assert!(!has_class((*st).vim_sl_mode.p(), c"vim-mode-normal"));
         assert!(!has_class((*st).vim_sl_ruler.p(), c"vim-mode-normal"));
-        assert_ne!(vim_is_inserting(&crate::support::editor::tab_rc(t)), 0);
+        assert_ne!(vim_is_inserting(&t), 0);
         assert_eq!((*st).emacs_block_on, 0);
         // Ctrl+O: Normal for one command, "(insert)" in the label
         key(w, gdk::GDK_KEY_o, gdk::GDK_CONTROL_MASK);
         assert_eq!(badge(w), "(INSERT)");
         assert!(has_class((*st).vim_sl_mode.p(), c"vim-mode-normal"));
-        assert_eq!(vim_is_inserting(&crate::support::editor::tab_rc(t)), 0);
+        assert_eq!(vim_is_inserting(&t), 0);
         keys(w, "l"); // the command done: Insert again
         assert_eq!(badge(w), "INSERT");
         // Ctrl+O i: Insert mode still labelled "(insert)"
@@ -694,7 +694,7 @@ fn modes() {
         assert_eq!(badge(w), "REPLACE");
         assert!(has_class((*st).vim_sl_mode.p(), c"vim-mode-replace"));
         assert_ne!(g::gtk_text_view_get_overwrite(v), 0);
-        assert_ne!(vim_is_inserting(&crate::support::editor::tab_rc(t)), 0);
+        assert_ne!(vim_is_inserting(&t), 0);
         key(w, gdk::GDK_KEY_Escape, 0);
         assert_eq!(g::gtk_text_view_get_overwrite(v), 0);
         // Visual modes
@@ -740,18 +740,18 @@ fn modes() {
         assert!(!key(w, gdk::GDK_KEY_F1, 0));
         // activate again: back to Normal
         key(w, gdk::GDK_KEY_i, 0);
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         assert_eq!(badge(w), "NORMAL");
         // deactivate
         key(w, gdk::GDK_KEY_R, gdk::GDK_SHIFT_MASK);
-        vim_deactivate(&crate::support::editor::tab_rc(t));
+        vim_deactivate(&t);
         assert!((*st).vim.is_none());
         assert!(!visible((*st).vim_statusline.p()));
         assert_eq!(g::gtk_text_view_get_overwrite(v), 0);
         assert!(!key(w, gdk::GDK_KEY_x, 0));
-        assert_eq!(vim_is_inserting(&crate::support::editor::tab_rc(t)), 0);
+        assert_eq!(vim_is_inserting(&t), 0);
         text_is(w, "one two\nthree");
-        vim_deactivate(&crate::support::editor::tab_rc(t)); // twice: nothing
+        vim_deactivate(&t); // twice: nothing
     }
     world_free(w);
 }
@@ -766,26 +766,26 @@ fn echo() {
     // SAFETY: the world's state and widgets
     unsafe {
         (*st).diag_shown = 1;
-        vecho(t, Some("hello"));
+        vecho(&t, Some("hello"));
         echo_is(w, "hello", false);
         assert_eq!((*st).diag_shown, 0);
         assert_eq!((*st).vim_echo_sticky, 0);
-        vecho_error(t, "E1: bad");
+        vecho_error(&t, "E1: bad");
         echo_is(w, "E1: bad", true);
-        vecho(t, None);
+        vecho(&t, None);
         echo_is(w, "", false);
         // a diagnostic shown in the echo area loses its classes
         g::gtk_widget_add_css_class((*st).vim_cl_echo.p(), c"editor-diag-error".as_ptr());
-        vecho(t, Some("x"));
+        vecho(&t, Some("x"));
         assert!(!has_class((*st).vim_cl_echo.p(), c"editor-diag-error"));
         // a listing (several lines) stays until the next key
-        vim_activate(&crate::support::editor::tab_rc(t));
-        vecho(t, Some("a\nb"));
+        vim_activate(&t);
+        vecho(&t, Some("a\nb"));
         assert_ne!((*st).vim_echo_sticky, 0);
         key(w, gdk::GDK_KEY_l, 0);
         echo_is(w, "", false);
         assert_eq!((*st).vim_echo_sticky, 0);
-        vecho(t, Some("one line"));
+        vecho(&t, Some("one line"));
         key(w, gdk::GDK_KEY_l, 0);
         echo_is(w, "one line", false);
         // the engine's messages
@@ -795,13 +795,13 @@ fn echo() {
         echo_is(w, "E35: No previous regular expression", true);
         // a tab without mode state, a state without widgets
         mode_state_take(&*t);
-        vecho(t, Some("ignored"));
+        vecho(&t, Some("ignored"));
         (&(*w).st)[0].plant(&*t);
         echo_is(w, "E35: No previous regular expression", true);
         let mut bare = Planted::new();
         bare.diag_shown = 1;
         bare.plant(&*t);
-        vecho(t, Some("ignored"));
+        vecho(&t, Some("ignored"));
         assert_eq!(bare.diag_shown, 0);
         (&(*w).st)[0].plant(&*t);
     }
@@ -817,44 +817,44 @@ fn getters() {
     let ctrl = gdk::GDK_CONTROL_MASK;
     // SAFETY: the world's state, buffer and widgets
     unsafe {
-        assert_ne!(vim_autoread_enabled(&crate::support::editor::tab_rc(t)), 0);
-        assert_eq!(vim_fixeol_enabled(&crate::support::editor::tab_rc(t)), 0);
+        assert_ne!(vim_autoread_enabled(&t), 0);
+        assert_eq!(vim_fixeol_enabled(&t), 0);
         mode_state_take(&*t);
-        assert_ne!(vim_autoread_enabled(&crate::support::editor::tab_rc(t)), 0);
-        assert_eq!(vim_fixeol_enabled(&crate::support::editor::tab_rc(t)), 0);
-        assert_eq!(vim_is_inserting(&crate::support::editor::tab_rc(t)), 0);
-        assert_eq!(vim_claims_key(&crate::support::editor::tab_rc(t), gdk::GDK_KEY_r as c_uint, ctrl), 0);
-        assert_eq!(vim_cancel_pending(&crate::support::editor::tab_rc(t)), 0);
-        vim_deactivate(&crate::support::editor::tab_rc(t));
-        vim_free(&crate::support::editor::tab_rc(t));
+        assert_ne!(vim_autoread_enabled(&t), 0);
+        assert_eq!(vim_fixeol_enabled(&t), 0);
+        assert_eq!(vim_is_inserting(&t), 0);
+        assert_eq!(vim_claims_key(&t, gdk::GDK_KEY_r as c_uint, ctrl), 0);
+        assert_eq!(vim_cancel_pending(&t), 0);
+        vim_deactivate(&t);
+        vim_free(&t);
         (&(*w).st)[0].plant(&*t);
         // the cursor: the buffer's without an engine
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_offset((*w).buffer, &mut it, 7);
         g::gtk_text_buffer_place_cursor((*w).buffer, &it);
-        vim_cursor_get(&crate::support::editor::tab_rc(t), &mut it);
+        vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
         mode_state_take(&*t);
-        vim_cursor_get(&crate::support::editor::tab_rc(t), &mut it);
+        vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
         (&(*w).st)[0].plant(&*t);
         // the engine's: Normal mode stays on the last character
-        vim_activate(&crate::support::editor::tab_rc(t));
-        vim_cursor_get(&crate::support::editor::tab_rc(t), &mut it);
+        vim_activate(&t);
+        vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 6);
         keys(w, "0");
-        vim_cursor_get(&crate::support::editor::tab_rc(t), &mut it);
+        vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 0);
         // the options
         let o = &(*w).st[0].vim.as_ref().unwrap().opt;
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 0, fixendofline: 1, ..o.get() });
-        assert_eq!(vim_autoread_enabled(&crate::support::editor::tab_rc(t)), 0);
-        assert_ne!(vim_fixeol_enabled(&crate::support::editor::tab_rc(t)), 0);
+        assert_eq!(vim_autoread_enabled(&t), 0);
+        assert_ne!(vim_fixeol_enabled(&t), 0);
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 1, fixendofline: 0, ..o.get() });
-        assert_ne!(vim_autoread_enabled(&crate::support::editor::tab_rc(t)), 0);
-        assert_eq!(vim_fixeol_enabled(&crate::support::editor::tab_rc(t)), 0);
+        assert_ne!(vim_autoread_enabled(&t), 0);
+        assert_eq!(vim_fixeol_enabled(&t), 0);
         // claimed keys: Ctrl+R always, Ctrl+T in Insert, Ctrl alone
-        let claims = |k: i32, m: gdk::GdkModifierType| vim_claims_key(&crate::support::editor::tab_rc(t), k as c_uint, m) != 0;
+        let claims = |k: i32, m: gdk::GdkModifierType| vim_claims_key(&t, k as c_uint, m) != 0;
         assert!(claims(gdk::GDK_KEY_r, ctrl));
         assert!(claims(gdk::GDK_KEY_R, ctrl));
         assert!(!claims(gdk::GDK_KEY_r, 0));
@@ -871,17 +871,17 @@ fn getters() {
         assert!(claims(gdk::GDK_KEY_t, ctrl));
         key(w, gdk::GDK_KEY_Escape, 0);
         // cancel pending: the engine's keys, Ctrl+W
-        assert_eq!(vim_cancel_pending(&crate::support::editor::tab_rc(t)), 0);
+        assert_eq!(vim_cancel_pending(&t), 0);
         keys(w, "d");
-        vecho(t, Some("keep"));
-        assert_ne!(vim_cancel_pending(&crate::support::editor::tab_rc(t)), 0);
+        vecho(&t, Some("keep"));
+        assert_ne!(vim_cancel_pending(&t), 0);
         echo_is(w, "", false);
         assert_eq!(label((*w).st[0].vim_sl_showcmd.p()), "");
         keys(w, "x");
         text_is(w, "bc def"); // the d was dropped
         key(w, gdk::GDK_KEY_w, ctrl);
         assert_ne!((*w).st[0].vim_ctrl_w, 0);
-        assert_ne!(vim_cancel_pending(&crate::support::editor::tab_rc(t)), 0);
+        assert_ne!(vim_cancel_pending(&t), 0);
         assert_eq!((*w).st[0].vim_ctrl_w, 0);
         echo_is(w, "", false);
     }
@@ -898,7 +898,7 @@ fn set() {
     unsafe {
         let v: *mut g::GtkTextView = (*t).view.ptr().cast();
         let numbers = || diff_gutter_get_line_numbers((*t).view.ptr()) != 0;
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         // number: the line numbers are off in the view; toggled by the real
         // editor_toggle_line_numbers()
         diff_gutter_attach((*t).view.ptr(), 1);
@@ -941,7 +941,7 @@ fn set() {
         assert_eq!(color_column_get((*t).view.ptr()), 1);
         const BAD: [&str; 5] = ["set cc=0", "set cc=1001", "set cc=abc", "set cc=5x", "set cc=-3"];
         for b in BAD {
-            vecho(t, Some(""));
+            vecho(&t, Some(""));
             ex(w, b);
             echo_is(w, "E474: Invalid argument: colorcolumn (one column, 1 to 1000)", true);
             assert_eq!(color_column_get((*t).view.ptr()), 1);
@@ -968,7 +968,7 @@ fn set() {
         assert_eq!(g::gtk_text_view_get_wrap_mode(v), g::GTK_WRAP_NONE);
         // an engine option; an unknown one
         ex(w, "set noautoread");
-        assert_eq!(vim_autoread_enabled(&crate::support::editor::tab_rc(t)), 0);
+        assert_eq!(vim_autoread_enabled(&t), 0);
         ex(w, "set nosuchoption");
         echo_is(w, "E518: Unknown option: nosuchoption", true);
         // line numbers shown
@@ -987,7 +987,7 @@ fn set() {
     world_free(w);
 }
 
-fn set_path(t: *mut EditorTab, path: Option<&str>) {
+fn set_path(t: &Tab, path: Option<&str>) {
     // SAFETY: a tab; its path owned
     unsafe {
         (*t).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
@@ -1002,7 +1002,7 @@ fn files() {
     let t = tabp(w, 0);
     // SAFETY: the world's app, tab, buffer and widgets
     unsafe {
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         // no file name
         ex(w, "w");
         echo_is(w, "E32: No file name", true);
@@ -1019,14 +1019,14 @@ fn files() {
         saved_as(w, &dir, "b.txt", "one\ntwo\n");
         // with a path (the real save writes it)
         let a_path = dir.join("a.txt").to_string_lossy().into_owned();
-        set_path(t, Some(&a_path));
-        editor_watch_retarget(&crate::support::editor::tab_rc(t)); // (save as watched the file written)
+        set_path(&t, Some(&a_path));
+        editor_watch_retarget(&t); // (save as watched the file written)
         (*t).name.set(lookin::glib::take(gstr("a.txt")).as_deref());
         (*t).final_break.set(None); // (set by the write: Vim's fixeol)
         (*(*w).app).set_last_focused(None);
         ex(w, "w");
         events_are("[save t0]");
-        assert!(crate::support::editor::raw((*(*w).app).last_focused()) == t);
+        assert!(crate::support::editor::is_tab((*(*w).app).last_focused(), &t));
         echo_is(w, "\"a.txt\" 2L, 8B written", false);
         assert_eq!(std::fs::read_to_string(&a_path).expect("written"), "one\ntwo\n");
         (*t).final_break.set(Some(c"\r\n"));
@@ -1035,14 +1035,14 @@ fn files() {
         events_are("[save t0]");
         (*t).final_break.set(None);
         // in a folder that does not exist: not written, the buffer still modified
-        set_path(t, Some("/nonexistent/dir/a.txt"));
-        editor_watch_retarget(&crate::support::editor::tab_rc(t));
+        set_path(&t, Some("/nonexistent/dir/a.txt"));
+        editor_watch_retarget(&t);
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
         ex(w, "write");
         echo_is(w, "E212: Cannot open file for writing: /nonexistent/dir/a.txt", true);
         events_are("");
-        set_path(t, Some(&a_path));
-        editor_watch_retarget(&crate::support::editor::tab_rc(t));
+        set_path(&t, Some(&a_path));
+        editor_watch_retarget(&t);
         ex(w, "wall");
         events_are("[save t0]");
         // update: only when modified
@@ -1085,10 +1085,10 @@ fn files() {
         events_are("[close a.txt]");
         // closed in the meantime: nothing
         ex(w, "q");
-        crate::support::editor::list_remove(&(*(*w).app).editors, t);
+        crate::support::editor::list_remove(&(*(*w).app).editors, &t);
         idle();
         events_are("");
-        crate::support::editor::list_push(&(*(*w).app).editors, t);
+        crate::support::editor::list_push(&(*(*w).app).editors, &t);
         // wq / x
         ex(w, "x");
         idle_asking(w);
@@ -1108,8 +1108,8 @@ fn files() {
         idle_asking(w);
         events_are("[save t0][close a.txt]");
         // not written: not closed
-        set_path(t, Some("/nonexistent/dir/a.txt"));
-        editor_watch_retarget(&crate::support::editor::tab_rc(t));
+        set_path(&t, Some("/nonexistent/dir/a.txt"));
+        editor_watch_retarget(&t);
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
         ex(w, "wq");
         idle_asking(w);
@@ -1121,8 +1121,8 @@ fn files() {
         saved_as(w, &dir, "c.txt", "x\n");
         let _ = std::fs::remove_file(&a_path);
         let _ = std::fs::remove_dir(&dir);
-        set_path(t, Some("/nonexistent/dir/a.txt"));
-        editor_watch_retarget(&crate::support::editor::tab_rc(t));
+        set_path(&t, Some("/nonexistent/dir/a.txt"));
+        editor_watch_retarget(&t);
         // split (the real editor_split_tab(): t0's notebook in the editor panel)
         in_panel(w);
         ex(w, "split");
@@ -1137,26 +1137,26 @@ fn files() {
         idle();
         events_are("");
         ex(w, "split");
-        crate::support::editor::list_remove(&(*(*w).app).editors, t);
+        crate::support::editor::list_remove(&(*(*w).app).editors, &t);
         idle();
         events_are("");
-        crate::support::editor::list_push(&(*(*w).app).editors, t);
+        crate::support::editor::list_push(&(*(*w).app).editors, &t);
         // only (the real editor_close_other_views()): none; two views made by
         // the editor, closed
-        vecho(t, Some(""));
+        vecho(&t, Some(""));
         ex(w, "only");
         events_are("");
         echo_is(w, "Already only one window", false);
-        editor_add_view(app_static((*w).app), &crate::support::editor::tab_rc(t), (*w).ed_nb.cast());
-        editor_add_view(app_static((*w).app), &crate::support::editor::tab_rc(t), (*w).ed_nb.cast());
+        editor_add_view(app_static((*w).app), &t, (*w).ed_nb.cast());
+        editor_add_view(app_static((*w).app), &t, (*w).ed_nb.cast());
         assert_eq!((*(*w).app).editors.borrow().len() as u32, 3);
         g::gtk_widget_grab_focus((*t).view.ptr()); // (the engine back in t0's view)
-        (*(*w).app).set_last_focused(Some(&crate::support::editor::tab_rc(t)));
-        vecho(t, Some(""));
+        (*(*w).app).set_last_focused(Some(&t));
+        vecho(&t, Some(""));
         ex(w, "only");
         events_are("");
         echo_is(w, "", false);
-        assert!(made_view(w).is_null());
+        assert!(made_view(w).is_none());
         // edit
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
         ex(w, "e");
@@ -1167,7 +1167,7 @@ fn files() {
         events_are("[open x.c /nonexistent/dir/sub/x.c]");
         ex(w, "e /abs/y.txt");
         events_are("[open y.txt /abs/y.txt]");
-        set_path(t, None);
+        set_path(&t, None);
         ex(w, "e z.txt");
         events_are("[open z.txt /base/z.txt]");
         // tabs: the notebook of the tab's page steps
@@ -1189,10 +1189,10 @@ fn files() {
         ex(w, "nosuch");
         echo_is(w, "E492: Not an editor command: nosuch", true);
         events_are("");
-        vecho(t, Some(""));
+        vecho(&t, Some(""));
         ex(w, "enew");
         echo_is(w, "E492: Not an editor command", true);
-        vecho(t, Some(""));
+        vecho(&t, Some(""));
         ex(w, "help");
         echo_is(w, "E492: Not an editor command", true);
         events_are("");
@@ -1219,7 +1219,7 @@ fn cmdline() {
     let shift = gdk::GDK_SHIFT_MASK;
     // SAFETY: the world's state and widgets
     unsafe {
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         // the prompt; Escape
         key(w, gdk::GDK_KEY_slash, 0);
         assert_eq!(label((*st).vim_cl_prompt.p()), "/");
@@ -1397,7 +1397,7 @@ fn cmdline() {
         assert_eq!(cl_text(w), "x beta"); // from the word start
         // without an engine: nothing
         cl_key(w, gdk::GDK_KEY_Escape, 0);
-        vim_deactivate(&crate::support::editor::tab_rc(t));
+        vim_deactivate(&t);
         assert!(!cl_key(w, gdk::GDK_KEY_Escape, 0));
         cl_type(w, "abc");
         cl_activate(w);
@@ -1417,7 +1417,7 @@ fn window_keys() {
     // SAFETY: the world's state and buffer
     unsafe {
         in_panel(w); // (splits)
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         // Ctrl+W: only in Normal mode with nothing pending
         keys(w, "d");
         key(w, gdk::GDK_KEY_w, ctrl);
@@ -1486,7 +1486,7 @@ fn window_keys() {
         events_are("[close a.txt]"); // asks itself, modified or not
         // an unknown key ends it
         key(w, gdk::GDK_KEY_w, ctrl);
-        vecho(t, Some("^W"));
+        vecho(&t, Some("^W"));
         assert!(key(w, gdk::GDK_KEY_z, 0));
         assert_eq!((*st).vim_ctrl_w, 0);
         echo_is(w, "", false);
@@ -1504,7 +1504,7 @@ fn window_keys() {
     world_free(w);
 }
 
-fn grab(t: *mut EditorTab) {
+fn grab(t: &Tab) {
     // SAFETY: a tab's view
     unsafe { g::gtk_widget_grab_focus((*t).view.ptr()) };
 }
@@ -1519,24 +1519,24 @@ fn shared() {
         add_view(w, true);
         let t0 = tabp(w, 0);
         let t1 = tabp(w, 1);
-        vim_activate(&crate::support::editor::tab_rc(t0));
+        vim_activate(&t0);
         let e = eng(&(*w).st[0].vim);
-        vim_activate(&crate::support::editor::tab_rc(t1));
+        vim_activate(&t1);
         assert!(eng(&(*w).st[1].vim) == e); // one engine for the buffer
-        assert!(host(t0) == t1);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t1));
         // the focused view hosts it, and shows its state
         key_on(w, 1, gdk::GDK_KEY_i, 0);
         assert_eq!(label((*w).st[1].vim_sl_mode.p()), "INSERT");
         assert_eq!(label((*w).st[0].vim_sl_mode.p()), "NORMAL");
-        grab(t0);
-        assert!(host(t0) == t0);
+        grab(&t0);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         assert_eq!(label((*w).st[0].vim_sl_mode.p()), "INSERT");
-        grab(t1);
-        assert!(host(t0) == t1);
+        grab(&t1);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t1));
         key_on(w, 1, gdk::GDK_KEY_Escape, 0);
         // a view of a split file closes without asking (the command line opens
         // in the host view)
-        grab(t0);
+        grab(&t0);
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
         ex(w, "q");
         assert_ne!(g::gtk_text_buffer_get_modified((*w).buffer), 0);
@@ -1547,60 +1547,60 @@ fn shared() {
         idle_asking(w);
         events_are("[close a.txt]");
         // activating a view again keeps the shared engine
-        vim_activate(&crate::support::editor::tab_rc(t0));
+        vim_activate(&t0);
         assert!(eng(&(*w).st[0].vim) == e);
         // the host view goes: the other one hosts it
-        vim_deactivate(&crate::support::editor::tab_rc(t1));
+        vim_deactivate(&t1);
         assert!((*w).st[1].vim.is_none());
         assert!(eng(&(*w).st[0].vim) == e);
-        assert!(host(t0) == t0);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         keys(w, "x");
         text_is(w, "ne\ntwo");
         // a view that is not the host goes: the host stays
-        vim_activate(&crate::support::editor::tab_rc(t1));
+        vim_activate(&t1);
         assert!(eng(&(*w).st[1].vim) == e);
-        grab(t0);
-        assert!(host(t0) == t0);
-        vim_free(&crate::support::editor::tab_rc(t1));
+        grab(&t0);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
+        vim_free(&t1);
         assert!((*w).st[1].vim.is_none());
-        assert!(host(t0) == t0);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         // three views, the host not the newest: it stays the host
         add_view(w, true);
         let t2 = tabp(w, 2);
-        vim_activate(&crate::support::editor::tab_rc(t1));
-        vim_activate(&crate::support::editor::tab_rc(t2));
+        vim_activate(&t1);
+        vim_activate(&t2);
         assert!(eng(&(*w).st[2].vim) == e);
-        grab(t0);
-        assert!(host(t0) == t0);
-        vim_deactivate(&crate::support::editor::tab_rc(t2));
-        assert!(host(t0) == t0);
+        grab(&t0);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
+        vim_deactivate(&t2);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         // the host goes: the newest left hosts it
-        vim_activate(&crate::support::editor::tab_rc(t2));
-        grab(t0);
-        vim_deactivate(&crate::support::editor::tab_rc(t0));
-        assert!(host(t0) == t2);
-        vim_activate(&crate::support::editor::tab_rc(t0));
-        vim_deactivate(&crate::support::editor::tab_rc(t2));
-        vim_deactivate(&crate::support::editor::tab_rc(t1));
-        assert!(host(t0) == t0);
+        vim_activate(&t2);
+        grab(&t0);
+        vim_deactivate(&t0);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t2));
+        vim_activate(&t0);
+        vim_deactivate(&t2);
+        vim_deactivate(&t1);
+        assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         // the last one: a new engine afterwards
-        vim_deactivate(&crate::support::editor::tab_rc(t0));
+        vim_deactivate(&t0);
         assert!((*w).st[0].vim.is_none());
         assert!(go::g_object_get_data((*w).buffer.cast(), c"vim-shared-engine".as_ptr()).is_null());
-        vim_activate(&crate::support::editor::tab_rc(t1));
+        vim_activate(&t1);
         assert!(!(*w).st[1].vim.is_none());
-        vim_activate(&crate::support::editor::tab_rc(t0));
+        vim_activate(&t0);
         assert!(eng(&(*w).st[0].vim) == eng(&(*w).st[1].vim));
         // vim_free drops the wildmenu and the history prefix
         key_on(w, 0, gdk::GDK_KEY_colon, gdk::GDK_SHIFT_MASK);
         cl_type(w, "w");
         cl_key(w, gdk::GDK_KEY_Up, 0);
         cl_key(w, gdk::GDK_KEY_Tab, 0);
-        vim_free(&crate::support::editor::tab_rc(t0));
+        vim_free(&t0);
         assert!((*w).st[0].vim_wild.is_none());
         assert!((*w).st[0].vim_wild_orig.is_none());
         assert!((*w).st[0].vim_hist_prefix.is_none());
-        vim_free(&crate::support::editor::tab_rc(t0));
+        vim_free(&t0);
     }
     world_free(w);
 }
@@ -1670,7 +1670,7 @@ fn scroll() {
     unsafe {
         let v: *mut g::GtkTextView = (*t).view.ptr().cast();
         let adj = g::gtk_scrolled_window_get_vadjustment((*t).scroll.ptr().cast());
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         if !laid_out(w) {
             skip("the view was not laid out");
             world_free(w);
@@ -1713,10 +1713,10 @@ fn scroll() {
         g::gtk_adjustment_set_value(adj, (10 * h + h / 2) as f64);
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         keys(w, "H");
-        vim_cursor_get(&crate::support::editor::tab_rc(t), &mut it);
+        vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_line(&it), 11);
         keys(w, "L");
-        vim_cursor_get(&crate::support::editor::tab_rc(t), &mut it);
+        vim_cursor_get(&t, &mut it);
         let mut r: gdk::GdkRectangle = std::mem::zeroed();
         g::gtk_text_view_get_visible_rect(v, &mut r);
         let mut top: c_int = 0;
@@ -1731,7 +1731,7 @@ fn scroll() {
         keys(w, "20G");
         settle();
         keys(w, "zt");
-        vim_cursor_get(&crate::support::editor::tab_rc(t), &mut it);
+        vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_line(&it), 19);
         g::gtk_text_view_get_line_yrange(v, &it, &mut top, &mut h);
         assert_near(value_near(adj, top as f64), top as f64, 1.0);
@@ -1797,7 +1797,7 @@ fn wildmenu() {
     let st = stp(w, 0);
     // SAFETY: the world's state and widgets
     unsafe {
-        vim_activate(&crate::support::editor::tab_rc(tabp(w, 0)));
+        vim_activate(&tabp(w, 0));
         let end = glib::ffi::g_get_monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
         while glib::ffi::g_get_monotonic_time() < end && g::gtk_widget_get_width((*st).vim_statusline.p()) <= 0 {
             glib::ffi::g_main_context_iteration(null_mut(), 0);
@@ -1854,7 +1854,7 @@ fn cmdline_text() {
     let st = stp(w, 0);
     // SAFETY: the world's state and widgets
     unsafe {
-        vim_activate(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
         // ':' from Visual mode: the range typed, the cursor after it
         keys(w, "vl");
         key(w, gdk::GDK_KEY_colon, gdk::GDK_SHIFT_MASK);
@@ -1867,7 +1867,7 @@ fn cmdline_text() {
         // the file name the engine shows: the path
         key(w, gdk::GDK_KEY_g, gdk::GDK_CONTROL_MASK);
         assert!(label((*st).vim_cl_echo.p()).starts_with("\"/nonexistent/dir/a.txt\""));
-        set_path(t, None);
+        set_path(&t, None);
         key(w, gdk::GDK_KEY_g, gdk::GDK_CONTROL_MASK);
         assert!(label((*st).vim_cl_echo.p()).starts_with("\"a.txt\""));
         // a search typed moves the cursor; Ctrl+U takes it back
@@ -1897,8 +1897,8 @@ fn disk_changed() {
     // SAFETY: the world's tab and app
     unsafe {
         (*t).final_break.set(Some(c"\n"));
-        vim_activate(&crate::support::editor::tab_rc(t));
-        editor_watch_record(&crate::support::editor::tab_rc(t));
+        vim_activate(&t);
+        editor_watch_record(&t);
         ex(w, "w");
         events_are("[save t0]");
         // changed on disk: :w refuses, :w! writes

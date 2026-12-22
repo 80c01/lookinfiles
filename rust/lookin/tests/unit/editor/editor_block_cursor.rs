@@ -7,6 +7,7 @@
 //! on the next one when made passive), the handlers connected once, free
 //! stopping the frames and detaching the view.
 
+use lookin::core::app_types::EditorTab;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, set_text};
@@ -15,7 +16,7 @@ use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{EditorTab, Tab};
+use lookin::core::app_types::{Tab};
 use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 use std::ptr::{null, null_mut};
@@ -76,7 +77,7 @@ fn world_clear(w: Box<World>) {
         emacs_block_cursor_free(&w.tab);
         glib::gobject_ffi::g_signal_handlers_disconnect_matched(
             w.tab.buffer.ptr().cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(),
-            EditorTab::as_raw(&w.tab).cast());
+            std::rc::Rc::as_ptr(&w.tab).cast_mut().cast());
         g::gtk_window_destroy(w.win.cast());
         spin(20);
         unref(w.tab.buffer.ptr());

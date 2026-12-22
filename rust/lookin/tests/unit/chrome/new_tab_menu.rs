@@ -201,7 +201,7 @@ fn menu() {
         settle();
         assert!(menu_of(plus).is_null());
         assert_eq!(editors_len(app), 1);
-        let tab = crate::support::editor::list_ptrs(&(*app).editors)[0];
+        let tab = crate::support::editor::list_tabs(&(*app).editors)[0].clone();
         assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
         assert!(g::gtk_notebook_page_num(nb.cast(), (*tab).container.ptr()) >= 0);
         // Applications: the Applications tab in that notebook

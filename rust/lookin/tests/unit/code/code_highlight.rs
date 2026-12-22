@@ -6,6 +6,7 @@
 //! ignored; an edit clears the marks; a passive view moving the cursor does
 //! nothing; detach stops it.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
@@ -16,7 +17,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::code::code_highlight::{code_highlight_attach, code_highlight_detach};
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -46,7 +47,7 @@ fn fini() {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
 }
 
@@ -62,18 +63,17 @@ impl World {
             (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
             set_text((*tab).buffer.ptr(), text);
             (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
-            crate::support::editor::list_set(&(*app).editors, &[tab]);
+            crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
             let win = window((*tab).view.ptr());
             fake_lsp::reset();
             fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
-            code_highlight_attach(app_static(app), &crate::support::editor::tab_rc(tab));
+            code_highlight_attach(app_static(app), &tab);
             World { app, tab, win }
         }
     }
 
     fn buffer(&self) -> *mut g::GtkTextBuffer {
-        // SAFETY: the world's tab
-        unsafe { (*self.tab).buffer.ptr() }
+        (*self.tab).buffer.ptr()
     }
 
     fn cursor_at(&self, offset: i32) {
@@ -88,7 +88,7 @@ impl World {
     fn free(self) {
         // SAFETY: the world's objects, freed once
         unsafe {
-            code_highlight_detach(&crate::support::editor::tab_rc(self.tab));
+            code_highlight_detach(&self.tab);
             code_intel_shutdown(app_static(self.app));
             g::gtk_window_destroy(self.win.cast());
             (*self.app).editors.borrow_mut().clear();
@@ -96,7 +96,7 @@ impl World {
             unref((*self.tab).buffer.ptr());
             (*self.tab).path.clear();
             (*self.tab).name.clear();
-            crate::support::editor::tab_free(self.tab);
+            drop(self.tab);
         }
     }
 }
@@ -136,16 +136,14 @@ fn words() {
     wait_ms(400);
     assert_eq!(w.marks(), "");
     // A passive view moving the cursor does nothing
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).view_passive.set(true) };
+    (*w.tab).view_passive.set(true);
     w.cursor_at(16);
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).view_passive.set(false) };
+    (*w.tab).view_passive.set(false);
     wait_ms(400);
     assert_eq!(w.marks(), "");
     // Detached: nothing more
     // SAFETY: the world's tab
-    code_highlight_detach(&crate::support::editor::tab_rc(w.tab));
+    code_highlight_detach(&w.tab);
     w.cursor_at(17);
     wait_ms(400);
     assert_eq!(w.marks(), "");
@@ -171,7 +169,7 @@ fn server() {
         return;
     }
     let w = World::new("main.c", CODE);
-    fake_lsp::ready(w.app, w.tab);
+    fake_lsp::ready(w.app, &w.tab);
     w.cursor_at(16); // "count" of line 1
     let (_, params) = fake_lsp::wait(HIGHLIGHT, 0);
     assert!(params.contains("\"line\":1"));

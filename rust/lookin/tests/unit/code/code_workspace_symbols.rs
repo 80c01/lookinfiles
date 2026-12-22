@@ -7,6 +7,7 @@
 //! note), the kind drop-down counts and filters them; a server that fails
 //! leaves the search to the index; Escape closes.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -18,7 +19,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_workspace_symbols::code_workspace_symbols_show;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
@@ -91,10 +92,9 @@ fn jumped(app: *mut AppData, path: &str) -> String {
     let p = cstr(path);
     // SAFETY: an app; its tab, if any
     unsafe {
-        let tab = crate::support::editor::raw(editor_find_tab(app_static(app), p.as_ptr()));
-        if tab.is_null() {
+        let Some(tab) = editor_find_tab(app_static(app), p.as_ptr()) else {
             return String::new();
-        }
+        };
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*tab).buffer.ptr()));
         format!("{} {}:{}", crate::support::text(&(*tab).name).as_deref().unwrap(), g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it))
@@ -164,7 +164,7 @@ fn label_with(root: *mut GtkWidget, prefix: &str) -> Option<String> {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
 }
 
@@ -198,7 +198,7 @@ fn world_new(file: &str) -> World {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(project.join(file).to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(file)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 900, 700);
         // The preview notebook: where editor_open_at opens a file
@@ -218,17 +218,17 @@ fn world_free(w: World) {
         spin(20);
         code_intel_shutdown(app_static(w.app));
         // The tabs editor_open_at opened
-        crate::support::editor::list_remove(&(*w.app).editors, w.tab);
+        crate::support::editor::list_remove(&(*w.app).editors, &w.tab);
         let tabs = (*w.app).editors.borrow().clone();
         editor_free_tabs(app_static(w.app), tabs, 1);
-        crate::support::editor::list_set(&(*w.app).editors, &[w.tab]);
+        crate::support::editor::list_set(&(*w.app).editors, &[w.tab.clone()]);
         g::gtk_window_destroy(w.win.cast());
         spin(20);
         (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
-        crate::support::editor::tab_free(w.tab);
+        drop(w.tab);
         (*w.app).base_dir.clear();
     }
 }
@@ -285,7 +285,7 @@ fn key(entry: *mut GtkWidget, keyval: u32, mods: gdk::GdkModifierType) -> bool {
 }
 
 fn show(w: &World) {
-    code_workspace_symbols_show(app_static(w.app), Some(&crate::support::editor::tab_rc(w.tab)), None);
+    code_workspace_symbols_show(app_static(w.app), Some(&w.tab), None);
 }
 
 fn n_editors(w: &World) -> u32 {

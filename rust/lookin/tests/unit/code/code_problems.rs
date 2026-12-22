@@ -7,6 +7,7 @@
 //! back; stepping moves the cursor and says the problem; close and
 //! close_shown (also from an editor notebook, which then goes).
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
@@ -18,7 +19,7 @@ use gtk4::ffi::GtkWidget;
 use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_store};
 use lookin::code::code_problems::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::RefCell;
@@ -45,10 +46,10 @@ fn log_clear() {
 
 fn on_message(_tab: &lookin::core::app_types::Tab, message: &CStr) {
     // SAFETY: a live tab; a C string
-    unsafe { on_message_c(crate::support::editor::raw(_tab), message.as_ptr()) }
+    unsafe { on_message_c(_tab, message.as_ptr()) }
 }
 
-unsafe fn on_message_c(_tab: *mut EditorTab, message: *const c_char) {
+unsafe fn on_message_c(_tab: &Tab, message: *const c_char) {
     let m = borrowed(message).unwrap_or("(null)");
     LOG.with_borrow_mut(|l| l.push_str(&format!("message {m};")));
 }
@@ -137,7 +138,7 @@ fn page() {
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), "int x;\nint y\nint z\n");
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         crate::support::app::with_notebook(app);
         let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -160,7 +161,7 @@ fn page() {
         store(app, "/p/sub/b.py", vec![diag(2, 0, LSP_SEVERITY_INFO, "note", Some(""))]); // under the folder
         store(app, "/z/far.c", vec![diag(0, 0, LSP_SEVERITY_ERROR, "elsewhere", None)]); // neither
 
-        code_problems_show(app_static(app), &crate::support::editor::tab_rc(tab));
+        code_problems_show(app_static(app), &tab);
         assert!(!(*app).problems_page.ptr().is_null());
         assert_ne!(g::gtk_widget_get_visible((*app).viewer_box.ptr()), 0);
         assert_eq!(g::gtk_notebook_page_num(nb, (*app).problems_page.ptr()), 2); // after Git
@@ -182,7 +183,7 @@ fn page() {
         log_clear();
         glib::gobject_ffi::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), 4u32);
         assert_eq!(cursor_line_index((*tab).buffer.ptr()), (1, 5));
-        assert_eq!(crate::support::editor::raw((*app).last_focused()), tab);
+        assert!(crate::support::editor::is_tab((*app).last_focused(), &tab));
         let mut at = iter();
         g::gtk_text_buffer_get_start_iter((*tab).buffer.ptr(), &mut at);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &at);
@@ -220,19 +221,19 @@ fn page() {
         // Stepping: forward from the start of the tab, wrapping; nothing in
         // a clean file
         log_clear();
-        assert_ne!(code_problems_step(app_static(app), &crate::support::editor::tab_rc(tab), true, Some(on_message)), false);
-        assert_ne!(code_problems_step(app_static(app), &crate::support::editor::tab_rc(tab), true, Some(on_message)), false);
-        assert_ne!(code_problems_step(app_static(app), &crate::support::editor::tab_rc(tab), true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
         assert_eq!(log(), concat!(
             "message [warning] unused x (1:5);message [error] expected ';' here (2:6);",
             "message [warning] unused x (1:5);"
         ));
         assert_eq!(cursor_offset((*tab).buffer.ptr()), 4);
-        assert_ne!(code_problems_step(app_static(app), &crate::support::editor::tab_rc(tab), false, None), false);
+        assert_ne!(code_problems_step(app_static(app), &tab, false, None), false);
         assert_eq!(cursor_offset((*tab).buffer.ptr()), 12);
         forget(app, "/q/open.c");
         log_clear();
-        assert_eq!(code_problems_step(app_static(app), &crate::support::editor::tab_rc(tab), true, Some(on_message)), false);
+        assert_eq!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
         assert_eq!(log(), "message No diagnostics in this file;");
         code_problems_refresh(app_static(app));
         assert_page(app, "1 error · 0 warnings|Errors|Warnings|Info|Filter…|far.c  (1)|error  elsewhere   (1:1)|");

@@ -88,9 +88,8 @@ fn path_of(path: Option<&str>) -> *mut c_char {
 }
 
 fn message(tab: &lookin::core::app_types::Tab, text: &CStr) {
-    let tab = crate::support::editor::raw(tab);
     // SAFETY: a tab with its name
-    let name = unsafe { crate::support::text(&(*tab).name) }.unwrap_or_default();
+    let name = { crate::support::text(&(*tab).name) }.unwrap_or_default();
     let text = text.to_str().unwrap_or("");
     calls_push(&format!("[message {name}: {text}]"));
 }
@@ -195,7 +194,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
             commandline: null_mut(),
             host: null_mut(),
         });
-        std::rc::Rc::get_mut(&mut t.tab).unwrap().app = w.app.as_ref();
+        t.tab.app.set(w.app.as_ref());
         t.tab.path.set(lookin::glib::take(path_of(path)).as_deref());
         t.tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         t.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -217,7 +216,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
         t.commandline = g::gtk_label_new(c"command".as_ptr());
         g::gtk_box_append(t.host.cast(), t.commandline);
         g::gtk_box_append(w.bx.cast(), t.host);
-        crate::support::editor::list_push(&(*w.app).editors, EditorTab::as_raw(&t.tab));
+        crate::support::editor::list_push(&(*w.app).editors, &t.tab);
         t
     }
 }
@@ -246,14 +245,14 @@ fn world_clear(w: &World) {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-fn tp(t: &mut Tab) -> *mut EditorTab {
-    EditorTab::as_raw(&t.tab)
+fn tp(t: &mut Tab) -> lookin::core::app_types::Tab {
+    t.tab.clone()
 }
 
 fn rows(t: &mut Tab) -> c_uint {
     // SAFETY: a tab with a tagbar
     unsafe {
-        let list = editor_tagbar_list(&crate::support::editor::tab_rc(tp(t)));
+        let list = editor_tagbar_list(&tp(t));
         assert!(!list.is_null());
         gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast())
     }
@@ -262,7 +261,7 @@ fn rows(t: &mut Tab) -> c_uint {
 fn selected(t: &mut Tab) -> c_uint {
     // SAFETY: a tab with a tagbar (its model a GtkSingleSelection)
     unsafe {
-        let list = editor_tagbar_list(&crate::support::editor::tab_rc(tp(t)));
+        let list = editor_tagbar_list(&tp(t));
         g::gtk_single_selection_get_selected(g::gtk_list_view_get_model(list.cast()).cast())
     }
 }
@@ -393,7 +392,7 @@ fn emit(w: *mut c_void, signal: &std::ffi::CStr) {
 
 fn activate_row(t: &mut Tab, row: c_uint) {
     // SAFETY: the tagbar's list view ("activate" takes a guint)
-    unsafe { glib::gobject_ffi::g_signal_emit_by_name(editor_tagbar_list(&crate::support::editor::tab_rc(tp(t))).cast(), c"activate".as_ptr(), row) };
+    unsafe { glib::gobject_ffi::g_signal_emit_by_name(editor_tagbar_list(&tp(t)).cast(), c"activate".as_ptr(), row) };
 }
 
 fn append_end(t: &mut Tab, text: &str) {
@@ -407,15 +406,15 @@ fn append_end(t: &mut Tab, text: &str) {
 }
 
 fn shown(t: &mut Tab) -> bool {
-    editor_tagbar_shown(&crate::support::editor::tab_rc(tp(t))) != 0
+    editor_tagbar_shown(&tp(t)) != 0
 }
 
 fn available(t: &mut Tab) -> bool {
-    editor_tagbar_available(&crate::support::editor::tab_rc(tp(t))) != 0
+    editor_tagbar_available(&tp(t)) != 0
 }
 
-fn toggle(app: *mut AppData, t: *mut EditorTab, with_message: bool) {
-    editor_tagbar_toggle(app_static(app), &crate::support::editor::tab_rc(t), if with_message { Some(message) } else { None });
+fn toggle(app: *mut AppData, t: &lookin::core::app_types::Tab, with_message: bool) {
+    editor_tagbar_toggle(app_static(app), &t, if with_message { Some(message) } else { None });
 }
 
 fn move_to_ws1(w: &World, t: &mut Tab) {
@@ -423,8 +422,8 @@ fn move_to_ws1(w: &World, t: &mut Tab) {
     unsafe {
         (*w.app).num_workspaces.set(2);
         (*w.app).current_ws.set(0);
-        crate::support::editor::list_remove(&(*w.app).editors, tp(t));
-        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, tp(t));
+        crate::support::editor::list_remove(&(*w.app).editors, &tp(t));
+        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, &tp(t));
     }
 }
 
@@ -446,26 +445,26 @@ fn show() {
     assert!(!shown(&mut txt));
     // SAFETY: NULL or the tabs
     unsafe {
-        assert!(editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut txt))).is_null());
+        assert!(editor_tagbar_list(&tp(&mut txt)).is_null());
     }
     wait_rows(&mut c, 7);
     wait_rows(&mut md, 2);
     check_calls("[symbols main.c]");
     // Toggle: a message for a text file
-    toggle(w.app, tp(&mut txt), true);
+    toggle(w.app, &tp(&mut txt), true);
     check_calls("[message plain.txt: No tagbar for this file type (code and Markdown files)]");
-    toggle(w.app, tp(&mut txt), false);
+    toggle(w.app, &tp(&mut txt), false);
     check_calls("");
     assert!(shown(&mut c));
     // Hidden, the focus in the view; shown, the focus in the list
-    toggle(w.app, tp(&mut c), true);
+    toggle(w.app, &tp(&mut c), true);
     assert!(!shown(&mut c));
     assert!(focus_of(&w) == c.tab.view.ptr());
-    toggle(w.app, tp(&mut c), true);
+    toggle(w.app, &tp(&mut c), true);
     assert!(shown(&mut c));
     spin(30);
     // SAFETY: the tab
-    assert!(focus_in(&w, unsafe { editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut c))) }));
+    assert!(focus_in(&w, unsafe { editor_tagbar_list(&tp(&mut c)) }));
     check_calls("[layout][layout]");
     // SAFETY: the world's app
     assert_ne!(unsafe { (*w.app).settings.get().tagbar }, 0); // this tab only
@@ -532,7 +531,7 @@ fn follow() {
     // Another mark: not followed (the cursor moved while the list had the
     // focus, then the view focused)
     // SAFETY: the tab
-    grab(unsafe { editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut c))) });
+    grab(unsafe { editor_tagbar_list(&tp(&mut c)) });
     place_line(&mut c, 8);
     spin(150);
     grab(c.tab.view.ptr());
@@ -557,7 +556,7 @@ fn follow() {
     c.tab.view_insert.clear();
     // Not while the list has the focus
     // SAFETY: the tab
-    grab(unsafe { editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut c))) });
+    grab(unsafe { editor_tagbar_list(&tp(&mut c)) });
     place_line(&mut c, 0);
     spin(150);
     assert_eq!(selected(&mut c), 4);
@@ -566,22 +565,22 @@ fn follow() {
     place_line(&mut c, 0);
     spin(150);
     assert_eq!(selected(&mut c), 3);
-    toggle(w.app, tp(&mut c), false);
+    toggle(w.app, &tp(&mut c), false);
     place_line(&mut c, 8);
     spin(150);
-    toggle(w.app, tp(&mut c), false);
+    toggle(w.app, &tp(&mut c), false);
     assert_eq!(selected(&mut c), 3);
     check_calls("[layout][layout]");
     // Hidden: no reading; an edit read when shown again
-    toggle(w.app, tp(&mut c), false);
+    toggle(w.app, &tp(&mut c), false);
     append_end(&mut c, "int zeta(void) { return 0; }\n");
     spin(700);
     check_calls("[layout]");
-    toggle(w.app, tp(&mut c), false);
+    toggle(w.app, &tp(&mut c), false);
     check_calls("[symbols main.c][layout]");
     // Shown again without an edit: not read again
-    toggle(w.app, tp(&mut c), false);
-    toggle(w.app, tp(&mut c), false);
+    toggle(w.app, &tp(&mut c), false);
+    toggle(w.app, &tp(&mut c), false);
     check_calls("[layout][layout]");
     // A text file renamed to a C file: shown at its next edit
     // SAFETY: the tab's strings, buffer and tagbar
@@ -597,7 +596,7 @@ fn follow() {
         // Release: nothing followed any more
         let tb = editor_tagbar_ptr(&txt.tab);
         assert!(!tb.is_null());
-        editor_tagbar_release(&crate::support::editor::tab_rc(tp(&mut txt)));
+        editor_tagbar_release(&tp(&mut txt));
         assert!(editor_tagbar_ptr(&txt.tab).is_null());
         assert_eq!(
             glib::gobject_ffi::g_signal_handler_find(txt.tab.buffer.ptr().cast(), glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0,
@@ -611,12 +610,12 @@ fn follow() {
     assert!(!left.is_null());
     assert!(!key(left, gdk::GDK_KEY_Down as u32));
     assert!(!key(left, gdk::GDK_KEY_Escape as u32));
-    toggle(w.app, tp(&mut txt), true);
+    toggle(w.app, &tp(&mut txt), true);
     // SAFETY: the tab and its widgets
-    unsafe { editor_tagbar_set_vim(&crate::support::editor::tab_rc(tp(&mut txt)), txt.statusline, txt.commandline) };
+    unsafe { editor_tagbar_set_vim(&tp(&mut txt), txt.statusline, txt.commandline) };
     assert!(!shown(&mut txt));
     assert!(!available(&mut txt));
-    editor_tagbar_release(&crate::support::editor::tab_rc(tp(&mut txt)));
+    editor_tagbar_release(&tp(&mut txt));
     check_calls("");
     tab_clear(&mut c);
     tab_clear(&mut txt);
@@ -662,7 +661,7 @@ fn activate() {
     assert_eq!(line, 8);
     assert_eq!(index, 5);
     // SAFETY: the world's app
-    assert!(unsafe { crate::support::editor::raw((*w.app).last_focused()) } == tp(&mut c));
+    assert!(crate::support::editor::is_tab(unsafe { (*w.app).last_focused() }, &tp(&mut c)));
     assert!(focus_of(&w) == c.tab.view.ptr());
     // No file: the cursor placed and centred (the real
     // editor_center_cursor(): the view scrolled down to it)
@@ -698,12 +697,12 @@ fn activate() {
     }
     // Escape: back to the view; q: closed
     // SAFETY: the tab
-    grab(unsafe { editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut c))) });
+    grab(unsafe { editor_tagbar_list(&tp(&mut c)) });
     assert!(key(focus_of(&w), gdk::GDK_KEY_Escape as u32));
     assert!(focus_of(&w) == c.tab.view.ptr());
     assert!(shown(&mut c));
     // SAFETY: the tab
-    grab(unsafe { editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut c))) });
+    grab(unsafe { editor_tagbar_list(&tp(&mut c)) });
     assert!(key(focus_of(&w), gdk::GDK_KEY_q as u32));
     assert!(!shown(&mut c));
     assert!(focus_of(&w) == c.tab.view.ptr());
@@ -737,7 +736,7 @@ fn vim() {
     assert_eq!(label_text(status, 1), "");
     assert_eq!(label_text(status, 2), "");
     // SAFETY: the tab and its widgets
-    unsafe { editor_tagbar_set_vim(&crate::support::editor::tab_rc(tp(&mut c)), c.statusline, c.commandline) };
+    unsafe { editor_tagbar_set_vim(&tp(&mut c), c.statusline, c.commandline) };
     assert!(visible(status));
     assert_eq!(label_text(status, 0), "Tagbar");
     assert_eq!(label_text(status, 1), "Name");
@@ -755,7 +754,7 @@ fn vim() {
     assert!(has_class(status, c"vim-statusline-inactive"));
     assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
     // SAFETY: the tab
-    grab(unsafe { editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut c))) });
+    grab(unsafe { editor_tagbar_list(&tp(&mut c)) });
     spin(30);
     assert!(!has_class(status, c"vim-statusline-inactive"));
     assert!(has_class(c.statusline, c"vim-statusline-inactive"));
@@ -778,17 +777,17 @@ fn vim() {
     // Out of Vim: the command line back, the view's status line as it was
     // SAFETY: the tab and its widgets, NULL
     unsafe {
-        editor_tagbar_set_vim(&crate::support::editor::tab_rc(tp(&mut c)), null_mut(), null_mut());
+        editor_tagbar_set_vim(&tp(&mut c), null_mut(), null_mut());
         assert!(!visible(status));
         assert!(visible(c.commandline));
         assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
         assert!(g::gtk_widget_get_last_child(c.host) == c.commandline);
         // Release takes Vim mode away too
-        editor_tagbar_set_vim(&crate::support::editor::tab_rc(tp(&mut c)), c.statusline, c.commandline);
+        editor_tagbar_set_vim(&tp(&mut c), c.statusline, c.commandline);
         g::gtk_widget_set_visible(g::gtk_widget_get_last_child(c.host), 1);
-        grab(editor_tagbar_list(&crate::support::editor::tab_rc(tp(&mut c))));
+        grab(editor_tagbar_list(&tp(&mut c)));
         spin(30);
-        editor_tagbar_release(&crate::support::editor::tab_rc(tp(&mut c)));
+        editor_tagbar_release(&tp(&mut c));
     }
     assert!(visible(c.commandline));
     assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
@@ -818,8 +817,8 @@ fn states() {
         assert_eq!(editor_tagbar_states_same(s0, pref), 0);
         editor_tagbar_states_free(pref);
         (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
-        toggle(w.app, tp(&mut b), false);
-        toggle(w.app, tp(&mut d), false);
+        toggle(w.app, &tp(&mut b), false);
+        toggle(w.app, &tp(&mut d), false);
         let s1 = editor_tagbar_states_take(app_static(w.app));
         assert_eq!(editor_tagbar_states_same(s0, s1), 0);
         // Back: the tabs and the preference
@@ -838,7 +837,7 @@ fn states() {
         assert!(shown(&mut d));
         assert!(!shown(&mut a));
         // A tab released or closed meanwhile: skipped
-        editor_tagbar_release(&crate::support::editor::tab_rc(tp(&mut a)));
+        editor_tagbar_release(&tp(&mut a));
         editor_tagbar_states_restore(app_static(w.app), s2);
         assert!(!shown(&mut a));
         let gone = editor_tagbar_ptr(&b.tab);
@@ -847,7 +846,7 @@ fn states() {
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(), gone);
         editor_tagbar_forget(&b.tab); // the tab closed
-        crate::support::editor::list_remove(&(*w.app).editors, tp(&mut b));
+        crate::support::editor::list_remove(&(*w.app).editors, &tp(&mut b));
         editor_tagbar_states_restore(app_static(w.app), s0);
         assert!(editor_tagbar_states_same(s1, s0) == 0);
         editor_tagbar_states_restore(app_static(w.app), null_mut());

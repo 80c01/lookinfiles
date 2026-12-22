@@ -8,6 +8,7 @@
 //! file lists its headings without the drop-down; a text file gets a
 //! message.
 
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -20,7 +21,7 @@ use gtk4::gdk::ffi as gdk;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_nav::code_nav_back;
 use lookin::code::code_symbols::code_symbols_show;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::RefCell;
@@ -59,7 +60,7 @@ fn messages() -> String {
 fn jumped(w: &World) -> String {
     // SAFETY: the world's app and tab
     unsafe {
-        if crate::support::editor::raw((*w.app).last_focused()) != w.tab {
+        if !crate::support::editor::is_tab((*w.app).last_focused(), &w.tab) {
             return String::new();
         }
         (*w.app).set_last_focused(None);
@@ -71,12 +72,12 @@ fn jumped(w: &World) -> String {
 }
 
 fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
-    let tab = crate::support::editor::raw(tab);
+    let tab = tab;
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(tab, message.as_ptr()) }
 }
 
-unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
+unsafe fn on_message_c(tab: &Tab, message: *const c_char) {
     let s = format!("{}: {};", crate::support::text(&(*tab).name).as_deref().unwrap(), borrowed(message).unwrap());
     MESSAGES.with_borrow_mut(|m| m.push_str(&s));
 }
@@ -117,7 +118,7 @@ fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
 }
 
@@ -131,7 +132,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
         set_text((*tab).buffer.ptr(), content);
         let it = iter_at_line((*tab).buffer.ptr(), cursor_line, 0);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
-        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"editor".as_ptr())));
@@ -154,7 +155,7 @@ fn world_free(w: World) {
         unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
-        crate::support::editor::tab_free(w.tab);
+        drop(w.tab);
     }
 }
 
@@ -244,7 +245,7 @@ const C_TEXT: &str = concat!(
 );
 
 fn show(w: &World) {
-    code_symbols_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message));
+    code_symbols_show(app_static(w.app), &w.tab, Some(on_message));
 }
 
 fn c_file() {
@@ -369,7 +370,7 @@ fn markdown() {
         let it = iter_at_line((*w.tab).buffer.ptr(), 4, 0);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &it);
         MESSAGES.with_borrow_mut(String::clear);
-        assert!(code_nav_back(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message)));
+        assert!(code_nav_back(app_static(w.app), &w.tab, Some(on_message)));
         assert_eq!(jumped(&w), "0:0");
         assert_eq!(messages(), "notes.md: Back to notes.md:1;");
     }

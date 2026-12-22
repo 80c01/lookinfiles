@@ -18,6 +18,8 @@
 // Without GtkSourceView, the helpers of its cases are left unused
 #![cfg_attr(not(have_gsv), allow(unused_imports, dead_code))]
 
+use lookin::core::app_types::EditorTab;
+use lookin::core::app_types::Tab;
 use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::app::{gstr, notice};
@@ -29,7 +31,7 @@ use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::{mode_state, mode_state_put, mode_state_take};
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER, EDITOR_MODE_EMACS,
                                   EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::{editor_fold_attach, editor_fold_release};
@@ -97,7 +99,7 @@ fn on_status(_a: App) {
 
 struct World {
     app: *mut AppData,
-    tab: *mut EditorTab,
+    tab: Tab,
     win: *mut GtkWidget,
     nb: *mut GtkWidget,
     dir: PathBuf,
@@ -163,9 +165,9 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
         g::gtk_notebook_append_page(nb.cast(), (*t).container.ptr(), (*t).tab_label.ptr());
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"third".as_ptr()), null_mut());
         (*t).nb.set_ptr(nb);
-        crate::support::editor::list_set(&(*app).editors, &[t]);
+        crate::support::editor::list_set(&(*app).editors, &[t.clone()]);
         editor_modes_init_watch_hooks();
-        editor_modes_init_tab(app_static(app), &crate::support::editor::tab_rc(t));
+        editor_modes_init_tab(app_static(app), &t);
         g::gtk_window_present(win.cast());
         g::gtk_notebook_set_current_page(nb.cast(), 1);
         wait_ms(30);
@@ -175,21 +177,21 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
 }
 
 fn world_free(w: World) {
-    let t = w.tab;
+    let t = w.tab.clone();
     // SAFETY: the world of world_new(), freed once
     unsafe {
         editor_watch_free(app_static(w.app));
         glib::gobject_ffi::g_signal_handlers_disconnect_matched((*t).buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
-                                                                null_mut(), null_mut(), t.cast());
-        editor_modes_free_tab(&crate::support::editor::tab_rc(t));
+                                                                null_mut(), null_mut(), std::rc::Rc::as_ptr(&t).cast_mut().cast());
+        editor_modes_free_tab(&t);
         g::gtk_window_destroy(w.win.cast());
         wait_ms(10);
         glib::gobject_ffi::g_object_unref((*t).tab_label.ptr().cast());
         glib::gobject_ffi::g_object_unref((*t).buffer.ptr().cast());
         (*t).path.clear();
         (*t).name.clear();
-        crate::support::editor::tab_free(t);
+        drop(t);
         (*w.app).editors.borrow_mut().clear();
         (*w.app).base_dir.clear();
     }
@@ -198,12 +200,11 @@ fn world_free(w: World) {
 
 fn st_of(w: &World) -> *mut EditorModeState {
     // SAFETY: the world's tab
-    unsafe { mode_state(&crate::support::editor::tab_rc(w.tab)) }
+    unsafe { mode_state(&w.tab) }
 }
 
 fn buf(w: &World) -> *mut g::GtkTextBuffer {
-    // SAFETY: the world's tab
-    unsafe { (*w.tab).buffer.ptr() }
+    (*w.tab).buffer.ptr()
 }
 
 fn text_of(w: &World) -> String {
@@ -316,7 +317,7 @@ fn file_text(path: &str) -> Option<String> {
 }
 
 fn key(w: &World, keyval: i32, state: gdk::GdkModifierType) -> bool {
-    editor_modes_handle_key(app_static(w.app), &crate::support::editor::tab_rc(w.tab), keyval as c_uint, 0, state) != 0
+    editor_modes_handle_key(app_static(w.app), &w.tab, keyval as c_uint, 0, state) != 0
 }
 
 fn visible(w: *mut GtkWidget) -> bool {
@@ -328,7 +329,7 @@ fn find(w: &World, q: Option<&str>, forward: bool, wrap: bool) -> bool {
     let c = q.map(cstr);
     // SAFETY: the world's tab, a string or NULL
     unsafe {
-        editor_mode_find_next(&crate::support::editor::tab_rc(w.tab), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), forward as c_int,
+        editor_mode_find_next(&w.tab, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), forward as c_int,
                               wrap as c_int) != 0
     }
 }
@@ -337,18 +338,18 @@ fn replace(w: &World, q: &str, r: Option<&str>, all: bool) -> c_int {
     let cq = cstr(q);
     let cr = r.map(cstr);
     // SAFETY: the world's tab, strings or NULL
-    unsafe { editor_mode_replace(&crate::support::editor::tab_rc(w.tab), cq.as_ptr(), cr.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), all as c_int) }
+    unsafe { editor_mode_replace(&w.tab, cq.as_ptr(), cr.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), all as c_int) }
 }
 
-fn save_as(app: *mut AppData, t: *mut EditorTab, path: Option<&str>) -> bool {
+fn save_as(app: *mut AppData, t: &Tab, path: Option<&str>) -> bool {
     let c = path.map(cstr);
     // SAFETY: NULL or the app and tab, a path or NULL
-    unsafe { editor_save_tab_as(app_static(app), &crate::support::editor::tab_rc(t), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) != 0 }
+    unsafe { editor_save_tab_as(app_static(app), &t, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) != 0 }
 }
 
-fn file_text_of(t: *mut EditorTab) -> Option<String> {
+fn file_text_of(t: &Tab) -> Option<String> {
     // SAFETY: a tab; a new string
-    unsafe { owned(editor_tab_file_text(&crate::support::editor::tab_rc(t))) }
+    unsafe { owned(editor_tab_file_text(&t)) }
 }
 
 // ---------------------------------------------------------------------------
@@ -358,12 +359,12 @@ fn init_apply_free() {
         return;
     }
     let w = world_new("notes.txt", EDITOR_MODE_NOTEPAD, "one\ntwo");
-    let t = w.tab;
+    let t = w.tab.clone();
     let st = st_of(&w);
     // SAFETY: the world's tab, state and widgets
     unsafe {
         assert!(!st.is_null());
-        assert!((*st).tab.as_ptr() == t.cast_const());
+        assert!((*st).tab.as_ptr() == std::rc::Rc::as_ptr(&t));
         assert!((*st).app.is_some_and(|a| std::ptr::eq(a, w.app)));
         // The three bars after the old status line, hidden; Notepad's shown
         assert!(!visible((*t).status_bar.ptr()));
@@ -395,7 +396,7 @@ fn init_apply_free() {
         assert!(visible((*st).np_find_bar.p()));
         events_clear();
         g::gtk_text_view_set_overwrite((*t).view.ptr().cast(), 1);
-        editor_modes_apply_mode(app_static(w.app), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(app_static(w.app), &t, EDITOR_MODE_EMACS);
         assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
         assert!(!visible((*st).np_box.p()));
         assert!(visible((*st).emacs_box.p()));
@@ -405,35 +406,35 @@ fn init_apply_free() {
         assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt");
         // Vim, without app: no event
         events_clear();
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         assert!(visible((*st).vim_box.p()));
         assert!(!visible((*st).emacs_box.p()));
         assert_eq!(label((*st).vim_sl_mode.p()), "NORMAL");
         assert_eq!(events_now(), "");
         // Org-mode: text mode off
         (*t).text_mode.set(true);
-        editor_modes_apply_mode(app_static(w.app), &crate::support::editor::tab_rc(t), EDITOR_MODE_ORGMODE);
+        editor_modes_apply_mode(app_static(w.app), &t, EDITOR_MODE_ORGMODE);
         assert!(!(*t).text_mode.get());
         assert!(visible((*st).emacs_box.p()));
         assert!(!visible((*st).vim_box.p()));
         // Back to Notepad
         g::gtk_text_view_set_overwrite((*t).view.ptr().cast(), 1);
-        editor_modes_apply_mode(app_static(w.app), &crate::support::editor::tab_rc(t), EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(app_static(w.app), &t, EDITOR_MODE_NOTEPAD);
         assert!(visible((*st).np_box.p()));
         assert_eq!(g::gtk_text_view_get_overwrite((*t).view.ptr().cast()), 0);
         // NULL tab, NULL state: nothing
         // Freed: the state gone, twice is nothing
-        editor_modes_free_tab(&crate::support::editor::tab_rc(t));
-        assert!(mode_state(&crate::support::editor::tab_rc(t)).is_null());
-        editor_modes_free_tab(&crate::support::editor::tab_rc(t));
-        editor_modes_apply_mode(app_static(w.app), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_free_tab(&t);
+        assert!(mode_state(&t).is_null());
+        editor_modes_free_tab(&t);
+        editor_modes_apply_mode(app_static(w.app), &t, EDITOR_MODE_VIM);
         assert_eq!((*t).mode.get(), EDITOR_MODE_NOTEPAD);
     }
     world_free(w);
 }
 
 fn align_text(w: &World, just: g::GtkJustification, width: c_int) {
-    editor_mode_align_text(&crate::support::editor::tab_rc(w.tab), just, width);
+    editor_mode_align_text(&w.tab, just, width);
 }
 
 fn align() {
@@ -496,7 +497,7 @@ fn align() {
 }
 
 fn format_paragraph(w: &World, width: c_int) {
-    editor_mode_format_paragraph(&crate::support::editor::tab_rc(w.tab), width);
+    editor_mode_format_paragraph(&w.tab, width);
 }
 
 fn fill() {
@@ -539,11 +540,11 @@ fn fill() {
 }
 
 fn change_case(w: &World, mode: c_int) {
-    editor_mode_change_case(&crate::support::editor::tab_rc(w.tab), mode);
+    editor_mode_change_case(&w.tab, mode);
 }
 
 fn indent(w: &World, unindent: bool) {
-    editor_mode_indent_selection(&crate::support::editor::tab_rc(w.tab), unindent as c_int);
+    editor_mode_indent_selection(&w.tab, unindent as c_int);
 }
 
 fn case_indent() {
@@ -668,7 +669,7 @@ fn find_replace() {
 }
 
 fn goto(w: &World, line: c_int) {
-    editor_mode_goto_line(&crate::support::editor::tab_rc(w.tab), line);
+    editor_mode_goto_line(&w.tab, line);
 }
 
 fn goto_wrap() {
@@ -694,14 +695,14 @@ fn goto_wrap() {
         goto(&w, 1);
         assert_ne!(label((*st).np_info_label.p()), "-");
         // Wrap
-        let t = w.tab;
-        assert_eq!(editor_mode_get_wrap(&crate::support::editor::tab_rc(t)), 0);
-        assert_ne!(editor_mode_toggle_wrap(&crate::support::editor::tab_rc(t)), 0);
+        let t = w.tab.clone();
+        assert_eq!(editor_mode_get_wrap(&t), 0);
+        assert_ne!(editor_mode_toggle_wrap(&t), 0);
         assert_eq!(g::gtk_text_view_get_wrap_mode((*t).view.ptr().cast()), g::GTK_WRAP_WORD_CHAR);
-        assert_ne!(editor_mode_get_wrap(&crate::support::editor::tab_rc(t)), 0);
+        assert_ne!(editor_mode_get_wrap(&t), 0);
         g::gtk_text_view_set_wrap_mode((*t).view.ptr().cast(), g::GTK_WRAP_CHAR);
-        assert_ne!(editor_mode_get_wrap(&crate::support::editor::tab_rc(t)), 0);
-        assert_eq!(editor_mode_toggle_wrap(&crate::support::editor::tab_rc(t)), 0);
+        assert_ne!(editor_mode_get_wrap(&t), 0);
+        assert_eq!(editor_mode_toggle_wrap(&t), 0);
         assert_eq!(g::gtk_text_view_get_wrap_mode((*t).view.ptr().cast()), g::GTK_WRAP_NONE);
     }
     world_free(w);
@@ -712,7 +713,7 @@ fn save_as_case() {
         return;
     }
     let w = world_new("doc.txt", EDITOR_MODE_EMACS, "body");
-    let t = w.tab;
+    let t = w.tab.clone();
     let st = st_of(&w);
     let d = |p: &[&str]| -> String {
         let mut b = w.dir.clone();
@@ -727,7 +728,7 @@ fn save_as_case() {
         // Relative without a path: as the C did, by the base folder taken as a
         // file (in its parent folder)
         (*w.app).base_dir.set(lookin::glib::take(gstr(&d(&["base"]))).as_deref());
-        assert!(save_as(w.app, t, Some("a.txt")));
+        assert!(save_as(w.app, &t, Some("a.txt")));
         let a = d(&["a.txt"]);
         assert_eq!(file_text(&a).as_deref(), Some("body"));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(a.as_str()));
@@ -741,9 +742,9 @@ fn save_as_case() {
         let sub = d(&["sub"]);
         std::fs::create_dir(&sub).expect("made");
         let abs = d(&["sub", "b.txt"]);
-        assert!(save_as(w.app, t, Some(&abs))); // absolute
+        assert!(save_as(w.app, &t, Some(&abs))); // absolute
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(abs.as_str()));
-        assert!(save_as(w.app, t, Some("c.txt"))); // relative
+        assert!(save_as(w.app, &t, Some("c.txt"))); // relative
         let c = d(&["sub", "c.txt"]);
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
         assert_eq!(file_text(&c).as_deref(), Some("body"));
@@ -751,22 +752,22 @@ fn save_as_case() {
         events_clear();
         let missing = d(&["no", "x.txt"]);
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
-        assert!(!save_as(w.app, t, Some(&missing)));
+        assert!(!save_as(w.app, &t, Some(&missing)));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
         assert_ne!(g::gtk_text_buffer_get_modified((*t).buffer.ptr()), 0);
         assert!(label((*st).emacs_mb_echo.p()).starts_with("Cannot save to "));
         assert_eq!(events_now(), "");
         // Vim: its message, written as Vim says
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
-        assert!(!save_as(w.app, t, Some(&missing)));
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
+        assert!(!save_as(w.app, &t, Some(&missing)));
         assert!(label((*st).vim_cl_echo.p()).starts_with("Cannot save to "));
         let dd = d(&["sub", "d.txt"]);
-        assert!(save_as(w.app, t, Some(&dd)));
+        assert!(save_as(w.app, &t, Some(&dd)));
         assert_eq!(label((*st).vim_cl_echo.p()), "\"d.txt\" 1L, 4B written"); // (the buffer's count)
         assert_eq!(file_text(&dd).as_deref(), Some("body\n")); // fixeol
         // Empty, NULL: FALSE
-        assert!(!save_as(w.app, t, Some("")));
-        assert!(!save_as(w.app, t, None));
+        assert!(!save_as(w.app, &t, Some("")));
+        assert!(!save_as(w.app, &t, None));
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(dd.as_str()));
     }
     world_free(w);
@@ -777,37 +778,36 @@ fn file_text_case() {
         return;
     }
     let w = world_new("a.txt", EDITOR_MODE_NOTEPAD, "x\ny");
-    let t = w.tab;
+    let t = w.tab.clone();
     // SAFETY: the world's app, tab and buffer; tabs on the stack listed
     // and removed before they go
     unsafe {
-        assert_eq!(file_text_of(t).as_deref(), Some("x\ny"));
+        assert_eq!(file_text_of(&t).as_deref(), Some("x\ny"));
         (*t).final_break.set(Some(c"\r\n"));
-        assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
+        assert_eq!(file_text_of(&t).as_deref(), Some("x\ny\r\n"));
         // Vim's fixeol: a break of the line ending, for every view
         let other = EditorTab::new_tab();
         other.buffer.set_ptr((*t).buffer.ptr());
         let stranger = EditorTab::new_tab();
         stranger.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        let po: *mut EditorTab = EditorTab::as_raw(&other);
-        let ps: *mut EditorTab = EditorTab::as_raw(&stranger);
-        crate::support::editor::list_push(&(*w.app).editors, po);
-        crate::support::editor::list_push(&(*w.app).editors, ps);
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        let po: Tab = other.clone();
+        let ps: Tab = stranger.clone();
+        crate::support::editor::list_push(&(*w.app).editors, &po);
+        crate::support::editor::list_push(&(*w.app).editors, &ps);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         (*t).final_break.set(Some(c""));
         (*t).line_ending.set(Some(c"Windows (CRLF)"));
-        assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
+        assert_eq!(file_text_of(&t).as_deref(), Some("x\ny\r\n"));
         assert_eq!((*t).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
         assert_eq!((*po).final_break.get().map(|c| c.to_str().unwrap()), Some("\r\n"));
         assert!((*ps).final_break.get().is_none());
         // An empty text: no break added
         (*t).final_break.set(None);
         set_text(&w, "");
-        assert_eq!(file_text_of(t).as_deref(), Some(""));
+        assert_eq!(file_text_of(&t).as_deref(), Some(""));
         assert!((*t).final_break.get().is_none());
-        crate::support::editor::list_remove(&(*w.app).editors, po);
-        crate::support::editor::list_remove(&(*w.app).editors, null_mut());
-        crate::support::editor::list_remove(&(*w.app).editors, ps);
+        crate::support::editor::list_remove(&(*w.app).editors, &po);
+        crate::support::editor::list_remove(&(*w.app).editors, &ps);
         glib::gobject_ffi::g_object_unref((*ps).buffer.ptr().cast());
     }
     world_free(w);
@@ -818,13 +818,13 @@ fn status() {
         return;
     }
     let w = world_new("notes.txt", EDITOR_MODE_NOTEPAD, "one\ntwo\nthree");
-    let t = w.tab;
+    let t = w.tab.clone();
     let st = st_of(&w);
     // SAFETY: the world's app, tab, state and widgets
     unsafe {
         (*t).line_ending.set(Some(c"Windows (CRLF)"));
         cursor_at(&w, 5);
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).np_file_label.p()), "notes.txt");
         assert!(label((*st).np_info_label.p()).contains("Ln 2, Col 2"));
         assert!(label((*st).np_info_label.p()).contains("Windows (CRLF)"));
@@ -858,52 +858,52 @@ fn status() {
         // A diagnostic shown, none on the line now: cleared ("Ready" in
         // Notepad), unless a prompt, a prefix, a chord or a sticky message
         // holds the place
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_NOTEPAD);
         (*st).diag_shown = 1;
         (*st).np_chord_k = 1;
         set_label((*st).np_status_label.p(), "chord");
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).np_status_label.p()), "chord");
         (*st).np_chord_k = 0;
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).np_status_label.p()), "Ready");
         assert_eq!((*st).diag_shown, 0);
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         (*st).diag_shown = 1;
         (*st).emacs_mini_mode = EMACS_MINI_GOTO_LINE;
         set_label((*st).emacs_mb_echo.p(), "held");
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "held");
         (*st).emacs_mini_mode = EMACS_MINI_NONE;
         (*st).org_prefix = ORG_PREFIX_C_C;
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "held");
         (*st).org_prefix = ORG_PREFIX_NONE;
         (*st).emacs_prefix = EMACS_PREFIX_CTRL_X;
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "held");
         (*st).emacs_prefix = EMACS_PREFIX_NONE;
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "");
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         (*st).diag_shown = 1;
         set_label((*st).vim_cl_echo.p(), "held");
         (*st).vim_echo_sticky = 1;
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).vim_cl_echo.p()), "held");
         (*st).vim_echo_sticky = 0;
         (*st).vim_ctrl_w = 1;
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).vim_cl_echo.p()), "held");
         (*st).vim_ctrl_w = 0;
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).vim_cl_echo.p()), "");
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         // No name: the facts kept until Git's refresh forgets them (an empty
         // path then, never *scratch* nor [No Name]); Vim's info: the word, the
         // type, the line ending
         let name = (*t).name.take();
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt"); // the facts kept
         editor_modes_refresh_git(app_static(w.app)); // forgotten, read again
         assert_eq!(label((*st).emacs_ml_bufname.p()), ""); // (an empty path, never *scratch*)
@@ -922,7 +922,7 @@ fn status() {
             // shown "python"
             let real = (*t).path.get();
             (*t).path.set(lookin::glib::take(gstr(&w.dir.join("a.py").to_string_lossy())).as_deref());
-            editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+            editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
             let lang = gtk_source_buffer_get_language((*t).buffer.ptr().cast());
             assert!(!lang.is_null());
             assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("python3"));
@@ -930,11 +930,11 @@ fn status() {
             assert!(label((*st).vim_sl_info.p()).contains("  python  "));
             (*t).path.clear();
             (*t).path.set(real.as_deref());
-            editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+            editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
             editor_modes_refresh_git(app_static(w.app));
         }
         // Vim's Visual mode, either way: the column of Vim's cursor
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         cursor_at(&w, 0);
         key(&w, gdk::GDK_KEY_v, 0);
         key(&w, gdk::GDK_KEY_l, 0);
@@ -947,7 +947,7 @@ fn status() {
         assert!(label((*st).vim_sl_ruler.p()).ends_with(":  2"));
         // A passive view: the cursor it keeps
         key(&w, gdk::GDK_KEY_Escape, 0);
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         let mut at = iter();
         g::gtk_text_buffer_get_iter_at_offset((*t).buffer.ptr(), &mut at, 9);
         (*t).view_insert.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null_mut(), &at, 0));
@@ -955,7 +955,7 @@ fn status() {
         cursor_at(&w, 0);
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L3 C2");
         (*t).view_passive.set(false);
-        editor_modes_update_status(&crate::support::editor::tab_rc(t));
+        editor_modes_update_status(&t);
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
     }
     world_free(w);
@@ -971,7 +971,7 @@ fn keys() {
         return;
     }
     let w = world_new("notes.txt", EDITOR_MODE_EMACS, "one two");
-    let t = w.tab;
+    let t = w.tab.clone();
     let st = st_of(&w);
     let ctrl = gdk::GDK_CONTROL_MASK;
     // SAFETY: the world's app, tab, state and widgets
@@ -1027,42 +1027,42 @@ fn keys() {
         key(&w, gdk::GDK_KEY_b, ctrl);
         assert_eq!((*st).emacs_last_set_mark, 0);
         // Vim: C-u is not the argument
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         key(&w, gdk::GDK_KEY_u, ctrl);
         assert_eq!((*st).emacs_universal_arg, 0);
         // The tab keys: Notepad / Vim Ctrl+PgDn steps the notebook
         assert_eq!(page(&w), 1);
         assert!(key(&w, gdk::GDK_KEY_Page_Down, ctrl));
         assert_eq!(page(&w), 2);
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_NOTEPAD);
         assert!(key(&w, gdk::GDK_KEY_Page_Up, ctrl));
         assert_eq!(page(&w), 1);
         assert!(key(&w, gdk::GDK_KEY_Tab, ctrl));
         assert_eq!(page(&w), 2);
         // Emacs: not those
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         key(&w, gdk::GDK_KEY_Page_Down, ctrl);
         assert_eq!(page(&w), 2);
         // Ctrl+Q never; no state, no tab
         assert!(!key(&w, gdk::GDK_KEY_q, ctrl));
         // step_tab: the notebook holding the page; the tab's nb; none
         g::gtk_notebook_set_current_page(w.nb.cast(), 1);
-        editor_modes_step_tab(&crate::support::editor::tab_rc(t), -1);
+        editor_modes_step_tab(&t, -1);
         assert_eq!(page(&w), 0);
         (*t).nb.clear(); // the notebook holding the page, whatever tab->nb says
-        editor_modes_step_tab(&crate::support::editor::tab_rc(t), -1); // around
+        editor_modes_step_tab(&t, -1); // around
         assert_eq!(page(&w), 2);
         (*t).nb.set_ptr(w.nb);
         let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(c"loose".as_ptr()).cast()).cast();
         let container = (*t).container.ptr();
         (*t).container.set_ptr(loose);
-        editor_modes_step_tab(&crate::support::editor::tab_rc(t), 1);
+        editor_modes_step_tab(&t, 1);
         assert_eq!(page(&w), 0);
         (*t).nb.clear();
-        editor_modes_step_tab(&crate::support::editor::tab_rc(t), 1);
+        editor_modes_step_tab(&t, 1);
         assert_eq!(page(&w), 0);
         (*t).container.clear();
-        editor_modes_step_tab(&crate::support::editor::tab_rc(t), 1);
+        editor_modes_step_tab(&t, 1);
         (*t).container.set_ptr(container);
         (*t).nb.set_ptr(w.nb);
         glib::gobject_ffi::g_object_unref(loose.cast());
@@ -1093,10 +1093,10 @@ fn attached_keys() {
     // SAFETY: the world's app, tab and state
     unsafe {
         (*w.tab).path.set(lookin::glib::take(gstr(&w.dir.join("main.c").to_string_lossy())).as_deref());
-        editor_fold_attach(app_static(w.app), &crate::support::editor::tab_rc(w.tab));
+        editor_fold_attach(app_static(w.app), &w.tab);
         assert!(key(&w, gdk::GDK_KEY_bracketright, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
         assert_eq!(label((*st_of(&w)).np_status_label.p()), "No fold here");
-        editor_fold_release(&crate::support::editor::tab_rc(w.tab));
+        editor_fold_release(&w.tab);
     }
     world_free(w);
 }
@@ -1110,13 +1110,13 @@ fn claims_cancel() {
         return;
     }
     let w = world_new("todo.org", EDITOR_MODE_ORGMODE, "* A\nx");
-    let t = w.tab;
+    let t = w.tab.clone();
     let st = st_of(&w);
     let alt = gdk::GDK_ALT_MASK;
     // SAFETY: the world's app, tab, state and widgets
     unsafe {
         // Claimed: Org's M-Right, with the focus in the view
-        (*w.app).set_last_focused(Some(&crate::support::editor::tab_rc(t)));
+        (*w.app).set_last_focused(Some(&t));
         g::gtk_widget_grab_focus((*t).view.ptr());
         wait_ms(20);
         assert!(claims(&w, gdk::GDK_KEY_Right, alt));
@@ -1127,7 +1127,7 @@ fn claims_cancel() {
         g::gtk_widget_grab_focus((*t).view.ptr());
         (*w.app).set_last_focused(None);
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
-        (*w.app).set_last_focused(Some(&crate::support::editor::tab_rc(t)));
+        (*w.app).set_last_focused(Some(&t));
         let taken = mode_state_take(&*t).expect("a state");
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         mode_state_put(&*t, taken);
@@ -1135,48 +1135,48 @@ fn claims_cancel() {
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         (*w.app).window.set_ptr(w.win.cast());
         // Vim's keys (Ctrl+R: redo): claimed in Vim only
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         assert!(claims(&w, gdk::GDK_KEY_r, gdk::GDK_CONTROL_MASK));
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_NOTEPAD);
         assert!(!claims(&w, gdk::GDK_KEY_r, gdk::GDK_CONTROL_MASK));
         // Cancel: the prefixes and C-u gone, the message cleared
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         (*st).emacs_prefix = EMACS_PREFIX_CTRL_X;
         (*st).org_prefix = ORG_PREFIX_C_C;
         (*st).emacs_universal_arg = 1;
         set_label((*st).emacs_mb_echo.p(), "C-x-");
-        editor_modes_cancel_pending(&crate::support::editor::tab_rc(t));
+        editor_modes_cancel_pending(&t);
         assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
         assert_eq!((*st).org_prefix, ORG_PREFIX_NONE);
         assert_eq!((*st).emacs_universal_arg, 0);
         assert_eq!(label((*st).emacs_mb_echo.p()), "");
         // Nothing pending: the message stays
         set_label((*st).emacs_mb_echo.p(), "kept");
-        editor_modes_cancel_pending(&crate::support::editor::tab_rc(t));
+        editor_modes_cancel_pending(&t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "kept");
         (*st).emacs_universal_arg = 1;
-        editor_modes_cancel_pending(&crate::support::editor::tab_rc(t));
+        editor_modes_cancel_pending(&t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "");
         (*st).org_prefix = ORG_PREFIX_C_C;
         set_label((*st).emacs_mb_echo.p(), "C-c-");
-        editor_modes_cancel_pending(&crate::support::editor::tab_rc(t));
+        editor_modes_cancel_pending(&t);
         assert_eq!(label((*st).emacs_mb_echo.p()), "");
         // Vim: its pending keys cancelled (its command line cleared)
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         key(&w, gdk::GDK_KEY_d, 0);
         (*st).emacs_universal_arg = 1;
         set_label((*st).vim_cl_echo.p(), "x");
-        editor_modes_cancel_pending(&crate::support::editor::tab_rc(t));
+        editor_modes_cancel_pending(&t);
         assert_eq!((*st).emacs_universal_arg, 0);
         assert_eq!(label((*st).vim_cl_echo.p()), "");
     }
     world_free(w);
 }
 
-fn message(t: *mut EditorTab, msg: Option<&str>) {
+fn message(t: &Tab, msg: Option<&str>) {
     let c = msg.map(cstr);
     // SAFETY: NULL or a tab, a string or NULL
-    unsafe { editor_mode_message(&crate::support::editor::tab_rc(t), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
+    unsafe { editor_mode_message(&t, c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
 }
 
 fn message_label() {
@@ -1184,42 +1184,42 @@ fn message_label() {
         return;
     }
     let w = world_new("notes.txt", EDITOR_MODE_NOTEPAD, "x");
-    let t = w.tab;
+    let t = w.tab.clone();
     let st = st_of(&w);
     // SAFETY: the world's tab, state and widgets
     unsafe {
         // Each mode its own place, the diagnostic flag cleared
         (*st).diag_shown = 1;
         g::gtk_widget_add_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr());
-        message(t, Some("np"));
+        message(&t, Some("np"));
         assert_eq!(label((*st).np_status_label.p()), "np");
         assert_eq!((*st).diag_shown, 0);
         assert_eq!(g::gtk_widget_has_css_class((*st).np_status_label.p(), c"editor-diag-error".as_ptr()), 0);
-        message(t, None);
+        message(&t, None);
         assert_eq!(label((*st).np_status_label.p()), "");
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
-        message(t, Some("em"));
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
+        message(&t, Some("em"));
         assert_eq!(label((*st).emacs_mb_echo.p()), "em");
         assert_eq!(label((*st).np_status_label.p()), "");
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_ORGMODE);
-        message(t, Some("org"));
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_ORGMODE);
+        message(&t, Some("org"));
         assert_eq!(label((*st).emacs_mb_echo.p()), "org");
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         (*st).diag_shown = 1;
-        message(t, Some("vi"));
+        message(&t, Some("vi"));
         assert_eq!(label((*st).vim_cl_echo.p()), "vi");
         assert_eq!((*st).diag_shown, 0);
         // The tab label: the name, a dot when modified (not for a buffer), the
         // icon
-        editor_tab_label_update(&crate::support::editor::tab_rc(t));
+        editor_tab_label_update(&t);
         assert_eq!(tab_title(&w), "notes.txt");
         assert_ne!(g::gtk_image_get_storage_type(g::gtk_widget_get_first_child((*t).tab_label.ptr()).cast()),
                    g::GTK_IMAGE_EMPTY);
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
-        editor_tab_label_update(&crate::support::editor::tab_rc(t));
+        editor_tab_label_update(&t);
         assert_eq!(tab_title(&w), "notes.txt  \u{2022}");
         (*t).is_buffer.set(true);
-        editor_tab_label_update(&crate::support::editor::tab_rc(t));
+        editor_tab_label_update(&t);
         assert_eq!(tab_title(&w), "notes.txt");
     }
     world_free(w);
@@ -1271,14 +1271,14 @@ fn watch_hooks() {
         return;
     }
     let w = world_new("f.txt", EDITOR_MODE_NOTEPAD, "old\n");
-    let t = w.tab;
+    let t = w.tab.clone();
     let st = st_of(&w);
     let path = w.dir.join("f.txt").to_string_lossy().into_owned();
     // SAFETY: the world's app, tab, state and widgets; GIO objects freed here
     unsafe {
         (*t).path.set(lookin::glib::take(gstr(&path)).as_deref());
         set_contents(&path, "old\n");
-        editor_watch_record(&crate::support::editor::tab_rc(t));
+        editor_watch_record(&t);
         // Changed on disk: Notepad reloads, with a notice
         set_contents(&path, "new\n");
         let f = gtk4::gio::ffi::g_file_new_for_path((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
@@ -1286,58 +1286,58 @@ fn watch_hooks() {
         let now = glib::ffi::g_date_time_new_now_utc();
         let later = glib::ffi::g_date_time_add_seconds(now, 10.0);
         set_mtime(f, info, later);
-        editor_watch_check_tab(app_static(w.app), &crate::support::editor::tab_rc(t), false);
+        editor_watch_check_tab(app_static(w.app), &t, false);
         assert_text(&w, "new"); // (the final break apart)
         assert!(notice(w.app).is_some());
         // Emacs: not reloaded without auto-revert, said in the echo area
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         set_contents(&path, "newer\n");
         let later2 = glib::ffi::g_date_time_add_seconds(now, 20.0);
         set_mtime(f, info, later2);
         set_label((*st).emacs_mb_echo.p(), "-");
-        editor_watch_check_tab(app_static(w.app), &crate::support::editor::tab_rc(t), true);
+        editor_watch_check_tab(app_static(w.app), &t, true);
         assert_text(&w, "new"); // (the final break apart)
         assert_ne!(label((*st).emacs_mb_echo.p()), "-");
         // Modified in Notepad: not reloaded, the conflict banner (first in the
         // page) shown; hidden in Emacs, shown again back in Notepad
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_NOTEPAD);
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 1);
         let later4 = glib::ffi::g_date_time_add_seconds(now, 25.0);
         set_mtime(f, info, later4);
         glib::ffi::g_date_time_unref(later4);
-        editor_watch_check_tab(app_static(w.app), &crate::support::editor::tab_rc(t), false);
+        editor_watch_check_tab(app_static(w.app), &t, false);
         assert_text(&w, "new");
         let banner = g::gtk_widget_get_first_child((*t).container.ptr());
         assert!(banner != (*t).scroll.ptr());
         assert!(visible(banner));
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         assert!(!visible(banner));
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_NOTEPAD);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_NOTEPAD);
         assert!(visible(banner));
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_EMACS);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_EMACS);
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         // With auto-revert: reloaded
         (*st).emacs_auto_revert = 1;
         let later3 = glib::ffi::g_date_time_add_seconds(now, 30.0);
         set_mtime(f, info, later3);
-        editor_watch_check_tab(app_static(w.app), &crate::support::editor::tab_rc(t), false);
+        editor_watch_check_tab(app_static(w.app), &t, false);
         assert_text(&w, "newer");
         // Vim with 'noautoread': not reloaded, said on its command line; with
         // 'autoread': reloaded
-        editor_modes_apply_mode(no_events(), &crate::support::editor::tab_rc(t), EDITOR_MODE_VIM);
+        editor_modes_apply_mode(no_events(), &t, EDITOR_MODE_VIM);
         let o = &(*st).vim.as_ref().unwrap().opt;
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 0, ..o.get() });
         set_contents(&path, "newest\n");
         let later5 = glib::ffi::g_date_time_add_seconds(now, 40.0);
         set_mtime(f, info, later5);
         set_label((*st).vim_cl_echo.p(), "-");
-        editor_watch_check_tab(app_static(w.app), &crate::support::editor::tab_rc(t), true);
+        editor_watch_check_tab(app_static(w.app), &t, true);
         assert_text(&w, "newer");
         assert_ne!(label((*st).vim_cl_echo.p()), "-");
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 1, ..o.get() });
         let later6 = glib::ffi::g_date_time_add_seconds(now, 50.0);
         set_mtime(f, info, later6);
-        editor_watch_check_tab(app_static(w.app), &crate::support::editor::tab_rc(t), false);
+        editor_watch_check_tab(app_static(w.app), &t, false);
         assert_text(&w, "newest");
         for d in [later5, later6, later, later2, later3, now] {
             glib::ffi::g_date_time_unref(d);

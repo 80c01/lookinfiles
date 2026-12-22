@@ -6,12 +6,13 @@
 //! without lines opens at its top. Waits poll. Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{cstr, iterate, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::markup::md_out::{md_out_append, md_out_mark_source, md_out_new};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file, preview_state_set_page};
 use lookin::preview::preview_sync::*;
@@ -74,7 +75,7 @@ fn setup(editor: bool) -> Fixture {
             g::gtk_widget_set_hexpand(esw, 1);
             g::gtk_scrolled_window_set_child(esw.cast(), tab.view.ptr());
             g::gtk_box_append(bx.cast(), esw);
-            crate::support::editor::list_set(&(*app).editors, &[EditorTab::as_raw(&tab)]);
+            crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         }
         g::gtk_window_present(win.cast());
         Fixture { app, win, view, tab, ebuf, path_c, renamed_c: cstr("/tmp/renamed.txt") }
