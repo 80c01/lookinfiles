@@ -301,8 +301,7 @@ fn cursor_word(tab: &Tab) -> Option<String> {
 // Save As & File Writing
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or a tab, `new_path` NULL or a
-/// string.
+/// `tab` NULL or a tab, `new_path` NULL or a string.
 pub unsafe fn editor_save_tab_as(app: App, tab: *mut EditorTab, new_path: *const c_char)
                                             -> Gboolean {
     if tab.is_null() || new_path.is_null() || *new_path == 0 {
@@ -1039,8 +1038,7 @@ fn can_auto_complete(tab: *mut EditorTab) -> bool {
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or a tab with its view,
-/// buffer and container.
+/// `tab` NULL or a tab with its view, buffer and container.
 pub unsafe fn editor_modes_init_tab(app: App, tab: *mut EditorTab) {
     let Some(tab) = tab_share(tab) else { return };
     let tab = &tab;
@@ -1127,7 +1125,7 @@ pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or a tab.
+/// `tab` NULL or a tab.
 pub unsafe fn editor_modes_apply_mode(app: App, tab: *mut EditorTab, mode: EditorMode) {
     let Some(tab) = tab_share(tab) else { return };
     let tab = &tab;
@@ -1341,7 +1339,7 @@ unsafe fn dispatch_key(app: App, tab: &Tab, st: *mut EditorModeState, keyval: c_
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or a tab.
+/// `tab` NULL or a tab.
 pub unsafe fn editor_modes_handle_key(app: App, tab: *mut EditorTab, keyval: c_uint,
                                                  _keycode: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     let Some(tab) = tab_share(tab) else { return FALSE };

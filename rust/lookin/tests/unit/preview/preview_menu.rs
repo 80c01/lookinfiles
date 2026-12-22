@@ -292,11 +292,11 @@ fn items() {
     assert!(right_click(&f));
     click_row(&f, "Tagbar");
     // SAFETY: the app
-    assert!({ preview_tagbar_shown(app_static(f.app)) } != 0);
+    assert!(preview_tagbar_shown(app_static(f.app)) != 0);
     assert!(right_click(&f));
     click_row(&f, "Minimap");
     // SAFETY: the app
-    assert_eq!({ minimap_viewer_enabled(app_static(f.app)) } != 0, !minimap_on);
+    assert_eq!(minimap_viewer_enabled(app_static(f.app)) != 0, !minimap_on);
     // The toggles marked as they are now
     assert!(right_click(&f));
     let mut buttons = Vec::new();

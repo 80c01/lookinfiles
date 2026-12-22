@@ -16,7 +16,7 @@ use crate::workspace::session_store::RecentList;
 use crate::code::code_index::{code_index_all_files, code_index_project_root};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{app_static, App};
+use crate::core::app_types::{App};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s, printf_u};
@@ -190,7 +190,7 @@ fn listing_done(p: &Picker, files: Vec<CString>, truncated: bool) {
     p.truncated.set(truncated);
     // Recent files of this project, by rank
     let mut ranks = HashMap::new();
-    let recent = nav_history_recent(app_static(p.app.as_raw()));
+    let recent = nav_history_recent(p.app);
     let root = p.root.borrow().clone().unwrap_or_default();
     let n = root.len();
     for (i, path) in recent.files.iter().enumerate() {
@@ -313,27 +313,27 @@ fn choose(p: &Picker, edit: bool) {
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
     destroy_dialog(p); // drops the picker once its handlers return
     if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
-        notice(app_static(app.as_raw()), Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
+        notice(app, Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
         return;
     }
     let path_c = cstring(&path);
     if is_folder {
         // A recent folder becomes the explorer's folder
-        tree_nav_set_view(app_static(app.as_raw()), SIDEBAR_VIEW_FILES);
+        tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
         // SAFETY: the picker's application (raw until step 6); a C string
-        unsafe { reload_directory(app_static(app.as_raw()), path_c.as_ptr()) };
+        unsafe { reload_directory(app, path_c.as_ptr()) };
         if let Some(tree) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.tree_view.ptr())) {
             tree.grab_focus();
         }
         return;
     }
-    nav_history_file_opened(app_static(app.as_raw()), Some(path_c.to_bytes()));
+    nav_history_file_opened(app, Some(path_c.to_bytes()));
     // SAFETY: as above
-    unsafe { reveal_path_in_tree(app_static(app.as_raw()), path_c.as_ptr()) };
+    unsafe { reveal_path_in_tree(app, path_c.as_ptr()) };
     if edit {
-        editor_open(app_static(app.as_raw()), crate::glib::basename(&path), &path);
+        editor_open(app, crate::glib::basename(&path), &path);
     } else {
-        focus_preview_tab(app_static(app.as_raw()));
+        focus_preview_tab(app);
     }
 }
 
@@ -501,7 +501,7 @@ fn picker_new(app: App, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
     p
 }
 
-/// Go to File; app NULL or the application's data (raw until step 6)
+/// Go to File
 pub fn quick_open_show(app: App) {
     let Some(window) = app_window(app) else { return };
     let Some(base) = app_base_dir(app) else { return };
@@ -529,8 +529,7 @@ pub fn quick_open_show(app: App) {
     });
 }
 
-/// Recent folders and files; app NULL or the application's data (raw until
-/// step 6)
+/// Recent folders and files
 pub fn quick_open_show_recent(app: App) {
     if app_window(app).is_none_or(|w| is_open(&w)) {
         return;

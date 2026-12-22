@@ -51,8 +51,7 @@ fn panes_in(box_: Option<&gtk4::Box>) -> Vec<Widget> {
     notebooks_in(box_).iter().flat_map(pages).collect()
 }
 
-/// Every terminal of the shown workspace's panes, in order (app NULL or
-/// the application's data)
+/// Every terminal of the shown workspace's panes, in order
 pub fn term_all_panes(app: App) -> Vec<Widget> {
     panes_in(cur_box(app).as_ref())
 }
@@ -732,8 +731,7 @@ pub fn terminal_init_in(app: App, panel: Option<&gtk4::ScrolledWindow>) {
     drop(old);
 }
 
-/// Free the terminal state of every workspace (at exit; app NULL or the
-/// application's data)
+/// Free the terminal state of every workspace (at exit)
 pub fn terminal_free(app: App) {
     let a = app;
     let n = (a.num_workspaces.get().max(0) as usize).min(a.workspaces.len());

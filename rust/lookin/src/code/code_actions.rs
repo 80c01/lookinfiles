@@ -7,7 +7,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::app_types::app_static;
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
 use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
                               code_intel_resolve_action, code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT,
@@ -42,7 +41,7 @@ struct Job {
 impl Job {
     /// Whether the tab is still open
     fn alive(&self) -> bool {
-        tab_alive(app_static(self.app.as_raw()), self.tab)
+        tab_alive(self.app, self.tab)
     }
 
     /// Tell text to the tab while it is open
@@ -166,11 +165,11 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
                 from.say(&cstring(&printf(&format, &[Arg::U(failed)])));
             }
         });
-        code_edits_apply(app_static(from.app.as_raw()), edit, utf8, Some(done));
+        code_edits_apply(from.app, edit, utf8, Some(done));
     }
     if let Some(command) = &action.command {
         let arguments = action.arguments.as_ref().map(|a| a.to_bytes());
-        if !code_intel_execute_command(app_static(from.app.as_raw()), from.tab, command.to_bytes(), arguments) {
+        if !code_intel_execute_command(from.app, from.tab, command.to_bytes(), arguments) {
             from.say(&tr("The language server does not run the commands of its actions"));
         }
     }
@@ -191,7 +190,7 @@ fn choose(m: &Menu, index: c_uint) {
             Some(action) if action.edit.is_some() || action.command.is_some() => apply_action(j, action, utf8),
             _ => j.say(&tr("The language server gave no change for this action")),
         });
-        if !code_intel_resolve_action(app_static(j.app.as_raw()), j.tab, Some(a), answer) {
+        if !code_intel_resolve_action(j.app, j.tab, Some(a), answer) {
             j.say(&tr("The language server gave no change for this action"));
         }
     } else {

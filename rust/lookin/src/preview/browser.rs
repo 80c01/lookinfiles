@@ -752,7 +752,7 @@ fn load(bt: &BrowserTab, uri: &CStr) {
 /// an empty tab, the focus in the address bar)
 ///
 /// # Safety
-/// `app` NULL or the application's data; uri NULL or a C string.
+/// uri NULL or a C string.
 pub unsafe fn browser_open(app: App, uri: *const c_char) {
     let uri = (!uri.is_null()).then(|| CStr::from_ptr(uri));
     if web_engine_available() == 0 {
@@ -773,7 +773,7 @@ pub unsafe fn browser_open(app: App, uri: *const c_char) {
 /// An empty browser tab, last page of nb (NULL: the preview notebook)
 ///
 /// # Safety
-/// `app` NULL or the application's data; nb NULL or a notebook.
+/// nb NULL or a notebook.
 pub unsafe fn browser_new_tab_in(app: App, nb: *mut gtk::GtkNotebook) {
     if web_engine_available() == 0 {
         open_without_engine(app, None);
@@ -804,8 +804,7 @@ pub unsafe extern "C" fn browser_page_uri(page: *mut GtkWidget) -> *const c_char
 /// A new browser tab loading uri, last page of nb, not shown
 ///
 /// # Safety
-/// `app` NULL or the application's data; uri NULL or a C string; nb NULL
-/// or a notebook.
+/// uri NULL or a C string; nb NULL or a notebook.
 pub unsafe fn browser_open_in(app: App, uri: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut GtkWidget {
     if app.notebook.ptr().is_null() || uri.is_null() || nb.is_null() || web_engine_available() == 0 {
         return null_mut();

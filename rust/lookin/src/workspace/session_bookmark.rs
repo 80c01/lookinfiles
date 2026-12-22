@@ -2,6 +2,8 @@
 //! workspace saved under a name in the bookmarks, opened again in a new
 //! workspace with a click.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};

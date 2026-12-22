@@ -23,7 +23,7 @@ use std::ptr::null;
 /// top)
 ///
 /// # Safety
-/// `app` NULL or the application's data; path NULL or a string.
+/// path NULL or a string.
 pub unsafe fn preview_show_path(app: App, path: *const c_char, line: c_int) {
     if app.buffer.ptr().is_null() {
         return;

@@ -140,8 +140,8 @@ fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
 }
 
 /// What the bar of tab tells (the branch and path are read once per file,
-/// until editor_info_forget(); app and tab NULL or the application and
-/// one of its tabs)
+/// until editor_info_forget(); tab NULL or one of the
+/// application's tabs)
 pub fn editor_info_get(app: App, tab: *mut EditorTab) -> EditorInfo {
     let mut info = EditorInfo::default();
     let Some(view) = tab_view(tab) else { return info };

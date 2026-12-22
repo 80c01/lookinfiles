@@ -16,7 +16,6 @@ pub const SUITE: Suite = Suite {
         ("file", file),
         ("detected", detected),
         ("page", page),
-        ("null_app", null_app),
         ("flags", flags),
     ],
     ..Suite::BASE
@@ -113,10 +112,6 @@ fn page() {
     preview_state_free(app);
 }
 
-fn null_app() {
-
-}
-
 fn flags() {
     let app = new_app();
     assert!(preview_state_from_editor(app) == 0);
@@ -126,15 +121,12 @@ fn flags() {
     // Set after the file, cleared by the next file
     set_file(app, Some("/tmp/a.txt"), Some("a.txt"));
     preview_state_set_from_editor(app);
-    // SAFETY: a live AppData
-    assert!({ preview_state_from_editor(app) } != 0);
+    assert!(preview_state_from_editor(app) != 0);
     set_file(app, Some("/tmp/b.txt"), Some("b.txt"));
-    // SAFETY: a live AppData
-    assert!({ preview_state_from_editor(app) } == 0);
+    assert!(preview_state_from_editor(app) == 0);
     preview_state_set_from_editor(app);
     set_file(app, None, None);
-    // SAFETY: a live AppData
-    assert!({ preview_state_from_editor(app) } == 0);
+    assert!(preview_state_from_editor(app) == 0);
     // A file with no name
     set_file(app, Some("/tmp/c.txt"), None);
     assert_eq!(s(preview_state_path(app)), Some("/tmp/c.txt"));
@@ -152,8 +144,7 @@ fn flags() {
     assert!(set_detected(app, FILE_KIND_TEXT, UTF8, Some("text/plain")));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, UTF8, Some("text/plain")));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/plain")));
-    // SAFETY: a live AppData
-    assert!({ preview_state_encoding(app) } == LATIN1.as_ptr());
+    assert!(preview_state_encoding(app) == LATIN1.as_ptr());
     // another copy: compared by text
     assert!(!set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/plain")));
     assert!(set_detected(app, FILE_KIND_MARKDOWN, LATIN1, Some("text/x-c")));

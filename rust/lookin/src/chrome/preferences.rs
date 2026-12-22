@@ -698,7 +698,7 @@ pub fn show(app: App, section: Option<&str>) {
 }
 
 /// # Safety
-/// `app` is NULL or an AppData with a window; `section` NULL or a string.
+/// `app` has a window; `section` NULL or a string.
 pub unsafe fn preferences_show(app: App, section: *const c_char) {
     crate::gtk_glue::adopt();
     let section = (!section.is_null()).then(|| CStr::from_ptr(section).to_string_lossy().into_owned());

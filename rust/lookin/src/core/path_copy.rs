@@ -29,8 +29,7 @@ pub unsafe extern "C" fn path_copy_has_relative(path: *const c_char) -> Gboolean
     has_relative(crate::glib::cstr(path).unwrap_or_default()) as Gboolean
 }
 
-/// Copy that form of path to the clipboard, with a notice; app NULL or the
-/// application (AppData stays raw until step 6)
+/// Copy that form of path to the clipboard, with a notice
 pub fn copy_path(app: App, path: &[u8], kind: c_int) {
     if path.is_empty() {
         return;
@@ -59,8 +58,7 @@ pub fn copy_path(app: App, path: &[u8], kind: c_int) {
 /// copy_path() of a C string
 ///
 /// # Safety
-/// `app` is NULL or the application (with its window), `path` NULL or a C
-/// string.
+/// `path` NULL or a C string.
 pub unsafe fn path_copy(app: App, path: *const c_char, kind: c_int) {
     copy_path(app, crate::glib::cstr(path).unwrap_or_default(), kind)
 }

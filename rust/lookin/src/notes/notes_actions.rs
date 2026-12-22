@@ -261,7 +261,7 @@ fn notes_valid_name(name: &[u8]) -> bool {
 /// NULL when invalid (caller frees)
 ///
 /// # Safety
-/// `app` is NULL or the application's data; `spec` NULL or a C string.
+/// `spec` NULL or a C string.
 pub unsafe fn notes_find_or_create(app: App, spec: *const c_char) -> *mut c_char {
     let Some(spec) = crate::glib::cstr(spec) else { return null_mut() };
     let Some((path, created)) = notes_mgr_with(app, |mgr| find_or_create(mgr, spec)).flatten() else {

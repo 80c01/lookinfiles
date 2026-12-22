@@ -6,7 +6,6 @@
 //! The rows are BoxedAnyObjects of Item; the state is an Rc in the data of
 //! the tab's view.
 
-use crate::core::app_types::app_static;
 use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
 use crate::code::code_nav::code_nav_is_code;
@@ -237,7 +236,7 @@ impl CodeComplete {
         self.pending_trigger.take();
         let id = self.lsp_req_id.replace(0);
         if id > 0 {
-            code_intel_cancel(app_static(self.app.as_raw()), self.tab, id);
+            code_intel_cancel(self.app, self.tab, id);
         }
     }
 
@@ -563,7 +562,7 @@ fn start_completion(cc: &C, trigger_char: Option<&CStr>, manual: bool) {
             on_lsp_completions(&cc, list, manual);
         }
     });
-    let id = code_intel_completion(app_static(cc.app.as_raw()), cc.tab, p.line, p.cur_col, trigger_char, func);
+    let id = code_intel_completion(cc.app, cc.tab, p.line, p.cur_col, trigger_char, func);
     if id > 0 {
         cc.lsp_req_id.set(id);
     } else if trigger_char.is_none() && (manual || p.text.len() >= 2) {
@@ -650,7 +649,7 @@ fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
     if text.len() != 1 {
         return false;
     }
-    let Some(srv) = code_intel_completion_triggers(app_static(cc.app.as_raw()), cc.tab) else { return false };
+    let Some(srv) = code_intel_completion_triggers(cc.app, cc.tab) else { return false };
     // strchr() finds the terminating NUL too
     text[0] == 0 || srv.contains(&text[0])
 }

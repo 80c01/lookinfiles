@@ -190,8 +190,7 @@ pub fn file_moves_can_undo(app: App) -> bool {
 }
 
 /// Undo the last trash or move. Returns the path to select, or None when
-/// nothing was done; the outcome is told in the status bar (`app` NULL or
-/// the application).
+/// nothing was done; the outcome is told in the status bar.
 pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
     // One step only: a failed undo is not retried either
     let Some(u) = take_undo(app) else {

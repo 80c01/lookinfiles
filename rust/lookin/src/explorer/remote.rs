@@ -203,8 +203,6 @@ pub fn remote_append_rows(root: Row, app: App) {
 }
 
 /// F5 / refresh button: re-read ~/.ssh/config, then redraw the list
-///
-/// (`app` NULL or the application)
 pub fn remote_rescan(app: App) {
     remote_reload_ssh_config(app);
     machine_disks_forget(None);
@@ -255,7 +253,6 @@ fn refresh(app: App) {
     remote_refresh_select(app, sel.as_ref().map(|(t, p)| (t.as_str(), &p[..])));
 }
 
-/// (`app` NULL or the application)
 pub fn remote_refresh(app: App) {
     refresh(app);
 }
@@ -295,15 +292,11 @@ fn any_expanded(app: App) -> bool {
 }
 
 /// TRUE when a folder is expanded: the collapse / expand toggle collapses
-///
-/// (`app` NULL or the application)
 pub fn remote_any_expanded(app: App) -> bool {
     any_expanded(app)
 }
 
 /// Collapse every folder if one is expanded, else expand them all
-///
-/// (`app` NULL or the application)
 pub fn remote_toggle_collapse_expand(app: App) {
     let expand = !any_expanded(app);
     local_machine_set_expanded(expand);
@@ -468,7 +461,6 @@ fn new_machine_id() -> Vec<u8> {
     format!("rem_{}_{}", now as c_uint, glib::random_int()).into_bytes()
 }
 
-/// (`app` NULL or the application)
 pub fn remote_add_dialog(app: App) {
     let dlg = dialog_new(app, &tr_text("Add Remote Machine (SSH)"), &[
         (&tr_text("_Cancel"), APP_RESPONSE_CANCEL),
@@ -513,7 +505,6 @@ pub fn remote_add_dialog(app: App) {
     dlg.destroy();
 }
 
-/// (`app` NULL or the application)
 pub fn remote_edit_dialog(app: App) {
     if remote_get_selected_folder(app).is_some() {
         remote_edit_folder_dialog(app);
@@ -572,7 +563,6 @@ fn remote_confirm_delete(app: App, title: &str, msg: &str) -> bool {
     resp == APP_RESPONSE_OK
 }
 
-/// (`app` NULL or the application)
 pub fn remote_delete_selected(app: App) {
     if remote_get_selected_folder(app).is_some() {
         remote_delete_folder_selected(app);
@@ -621,7 +611,6 @@ fn remote_folder_dialog(app: App, title: &str, ok_label: &str, init_name: Option
     out
 }
 
-/// (`app` NULL or the application)
 pub fn remote_new_folder_dialog(app: App) {
     if let Some((name, icon)) = remote_folder_dialog(app, &tr_text("New Remote Folder"), &tr_text("_Create"), None,
                                                      BOOKMARK_FOLDER_ICON_DEFAULT)
@@ -633,7 +622,6 @@ pub fn remote_new_folder_dialog(app: App) {
     }
 }
 
-/// (`app` NULL or the application)
 pub fn remote_edit_folder_dialog(app: App) {
     let Some(fo) = remote_get_selected_folder(app).map(|f| f.borrow().clone()) else { return };
     let id = fo.id.clone();
@@ -651,7 +639,6 @@ pub fn remote_edit_folder_dialog(app: App) {
     }
 }
 
-/// (`app` NULL or the application)
 pub fn remote_delete_folder_selected(app: App) {
     let Some(fo) = remote_get_selected_folder(app).map(|f| f.borrow().clone()) else { return };
     let n = folder_count(app, &fo.id);

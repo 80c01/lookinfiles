@@ -6,7 +6,7 @@
 //! outside the machine's remote directory, and a terminal in it.
 
 use crate::core::app_events::{notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{app_static, App};
+use crate::core::app_types::{App};
 use crate::core::disk_volumes::disk_volume_glyph;
 use crate::core::remote_disks::{self, Disk};
 use crate::core::vfs::vfs_exec_output;
@@ -100,8 +100,8 @@ fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
             MD.with_borrow_mut(|md| md.errors.insert(id, message));
         }
     }
-    if explorer_view(app_static(app.as_raw())) == Some(SIDEBAR_VIEW_REMOTE) {
-        emit(app_static(app.as_raw()), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
+        emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 

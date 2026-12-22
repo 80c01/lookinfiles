@@ -543,7 +543,7 @@ fn toggle(app: App, tab: &Tab, message: CodeNavMessageFunc) {
 /// (not saved). A message (through message) when tab has no outline.
 ///
 /// # Safety
-/// `app` is NULL or the application, `tab` NULL or one of its tabs.
+/// `tab` NULL or one of its tabs.
 pub unsafe fn editor_tagbar_toggle(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
     if tagbar_of(tab).is_none() {
         return;
@@ -657,7 +657,7 @@ pub fn editor_tagbar_states_take(app: App) -> *mut EditorTagbarStates {
 /// Put them back (tabs closed meanwhile are skipped; not saved)
 ///
 /// # Safety
-/// `app` is NULL or the application, `st` NULL or from editor_tagbar_states_take().
+/// `st` NULL or from editor_tagbar_states_take().
 pub unsafe fn editor_tagbar_states_restore(app: App, st: *const EditorTagbarStates) {
     if st.is_null() {
         return;

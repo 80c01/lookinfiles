@@ -390,7 +390,7 @@ fn folder() {
     assert_eq!(events(), "layout;status;");
     assert_eq!(state_path(app), None);
     // SAFETY: the app
-    assert!({ preview_state_from_editor(app_static(app)) } != 0);
+    assert!(preview_state_from_editor(app_static(app)) != 0);
     // The file is no longer watched (even shown again by another way)
     set_file(app, &path, "a.txt");
     set_dirty(&f, false);

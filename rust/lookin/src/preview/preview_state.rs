@@ -52,12 +52,12 @@ fn state_get(app: App) -> State {
     app.ext.get_or_init()
 }
 
-/// The state of app, None when app is NULL or has none yet
+/// The state of app, None when it has none yet
 fn state_of(app: App) -> Option<State> {
     app.ext.get()
 }
 
-/// f on the state of app, None when app is NULL or has none yet
+/// f on the state of app, None when it has none yet
 fn with_state<R>(app: App, f: impl FnOnce(&PreviewState) -> R) -> Option<R> {
     state_of(app).map(|s| f(&s.borrow()))
 }

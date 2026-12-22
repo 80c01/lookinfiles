@@ -247,7 +247,7 @@ fn menu() {
         assert_eq!(n_tabs, 1);
         assert_eq!(g::gtk_notebook_get_current_page(preview_nb.cast()), 1);
         let tabs = (*(*t).app.as_raw()).editors.borrow().clone();
-        editor_free_tabs(app_static((*t).app.as_raw()), tabs, 1);
+        editor_free_tabs((*t).app, tabs, 1);
         (*(*t).app.as_raw()).editors.borrow_mut().clear();
         (*(*t).app.as_raw()).notebook.clear();
         go::g_object_unref(preview_nb.cast());

@@ -16,7 +16,7 @@ use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movabl
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
 
-use crate::core::app_types::{app_static, App, EditorTab, VirtualLayout};
+use crate::core::app_types::{App, EditorTab, VirtualLayout};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
@@ -507,7 +507,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
             }
             (it.path.clone(), it.line, it.column)
         };
-        editor_goto(app_static(p.app.as_raw()), path.to_bytes(), line, column);
+        editor_goto(p.app, path.to_bytes(), line, column);
     }));
     focus_route::attach_list(app, &list, &selection);
 

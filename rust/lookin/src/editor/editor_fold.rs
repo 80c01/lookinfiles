@@ -5,7 +5,6 @@
 //! gutter; the commands of each mode.
 
 use crate::core::app_types::App;
-use crate::core::app_types::app_static;
 use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
 use crate::editor::editor_modes::mode_message;
 use crate::code::code_symbol::code_lang_from_name;
@@ -158,7 +157,7 @@ fn tab_of(f: &Folds) -> *mut EditorTab {
     let Some(b) = f.buffer() else { return null_mut() };
     // f.app is the application (its list of tabs); the timers of its folds
     // stop with the buffer's last view (editor_fold_release())
-    app_tabs(app_static(f.app.as_raw())).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer.ptr() == b.as_ptr())).unwrap_or(null_mut())
+    app_tabs(f.app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer.ptr() == b.as_ptr())).unwrap_or(null_mut())
 }
 
 // --- Folded ranges ---
@@ -428,11 +427,11 @@ fn on_timer(f: &F) {
     f.serial.set(f.serial.get() + 1);
     stop(&f.wait_timer);
     if f.request.get() > 0 {
-        code_intel_cancel(app_static(f.app.as_raw()), tab, f.request.get());
+        code_intel_cancel(f.app, tab, f.request.get());
         f.request.set(0);
     }
     let job = job_new(f);
-    let request = code_intel_request_with(app_static(f.app.as_raw()), tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
+    let request = code_intel_request_with(f.app, tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
                                           c"textDocument/foldingRange",
                                           |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
                                           Box::new(move |_app, _tab, result, _utf8| on_server_ranges(job, result)));
@@ -571,7 +570,7 @@ pub fn editor_fold_release(tab: *mut EditorTab) {
     // can outlive it, held by a pending idle of its view)
     let Some(buffer) = tab_buffer(tab) else { return };
     let Some(f) = folds_of_buffer(&buffer) else { return };
-    if app_tabs(app_static(f.app.as_raw())).into_iter().any(|t| t != tab && tab_ref(t).is_some_and(|t| t.buffer.ptr() == buffer.as_ptr())) {
+    if app_tabs(f.app).into_iter().any(|t| t != tab && tab_ref(t).is_some_and(|t| t.buffer.ptr() == buffer.as_ptr())) {
         return; // another view (a split) keeps it
     }
     for timer in [&f.timer, &f.wait_timer] {

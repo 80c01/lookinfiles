@@ -3,6 +3,8 @@
 //! and record headers, the TextPFException / TextCFException of style runs
 //! and master styles, the effective style of a level and the text atoms.
 
+#![forbid(unsafe_code)]
+
 pub(crate) const MASTER_PER_PT: f64 = 8.0; // master units: 576 per inch
 pub(crate) const LEVELS: usize = 5;
 pub(crate) const TEXT_TYPES: usize = 9;

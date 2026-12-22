@@ -447,8 +447,7 @@ pub fn open_dedicated(app: App, name: Option<&[u8]>, full: Option<&[u8]>, keep_f
 }
 
 /// # Safety
-/// `app` NULL or the application, `name` / `full` NULL or strings,
-/// `keep_focus` NULL or a widget.
+/// `name` / `full` NULL or strings, `keep_focus` NULL or a widget.
 pub unsafe fn editor_open_dedicated(app: App, name: *const c_char, full: *const c_char,
                                                keep_focus: *mut GtkWidget) -> *mut EditorTab {
     open_dedicated(app, crate::glib::cstr(name), crate::glib::cstr(full), widget_of(keep_focus))
@@ -556,7 +555,7 @@ fn open_file(app: App, name: Option<&[u8]>, full: Option<&[u8]>) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `name` / `full` NULL or strings.
+/// `name` / `full` NULL or strings.
 pub unsafe fn editor_open_file(app: App, name: *const c_char, full: *const c_char) {
     open_file(app, crate::glib::cstr(name), crate::glib::cstr(full));
 }
@@ -734,7 +733,7 @@ pub fn open_buffer(app: App, name: &[u8], mode: EditorMode) -> *mut EditorTab {
 }
 
 /// # Safety
-/// `app` NULL or the application, `name` NULL or a string.
+/// `name` NULL or a string.
 pub unsafe fn editor_open_buffer(app: App, name: *const c_char, mode: EditorMode) -> *mut EditorTab {
     match crate::glib::cstr(name) {
         Some(name) => open_buffer(app, name, mode),
@@ -743,7 +742,7 @@ pub unsafe fn editor_open_buffer(app: App, name: *const c_char, mode: EditorMode
 }
 
 /// # Safety
-/// `app` NULL or the application, `nb` NULL or a notebook.
+/// `nb` NULL or a notebook.
 pub unsafe fn editor_open_untitled(app: App, nb: *mut GtkNotebook, mode: EditorMode) -> *mut EditorTab {
     open_untitled(app, nbk(nb).as_ref(), mode, None)
 }
@@ -785,8 +784,7 @@ pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, ex
 }
 
 /// # Safety
-/// `app` NULL or the application, `nb` NULL or a notebook, `extension` NULL
-/// or a string.
+/// `nb` NULL or a notebook, `extension` NULL or a string.
 pub unsafe fn editor_open_untitled_as(app: App, nb: *mut GtkNotebook, mode: EditorMode,
                                                  extension: *const c_char) -> *mut EditorTab {
     open_untitled(app, nbk(nb).as_ref(), mode, crate::glib::cstr(extension))
@@ -899,7 +897,7 @@ pub fn editor_tab_of_path(app: App, path: &[u8]) -> *mut EditorTab {
 }
 
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a string.
+/// `path` NULL or a string.
 pub unsafe fn editor_find_tab(app: App, path: *const c_char) -> *mut EditorTab {
     crate::glib::cstr(path).map_or(null_mut(), |p| editor_tab_of_path(app, p))
 }
@@ -963,7 +961,7 @@ pub fn editor_goto(app: App, path: &[u8], line: c_int, index: c_int) -> *mut Edi
 }
 
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a string.
+/// `path` NULL or a string.
 pub unsafe fn editor_open_at(app: App, path: *const c_char, line: c_int, index: c_int) -> *mut EditorTab {
     crate::glib::cstr(path).map_or(null_mut(), |p| editor_goto(app, p, line, index))
 }
@@ -1028,7 +1026,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
 }
 
 /// # Safety
-/// `notebook` a notebook, `data` NULL or the application.
+/// `notebook` a notebook, `data` the application.
 pub unsafe extern "C" fn on_editor_switch_page_changed(notebook: *mut GtkNotebook, _page: *mut GtkWidget, page_num: c_uint,
                                                        data: *mut c_void) {
     if let (Some(nb), false) = (nbk(notebook), data.is_null()) {
@@ -1158,7 +1156,7 @@ fn num(n: Option<u32>) -> c_int {
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs (freed).
+/// `tab` NULL or one of its tabs (freed).
 pub unsafe fn editor_close_tab(app: App, tab: *mut EditorTab) {
     editor_close(app, tab);
 }
@@ -1273,8 +1271,7 @@ fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `panel` NULL or a widget (its reference
-/// taken).
+/// `panel` NULL or a widget (its reference taken).
 pub unsafe fn editor_attach_tabs(app: App, editors: Vec<Tab>, panel: *mut GtkWidget) {
     let panel: Option<gtk4::Widget> = (!panel.is_null()).then(|| from_glib_full(panel));
     attach_tabs(app, editors, panel);
@@ -1337,7 +1334,7 @@ pub fn editor_set_mode(app: App, tab: *mut EditorTab, mode: EditorMode) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or a tab.
+/// `tab` NULL or a tab.
 pub unsafe fn editor_set_tab_mode(app: App, tab: *mut EditorTab, mode: EditorMode) {
     editor_set_mode(app, tab, mode);
 }

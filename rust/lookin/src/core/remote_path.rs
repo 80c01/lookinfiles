@@ -148,7 +148,7 @@ pub fn display(app: App, path: &[u8]) -> Vec<u8> {
 /// display() of a C string, NULL for NULL. Caller frees.
 ///
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn remote_path_display(app: App, path: *const c_char) -> *mut c_char {
     cstr(path).map_or(null_mut(), |p| g::strdup(&display(app, p)))
 }
@@ -192,7 +192,7 @@ pub fn display_name(app: App, path: &[u8]) -> Option<Vec<u8>> {
 /// display_name() of a C string. Caller frees.
 ///
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn remote_path_display_name(app: App, path: *const c_char) -> *mut c_char {
     cstr(path).and_then(|p| display_name(app, p)).map_or(null_mut(), |n| g::strdup(&n))
 }
@@ -257,9 +257,8 @@ pub fn locate(app: App, path: &[u8]) -> Option<RemoteLocation> {
 /// the machine's name. FALSE for a local path.
 ///
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a C string, the outputs
-/// NULL or writable. The target's strings belong to the machine in the
-/// store: valid until it changes.
+/// `path` NULL or a C string, the outputs NULL or writable. The target's
+/// strings belong to the machine in the store: valid until it changes.
 pub unsafe fn remote_path_locate(app: App, path: *const c_char, target: *mut SshTarget,
                                             remote: *mut *mut c_char, machine: *mut *mut c_char) -> Gboolean {
     if !remote.is_null() {
@@ -327,8 +326,7 @@ pub fn parse(app: App, text: &[u8]) -> Option<Option<Vec<u8>>> {
 /// parse() with a C output
 ///
 /// # Safety
-/// `app` NULL or the application, `text` NULL or a C string, `out_local`
-/// NULL or writable.
+/// `text` NULL or a C string, `out_local` NULL or writable.
 pub unsafe fn remote_path_parse(app: App, text: *const c_char, out_local: *mut *mut c_char)
                                            -> Gboolean {
     if !out_local.is_null() {

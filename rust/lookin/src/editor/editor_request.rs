@@ -2,6 +2,8 @@
 //! depend on the editor, through the event bus (editor/editor_request.rs,
 //! APP_EVENT_EDIT_PATH).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::app_events::notice;
 use crate::editor::editor::editor_goto;

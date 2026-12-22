@@ -14,7 +14,7 @@ use crate::editor::editor_modes::mode_message;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
-use crate::core::app_types::{app_static, App, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD,
                                  EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes_private::{mode_state_mut, tab_vim};
@@ -303,13 +303,13 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
         x.pending = count;
         std::mem::replace(&mut x.applied, cur)
     };
-    let sent = code_intel_request_with(app_static(app.as_raw()), t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
+    let sent = code_intel_request_with(app, t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
                                        c"textDocument/selectionRange",
                                        |path, utf8| {
-                                           let column = code_intel_server_column(app_static(app.as_raw()), path.to_bytes(), line, index, utf8);
+                                           let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
                                            Some(lsp_selection_params(path.to_bytes(), line, column))
                                        },
-                                       Box::new(move |app, tab, result, utf8| on_server_ranges(app_static(app.as_raw()), tab, result, utf8, lookup)));
+                                       Box::new(move |app, tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)));
     if sent != 0 {
         return true;
     }

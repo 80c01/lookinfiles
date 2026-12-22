@@ -19,7 +19,7 @@ use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::remote_path;
 use crate::code::code_index::CodeReference;
-use crate::core::app_types::{app_static, App, EditorTab, VirtualLayout};
+use crate::core::app_types::{App, EditorTab, VirtualLayout};
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
@@ -587,7 +587,7 @@ pub(crate) fn show_references(app: App, tab: *mut EditorTab, message: CodeNavMes
     let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
     let (name, source) = (name.to_bytes(), source.to_bytes());
     rp.origin.replace(None);
-    let listed = tab_alive(app_static(app_raw.as_raw()), tab);
+    let listed = tab_alive(app_raw, tab);
     if let (true, Some(path), Some(buffer)) = (listed, tab_path(tab), tab_buffer(tab)) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
         rp.origin.replace(Some(g::cstring(&path)));
@@ -616,7 +616,7 @@ pub(crate) fn show_references(app: App, tab: *mut EditorTab, message: CodeNavMes
     set_markup(&rp.header, &sentence);
     present_page(app, &rp, n > 0);
     if let Some(message) = message {
-        if tab_alive(app_static(app_raw.as_raw()), tab) {
+        if tab_alive(app_raw, tab) {
             let format = if implementations {
                 ntr("%1$u implementation of %2$s (References tab)", "%1$u implementations of %2$s (References tab)",
                     n as u64)
@@ -637,7 +637,7 @@ pub unsafe fn code_refs_show_searching(app: App, query: *const c_char, root: *co
     let app_raw = app;
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
     rp.store.remove_all();
-    let base = g::cstr(root).and_then(|r| remote_path::display_name(app_static(app_raw.as_raw()), r)).unwrap_or_default(); // a machine's name, not its folder's
+    let base = g::cstr(root).and_then(|r| remote_path::display_name(app_raw, r)).unwrap_or_default(); // a machine's name, not its folder's
     let markup = markup_sentence(&tr("Searching for %1$s in %2$s…"),
                                  &[Arg::S(&bold(g::cstr(query).unwrap_or_default())), Arg::S(&g::markup_escape(&base))]);
     set_markup(&rp.header, &markup);
@@ -736,7 +736,7 @@ pub fn code_refs_detach_search(app: App) -> *mut Widget {
 /// The Search page put back (takes the ref)
 ///
 /// # Safety
-/// `app` is NULL or the application's data; `page` NULL or a Search page.
+/// `page` NULL or a Search page.
 pub unsafe fn code_refs_attach_search(app: App, page: *mut Widget) {
     if page.is_null() {
         return;

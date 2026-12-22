@@ -1017,7 +1017,7 @@ fn preview_keys() {
     assert!(key(gdk::GDK_KEY_m as c_uint, 0));
     assert_eq!(calls(), "[layout][stale]");
     // SAFETY: the app
-    assert!({ preview_state_raw(app_static(app)) } != 0);
+    assert!(preview_state_raw(app_static(app)) != 0);
     calls_clear();
     assert!(key(gdk::GDK_KEY_M as c_uint, SHIFT));
     assert_eq!(calls(), "[layout][stale]");

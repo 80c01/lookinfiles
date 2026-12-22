@@ -402,8 +402,7 @@ struct EditClick {
 #[derive(Default)]
 struct SyncSlot(RefCell<Option<Rc<LatexSync>>>);
 
-/// The state of the application, None before latex_sync_init(); app NULL
-/// or the AppData
+/// The state of the application, None before latex_sync_init()
 fn state(app: App) -> Option<Rc<LatexSync>> {
     app.ext.get::<SyncSlot>().and_then(|s| s.0.borrow().clone())
 }

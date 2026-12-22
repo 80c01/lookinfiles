@@ -65,7 +65,6 @@ fn notebook_of(app: App) -> Option<gtk::Notebook> {
     widget_of(app.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
-/// `app` NULL or the application's data
 pub fn games_init(app: App) {
     let a = app;
     a.game_mode_unlocked.set(false);
@@ -95,11 +94,11 @@ fn token_of(keyval: gdk::Key) -> u8 {
     }
 }
 
-/// A key typed in the help panel or the user guide: the Konami sequence
-/// (Up Up Down Down Left Right Left Right A B Return, or B A Return)
-/// unlocks the Games mode. The sequence restarts when a key comes more than
+/// A key typed in the help panel or the user guide: the Konami sequence (Up Up
+/// Down Down Left Right Left Right A B Return, or B A Return) unlocks the
+/// Games mode. The sequence restarts when a key comes more than
 /// SEQUENCE_KEY_TIMEOUT_US after the previous one, and must be typed within
-/// SEQUENCE_TOTAL_TIMEOUT_US. `app` NULL or the application's data.
+/// SEQUENCE_TOTAL_TIMEOUT_US.
 pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     use gdk::Key;
 
@@ -399,7 +398,6 @@ pub fn games_append_rows(root: &RowObj) {
 }
 
 /// The Games view filled again, the selection kept when it still is there
-/// (`app` NULL or the application's data)
 pub fn games_refresh(app: App) {
     let a = app;
     if a.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
@@ -443,7 +441,7 @@ pub unsafe extern "C" fn games_get_preview_summary(row: *mut ExplorerRow) -> *mu
 }
 
 /// The selected row run: a game launched, the card games folder opened or
-/// closed (`app` NULL or the application's data)
+/// closed
 pub fn games_activate_selected(app: App) {
     let Some(tree) = tree_nav_tree(app) else { return };
     let Some(row) = tree.selected() else { return };
@@ -454,7 +452,7 @@ pub fn games_activate_selected(app: App) {
     games_launch(app, &row.path_bytes());
 }
 
-/// A game tab closed (`app` NULL or the application's data)
+/// A game tab closed
 pub fn games_close_tab(app: App, page: &gtk::Widget) {
     let Some(nb) = notebook_of(app) else { return };
     if let Some(i) = nb.page_num(page) {
@@ -471,8 +469,7 @@ pub fn games_tab_id(page: &gtk::Widget) -> Option<String> {
     rust_data::<_, String>(page, "game-id").map(|id| id.as_ref().clone())
 }
 
-/// The tab shown closed when it is a game's: whether it was (`app` NULL or
-/// the application's data)
+/// The tab shown closed when it is a game's: whether it was
 pub fn games_tab_close_shown(app: App) -> bool {
     let Some(nb) = notebook_of(app) else { return false };
     let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) else { return false };
@@ -519,8 +516,7 @@ fn focus_widget_of(page: &gtk::Widget) -> Option<gtk::Widget> {
     widget_of(get_data_ptr(page, c"game-focus-widget").cast())
 }
 
-/// A game launched in a tab, or its tab shown when it is open (`app` NULL
-/// or the application's data)
+/// A game launched in a tab, or its tab shown when it is open
 pub fn games_launch(app: App, game_id: &[u8]) {
     let Some(nb) = notebook_of(app) else { return };
     let id = String::from_utf8_lossy(game_id).into_owned();

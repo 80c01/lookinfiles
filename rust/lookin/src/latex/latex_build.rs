@@ -38,7 +38,7 @@ fn is_tex(path: &[u8]) -> bool {
 /// APP_EVENT_LATEX_SAVED (task_run compiles it)
 ///
 /// # Safety
-/// `app` is NULL or the AppData; `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn latex_build_saved(app: App, path: *const c_char) {
     if !cstr(path).is_some_and(is_tex) || app.settings.get().latex_on_save == 0 {
         return;
@@ -51,7 +51,7 @@ pub unsafe fn latex_build_saved(app: App, path: *const c_char) {
 /// when shown already), at the place of the editor's cursor
 ///
 /// # Safety
-/// `app` is NULL or the AppData; `pdf` NULL or a C string.
+/// `pdf` NULL or a C string.
 pub unsafe fn latex_build_show_built(app: App, pdf: *const c_char) {
     let Some(path) = cstr(pdf) else { return };
     if cstr(preview_state_path(app)) == Some(path) {
@@ -84,8 +84,7 @@ fn find_pdf(saved: &CString) -> Option<CString> {
 /// document in the preview when it was built (found in a worker)
 ///
 /// # Safety
-/// `app` is NULL or the AppData, alive until latex_build_free(); `path`
-/// NULL or a C string.
+/// ; `path` NULL or a C string.
 pub unsafe fn latex_build_show_pdf(app: App, path: *const c_char) {
     let Some(saved) = cstr(path).filter(|p| is_tex(p)).map(cstring) else { return };
     let ext = &app.ext;

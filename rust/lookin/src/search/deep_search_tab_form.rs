@@ -6,7 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::app_static;
 use crate::core::app_types::App;
 use crate::core::file_types::{file_family_name, FILE_FAMILY_OTHER};
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
@@ -403,7 +402,7 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     });
     bx.append(&use_current);
     let t = tab.clone();
-    folder.connect_changed(move |_| with_tab(&t, |dt| sync_use_current(app_static(dt.app.as_raw()), &dt.form)));
+    folder.connect_changed(move |_| with_tab(&t, |dt| sync_use_current(dt.app, &dt.form)));
 
     let bx = form_row(&grid, 1, 0, &tr("Name"), 1);
     let name = field_new(tab, &tr("Part of the name, or *.jpg"),

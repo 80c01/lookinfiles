@@ -444,7 +444,7 @@ pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `nb` NULL or a notebook.
+/// `nb` NULL or a notebook.
 pub unsafe fn launcher_tab_open(app: App, nb: *mut gtk::ffi::GtkNotebook) {
     if nb.is_null() {
         return;

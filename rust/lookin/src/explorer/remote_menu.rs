@@ -56,21 +56,18 @@ fn selected_is(app: App, type_: &CStr) -> bool {
     tree_nav_selected_row(app).is_some_and(|r| r.is(type_.to_str().unwrap_or_default()))
 }
 
-/// (`app` NULL or the application)
 pub fn remote_connect_selected(app: App) {
     if let Some(id) = remote_selected_id(app) {
         remote_connect_machine(app, &id);
     }
 }
 
-/// (`app` NULL or the application)
 pub fn remote_disconnect_selected(app: App) {
     if let Some(id) = remote_selected_id(app) {
         remote_disconnect_machine(app, &id);
     }
 }
 
-/// (`app` NULL or the application)
 pub fn remote_toggle_connect_selected(app: App) {
     if machine_containers_owns_selected(app) {
         machine_containers_toggle_selected(app);
@@ -102,7 +99,6 @@ pub fn remote_toggle_connect_selected(app: App) {
     }
 }
 
-/// (`app` NULL or the application)
 pub fn remote_activate_selected(app: App) {
     if machine_containers_owns_selected(app) {
         machine_containers_activate_selected(app);
@@ -137,7 +133,6 @@ pub fn remote_activate_selected(app: App) {
     remote_connect_machine(app, &id);
 }
 
-/// (`app` NULL or the application)
 pub fn remote_open_terminal_selected(app: App) {
     if machine_containers_owns_selected(app) {
         machine_containers_terminal_selected(app);
@@ -162,7 +157,6 @@ pub fn remote_open_terminal_selected(app: App) {
 
 // ---- Keys and context menu ----------------------------------------------
 
-/// (`app` NULL or the application)
 pub fn remote_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
     if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
         return false;
@@ -375,7 +369,6 @@ fn on_remote_right_click(app: App, x: f64, y: f64) {
     popover.popup();
 }
 
-/// (`app` NULL or the application)
 pub fn remote_attach_context_menu(app: App) {
     let Some(tree_view) = tree_nav_view(app) else { return };
     let click = gtk4::GestureClick::new();

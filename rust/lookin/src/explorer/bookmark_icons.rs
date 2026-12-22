@@ -62,9 +62,8 @@ fn on_checked(path: &[u8], old_kind: i32, new_kind: i32, app: App) {
     }
 }
 
-/// Read the target's kind in the background; when it changes, relabel its
-/// rows and preview the selected link to it again (`app` NULL or the
-/// application)
+/// Read the target's kind in the background; when it changes, relabel its rows
+/// and preview the selected link to it again
 pub fn bookmark_icon_check(app: App, target: &[u8]) {
     if !bookmark_target_is_uri(target) {
         path_kind_check(target, move |path, old_kind, new_kind| on_checked(path, old_kind, new_kind, app));

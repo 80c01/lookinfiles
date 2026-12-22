@@ -2,6 +2,8 @@
 //! right click on a box of the top-bar workspace map offers Save as
 //! Bookmark… (session_bookmark.rs) and Close Workspace.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
 use crate::core::app_types::App;
 use crate::gettext::tr;
@@ -60,8 +62,7 @@ fn add_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&s
 }
 
 /// Pop the menu of workspace idx up at (x, y) of map; close is called for
-/// Close Workspace (workspace_remove()); `app` NULL or the application's
-/// data
+/// Close Workspace (workspace_remove())
 pub fn workspace_menu_popup(app: App, map: &impl IsA<gtk4::Widget>, x: f64, y: f64, idx: c_int,
                             close: impl Fn(App, c_int) + 'static) {
     if idx < 0 || idx >= num_workspaces(app) {

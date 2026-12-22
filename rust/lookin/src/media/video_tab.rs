@@ -390,9 +390,8 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
     (vt, root)
 }
 
-/// Show the tab of the video at path, opened in the editor panel and
-/// played when it is not open; a tab of another workspace moves to this one
-/// (app NULL or the application, raw until step 6)
+/// Show the tab of the video at path, opened in the editor panel and played
+/// when it is not open; a tab of another workspace moves to this one
 pub fn video_tab_open(app: App, name: &[u8], path: &[u8]) {
     if app_ref(app).is_none_or(|a| a.notebook.ptr().is_null()) {
         return;
@@ -433,7 +432,7 @@ pub fn video_tab_open(app: App, name: &[u8], path: &[u8]) {
 /// workspace moves to this one. NULL when path is not a video.
 ///
 /// # Safety
-/// app: NULL or an AppData; path: NULL or a string; nb: NULL or a notebook.
+/// path: NULL or a string; nb: NULL or a notebook.
 pub unsafe fn video_tab_open_in(app: App, path: *const c_char, nb: *mut gtk::GtkNotebook)
                                            -> *mut gtk::GtkWidget {
     let Some(path) = cstr(path) else { return null_mut() };
@@ -456,9 +455,8 @@ pub unsafe fn video_tab_open_in(app: App, path: *const c_char, nb: *mut gtk::Gtk
     ptr(&root)
 }
 
-/// Close the Video tab with the focus, else the one shown as the current
-/// page of the preview notebook (Ctrl+W). TRUE if one was closed.
-/// (app NULL or the application, raw until step 6)
+/// Close the Video tab with the focus, else the one shown as the current page
+/// of the preview notebook (Ctrl+W). TRUE if one was closed.
 pub fn video_tab_close_shown(app: App) -> glib::ffi::gboolean {
     let mut vt = focused_tab(app);
     if vt.is_none() {
@@ -477,8 +475,8 @@ pub fn video_tab_close_shown(app: App) -> glib::ffi::gboolean {
     }
 }
 
-/// Video tabs of the preview notebook leave it with their workspace
-/// (app NULL or the application, ws NULL or one of its workspaces)
+/// Video tabs of the preview notebook leave it with their workspace (ws NULL
+/// or one of its workspaces)
 pub fn video_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let Some(nb) = app_notebook(app) else { return };
     for i in (0..nb.n_pages()).rev() {

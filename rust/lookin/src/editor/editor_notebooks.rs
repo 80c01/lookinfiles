@@ -287,7 +287,7 @@ pub fn enable_tab_drop(app: App, notebook: &Notebook) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `nb` NULL or a notebook.
+/// `nb` NULL or a notebook.
 pub unsafe fn editor_notebook_enable_tab_drop(app: App, nb: *mut GtkWidget) {
     if let Some(notebook) = nbk(nb) {
         enable_tab_drop(app, &notebook);
@@ -584,14 +584,13 @@ pub fn move_tab(app: App, tab: *mut EditorTab, new_nb: &Notebook, target_pos: c_
 /// move_tab()
 ///
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
+/// `tab` NULL or one of its tabs.
 pub unsafe fn move_tab_to(app: App, tab: *mut EditorTab, new_nb: &Notebook, target_pos: c_int, cleanup: bool) {
     move_tab(app, tab, new_nb, target_pos, cleanup);
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs, `new_nb`
-/// NULL or a notebook.
+/// `tab` NULL or one of its tabs, `new_nb` NULL or a notebook.
 pub unsafe fn editor_move_tab_to(app: App, tab: *mut EditorTab, new_nb: *mut GtkNotebook,
                                             target_pos: c_int, cleanup: Gboolean) {
     if let Some(nb) = nbk(new_nb) {
@@ -640,7 +639,7 @@ pub fn move_tab_dedicated(app: App, tab: *mut EditorTab) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
+/// `tab` NULL or one of its tabs.
 pub unsafe fn editor_move_tab_dedicated(app: App, tab: *mut EditorTab) {
     move_tab_dedicated(app, tab);
 }
@@ -757,7 +756,7 @@ pub fn move_tab_direction(app: App, tab: *mut EditorTab, dir: EditorMoveDirectio
 }
 
 /// # Safety
-/// `app` NULL or the application, `tab` NULL or one of its tabs.
+/// `tab` NULL or one of its tabs.
 pub unsafe fn editor_move_tab_direction(app: App, tab: *mut EditorTab, dir: EditorMoveDirection) {
     move_tab_direction(app, tab, dir);
 }
@@ -878,8 +877,7 @@ pub fn move_page_to(app: App, child: &Widget, to: &Notebook, index: c_int) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `child` NULL or a widget, `to` NULL or a
-/// notebook.
+/// `child` NULL or a widget, `to` NULL or a notebook.
 pub unsafe fn editor_move_page_to(app: App, child: *mut GtkWidget, to: *mut GtkNotebook,
                                              index: c_int) {
     if let (Some(child), Some(to)) = (wid(child), nbk(to)) {
@@ -920,8 +918,8 @@ pub fn add_page_to(app: App, nb: &Notebook, child: &Widget, label: Option<&Widge
 }
 
 /// # Safety
-/// `app` NULL or the application, `nb` NULL or a notebook, `child` NULL or
-/// a widget, `label` NULL or a widget.
+/// `nb` NULL or a notebook, `child` NULL or a widget, `label` NULL or a
+/// widget.
 pub unsafe fn editor_add_page_to(app: App, nb: *mut GtkNotebook, child: *mut GtkWidget,
                                             label: *mut GtkWidget) {
     if let (Some(nb), Some(child)) = (nbk(nb), wid(child)) {
@@ -944,8 +942,7 @@ pub fn add_page(app: App, child: &Widget, label: Option<&Widget>) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `child` NULL or a widget, `label` NULL
-/// or a widget.
+/// `child` NULL or a widget, `label` NULL or a widget.
 pub unsafe fn editor_add_page(app: App, child: *mut GtkWidget, label: *mut GtkWidget) {
     if let Some(child) = wid(child) {
         panel_add_page(app, &child, wid(label).as_ref());
@@ -977,8 +974,7 @@ pub fn add_page_like_file(app: App, child: &Widget, label: Option<&Widget>) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `child` NULL or a widget, `label` NULL
-/// or a widget.
+/// `child` NULL or a widget, `label` NULL or a widget.
 pub unsafe fn editor_add_page_like_file(app: App, child: *mut GtkWidget, label: *mut GtkWidget) {
     if let Some(child) = wid(child) {
         add_like_file(app, &child, wid(label).as_ref());
@@ -1084,7 +1080,7 @@ pub fn move_page_direction(app: App, child: &Widget, dir: EditorMoveDirection) -
 }
 
 /// # Safety
-/// `app` NULL or the application, `child` NULL or a widget.
+/// `child` NULL or a widget.
 pub unsafe fn editor_move_page_direction(app: App, child: *mut GtkWidget, dir: EditorMoveDirection)
                                                     -> Gboolean {
     wid(child).is_some_and(|c| move_page_direction(app, &c, dir)) as Gboolean
@@ -1110,7 +1106,7 @@ pub fn remove_page(app: App, child: &Widget) {
 }
 
 /// # Safety
-/// `app` NULL or the application, `child` NULL or a widget.
+/// `child` NULL or a widget.
 pub unsafe fn editor_remove_page(app: App, child: *mut GtkWidget) {
     if let Some(child) = wid(child) {
         take_out_page(app, &child);

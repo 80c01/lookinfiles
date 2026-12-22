@@ -10,7 +10,7 @@ use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
 use crate::core::app_events::{emit, notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{app_static, App, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, printf, strip, Arg};
@@ -43,7 +43,7 @@ fn say(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, msg: &CStr) {
 }
 
 fn report_msg(ctx: &RenameCtx, msg: &CStr) {
-    say(app_static(ctx.app.as_raw()), ctx.tab, ctx.message, msg);
+    say(ctx.app, ctx.tab, ctx.message, msg);
 }
 
 /// After the edits: the summary
@@ -64,10 +64,10 @@ fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, 
         let args = [Arg::S(old.to_bytes()), Arg::S(new.to_bytes()), Arg::S(e_str.to_bytes()), Arg::S(f_str.to_bytes())];
         cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
     };
-    notice(app_static(ctx.app.as_raw()), Some(summary.to_bytes()), false);
-    say(app_static(ctx.app.as_raw()), ctx.tab, ctx.message, &summary);
-    emit(app_static(ctx.app.as_raw()), APP_EVENT_FILES_CHANGED);
-    emit(app_static(ctx.app.as_raw()), APP_EVENT_STATUS_CHANGED);
+    notice(ctx.app, Some(summary.to_bytes()), false);
+    say(ctx.app, ctx.tab, ctx.message, &summary);
+    emit(ctx.app, APP_EVENT_FILES_CHANGED);
+    emit(ctx.app, APP_EVENT_STATUS_CHANGED);
 }
 
 /// The edit of the server: applied, then the summary
@@ -91,7 +91,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
     };
     dialog.destroy();
     let (app, tab) = (ctx.app, ctx.tab);
-    if !tab_alive(app_static(app.as_raw()), tab) {
+    if !tab_alive(app, tab) {
         report_msg(&ctx, &tr("Could not send rename request to language server"));
         return;
     }
@@ -103,7 +103,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
             on_rename_edits(app, ctx, next, edit);
         }
     });
-    if !code_intel_rename(app_static(app.as_raw()), tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
+    if !code_intel_rename(app, tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
                          name.as_bytes(), answer)
     {
         if let Some(ctx) = ctx.take() {
@@ -115,8 +115,8 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
 /// The dialog asking the new name
 fn show_rename_dialog(ctx: RenameCtx) {
     let app = ctx.app;
-    let Some(window) = app_window(app_static(app.as_raw())) else { return };
-    if !tab_alive(app_static(app.as_raw()), ctx.tab) || is_open(&window) {
+    let Some(window) = app_window(app) else { return };
+    if !tab_alive(app, ctx.tab) || is_open(&window) {
         return;
     }
     let dialog = AppDialog::new(Some(&tr("Rename Symbol").to_string_lossy()), Some(&window));
@@ -166,7 +166,7 @@ fn on_prepare_done(tab: *mut EditorTab, mut ctx: RenameCtx, p: PrepareRenameAnsw
     }
     if let Some(placeholder) = p.placeholder.filter(|s| !s.is_empty()) {
         ctx.old_name = placeholder.to_bytes().to_vec();
-    } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(app_static(ctx.app.as_raw()), tab) {
+    } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(ctx.app, tab) {
         if let Some(buffer) = tab_buffer(tab) {
             let line = code_edits_line(&buffer, p.start_line);
             let line = line.as_bytes();

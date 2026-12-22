@@ -9,6 +9,8 @@
 //! across a call out of the tree: a dialog, a save, a rebuild), and is
 //! reached again after every call that may run a main loop.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,

@@ -144,7 +144,7 @@ fn current_layout(app: App) -> Option<*mut VirtualLayout> {
     }
 }
 
-/// NavStyle of the global mode (app NULL or the application's state)
+/// NavStyle of the global mode
 pub fn nav_style(app: App) -> c_int {
     // SAFETY: the application's state
     match app.default_editor_mode.get() {
@@ -170,8 +170,7 @@ pub unsafe fn toggle_fullscreen(window: *mut GtkWindow) {
 }
 
 /// Usable width of the workspace area: the workspace box, else the window,
-/// else the main paned and the help panel beside it (app NULL or the
-/// AppData)
+/// else the main paned and the help panel beside it
 pub fn workspace_width(app: App) -> c_int {
     adopt();
     if let Some(w) = app_widget(app, |a| a.workspace_hbox.ptr()).map(|w| w.width()).filter(|&w| w > 60) {
@@ -500,8 +499,7 @@ fn split_menu_apply(paned: &gtk4::Paned, pos: c_int, app: App) {
     emit_layout_changed(app);
 }
 
-/// Default width of the explorer in pixels (0 without an explorer; app
-/// NULL or the AppData)
+/// Default width of the explorer in pixels (0 without an explorer)
 pub fn explorer_default_width(app: App) -> c_int {
     if app_widget(app, |a| a.left_vbox.ptr()).is_some() {
         SIDE_DEFAULT_WIDTH
@@ -511,7 +509,7 @@ pub fn explorer_default_width(app: App) -> c_int {
 }
 
 /// Width the explorer needs for its widest visible row and its bars (0 when
-/// hidden or not laid out yet; app NULL or the AppData)
+/// hidden or not laid out yet)
 pub fn explorer_natural_width(app: App) -> c_int {
     let Some(left) = app_widget(app, |a| a.left_vbox.ptr()) else {
         return 0;
@@ -665,7 +663,7 @@ pub unsafe fn panels_size_popup_attach(app: App, overlay: *mut GtkOverlay) {
     d.menu.set_overlay(&o);
 }
 
-/// True while the user is dragging a split handle (app NULL or the AppData)
+/// True while the user is dragging a split handle
 pub fn panels_resizing(app: App) -> bool {
     panels_of(app).is_some_and(|d| d.active.get())
 }

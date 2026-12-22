@@ -162,7 +162,7 @@ fn app_notebook(app: App) -> Option<gtk::Notebook> {
 static COMPARE_SELECTED: AtomicPtr<c_char> = AtomicPtr::new(null_mut());
 
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn diff_tab_select_for_compare(app: App, path: *const c_char) {
     let new = if !path.is_null() && *path != 0 { glib::ffi::g_strdup(path) } else { null_mut() };
     let old = COMPARE_SELECTED.swap(new, Ordering::Relaxed);
@@ -990,7 +990,7 @@ fn has_notebook(app: App) -> bool {
 }
 
 /// # Safety
-/// `app` NULL or the application; paths NULL or C strings.
+/// paths NULL or C strings.
 pub unsafe fn diff_tab_open_files(app: App, left_path: *const c_char, right_path: *const c_char) {
     let (Some(lpath), Some(rpath)) = (own(left_path), own(right_path)) else {
         return;
@@ -1016,7 +1016,7 @@ pub unsafe fn diff_tab_open_files(app: App, left_path: *const c_char, right_path
 }
 
 /// # Safety
-/// `app` NULL or the application; `path`, `right_text` NULL or C strings.
+/// `path`, `right_text` NULL or C strings.
 pub unsafe fn diff_tab_open_head(app: App, path: *const c_char, right_text: *const c_char) {
     let Some(path) = own(path) else {
         return;
@@ -1048,7 +1048,7 @@ pub unsafe fn diff_tab_open_head(app: App, path: *const c_char, right_text: *con
 }
 
 /// # Safety
-/// `app` NULL or the application; the strings NULL or C strings.
+/// the strings NULL or C strings.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn diff_tab_open_texts(app: App, title: *const c_char, left_label: *const c_char,
                                              left_path: *const c_char, left_text: *const c_char,

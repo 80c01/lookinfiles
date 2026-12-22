@@ -27,7 +27,7 @@ use crate::code::lsp_protocol::{
     LspWorkspaceEdit,
 };
 use crate::core::app_events::{emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{App, app_static, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::core::vfs::{vfs_command_words, vfs_is_remote, vfs_mount_of, vfs_remote_dir};
 use crate::core::ssh_session::ssh_session_quote;
 use crate::editor::editor::editor_tab_of_path;
@@ -980,7 +980,7 @@ fn start_builtin_lint(ss: &Rc<SyncState>, tab: *mut EditorTab) {
             (!worker_canc.is_cancelled()).then_some(diags)
         }).await;
         let Ok(Some(diags)) = diags else { return };
-        lint_done(app_static(app.as_raw()), &weak, serial, &canon_path, diags);
+        lint_done(app, &weak, serial, &canon_path, diags);
     });
 }
 
@@ -1003,12 +1003,12 @@ fn lint_done(app: App, ss: &Weak<SyncState>, serial: c_uint, canon_path: &[u8], 
 }
 
 fn on_sync_timer(ss: &Rc<SyncState>) {
-    let tab = tab_of_buffer(app_static(ss.app.as_raw()), ss.buffer_ptr());
+    let tab = tab_of_buffer(ss.app, ss.buffer_ptr());
     if tab.is_null() {
         return;
     }
-    if let Some(s) = server_for(app_static(ss.app.as_raw()), tab, true) {
-        sync_documents(app_static(ss.app.as_raw()), &s, tab);
+    if let Some(s) = server_for(ss.app, tab, true) {
+        sync_documents(ss.app, &s, tab);
     } else if tab_path(tab).is_some_and(|p| code_lint_source_name(&p).is_some()) {
         start_builtin_lint(ss, tab);
     }
@@ -1029,11 +1029,11 @@ fn schedule_sync(ss: &Rc<SyncState>, delay: u64) {
 
 fn on_buffer_changed(ss: &Rc<SyncState>) {
     // Only once a server runs for the tab, or for built-in structured formats
-    let tab = tab_of_buffer(app_static(ss.app.as_raw()), ss.buffer_ptr());
+    let tab = tab_of_buffer(ss.app, ss.buffer_ptr());
     if tab.is_null() {
         return;
     }
-    if server_for(app_static(ss.app.as_raw()), tab, false).is_some() || tab_path(tab).is_some_and(|p| code_lint_source_name(&p).is_some()) {
+    if server_for(ss.app, tab, false).is_some() || tab_path(tab).is_some_and(|p| code_lint_source_name(&p).is_some()) {
         schedule_sync(ss, SYNC_DELAY_MS);
     }
 }

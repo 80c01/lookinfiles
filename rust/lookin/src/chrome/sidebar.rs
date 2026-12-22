@@ -1,7 +1,6 @@
 //! Explorer panel header (chrome/sidebar.rs): view switcher buttons
 //! (files, bookmarks, notes, remote, games) and per-view action toolbars.
 
-use crate::core::app_types::app_static;
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_slots::Held;
 use crate::core::app_types::App;
@@ -158,7 +157,7 @@ fn cb_any_expanded(app: App, which: usize) -> bool {
 fn cb_update(cb: &CollapseButtons) {
     let buttons = cb.btn.borrow().clone();
     for (i, btn) in buttons.iter().enumerate() {
-        let collapse = cb_any_expanded(app_static(cb.app.as_raw()), i);
+        let collapse = cb_any_expanded(cb.app, i);
         if cb.shown.get() && cb.collapse[i].get() == collapse {
             continue;
         }

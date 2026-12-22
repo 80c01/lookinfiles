@@ -1,6 +1,8 @@
 //! GLib's macros as the C code uses them, for ports that must give the same
 //! results on every input (no panic where C would go on).
 
+#![forbid(unsafe_code)]
+
 /// CLAMP(x, lo, hi) of GLib: x > hi ? hi : (x < lo ? lo : x), even when
 /// lo > hi (where Rust's clamp panics) and for NaN (kept)
 pub fn clamp<T: PartialOrd>(x: T, lo: T, hi: T) -> T {

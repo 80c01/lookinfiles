@@ -6,7 +6,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::app_static;
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
@@ -131,7 +130,7 @@ impl Picker {
         // destroyed (the picker with it), then the jump made
         let path = tab_path(tab).unwrap_or_default();
         self.destroy_dialog();
-        code_nav_jump(app_static(app.as_raw()), tab, &path, line, col);
+        code_nav_jump(app, tab, &path, line, col);
     }
 }
 

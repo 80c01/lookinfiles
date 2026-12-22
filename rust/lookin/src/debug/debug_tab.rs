@@ -584,8 +584,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
 }
 
 /// Show the tab of the current workspace (made when missing), in front when
-/// front; the session writes to it from then on (`app` NULL or the
-/// application's data)
+/// front; the session writes to it from then on
 pub fn debug_tab_show(app: App, front: bool) {
     let Some(t) = ensure_tab(app) else { return };
     let old = session_tab(app);
@@ -781,7 +780,6 @@ fn detach_page(app: App) -> Option<gtk4::Widget> {
 }
 
 /// Each workspace has its own Debug tab: set aside in ws when ws is hidden
-/// (`app` and `ws` NULL or the application's data and one of its workspaces)
 pub fn debug_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let Some(page) = detach_page(app) else { return };
     drop(ws_take(ws));

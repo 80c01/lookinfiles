@@ -320,7 +320,7 @@ fn server() {
     assert!(params.contains("\"position\":{\"line\":1,\"character\":21}")); // the word's start
     assert!(params.contains("\"includeDeclaration\":true"));
     // SAFETY: the world's app
-    assert!({ code_refs_page(app_static(w.app)) }.is_null());
+    assert!(code_refs_page(app_static(w.app)).is_null());
     // Answered: b.c's then the tab's own; the lookup's file comes first
     let locs = format!("[{},{},{},{}]", loc("b.c", 2, 21), loc("a.c", 1, 23), loc("b.c", 0, 11), loc("a.c", 0, 4));
     log_clear();

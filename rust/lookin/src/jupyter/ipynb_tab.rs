@@ -2,7 +2,7 @@
 //! keys, opening, closing and the workspaces; its cells are in
 //! ipynb_tab_cells.rs
 
-use crate::core::app_types::{App, app_static, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_read};
 use crate::editor::editor_notebooks::{editor_add_page, editor_add_page_like_file, editor_add_page_to, editor_page_set_file,
                                       editor_remove_page};
@@ -94,7 +94,7 @@ fn tabs(app: App) -> Vec<Rc<IpynbTab>> {
 
 /// page (a tab's) added to app->ipynb_pages, not held
 fn pages_add(app: App, page: &gtk4::Widget) {
-    app_static(app.as_raw()).ipynb_pages.push_weak(page);
+    app.ipynb_pages.push_weak(page);
 }
 
 fn pages_remove(app: App, page: &gtk4::Widget) {
@@ -103,7 +103,7 @@ fn pages_remove(app: App, page: &gtk4::Widget) {
 
 /// The notebook of the editor area (app->notebook)
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    app_static(app.as_raw()).notebook.get().and_downcast::<gtk4::Notebook>()
+    app.notebook.get().and_downcast::<gtk4::Notebook>()
 }
 
 /// The tab of a notebook page, or NULL (tests)
@@ -271,18 +271,18 @@ fn close_tab(t: &IpynbTab) {
     ipynb_tab_save_now(t);
     t.closed.set(1);
     let Some(root) = t.root.widget() else { return }; // held to the end
-    pages_remove(app_static(app.as_raw()), &root);
+    pages_remove(app, &root);
     let nb = notebook_of(&root);
     if nb.is_some() && tab_shown(t) {
         // SAFETY: the application (step 6: still raw), the page held
-        unsafe { editor_remove_page(app_static(app.as_raw()), root.as_ptr()) };
+        unsafe { editor_remove_page(app, root.as_ptr()) };
     } else if let Some(nb) = nb {
         // In the editor panel of a hidden workspace: a notebook left empty
         // goes when the workspace shows again
         nb.remove_page(nb.page_num(&root));
     } else {
         // The arrays of its workspaces hold references on their pages
-        let app = app_static(app.as_raw());
+        let app = app;
         for i in 0..app.num_workspaces.get().max(0) as usize {
             app.workspaces[i].ipynb_pages.remove(&root);
         }
@@ -307,7 +307,7 @@ fn on_root_destroy(widget: &gtk4::Widget, t: &IpynbTab) {
     t.closed.set(1);
     ipynb_tab_save_now(t); // destroyed with its window or workspace: the last changes
     t.rebuild_source.remove();
-    pages_remove(app_static(t.app().as_raw()), widget);
+    pages_remove(t.app(), widget);
 }
 
 /// The tab's resources let go (its Drop)
@@ -331,7 +331,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
     // As wide as the name (up to IPYNB_TAB_MAX_CHARS) even when tabs are crowded
     text.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as c_int);
     bx.append(&text);
-    let shown = t.path.string().map(|p| path_display(app_static(t.app().as_raw()), &p));
+    let shown = t.path.string().map(|p| path_display(t.app(), &p));
     bx.set_tooltip_text(shown.as_deref());
 
     let mclick = gtk4::GestureClick::new();
@@ -355,7 +355,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
             // SAFETY: the application (step 6: still raw), the tab's live
             // page and label
             unsafe {
-                editor_page_show_context_menu(app_static(t.app().as_raw()), t.root.get(), t.tab_label.get(), Some(on_menu_close), null_mut());
+                editor_page_show_context_menu(t.app(), t.root.get(), t.tab_label.get(), Some(on_menu_close), null_mut());
             }
         }
     });
@@ -441,7 +441,7 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
     t.focus_after.set(0);
     rebuild(t);
     // Shown as in a new editor tab (Preferences → Editor)
-    ipynb_tagbar_set_shown(t, app_static(app.as_raw()).settings.get().tagbar);
+    ipynb_tagbar_set_shown(t, app.settings.get().tagbar);
     t.set_status(
         &if path.is_some() { tr("Saved") } else { tr("Not saved yet (Ctrl+S to choose a file)") }.to_string_lossy(),
         false,
@@ -496,7 +496,7 @@ fn present(t: &IpynbTab) {
 /// edit, open it as text)
 ///
 /// # Safety
-/// `app` is NULL or the application, `name` and `full` NULL or C strings.
+/// `name` and `full` NULL or C strings.
 pub unsafe fn ipynb_tab_open(app: App, name: *const c_char, full: *const c_char,
                                         dedicated: Gboolean) -> Gboolean {
     let Some(full) = crate::glib::cstr(full) else { return 0 };
@@ -541,7 +541,7 @@ pub unsafe fn ipynb_tab_open(app: App, name: *const c_char, full: *const c_char,
 /// A new notebook in memory, in the notebook nb
 ///
 /// # Safety
-/// `app` is NULL or the application, `nb` NULL or a GtkNotebook.
+/// `nb` NULL or a GtkNotebook.
 pub unsafe fn ipynb_tab_new_untitled(app: App, nb: *mut gtk4::ffi::GtkNotebook) {
     if nb.is_null() {
         return;

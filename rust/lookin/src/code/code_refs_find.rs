@@ -5,7 +5,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::app_static;
 use super::code_refs::{next_refs_serial, refs_serial, show_references};
 use crate::code::code_index::{code_index_project_files, code_index_project_root, code_index_references, CodeReference,
                               CodeTexts};
@@ -188,8 +187,8 @@ pub fn code_refs_find(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc
         // code_intel answers for an open tab of the application
         match locations {
             // The server could not answer: the index searches
-            None => start_index_lookup(app_static(app.as_raw()), tab, &server_name, message),
-            Some(locations) => show_locations(app_static(app.as_raw()), tab, message, &server_name, locations, false),
+            None => start_index_lookup(app, tab, &server_name, message),
+            Some(locations) => show_locations(app, tab, message, &server_name, locations, false),
         }
     });
     if !code_intel_references(app, tab, it.line(), ws, answer) {

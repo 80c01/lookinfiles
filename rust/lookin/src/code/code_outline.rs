@@ -7,7 +7,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::app_types::app_static;
 use crate::code::code_intel::{code_intel_document_symbols, code_intel_server_label};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_outline_tree::{code_outline_markdown, code_outline_sort, CodeOutlineEntry};
@@ -70,7 +69,7 @@ fn request_live(r: &Req) -> bool {
     if q.answered || q.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
         return false;
     }
-    tab_open_anywhere(app_static(q.app.as_raw()), q.tab)
+    tab_open_anywhere(q.app, q.tab)
 }
 
 fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
@@ -174,7 +173,7 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         let q = r.borrow();
         (q.app, q.tab)
     };
-    let source = code_intel_server_label(app_static(app.as_raw()), tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
+    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
     answer(&r, entries, &source);
 }
 

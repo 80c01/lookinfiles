@@ -326,7 +326,7 @@ fn headings() {
     assert!(wanted(app));
     assert!(!available(app));
     // SAFETY: the app
-    assert!({ preview_tagbar_list(app_static(app)) }.is_null());
+    assert!(preview_tagbar_list(app_static(app)).is_null());
     teardown(f);
 }
 

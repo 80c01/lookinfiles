@@ -55,7 +55,7 @@ unsafe fn take_cstring(p: *mut std::ffi::c_char) -> std::ffi::CString {
 /// (`app` the application's data)
 pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     let raw = app;
-    app_emit(app_static(raw.as_raw()), APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
+    app_emit(raw, APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
     let ws = &app.workspaces[app.current_ws.get() as usize];
     let mut l = SavedLayout::new(name);
     let lr = &mut l;
@@ -71,14 +71,14 @@ pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     #[cfg(have_vte)]
     {
         // SAFETY: the application; the string returned is taken
-        lr.terminals = unsafe { take_cstring(term_layout_capture(app_static(raw.as_raw()))) };
+        lr.terminals = unsafe { take_cstring(term_layout_capture(raw)) };
     }
     lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
     lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
     lr.tagbars = TRUE;
     lr.editor_tagbar = app.settings.get().tagbar; // the preference
     lr.editor_tagbar_as_is = TRUE;
-    lr.preview_tagbar = preview_tagbar_wanted(app_static(raw.as_raw())); // this workspace's
+    lr.preview_tagbar = preview_tagbar_wanted(raw); // this workspace's
     lr.tagbar_width = app.editor_tagbar_width.get().max(0);
     l
 }
@@ -249,7 +249,6 @@ pub fn layouts_apply(app: App, l: &SavedLayout) {
 }
 
 /// Apply only the panel visibility, orientation, split fractions and tagbars
-/// (`app` NULL or the application's data)
 pub fn layouts_apply_panels(app: App, l: Option<&SavedLayout>) {
     let Some(l) = l else { return };
     set_panels(app, l);

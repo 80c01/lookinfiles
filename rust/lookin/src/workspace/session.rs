@@ -200,8 +200,7 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
     true
 }
 
-/// Save the workspaces (Ctrl+Q, window closed); `app` NULL or the
-/// application's data
+/// Save the workspaces (Ctrl+Q, window closed)
 pub fn session_save_now(app: App) {
     if counts(app).0 <= 0 {
         return;
@@ -223,9 +222,8 @@ pub fn session_save_now(app: App) {
     }
 }
 
-/// Save workspace idx to path (a workspace bookmark); Err(None) for an
-/// index out of range or no application (`app` NULL or the application's
-/// data)
+/// Save workspace idx to path (a workspace bookmark); Err(None) for an index
+/// out of range or no application
 pub fn session_save_workspace(app: App, idx: c_int, path: &CStr) -> Result<(), Option<glib::Error>> {
     if idx < 0 || idx >= counts(app).0 {
         return Err(None);
@@ -238,11 +236,10 @@ pub fn session_save_workspace(app: App, idx: c_int, path: &CStr) -> Result<(), O
     session_save(&s, path)
 }
 
-/// Open the workspace saved in path in a new workspace, which is shown;
-/// Err (nothing opened) when the file is unreadable, its folder is gone or
-/// all workspaces are in use; Err(None) without the application or when a
-/// remote machine could not be connected (`app` NULL or the application's
-/// data)
+/// Open the workspace saved in path in a new workspace, which is shown; Err
+/// (nothing opened) when the file is unreadable, its folder is gone or all
+/// workspaces are in use; Err(None) without the application or when a remote
+/// machine could not be connected
 pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::Error>> {
     let Some(s) = session_load(path) else {
         let msg = tr_text("The saved workspace is missing or unreadable");
@@ -263,7 +260,6 @@ pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::
 }
 
 /// Restore the saved workspaces; false when there is nothing to restore
-/// (`app` NULL or the application's data)
 pub fn session_restore(app: App) -> bool {
     let Some(s) = session_load(&session_default_path()) else { return false };
     let mut shown: c_int = -1;

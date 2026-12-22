@@ -303,7 +303,6 @@ fn open_in_editor(app: App, name: &[u8], full: &[u8]) {
 }
 
 /// New file (opened in the editor) in the selected directory
-/// (`app` NULL or the application)
 pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
     let init_dir = get_target_files_dir(app);
     let (filename, target_dir) = run_create_dialog(app, false, &init_dir)?;
@@ -333,7 +332,7 @@ fn mkdir_local(path: &[u8]) {
     let _ = builder.create(path_from_bytes(path));
 }
 
-/// New folder in the selected directory (`app` NULL or the application)
+/// New folder in the selected directory
 pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
     let init_dir = get_target_files_dir(app);
     let (folder_name, target_dir) = run_create_dialog(app, true, &init_dir)?;
@@ -353,7 +352,6 @@ pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
 }
 
 /// Rename the selected file or folder (open editor tabs follow)
-/// (`app` NULL or the application)
 pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
     let path = selected_entry_path(app)?;
     let window = app_window(app);
@@ -386,7 +384,6 @@ pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
 }
 
 /// Move the selected file or folder to the trash, after confirmation
-/// (`app` NULL or the application)
 pub fn file_action_trash_selected(app: App) -> Option<Vec<u8>> {
     let path = selected_entry_path(app)?;
     let window = app_window(app);

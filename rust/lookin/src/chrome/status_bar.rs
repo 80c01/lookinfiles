@@ -657,8 +657,8 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
     Some((m.len() as i64, mtime))
 }
 
-/// Refresh the explorer and preview bars (APP_EVENT_STATUS_CHANGED); the
-/// event handler's C signature, `app` NULL or the application
+/// Refresh the explorer and preview bars (APP_EVENT_STATUS_CHANGED); the event
+/// handler's C signature
 pub fn update_status_bar(app: App) {
     let Some(b) = bars_of(app) else { return };
     let Some(selection) = &b.selection else { return };

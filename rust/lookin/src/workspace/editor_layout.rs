@@ -295,8 +295,7 @@ fn capture_tools_widget(app: Ctx, w: Option<Widget>, pane: &mut c_int, text: &mu
     }
 }
 
-/// Where the tool pages are, as layout_store.rs tool_tabs text. (`app` NULL
-/// or the application's data)
+/// Where the tool pages are, as layout_store.rs tool_tabs text.
 pub fn editor_layout_capture_tools(app: App) -> Vec<u8> {
     let mut text = Vec::new();
     let app = Ctx(app);
@@ -343,8 +342,7 @@ pub fn editor_layout_place_tools(app: App, tools: &[u8]) {
     }
 }
 
-/// Terminal tabs in the current workspace's editor panel (`app` NULL or the
-/// application's data)
+/// Terminal tabs in the current workspace's editor panel
 pub fn editor_layout_terminal_count(app: App) -> u32 {
     let app = Ctx(app);
     app.notebooks().iter().flat_map(pages_of).filter(is_terminal).count() as u32
@@ -356,7 +354,6 @@ fn count_others(app: Ctx, nb: &Notebook) -> u32 {
 }
 
 /// Open file tabs and canvases, in the editor panel or the preview notebook
-/// 
 pub fn editor_layout_file_count(app: App) -> u32 {
     let app = Ctx(app);
     let mut n = app.editors().len() as u32;
@@ -605,15 +602,13 @@ fn rebuild(app: Ctx, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare:
     app.remove_empty_notebooks();
 }
 
-/// Rebuild the editor panel (already dedicated) as text describes (`app`
-/// NULL or the application's data)
+/// Rebuild the editor panel (already dedicated) as text describes
 pub fn editor_layout_apply(app: App, text: &[u8]) {
     editor_layout_apply_spare(app, text, None, b"");
 }
 
-/// The same for layout previews (no view closed); spare: terminals out of
-/// any notebook; tools: tool_tabs text (may be empty). (`app` NULL or the
-/// application's data)
+/// The same for layout previews (no view closed); spare: terminals out of any
+/// notebook; tools: tool_tabs text (may be empty).
 pub fn editor_layout_apply_spare(app: App, text: &[u8], spare: Option<&mut Vec<Widget>>, tools: &[u8]) {
     let Some(tree) = tab_tree_parse(text) else { return };
     let app = Ctx(app);

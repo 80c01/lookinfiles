@@ -701,8 +701,8 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     Some(hg)
 }
 
-/// Show the Help tab at page (None: where it is, the guide's contents when
-/// it opens); `app` NULL or the application
+/// Show the Help tab at page (None: where it is, the guide's contents when it
+/// opens)
 pub fn help_guide_show(app: App, page: Option<&[u8]>) {
     crate::gtk_glue::adopt();
     let opened = guide_state(app).is_some();
@@ -727,13 +727,12 @@ pub fn help_guide_show(app: App, page: Option<&[u8]>) {
     hg.view.grab_focus();
 }
 
-/// Whether the Help tab is open; `app` NULL or the application
+/// Whether the Help tab is open
 pub fn help_guide_is_open(app: App) -> bool {
     guide_state(app).is_some()
 }
 
-/// Close the Help tab when it is the page shown: whether it was; `app` NULL
-/// or the application
+/// Close the Help tab when it is the page shown: whether it was
 pub fn help_guide_close_shown(app: App) -> bool {
     let (Some(page), Some(nb)) = (help_page(app), notebook(app)) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {

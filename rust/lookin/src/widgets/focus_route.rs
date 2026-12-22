@@ -964,7 +964,7 @@ unsafe fn widget(ptr: *mut RawWidget) -> Option<glib::translate::Borrowed<gtk::W
 /// get(), with borrowed pointers
 ///
 /// # Safety
-/// `app` is NULL or the application's state; `info` writable.
+/// `info` writable.
 pub unsafe fn focus_route_get(app: App, info: *mut FocusInfo) {
     use glib::translate::ToGlibPtr;
     let f = get(app);
@@ -981,7 +981,7 @@ pub unsafe fn focus_route_get(app: App, info: *mut FocusInfo) {
 /// focus_page()
 ///
 /// # Safety
-/// `app` is NULL or the application's state, `page` NULL or a widget.
+/// `page` NULL or a widget.
 pub unsafe fn focus_route_focus_page(app: App, page: *mut RawWidget) {
     if let Some(p) = widget(page) {
         focus_page(app, &p);
@@ -991,7 +991,7 @@ pub unsafe fn focus_route_focus_page(app: App, page: *mut RawWidget) {
 /// step_tab()
 ///
 /// # Safety
-/// `app` is NULL or the application's state, `nb` NULL or a notebook.
+/// `nb` NULL or a notebook.
 pub unsafe fn focus_route_step_tab(app: App, nb: *mut gtk::ffi::GtkNotebook, step: c_int,
                                    focus: Gboolean) -> Gboolean {
     match widget(nb.cast()).as_deref().and_then(|w| w.downcast_ref::<gtk::Notebook>()) {
@@ -1003,7 +1003,7 @@ pub unsafe fn focus_route_step_tab(app: App, nb: *mut gtk::ffi::GtkNotebook, ste
 /// return_target(), as a new reference (or NULL)
 ///
 /// # Safety
-/// `app` is NULL or the application's state, `page` NULL or a widget.
+/// `page` NULL or a widget.
 pub unsafe fn focus_route_return_target(app: App, page: *mut RawWidget) -> *mut RawWidget {
     use glib::translate::IntoGlibPtr;
     match widget(page).and_then(|p| return_target(app, &p)) {
@@ -1037,7 +1037,6 @@ pub fn focus_route_preview_back(app: App) -> Gboolean {
 /// attach_notebook()
 ///
 /// # Safety
-/// `app` is NULL or the application's state (alive as long as notebook),
 /// `notebook` NULL or a widget.
 pub unsafe fn focus_route_attach_notebook(app: App, notebook: *mut RawWidget) {
     if let Some(nb) = widget(notebook) {

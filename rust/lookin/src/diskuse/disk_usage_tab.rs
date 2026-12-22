@@ -997,7 +997,7 @@ fn ensure_page(app: App) -> Option<Tab> {
 /// focus goes into it
 ///
 /// # Safety
-/// `app` is NULL or the application's data; `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn disk_usage_tab_show(app: App, path: *const c_char) {
     if path.is_null() {
         return;

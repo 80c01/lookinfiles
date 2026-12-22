@@ -8,6 +8,8 @@
 //! loop (a dialog, a connection) or change the store; take a copy
 //! (`machine_copy()`) for such calls.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::ssh_session::SshTarget;
 use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};

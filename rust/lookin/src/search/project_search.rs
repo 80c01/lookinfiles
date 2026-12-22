@@ -11,7 +11,7 @@ use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, c
 use crate::editor::editor::editor_current;
 use crate::editor::editor_defs::{app_base_dir, app_window, tab_buffer};
 use crate::code::code_index::{code_index_project_root, code_index_some_files, CodeReference};
-use crate::core::app_types::{app_static, App, SearchArea, VirtualLayout};
+use crate::core::app_types::{App, SearchArea, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
@@ -444,7 +444,7 @@ fn on_response(p: &Prompt, response: c_int) {
         d.destroy(); // drops the prompt once its handlers return
     }
     if let Some(q) = query.filter(|q| !q.is_empty()) {
-        start_search(app_static(app.as_raw()), root, &q, &opts, &scope, area);
+        start_search(app, root, &q, &opts, &scope, area);
     }
 }
 
@@ -594,8 +594,7 @@ fn can_prompt(app: App) -> bool {
     app_window(app).is_some_and(|w| !is_open(&w)) && current_ws(app).is_some()
 }
 
-/// Ctrl+Shift+F: the prompt of a search in the project's files (app NULL or
-/// the application's data, raw until step 6)
+/// Ctrl+Shift+F: the prompt of a search in the project's files
 pub fn project_search_show(app: App) {
     if !can_prompt(app) {
         return;

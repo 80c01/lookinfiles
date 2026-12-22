@@ -10,7 +10,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{app_static, App};
+use crate::core::app_types::{App};
 use crate::gettext::tr;
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stash_tags::{git_read_stashes, git_read_tags, git_show_stash, git_show_tag, GitStashInfo,
@@ -465,7 +465,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
         dir = 1;
     }
     let copy;
-    match nav_style(app_static(inner.app.as_raw())) {
+    match nav_style(inner.app) {
         NAV_STYLE_VIM => {
             if none && keyval == gdk::Key::h {
                 dir = -1;
@@ -488,7 +488,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
     }
     if copy {
         if let Some(b) = selected_entry(inner) {
-            copy_item(app_static(inner.app.as_raw()), list, &item_ref(&b), Copy::Name);
+            copy_item(inner.app, list, &item_ref(&b), Copy::Name);
         }
         return glib::Propagation::Stop;
     }
@@ -554,11 +554,11 @@ fn on_row_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem,
 
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
-    let entries = [(tr_text("Copy Name"), Some(copy_key(app_static(app.as_raw()))), Copy::Name), (tr_text("Copy Hash"), None, Copy::Hash),
+    let entries = [(tr_text("Copy Name"), Some(copy_key(app)), Copy::Name), (tr_text("Copy Hash"), None, Copy::Hash),
                    (tr_text("Copy Message"), None, Copy::Message)];
     for (label, hint, kind) in entries {
         let (b, list) = (b.clone(), list.clone());
-        menu_item(&menu, &popover, &label, hint, move || copy_item(app_static(app.as_raw()), &list, &item_ref(&b), kind));
+        menu_item(&menu, &popover, &label, hint, move || copy_item(app, &list, &item_ref(&b), kind));
     }
     popover.set_child(Some(&menu));
     popover.connect_closed(|popover| {

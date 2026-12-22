@@ -28,7 +28,7 @@ use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::core::app_types::{app_data, app_static};
+use crate::core::app_types::{app_data};
 use crate::gtk_glue::app_widget;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
@@ -155,7 +155,7 @@ fn update_remote(g: &GitTab, dir: &[u8], reload: bool) {
     let job = gio::spawn_blocking(move || remote_sync(&dir));
     glib::MainContext::default().spawn_local(async move {
         if let Ok(r) = job.await {
-            on_remote_synced(app_static(app.as_raw()), serial, r);
+            on_remote_synced(app, serial, r);
         }
     });
 }
@@ -210,8 +210,7 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
     set_views(&g, root.as_deref(), reload);
 }
 
-/// Reload the history of the current repository (after .git changed);
-/// app NULL or the application's data (raw until step 6)
+/// Reload the history of the current repository (after .git changed)
 pub fn git_tab_reload(app: App) {
     update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), true);
 }
@@ -220,7 +219,7 @@ pub fn git_tab_reload(app: App) {
 /// repository changes
 ///
 /// # Safety
-/// `app` is NULL or the application's data; `dir` NULL or a C string.
+/// `dir` NULL or a C string.
 pub unsafe fn git_tab_update(app: App, dir: *const c_char) {
     update_root(app, crate::glib::cstr(dir), false);
 }
@@ -249,8 +248,7 @@ fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::Modi
     glib::Propagation::Stop
 }
 
-/// Initialize the Git tab in the preview panel notebook (app NULL or the
-/// application's data)
+/// Initialize the Git tab in the preview panel notebook
 pub fn git_tab_init(app: App) {
     let Some(notebook) = app_data(app).and_then(|a| app_widget::<gtk4::Notebook>(a.notebook.ptr())) else { return };
     theme_add_css_str(c".git-switcher { margin: 4px 8px 2px 8px; }");
@@ -353,14 +351,14 @@ fn show_history_view(g: &GitTab) {
             nb.set_current_page(Some(num));
         }
     }
-    focus_page(app_static(g.app.as_raw()), &g.page);
+    focus_page(g.app, &g.page);
 }
 
 /// The History view of the Git tab in front, with only the commits that
 /// changed path (a file or a folder of the repository shown)
 ///
 /// # Safety
-/// `app` is NULL or the application's data; `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn git_tab_show_history(app: App, path: *const c_char) {
     let Some(g) = tab_of(app) else { return };
     let Some(path) = crate::glib::cstr(path) else { return };
@@ -394,8 +392,7 @@ pub unsafe fn git_tab_show_history(app: App, path: *const c_char) {
     }
 }
 
-/// Notebook page of the Git tab, or NULL before git_tab_init() (app NULL or
-/// the application's data)
+/// Notebook page of the Git tab, or NULL before git_tab_init()
 pub fn git_tab_page(app: App) -> *mut gtk4::ffi::GtkWidget {
     match tab_of(app) {
         Some(g) => g.page.upcast_ref::<gtk4::Widget>().as_ptr(),
@@ -403,8 +400,7 @@ pub fn git_tab_page(app: App) -> *mut gtk4::ffi::GtkWidget {
     }
 }
 
-/// Cancel the pending tasks and free the Git tab state (at exit; app NULL
-/// or the application's data)
+/// Cancel the pending tasks and free the Git tab state (at exit)
 pub fn git_tab_cleanup(app: App) {
     let Some(g) = tab_of(app) else { return };
     // The views stay with their widgets until the window goes; their reads

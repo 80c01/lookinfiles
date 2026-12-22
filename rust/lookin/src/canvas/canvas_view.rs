@@ -26,7 +26,7 @@ use crate::canvas::canvas_text::{canvas_text_apply_preset, canvas_text_indent, c
                                  canvas_text_toggle_checkbox, canvas_text_toggle_style};
 use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
-use crate::core::app_types::{app_static, App, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
@@ -301,7 +301,7 @@ fn export_now(root: &gtk::Widget, generation: c_uint, svg: bool) {
         Ok(()) => tr("Canvas exported to %s").to_string_lossy().replacen("%s", &name, 1),
         Err(error) => tr("Canvas export failed: %s").to_string_lossy().replacen("%s", error.message(), 1),
     };
-    notice(app_static(p.app.as_raw()), &text);
+    notice(p.app, &text);
 }
 
 /// Export to the home folder, once the page is drawn again unselected (the
@@ -344,7 +344,7 @@ fn app_notebook(app: App) -> Option<gtk::Notebook> {
 
 /// In the window: a tab of the workspace shown
 fn page_shown(p: &CanvasPage) -> bool {
-    app_window(app_static(p.app.as_raw())).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
+    app_window(p.app).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
 }
 
 /// The page roots of the application
@@ -395,7 +395,7 @@ fn close_page(p: &CanvasPage) {
     let n_ws = a.num_workspaces.get().max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
-        remove_page(app_static(app.as_raw()), &root);
+        remove_page(app, &root);
     } else if let Some(nb) = nb {
         // In the editor panel of a hidden workspace: a notebook left empty
         // goes when the workspace shows again
@@ -424,7 +424,7 @@ fn on_label_right_click(p: &CanvasPage) {
     let ui = p.ui();
     let (r, t): (*mut Widget, *mut Widget) = (root.to_glib_none().0, ui.tab_label.to_glib_none().0);
     // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(app_static(p.app.as_raw()), r, t, Some(on_menu_close), null_mut()) };
+    unsafe { editor_page_show_context_menu(p.app, r, t, Some(on_menu_close), null_mut()) };
 }
 
 fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
@@ -636,7 +636,7 @@ pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option
 /// Open the note in dir in a tab (or show its tab); its page root, or NULL
 ///
 /// # Safety
-/// `app` NULL or the application; `dir`, `title` NULL or text.
+/// `dir`, `title` NULL or text.
 pub unsafe fn canvas_view_open(app: App, dir: *const c_char, title: *const c_char)
                                           -> *mut Widget {
     let Some(dir) = crate::glib::cstr(dir) else {
@@ -657,7 +657,7 @@ pub fn canvas_view_page_dir_of(page: &gtk::Widget) -> Option<PathBuf> {
     canvas_page_of(page).filter(|p| !p.closed.get()).and_then(|p| p.dir())
 }
 
-/// Save every open note (app NULL or the application, raw until step 6)
+/// Save every open note
 pub fn canvas_view_save(app: App) {
     for p in open_pages(app) {
         canvas_page_save_now(&p);
@@ -674,7 +674,7 @@ fn dir_within(dir: Option<&Path>, path: &[u8]) -> bool {
 }
 
 /// # Safety
-/// `app` NULL or the application; `path` NULL or text.
+/// `path` NULL or text.
 pub unsafe fn canvas_view_close_path(app: App, path: *const c_char) -> Gboolean {
     let Some(path) = crate::glib::cstr(path) else {
         return 0;
@@ -690,7 +690,7 @@ pub unsafe fn canvas_view_close_path(app: App, path: *const c_char) -> Gboolean 
 }
 
 /// # Safety
-/// `app` NULL or the application; the paths and title NULL or text.
+/// the paths and title NULL or text.
 pub unsafe fn canvas_view_path_moved(app: App, old_path: *const c_char, new_path: *const c_char,
                                                 title: *const c_char) {
     let (Some(old_b), Some(new_b)) = (crate::glib::cstr(old_path), crate::glib::cstr(new_path)) else {
@@ -715,7 +715,7 @@ pub unsafe fn canvas_view_path_moved(app: App, old_path: *const c_char, new_path
 }
 
 /// Close the Canvas tab with the focus, else the one shown in the preview
-/// notebook (Ctrl+W); app NULL or the application
+/// notebook (Ctrl+W)
 pub fn canvas_view_close_shown(app: App) -> Gboolean {
     let mut p = focused_page(app);
     if p.is_none() {
@@ -734,14 +734,14 @@ pub fn canvas_view_close_shown(app: App) -> Gboolean {
     }
 }
 
-/// A zoom key of the Canvas tab with the focus (app NULL or the application)
+/// A zoom key of the Canvas tab with the focus
 pub fn canvas_view_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     let p = focused_page(app);
     (p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != c_int::MIN) as Gboolean
 }
 
-/// Canvas tabs of the preview notebook leave it with their workspace (app
-/// NULL or the application, ws NULL or one of its workspaces)
+/// Canvas tabs of the preview notebook leave it with their workspace (ws NULL
+/// or one of its workspaces)
 pub fn canvas_view_workspace_hidden(app: App, ws: &VirtualLayout) {
     let w = ws;
     let Some(nb) = app_notebook(app) else {

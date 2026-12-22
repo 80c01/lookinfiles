@@ -164,8 +164,7 @@ fn label_new(text: &str, name: &str) -> gtk4::Label {
     label
 }
 
-/// Initialize audio preview widgets inside app->preview_stack (`app` NULL
-/// or an AppData)
+/// Initialize audio preview widgets inside app->preview_stack
 pub fn audio_preview_init(app: App) {
     let Some(stack) = preview_stack(app) else { return };
     crate::gtk_glue::adopt();
@@ -269,7 +268,7 @@ pub fn audio_preview_init(app: App) {
     audio_controls.set_media_stream(Some(&stream));
 }
 
-/// Stop playback and clear the active audio stream (`app` NULL or an AppData)
+/// Stop playback and clear the active audio stream
 pub fn audio_preview_stop(app: App) {
     if let Some(a) = audio_of(app) {
         a.stop();
@@ -537,8 +536,7 @@ fn read_audio_tags(app: App, path: &[u8]) {
     });
 }
 
-/// Render audio preview (or raw info / hex dump in the raw view; `app`
-/// NULL or an AppData)
+/// Render audio preview (or raw info / hex dump in the raw view)
 pub fn render_audio_preview(app: App, name: &[u8], full: &[u8]) {
     crate::gtk_glue::adopt();
 

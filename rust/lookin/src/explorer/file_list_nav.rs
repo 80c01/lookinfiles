@@ -131,7 +131,7 @@ pub unsafe fn reload_directory(app: App, new_dir: *const c_char) {
 /// select the file
 ///
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn navigate_to_path(app: App, path: *const c_char) {
     if path.is_null() {
         return;
@@ -168,7 +168,7 @@ pub unsafe fn refresh_listing_with_path(app: App, select_path: *const c_char) {
 /// when it is under the current directory, else its folder becomes the root
 ///
 /// # Safety
-/// `app` NULL or the application, `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn reveal_path_in_tree(app: App, path: *const c_char) {
     if path.is_null() || !app.base_dir.is_set() {
         return;

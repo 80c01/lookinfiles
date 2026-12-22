@@ -1,6 +1,8 @@
 //! The Edit Layouts dialog and the list rows of layouts.rs (apply, save,
 //! delete, reset the default). Part of layouts.rs.
 
+#![forbid(unsafe_code)]
+
 use super::{layouts_apply, layouts_capture};
 use crate::core::app_types::App;
 use crate::gettext::{ctr, tr};
@@ -273,8 +275,7 @@ fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: c_int) {
     }
 }
 
-/// The Edit Layouts dialog: apply, save, delete, reset the default (`app`
-/// NULL or the application's data)
+/// The Edit Layouts dialog: apply, save, delete, reset the default
 pub fn layouts_show_dialog(app: App) {
     if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return;

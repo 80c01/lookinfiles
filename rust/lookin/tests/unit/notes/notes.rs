@@ -156,7 +156,7 @@ fn select_rel(w: &World, rel: &str) {
     let r = row_of(w, rel);
     assert!(!r.is_null());
     // SAFETY: the world's AppData, a row of its tree
-    assert!({ reveal_row(app_static(w.app), r) } != 0);
+    assert!(reveal_row(app_static(w.app), r) != 0);
 }
 
 fn manifest() -> String {

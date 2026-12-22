@@ -10,6 +10,8 @@
 //!
 //! Built by `make bench-preview` / `make preview-coverage`.
 
+#![forbid(unsafe_code)]
+
 use crate::core::file_types::{
     file_content_is_text, file_extension, file_kind_detect, file_kind_is_media, file_kind_is_text,
     file_kind_label, file_kind_of_path, BINARY, PARQUET, SNIFF_BYTES,

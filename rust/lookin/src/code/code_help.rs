@@ -13,7 +13,6 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::app_static;
 use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
 use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
@@ -492,7 +491,7 @@ fn index_lookup(hp: &H, name: &CStr) {
             on_found(&h, m, doc, root);
         }
     });
-    let found = code_nav_find(app_static(hp.app.as_raw()), hp.tab, name.to_bytes(), Some(func));
+    let found = code_nav_find(hp.app, hp.tab, name.to_bytes(), Some(func));
     if !found && hp.asked.get() == CardKind::Help {
         hp.say(&tr("No code information for this file type"));
     }
@@ -510,7 +509,7 @@ fn show_diagnostics(h: &CodeHelp, it: &gtk4::TextIter, kind: CardKind, diagnosti
 
 /// Help for the identifier at it (from the keyboard, or under the mouse)
 fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
-    let diagnostics = code_diag_at(app_static(hp.app.as_raw()), hp.tab, it.line(), it.line_index());
+    let diagnostics = code_diag_at(hp.app, hp.tab, it.line(), it.line_index());
     if !hp.is_code() {
         if let Some(d) = diagnostics {
             show_diagnostics(hp, it, kind, d);
@@ -546,7 +545,7 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
             }
         }
     });
-    if !code_intel_hover(app_static(hp.app.as_raw()), hp.tab, hp.anchor_line.get(), ws, func) {
+    if !code_intel_hover(hp.app, hp.tab, hp.anchor_line.get(), ws, func) {
         let word = hp.word.borrow().clone();
         index_lookup(hp, &word);
     }
@@ -627,7 +626,7 @@ fn request_signature(hp: &H, explicit: bool) {
             on_signature(&h, sig);
         }
     });
-    if !code_intel_signature(app_static(hp.app.as_raw()), hp.tab, hp.anchor_line.get(), index, func) {
+    if !code_intel_signature(hp.app, hp.tab, hp.anchor_line.get(), index, func) {
         let call = hp.call.borrow().clone();
         index_lookup(hp, &call);
     }
@@ -660,7 +659,7 @@ fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
     }
     let open_card = hp.showing.get() == CardKind::Signature || hp.asked.get() == CardKind::Signature;
     let c = text.first().copied().unwrap_or(0);
-    let triggers = code_intel_signature_triggers(app_static(hp.app.as_raw()), hp.tab);
+    let triggers = code_intel_signature_triggers(hp.app, hp.tab);
     // strchr() finds the terminating NUL too
     let trigger = len == 1 && (c == 0 || triggers.contains(&c) || c == b')');
     if trigger {

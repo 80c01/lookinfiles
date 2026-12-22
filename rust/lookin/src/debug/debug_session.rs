@@ -18,7 +18,7 @@ use crate::formats::json_view::JsonValue;
 use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
-use crate::core::app_types::{app_static, App, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::dap_client::{dap_client_new, dap_client_request, DapClient};
 use crate::debug::dap_protocol::{dap_args_disconnect, dap_args_evaluate, dap_args_initialize, dap_args_scopes,
@@ -192,7 +192,7 @@ fn msg_tab(app: App, text: &CStr) {
 
 /// debug_tab_append() of the session
 fn append(s: &DebugSession, text: &[u8], kind: c_int) {
-    debug_tab_append(app_static(s.app.as_raw()), text, kind);
+    debug_tab_append(s.app, text, kind);
 }
 
 fn tr_cstr(msgid: &'static str) -> &'static CStr {
@@ -273,7 +273,7 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     let Some(path) = buffer_path(s, buffer) else { return };
     ATTACHED.with(|a| a.borrow_mut().push(buffer.downgrade()));
     let app = s.app;
-    buffer.connect_changed(move |b| on_buffer_changed(app_static(app.as_raw()), b));
+    buffer.connect_changed(move |b| on_buffer_changed(app, b));
     let canon = crate::glib::canonicalize_filename(&path, None);
     let lines: Vec<(usize, c_int)> = s.breakpoints.borrow().iter().enumerate()
         .filter(|(_, bp)| bp.buffer.upgrade().is_none() && bp.path == canon).map(|(i, bp)| (i, bp.line)).collect();
@@ -430,7 +430,7 @@ fn request(s: &S, command: &str, args: Option<String>, func: Answer, data: ReqDa
 
 fn set_state(s: &DebugSession, state: c_int, text: Option<&[u8]>) {
     s.state.set(state);
-    debug_tab_set_state(app_static(s.app.as_raw()), state, text);
+    debug_tab_set_state(s.app, state, text);
 }
 
 /// set_state() with the program as text
@@ -480,7 +480,7 @@ fn on_disconnected(_msg: Option<&DapMessage>, r: &Req) {
     }
 }
 
-/// Stop the session (`app` NULL or the application's data)
+/// Stop the session
 pub fn debug_stop(app: App) {
     let Some(s) = session_of(app) else { return };
     if !s.running() {
@@ -536,7 +536,7 @@ fn on_scopes(msg: Option<&DapMessage>, r: &Req) {
         item.set_unfold(!sc.expensive && !sc.name.eq_ignore_ascii_case("registers"));
         store.append(&item);
     }
-    debug_tab_set_scopes(app_static(r.s.app.as_raw()), Some(&store));
+    debug_tab_set_scopes(r.s.app, Some(&store));
 }
 
 /// A frame's file when it has one that exists
@@ -551,7 +551,7 @@ fn show_frame(s: &S, index: c_uint) {
         Some(path) => {
             let path = cstring(path.as_bytes());
             // SAFETY: the session's application; a C string
-            let tab = unsafe { editor_open_at(app_static(s.app.as_raw()), path.as_ptr(), f.line - 1, 0) };
+            let tab = unsafe { editor_open_at(s.app, path.as_ptr(), f.line - 1, 0) };
             show_current(s, tab, f.line);
         }
         None => clear_current(s),
@@ -584,14 +584,14 @@ fn on_stack(msg: Option<&DapMessage>, r: &Req) {
     s.frames.replace(frames.clone());
     if frames.is_empty() {
         report_failure(s, msg, tr_cstr("The call stack could not be read"));
-        debug_tab_set_frames(app_static(s.app.as_raw()), &[], 0);
+        debug_tab_set_frames(s.app, &[], 0);
         return;
     }
     let rows: Vec<String> = frames.iter().map(frame_text).collect();
     // the first frame with a source shown (not a library)
     let shown = frames.iter().position(|f| frame_file(f).is_some()).unwrap_or(0) as c_uint;
     let strs: Vec<&str> = rows.iter().map(String::as_str).collect();
-    debug_tab_set_frames(app_static(s.app.as_raw()), &strs, shown);
+    debug_tab_set_frames(s.app, &strs, shown);
     show_frame(s, shown);
     let where_ = s.frames.borrow().get(shown as usize).map(frame_text).unwrap_or_default();
     let reason = match r.text() {
@@ -620,7 +620,7 @@ fn on_threads(msg: Option<&DapMessage>, r: &Req) {
 fn on_stopped(s: &S, body: Option<&JsonValue>) {
     let Some(st) = dap_parse_stopped(body) else { return };
     s.state.set(DEBUG_STATE_STOPPED);
-    debug_tab_reopen_closed(app_static(s.app.as_raw())); // its tab back when it was closed
+    debug_tab_reopen_closed(s.app); // its tab back when it was closed
     let reason = cstring(st.text.as_deref().unwrap_or(&st.reason).as_bytes()).into_bytes();
     if st.thread_id > 0 {
         s.thread_id.set(st.thread_id);
@@ -648,7 +648,7 @@ fn resume(s: &S, command: &str) {
     request(s, command, Some(dap_args_thread(s.thread_id.get())), on_resumed, ReqData::None);
     set_state_program(s, DEBUG_STATE_RUNNING);
     clear_current(s);
-    debug_tab_set_scopes(app_static(s.app.as_raw()), None);
+    debug_tab_set_scopes(s.app, None);
 }
 
 fn on_paused(msg: Option<&DapMessage>, r: &Req) {
@@ -739,7 +739,7 @@ fn start(app: App, tab: *mut EditorTab, ask: bool) {
 }
 
 /// Start debugging the program of tab's file, or continue when paused
-/// (`app` and `tab` NULL or the application's data and one of its tabs)
+/// (`tab` NULL or one of the application's tabs)
 pub fn debug_start_or_continue(app: App, tab: *mut EditorTab) {
     start(app, tab, false);
 }
@@ -753,7 +753,7 @@ fn act(action: c_int) {
     let Some(s) = current() else { return };
     let app = s.app;
     match action {
-        DEBUG_ACT_CONTINUE => debug_start_or_continue(app_static(app.as_raw()), current_tab(app_static(app.as_raw()))),
+        DEBUG_ACT_CONTINUE => debug_start_or_continue(app, current_tab(app)),
         DEBUG_ACT_PAUSE => pause_program(&s),
         DEBUG_ACT_STEP_OVER => resume(&s, "next"),
         DEBUG_ACT_STEP_INTO => resume(&s, "stepIn"),
@@ -761,10 +761,10 @@ fn act(action: c_int) {
         DEBUG_ACT_RESTART => {
             if s.running() {
                 s.restart.set(true);
-                debug_stop(app_static(app.as_raw()));
+                debug_stop(app);
             }
         }
-        DEBUG_ACT_STOP => debug_stop(app_static(app.as_raw())),
+        DEBUG_ACT_STOP => debug_stop(app),
         _ => {}
     }
 }
@@ -841,8 +841,7 @@ pub fn debug_handle_key(app: App, tab: *mut EditorTab, keyval: c_uint, state: c_
     }
 }
 
-/// Set the gutter's mark functions and the Debug tab's actions (once;
-/// `app` NULL or the application's data, alive until debug_free())
+/// Set the gutter's mark functions and the Debug tab's actions (once)
 pub fn debug_init(app: App) {
     if session_of(app).is_some() {
         return;
@@ -888,8 +887,7 @@ pub fn debug_init(app: App) {
     debug_tab_set_actions(Some(&a));
 }
 
-/// End the session, free the breakpoints (application exit; `app` NULL or
-/// the application's data)
+/// End the session, free the breakpoints (application exit)
 pub fn debug_free(app: App) {
     let Some(s) = session_of(app) else { return };
     diff_gutter::set_mark_funcs(None, None);

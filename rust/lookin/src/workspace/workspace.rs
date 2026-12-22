@@ -773,7 +773,7 @@ pub fn workspace_add(app: App) {
 /// selection, hidden files, sort and explorer view, and show it
 ///
 /// # Safety
-/// `app` NULL or the application; `expanded` NULL or a NULL-terminated array.
+/// `expanded` NULL or a NULL-terminated array.
 pub unsafe fn workspace_restore_state(app: App, idx: c_int, dir: *const c_char,
                                                  expanded: *const *const c_char, selected: *const c_char,
                                                  show_hidden: gffi::gboolean, sort_mode: c_int, view: c_int) {

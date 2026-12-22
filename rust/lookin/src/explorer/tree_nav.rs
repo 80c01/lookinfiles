@@ -13,25 +13,23 @@ use std::ptr::null_mut;
 
 type Row = *mut ExplorerRow;
 
-/// The explorer tree of the application (AppData stays a raw pointer until
-/// step 6: `app` NULL or the application)
+/// The explorer tree of the application
 pub fn tree_nav_tree(app: App) -> Option<ExplorerTreeObj> {
     app.tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
 }
 
 /// The explorer's list view widget (app->tree_view), None without one
-/// (`app` NULL or the application)
 pub fn tree_nav_view(app: App) -> Option<gtk4::Widget> {
     app.tree_view.get()
 }
 
-/// The selected row (`app` NULL or the application)
+/// The selected row
 pub fn tree_nav_selected_row(app: App) -> Option<RowObj> {
     tree_nav_tree(app)?.selected()
 }
 
-/// Select a visible row and scroll it into view; re-selecting the selected
-/// row still refreshes the preview (`app` NULL or the application)
+/// Select a visible row and scroll it into view; re-selecting the selected row
+/// still refreshes the preview
 pub fn tree_nav_select(app: App, row: &RowObj) {
     if let Some(tree) = tree_nav_tree(app) {
         tree.select(row);
@@ -80,7 +78,7 @@ fn page_rows(app: App) -> c_int {
     tree_nav_tree(app).map_or(0, |t| t.page_rows())
 }
 
-/// Select the first visible row (`app` NULL or the application)
+/// Select the first visible row
 pub fn tree_nav_select_first(app: App) {
     select_position(app, 0);
 }
@@ -256,7 +254,7 @@ pub fn tree_nav_unblock_selection_handler(app: App) {
 }
 
 /// The view of the explorer panel (SIDEBAR_VIEW_...), None without the
-/// application (`app` NULL or the application)
+/// application
 pub fn explorer_view(app: App) -> Option<c_int> {
     Some(app.sidebar_view.get())
 }
@@ -266,8 +264,7 @@ pub fn explorer_set_view(app: App, view: c_int) -> Gboolean {
     tree_nav_set_view(app, view) as Gboolean
 }
 
-/// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it
-/// changed (`app` NULL or the application)
+/// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it changed
 pub fn tree_nav_set_view(app: App, view: c_int) -> bool {
     if explorer_view(app).is_none_or(|v| v == view) {
         return false;

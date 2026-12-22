@@ -2,6 +2,8 @@
 //! media_player stream, its title, a metadata line and the track menus; in
 //! the raw view, the file's details and a hex dump of its header.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
 use crate::core::file_types::FILE_KIND_VIDEO;
@@ -108,8 +110,7 @@ fn update_video_metadata_label(app: App, stream: Option<&gtk4::MediaStream>) {
     }
 }
 
-/// Initialize video preview widgets inside app->preview_stack (`app` NULL
-/// or an AppData)
+/// Initialize video preview widgets inside app->preview_stack
 pub fn video_preview_init(app: App) {
     let Some(stack) = preview_stack(app) else { return };
     crate::gtk_glue::adopt();
@@ -194,7 +195,7 @@ pub fn video_preview_init(app: App) {
     drop(old);
 }
 
-/// Stop playback and clear the active video stream (`app` NULL or an AppData)
+/// Stop playback and clear the active video stream
 pub fn video_preview_stop(app: App) {
     let Some(v) = video_of(app) else { return };
     if v.current_path.borrow().is_none() {
@@ -309,8 +310,7 @@ fn read_video_tags(app: App, full: &[u8]) {
     });
 }
 
-/// Render video preview (or raw info / hex dump in the raw view; `app`
-/// NULL or an AppData)
+/// Render video preview (or raw info / hex dump in the raw view)
 pub fn render_video_preview(app: App, name: &[u8], full: &[u8]) {
     crate::gtk_glue::adopt();
 

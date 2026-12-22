@@ -274,8 +274,7 @@ fn feed_close_hint(term: &Term) {
     set_data_ptr(term, EXITED_KEY, 1 as *mut c_void);
 }
 
-/// The end of a spawn: report a failure (term None: closed meanwhile; app
-/// NULL or the application's data)
+/// The end of a spawn: report a failure (term None: closed meanwhile)
 fn on_spawn_result(app: App, term: Option<&Term>, error: Option<&glib::Error>) {
     if let Some(error) = error {
         glib::g_printerr!("[ Cannot start terminal shell: {} ]\n", error.message());
@@ -300,7 +299,7 @@ fn on_spawn_result(app: App, term: Option<&Term>, error: Option<&glib::Error>) {
 }
 
 /// Run argv in term (in cwd, None: VTE's default), reported to
-/// on_spawn_result() (app NULL or the application's data)
+/// on_spawn_result()
 fn spawn_in(app: App, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]) {
     let cwd = cwd.map(|c| String::from_utf8_lossy(c).into_owned());
     let argv: Vec<String> = argv.iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();

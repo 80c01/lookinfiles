@@ -175,8 +175,7 @@ fn order_pages(nb: &Notebook, snap: &EditorSnapshot, indices: &[u32], current: O
     }
 }
 
-/// Put the tabs back as taken (`app` NULL or the application's data; spare:
-/// terminals out of any notebook, or None)
+/// Put the tabs back as taken (spare: terminals out of any notebook, or None)
 pub fn editor_layout_restore(app: App, snap: &EditorSnapshot, mut spare: Option<&mut Vec<Widget>>) {
     let app = Ctx(app);
     let (editor_box, preview, _) = app.fields();

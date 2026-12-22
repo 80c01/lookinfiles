@@ -5,7 +5,7 @@
 //! took, with Run Again, Stop and Close buttons. One page per workspace; it
 //! moves like an editor tab (drag, tab menu).
 
-use crate::core::app_types::{app_static, App, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, notebook_of_page, page_set_movable};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
@@ -251,7 +251,7 @@ fn open_item(bp: &BuildPage, position: u32) {
     if let Some(path) = path {
         let path = cstring(&path);
         // SAFETY: the application's data, a C string
-        unsafe { editor_open_at(app_static(bp.app.as_raw()), path.as_ptr(), (line - 1).max(0), (column - 1).max(0)) };
+        unsafe { editor_open_at(bp.app, path.as_ptr(), (line - 1).max(0), (column - 1).max(0)) };
     }
 }
 
@@ -267,17 +267,17 @@ fn remove_page(app: App, page: &Widget) {
 
 fn close(bp: &BuildPage) {
     let app = bp.app;
-    let (build_page, nb, _) = app_widgets(app_static(app.as_raw()));
+    let (build_page, nb, _) = app_widgets(app);
     if build_page != bp.page_ptr.get() || nb.is_none() {
         return;
     }
     let Some(closed) = widget_of(build_page) else { return };
     // SAFETY: the application's data, its Build page
-    let focus_back = unsafe { focus_route_return_target(app_static(app.as_raw()), build_page) };
-    set_build_page(app_static(app.as_raw()), null_mut());
-    remove_page(app_static(app.as_raw()), &closed);
+    let focus_back = unsafe { focus_route_return_target(app, build_page) };
+    set_build_page(app, null_mut());
+    remove_page(app, &closed);
     // SAFETY: the application's data, the target given above, the page held
-    unsafe { focus_route_return(app_static(app.as_raw()), focus_back, closed.as_ptr()) };
+    unsafe { focus_route_return(app, focus_back, closed.as_ptr()) };
     drop(closed); // frees bp unless a run still writes to it
 }
 
@@ -438,7 +438,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
         let page = bp.page_ptr.get();
         // SAFETY: the application's data, the page and its tab label (live)
         unsafe {
-            editor_page_show_context_menu(app_static(bp.app.as_raw()), page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(on_menu_close),
+            editor_page_show_context_menu(bp.app, page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(on_menu_close),
                                           null_mut())
         };
     });
@@ -734,7 +734,7 @@ pub fn task_page_close_shown(app: App) -> Gboolean {
 }
 
 /// The Build page, opened empty where it goes when closed, not shown nor
-/// focused; None without a preview (`app` NULL or the application's data)
+/// focused; None without a preview
 pub fn task_page_open(app: App) -> Option<Widget> {
     let fresh = app_widgets(app).0.is_null();
     let (page, bp) = ensure_page(app, true)?;
@@ -745,7 +745,7 @@ pub fn task_page_open(app: App) -> Option<Widget> {
     Some(page)
 }
 
-/// Close the Build page when open (`app` NULL or the application's data)
+/// Close the Build page when open
 pub fn task_page_close(app: App) {
     if let Some((_, bp)) = app_page(app) {
         close(&bp);

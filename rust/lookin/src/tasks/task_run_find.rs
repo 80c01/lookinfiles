@@ -2,7 +2,6 @@
 //! Shift+F7, Ctrl+F7, Run Again and the other entry points of tasks/task_run.rs
 
 use crate::core::app_types::App;
-use crate::core::app_types::app_static;
 use super::*;
 
 /// What a search for the project's tasks found
@@ -228,7 +227,7 @@ fn stop_action(app: App) {
 }
 
 fn ensure_actions() {
-    task_page_set_actions(Some(|app| run_last(app_static(app.as_raw()))), Some(|app| stop_action(app_static(app.as_raw()))));
+    task_page_set_actions(Some(|app| run_last(app)), Some(|app| stop_action(app)));
 }
 
 /// The focus is in the Build page
@@ -261,7 +260,7 @@ pub fn task_run_again(app: App) {
 /// main loop
 ///
 /// # Safety
-/// `app` is NULL or the application's data; `done` takes data.
+/// `done` takes data.
 pub unsafe fn task_run_build_then(app: App, done: TaskRunDoneFunc, data: *mut c_void) {
     ensure_actions();
     tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced

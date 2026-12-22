@@ -11,7 +11,7 @@ use crate::glib::Gboolean;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 
-/// The current workspace's layout (app NULL or the application's data)
+/// The current workspace's layout
 fn current_ws(app: App) -> Option<&'static VirtualLayout> {
     let a = app;
     let i = usize::try_from(a.current_ws.get()).ok().filter(|_| a.current_ws.get() < a.num_workspaces.get())?;
@@ -31,8 +31,7 @@ fn panes(app: App) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)> {
     }
 }
 
-/// The editor panel is left of the preview in the current workspace (app
-/// NULL or the application's data)
+/// The editor panel is left of the preview in the current workspace
 pub fn editor_swap_active(app: App) -> Gboolean {
     current_ws(app).is_some_and(|ws| ws.editor_first.get()) as Gboolean
 }

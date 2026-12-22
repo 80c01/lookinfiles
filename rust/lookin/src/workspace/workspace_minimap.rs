@@ -5,6 +5,8 @@
 //! AppData stays a raw pointer until step 6: the functions taking `app`
 //! want the application.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_ACCENT_FG, PAL_ANSI_BRIGHT_GREEN, PAL_BG_BAR, PAL_BG_HOVER, PAL_BG_SELECTED,
                             PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG, PAL_FG_SUBTLE, PAL_SYN_ESCAPE};
@@ -53,8 +55,7 @@ fn minimap(app: App) -> Option<gtk4::DrawingArea> {
     view(app).minimap.upgrade().and_then(|w| w.downcast().ok())
 }
 
-/// Size the minimap for the number of workspaces (`app` NULL or the
-/// application)
+/// Size the minimap for the number of workspaces
 pub(crate) fn ws_minimap_update_size(app: App) {
     if view_of(app).is_none() {
         return;

@@ -109,7 +109,7 @@ pub fn attach(app: App, nb: &gtk::Notebook) {
 /// attach() for a raw notebook (the editor notebook hook)
 ///
 /// # Safety
-/// `app` NULL or the application, `nb` NULL or a notebook.
+/// `nb` NULL or a notebook.
 pub unsafe fn new_tab_menu_attach(app: App, nb: *mut gtk::ffi::GtkNotebook) {
     if nb.is_null() {
         return;

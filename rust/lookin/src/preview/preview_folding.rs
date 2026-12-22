@@ -122,7 +122,7 @@ fn view_of(app: App) -> gtk4::TextView {
 /// was never changed
 ///
 /// # Safety
-/// `app` NULL or the application's data; path NULL or a string.
+/// path NULL or a string.
 pub unsafe fn preview_folding_state(app: App, path: *const c_char) -> Option<PreviewFold> {
     let (Some(f), Some(path)) = (folding_of(app), cstr(path)) else { return None };
     let f = f.borrow();
@@ -243,7 +243,7 @@ pub unsafe fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: *c
 /// back to its block
 ///
 /// # Safety
-/// `app` NULL or the application's data; path NULL or a string.
+/// path NULL or a string.
 pub unsafe fn preview_folding_restoring(app: App, path: *const c_char) -> Gboolean {
     folding_of(app).is_some_and(|f| {
         let f = f.borrow();

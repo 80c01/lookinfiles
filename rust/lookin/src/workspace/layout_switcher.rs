@@ -7,6 +7,8 @@
 //! AppData stays a raw pointer until step 6: the functions taking `app`
 //! want the application.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, APP_EVENT_QUIT};
 use crate::core::app_types::App;
 use crate::gettext::tr;
@@ -218,9 +220,8 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
     (layouts, first_preset)
 }
 
-/// Open the switcher (Alt+L), or select the next layout when open; without
-/// the top-bar button shown, the Edit Layouts dialog (`app` NULL or the
-/// application's data)
+/// Open the switcher (Alt+L), or select the next layout when open; without the
+/// top-bar button shown, the Edit Layouts dialog
 pub fn layout_switcher_open(app: App) {
     if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return;

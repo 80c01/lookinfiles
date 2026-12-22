@@ -623,7 +623,7 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
 /// Another view of tab's buffer (a split file), or NULL
 ///
 /// # Safety
-/// `app` and `tab` are NULL or the application and one of its tabs.
+/// `tab` is NULL or one of the application's tabs.
 pub unsafe fn editor_view_twin(app: App, tab: *mut EditorTab) -> *mut EditorTab {
     let Some(own) = tab_share(tab).filter(|t| !t.buffer.ptr().is_null()) else { return null_mut() };
     for t in tab_ptrs(&app.editors) {

@@ -10,7 +10,6 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::App;
-use crate::core::app_types::app_static;
 use crate::core::date_bins::date_bins_day_of;
 use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
 use crate::gettext::tr;
@@ -257,7 +256,7 @@ impl Inner {
     }
 
     fn copy_path(&self, r: &DsRow) {
-        copy_path(app_static(self.app.as_raw()), r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
+        copy_path(self.app, r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
     }
 }
 

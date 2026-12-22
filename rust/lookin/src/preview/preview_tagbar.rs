@@ -483,7 +483,7 @@ pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> Gbool
 /// with the tagged ones while owner (referenced) is not cancelled
 ///
 /// # Safety
-/// `app` NULL or the application's data; owner NULL or a GCancellable.
+/// owner NULL or a GCancellable.
 pub unsafe fn preview_tagbar_set_outline(app: App, owner: *mut gio::ffi::GCancellable,
                                          entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
     let Some(pt) = state(app) else { return };
