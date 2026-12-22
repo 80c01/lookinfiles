@@ -51,12 +51,13 @@ struct PreviewFull {
 struct BarRef(Weak<PreviewFull>);
 
 /// The bar of app, if it has one
-fn bar_of(app: *mut AppData) -> Option<Rc<PreviewFull>> {
-    app_static(app).ext.with(|b: &BarRef| b.0.upgrade())
+fn bar_of(app: App) -> Option<Rc<PreviewFull>> {
+    app.ext.with(|b: &BarRef| b.0.upgrade())
 }
 
 /// TRUE if app has a bar (preview_full_wrap(), its box alive)
 pub fn preview_full_has_bar(app: *mut AppData) -> bool {
+    let app = app_static(app);
     bar_of(app).is_some()
 }
 
@@ -196,6 +197,7 @@ pub unsafe fn preview_full_update_shown(app: *mut AppData, path: Option<&Path>, 
 /// # Safety
 /// `app` the application's data.
 pub unsafe fn preview_full_update_count(app: *mut AppData, path: Option<&Path>, shown: i64, total: i64, unit: c_int) {
+    let app = app_static(app);
     let Some(pf) = bar_of(app) else {
         return;
     };
@@ -230,6 +232,7 @@ pub unsafe fn preview_full_update_count(app: *mut AppData, path: Option<&Path>, 
 /// # Safety
 /// `app` the application's data.
 pub unsafe fn preview_full_wanted(app: *mut AppData, path: Option<&Path>) -> bool {
+    let app = app_static(app);
     match (bar_of(app), path) {
         (Some(pf), Some(path)) => pf.wanted_path.borrow().as_deref() == Some(path),
         _ => false,
@@ -242,6 +245,7 @@ pub unsafe fn preview_full_wanted(app: *mut AppData, path: Option<&Path>) -> boo
 /// # Safety
 /// `app` the application's data.
 pub unsafe fn preview_full_reset(app: *mut AppData, path: Option<&Path>) {
+    let app = app_static(app);
     let Some(pf) = bar_of(app) else {
         return;
     };
@@ -250,7 +254,7 @@ pub unsafe fn preview_full_reset(app: *mut AppData, path: Option<&Path>) {
     }
     let other = pf.shown_path.borrow().as_deref() != path;
     if other {
-        preview_full_update(app, None, -1, 0);
+        preview_full_update(app.as_raw(), None, -1, 0);
     }
 }
 

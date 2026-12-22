@@ -11,7 +11,7 @@
 
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{App, app_static, AppData};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
@@ -70,7 +70,7 @@ impl<O: IsA<glib::Object>> Watched<O> {
 }
 
 pub struct PreviewTagbar {
-    app: *mut AppData,
+    app: App,
     view: glib::WeakRef<gtk4::TextView>,
     buffer: RefCell<Option<Watched<gtk4::TextBuffer>>>,
     vadj: RefCell<Option<Watched<gtk4::Adjustment>>>,
@@ -115,15 +115,13 @@ impl Drop for PreviewTagbar {
 struct TagbarRef(Weak<PreviewTagbar>);
 
 /// The tagbar of app, if any (app NULL: none)
-fn state(app: *mut AppData) -> Option<Rc<PreviewTagbar>> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.with(|t: &TagbarRef| t.0.upgrade())
+fn state(app: App) -> Option<Rc<PreviewTagbar>> {
+    app.ext.with(|t: &TagbarRef| t.0.upgrade())
 }
 
 /// TRUE if app has a tagbar (preview_tagbar_wrap(), the preview alive)
 pub fn preview_tagbar_made(app: *mut AppData) -> bool {
+    let app = app_static(app);
     state(app).is_some()
 }
 
@@ -131,8 +129,8 @@ pub fn preview_tagbar_made(app: *mut AppData) -> bool {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn preview_cancellable(app: *mut AppData) -> *mut gio::ffi::GCancellable {
-    (*app).preview_cancellable.ptr().cast()
+fn preview_cancellable(app: App) -> *mut gio::ffi::GCancellable {
+    app.preview_cancellable.ptr().cast()
 }
 
 fn object_ptr(c: &Option<gio::Cancellable>) -> *mut gio::ffi::GCancellable {
@@ -264,8 +262,7 @@ impl PreviewTagbar {
         let rect = view.visible_rect();
         let (it, _) = view.line_at_y(rect.y() + 1);
         let top = it.line();
-        // SAFETY: the application's data outlives the preview
-        let current = unsafe { preview_cancellable(self.app) };
+        let current = preview_cancellable(self.app);
         if object_ptr(&self.jump_owner.borrow()) != current {
             self.jump_line.set(-1); // another preview
         }
@@ -326,19 +323,17 @@ impl PreviewTagbar {
         } else {
             self.focus_view();
         }
-        // SAFETY: the application's data outlives the preview
-        unsafe {
-            if save {
-                (*self.app).settings_update(|s| s.preview_tagbar = self.wanted.get() as Gboolean);
-                save_setting(self.app);
-            }
-            app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
+        if save {
+            self.app.settings_update(|s| s.preview_tagbar = self.wanted.get() as Gboolean);
+            save_setting(self.app);
         }
+        app_emit(self.app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+        
     }
 
     fn panel_action(&self, action: c_int) {
         let list = self.pane().list().upcast::<gtk4::Widget>();
-        focus_route::panel_action(self.app, Some(&list), action);
+        focus_route::panel_action(self.app.as_raw(), Some(&list), action);
     }
 
     fn on_scrolled(&self) {
@@ -361,17 +356,17 @@ impl PreviewTagbar {
 
 /// # Safety
 /// `app` the application's data.
-unsafe fn save_setting(app: *mut AppData) {
+fn save_setting(app: App) {
     let path = settings_store_path();
     let mut s = settings_store_load(&path);
-    s.preview_tagbar = (*app).settings.get().preview_tagbar;
+    s.preview_tagbar = app.settings.get().preview_tagbar;
     if let Err(e) = settings_store_save(&path, &s) {
         eprintln!("[ Tagbar setting not saved: {} ]", e.message());
     }
 }
 
 /// The pane's callbacks on the tagbar
-fn callbacks(pt: &Weak<PreviewTagbar>, app: *mut AppData) -> OutlinePaneCallbacks {
+fn callbacks(pt: &Weak<PreviewTagbar>, app: App) -> OutlinePaneCallbacks {
     let (a, b, c, d, f) = (pt.clone(), pt.clone(), pt.clone(), pt.clone(), pt.clone());
     OutlinePaneCallbacks {
         go_to: Some(Box::new(move |e| {
@@ -392,7 +387,7 @@ fn callbacks(pt: &Weak<PreviewTagbar>, app: *mut AppData) -> OutlinePaneCallback
         })),
         // The navigation keys of the global mode
         // SAFETY: the application's data outlives the preview
-        nav_style: Some(Box::new(move || unsafe { app_nav_style(app) })),
+        nav_style: Some(Box::new(move || unsafe { app_nav_style(app.as_raw()) })),
         panel_action: Some(Box::new(move |action| {
             if let Some(pt) = f.upgrade() {
                 pt.panel_action(action);
@@ -413,6 +408,7 @@ fn callbacks(pt: &Weak<PreviewTagbar>, app: *mut AppData) -> OutlinePaneCallback
 /// `app` the application's data; widgets of GTK (text_view a GtkTextView).
 pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::GtkWidget,
                                   text_view: *mut gtk4::ffi::GtkWidget) -> *mut gtk4::ffi::GtkWidget {
+    let app = app_static(app);
     let view: gtk4::TextView = from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>());
     let pt = Rc::new_cyclic(|me| PreviewTagbar {
         app,
@@ -427,14 +423,13 @@ pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::Gt
         jump_line: Cell::new(-1),
         jump_owner: RefCell::new(None),
         chord_k: Cell::new(false),
-        wanted: Cell::new((*app).settings.get().preview_tagbar != 0),
+        wanted: Cell::new(app.settings.get().preview_tagbar != 0),
         me: me.clone(),
     });
     let weak = Rc::downgrade(&pt);
-    app_static(app).ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
-    // SAFETY (the width closures): the application outlives the preview
-    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width.get() },
-                                         move |w| unsafe { (*app).editor_tagbar_width.set(w) },
+    app.ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
+    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || app.editor_tagbar_width.get(),
+                                         move |w| app.editor_tagbar_width.set(w),
                                          &tr("Reading the headings…").to_string_lossy(), callbacks(&pt.me, app));
     let _ = pt.pane.set(pane);
     let buffer = view.buffer();
@@ -465,6 +460,10 @@ pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::Gt
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: c_uint) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
+    let app = app_static(app);
     let Some(pt) = state(app) else { return FALSE };
     let mods = state_mask & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_SHIFT_MASK);
     if pt.chord_k.get() {
@@ -482,7 +481,7 @@ pub unsafe fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: 
         pt.chord_k.set(true);
         return TRUE;
     }
-    if mods == 0 && keyval == KEY_O && (*app).nav_prefix.get() == NAV_PREFIX_NONE {
+    if mods == 0 && keyval == KEY_O && app.nav_prefix.get() == NAV_PREFIX_NONE {
         pt.toggle(true);
         return TRUE;
     }
@@ -496,6 +495,7 @@ pub unsafe fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: 
 /// `app` NULL or the application's data; owner NULL or a GCancellable.
 pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::ffi::GCancellable,
                                          entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
+    let app = app_static(app);
     let Some(pt) = state(app) else { return };
     let owner: Option<gio::Cancellable> = (!owner.is_null()).then(|| from_glib_none(owner));
     let entries = entries.filter(|_| owner.is_some());
@@ -513,6 +513,7 @@ pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::ffi
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_toggle(app: *mut AppData) {
+    let app = app_static(app);
     if let Some(pt) = state(app) {
         pt.toggle(false);
     }
@@ -523,6 +524,7 @@ pub unsafe fn preview_tagbar_toggle(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_available(app: *mut AppData) -> Gboolean {
+    let app = app_static(app);
     let Some(pt) = state(app) else { return FALSE };
     if pt.pane().shown() {
         return TRUE;
@@ -535,6 +537,7 @@ pub unsafe fn preview_tagbar_available(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_shown(app: *mut AppData) -> Gboolean {
+    let app = app_static(app);
     state(app).is_some_and(|pt| pt.pane().shown()) as Gboolean
 }
 
@@ -546,8 +549,9 @@ pub unsafe fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
     }
-    (*app).settings_update(|s| s.preview_tagbar = shown);
-    preview_tagbar_set_wanted(app, shown);
+    let app = app_static(app);
+    app.settings_update(|s| s.preview_tagbar = shown);
+    preview_tagbar_set_wanted(app.as_raw(), shown);
 }
 
 /// Turn it on or off in the current workspace only (preference unchanged)
@@ -555,6 +559,7 @@ pub unsafe fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gboolean) {
+    let app = app_static(app);
     if let Some(pt) = state(app) {
         pt.set_wanted(shown != 0);
     }
@@ -565,10 +570,14 @@ pub unsafe fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gboolean) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
+    let app = app_static(app);
     if let Some(pt) = state(app) {
         return pt.wanted.get() as Gboolean;
     }
-    (!app.is_null() && (*app).settings.get().preview_tagbar != 0) as Gboolean
+    (app.settings.get().preview_tagbar != 0) as Gboolean
 }
 
 /// Move the handle to the shared tagbar width (editor_tagbar_set_width())
@@ -576,6 +585,7 @@ pub unsafe fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_place(app: *mut AppData) {
+    let app = app_static(app);
     if let Some(pt) = state(app) {
         pt.pane().place();
     }
@@ -586,6 +596,7 @@ pub unsafe fn preview_tagbar_place(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe fn preview_tagbar_list(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
+    let app = app_static(app);
     match state(app).filter(|pt| pt.pane().shown()) {
         // held by the pane
         Some(pt) => pt.pane().list().upcast_ref::<gtk4::Widget>().to_glib_none().0,

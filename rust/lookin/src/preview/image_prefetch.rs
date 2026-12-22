@@ -4,7 +4,7 @@
 //! ahead, so moving to them with the arrow keys shows them at once.
 //! Animated GIFs and archive entries are not.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static};
 use crate::core::file_types::{file_extension, file_kind_from_name};
 use crate::explorer::archive_tree::archive_tree_is_entry;
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
@@ -33,7 +33,8 @@ unsafe fn prefetchable(row: *mut ExplorerRow) -> bool {
 /// # Safety
 /// `app` the application's data.
 pub unsafe extern "C" fn image_prefetch_neighbours(app: *mut AppData) {
-    let tree: crate::explorer::explorer_tree::Tree = (*app).tree.ptr().cast();
+    let app = app_static(app);
+    let tree: crate::explorer::explorer_tree::Tree = app.tree.ptr().cast();
     let sel = if tree.is_null() { std::ptr::null_mut() } else { explorer_tree_get_selected(tree) };
     let pos = if sel.is_null() { -1 } else { explorer_tree_position(tree, sel) };
     let mut paths: Vec<&[u8]> = Vec::with_capacity(NEIGHBOUR_OFFSETS.len());
@@ -47,5 +48,5 @@ pub unsafe extern "C" fn image_prefetch_neighbours(app: *mut AppData) {
             }
         }
     }
-    image_preview_prefetch(app, &paths);
+    image_preview_prefetch(app.as_raw(), &paths);
 }

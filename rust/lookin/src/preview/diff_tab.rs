@@ -7,7 +7,7 @@
 //! data) and held weakly by the closures of its widgets.
 
 use crate::core::app_events::app_notice;
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::core::file_types::file_content_is_text;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
@@ -68,7 +68,7 @@ const KEY_RETURN: c_uint = 0xff0d;
 const KEY_KP_ENTER: c_uint = 0xff8d;
 
 struct DiffTab {
-    app: *mut AppData,
+    app: App,
     /// The page root (it holds this state: weak here)
     root: glib::WeakRef<gtk::Widget>,
     tab_label: gtk::Widget,
@@ -146,15 +146,13 @@ fn borrowed(w: *mut GtkWidget) -> Option<Borrowed<gtk::Widget>> {
 }
 
 /// The main window of the application
-fn app_window(app: *mut AppData) -> Option<gtk::Window> {
-    // SAFETY: the application (AppData stays raw until step 6); its window
-    unsafe { borrowed((*app).window.ptr().cast()).and_then(|w| w.downcast_ref::<gtk::Window>().cloned()) }
+fn app_window(app: App) -> Option<gtk::Window> {
+    borrowed(app.window.ptr().cast()).and_then(|w| w.downcast_ref::<gtk::Window>().cloned())
 }
 
 /// The preview notebook of the application
-fn app_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    // SAFETY: as above
-    unsafe { borrowed((*app).notebook.ptr()).and_then(|w| w.downcast_ref::<gtk::Notebook>().cloned()) }
+fn app_notebook(app: App) -> Option<gtk::Notebook> {
+    borrowed(app.notebook.ptr()).and_then(|w| w.downcast_ref::<gtk::Notebook>().cloned())
 }
 
 // ---------------------------------------------------------------------------
@@ -215,10 +213,10 @@ fn close_tab(dt: &DiffTab) {
     let Some(root) = dt.root.upgrade() else {
         return;
     };
-    let focus_back = focus_route::return_target(app, root.upcast_ref());
+    let focus_back = focus_route::return_target(app.as_raw(), root.upcast_ref());
     // SAFETY: the application and the page root (held here while it goes)
-    unsafe { remove_page(app, &root) };
-    focus_route::return_focus(app, focus_back, &root);
+    unsafe { remove_page(app.as_raw(), &root) };
+    focus_route::return_focus(app.as_raw(), focus_back, &root);
 }
 
 /// The tab menu closes the page
@@ -233,19 +231,14 @@ fn on_tab_right_click(dt: &DiffTab) {
         return;
     };
     // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(dt.app, raw(&root), raw(&dt.tab_label), Some(on_close_page), null_mut()) };
+    unsafe { editor_page_show_context_menu(dt.app.as_raw(), raw(&root), raw(&dt.tab_label), Some(on_close_page), null_mut()) };
 }
 
-fn on_root_destroy(root: &gtk::Widget, app: *mut AppData, dt: &Weak<DiffTab>) {
+fn on_root_destroy(root: &gtk::Widget, app: App, dt: &Weak<DiffTab>) {
     if let Some(c) = dt.upgrade().and_then(|dt| dt.cancellable.borrow().clone()) {
         c.cancel();
     }
-    // SAFETY: the application's array of Diff page roots
-    unsafe {
-        if !app.is_null() {
-            (*app).diff_pages.remove(root);
-        }
-    }
+    app.diff_pages.remove(root);
 }
 
 // ---------------------------------------------------------------------------
@@ -577,9 +570,6 @@ fn cursor_line(buf: &gtk::TextBuffer) -> usize {
 }
 
 fn open_current_in_editor(dt: &DiffTab) {
-    if dt.app.is_null() {
-        return;
-    }
     let src = &dt.src;
     let (lpath, rpath) = if dt.swapped.get() {
         (src.right_path.as_deref(), src.left_path.as_deref())
@@ -619,7 +609,7 @@ fn open_current_in_editor(dt: &DiffTab) {
     if let Some(target) = target.or(rpath).or(lpath) {
         let target = crate::glib::cstring(target);
         // SAFETY: the application and a C string
-        unsafe { editor_open_at(dt.app, target.as_ptr(), line, 0) };
+        unsafe { editor_open_at(dt.app.as_raw(), target.as_ptr(), line, 0) };
     }
 }
 
@@ -673,7 +663,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     }
     if act == PANEL_NEXT || act == PANEL_PREV || act == TAB_CLOSE || act == TAB_NEXT || act == TAB_PREV {
         if let Some(root) = dt.root.upgrade() {
-            focus_route::panel_action(dt.app, Some(root.upcast_ref()), act);
+            focus_route::panel_action(dt.app.as_raw(), Some(root.upcast_ref()), act);
         }
         return glib::Propagation::Stop;
     }
@@ -798,7 +788,7 @@ fn scroll_connect(from: &gtk::Adjustment, dt: &Weak<DiffTab>, to_other: fn(&Diff
     });
 }
 
-fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
+fn diff_tab_create(app: App, title: &str, src: DiffSource) {
     adopt();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.set_hexpand(true);
@@ -970,8 +960,8 @@ fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
 
     // SAFETY: the application and its array of Diff page roots (unowned)
     unsafe {
-        (*app).diff_pages.push_weak(&root_w);
-        add_page_like_file(app, &root_w, Some(&dt.tab_label));
+        app.diff_pages.push_weak(&root_w);
+        add_page_like_file(app.as_raw(), &root_w, Some(&dt.tab_label));
     }
     if let Some(nb) = notebook_of(&root_w) {
         nb.set_current_page(nb.page_num(&root_w));
@@ -1000,14 +990,17 @@ fn label_text(p: *const c_char, dflt: &str) -> String {
 }
 
 /// Whether the application has its preview notebook
-fn has_notebook(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the application
-    !app.is_null() && unsafe { !(*app).notebook.ptr().is_null() }
+fn has_notebook(app: App) -> bool {
+    !app.notebook.ptr().is_null()
 }
 
 /// # Safety
 /// `app` NULL or the application; paths NULL or C strings.
 pub unsafe extern "C" fn diff_tab_open_files(app: *mut AppData, left_path: *const c_char, right_path: *const c_char) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let (Some(lpath), Some(rpath)) = (own(left_path), own(right_path)) else {
         return;
     };
@@ -1034,6 +1027,10 @@ pub unsafe extern "C" fn diff_tab_open_files(app: *mut AppData, left_path: *cons
 /// # Safety
 /// `app` NULL or the application; `path`, `right_text` NULL or C strings.
 pub unsafe extern "C" fn diff_tab_open_head(app: *mut AppData, path: *const c_char, right_text: *const c_char) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(path) = own(path) else {
         return;
     };
@@ -1070,6 +1067,10 @@ pub unsafe extern "C" fn diff_tab_open_texts(app: *mut AppData, title: *const c_
                                              left_path: *const c_char, left_text: *const c_char,
                                              right_label: *const c_char, right_path: *const c_char,
                                              right_text: *const c_char, lang_hint: *const c_char) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     if !has_notebook(app) {
         return;
     }
@@ -1090,6 +1091,7 @@ pub unsafe extern "C" fn diff_tab_open_texts(app: *mut AppData, title: *const c_
 /// diff_tab_open_texts(), its labels given)
 pub fn diff_tab_open_two_texts(app: *mut AppData, title: &str, left_label: &str, left_text: &[u8],
                                right_label: &str, right_text: &[u8], path: Option<&[u8]>, lang_hint: Option<&[u8]>) {
+    let app = app_static(app);
     if !has_notebook(app) {
         return;
     }
@@ -1106,7 +1108,7 @@ pub fn diff_tab_open_two_texts(app: *mut AppData, title: &str, left_label: &str,
     diff_tab_create(app, title, src);
 }
 
-fn focused_diff_tab(app: *mut AppData) -> Option<Rc<DiffTab>> {
+fn focused_diff_tab(app: App) -> Option<Rc<DiffTab>> {
     let mut w = GtkWindowExt::focus(&app_window(app)?);
     while let Some(cur) = w {
         if let Some(dt) = tab_of(&cur) {
@@ -1123,6 +1125,7 @@ pub unsafe extern "C" fn diff_tab_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return glib::ffi::GFALSE;
     }
+    let app = app_static(app);
     let dt = focused_diff_tab(app).or_else(|| {
         let nb = app_notebook(app)?;
         let dt = tab_of(&nb.nth_page(nb.current_page())?)?;
@@ -1140,7 +1143,11 @@ pub unsafe extern "C" fn diff_tab_close_shown(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` NULL or the application; `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if ws.is_null() {
         return;
     }
     let Some(nb) = app_notebook(app) else {
@@ -1160,7 +1167,11 @@ pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut V
 /// # Safety
 /// As diff_tab_workspace_hidden().
 pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).diff_pages.is_empty() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if ws.is_null() || (*ws).diff_pages.is_empty() {
         return;
     }
     let Some(nb) = app_notebook(app) else {
@@ -1179,14 +1190,18 @@ pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut Vi
 /// # Safety
 /// As diff_tab_workspace_hidden().
 pub unsafe extern "C" fn diff_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
         return;
     }
-    let cur = (*app).current_ws.get();
-    if cur >= 0 && cur < (*app).num_workspaces.get() && (cur as usize) < (&(*app).workspaces).len()
-        && std::ptr::eq(ws, &(&(*app).workspaces)[cur as usize])
+    let app = app_static(app);
+    if ws.is_null() {
+        return;
+    }
+    let cur = app.current_ws.get();
+    if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < (&app.workspaces).len()
+        && std::ptr::eq(ws, &(&app.workspaces)[cur as usize])
     {
-        diff_tab_workspace_hidden(app, ws);
+        diff_tab_workspace_hidden(app.as_raw(), ws);
     }
     (*ws).diff_pages.clear();
 }

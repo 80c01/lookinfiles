@@ -5,7 +5,7 @@
 //! text (m). The document outline goes to the tagbar. Without poppler
 //! (HAVE_POPPLER), a message says how to get it.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::gettext::tr;
 #[cfg(have_poppler)]
 use gtk4::gio;
@@ -17,16 +17,16 @@ use std::ffi::{c_char, c_int};
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn buffer_of(app: *mut AppData) -> Option<Borrowed<gtk4::TextBuffer>> {
-    (!(*app).buffer.ptr().is_null()).then(|| from_glib_borrow((*app).buffer.ptr()))
+unsafe fn buffer_of(app: App) -> Option<Borrowed<gtk4::TextBuffer>> {
+    (!app.buffer.ptr().is_null()).then(|| from_glib_borrow(app.buffer.ptr()))
 }
 
 /// Cancel the preview's task, if any, and forget its cancellable
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn cancel_preview(app: *mut AppData) {
-    if let Some(old) = (*app).preview_cancellable.take() {
+fn cancel_preview(app: App) {
+    if let Some(old) = app.preview_cancellable.take() {
         old.cancel();
     }
 }
@@ -100,16 +100,16 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data.
-    unsafe fn view_of(app: *mut AppData) -> Option<Borrowed<gtk4::TextView>> {
-        (!(*app).text_view.ptr().is_null()).then(|| from_glib_borrow((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>()))
+    unsafe fn view_of(app: App) -> Option<Borrowed<gtk4::TextView>> {
+        (!app.text_view.ptr().is_null()).then(|| from_glib_borrow(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>()))
     }
 
     /// c is the preview's cancellable now
     ///
     /// # Safety
     /// `app` the application's data.
-    unsafe fn is_current(app: *mut AppData, c: &gio::Cancellable) -> bool {
-        c.as_ptr() == (*app).preview_cancellable.ptr().cast()
+    fn is_current(app: App, c: &gio::Cancellable) -> bool {
+        c.as_ptr() == app.preview_cancellable.ptr().cast()
     }
 
     /// The text of bytes known to be UTF-8 (or made so)
@@ -154,8 +154,8 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data.
-    unsafe fn outline_take_marks(app: *mut AppData, task: &mut Task) {
-        let current = (*app).preview_cancellable.ptr();
+    fn outline_take_marks(app: App, task: &mut Task) {
+        let current = app.preview_cancellable.ptr();
         with_ui(|ui| {
             let owner_ok = ui.owner.as_ref().is_some_and(|o| o.as_ptr() == current.cast());
             if !owner_ok || ui.marks.is_some() || task.marks.as_ref().is_none_or(|m| m.is_empty()) {
@@ -169,7 +169,7 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data.
-    unsafe fn outline_reset(app: *mut AppData, task: &mut Task, cancellable: &gio::Cancellable) {
+    fn outline_reset(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
         let kept = with_ui(|ui| {
             ui.owner = None;
             ui.marks = None;
@@ -203,8 +203,8 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data.
-    unsafe fn outline_publish(app: *mut AppData) {
-        let current = (*app).preview_cancellable.ptr();
+    unsafe fn outline_publish(app: App) {
+        let current = app.preview_cancellable.ptr();
         let found = with_ui(|ui| {
             let owner = ui.owner.clone().filter(|o| o.as_ptr() == current.cast())?;
             let marks = ui.marks.as_ref()?;
@@ -237,13 +237,13 @@ mod with_poppler {
             Some((owner, entries))
         });
         if let Some((owner, entries)) = found {
-            preview_tagbar_set_outline(app, owner.as_ptr(), Some(Rc::new(entries)));
+            preview_tagbar_set_outline(app.as_raw(), owner.as_ptr(), Some(Rc::new(entries)));
         }
     }
 
     /// Run task in a worker thread with the preview's cancellable, then show
     /// its result
-    fn start_task(app: *mut AppData, mut task: Task, cancellable: gio::Cancellable) {
+    fn start_task(app: App, mut task: Task, cancellable: gio::Cancellable) {
         let cancel = cancellable.clone();
         let worker = gio::spawn_blocking(move || {
             task.run(&cancel);
@@ -262,7 +262,7 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data with its buffer.
-    unsafe fn append_pdf_pages(app: *mut AppData, task: &mut Task, cancellable: &gio::Cancellable) {
+    unsafe fn append_pdf_pages(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
         if task.error_msg.is_some() || task.page_textures.is_none() {
             return;
         }
@@ -319,11 +319,11 @@ mod with_poppler {
     /// # Safety
     /// `app` the application's data with its preview view and buffer, unless
     /// cancellable is cancelled.
-    unsafe fn on_ready(app: *mut AppData, task: &mut Task, cancellable: &gio::Cancellable) {
+    unsafe fn on_ready(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
         if cancellable.is_cancelled() || !is_current(app, cancellable) {
             return;
         }
-        preview_busy_stop(app); // the first pages are ready
+        preview_busy_stop(app.as_raw()); // the first pages are ready
 
         if task.first_page > 0 {
             append_pdf_pages(app, task, cancellable);
@@ -331,7 +331,7 @@ mod with_poppler {
         }
         let Some(buffer) = buffer_of(app) else { return };
 
-        apply_viewer_language(app, std::ptr::null(), std::ptr::null());
+        apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
         if let Some(view) = view_of(app) {
             view_monospace(&*view, false);
             view.set_wrap_mode(gtk4::WrapMode::WordChar);
@@ -346,7 +346,7 @@ mod with_poppler {
         }
 
         buffer.set_text("");
-        search_forget_viewer_match(app);
+        search_forget_viewer_match(app.as_raw());
         outline_reset(app, task, cancellable);
 
         if let Some(msg) = &task.error_msg {
@@ -362,7 +362,7 @@ mod with_poppler {
             } else {
                 task.page_limit()
             };
-            preview_full_update_count(app, Some(crate::glib::path_from_bytes(&task.full).as_path()), shown as i64,
+            preview_full_update_count(app.as_raw(), Some(crate::glib::path_from_bytes(&task.full).as_path()), shown as i64,
                                       task.total_pages as i64, PREVIEW_FULL_PAGES);
         }
 
@@ -447,7 +447,7 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data.
-    unsafe fn shows_pages(app: *mut AppData) -> bool {
+    unsafe fn shows_pages(app: App) -> bool {
         preview_state_kind(app) == FILE_KIND_PDF && preview_state_raw(app) == FALSE
     }
 
@@ -463,6 +463,7 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview view and buffer
     pub unsafe fn pdf_preview_jump(app: *mut AppData, direction: c_int) -> bool {
+        let app = app_static(app);
         if !shows_pages(app) {
             return false;
         }
@@ -500,7 +501,7 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data.
-    unsafe fn point_top(app: *mut AppData, page: c_int, y: f64) -> Option<f64> {
+    unsafe fn point_top(app: App, page: c_int, y: f64) -> Option<f64> {
         if !shows_pages(app) || page < 0 {
             return None;
         }
@@ -540,6 +541,7 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview buffer
     pub unsafe fn pdf_preview_show_point(app: *mut AppData, page: c_int, y: f64, align: f64) -> bool {
+        let app = app_static(app);
         let Some(top) = point_top(app, page, y) else {
             return false;
         };
@@ -556,6 +558,7 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview buffer
     pub unsafe fn pdf_preview_point_align(app: *mut AppData, page: c_int, y: f64) -> f64 {
+        let app = app_static(app);
         let Some(top) = point_top(app, page, y) else {
             return -1.0;
         };
@@ -576,6 +579,7 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview buffer
     pub unsafe fn pdf_preview_page_at(app: *mut AppData, x: c_int, y: c_int) -> Option<(c_int, f64, f64)> {
+        let app = app_static(app);
         if !shows_pages(app) {
             return None;
         }
@@ -612,7 +616,7 @@ mod with_poppler {
     ///
     /// # Safety
     /// `app` the application's data with its text view.
-    unsafe fn pdf_fit_width(app: *mut AppData) -> c_int {
+    unsafe fn pdf_fit_width(app: App) -> c_int {
         let mut alloc_w = match view_of(app) {
             Some(view) => match view.ancestor(gtk4::ScrolledWindow::static_type()) {
                 Some(scroller) => scroller.width(),
@@ -622,7 +626,7 @@ mod with_poppler {
         };
         // The minimap appears once the tall content is loaded and then takes its
         // width from the viewport: reserve it up front.
-        if minimap_viewer_is_hidden(app) != FALSE {
+        if minimap_viewer_is_hidden(app.as_raw()) != FALSE {
             alloc_w -= MINIMAP_WIDTH;
         }
         if alloc_w > 120 { alloc_w - 60 } else { 700 }
@@ -630,7 +634,7 @@ mod with_poppler {
 
     /// The viewport was resized (editor pane opened, pane dragged...): refit once
     /// the size has settled.
-    fn on_viewport_resized(app: *mut AppData) {
+    fn on_viewport_resized(app: App) {
         let old = with_ui(|ui| ui.refit_timeout.take());
         if let Some(id) = old {
             id.remove();
@@ -640,14 +644,14 @@ mod with_poppler {
             drop(with_ui(|ui| ui.refit_timeout.take()));
             // SAFETY: the application's data, alive with its scroller (the
             // timeout goes with it)
-            unsafe { pdf_preview_refit(app) };
+            unsafe { pdf_preview_refit(app.as_raw()) };
         });
         with_ui(|ui| ui.refit_timeout = Some(id));
     }
 
     /// # Safety
     /// `app` the application's data with its text view.
-    unsafe fn watch_viewport(app: *mut AppData) {
+    unsafe fn watch_viewport(app: App) {
         let Some(scroller) = view_of(app)
             .and_then(|v| v.ancestor(gtk4::ScrolledWindow::static_type()))
             .and_then(|w| w.downcast::<gtk4::ScrolledWindow>().ok())
@@ -676,12 +680,13 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData
     pub unsafe fn pdf_preview_refit(app: *mut AppData) {
-        if !shows_pages(app) || (*app).text_view.ptr().is_null() {
+        let app = app_static(app);
+        if !shows_pages(app) || app.text_view.ptr().is_null() {
             return;
         }
         let w = pdf_fit_width(app);
         if w != with_ui(|ui| ui.last_fit_w) && w > 700 {
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+            app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
         }
     }
 
@@ -689,9 +694,10 @@ mod with_poppler {
     /// `app` is a valid AppData with its preview view and buffer; name and
     /// full are C strings
     pub unsafe fn render_pdf_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
+        let app = app_static(app);
         cancel_preview(app);
         let cancellable = gio::Cancellable::new();
-        (*app).preview_cancellable.set(Some(cancellable.clone()));
+        app.preview_cancellable.set(Some(cancellable.clone()));
 
         watch_viewport(app);
         let max_w = pdf_fit_width(app);
@@ -704,7 +710,7 @@ mod with_poppler {
             name: crate::glib::cstr(name).unwrap_or_default().to_vec(),
             full: crate::glib::cstr(full).unwrap_or_default().to_vec(),
             render_raw: preview_state_raw(app) != FALSE,
-            whole: preview_full_wanted(app, full_path.as_deref()),
+            whole: preview_full_wanted(app.as_raw(), full_path.as_deref()),
             max_w: ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as c_int).min(4096),
             first_page: 0,
             page_count: FIRST_RENDER_PAGES,
@@ -753,6 +759,7 @@ mod without_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview buffer; name a C string
     pub unsafe fn render_pdf_preview(app: *mut AppData, name: *const c_char, _full: *const c_char) {
+        let app = app_static(app);
         cancel_preview(app);
         let msg = crate::glib::printf_s(
             &tr("[ PDF preview disabled for %s:\n  install libpoppler-glib-dev then rebuild (make). ]"),

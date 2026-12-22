@@ -5,7 +5,7 @@
 //! directory. Two buttons over its top right corner open the Deep Search
 //! and Disk Usage tabs on the folder.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
 use crate::core::file_types::file_kind_from_name;
@@ -376,8 +376,8 @@ fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn git_badges(app: *mut AppData) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let table = git_state_badges(git_state_in(&(*app).ext)).cast::<crate::glib::GHashTable>();
+unsafe fn git_badges(app: App) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let table = git_state_badges(git_state_in(&app.ext)).cast::<crate::glib::GHashTable>();
     if table.is_null() {
         return Vec::new();
     }
@@ -391,7 +391,7 @@ unsafe fn git_badges(app: *mut AppData) -> Vec<(Vec<u8>, Vec<u8>)> {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn git_line(app: *mut AppData, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
+unsafe fn git_line(app: App, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
     let badges = git_badges(app);
     let pairs: Vec<(&[u8], &[u8])> = badges.iter().map(|(k, v)| (&k[..], &v[..])).collect();
     let c = dir_summary_count_git(&pairs, &job.full);
@@ -417,7 +417,7 @@ unsafe fn git_line(app: *mut AppData, job: &DirPreviewJob, branch: &[u8]) -> Vec
 
 /// # Safety
 /// `app` the application's data.
-unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: *mut AppData, job: &DirPreviewJob,
+unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, job: &DirPreviewJob,
                        now: i64) {
     let Some(s) = job.summary.as_ref() else { return };
     let all = &s.entries[..];
@@ -430,7 +430,7 @@ unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: 
     }
     name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
 
-    let git = git_state_in(&(*app).ext);
+    let git = git_state_in(&app.ext);
     for e in &all[..shown] {
         let mut label = e.name.to_bytes().to_vec();
         if e.is_dir {
@@ -463,14 +463,14 @@ unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: 
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn buffer_of(app: *mut AppData) -> gtk4::TextBuffer {
-    from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
+unsafe fn buffer_of(app: App) -> gtk4::TextBuffer {
+    from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
 }
 
 /// # Safety
 /// `app` the application's data.
-unsafe fn view_of(app: *mut AppData) -> gtk4::TextView {
-    from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
+unsafe fn view_of(app: App) -> gtk4::TextView {
+    from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
 }
 
 /// Fill the buffer with the README alone (Markdown and Org rendered, other
@@ -478,7 +478,7 @@ unsafe fn view_of(app: *mut AppData) -> gtk4::TextView {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn render_readme(app: *mut AppData, job: &DirPreviewJob) {
+unsafe fn render_readme(app: App, job: &DirPreviewJob) {
     let buffer = buffer_of(app);
     let Some(text) = &job.readme_text else {
         buffer.set_text("");
@@ -569,7 +569,7 @@ fn folder_buttons(view: &gtk4::TextView) -> Option<(gtk4::Box, Rc<RefCell<Option
 }
 
 fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<Option<Vec<u8>>>>,
-                 open: unsafe extern "C" fn(*mut AppData, *const c_char), app: *mut AppData) -> gtk4::Button {
+                 open: unsafe extern "C" fn(*mut AppData, *const c_char), app: App) -> gtk4::Button {
     let button = gtk4::Button::new();
     icon_button_content(&button, icon, Some(text));
     button.set_tooltip_text(tooltip.to_str().ok());
@@ -580,7 +580,7 @@ fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<O
         let Some(path) = folder.borrow().clone() else { return };
         let path = cstring(&path);
         // SAFETY: the application's data (it outlives its widgets), a C string
-        unsafe { open(app, path.as_ptr()) }
+        unsafe { open(app.as_raw(), path.as_ptr()) }
     });
     button
 }
@@ -598,6 +598,7 @@ fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
 /// # Safety
 /// `app` the application's data.
 pub unsafe fn dir_preview_wrap(app: *mut AppData, content: &gtk4::Widget) -> gtk4::Overlay {
+    let app = app_static(app);
     theme_add_css_str(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }");
     let folder = Rc::new(RefCell::new(None));
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
@@ -610,7 +611,7 @@ pub unsafe fn dir_preview_wrap(app: *mut AppData, content: &gtk4::Widget) -> gtk
     bx.set_margin_top(8);
     bx.set_margin_end(20); // clear of the overlay scrollbar
     bx.set_visible(false);
-    if !(*app).text_view.ptr().is_null() {
+    if !app.text_view.ptr().is_null() {
         let view = view_of(app);
         BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
         hide_on_change(&view.buffer(), &bx);
@@ -646,13 +647,13 @@ fn show_folder_buttons(view: &gtk4::TextView, full: &[u8]) {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn current_cancellable(app: *mut AppData) -> *mut gio::ffi::GCancellable {
-    (*app).preview_cancellable.ptr().cast()
+fn current_cancellable(app: App) -> *mut gio::ffi::GCancellable {
+    app.preview_cancellable.ptr().cast()
 }
 
 /// # Safety
 /// `app` the application's data.
-unsafe fn job_ready(app: *mut AppData, job: DirPreviewJob, cancellable: &gio::Cancellable) {
+unsafe fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
     let ours: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
     if cancellable.is_cancelled() || ours != current_cancellable(app) || job.summary.is_none() {
         return;
@@ -680,19 +681,19 @@ unsafe fn job_ready(app: *mut AppData, job: DirPreviewJob, cancellable: &gio::Ca
 
 /// # Safety
 /// `app` the application's data.
-unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
+unsafe fn render_job(app: App, job: &DirPreviewJob) {
     let (buffer, view) = (buffer_of(app), view_of(app));
     let (full, name) = (cstring(&job.full), cstring(&job.name));
-    apply_viewer_language(app, std::ptr::null(), std::ptr::null());
+    apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
     if let Some(mail) = &job.mail {
-        search_forget_viewer_match(app);
+        search_forget_viewer_match(app.as_raw());
         preview_doc_show(&view, mail, Some(full.to_bytes()), Some(name.to_bytes()), -1);
         return;
     }
-    set_view_monospace((*app).text_view.ptr(), FALSE);
+    set_view_monospace(app.text_view.ptr(), FALSE);
     view.set_wrap_mode(gtk4::WrapMode::WordChar);
-    set_view_text_padding((*app).text_view.ptr());
-    search_forget_viewer_match(app);
+    set_view_text_padding(app.text_view.ptr());
+    search_forget_viewer_match(app.as_raw());
     ensure_tags(&buffer);
     render_readme(app, job);
 
@@ -701,11 +702,11 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
     let mut it = buffer.start_iter();
 
     text_insert_glyph_at(&buffer, &mut it, b"folder", Some("dir_title"));
-    let where_ = remote_path::display_parent(app, full.as_bytes());
+    let where_ = remote_path::display_parent(app.as_raw(), full.as_bytes());
     let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
-    let title = if machine_root { remote_path::display_name(app, full.as_bytes()).unwrap_or_default() } else { job.name.clone() };
+    let title = if machine_root { remote_path::display_name(app.as_raw(), full.as_bytes()).unwrap_or_default() } else { job.name.clone() };
     insert_tagged(&buffer, &mut it, &[&title[..], b"\n"].concat(), "dir_title", None);
-    let shown = remote_path::display(app, full.as_bytes()); // machine:path, not the mount
+    let shown = remote_path::display(app.as_raw(), full.as_bytes()); // machine:path, not the mount
     let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
     insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
     if !job.unreadable {
@@ -748,7 +749,7 @@ unsafe fn render_job(app: *mut AppData, job: &DirPreviewJob) {
 
 /// After the delay: read in a worker thread, unless another row was
 /// selected meanwhile
-fn job_start(app: *mut AppData, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
+fn job_start(app: App, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
     if cancellable.is_cancelled() {
         return;
     }
@@ -773,18 +774,19 @@ fn job_start(app: *mut AppData, job: Box<DirPreviewJob>, cancellable: gio::Cance
 /// # Safety
 /// `app` the application's data; name and full C strings.
 pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    if let Some(old) = (*app).preview_cancellable.take() {
+    let app = app_static(app);
+    if let Some(old) = app.preview_cancellable.take() {
         old.cancel();
     }
     let cancellable = gio::Cancellable::new();
-    (*app).preview_cancellable.set(Some(cancellable.clone()));
+    app.preview_cancellable.set(Some(cancellable.clone()));
 
     let full_bytes = cstr(full).unwrap_or_default().to_vec();
     let mut job = Box::new(DirPreviewJob {
         name: cstr(name).unwrap_or_default().to_vec(),
         full: full_bytes.clone(),
-        show_hidden: (*app).show_hidden.get(),
-        sort: summary_sort((*app).sort_mode.get()),
+        show_hidden: app.show_hidden.get(),
+        sort: summary_sort(app.sort_mode.get()),
         summary: None,
         unreadable: false,
         branch: None,
@@ -797,7 +799,7 @@ pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char
         cached_shown: false,
         start_us: profile::start(),
     });
-    let git = git_state_in(&(*app).ext);
+    let git = git_state_in(&app.ext);
     if let Some(r) = cstr(git_state_root(git)) {
         let f = &full_bytes[..];
         if vfs_is_remote(f) && (f == r || (f.starts_with(r) && f.get(r.len()) == Some(&b'/'))) {

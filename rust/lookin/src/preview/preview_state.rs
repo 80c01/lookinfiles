@@ -3,7 +3,7 @@
 //! written by the viewer and the few places that change what is shown
 //! (explorer, editor, workspaces). Freed at exit.
 
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{App, app_static, AppData};
 use crate::glib::{self, Gboolean, FALSE, TRUE};
 use std::ffi::{c_char, c_int, c_uint};
 use std::cell::RefCell;
@@ -48,8 +48,8 @@ impl Default for PreviewState {
 type State = Rc<RefCell<PreviewState>>;
 
 /// The state of app, made on first use
-fn state_get(app: *mut AppData) -> State {
-    app_static(app).ext.get_or_init()
+fn state_get(app: App) -> State {
+    app.ext.get_or_init()
 }
 
 /// The state of app, None when app is NULL or has none yet
@@ -86,6 +86,7 @@ pub unsafe extern "C" fn preview_state_name(app: *const AppData) -> *const c_cha
 
 /// Show path (named name) in the preview; NULL path: no file
 pub unsafe extern "C" fn preview_state_set_file(app: *mut AppData, path: *const c_char, name: *const c_char) {
+    let app = app_static(app);
     let s = state_get(app);
     let mut s = s.borrow_mut();
     // Copied first: path or name may be the current value
@@ -105,6 +106,7 @@ pub unsafe extern "C" fn preview_state_from_editor(app: *const AppData) -> Gbool
 }
 
 pub unsafe extern "C" fn preview_state_set_from_editor(app: *mut AppData) {
+    let app = app_static(app);
     state_get(app).borrow_mut().from_editor = true;
 }
 
@@ -126,6 +128,7 @@ pub unsafe extern "C" fn preview_state_encoding(app: *const AppData) -> *const c
 /// Set the three above; TRUE when one of them changed
 pub unsafe extern "C" fn preview_state_set_detected(app: *mut AppData, kind: c_int, encoding: *const c_char,
                                                     content_type: *const c_char) -> Gboolean {
+    let app = app_static(app);
     let s = state_get(app);
     let mut s = s.borrow_mut();
     if s.kind == kind && s.encoding == encoding && gtk4::glib::ffi::g_strcmp0(s.content_type, content_type) == 0 {
@@ -145,6 +148,7 @@ pub unsafe extern "C" fn preview_state_raw(app: *const AppData) -> Gboolean {
 }
 
 pub unsafe extern "C" fn preview_state_set_raw(app: *mut AppData, raw: Gboolean) {
+    let app = app_static(app);
     state_get(app).borrow_mut().raw = raw != 0;
 }
 
@@ -154,6 +158,7 @@ pub unsafe extern "C" fn preview_state_zoom(app: *const AppData) -> f64 {
 }
 
 pub unsafe extern "C" fn preview_state_set_zoom(app: *mut AppData, zoom: f64) {
+    let app = app_static(app);
     state_get(app).borrow_mut().zoom = zoom;
 }
 
@@ -163,6 +168,7 @@ pub unsafe extern "C" fn preview_state_slides(app: *const AppData) -> Gboolean {
 }
 
 pub unsafe extern "C" fn preview_state_set_slides(app: *mut AppData, slides: Gboolean) {
+    let app = app_static(app);
     state_get(app).borrow_mut().slides = slides != 0;
 }
 
@@ -177,6 +183,7 @@ pub unsafe extern "C" fn preview_state_pages(app: *const AppData) -> c_uint {
 }
 
 pub unsafe extern "C" fn preview_state_set_page(app: *mut AppData, page: c_uint, pages: c_uint) {
+    let app = app_static(app);
     let s = state_get(app);
     let mut s = s.borrow_mut();
     s.pages = pages;

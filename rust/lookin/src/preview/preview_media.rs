@@ -4,7 +4,7 @@
 use crate::preview::pdf::render_pdf_preview;
 use crate::media::audio::{audio_preview_stop, render_audio_preview};
 use crate::media::video::{render_video_preview, video_preview_stop};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static};
 use crate::media::image_preview::render_image_preview;
 use crate::preview::image_prefetch::image_prefetch_neighbours;
 use gtk4::glib::translate::from_glib_none;
@@ -17,14 +17,15 @@ use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_PDF, FILE_KIND_VIDEO};
 /// # Safety
 /// `app` the application's data.
 pub unsafe fn preview_media_leave_players(app: *mut AppData) {
+    let app = app_static(app);
     // Leave the player page before stopping it (its controls must not be
     // redrawn unallocated)
-    if !(*app).preview_stack.ptr().is_null() {
-        let stack: gtk4::Stack = from_glib_none((*app).preview_stack.ptr().cast::<gtk4::ffi::GtkStack>());
+    if !app.preview_stack.ptr().is_null() {
+        let stack: gtk4::Stack = from_glib_none(app.preview_stack.ptr().cast::<gtk4::ffi::GtkStack>());
         stack.set_visible_child_name("text");
     }
-    audio_preview_stop(app);
-    video_preview_stop(app);
+    audio_preview_stop(app.as_raw());
+    video_preview_stop(app.as_raw());
 }
 
 /// Preview the media file at full (kind: file_kind_is_media()); full may be

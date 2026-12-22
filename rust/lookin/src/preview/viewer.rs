@@ -4,12 +4,12 @@
 //!
 //! Written on the C API of GTK, as the C was (src/preview/viewer.c).
 
-use crate::core::app_types::tab_ptrs;
+use crate::core::app_types::{tab_ptrs, app_static, App};
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData};
+use crate::core::app_types::AppData;
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::vfs::vfs_file_test;
@@ -88,8 +88,8 @@ extern "C" {
 ///
 /// # Safety
 /// `app` the application's data, its text view set.
-unsafe fn text_view_of(app: *mut AppData) -> gtk4::TextView {
-    from_glib_none((*app).text_view.ptr().cast::<gtk::GtkTextView>())
+unsafe fn text_view_of(app: App) -> gtk4::TextView {
+    from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>())
 }
 
 /// Scroll the viewer by lines (of the height of its first line)
@@ -97,6 +97,7 @@ unsafe fn text_view_of(app: *mut AppData) -> gtk4::TextView {
 /// # Safety
 /// `app` the application's data, its text view set.
 pub unsafe fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
+    let app = app_static(app);
     let view = text_view_of(app);
     let Some(adj) = view.vadjustment() else { return };
     let rect = view.iter_location(&view.buffer().start_iter());
@@ -109,6 +110,7 @@ pub unsafe fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
 /// # Safety
 /// `app` the application's data, its text view set.
 pub unsafe fn viewer_scroll_page(app: *mut AppData, direction: c_int) {
+    let app = app_static(app);
     let Some(adj) = text_view_of(app).vadjustment() else { return };
     adj.set_value(adj.value() + direction as f64 * adj.page_size());
 }
@@ -118,6 +120,7 @@ pub unsafe fn viewer_scroll_page(app: *mut AppData, direction: c_int) {
 /// # Safety
 /// `app` the application's data, its text view set.
 pub unsafe fn viewer_goto(app: *mut AppData, top: Gboolean) {
+    let app = app_static(app);
     let view = text_view_of(app);
     let buffer = view.buffer();
     let mut it = if top != FALSE { buffer.start_iter() } else { buffer.end_iter() };
@@ -125,37 +128,37 @@ pub unsafe fn viewer_goto(app: *mut AppData, top: Gboolean) {
 }
 
 /// Navigation keys of the global mode (nav_keys.rs) in the viewer
-unsafe fn run_viewer_nav(app: *mut AppData, action: c_int) {
+unsafe fn run_viewer_nav(app: App, action: c_int) {
     match action {
-        nav_keys::DOWN => viewer_scroll_lines(app, 1),
-        nav_keys::UP => viewer_scroll_lines(app, -1),
-        nav_keys::FIRST => viewer_goto(app, TRUE),
-        nav_keys::LAST => viewer_goto(app, FALSE),
-        nav_keys::PAGE_DOWN => viewer_scroll_page(app, 1),
-        nav_keys::PAGE_UP => viewer_scroll_page(app, -1),
-        nav_keys::SEARCH => show_search(app, true, false),
-        nav_keys::SEARCH_BACKWARD => show_search(app, true, true),
-        nav_keys::SEARCH_NEXT => do_viewer_search(app, 1),
-        nav_keys::SEARCH_PREV => do_viewer_search(app, -1),
-        nav_keys::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav_keys::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav_keys::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
+        nav_keys::DOWN => viewer_scroll_lines(app.as_raw(), 1),
+        nav_keys::UP => viewer_scroll_lines(app.as_raw(), -1),
+        nav_keys::FIRST => viewer_goto(app.as_raw(), TRUE),
+        nav_keys::LAST => viewer_goto(app.as_raw(), FALSE),
+        nav_keys::PAGE_DOWN => viewer_scroll_page(app.as_raw(), 1),
+        nav_keys::PAGE_UP => viewer_scroll_page(app.as_raw(), -1),
+        nav_keys::SEARCH => show_search(app.as_raw(), true, false),
+        nav_keys::SEARCH_BACKWARD => show_search(app.as_raw(), true, true),
+        nav_keys::SEARCH_NEXT => do_viewer_search(app.as_raw(), 1),
+        nav_keys::SEARCH_PREV => do_viewer_search(app.as_raw(), -1),
+        nav_keys::PANEL_NEXT => app_emit(app.as_raw(), APP_EVENT_FOCUS_NEXT_PANEL),
+        nav_keys::PANEL_PREV => app_emit(app.as_raw(), APP_EVENT_FOCUS_PREV_PANEL),
+        nav_keys::TAB_CLOSE => app_emit(app.as_raw(), APP_EVENT_CLOSE_TAB),
         nav_keys::OPEN_DEDICATED | nav_keys::DISPLAY_DEDICATED => {
             // The previewed file, in the dedicated editor panel
             if !preview_state_path(app).is_null() && !preview_state_name(app).is_null() {
                 let name = glib::g_strdup(preview_state_name(app));
                 let full = glib::g_strdup(preview_state_path(app));
-                let keep = if action == nav_keys::DISPLAY_DEDICATED { (*app).text_view.ptr() } else { null_mut() };
-                editor_open_dedicated(app, name, full, keep);
+                let keep = if action == nav_keys::DISPLAY_DEDICATED { app.text_view.ptr() } else { null_mut() };
+                editor_open_dedicated(app.as_raw(), name, full, keep);
                 glib::g_free(name.cast());
                 glib::g_free(full.cast());
             }
         }
         nav_keys::TAB_NEXT => {
-            focus_route_step_tab(app, (*app).notebook.ptr().cast(), 1, TRUE);
+            focus_route_step_tab(app.as_raw(), app.notebook.ptr().cast(), 1, TRUE);
         }
         nav_keys::TAB_PREV => {
-            focus_route_step_tab(app, (*app).notebook.ptr().cast(), -1, TRUE);
+            focus_route_step_tab(app.as_raw(), app.notebook.ptr().cast(), -1, TRUE);
         }
         _ => {} // prefixes, cancel, row scrolling (explorer only)
     }
@@ -176,7 +179,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
         let mut next = nav_keys::PREFIX_NONE;
         let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
         (*app).nav_prefix.set(next);
-        run_viewer_nav(app, action);
+        run_viewer_nav(app_static(app), action);
         return TRUE;
     }
 
@@ -230,7 +233,7 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
         nav_keys::NONE => {}
         nav_keys::FORWARD | nav_keys::BACKWARD => return FALSE, // the text view's own Left / Right
         _ => {
-            run_viewer_nav(app, action);
+            run_viewer_nav(app_static(app), action);
             return TRUE;
         }
     }
@@ -329,7 +332,7 @@ thread_local! {
 const SELECTION_FRAME_WAIT_MS: c_uint = 50;
 
 /// Show the selected row with the current page left in front
-unsafe fn reload_selected_row(app: *mut AppData) {
+unsafe fn reload_selected_row(app: App) {
     RELOADING_SELECTION.with(|r| r.set(true));
     show_selected_row(app);
     RELOADING_SELECTION.with(|r| r.set(false));
@@ -340,15 +343,16 @@ unsafe fn reload_selected_row(app: *mut AppData) {
 /// # Safety
 /// `app` the application's data.
 pub unsafe extern "C" fn viewer_reload_preview(app: *mut AppData) {
+    let app = app_static(app);
     let path = preview_state_path(app);
     if path.is_null() {
         // A folder: its overview again (git counts, theme); other rows
         // without a file (notebook, trash, canvas note, bookmark folder):
         // their summary
-        let row = tree_nav_selected(app);
+        let row = tree_nav_selected(app.as_raw());
         if !row.is_null() && *(*row).path != 0 {
             if explorer_row_is(row, c"dir".as_ptr()) != FALSE {
-                dir_preview_show(app, (*row).name, (*row).path);
+                dir_preview_show(app.as_raw(), (*row).name, (*row).path);
             } else {
                 reload_selected_row(app);
             }
@@ -357,7 +361,7 @@ pub unsafe extern "C" fn viewer_reload_preview(app: *mut AppData) {
     }
     let name = preview_state_name(app);
     let fallback = if name.is_null() { glib::g_path_get_basename(path) } else { null_mut() };
-    load_file_content(app, if name.is_null() { fallback } else { name }, path);
+    load_file_content(app.as_raw(), if name.is_null() { fallback } else { name }, path);
     glib::g_free(fallback.cast());
 }
 
@@ -415,7 +419,7 @@ fn render_canvas_summary(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, summa
 
 /// The row whose preview waits for the explorer's frame
 struct PendingSelection {
-    app: *mut AppData,
+    app: Option<App>,
     /// Selected when scheduled
     row: Option<gtk4::glib::Object>,
     /// The explorer's next frame waited for
@@ -427,7 +431,7 @@ thread_local! {
     /// the row is highlighted at once, however long the preview takes to
     /// build, and rows passed over quickly (a held arrow key) are never
     /// previewed.
-    static PENDING: RefCell<PendingSelection> = const { RefCell::new(PendingSelection { app: null_mut(), row: None, wait: None }) };
+    static PENDING: RefCell<PendingSelection> = const { RefCell::new(PendingSelection { app: None, row: None, wait: None }) };
 }
 
 fn pending_selection_clear() {
@@ -451,6 +455,7 @@ unsafe fn run_pending_selection() {
         p.wait = None; // ends with this run
         (p.app, p.row.take())
     });
+    let Some(app) = app else { return };
     // Moved since without a preview (blocked handler) or view switched: the
     // preview is not this row's any more
     if let Some(row) = row {
@@ -473,14 +478,14 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
     // switching_ws around it)
     if row.is_null() || (*app).switching_ws.get() {
         pending_selection_clear();
-        show_selected_row(app);
+        show_selected_row(app_static(app));
         return;
     }
     // SAFETY: the selected row, a GObject
     let row_obj: gtk4::glib::Object = from_glib_none(row.cast::<gtk4::glib::gobject_ffi::GObject>());
     let waiting = PENDING.with(|p| {
         let mut p = p.borrow_mut();
-        p.app = app;
+        p.app = Some(app_static(app));
         p.row = Some(row_obj);
         p.wait.is_some()
     });
@@ -496,7 +501,7 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
         Some(wait) => PENDING.with(|p| p.borrow_mut().wait = Some(wait)),
         None => {
             pending_selection_clear(); // explorer not realized: preview now
-            show_selected_row(app);
+            show_selected_row(app_static(app));
         }
     }
 }
@@ -507,6 +512,7 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
 /// # Safety
 /// `app` the application's data.
 pub unsafe extern "C" fn viewer_explorer_focused(app: *mut AppData) {
+    let app = app_static(app);
     if preview_state_from_editor(app) == FALSE {
         return;
     }
@@ -519,9 +525,9 @@ pub unsafe extern "C" fn viewer_explorer_focused(app: *mut AppData) {
 /// tab back in front of any page of its notebook (editor tab, Disk Usage,
 /// System Monitor, Git...); a refresh (reloading_selection, blocked handler,
 /// reveal_row_quietly) leaves the current page alone
-unsafe fn bring_preview_forward(app: *mut AppData) {
-    if !RELOADING_SELECTION.with(|r| r.get()) && !(*app).notebook.ptr().is_null() {
-        gtk::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 0);
+unsafe fn bring_preview_forward(app: App) {
+    if !RELOADING_SELECTION.with(|r| r.get()) && !app.notebook.ptr().is_null() {
+        gtk::gtk_notebook_set_current_page(app.notebook.ptr().cast(), 0);
     }
 }
 
@@ -531,7 +537,7 @@ unsafe fn bring_preview_forward(app: *mut AppData) {
 /// `app` the application's data, or NULL.
 pub unsafe extern "C" fn viewer_show_preview_page(app: *mut AppData) {
     if !app.is_null() {
-        bring_preview_forward(app);
+        bring_preview_forward(app_static(app));
     }
 }
 
@@ -540,62 +546,62 @@ unsafe fn is(s: *const c_char, what: &CStr) -> bool {
 }
 
 /// Cancel the preview's work in progress
-unsafe fn cancel_preview(app: *mut AppData) {
-    if !(*app).preview_cancellable.ptr().is_null() {
-        gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr());
-        (*app).preview_cancellable.clear();
+unsafe fn cancel_preview(app: App) {
+    if !app.preview_cancellable.ptr().is_null() {
+        gtk4::gio::ffi::g_cancellable_cancel(app.preview_cancellable.ptr());
+        app.preview_cancellable.clear();
     }
 }
 
 /// A row without file content: its summary lines (drawn by summary_view) or
 /// text summary in the preview
-unsafe fn show_summary(app: *mut AppData, summary: *const c_char, lines: Option<&PreviewSummaryLines>, canvas: bool,
+unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewSummaryLines>, canvas: bool,
                        full: *const c_char) {
-    preview_media_leave_players(app);
+    preview_media_leave_players(app.as_raw());
     cancel_preview(app);
-    if let Some(lines) = lines.filter(|_| !(*app).buffer.ptr().is_null()) {
-        apply_viewer_language(app, null(), null());
-        set_view_monospace((*app).text_view.ptr(), FALSE);
-        gtk::gtk_text_view_set_wrap_mode((*app).text_view.ptr().cast(), gtk::GTK_WRAP_WORD_CHAR);
-        set_view_text_padding((*app).text_view.ptr());
-        summary_view_render(&gtk4::glib::translate::from_glib_none((*app).text_view.ptr().cast::<gtk::GtkTextView>()), Some(lines));
-    } else if !summary.is_null() && !(*app).buffer.ptr().is_null() {
-        apply_viewer_language(app, null(), null());
-        gtk::gtk_text_view_set_wrap_mode((*app).text_view.ptr().cast(), gtk::GTK_WRAP_NONE);
-        set_view_text_padding((*app).text_view.ptr());
-        set_view_monospace((*app).text_view.ptr(), TRUE); // summary columns are space-aligned
+    if let Some(lines) = lines.filter(|_| !app.buffer.ptr().is_null()) {
+        apply_viewer_language(app.as_raw(), null(), null());
+        set_view_monospace(app.text_view.ptr(), FALSE);
+        gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_WORD_CHAR);
+        set_view_text_padding(app.text_view.ptr());
+        summary_view_render(&gtk4::glib::translate::from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>()), Some(lines));
+    } else if !summary.is_null() && !app.buffer.ptr().is_null() {
+        apply_viewer_language(app.as_raw(), null(), null());
+        gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_NONE);
+        set_view_text_padding(app.text_view.ptr());
+        set_view_monospace(app.text_view.ptr(), TRUE); // summary columns are space-aligned
         if canvas {
             // The page as the Canvas tab draws it; else the text summary
             // with its pictures
-            if canvas_preview_show(app, crate::glib::cstr(full)) != FALSE {
-                gtk::gtk_text_buffer_set_text((*app).buffer.ptr(), summary, -1);
+            if canvas_preview_show(app.as_raw(), crate::glib::cstr(full)) != FALSE {
+                gtk::gtk_text_buffer_set_text(app.buffer.ptr(), summary, -1);
             } else {
-                let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.ptr());
-                let view: gtk4::TextView = from_glib_none((*app).text_view.ptr().cast::<gtk::GtkTextView>());
+                let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
+                let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>());
                 render_canvas_summary(&buffer, &view, cstr(summary).unwrap_or_default(), cstr(full));
             }
         } else {
-            gtk::gtk_text_buffer_set_text((*app).buffer.ptr(), summary, -1);
+            gtk::gtk_text_buffer_set_text(app.buffer.ptr(), summary, -1);
         }
     }
-    preview_state_set_file(app, null(), null());
-    monitor_file(app, null());
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    preview_state_set_file(app.as_raw(), null(), null());
+    monitor_file(app.as_raw(), null());
+    app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
 }
 
 /// The summary of a row without file content (games, remote machine,
 /// notebook, bookmark folder, notes trash...): (text, lines), both NULL for
 /// other rows
-unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_char, name: *const c_char,
+unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, name: *const c_char,
                       full: *const c_char, canvas: bool) -> (*mut c_char, Option<PreviewSummaryLines>) {
     let mut summary: *mut c_char = null_mut();
     let mut lines: Option<PreviewSummaryLines> = None;
-    if is(type_, c"game") || is(type_, c"game_folder") || (*app).sidebar_view.get() == SIDEBAR_VIEW_GAMES {
+    if is(type_, c"game") || is(type_, c"game_folder") || app.sidebar_view.get() == SIDEBAR_VIEW_GAMES {
         summary = games_get_preview_summary(row.cast());
     } else if is(type_, c"remote") || is(type_, c"remote_hint") {
-        lines = preview_summary_remote_lines(crate::glib::cstr(full).and_then(|id| machine_copy(app, id)).as_ref());
+        lines = preview_summary_remote_lines(crate::glib::cstr(full).and_then(|id| machine_copy(app.as_raw(), id)).as_ref());
     } else if is(type_, c"container") {
-        let sel = machine_containers_selected(app);
+        let sel = machine_containers_selected(app.as_raw());
         lines = sel.as_ref().and_then(|(c, engine, machine)| {
             preview_summary_container_info_lines(Some(engine.to_bytes()), machine.as_deref(), Some(c))
         });
@@ -604,8 +610,8 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
     } else if is(type_, c"wsl_distro") {
         lines = preview_summary_wsl_lines(machine_wsl_find(crate::glib::cstr(full).unwrap_or_default()).as_ref());
     } else if is(type_, c"remote_disk") {
-        let id = machine_disks_selected_machine(app).unwrap_or_default();
-        let machine = machine_copy(app, &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
+        let id = machine_disks_selected_machine(app.as_raw()).unwrap_or_default();
+        let machine = machine_copy(app.as_raw(), &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
         let disk = machine_disks_find(&id, crate::glib::cstr(full).unwrap_or_default());
         lines = preview_summary_remote_disk_lines(machine.as_deref(), disk.as_ref());
     } else if is(type_, c"local_machine") {
@@ -613,7 +619,7 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
         lines = Some(preview_summary_local_lines(crate::glib::cstr(glib::g_get_host_name()),
                                                  crate::glib::cstr(glib::g_get_user_name()),
                                                  crate::glib::cstr(glib::g_get_home_dir()), crate::glib::cstr(system),
-                                                 local_machine_is_current(app)));
+                                                 local_machine_is_current(app.as_raw())));
         glib::g_free(system.cast());
     } else if is(type_, c"disk") {
         lines = preview_summary_disk_lines(local_machine_disk(crate::glib::cstr(full).unwrap_or_default()).as_ref());
@@ -629,15 +635,15 @@ unsafe fn row_summary(app: *mut AppData, row: *mut ExplorerRow, type_: *const c_
 }
 
 /// Preview the selected row now
-unsafe fn show_selected_row(app: *mut AppData) {
-    let row = explorer_tree_get_selected((*app).tree.ptr().cast());
+unsafe fn show_selected_row(app: App) {
+    let row = explorer_tree_get_selected(app.tree.ptr().cast());
     if row.is_null() {
         return;
     }
     bring_preview_forward(app);
     if glib::g_strcmp0((*row).path, preview_state_path(app)) != 0 {
-        text_chunks_stop(app); // another entry: no more chunks of the previous file
-        preview_full_reset(app, preview_full_path((*row).path).as_deref());
+        text_chunks_stop(app.as_raw()); // another entry: no more chunks of the previous file
+        preview_full_reset(app.as_raw(), preview_full_path((*row).path).as_deref());
     }
 
     let mut name = glib::g_strdup((*row).name);
@@ -652,9 +658,9 @@ unsafe fn show_selected_row(app: *mut AppData) {
     // Inside an archive: folders have no preview, files are previewed from
     // their extracted copy (extracted in the background on first selection)
     if let Some(entry) = RowObj::from_raw(row).filter(archive_tree_is_entry) {
-        let Some(cached) = archive_tree_resolve(app, &entry) else {
+        let Some(cached) = archive_tree_resolve(app.as_raw(), &entry) else {
             free_all(name, type_, full);
-            app_emit(app, APP_EVENT_STATUS_CHANGED);
+            app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
             return;
         };
         glib::g_free(full.cast());
@@ -691,7 +697,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
         || (bookmark && bm_kind != PATH_KIND_DIR && bm_kind != PATH_KIND_FILE)
     {
         free_all(name, type_, full);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
         return;
     }
     let as_dir = is(type_, c"dir") || (bookmark && bm_kind == PATH_KIND_DIR);
@@ -702,12 +708,12 @@ unsafe fn show_selected_row(app: *mut AppData) {
     }
 
     if as_dir {
-        preview_media_leave_players(app);
-        dir_preview_show(app, name, full);
+        preview_media_leave_players(app.as_raw());
+        dir_preview_show(app.as_raw(), name, full);
     } else {
         // If there's an open editor tab for this file with modified/buffered
         // content, flush it
-        for t in tab_ptrs(&(*app).editors) {
+        for t in tab_ptrs(&app.editors) {
             if !t.is_null() && glib::g_strcmp0((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
                 if !(*t).buffer.ptr().is_null()
                     && ((*t).is_buffer.get() || gtk::gtk_text_buffer_get_modified((*t).buffer.ptr()) != FALSE)
@@ -715,41 +721,41 @@ unsafe fn show_selected_row(app: *mut AppData) {
                     editor_tab_write(t, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
                     gtk::gtk_text_buffer_set_modified((*t).buffer.ptr(), FALSE);
                     editor_tab_label_update(t);
-                    (*app).file_dirty.set(true);
+                    app.file_dirty.set(true);
                 }
                 break;
             }
         }
 
-        if glib::g_strcmp0(full, preview_state_path(app)) == 0 && !(*app).file_dirty.get()
+        if glib::g_strcmp0(full, preview_state_path(app)) == 0 && !app.file_dirty.get()
             && (preview_state_kind(app) == FILE_KIND_VIDEO || preview_state_kind(app) == FILE_KIND_AUDIO
-                || gtk::gtk_text_buffer_get_char_count((*app).buffer.ptr()) > 0)
+                || gtk::gtk_text_buffer_get_char_count(app.buffer.ptr()) > 0)
         {
-            if !(*app).switching_ws.get() {
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            if !app.switching_ws.get() {
+                app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
             }
             free_all(name, type_, full);
             return;
         }
-        if !(*app).switching_ws.get() && glib::g_strcmp0(name, preview_state_name(app)) != 0 {
-            preview_state_set_raw(app, FALSE);
-            preview_state_set_zoom(app, 1.0);
+        if !app.switching_ws.get() && glib::g_strcmp0(name, preview_state_name(app)) != 0 {
+            preview_state_set_raw(app.as_raw(), FALSE);
+            preview_state_set_zoom(app.as_raw(), 1.0);
         }
-        (*app).file_dirty.set(false);
-        load_file_content(app, name, full);
+        app.file_dirty.set(false);
+        load_file_content(app.as_raw(), name, full);
     }
 
     if as_dir {
-        preview_state_set_file(app, null(), null());
-        monitor_file(app, null());
+        preview_state_set_file(app.as_raw(), null(), null());
+        monitor_file(app.as_raw(), null());
     } else {
-        preview_state_set_file(app, full, name);
-        monitor_file(app, full);
+        preview_state_set_file(app.as_raw(), full, name);
+        monitor_file(app.as_raw(), full);
     }
 
-    if !(*app).switching_ws.get() {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    if !app.switching_ws.get() {
+        app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
     }
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
     free_all(name, type_, full);
 }

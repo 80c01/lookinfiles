@@ -5,7 +5,7 @@
 //! toggles, for the current workspace only (not saved: Preferences → Editor
 //! sets every workspace).
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::path_copy::{path_copy, path_copy_has_relative, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 use crate::gettext::tr;
 use crate::preview::preview_location::{preview_location_copy, preview_location_current};
@@ -36,16 +36,16 @@ fn trs(msgid: &str) -> String {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn run(app: *mut AppData, action: Action) {
+unsafe fn run(app: App, action: Action) {
     match action {
         Action::CopyValuePath => {
-            preview_location_copy(app);
+            preview_location_copy(app.as_raw());
         }
-        Action::CopyName => path_copy(app, preview_state_path(app), PATH_COPY_NAME),
-        Action::CopyRelative => path_copy(app, preview_state_path(app), PATH_COPY_RELATIVE),
-        Action::CopyPath => path_copy(app, preview_state_path(app), PATH_COPY_ABSOLUTE),
-        Action::Tagbar => preview_tagbar_toggle(app),
-        Action::Minimap => minimap_viewer_set_enabled(app, (minimap_viewer_enabled(app) == 0).into()),
+        Action::CopyName => path_copy(app.as_raw(), preview_state_path(app), PATH_COPY_NAME),
+        Action::CopyRelative => path_copy(app.as_raw(), preview_state_path(app), PATH_COPY_RELATIVE),
+        Action::CopyPath => path_copy(app.as_raw(), preview_state_path(app), PATH_COPY_ABSOLUTE),
+        Action::Tagbar => preview_tagbar_toggle(app.as_raw()),
+        Action::Minimap => minimap_viewer_set_enabled(app.as_raw(), (minimap_viewer_enabled(app.as_raw()) == 0).into()),
     }
 }
 
@@ -53,7 +53,7 @@ unsafe fn run(app: *mut AppData, action: Action) {
 struct Menu {
     bx: gtk4::Box,
     popover: gtk4::Popover,
-    app: *mut AppData,
+    app: App,
 }
 
 impl Menu {
@@ -119,7 +119,7 @@ impl Menu {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn on_tab_right_click(app: *mut AppData, gesture: &gtk4::GestureClick) {
+unsafe fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
     let Some(label) = gesture.widget() else { return };
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
     bx.set_margin_start(4);
@@ -135,19 +135,19 @@ unsafe fn on_tab_right_click(app: *mut AppData, gesture: &gtk4::GestureClick) {
         }
         menu.item(&trs("Copy Path"), None, Action::CopyPath);
     }
-    if !preview_location_current(app).is_null() {
+    if !preview_location_current(app.as_raw()).is_null() {
         menu.item(&trs("Copy Value Path"), Some("y"), Action::CopyValuePath);
     }
-    let tagbar = preview_tagbar_available(app) != 0;
-    let minimap = !(*app).viewer_minimap.ptr().is_null();
+    let tagbar = preview_tagbar_available(app.as_raw()) != 0;
+    let minimap = !app.viewer_minimap.ptr().is_null();
     if tagbar || minimap {
         menu.separator();
     }
     if tagbar {
-        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app) != 0, Action::Tagbar);
+        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app.as_raw()) != 0, Action::Tagbar);
     }
     if minimap {
-        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app) != 0, Action::Minimap);
+        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app.as_raw()) != 0, Action::Minimap);
     }
     if menu.bx.first_child().is_none() {
         return;
@@ -171,8 +171,9 @@ unsafe fn on_tab_right_click(app: *mut AppData, gesture: &gtk4::GestureClick) {
 /// # Safety
 /// `app` the application's data, its notebook a GtkNotebook.
 pub unsafe fn preview_menu_attach(app: *mut AppData) {
+    let app = app_static(app);
     // SAFETY: the caller's word: a GtkNotebook
-    let nb: gtk4::Notebook = from_glib_none((*app).notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
+    let nb: gtk4::Notebook = from_glib_none(app.notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
     let Some(label) = nb.nth_page(Some(0)).and_then(|page| nb.tab_label(&page)) else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gtk4::gdk::BUTTON_SECONDARY);

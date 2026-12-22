@@ -7,7 +7,7 @@
 //! previews are shown line by line, other previews keep their offset.
 
 use crate::core::app_types::tab_ptrs;
-use crate::core::app_types::{app_static, AppData, EditorTab};
+use crate::core::app_types::{App, app_static, AppData, EditorTab};
 use crate::glib::cstr;
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
 use crate::preview::preview_folding::preview_folding_restoring;
@@ -129,21 +129,19 @@ impl Default for PreviewSync {
 }
 
 /// The state of app, made on first use
-fn sync_get(app: *mut AppData) -> Rc<PreviewSync> {
-    app_static(app).ext.get_or_init()
+fn sync_get(app: App) -> Rc<PreviewSync> {
+    app.ext.get_or_init()
 }
 
 /// The state of app, if made (app NULL: none)
-fn sync_of(app: *mut AppData) -> Option<Rc<PreviewSync>> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.get()
+fn sync_of(app: App) -> Option<Rc<PreviewSync>> {
+    app.ext.get()
 }
 
 /// TRUE if app has the state of the sync (made on first use, until
 /// preview_sync_free())
 pub fn preview_sync_made(app: *mut AppData) -> bool {
+    let app = app_static(app);
     sync_of(app).is_some()
 }
 
@@ -151,24 +149,24 @@ pub fn preview_sync_made(app: *mut AppData) -> bool {
 ///
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn text_view(app: *mut AppData) -> gtk4::TextView {
-    from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
+unsafe fn text_view(app: App) -> gtk4::TextView {
+    from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
 }
 
 /// The preview's text view, None when it has none (tests)
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn text_view_opt(app: *mut AppData) -> Option<gtk4::TextView> {
-    (!(*app).text_view.ptr().is_null()).then(|| text_view(app))
+unsafe fn text_view_opt(app: App) -> Option<gtk4::TextView> {
+    (!app.text_view.ptr().is_null()).then(|| text_view(app))
 }
 
 /// The preview's buffer
 ///
 /// # Safety
 /// `app` the application's data with its buffer.
-unsafe fn buffer(app: *mut AppData) -> gtk4::TextBuffer {
-    from_glib_none((*app).buffer.ptr())
+unsafe fn buffer(app: App) -> gtk4::TextBuffer {
+    from_glib_none(app.buffer.ptr())
 }
 
 /// The iterator at offset, at line, as GTK clamps them
@@ -185,11 +183,11 @@ fn iter_at_line(buffer: &gtk4::TextBuffer, line: c_int) -> gtk4::TextIter {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn line_offset(app: *mut AppData, s: &PreviewSync, line: c_int) -> c_int {
+unsafe fn line_offset(app: App, s: &PreviewSync, line: c_int) -> c_int {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_offset(sources, line);
     }
-    if s.first_line.get() < 0 || (*app).buffer.ptr().is_null() {
+    if s.first_line.get() < 0 || app.buffer.ptr().is_null() {
         return -1;
     }
     iter_at_line(&buffer(app), s.first_line.get().wrapping_add(line)).offset()
@@ -199,11 +197,11 @@ unsafe fn line_offset(app: *mut AppData, s: &PreviewSync, line: c_int) -> c_int 
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn offset_line(app: *mut AppData, s: &PreviewSync, offset: c_int) -> c_int {
+unsafe fn offset_line(app: App, s: &PreviewSync, offset: c_int) -> c_int {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_line(sources, offset);
     }
-    if s.first_line.get() < 0 || (*app).buffer.ptr().is_null() {
+    if s.first_line.get() < 0 || app.buffer.ptr().is_null() {
         return -1;
     }
     (iter_at_offset(&buffer(app), offset).line() - s.first_line.get()).max(0)
@@ -253,8 +251,8 @@ fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64,
 ///
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn scroll_to(app: *mut AppData, offset: c_int, align: f64, delta: c_int) {
-    if (*app).buffer.ptr().is_null() || (*app).text_view.ptr().is_null() {
+unsafe fn scroll_to(app: App, offset: c_int, align: f64, delta: c_int) {
+    if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
         return;
     }
     let buffer = buffer(app);
@@ -275,7 +273,7 @@ unsafe fn scroll_to(app: *mut AppData, offset: c_int, align: f64, delta: c_int) 
 ///
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn settle_tick(app: *mut AppData, view: &gtk4::TextView) -> glib::ControlFlow {
+unsafe fn settle_tick(app: App, view: &gtk4::TextView) -> glib::ControlFlow {
     let Some(s) = sync_of(app) else { return glib::ControlFlow::Break };
     let s = &*s;
     let upper = view.vadjustment().map_or(0.0, |v| v.upper());
@@ -323,8 +321,8 @@ fn settle_stop(s: &PreviewSync) {
 ///
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, align: f64, delta: c_int) {
-    if (*app).buffer.ptr().is_null() || (*app).text_view.ptr().is_null() {
+unsafe fn scroll_settled(app: App, s: &PreviewSync, offset: c_int, align: f64, delta: c_int) {
+    if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
         return;
     }
     scroll_to(app, offset, align, delta);
@@ -370,9 +368,9 @@ unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, alig
 ///
 /// # Safety
 /// `app` the application's data; its editors a GList of live tabs.
-unsafe fn editor_tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
+fn editor_tabs(app: App) -> Vec<*mut EditorTab> {
     let mut tabs = Vec::new();
-    for t in tab_ptrs(&(*app).editors) {
+    for t in tab_ptrs(&app.editors) {
         if !t.is_null() {
             tabs.push(t);
         }
@@ -392,7 +390,7 @@ struct Tab {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn cursor_tab(app: *mut AppData, buffer: Option<&gtk4::TextBuffer>) -> Option<Tab> {
+unsafe fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<Tab> {
     let buffer = buffer?;
     let mut found: *mut EditorTab = null_mut();
     for t in editor_tabs(app) {
@@ -419,7 +417,7 @@ unsafe fn cursor_tab(app: *mut AppData, buffer: Option<&gtk4::TextBuffer>) -> Op
 ///
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn scroll_to_cursor(app: *mut AppData, s: &PreviewSync, tab: &Tab, settle: bool) -> bool {
+unsafe fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &Tab, settle: bool) -> bool {
     let cursor = tab.buffer.iter_at_mark(&tab.buffer.get_insert());
     let offset = line_offset(app, s, cursor.line());
     if offset < 0 {
@@ -447,7 +445,7 @@ unsafe fn scroll_to_cursor(app: *mut AppData, s: &PreviewSync, tab: &Tab, settle
 
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn on_editor_cursor_moved(app: *mut AppData, buffer: &gtk4::TextBuffer) {
+unsafe fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
     let Some(s) = sync_of(app) else { return };
     let s = &*s;
     let tab = cursor_tab(app, Some(buffer));
@@ -477,7 +475,7 @@ fn untrack(s: &PreviewSync) {
 ///
 /// # Safety
 /// `app` the application's data.
-unsafe fn track_editor(app: *mut AppData, s: &PreviewSync) {
+unsafe fn track_editor(app: App, s: &PreviewSync) {
     let mut buffer: Option<gtk4::TextBuffer> = None;
     let path = s.path.borrow().clone();
     if path.is_some() {
@@ -507,7 +505,7 @@ unsafe fn track_editor(app: *mut AppData, s: &PreviewSync) {
 ///
 /// # Safety
 /// `app` the application's data with its text view.
-unsafe fn scroll_when_shown(app: *mut AppData) {
+unsafe fn scroll_when_shown(app: App) {
     let Some(s) = sync_of(app) else { return };
     let s = &*s;
     if let Some(id) = s.idle.take() {
@@ -529,7 +527,7 @@ unsafe fn scroll_when_shown(app: *mut AppData) {
     let tab = cursor_tab(app, s.tracked_buffer().as_ref());
     let editing = tab.as_ref().is_some_and(|tab| {
         !text_view_opt(app).is_some_and(|v| v.has_focus())
-            && (tab.view.has_focus() || tab.ptr == (*app).last_focused())
+            && (tab.view.has_focus() || tab.ptr == app.last_focused())
             && tab.view.is_mapped()
     });
     if s.restore.get() {
@@ -549,6 +547,7 @@ unsafe fn scroll_when_shown(app: *mut AppData) {
 /// # Safety
 /// `app` the application's data; path NULL or a string.
 pub unsafe fn preview_sync_goto_line(app: *mut AppData, path: *const c_char, line: c_int) {
+    let app = app_static(app);
     let s = sync_get(app);
     let s = &*s;
     let goto = cstr(path).filter(|_| line >= 0).map(<[u8]>::to_vec);
@@ -562,6 +561,7 @@ pub unsafe fn preview_sync_goto_line(app: *mut AppData, path: *const c_char, lin
 /// # Safety
 /// `app` the application's data with its text view; path NULL or a string.
 pub unsafe fn preview_sync_loading(app: *mut AppData, path: *const c_char) {
+    let app = app_static(app);
     let s = sync_get(app);
     let s = &*s;
     s.restore.set(false);
@@ -577,7 +577,7 @@ pub unsafe fn preview_sync_loading(app: *mut AppData, path: *const c_char) {
         || !s.is_path(p)
         || p != cstr(preview_state_path(app))
         || preview_state_page(app) != s.page.get()
-        || preview_folding_restoring(app, path) != 0
+        || preview_folding_restoring(app.as_raw(), path) != 0
     {
         return; // another file or page, or a fold change keeping its own place
     }
@@ -604,6 +604,7 @@ pub unsafe fn preview_sync_loading(app: *mut AppData, path: *const c_char) {
 /// `app` the application's data with its text view; path NULL or a
 /// string; md NULL or a rendered document.
 pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: Option<&MdOut>, keep: Gboolean) {
+    let app = app_static(app);
     let s = sync_get(app);
     let s = &*s;
     let keep = keep != 0;
@@ -626,8 +627,8 @@ pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: O
     s.first_line.set(-1);
     s.synced_offset.set(-1);
     s.keep.set(keep);
-    if s.window.borrow().is_none() && !(*app).window.ptr().is_null() {
-        let window: gtk4::Window = from_glib_none((*app).window.ptr());
+    if s.window.borrow().is_none() && !app.window.ptr().is_null() {
+        let window: gtk4::Window = from_glib_none(app.window.ptr());
         let handler = window.connect_notify_local(Some("focus-widget"), move |_, _| {
             // SAFETY: the application's data outlives its window
             unsafe {
@@ -675,6 +676,7 @@ pub unsafe fn preview_sync_showing(app: *mut AppData, path: *const c_char, md: O
 /// # Safety
 /// `app` the application's data.
 pub unsafe fn preview_sync_text_lines(app: *mut AppData, first_line: c_int) {
+    let app = app_static(app);
     sync_get(app).first_line.set(first_line);
 }
 

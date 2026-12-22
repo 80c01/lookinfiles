@@ -5,7 +5,7 @@
 
 use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
 use crate::core::app_events::{app_emit, app_notice};
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{App, app_static, AppData};
 use crate::gettext::tr;
 use crate::glib::{cstr, Gboolean, FALSE, TRUE};
 use crate::preview::preview_doc::PreviewDoc;
@@ -51,21 +51,19 @@ impl PreviewLocation {
 type Location = Rc<RefCell<PreviewLocation>>;
 
 /// The state of app, made on first use
-fn location_get(app: *mut AppData) -> Location {
-    app_static(app).ext.get_or_init()
+fn location_get(app: App) -> Location {
+    app.ext.get_or_init()
 }
 
 /// The state of app, if it has one (app NULL: none)
-fn location_of(app: *mut AppData) -> Option<Location> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.get()
+fn location_of(app: App) -> Option<Location> {
+    app.ext.get()
 }
 
 /// TRUE if app has the state of the paths (made by
 /// preview_location_shown(), until preview_location_free())
 pub fn preview_location_made(app: *mut AppData) -> bool {
+    let app = app_static(app);
     location_of(app).is_some()
 }
 
@@ -73,7 +71,7 @@ pub fn preview_location_made(app: *mut AppData) -> bool {
 ///
 /// # Safety
 /// `app` the application's data, its state l.
-unsafe fn set_current(app: *mut AppData, l: &Location, path: Option<CString>) {
+fn set_current(app: App, l: &Location, path: Option<CString>) {
     {
         let mut l = l.borrow_mut();
         if path == l.current {
@@ -81,17 +79,17 @@ unsafe fn set_current(app: *mut AppData, l: &Location, path: Option<CString>) {
         }
         l.current = path;
     }
-    app_emit(app, APP_EVENT_PREVIEW_LOCATION);
+    app_emit(app.as_raw(), APP_EVENT_PREVIEW_LOCATION);
 }
 
 /// # Safety
 /// `app` the application's data.
-unsafe fn update_current(app: *mut AppData) {
+unsafe fn update_current(app: App) {
     let Some(l) = location_of(app) else { return };
     if l.borrow().shown.is_none() {
         return;
     }
-    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
+    let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
     let offset = buffer.iter_at_mark(&buffer.get_insert()).offset();
     let path = l.borrow().path_at(offset).cloned();
     set_current(app, &l, path);
@@ -108,6 +106,7 @@ fn doc_paths(doc: &PreviewDoc) -> Vec<(c_int, CString)> {
 /// # Safety
 /// `app` the application's data; path NULL or a C string.
 pub unsafe fn preview_location_shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: *const c_char) {
+    let app = app_static(app);
     let l = location_get(app);
     {
         let mut l = l.borrow_mut();
@@ -124,15 +123,15 @@ pub unsafe fn preview_location_shown(app: *mut AppData, doc: Option<&PreviewDoc>
         l.shown_path = Some(path.to_vec());
         l.shown = Some(points);
     }
-    let buffer: gtk4::TextBuffer = from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
+    let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
     let same = l.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
     if !same {
         l.borrow_mut().untrack();
         // (the application outlives its buffers)
-        let app = app_static(app);
+        let app = app;
         let handler = buffer.connect_cursor_position_notify(move |_| {
             // SAFETY: the application's data, alive while its buffer is
-            unsafe { update_current(app.as_raw()) }
+            unsafe { update_current(app) }
         });
         l.borrow_mut().tracked = Some((buffer.downgrade(), handler));
     }
@@ -144,6 +143,10 @@ pub unsafe fn preview_location_shown(app: *mut AppData, doc: Option<&PreviewDoc>
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c_char {
+    if app.is_null() {
+        return std::ptr::null();
+    }
+    let app = app_static(app);
     let Some(l) = location_of(app) else { return std::ptr::null() };
     let previewed = cstr(preview_state_path(app)).map(<[u8]>::to_vec);
     let l = l.borrow();
@@ -160,12 +163,13 @@ pub unsafe extern "C" fn preview_location_current(app: *mut AppData) -> *const c
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn preview_location_copy(app: *mut AppData) -> Gboolean {
-    let Some(path) = cstr(preview_location_current(app)).map(<[u8]>::to_vec) else { return FALSE };
-    let view: gtk4::Widget = from_glib_none((*app).text_view.ptr().cast::<gtk4::ffi::GtkWidget>());
+    let app = app_static(app);
+    let Some(path) = cstr(preview_location_current(app.as_raw())).map(<[u8]>::to_vec) else { return FALSE };
+    let view: gtk4::Widget = from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkWidget>());
     view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
     let notice = crate::glib::cstring(&crate::glib::printf_s(&tr("Copied %s"), &path));
-    app_notice(app, notice.as_ptr(), FALSE);
+    app_notice(app.as_raw(), notice.as_ptr(), FALSE);
     TRUE
 }
 
