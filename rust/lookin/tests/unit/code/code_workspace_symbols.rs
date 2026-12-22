@@ -197,7 +197,7 @@ fn world_new(file: &str) -> World {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(project.join(file).to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(file)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 900, 700);
         // The preview notebook: where editor_open_at opens a file
@@ -217,16 +217,17 @@ fn world_free(w: World) {
         spin(20);
         code_intel_shutdown(w.app);
         // The tabs editor_open_at opened
-        (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), w.tab.cast()).cast();
-        editor_free_tabs(w.app, (*w.app).editors.cast(), 1);
-        (*w.app).editors = glib::ffi::g_list_append(null_mut(), w.tab.cast()).cast();
+        crate::support::editor::list_remove(&(*w.app).editors, w.tab);
+        let tabs = (*w.app).editors.borrow().clone();
+        editor_free_tabs(w.app, tabs, 1);
+        crate::support::editor::list_set(&(*w.app).editors, &[w.tab]);
         g::gtk_window_destroy(w.win.cast());
         spin(20);
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
-        glib::ffi::g_free(w.tab.cast());
+        crate::support::editor::tab_free(w.tab);
         (*w.app).base_dir.clear();
     }
 }
@@ -288,7 +289,7 @@ fn show(w: &World) {
 
 fn n_editors(w: &World) -> u32 {
     // SAFETY: the world's app
-    unsafe { glib::ffi::g_list_length((*w.app).editors.cast()) }
+    unsafe { (*w.app).editors.borrow().len() as u32 }
 }
 
 fn index() {

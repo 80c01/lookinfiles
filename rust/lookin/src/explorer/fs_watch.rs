@@ -8,7 +8,7 @@
 
 use crate::core::app_events::{APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{app_static, AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData};
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
@@ -81,15 +81,12 @@ fn editor_has(app: *mut AppData, path: &[u8], paused: bool) -> bool {
     // SAFETY: the application's data (step 6): its editors, a GList of
     // EditorTab
     unsafe {
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            let tab = (*l).data as *const EditorTab;
+        for tab in crate::core::app_types::tab_ptrs(&(*app).editors) {
             if !tab.is_null() && (!paused || (*tab).preview_paused.get())
                 && (*tab).path.get().as_deref() == Some(path)
             {
                 return true;
             }
-            l = (*l).next;
         }
     }
     false

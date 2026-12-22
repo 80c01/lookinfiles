@@ -65,17 +65,8 @@ struct Capture {
 }
 
 /// The tabs of a list of the application (EditorTab*)
-///
-/// # Safety
-/// `editors` is a list of editor tabs, unchanged while the result is used.
-unsafe fn tabs_of(editors: *mut glib::GList) -> Vec<*mut EditorTab> {
-    let mut out = Vec::new();
-    let mut l = editors;
-    while !l.is_null() {
-        out.push((*l).data as *mut EditorTab);
-        l = (*l).next;
-    }
-    out
+fn tabs_of(editors: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>) -> Vec<*mut EditorTab> {
+    crate::core::app_types::tab_ptrs(editors)
 }
 
 /// A browser tab's entry in the list of files: its address (a scheme,
@@ -208,8 +199,8 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
     }
     let shown = ws == (*app).current_ws.get();
     let w = std::ptr::addr_of_mut!((*app).workspaces).cast::<VirtualLayout>().add(ws as usize);
-    let editors = tabs_of(if shown { (*app).editors } else { (*w).editors });
-    let focused = if shown { (*app).last_focused_editor } else { null_mut() };
+    let editors = tabs_of(if shown { &(*app).editors } else { &(*w).editors });
+    let focused = if shown { (*app).last_focused() } else { null_mut() };
     let info = |t: *mut EditorTab| TabInfo {
         container: widget((*t).container.ptr()),
         path: (*t).path.get(),
@@ -354,7 +345,7 @@ unsafe fn place_view(app: *mut AppData, path: &[u8], nb: &Notebook) -> *mut Edit
         }
         return tab;
     }
-    if let Some(t) = tabs_of((*app).editors)
+    if let Some(t) = tabs_of(&(*app).editors)
         .into_iter()
         .find(|&t| (*t).nb.ptr() == nbp.cast() && (*t).path.get().as_deref() == (*open).path.get().as_deref())
     {
@@ -467,7 +458,7 @@ unsafe fn panel_notebook(app: *mut AppData) -> Option<Notebook> {
 /// Diagnostic (LOOKIN_DEBUG_VIEWS=1): state of every editor view some time
 /// after a restore
 unsafe fn dump_views(app: *mut AppData) {
-    for t in tabs_of((*app).editors) {
+    for t in tabs_of(&(*app).editors) {
         let Some(v) = widget((*t).view.ptr()).and_then(|w| w.downcast::<gtk4::TextView>().ok()) else { continue };
         let a = v.vadjustment();
         let vis = v.visible_rect();
@@ -560,7 +551,7 @@ pub unsafe fn editor_session_restore(app: *mut AppData, files: *const *const c_c
         }
     }
     if !r.focused.is_null() {
-        (*app).last_focused_editor = r.focused; // new files open beside it
+        (*app).set_last_focused(r.focused); // new files open beside it
     }
     if std::env::var_os("LOOKIN_DEBUG_VIEWS").is_some() {
         for ms in [1500, 5000] {

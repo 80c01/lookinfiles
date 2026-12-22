@@ -183,7 +183,7 @@ fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
         g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
         (*tab).app = app;
-        (*app).editors = gffi::g_list_append((*app).editors.cast(), tab.cast()).cast();
+        crate::support::editor::list_push(&(*app).editors, tab);
         tab
     }
 }
@@ -231,8 +231,8 @@ fn teardown(f: &Fixture) {
             gobject::g_object_unref((*t).buffer.ptr().cast());
             crate::support::editor::tab_free(t);
         }
-        gffi::g_list_free((*f.app).editors.cast());
-        (*f.app).editors = null_mut();
+        (*f.app).editors.borrow_mut().clear();
+        (*f.app).editors.borrow_mut().clear();
     }
 }
 

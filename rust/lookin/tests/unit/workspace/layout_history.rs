@@ -203,9 +203,10 @@ mod vte {
             assert!(!layout_history_has_state(app));
             assert!(!layout_history_is_made(&(*app).workspaces[0]));
             assert!(!layout_history_is_made(&(*app).workspaces[1]));
-            editor_free_tabs(app, (*app).editors, 1);
-            (*app).editors = null_mut();
-            (*app).workspaces[0].editors = null_mut();
+            let tabs = (*app).editors.borrow().clone();
+            editor_free_tabs(app, tabs, 1);
+            (*app).editors.borrow_mut().clear();
+            (*app).workspaces[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);

@@ -6,6 +6,7 @@
 //! Rendered documents map their source lines (MdOut.sources), text
 //! previews are shown line by line, other previews keep their offset.
 
+use crate::core::app_types::tab_ptrs;
 use crate::core::app_types::{app_static, AppData, EditorTab};
 use crate::glib::cstr;
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
@@ -371,13 +372,10 @@ unsafe fn scroll_settled(app: *mut AppData, s: &PreviewSync, offset: c_int, alig
 /// `app` the application's data; its editors a GList of live tabs.
 unsafe fn editor_tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
     let mut tabs = Vec::new();
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
+    for t in tab_ptrs(&(*app).editors) {
         if !t.is_null() {
             tabs.push(t);
         }
-        l = (*l).next;
     }
     tabs
 }
@@ -531,7 +529,7 @@ unsafe fn scroll_when_shown(app: *mut AppData) {
     let tab = cursor_tab(app, s.tracked_buffer().as_ref());
     let editing = tab.as_ref().is_some_and(|tab| {
         !text_view_opt(app).is_some_and(|v| v.has_focus())
-            && (tab.view.has_focus() || tab.ptr == (*app).last_focused_editor)
+            && (tab.view.has_focus() || tab.ptr == (*app).last_focused())
             && tab.view.is_mapped()
     });
     if s.restore.get() {

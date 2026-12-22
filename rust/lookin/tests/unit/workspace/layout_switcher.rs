@@ -247,9 +247,10 @@ mod vte {
             }
             spin(30);
             glib::ffi::g_source_remove(DISMISSER.get());
-            editor_free_tabs(app, (*app).editors, 1);
-            (*app).editors = null_mut();
-            (*app).workspaces[0].editors = null_mut();
+            let tabs = (*app).editors.borrow().clone();
+            editor_free_tabs(app, tabs, 1);
+            (*app).editors.borrow_mut().clear();
+            (*app).workspaces[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);

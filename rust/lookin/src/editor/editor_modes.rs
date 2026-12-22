@@ -5,6 +5,7 @@
 //! line, wrap), save as, the text written to the file, the file watch's
 //! hooks and the keys dispatched to the mode of the tab.
 
+use crate::core::app_types::tab_ptrs;
 use crate::code::code_intel::{code_intel_attach, code_intel_detach};
 use crate::code::code_complete::{code_complete_attach, code_complete_handle_key};
 use crate::code::code_help::{code_help_attach, code_help_on_key};
@@ -1153,13 +1154,10 @@ pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_cha
         fb = text_encoding::line_break((*tab).line_ending.get().map(std::ffi::CStr::to_bytes));
         (*tab).final_break.set(Some(fb));
         if !(*tab).app.is_null() {
-            let mut l = (*(*tab).app).editors;
-            while !l.is_null() {
-                let t: *mut EditorTab = (*l).data.cast();
+            for t in tab_ptrs(&(*(*tab).app).editors) {
                 if !t.is_null() && (*t).buffer.ptr() == (*tab).buffer.ptr() {
                     (*t).final_break.set(Some(fb));
                 }
-                l = (*l).next;
             }
         }
     }
@@ -1334,11 +1332,11 @@ pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut Ed
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType)
                                                  -> Gboolean {
-    if app.is_null() || (*app).window.ptr().is_null() || (*app).last_focused_editor.is_null() {
+    if app.is_null() || (*app).window.ptr().is_null() || (*app).last_focused().is_null() {
         return FALSE;
     }
     let focus = gtk::gtk_window_get_focus((*app).window.ptr().cast());
-    let tab = (*app).last_focused_editor;
+    let tab = (*app).last_focused();
     // Only the tab whose view has the focus (the pointer may be stale otherwise)
     if focus.is_null() || focus != (*tab).view.ptr() || mode_state(tab).is_null() {
         return FALSE;

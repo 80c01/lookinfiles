@@ -49,7 +49,7 @@ thread_local! {
     static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     /// Two editor tabs (zeroed, g_malloc0), their paths set by setup()
-    static TABS: Cell<*mut EditorTab> = const { Cell::new(null_mut()) };
+    static TABS: Cell<[*mut EditorTab; 2]> = const { Cell::new([null_mut(); 2]) };
     /// The preview job seen last (a reference)
     static SEEN_LOAD: Cell<*mut gio::GCancellable> = const { Cell::new(null_mut()) };
 }
@@ -131,8 +131,7 @@ fn spin(ms: u64) {
 }
 
 fn tab(i: usize) -> *mut EditorTab {
-    // SAFETY: two tabs were allocated by setup()
-    unsafe { TABS.get().add(i) }
+    TABS.get()[i]
 }
 
 fn tab_path(i: usize) -> std::ffi::CString {
@@ -155,11 +154,12 @@ fn setup() -> *mut AppData {
         app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
         app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        if TABS.get().is_null() {
-            TABS.set(Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>());
+        if TABS.get()[0].is_null() {
+            TABS.set([crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
         }
         (*tab(0)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("intro.tex").to_str().unwrap()).as_ptr())).as_deref());
         (*tab(1)).path.set(lookin::glib::take(gffi::g_strdup(cstr(in_dir("notes.txt").to_str().unwrap()).as_ptr())).as_deref());
+        crate::support::editor::list_set(&(*app).editors, &[tab(0), tab(1)]);
         app
     }
 }
@@ -274,7 +274,7 @@ fn show_pdf() {
     // strings
     unsafe {
         // Not built yet: nothing
-        (*app).last_focused_editor = tab(0);
+        (*app).set_last_focused(tab(0));
         latex_build_show_pdf(app, tab_path(0).as_ptr());
         assert!(latex_build_exists(app_static(app)));
         spin(300);
@@ -289,7 +289,7 @@ fn show_pdf() {
         check_calls("");
         // Another tab selected meanwhile
         preview_state_set_file(app, null(), null());
-        (*app).last_focused_editor = tab(1);
+        (*app).set_last_focused(tab(1));
         latex_build_show_pdf(app, tab_path(0).as_ptr());
         spin(300);
         check_calls("");
@@ -299,7 +299,7 @@ fn show_pdf() {
         latex_build_show_pdf(app, null());
         latex_build_show_pdf(null_mut(), tab_path(0).as_ptr());
         assert!(!latex_build_exists(app_static(app)));
-        (*app).last_focused_editor = tab(0);
+        (*app).set_last_focused(tab(0));
         latex_build_show_pdf(app, tab_path(0).as_ptr());
         latex_build_show_pdf(app, tab_path(1).as_ptr());
         wait_calls("[load main.pdf main.pdf][status]");

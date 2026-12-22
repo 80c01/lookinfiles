@@ -115,7 +115,7 @@ fn tab_on(app: *mut AppData, path: &str) -> *mut EditorTab {
         gobject::g_object_ref_sink((*tab).tab_label.ptr().cast());
         g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*tab).tab_label.ptr().cast(), g::gtk_label_new((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
-        (*app).editors = gffi::g_list_append((*app).editors, tab.cast());
+        crate::support::editor::list_push(&(*app).editors, tab);
         tab
     }
 }
@@ -203,13 +203,7 @@ fn expanded_size(app: *mut AppData) -> u32 {
 fn free_app(app: *mut AppData) {
     // SAFETY: an AppData of this suite, its tabs of tab_on()
     unsafe {
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            let tab = (*l).data as *mut EditorTab;
-            l = (*l).next;
-            if tab.is_null() {
-                continue;
-            }
+        for tab in crate::support::editor::list_ptrs(&(*app).editors) {
             (*tab).path.clear();
             (*tab).name.clear();
             gobject::g_object_unref((*tab).tab_label.ptr().cast());
@@ -218,7 +212,7 @@ fn free_app(app: *mut AppData) {
             }
             crate::support::editor::tab_free(tab);
         }
-        gffi::g_list_free((*app).editors);
+        (*app).editors.borrow_mut().clear();
         (*app).expanded_paths.borrow_mut().clear();
         (*app).base_dir.clear();
     }
@@ -247,8 +241,6 @@ fn rename() {
     let below = tab_on(app, &inner);
     let other = tab_on(app, &longer);
     let bs = tab_on(app, &back);
-    // SAFETY: a live AppData
-    unsafe { (*app).editors = gffi::g_list_append((*app).editors, null_mut()) };
     let nopath = tab_on(app, "x");
     // SAFETY: a tab of tab_on()
     unsafe {

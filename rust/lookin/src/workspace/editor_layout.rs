@@ -52,18 +52,8 @@ impl App {
 
     /// The editor tabs, in the order of the application's list
     fn editors(self) -> Vec<Tab> {
-        let mut out = Vec::new();
-        // SAFETY: the application's list of editor tabs
-        unsafe {
-            let mut l = (*self.0).editors;
-            while !l.is_null() {
-                if !(*l).data.is_null() {
-                    out.push(Tab((*l).data.cast()));
-                }
-                l = (*l).next;
-            }
-        }
-        out
+        // SAFETY: the application's data
+        crate::core::app_types::tab_ptrs(unsafe { &(*self.0).editors }).into_iter().map(Tab).collect()
     }
 
     /// The widgets of AppData: (editor_box, notebook) and editor_dedicated
@@ -85,17 +75,17 @@ impl App {
     /// The editor tab focused last, when still open
     fn focused(self) -> Option<Tab> {
         // SAFETY: the application's data
-        let last = Tab(unsafe { (*self.0).last_focused_editor });
+        let last = Tab(unsafe { (*self.0).last_focused() });
         self.editors().contains(&last).then_some(last)
     }
 
     fn set_focused(self, tab: Tab) {
         // SAFETY: the application's data; tab one of its editor tabs
-        unsafe { (*self.0).last_focused_editor = tab.0 }
+        unsafe { (*self.0).set_last_focused(tab.0) }
     }
 
     fn set_editor_notebook(self, nb: &Notebook) {
-        // SAFETY: the application's data; nb lives in the editor panel
+        // SAFETY: the application's data); nb lives in the editor panel
         unsafe { (*self.0).editor_notebook.set_ptr(nb.upcast_ref::<Widget>().as_ptr()) }
     }
 

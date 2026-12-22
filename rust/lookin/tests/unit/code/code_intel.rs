@@ -107,7 +107,7 @@ fn tab_new(app: *mut AppData, name: &str, content: &str) -> *mut EditorTab {
         let t = crate::support::editor::tab_new(app, Some(&in_project(name)));
         (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*t).buffer.ptr(), content);
-        (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_push(&(*app).editors, t);
         t
     }
 }
@@ -115,7 +115,7 @@ fn tab_new(app: *mut AppData, name: &str, content: &str) -> *mut EditorTab {
 fn tab_free(app: *mut AppData, t: *mut EditorTab) {
     // SAFETY: a tab of tab_new(), freed once
     unsafe {
-        (*app).editors = glib::ffi::g_list_remove((*app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_remove(&(*app).editors, t);
         unref((*t).buffer.ptr());
         (*t).path.clear();
         crate::support::editor::tab_free(t);
@@ -134,8 +134,9 @@ fn world_free(w: World) {
     // SAFETY: the world's app and its tabs
     unsafe {
         code_intel_shutdown(w.app);
-        while !(*w.app).editors.is_null() {
-            tab_free(w.app, (*(*w.app).editors.cast::<glib::ffi::GList>()).data.cast());
+        while !(*w.app).editors.borrow().is_empty() {
+            let t = crate::support::editor::list_ptrs(&(*w.app).editors)[0];
+            tab_free(w.app, t);
         }
         code_diag_shutdown(w.app);
     }

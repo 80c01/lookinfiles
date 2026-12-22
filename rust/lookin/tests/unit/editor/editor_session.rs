@@ -209,7 +209,7 @@ fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> *mut Ed
 
 fn append_editor(app: *mut AppData, t: *mut EditorTab) {
     // SAFETY: an app
-    unsafe { (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast() };
+    unsafe { crate::support::editor::list_push(&(*app).editors, t) };
 }
 
 /// A tab of file name (in the test folder) in nb, in app->editors
@@ -328,13 +328,13 @@ fn world_clear(w: &World) {
         g::gtk_window_destroy(w.win.cast());
         for i in 1..(*w.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*w.app).workspaces)[i];
-            glib::ffi::g_list_free(ws.editors.cast());
+            ws.editors.borrow_mut().clear();
             ws.editor_panel.clear();
             for a in [&ws.canvas_pages, &ws.browser_pages, &ws.video_pages, &ws.ipynb_pages] {
                 a.clear();
             }
         }
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         app_events_free(w.app);
         TABS.with(|v| {
             for t in v.borrow_mut().drain(..) {
@@ -386,16 +386,16 @@ fn pages(app: *mut AppData, nb: *mut GtkWidget) -> String {
                 s.push_str(&format!("file:{}", rel(Some(v))));
             } else {
                 let mut found = false;
-                let mut l = (*app).editors as *mut glib::ffi::GList;
-                while !l.is_null() && !found {
-                    let t = (*l).data as *mut EditorTab;
-                    l = (*l).next;
+                for t in crate::support::editor::list_ptrs(&(*app).editors) {
+                    if found {
+                        break;
+                    }
                     if (*t).container.ptr() != p {
                         continue;
                     }
                     assert!((*t).nb.ptr() == nb);
                     s.push_str(&format!("tab:{}{}", rel(crate::support::text(&(*t).path).as_deref()),
-                                        if t == (*app).last_focused_editor { "!" } else { "" }));
+                                        if t == (*app).last_focused() { "!" } else { "" }));
                     found = true;
                 }
                 if !found {
@@ -536,7 +536,7 @@ fn capture_shown() {
         open_tab(app, "a.c", nb1);
         open_tab(app, "c.txt", nb1);
         set_current(nb1, 0);
-        (*app).last_focused_editor = open_tab(app, "c.txt", nb2);
+        (*app).set_last_focused(open_tab(app, "c.txt", nb2));
         g::gtk_paned_set_position(paned.cast(), 150);
         wait_ms(100);
         assert!(g::gtk_widget_get_width(paned) > 40);
@@ -626,10 +626,8 @@ fn capture_hidden() {
         let ws = &mut (&mut (*app).workspaces)[1] as *mut lookin::core::app_types::VirtualLayout;
         let x = tab_new(app, None, (*app).notebook.ptr());
         (*x).path.set(lookin::glib::take(gstr(&file_of("x.c"))).as_deref());
-        (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), x.cast()).cast();
-        (*ws).editors =
-            glib::ffi::g_list_append((*ws).editors.cast(), tab_new(app, None, (*app).notebook.ptr()).cast()).cast(); // in memory
-        (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), null_mut()).cast();
+        crate::support::editor::list_push(&(*ws).editors, x);
+        crate::support::editor::list_push(&(*ws).editors, tab_new(app, None, (*app).notebook.ptr())); // in memory
         let canvas = file_of("g.canvas");
         let mp4 = file_of("f.mp4");
         let ipynb = file_of("e.ipynb");
@@ -666,12 +664,12 @@ fn capture_hidden() {
         (*ws).editor_panel.set_ptr_full(glib::gobject_ffi::g_object_ref_sink(v.cast()).cast());
         let y = tab_new(app, None, nb1);
         (*y).path.set(lookin::glib::take(gstr(&file_of("y.c"))).as_deref());
-        (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), y.cast()).cast();
+        crate::support::editor::list_push(&(*ws).editors, y);
         let z = tab_new(app, None, nb2);
         (*z).path.set(lookin::glib::take(gstr(&file_of("z.md"))).as_deref());
-        (*ws).editors = glib::ffi::g_list_append((*ws).editors.cast(), z.cast()).cast();
+        crate::support::editor::list_push(&(*ws).editors, z);
         append(nb3, page_new(Some("file"), &ipynb));
-        (*app).last_focused_editor = y; // of the shown workspace: not marked
+        (*app).set_last_focused(y); // of the shown workspace: not marked
         if cfg!(have_webkit) {
             capture(app, 1, "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
                     Some(&format!("[0,1,2,3,4{T}{T}]")), Some("V:0.250([5*],H:0.500([6*],[4*]))"));
@@ -690,15 +688,14 @@ fn capture_hidden() {
         (*app).num_workspaces.set(3);
         capture(null_mut(), 0, "", None, None);
         // The shown one with nothing but the preview, no preview notebook
-        let editors = (*app).editors;
-        (*app).editors = null_mut();
+        let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
         g::gtk_notebook_remove_page((*app).notebook.ptr().cast(), 1);
         capture(app, 0, "", None, None);
         let nb = (*app).notebook.ptr();
         (*app).notebook.clear();
         capture(app, 0, "", None, None);
         (*app).notebook.set_ptr(nb);
-        (*app).editors = editors;
+        *(*app).editors.borrow_mut() = editors;
     }
     world_clear(&w);
 }
@@ -769,7 +766,7 @@ fn restore_preview() {
         assert_pages(app, (*app).notebook.ptr(),
                      &format!("[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
                               web("web:https://example.org/ok,web:https://example.org/fail,")));
-        assert_eq!(crate::support::text(&(*(*app).last_focused_editor).name).as_deref(), Some("b.md"));
+        assert_eq!(crate::support::text(&(*(*app).last_focused()).name).as_deref(), Some("b.md"));
         assert_eq!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         // The Canvas page is the real one, titled from its folder (the editor
@@ -846,15 +843,11 @@ fn restore_panel() {
             assert_pages(app, g::gtk_paned_get_end_child(v.cast()), "[tab:$D/a.c*]");
         }
         assert_pages(app, (*app).notebook.ptr(), "[preview*,file:$D/e.ipynb]");
-        let first_list = glib::ffi::g_list_first((*app).editors.cast());
-        assert!((*app).last_focused_editor == (*first_list).data as *mut EditorTab);
-        let mut l = (*app).editors as *mut glib::ffi::GList;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
+        assert!((*app).last_focused() == crate::support::editor::list_ptrs(&(*app).editors)[0]);
+        for t in crate::support::editor::list_ptrs(&(*app).editors) {
             let first = editor_find_tab(app, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             assert!(!first.is_null());
             assert!((*t).buffer.ptr() == (*first).buffer.ptr());
-            l = (*l).next;
         }
         assert_eq!(calls(),
                    "[hook $D/a.c][open $D/a.c][name a.c]\
@@ -944,7 +937,7 @@ fn restore_old() {
                    "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
                     [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]");
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-        assert!((*app).last_focused_editor.is_null());
+        assert!((*app).last_focused().is_null());
     }
     world_clear(&w);
 }

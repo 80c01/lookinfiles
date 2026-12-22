@@ -12,7 +12,7 @@ use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{AppData, EditorTab, VirtualLayout};
+use crate::core::app_types::{tab_ptrs, AppData, EditorTab, VirtualLayout};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -20,7 +20,6 @@ use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_full};
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
 use gtk4::ffi as gtk;
-use gtk4::glib::ffi as glib;
 use gtk4::glib::translate::FromGlibPtrNone;
 use gtk4::glib::{SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
@@ -404,17 +403,14 @@ pub unsafe fn editor_tagbar_release(tab: *mut EditorTab) {
 }
 
 /// The editor tabs of the other workspaces than the current one
-unsafe fn other_workspaces(app: *mut AppData) -> impl Iterator<Item = *mut glib::GList> {
+unsafe fn other_workspaces(app: *mut AppData) -> impl Iterator<Item = Vec<*mut EditorTab>> {
     let base = std::ptr::addr_of_mut!((*app).workspaces).cast::<VirtualLayout>();
     let (n, cur) = ((*app).num_workspaces.get(), (*app).current_ws.get());
-    (0..n.max(0)).filter(move |&i| i != cur).map(move |i| (*base.add(i as usize)).editors)
+    (0..n.max(0)).filter(move |&i| i != cur).map(move |i| tab_ptrs(&(*base.add(i as usize)).editors))
 }
 
-unsafe fn update_tabs(tabs: *mut glib::GList, shown: bool) {
-    let mut l = tabs;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        l = (*l).next;
+unsafe fn update_tabs(tabs: Vec<*mut EditorTab>, shown: bool) {
+    for t in tabs {
         if t.is_null() || tagbar_of(t).is_null() {
             continue;
         }
@@ -434,20 +430,17 @@ pub unsafe fn editor_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
         return;
     }
     (*app).settings_update(|s| s.tagbar = shown);
-    update_tabs((*app).editors, shown != 0);
+    update_tabs(tab_ptrs(&(*app).editors), shown != 0);
     for tabs in other_workspaces(app) {
         update_tabs(tabs, shown != 0);
     }
 }
 
-unsafe fn place_tabs(tabs: *mut glib::GList) {
-    let mut l = tabs;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
+unsafe fn place_tabs(tabs: Vec<*mut EditorTab>) {
+    for t in tabs {
         if !t.is_null() && !tagbar_of(t).is_null() {
             (*tagbar_of(t)).pane().place();
         }
-        l = (*l).next;
     }
 }
 
@@ -461,7 +454,7 @@ pub unsafe fn editor_tagbar_set_width(app: *mut AppData, width: c_int) {
         return;
     }
     (*app).editor_tagbar_width.set(width);
-    place_tabs((*app).editors);
+    place_tabs(tab_ptrs(&(*app).editors));
     for tabs in other_workspaces(app) {
         place_tabs(tabs);
     }
@@ -574,11 +567,8 @@ pub struct EditorTagbarStates {
     last: Gboolean,                      // settings.tagbar
 }
 
-unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: *mut glib::GList) {
-    let mut l = tabs;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
-        l = (*l).next;
+unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: Vec<*mut EditorTab>) {
+    for t in tabs {
         if t.is_null() || tagbar_of(t).is_null() {
             continue;
         }
@@ -593,7 +583,7 @@ unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: *mut glib::GList) {
 /// `app` is the application.
 pub unsafe fn editor_tagbar_states_take(app: *mut AppData) -> *mut EditorTagbarStates {
     let mut st = Box::new(EditorTagbarStates { panes: Vec::new(), last: (*app).settings.get().tagbar });
-    take_tabs(&mut st, (*app).editors);
+    take_tabs(&mut st, tab_ptrs(&(*app).editors));
     for tabs in other_workspaces(app) {
         take_tabs(&mut st, tabs);
     }

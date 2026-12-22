@@ -155,7 +155,7 @@ fn tab_on(path: &str, text: &str) -> *mut EditorTab {
         (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*t).buffer.ptr(), text);
         (*t).view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()).cast()).cast());
-        (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_push(&(*app).editors, t);
         t
     }
 }
@@ -181,7 +181,7 @@ fn log_opened() {
     let app = app();
     // SAFETY: the world's app and its focused tab
     unsafe {
-        let t = (*app).last_focused_editor;
+        let t = (*app).last_focused();
         if t.is_null() {
             return;
         }
@@ -190,7 +190,7 @@ fn log_opened() {
         log_push("open ");
         log_rooted(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
-        (*app).last_focused_editor = null_mut();
+        (*app).set_last_focused(null_mut());
     }
 }
 
@@ -206,7 +206,7 @@ fn on_message(t: *mut EditorTab, message: &CStr) {
 }
 
 unsafe fn on_message_c(t: *mut EditorTab, message: *const c_char) {
-    assert!(!glib::ffi::g_list_find((*app()).editors.cast(), t.cast()).is_null());
+    assert!(crate::support::editor::list_ptrs(&(*app()).editors).contains(&t));
     log_opened();
     log_push("message ");
     log_rooted(borrowed(message).unwrap());
@@ -293,12 +293,10 @@ fn world_free() {
     unsafe {
         code_intel_shutdown(app);
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        let mut l: *mut glib::ffi::GList = (*app).editors.cast();
-        while !l.is_null() {
-            free_tab((*l).data.cast());
-            l = (*l).next;
+        for t in crate::support::editor::list_ptrs(&(*app).editors) {
+            free_tab(t);
         }
-        glib::ffi::g_list_free((*app).editors.cast());
+        (*app).editors.borrow_mut().clear();
     }
     // app leaks: the navigation state has no free function
     log_clear();
@@ -411,7 +409,7 @@ fn index() {
     unsafe {
         let list_tab = editor_find_tab(app(), list_path.as_ptr());
         assert!(!list_tab.is_null());
-        (*app()).editors = glib::ffi::g_list_remove((*app()).editors.cast(), list_tab.cast()).cast();
+        crate::support::editor::list_remove(&(*app()).editors, list_tab);
         free_tab(list_tab);
     }
     OPEN_FAILS.set(true);

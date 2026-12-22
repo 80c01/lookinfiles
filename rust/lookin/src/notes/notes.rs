@@ -4,6 +4,7 @@
 //! configuration (notes_store.rs). The actions are in notes_actions.rs, the
 //! dialogs in notes_dialogs.rs.
 
+use crate::core::app_types::tab_ptrs;
 use crate::canvas::canvas_view::canvas_view_path_moved;
 use crate::editor::editor::editor_apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
@@ -12,7 +13,7 @@ use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root
 use crate::explorer::tree_nav::{reveal_row, reveal_row_quietly, select_first_row, select_row, tree_nav_block_selection_handler,
                                 tree_nav_selected, tree_nav_unblock_selection_handler};
 use crate::core::app_events::app_emit;
-use crate::core::app_types::{app_static, AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData};
 use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_child,
                                     explorer_row_find_by_path, explorer_row_is, explorer_row_n_children,
                                     explorer_row_set_badge, explorer_row_set_glyph, explorer_row_set_icon_name,
@@ -456,10 +457,7 @@ pub(crate) unsafe fn notes_update_open_editors(app: *mut AppData, old_path: &CSt
     let (old_path, new_path) = (old_path.as_ptr(), new_path.as_ptr());
     let old_len = libc::strlen(old_path);
     for w in 0..(*app).num_workspaces.get().max(0) as usize {
-        let mut l = (*app).workspaces[w].editors;
-        while !l.is_null() {
-            let tab = (*l).data as *mut EditorTab;
-            l = (*l).next;
+        for tab in tab_ptrs(&(*app).workspaces[w].editors) {
             if tab.is_null() || !(*tab).path.is_set() {
                 continue;
             }

@@ -233,10 +233,11 @@ mod vte {
             if !(*app).dir_cancellable.ptr().is_null() {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
-            editor_free_tabs(app, (*app).editors, 1);
-            (*app).editors = null_mut();
-            (*app).workspaces[0].editors = null_mut();
-            (*app).workspaces[1].editors = null_mut();
+            let tabs = (*app).editors.borrow().clone();
+            editor_free_tabs(app, tabs, 1);
+            (*app).editors.borrow_mut().clear();
+            (*app).workspaces[0].editors.borrow_mut().clear();
+            (*app).workspaces[1].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);

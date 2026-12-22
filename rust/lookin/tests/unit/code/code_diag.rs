@@ -12,7 +12,6 @@ use crate::support::display::no_display;
 use crate::support::text::{iter, set_text};
 use crate::support::widget_tree::unref;
 use crate::support::{cstr, Suite};
-use glib::ffi as gf;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
 use lookin::code::code_diag::*;
@@ -137,7 +136,7 @@ fn store() {
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let buf = (*tab).buffer.ptr();
         set_text(buf, TEXT);
-        (*app).editors = gf::g_list_append(null_mut(), tab.cast());
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
 
         assert!(!known(app, "/p/a.c"));
         assert!(code_diag_file(app, b"/p/a.c").is_empty());
@@ -235,7 +234,7 @@ fn store() {
 
         code_diag_shutdown(app);
         assert!(!code_diag_exists(app_static(app)));
-        gf::g_list_free((*app).editors);
+        (*app).editors.borrow_mut().clear();
         unref(buf);
         (*tab).path.clear();
         crate::support::editor::tab_free(tab);

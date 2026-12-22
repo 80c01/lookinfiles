@@ -6,8 +6,9 @@
 //! AppData stays a raw pointer until step 6: the functions taking `app`
 //! want NULL or the application.
 
+use crate::core::app_types::tab_ptrs;
 use crate::core::app_events::notice;
-use crate::core::app_types::{app_static, AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData};
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_watch::editor_watch_retarget;
@@ -75,10 +76,7 @@ fn retarget_editor_tabs(app: *mut AppData, old: &[u8], new_path: &[u8]) {
     // SAFETY: the application (step 6); its editors a list of NULL or live
     // tabs whose path and name are NULL or g_malloc'd strings they own
     unsafe {
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            let tab = (*l).data as *mut EditorTab;
-            l = (*l).next;
+        for tab in tab_ptrs(&(*app).editors) {
             let Some(path) = tab.as_ref().and_then(|t| t.path.get()) else { continue };
             let same = path == old;
             let inside = path.starts_with(old) && matches!(path.get(old.len()), Some(b'/') | Some(b'\\'));

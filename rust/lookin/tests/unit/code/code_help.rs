@@ -125,7 +125,7 @@ fn world_new(name: &str, content: &str) -> World {
         (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
         (*tab).container.set_ptr(g::gtk_overlay_new());
         g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         let win = window((*tab).container.ptr());
         g::gtk_widget_grab_focus((*tab).view.ptr());
         let until = Instant::now() + Duration::from_secs(2);
@@ -162,7 +162,7 @@ fn world_free(w: World) {
         code_diag_shutdown(w.app);
         code_help_detach(w.tab);
         g::gtk_window_destroy(w.win.cast());
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).view.ptr());
         unref((*w.tab).buffer.ptr());
         // tab and app leak: the view's data may still point at them

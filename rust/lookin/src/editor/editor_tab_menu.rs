@@ -407,7 +407,7 @@ unsafe fn on_tab_label_right_click(_g: &gtk4::GestureClick, tab: *mut EditorTab)
 
 unsafe fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: *mut EditorTab) {
     if !(*tab).app.is_null() {
-        (*(*tab).app).last_focused_editor = tab;
+        (*(*tab).app).set_last_focused(tab);
         if !(*tab).view.ptr().is_null() {
             borrow_c((*tab).view.ptr()).grab_focus();
         }

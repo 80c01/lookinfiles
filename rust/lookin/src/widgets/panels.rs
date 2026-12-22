@@ -226,8 +226,8 @@ fn first_notebook(w: &gtk4::Widget) -> Option<gtk4::Widget> {
 fn last_editor_container(app: *mut AppData) -> Option<gtk4::Widget> {
     // SAFETY: the application's state; its editor list holds EditorTabs
     unsafe {
-        let last: *mut EditorTab = (*app).last_focused_editor;
-        if last.is_null() || glib::ffi::g_list_find((*app).editors, last.cast()).is_null() || (*last).container.ptr().is_null() {
+        let last: *mut EditorTab = (*app).last_focused();
+        if last.is_null() || !(*app).editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), last.cast_const())) || (*last).container.ptr().is_null() {
             return None;
         }
         Some(from_glib_borrow::<_, gtk4::Widget>((*last).container.ptr()).clone())

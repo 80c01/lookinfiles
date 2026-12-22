@@ -12,6 +12,7 @@
 //! toggle a breakpoint on the cursor's line, F10 step over, F11 step into,
 //! Shift+F11 step out.
 
+use crate::core::app_types::tab_ptrs;
 use crate::editor::editor::{editor_current_tab, editor_open_at, editor_save_current};
 use crate::formats::json_view::JsonValue;
 use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
@@ -254,13 +255,10 @@ fn buffer_path(s: &DebugSession, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
     let want: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
     // SAFETY: the application's list of editor tabs
     unsafe {
-        let mut l = (*s.app).editors;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
+        for t in tab_ptrs(&(*s.app).editors) {
             if !t.is_null() && (*t).buffer.ptr() == want {
                 return (*t).path.get();
             }
-            l = (*l).next;
         }
     }
     None

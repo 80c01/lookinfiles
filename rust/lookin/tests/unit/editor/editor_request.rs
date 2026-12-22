@@ -8,7 +8,7 @@ use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor_request::editor_edit_requested;
 use std::ptr::null_mut;
 
@@ -43,7 +43,7 @@ fn request(app: *mut AppData) {
 
 fn n_editors(app: *mut AppData) -> u32 {
     // SAFETY: a live AppData
-    unsafe { glib::ffi::g_list_length((*app).editors.cast()) }
+    unsafe { (*app).editors.borrow().len() as u32 }
 }
 
 fn destroy(win: *mut GtkWidget) {
@@ -64,7 +64,7 @@ fn missing() {
         request(app);
         assert!(!(*app).edit_request_path.is_set());
         assert_eq!(notice(app).as_deref(), Some("Cannot edit “gone.txt”"));
-        assert!((*app).editors.is_null());
+        assert!((*app).editors.borrow().is_empty());
         // A folder cannot be edited either
         notice_clear(app);
         (*app).edit_request_path.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
@@ -103,7 +103,7 @@ fn open() {
         assert!(!(*app).edit_request_path.is_set());
         assert_eq!(notice(app), None);
         assert_eq!(n_editors(app), 1);
-        let tab = (*(*app).editors).data as *mut EditorTab;
+        let tab = crate::support::editor::list_ptrs(&(*app).editors)[0];
         assert_eq!(crate::support::text(&(*tab).path).as_deref(), Some(p));
         // Asked again: its tab, no second one
         (*app).edit_request_path.set(lookin::glib::take(gstr(p)).as_deref());

@@ -176,9 +176,9 @@ fn world_new() -> World {
 fn world_free(w: &World) {
     // SAFETY: the world's app and window
     unsafe {
-        glib::ffi::g_list_free((*w.app).editors.cast());
-        (*w.app).editors = null_mut();
-        (*w.app).last_focused_editor = null_mut();
+        (*w.app).editors.borrow_mut().clear();
+        (*w.app).editors.borrow_mut().clear();
+        (*w.app).set_last_focused(null_mut());
         g::gtk_window_destroy(w.win.cast());
     }
     spin(20);
@@ -203,7 +203,7 @@ fn tab_new(app: *mut AppData, name: &str, nb: *mut GtkWidget) -> *mut EditorTab 
             editor_page_set_draggable(nb.cast(), (*t).container.ptr());
         }
         (*t).nb.set_ptr(nb);
-        (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_push(&(*app).editors, t);
         t
     }
 }
@@ -380,7 +380,7 @@ fn set_current(nb: *mut GtkWidget, i: c_int) {
 
 fn remove_tab(app: *mut AppData, t: *mut EditorTab) {
     // SAFETY: the app's list
-    unsafe { (*app).editors = glib::ffi::g_list_remove((*app).editors.cast(), t.cast()).cast() };
+    unsafe { crate::support::editor::list_remove(&(*app).editors, t) };
 }
 
 // ---------------------------------------------------------------------------
@@ -458,14 +458,14 @@ fn notebooks() {
         // last focused one)
         page_new("x", nb);
         let ty = tab_new(app, "y", nb);
-        (*app).last_focused_editor = null_mut();
+        (*app).set_last_focused(null_mut());
         log_clear();
         set_current(nb, 1);
-        assert!((*app).last_focused_editor == ty);
+        assert!((*app).last_focused() == ty);
         assert_log("");
         g::gtk_notebook_remove_page(nb.cast(), 1);
         remove_tab(app, ty);
-        (*app).last_focused_editor = null_mut();
+        (*app).set_last_focused(null_mut());
         page_new("y", nb);
         // The tree: boxes and paneds walked, in order
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -519,18 +519,18 @@ fn target() {
         set_visible((*app).editor_box.ptr(), true);
         // The tab last focused, while open
         let t = tab_new(app, "t", a);
-        (*app).last_focused_editor = t;
+        (*app).set_last_focused(t);
         assert!(nbw(editor_target_notebook(app)) == a);
         assert!(nbw(editor_tab_notebook(app, t)) == a);
         assert!(nbw(editor_tab_notebook(app, null_mut())) == a);
         (*t).nb.clear(); // no notebook: not it, kept
         assert!(nbw(editor_target_notebook(app)) == b);
-        assert!((*app).last_focused_editor == t);
+        assert!((*app).last_focused() == t);
         assert!(nbw(editor_tab_notebook(app, t)) == b);
         (*t).nb.set_ptr(a);
         remove_tab(app, t); // closed: forgotten
         assert!(nbw(editor_target_notebook(app)) == b);
-        assert!((*app).last_focused_editor.is_null());
+        assert!((*app).last_focused().is_null());
         (*app).editor_notebook.clear();
         assert!(nbw(editor_target_notebook(app)) == a);
         let preview = (*app).notebook.ptr();
@@ -777,11 +777,10 @@ fn reordered() {
         on_notebook_page_reordered(nb.cast(), (*a).container.ptr(), 0, null_mut());
         on_notebook_page_reordered(null_mut(), (*a).container.ptr(), 0, app.cast());
         assert!((*a).nb.ptr().is_null());
-        let editors = (*app).editors;
-        (*app).editors = null_mut();
+        let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
         on_notebook_page_reordered(nb.cast(), (*a).container.ptr(), 0, app.cast());
         assert!((*a).nb.ptr().is_null());
-        (*app).editors = editors;
+        *(*app).editors.borrow_mut() = editors;
     }
     world_free(&w);
 }
@@ -854,7 +853,7 @@ fn move_tab() {
         assert_pages(a, "u*");
         assert_pages(b, "t* v");
         assert!((*t).nb.ptr() == b);
-        assert!((*app).last_focused_editor == t);
+        assert!((*app).last_focused() == t);
         assert!(g::gtk_notebook_get_tab_label(b.cast(), (*t).container.ptr()) == (*t).tab_label.ptr());
         assert_ne!(g::gtk_notebook_get_tab_reorderable(b.cast(), (*t).container.ptr()), 0);
         assert_ne!(g::gtk_notebook_get_tab_detachable(b.cast(), (*t).container.ptr()), 0);
@@ -910,14 +909,13 @@ fn dedicated() {
         let t = tab_new(app, "t", (*app).notebook.ptr());
         let u = tab_new(app, "u", (*app).notebook.ptr());
         editor_move_tab_dedicated(null_mut(), t);
-        let editors = (*app).editors;
-        (*app).editors = null_mut();
+        let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
         editor_move_tab_dedicated(app, null_mut()); // no current tab (no tab at all)
-        (*app).editors = editors;
+        *(*app).editors.borrow_mut() = editors;
         assert_eq!(n_notebooks(app), 0);
         // To the panel: its notebook made, the preview back on its first page;
         // the current tab (the real editor_current_tab(): the last focused)
-        (*app).last_focused_editor = t;
+        (*app).set_last_focused(t);
         editor_move_tab_dedicated(app, null_mut());
         assert!(!(*app).editor_notebook.ptr().is_null());
         assert!(parent((*app).editor_notebook.ptr()) == (*app).editor_box.ptr());
@@ -959,14 +957,13 @@ fn directions() {
         let u = tab_new(app, "u", (*app).notebook.ptr());
         spin(30);
         editor_move_tab_direction(null_mut(), t, EDITOR_MOVE_RIGHT);
-        let editors = (*app).editors;
-        (*app).editors = null_mut();
+        let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
         editor_move_tab_direction(app, null_mut(), EDITOR_MOVE_RIGHT); // no current tab
-        (*app).editors = editors;
+        *(*app).editors.borrow_mut() = editors;
         // From the preview: toward it nothing, else the panel
         editor_move_tab_direction(app, t, EDITOR_MOVE_LEFT);
         assert!((*t).nb.ptr() == (*app).notebook.ptr());
-        (*app).last_focused_editor = t;
+        (*app).set_last_focused(t);
         editor_move_tab_direction(app, null_mut(), EDITOR_MOVE_UP);
         let a = (*app).editor_notebook.ptr();
         assert!((*t).nb.ptr() == a);
@@ -1057,7 +1054,7 @@ fn pages() {
         assert!((*app).editor_notebook.ptr() == nb);
         let nb2 = editor_split_notebook(app, nb.cast(), PANE_ZONE_RIGHT);
         let t = tab_new(app, "t", nb2);
-        (*app).last_focused_editor = t;
+        (*app).set_last_focused(t);
         editor_add_page(app, page_new("s", null_mut()), label_new("s"));
         assert_pages(nb2, "t s*");
         (*t).nb.set_ptr((*app).notebook.ptr()); // in the preview: not that one
@@ -1068,9 +1065,9 @@ fn pages() {
         (*app).editor_notebook.clear();
         editor_add_page(app, page_new("s3", null_mut()), label_new("s3"));
         assert_pages(nb, "q r s2 s3*");
-        (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_push(&(*app).editors, t);
         // add_page_like_file: the target notebook; the preview shown
-        (*app).last_focused_editor = null_mut();
+        (*app).set_last_focused(null_mut());
         (*app).editor_notebook.clear();
         let f = page_new("f", null_mut());
         editor_add_page_like_file(app, f, label_new("f"));
@@ -1156,12 +1153,12 @@ fn other_pages() {
         assert_eq!(editor_has_dockable_tabs(app), 0);
         let t = tab_new(app, "t", (*app).notebook.ptr());
         assert_ne!(editor_has_dockable_tabs(app), 0); // a tab
-        (*app).editors = null_mut();
+        (*app).editors.borrow_mut().clear();
         assert_eq!(editor_has_dockable_tabs(app), 0); // no tabs: its page is not movable
         page_new("a", (*app).notebook.ptr());
         page_new("b", (*app).notebook.ptr());
         assert_ne!(editor_has_dockable_tabs(app), 0);
-        (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[t]);
         editor_page_set_movable((*t).container.ptr()); // still a tab: never taken
         editor_move_other_pages(null_mut(), 1);
         // To the panel: the pages but the tabs; the preview on its first page
@@ -1171,9 +1168,9 @@ fn other_pages() {
         assert!(!nb.is_null());
         assert_pages(nb, "a b*");
         assert_pages((*app).notebook.ptr(), "preview* fixed t");
-        (*app).editors = null_mut();
+        (*app).editors.borrow_mut().clear();
         assert_ne!(editor_has_dockable_tabs(app), 0); // in the panel
-        (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[t]);
         // Back: the panel's notebooks left empty go
         let nb2 = editor_split_notebook(app, nb.cast(), PANE_ZONE_RIGHT);
         page_new("c", nb2);

@@ -3,6 +3,7 @@
 //! The state is an Rc held by the AppData (latex_sync, step 6: still a raw
 //! pointer); the signal handlers, timeouts and synctex runs hold it weakly.
 
+use crate::core::app_types::tab_ptrs;
 use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor::editor_open_at;
 use crate::glib::path_from_bytes;
@@ -84,13 +85,10 @@ fn editor_tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
     let mut tabs = Vec::new();
     // SAFETY: the AppData of the state; its editors a GList of live tabs
     unsafe {
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
+        for t in tab_ptrs(&(*app).editors) {
             if !t.is_null() {
                 tabs.push(t);
             }
-            l = (*l).next;
         }
     }
     tabs
@@ -530,7 +528,7 @@ pub unsafe fn latex_sync_attach_preview(app: *mut AppData) {
 /// `app` is the AppData.
 pub unsafe fn latex_sync_after_build(app: *mut AppData) {
     let Some(st) = state(app) else { return };
-    let last = (*app).last_focused_editor;
+    let last = (*app).last_focused();
     if buffer_tab(app, st.tracked_buffer().as_ref()).is_null() && !last.is_null() && is_tex(tab_path(last).as_deref()) {
         st.track_tab(last);
     }

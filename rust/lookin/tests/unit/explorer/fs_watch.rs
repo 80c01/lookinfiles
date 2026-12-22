@@ -254,8 +254,7 @@ fn preview() {
     unsafe {
         (*tab).path.set(lookin::glib::take(at_dup("p/shown.md")).as_deref());
         (*tab).preview_paused.set(true);
-        (*app).editors = glib::g_list_append((*app).editors, null_mut());
-        (*app).editors = glib::g_list_append((*app).editors, tab.cast());
+        crate::support::editor::list_push(&(*app).editors, tab);
     }
     put("p/shown.md", "again");
     assert_events("G");
@@ -318,10 +317,10 @@ fn preview() {
     assert_events("GP");
     // SAFETY: the app's list and the tab
     unsafe {
-        glib::g_list_free((*app).editors);
-        (*app).editors = null_mut();
+        (*app).editors.borrow_mut().clear();
+        (*app).editors.borrow_mut().clear();
         (*tab).path.clear();
-        drop(Box::from_raw(tab));
+        crate::support::editor::tab_free(tab);
     }
     free_app(app);
 }

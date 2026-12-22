@@ -4,11 +4,12 @@
 //!
 //! Written on the C API of GTK, as the C was (src/preview/viewer.c).
 
+use crate::core::app_types::tab_ptrs;
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{AppData};
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::vfs::vfs_file_test;
@@ -706,9 +707,7 @@ unsafe fn show_selected_row(app: *mut AppData) {
     } else {
         // If there's an open editor tab for this file with modified/buffered
         // content, flush it
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            let t = (*l).data.cast::<EditorTab>();
+        for t in tab_ptrs(&(*app).editors) {
             if !t.is_null() && glib::g_strcmp0((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
                 if !(*t).buffer.ptr().is_null()
                     && ((*t).is_buffer.get() || gtk::gtk_text_buffer_get_modified((*t).buffer.ptr()) != FALSE)
@@ -720,7 +719,6 @@ unsafe fn show_selected_row(app: *mut AppData) {
                 }
                 break;
             }
-            l = (*l).next;
         }
 
         if glib::g_strcmp0(full, preview_state_path(app)) == 0 && !(*app).file_dirty.get()

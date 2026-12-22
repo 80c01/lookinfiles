@@ -595,16 +595,8 @@ fn on_exited(r: Rc<Run>) {
 
 /// The editor tabs of the application
 fn editor_tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
-    let mut out = Vec::new();
-    // SAFETY: the application's list of editor tabs
-    unsafe {
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            out.push((*l).data.cast());
-            l = (*l).next;
-        }
-    }
-    out
+    // SAFETY: the application's data
+    crate::core::app_types::tab_ptrs(unsafe { &(*app).editors })
 }
 
 /// tab edits a file under dir and is not saved

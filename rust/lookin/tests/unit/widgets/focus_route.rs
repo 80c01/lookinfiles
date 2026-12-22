@@ -63,7 +63,7 @@ struct World {
     hidden_page: *mut GtkWidget,
     editor_nb: *mut GtkWidget,
     /// two zeroed EditorTabs (the C test's EditorTab tabs[2])
-    tabs: *mut EditorTab,
+    tabs: [*mut EditorTab; 2],
     terms: *mut GtkWidget,
     term: *mut GtkWidget,
 }
@@ -186,14 +186,14 @@ fn world() -> Box<World> {
 
         let editor_nb = g::gtk_notebook_new();
         g::gtk_notebook_set_group_name(editor_nb.cast(), c"editor-tabs".as_ptr());
-        let tabs = Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>();
+        let tabs = [crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)];
         for i in 0..2 {
-            let t = tabs.add(i);
+            let t = tabs[i];
             (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
             (*t).view.set_ptr(g::gtk_text_view_new());
             g::gtk_box_append((*t).container.ptr().cast(), (*t).view.ptr());
             g::gtk_notebook_append_page(editor_nb.cast(), (*t).container.ptr(), null_mut());
-            (*app).editors = gffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+            crate::support::editor::list_push(&(*app).editors, t);
         }
         g::gtk_box_append(row.cast(), editor_nb);
 
@@ -253,13 +253,12 @@ fn world_free(w: Box<World>) {
     }
     spin(30);
     // SAFETY: the list of the world's tabs
-    unsafe { gffi::g_list_free((*w.app).editors.cast()) };
+    unsafe { (*w.app).editors.borrow_mut().clear() };
     // app (and the tabs) leaked: an idle of the module may still name it
 }
 
 fn tab(w: &World, i: usize) -> *mut EditorTab {
-    // SAFETY: one of the two tabs
-    unsafe { w.tabs.add(i) }
+    w.tabs[i]
 }
 
 fn view(w: &World, i: usize) -> *mut GtkWidget {
@@ -434,7 +433,7 @@ fn return_case() {
     // SAFETY: the world's notebook and AppData
     unsafe {
         g::gtk_notebook_remove_page(w.editor_nb.cast(), 0);
-        (*w.app).editors = gffi::g_list_remove((*w.app).editors.cast(), tab(&w, 0) as gffi::gconstpointer).cast();
+        crate::support::editor::list_remove(&(*w.app).editors, tab(&w, 0));
         focus_route_return(w.app, target, null_mut());
     }
     assert!(focus_in(&w, w.explorer)); // a row of the list, or the list

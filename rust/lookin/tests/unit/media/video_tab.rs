@@ -789,7 +789,7 @@ fn switch_ws(f: &Fixture) {
         (*app).current_ws.set((1 - cur) as c_int);
         let panel = (*ws(app, 1 - cur)).editor_panel.ptr();
         (*ws(app, 1 - cur)).editor_panel.clear();
-        editor_attach_tabs(app, null_mut(), panel);
+        editor_attach_tabs(app, Vec::new(), panel);
         video_tab_workspace_shown(app, ws(app, 1 - cur));
     }
 }

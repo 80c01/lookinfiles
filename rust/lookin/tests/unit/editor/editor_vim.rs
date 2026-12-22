@@ -15,7 +15,7 @@
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, set_contents, setenv, skip, tmp_dir, Suite};
-use glib::ffi::{gboolean, gpointer, GList};
+use glib::ffi::{gboolean, gpointer};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -104,7 +104,7 @@ unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, full: *con
 
 /// A save by the real editor_save_current_force(): the files changed
 unsafe extern "C" fn on_files_changed(app: *mut AppData) {
-    events_push(&format!("[save {}]", tab_id((*app).last_focused_editor)));
+    events_push(&format!("[save {}]", tab_id((*app).last_focused())));
 }
 
 unsafe extern "C" fn on_next_panel(_app: *mut AppData) {
@@ -120,7 +120,7 @@ unsafe extern "C" fn on_prev_panel(_app: *mut AppData) {
 struct World {
     app: *mut AppData,
     buffer: *mut g::GtkTextBuffer,
-    tab: [EditorTab; 3],
+    tab: [lookin::core::app_types::Tab; 3],
     st: [EditorModeState; 3],
     holder: [*mut GtkWidget; 3],
     bx: *mut GtkWidget,
@@ -136,7 +136,7 @@ fn the_world() -> *mut World {
 
 fn tabp(w: *mut World, i: usize) -> *mut EditorTab {
     // SAFETY: a world
-    unsafe { (&raw mut (*w).tab).cast::<EditorTab>().add(i) }
+    unsafe { EditorTab::as_raw(&(&(*w).tab)[i]) }
 }
 
 fn stp(w: *mut World, i: usize) -> *mut EditorModeState {
@@ -196,7 +196,7 @@ fn add_view(w: *mut World, window: bool) {
         vim_build_ui(t, st);
         g::gtk_box_append((*w).bx.cast(), (*w).holder[i]);
         g::gtk_box_append((*w).bx.cast(), (*st).vim_box.p());
-        (*(*w).app).editors = glib::ffi::g_list_append((*(*w).app).editors, t.cast());
+        crate::support::editor::list_push(&(*(*w).app).editors, t);
     }
 }
 
@@ -206,7 +206,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
         let w = Box::into_raw(Box::new(World {
             app: std::ptr::null_mut(),
             buffer: std::ptr::null_mut(),
-            tab: std::array::from_fn(|_| EditorTab::default()),
+            tab: std::array::from_fn(|_| EditorTab::new_tab()),
             st: std::array::from_fn(|_| EditorModeState::default()),
             holder: [std::ptr::null_mut(); 3],
             bx: std::ptr::null_mut(),
@@ -273,13 +273,10 @@ fn in_panel(w: *mut World) {
 fn made_view(w: *mut World) -> *mut EditorTab {
     // SAFETY: the world's editor list
     unsafe {
-        let mut l: *mut GList = (*(*w).app).editors;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
+        for t in crate::support::editor::list_ptrs(&(*(*w).app).editors) {
             if t != tabp(w, 0) && t != tabp(w, 1) && t != tabp(w, 2) {
                 return t;
             }
-            l = (*l).next;
         }
     }
     null_mut()
@@ -310,7 +307,7 @@ fn world_free(w: *mut World) {
             (*t).path.clear();
         }
         go::g_object_unref((*w).buffer.cast());
-        glib::ffi::g_list_free((*(*w).app).editors);
+        (*(*w).app).editors.borrow_mut().clear();
         (*(*w).app).base_dir.clear();
         drop(Box::from_raw(w));
     }
@@ -412,9 +409,12 @@ fn idle_asking(w: *mut World) {
         let t = tabp(w, 0);
         let modified = g::gtk_text_buffer_get_modified((*w).buffer);
         let is_buffer = (*t).is_buffer.get();
-        let editors = (*(*w).app).editors;
-        let listed = !glib::ffi::g_list_find(editors, t.cast()).is_null();
-        (*(*w).app).editors = if listed { glib::ffi::g_list_append(null_mut(), t.cast()) } else { null_mut() };
+        let editors = std::mem::take(&mut *(*(*w).app).editors.borrow_mut());
+        let listed = editors.iter().any(|e| std::ptr::eq(std::rc::Rc::as_ptr(e), t.cast_const()));
+        (*(*w).app).editors.borrow_mut().clear();
+        if listed {
+            crate::support::editor::list_push(&(*(*w).app).editors, t);
+        }
         g::gtk_text_buffer_set_modified((*w).buffer, 1);
         (*t).is_buffer.set(false);
         let end = glib::ffi::g_get_monotonic_time() + 2 * glib::ffi::G_USEC_PER_SEC as i64;
@@ -422,8 +422,8 @@ fn idle_asking(w: *mut World) {
             glib::ffi::g_main_context_iteration(null_mut(), 0);
         }
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        glib::ffi::g_list_free((*(*w).app).editors);
-        (*(*w).app).editors = editors;
+        (*(*w).app).editors.borrow_mut().clear();
+        *(*(*w).app).editors.borrow_mut() = editors;
         (*t).is_buffer.set(is_buffer);
         g::gtk_text_buffer_set_modified((*w).buffer, modified);
     }
@@ -1024,10 +1024,10 @@ fn files() {
         editor_watch_retarget(t); // (save as watched the file written)
         (*t).name.set(lookin::glib::take(gstr("a.txt")).as_deref());
         (*t).final_break.set(None); // (set by the write: Vim's fixeol)
-        (*(*w).app).last_focused_editor = null_mut();
+        (*(*w).app).set_last_focused(null_mut());
         ex(w, "w");
         events_are("[save t0]");
-        assert!((*(*w).app).last_focused_editor == t);
+        assert!((*(*w).app).last_focused() == t);
         echo_is(w, "\"a.txt\" 2L, 8B written", false);
         assert_eq!(std::fs::read_to_string(&a_path).expect("written"), "one\ntwo\n");
         (*t).final_break.set(Some(c"\r\n"));
@@ -1086,10 +1086,10 @@ fn files() {
         events_are("[close a.txt]");
         // closed in the meantime: nothing
         ex(w, "q");
-        (*(*w).app).editors = glib::ffi::g_list_remove((*(*w).app).editors, t.cast());
+        crate::support::editor::list_remove(&(*(*w).app).editors, t);
         idle();
         events_are("");
-        (*(*w).app).editors = glib::ffi::g_list_append((*(*w).app).editors, t.cast());
+        crate::support::editor::list_push(&(*(*w).app).editors, t);
         // wq / x
         ex(w, "x");
         idle_asking(w);
@@ -1138,10 +1138,10 @@ fn files() {
         idle();
         events_are("");
         ex(w, "split");
-        (*(*w).app).editors = glib::ffi::g_list_remove((*(*w).app).editors, t.cast());
+        crate::support::editor::list_remove(&(*(*w).app).editors, t);
         idle();
         events_are("");
-        (*(*w).app).editors = glib::ffi::g_list_append((*(*w).app).editors, t.cast());
+        crate::support::editor::list_push(&(*(*w).app).editors, t);
         // only (the real editor_close_other_views()): none; two views made by
         // the editor, closed
         vecho(t, Some(""));
@@ -1150,9 +1150,9 @@ fn files() {
         echo_is(w, "Already only one window", false);
         editor_add_view((*w).app, t, (*w).ed_nb.cast());
         editor_add_view((*w).app, t, (*w).ed_nb.cast());
-        assert_eq!(glib::ffi::g_list_length((*(*w).app).editors), 3);
+        assert_eq!((*(*w).app).editors.borrow().len() as u32, 3);
         g::gtk_widget_grab_focus((*t).view.ptr()); // (the engine back in t0's view)
-        (*(*w).app).last_focused_editor = t;
+        (*(*w).app).set_last_focused(t);
         vecho(t, Some(""));
         ex(w, "only");
         events_are("");

@@ -92,12 +92,10 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
     // SAFETY (whole function): the app and two strings of the caller
     unsafe {
         OPENED.with_borrow_mut(|o| o.push_str(&format!("[open {}]", borrowed(name).unwrap())));
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            if glib::g_strcmp0((*((*l).data as *mut EditorTab)).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
+        for t in crate::support::editor::list_ptrs(&(*app).editors) {
+            if glib::g_strcmp0((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
                 return 1;
             }
-            l = (*l).next;
         }
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(glib::g_strdup(name)).as_deref());
@@ -109,23 +107,15 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
         }
         let c = cstr(&s);
         g::gtk_text_buffer_set_text((*t).buffer.ptr(), c.as_ptr(), -1);
-        (*app).editors = glib::g_list_append((*app).editors, t.cast());
+        crate::support::editor::list_push(&(*app).editors, t);
     }
     1
 }
 
 /// The stand-in tabs of the app
 fn editor_tabs(w: &World) -> Vec<*mut EditorTab> {
-    let mut out = Vec::new();
     // SAFETY: the app's list of stand-in tabs
-    unsafe {
-        let mut l = (*w.app).editors;
-        while !l.is_null() {
-            out.push((*l).data as *mut EditorTab);
-            l = (*l).next;
-        }
-    }
-    out
+    crate::support::editor::list_ptrs(unsafe { &(*w.app).editors })
 }
 
 fn tab_name(t: *mut EditorTab) -> Option<String> {
@@ -258,9 +248,9 @@ fn world_free(w: World) {
             gobject::g_object_unref((*t).buffer.ptr().cast());
             (*t).name.clear();
             (*t).path.clear();
-            drop(Box::from_raw(t));
+            crate::support::editor::tab_free(t);
         }
-        glib::g_list_free((*w.app).editors);
+        (*w.app).editors.borrow_mut().clear();
         app_events_free(w.app);
     }
 }

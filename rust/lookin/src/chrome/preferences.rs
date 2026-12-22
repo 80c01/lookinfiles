@@ -271,21 +271,19 @@ unsafe fn apply_color_column(app: *mut AppData) {
             color_column::set(&*view, column);
         }
     }
-    let set_all = |mut l: *mut glib::ffi::GList| {
-        while !l.is_null() {
-            let tab = (*l).data.cast::<crate::core::app_types::EditorTab>();
+    let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
+        for tab in crate::core::app_types::tab_ptrs(l) {
             if !(*tab).view.ptr().is_null() {
                 color_column::set(&*crate::gtk_glue::borrow_c((*tab).view.ptr()), column);
             }
-            l = (*l).next;
         }
     };
-    set_all((*app).editors);
+    set_all(&(*app).editors);
     for i in 0..(*app).num_workspaces.get() {
         if i == (*app).current_ws.get() {
             continue;
         }
-        set_all((*app).workspaces[i as usize].editors);
+        set_all(&(*app).workspaces[i as usize].editors);
     }
 }
 

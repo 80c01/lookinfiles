@@ -98,7 +98,7 @@ fn set_editor_nb(app: *mut AppData, nb: Option<&Notebook>) {
 
 fn set_last_focused(app: *mut AppData, tab: *mut EditorTab) {
     if let Some(a) = app_mut(app) {
-        a.last_focused_editor = tab;
+        a.set_last_focused(tab);
     }
 }
 
@@ -348,7 +348,7 @@ pub unsafe extern "C" fn editor_notebook_new(app: *mut AppData) -> *mut GtkWidge
 /// The notebook new editor tabs go to
 pub fn target_notebook(app: *mut AppData) -> Option<Notebook> {
     let a = app_ref(app)?;
-    let last = a.last_focused_editor;
+    let last = a.last_focused();
     if let Some(nb) = tab_nb(last) {
         if editors(app).contains(&last) {
             return Some(nb);
@@ -501,7 +501,7 @@ pub unsafe extern "C" fn editor_update_panel_visibilities(app: *mut AppData) {
 }
 
 fn sync_editors_order_from_notebook(app: *mut AppData, nb: &Notebook) {
-    if app_ref(app).is_none_or(|a| a.editors.is_null()) {
+    if app_ref(app).is_none_or(|a| a.editors.borrow().is_empty()) {
         return;
     }
     let tabs = editors(app);
@@ -923,7 +923,7 @@ pub unsafe extern "C" fn editor_move_page_to(app: *mut AppData, child: *mut GtkW
 /// The notebook of the editor panel new pages go to: the one of the editor
 /// tab used last, else the first one (made when there is none)
 fn editor_panel_notebook(app: *mut AppData) -> Notebook {
-    let last = app_ref(app).map_or(null_mut(), |a| a.last_focused_editor);
+    let last = app_ref(app).map_or(null_mut(), |a| a.last_focused());
     if !last.is_null() && editors(app).contains(&last) {
         if let Some(nb) = tab_nb(last).filter(|nb| !is_preview(app, nb)) {
             return nb;
@@ -1084,7 +1084,7 @@ pub unsafe extern "C" fn editor_move_other_pages(app: *mut AppData, dedicated: G
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_has_dockable_tabs(app: *mut AppData) -> Gboolean {
     let Some(a) = app_ref(app) else { return FALSE };
-    if !a.editors.is_null() {
+    if !a.editors.borrow().is_empty() {
         return TRUE;
     }
     (!other_pages(app, true).is_empty() || !other_pages(app, false).is_empty()) as Gboolean

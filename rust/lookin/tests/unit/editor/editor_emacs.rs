@@ -13,7 +13,7 @@
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, set_contents, tmp_dir, Suite};
-use glib::ffi::{gboolean, gpointer, GList};
+use glib::ffi::{gboolean, gpointer};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -93,7 +93,7 @@ fn events_are(expected: &str) {
 #[repr(C)]
 struct World {
     app: *mut AppData,
-    tab: EditorTab,
+    tab: lookin::core::app_types::Tab,
     st: EditorModeState,
     win: *mut GtkWidget,
     bx: *mut GtkWidget,
@@ -107,7 +107,7 @@ fn the_world() -> *mut World {
 fn tab_id(tab: *mut EditorTab) -> &'static str {
     let w = the_world();
     // SAFETY: the world live while set
-    if !w.is_null() && tab == unsafe { &raw mut (*w).tab } {
+    if !w.is_null() && tab == unsafe { EditorTab::as_raw(&(*w).tab) } {
         "t0"
     } else if tab.is_null() {
         "null"
@@ -118,7 +118,7 @@ fn tab_id(tab: *mut EditorTab) -> &'static str {
 
 /// A save by the real editor_save_current_force(): the files changed
 unsafe extern "C" fn on_files_changed(app: *mut AppData) {
-    events_push(&format!("[save {}]", tab_id((*app).last_focused_editor)));
+    events_push(&format!("[save {}]", tab_id((*app).last_focused())));
 }
 
 unsafe extern "C" fn on_next_panel(_app: *mut AppData) {
@@ -133,7 +133,7 @@ fn iter() -> g::GtkTextIter {
 fn world_new(name: Option<&str>, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (pointers, integers: valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut(), bx: std::ptr::null_mut(),
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: EditorModeState::default(), win: std::ptr::null_mut(), bx: std::ptr::null_mut(),
                                               dir: None }));
         THE_WORLD.with(|c| c.set(w));
         (*w).app = crate::support::app::app_new();
@@ -142,7 +142,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         (*w).win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).win.cast(), 400, 300);
         (*(*w).app).window.set_ptr((*w).win.cast());
-        let t: *mut EditorTab = &raw mut (*w).tab;
+        let t: *mut EditorTab = EditorTab::as_raw(&(*w).tab);
         (*t).app = (*w).app;
         (*t).name.set(lookin::glib::take(name.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
@@ -191,7 +191,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         g::gtk_widget_set_visible((*w).st.vim_box.p(), 0);
         (*w).bx = bx;
         g::gtk_window_set_child((*w).win.cast(), app_dialog_window_overlay_new(bx));
-        (*(*w).app).editors = glib::ffi::g_list_append(null_mut(), t.cast());
+        crate::support::editor::list_set(&(*(*w).app).editors, &[t]);
         g::gtk_window_present((*w).win.cast());
         events_clear();
         w
@@ -202,12 +202,10 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
 fn made_view(w: *mut World) -> *mut EditorTab {
     // SAFETY: the world's editor list
     unsafe {
-        let mut l: *mut GList = (*(*w).app).editors;
-        while !l.is_null() {
-            if (*l).data != (&raw mut (*w).tab).cast() {
-                return (*l).data.cast();
+        for t in crate::support::editor::list_ptrs(&(*(*w).app).editors) {
+            if t != tabp(w) {
+                return t;
             }
-            l = (*l).next;
         }
     }
     null_mut()
@@ -225,10 +223,10 @@ fn world_free(w: *mut World) {
         editor_watch_free((*w).app); // (save watches the file)
         // The test's own tab: its fold timers stopped, or they would read this
         // world's app in a later test's loop
-        editor_fold_release(&raw mut (*w).tab);
-        glib::ffi::g_list_free((*(*w).app).editors);
-        (*(*w).app).editors = null_mut();
-        vim_free(&raw mut (*w).tab);
+        editor_fold_release(EditorTab::as_raw(&(*w).tab));
+        (*(*w).app).editors.borrow_mut().clear();
+        (*(*w).app).editors.borrow_mut().clear();
+        vim_free(EditorTab::as_raw(&(*w).tab));
         THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
         g::gtk_window_destroy((*w).win.cast());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
@@ -302,7 +300,7 @@ fn log_split(w: *mut World) {
         editor_close_tab((*w).app, twin);
         assert!(made_view(w).is_null());
         g::gtk_widget_grab_focus((*w).tab.view.ptr());
-        (*(*w).app).last_focused_editor = &raw mut (*w).tab;
+        (*(*w).app).set_last_focused(EditorTab::as_raw(&(*w).tab));
     }
 }
 
@@ -324,7 +322,7 @@ fn st(w: *mut World) -> *mut EditorModeState {
 
 fn tabp(w: *mut World) -> *mut EditorTab {
     // SAFETY: a world
-    unsafe { &raw mut (*w).tab }
+    unsafe { EditorTab::as_raw(&(*w).tab) }
 }
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
@@ -1011,7 +1009,7 @@ fn mx_case() {
         assert!(made_view(w).is_null());
         go::g_object_unref((*(*w).app).notebook.ptr().cast());
         (*(*w).app).notebook.clear();
-        (*(*w).app).last_focused_editor = tabp(w);
+        (*(*w).app).set_last_focused(tabp(w));
         g::gtk_widget_grab_focus((*w).tab.view.ptr());
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         // auto-revert-mode toggles
@@ -1130,12 +1128,12 @@ fn save_revert() {
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
         assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
         events_are("[save t0]");
-        assert!((*(*w).app).last_focused_editor == tabp(w));
+        assert!((*(*w).app).last_focused() == tabp(w));
         let wrote = format!("Wrote {path}");
         assert_eq!(echo(w), wrote);
         // changed on disk: asked first
         write_file(&path, "changed\n", 2000000);
-        (*(*w).app).last_focused_editor = null_mut();
+        (*(*w).app).set_last_focused(null_mut());
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
         assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK));
         events_are("");
@@ -1148,7 +1146,7 @@ fn save_revert() {
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         activate(w, " \tYes");
         events_are("[save t0]");
-        assert!((*(*w).app).last_focused_editor == tabp(w));
+        assert!((*(*w).app).last_focused() == tabp(w));
         assert_eq!(echo(w), wrote);
         // removed on disk; the path as name without one
         let _ = std::fs::remove_file(&path);

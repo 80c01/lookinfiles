@@ -253,7 +253,7 @@ fn ext_reentrant_default() {
 fn app_data() {
     let app = AppData::new();
     assert!(app.buffer.ptr().is_null() && !app.base_dir.is_set() && app.window.ptr().is_null());
-    assert!(app.editors.is_null() && app.last_focused_editor.is_null());
+    assert!(app.editors.borrow().is_empty() && app.last_focused().is_null());
     assert!(!app.show_hidden.get());
     assert_eq!(app.num_workspaces.get(), 0);
     assert_eq!(app.current_ws.get(), 0);
@@ -261,7 +261,7 @@ fn app_data() {
     assert_eq!(app.settings.get().minimap, 0);
     assert_eq!(app.settings.get().width, 0);
     for ws in &app.workspaces[..MAX_VIRTUAL_LAYOUTS] {
-        assert!(!ws.base_dir.is_set() && ws.editors.is_null());
+        assert!(!ws.base_dir.is_set() && ws.editors.borrow().is_empty());
         assert!(!ws.files_vis.get());
         assert_eq!(ws.main_frac.get(), 0.0);
     }
@@ -276,18 +276,16 @@ fn app_data() {
     assert!(std::ptr::eq(app2.as_raw(), raw2));
 }
 
-/// EditorTab::new_raw(): every field NULL, 0 or FALSE; freed by free_raw()
+/// EditorTab::new_tab(): every field NULL, 0 or FALSE; freed with its last Tab
 fn editor_tab() {
-    let t = EditorTab::new_raw();
-    // SAFETY: a new tab
-    let tab = unsafe { &*t };
+    let t = EditorTab::new_tab();
+    let tab = &*t;
     assert!(!tab.path.is_set() && tab.app.is_null() && tab.buffer.ptr().is_null());
     assert!(tab.line_ending.get().is_none());
     assert_eq!(tab.mode.get(), 0);
     assert!(!tab.is_buffer.get());
     tab.ext.get_or_init::<Counter>().0.set(1);
     let weak = Rc::downgrade(&tab.ext.get::<Counter>().unwrap());
-    // SAFETY: a tab of new_raw(), used no more
-    unsafe { EditorTab::free_raw(t) };
+    drop(t);
     assert!(weak.upgrade().is_none()); // its states freed with it
 }

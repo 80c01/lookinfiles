@@ -1,26 +1,53 @@
 //! For the suites that need an editor tab: a new one (every field NULL, 0
 //! or FALSE, as the C tests' g_new0), its application and path set.
 
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData, EditorTab, RawTab, Tab};
+use std::cell::RefCell;
 
-/// A new tab (`EditorTab::new_raw()`) of app (NULL: none), its path a
-/// g_malloc'd copy of path (None: NULL); freed by tab_free() or never
-pub fn tab_new(app: *mut AppData, path: Option<&str>) -> *mut EditorTab {
-    let tab = EditorTab::new_raw();
-    // SAFETY: a new tab, owned here
-    let t = unsafe { &mut *tab };
-    t.app = app;
+/// A new tab (leaked: its strong reference is the raw pointer's) of app
+/// (NULL: none), its path a copy of path (None: NULL); released by
+/// tab_free() or never
+pub fn tab_new(app: *mut AppData, path: Option<&str>) -> RawTab {
+    let mut tab = EditorTab::default();
+    tab.app = app;
     if let Some(p) = path {
-        t.path.set(Some(p.as_bytes()));
+        tab.path.set(Some(p.as_bytes()));
     }
-    tab
+    std::rc::Rc::into_raw(std::rc::Rc::new(tab)).cast_mut()
 }
 
-/// Free a tab of tab_new() (its strings and widgets left to the case)
+/// Release the reference tab_new() holds (the tab is freed with the last
+/// list that owns it)
 ///
 /// # Safety
-/// tab comes from tab_new() and is used no more
-pub unsafe fn tab_free(tab: *mut EditorTab) {
+/// tab comes from tab_new() and is used no more by the caller
+pub unsafe fn tab_free(tab: RawTab) {
     // SAFETY: the caller's contract
-    unsafe { EditorTab::free_raw(tab) };
+    drop(unsafe { std::rc::Rc::from_raw(tab.cast_const()) });
+}
+
+/// The Tab of a tab_new() pointer, to put it in a list
+pub fn tab_rc(tab: RawTab) -> Tab {
+    // SAFETY: a tab of tab_new(), not released yet
+    unsafe { EditorTab::from_raw(tab) }.expect("a tab")
+}
+
+/// The list holds exactly tabs
+pub fn list_set(list: &RefCell<Vec<Tab>>, tabs: &[RawTab]) {
+    *list.borrow_mut() = tabs.iter().map(|&t| tab_rc(t)).collect();
+}
+
+/// tab at the end of the list
+pub fn list_push(list: &RefCell<Vec<Tab>>, tab: RawTab) {
+    list.borrow_mut().push(tab_rc(tab));
+}
+
+/// tab out of the list
+pub fn list_remove(list: &RefCell<Vec<Tab>>, tab: RawTab) {
+    list.borrow_mut().retain(|t| !std::ptr::eq(std::rc::Rc::as_ptr(t), tab.cast_const()));
+}
+
+/// The tabs of the list, in order
+pub fn list_ptrs(list: &RefCell<Vec<Tab>>) -> Vec<RawTab> {
+    lookin::core::app_types::tab_ptrs(list)
 }

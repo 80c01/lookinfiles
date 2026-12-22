@@ -435,7 +435,7 @@ fn save_tab(tab: *mut EditorTab, path: &[u8], force: bool) -> Result<(), ExError
         return Err(b"WARNING: The file has been changed since reading it!!! (use :w! to override)".to_vec());
     }
     if let Some(a) = app_mut(app) {
-        a.last_focused_editor = tab;
+        a.set_last_focused(tab);
     }
     editor_save_current_force(app);
     if tab_is_modified(tab) {

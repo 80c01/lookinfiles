@@ -167,7 +167,7 @@ unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: Option<Vec<u8>
     w.sidebar_view.set(SIDEBAR_VIEW_FILES);
     w.sort_mode.set(SORT_NAME);
     w.notebook_page.set(0);
-    w.editors = null_mut();
+    w.editors.borrow_mut().clear();
     w.editor_dedicated.set(false);
     w.editor_first.set(false);
     w.editor_frac.set(0.50);
@@ -228,8 +228,6 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
     if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
         ws.notebook_page.set(cur_page as c_int);
     }
-    ws.editors = (*app).editors;
-
     ws.remote_id.set((*app).current_remote_id.get().as_deref());
 
     ws.base_dir.set((*app).base_dir.get().as_deref());
@@ -589,7 +587,8 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
 
     if ws_changed {
         let panel = (*ws).editor_panel.take_ptr();
-        editor_attach_tabs(app, (*ws).editors.cast(), panel);
+        let tabs = std::mem::take(&mut *(*ws).editors.borrow_mut());
+        editor_attach_tabs(app, tabs, panel);
         editor_watch_check_all(app);
         tabs_workspace_shown(app, ws);
     }
@@ -684,7 +683,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     let text_view = widget_of((*app).text_view.ptr()).filter(|_| (*ws).preview_vis.get());
     let focus = if (*ws).files_vis.get() && !(*app).tree_view.ptr().is_null() {
         widget_of((*app).tree_view.ptr())
-    } else if (*ws).notebook_page.get() > 0 && !(*app).editors.is_null() {
+    } else if (*ws).notebook_page.get() > 0 && !(*app).editors.borrow().is_empty() {
         let cur_tab = editor_current_tab(app);
         if !cur_tab.is_null() && !(*cur_tab).view.ptr().is_null() { widget_of((*cur_tab).view.ptr()) } else { text_view }
     } else {
@@ -831,7 +830,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
         return;
     }
     let rm = ws_at(app, idx);
-    if !(*rm).editors.is_null() && editor_confirm_discard_workspace(app, (*rm).editors.cast()) == FALSE {
+    if !(*rm).editors.borrow().is_empty() && editor_confirm_discard_workspace(app, &(*rm).editors) == FALSE {
         return;
     }
 
@@ -880,8 +879,8 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     #[cfg(have_vte)]
     crate::terminal::terminal::terminal_workspace_removed(app, rm);
 
-    editor_free_tabs(app, (*rm).editors.cast(), FALSE);
-    (*rm).editors = null_mut();
+    let tabs = std::mem::take(&mut *(*rm).editors.borrow_mut());
+    editor_free_tabs(app, tabs, FALSE);
     (*rm).editor_panel.clear();
 
     let n = (*app).num_workspaces.get();

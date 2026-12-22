@@ -147,7 +147,7 @@ fn check_calls(want: &str) {
 #[repr(C)]
 struct World {
     app: AppData,
-    tab: EditorTab,
+    tab: lookin::core::app_types::Tab,
     st: EditorModeState,
     win: *mut GtkWidget,
 }
@@ -168,17 +168,17 @@ fn engine(w: &World) -> &VimEngine {
 fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
     // SAFETY: zeroed as the C test made it (memset); GTK started
     unsafe {
-        let mut w = Box::new(World { app: AppData::default(), tab: EditorTab::default(), st: EditorModeState::default(),
+        let mut w = Box::new(World { app: AppData::default(), tab: EditorTab::new_tab(), st: EditorModeState::default(),
                                      win: std::ptr::null_mut() });
-        w.tab.app = &mut w.app;
+        std::rc::Rc::get_mut(&mut w.tab).unwrap().app = &mut w.app;
         // "/p/": the project
         w.tab.path.set(lookin::glib::take(crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap())).as_deref());
-        w.app.editors = glib::ffi::g_list_append(null_mut(), (&mut w.tab as *mut EditorTab).cast()).cast();
+        crate::support::editor::list_set(&w.app.editors, &[EditorTab::as_raw(&w.tab)]);
         w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text(w.tab.buffer.ptr(), text);
         w.tab.mode.set(mode);
         mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
-        w.st.tab = &mut w.tab;
+        w.st.tab = EditorTab::as_raw(&w.tab);
         if MSG_LABEL.get().is_null() {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(std::ptr::null()).cast()).cast());
         }
@@ -203,7 +203,7 @@ fn server_start(w: &mut World, caps: &str) {
     fake_lsp::reset();
     ANSWERED.set(0);
     fake_lsp::caps(caps);
-    fake_lsp::ready(&mut w.app, &mut w.tab);
+    fake_lsp::ready(&mut w.app, EditorTab::as_raw(&w.tab));
 }
 
 fn drain() {
@@ -215,7 +215,7 @@ fn world_clear(mut w: Box<World>) {
     // SAFETY: the world's objects, freed once
     unsafe {
         code_intel_shutdown(&mut w.app);
-        glib::ffi::g_list_free(w.app.editors.cast());
+        w.app.editors.borrow_mut().clear();
         w.tab.path.clear();
         w.st.vim = None; // the engine goes
         g::gtk_window_destroy(w.win.cast());
@@ -266,7 +266,7 @@ fn check_sel(w: &World, want: &str) {
 }
 
 fn run(w: &mut World, grow: bool, count: i32) -> bool {
-    editor_expand_run(&mut w.tab, grow as c_int, count) != 0
+    editor_expand_run(EditorTab::as_raw(&w.tab), grow as c_int, count) != 0
 }
 
 fn insert_end(w: &World, text: &std::ffi::CStr) {
@@ -456,11 +456,11 @@ fn server() {
 }
 
 fn claims(w: &mut World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    editor_expand_claims_key(&mut w.tab, keyval, state) != 0
+    editor_expand_claims_key(EditorTab::as_raw(&w.tab), keyval, state) != 0
 }
 
 fn handle(w: &mut World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    editor_expand_handle_key(&mut w.tab, keyval, state) != 0
+    editor_expand_handle_key(EditorTab::as_raw(&w.tab), keyval, state) != 0
 }
 
 fn keys() {

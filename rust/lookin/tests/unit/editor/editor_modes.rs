@@ -156,7 +156,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
         g::gtk_notebook_append_page(nb.cast(), (*t).container.ptr(), (*t).tab_label.ptr());
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"third".as_ptr()), null_mut());
         (*t).nb.set_ptr(nb);
-        (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[t]);
         editor_modes_init_watch_hooks();
         editor_modes_init_tab(app, t);
         g::gtk_window_present(win.cast());
@@ -183,7 +183,7 @@ fn world_free(w: World) {
         (*t).path.clear();
         (*t).name.clear();
         crate::support::editor::tab_free(t);
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         (*w.app).base_dir.clear();
     }
     let _ = std::fs::remove_dir_all(&w.dir);
@@ -792,15 +792,14 @@ fn file_text_case() {
         (*t).final_break.set(Some(c"\r\n"));
         assert_eq!(file_text_of(t).as_deref(), Some("x\ny\r\n"));
         // Vim's fixeol: a break of the line ending, for every view
-        let mut other: EditorTab = EditorTab::default();
+        let other = EditorTab::new_tab();
         other.buffer.set_ptr((*t).buffer.ptr());
-        let mut stranger: EditorTab = EditorTab::default();
+        let stranger = EditorTab::new_tab();
         stranger.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        let po: *mut EditorTab = &mut other;
-        let ps: *mut EditorTab = &mut stranger;
-        (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), po.cast()).cast();
-        (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), null_mut()).cast();
-        (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), ps.cast()).cast();
+        let po: *mut EditorTab = EditorTab::as_raw(&other);
+        let ps: *mut EditorTab = EditorTab::as_raw(&stranger);
+        crate::support::editor::list_push(&(*w.app).editors, po);
+        crate::support::editor::list_push(&(*w.app).editors, ps);
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);
         (*t).final_break.set(Some(c""));
         (*t).line_ending.set(Some(c"Windows (CRLF)"));
@@ -813,9 +812,9 @@ fn file_text_case() {
         set_text(&w, "");
         assert_eq!(file_text_of(t).as_deref(), Some(""));
         assert!((*t).final_break.get().is_none());
-        (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), po.cast()).cast();
-        (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), null_mut()).cast();
-        (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), ps.cast()).cast();
+        crate::support::editor::list_remove(&(*w.app).editors, po);
+        crate::support::editor::list_remove(&(*w.app).editors, null_mut());
+        crate::support::editor::list_remove(&(*w.app).editors, ps);
         glib::gobject_ffi::g_object_unref((*ps).buffer.ptr().cast());
     }
     world_free(w);
@@ -1137,7 +1136,7 @@ fn claims_cancel() {
     // SAFETY: the world's app, tab, state and widgets
     unsafe {
         // Claimed: Org's M-Right, with the focus in the view
-        (*w.app).last_focused_editor = t;
+        (*w.app).set_last_focused(t);
         g::gtk_widget_grab_focus((*t).view.ptr());
         wait_ms(20);
         assert!(claims(&w, gdk::GDK_KEY_Right, alt));
@@ -1146,9 +1145,9 @@ fn claims_cancel() {
         g::gtk_root_set_focus(w.win.cast(), null_mut());
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         g::gtk_widget_grab_focus((*t).view.ptr());
-        (*w.app).last_focused_editor = null_mut();
+        (*w.app).set_last_focused(null_mut());
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
-        (*w.app).last_focused_editor = t;
+        (*w.app).set_last_focused(t);
         mode_state_set(&*t, null_mut());
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         mode_state_set(&*t, st.cast());

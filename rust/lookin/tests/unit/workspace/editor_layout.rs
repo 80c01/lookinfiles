@@ -125,9 +125,10 @@ mod vte_cases {
         // SAFETY: the suite's AppData and window, freed here
         unsafe {
             let app = app();
-            editor_free_tabs(app, (*app).editors.cast(), 1);
-            (*app).editors = null_mut();
-            (&mut (*app).workspaces)[0].editors = null_mut();
+            let tabs = (*app).editors.borrow().clone();
+            editor_free_tabs(app, tabs, 1);
+            (*app).editors.borrow_mut().clear();
+            (&mut (*app).workspaces)[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
@@ -341,7 +342,7 @@ mod vte_cases {
 
     fn n_editors() -> c_uint {
         // SAFETY: the suite's AppData
-        unsafe { gffi::g_list_length((*app()).editors.cast()) }
+        unsafe { (*app()).editors.borrow().len() as u32 }
     }
 
     pub fn two_views() {
@@ -356,7 +357,7 @@ mod vte_cases {
         assert!(!v.is_null());
         assert_eq!(n_editors(), 2);
         // SAFETY: the suite's AppData
-        unsafe { (*app()).last_focused_editor = v };
+        unsafe { (*app()).set_last_focused(v) };
         // With spare (a preview): both stay
         let mut spare = new_spare();
         apply_spare("[0]", Some(&mut spare), None);
@@ -367,7 +368,7 @@ mod vte_cases {
         spin(30);
         assert_eq!(n_editors(), 1);
         // SAFETY: the suite's AppData
-        assert!(unsafe { (*app()).last_focused_editor } == a);
+        assert!(unsafe { (*app()).last_focused() } == a);
         teardown();
     }
 
@@ -435,7 +436,7 @@ mod vte_cases {
             let d = tab_in(preview());
             g::gtk_notebook_set_current_page(root(), 0);
             g::gtk_notebook_set_current_page(right.cast(), 0);
-            (*app).last_focused_editor = b;
+            (*app).set_last_focused(b);
             spin(30);
             let s0 = snap();
             let same_s = snap();
@@ -445,7 +446,7 @@ mod vte_cases {
             apply_text("[0,t]");
             spin(30);
             editor_move_tab_to(app, d, root(), 0, 0);
-            (*app).last_focused_editor = c;
+            (*app).set_last_focused(c);
             let s1 = snap();
             assert!(!same(&s0, &s1));
             // Put back as taken
@@ -462,7 +463,7 @@ mod vte_cases {
             assert_eq!(g::gtk_notebook_get_current_page(first), 0);
             assert!(holder((*c).container.ptr()) == second && holder(vte) == second);
             assert!(holder((*d).container.ptr()) == preview());
-            assert!((*app).last_focused_editor == b);
+            assert!((*app).last_focused() == b);
             let s2 = snap();
             assert!(same(&s0, &s2));
             // A terminal not in the snapshot goes to spare with one

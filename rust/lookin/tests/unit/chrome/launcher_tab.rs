@@ -15,7 +15,7 @@ use gtk4::ffi::{GtkNotebook, GtkSingleSelection, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::chrome::launcher_tab::*;
-use lookin::core::app_types::{AppData, EditorTab, VirtualLayout};
+use lookin::core::app_types::{AppData, VirtualLayout};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::editor::editor_notebooks::editor_notebook_new;
 use lookin::preview::browser::browser_available;
@@ -298,8 +298,8 @@ fn open() {
         settle();
         assert_eq!(n_pages(nb), 3);
         assert!(launcher_at(app, 1).is_null());
-        assert_eq!(gffi::g_list_length((*app).editors.cast()), 1);
-        let tab = (*(*app).editors).data as *mut EditorTab;
+        assert_eq!((*app).editors.borrow().len() as u32, 1);
+        let tab = crate::support::editor::list_ptrs(&(*app).editors)[0];
         assert_eq!((*tab).mode.get(), EDITOR_MODE_VIM);
         assert_eq!(g::gtk_notebook_page_num(nb, (*tab).container.ptr()), 1);
         assert_eq!(current(nb), 1);
@@ -315,7 +315,7 @@ fn open() {
         if browser_available() == 0 {
             gobject::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), 7 as c_uint);
             settle();
-            assert_eq!(gffi::g_list_length((*app).editors.cast()), 2);
+            assert_eq!((*app).editors.borrow().len() as u32, 2);
             assert!(launcher_at(app, 3).is_null());
             assert_eq!(current(nb), 3);
         }

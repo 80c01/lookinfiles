@@ -557,7 +557,7 @@ fn answered_yes(text: Option<&str>) -> bool {
 fn save_now(tab: *mut EditorTab) {
     let app = tab_app(tab);
     if let Some(a) = app_mut(app) {
-        a.last_focused_editor = tab;
+        a.set_last_focused(tab);
     }
     editor_save_current_force(app);
 }

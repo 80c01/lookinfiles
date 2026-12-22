@@ -11,7 +11,7 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::chrome::new_tab_menu::{new_tab_menu_attach, new_tab_menu_init};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 use lookin::editor::editor_notebooks::{editor_notebook_new, editor_set_notebook_hook};
 use crate::support::dialog::app_dialog_window_overlay_new;
@@ -156,7 +156,7 @@ fn name_of(w: *mut GtkWidget) -> Option<&'static str> {
 
 fn editors_len(app: *mut AppData) -> u32 {
     // SAFETY: the list of a live AppData
-    unsafe { glib::ffi::g_list_length((*app).editors) }
+    unsafe { (*app).editors.borrow().len() as u32 }
 }
 
 fn menu() {
@@ -201,7 +201,7 @@ fn menu() {
         settle();
         assert!(menu_of(plus).is_null());
         assert_eq!(editors_len(app), 1);
-        let tab = (*(*app).editors).data as *mut EditorTab;
+        let tab = crate::support::editor::list_ptrs(&(*app).editors)[0];
         assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
         assert!(g::gtk_notebook_page_num(nb.cast(), (*tab).container.ptr()) >= 0);
         // Applications: the Applications tab in that notebook

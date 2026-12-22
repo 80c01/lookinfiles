@@ -10,7 +10,6 @@
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, spin, tab, take_calls, IPYNB_TEST_DOC};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
-use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use lookin::core::app_types::{AppData, EditorTab};
@@ -41,7 +40,7 @@ fn init() {
 /// The editor tab of path (opened by editor_open_text_file()) and how many
 /// tabs app has
 unsafe fn text_tab(app: *mut AppData, path: *const c_char) -> (*mut EditorTab, u32) {
-    unsafe { (editor_find_tab(app, path), gl::g_list_length((*app).editors.cast())) }
+    unsafe { (editor_find_tab(app, path), (*app).editors.borrow().len() as u32) }
 }
 
 fn assert_calls(expected: &str) {
@@ -246,8 +245,9 @@ fn menu() {
         assert!(again == text);
         assert_eq!(n_tabs, 1);
         assert_eq!(g::gtk_notebook_get_current_page(preview_nb.cast()), 1);
-        editor_free_tabs((*t).app.get(), (*(*t).app.get()).editors, 1);
-        (*(*t).app.get()).editors = null_mut();
+        let tabs = (*(*t).app.get()).editors.borrow().clone();
+        editor_free_tabs((*t).app.get(), tabs, 1);
+        (*(*t).app.get()).editors.borrow_mut().clear();
         (*(*t).app.get()).notebook.clear();
         go::g_object_unref(preview_nb.cast());
         let _ = std::fs::remove_file(&path);

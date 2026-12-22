@@ -155,7 +155,7 @@ fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>
         (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         g::gtk_box_append((*t).container.ptr().cast(), (*t).scroll.ptr());
         g::gtk_box_append(w.bx.cast(), (*t).container.ptr());
-        (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_push(&(*w.app).editors, t);
         t
     }
 }
@@ -166,16 +166,13 @@ fn world_free(w: &World) {
         editor_watch_free(w.app);
         g::gtk_window_destroy(w.win.cast());
         (*w.app).diff_pages.clear();
-        let mut l = (*w.app).editors as *mut glib::ffi::GList;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
+        for t in crate::support::editor::list_ptrs(&(*w.app).editors) {
             glib::gobject_ffi::g_object_unref((*t).buffer.ptr().cast());
             (*t).name.clear();
             (*t).path.clear();
             crate::support::editor::tab_free(t);
-            l = (*l).next;
         }
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         app_events_free(w.app);
     }
     while iterate(false) {}
@@ -655,8 +652,8 @@ fn check_all() {
         editor_watch_check_all(w.app);
         check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
         // The passive view first in the list: the active one still checked
-        (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), active.cast()).cast();
-        (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), active.cast()).cast();
+        crate::support::editor::list_remove(&(*w.app).editors, active);
+        crate::support::editor::list_push(&(*w.app).editors, active);
         editor_watch_check_all(w.app);
         check_calls("");
         put("s.txt", b"s3\n");

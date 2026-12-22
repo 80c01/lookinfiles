@@ -61,7 +61,7 @@ impl World {
             (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
             set_text((*tab).buffer.ptr(), text);
             (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
-            (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+            crate::support::editor::list_set(&(*app).editors, &[tab]);
             let win = window((*tab).view.ptr());
             fake_lsp::reset();
             fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
@@ -90,12 +90,12 @@ impl World {
             code_highlight_detach(self.tab);
             code_intel_shutdown(self.app);
             g::gtk_window_destroy(self.win.cast());
-            glib::ffi::g_list_free((*self.app).editors.cast());
+            (*self.app).editors.borrow_mut().clear();
             unref((*self.tab).view.ptr());
             unref((*self.tab).buffer.ptr());
             (*self.tab).path.clear();
             (*self.tab).name.clear();
-            glib::ffi::g_free(self.tab.cast());
+            crate::support::editor::tab_free(self.tab);
         }
     }
 }

@@ -109,7 +109,7 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
         // The AppData is alive: latex_build_free() cancels first
         app_static(app).ext.with_mut(|st: &mut LatexBuild| st.finding = None);
         // Still the selected tab
-        let tab = (*app).last_focused_editor;
+        let tab = (*app).last_focused();
         let Some(pdf) = pdf else { return };
         if tab.is_null() || (*tab).path.get().as_deref() != Some(saved.as_bytes()) {
             return;

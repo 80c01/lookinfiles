@@ -2,6 +2,7 @@
 //! zoom, the theme file edited in a tab, and the Appearance page of the
 //! Preferences dialog. Theme files: theme_store.
 
+use crate::core::app_types::tab_ptrs;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::{AppData, EditorTab};
@@ -193,17 +194,14 @@ fn refresh_editor_tabs(app: *mut AppData) {
     unsafe {
         minimap_viewer_cache_clear(app);
         for w in -1..(*app).num_workspaces.get() {
-            let editors = if w < 0 { (*app).editors } else { (*app).workspaces[w as usize].editors };
-            let mut l = editors;
-            while !l.is_null() {
-                let tab = (*l).data.cast::<EditorTab>();
+            let editors = if w < 0 { tab_ptrs(&(*app).editors) } else { tab_ptrs(&(*app).workspaces[w as usize].editors) };
+            for tab in editors {
                 if !tab.is_null() && seen.insert(tab) {
                     if !(*tab).minimap.ptr().is_null() {
                         view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>((*tab).minimap.ptr()));
                     }
                     editor_modes_update_status(tab);
                 }
-                l = (*l).next;
             }
         }
     }

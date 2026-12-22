@@ -150,7 +150,7 @@ const MD_TEXT: &str = "# Title\n\ntext\n\n## Sub part\n\nmore\n";
 
 #[repr(C)]
 struct Tab {
-    tab: EditorTab,
+    tab: lookin::core::app_types::Tab,
     paned: *mut GtkWidget,
     statusline: *mut GtkWidget,
     commandline: *mut GtkWidget,
@@ -186,13 +186,13 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
     // box keeps it in place while it is in the app's tabs
     unsafe {
         let mut t = Box::new(Tab {
-            tab: EditorTab::default(),
+            tab: EditorTab::new_tab(),
             paned: null_mut(),
             statusline: null_mut(),
             commandline: null_mut(),
             host: null_mut(),
         });
-        t.tab.app = w.app;
+        std::rc::Rc::get_mut(&mut t.tab).unwrap().app = w.app;
         t.tab.path.set(lookin::glib::take(path_of(path)).as_deref());
         t.tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         t.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -205,7 +205,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), t.tab.view.ptr());
         g::gtk_widget_set_hexpand(sw, 1);
-        t.paned = editor_tagbar_wrap(w.app, &mut t.tab, sw);
+        t.paned = editor_tagbar_wrap(w.app, EditorTab::as_raw(&t.tab), sw);
         g::gtk_widget_set_vexpand(t.paned, 1);
         g::gtk_box_append(w.bx.cast(), t.paned);
         t.statusline = g::gtk_label_new(c"status".as_ptr());
@@ -214,7 +214,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
         t.commandline = g::gtk_label_new(c"command".as_ptr());
         g::gtk_box_append(t.host.cast(), t.commandline);
         g::gtk_box_append(w.bx.cast(), t.host);
-        (*w.app).editors = glib::ffi::g_list_append((*w.app).editors.cast(), (&mut t.tab as *mut EditorTab).cast()).cast();
+        crate::support::editor::list_push(&(*w.app).editors, EditorTab::as_raw(&t.tab));
         t
     }
 }
@@ -222,7 +222,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
 fn tab_clear(t: &mut Tab) {
     // SAFETY: a tab of tab_init()
     unsafe {
-        editor_tagbar_release(&mut t.tab);
+        editor_tagbar_release(EditorTab::as_raw(&t.tab));
         glib::gobject_ffi::g_object_unref(t.tab.buffer.ptr().cast());
         t.tab.path.clear();
         t.tab.name.clear();
@@ -235,16 +235,16 @@ fn world_clear(w: &World) {
         code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
         spin(30);
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         for i in 0..(*w.app).num_workspaces.get() as usize {
-            glib::ffi::g_list_free((&(*w.app).workspaces)[i].editors.cast());
+            (&(*w.app).workspaces)[i].editors.borrow_mut().clear();
         }
     }
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
 fn tp(t: &mut Tab) -> *mut EditorTab {
-    &mut t.tab
+    EditorTab::as_raw(&t.tab)
 }
 
 fn rows(t: &mut Tab) -> c_uint {
@@ -423,8 +423,8 @@ fn move_to_ws1(w: &World, t: &mut Tab) {
     unsafe {
         (*w.app).num_workspaces.set(2);
         (*w.app).current_ws.set(0);
-        (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), tp(t).cast()).cast();
-        (&mut (*w.app).workspaces)[1].editors = glib::ffi::g_list_append(null_mut(), tp(t).cast()).cast();
+        crate::support::editor::list_remove(&(*w.app).editors, tp(t));
+        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, tp(t));
     }
 }
 
@@ -672,7 +672,7 @@ fn activate() {
     assert_eq!(line, 8);
     assert_eq!(index, 5);
     // SAFETY: the world's app
-    assert!(unsafe { (*w.app).last_focused_editor } == tp(&mut c));
+    assert!(unsafe { (*w.app).last_focused() } == tp(&mut c));
     assert!(focus_of(&w) == c.tab.view.ptr());
     // No file: the cursor placed and centred (the real
     // editor_center_cursor(): the view scrolled down to it)
@@ -858,7 +858,7 @@ fn states() {
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(), gone);
         editor_tagbar_forget(&b.tab); // the tab closed
-        (*w.app).editors = glib::ffi::g_list_remove((*w.app).editors.cast(), tp(&mut b).cast()).cast();
+        crate::support::editor::list_remove(&(*w.app).editors, tp(&mut b));
         editor_tagbar_states_restore(w.app, s0);
         assert!(editor_tagbar_states_same(s1, s0) == 0);
         editor_tagbar_states_restore(null_mut(), s0);

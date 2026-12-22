@@ -139,7 +139,7 @@ fn workspace() {
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(open_path.to_str().unwrap()));
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), "in the tab\n");
-        (*app).editors = gf::g_list_append(null_mut(), tab.cast());
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
 
         // Only the open tab: done at once
         let mut e = LspWorkspaceEdit::default();
@@ -171,7 +171,7 @@ fn workspace() {
         assert!(!missing.exists());
         assert_eq!(text((*tab).buffer.ptr()), "IN the tab\n"); // edited again
 
-        gf::g_list_free((*app).editors);
+        (*app).editors.borrow_mut().clear();
         unref((*tab).buffer.ptr());
         (*tab).path.clear();
         crate::support::editor::tab_free(tab);

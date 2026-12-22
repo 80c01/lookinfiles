@@ -136,7 +136,7 @@ fn page() {
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), "int x;\nint y\nint z\n");
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         crate::support::app::with_notebook(app);
         let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -181,7 +181,7 @@ fn page() {
         log_clear();
         glib::gobject_ffi::g_signal_emit_by_name(list.cast(), c"activate".as_ptr(), 4u32);
         assert_eq!(cursor_line_index((*tab).buffer.ptr()), (1, 5));
-        assert_eq!((*app).last_focused_editor, tab);
+        assert_eq!((*app).last_focused(), tab);
         let mut at = iter();
         g::gtk_text_buffer_get_start_iter((*tab).buffer.ptr(), &mut at);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &at);

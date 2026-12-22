@@ -76,7 +76,7 @@ fn world_new(content: &str) -> World {
         (*tab).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr())));
         (*tab).container.set_ptr(g::gtk_overlay_new());
         g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         let win = window((*tab).container.ptr());
         g::gtk_widget_grab_focus((*tab).view.ptr());
         // Answers are shown only while the view has the focus: the window
@@ -101,7 +101,7 @@ fn world_free(w: World) {
         code_complete_detach(w.tab);
         code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).view.ptr());
         unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();

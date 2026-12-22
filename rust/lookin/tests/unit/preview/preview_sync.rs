@@ -10,7 +10,6 @@ use crate::support::display::no_display;
 use crate::support::{cstr, iterate, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
-use gtk4::glib::ffi as glib;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::markup::md_out::{md_out_append, md_out_mark_source, md_out_new};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file, preview_state_set_page};
@@ -34,7 +33,7 @@ struct Fixture {
     app: *mut AppData,
     win: W,
     view: W,
-    tab: Box<EditorTab>,
+    tab: lookin::core::app_types::Tab,
     ebuf: *mut g::GtkTextBuffer,
     path_c: CString, // tab.path while it is PATH
     renamed_c: CString,
@@ -61,7 +60,7 @@ fn setup(editor: bool) -> Fixture {
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         g::gtk_box_append(bx.cast(), sw);
-        let mut tab: Box<EditorTab> = Box::default();
+        let tab = EditorTab::new_tab();
         let mut ebuf = null_mut();
         if editor {
             ebuf = g::gtk_text_buffer_new(null_mut());
@@ -74,7 +73,7 @@ fn setup(editor: bool) -> Fixture {
             g::gtk_widget_set_hexpand(esw, 1);
             g::gtk_scrolled_window_set_child(esw.cast(), tab.view.ptr());
             g::gtk_box_append(bx.cast(), esw);
-            (*app).editors = glib::g_list_append(null_mut(), (&mut *tab as *mut EditorTab).cast());
+            crate::support::editor::list_set(&(*app).editors, &[EditorTab::as_raw(&tab)]);
         }
         g::gtk_window_present(win.cast());
         Fixture { app, win, view, tab, ebuf, path_c, renamed_c: cstr("/tmp/renamed.txt") }
@@ -97,7 +96,7 @@ fn teardown(f: Fixture) {
         assert!(!preview_sync_made(f.app));
         preview_state_free(f.app);
         g::gtk_window_destroy(f.win.cast());
-        glib::g_list_free((*f.app).editors);
+        (*f.app).editors.borrow_mut().clear();
         if !f.ebuf.is_null() {
             gtk4::glib::gobject_ffi::g_object_unref(f.ebuf.cast());
         }
@@ -347,7 +346,7 @@ fn editor() {
     if no_display() {
         return;
     }
-    let mut f = setup(true);
+    let f = setup(true);
     let text = lines(300, "line");
     show(&f, PATH, &text, 0, true);
     editor_focus(&f);
@@ -407,7 +406,7 @@ fn editor() {
     // The editor last focused: followed when shown again
     // SAFETY: the app; the tab outlives it in the fixture; the editor's view
     unsafe {
-        (*f.app).last_focused_editor = &mut *f.tab;
+        (*f.app).set_last_focused(EditorTab::as_raw(&f.tab));
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_iter_at_line(f.ebuf, &mut it, 20);
         g::gtk_text_view_scroll_to_iter(f.tab.view.ptr().cast(), &mut it, 0.0, 1, 0.0, 0.0);

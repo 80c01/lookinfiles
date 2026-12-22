@@ -7,12 +7,12 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_path, prev
                                  preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorMode, EditorTab, VirtualLayout};
+use crate::core::app_types::{tab_ptrs, AppData, EditorMode, EditorTab, Tab, VirtualLayout};
 use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable,
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{app_mut, app_ref, app_window, list_tabs, tab_app, tab_buffer, tab_container, tab_minimap,
+use crate::editor::editor_defs::{app_mut, app_ref, app_window, tab_app, tab_buffer, tab_container, tab_minimap,
                                  tab_mut, tab_name, tab_path, tab_ref, tab_view, widget_of, EditorMoveDirection,
                                  EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
@@ -43,6 +43,7 @@ use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::ptr::null_mut;
+use std::rc::Rc;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 
@@ -150,19 +151,22 @@ fn status_update(tab: *mut EditorTab) {
     unsafe { editor_modes_update_status(tab) };
 }
 
-/// A new tab, every field NULL or 0 (freed by tab_free())
-fn tab_alloc() -> *mut EditorTab {
-    EditorTab::new_raw()
+/// A new tab, every field NULL or 0, owned by nobody until editors_update()
+/// lists it (the returned Tab keeps it alive meanwhile)
+fn tab_alloc() -> (Tab, *mut EditorTab) {
+    let tab = EditorTab::new_tab();
+    let raw = EditorTab::as_raw(&tab);
+    (tab, raw)
 }
 
-/// Free tab (closed, its widgets released) and its strings
-fn tab_free(tab: *mut EditorTab) {
-    // SAFETY: a tab of tab_alloc(), its strings g_malloc'd, used no more
+/// Close tab's own state (its widgets released): the memory goes with the
+/// last Tab
+fn tab_finish(tab: *mut EditorTab) {
+    // SAFETY: a live tab, used no more once closed
     unsafe {
         editor_modes_free_tab(tab);
         (*tab).path.clear();
         (*tab).name.clear();
-        EditorTab::free_raw(tab);
     }
 }
 
@@ -181,11 +185,13 @@ fn drop_kept(w: *mut GtkWidget) {
 
 /// app->editors with tab appended (add) or removed
 fn editors_update(app: *mut AppData, tab: *mut EditorTab, add: bool) {
-    if let Some(a) = app_mut(app) {
-        // SAFETY: the application's list of tabs
-        a.editors = unsafe {
-            if add { glib::g_list_append(a.editors, tab.cast()) } else { glib::g_list_remove(a.editors, tab.cast()) }
-        };
+    if let Some(a) = app_ref(app) {
+        if add {
+            // SAFETY: a tab kept alive by its creator until now
+            a.editors.borrow_mut().extend(unsafe { EditorTab::from_raw(tab) });
+        } else {
+            a.editors.borrow_mut().retain(|t| !std::ptr::eq(Rc::as_ptr(t), tab.cast_const()));
+        }
     }
 }
 
@@ -235,7 +241,7 @@ fn current_ws<'a>(app: *mut AppData) -> Option<&'a mut VirtualLayout> {
 
 fn set_last_focused(app: *mut AppData, tab: *mut EditorTab) {
     if let Some(a) = app_mut(app) {
-        a.last_focused_editor = tab;
+        a.set_last_focused(tab);
     }
 }
 
@@ -313,11 +319,11 @@ pub extern "C" fn editor_toggle_line_numbers(app: *mut AppData, tab: *mut Editor
 /// editor panel or the preview notebook, else the first one (NULL: none)
 pub fn editor_current(app: *mut AppData) -> *mut EditorTab {
     let Some(a) = app_ref(app) else { return null_mut() };
-    if a.editors.is_null() {
+    if a.editors.borrow().is_empty() {
         return null_mut();
     }
     let all = tabs(app);
-    let last = a.last_focused_editor;
+    let last = a.last_focused();
     if !last.is_null() {
         if all.contains(&last) {
             return last;
@@ -529,9 +535,7 @@ fn editor_tab_add_page(app: *mut AppData, tab: *mut EditorTab, target_nb: &gtk4:
         b.set_visible(true);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
-    let editors = app_ref(app).map_or(null_mut(), |a| a.editors);
     if let Some(ws) = current_ws(app) {
-        ws.editors = editors;
         ws.notebook_page.set(page as c_int);
     }
     viewer_minimap_update(app);
@@ -662,7 +666,7 @@ fn open_contents(app: *mut AppData, name: Option<&[u8]>, full: &[u8], contents: 
 
     show_target_panel(app);
 
-    let tab = tab_alloc();
+    let (_keep, tab) = tab_alloc();
     let line_ending = text_encoding::line_ending_detect(text);
     // The buffer holds the lines without the final break: a text view would
     // show it as one more, empty, line
@@ -711,7 +715,7 @@ pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut Edi
 
     show_target_panel(app);
 
-    let tab = tab_alloc();
+    let (_keep, tab) = tab_alloc();
     if let Some(t) = tab_mut(tab) {
         t.name.set(Some(name));
         t.is_buffer.set(true);
@@ -761,7 +765,7 @@ pub fn open_untitled(app: *mut AppData, nb: Option<&gtk4::Notebook>, mode: Edito
         }
         n += 1;
     };
-    let tab = tab_alloc();
+    let (_keep, tab) = tab_alloc();
     if let Some(t) = tab_mut(tab) {
         t.name.set(Some(&name));
         t.app = app;
@@ -821,7 +825,7 @@ pub fn editor_split_tab(app: *mut AppData, tab: *mut EditorTab, dir: EditorMoveD
 /// A second view of tab's file in nb, an editor notebook: the new tab
 pub fn add_view(app: *mut AppData, tab: *mut EditorTab, nb: &gtk4::Notebook) -> *mut EditorTab {
     let (Some(t), Some(buffer)) = (tab_ref(tab), tab_buffer(tab)) else { return null_mut() };
-    let twin = tab_alloc();
+    let (_keep, twin) = tab_alloc();
     if let Some(w) = tab_mut(twin) {
         w.path.set(tab_path(tab).as_deref());
         w.name.set(tab_name(tab).as_deref());
@@ -1079,6 +1083,8 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
     if app.is_null() || tab.is_null() {
         return;
     }
+    // This Tab keeps the tab's memory until the end of the close
+    let _keep = app_ref(app).and_then(|a| a.tab_of(tab));
     if !editor_confirm_discard(app, tab) {
         return;
     }
@@ -1110,7 +1116,7 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
     }
 
     editors_update(app, tab, false);
-    if app_ref(app).is_some_and(|a| a.last_focused_editor == tab) {
+    if app_ref(app).is_some_and(|a| a.last_focused() == tab) {
         set_last_focused(app, null_mut());
     }
 
@@ -1123,7 +1129,6 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
         focus_route::return_focus(app, Some(back), c);
     }
 
-    let editors = app_ref(app).map_or(null_mut(), |a| a.editors);
     if current_ws(app).is_some() {
         let editor_nb = nbk(app_ref(app).map_or(null_mut(), |a| a.editor_notebook.ptr()));
         let cur = match editor_nb {
@@ -1131,7 +1136,6 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
             _ => preview_notebook(app).map_or(0, |p| num(p.current_page())),
         };
         if let Some(ws) = current_ws(app) {
-            ws.editors = editors;
             ws.notebook_page.set(cur.max(0));
         }
     }
@@ -1140,7 +1144,7 @@ pub fn editor_close(app: *mut AppData, tab: *mut EditorTab) {
         drop_kept(t.tab_label.ptr());
     }
     drop(container);
-    tab_free(tab);
+    tab_finish(tab);
     viewer_minimap_update(app);
 
     if let Some(closed_path) = closed_path {
@@ -1198,10 +1202,7 @@ fn detach_tabs(app: *mut AppData) -> Option<gtk4::Widget> {
     // At exit the window is gone with the panels AppData still points to
     let alive = window.is_null() || gtk4::Window::list_toplevels().iter().any(|w| w.as_ptr().cast() == window);
     if !alive {
-        if let Some(a) = app_mut(app) {
-            a.editor_notebook.clear();
-            a.editors = null_mut();
-        }
+        park_tabs(app);
         return None;
     }
     if let Some(nb) = preview_notebook(app) {
@@ -1226,11 +1227,19 @@ fn detach_tabs(app: *mut AppData) -> Option<gtk4::Widget> {
             panel = Some(child);
         }
     }
-    if let Some(a) = app_mut(app) {
-        a.editor_notebook.clear();
-        a.editors = null_mut();
-    }
+    park_tabs(app);
     panel
+}
+
+/// The tabs of the application leave it for the workspace shown, which owns
+/// them while it is hidden
+fn park_tabs(app: *mut AppData) {
+    let Some(a) = app_ref(app) else { return };
+    a.editor_notebook.clear();
+    let tabs = std::mem::take(&mut *a.editors.borrow_mut());
+    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
+        *a.workspaces[a.current_ws.get() as usize].editors.borrow_mut() = tabs;
+    }
 }
 
 /// # Safety
@@ -1241,7 +1250,7 @@ pub unsafe extern "C" fn editor_detach_tabs(app: *mut AppData) -> *mut GtkWidget
 
 /// The tabs of a workspace (editors, a GList taken) and its editor panel
 /// content come back
-fn attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: Option<gtk4::Widget>) {
+fn attach_tabs(app: *mut AppData, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
     if app.is_null() {
         return;
     }
@@ -1265,7 +1274,7 @@ fn attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: Option<gtk4:
     }
 
     let preview = app_ref(app).map_or(null_mut(), |a| a.notebook.ptr());
-    for tab in list_tabs(editors) {
+    for tab in editors.iter().map(EditorTab::as_raw) {
         let Some(t) = tab_ref(tab) else { continue };
         if !t.tab_label.ptr().is_null() && t.nb.ptr() == preview {
             if let (Some(nb), Some(c)) = (nbk(preview), tab_container(tab)) {
@@ -1275,16 +1284,16 @@ fn attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: Option<gtk4:
         }
         tab_minimap_update(tab);
     }
-    if let Some(a) = app_mut(app) {
-        a.editors = editors;
+    if let Some(a) = app_ref(app) {
+        *a.editors.borrow_mut() = editors;
     }
     update_panel_visibilities(app);
 }
 
 /// # Safety
-/// `app` NULL or the application, `editors` a list of tabs (taken), `panel`
-/// NULL or a widget (its reference taken).
-pub unsafe extern "C" fn editor_attach_tabs(app: *mut AppData, editors: *mut glib::GList, panel: *mut GtkWidget) {
+/// `app` NULL or the application, `panel` NULL or a widget (its reference
+/// taken).
+pub unsafe fn editor_attach_tabs(app: *mut AppData, editors: Vec<Tab>, panel: *mut GtkWidget) {
     let panel: Option<gtk4::Widget> = (!panel.is_null()).then(|| from_glib_full(panel));
     attach_tabs(app, editors, panel);
 }
@@ -1304,27 +1313,26 @@ pub fn confirm_discard_tabs(app: *mut AppData, editors: &[*mut EditorTab]) -> bo
 }
 
 /// # Safety
-/// `app` NULL or the application, `editors` a list of tabs.
-pub unsafe extern "C" fn editor_confirm_discard_workspace(app: *mut AppData, editors: *mut glib::GList) -> Gboolean {
-    confirm_discard_tabs(app, &list_tabs(editors)) as Gboolean
+/// `app` NULL or the application.
+pub unsafe fn editor_confirm_discard_workspace(app: *mut AppData, editors: &std::cell::RefCell<Vec<Tab>>) -> Gboolean {
+    confirm_discard_tabs(app, &tab_ptrs(editors)) as Gboolean
 }
 
 /// # Safety
-/// `app` NULL or the application, `editors` a list of tabs (freed with them).
-pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib::GList, detach_first: Gboolean) {
+/// `app` NULL or the application; `editors` are the tabs to close (their
+/// last owner).
+pub unsafe fn editor_free_tabs(app: *mut AppData, editors: Vec<Tab>, detach_first: Gboolean) {
     if detach_first != FALSE {
         drop(detach_tabs(app));
     }
-    // At exit the current workspace's list is also the application's: each
-    // tab leaves it before it is freed, so what walks it while the next tabs
-    // are released (a split's twin, the fold timers) never meets a freed tab
-    let shared = !editors.is_null() && app_ref(app).is_some_and(|a| a.editors == editors);
-    for tab in list_tabs(editors) {
-        if tab.is_null() {
-            continue;
-        }
-        // No pointer to a freed tab may stay behind
-        if app_ref(app).is_some_and(|a| a.last_focused_editor == tab) {
+    // At exit the current workspace's tabs are also the application's: each
+    // tab leaves its list before it is released, so what walks it while the
+    // next tabs are closed (a split's twin, the fold timers) never meets a
+    // closed tab
+    for tab_rc in editors {
+        let tab = EditorTab::as_raw(&tab_rc);
+        // No pointer to a closed tab may stay behind
+        if app_ref(app).is_some_and(|a| a.last_focused() == tab) {
             set_last_focused(app, null_mut());
         }
         editor_view_release(tab);
@@ -1334,13 +1342,8 @@ pub unsafe extern "C" fn editor_free_tabs(app: *mut AppData, editors: *mut glib:
             drop_kept(t.tab_label.ptr());
             t.tab_label.clear();
         }
-        if shared {
-            (*app).editors = glib::g_list_remove((*app).editors, tab.cast());
-        }
-        tab_free(tab);
-    }
-    if !shared {
-        glib::g_list_free(editors);
+        editors_update(app, tab, false);
+        tab_finish(tab);
     }
 }
 

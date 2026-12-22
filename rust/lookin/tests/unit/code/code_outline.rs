@@ -125,7 +125,7 @@ fn world_new(name: &str, text: &str) -> World {
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), text);
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         ANSWERS.with_borrow_mut(String::clear);
         DESTROYED.set(0);
         World { app, tab }
@@ -136,11 +136,11 @@ fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
         code_intel_shutdown(w.app);
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         glib::gobject_ffi::g_object_unref((*w.tab).buffer.ptr().cast());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
-        glib::ffi::g_free(w.tab.cast());
+        crate::support::editor::tab_free(w.tab);
     }
 }
 
@@ -288,19 +288,19 @@ fn cancelled() {
         glib::gobject_ffi::g_object_unref(c.cast());
         // A tab closed while the scanner runs: no answer either
         collect(&w, null_mut());
-        glib::ffi::g_list_free((*w.app).editors.cast());
-        (*w.app).editors = null_mut();
+        (*w.app).editors.borrow_mut().clear();
+        (*w.app).editors.borrow_mut().clear();
         spin(100);
         assert_eq!(answers(), "");
         assert_eq!(DESTROYED.get(), 2);
         // Open in another workspace: it answers
         (*w.app).num_workspaces.set(2);
         (*w.app).current_ws.set(0);
-        (&mut (*w.app).workspaces)[1].editors = glib::ffi::g_list_append(null_mut(), w.tab.cast()).cast();
+        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, w.tab);
         collect(&w, null_mut());
         spin(100);
         assert_eq!(answers(), "built-in scanner: b@0 MAX@2 a@3;");
-        glib::ffi::g_list_free((&(*w.app).workspaces)[1].editors.cast());
+        (&(*w.app).workspaces)[1].editors.borrow_mut().clear();
     }
     world_free(w);
 }

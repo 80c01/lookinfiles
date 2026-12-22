@@ -12,6 +12,7 @@
 //! callers holding raw pointers. The application state (`AppData`) is read
 //! in the few `app_*` helpers below.
 
+use crate::core::app_types::tab_ptrs;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL,
                               APP_EVENT_FOCUS_PREV_PANEL};
 use crate::core::app_types::{AppData, EditorTab};
@@ -158,13 +159,10 @@ pub fn page_tab(app: *mut AppData, page: &gtk::Widget) -> *mut EditorTab {
     let page = page.as_ptr();
     // SAFETY: the application's state; its editor list holds EditorTabs
     unsafe {
-        let mut l = (*app).editors;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
+        for t in tab_ptrs(&(*app).editors) {
             if !t.is_null() && (*t).container.ptr() == page {
                 return t;
             }
-            l = (*l).next;
         }
     }
     std::ptr::null_mut()

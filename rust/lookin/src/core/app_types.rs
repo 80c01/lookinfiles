@@ -7,10 +7,10 @@ use crate::core::settings_store::Settings;
 use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use gtk4::gio::Cancellable;
-use gtk4::glib::ffi::{GList, GMainLoop};
+use gtk4::glib::ffi::GMainLoop;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::ffi::{c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
 
@@ -99,7 +99,7 @@ pub struct VirtualLayout {
     pub sidebar_view: Cell<c_int>,
     pub sort_mode: Cell<c_int>,
     pub notebook_page: Cell<c_int>,
-    pub editors: *mut GList,
+    pub editors: RefCell<Vec<Tab>>,
     pub editor_panel: Held<Widget>,
     pub render_raw: Cell<bool>,
     pub preview_tagbar: Cell<bool>,
@@ -164,8 +164,9 @@ pub struct AppData {
     pub editor_box: Slot<Widget>,
     pub editor_paned: Slot<Widget>,
     pub editor_dedicated: Cell<bool>,
-    pub editors: *mut GList,
-    pub last_focused_editor: *mut EditorTab,
+    pub editors: RefCell<Vec<Tab>>,
+    /// The tab focused last (dead once closed)
+    pub last_focused_editor: RefCell<Weak<EditorTab>>,
     pub debug_page: Slot<Widget>,
     pub debug_session_page: Slot<Widget>,
     pub debug_parked_page: Held<Widget>,
@@ -265,7 +266,7 @@ impl Default for VirtualLayout {
             sidebar_view: Cell::new(0),
             sort_mode: Cell::new(0),
             notebook_page: Cell::new(0),
-            editors: null_mut(),
+            editors: Default::default(),
             editor_panel: Default::default(),
             render_raw: Cell::new(false),
             preview_tagbar: Cell::new(false),
@@ -329,8 +330,8 @@ impl Default for AppData {
             editor_box: Default::default(),
             editor_paned: Default::default(),
             editor_dedicated: Cell::new(false),
-            editors: null_mut(),
-            last_focused_editor: null_mut(),
+            editors: Default::default(),
+            last_focused_editor: Default::default(),
             debug_page: Default::default(),
             debug_session_page: Default::default(),
             debug_parked_page: Default::default(),
@@ -464,20 +465,61 @@ impl<T: gtk4::glib::object::ObjectType> Held<T> {
     }
 }
 
+/// An open editor tab: the lists of tabs own it, everything else sees it
+/// through a raw pointer (Rc::as_ptr()) or a Weak
+pub type Tab = Rc<EditorTab>;
+
 impl EditorTab {
-    /// A new tab, every field NULL, 0 or FALSE (freed by free_raw())
-    pub fn new_raw() -> *mut EditorTab {
-        Box::into_raw(Box::default())
+    /// A new tab, every field NULL, 0 or FALSE, owned by nobody yet: put it
+    /// in a list of tabs (editors) or keep it alive through the Tab
+    pub fn new_tab() -> Tab {
+        Rc::new(EditorTab::default())
     }
 
-    /// Free a tab of new_raw() (its strings and widgets released by the
-    /// caller)
+    /// The raw view of a tab (valid while a list owns the tab)
+    pub fn as_raw(tab: &Tab) -> RawTab {
+        Rc::as_ptr(tab).cast_mut()
+    }
+
+    /// The Tab of a raw view, one more strong reference (None for NULL)
     ///
     /// # Safety
-    /// tab comes from new_raw() and is used no more
-    pub unsafe fn free_raw(tab: *mut EditorTab) {
-        // SAFETY: a Box of new_raw(), given back once (the caller's contract)
-        drop(unsafe { Box::from_raw(tab) });
+    /// tab is NULL or a view of a live Tab (EditorTab::as_raw())
+    pub unsafe fn from_raw(tab: RawTab) -> Option<Tab> {
+        if tab.is_null() {
+            return None;
+        }
+        // SAFETY: a pointer of Rc::as_ptr() whose Rc still lives (the caller's contract)
+        unsafe {
+            Rc::increment_strong_count(tab.cast_const());
+            Some(Rc::from_raw(tab.cast_const()))
+        }
+    }
+}
+
+/// The raw view of a tab (Rc::as_ptr(): valid while a list owns the tab)
+pub type RawTab = *mut EditorTab;
+
+/// The raw views of a list of tabs, in order
+pub fn tab_ptrs(tabs: &RefCell<Vec<Tab>>) -> Vec<RawTab> {
+    tabs.borrow().iter().map(EditorTab::as_raw).collect()
+}
+
+impl AppData {
+    /// The tab focused last, NULL when none or closed
+    pub fn last_focused(&self) -> RawTab {
+        self.last_focused_editor.borrow().upgrade().map_or(null_mut(), |t| EditorTab::as_raw(&t))
+    }
+
+    /// The Tab of a raw view, when a list of the application owns it
+    pub fn tab_of(&self, tab: RawTab) -> Option<Tab> {
+        let open = |l: &RefCell<Vec<Tab>>| l.borrow().iter().find(|t| std::ptr::eq(Rc::as_ptr(t), tab.cast_const())).cloned();
+        open(&self.editors).or_else(|| self.workspaces.iter().find_map(|w| open(&w.editors)))
+    }
+
+    /// The tab focused last (NULL, or a tab no list owns: none)
+    pub fn set_last_focused(&self, tab: RawTab) {
+        *self.last_focused_editor.borrow_mut() = self.tab_of(tab).as_ref().map_or_else(Weak::new, Rc::downgrade);
     }
 }
 

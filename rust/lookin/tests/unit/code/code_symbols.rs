@@ -58,10 +58,10 @@ fn messages() -> String {
 fn jumped(w: &World) -> String {
     // SAFETY: the world's app and tab
     unsafe {
-        if (*w.app).last_focused_editor != w.tab {
+        if (*w.app).last_focused() != w.tab {
             return String::new();
         }
-        (*w.app).last_focused_editor = null_mut();
+        (*w.app).set_last_focused(null_mut());
         let b = (*w.tab).buffer.ptr();
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_insert(b));
@@ -129,7 +129,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
         set_text((*tab).buffer.ptr(), content);
         let it = iter_at_line((*tab).buffer.ptr(), cursor_line, 0);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"editor".as_ptr())));
@@ -148,11 +148,11 @@ fn world_free(w: World) {
         spin(20);
         g::gtk_window_destroy(w.win.cast());
         spin(20);
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).buffer.ptr());
         (*w.tab).path.clear();
         (*w.tab).name.clear();
-        glib::ffi::g_free(w.tab.cast());
+        crate::support::editor::tab_free(w.tab);
     }
 }
 

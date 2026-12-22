@@ -115,22 +115,9 @@ pub fn tab_view(tab: *const EditorTab) -> Option<gtk4::TextView> {
     widget_of(tab_ref(tab)?.view.ptr())
 }
 
-/// The editor tabs of a GList of tabs (a workspace's editors), in order
-pub fn list_tabs(mut l: *mut gtk4::glib::ffi::GList) -> Vec<*mut EditorTab> {
-    let mut v = Vec::new();
-    // SAFETY: NULL or a GList of live tabs of the application
-    unsafe {
-        while !l.is_null() {
-            v.push((*l).data.cast::<EditorTab>());
-            l = (*l).next;
-        }
-    }
-    v
-}
-
 /// The editor tabs of the application, in app->editors order (none for NULL)
 pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
-    app_ref(app).map_or_else(Vec::new, |a| list_tabs(a.editors))
+    app_ref(app).map_or_else(Vec::new, |a| crate::core::app_types::tab_ptrs(&a.editors))
 }
 
 /// The minimap of a tab (None without one)
@@ -151,9 +138,9 @@ pub fn tab_alive(app: *const AppData, tab: *const EditorTab) -> bool {
 /// Whether tab is open in the current workspace or another one
 pub fn tab_open_anywhere(app: *const AppData, tab: *const EditorTab) -> bool {
     let Some(a) = app_ref(app) else { return false };
-    let listed = |l| list_tabs(l).iter().any(|&t| std::ptr::eq(t, tab));
-    listed(a.editors)
-        || (0..a.num_workspaces.get()).any(|i| i != a.current_ws.get() && listed(a.workspaces[i as usize].editors))
+    let listed = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| l.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab));
+    listed(&a.editors)
+        || (0..a.num_workspaces.get()).any(|i| i != a.current_ws.get() && listed(&a.workspaces[i as usize].editors))
 }
 
 /// The window of the application app (None: none)

@@ -62,7 +62,7 @@ thread_local! {
     static MODS: Cell<gdk::GdkModifierType> = const { Cell::new(0) };
     static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
     /// EditorTab tabs[2] (g_malloc0'd, freed in teardown)
-    static TABS: Cell<*mut EditorTab> = const { Cell::new(null_mut()) };
+    static TABS: Cell<[*mut EditorTab; 2]> = const { Cell::new([null_mut(); 2]) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
 }
 
@@ -99,8 +99,7 @@ fn in_dir(name: &str) -> String {
 }
 
 fn tab(i: usize) -> *mut EditorTab {
-    // SAFETY: an index of the array of two tabs
-    unsafe { TABS.get().add(i) }
+    TABS.get()[i]
 }
 
 fn write_file(name: &str, text: &str) {
@@ -250,7 +249,7 @@ fn setup() {
     unsafe {
         let app = crate::support::app::app_new();
         APP.set(app);
-        TABS.set(Box::into_raw(Box::new([EditorTab::default(), EditorTab::default()])).cast::<EditorTab>());
+        TABS.set([crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         const NAMES: [&str; 2] = ["doc.tex", "ch.tex"];
         for (i, name) in NAMES.iter().enumerate() {
@@ -271,7 +270,7 @@ fn setup() {
             (*t).nb.set_ptr(nb);
             (*t).container.set_ptr(sw);
             g::gtk_box_append(bx.cast(), nb);
-            (*app).editors = gffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+            crate::support::editor::list_push(&(*app).editors, t);
         }
         (*app).text_view.set_ptr(g::gtk_text_view_new());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
@@ -338,8 +337,10 @@ fn teardown() {
         }
         preview_state_set_file(app, null(), null());
         preview_state_free(app);
-        gffi::g_list_free((*app).editors.cast());
-        drop(Box::from_raw(TABS.get().cast::<[EditorTab; 2]>()));
+        (*app).editors.borrow_mut().clear();
+        for t in TABS.get() {
+            crate::support::editor::tab_free(t);
+        }
     }
     let status = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", dir())).status();
     assert!(status.is_ok_and(|s| s.success()));
@@ -483,7 +484,7 @@ fn after_build() {
     still_at_top(200);
     assert_eq!(runs(), "");
     // SAFETY: the suite's AppData
-    unsafe { (*app()).last_focused_editor = tab(1) };
+    unsafe { (*app()).set_last_focused(tab(1)) };
     move_to(1, 1);
     // SAFETY: the suite's AppData
     unsafe { latex_sync_after_build(app()) }; // follows the last tab, asks at once
@@ -634,7 +635,7 @@ fn ctrl_click_poppler() {
     }
     assert_eq!(insert_line(1), (6, 0));
     // SAFETY: the suite's AppData
-    assert!(unsafe { (*app).last_focused_editor } == tab(1));
+    assert!(unsafe { (*app).last_focused() } == tab(1));
     assert_eq!(runs(), want_edit);
     // ch.tex is followed now (doc.tex had the focus): a compilation asks
     // for its cursor's line (7, where the click opened it), at the height

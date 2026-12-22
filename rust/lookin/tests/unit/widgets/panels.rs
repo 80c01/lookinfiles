@@ -9,7 +9,6 @@
 
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, Suite};
-use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkGesture, GtkWidget};
@@ -173,12 +172,15 @@ fn highlight() {
         // focused last, when it is in the list, else the first one
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
         (*tab).container.set_ptr(field_b);
-        (*app).last_focused_editor = tab;
+        // (a tab no list owns is no last focused tab)
+        (*app).set_last_focused(tab);
+        assert!((*app).last_focused().is_null());
         g::gtk_widget_grab_focus(editor_button);
         assert!(update_active_panel_highlight(app) != 0);
         assert!(css(nb_a, c"notebook-focused"));
         assert!(!css(nb_b, c"notebook-focused"));
-        (*app).editors = gffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
+        (*app).set_last_focused(tab);
         assert!(update_active_panel_highlight(app) == 0);
         assert!(css(nb_b, c"notebook-focused"));
         assert!(!css(nb_a, c"notebook-focused"));
@@ -201,7 +203,7 @@ fn highlight() {
         assert!(!css((*app).editor_box.ptr(), c"panel-focused"));
         assert!(!css(nb_b, c"notebook-focused"));
         assert!(update_active_panel_highlight(app) == 0);
-        gffi::g_list_free((*app).editors.cast());
+        (*app).editors.borrow_mut().clear();
         g::gtk_window_destroy(win.cast());
         panels_free(app);
         assert!(!panels_has_state(app));

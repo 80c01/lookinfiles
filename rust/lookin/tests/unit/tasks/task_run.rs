@@ -344,7 +344,7 @@ fn run() {
             (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
             g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 1);
             (*tab).is_buffer.set(i == 2);
-            (*app).editors = gffi::g_list_append((*app).editors.cast(), tab.cast()).cast();
+            crate::support::editor::list_push(&(*app).editors, tab);
             tabs.push(tab);
         }
         let before = serial_of(app);
@@ -363,8 +363,8 @@ fn run() {
         assert_eq!(rows(app), 2);
         assert!(header(app).contains("1 error, 1 warning, failed (exit status 3) · "));
         assert!(header(app).contains("<b>first &lt;b&gt;</b>"));
-        gffi::g_list_free((*app).editors.cast());
-        (*app).editors = null_mut();
+        (*app).editors.borrow_mut().clear();
+        (*app).editors.borrow_mut().clear();
 
         // Shift+F7: the second one, kept
         TOLD.with(|t| t.borrow_mut().clear());

@@ -817,7 +817,7 @@ fn save() {
         (*w).tab.path.set(lookin::glib::take(gstr(&path.to_string_lossy())).as_deref());
         (*w).tab.final_break.set(Some(c"\n"));
         (*w).tab.line_ending.set(Some(c"Unix (LF)"));
-        (*(*w).app).editors = glib::ffi::g_list_append(null_mut(), tabp(w).cast()).cast();
+        crate::support::editor::list_set(&(*(*w).app).editors, &[tabp(w)]);
         let p = cstr(&path.to_string_lossy());
         assert_ne!(glib::ffi::g_file_set_contents(p.as_ptr(), c"older text\n".as_ptr().cast(), -1, null_mut()), 0);
         editor_watch_record(tabp(w)); // as opened from it: no conflict
@@ -830,8 +830,8 @@ fn save() {
         assert_eq!(std::fs::read_to_string(&path).expect("saved"), want_file);
         assert_eq!(g::gtk_text_buffer_get_modified(buf(w)), 0);
         editor_watch_free((*w).app);
-        glib::ffi::g_list_free((*(*w).app).editors.cast());
-        (*(*w).app).editors = null_mut();
+        (*(*w).app).editors.borrow_mut().clear();
+        (*(*w).app).editors.borrow_mut().clear();
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&save_dir);
         events_are("");

@@ -490,12 +490,12 @@ fn preview_bar_case() {
     // An editor tab's file shown, not selected: the bar is the file's
     // SAFETY: the AppData's tree
     unsafe { explorer_tree_unselect_all((*app).tree.ptr().cast()) };
-    let mut tab: EditorTab = EditorTab::default();
+    let tab = EditorTab::new_tab();
     tab.path.set(Some(full_c.to_bytes()));
     tab.name.set(Some(b"tab-name"));
     // SAFETY: the AppData; the tab lives to the list's end below
     unsafe {
-        (*app).editors = gffi::g_list_append(null_mut(), (&mut tab as *mut EditorTab).cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[EditorTab::as_raw(&tab)]);
         preview_state_set_file(app, full_c.as_ptr(), null());
     }
     update();
@@ -506,8 +506,8 @@ fn preview_bar_case() {
     assert_eq!(text(pv(0)), "shown");
     // SAFETY: the list of one tab
     unsafe {
-        gffi::g_list_free((*app).editors.cast());
-        (*app).editors = null_mut();
+        (*app).editors.borrow_mut().clear();
+        (*app).editors.borrow_mut().clear();
     }
     // The location at the cursor
     // SAFETY: a document freed here, the AppData's buffer

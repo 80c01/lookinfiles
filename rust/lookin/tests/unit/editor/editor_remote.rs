@@ -12,7 +12,7 @@ use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::editor::editor::editor_find_tab;
@@ -95,7 +95,7 @@ fn spin_until(buffer: *mut GtkTextBuffer, before: &str, app: *mut AppData, tabs:
     while Instant::now() < end {
         let changed = buffer_text(buffer) != before;
         // SAFETY: a live AppData
-        if changed || unsafe { glib::ffi::g_list_length((*app).editors) } != tabs {
+        if changed || unsafe { (*app).editors.borrow().len() as u32 } != tabs {
             break;
         }
         if !iterate(false) {
@@ -180,18 +180,18 @@ fn open() {
         spin_until(buf, "before", app, 0);
         let want = format!("[ over.txt is too large to edit ({} bytes, limit {}) ]", EDIT_MAX_BYTES + 1, EDIT_MAX_BYTES);
         assert_eq!(buffer_text(buf), want);
-        assert!((*app).editors.is_null());
+        assert!((*app).editors.borrow().is_empty());
         put("cap.txt", &big[..EDIT_MAX_BYTES as usize]);
         remote_open(app, c"cap.txt", c"/virtual/er/cap.txt");
         spin_until(buf, "before", app, 0);
-        assert_eq!(glib::ffi::g_list_length((*app).editors), 1);
-        let cap = (*(*app).editors).data as *mut EditorTab;
+        assert_eq!((*app).editors.borrow().len() as u32, 1);
+        let cap = crate::support::editor::list_ptrs(&(*app).editors)[0];
         assert_eq!(g::gtk_text_buffer_get_char_count((*cap).buffer.ptr()) as i64, EDIT_MAX_BYTES);
         // A text file: a tab with its text, named and with the remote path
         set_text(buf, "before");
         remote_open(app, c"open.txt", c"/virtual/er/open.txt");
         spin_until(buf, "before", app, 1);
-        assert_eq!(glib::ffi::g_list_length((*app).editors), 2);
+        assert_eq!((*app).editors.borrow().len() as u32, 2);
         let tab = editor_find_tab(app, c"/virtual/er/open.txt".as_ptr());
         assert!(!tab.is_null());
         assert_eq!(CStr::from_ptr((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_str().unwrap(), "open.txt");
@@ -207,7 +207,7 @@ fn open() {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
-        assert_eq!(glib::ffi::g_list_length((*app).editors), 2);
+        assert_eq!((*app).editors.borrow().len() as u32, 2);
         assert!(g::gtk_notebook_get_nth_page(nb, g::gtk_notebook_get_current_page(nb)) == (*tab).container.ptr());
         g::gtk_window_destroy(win.cast());
         for _ in 0..20 {

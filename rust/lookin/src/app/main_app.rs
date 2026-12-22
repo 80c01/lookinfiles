@@ -63,7 +63,6 @@ use gtk4::prelude::*;
 use gtk4::glib;
 use std::ffi::{c_char, c_int, CStr};
 use std::io::Write;
-use std::ptr::null_mut;
 
 const TRUE: c_int = 1;
 
@@ -495,8 +494,11 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         let ws = (&raw mut (*app).workspaces).cast::<VirtualLayout>().add(i as usize);
         // Not detached first: the window is destroyed (its "destroy" ended
         // the main loop), the notebooks AppData points to are freed
-        editor_free_tabs(app, (*ws).editors, glib::ffi::GFALSE);
-        (*ws).editors = null_mut();
+        let mut tabs = std::mem::take(&mut *(*ws).editors.borrow_mut());
+        if i == (*app).current_ws.get() {
+            tabs.extend((*app).editors.borrow().iter().cloned()); // the shown workspace's
+        }
+        editor_free_tabs(app, tabs, glib::ffi::GFALSE);
         if !(*ws).editor_panel.ptr().is_null() {
             (*ws).editor_panel.clear();
         }

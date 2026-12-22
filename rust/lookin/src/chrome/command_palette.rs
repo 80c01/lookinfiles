@@ -407,7 +407,7 @@ fn refilter(p: &Palette) {
 /// True when tab is still one of the application's editor tabs
 fn tab_alive(app: *mut AppData, tab: *mut EditorTab) -> bool {
     // SAFETY: the application; its list of editor tabs
-    !tab.is_null() && unsafe { !glib::ffi::g_list_find((*app).editors, tab.cast()).is_null() }
+    !tab.is_null() && unsafe { (*app).editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab.cast_const())) }
 }
 
 fn run_selected(p: &Palette) {

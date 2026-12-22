@@ -352,7 +352,7 @@ fn search() {
     assert!(dialog_of(&w).is_null());
     // The editor's selection on one line comes first
     // It outlives its use by the app (unset below)
-    let mut tab: Box<EditorTab> = Box::default();
+    let tab = EditorTab::new_tab();
     // SAFETY: a new buffer, released below; the app
     unsafe {
         tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -371,8 +371,8 @@ fn search() {
     select(&tab, 4, 8);
     // SAFETY: the app; the tab outlives its use
     unsafe {
-        (*w.app).editors = glib::g_list_append(null_mut(), (&mut *tab as *mut EditorTab).cast());
-        (*w.app).last_focused_editor = &mut *tab;
+        crate::support::editor::list_set(&(*w.app).editors, &[EditorTab::as_raw(&tab)]);
+        (*w.app).set_last_focused(EditorTab::as_raw(&tab));
     }
     show(w.app);
     let d = dialog_of(&w);
@@ -388,9 +388,9 @@ fn search() {
     spin(30);
     // SAFETY: the app; the tab's buffer
     unsafe {
-        (*w.app).last_focused_editor = null_mut();
-        glib::g_list_free((*w.app).editors);
-        (*w.app).editors = null_mut();
+        (*w.app).set_last_focused(null_mut());
+        (*w.app).editors.borrow_mut().clear();
+        (*w.app).editors.borrow_mut().clear();
         gobject::g_object_unref(tab.buffer.ptr().cast());
     }
     world_free(w);

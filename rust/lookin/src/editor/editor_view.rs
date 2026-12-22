@@ -3,6 +3,7 @@
 //! one buffer (one cursor: the others keep theirs in view_insert /
 //! view_bound).
 
+use crate::core::app_types::tab_ptrs;
 use crate::editor::editor_modes::{editor_modes_handle_key, editor_modes_init_tab, editor_modes_update_status};
 use crate::editor::editor_fold::{editor_fold_attach, editor_fold_release};
 use crate::editor::editor_watch::editor_watch_check_tab;
@@ -134,7 +135,7 @@ unsafe fn on_editor_focus_enter(tab: *mut EditorTab) {
     if !tab.is_null() && !(*tab).app.is_null() {
         let app = (*tab).app;
         editor_view_activate(tab);
-        (*app).last_focused_editor = tab;
+        (*app).set_last_focused(tab);
         update_active_panel_highlight(app);
         app_emit(app, APP_EVENT_STATUS_CHANGED);
         editor_modes_update_status(tab);
@@ -595,13 +596,10 @@ pub unsafe extern "C" fn editor_view_twin(app: *mut AppData, tab: *mut EditorTab
     if app.is_null() || tab.is_null() || (*tab).buffer.ptr().is_null() {
         return null_mut();
     }
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
+    for t in tab_ptrs(&(*app).editors) {
         if !t.is_null() && t != tab && (*t).buffer.ptr() == (*tab).buffer.ptr() {
             return t;
         }
-        l = (*l).next;
     }
     null_mut()
 }

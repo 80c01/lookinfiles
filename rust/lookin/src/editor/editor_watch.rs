@@ -13,7 +13,7 @@ use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
-use crate::editor::editor_defs::{app_ref, app_tabs, app_window, list_tabs, tab_buffer, tab_container, tab_final_break, tab_mut,
+use crate::editor::editor_defs::{app_ref, app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_mut,
                                  tab_name, tab_path, tab_ref, tab_scroll, tab_view, EDITOR_MODE_EMACS,
                                  EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
 use crate::editor::editor_remote::editor_remote_get_contents;
@@ -830,7 +830,7 @@ pub fn editor_watch_free(app: *mut AppData) {
     let Some(a) = app_ref(app) else { return };
     let mut tabs = app_tabs(app);
     for i in 0..a.num_workspaces.get().max(0) as usize {
-        tabs.extend(list_tabs(a.workspaces[i].editors));
+        tabs.extend(crate::core::app_types::tab_ptrs(&a.workspaces[i].editors));
     }
     for t in tabs {
         if let Some(bw) = tab_watch(t) {

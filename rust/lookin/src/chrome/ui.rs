@@ -3,6 +3,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
+use crate::core::app_types::tab_ptrs;
 use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown, canvas_view_save};
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
 use crate::chrome::command_palette::command_palette_show;
@@ -16,7 +17,7 @@ use crate::code::code_refs::code_refs_close_shown;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
                               APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{AppData};
 use crate::debug::debug_session::debug_handle_key;
 use crate::debug::debug_tab::{debug_tab_close_shown, debug_tab_has_focus};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_close_shown;
@@ -104,13 +105,10 @@ unsafe fn on_window_notify_focus_widget(app: *mut AppData) {
     // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
     focus_route::focus_changed(app);
     let focus = window_focus(app);
-    let mut l = (*app).editors;
-    while !l.is_null() {
-        let t = (*l).data as *mut EditorTab;
+    for t in tab_ptrs(&(*app).editors) {
         if !t.is_null() && !(*t).container.ptr().is_null() && (focus.is_null() || gtk::gtk_widget_is_ancestor(focus, (*t).container.ptr()) == FALSE) {
             editor_modes_cancel_pending(t);
         }
-        l = (*l).next;
     }
     // The editor mode shown in the status bar follows the focused panel
     if update_active_panel_highlight(app) != FALSE {
@@ -305,7 +303,7 @@ fn focus_in_terminal(app: *mut AppData) -> bool {
 /// `app` the application.
 pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
     for i in 0..(*app).num_workspaces.get() as usize {
-        if editor_confirm_discard_workspace(app, (&(*app).workspaces)[i].editors.cast()) == FALSE {
+        if editor_confirm_discard_workspace(app, &(&(*app).workspaces)[i].editors) == FALSE {
             return FALSE;
         }
     }

@@ -103,7 +103,7 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
     (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
     set_text((*t).buffer.ptr(), &text);
     (*t).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr())));
-    (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+    crate::support::editor::list_push(&(*app).editors, t);
     1
 }
 
@@ -112,7 +112,7 @@ fn log_jump() {
     let app = THE_APP.get();
     // SAFETY: the world's app, its focused tab
     unsafe {
-        let t = if app.is_null() { null_mut() } else { (*app).last_focused_editor };
+        let t = if app.is_null() { null_mut() } else { (*app).last_focused() };
         if t.is_null() {
             return;
         }
@@ -121,7 +121,7 @@ fn log_jump() {
         log_push("jump ");
         log_path(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
-        (*app).last_focused_editor = null_mut();
+        (*app).set_last_focused(null_mut());
     }
 }
 
@@ -188,7 +188,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
         let it = iter_at_line((*tab).buffer.ptr(), line, offset);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
         log_clear();
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"implementationProvider\":true,\"typeDefinitionProvider\":true}");
         World { app, tab }
@@ -200,9 +200,7 @@ fn world_free(w: World) {
     unsafe {
         code_intel_shutdown(w.app);
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        let mut l = (*w.app).editors as *mut glib::ffi::GList;
-        while !l.is_null() {
-            let t = (*l).data as *mut EditorTab;
+        for t in crate::support::editor::list_ptrs(&(*w.app).editors) {
             if !(*t).view.ptr().is_null() {
                 unref((*t).view.ptr());
             }
@@ -210,9 +208,8 @@ fn world_free(w: World) {
             (*t).path.clear();
             (*t).name.clear();
             crate::support::editor::tab_free(t);
-            l = (*l).next;
         }
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         THE_APP.set(null_mut());
     }
 }

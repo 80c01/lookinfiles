@@ -169,7 +169,7 @@ fn world_new(in_repo: bool, mode: c_int) -> World {
         (*t).container.set_ptr(glib::gobject_ffi::g_object_ref(page.cast()).cast()); // the editor's refs: editor_close_tab() drops them
         glib::gobject_ffi::g_object_ref((*t).tab_label.ptr().cast());
         (*t).nb.set_ptr(ed_nb);
-        (*app).editors = glib::ffi::g_list_append(null_mut(), t.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[t]);
         g::gtk_window_set_child(win.cast(), root);
         g::gtk_window_present(win.cast());
         wait_ms(50);
@@ -233,8 +233,8 @@ fn world_free(w: World) {
     // (a watch timer may still walk the tabs once the window is gone)
     // SAFETY: the world's app and window
     unsafe {
-        glib::ffi::g_list_free((*w.app).editors.cast());
-        (*w.app).editors = null_mut();
+        (*w.app).editors.borrow_mut().clear();
+        (*w.app).editors.borrow_mut().clear();
         g::gtk_window_destroy(w.win.cast());
     }
     wait_ms(10);
@@ -425,7 +425,7 @@ fn set_path(w: &World, path: &str) {
 
 fn editors_len(app: *mut AppData) -> c_uint {
     // SAFETY: the app's list
-    unsafe { glib::ffi::g_list_length((*app).editors.cast()) }
+    unsafe { (*app).editors.borrow().len() as u32 }
 }
 
 // ---------------------------------------------------------------------------
@@ -605,7 +605,7 @@ fn tab_menu_actions() {
                 // A split (the real editor_split_tab()): a second view of the
                 // file in a notebook of its own, right of or below ed_nb; closed
                 assert_eq!(editors_len(w.app), 2);
-                let twin = (*glib::ffi::g_list_last((*w.app).editors.cast())).data as *mut EditorTab;
+                let twin = *crate::support::editor::list_ptrs(&(*w.app).editors).last().unwrap();
                 assert_eq!(crate::support::text(&(*twin).path).as_deref(), crate::support::text(&(*w.tab).path).as_deref());
                 assert!((*twin).buffer.ptr() == (*w.tab).buffer.ptr());
                 let paned = g::gtk_widget_get_parent((*twin).nb.ptr());
@@ -707,7 +707,7 @@ fn tab_menu_actions() {
         assert!(g::gtk_notebook_page_num(w.ed_nb.cast(), page) >= 0);
         SHOW(&w);
         click(tl(&w), "Close Tab");
-        assert!((*w.app).editors.is_null());
+        assert!((*w.app).editors.borrow().is_empty());
         assert_eq!(g::gtk_notebook_page_num(w.ed_nb.cast(), page), -1);
         events_are("");
     }
@@ -733,7 +733,7 @@ fn tab_menu_moves() {
             click(tl(&w), mv);
             events_are("");
             let nb = (*w.tab).nb.ptr();
-            assert!((*w.app).last_focused_editor == w.tab);
+            assert!((*w.app).last_focused() == w.tab);
             assert!(g::gtk_notebook_get_tab_label(nb.cast(), page) == (*w.tab).tab_label.ptr());
             assert_ne!(g::gtk_notebook_get_tab_reorderable(nb.cast(), page), 0);
             assert_ne!(g::gtk_notebook_get_tab_detachable(nb.cast(), page), 0);
@@ -797,8 +797,8 @@ fn page_menu() {
         editor_page_set_movable(child);
         append(w.ed_nb, child, label_new(c"p"));
         g::gtk_notebook_remove_page(w.ed_nb.cast(), 0);
-        glib::ffi::g_list_free((*w.app).editors.cast());
-        (*w.app).editors = null_mut();
+        (*w.app).editors.borrow_mut().clear();
+        (*w.app).editors.borrow_mut().clear();
         let target = label_new(c"target");
         g::gtk_box_append(g::gtk_widget_get_parent((*w.app).editor_box.ptr()).cast(), target);
         wait_allocated(target);
@@ -905,9 +905,9 @@ fn label_clicks() {
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
         assert!(!popover_of(tl(&w)).is_null());
         close_menu(tl(&w));
-        assert!((*w.app).last_focused_editor.is_null());
+        assert!((*w.app).last_focused().is_null());
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as c_uint, c"pressed");
-        assert!((*w.app).last_focused_editor == w.tab);
+        assert!((*w.app).last_focused() == w.tab);
         wait_ms(20);
         assert_ne!(g::gtk_widget_has_focus((*w.tab).view.ptr()), 0);
         events_are("");
@@ -916,13 +916,13 @@ fn label_clicks() {
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"released");
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
         assert!(popover_of(tl(&w)).is_null());
-        assert!(!(*w.app).editors.is_null());
+        assert!(!(*w.app).editors.borrow().is_empty());
         (*w.tab).app = w.app;
         // The middle button released: closed (the real editor_close_tab())
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"pressed");
-        assert!(!(*w.app).editors.is_null());
+        assert!(!(*w.app).editors.borrow().is_empty());
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"released");
-        assert!((*w.app).editors.is_null());
+        assert!((*w.app).editors.borrow().is_empty());
         events_are("");
     }
     world_free(w);

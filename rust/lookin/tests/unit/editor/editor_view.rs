@@ -93,7 +93,7 @@ fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) ->
         (*t).mode.set(mode);
         editor_view_build(app, t, b);
         glib::gobject_ffi::g_object_ref_sink((*t).container.ptr().cast());
-        (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_push(&(*app).editors, t);
         t
     }
 }
@@ -112,7 +112,7 @@ fn tab_drop(t: *mut EditorTab) {
 
 fn remove_tab(app: *mut AppData, t: *mut EditorTab) {
     // SAFETY: an app and one of its tabs
-    unsafe { (*app).editors = glib::ffi::g_list_remove((*app).editors.cast(), t.cast()).cast() };
+    unsafe { crate::support::editor::list_remove(&(*app).editors, t) };
 }
 
 fn tab_free(app: *mut AppData, t: *mut EditorTab) {
@@ -341,7 +341,7 @@ fn split() {
         glib::gobject_ffi::g_object_unref(ctl.cast());
         assert!(focus_ctls >= 1);
         assert!(editor_view_active(a) == c);
-        assert!((*app).last_focused_editor == c);
+        assert!((*app).last_focused() == c);
         assert_ne!(borrowed(g::gtk_label_get_text(info)), Some("-")); // the status refreshed
         assert_eq!(insert_of(b), 1);
 

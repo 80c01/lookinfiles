@@ -330,9 +330,12 @@ fn set_tab(present: bool, mode: EditorMode) {
     let tab = TAB.get();
     // SAFETY: the suite's AppData and tab
     unsafe {
-        gffi::g_list_free((*app()).editors);
-        (*app()).editors = if present { gffi::g_list_append(null_mut(), tab.cast()) } else { null_mut() };
-        (*app()).last_focused_editor = if present { tab } else { null_mut() };
+        (*app()).editors.borrow_mut().clear();
+        (*app()).editors.borrow_mut().clear();
+        if present {
+            crate::support::editor::list_push(&(*app()).editors, tab);
+        }
+        (*app()).set_last_focused(if present { tab } else { null_mut() });
         (*tab).mode.set(mode);
     }
 }

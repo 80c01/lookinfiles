@@ -155,7 +155,7 @@ const CODE: &str = concat!(
 struct World {
     app: *mut AppData,
     buffer: *mut GtkTextBuffer,
-    tab: EditorTab,
+    tab: lookin::core::app_types::Tab,
     st: EditorModeState,
     win: *mut GtkWidget,
 }
@@ -235,7 +235,7 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
         (*st).vim_cl_echo = widget_of(m);
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         diff_gutter_attach((*t).view.ptr(), 1);
-        (*(*w).app).editors = glib::ffi::g_list_append((*(*w).app).editors.cast(), t.cast()).cast();
+        crate::support::editor::list_push(&(*(*w).app).editors, t);
     }
 }
 
@@ -251,7 +251,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
     }
     // SAFETY: a zeroed World (valid zeroed), GTK started
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         let c = cstr(text);
@@ -259,16 +259,16 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
         let mut start = std::mem::zeroed::<g::GtkTextIter>();
         g::gtk_text_buffer_get_start_iter((*w).buffer, &mut start);
         g::gtk_text_buffer_place_cursor((*w).buffer, &start);
-        view_init(w, &mut (*w).tab, &mut (*w).st, path, mode);
+        view_init(w, EditorTab::as_raw(&(*w).tab), &mut (*w).st, path, mode);
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), (*w).tab.view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 400);
         (*w).win = window(sw);
         if caps.is_some() {
-            fake_lsp::ready((*w).app, &mut (*w).tab);
+            fake_lsp::ready((*w).app, EditorTab::as_raw(&(*w).tab));
         }
         events_clear();
-        editor_fold_attach((*w).app, &mut (*w).tab);
+        editor_fold_attach((*w).app, EditorTab::as_raw(&(*w).tab));
         wait_reading(); // the first reading, the scan or the server's
         w
     }
@@ -282,9 +282,9 @@ fn world_free(w: *mut World) {
     // SAFETY: a world of world_server(), freed once
     unsafe {
         code_intel_shutdown((*w).app);
-        editor_fold_release(&mut (*w).tab);
+        editor_fold_release(EditorTab::as_raw(&(*w).tab));
         g::gtk_window_destroy((*w).win.cast());
-        glib::ffi::g_list_free((*(*w).app).editors.cast());
+        (*(*w).app).editors.borrow_mut().clear();
         (*w).tab.path.clear();
         (*w).tab.name.clear();
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
@@ -365,7 +365,7 @@ fn put(w: *mut World, line: i32, offset: i32) {
 
 fn run(w: *mut World, a: c_int) -> bool {
     // SAFETY: a world's tab
-    unsafe { editor_fold_run(&mut (*w).tab, a) != 0 }
+    unsafe { editor_fold_run(EditorTab::as_raw(&(*w).tab), a) != 0 }
 }
 
 fn run_at(w: *mut World, line: i32, a: c_int) -> bool {
@@ -382,7 +382,7 @@ fn assert_events(expected: &str) {
 
 fn tabp(w: *mut World) -> *mut EditorTab {
     // SAFETY: a world
-    unsafe { &mut (*w).tab }
+    unsafe { EditorTab::as_raw(&(*w).tab) }
 }
 
 // ---------------------------------------------------------------------------
@@ -968,33 +968,32 @@ fn split() {
     // SAFETY: the world, a second tab and state (zeroed by view_init), freed
     // here
     unsafe {
-        let mut t2: EditorTab = EditorTab::default();
+        let t2 = EditorTab::new_tab();
         let mut st2: EditorModeState = EditorModeState::default();
-        view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
+        view_init(w, EditorTab::as_raw(&t2), &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
-        editor_fold_attach((*w).app, &mut t2);
+        editor_fold_attach((*w).app, EditorTab::as_raw(&t2));
         // The folds are the buffer's: one per buffer, shared
         let tags = g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*w).buffer));
         run_at(w, 0, EDITOR_FOLD_CLOSE);
         assert_hidden(w, "1-4");
-        assert_ne!(editor_fold_run(&mut t2, EDITOR_FOLD_OPEN), 0);
+        assert_ne!(editor_fold_run(EditorTab::as_raw(&t2), EDITOR_FOLD_OPEN), 0);
         assert_hidden(w, "");
         assert_eq!(g::gtk_text_tag_table_get_size(g::gtk_text_buffer_get_tag_table((*w).buffer)), tags);
         // The first view gone: the other keeps reading the ranges
         editor_fold_release(tabp(w));
-        (*(*w).app).editors = glib::ffi::g_list_remove((*(*w).app).editors.cast(), tabp(w).cast()).cast();
+        crate::support::editor::list_remove(&(*(*w).app).editors, tabp(w));
         set_text(w, "int h(void) {\n    q();\n}\n");
         wait_reading();
         put(w, 0, 0);
-        assert_ne!(editor_fold_run(&mut t2, EDITOR_FOLD_CLOSE), 0);
+        assert_ne!(editor_fold_run(EditorTab::as_raw(&t2), EDITOR_FOLD_CLOSE), 0);
         assert_hidden(w, "1-1");
         // No tab left: the readings stop
-        (*(*w).app).editors =
-            glib::ffi::g_list_remove((*(*w).app).editors.cast(), (&mut t2 as *mut EditorTab).cast()).cast();
+        crate::support::editor::list_remove(&(*(*w).app).editors, EditorTab::as_raw(&t2));
         set_text(w, CODE);
         wait_ms(900);
         assert!(!run_at(w, 7, EDITOR_FOLD_CLOSE));
-        editor_fold_release(&mut t2);
+        editor_fold_release(EditorTab::as_raw(&t2));
         glib::gobject_ffi::g_object_unref(t2.view.ptr().cast());
         t2.path.clear();
         t2.name.clear();
@@ -1028,16 +1027,15 @@ fn last_view() {
     // SAFETY: the world, a second tab and state (zeroed by view_init), freed
     // here
     unsafe {
-        let mut t2: EditorTab = EditorTab::default();
+        let t2 = EditorTab::new_tab();
         let mut st2: EditorModeState = EditorModeState::default();
-        view_init(w, &mut t2, &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
+        view_init(w, EditorTab::as_raw(&t2), &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
-        editor_fold_attach((*w).app, &mut t2);
+        editor_fold_attach((*w).app, EditorTab::as_raw(&t2));
         insert_end(w, " ");
         let r0 = readings();
-        editor_fold_release(&mut t2);
-        (*(*w).app).editors =
-            glib::ffi::g_list_remove((*(*w).app).editors.cast(), (&mut t2 as *mut EditorTab).cast()).cast();
+        editor_fold_release(EditorTab::as_raw(&t2));
+        crate::support::editor::list_remove(&(*(*w).app).editors, EditorTab::as_raw(&t2));
         wait_reading();
         assert!(readings() > r0);
         insert_end(w, " ");
@@ -1235,16 +1233,14 @@ fn reading_more() {
     // the app's tabs
     unsafe {
         let other = g::gtk_text_buffer_new(null_mut());
-        let mut decoy: EditorTab = EditorTab::default();
+        let decoy = EditorTab::new_tab();
         decoy.path.set(Some(b"/p/notes.md"));
         decoy.buffer.set_ptr(other);
-        (*(*w).app).editors =
-            glib::ffi::g_list_prepend((*(*w).app).editors.cast(), (&mut decoy as *mut EditorTab).cast()).cast();
+        (*(*w).app).editors.borrow_mut().insert(0, decoy.clone());
         insert_at_cursor(w, " ");
         wait_reading();
         assert!(run_at(w, 0, EDITOR_FOLD_CLOSE));
-        (*(*w).app).editors =
-            glib::ffi::g_list_remove((*(*w).app).editors.cast(), (&mut decoy as *mut EditorTab).cast()).cast();
+        crate::support::editor::list_remove(&(*(*w).app).editors, EditorTab::as_raw(&decoy));
         glib::gobject_ffi::g_object_unref(other.cast());
     }
     world_free(w);

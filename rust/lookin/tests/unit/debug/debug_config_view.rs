@@ -193,8 +193,10 @@ fn new_app() -> *mut AppData {
 fn set_editors(app: *mut AppData, tab: *mut EditorTab) {
     // SAFETY: the case's AppData; its list of one tab, freed by the case
     unsafe {
-        gffi::g_list_free((*app).editors.cast());
-        (*app).editors = if tab.is_null() { null_mut() } else { gffi::g_list_append(null_mut(), tab.cast()).cast() };
+        (*app).editors.borrow_mut().clear();
+        if !tab.is_null() {
+            crate::support::editor::list_push(&(*app).editors, tab);
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8169	11321	1292	0	0	48
+# total	8160	11261	1289	0	0	48
 rust/lookin/src/app/main_app.rs	4	5	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	18	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -15,12 +15,12 @@ rust/lookin/src/chrome/help.rs	6	8	2	0	0	0
 rust/lookin/src/chrome/help_guide.rs	15	20	3	0	0	0
 rust/lookin/src/chrome/launcher_tab.rs	9	16	5	0	0	0
 rust/lookin/src/chrome/new_tab_menu.rs	3	7	1	0	0	0
-rust/lookin/src/chrome/preferences.rs	8	9	4	0	0	0
+rust/lookin/src/chrome/preferences.rs	8	8	4	0	0	0
 rust/lookin/src/chrome/sidebar.rs	10	23	5	0	0	0
-rust/lookin/src/chrome/status_bar.rs	18	23	2	0	0	0
+rust/lookin/src/chrome/status_bar.rs	18	22	2	0	0	0
 rust/lookin/src/chrome/themes.rs	4	16	1	0	0	0
 rust/lookin/src/chrome/topbar.rs	18	41	1	0	0	0
-rust/lookin/src/chrome/ui.rs	17	26	11	0	0	0
+rust/lookin/src/chrome/ui.rs	17	25	11	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	10	19	5	0	0	0
 rust/lookin/src/code/code_actions.rs	0	6	0	0	0	0
 rust/lookin/src/code/code_complete.rs	1	12	0	0	0	0
@@ -41,7 +41,7 @@ rust/lookin/src/code/code_workspace_symbols.rs	0	6	0	0	0	0
 rust/lookin/src/core/app_events.rs	8	23	3	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_slots.rs	0	2	0	0	0	0
-rust/lookin/src/core/app_types.rs	11	21	0	0	0	0
+rust/lookin/src/core/app_types.rs	11	17	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
 rust/lookin/src/core/disk_remote.rs	7	6	1	0	0	0
 rust/lookin/src/core/disk_scan.rs	31	116	16	0	0	0
@@ -79,7 +79,7 @@ rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/debug_config_view.rs	1	4	0	0	0	0
-rust/lookin/src/debug/debug_session.rs	5	24	0	0	0	0
+rust/lookin/src/debug/debug_session.rs	5	23	0	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	3	4	1	0	0	0
 rust/lookin/src/debug/debug_tab.rs	17	33	1	0	0	0
 rust/lookin/src/diskuse/disk_usage_charts.rs	7	13	1	0	0	0
@@ -89,16 +89,16 @@ rust/lookin/src/diskuse/disk_usage_stats.rs	10	7	2	0	0	0
 rust/lookin/src/diskuse/disk_usage_tab.rs	53	30	1	0	0	0
 rust/lookin/src/diskuse/disk_usage_views.rs	6	9	4	0	0	0
 rust/lookin/src/diskuse/disk_usage_wheel.rs	17	13	1	0	0	0
-rust/lookin/src/editor/editor.rs	57	167	31	0	0	0
+rust/lookin/src/editor/editor.rs	57	164	28	0	0	0
 rust/lookin/src/editor/editor_block_cursor.rs	1	8	0	0	0	0
-rust/lookin/src/editor/editor_defs.rs	13	27	0	0	0	0
+rust/lookin/src/editor/editor_defs.rs	12	25	0	0	0	0
 rust/lookin/src/editor/editor_emacs.rs	8	51	0	0	0	0
 rust/lookin/src/editor/editor_expand.rs	0	9	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	1	21	0	0	0	0
 rust/lookin/src/editor/editor_info.rs	0	10	0	0	0	0
 rust/lookin/src/editor/editor_latex.rs	28	44	4	0	0	1
 rust/lookin/src/editor/editor_lines.rs	0	5	0	0	0	0
-rust/lookin/src/editor/editor_modes.rs	40	67	20	0	0	0
+rust/lookin/src/editor/editor_modes.rs	40	66	20	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	8	25	1	0	0	1
 rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	39	121	26	0	0	0
@@ -106,11 +106,11 @@ rust/lookin/src/editor/editor_notepad.rs	17	13	0	0	0	0
 rust/lookin/src/editor/editor_org.rs	44	70	3	0	0	0
 rust/lookin/src/editor/editor_remote.rs	2	3	0	0	0	0
 rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
-rust/lookin/src/editor/editor_session.rs	18	35	2	0	0	0
+rust/lookin/src/editor/editor_session.rs	17	33	2	0	0	0
 rust/lookin/src/editor/editor_swap.rs	3	7	4	0	0	0
 rust/lookin/src/editor/editor_tab_menu.rs	18	28	0	0	0	0
-rust/lookin/src/editor/editor_tagbar.rs	44	37	1	0	0	0
-rust/lookin/src/editor/editor_view.rs	18	32	6	0	0	0
+rust/lookin/src/editor/editor_tagbar.rs	44	34	1	0	0	0
+rust/lookin/src/editor/editor_view.rs	18	31	6	0	0	0
 rust/lookin/src/editor/editor_vim.rs	23	95	2	0	0	0
 rust/lookin/src/editor/editor_watch.rs	0	41	1	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	1	5	0	0	0	0
@@ -124,10 +124,10 @@ rust/lookin/src/explorer/explorer_tree.rs	25	8	22	0	0	0
 rust/lookin/src/explorer/file_actions.rs	5	12	0	0	0	0
 rust/lookin/src/explorer/file_list.rs	19	49	6	0	0	0
 rust/lookin/src/explorer/file_list_nav.rs	28	36	24	0	0	0
-rust/lookin/src/explorer/file_moves.rs	8	16	0	0	0	0
+rust/lookin/src/explorer/file_moves.rs	8	15	0	0	0	0
 rust/lookin/src/explorer/files_menu.rs	10	17	2	0	0	0
 rust/lookin/src/explorer/folder_suggest.rs	0	2	0	0	0	0
-rust/lookin/src/explorer/fs_watch.rs	14	27	7	0	0	0
+rust/lookin/src/explorer/fs_watch.rs	14	26	7	0	0	0
 rust/lookin/src/explorer/local_machine.rs	6	21	0	0	0	0
 rust/lookin/src/explorer/machine_containers.rs	1	16	0	0	0	0
 rust/lookin/src/explorer/machine_disks.rs	1	12	0	0	0	0
@@ -171,7 +171,7 @@ rust/lookin/src/jupyter/ipynb_tab_cells.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	4	12	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tagbar.rs	2	1	0	0	0	0
 rust/lookin/src/latex/latex_build.rs	4	7	4	0	0	0
-rust/lookin/src/latex/latex_sync.rs	23	22	0	0	0	0
+rust/lookin/src/latex/latex_sync.rs	23	21	0	0	0	0
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
 rust/lookin/src/media/audio.rs	5	17	0	0	0	0
 rust/lookin/src/media/image_decode.rs	1	0	0	0	0	0
@@ -180,7 +180,7 @@ rust/lookin/src/media/media_player.rs	1	2	0	0	0	0
 rust/lookin/src/media/video.rs	2	13	0	0	0	0
 rust/lookin/src/media/video_tab.rs	7	23	2	0	0	0
 rust/lookin/src/media/webp_decoder.rs	6	16	0	0	0	0
-rust/lookin/src/notes/notes.rs	20	38	10	0	0	0
+rust/lookin/src/notes/notes.rs	20	37	10	0	0	0
 rust/lookin/src/notes/notes_actions.rs	22	56	16	0	0	0
 rust/lookin/src/notes/notes_dialogs.rs	6	9	0	0	0	0
 rust/lookin/src/notes/notes_search.rs	2	4	0	0	0	0
@@ -204,7 +204,7 @@ rust/lookin/src/preview/preview_source.rs	2	6	0	0	0	0
 rust/lookin/src/preview/preview_state.rs	19	35	19	0	0	0
 rust/lookin/src/preview/preview_summary.rs	6	7	0	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	2	2	0	0	0	0
-rust/lookin/src/preview/preview_sync.rs	25	29	0	0	0	0
+rust/lookin/src/preview/preview_sync.rs	25	28	0	0	0	0
 rust/lookin/src/preview/preview_tagbar.rs	19	24	0	0	0	0
 rust/lookin/src/preview/text_chunks.rs	8	8	0	0	0	0
 rust/lookin/src/preview/viewer.rs	19	33	5	0	0	0
@@ -249,7 +249,7 @@ rust/lookin/src/widgets/color_column.rs	3	5	3	0	0	0
 rust/lookin/src/widgets/dialog.rs	2	2	2	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	14	21	4	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	2	4	2	0	0	0
-rust/lookin/src/widgets/focus_route.rs	21	69	0	0	0	0
+rust/lookin/src/widgets/focus_route.rs	21	68	0	0	0	0
 rust/lookin/src/widgets/minimap.rs	14	15	0	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	2	1	0	0	0	0
 rust/lookin/src/widgets/panels.rs	20	40	0	0	0	0
@@ -291,11 +291,11 @@ rust/lookin/tests/unit/chrome/command_palette.rs	31	18	6	0	0	1
 rust/lookin/tests/unit/chrome/diagnostics_tab.rs	25	33	1	0	0	0
 rust/lookin/tests/unit/chrome/help.rs	19	16	2	0	0	0
 rust/lookin/tests/unit/chrome/help_guide.rs	20	30	1	0	0	0
-rust/lookin/tests/unit/chrome/launcher_tab.rs	22	30	0	0	0	0
-rust/lookin/tests/unit/chrome/new_tab_menu.rs	14	15	0	0	0	0
+rust/lookin/tests/unit/chrome/launcher_tab.rs	22	29	0	0	0	0
+rust/lookin/tests/unit/chrome/new_tab_menu.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/chrome/preferences.rs	20	21	3	0	0	0
 rust/lookin/tests/unit/chrome/sidebar.rs	39	26	4	0	0	1
-rust/lookin/tests/unit/chrome/status_bar.rs	50	34	5	0	0	1
+rust/lookin/tests/unit/chrome/status_bar.rs	50	33	5	0	0	1
 rust/lookin/tests/unit/chrome/themes.rs	39	43	8	0	0	1
 rust/lookin/tests/unit/chrome/topbar.rs	38	33	4	0	0	1
 rust/lookin/tests/unit/chrome/ui.rs	12	10	3	0	0	0
@@ -306,11 +306,11 @@ rust/lookin/tests/unit/code/code_actions.rs	12	10	0	0	0	0
 rust/lookin/tests/unit/code/code_complete.rs	12	7	0	0	0	0
 rust/lookin/tests/unit/code/code_diag.rs	4	12	2	0	0	0
 rust/lookin/tests/unit/code/code_edits.rs	6	4	0	0	0	0
-rust/lookin/tests/unit/code/code_goto.rs	11	14	1	0	0	0
+rust/lookin/tests/unit/code/code_goto.rs	11	12	1	0	0	0
 rust/lookin/tests/unit/code/code_help.rs	11	8	0	0	0	0
 rust/lookin/tests/unit/code/code_highlight.rs	5	4	0	0	0	0
 rust/lookin/tests/unit/code/code_intel.rs	10	15	0	0	0	0
-rust/lookin/tests/unit/code/code_nav.rs	16	15	1	0	0	0
+rust/lookin/tests/unit/code/code_nav.rs	16	14	1	0	0	0
 rust/lookin/tests/unit/code/code_outline.rs	6	4	0	0	0	0
 rust/lookin/tests/unit/code/code_problems.rs	7	12	0	0	0	0
 rust/lookin/tests/unit/code/code_refs.rs	22	22	1	0	0	0
@@ -320,7 +320,7 @@ rust/lookin/tests/unit/code/code_workspace_symbols.rs	15	13	0	0	0	0
 rust/lookin/tests/unit/code/lsp_client.rs	5	1	1	0	0	0
 rust/lookin/tests/unit/core/app_events.rs	9	10	5	0	0	0
 rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/core/app_slots.rs	6	1	0	0	0	0
+rust/lookin/tests/unit/core/app_slots.rs	4	1	0	0	0	0
 rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_remote.rs	0	2	0	0	0	0
 rust/lookin/tests/unit/core/disk_scan.rs	28	17	1	0	0	0
@@ -351,11 +351,11 @@ rust/lookin/tests/unit/diskuse/disk_usage_stats.rs	31	30	3	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_tab.rs	41	60	6	0	0	1
 rust/lookin/tests/unit/diskuse/disk_usage_views.rs	26	40	5	0	0	0
 rust/lookin/tests/unit/diskuse/disk_usage_wheel.rs	19	21	0	0	0	0
-rust/lookin/tests/unit/editor/editor.rs	50	60	11	0	0	1
+rust/lookin/tests/unit/editor/editor.rs	49	58	11	0	0	1
 rust/lookin/tests/unit/editor/editor_block_cursor.rs	9	10	0	0	0	0
-rust/lookin/tests/unit/editor/editor_emacs.rs	59	71	4	0	0	0
-rust/lookin/tests/unit/editor/editor_expand.rs	15	8	0	0	0	0
-rust/lookin/tests/unit/editor/editor_fold.rs	32	46	0	0	0	0
+rust/lookin/tests/unit/editor/editor_emacs.rs	59	70	4	0	0	0
+rust/lookin/tests/unit/editor/editor_expand.rs	15	7	0	0	0	0
+rust/lookin/tests/unit/editor/editor_fold.rs	32	42	0	0	0	0
 rust/lookin/tests/unit/editor/editor_info.rs	9	13	0	0	0	0
 rust/lookin/tests/unit/editor/editor_latex.rs	54	44	1	0	0	0
 rust/lookin/tests/unit/editor/editor_lines.rs	7	14	0	0	0	0
@@ -364,16 +364,16 @@ rust/lookin/tests/unit/editor/editor_mx.rs	9	10	0	0	0	0
 rust/lookin/tests/unit/editor/editor_notebooks.rs	44	76	4	0	0	0
 rust/lookin/tests/unit/editor/editor_notepad.rs	35	36	2	0	0	0
 rust/lookin/tests/unit/editor/editor_org.rs	40	36	1	0	0	0
-rust/lookin/tests/unit/editor/editor_remote.rs	7	7	0	0	0	0
-rust/lookin/tests/unit/editor/editor_request.rs	5	6	0	0	0	0
-rust/lookin/tests/unit/editor/editor_session.rs	31	63	2	0	0	0
+rust/lookin/tests/unit/editor/editor_remote.rs	7	6	0	0	0	0
+rust/lookin/tests/unit/editor/editor_request.rs	5	5	0	0	0	0
+rust/lookin/tests/unit/editor/editor_session.rs	31	58	2	0	0	0
 rust/lookin/tests/unit/editor/editor_stamp.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/editor/editor_swap.rs	9	14	3	0	0	0
-rust/lookin/tests/unit/editor/editor_tab_menu.rs	35	42	2	0	0	0
-rust/lookin/tests/unit/editor/editor_tagbar.rs	53	26	1	0	0	0
+rust/lookin/tests/unit/editor/editor_tab_menu.rs	35	41	2	0	0	0
+rust/lookin/tests/unit/editor/editor_tagbar.rs	53	25	1	0	0	0
 rust/lookin/tests/unit/editor/editor_view.rs	39	57	4	0	0	1
-rust/lookin/tests/unit/editor/editor_vim.rs	55	69	5	0	0	0
-rust/lookin/tests/unit/editor/editor_watch.rs	35	49	5	0	0	1
+rust/lookin/tests/unit/editor/editor_vim.rs	55	67	5	0	0	0
+rust/lookin/tests/unit/editor/editor_watch.rs	35	47	5	0	0	1
 rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/explorer/archive_tree.rs	38	10	7	0	0	2
 rust/lookin/tests/unit/explorer/bookmark_dialog.rs	15	6	2	0	0	0
@@ -384,7 +384,7 @@ rust/lookin/tests/unit/explorer/explorer_row.rs	49	23	11	0	0	2
 rust/lookin/tests/unit/explorer/explorer_tree.rs	24	16	10	0	0	3
 rust/lookin/tests/unit/explorer/file_actions.rs	24	10	2	0	0	0
 rust/lookin/tests/unit/explorer/file_list.rs	77	26	9	0	0	1
-rust/lookin/tests/unit/explorer/file_moves.rs	23	14	0	0	0	0
+rust/lookin/tests/unit/explorer/file_moves.rs	22	13	0	0	0	0
 rust/lookin/tests/unit/explorer/files_menu.rs	50	23	5	0	0	1
 rust/lookin/tests/unit/explorer/folder_suggest.rs	7	8	0	0	0	0
 rust/lookin/tests/unit/explorer/fs_watch.rs	31	12	3	0	0	0
@@ -434,8 +434,8 @@ rust/lookin/tests/unit/jupyter/ipynb_save.rs	23	13	1	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_select.rs	24	13	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tab.rs	34	31	0	0	0	0
 rust/lookin/tests/unit/jupyter/ipynb_tagbar.rs	9	6	0	0	0	0
-rust/lookin/tests/unit/latex/latex_build.rs	15	10	3	0	0	0
-rust/lookin/tests/unit/latex/latex_sync.rs	37	11	0	0	0	0
+rust/lookin/tests/unit/latex/latex_build.rs	14	10	3	0	0	0
+rust/lookin/tests/unit/latex/latex_sync.rs	36	11	0	0	0	0
 rust/lookin/tests/unit/mail/mail.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_link.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/markup/markdown_table.rs	1	1	0	0	0	0
@@ -461,7 +461,7 @@ rust/lookin/tests/unit/office/spreadsheet.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/org/org_fold.rs	6	9	1	0	0	0
 rust/lookin/tests/unit/org/orgmode.rs	11	6	1	0	0	0
 rust/lookin/tests/unit/preview/browser.rs	59	21	7	0	0	0
-rust/lookin/tests/unit/preview/diff_tab.rs	88	31	2	0	0	0
+rust/lookin/tests/unit/preview/diff_tab.rs	88	29	2	0	0	0
 rust/lookin/tests/unit/preview/diff_tab_render.rs	27	12	0	0	0	0
 rust/lookin/tests/unit/preview/dir_preview.rs	38	11	0	0	0	0
 rust/lookin/tests/unit/preview/image_prefetch.rs	16	5	0	0	0	0
@@ -478,7 +478,7 @@ rust/lookin/tests/unit/preview/preview_source.rs	7	0	0	0	0	0
 rust/lookin/tests/unit/preview/preview_state.rs	19	2	0	0	0	0
 rust/lookin/tests/unit/preview/preview_summary.rs	7	1	0	0	0	0
 rust/lookin/tests/unit/preview/preview_symbols.rs	12	8	0	0	0	0
-rust/lookin/tests/unit/preview/preview_sync.rs	28	8	0	0	0	0
+rust/lookin/tests/unit/preview/preview_sync.rs	28	7	0	0	0	0
 rust/lookin/tests/unit/preview/preview_tagbar.rs	36	12	1	0	0	0
 rust/lookin/tests/unit/preview/summary_view.rs	10	8	0	0	0	0
 rust/lookin/tests/unit/preview/text_chunks.rs	20	4	0	0	0	0
@@ -492,7 +492,7 @@ rust/lookin/tests/unit/search/deep_search_list.rs	13	4	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_preview.rs	19	6	2	0	0	0
 rust/lookin/tests/unit/search/deep_search_request.rs	11	8	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_tab.rs	41	10	2	0	0	0
-rust/lookin/tests/unit/search/project_search.rs	26	6	0	0	0	0
+rust/lookin/tests/unit/search/project_search.rs	26	5	0	0	0	0
 rust/lookin/tests/unit/search/quick_open.rs	22	11	4	0	0	1
 rust/lookin/tests/unit/search/search.rs	33	6	2	0	0	0
 rust/lookin/tests/unit/support/app.rs	9	11	0	0	0	0
@@ -500,7 +500,7 @@ rust/lookin/tests/unit/support/canvas_page_test.rs	5	9	0	0	0	0
 rust/lookin/tests/unit/support/dialog.rs	11	24	0	0	0	0
 rust/lookin/tests/unit/support/diff_tab_spy.rs	8	13	0	0	0	0
 rust/lookin/tests/unit/support/display.rs	8	7	1	0	0	0
-rust/lookin/tests/unit/support/editor.rs	3	3	0	0	0	0
+rust/lookin/tests/unit/support/editor.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/support/fake_lsp.rs	1	2	0	0	0	0
 rust/lookin/tests/unit/support/fake_volumes.rs	76	112	31	0	0	0
 rust/lookin/tests/unit/support/game_tab.rs	9	16	1	0	0	0
@@ -544,7 +544,7 @@ rust/lookin/tests/unit/widgets/color_column.rs	12	12	0	0	0	0
 rust/lookin/tests/unit/widgets/dialog.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/widgets/diff_gutter.rs	21	20	3	0	0	0
 rust/lookin/tests/unit/widgets/filler_lines.rs	9	11	0	0	0	0
-rust/lookin/tests/unit/widgets/focus_route.rs	47	52	9	0	0	2
+rust/lookin/tests/unit/widgets/focus_route.rs	46	52	9	0	0	2
 rust/lookin/tests/unit/widgets/frame_watch.rs	7	9	5	0	0	1
 rust/lookin/tests/unit/widgets/histogram.rs	8	9	0	0	0	0
 rust/lookin/tests/unit/widgets/icon_picker.rs	0	1	0	0	0	0

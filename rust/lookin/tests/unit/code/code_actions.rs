@@ -103,7 +103,7 @@ fn world_new(content: &str) -> World {
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
         (*tab).container.set_ptr(g::gtk_overlay_new());
         g::gtk_overlay_set_child((*tab).container.ptr().cast(), (*tab).view.ptr());
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 600, 400);
         g::gtk_window_set_child(win.cast(), (*tab).container.ptr());
@@ -154,11 +154,11 @@ fn world_free(w: World) {
         code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
         spin(30);
-        glib::ffi::g_list_free((*w.app).editors.cast());
+        (*w.app).editors.borrow_mut().clear();
         (*w.tab).name.clear();
         (*w.tab).path.clear();
         unref((*w.tab).buffer.ptr());
-        glib::ffi::g_free(w.tab.cast());
+        crate::support::editor::tab_free(w.tab);
     }
 }
 

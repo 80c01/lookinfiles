@@ -103,7 +103,7 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
     (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
     set_text((*t).buffer.ptr(), &text);
     (*t).view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()).cast()).cast());
-    (*app).editors = glib::ffi::g_list_append((*app).editors.cast(), t.cast()).cast();
+    crate::support::editor::list_push(&(*app).editors, t);
     1
 }
 
@@ -112,7 +112,7 @@ fn log_opened() {
     let app = THE_APP.get();
     // SAFETY: the world's app; its focused tab
     unsafe {
-        let t = if app.is_null() { null_mut() } else { (*app).last_focused_editor };
+        let t = if app.is_null() { null_mut() } else { (*app).last_focused() };
         if t.is_null() {
             return;
         }
@@ -121,7 +121,7 @@ fn log_opened() {
         log_push("open ");
         log_rooted(crate::support::text(&(*t).path).as_deref());
         log_push(&format!(" {}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
-        (*app).last_focused_editor = null_mut();
+        (*app).set_last_focused(null_mut());
     }
 }
 
@@ -232,7 +232,7 @@ fn world_new(server: bool) -> World {
         let it = iter_at_line((*tab).buffer.ptr(), 1, 23);
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        (*app).editors = glib::ffi::g_list_append(null_mut(), tab.cast()).cast();
+        crate::support::editor::list_set(&(*app).editors, &[tab]);
         THE_APP.set(app);
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());

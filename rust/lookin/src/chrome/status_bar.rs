@@ -4,9 +4,10 @@
 //! date, type and encoding of the previewed entry). Editor tabs have their
 //! own bar (editor_modes).
 
+use crate::core::app_types::tab_ptrs;
 use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
-use crate::core::app_types::{app_static, AppData, EditorTab};
+use crate::core::app_types::{app_static, AppData};
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
 use crate::core::remote_path;
@@ -699,10 +700,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
             // SAFETY: the application's editor list holds EditorTabs, their
             // path and name NULL or C strings
             unsafe {
-                let mut l = (*app).editors;
-                while !l.is_null() {
-                    let t = (*l).data as *mut EditorTab;
-                    l = (*l).next;
+                for t in tab_ptrs(&(*app).editors) {
                     if t.is_null() || bytes_of((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
                         continue;
                     }
