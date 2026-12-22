@@ -188,7 +188,7 @@ pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
     app.current_ws.set(0);
     v.hover.set(-1);
     app.switching_ws.set(false);
-    app_layout_release(app.as_raw());
+    app_layout_release(app);
     app.dir_scan_pending.set(false);
     drop(v.tick_id.take());
     v.apply_frames.set(0);
@@ -198,61 +198,58 @@ pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
     crate::terminal::terminal::terminal_workspace_shown(app.as_raw(), ws_at(app, 0));
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    let a = app;
-    if a.switching_ws.get() || a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() || a.left_vbox.ptr().is_null()
-       || a.viewer_box.ptr().is_null() || a.term_scroll.ptr().is_null() {
-        return;
-    }
-    let v = view_get(app.as_raw());
-    let ws = &mut *ws_at(app, app.current_ws.get());
-    ws.files_vis.set(is_visible(app.left_vbox.ptr()) != 0);
-    ws.preview_vis.set(is_visible(app.viewer_box.ptr()) != 0);
-    ws.term_vis.set(is_visible(app.term_scroll.ptr()) != 0);
-    ws.show_hidden.set(app.show_hidden.get());
-    ws.sidebar_view.set(app.sidebar_view.get());
-    ws.games_unlocked.set(app.game_mode_unlocked.get());
-    ws.sort_mode.set(app.sort_mode.get());
-    ws.render_raw.set(preview_state_raw(app) != 0);
-    ws.preview_tagbar.set(preview_tagbar_wanted(app.as_raw()) != 0);
-    ws.preview_minimap.set(minimap_viewer_enabled(app.as_raw()) != 0);
-    ws.editor_dedicated.set(app.editor_dedicated.get());
-    let nb = if app.editor_dedicated.get() && !app.editor_notebook.ptr().is_null() {
-        notebook_of(app.editor_notebook.ptr())
-    } else {
-        notebook_of(app.notebook.ptr())
-    };
-    if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
-        ws.notebook_page.set(cur_page as c_int);
-    }
-    ws.remote_id.set(app.current_remote_id.get().as_deref());
-
-    ws.base_dir.set(app.base_dir.get().as_deref());
-
-    let paths = app.expanded_paths.borrow().clone();
-    *ws.expanded_paths.borrow_mut() = paths;
-
-    if !app.tree.ptr().is_null() && !app.dir_scan_pending.get() {
-        let row = explorer_tree_get_selected(app.tree.ptr().cast());
-        ws.selected_path.set(if row.is_null() { None } else { crate::glib::cstr((*row).path) });
-    }
-
-    if let Some(right) = paned_of(app.right_paned.ptr()) {
-        ws.right_orient.set(if right.orientation() == Orientation::Vertical {
-            gtk::GTK_ORIENTATION_VERTICAL
+pub fn workspace_save_current(app: App) {
+    // SAFETY: the widgets of the application's fields, used on the GTK thread
+    unsafe {
+        let a = app;
+        if a.switching_ws.get() || a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() || a.left_vbox.ptr().is_null()
+           || a.viewer_box.ptr().is_null() || a.term_scroll.ptr().is_null() {
+            return;
+        }
+        let v = view_get(app.as_raw());
+        let ws = &mut *ws_at(app, app.current_ws.get());
+        ws.files_vis.set(is_visible(app.left_vbox.ptr()) != 0);
+        ws.preview_vis.set(is_visible(app.viewer_box.ptr()) != 0);
+        ws.term_vis.set(is_visible(app.term_scroll.ptr()) != 0);
+        ws.show_hidden.set(app.show_hidden.get());
+        ws.sidebar_view.set(app.sidebar_view.get());
+        ws.games_unlocked.set(app.game_mode_unlocked.get());
+        ws.sort_mode.set(app.sort_mode.get());
+        ws.render_raw.set(preview_state_raw(app) != 0);
+        ws.preview_tagbar.set(preview_tagbar_wanted(app.as_raw()) != 0);
+        ws.preview_minimap.set(minimap_viewer_enabled(app) != 0);
+        ws.editor_dedicated.set(app.editor_dedicated.get());
+        let nb = if app.editor_dedicated.get() && !app.editor_notebook.ptr().is_null() {
+            notebook_of(app.editor_notebook.ptr())
         } else {
-            gtk::GTK_ORIENTATION_HORIZONTAL
-        });
-    }
+            notebook_of(app.notebook.ptr())
+        };
+        if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
+            ws.notebook_page.set(cur_page as c_int);
+        }
+        ws.remote_id.set(app.current_remote_id.get().as_deref());
 
-    if let Some(minimap) = v.minimap.upgrade() {
-        minimap.queue_draw();
+        ws.base_dir.set(app.base_dir.get().as_deref());
+
+        let paths = app.expanded_paths.borrow().clone();
+        *ws.expanded_paths.borrow_mut() = paths;
+
+        if !app.tree.ptr().is_null() && !app.dir_scan_pending.get() {
+            let row = explorer_tree_get_selected(app.tree.ptr().cast());
+            ws.selected_path.set(if row.is_null() { None } else { crate::glib::cstr((*row).path) });
+        }
+
+        if let Some(right) = paned_of(app.right_paned.ptr()) {
+            ws.right_orient.set(if right.orientation() == Orientation::Vertical {
+                gtk::GTK_ORIENTATION_VERTICAL
+            } else {
+                gtk::GTK_ORIENTATION_HORIZONTAL
+            });
+        }
+
+        if let Some(minimap) = v.minimap.upgrade() {
+            minimap.queue_draw();
+        }
     }
 }
 
@@ -301,7 +298,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
     let main_paned = paned_of(app.main_paned.ptr());
     let mut ready = true;
     let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
-    let mut total_w = workspace_width(app.as_raw());
+    let mut total_w = workspace_width(app);
     if total_w <= 0 {
         total_w = mw;
     }
@@ -310,7 +307,7 @@ unsafe fn apply_ws_positions_now(app: *mut AppData) -> bool {
     if ws.main_frac.get() <= 0.0 {
         // The explorer's default width: absolute, then kept as a share like
         // a width the user chose
-        let def_w = explorer_default_width(app.as_raw());
+        let def_w = explorer_default_width(app);
         if def_w > 0 && total_w > 0 {
             target_file_w = def_w;
             ws.main_frac.set(clamp(def_w as f64 / total_w as f64, 0.05, 0.95));
@@ -421,7 +418,7 @@ unsafe fn workspace_apply_positions_tick(app: App) -> gtk4::glib::ControlFlow {
         return gtk4::glib::ControlFlow::Continue;
     }
 
-    app_layout_release(app.as_raw());
+    app_layout_release(app);
     drop(view_get(app.as_raw()).tick_id.take()); // removed by the Break below
     pdf_preview_refit(app.as_raw()); // the pane sizes are final now
     if let Some(minimap) = view_get(app.as_raw()).minimap.upgrade() {
@@ -430,27 +427,24 @@ unsafe fn workspace_apply_positions_tick(app: App) -> gtk4::glib::ControlFlow {
     gtk4::glib::ControlFlow::Break
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn workspace_apply_positions(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if app.main_paned.ptr().is_null() {
-        return;
-    }
-    let v = view_get(app.as_raw());
-    app_layout_hold(app.as_raw());
-    v.apply_frames.set(0);
-    v.retry_count.set(0);
-    apply_ws_positions_now(app.as_raw());
-    let v = view_get(app.as_raw());
-    if !v.ticking() {
-        if let Some(main) = widget_of(app.main_paned.ptr()) {
-            // SAFETY: the application, alive while the main paned runs frames
-            let id = main.add_tick_callback(move |_, _| unsafe { workspace_apply_positions_tick(app) });
-            v.tick_id.set(Some(id));
+pub fn workspace_apply_positions(app: App) {
+    // SAFETY: the widgets of the application's fields, used on the GTK thread
+    unsafe {
+        if app.main_paned.ptr().is_null() {
+            return;
+        }
+        let v = view_get(app.as_raw());
+        app_layout_hold(app);
+        v.apply_frames.set(0);
+        v.retry_count.set(0);
+        apply_ws_positions_now(app.as_raw());
+        let v = view_get(app.as_raw());
+        if !v.ticking() {
+            if let Some(main) = widget_of(app.main_paned.ptr()) {
+                // SAFETY: the application, alive while the main paned runs frames
+                let id = main.add_tick_callback(move |_, _| workspace_apply_positions_tick(app));
+                v.tick_id.set(Some(id));
+            }
         }
     }
 }
@@ -574,10 +568,10 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     let mut restored_rows = false;
     if ws_changed && app.current_ws.get() >= 0 {
         layout_history_flush(app.as_raw());
-        workspace_save_current(app.as_raw());
+        workspace_save_current(app);
     }
     app.switching_ws.set(true);
-    app_layout_hold(app.as_raw());
+    app_layout_hold(app);
 
     if ws_changed {
         audio_preview_stop(app.as_raw());
@@ -604,7 +598,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         let panel = (*ws).editor_panel.take_ptr();
         let tabs = std::mem::take(&mut *(*ws).editors.borrow_mut());
         editor_attach_tabs(app.as_raw(), tabs, panel);
-        editor_watch_check_all(app.as_raw());
+        editor_watch_check_all(app);
         tabs_workspace_shown(app, ws);
     }
 
@@ -635,7 +629,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         app.file_dirty.set(true);
     }
     preview_tagbar_set_wanted(app.as_raw(), i32::from((*ws).preview_tagbar.get()));
-    minimap_viewer_set_enabled(app.as_raw(), i32::from((*ws).preview_minimap.get()));
+    minimap_viewer_set_enabled(app, i32::from((*ws).preview_minimap.get()));
     if let Some(notebook) = notebook_of(app.notebook.ptr()) {
         if app.editor_dedicated.get() {
             // The dedicated panel's notebooks kept their own current tab
@@ -647,7 +641,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         }
     }
 
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 
     let files_view = app.sidebar_view.get() == SIDEBAR_VIEW_FILES;
     // Selecting a row below goes back to the Preview tab: the workspace's
@@ -666,7 +660,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         }
         check_listing(app.as_raw());
     } else if need_rescan || ws_changed {
-        refresh_listing_with_path(app.as_raw(), target_path);
+        refresh_listing_with_path(app, target_path);
         if app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
             // Bookmarks, notes and remote views are rebuilt at once, keeping the
             // row selected before the switch (or none): select this workspace's
@@ -687,10 +681,10 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
         notebook.set_current_page(Some(page as u32));
     }
 
-    minimap_update_visibility(app.as_raw());
-    workspace_apply_positions(app.as_raw());
+    minimap_update_visibility(app);
+    workspace_apply_positions(app);
     app.switching_ws.set(false);
-    workspace_save_current(app.as_raw());
+    workspace_save_current(app);
     if ws_changed {
         layout_history_workspace_changed(app.as_raw());
     }
@@ -725,11 +719,11 @@ pub unsafe extern "C" fn workspace_show_panels(app: *mut AppData) {
     let ws = ws_at(app, app.current_ws.get());
     app.switching_ws.set(true);
     show_ws_panels(app, ws);
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-    minimap_update_visibility(app.as_raw());
-    workspace_apply_positions(app.as_raw());
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    minimap_update_visibility(app);
+    workspace_apply_positions(app);
     app.switching_ws.set(false);
-    workspace_save_current(app.as_raw());
+    workspace_save_current(app);
 }
 
 /// Default layout of new workspaces (layouts.ini, built-in if none)
@@ -760,7 +754,7 @@ unsafe fn apply_default_terminals(app: App, def: &SavedLayout) {
         let tree = if def.term_vis != FALSE { term_layout_parse(def.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
             crate::terminal::term_layout::term_layout_apply(app.as_raw(), def.terminals.as_ptr());
-            workspace_apply_positions(app.as_raw());
+            workspace_apply_positions(app);
         }
     }
     #[cfg(not(have_vte))]
@@ -780,7 +774,7 @@ pub unsafe extern "C" fn workspace_add(app: *mut AppData) {
         return;
     }
     // Save the current workspace intact before creating the new one
-    workspace_save_current(app.as_raw());
+    workspace_save_current(app);
 
     // A new workspace starts from the default view (start directory, files
     // view) with the panels of the default layout, never from a copy of the
@@ -812,7 +806,7 @@ pub unsafe extern "C" fn workspace_restore_state(app: *mut AppData, idx: c_int, 
         return;
     }
     if idx == app.current_ws.get() {
-        workspace_save_current(app.as_raw()); // keep its panels
+        workspace_save_current(app); // keep its panels
     }
     let ws = &mut *ws_at(app, idx);
     ws.base_dir.set(crate::glib::cstr(dir));
@@ -876,7 +870,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
             gobject::g_object_unref(panel.cast());
         }
     } else {
-        workspace_save_current(app);
+        workspace_save_current(app_static(app));
     }
 
     // The teardown below emits events whose handlers save the current
@@ -955,7 +949,7 @@ pub unsafe extern "C" fn workspace_set_preview_minimap(app: *mut AppData, enable
     for i in 0..app.num_workspaces.get() {
         (*ws_at(app, i)).preview_minimap.set(enabled != 0);
     }
-    minimap_viewer_set_enabled(app.as_raw(), enabled);
+    minimap_viewer_set_enabled(app, enabled);
 }
 
 /// Redraw the minimap (a workspace's layout changed)

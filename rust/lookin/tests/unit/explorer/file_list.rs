@@ -12,6 +12,8 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -151,23 +153,23 @@ unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, path: *con
     glib::GTRUE
 }
 
-unsafe extern "C" fn on_chrome(app: *mut AppData) {
+fn on_chrome(app: App) {
     // SAFETY: the app
-    unsafe { note_reload(app) };
+    unsafe { note_reload(app.as_raw()) };
     calls_push("[chrome]");
 }
 
-unsafe extern "C" fn on_status(app: *mut AppData) {
+fn on_status(app: App) {
     // SAFETY: the app; the notice kept by app_events
     let n = unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) };
     calls_push(&format!("[status {}]", n.unwrap_or("-")));
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     calls_push("[layout]");
 }
 
-unsafe extern "C" fn on_rebuilt(_app: *mut AppData) {
+fn on_rebuilt(_app: App) {
     calls_push("[rebuilt]");
 }
 
@@ -421,10 +423,10 @@ fn setup(dir: &str) {
             g::gtk_window_set_child(win.cast(), bx);
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-            app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         }
     }
     let app = app();
@@ -444,7 +446,7 @@ fn setup(dir: &str) {
     settle();
     // SAFETY: the app
     unsafe {
-        app_notice(app, null(), 0);
+        app_notice(app_static(app), null(), 0);
         note_reload(app);
     }
     calls_clear();
@@ -461,6 +463,12 @@ fn with_path(path: &str, f: unsafe extern "C" fn(*mut AppData, *const c_char)) {
     let p = cstr(&at(path));
     // SAFETY: the app, a C string
     unsafe { f(app(), p.as_ptr()) };
+}
+
+fn refresh_with(path: &str) {
+    let p = cstr(&at(path));
+    // SAFETY: the app, a C string
+    unsafe { refresh_listing_with_path(app_static(app()), p.as_ptr()) };
 }
 
 fn base_dir() -> String {
@@ -594,7 +602,7 @@ fn merge() {
     // A file made: the listing merged, the rows there kept
     write_file("d/a/y.txt", "y\n");
     write_file("d/g.txt", "g\n");
-    call(refresh_listing);
+    refresh_listing(app_static(app()));
     settle();
     assert_rows(" a/+{ sub/ x.txt y.txt } b/ locked/ f.txt g.txt movie.mp4 pic.png z.zip");
     assert!(find("d/a/x.txt") == kept);
@@ -612,7 +620,7 @@ fn merge() {
     unlink("d/a/y.txt");
     unlink("d/g.txt");
     // refresh_listing_with_path: that entry selected
-    with_path("d/a/x.txt", refresh_listing_with_path);
+    refresh_with("d/a/x.txt");
     settle();
     assert_rows(" a/+{ sub/ x.txt } b/ locked/ f.txt movie.mp4 pic.png z.zip");
     assert_eq!(selected(), "/d/a/x.txt");
@@ -624,7 +632,7 @@ fn merge() {
     reset_calls();
     // SAFETY: the app
     unsafe { (*app()).switching_ws.set(true) };
-    with_path("d/a/x.txt", refresh_listing_with_path);
+    refresh_with("d/a/x.txt");
     // SAFETY: the app
     unsafe { (*app()).switching_ws.set(false) };
     settle();
@@ -641,7 +649,7 @@ fn merge() {
     for i in 0..70 {
         write_file(&format!("d/m{i:02}"), "");
     }
-    call(refresh_listing);
+    refresh_listing(app_static(app()));
     settle();
     assert!(!find("d/m69").is_null());
     assert!(is_expanded(find("d/a")));
@@ -656,7 +664,7 @@ fn merge() {
 
 fn notice() -> Option<String> {
     // SAFETY: the app; the notice kept by app_events
-    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
+    unsafe { borrowed(app_notice_get(app_static(app()), null_mut(), null_mut())).map(str::to_string) }
 }
 
 fn navigation() {
@@ -704,7 +712,7 @@ fn navigation() {
     settle();
     assert_eq!(base_dir(), "/d/a/sub");
     // SAFETY: the app
-    unsafe { app_notice(app(), null(), 0) };
+    unsafe { app_notice(app_static(app()), null(), 0) };
     call(go_forward_directory);
     assert_eq!(notice().as_deref(), Some("No later folder"));
     // SAFETY: the app
@@ -887,17 +895,15 @@ fn git_case() {
     // A file below changed: its badge and its folder's, in place
     write_file("repo/lib/l.c", "int l2;\n");
     let row = find("repo/lib/l.c");
-    call(refresh_git_status_in_place);
+    refresh_git_status_in_place(app_static(app()));
     settle();
     assert_rows(" lib/[M]+{ l.c[M] } README[M] new.txt[U]");
     assert!(find("repo/lib/l.c") == row);
     // Staged meanwhile, asked again while it runs: the last state
-    call(refresh_git_status_in_place);
+    refresh_git_status_in_place(app_static(app()));
     git("repo", &["add", "-A"]);
-    call(refresh_git_status_in_place);
+    refresh_git_status_in_place(app_static(app()));
     settle();
     assert_rows(" lib/[M]+{ l.c[M] } README[M] new.txt[A]");
-    // SAFETY: NULL allowed
-    unsafe { refresh_git_status_in_place(null_mut()) };
     call(cancel_git_status_scan);
 }

@@ -79,11 +79,11 @@ unsafe fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
             minimap_view_set_enabled(tab.minimap.ptr(), (minimap_view_enabled(tab.minimap.ptr()) == FALSE) as Gboolean);
         }
         TAB_ACTION_CLOSE => editor_close(app.as_raw(), EditorTab::as_raw(tab)),
-        TAB_ACTION_COPY_NAME => path_copy(app.as_raw(), tab.path.cstring().as_deref()
+        TAB_ACTION_COPY_NAME => path_copy(app, tab.path.cstring().as_deref()
             .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_NAME),
-        TAB_ACTION_COPY_RELATIVE => path_copy(app.as_raw(), tab.path.cstring().as_deref()
+        TAB_ACTION_COPY_RELATIVE => path_copy(app, tab.path.cstring().as_deref()
             .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_RELATIVE),
-        TAB_ACTION_COPY_PATH => path_copy(app.as_raw(), tab.path.cstring().as_deref()
+        TAB_ACTION_COPY_PATH => path_copy(app, tab.path.cstring().as_deref()
             .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_ABSOLUTE),
         TAB_ACTION_PREVIEW_UPDATES => {
             editor_set_preview_paused(app.as_raw(), EditorTab::as_raw(tab), !editor_preview_paused(app.as_raw(),

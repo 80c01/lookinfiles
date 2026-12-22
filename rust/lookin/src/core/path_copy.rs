@@ -2,8 +2,8 @@
 //! Git Relative Path / Copy Path, the items of the explorer, editor tab and
 //! Preview tab menus.
 
+use crate::core::app_types::App;
 use crate::core::app_events::notice;
-use crate::core::app_types::AppData;
 use crate::gettext::tr;
 use crate::git::git_utils::git_relative_path;
 use crate::glib::Gboolean;
@@ -31,8 +31,8 @@ pub unsafe extern "C" fn path_copy_has_relative(path: *const c_char) -> Gboolean
 
 /// Copy that form of path to the clipboard, with a notice; app NULL or the
 /// application (AppData stays raw until step 6)
-pub fn copy_path(app: *mut AppData, path: &[u8], kind: c_int) {
-    if app.is_null() || path.is_empty() {
+pub fn copy_path(app: App, path: &[u8], kind: c_int) {
+    if path.is_empty() {
         return;
     }
     let text = match kind {
@@ -47,7 +47,7 @@ pub fn copy_path(app: *mut AppData, path: &[u8], kind: c_int) {
     // SAFETY: app is the application (not NULL); its window NULL or a
     // live widget, taken with a reference of its own
     let window: Option<gtk4::Widget> = unsafe {
-        let w = (*app).window.ptr();
+        let w = app.window.ptr();
         (!w.is_null()).then(|| from_glib_none(w.cast()))
     };
     if let Some(window) = window {
@@ -61,6 +61,6 @@ pub fn copy_path(app: *mut AppData, path: &[u8], kind: c_int) {
 /// # Safety
 /// `app` is NULL or the application (with its window), `path` NULL or a C
 /// string.
-pub unsafe extern "C" fn path_copy(app: *mut AppData, path: *const c_char, kind: c_int) {
+pub unsafe fn path_copy(app: App, path: *const c_char, kind: c_int) {
     copy_path(app, crate::glib::cstr(path).unwrap_or_default(), kind)
 }

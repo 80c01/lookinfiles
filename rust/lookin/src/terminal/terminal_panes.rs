@@ -149,7 +149,7 @@ fn term_split_beside(app: App, cur: &Widget, added: &Widget, side: c_int) {
     let paned = gtk4::Paned::new(orient);
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    crate::widgets::panels::wire_paned(&paned, app.as_raw());
+    crate::widgets::panels::wire_paned(&paned, app);
 
     let cur = cur.clone(); // held while it moves
     if let Some(b) = parent.downcast_ref::<gtk4::Box>() {
@@ -233,7 +233,7 @@ fn term_panel_closed(app: App) {
         None => true,
         Some(f) => term_scroll.as_ref().is_some_and(|ts| f.is_ancestor(ts)),
     };
-    layout_begin(app.as_raw());
+    layout_begin(app);
     if let Some(ts) = &term_scroll {
         ts.set_visible(false);
     }
@@ -247,8 +247,8 @@ fn term_panel_closed(app: App) {
             preview_vis = true;
         }
     }
-    emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-    emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !move_focus {
         return;
     }
@@ -385,7 +385,7 @@ fn on_term_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int,
     set_focus(app, &child);
     child.grab_focus();
     if layout_changed {
-        emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+        emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
 }
 
@@ -399,7 +399,7 @@ fn on_term_tab_drag_done(app: *mut AppData, source: &Notebook) {
         if !app.is_null() && source.parent().is_some() && source.n_pages() == 0 {
             term_remove_leaf(source.upcast_ref());
             term_close_panel_if_empty(app_static(app)); // the application outlives its main loop
-            emit(app, APP_EVENT_LAYOUT_CHANGED);
+            emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
         }
     });
 }
@@ -475,8 +475,7 @@ pub(crate) fn new_pane(app: *mut AppData, cwd: Option<&[u8]>) -> Term {
     focus_ctrl.connect_enter(move |ctrl| {
         if let Some(w) = ctrl.widget() {
             set_focus(app_static(app), &w);
-            // SAFETY: the application's data
-            unsafe { update_active_panel_highlight(app) };
+            update_active_panel_highlight(app_static(app));
         }
     });
     term.add_controller(focus_ctrl);
@@ -531,7 +530,7 @@ pub(crate) fn term_spawn_pane_in(app: *mut AppData, new_row: bool, cwd: Option<&
     }
     set_focus(app_static(app), &vte);
     if new_row {
-        emit(app, APP_EVENT_LAYOUT_CHANGED);
+        emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
     }
     Some(vte)
 }
@@ -595,7 +594,7 @@ pub fn terminal_step_tab(app: *mut AppData, step: c_int) -> Gboolean {
     let focus = window_focus(app_static(app));
     let nb = focus.and_then(|f| f.ancestor(Term::static_type())).and_then(|v| notebook_of(&v));
     // In the editor area too: the next tab may be an editor tab
-    nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app, &nb, step, true)) as Gboolean
+    nb.is_some_and(|nb| crate::widgets::focus_route::step_tab(app_static(app), &nb, step, true)) as Gboolean
 }
 
 fn term_close_pane(app: App, term_w: &Widget) {
@@ -625,7 +624,7 @@ fn term_close_pane(app: App, term_w: &Widget) {
         }
     } else {
         panes[0].grab_focus();
-        emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+        emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
 }
 
@@ -642,7 +641,7 @@ fn on_term_child_exited(app: *mut AppData, term: &Term, status: c_int) {
             // stays readable, and show a notice in the status bar.
             if !app.is_null() {
                 let msg = crate::glib::printf_strs(&tr("Remote terminal on %s closed (SSH error)"), &[&remote]);
-                notice(app, Some(&msg), false);
+                notice(app_static(app), Some(&msg), false);
             }
             feed_close_hint(term);
             return;

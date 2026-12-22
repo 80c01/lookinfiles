@@ -322,7 +322,7 @@ unsafe fn toggle_point(app: App, cell: &Folding, start: c_int, id: &[u8]) {
         f.shown_fold().toggle(id);
         keep_focus(&buffer, &view, &mut f, start);
     }
-    app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+    app_emit(app, APP_EVENT_PREVIEW_STALE);
 }
 
 /// Click at (x, y) in the preview (widget coordinates): on the twisty of a
@@ -388,7 +388,7 @@ pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, 
         fold.set_level(level);
         keep_focus(&buffer, &view, &mut f, offset);
     }
-    app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+    app_emit(app, APP_EVENT_PREVIEW_STALE);
     1
 }
 

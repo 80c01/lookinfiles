@@ -201,7 +201,7 @@ fn run_menu_action(app: App, action: c_int) {
 }
 
 fn emit(app: App, event: c_int) {
-    crate::core::app_events::emit(app.as_raw(), event);
+    crate::core::app_events::emit(app, event);
 }
 
 fn text(b: &[u8]) -> String {

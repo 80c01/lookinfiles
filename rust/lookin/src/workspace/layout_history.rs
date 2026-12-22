@@ -133,7 +133,7 @@ fn settle_later(app: App, st: &LayoutHistoryState) {
 fn notify_chrome(app: App) {
     let st = state_get(app);
     let prev = st.busy.replace(true);
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
     }
@@ -197,7 +197,7 @@ fn record_now(app: App, notify: bool) -> bool {
 
 /// Not now: disabled, busy, switching, resizing or previewing
 fn quiet(app: App, st: &LayoutHistoryState) -> bool {
-    !st.enabled.get() || st.busy.get() || app.switching_ws.get() || panels_resizing(app.as_raw())
+    !st.enabled.get() || st.busy.get() || app.switching_ws.get() || panels_resizing(app)
     || layouts_preview_active()
 }
 
@@ -208,7 +208,7 @@ fn on_settle_timeout(app: App) {
     if quiet(app, &st) {
         return;
     }
-    if app_layout_held(app.as_raw()) != FALSE {
+    if app_layout_held(app) != FALSE {
         settle_later(app, &st);
         return;
     }
@@ -250,14 +250,7 @@ pub unsafe extern "C" fn layout_history_free(app: *mut AppData) {
 }
 
 /// APP_EVENT_LAYOUT_CHANGED / APP_EVENT_LAYOUT_REBUILT subscriber
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn layout_history_on_change(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn layout_history_on_change(app: App) {
     let Some(st) = state_of(app) else {
         return;
     };
@@ -373,7 +366,7 @@ fn step(app: App, back: bool) {
         layouts_apply_panels(raw, Some(&target.panels));
         editor_tagbar_states_restore(raw, target.tagbars);
     }
-    app_emit(raw, APP_EVENT_CHROME_CHANGED);
+    app_emit(app_static(raw), APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
         st.busy.set(false);
     }

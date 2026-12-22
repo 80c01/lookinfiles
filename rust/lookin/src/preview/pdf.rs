@@ -626,7 +626,7 @@ mod with_poppler {
         };
         // The minimap appears once the tall content is loaded and then takes its
         // width from the viewport: reserve it up front.
-        if minimap_viewer_is_hidden(app.as_raw()) != FALSE {
+        if minimap_viewer_is_hidden(app) != FALSE {
             alloc_w -= MINIMAP_WIDTH;
         }
         if alloc_w > 120 { alloc_w - 60 } else { 700 }
@@ -686,7 +686,7 @@ mod with_poppler {
         }
         let w = pdf_fit_width(app);
         if w != with_ui(|ui| ui.last_fit_w) && w > 700 {
-            app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+            app_emit(app, APP_EVENT_PREVIEW_STALE);
         }
     }
 

@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
 use crate::code::code_intel::{code_intel_document_symbols, code_intel_server_label};
 use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_outline_tree::{code_outline_markdown, code_outline_sort, CodeOutlineEntry};
@@ -68,7 +69,7 @@ fn request_live(r: &Req) -> bool {
     if q.answered || q.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
         return false;
     }
-    tab_open_anywhere(q.app, q.tab)
+    tab_open_anywhere(app_static(q.app), q.tab)
 }
 
 fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {

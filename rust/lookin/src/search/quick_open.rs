@@ -284,17 +284,17 @@ fn focus_preview_tab(app: App) {
     let Some(a) = app_ref(app) else { return };
     if let Some(viewer) = widget_of::<gtk4::Widget>(a.viewer_box.ptr()) {
         if !viewer.get_visible() {
-            app_layout_begin(app.as_raw());
+            app_layout_begin(app);
             viewer.set_visible(true);
-            app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-            app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+            app_emit(app, APP_EVENT_CHROME_CHANGED);
+            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }
     let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook.ptr()) else { return };
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
     if let Some(page) = page {
-        focus_route::focus_page(app.as_raw(), &page);
+        focus_route::focus_page(app, &page);
     }
 }
 
@@ -313,7 +313,7 @@ fn choose(p: &Picker, edit: bool) {
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
     destroy_dialog(p); // drops the picker once its handlers return
     if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
-        notice(app, Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
+        notice(app_static(app), Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
         return;
     }
     let path_c = cstring(&path);
@@ -506,14 +506,14 @@ pub fn quick_open_show(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let Some(window) = app_window(app) else { return };
-    let Some(base) = app_base_dir(app) else { return };
+    let Some(window) = app_window(app_static(app)) else { return };
+    let Some(base) = app_base_dir(app_static(app)) else { return };
     if is_open(&window) {
         return;
     }
     let root = code_index_project_root(&base);
     // the machine's name for its folder
-    let root_name = root.as_deref().and_then(|r| remote_path::display_name(app, r));
+    let root_name = root.as_deref().and_then(|r| remote_path::display_name(app_static(app), r));
     let title = cstring(&printf_s(tr_cstr("Go to File in %s"), &root_name.unwrap_or_else(|| b"(null)".to_vec())));
     let p = picker_new(app_static(app), &title, tr_cstr("Type part of a file name or path"));
     p.root.replace(root.clone());
@@ -538,7 +538,7 @@ pub fn quick_open_show_recent(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    if app_window(app).is_none_or(|w| is_open(&w)) {
+    if app_window(app_static(app)).is_none_or(|w| is_open(&w)) {
         return;
     }
     let p = picker_new(app_static(app), crate::gettext::tr_static_cstr("Recent Folders and Files"), tr_cstr("Type part of a folder or file name"));
@@ -546,7 +546,7 @@ pub fn quick_open_show_recent(app: *mut AppData) {
     let mut folders = HashSet::new();
     let mut files = Vec::new();
     let recent: RecentList = nav_history_recent(app);
-    let base = app_base_dir(app);
+    let base = app_base_dir(app_static(app));
     for dir in &recent.folders {
         let dir = dir.to_bytes();
         if Some(dir) == base.as_deref() {

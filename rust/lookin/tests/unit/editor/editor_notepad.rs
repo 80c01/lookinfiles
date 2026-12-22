@@ -7,6 +7,8 @@
 //! messages in the status label, the alignment tags, the cursor of go to
 //! line, the files written by save and save as.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
@@ -56,11 +58,11 @@ fn events_push(s: &str) {
     EVENTS.with(|e| e.borrow_mut().push_str(s));
 }
 
-unsafe extern "C" fn on_next_panel(_app: *mut AppData) {
+fn on_next_panel(_app: App) {
     events_push("[next panel]");
 }
 
-unsafe extern "C" fn on_prev_panel(_app: *mut AppData) {
+fn on_prev_panel(_app: App) {
     events_push("[prev panel]");
 }
 
@@ -948,8 +950,8 @@ fn keys() {
         message_is(w, "No previous location");
         events_are("");
         // F6: the panels; Ctrl+F6 not taken
-        app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-        app_events_subscribe((*w).app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
+        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
+        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
         assert!(key(w, gdk::GDK_KEY_F6, 0));
         assert!(key(w, gdk::GDK_KEY_F6, gdk::GDK_SHIFT_MASK));
         events_are("[next panel][prev panel]");

@@ -120,11 +120,11 @@ fn base_dir(app: App) -> Option<Vec<u8>> {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 fn layout_begin(app: App) {
-    app_layout_begin(app.as_raw());
+    app_layout_begin(app);
 }
 
 fn visible(w: *mut gtk::ffi::GtkWidget) -> bool {
@@ -160,7 +160,7 @@ fn has_dockable_tabs(app: App) -> bool {
 
 /// remote_path_display() of path (machine:path, not the mount)
 fn path_display(app: App, path: &[u8]) -> Option<String> {
-    Some(lossy(&remote_path::display(app.as_raw(), path)))
+    Some(lossy(&remote_path::display(app, path)))
 }
 
 fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
@@ -239,7 +239,7 @@ pub fn toggle_files_pill(app: *mut AppData) {
     }
     layout_begin(app);
     set_visible(app.left_vbox.ptr(), !cur);
-    update_path_label(app.as_raw());
+    update_path_label(app);
     emit(app, APP_EVENT_LAYOUT_REBUILT);
     let a = app;
     if !cur {
@@ -269,11 +269,11 @@ pub fn toggle_preview_pill(app: *mut AppData) {
     }
     layout_begin(app);
     set_visible(app.viewer_box.ptr(), !cur);
-    update_path_label(app.as_raw());
+    update_path_label(app);
     emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !cur {
         // SAFETY: the application
-        unsafe { minimap_update_visibility(app.as_raw()) };
+        unsafe { minimap_update_visibility(app) };
         grab(app.text_view.ptr());
     } else if files_vis {
         grab(app.tree_view.ptr().cast());
@@ -295,7 +295,7 @@ fn on_term_pill_clicked(app: App) {
         }
         layout_begin(app);
         set_visible(app.term_scroll.ptr(), false);
-        update_path_label(app.as_raw());
+        update_path_label(app);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
         if files_vis {
             grab(app.tree_view.ptr().cast());
@@ -318,7 +318,7 @@ fn on_term_pill_clicked(app: App) {
                 };
             }
         }
-        update_path_label(app.as_raw());
+        update_path_label(app);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
 }
@@ -380,7 +380,7 @@ fn show_drive_switcher(parent: &gtk::Widget, app: App) {
 /// The folder as shown in the menu: its name, then where it is (~ for home)
 fn history_item_new(app: App, path: &[u8]) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-    let name = remote_path::display_name(app.as_raw(), path).unwrap_or_default();
+    let name = remote_path::display_name(app, path).unwrap_or_default();
     let label = gtk::Label::new(Some(&lossy(&name)));
     label.set_xalign(0.0);
     label.set_hexpand(true);
@@ -388,7 +388,7 @@ fn history_item_new(app: App, path: &[u8]) -> gtk::Button {
 
     let parent = crate::glib::dirname(path);
     let home_len = home_prefix(&parent, &home_dir());
-    let remote_where = remote_path::display_parent(app.as_raw(), path); // machine:folder
+    let remote_where = remote_path::display_parent(app, path); // machine:folder
     let where_ = match remote_where {
         Some(w) => w,
         None if home_len > 0 => [&b"~"[..], &parent[home_len..]].concat(),
@@ -524,7 +524,7 @@ fn set_global_mode(app: *mut AppData, mode: c_int) {
         app.nav_recenter_step.set(0);
         search_mode_changed(app.as_raw());
     }
-    update_path_label(app.as_raw());
+    update_path_label(app);
 }
 
 fn on_mode_pill_clicked(app: App, btn: &gtk::Button) {
@@ -722,8 +722,7 @@ fn build_breadcrumbs(app: App, crumbs: &gtk::Box, base: &[u8]) {
 /// The state shown again: the hidden state label, the breadcrumbs, the
 /// arrows, the pills (APP_EVENT_CHROME_CHANGED); the event handler's C
 /// signature, `app` the application
-pub extern "C" fn update_path_label(app: *mut AppData) {
-    let app = app_static(app);
+pub fn update_path_label(app: App) {
     const SORT_NAMES: [&str; SORT_COUNT as usize] = ["name", "date", "size", "ext"];
     let t = bar_of(app);
     let base = base_dir(app);

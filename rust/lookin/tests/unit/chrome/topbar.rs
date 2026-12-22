@@ -7,6 +7,8 @@
 //! clock setters, topbar_free(). The explorer and the clock are the real
 //! ones. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -174,15 +176,15 @@ fn texts(w: *mut GtkWidget) -> String {
     s
 }
 
-unsafe extern "C" fn on_status(_a: *mut AppData) {
+fn on_status(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[status]"));
 }
 
-unsafe extern "C" fn on_layout(_a: *mut AppData) {
+fn on_layout(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[layout]"));
 }
 
-unsafe extern "C" fn on_rebuilt(_a: *mut AppData) {
+fn on_rebuilt(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[rebuilt]"));
 }
 
@@ -283,10 +285,10 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(outer));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(update_path_label));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(update_path_label));
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     }
     go(&home());
@@ -294,7 +296,7 @@ fn setup() {
 }
 
 fn update() {
-    update_path_label(app());
+    update_path_label(app_static(app()));
 }
 
 fn label_text(w: *mut GtkWidget) -> String {

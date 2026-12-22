@@ -7,6 +7,8 @@
 //! (created, opened through the editor's open hook). The Appearance page
 //! and the dialogs are the real ones. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, unsetenv, Suite};
 use glib::ffi as gffi;
@@ -142,7 +144,7 @@ fn by_tip(w: *mut GtkWidget, tip: &str) -> *mut GtkWidget {
     null_mut()
 }
 
-unsafe extern "C" fn on_chrome(_a: *mut AppData) {
+fn on_chrome(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[chrome]"));
 }
 
@@ -229,7 +231,7 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         editor_set_open_hook(Some(open_hook));
         gffi::g_timeout_add(10, Some(drive), null_mut());
     }

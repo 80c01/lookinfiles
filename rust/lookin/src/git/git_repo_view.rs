@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
 use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr};
 use crate::git::git_repo_info::{git_config_level_title, git_repo_info_read, GitConfigItem, GitRepoInfo};
@@ -268,7 +269,7 @@ fn show_info(v: &Inner, info: Option<GitRepoInfo>) {
 
 /// Open a config file in an editor tab, through the event bus
 fn edit_file(v: &Inner, path: &[u8]) {
-    crate::core::app_events::emit_edit_path(v.app, path);
+    crate::core::app_events::emit_edit_path(app_static(v.app), path);
 }
 
 // --- Reading

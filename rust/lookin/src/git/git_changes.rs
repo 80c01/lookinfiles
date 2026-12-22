@@ -81,7 +81,7 @@ fn group_title(group: i32) -> String {
 }
 
 fn emit(app: App, event: i32) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 
@@ -562,7 +562,7 @@ fn on_activate(inner: &Inner, position: u32) {
     if status == b'D' {
         return;
     }
-    crate::core::app_events::emit_preview_path(inner.app, &crate::glib::build_filename(&root, &path), -1);
+    crate::core::app_events::emit_preview_path(app_static(inner.app), &crate::glib::build_filename(&root, &path), -1);
 }
 
 // --- Stage, unstage, discard, commit
@@ -790,7 +790,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
     if mods.is_empty() && (keyval == gdk::Key::Right || keyval == gdk::Key::KP_Right) {
         dir = 1;
     }
-    match nav_style(inner.app) {
+    match nav_style(app_static(inner.app)) {
         NAV_STYLE_VIM => {
             if mods.is_empty() && keyval == gdk::Key::h {
                 dir = -1;
@@ -935,7 +935,7 @@ pub fn git_changes_new(app: *mut AppData, counted: impl Fn(u32) + 'static) -> Gi
     list.add_controller(keys.clone());
     list.set_widget_name("git-changes");
     list.set_tooltip_text(Some(&tr_text("Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit")));
-    focus_route::attach_list(app, &list, &selection);
+    focus_route::attach_list(app_static(app), &list, &selection);
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_vexpand(true);

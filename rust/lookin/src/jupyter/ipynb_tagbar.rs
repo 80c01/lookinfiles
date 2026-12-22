@@ -4,6 +4,7 @@
 //! follows the current cell, is read again after a pause in the changes, and
 //! a click or Enter scrolls to the heading's cell and focuses it.
 
+use crate::core::app_types::app_static;
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
@@ -126,7 +127,7 @@ fn go_to(tb: &IpynbTagbar, entry: &CodeOutlineEntry) {
 fn panel_action(tb: &IpynbTagbar, action: c_int) {
     if let (Some(t), Some(p)) = (tb.tab(), tb.pane()) {
         let list = p.list().upcast::<gtk4::Widget>();
-        focus_route::panel_action(t.app(), Some(&list), action);
+        focus_route::panel_action(app_static(t.app()), Some(&list), action);
     }
 }
 
@@ -153,7 +154,7 @@ fn callbacks(tb: &Rc<IpynbTagbar>) -> OutlinePaneCallbacks {
             }
         })),
         // The cells have no editing mode: the keys of the global mode
-        nav_style: Some(Box::new(move || tab(&w5).map_or(NAV_STYLE_NOTEPAD, |t| nav_style(t.app())))),
+        nav_style: Some(Box::new(move || tab(&w5).map_or(NAV_STYLE_NOTEPAD, |t| nav_style(app_static(t.app()))))),
         panel_action: Some(Box::new(move |action| {
             if let Some(tb) = w6.upgrade() {
                 panel_action(&tb, action);

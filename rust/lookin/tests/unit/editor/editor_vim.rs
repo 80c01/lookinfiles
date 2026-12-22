@@ -12,6 +12,8 @@
 //! :only closes the other views, :set number toggles the view's numbers, :e
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
@@ -104,15 +106,15 @@ unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, full: *con
 }
 
 /// A save by the real editor_save_current_force(): the files changed
-unsafe extern "C" fn on_files_changed(app: *mut AppData) {
-    events_push(&format!("[save {}]", tab_id((*app).last_focused())));
+fn on_files_changed(app: App) {
+    events_push(&format!("[save {}]", tab_id(app.last_focused())));
 }
 
-unsafe extern "C" fn on_next_panel(_app: *mut AppData) {
+fn on_next_panel(_app: App) {
     events_push("[next panel]");
 }
 
-unsafe extern "C" fn on_prev_panel(_app: *mut AppData) {
+fn on_prev_panel(_app: App) {
     events_push("[prev panel]");
 }
 
@@ -219,11 +221,11 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
         (*w).app = crate::support::app::app_new();
         (*w).tab = std::array::from_fn(|_| crate::support::editor::tab_for((*w).app));
         (*(*w).app).base_dir.set(lookin::glib::take(gstr("/base")).as_deref());
-        app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-        app_events_subscribe((*w).app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
+        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
+        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
-        app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+        app_events_subscribe(app_static((*w).app), APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_window_set_child((*w).win.cast(), app_dialog_window_overlay_new((*w).bx));
         #[cfg(have_gsv)]

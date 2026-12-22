@@ -512,7 +512,7 @@ unsafe fn show_text_preview(app: App, td: &TextPreviewTaskData) {
     if crate::glib::cstr(preview_state_path(app)) == Some(td.full.to_bytes())
         && preview_state_set_detected(app.as_raw(), td.kind, encoding_ptr(td.encoding), opt_ptr(&td.content_type)) != FALSE
     {
-        app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
+        app_emit(app, APP_EVENT_STATUS_CHANGED);
     }
 
     if file_kind_is_media(td.kind) && !error {

@@ -4,6 +4,8 @@
 //! copied by y (not with a modifier) with a notice, the view's buffer
 //! switched, freed. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -37,7 +39,7 @@ thread_local! {
     static EVENTS: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_location(_app: *mut AppData) {
+fn on_location(_app: App) {
     EVENTS.set(EVENTS.get() + 1);
 }
 
@@ -113,7 +115,7 @@ fn follow() {
     let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the case's app; GTK is started
     unsafe {
-        app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_LOCATION, Some(on_location));
         EVENTS.set(0);
         (*app).text_view.set_ptr(g::gtk_text_view_new());
         gobject::g_object_ref_sink((*app).text_view.ptr().cast());
@@ -162,7 +164,7 @@ fn follow() {
     // SAFETY: the case's app
     assert_eq!(clipboard_text(unsafe { (*app).text_view.ptr() }).as_deref(), Some("$.a"));
     // SAFETY: the case's app; the notice lives in it
-    assert_eq!(unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }, Some("Copied $.a"));
+    assert_eq!(unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }, Some("Copied $.a"));
 
     // Another file previewed: none
     set_file(app, "/x/other.json", "other.json");
@@ -231,6 +233,6 @@ fn follow() {
     unsafe {
         gobject::g_object_unref((*app).text_view.ptr().cast());
         preview_state_free(app);
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
 }

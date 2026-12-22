@@ -523,7 +523,7 @@ pub fn canvas_page_save_now(p: &CanvasPage) -> bool {
     // The preview of this note shows the saved page (the file watcher only
     // sees the note's folder, not page.xml in it)
     if row_is(app_static(p.app), &dir) {
-        app_emit(p.app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app_static(p.app), APP_EVENT_PREVIEW_STALE);
     }
     true
 }

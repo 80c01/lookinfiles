@@ -1,6 +1,7 @@
 //! task_run: finding the project's tasks (on a worker thread), then F7,
 //! Shift+F7, Ctrl+F7, Run Again and the other entry points of tasks/task_run.rs
 
+use crate::core::app_types::App;
 use crate::core::app_types::app_static;
 use super::*;
 
@@ -165,7 +166,7 @@ fn start_dir(app: App) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     // SAFETY: the application's data; the focused tab one of its tabs
     unsafe {
         let mut info: FocusInfo = std::mem::zeroed();
-        focus_route_get(app.as_raw(), &mut info);
+        focus_route_get(app, &mut info);
         if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() && !(*info.tab).is_buffer.get() {
             if let Some(path) = (*info.tab).path.get().as_deref() {
                 let tex = path.ends_with(b".tex").then(|| path.to_vec());
@@ -289,16 +290,13 @@ pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDon
 }
 
 /// A .tex file was saved while compiling on save is on: compile its document
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn task_run_latex_saved(app: *mut AppData) {
-    if app.is_null() || !(*app).latex_saved_path.is_set() {
+pub fn task_run_latex_saved(app: App) {
+    if !app.latex_saved_path.is_set() {
         return;
     }
     ensure_actions();
-    let Some(path) = (*app).latex_saved_path.take() else { return };
-    find_tasks_from(app_static(app), Some(dirname(&path)), Some(path), false, true);
+    let Some(path) = app.latex_saved_path.take() else { return };
+    find_tasks_from(app, Some(dirname(&path)), Some(path), false, true);
 }
 
 /// Shift+F7: choose the task to run among the project's

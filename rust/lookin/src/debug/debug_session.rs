@@ -187,7 +187,7 @@ fn file_test(path: &[u8], test: c_int) -> bool {
 /// A message of the debugger (the window's notice: the editor modes call
 /// the debugger, it does not call them back)
 fn msg_tab(app: App, text: &CStr) {
-    notice(app.as_raw(), Some(text.to_bytes()), false);
+    notice(app, Some(text.to_bytes()), false);
 }
 
 /// debug_tab_append() of the session

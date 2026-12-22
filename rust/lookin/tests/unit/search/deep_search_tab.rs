@@ -11,6 +11,8 @@
 //! workspaces (put aside, back, removed); a search stopped by Escape right
 //! after its start. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -424,13 +426,11 @@ fn show_and_search() {
     assert_eq!(field_text(&w, F_FOLDER), w.dir);
     // The explorer moved: the button shows after the sync
     set_base_dir(app, &sub);
-    // SAFETY: the app
-    unsafe { deep_search_tab_sync_folder(app) };
+    deep_search_tab_sync_folder(app_static(app));
     assert!(visible(by_tip(page(&w), EXPLORER_FOLDER)));
     // No explorer folder: no button
     set_base_dir(app, "");
-    // SAFETY: the app
-    unsafe { deep_search_tab_sync_folder(app) };
+    deep_search_tab_sync_folder(app_static(app));
     assert!(!visible(by_tip(page(&w), EXPLORER_FOLDER)));
     set_base_dir(app, &sub);
     // Opened again: the folder typed kept
@@ -653,7 +653,7 @@ thread_local! {
     static CHROME: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     CHROME.set(CHROME.get() + 1);
 }
 
@@ -663,7 +663,7 @@ fn close_and_workspaces() {
     }
     let w = world_new();
     let app = w.app;
-    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
     // SAFETY: the app
     let nb: *mut g::GtkNotebook = unsafe { (*app).notebook.ptr().cast() };
     show(app, Some(&w.dir));
@@ -743,7 +743,7 @@ fn close_and_workspaces() {
         deep_search_tab_workspace_shown(app, ws(0)); // nothing aside
         assert!(page(&w).is_null());
         assert!(deep_search_tab_open(null_mut()).is_none());
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
     world_free(w);
 }

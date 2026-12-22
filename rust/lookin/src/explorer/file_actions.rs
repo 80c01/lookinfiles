@@ -201,12 +201,12 @@ fn parse_dir(text: &[u8], base_dir: Option<&[u8]>) -> Option<Vec<u8>> {
 /// remote_path_parse() of text: Some(local) for a connected machine's path
 /// (local None outside its mounted folders), None when it names none
 fn parse_remote(app: App, text: &[u8]) -> Option<Option<Vec<u8>>> {
-    remote_path::parse(app.as_raw(), text)
+    remote_path::parse(app, text)
 }
 
 /// remote_path_display() of path
 fn remote_display(app: App, path: &[u8]) -> Vec<u8> {
-    remote_path::display(app.as_raw(), path)
+    remote_path::display(app, path)
 }
 
 fn field_label(text: &str) -> gtk4::Label {

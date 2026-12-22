@@ -602,7 +602,7 @@ pub fn do_viewer_search(app: *mut AppData, direction: c_int) {
         s.viewer_match.set(match_);
     }
     if s.in_viewer.get() && bar_open(app_static(app)) {
-        if nav_style(app) == NAV_STYLE_EMACS {
+        if nav_style(app_static(app)) == NAV_STYLE_EMACS {
             total = count_matches(&hcv, &ncv, match_, &mut index);
         }
         let result = if match_ < 0 {

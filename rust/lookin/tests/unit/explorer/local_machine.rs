@@ -11,6 +11,8 @@
 //! with the folder shown; the terminals are real, their shell a fake that
 //! logs its folder (support::terminal_spy).
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::fake_volumes::{self as fake, FakeVolume};
 use crate::support::{borrowed, cstr, iterate, setenv, terminal_spy, tmp_dir, Suite};
@@ -134,13 +136,13 @@ fn took_terminal() {
     push(&format!("[terminal {}]", dir.as_deref().map(rel).unwrap_or_else(|| "-".into())));
 }
 
-unsafe extern "C" fn on_chrome(app: *mut AppData) {
-    note_reload(app);
+fn on_chrome(app: App) {
+    note_reload(app.as_raw());
     push("[chrome]");
 }
 
-unsafe extern "C" fn on_files(app: *mut AppData) {
-    note_reload(app);
+fn on_files(app: App) {
+    note_reload(app.as_raw());
     push("[files]");
 }
 
@@ -168,12 +170,12 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
 
 fn notice() -> Option<String> {
     // SAFETY: the suite's AppData; the notice is kept by app_events
-    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
+    unsafe { borrowed(app_notice_get(app_static(app()), null_mut(), null_mut())).map(str::to_string) }
 }
 
 fn notice_clear() {
     // SAFETY: the suite's AppData
-    unsafe { app_notice(app(), null(), 0) };
+    unsafe { app_notice(app_static(app()), null(), 0) };
 }
 
 fn setup() {
@@ -182,8 +184,8 @@ fn setup() {
         if app().is_null() {
             let app = crate::support::app::app_new();
             APP.set(app);
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
             let mut rm = RemoteMachine::new();
             rm.set_id(Some(b"rem_1"));
             rm.set_name(Some(b"m1"));

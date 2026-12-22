@@ -5,6 +5,7 @@
 //! window's notice, the checks, the store set to NULL writing the changes.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -365,10 +366,10 @@ fn python() {
         // The save fails: told
         set_active(check(view, 2), false);
         let end = Instant::now() + Duration::from_secs(5);
-        while app_notice_get(app, null_mut(), null_mut()).is_null() && Instant::now() < end {
+        while app_notice_get(app_static(app), null_mut(), null_mut()).is_null() && Instant::now() < end {
             spin(50);
         }
-        assert!(text(app_notice_get(app, null_mut(), null_mut())).unwrap().starts_with("The debug configuration was not saved: "));
+        assert!(text(app_notice_get(app_static(app), null_mut(), null_mut())).unwrap().starts_with("The debug configuration was not saved: "));
         // No tab: the empty section
         set_editors(app, null_mut());
         debug_config_view_refresh(&view_w);

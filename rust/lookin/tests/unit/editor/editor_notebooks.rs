@@ -14,6 +14,8 @@
 //! into a notebook, on the tab bar, near an edge (a split), the notebook
 //! left empty removed after the drop.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::{gstr, spin};
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, setenv, Suite};
@@ -93,15 +95,15 @@ fn log_now() -> String {
     LOG.with(|l| l.borrow().clone())
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     log_push("chrome;");
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     log_push("layout;");
 }
 
-unsafe extern "C" fn on_rebuilt(_app: *mut AppData) {
+fn on_rebuilt(_app: App) {
     log_push("rebuilt;");
 }
 
@@ -130,9 +132,9 @@ fn world_new() -> World {
         let app = crate::support::app::app_new();
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         let root = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         (*app).tree_view.set_ptr(g::gtk_button_new_with_label(c"tree".as_ptr()));
@@ -717,9 +719,9 @@ fn visibility() {
         assert!(visible((*app).left_vbox.ptr()));
         assert!((&(*app).workspaces)[0].files_vis.get());
         assert!(!(&(*app).workspaces)[1].files_vis.get());
-        assert_ne!(app_layout_held(app), 0);
+        assert_ne!(app_layout_held(app_static(app)), 0);
         assert!(focus(&w) == (*app).tree_view.ptr());
-        app_layout_release(app);
+        app_layout_release(app_static(app));
         spin(20);
         assert!(!visible((*app).editor_paned.ptr())); // neither preview nor panel
         assert_log("chrome;rebuilt;");
@@ -736,7 +738,7 @@ fn visibility() {
             editor_update_panel_visibilities(app);
             assert_eq!(visible((*app).left_vbox.ptr()), left);
             assert!(!(&(*app).workspaces)[0].files_vis.get());
-            assert_eq!(app_layout_held(app), 0);
+            assert_eq!(app_layout_held(app_static(app)), 0);
             assert_eq!(visible((*app).editor_paned.ptr()), viewer);
         }
         (*app).switching_ws.set(false);
@@ -1081,8 +1083,8 @@ fn pages() {
         editor_add_page_like_file(app, gp, label_new("g"));
         assert_pages((*app).notebook.ptr(), "preview p g*");
         assert!(visible((*app).viewer_box.ptr()));
-        assert_ne!(app_layout_held(app), 0);
-        app_layout_release(app);
+        assert_ne!(app_layout_held(app_static(app)), 0);
+        app_layout_release(app_static(app));
         assert!(log_now().ends_with("layout;chrome;rebuilt;"));
         assert!(visible((*app).editor_box.ptr())); // the panel's pages shown again
         set_visible((*app).editor_box.ptr(), false);

@@ -13,6 +13,8 @@
 //! it serves SFTP from a folder (support/sftp_test_server.rs). libssh is
 //! off (LOOKINFILES_SSH_LIBSSH=0). Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, wait_for, Suite};
@@ -253,7 +255,7 @@ fn set_mux(mux: bool) {
     }
 }
 
-unsafe extern "C" fn on_status(a: *mut AppData) {
+fn on_status(a: App) {
     // SAFETY: the app of the event
     let n = s(unsafe { app_notice_get(a, null_mut(), null_mut()) });
     NOTICES.with_borrow_mut(|t| t.push_str(&format!("[{}]", n.unwrap_or("-"))));
@@ -416,7 +418,7 @@ fn setup(mux: bool) {
         // SAFETY: GTK started; the suite's app; a handler of the event's
         // signature
         unsafe {
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
             let win = g::gtk_window_new();
             g::gtk_window_set_default_size(win.cast(), 600, 500);
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
@@ -442,7 +444,7 @@ fn setup(mux: bool) {
     // SAFETY: the suite's app
     unsafe {
         (*app).window.set_ptr(WIN.get().cast());
-        app_notice(app, null(), 0);
+        app_notice(app_static(app), null(), 0);
     }
     ANSWER.set(0);
     PASSWORD.set("secret");
@@ -477,7 +479,7 @@ fn wait_driven(ms: u64) {
 
 fn notice_now() -> Option<&'static str> {
     // SAFETY: the suite's app
-    s(unsafe { app_notice_get(app(), null_mut(), null_mut()) })
+    s(unsafe { app_notice_get(app_static(app()), null_mut(), null_mut()) })
 }
 
 fn remote(p: &[u8]) -> bool {

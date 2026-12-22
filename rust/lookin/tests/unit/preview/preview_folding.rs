@@ -6,6 +6,8 @@
 //! preview shows another file or no fold points. Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, iterate, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -53,7 +55,7 @@ thread_local! {
     static STALE: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_stale(_app: *mut AppData) {
+fn on_stale(_app: App) {
     STALE.set(STALE.get() + 1);
 }
 
@@ -87,7 +89,7 @@ fn setup() -> Fixture {
         g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
         g::gtk_window_set_child(win.cast(), sw);
         g::gtk_window_present(win.cast());
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         Fixture { app, win }
     };
     STALE.set(0);

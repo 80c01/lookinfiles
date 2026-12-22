@@ -576,7 +576,7 @@ fn copy_commit(app: App, on: &gtk4::Widget, commit: &CommitRow, kind: Copy) {
     } else {
         printf(&tr("Copied “%s”"), &[Arg::S(copied.to_bytes())])
     };
-    crate::core::app_events::notice(app.as_raw(), Some(&msg), false);
+    crate::core::app_events::notice(app, Some(&msg), false);
 }
 
 /// The key that copies the hash in the current mode (shown in the menu)
@@ -595,7 +595,7 @@ fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state:
     use gdk::ModifierType as M;
     let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
     let key = keyval.to_lower();
-    let copy = match nav_style(inner.app) {
+    let copy = match nav_style(app_static(inner.app)) {
         NAV_STYLE_VIM => mods.is_empty() && keyval == gdk::Key::y,
         NAV_STYLE_EMACS => mods == M::ALT_MASK && key == gdk::Key::w,
         _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
@@ -822,7 +822,7 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     selection.set_selected(INVALID);
 
     let tree_view = gtk4::ColumnView::new(Some(selection.clone()));
-    focus_route::attach_list(app, &tree_view, &selection);
+    focus_route::attach_list(app_static(app), &tree_view, &selection);
     let copy_keys = gtk4::EventControllerKey::new();
     tree_view.add_controller(copy_keys.clone());
     tree_view.set_widget_name("git-tree");
@@ -886,7 +886,7 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     filter.set_margin_top(4);
     filter.set_margin_end(12);
     filter.set_margin_bottom(4);
-    focus_route::list_search(app, &tree_view, Some(filter.upcast_ref()));
+    focus_route::list_search(app_static(app), &tree_view, Some(filter.upcast_ref()));
     list_head.append(&filter);
 
     let list_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);

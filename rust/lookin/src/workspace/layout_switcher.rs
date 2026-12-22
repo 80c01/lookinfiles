@@ -124,7 +124,7 @@ fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> g
     }
     if mods.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
         s.popover.popdown();
-        app_emit(s.app.as_raw(), APP_EVENT_QUIT);
+        app_emit(s.app, APP_EVENT_QUIT);
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed
@@ -166,7 +166,7 @@ fn on_closed(s: &Rc<Switcher>) {
 /// Share of the window the explorer needs for its widest visible row and its
 /// bars (0 when hidden or not laid out yet), rounded up
 fn explorer_fit_frac(app: App) -> f64 {
-    let (total, natural) = (workspace_width(app.as_raw()), explorer_natural_width(app.as_raw()));
+    let (total, natural) = (workspace_width(app), explorer_natural_width(app));
     if natural > 0 && total > 0 { (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0 } else { 0.0 }
 }
 

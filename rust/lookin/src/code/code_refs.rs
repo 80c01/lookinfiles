@@ -394,11 +394,11 @@ fn close_slot(app: App, slot: Slot) {
         return;
     }
     // SAFETY: the application's data and a live page
-    let focus_back = unsafe { focus_route_return_target(app.as_raw(), closed.to_glib_none().0) };
+    let focus_back = unsafe { focus_route_return_target(app, closed.to_glib_none().0) };
     s.clear();
     remove_page(app, &closed);
     // SAFETY: the target of focus_route_return_target(), handed over; the page is still alive
-    unsafe { focus_route_return(app.as_raw(), focus_back, closed.to_glib_none().0) };
+    unsafe { focus_route_return(app, focus_back, closed.to_glib_none().0) };
     drop(closed); // frees the state
 }
 
@@ -488,7 +488,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
         let Some(rp) = weak.upgrade() else { return glib::Propagation::Proceed };
         let origin = rp.origin.borrow().clone();
         // SAFETY: the application's data
-        let back = unsafe { app_nav_style(rp.app.as_raw()) };
+        let back = app_nav_style(rp.app);
         let Some(origin) = origin.filter(|_| is_back_key(back, keyval, state)) else {
             return glib::Propagation::Proceed;
         };
@@ -497,7 +497,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
         glib::Propagation::Stop
     }));
     list.add_controller(keys);
-    focus_route::attach_list(app.as_raw(), &list, &selection);
+    focus_route::attach_list(app, &list, &selection);
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
     scroll.set_vexpand(true);
@@ -605,7 +605,7 @@ pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: C
     let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
     let (name, source) = (name.to_bytes(), source.to_bytes());
     rp.origin.replace(None);
-    let listed = tab_alive(app_raw, tab);
+    let listed = tab_alive(app_static(app_raw), tab);
     if let (true, Some(path), Some(buffer)) = (listed, tab_path(tab), tab_buffer(tab)) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
         rp.origin.replace(Some(g::cstring(&path)));
@@ -634,7 +634,7 @@ pub(crate) fn show_references(app: *mut AppData, tab: *mut EditorTab, message: C
     set_markup(&rp.header, &sentence);
     present_page(app, &rp, n > 0);
     if let Some(message) = message {
-        if tab_alive(app_raw, tab) {
+        if tab_alive(app_static(app_raw), tab) {
             let format = if implementations {
                 ntr("%1$u implementation of %2$s (References tab)", "%1$u implementations of %2$s (References tab)",
                     n as u64)
@@ -656,7 +656,7 @@ pub unsafe extern "C" fn code_refs_show_searching(app: *mut AppData, query: *con
     let app = app_static(app);
     let Some(rp) = ensure_page(app, Slot::Search, &tr("Search")) else { return };
     rp.store.remove_all();
-    let base = g::cstr(root).and_then(|r| remote_path::display_name(app_raw, r)).unwrap_or_default(); // a machine's name, not its folder's
+    let base = g::cstr(root).and_then(|r| remote_path::display_name(app_static(app_raw), r)).unwrap_or_default(); // a machine's name, not its folder's
     let markup = markup_sentence(&tr("Searching for %1$s in %2$s…"),
                                  &[Arg::S(&bold(g::cstr(query).unwrap_or_default())), Arg::S(&g::markup_escape(&base))]);
     set_markup(&rp.header, &markup);

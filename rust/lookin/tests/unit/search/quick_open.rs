@@ -8,6 +8,7 @@
 //! folders (not the one shown) then the recent files.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -127,7 +128,7 @@ fn world_free(w: World) {
     let _ = std::fs::remove_dir_all(&w.dir);
     // SAFETY: the app
     unsafe {
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
         (*w.app).base_dir.clear();
     }
 }
@@ -361,7 +362,7 @@ fn gone() {
     spin(50);
     assert!(dialog_of(&w).is_null());
     // SAFETY: the app
-    let notice = unsafe { borrowed(app_notice_get(w.app, null_mut(), null_mut())) };
+    let notice = unsafe { borrowed(app_notice_get(app_static(w.app), null_mut(), null_mut())) };
     assert_eq!(notice, Some(format!("“{path}” no longer exists").as_str()));
     world_free(w);
 }

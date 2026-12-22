@@ -8,6 +8,8 @@
 //! its reply applied) or refusing; workspaces hidden, shown and removed;
 //! close_shown. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -44,7 +46,7 @@ thread_local! {
     static CHROME_EVENTS: Cell<u32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     CHROME_EVENTS.set(CHROME_EVENTS.get() + 1);
 }
 
@@ -234,7 +236,7 @@ fn world_new() -> World {
     unsafe {
         let app = crate::support::app::app_new();
         (*app).base_dir.set(lookin::glib::cstr(proj.as_ptr()));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -273,7 +275,7 @@ fn world_free(w: World) {
     remote_free(app);
     // SAFETY: as above
     unsafe {
-        app_events_free(app);
+        app_events_free(app_static(app));
         (*app).current_remote_id.clear();
         (*app).base_dir.clear();
     }
@@ -356,7 +358,7 @@ fn local() {
         let copy = list_button(list, "Copy");
         assert!(!copy.is_null());
         clicked(copy);
-        let notice = borrowed(app_notice_get(app, null_mut(), null_mut()));
+        let notice = borrowed(app_notice_get(app_static(app), null_mut(), null_mut()));
         assert!(notice.is_some());
         assert!(notice.unwrap().starts_with("Copied: "));
 

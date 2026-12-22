@@ -149,8 +149,8 @@ unsafe fn on_editor_focus_enter(tab: &Tab) {
         let tab = EditorTab::as_raw(tab);
         editor_view_activate(tab);
         app_static(app).set_last_focused(tab);
-        update_active_panel_highlight(app);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        update_active_panel_highlight(app_static(app));
+        app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
         editor_modes_update_status(tab);
         editor_watch_check_tab(app, tab, false);
     }

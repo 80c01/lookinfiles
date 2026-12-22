@@ -211,17 +211,17 @@ unsafe fn run_nav(app: App, action: c_int) {
         nav::SEARCH_BACKWARD => show_search(app.as_raw(), false, true),
         nav::SEARCH_NEXT => do_search(app.as_raw(), 1),
         nav::SEARCH_PREV => do_search(app.as_raw(), -1),
-        nav::PANEL_NEXT => app_emit(app.as_raw(), APP_EVENT_FOCUS_NEXT_PANEL),
-        nav::PANEL_PREV => app_emit(app.as_raw(), APP_EVENT_FOCUS_PREV_PANEL),
-        nav::TAB_CLOSE => app_emit(app.as_raw(), APP_EVENT_CLOSE_TAB),
+        nav::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
+        nav::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
+        nav::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
         nav::OPEN_DEDICATED => open_selected_dedicated(app, true),
         nav::DISPLAY_DEDICATED => open_selected_dedicated(app, false),
         // The tabs of the preview notebook; the explorer keeps the focus
         nav::TAB_NEXT => {
-            focus_route_step_tab(app.as_raw(), app.notebook.ptr().cast(), 1, FALSE);
+            focus_route_step_tab(app, app.notebook.ptr().cast(), 1, FALSE);
         }
         nav::TAB_PREV => {
-            focus_route_step_tab(app.as_raw(), app.notebook.ptr().cast(), -1, FALSE);
+            focus_route_step_tab(app, app.notebook.ptr().cast(), -1, FALSE);
         }
         _ => {} // NAV_PENDING, NAV_CANCEL
     }
@@ -430,9 +430,9 @@ unsafe fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
         KEY_M | KEY_M_UPPER => {
             if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
                 preview_state_set_raw(app.as_raw(), (preview_state_raw(app) == FALSE) as Gboolean);
-                app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
                 if !preview_state_path(app).is_null() {
-                    app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+                    app_emit(app, APP_EVENT_PREVIEW_STALE);
                 }
                 return true;
             }
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
 
     let prefix = (*app).nav_prefix.get();
     let mut next = nav::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
+    let action = nav_keys_lookup(app_nav_style(app_static(app)), prefix, keyval, state, Some(&mut next));
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav::PREFIX_CTRL_X || prefix == nav::PREFIX_CTRL_W || prefix == nav::PREFIX_META_G {

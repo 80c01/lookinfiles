@@ -54,10 +54,10 @@ pub fn deep_search_show_preview_panel(app: *mut AppData) {
     }
     let viewer = viewer_box_of(app_static(app));
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
-        app_layout_begin(app);
+        app_layout_begin(app_static(app));
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
+        app_emit(app_static(app), APP_EVENT_LAYOUT_REBUILT);
     }
 }
 
@@ -81,7 +81,7 @@ impl Inner {
 
     /// Through the event bus: the preview module is not a dependency of search
     fn preview_now(&self, path: &CStr, line: i32) {
-        emit_preview_path(self.app, path.to_bytes(), line);
+        emit_preview_path(app_static(self.app), path.to_bytes(), line);
     }
 
     fn run_pending(&self) {
@@ -176,7 +176,7 @@ impl DeepSearchPreview {
             deep_search_show_preview_panel(dp.app);
             dp.preview_now(path, line);
             if !dp.beside_preview() {
-                focus_route::preview_from(dp.app, Some(view.upcast_ref()));
+                focus_route::preview_from(app_static(dp.app), Some(view.upcast_ref()));
             }
             return;
         }

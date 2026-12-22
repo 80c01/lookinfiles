@@ -702,11 +702,11 @@ unsafe fn render_job(app: App, job: &DirPreviewJob) {
     let mut it = buffer.start_iter();
 
     text_insert_glyph_at(&buffer, &mut it, b"folder", Some("dir_title"));
-    let where_ = remote_path::display_parent(app.as_raw(), full.as_bytes());
+    let where_ = remote_path::display_parent(app, full.as_bytes());
     let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
-    let title = if machine_root { remote_path::display_name(app.as_raw(), full.as_bytes()).unwrap_or_default() } else { job.name.clone() };
+    let title = if machine_root { remote_path::display_name(app, full.as_bytes()).unwrap_or_default() } else { job.name.clone() };
     insert_tagged(&buffer, &mut it, &[&title[..], b"\n"].concat(), "dir_title", None);
-    let shown = remote_path::display(app.as_raw(), full.as_bytes()); // machine:path, not the mount
+    let shown = remote_path::display(app, full.as_bytes()); // machine:path, not the mount
     let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
     insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
     if !job.unreadable {

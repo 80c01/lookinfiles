@@ -37,6 +37,8 @@ fn init() {
 
 #[cfg(all(have_vte, not(have_builtin_term)))]
 mod t {
+    use lookin::core::app_types::app_static;
+    use lookin::core::app_types::App;
     use crate::support::display::{no_display, window};
     use crate::support::{cstr, owned, setenv, tmp_dir, unsetenv};
     use glib::ffi as gl;
@@ -112,11 +114,11 @@ mod t {
         cond()
     }
 
-    unsafe extern "C" fn on_layout(_a: *mut AppData) {
+    fn on_layout(_a: App) {
         LAYOUT_CHANGES.set(LAYOUT_CHANGES.get() + 1);
     }
 
-    unsafe extern "C" fn on_rebuilt(_a: *mut AppData) {
+    fn on_rebuilt(_a: App) {
         REBUILDS.set(REBUILDS.get() + 1);
     }
 
@@ -167,8 +169,8 @@ mod t {
             APP.set(app);
             let dc = cstr(d.to_str().unwrap());
             (*app).base_dir.set(lookin::glib::take(gl::g_strdup(dc.as_ptr())).as_deref());
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-            app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
             LAYOUT_CHANGES.set(0);
             REBUILDS.set(0);
             let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
@@ -209,7 +211,7 @@ mod t {
             spin(30);
             terminal_free(app);
             remote_free(app);
-            app_events_free(app);
+            app_events_free(app_static(app));
             (*app).base_dir.clear();
             APP.set(null_mut());
             let cmd = format!("rm -rf '{}'", dir().display());
@@ -451,7 +453,7 @@ mod t {
             assert!(shown.contains("no-such-program-here"));
             assert!(shown.contains("[ Press Enter to close ]"));
             let mut serial: c_uint = 0;
-            let notice = s(app_notice_get(app, null_mut(), &mut serial)).unwrap();
+            let notice = s(app_notice_get(app_static(app), null_mut(), &mut serial)).unwrap();
             assert!(notice.starts_with("Cannot start terminal: "), "{notice}");
             // Ctrl+Shift+V is no close key; Enter is
             g::gtk_widget_grab_focus(t);
@@ -509,7 +511,7 @@ mod t {
             let text = log_text(&ssh_log());
             assert!(text.ends_with(" fakehost cd ~/'a b' 2>/dev/null; exec $SHELL -l\n"), "{text}");
             assert!(text.contains("-t"));
-            assert_eq!(s(app_notice_get(app, null_mut(), null_mut())), Some("Remote terminal on Box closed (SSH error)"));
+            assert_eq!(s(app_notice_get(app_static(app), null_mut(), null_mut())), Some("Remote terminal on Box closed (SSH error)"));
             // Unknown machine: a local shell; NULL: nothing
             terminal_open_remote(app, Some(b"nope"));
             assert!(data(last_pane(), c"lookin-term-remote").is_null());

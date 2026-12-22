@@ -432,7 +432,7 @@ fn on_tet_key_press(tab: &TetrisTab, keyval: gdk::Key, state: gdk::ModifierType)
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app.as_raw(), APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 

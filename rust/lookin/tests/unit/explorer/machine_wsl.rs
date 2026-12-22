@@ -5,6 +5,8 @@
 //! collapsing it, the keys doing nothing on a distribution never listed.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
@@ -45,7 +47,7 @@ thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-unsafe extern "C" fn on_event(_app: *mut AppData) {
+fn on_event(_app: App) {
     CALLS.with_borrow_mut(|c| c.push_str("[event]"));
 }
 
@@ -97,8 +99,8 @@ fn fixture_new() -> Fixture {
     // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_event));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_event));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_event));
+        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_event));
         let tree = explorer_tree_new();
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree).cast());
@@ -127,7 +129,7 @@ fn fixture_free(f: Fixture) {
     unsafe {
         g::gtk_window_destroy(f.win.cast());
         glib::gobject_ffi::g_object_unref(f.tree.cast());
-        app_events_free(f.app);
+        app_events_free(app_static(f.app));
     }
     while iterate(false) {}
 }
@@ -227,7 +229,7 @@ fn selection() {
         machine_wsl_terminal_selected(f.app);
         machine_wsl_stop_selected(f.app);
         assert_eq!(calls(), "");
-        assert!(app_notice_get(f.app, null_mut(), null_mut()).is_null());
+        assert!(app_notice_get(app_static(f.app), null_mut(), null_mut()).is_null());
         select(f.tree, f.local);
         assert!(!machine_wsl_owns_selected(f.app));
         assert!(!machine_wsl_owns_selected(null_mut()));

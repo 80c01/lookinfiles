@@ -429,7 +429,7 @@ fn copy_item(app: App, on: &gtk4::Widget, item: &Item, kind: Copy) {
         let format = tr("Copied “%s”");
         printf_strs(&format, &[copied.as_bytes()])
     };
-    crate::core::app_events::notice(app.as_raw(), Some(&msg), false);
+    crate::core::app_events::notice(app, Some(&msg), false);
 }
 
 /// The key that copies the name in the current mode (shown in the menu)
@@ -465,7 +465,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
         dir = 1;
     }
     let copy;
-    match nav_style(inner.app) {
+    match nav_style(app_static(inner.app)) {
         NAV_STYLE_VIM => {
             if none && keyval == gdk::Key::h {
                 dir = -1;
@@ -854,7 +854,7 @@ pub fn git_stash_view_new(app: *mut AppData) -> GitStashView {
             fold(&row, -1);
         }
     });
-    focus_route::attach_list(app, &list, &selection);
+    focus_route::attach_list(app_static(app), &list, &selection);
 
     // The view comes on screen: a stash or a tag may have been made in a
     // terminal, read again

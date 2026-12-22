@@ -3,6 +3,7 @@
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).
 
+use crate::core::app_types::app_static;
 use crate::editor::editor_defs::tab_share;
 use std::rc::{Rc, Weak};
 use crate::editor::editor::editor_save;
@@ -815,7 +816,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
     }
     if keyval == key(gdk::GDK_KEY_F6) && !ctrl {
         // F6 / Shift+F6: next / previous panel
-        app_emit(app, if shift { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
+        app_emit(app_static(app), if shift { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F3) && !ctrl {

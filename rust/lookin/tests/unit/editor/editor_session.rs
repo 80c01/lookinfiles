@@ -19,6 +19,7 @@
 //! page captured is a label carrying a CanvasPage of its folder; a
 //! restored one is a real page).
 
+use lookin::core::app_types::app_static;
 use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, set_contents, setenv, tmp_dir, Suite};
@@ -335,7 +336,7 @@ fn world_clear(w: &World) {
             }
         }
         (*w.app).editors.borrow_mut().clear();
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
         TABS.with(|v| {
             for t in v.borrow_mut().drain(..) {
                 (*t).path.clear();

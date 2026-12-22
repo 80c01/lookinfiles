@@ -248,7 +248,7 @@ fn set_label(label: &gtk4::Label, text: &str) {
 fn display(app: App, path: *const c_char) -> String {
     // SAFETY: NULL or a C string
     let p = unsafe { crate::glib::cstr(path) };
-    p.map_or_else(String::new, |p| String::from_utf8_lossy(&remote_path::display(app.as_raw(), p)).into_owned())
+    p.map_or_else(String::new, |p| String::from_utf8_lossy(&remote_path::display(app, p)).into_owned())
 }
 
 /// The full path of a node of the tree read
@@ -565,7 +565,7 @@ fn on_row_activate(dt: &DiskUsageTab, folder: *mut DiskNode, path: Option<&CStr>
     } else if let Some(path) = path {
         if crate::glib::path_from_bytes(path.to_bytes()).is_dir() {
             // SAFETY: the application's data, a C string
-            unsafe { app_notice(dt.app.as_raw(), tr("The folders open once the whole tree is read").as_ptr(), 0) };
+            unsafe { app_notice(dt.app, tr("The folders open once the whole tree is read").as_ptr(), 0) };
         } else {
             reveal(dt, path);
         }
@@ -658,7 +658,7 @@ fn on_group_search(dt: &DiskUsageTab, request: &mut DeepSearchRequest) {
     unsafe {
         // Cell-less field of AppData (core/app_types.rs): written through its raw pointer
         (*dt.app.as_raw()).deep_search_request = (request as *const DeepSearchRequest).cast();
-        app_emit(dt.app.as_raw(), APP_EVENT_RUN_DEEP_SEARCH);
+        app_emit(dt.app, APP_EVENT_RUN_DEEP_SEARCH);
         (*dt.app.as_raw()).deep_search_request = null();
     }
     request.exclude = null();
@@ -744,15 +744,15 @@ unsafe fn close_page(app: App) {
     if let Some(dt) = page_state(&closed) {
         stop_scan(&dt);
     }
-    let focus_back = focus_route_return_target(app.as_raw(), closed.as_ptr());
+    let focus_back = focus_route_return_target(app, closed.as_ptr());
     let num = nb.page_num(&closed);
     app.disk_usage_page.clear();
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route_return(app.as_raw(), focus_back, closed.as_ptr());
+    focus_route_return(app, focus_back, closed.as_ptr());
     drop(closed); // frees the state
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
@@ -769,7 +769,7 @@ unsafe fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
     }
     nb.insert_page(page, Some(label), Some((after + 1) as u32));
     app.disk_usage_page.set_ptr(page.as_ptr());
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Take the page out of the notebook with its tab
@@ -793,7 +793,7 @@ unsafe fn detach_page(app: App) -> Option<gtk4::Widget> {
     if n.is_some() {
         nb.remove_page(n);
     }
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
     Some(page)
 }
 
@@ -1017,10 +1017,10 @@ pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_c
     start_scan(&dt, false);
     // The preview panel holds the tab: show it when hidden
     if !app.viewer_box.ptr().is_null() && !borrow_c(app.viewer_box.ptr()).get_visible() {
-        app_layout_begin(app.as_raw());
+        app_layout_begin(app);
         borrow_c(app.viewer_box.ptr()).set_visible(true);
-        app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, APP_EVENT_CHROME_CHANGED);
+        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
     if let (Some(nb), Some(page)) = (notebook(app), dt.w.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));

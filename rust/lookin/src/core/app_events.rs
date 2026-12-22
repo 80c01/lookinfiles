@@ -3,7 +3,7 @@
 //! Handlers run synchronously, in subscription order, before app_emit()
 //! returns.
 
-use super::app_types::{app_static, AppData};
+use crate::core::app_types::App;
 use crate::glib::{self, Gboolean};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
@@ -75,7 +75,7 @@ pub const APP_EVENT_SHOW_WELCOME: c_int = 22;
 const MAX_HANDLERS: usize = 4; // APP_EVENT_MAX_HANDLERS
 
 /// AppEventHandler
-pub type AppEventHandler = unsafe extern "C" fn(app: *mut AppData);
+pub type AppEventHandler = fn(app: App);
 
 /// The subscriptions and the app_notice() message (in app->ext)
 #[derive(Default)]
@@ -88,13 +88,9 @@ struct AppEvents {
     layout_held: bool,       // app_layout_begin() until app_layout_release()
 }
 
-/// f on the events of app (created when create is set); None when app is
-/// NULL or has none yet. f runs no handler: the borrow ends before any runs
-fn with_events<R>(app: *mut AppData, create: bool, f: impl FnOnce(&mut AppEvents) -> R) -> Option<R> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+/// f on the events of app (created when create is set); None when it has
+/// none yet. f runs no handler: the borrow ends before any runs
+fn with_events<R>(app: App, create: bool, f: impl FnOnce(&mut AppEvents) -> R) -> Option<R> {
     let ev = if create {
         Some(app.ext.get_or_init::<RefCell<AppEvents>>())
     } else {
@@ -105,27 +101,24 @@ fn with_events<R>(app: *mut AppData, create: bool, f: impl FnOnce(&mut AppEvents
 }
 
 /// The events of app exist (made by a subscription, a notice or a layout
-/// hold, until app_events_free()); app NULL or the application
-pub fn app_events_exist(app: *mut AppData) -> bool {
-    !app.is_null() && app_static(app).ext.has::<RefCell<AppEvents>>()
+/// hold, until app_events_free())
+pub fn app_events_exist(app: App) -> bool {
+    app.ext.has::<RefCell<AppEvents>>()
 }
 
 fn valid(event: c_int) -> bool {
     event >= 0 && (event as usize) < APP_EVENT_COUNT
 }
 
-/// Free the subscriptions and the message (main.c, at exit); app NULL or
-/// the application
-pub fn app_events_free(app: *mut AppData) {
-    if !app.is_null() {
-        drop(app_static(app).ext.take::<RefCell<AppEvents>>());
-    }
+/// Free the subscriptions and the message (main.c, at exit)
+pub fn app_events_free(app: App) {
+    drop(app.ext.take::<RefCell<AppEvents>>());
 }
 
-/// Register handler for event (main.c only); app NULL or the application
-pub fn app_events_subscribe(app: *mut AppData, event: c_int, handler: Option<AppEventHandler>) {
-    let Some(handler) = handler.filter(|_| !app.is_null()) else {
-        glib::return_if_fail_warning(c"app_events_subscribe", c"app != NULL && handler != NULL");
+/// Register handler for event (main.c only)
+pub fn app_events_subscribe(app: App, event: c_int, handler: Option<AppEventHandler>) {
+    let Some(handler) = handler else {
+        glib::return_if_fail_warning(c"app_events_subscribe", c"handler != NULL");
         return;
     };
     if !valid(event) {
@@ -146,9 +139,8 @@ pub fn app_events_subscribe(app: *mut AppData, event: c_int, handler: Option<App
     }
 }
 
-/// Run the handlers of event; nothing when app is NULL or nothing is
-/// subscribed (app NULL or the application)
-pub fn app_emit(app: *mut AppData, event: c_int) {
+/// Run the handlers of event; nothing when nothing is subscribed
+pub fn app_emit(app: App, event: c_int) {
     if !valid(event) {
         return;
     }
@@ -162,90 +154,61 @@ pub fn app_emit(app: *mut AppData, event: c_int) {
             break;
         };
         if let Some(h) = h {
-            // SAFETY: a handler subscribed for the application, given it
-            unsafe { h(app) }
+            h(app)
         }
         i += 1;
     }
 }
 
 /// Show a short message in the status bar for a few seconds (None clears
-/// it); with undo, an Undo button follows it. app NULL or the application
-/// (AppData stays raw until step 6)
-pub fn notice(app: *mut AppData, text: Option<&[u8]>, undo: bool) {
-    let made = with_events(app, true, |ev| {
+/// it); with undo, an Undo button follows it
+pub fn notice(app: App, text: Option<&[u8]>, undo: bool) {
+    with_events(app, true, |ev| {
         ev.notice = text.map(crate::glib::cstring);
         ev.notice_undo = text.is_some() && undo;
         ev.notice_serial = ev.notice_serial.wrapping_add(1);
     });
-    if made.is_none() {
-        return;
-    }
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
 /// notice() of a C string (NULL clears it)
 ///
 /// # Safety
-/// `app` is NULL or the application, `text` NULL or a C string.
-pub unsafe extern "C" fn app_notice(app: *mut AppData, text: *const c_char, undo: Gboolean) {
+/// `text` is NULL or a C string.
+pub unsafe fn app_notice(app: App, text: *const c_char, undo: Gboolean) {
     notice(app, crate::glib::cstr(text), undo != 0)
 }
 
-/// app_emit() for Rust callers (AppData stays raw until step 6)
-pub fn emit(app: *mut AppData, event: c_int) {
+/// app_emit() for Rust callers
+pub fn emit(app: App, event: c_int) {
     app_emit(app, event)
 }
 
 /// Ask for path to be previewed at line (-1: none): APP_EVENT_PREVIEW_PATH
-/// with app->preview_request_path, freed after when nothing took it. app
-/// NULL or the application (AppData stays raw until step 6)
-pub fn emit_preview_path(app: *mut AppData, path: &[u8], line: c_int) {
-    if app.is_null() {
-        return;
-    }
-    // SAFETY: app is the application, used on the GTK thread; its request
-    // path is a g_malloc'd string or NULL
-    unsafe {
-        (*app).preview_request_path.set(Some(path));
-        (*app).preview_request_line.set(line);
-    }
+/// with app->preview_request_path, cleared after when nothing took it
+pub fn emit_preview_path(app: App, path: &[u8], line: c_int) {
+    app.preview_request_path.set(Some(path));
+    app.preview_request_line.set(line);
     app_emit(app, APP_EVENT_PREVIEW_PATH);
-    // SAFETY: as above (not taken: nothing subscribed)
-    unsafe {
-        (*app).preview_request_path.clear();
-        (*app).preview_request_path.clear();
-    }
+    app.preview_request_path.clear();
 }
 
 /// Ask for path to be opened in an editor tab: APP_EVENT_EDIT_PATH with
-/// app->edit_request_path, freed after when nothing took it. app NULL or
-/// the application (AppData stays raw until step 6)
-pub fn emit_edit_path(app: *mut AppData, path: &[u8]) {
-    if app.is_null() {
-        return;
-    }
-    // SAFETY: app is the application, used on the GTK thread; its request
-    // path is a g_malloc'd string or NULL
-    unsafe {
-        (*app).edit_request_path.set(Some(path));
-    }
+/// app->edit_request_path, cleared after when nothing took it
+pub fn emit_edit_path(app: App, path: &[u8]) {
+    app.edit_request_path.set(Some(path));
     app_emit(app, APP_EVENT_EDIT_PATH);
-    // SAFETY: as above (not taken: nothing subscribed)
-    unsafe {
-        (*app).edit_request_path.clear();
-        (*app).edit_request_path.clear();
-    }
+    app.edit_request_path.clear();
 }
 
 /// app_layout_begin() for Rust callers
-pub fn layout_begin(app: *mut AppData) {
+pub fn layout_begin(app: App) {
     app_layout_begin(app)
 }
 
 /// The current app_notice() message (None if none), whether it offers
 /// Undo and its serial
-pub fn notice_get(app: *mut AppData) -> (Option<Vec<u8>>, bool, c_uint) {
+pub fn notice_get(app: App) -> (Option<Vec<u8>>, bool, c_uint) {
     with_events(app, false, |ev| (ev.notice.as_ref().map(|n| n.as_bytes().to_vec()), ev.notice_undo, ev.notice_serial))
         .unwrap_or((None, false, 0))
 }
@@ -254,8 +217,8 @@ pub fn notice_get(app: *mut AppData) -> (Option<Vec<u8>>, bool, c_uint) {
 /// NULL
 ///
 /// # Safety
-/// `app` is NULL or the application, `undo` and `serial` NULL or writable.
-pub unsafe extern "C" fn app_notice_get(app: *mut AppData, undo: *mut Gboolean, serial: *mut c_uint) -> *const c_char {
+/// `undo` and `serial` are NULL or writable.
+pub unsafe fn app_notice_get(app: App, undo: *mut Gboolean, serial: *mut c_uint) -> *const c_char {
     // The message stays in the events until the next notice: its pointer
     // outlives the borrow
     let (text, u, s) = with_events(app, false, |ev| {
@@ -272,27 +235,24 @@ pub unsafe extern "C" fn app_notice_get(app: *mut AppData, undo: *mut Gboolean, 
 }
 
 /// Showing or hiding a panel: snapshot the layout (APP_EVENT_LAYOUT_CHANGED)
-/// and hold it; app NULL or the application
-pub fn app_layout_begin(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
+/// and hold it
+pub fn app_layout_begin(app: App) {
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     app_layout_hold(app);
 }
 
 /// The same hold without the snapshot
-pub fn app_layout_hold(app: *mut AppData) {
+pub fn app_layout_hold(app: App) {
     with_events(app, true, |ev| ev.layout_held = true);
 }
 
 /// The saved positions are applied: pane moves count again
-pub fn app_layout_release(app: *mut AppData) {
+pub fn app_layout_release(app: App) {
     with_events(app, false, |ev| ev.layout_held = false);
 }
 
 /// TRUE while held: pane moves come from the layout, not from the user
-pub fn app_layout_held(app: *mut AppData) -> Gboolean {
+pub fn app_layout_held(app: App) -> Gboolean {
     with_events(app, false, |ev| ev.layout_held).unwrap_or(false) as Gboolean
 }
 

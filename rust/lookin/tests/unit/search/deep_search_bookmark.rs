@@ -7,6 +7,7 @@
 //! bookmark runs the search; a missing one shows a message.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -135,7 +136,7 @@ fn world_new(with_tab: bool) -> World {
         // SAFETY: the app; the request lives through the call
         unsafe {
             (*w.app).deep_search_request = (&r as *const DeepSearchRequest).cast();
-            deep_search_request_run(w.app);
+            deep_search_request_run(app_static(w.app));
             (*w.app).deep_search_request = null();
         }
         spin(100);
@@ -265,7 +266,7 @@ fn last_id() -> Option<String> {
 
 fn notice(app: *mut AppData) -> Option<String> {
     // SAFETY: the app
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())).map(str::to_owned) }
+    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())).map(str::to_owned) }
 }
 
 fn store_path(id: &str) -> String {
@@ -287,8 +288,7 @@ fn save() {
     let w = world_new(true);
     let mut a = answer(w.win, Some("  My search  "), false, 0); // Enter
     answer_next(&mut a);
-    // SAFETY: the app
-    unsafe { deep_search_bookmark_save(w.app) };
+    deep_search_bookmark_save(app_static(w.app));
     assert_eq!(a.seen, 1);
     assert!(!a.check_active);
     assert!(a.check_sensitive);
@@ -320,8 +320,7 @@ fn current_folder() {
     // The check toggled: the explorer's folder, the name left empty: the default one
     let mut a = answer(w.win, Some("   "), true, APP_RESPONSE_OK);
     answer_next(&mut a);
-    // SAFETY: the app
-    unsafe { deep_search_bookmark_save(w.app) };
+    deep_search_bookmark_save(app_static(w.app));
     assert_eq!(a.seen, 1);
     assert!(a.hint_after.as_deref().unwrap().contains("current folder"));
     assert_ne!(a.hint_before, a.hint_after);
@@ -341,7 +340,7 @@ fn current_folder() {
     // SAFETY: the app; a C string
     unsafe {
         (*w.app).deep_search_open_target.set(lookin::glib::take(glib::g_strdup(cstr(&String::from_utf8(deep_search_target_make(idc.as_bytes()).unwrap()).unwrap()).as_ptr())).as_deref());
-        deep_search_bookmark_open(w.app);
+        deep_search_bookmark_open(app_static(w.app));
     }
     spin(100);
     // SAFETY: the app; a zeroed SavedDeepSearch filled and cleared here
@@ -364,8 +363,7 @@ fn cancel() {
     let before = bookmarks_xml();
     let mut a = answer(w.win, Some("Never"), false, APP_RESPONSE_CANCEL);
     answer_next(&mut a);
-    // SAFETY: the app
-    unsafe { deep_search_bookmark_save(w.app) };
+    deep_search_bookmark_save(app_static(w.app));
     assert_eq!(a.seen, 1);
     assert_eq!(before, bookmarks_xml());
     assert_eq!(notice(w.app), None);
@@ -380,8 +378,7 @@ fn no_dialog() {
     // No Deep Search tab
     let mut a = answer(w.win, None, false, APP_RESPONSE_OK);
     let id = answer_next(&mut a);
-    // SAFETY: the app
-    unsafe { deep_search_bookmark_save(w.app) };
+    deep_search_bookmark_save(app_static(w.app));
     spin(50);
     assert_eq!(a.seen, 0);
     // SAFETY: our source, still there
@@ -392,8 +389,7 @@ fn no_dialog() {
     bookmarks_free(w.app);
     a.win = w.win;
     let id = answer_next(&mut a);
-    // SAFETY: the app
-    unsafe { deep_search_bookmark_save(w.app) };
+    deep_search_bookmark_save(app_static(w.app));
     spin(50);
     assert_eq!(a.seen, 0);
     // SAFETY: our source, still there
@@ -406,14 +402,12 @@ fn open_missing() {
         return;
     }
     let w = world_new(false);
-    // SAFETY: NULL is accepted
-    unsafe { deep_search_bookmark_open(null_mut()) };
     let mut a = answer(w.win, None, false, APP_RESPONSE_OK);
     answer_next(&mut a);
     // SAFETY: the app
     unsafe {
         (*w.app).deep_search_open_target.set(lookin::glib::take(glib::g_strdup(c"lookinfiles-search://0123456789abcdef".as_ptr())).as_deref());
-        deep_search_bookmark_open(w.app);
+        deep_search_bookmark_open(app_static(w.app));
     }
     assert_eq!(a.seen, 1);
     assert_eq!(a.message.as_deref(), Some("Could not open this saved search."));

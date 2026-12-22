@@ -153,14 +153,14 @@ fn close_page(lt: &LauncherTab, give_back: bool) {
     }
     let root = page.root();
     let focus = root.as_ref().and_then(|r| r.focus());
-    let back = if give_back { focus_route::return_target(app.as_raw(), &page) } else { None };
+    let back = if give_back { focus_route::return_target(app, &page) } else { None };
     if let (Some(root), Some(_)) = (&root, focus.filter(|f| f.is_ancestor(&page))) {
         root.set_focus(None::<&gtk::Widget>);
     }
     // SAFETY: the application, a page of one of its notebooks
     unsafe { editor_remove_page(app.as_raw(), page.as_ptr()) }; // an editor notebook left empty goes
     if give_back {
-        focus_route::return_focus(app.as_raw(), back, &page);
+        focus_route::return_focus(app, back, &page);
     }
 }
 

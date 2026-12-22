@@ -2,6 +2,7 @@
 //! the tab's structure, the run states, and the functions of the files still
 //! in C. The Rust files of the tab call each other directly.
 
+use crate::core::app_types::app_static;
 use crate::core::app_types::AppData;
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
@@ -272,7 +273,7 @@ impl IpynbTab {
 
     /// The application's window (for its dialogs)
     pub fn window(&self) -> Option<gtk4::Window> {
-        app_window(self.app.get())
+        app_window(app_static(self.app.get()))
     }
 
     /// The tab for the handlers, which must not keep it alive

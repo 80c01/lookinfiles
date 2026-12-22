@@ -2,7 +2,7 @@
 //! workspace saved under a name in the bookmarks, opened again in a new
 //! workspace with a click.
 
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};
 use crate::gettext::tr;
@@ -65,19 +65,16 @@ fn ask_name(app: App, initial: &str) -> Option<String> {
 }
 
 /// Ask for a name, save the current workspace and add the bookmark
-///
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
-    if !bookmarks_loaded(app) {
+pub fn session_bookmark_save(app: App) {
+    if !bookmarks_loaded(app.as_raw()) {
         return;
     }
-    let a = app_static(app);
+    let a = app;
     let ws = a.session_save_ws.get().clamp(0, (a.num_workspaces.get() - 1).max(0));
     // The current workspace keeps its folder in app->base_dir until it is left
     let dir = if ws == a.current_ws.get() { a.base_dir.get() } else { a.workspaces[ws as usize].base_dir.get() }.unwrap_or_default();
     if dir.is_empty() {
-        bookmark_message(app, &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
+        bookmark_message(app.as_raw(), &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
                          &tr_text("_Close"), None);
         return;
     }
@@ -86,34 +83,28 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
 
     let id = session_snapshot_new_id();
     let result = match (session_snapshot_path(&id), session_target_make(&id)) {
-        (Some(path), Some(target)) => session_save_workspace(app, ws, &path).map(|()| target),
+        (Some(path), Some(target)) => session_save_workspace(app.as_raw(), ws, &path).map(|()| target),
         _ => Err(None),
     };
     match result {
-        Ok(target) => bookmarks_add_session(app, name.as_bytes(), &target),
+        Ok(target) => bookmarks_add_session(app.as_raw(), name.as_bytes(), &target),
         Err(e) => {
             let reason = e.map_or_else(|| tr_text("unknown error"), |e| e.message().to_string());
             let msg = g::printf_strs(&tr("Could not save the workspace:\n%s"), &[reason.as_bytes()]);
-            bookmark_message(app, &tr_text("Save Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+            bookmark_message(app.as_raw(), &tr_text("Save Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
         }
     }
 }
 
 /// Open the workspace of app->session_open_target in a new workspace (the
 /// target is taken); a message says why when it cannot be opened
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn session_bookmark_open(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let target = app_static(app).session_open_target.take();
+pub fn session_bookmark_open(app: App) {
+    let target = app.session_open_target.take();
     let path = target.as_deref().and_then(session_target_id).and_then(session_snapshot_path);
-    let result = path.map_or(Err(None), |p| session_open_workspace(app, &p));
+    let result = path.map_or(Err(None), |p| session_open_workspace(app.as_raw(), &p));
     if let Err(e) = result {
         let reason = e.map_or_else(|| tr_text("unknown error"), |e| e.message().to_string());
         let msg = g::printf_strs(&tr("Could not open this workspace:\n%s"), &[reason.as_bytes()]);
-        bookmark_message(app, &tr_text("Open Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+        bookmark_message(app.as_raw(), &tr_text("Open Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
     }
 }

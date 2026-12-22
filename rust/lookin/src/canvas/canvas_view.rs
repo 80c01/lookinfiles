@@ -279,7 +279,7 @@ fn on_props_align(p: &CanvasPage, op: c_int) {
 
 /// A notice of the application
 fn notice(app: App, text: &str) {
-    crate::core::app_events::notice(app.as_raw(), Some(text.as_bytes()), false);
+    crate::core::app_events::notice(app, Some(text.as_bytes()), false);
 }
 
 /// An export, once the page is drawn without the selection: the page root
@@ -351,7 +351,7 @@ fn ws_ref<'a>(ws: *mut VirtualLayout) -> Option<&'a VirtualLayout> {
 
 /// In the window: a tab of the workspace shown
 fn page_shown(p: &CanvasPage) -> bool {
-    app_window(p.app).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
+    app_window(app_static(p.app)).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
 }
 
 /// The page roots of the application

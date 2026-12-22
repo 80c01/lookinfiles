@@ -9,6 +9,7 @@
 //! chosen, Remove) and the folder dialog (a blank name refused, the icon
 //! chosen, no location). Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
@@ -239,7 +240,7 @@ fn teardown(app: *mut AppData) {
         g::gtk_window_destroy(WIN.get().cast());
         WIN.set(null_mut());
         (*app).base_dir.clear();
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
     while iterate(false) {}
 }

@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
 use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
                               code_intel_resolve_action, code_intel_supports, CODE_INTEL_CODE_ACTIONS, CODE_INTEL_FORMAT,
@@ -40,7 +41,7 @@ struct Job {
 impl Job {
     /// Whether the tab is still open
     fn alive(&self) -> bool {
-        tab_alive(self.app, self.tab)
+        tab_alive(app_static(self.app), self.tab)
     }
 
     /// Tell text to the tab while it is open

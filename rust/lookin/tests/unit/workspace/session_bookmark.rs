@@ -6,6 +6,7 @@
 //! target, a missing file, all workspaces in use). Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::widget_tree::{children, find, is_type};
@@ -152,7 +153,7 @@ fn free_app(app: *mut AppData) {
         }
         (*app).base_dir.clear();
         (*app).session_open_target.clear();
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
 }
 
@@ -160,7 +161,7 @@ fn run_save(app: *mut AppData) {
     // SAFETY: a live AppData; the source removed before it returns
     unsafe {
         let id = glib::ffi::g_timeout_add(10, Some(drive), null_mut());
-        session_bookmark_save(app);
+        session_bookmark_save(app_static(app));
         glib::ffi::g_source_remove(id);
     }
 }
@@ -170,7 +171,7 @@ fn run_open(app: *mut AppData, target: &str) {
     unsafe {
         (*app).session_open_target.set(lookin::glib::take(gstr(target)).as_deref());
         let id = glib::ffi::g_timeout_add(10, Some(drive), null_mut());
-        session_bookmark_open(app);
+        session_bookmark_open(app_static(app));
         glib::ffi::g_source_remove(id);
     }
 }
@@ -306,7 +307,4 @@ fn open_failures() {
     unsafe { (*app).num_workspaces.set(1) };
     free_app(app);
 
-    // NULL: nothing
-    // SAFETY: NULL is allowed
-    unsafe { session_bookmark_open(null_mut()) };
 }

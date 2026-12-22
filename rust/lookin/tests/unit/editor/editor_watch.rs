@@ -8,6 +8,7 @@
 //! buttons, the save and reload dialogs answered, editor_watch_free(). The
 //! comparison is a real Diff tab (support::diff_tab_spy).
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, tmp_dir, Suite};
@@ -173,7 +174,7 @@ fn world_free(w: &World) {
             crate::support::editor::tab_free(t);
         }
         (*w.app).editors.borrow_mut().clear();
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
     while iterate(false) {}
     use_hooks(-1);
@@ -646,17 +647,17 @@ fn check_all() {
         (*active).mode.set(EDITOR_MODE_VIM);
         (*passive).mode.set(EDITOR_MODE_EMACS);
         (*other).mode.set(EDITOR_MODE_EMACS);
-        editor_watch_check_all(w.app); // records
+        editor_watch_check_all(app_static(w.app)); // records
         put("s.txt", b"s2\n");
-        editor_watch_check_all(w.app);
+        editor_watch_check_all(app_static(w.app));
         check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
         // The passive view first in the list: the active one still checked
         crate::support::editor::list_remove(&(*w.app).editors, active);
         crate::support::editor::list_push(&(*w.app).editors, active);
-        editor_watch_check_all(w.app);
+        editor_watch_check_all(app_static(w.app));
         check_calls("");
         put("s.txt", b"s3\n");
-        editor_watch_check_all(w.app);
+        editor_watch_check_all(app_static(w.app));
         check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
     }
     // The monitor: a change seen without a call, after the debounce

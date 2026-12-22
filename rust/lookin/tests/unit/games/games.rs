@@ -6,6 +6,8 @@
 //! activation, the selection kept by a refresh, the game tabs kept with
 //! their workspace. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, Suite};
@@ -57,7 +59,7 @@ thread_local! {
     static CHROME: Cell<i32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     CHROME.set(CHROME.get() + 1);
 }
 
@@ -74,7 +76,7 @@ fn world_init() -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         crate::support::app::with_tree(app);
         (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         let scrolled = g::gtk_scrolled_window_new();
@@ -113,7 +115,7 @@ fn world_free(w: &World) {
     // SAFETY: as above
     unsafe {
         gobject::g_object_unref((*app).tree.ptr().cast());
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
 }
 
@@ -318,7 +320,7 @@ fn sequence() {
         let sel = explorer_tree_get_selected((*app).tree.ptr().cast());
         assert!(!sel.is_null());
         assert_eq!(text((*sel).path), Some("game:pacman"));
-        assert_eq!(text(app_notice_get(app, null_mut(), null_mut())), Some("★ Game Mode Unlocked! Select a game to play ★"));
+        assert_eq!(text(app_notice_get(app_static(app), null_mut(), null_mut())), Some("★ Game Mode Unlocked! Select a game to play ★"));
         let focus = g::gtk_window_get_focus(w.win.cast());
         assert!(focus == (*app).tree_view.ptr() || g::gtk_widget_is_ancestor(focus, (*app).tree_view.ptr()) != 0);
         // Matched: the history starts again (the last key does not count twice)

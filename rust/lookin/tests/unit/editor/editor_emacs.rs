@@ -10,6 +10,8 @@
 //! Cancel), the splits (closed), the line numbers, the modes switched, the
 //! buffer opened, the notebook stepped, the messages in the echo area.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
@@ -118,11 +120,11 @@ fn tab_id(tab: *mut EditorTab) -> &'static str {
 }
 
 /// A save by the real editor_save_current_force(): the files changed
-unsafe extern "C" fn on_files_changed(app: *mut AppData) {
-    events_push(&format!("[save {}]", tab_id((*app).last_focused())));
+fn on_files_changed(app: App) {
+    events_push(&format!("[save {}]", tab_id(app.last_focused())));
 }
 
-unsafe extern "C" fn on_next_panel(_app: *mut AppData) {
+fn on_next_panel(_app: App) {
     events_push("[next panel]");
 }
 
@@ -139,8 +141,8 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         THE_WORLD.with(|c| c.set(w));
         (*w).app = crate::support::app::app_new();
         (*w).tab = crate::support::editor::tab_for((*w).app);
-        app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-        app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
+        app_events_subscribe(app_static((*w).app), APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).win.cast(), 400, 300);
         (*(*w).app).window.set_ptr((*w).win.cast());

@@ -439,7 +439,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
     layout_history::layout_history_init(app.as_raw());
     if first_launch || prefs.welcome != 0 {
-        welcome_tab_show(app.as_raw());
+        welcome_tab_show(app);
     }
     if first_launch {
         // the next launch is not a first one
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     editor_watch_free(app.as_raw());
     diff_tab_free(app.as_raw());
     git_tab_cleanup(app.as_raw());
-    panels_free(app.as_raw());
+    panels_free(app);
     drop(git_state_take(&(*app).ext));
     (*app).expanded_paths.borrow_mut().clear();
     search_free(app.as_raw());
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
     #[cfg(have_vte)]
     terminal_free(app.as_raw());
-    app_events_free(app.as_raw());
+    app_events_free(app);
 
     gffi::g_main_loop_unref(main_loop);
 

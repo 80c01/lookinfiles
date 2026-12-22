@@ -10,6 +10,7 @@
 //! removed drops it.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -103,7 +104,7 @@ fn world_free(w: World) {
     spin(50);
     // SAFETY: the app, no longer used
     unsafe {
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
         (*w.app).base_dir.clear();
     }
     let _ = std::fs::remove_dir_all(&w.dir);

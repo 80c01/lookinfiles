@@ -44,7 +44,7 @@ pub unsafe extern "C" fn latex_build_saved(app: *mut AppData, path: *const c_cha
         return;
     }
     (*app).latex_saved_path.set(crate::glib::cstr(path));
-    app_emit(app, APP_EVENT_LATEX_SAVED);
+    app_emit(app_static(app), APP_EVENT_LATEX_SAVED);
 }
 
 /// A compilation made pdf: show it in the preview (reloaded where it was
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c
         return;
     }
     if cstr(preview_state_path(app)) == Some(path) {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app_static(app), APP_EVENT_PREVIEW_STALE);
     } else {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c
         preview_state_set_file(app, pdf, name.as_ptr());
         preview_state_set_from_editor(app); // the PDF of an editor tab's document
         monitor_file(app, pdf);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
     }
     latex_sync_after_build(app);
 }

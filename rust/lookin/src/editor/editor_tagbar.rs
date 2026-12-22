@@ -169,7 +169,7 @@ fn nav_style(tb: &Tagbar) -> c_int {
 
 fn panel_action(tb: &Tagbar, action: c_int) {
     let list = tb.pane().list().upcast::<Widget>();
-    focus_route::panel_action(tb.app.as_raw(), Some(&list), action);
+    focus_route::panel_action(tb.app, Some(&list), action);
 }
 
 /// The status line of Vim's Tagbar window (airline style): "Tagbar", the
@@ -547,7 +547,7 @@ fn toggle(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     } else if let Some(view) = tab.view.get() {
         view.grab_focus();
     }
-    app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
 }
 
 /// Show the tagbar of tab, the focus in it, or hide it, the focus back in

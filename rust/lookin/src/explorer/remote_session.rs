@@ -113,7 +113,7 @@ fn app_window(app: App) -> Option<gtk4::Window> {
 }
 
 fn notice(app: App, msg: Option<&[u8]>) {
-    crate::core::app_events::notice(app.as_raw(), msg, false);
+    crate::core::app_events::notice(app, msg, false);
 }
 
 /// Shared prompt dialog for ssh_askpass (ask) and ssh_link (on_link_ask)

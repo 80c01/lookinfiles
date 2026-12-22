@@ -194,7 +194,7 @@ pub(crate) fn bm_with<R>(app: *mut AppData, f: impl FnOnce(&mut Bookmarks) -> R)
 }
 
 fn emit(app: App, event: c_int) {
-    crate::core::app_events::emit(app.as_raw(), event);
+    crate::core::app_events::emit(app, event);
 }
 
 fn view_is(app: App, view: c_int) -> bool {
@@ -907,11 +907,7 @@ pub fn bookmarks_add_from_context(app: *mut AppData) {
 /// APP_EVENT_ADD_BOOKMARK: add a bookmark to app->bookmark_add_target,
 /// named app->bookmark_add_name in the dialog, or edit the one already
 /// linking there
-///
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn bookmarks_add_requested(app: *mut AppData) {
-    let app = app_static(app);
+pub fn bookmarks_add_requested(app: App) {
     let target = app.bookmark_add_target.take();
     let name = app.bookmark_add_name.take();
     bm_add_link(app, target.as_deref(), name.as_deref());

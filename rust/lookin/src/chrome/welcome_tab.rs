@@ -111,7 +111,7 @@ fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 fn tab_state(app: App) -> Option<Rc<WelcomeTab>> {
@@ -186,13 +186,13 @@ fn sync_values(st: &WelcomeTab) {
 
 fn close_page(app: App) {
     let (Some(closed), Some(nb)) = (welcome_page(app), notebook(app)) else { return };
-    let focus_back = focus_route::return_target(app.as_raw(), &closed);
+    let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_welcome_page(app, None);
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route::return_focus(app.as_raw(), focus_back, &closed);
+    focus_route::return_focus(app, focus_back, &closed);
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
@@ -381,25 +381,19 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     Some(st)
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn welcome_tab_show(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn welcome_tab_show(app: App) {
     crate::gtk_glue::adopt();
     let Some(st) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
     if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
-        app_layout_begin(app.as_raw());
+        app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, APP_EVENT_CHROME_CHANGED);
+        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
     let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
     nb.set_current_page(nb.page_num(&page));
-    focus_route::focus_page(app.as_raw(), &page);
+    focus_route::focus_page(app, &page);
 }
 
 /// # Safety

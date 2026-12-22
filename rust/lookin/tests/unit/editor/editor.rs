@@ -16,6 +16,7 @@
 //! (preview_state, latex_build); no language server (support/fake_lsp.rs
 //! turns them off).
 
+use lookin::core::app_types::App;
 use crate::support::app::{gstr, notice, spin};
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
@@ -103,15 +104,15 @@ fn on_event(what: &str) {
     push(&format!("[{what}]"));
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     on_event("chrome");
 }
 
-unsafe extern "C" fn on_rebuilt(_app: *mut AppData) {
+fn on_rebuilt(_app: App) {
     on_event("rebuilt");
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     on_event("layout");
 }
 
@@ -123,7 +124,7 @@ fn base_of(path: &str) -> String {
 
 /// The preview (the real preview_state) made stale: its file, when another
 /// than at the last one, with the view the editor gave it
-unsafe extern "C" fn on_stale(app: *mut AppData) {
+fn on_stale(app: App) {
     // SAFETY: the app of the test
     unsafe {
         let path = borrowed(preview_state_path(app)).map(str::to_string);
@@ -138,18 +139,18 @@ unsafe extern "C" fn on_stale(app: *mut AppData) {
     on_event("stale");
 }
 
-unsafe extern "C" fn on_files(_app: *mut AppData) {
+fn on_files(_app: App) {
     on_event("files");
 }
 
 /// latex_build (Rust) on a save with compile-on-save: the file it keeps
-unsafe extern "C" fn on_latex_saved(app: *mut AppData) {
+fn on_latex_saved(app: App) {
     // SAFETY: the app of the test
-    let base = base_of(unsafe { crate::support::text(&(*app).latex_saved_path).as_deref() }.unwrap_or(""));
+    let base = base_of(crate::support::text(&app.latex_saved_path).as_deref().unwrap_or(""));
     push(&format!("[latex saved {base}]"));
 }
 
-unsafe extern "C" fn on_status(_app: *mut AppData) {
+fn on_status(_app: App) {
     if !QUIET_STATUS.get() {
         on_event("status");
     }
@@ -308,13 +309,13 @@ fn world_new() -> *mut AppData {
         glib::gobject_ffi::g_signal_connect_data((*app).notebook.ptr().cast(), c"switch-page".as_ptr(),
                                                  Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)),
                                                  app.cast(), None, 0);
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
         (*app).settings_update(|s| s.latex_on_save = 1);
         THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
         preview_state_free(app);

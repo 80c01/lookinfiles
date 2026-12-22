@@ -16,6 +16,8 @@
 //! are real (support/terminal_spy.rs), their ssh this test logging the
 //! command. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{borrowed, cstr, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
@@ -206,13 +208,13 @@ fn took_terminal() -> Option<String> {
     text
 }
 
-unsafe extern "C" fn on_chrome(app: *mut AppData) {
-    note_reload(app);
+fn on_chrome(app: App) {
+    note_reload(app.as_raw());
     calls_push("[chrome]");
 }
 
-unsafe extern "C" fn on_files(app: *mut AppData) {
-    note_reload(app);
+fn on_files(app: App) {
+    note_reload(app.as_raw());
     calls_push("[files]");
 }
 
@@ -326,8 +328,8 @@ fn setup() {
         // SAFETY: GTK started; the suite's app, handlers of the events'
         // signature
         unsafe {
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
             terminal_spy::setup(app);
         }
         MA.set(Some(add_machine("rem_a", &format!("{PREFIX}a"), "/virtual/a", true)));
@@ -365,7 +367,7 @@ fn setup() {
         (*app).current_remote_id.clear();
         (*app).workspaces[0].remote_id.clear();
         (*app).workspaces[0].remote_id.clear();
-        app_notice(app, std::ptr::null(), 0);
+        app_notice(app_static(app), std::ptr::null(), 0);
         preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
     }
     calls_clear();
@@ -775,7 +777,7 @@ fn selection_and_keys() {
     assert!(activate());
     assert_eq!(calls(), "");
     // SAFETY: the suite's app
-    assert_eq!(s(unsafe { app_notice_get(app, null_mut(), null_mut()) }), Some("Could not create a private folder for the disk"));
+    assert_eq!(s(unsafe { app_notice_get(app_static(app), null_mut(), null_mut()) }), Some("Could not create a private folder for the disk"));
     ma().borrow_mut().set_mount_point(mount.as_deref());
     // A hint row
     machine_disks_forget(Some(b"rem_b"));

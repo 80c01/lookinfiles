@@ -7,6 +7,7 @@
 //! back; stepping moves the cursor and says the problem; close and
 //! close_shown (also from an editor notebook, which then goes).
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{cursor_offset, iter, set_text};
@@ -209,7 +210,7 @@ fn page() {
 
         // Another folder: what is under it
         (*app).base_dir.set(lookin::glib::take(gstr("/z")).as_deref());
-        code_problems_folder_changed(app);
+        code_problems_folder_changed(app_static(app));
         assert_page(app, concat!(
             "2 errors · 1 warning|Errors|Warnings|Info|Filter…|",
             "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|",
@@ -233,10 +234,10 @@ fn page() {
         log_clear();
         assert_eq!(code_problems_step(app, tab, true, Some(on_message)), false);
         assert_eq!(log(), "message No diagnostics in this file;");
-        code_problems_refresh(app);
+        code_problems_refresh(app_static(app));
         assert_page(app, "1 error · 0 warnings|Errors|Warnings|Info|Filter…|far.c  (1)|error  elsewhere   (1:1)|");
         forget(app, "/z/far.c");
-        code_problems_refresh(app);
+        code_problems_refresh(app_static(app));
         assert_page(app, "No problems detected in this workspace's files|Errors|Warnings|Info|Filter…|");
 
         // A workspace hidden keeps the tab aside, shown puts it back

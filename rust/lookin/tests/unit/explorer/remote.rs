@@ -16,6 +16,8 @@
 //! one's ssh, this program, its host). Needs a display: skipped without
 //! one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::fake_volumes as fake;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -221,7 +223,7 @@ fn fini() {
     }
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     calls_push("[chrome]");
 }
 
@@ -500,7 +502,7 @@ fn setup(sample: bool) {
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
             remote_attach_context_menu(app);
             gffi::g_timeout_add(20, Some(answer), null_mut());
             terminal_spy::setup(app);

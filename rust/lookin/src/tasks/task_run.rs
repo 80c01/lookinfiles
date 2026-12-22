@@ -170,7 +170,7 @@ pub fn task_run_exists(app: App) -> bool {
 fn notice(app: App, text: &[u8]) {
     let text = cstring(text);
     // SAFETY: the application's data, a C string
-    unsafe { app_notice(app.as_raw(), text.as_ptr(), 0) };
+    unsafe { app_notice(app, text.as_ptr(), 0) };
 }
 
 /// Call the one waiting for a build
@@ -650,7 +650,7 @@ fn save_under(app: App, dir: &[u8]) -> c_uint {
         }
     }
     if saved > 0 {
-        app_emit(app.as_raw(), APP_EVENT_FILES_CHANGED);
+        app_emit(app, APP_EVENT_FILES_CHANGED);
     }
     saved
 }

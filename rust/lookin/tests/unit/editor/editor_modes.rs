@@ -18,6 +18,8 @@
 // Without GtkSourceView, the helpers of its cases are left unused
 #![cfg_attr(not(have_gsv), allow(unused_imports, dead_code))]
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, set_contents, setenv, tmp_dir, Suite};
@@ -80,11 +82,11 @@ fn events_clear() {
     EVENTS.with(|e| e.borrow_mut().clear());
 }
 
-unsafe extern "C" fn on_files(_a: *mut AppData) {
+fn on_files(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[files]"));
 }
 
-unsafe extern "C" fn on_status(_a: *mut AppData) {
+fn on_status(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[status]"));
 }
 
@@ -114,8 +116,8 @@ fn world_new(name: &str, mode: c_int, text: &str) -> World {
     unsafe {
         let app = crate::support::app::app_new();
         (*app).base_dir.set(lookin::glib::take(gstr(&dir.to_string_lossy())).as_deref());
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 600, 300);
         (*app).window.set_ptr(win.cast());
@@ -749,7 +751,7 @@ fn save_as_case() {
         let abs = d(&["sub", "b.txt"]);
         assert!(save_as(w.app, t, Some(&abs))); // absolute
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(abs.as_str()));
-        assert!(save_as(null_mut(), t, Some("c.txt"))); // no app: no event
+        assert!(save_as(w.app, t, Some("c.txt"))); // relative
         let c = d(&["sub", "c.txt"]);
         assert_eq!(crate::support::text(&(*t).path).as_deref(), Some(c.as_str()));
         assert_eq!(file_text(&c).as_deref(), Some("body"));
@@ -848,13 +850,11 @@ fn status() {
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
         // Refresh: every tab; NULL
         set_label((*st).emacs_ml_linecol.p(), "-");
-        editor_modes_refresh_bars(w.app);
+        editor_modes_refresh_bars(app_static(w.app));
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
         set_label((*st).emacs_ml_linecol.p(), "-");
-        editor_modes_refresh_git(w.app); // the Git facts forgotten, the bars refreshed
+        editor_modes_refresh_git(app_static(w.app)); // the Git facts forgotten, the bars refreshed
         assert_eq!(label((*st).emacs_ml_linecol.p()), "L1 C1");
-        editor_modes_refresh_bars(null_mut());
-        editor_modes_refresh_git(null_mut());
         editor_modes_update_status(null_mut());
         // Emacs' position: Top on the first line of more than 100, Bot on the
         // last, All between
@@ -915,7 +915,7 @@ fn status() {
         let name = (*t).name.take();
         editor_modes_update_status(t);
         assert_eq!(label((*st).emacs_ml_bufname.p()), "notes.txt"); // the facts kept
-        editor_modes_refresh_git(w.app); // forgotten, read again
+        editor_modes_refresh_git(app_static(w.app)); // forgotten, read again
         assert_eq!(label((*st).emacs_ml_bufname.p()), ""); // (an empty path, never *scratch*)
         assert_eq!(label((*st).vim_sl_file.p()), " [+]"); // (never [No Name])
         // No app: no facts, *scratch* / [No Name] (the name if any)
@@ -925,7 +925,7 @@ fn status() {
         assert_eq!(label((*st).vim_sl_file.p()), "[No Name] [+]");
         (*st).app = w.app;
         (*t).name.set(lookin::glib::take(gstr("a.py")).as_deref());
-        editor_modes_refresh_git(w.app);
+        editor_modes_refresh_git(app_static(w.app));
         assert_eq!(label((*st).vim_sl_info.p()), "three  py  utf-8[dos]"); // word, type, line ending
         (*t).name.set(name.as_deref());
         #[cfg(have_gsv)]
@@ -942,12 +942,12 @@ fn status() {
             let lang = gtk_source_buffer_get_language((*t).buffer.ptr().cast());
             assert!(!lang.is_null());
             assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("python3"));
-            editor_modes_refresh_git(w.app);
+            editor_modes_refresh_git(app_static(w.app));
             assert!(label((*st).vim_sl_info.p()).contains("  python  "));
             (*t).path.clear();
             (*t).path.set(real.as_deref());
             editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_EMACS);
-            editor_modes_refresh_git(w.app);
+            editor_modes_refresh_git(app_static(w.app));
         }
         // Vim's Visual mode, either way: the column of Vim's cursor
         editor_modes_apply_mode(null_mut(), t, EDITOR_MODE_VIM);

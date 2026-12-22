@@ -10,6 +10,8 @@
 //! the current one shown, the explorer focused), NULL calls. Needs a
 //! display: skipped without.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -121,7 +123,7 @@ fn assert_ws(i: usize, want: &str) {
     assert_eq!(ws_state(i), want);
 }
 
-unsafe extern "C" fn on_changed(_a: *mut AppData) {
+fn on_changed(_a: App) {
     CHANGED.set(CHANGED.get() + 1);
 }
 
@@ -161,7 +163,7 @@ fn setup(n: c_int) {
         for i in 0..n as usize {
             init_workspace(&mut (*app).workspaces[i]);
         }
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
     }
     CHANGED.set(0);
     let _ = std::fs::remove_file(default_path());
@@ -176,7 +178,7 @@ fn teardown() {
             gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
         }
         g::gtk_window_destroy(WIN.get().cast());
-        app_events_free(app);
+        app_events_free(app_static(app));
         glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
     }
 }

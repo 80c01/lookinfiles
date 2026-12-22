@@ -4,6 +4,7 @@
 //! comes back in the preview when the explorer gets the focus again. The
 //! page in front of the preview notebook does not change.
 
+use crate::core::app_types::App;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::preview_state::{preview_state_name, preview_state_set_file, preview_state_set_from_editor,
                                  preview_state_set_raw, preview_state_set_zoom};
@@ -53,22 +54,18 @@ pub unsafe fn preview_show_path(app: *mut AppData, path: *const c_char, line: c_
     // Not the explorer's selection: it comes back when the explorer has the
     // focus again (viewer_explorer_focused())
     preview_state_set_from_editor(app.as_raw());
-    app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
-    app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
+    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
 /// APP_EVENT_PREVIEW_PATH: preview app->preview_request_path (taken) at
 /// app->preview_request_line, the Preview tab in front of its notebook
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_show_requested(app: *mut AppData) {
-    if app.is_null() {
-        return;
+pub fn preview_show_requested(app: App) {
+    // SAFETY: the widgets of the application's fields, used on the GTK thread
+    unsafe {
+        let Some(path) = app.preview_request_path.take() else { return };
+        let path = crate::glib::cstring(&path);
+        preview_show_path(app.as_raw(), path.as_ptr(), app.preview_request_line.get());
+        viewer_show_preview_page(app.as_raw());
     }
-    let app = app_static(app);
-    let Some(path) = app.preview_request_path.take() else { return };
-    let path = crate::glib::cstring(&path);
-    preview_show_path(app.as_raw(), path.as_ptr(), app.preview_request_line.get());
-    viewer_show_preview_page(app.as_raw());
 }

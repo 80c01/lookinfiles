@@ -112,7 +112,7 @@ fn app_window(app: App) -> Option<gtk::Window> {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 /// g_printerr() of a text
@@ -191,7 +191,7 @@ fn refresh_editor_tabs(app: App) {
     // SAFETY: the application; its editor lists hold EditorTabs alive
     // while it runs, their minimaps are widgets or NULL
     unsafe {
-        minimap_viewer_cache_clear(app.as_raw());
+        minimap_viewer_cache_clear(app);
         for w in -1..app.num_workspaces.get() {
             let editors = if w < 0 { tab_ptrs(&app.editors) } else { tab_ptrs(&app.workspaces[w as usize].editors) };
             for tab in editors {
@@ -378,7 +378,7 @@ fn show_theme_error(app: App) {
 /// changed, or its error shown
 ///
 /// The event handler's C signature; `app` is the application.
-pub extern "C" fn themes_on_files_changed(app: *mut AppData) {
+pub fn themes_on_files_changed(app: App) {
     let Some(path) = current_path() else { return };
     if file_mtime(Some(&path)) == CURRENT.with_borrow(|c| c.mtime) {
         return;
@@ -389,7 +389,7 @@ pub extern "C" fn themes_on_files_changed(app: *mut AppData) {
         .and_then(|text| theme_parse(&text, Some(path.to_bytes())));
     // The file may rename its theme
     let error = match read {
-        Ok(t) => match themes_apply(app, t.name.to_bytes(), true) {
+        Ok(t) => match themes_apply(app.as_raw(), t.name.to_bytes(), true) {
             Ok(()) => return,
             Err(e) => e,
         },
@@ -399,9 +399,7 @@ pub extern "C" fn themes_on_files_changed(app: *mut AppData) {
     let path = current_path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     THEME_ERROR.replace(Some(format!("{path}\n\n{}", error.message())));
     glib::idle_add_local_once(move || {
-        if !app.is_null() {
-            show_theme_error(app_static(app));
-        }
+        show_theme_error(app);
     });
 }
 

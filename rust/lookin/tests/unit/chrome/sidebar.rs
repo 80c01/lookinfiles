@@ -7,6 +7,8 @@
 //! an action's dialog; sidebar_free(). Needs a display: skipped without
 //! one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -101,11 +103,11 @@ fn events() -> String {
     EVENTS.with(|e| e.borrow().clone())
 }
 
-unsafe extern "C" fn on_chrome(_a: *mut AppData) {
+fn on_chrome(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[chrome]"));
 }
 
-unsafe extern "C" fn on_files(_a: *mut AppData) {
+fn on_files(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[files]"));
 }
 
@@ -166,8 +168,8 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
         bookmarks_init(app);
         notes_init(app);
         remote_init(app);

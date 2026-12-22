@@ -165,7 +165,7 @@ fn schedule_check(app: *mut AppData) {
                             ew.check_source = None;
                         }
                     });
-                    editor_watch_check_all(app);
+                    editor_watch_check_all(app_static(app));
                 },
             ));
         }
@@ -268,7 +268,7 @@ fn on_banner_reload_clicked(tab: &Tab) {
         return;
     }
     if let Err(err) = editor_watch_reload_tab(app, EditorTab::as_raw(tab), true) {
-        notice(app, Some(err.as_bytes()), false);
+        notice(app_static(app), Some(err.as_bytes()), false);
     }
     grab_view_focus(tab);
 }
@@ -348,7 +348,7 @@ fn sync_banners_for_buffer(app: *mut AppData, buffer: &gtk4::TextBuffer) {
     if app.is_null() {
         return;
     }
-    for t in app_tabs(app) {
+    for t in app_tabs(app_static(app)) {
         if tab_ref(t).is_some_and(|tv| tv.buffer.ptr() == buffer.as_ptr()) {
             editor_watch_sync_view(t);
         }
@@ -371,7 +371,7 @@ fn mode_notify(tab: &Tab, msg: &str, is_error: bool) {
         f(EditorTab::as_raw(tab), msg, is_error);
         return;
     }
-    notice(t.app, Some(msg.as_bytes()), false);
+    notice(app_static(t.app), Some(msg.as_bytes()), false);
 }
 
 fn set_path(tab: &Tab) -> Option<Vec<u8>> {
@@ -522,7 +522,7 @@ pub fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_noti
 
     let mut views: Vec<(*mut EditorTab, f64)> = Vec::new();
     if !app.is_null() {
-        for t in app_tabs(app) {
+        for t in app_tabs(app_static(app)) {
             let Some(tm) = tab_ref(t).filter(|tm| tm.buffer.ptr() == buf.as_ptr()) else { continue };
             tm.line_ending.set(Some(line_ending));
             tm.final_break.set(Some(final_break));
@@ -585,7 +585,7 @@ pub fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_noti
     sync_banners_for_buffer(app, &buf);
 
     if !app.is_null() {
-        emit(app, APP_EVENT_STATUS_CHANGED);
+        emit(app_static(app), APP_EVENT_STATUS_CHANGED);
     }
     if show_notice {
         let mode = tab.mode.get();
@@ -707,12 +707,12 @@ pub fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_noti
 
 /// Check every open tab (once per buffer, the active view preferred; also
 /// an application event handler)
-pub extern "C" fn editor_watch_check_all(app: *mut AppData) {
+pub fn editor_watch_check_all(app: App) {
     let tabs = app_tabs(app);
     if tabs.is_empty() {
         return;
     }
-    let key = app as usize;
+    let key = std::ptr::from_ref(app) as usize;
     let started = APP_WATCH.with(|m| {
         let mut m = m.borrow_mut();
         let ew = m.entry(key).or_default();
@@ -739,7 +739,7 @@ pub extern "C" fn editor_watch_check_all(app: *mut AppData) {
         }
     }
     for (_, t) in by_buf {
-        editor_watch_check_tab(app, t, false);
+        editor_watch_check_tab(app.as_raw(), t, false);
     }
     APP_WATCH.with(|m| {
         if let Some(ew) = m.borrow_mut().get_mut(&key) {
@@ -817,7 +817,7 @@ pub fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int
     }
     if resp == RESP_RELOAD {
         if let Err(err) = editor_watch_reload_tab(app, EditorTab::as_raw(tab), true) {
-            notice(app, Some(err.as_bytes()), false);
+            notice(app_static(app), Some(err.as_bytes()), false);
         }
         return EDITOR_WATCH_SAVE_RELOADED;
     }
@@ -854,7 +854,7 @@ fn detach(bw: &Bw) {
 /// The application closes: stop every monitor and the pending check
 pub fn editor_watch_free(app: *mut AppData) {
     let Some(a) = app_ref(app) else { return };
-    let mut tabs = app_tabs(app);
+    let mut tabs = app_tabs(app_static(app));
     for i in 0..a.num_workspaces.get().max(0) as usize {
         tabs.extend(crate::core::app_types::tab_ptrs(&a.workspaces[i].editors));
     }

@@ -55,7 +55,7 @@ fn watch_get(app: App) -> Rc<RefCell<FsWatch>> {
 }
 
 fn emit(app: App, event: i32) {
-    crate::core::app_events::emit(app.as_raw(), event);
+    crate::core::app_events::emit(app, event);
 }
 
 fn set_file_dirty(app: App) {

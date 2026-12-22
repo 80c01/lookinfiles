@@ -7,6 +7,8 @@
 //! reset forgetting another file's request, no bar: nothing. Needs a
 //! display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, setenv, Suite};
 use gtk4::ffi as g;
@@ -46,7 +48,7 @@ thread_local! {
     static DRIVE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
 }
 
-unsafe extern "C" fn on_stale(_app: *mut AppData) {
+fn on_stale(_app: App) {
     STALE.set(STALE.get() + 1);
 }
 
@@ -68,7 +70,7 @@ fn setup() -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         let win = g::gtk_window_new();
         let content = g::gtk_label_new(c"preview".as_ptr());
         let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(content)));
@@ -95,7 +97,7 @@ fn teardown(f: Fixture) {
     }
     assert!(!wanted(f.app, Some("/a")));
     update(f.app, Some("/a"), 1, 2);
-    app_events_free(f.app);
+    app_events_free(app_static(f.app));
 }
 
 fn text(f: &Fixture) -> &'static str {

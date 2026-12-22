@@ -8,6 +8,7 @@
 //! last one), the preview's tagbar and minimap set in every workspace.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, CStrv, Suite};
@@ -96,7 +97,7 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
         (*app).base_dir.clear();
         (*app).start_dir.clear();
         (*app).current_remote_id.clear();
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
 }
 

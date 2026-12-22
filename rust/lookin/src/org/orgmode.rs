@@ -269,7 +269,7 @@ pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolea
     if on_todo {
         // Cycle TODO state
         orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
         return 1;
     }
     if info.heading_level > 0 {
@@ -281,7 +281,7 @@ pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolea
     // 2. If line has checkbox, toggle it
     if info.is_checkbox {
         orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
         return 1;
     }
     0
@@ -324,7 +324,7 @@ pub unsafe fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state
     if keyval == gdk::GDK_KEY_t as c_uint && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+            app_emit(app, APP_EVENT_PREVIEW_STALE);
             return 1;
         }
     }
@@ -333,7 +333,7 @@ pub unsafe fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state
     if (keyval == gdk::GDK_KEY_space as c_uint || keyval == gdk::GDK_KEY_Return as c_uint) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
             orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+            app_emit(app, APP_EVENT_PREVIEW_STALE);
             return 1;
         }
     }

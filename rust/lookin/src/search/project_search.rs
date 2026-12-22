@@ -603,7 +603,7 @@ pub fn project_search_show(app: *mut AppData) {
     if !can_prompt(app_static(app)) {
         return;
     }
-    let Some(base) = app_base_dir(app) else { return };
+    let Some(base) = app_base_dir(app_static(app)) else { return };
     show_prompt(app_static(app), code_index_project_root(&base), None);
 }
 

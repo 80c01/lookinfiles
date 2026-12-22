@@ -324,7 +324,7 @@ fn server_for(app: App, tab: *mut EditorTab, start: bool) -> Option<LspClient> {
             remote_trace(|| "lsp: the project of a remote file is not on its machine".into());
         }
         // The status bar shows the server and its state
-        let on_state: crate::code::lsp_client::LspStateFunc = Box::new(move |_, _| emit(app.as_raw(), APP_EVENT_STATUS_CHANGED));
+        let on_state: crate::code::lsp_client::LspStateFunc = Box::new(move |_, _| emit(app, APP_EVENT_STATUS_CHANGED));
         let client = if remote_root {
             start_remote(&ci, &argv, &root, on_state)
         } else {
@@ -342,7 +342,7 @@ fn server_for(app: App, tab: *mut EditorTab, start: bool) -> Option<LspClient> {
         let failed_at = if client.is_none() { glib::monotonic_time() } else { 0 };
         let old = ci.borrow_mut().servers.insert(key.clone(), Server { client, name, failed_at });
         drop(old);
-        emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
+        emit(app, APP_EVENT_STATUS_CHANGED);
     }
     // emit may have shut the servers down: look again
     intel(app, false)?.borrow().servers.get(&key).and_then(|s| s.client.clone())
@@ -1134,7 +1134,7 @@ pub fn code_intel_detach(app: *mut AppData, tab: *mut EditorTab) {
         return;
     }
     let canon = canonical(&path);
-    let still_open = app_tabs(app).into_iter().any(|t| t != tab && tab_path(t).is_some_and(|p| canonical(&p) == canon));
+    let still_open = app_tabs(app_static(app)).into_iter().any(|t| t != tab && tab_path(t).is_some_and(|p| canonical(&p) == canon));
     if !still_open {
         if let Some(s) = server_for(app_static(app), tab, false) {
             s.close_document(&canon);

@@ -118,7 +118,7 @@ fn base_dir(app: App) -> Option<Vec<u8>> {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 fn set_notice(label: Option<&gtk::Label>, undo: Option<&gtk::Button>, text: Option<&str>, with_undo: bool) {
@@ -134,7 +134,7 @@ fn set_notice(label: Option<&gtk::Label>, undo: Option<&gtk::Button>, text: Opti
 /// while the explorer is hidden, in the top bar; a new message restarts the
 /// timeout
 fn update_notice(app: App, b: &Bars) {
-    let (message, undo, serial) = notice_get(app.as_raw());
+    let (message, undo, serial) = notice_get(app);
     let message = message.map(|m| lossy(&m));
     let shown = message.is_some();
     let left = app.left_vbox.ptr();
@@ -157,7 +157,7 @@ fn update_notice(app: App, b: &Bars) {
             let id = glib::timeout_add_seconds_local_once(NOTICE_SECONDS, move || {
                 // Fired: the source is gone
                 drop(NOTICE_TIMEOUT.take());
-                notice(app.as_raw(), None, false);
+                notice(app, None, false);
             });
             NOTICE_TIMEOUT.replace(Some(id));
         }
@@ -179,7 +179,7 @@ fn undo_button_new(app: App) -> gtk::Button {
 fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Vec<u8>>) {
     match result {
         Ok(()) => {
-            notice(app.as_raw(), Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
+            notice(app, Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
             // The explorer may have moved elsewhere meanwhile: only reload the
             // listing that showed the repository
             if base_dir(app).as_deref() == Some(dir) {
@@ -192,7 +192,7 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ve
         }
         Err(err) => {
             let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, &err]);
-            notice(app.as_raw(), Some(&msg), false);
+            notice(app, Some(&msg), false);
         }
     }
 }
@@ -509,9 +509,9 @@ fn show_location(app: App, b: &Bars) {
 /// Preview bar: the path of the value at the preview cursor
 /// (APP_EVENT_PREVIEW_LOCATION); the event handler's C signature, `app`
 /// the application
-pub extern "C" fn status_bar_show_location(app: *mut AppData) {
-    if let Some(b) = bars_of(app_static(app)) {
-        show_location(app_static(app), &b);
+pub fn status_bar_show_location(app: App) {
+    if let Some(b) = bars_of(app) {
+        show_location(app, &b);
     }
 }
 
@@ -664,11 +664,7 @@ fn stat(path: &[u8]) -> Option<(i64, i64)> {
 
 /// Refresh the explorer and preview bars (APP_EVENT_STATUS_CHANGED); the
 /// event handler's C signature, `app` NULL or the application
-pub extern "C" fn update_status_bar(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn update_status_bar(app: App) {
     let Some(b) = bars_of(app) else { return };
     let Some(selection) = &b.selection else { return };
 
@@ -717,7 +713,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
         has_sel = true;
         selection.set_text(&lossy(&name));
         let c_full = crate::glib::cstring(&full);
-        let tip = remote_path::display(app.as_raw(), &full); // machine:path, not the mount
+        let tip = remote_path::display(app, &full); // machine:path, not the mount
         selection.set_tooltip_text(Some(&lossy(&tip)));
 
         // The previewed file's kind comes from its content; others from their name

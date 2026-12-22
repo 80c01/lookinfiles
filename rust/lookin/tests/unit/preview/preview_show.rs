@@ -10,6 +10,8 @@
 //! notebook's first; the players are seen on their streams (the file they
 //! hold). Waits poll. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::media_test_files::media_test_init;
 use crate::support::{borrowed, cstr, iterate, owned, tmp_dir, Suite};
@@ -99,11 +101,11 @@ fn write_lines(path: &str, word: &str, n: i32) {
     std::fs::write(path, text).unwrap();
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("layout;"));
 }
 
-unsafe extern "C" fn on_status(_app: *mut AppData) {
+fn on_status(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("status;"));
 }
 
@@ -172,8 +174,8 @@ fn setup() -> Fixture {
         (*app).preview_stack.set_ptr(stack);
         audio_preview_init(app);
         video_preview_init(app);
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
         Fixture { app, buffer, stack }
     };
     clear();
@@ -197,7 +199,7 @@ fn teardown(f: Fixture) {
         preview_state_free(app);
         gobject::g_object_unref(f.stack.cast());
         gobject::g_object_unref(f.buffer.cast());
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
     clear();
     // The AppData kept: a watch's source may still hold it
@@ -365,8 +367,7 @@ fn file() {
         (*app).buffer.set_ptr(f.buffer);
         show_path(app, None, 1);
         show_path(null_mut(), Some(&path), 1);
-        preview_show_requested(null_mut());
-        preview_show_requested(app);
+        preview_show_requested(app_static(app));
         assert!((*app).preview_cancellable.ptr() == job);
     }
     assert_eq!(events(), "");
@@ -449,7 +450,7 @@ fn requested() {
         (*app).notebook.set_ptr(nb);
         (*app).preview_request_path.set(lookin::glib::take(glib::g_strdup(p.as_ptr())).as_deref());
         (*app).preview_request_line.set(4);
-        preview_show_requested(app);
+        preview_show_requested(app_static(app));
         assert!(!(*app).preview_request_path.is_set());
         assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 0);
         nb

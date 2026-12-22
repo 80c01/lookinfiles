@@ -80,7 +80,7 @@ unsafe extern "C" fn on_launch_done(source: *mut gobject::GObject, res: *mut gio
     if crate::test_hooks::gtk_file_launcher_launch_finish(source.cast(), res.cast(), err_out) == FALSE {
         if gffi::g_error_matches(err, gtk::gtk_dialog_error_quark(), gtk::GTK_DIALOG_ERROR_DISMISSED) == FALSE {
             let msg = gffi::g_strdup_printf(tr_static("Cannot open with the default application: %s"), (*err).message);
-            app_notice(app, msg, FALSE);
+            app_notice(app_static(app), msg, FALSE);
             gffi::g_free(msg.cast());
         }
         gffi::g_clear_error(&mut err);
@@ -90,7 +90,7 @@ unsafe extern "C" fn on_launch_done(source: *mut gobject::GObject, res: *mut gio
 
 unsafe fn open_default_app(app: App, path: *const c_char) {
     if !path.is_null()
-        && remote_path::refuse(app.as_raw(), crate::glib::cstr(path).unwrap_or_default(),
+        && remote_path::refuse(app, crate::glib::cstr(path).unwrap_or_default(),
                                &tr("Opening with another application is not available on a remote machine yet").into_bytes())
     {
         return;
@@ -133,9 +133,9 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
             }
             Action::Rename => rename_selected_in_tree(app.as_raw()),
             Action::Trash => trash_selected_in_tree(app.as_raw()),
-            Action::CopyName => path_copy(app.as_raw(), path, PATH_COPY_NAME),
-            Action::CopyRelative => path_copy(app.as_raw(), path, PATH_COPY_RELATIVE),
-            Action::CopyPath => path_copy(app.as_raw(), path, PATH_COPY_ABSOLUTE),
+            Action::CopyName => path_copy(app, path, PATH_COPY_NAME),
+            Action::CopyRelative => path_copy(app, path, PATH_COPY_RELATIVE),
+            Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
             Action::Bookmark => bookmarks_add_from_context(app.as_raw()),
             Action::Terminal => terminal_open(app.as_raw(), false, crate::glib::cstr(path)),
             Action::DiskUsage => disk_usage_tab_show(app.as_raw(), path),
@@ -206,7 +206,7 @@ fn menu_separator(m: &Menu) {
 /// Key of "open in the side panel" in the global mode (Vim t, Emacs C-o)
 fn side_panel_key(app: App) -> Option<&'static str> {
     // SAFETY: the application's data (step 6)
-    match unsafe { app_nav_style(app.as_raw()) } {
+    match app_nav_style(app) {
         NAV_STYLE_VIM => Some("t"),
         NAV_STYLE_EMACS => Some("C-o"),
         _ => None,

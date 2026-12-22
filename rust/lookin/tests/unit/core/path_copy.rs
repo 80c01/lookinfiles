@@ -3,6 +3,7 @@
 //! empty one or a file outside any repository. Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -43,7 +44,7 @@ fn check(app: *mut AppData, win: *mut g::GtkWidget, text: Option<&str>, serial: 
     let mut undo = 1;
     let mut s = 0u32;
     // SAFETY: the case's AppData; the notice is kept by app_events
-    let notice = unsafe { borrowed(app_notice_get(app, &mut undo, &mut s)) };
+    let notice = unsafe { borrowed(app_notice_get(app_static(app), &mut undo, &mut s)) };
     let want = text.map(|t| format!("Copied “{t}”"));
     assert_eq!(notice, want.as_deref());
     assert!(undo == 0);
@@ -59,7 +60,7 @@ fn has_relative(path: Option<&str>) -> bool {
 fn copy_path(app: *mut AppData, path: Option<&str>, kind: i32) {
     let p = path.map(cstr);
     // SAFETY: NULL or the case's AppData; NULL or a C string
-    unsafe { path_copy(app, p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()), kind) };
+    unsafe { path_copy(app_static(app), p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()), kind) };
 }
 
 fn copy() {
@@ -97,11 +98,10 @@ fn copy() {
     check(app, win, Some("src/main.c"), 2);
     copy_path(app, Some(file), PATH_COPY_ABSOLUTE);
     check(app, win, Some(file), 3);
-    // Nothing: outside a repository, no path, an empty one, no app
+    // Nothing: outside a repository, no path, an empty one
     copy_path(app, Some(out), PATH_COPY_RELATIVE);
     copy_path(app, None, PATH_COPY_NAME);
     copy_path(app, Some(""), PATH_COPY_NAME);
-    copy_path(std::ptr::null_mut(), Some(file), PATH_COPY_NAME);
     check(app, win, Some(file), 3);
     // The root of the repository: "."
     let repo = dir.join("repo");

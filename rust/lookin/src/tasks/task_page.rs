@@ -275,11 +275,11 @@ fn close(bp: &BuildPage) {
     }
     let Some(closed) = widget_of(build_page) else { return };
     // SAFETY: the application's data, its Build page
-    let focus_back = unsafe { focus_route_return_target(app, build_page) };
+    let focus_back = unsafe { focus_route_return_target(app_static(app), build_page) };
     set_build_page(app_static(app), null_mut());
     remove_page(app_static(app), &closed);
     // SAFETY: the application's data, the target given above, the page held
-    unsafe { focus_route_return(app, focus_back, closed.as_ptr()) };
+    unsafe { focus_route_return(app_static(app), focus_back, closed.as_ptr()) };
     drop(closed); // frees bp unless a run still writes to it
 }
 
@@ -366,7 +366,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     selection.set_autoselect(false);
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory));
-    focus_route::attach_list(app.as_raw(), &list, &selection);
+    focus_route::attach_list(app, &list, &selection);
 
     let output = gtk4::TextView::new();
     output.add_css_class("task-output");

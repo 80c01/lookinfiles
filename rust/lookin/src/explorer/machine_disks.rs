@@ -55,7 +55,7 @@ thread_local! {
 }
 
 fn emit(app: App, event: c_int) {
-    crate::core::app_events::emit(app.as_raw(), event);
+    crate::core::app_events::emit(app, event);
 }
 
 /// Drop the disks listed for the machine id (None: every machine)
@@ -304,7 +304,7 @@ fn selected_disk_local(app: App) -> Option<Vec<u8>> {
     let rm = find_machine(app.as_raw(), &machine_disks_selected_machine(app.as_raw())?).filter(|m| m.borrow().is_connected)?;
     let local = rm.borrow_mut().disk_local(&row.path_bytes());
     let Some(local) = local else {
-        notice(app.as_raw(), Some(tr("Could not create a private folder for the disk").as_bytes()), false);
+        notice(app, Some(tr("Could not create a private folder for the disk").as_bytes()), false);
         return None;
     };
     let m = rm.borrow().clone();

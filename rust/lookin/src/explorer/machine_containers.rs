@@ -78,7 +78,7 @@ fn with_state<R>(machine: &[u8], engine: c_int, f: impl FnOnce(&mut EngineState)
 }
 
 fn notice(app: App, msg: &[u8]) {
-    crate::core::app_events::notice(app.as_raw(), Some(msg), false);
+    crate::core::app_events::notice(app, Some(msg), false);
 }
 
 /// List the containers of the machine id again ("" the local machine, None
@@ -96,7 +96,7 @@ pub fn machine_containers_forget(id: Option<&[u8]>) {
 fn redraw() {
     let app = APP.get();
     if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+        app_emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 

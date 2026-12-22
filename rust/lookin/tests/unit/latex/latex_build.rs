@@ -11,6 +11,7 @@
 //! preview job, then cancelled: there is no viewer here). Needs a display
 //! (GTK): skipped without one.
 
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -84,18 +85,18 @@ unsafe fn note_load(a: *mut AppData) {
     }
 }
 
-unsafe extern "C" fn on_saved(a: *mut AppData) {
+fn on_saved(a: App) {
     // SAFETY: the case's AppData
-    push(&format!("[saved {}]", base(unsafe { (*a).latex_saved_path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr) })));
+    push(&format!("[saved {}]", base(a.latex_saved_path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))));
 }
 
-unsafe extern "C" fn on_stale(_a: *mut AppData) {
+fn on_stale(_a: App) {
     push("[stale]");
 }
 
-unsafe extern "C" fn on_status(a: *mut AppData) {
+fn on_status(a: App) {
     // SAFETY: the case's AppData
-    unsafe { note_load(a) };
+    unsafe { note_load(a.as_raw()) };
     push("[status]");
 }
 
@@ -151,9 +152,9 @@ fn setup() -> *mut AppData {
         let app = crate::support::app::app_new();
         APP.set(app);
         (*app).settings_update(|s| s.latex_on_save = 1);
-        app_events_subscribe(app, APP_EVENT_LATEX_SAVED, Some(on_saved));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_LATEX_SAVED, Some(on_saved));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
         if TABS.get()[0].is_null() {
             TABS.set([crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
         }
@@ -182,7 +183,7 @@ fn teardown() {
         if !seen.is_null() {
             gobject::g_object_unref(seen.cast());
         }
-        app_events_free(app);
+        app_events_free(app_static(app));
         for i in 0..2 {
             (*tab(i)).path.clear();
             (*tab(i)).path.clear();

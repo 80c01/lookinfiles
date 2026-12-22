@@ -5,13 +5,14 @@
 //! repository; a folder that is no repository. Needs a display
 //! and git.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
-use lookin::core::app_types::AppData;
 use lookin::git::git_repo_view::*;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -46,9 +47,9 @@ fn fini() {
     }
 }
 
-unsafe extern "C" fn on_edit(app: *mut AppData) {
+fn on_edit(app: App) {
     // SAFETY: the suite's AppData
-    let path = unsafe { crate::support::text(&(*app).edit_request_path).as_deref() }.map(str::to_string);
+    let path = crate::support::text(&app.edit_request_path).as_deref().map(str::to_string);
     ASKED.set(path);
 }
 
@@ -81,7 +82,7 @@ fn view() {
     let app = crate::support::app::app_new();
     // SAFETY: GTK initialized; the view lives with its widget
     unsafe {
-        app_events_subscribe(app, APP_EVENT_EDIT_PATH, Some(on_edit));
+        app_events_subscribe(app_static(app), APP_EVENT_EDIT_PATH, Some(on_edit));
         let v = git_repo_view_new(app);
         let w: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(&git_repo_view_widget(&v)).cast();
         g::gtk_widget_set_size_request(w, 700, 600);
@@ -132,7 +133,7 @@ fn view() {
         git_repo_view_cancel(&v);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
     gv::done();
 }

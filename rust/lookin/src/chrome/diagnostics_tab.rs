@@ -212,7 +212,7 @@ fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 fn tab_state(app: App) -> Option<Rc<DiagTab>> {
@@ -270,7 +270,7 @@ fn bound_command(rw: &RowWidgets) -> Option<Vec<u8>> {
 fn on_copy_clicked(tab: &DiagTab, rw: &RowWidgets) {
     let Some(command) = bound_command(rw) else { return };
     rw.copy.clipboard().set_text(&text(&command));
-    notice(tab.app.as_raw(), Some(&printf_s(&tr("Copied: %s"), &command)), false);
+    notice(tab.app, Some(&printf_s(&tr("Copied: %s"), &command)), false);
 }
 
 /// What to type in a new terminal of the workspace to run command on the
@@ -897,13 +897,13 @@ fn fill_machines(tab: &DiagTab) {
 
 fn close_page(app: App) {
     let (Some(closed), Some(nb)) = (diag_page(app), notebook(app)) else { return };
-    let focus_back = focus_route::return_target(app.as_raw(), &closed);
+    let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_diag_page(app, None);
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route::return_focus(app.as_raw(), focus_back, &closed);
+    focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a check still running is done
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
@@ -1061,7 +1061,7 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
     }
     // The preview panel holds the tab: show it when hidden
     if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
-        app_layout_begin(app.as_raw());
+        app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
         emit(app, APP_EVENT_LAYOUT_REBUILT);

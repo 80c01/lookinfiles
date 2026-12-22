@@ -4,6 +4,8 @@
 //! file, the state (a copy, left as it was by later changes), freeing, and
 //! a NULL app.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::{cstr, Suite};
 use lookin::core::app_events::app_events_subscribe;
 
@@ -31,7 +33,7 @@ fn stale() -> c_int {
     STALE.get()
 }
 
-unsafe extern "C" fn on_stale(_app: *mut AppData) {
+fn on_stale(_app: App) {
     STALE.set(STALE.get() + 1);
 }
 
@@ -39,7 +41,7 @@ fn new_app(path: Option<&str>) -> *mut AppData {
     // SAFETY: a new AppData (never freed)
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         if let Some(path) = path {
             let (p, x) = (cstr(path), cstr("x"));
             preview_state_set_file(app, p.as_ptr(), x.as_ptr());

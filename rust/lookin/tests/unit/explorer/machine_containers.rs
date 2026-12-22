@@ -13,6 +13,8 @@
 //! (support/terminal_spy.rs), their docker the fake one. Needs a display:
 //! skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -112,7 +114,7 @@ fn fini() {
     let _ = std::process::Command::new("/bin/rm").args(["-rf", &runtime]).status();
 }
 
-unsafe extern "C" fn on_files(_app: *mut AppData) {
+fn on_files(_app: App) {
     CALLS.with_borrow_mut(|c| c.push_str("[files]"));
 }
 
@@ -233,7 +235,7 @@ fn setup() {
         unsafe {
             let app = crate::support::app::app_new();
             APP.set(app);
-            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+            app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
             let mut m = RemoteMachine::new();
             m.set_id(Some(b"rem_r"));
             m.set_name(Some(b"Server"));
@@ -274,7 +276,7 @@ fn setup() {
         machine_containers_set_expanded(true);
         explorer_row_remove_children(explorer_tree_get_root(tree()));
         (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        app_notice(app(), null(), 0);
+        app_notice(app_static(app()), null(), 0);
     }
     spin(50);
     calls_clear();
@@ -498,7 +500,7 @@ fn action(a: c_int) {
 
 fn notice() -> Option<String> {
     // SAFETY: the app; the notice kept by app_events
-    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
+    unsafe { borrowed(app_notice_get(app_static(app()), null_mut(), null_mut())).map(str::to_string) }
 }
 
 /// The hint row of a Docker row without containers: its keys do nothing
@@ -659,7 +661,7 @@ fn selection_and_keys() {
     set_connected(false);
     calls_clear();
     // SAFETY: the app
-    unsafe { app_notice(app(), null(), 0) };
+    unsafe { app_notice(app_static(app()), null(), 0) };
     call(machine_containers_terminal_selected);
     action(CONTAINER_START);
     assert_eq!(calls(), "");

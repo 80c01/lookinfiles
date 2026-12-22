@@ -146,7 +146,7 @@ pub fn code_diag_apply_buffer(app: *mut AppData, buf: &TextBuffer, path: &[u8]) 
         return;
     }
     apply_buffer(buf, &code_diag_file(app, path));
-    for t in app_tabs(app) {
+    for t in app_tabs(app_static(app)) {
         if tab_ref(t).is_some_and(|t| t.buffer.ptr() == buf.as_ptr()) {
             if let Some(minimap) = tab_minimap(t) {
                 minimap.queue_draw();
@@ -425,8 +425,8 @@ pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
     for path in &touched {
         apply_diagnostics(app_static(app), path);
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
-    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app_static(app), APP_EVENT_STATUS_CHANGED);
+    emit(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED);
 }
 
 /// The diagnostics of path (canonical) published by its server or checker,
@@ -442,8 +442,8 @@ pub fn code_diag_store(app: *mut AppData, path: &[u8], buffer: Option<&TextBuffe
         Some(buffer) => code_diag_apply_buffer(app, buffer, path),
         None => apply_diagnostics(app_static(app), path),
     }
-    emit(app, APP_EVENT_STATUS_CHANGED);
-    emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+    emit(app_static(app), APP_EVENT_STATUS_CHANGED);
+    emit(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED);
 }
 
 /// Drop the server's diagnostics of path (closed)
@@ -451,8 +451,8 @@ pub fn code_diag_forget(app: *mut AppData, path: &[u8]) {
     let Some(cd) = tables(app, false) else { return };
     let removed = cd.borrow_mut().diagnostics.remove(path).is_some();
     if removed {
-        emit(app, APP_EVENT_STATUS_CHANGED);
-        emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
+        emit(app_static(app), APP_EVENT_STATUS_CHANGED);
+        emit(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED);
     }
 }
 

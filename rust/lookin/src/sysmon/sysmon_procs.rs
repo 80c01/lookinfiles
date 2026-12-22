@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
 use crate::core::app_types::AppData;
 use crate::core::proc_query::{self, ProcQuery, ProcQueryRow};
 use crate::core::sysstat::{sysstat_page_size, SysProc};
@@ -338,7 +339,7 @@ pub fn sysmon_procs_new(app: *mut AppData) -> gtk::Widget {
     });
     view.set_model(Some(&ps.selection));
     view.sort_by_column(Some(&cpu), gtk::SortType::Descending);
-    attach_list(app, &view, &ps.selection);
+    attach_list(app_static(app), &view, &ps.selection);
 
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);

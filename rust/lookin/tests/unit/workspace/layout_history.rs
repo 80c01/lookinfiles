@@ -29,6 +29,8 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
+    use lookin::core::app_types::app_static;
+    use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
     use crate::support::widget_tree::is_type;
@@ -91,15 +93,15 @@ mod vte {
     // game_mode_just_unlocked before its event, showing the panels does
     // not: the test keeps it set.
 
-    unsafe extern "C" fn on_any_event(a: *mut AppData) {
-        assert!(a == app());
+    fn on_any_event(a: App) {
+        assert!(a.as_raw() == app());
         // SAFETY: the live AppData of the case
         if !unsafe { (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
 
-    unsafe extern "C" fn on_chrome(a: *mut AppData) {
+    fn on_chrome(a: App) {
         // SAFETY: as on_any_event()
         unsafe {
             on_any_event(a);
@@ -177,13 +179,13 @@ mod vte {
             (*app).editor_dedicated.set(true);
             (*app).editor_notebook.set_ptr(editor_notebook_new(app));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
+            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
             for e in 0..APP_EVENT_COUNT as c_int {
                 if e != APP_EVENT_CHROME_CHANGED {
-                    app_events_subscribe(app, e, Some(on_any_event));
+                    app_events_subscribe(app_static(app), e, Some(on_any_event));
                 }
             }
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
             SHOWS.set(0);
             CHROME.set(0);
             PERIOD.set(0);
@@ -211,7 +213,7 @@ mod vte {
             (*app).term_scroll.clear();
             spin(30);
             terminal_free(app);
-            app_events_free(app);
+            app_events_free(app_static(app));
             gtk4::glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks may still point to it
         }
@@ -267,7 +269,7 @@ mod vte {
         unsafe {
             let ws = &mut (*app).workspaces[(*app).current_ws.get() as usize];
             ws.files_vis.set(!ws.files_vis.get());
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
         }
     }
 
@@ -310,7 +312,7 @@ mod vte {
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             assert_eq!(CHROME.get(), 2);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             spin(250);
             assert_eq!(length(0), 2);
             assert_eq!(CHROME.get(), 2);
@@ -321,12 +323,12 @@ mod vte {
             let enb: *mut GtkNotebook = (*app).editor_notebook.ptr().cast();
             let a = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
             let b = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
+            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
             wait_length(0, plain + 1);
             let before = length(0);
             assert_eq!(before, plain + 1);
             editor_layout_apply(app, b"H:0.500([0],[0])");
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, before + 1);
             assert_eq!(length(0), before + 1);
             assert!(first_child_is(g::gtk_paned_get_type()));
@@ -354,13 +356,13 @@ mod vte {
             settle_history();
             let without_c = length(0);
             let c = editor_open_untitled(app, left.cast(), EDITOR_MODE_NOTEPAD);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, without_c + 1);
             settle_history();
             let with_c = length(0);
             assert_eq!(with_c, without_c + 1);
             editor_move_tab_to(app, c, notebook_of(b).cast(), -1, 0);
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, with_c + 1);
             assert_eq!(length(0), with_c + 1);
             layout_history_back(app);
@@ -404,11 +406,11 @@ mod vte {
             toggle_files(); // back as recorded
             (*app).switching_ws.set(false);
             // A held layout: recorded once released
-            app_layout_hold(app);
+            app_layout_hold(app_static(app));
             toggle_files();
             spin(250);
             assert_eq!(length(0), 1);
-            app_layout_release(app);
+            app_layout_release(app_static(app));
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             // During a preview: nothing, not even a step
@@ -486,7 +488,6 @@ mod vte {
             assert!(can_go(true));
             layout_history_init(null_mut());
             layout_history_free(null_mut());
-            layout_history_on_change(null_mut());
             layout_history_flush(null_mut());
             layout_history_back(null_mut());
         }

@@ -4,6 +4,7 @@
 //! git_tab_show_history() (a file: the History filtered; outside: a notice),
 //! the cleanup. Needs a display and git.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::{borrowed, cstr, Suite};
@@ -115,7 +116,7 @@ fn tab() {
         assert!(gv::has_label(page, "|History of|src/a.c|"));
         git_tab_show_history(app, none_c.as_ptr());
         let mut undo = 0;
-        assert_eq!(borrowed(app_notice_get(app, &mut undo, null_mut())), Some("Not in the repository of the current folder"));
+        assert_eq!(borrowed(app_notice_get(app_static(app), &mut undo, null_mut())), Some("Not in the repository of the current folder"));
         git_tab_show_history(app, null());
 
         // Outside a repository, in the Bookmarks view: hidden
@@ -140,7 +141,7 @@ fn tab() {
         git_tab_update(app, root_c.as_ptr()); // after the cleanup: nothing
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
-        app_events_free(app);
+        app_events_free(app_static(app));
         (*app).base_dir.clear();
     }
     gv::done();

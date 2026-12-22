@@ -126,11 +126,11 @@ fn raw<W: IsA<gtk4::Widget>>(w: &W) -> *mut Widget {
 }
 
 fn subscribe(app: App, event: c_int, handler: AppEventHandler) {
-    app_events_subscribe(app.as_raw(), event, Some(handler));
+    app_events_subscribe(app, event, Some(handler));
 }
 
 /// HEAD or files changed: re-read the committed versions behind the change bars
-unsafe extern "C" fn refresh_diff_gutters(_app: *mut AppData) {
+fn refresh_diff_gutters(_app: App) {
     diff_gutter::refresh_all();
 }
 
@@ -367,7 +367,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         if w.is_active() {
             // SAFETY: the application, alive as long as its window
             unsafe { fs_watch_git_changed(app) };
-            editor_watch_check_all(app);
+            editor_watch_check_all(app_static(app));
         }
     });
     search_init(app);
@@ -397,11 +397,11 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     new_tab_menu_attach(app, notebook.as_ptr());
     new_tab_menu_attach(app, editor_notebook.as_ptr());
     new_tab_menu_init();
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
     profile::mark("top bar");
 
     (*app).notebook.set_ptr(raw(&notebook));
-    focus_route_attach_notebook(app, raw(&notebook));
+    focus_route_attach_notebook(app_static(app), raw(&notebook));
     (*app).preview_stack.set_ptr(raw(&preview_stack));
     preview_busy_attach(app, raw(&preview_page));
     // Column line over code previews; minimap then headings beside the
@@ -410,7 +410,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     expand(&text_row);
     let wrapped = dir_preview_wrap(app, color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
     text_row.append(&wrapped);
-    text_row.append(&*borrow_c(minimap_viewer_new(app)));
+    text_row.append(&*borrow_c(minimap_viewer_new(app_static(app))));
     let full = crate::gtk_glue::to_c(preview_full_wrap(app, text_row.upcast_ref()));
     text_page.append(&*borrow_c(preview_tagbar_wrap(app, full, raw(&text_view))));
     color_column::hide_on_change(&text_view);
@@ -525,7 +525,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     left_vbox.set_size_request(80, -1);
 
     for p in [&main_paned, &editor_paned] {
-        wire_paned_controllers(p, app);
+        wire_paned_controllers(p, app_static(app));
     }
     ui::wire_focus_tracking(app);
 
@@ -535,17 +535,17 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).editor_paned.set_ptr(raw(&editor_paned));
     (*app).editor_box.set_ptr(raw(&editor_box));
     (*app).editor_notebook.set_ptr(raw(&editor_notebook));
-    focus_route_attach_notebook(app, raw(&editor_notebook));
+    focus_route_attach_notebook(app_static(app), raw(&editor_notebook));
     (*app).editor_dedicated.set(false);
     ui::layout_build(app, gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
 
     // Overlay badge for pane resize dimensions feedback
     let overlay = gtk4::Overlay::new();
     expand(&overlay);
     overlay.set_child(Some(&main_paned));
 
-    panels_size_popup_attach(app, overlay.to_glib_none().0);
+    panels_size_popup_attach(app_static(app), overlay.to_glib_none().0);
 
     let workspace_hbox = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&workspace_hbox);
@@ -556,7 +556,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let outer_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     outer_vbox.append(&top_row);
     outer_vbox.append(&workspace_hbox);
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
 
     // Dialogs are drawn over the window content, never in their own window
     let overlay = dialog::window_overlay_new(Some(outer_vbox.upcast_ref()));

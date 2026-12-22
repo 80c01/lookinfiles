@@ -508,7 +508,7 @@ fn apply_editor_mode(app: App, mode: c_int) {
     app.nav_prefix.set(NAV_PREFIX_NONE);
     app.nav_recenter_step.set(0);
     search_mode_changed(app.as_raw());
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Save the choices and apply those that apply at once

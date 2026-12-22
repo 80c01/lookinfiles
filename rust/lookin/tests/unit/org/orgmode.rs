@@ -6,6 +6,8 @@
 //! maps, and the viewer keys (Tab, Shift+Tab, t, Space; modifiers, a raw
 //! preview and another file ignored).
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use glib::translate::{from_glib_none, IntoGlib};
@@ -66,7 +68,7 @@ fn fini() {
     let _ = std::fs::remove_dir_all(TMP_DIR.with(|t| t.borrow().clone()));
 }
 
-unsafe extern "C" fn on_stale(_app: *mut AppData) {
+fn on_stale(_app: App) {
     STALE.set(STALE.get() + 1);
 }
 
@@ -232,7 +234,7 @@ fn keys() {
     // the end; C strings
     let app = unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         (*app).buffer.set_ptr(gtk_text_buffer_new(null_mut()).cast());
         preview_state_set_file(app, pc.as_ptr(), c"doc.org".as_ptr());
         app

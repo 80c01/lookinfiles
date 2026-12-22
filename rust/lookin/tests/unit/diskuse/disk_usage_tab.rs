@@ -9,6 +9,8 @@
 //! aside, back and removed; calls on NULL. Needs a display: skipped without
 //! one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -54,19 +56,19 @@ fn clear_calls() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     CALLS.with(|c| c.borrow_mut().push_str("[chrome]"));
 }
 
-unsafe extern "C" fn on_rebuilt(app: *mut AppData) {
+fn on_rebuilt(app: App) {
     CALLS.with(|c| c.borrow_mut().push_str("[rebuilt]"));
     app_layout_release(app);
 }
 
-unsafe extern "C" fn on_search(app: *mut AppData) {
+fn on_search(app: App) {
     // SAFETY: the request of the event
     let s = unsafe {
-        let r = &*((*app).deep_search_request as *const DeepSearchRequest);
+        let r = &*(app.deep_search_request as *const DeepSearchRequest);
         format!("[search {} exclude {}]", borrowed(r.folder).unwrap(), borrowed(r.exclude).unwrap_or("-"))
     };
     CALLS.with(|c| c.borrow_mut().push_str(&s));
@@ -99,9 +101,9 @@ fn world_new(viewer_hidden: bool) -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     let (app, win, viewer) = unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, Some(on_search));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_RUN_DEEP_SEARCH, Some(on_search));
         let win = g::gtk_window_new();
         (*app).window.set_ptr(win.cast());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);

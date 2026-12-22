@@ -94,7 +94,7 @@ fn rel_of<'a>(root: &[u8], path: &'a [u8]) -> &'a [u8] {
 impl WsPicker {
     /// Whether the picker's tab is still open
     fn tab_open(&self) -> bool {
-        tab_alive(self.app, self.tab)
+        tab_alive(app_static(self.app), self.tab)
     }
 
     /// The search waiting or running dropped
@@ -390,11 +390,11 @@ fn factory() -> gtk4::SignalListItemFactory {
 /// folder) of tab's file, or of app->base_dir when tab is NULL or has no
 /// file. message may be NULL.
 pub fn code_workspace_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    let Some(window) = app_window(app) else { return };
+    let Some(window) = app_window(app_static(app)) else { return };
     if is_open(&window) {
         return;
     }
-    let Some(root) = code_index_project_root(&tab_path(tab).or_else(|| app_base_dir(app)).unwrap_or_default()) else {
+    let Some(root) = code_index_project_root(&tab_path(tab).or_else(|| app_base_dir(app_static(app))).unwrap_or_default()) else {
         if let (Some(message), false) = (message, tab.is_null()) {
             message(tab, &tr("No project folder open"));
         }

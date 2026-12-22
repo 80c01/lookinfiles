@@ -41,11 +41,11 @@ unsafe fn run(app: App, action: Action) {
         Action::CopyValuePath => {
             preview_location_copy(app.as_raw());
         }
-        Action::CopyName => path_copy(app.as_raw(), preview_state_path(app), PATH_COPY_NAME),
-        Action::CopyRelative => path_copy(app.as_raw(), preview_state_path(app), PATH_COPY_RELATIVE),
-        Action::CopyPath => path_copy(app.as_raw(), preview_state_path(app), PATH_COPY_ABSOLUTE),
+        Action::CopyName => path_copy(app, preview_state_path(app), PATH_COPY_NAME),
+        Action::CopyRelative => path_copy(app, preview_state_path(app), PATH_COPY_RELATIVE),
+        Action::CopyPath => path_copy(app, preview_state_path(app), PATH_COPY_ABSOLUTE),
         Action::Tagbar => preview_tagbar_toggle(app.as_raw()),
-        Action::Minimap => minimap_viewer_set_enabled(app.as_raw(), (minimap_viewer_enabled(app.as_raw()) == 0).into()),
+        Action::Minimap => minimap_viewer_set_enabled(app, (minimap_viewer_enabled(app) == 0).into()),
     }
 }
 
@@ -147,7 +147,7 @@ unsafe fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
         menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app.as_raw()) != 0, Action::Tagbar);
     }
     if minimap {
-        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app.as_raw()) != 0, Action::Minimap);
+        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app) != 0, Action::Minimap);
     }
     if menu.bx.first_child().is_none() {
         return;

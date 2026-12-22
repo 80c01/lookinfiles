@@ -13,6 +13,7 @@
 //! delete for good. The files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -318,7 +319,7 @@ fn world_free(w: &World) {
         gobject::g_object_unref(w.tree.cast());
         (*w.app).expanded_paths.borrow_mut().clear();
         (*w.app).base_dir.clear();
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
 }
 

@@ -376,12 +376,12 @@ pub unsafe extern "C" fn notes_refresh(app: *mut AppData) {
     // The same row again (e.g. a note saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
     if !row.is_null() && reveal_row_quietly(app.as_raw(), row) != 0 {
-        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
     } else {
         select_first_row(app.as_raw());
     }
     gffi::g_free(sel_path.cast());
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /* ------------------------------------------------------------------------- */

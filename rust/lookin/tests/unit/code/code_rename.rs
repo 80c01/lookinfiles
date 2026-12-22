@@ -6,6 +6,8 @@
 //! message, the notice and the events; an unchanged or empty name sends
 //! nothing; a server without edits is said.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr, notice, notice_clear};
 use crate::support::display::no_display;
 use crate::support::text::{iter_at_line, set_text};
@@ -73,7 +75,7 @@ unsafe fn on_message_c(tab: *mut EditorTab, message: *const c_char) {
     LOG.with_borrow_mut(|l| l.push_str(&s));
 }
 
-unsafe extern "C" fn on_files(_app: *mut AppData) {
+fn on_files(_app: App) {
     LOG.with_borrow_mut(|l| l.push_str("files changed;"));
 }
 
@@ -121,7 +123,7 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
     let path = PROJECT.with_borrow(|p| p.join(name));
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -158,7 +160,7 @@ fn world_free(w: World) {
         (*w.tab).name.clear();
         crate::support::editor::tab_free(w.tab);
         notice_clear(w.app);
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
 }
 

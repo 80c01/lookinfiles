@@ -8,6 +8,8 @@
 //! end is seen on the busy notice (preview_busy): shown before, hidden by
 //! the picture shown. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -65,7 +67,7 @@ fn set_zoom(app: *mut AppData, zoom: f64) {
 }
 
 /// The preview made stale; its zoom (the real preview_state) when changed
-unsafe extern "C" fn on_stale(app: *mut AppData) {
+fn on_stale(app: App) {
     // SAFETY: the app
     let z = unsafe { preview_state_zoom(app) };
     if z != SEEN_ZOOM.get() {
@@ -110,7 +112,7 @@ fn world_new() -> World {
         let busy = gio::g_cancellable_new();
         (*app).text_view.set_ptr(view);
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
         World { win, view, app, notice, busy, dir }
     };
@@ -134,7 +136,7 @@ fn world_free(w: World) {
     // SAFETY: as above
     unsafe {
         gobject::g_object_unref(w.busy.cast());
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
         preview_state_free(w.app);
     }
     clear_calls();
@@ -421,13 +423,13 @@ fn zoom_keys() {
 
 fn notice(app: *mut AppData) -> Option<&'static str> {
     // SAFETY: the app; its notice
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }
+    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }
 }
 
 fn serial(app: *mut AppData) -> c_uint {
     let mut s: c_uint = 0;
     // SAFETY: the app
-    unsafe { app_notice_get(app, null_mut(), &mut s) };
+    unsafe { app_notice_get(app_static(app), null_mut(), &mut s) };
     s
 }
 

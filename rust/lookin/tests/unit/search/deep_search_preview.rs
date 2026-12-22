@@ -7,6 +7,8 @@
 //! cancel; the page moved beside the preview previews the result selected.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
@@ -67,14 +69,14 @@ fn spin(ms: u64) {
     }
 }
 
-unsafe extern "C" fn on_preview_path(app: *mut AppData) {
-    let p = crate::support::text(&(*app).preview_request_path);
+fn on_preview_path(app: App) {
+    let p = crate::support::text(&app.preview_request_path);
         let p = p.as_deref().unwrap_or("(null)");
-    let line = (*app).preview_request_line.get();
+    let line = app.preview_request_line.get();
     SEEN.with_borrow_mut(|s| s.push_str(&format!("[{p} {line}]")));
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     SEEN.with_borrow_mut(|s| s.push_str("[chrome]"));
 }
 
@@ -124,8 +126,8 @@ fn world_new() -> World {
         let win = window(hbox);
         g::gtk_window_set_default_size(win.cast(), 1000, 600);
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview_path));
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_PATH, Some(on_preview_path));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         let page: W = gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast();
         let list = deep_search_list_new(app, handlers);
         let list_w = list.widget();
@@ -146,7 +148,7 @@ fn world_free(w: World) {
         gobject::g_object_unref(w.page.cast());
     }
     spin(30);
-    app_events_free(w.app);
+    app_events_free(app_static(w.app));
     seen_clear();
 }
 

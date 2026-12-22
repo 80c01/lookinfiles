@@ -375,7 +375,7 @@ fn on_key(dl: &DuList, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Prop
     }
     let mut next = NAV_PREFIX_NONE;
     // SAFETY: the application's data, alive as long as the list
-    let style = unsafe { app_nav_style(dl.app.as_raw()) };
+    let style = app_nav_style(dl.app);
     match nav_keys_lookup(style, NAV_PREFIX_NONE, keyval.into_glib(), state.bits(), Some(&mut next)) {
         NAV_FORWARD => {
             if let Some(r) = selected_row(dl).filter(|r| r.data().kind == RowKind::Dir) {
@@ -410,7 +410,7 @@ fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
                 reveal(path.as_deref());
             }
         }
-        MenuAction::CopyPath => copy_path(dl.app.as_raw(), path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE),
+        MenuAction::CopyPath => copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE),
         MenuAction::Exclude => {
             if let Some(exclude) = &dl.handlers.exclude {
                 exclude(path.as_deref());
@@ -546,7 +546,7 @@ pub unsafe fn disk_usage_list_new_with(app: *mut AppData, handlers: DiskUsageLis
         selected(name.as_deref());
     });
     set_rust_data(&view, LIST_KEY, dl.clone());
-    attach_list(app.as_raw(), &view, &selection);
+    attach_list(app, &view, &selection);
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let w = weak.clone();

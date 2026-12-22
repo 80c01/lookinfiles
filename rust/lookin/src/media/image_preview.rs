@@ -264,7 +264,7 @@ fn set_zoom(app: App, zoom: f64) {
     // SAFETY: the AppData
     unsafe {
         preview_state_set_zoom(app.as_raw(), zoom);
-        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
     }
 }
 
@@ -316,7 +316,7 @@ fn on_copy_image(app: App) {
             }
             None => printf(&tr("Cannot copy image “%s”"), &[Arg::S(&name)]),
         };
-        notice(app.as_raw(), Some(&msg), false);
+        notice(app, Some(&msg), false);
     });
 }
 

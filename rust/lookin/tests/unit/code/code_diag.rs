@@ -7,6 +7,7 @@
 //! dropped), sorted in the snapshot; forget and a new task drop them;
 //! every change is announced.
 
+use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::text::{iter, set_text};
@@ -42,11 +43,11 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-unsafe extern "C" fn on_status(_app: *mut AppData) {
+fn on_status(_app: App) {
     LOG.with_borrow_mut(|l| l.push_str("status;"));
 }
 
-unsafe extern "C" fn on_diags(_app: *mut AppData) {
+fn on_diags(_app: App) {
     LOG.with_borrow_mut(|l| l.push_str("diags;"));
 }
 
@@ -130,8 +131,8 @@ fn store() {
     log_clear();
     // SAFETY: a zeroed AppData and its tab, freed at the end
     unsafe {
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
         let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/p/a.c"));
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let buf = (*tab).buffer.ptr();

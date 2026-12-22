@@ -8,6 +8,8 @@
 //! the real ones; the files opened go through the editor's open hook.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -137,15 +139,15 @@ fn widget_dump_count(w: *mut GtkWidget, t: glib::ffi::GType) -> i32 {
     own + children(w).into_iter().map(|c| widget_dump_count(c, t)).sum::<i32>()
 }
 
-unsafe extern "C" fn on_git(_a: *mut AppData) {
+fn on_git(_a: App) {
     push(&EVENTS, "[git]");
 }
 
-unsafe extern "C" fn on_files(_a: *mut AppData) {
+fn on_files(_a: App) {
     push(&EVENTS, "[files]");
 }
 
-unsafe extern "C" fn on_stale(_a: *mut AppData) {
+fn on_stale(_a: App) {
     push(&EVENTS, "[stale]");
 }
 
@@ -265,9 +267,9 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).text_view.ptr()));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         editor_set_open_hook(Some(open_hook));
         gffi::g_timeout_add(10, Some(drive), null_mut());
     }
@@ -369,7 +371,7 @@ fn zoom() {
 }
 
 fn files_changed() {
-    themes_on_files_changed(app());
+    themes_on_files_changed(app_static(app()));
 }
 
 fn file_edited() {

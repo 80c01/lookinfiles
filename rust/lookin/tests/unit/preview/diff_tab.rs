@@ -11,6 +11,8 @@
 //! compares), the workspaces (hidden, shown, removed). Every comparison is
 //! polled for (up to 10 s). Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::diff_tab_spy::{find as diff_tab_spy_find, label as label_text, side as diff_tab_spy_side,
                                    stats as diff_tab_spy_stats, text as diff_tab_spy_text, wait as diff_tab_spy_wait};
 use crate::support::display::no_display;
@@ -152,7 +154,7 @@ fn set_editor_line(w: &World, name: &str, line: c_int) {
     }
 }
 
-unsafe extern "C" fn on_status(app: *mut AppData) {
+fn on_status(app: App) {
     // SAFETY: the app; its notice
     let notice = unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }.unwrap_or("(null)").to_string();
     OPENED.with_borrow_mut(|o| o.push_str(&format!("[notice {notice}]")));
@@ -205,7 +207,7 @@ fn world() -> World {
         g::gtk_box_append(bx.cast(), other);
         g::gtk_window_set_child(win.cast(), bx);
         g::gtk_window_present(win.cast());
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
         World { app, win, other }
     };
     clear_opened();
@@ -251,7 +253,7 @@ fn world_free(w: World) {
             crate::support::editor::tab_free(t);
         }
         (*w.app).editors.borrow_mut().clear();
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
 }
 

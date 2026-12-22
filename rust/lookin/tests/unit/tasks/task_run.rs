@@ -88,7 +88,7 @@ fn write_text(dir: &Path, rel: &str, text: &str) {
 
 fn notice_of(app: *mut AppData) -> Option<&'static str> {
     // SAFETY: the world's AppData
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }
+    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }
 }
 
 fn find(w: *mut GtkWidget, t: glib::ffi::GType, k: &mut i32) -> *mut GtkWidget {
@@ -173,14 +173,14 @@ fn wait_notice(app: *mut AppData, before: c_uint) {
             std::thread::sleep(Duration::from_millis(2));
         }
         // SAFETY: the world's AppData, a location
-        unsafe { app_notice_get(app, null_mut(), &mut serial) };
+        unsafe { app_notice_get(app_static(app), null_mut(), &mut serial) };
     }
 }
 
 fn serial_of(app: *mut AppData) -> c_uint {
     let mut serial = 0;
     // SAFETY: the world's AppData, a location
-    unsafe { app_notice_get(app, null_mut(), &mut serial) };
+    unsafe { app_notice_get(app_static(app), null_mut(), &mut serial) };
     serial
 }
 
@@ -275,16 +275,15 @@ fn no_task() {
         write_text(&base, "loose.tex", "just text\n");
         (*app).latex_saved_path.set(lookin::glib::take(dup(&base.join("loose.tex"))).as_deref());
         let before = serial_of(app);
-        task_run_latex_saved(app);
+        task_run_latex_saved(app_static(app));
         assert!(!(*app).latex_saved_path.is_set());
         wait_notice(app, before);
         assert_eq!(notice_of(app), Some("loose.tex: no main document found (add a “% !TEX root = main.tex” line)"));
-        task_run_latex_saved(app); // nothing saved: nothing
+        task_run_latex_saved(app_static(app)); // nothing saved: nothing
         // Calls on NULL
         task_run_again(null_mut());
         task_run_choose(null_mut());
         task_run_build_then(null_mut(), Some(on_done), data(c"x"));
-        task_run_latex_saved(null_mut());
         assert!(task_run_stop(null_mut()) == 0);
         task_run_free(null_mut());
     }

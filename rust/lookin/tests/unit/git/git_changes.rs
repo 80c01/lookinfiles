@@ -6,6 +6,8 @@
 //! preview, Left going to the group, a clean work tree, the count alone
 //! while hidden. Needs a display and git.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::Suite;
@@ -14,7 +16,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
-use lookin::core::app_types::AppData;
 use lookin::git::git_changes::*;
 use glib::prelude::ObjectType;
 use std::cell::{Cell, RefCell};
@@ -40,13 +41,13 @@ fn on_written() {
     WRITTEN.set(WRITTEN.get() + 1);
 }
 
-unsafe extern "C" fn on_status(_app: *mut AppData) {
+fn on_status(_app: App) {
     STATUS_CHANGED.set(STATUS_CHANGED.get() + 1);
 }
 
-unsafe extern "C" fn on_preview(app: *mut AppData) {
+fn on_preview(app: App) {
     // SAFETY: the suite's AppData
-    let p = unsafe { crate::support::text(&(*app).preview_request_path).as_deref() }.map(str::to_string);
+    let p = crate::support::text(&app.preview_request_path).as_deref().map(str::to_string);
     PREVIEW.set(p);
 }
 
@@ -109,8 +110,8 @@ fn view() {
     // until the end of the process; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview));
+        app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_PATH, Some(on_preview));
         let c = git_changes_new(app, on_counted);
         git_changes_set_written(&c, on_written);
         let w: *mut GtkWidget = git_changes_widget(&c).as_ptr();
@@ -175,7 +176,7 @@ fn view() {
         git_changes_cancel(&c);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
-        app_events_free(app);
+        app_events_free(app_static(app));
     }
     gv::done();
 }

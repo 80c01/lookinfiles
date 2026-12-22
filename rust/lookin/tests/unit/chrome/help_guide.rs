@@ -7,6 +7,8 @@
 //! workspaces hidden, shown and removed. Needs a display: skipped without
 //! one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, Suite};
 use glib::ffi as gffi;
@@ -50,7 +52,7 @@ thread_local! {
     static CHROME_EVENTS: Cell<u32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     CHROME_EVENTS.set(CHROME_EVENTS.get() + 1);
 }
 
@@ -76,7 +78,7 @@ fn world_new() -> World {
     let w = unsafe {
         let app = crate::support::app::app_new();
         CHROME_EVENTS.set(0);
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         (*app).num_workspaces.set(2);
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         crate::support::app::with_notebook(app);
@@ -114,7 +116,7 @@ fn world_free(w: &World) {
         g::gtk_window_destroy(w.win.cast());
     }
     settle();
-    app_events_free(w.app);
+    app_events_free(app_static(w.app));
 }
 
 fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
@@ -342,7 +344,7 @@ fn search() {
     unsafe {
         // n before any search: a notice
         assert!(press(app, gdk::GDK_KEY_n, 0));
-        assert_eq!(borrowed(app_notice_get(app, null_mut(), null_mut())), Some("Search the guide first (the search key of your mode)"));
+        assert_eq!(borrowed(app_notice_get(app_static(app), null_mut(), null_mut())), Some("Search the guide first (the search key of your mode)"));
         // /: the search field
         assert!(press(app, gdk::GDK_KEY_slash, 0));
         let entry = header_child(app, 4);

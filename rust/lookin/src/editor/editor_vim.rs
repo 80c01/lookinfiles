@@ -2,6 +2,7 @@
 //! command line and the host side of the Vim engine (vim_engine.rs), which
 //! does the editing itself.
 
+use crate::core::app_types::app_static;
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::tab_share;
 use crate::editor::editor_modes_private::WidgetPtr;
@@ -464,7 +465,7 @@ fn defer_close(tab: &Tab) {
     let held = Rc::downgrade(tab);
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
-        if tab_alive(app, EditorTab::as_raw(&tab)) {
+        if tab_alive(app_static(app), EditorTab::as_raw(&tab)) {
             editor_close(app, EditorTab::as_raw(&tab));
         }
     });
@@ -494,7 +495,7 @@ fn defer_split(tab: &Tab, dir: EditorMoveDirection) {
     let held = Rc::downgrade(tab);
     gtk4::glib::idle_add_local_once(move || {
         let Some(tab) = held.upgrade() else { return };
-        if tab_alive(app, EditorTab::as_raw(&tab)) {
+        if tab_alive(app_static(app), EditorTab::as_raw(&tab)) {
             editor_split_tab(app, EditorTab::as_raw(&tab), dir);
         }
     });
@@ -642,7 +643,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
             } else {
                 let dir = match tab_path(EditorTab::as_raw(tab)) {
                     Some(p) => crate::glib::dirname(&p),
-                    None => app_base_dir(app).unwrap_or_default(),
+                    None => app_base_dir(app_static(app)).unwrap_or_default(),
                 };
                 crate::glib::path_bytes(&crate::glib::path_from_bytes(&dir).join(crate::glib::path_from_bytes(args)))
                     .into_owned()
@@ -1538,9 +1539,9 @@ fn handle_window_command(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     set_ctrl_w(tab, false);
     set_echo(tab, "", false);
     if action == nav_keys::PANEL_NEXT {
-        app_emit(tab_app(EditorTab::as_raw(tab)), APP_EVENT_FOCUS_NEXT_PANEL);
+        app_emit(app_static(tab_app(EditorTab::as_raw(tab))), APP_EVENT_FOCUS_NEXT_PANEL);
     } else if action == nav_keys::PANEL_PREV {
-        app_emit(tab_app(EditorTab::as_raw(tab)), APP_EVENT_FOCUS_PREV_PANEL);
+        app_emit(app_static(tab_app(EditorTab::as_raw(tab))), APP_EVENT_FOCUS_PREV_PANEL);
     } else if action == nav_keys::TAB_CLOSE {
         defer_close(tab);
     }

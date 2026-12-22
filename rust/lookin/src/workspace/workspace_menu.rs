@@ -27,7 +27,7 @@ fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(*mut AppData, c_i
     }
     if save {
         app.session_save_ws.set(idx);
-        app_emit(app.as_raw(), APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
+        app_emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
     } else {
         close(app.as_raw(), idx);
     }

@@ -499,8 +499,8 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     vsel.set_can_unselect(true);
     let var_list = gtk4::ListView::new(Some(vsel.clone()), Some(var_factory()));
     // The global mode's keys (j / k, gt / gT, Ctrl+W w...) in both lists
-    focus_route::attach_list(app.as_raw(), &frame_list, &frame_sel);
-    focus_route::attach_list(app.as_raw(), &var_list, &vsel);
+    focus_route::attach_list(app, &frame_list, &frame_sel);
+    focus_route::attach_list(app, &var_list, &vsel);
 
     let left = gtk4::Paned::new(gtk4::Orientation::Vertical);
     use_thin_handle(&left);
@@ -618,7 +618,7 @@ pub fn debug_tab_show(app: *mut AppData, front: bool) {
     // The keys of the global mode work there at once: the call stack once
     // it has frames, the console before
     if t.frames.n_items() > 0 {
-        focus_route::focus_page(app, &page);
+        focus_route::focus_page(app_static(app), &page);
     } else {
         t.console_view.grab_focus();
     }

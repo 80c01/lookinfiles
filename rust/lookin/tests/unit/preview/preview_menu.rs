@@ -5,6 +5,7 @@
 //! close it; nothing is shown when nothing applies; a page without a tab
 //! label gets none. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -71,7 +72,7 @@ fn setup(minimap: bool) -> Fixture {
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
         g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
         if minimap {
-            minimap_viewer_new(app);
+            minimap_viewer_new(app_static(app));
         }
         g::gtk_window_present(win.cast());
         Fixture { app, win, label }
@@ -271,7 +272,7 @@ fn items() {
     let mut buttons = Vec::new();
     let rows = rows_of(&f, &mut buttons);
     // SAFETY: the app
-    let minimap_on = unsafe { minimap_viewer_enabled(f.app) } != 0;
+    let minimap_on = unsafe { minimap_viewer_enabled(app_static(f.app)) } != 0;
     let want = format!("|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
                        if minimap_on { "[x]" } else { "[ ]" });
     assert_eq!(rows, want);
@@ -296,7 +297,7 @@ fn items() {
     assert!(right_click(&f));
     click_row(&f, "Minimap");
     // SAFETY: the app
-    assert_eq!(unsafe { minimap_viewer_enabled(f.app) } != 0, !minimap_on);
+    assert_eq!(unsafe { minimap_viewer_enabled(app_static(f.app)) } != 0, !minimap_on);
     // The toggles marked as they are now
     assert!(right_click(&f));
     let mut buttons = Vec::new();

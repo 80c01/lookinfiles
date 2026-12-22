@@ -39,6 +39,8 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
+    use lookin::core::app_types::app_static;
+    use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
     use crate::support::widget_tree::{children, find, is_type};
@@ -114,15 +116,15 @@ mod vte {
     // switch clears game_mode_just_unlocked before its event, showing the
     // panels does not: the test keeps it set.
 
-    unsafe extern "C" fn on_any_event(a: *mut AppData) {
-        assert!(a == app());
+    fn on_any_event(a: App) {
+        assert!(a.as_raw() == app());
         // SAFETY: the live AppData of the case
         if !unsafe { (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
 
-    unsafe extern "C" fn on_workspace_chrome(a: *mut AppData) {
+    fn on_workspace_chrome(a: App) {
         // SAFETY: as on_any_event()
         unsafe {
             on_any_event(a);
@@ -148,7 +150,7 @@ mod vte {
         }
     }
 
-    unsafe extern "C" fn on_changed(_a: *mut AppData) {
+    fn on_changed(_a: App) {
         CHANGED.set(CHANGED.get() + 1);
     }
 
@@ -210,13 +212,13 @@ mod vte {
                 terminal_workspace_init(app, ws);
             }
             terminal_workspace_shown(app, &mut (*app).workspaces[1]);
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
             for e in 0..APP_EVENT_COUNT as c_int {
                 if e != APP_EVENT_CHROME_CHANGED {
-                    app_events_subscribe(app, e, Some(on_any_event));
+                    app_events_subscribe(app_static(app), e, Some(on_any_event));
                 }
             }
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_workspace_chrome));
+            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_workspace_chrome));
             SWITCHES.set(0);
             SHOWS.set(0);
             CHANGED.set(0);
@@ -242,7 +244,7 @@ mod vte {
             (*app).term_scroll.clear();
             spin(30);
             terminal_free(app);
-            app_events_free(app);
+            app_events_free(app_static(app));
             glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks of the tool tabs may still point to it
         }

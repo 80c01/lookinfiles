@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::app_static;
 use crate::core::app_types::AppData;
 use crate::core::date_bins::date_bins_day_of;
 use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
@@ -256,7 +257,7 @@ impl Inner {
     }
 
     fn copy_path(&self, r: &DsRow) {
-        copy_path(self.app, r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
+        copy_path(app_static(self.app), r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
     }
 }
 
@@ -466,7 +467,7 @@ pub fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> DeepSearch
             dl.preview_row(&r, false);
         }
     }));
-    focus_route::attach_list(app, &inner.view, &inner.selection);
+    focus_route::attach_list(app_static(app), &inner.view, &inner.selection);
     // Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);

@@ -2,6 +2,7 @@
 //! editor/editor_modes.rs, core/app_types.rs) the Rust editor
 //! modules share.
 
+use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab, Tab};
 use gtk4::glib::translate::{from_glib_borrow, from_glib_none};
 use std::ffi::{c_int, CStr};
@@ -122,7 +123,7 @@ pub fn tab_view(tab: *const EditorTab) -> Option<gtk4::TextView> {
 }
 
 /// The editor tabs of the application, in app->editors order (none for NULL)
-pub fn app_tabs(app: *const AppData) -> Vec<*mut EditorTab> {
+pub fn app_tabs(app: App) -> Vec<*mut EditorTab> {
     app_ref(app).map_or_else(Vec::new, |a| crate::core::app_types::tab_ptrs(&a.editors))
 }
 
@@ -137,12 +138,12 @@ pub fn tab_container(tab: *const EditorTab) -> Option<gtk4::Widget> {
 }
 
 /// Whether tab is one of the application's open tabs
-pub fn tab_alive(app: *const AppData, tab: *const EditorTab) -> bool {
+pub fn tab_alive(app: App, tab: *const EditorTab) -> bool {
     !tab.is_null() && app_tabs(app).iter().any(|&t| std::ptr::eq(t, tab))
 }
 
 /// Whether tab is open in the current workspace or another one
-pub fn tab_open_anywhere(app: *const AppData, tab: *const EditorTab) -> bool {
+pub fn tab_open_anywhere(app: App, tab: *const EditorTab) -> bool {
     let Some(a) = app_ref(app) else { return false };
     let listed = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| l.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab));
     listed(&a.editors)
@@ -150,14 +151,14 @@ pub fn tab_open_anywhere(app: *const AppData, tab: *const EditorTab) -> bool {
 }
 
 /// The window of the application app (None: none)
-pub fn app_window(app: *const AppData) -> Option<gtk4::Window> {
+pub fn app_window(app: App) -> Option<gtk4::Window> {
     let a = app_ref(app)?;
     // SAFETY: the application's window is NULL or a live GtkWindow
     unsafe { crate::widgets::dialog::window_of(a.window.ptr()).map(|w| (*w).clone()) }
 }
 
 /// The application's current folder (app->base_dir; None: none)
-pub fn app_base_dir(app: *const AppData) -> Option<Vec<u8>> {
+pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
     app_ref(app)?.base_dir.get()
 }
 

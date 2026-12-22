@@ -102,7 +102,7 @@ fn split_new(app: App, vertical: bool, frac: f64) -> Paned {
     let paned = Paned::new(if vertical { gtk4::Orientation::Vertical } else { gtk4::Orientation::Horizontal });
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    crate::widgets::panels::wire_paned(&paned, app.as_raw());
+    crate::widgets::panels::wire_paned(&paned, app);
     set_paned_frac_data(&paned, frac);
     paned
 }

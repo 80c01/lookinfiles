@@ -160,7 +160,7 @@ pub fn file_moves_rename(app: *mut AppData, from: &[u8], to: &[u8]) -> Result<()
     move_path(app, from, to)?;
     remember(app, UndoKind::Move, from, to);
     let msg = g::printf_strs(&tr("Renamed “%1$s” to “%2$s”"), &[basename(from), basename(to)]);
-    notice(app.as_raw(), Some(&msg), true);
+    notice(app, Some(&msg), true);
     Ok(())
 }
 
@@ -171,7 +171,7 @@ pub fn file_moves_trash(app: *mut AppData, path: &[u8]) -> Result<(), glib::Erro
     gio::File::for_path(path_from_bytes(path)).trash(None::<&gio::Cancellable>)?;
     remember(app, UndoKind::Trash, path, b"");
     let msg = g::printf_strs(&tr("Moved “%s” to the trash"), &[basename(path)]);
-    notice(app.as_raw(), Some(&msg), true);
+    notice(app, Some(&msg), true);
     Ok(())
 }
 
@@ -183,7 +183,7 @@ pub fn file_moves_delete_remote(app: *mut AppData, path: &[u8]) -> Result<(), gl
     // SAFETY: a C string
     vfs_result(|err| unsafe { vfs_delete_tree(c.as_ptr(), err) })?;
     let msg = g::printf_strs(&tr("Deleted “%s”"), &[basename(path)]);
-    notice(app, Some(&msg), false);
+    notice(app_static(app), Some(&msg), false);
     Ok(())
 }
 
@@ -202,7 +202,7 @@ pub fn file_moves_undo(app: *mut AppData) -> Option<Vec<u8>> {
     let app = app_static(app);
     // One step only: a failed undo is not retried either
     let Some(u) = take_undo(app) else {
-        notice(app.as_raw(), Some(tr("Nothing to undo").to_bytes()), false);
+        notice(app, Some(tr("Nothing to undo").to_bytes()), false);
         return None;
     };
     let result = if u.kind == UndoKind::Trash {
@@ -228,6 +228,6 @@ pub fn file_moves_undo(app: *mut AppData) -> Option<Vec<u8>> {
             expand_folder(app.as_raw(), &parent);
         }
     }
-    notice(app.as_raw(), Some(&msg), false);
+    notice(app, Some(&msg), false);
     result.ok().map(|()| u.from)
 }

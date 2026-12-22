@@ -311,10 +311,10 @@ unsafe fn show_preview_panel(app: App) {
     if viewer.get_visible() {
         return;
     }
-    app_layout_begin(app.as_raw());
+    app_layout_begin(app);
     viewer.set_visible(true);
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-    app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
 }
 
 fn show_tab(bt: &BrowserTab, focus_page: bool) {
@@ -354,7 +354,7 @@ unsafe fn insert_page(app: App, bt: &BrowserTab, nb: Option<&gtk4::Notebook>, po
     nb.insert_page(&page, Some(&bt.label), position);
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED); // the split button shows with a tab
+    app_emit(app, APP_EVENT_CHROME_CHANGED); // the split button shows with a tab
 }
 
 /// Take the page out of its notebook (the caller keeps it)
@@ -384,9 +384,9 @@ fn close_tab(bt: &BrowserTab) {
             let r: *mut gtk::GtkRoot = r.to_glib_none().0;
             r.cast::<c_void>() == window.cast()
         }) {
-            let focus_back = focus_route::return_target(app.as_raw(), &closed);
+            let focus_back = focus_route::return_target(app, &closed);
             editor_remove_page(app.as_raw(), raw); // an editor notebook left empty goes
-            focus_route::return_focus(app.as_raw(), focus_back, &closed);
+            focus_route::return_focus(app, focus_back, &closed);
         } else if let Some(nb) = nb {
             // In the editor panel of a hidden workspace: a notebook left empty
             // goes when the workspace shows again
@@ -437,14 +437,14 @@ unsafe extern "C" fn on_external(data: *mut c_void, uri: *const c_char, not_show
     let Some(uri) = crate::glib::cstr(uri) else { return };
     if not_shown != 0 {
         let msg = crate::glib::cstring(&crate::glib::printf_s(&tr("Not shown in the tab, opened with the default application: %s"), uri));
-        app_notice(bt.app.as_raw(), msg.as_ptr(), 0);
+        app_notice(bt.app, msg.as_ptr(), 0);
     }
     launch_external(bt.app.as_raw(), &crate::glib::cstring(uri));
 }
 
 unsafe extern "C" fn on_notice(data: *mut c_void, message: *const c_char) {
     if let Some(bt) = tab_from_data(data) {
-        app_notice(bt.app.as_raw(), message, 0);
+        app_notice(bt.app, message, 0);
     }
 }
 
@@ -505,7 +505,7 @@ unsafe extern "C" fn on_menu_bookmark(child: *mut GtkWidget, _data: *mut c_void)
     let view = bt.view_ptr();
     let uri = if view.is_null() { None } else { crate::glib::cstr(web_engine_uri(view)).filter(|u| !u.is_empty()) };
     let Some(uri) = uri.map(<[u8]>::to_vec) else {
-        app_notice(bt.app.as_raw(), tr("This tab has no page to bookmark").as_ptr(), 0);
+        app_notice(bt.app, tr("This tab has no page to bookmark").as_ptr(), 0);
         return;
     };
     let title = page_title(&bt);
@@ -514,7 +514,7 @@ unsafe extern "C" fn on_menu_bookmark(child: *mut GtkWidget, _data: *mut c_void)
     glib::idle_add_local_once(move || {
         (*app).bookmark_add_target.set(Some(&uri));
         (*app).bookmark_add_name.set(title.as_deref());
-        app_emit(app.as_raw(), APP_EVENT_ADD_BOOKMARK);
+        app_emit(app, APP_EVENT_ADD_BOOKMARK);
         
     });
 }
@@ -560,18 +560,18 @@ fn on_key(bt: &BrowserTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::
     if mods - M::SHIFT_MASK == M::CONTROL_MASK && (keyval == gdk::Key::Tab || keyval == gdk::Key::ISO_Left_Tab) {
         let step = if keyval == gdk::Key::ISO_Left_Tab || mods.contains(M::SHIFT_MASK) { -1 } else { 1 };
         if let Some(nb) = page_nb() {
-            focus_route::step_tab(app.as_raw(), &nb, step, true);
+            focus_route::step_tab(app, &nb, step, true);
         }
         return glib::Propagation::Stop;
     }
     if mods == M::CONTROL_MASK && (keyval == gdk::Key::Page_Down || keyval == gdk::Key::Page_Up) {
         if let Some(nb) = page_nb() {
-            focus_route::step_tab(app.as_raw(), &nb, if keyval == gdk::Key::Page_Down { 1 } else { -1 }, true);
+            focus_route::step_tab(app, &nb, if keyval == gdk::Key::Page_Down { 1 } else { -1 }, true);
         }
         return glib::Propagation::Stop;
     }
     if (mods - M::SHIFT_MASK).is_empty() && keyval == gdk::Key::F6 {
-        app_emit(app.as_raw(), if mods.contains(M::SHIFT_MASK) { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
+        app_emit(app, if mods.contains(M::SHIFT_MASK) { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed
@@ -731,7 +731,7 @@ unsafe fn open_without_engine(app: App, uri: Option<&CStr>) {
     #[cfg(windows)]
     app_notice(app, tr_static("Browser tabs need the Microsoft Edge WebView2 Runtime and WebView2Loader.dll next to the program"), 0);
     #[cfg(not(windows))]
-    app_notice(app.as_raw(), tr_static("Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)"), 0);
+    app_notice(app, tr_static("Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)"), 0);
 }
 
 /// The notebook nb (NULL: none)

@@ -1,6 +1,7 @@
 //! Emacs editor mode (editor/editor_modes_private.rs), a visual clone:
 //! modeline, minibuffer, prefix keys and commands.
 
+use crate::core::app_types::app_static;
 use std::rc::{Rc, Weak};
 use crate::editor::editor::{editor_close, editor_close_other_views, editor_save_current_force, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::{bar_clip, editor_mode_align_text,
@@ -539,7 +540,7 @@ fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, default_v
 /// ("server:~/a.txt" on a mounted machine)
 fn emacs_ask_write_file(tab: &Tab) {
     let shown = tab_path(EditorTab::as_raw(tab))
-        .map(|p| String::from_utf8_lossy(&crate::core::remote_path::display(tab_app(EditorTab::as_raw(tab)),
+        .map(|p| String::from_utf8_lossy(&crate::core::remote_path::display(app_static(tab_app(EditorTab::as_raw(tab))),
             &p)).into_owned());
     emacs_open_minibuffer(tab, EMACS_MINI_WRITE_FILE, "Write file: ", &shown.unwrap_or_default());
 }
@@ -1221,7 +1222,7 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
     match action {
         nav_keys::PANEL_NEXT => {
             // other-window: the next panel
-            app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL);
+            app_emit(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL);
             return TRUE;
         }
         nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {

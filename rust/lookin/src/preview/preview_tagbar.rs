@@ -327,13 +327,13 @@ impl PreviewTagbar {
             self.app.settings_update(|s| s.preview_tagbar = self.wanted.get() as Gboolean);
             save_setting(self.app);
         }
-        app_emit(self.app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+        app_emit(self.app, APP_EVENT_LAYOUT_CHANGED);
         
     }
 
     fn panel_action(&self, action: c_int) {
         let list = self.pane().list().upcast::<gtk4::Widget>();
-        focus_route::panel_action(self.app.as_raw(), Some(&list), action);
+        focus_route::panel_action(self.app, Some(&list), action);
     }
 
     fn on_scrolled(&self) {
@@ -387,7 +387,7 @@ fn callbacks(pt: &Weak<PreviewTagbar>, app: App) -> OutlinePaneCallbacks {
         })),
         // The navigation keys of the global mode
         // SAFETY: the application's data outlives the preview
-        nav_style: Some(Box::new(move || unsafe { app_nav_style(app.as_raw()) })),
+        nav_style: Some(Box::new(move || app_nav_style(app))),
         panel_action: Some(Box::new(move |action| {
             if let Some(pt) = f.upgrade() {
                 pt.panel_action(action);

@@ -15,6 +15,8 @@
 // Without poppler, the helpers of its cases are left unused
 #![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::cairo::ffi as cairo;
@@ -95,7 +97,7 @@ fn fini() {
     assert!(status.success());
 }
 
-unsafe extern "C" fn on_stale(_app: *mut AppData) {
+fn on_stale(_app: App) {
     STALE.set(STALE.get() + 1);
 }
 
@@ -226,7 +228,7 @@ fn world_new() -> World {
         let paned = preview_tagbar_wrap(app, sw, view);
         let top = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(paned)));
         g::gtk_window_set_child(win.cast(), top);
-        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
         preview_tagbar_set_shown(app, 1);
         World { win, view, top, app, dir }
@@ -308,7 +310,7 @@ fn world_free(w: World) {
     // SAFETY: as above
     unsafe {
         preview_state_free(w.app);
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
     let status = std::process::Command::new("rm").args(["-rf", &w.dir]).status().unwrap();
     assert!(status.success());

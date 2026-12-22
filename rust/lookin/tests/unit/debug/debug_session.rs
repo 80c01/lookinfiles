@@ -246,7 +246,7 @@ fn active(app: *mut AppData) -> bool {
 
 fn notice(app: *mut AppData) -> Option<&'static str> {
     // SAFETY: the case's AppData
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }
+    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }
 }
 
 fn keys() {

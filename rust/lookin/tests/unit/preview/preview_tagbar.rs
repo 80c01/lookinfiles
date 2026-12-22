@@ -7,6 +7,8 @@
 //! no tagbar: every call a no-op. Waits poll, up to a few seconds. Needs a
 //! display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -50,7 +52,7 @@ fn fini() {
     let _ = std::fs::remove_dir_all(DIR.with_borrow(PathBuf::clone));
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     LAYOUTS.set(LAYOUTS.get() + 1);
 }
 
@@ -93,7 +95,7 @@ fn setup(pref: bool) -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
         let app: *mut AppData = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         (*app).settings_update(|s| s.preview_tagbar = pref as c_int);
         (*app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
         let win = g::gtk_window_new();
@@ -121,7 +123,7 @@ fn teardown(f: Fixture) {
     unsafe {
         assert!(!preview_tagbar_made(f.app));
         (*f.app).preview_cancellable.clear();
-        app_events_free(f.app);
+        app_events_free(app_static(f.app));
     }
 }
 

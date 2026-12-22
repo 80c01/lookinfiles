@@ -2,6 +2,8 @@
 //! paned's children put in that order, a toggle flipping the side, holding
 //! the layout and emitting its events, the direction towards the preview.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::widget_tree::{sink, unref};
@@ -39,15 +41,15 @@ fn events_clear() {
     EVENTS.with_borrow_mut(String::clear);
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("chrome "));
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("layout "));
 }
 
-unsafe extern "C" fn on_rebuilt(_app: *mut AppData) {
+fn on_rebuilt(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("rebuilt "));
 }
 
@@ -91,7 +93,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         unref(self.paned);
-        app_events_free(self.app);
+        app_events_free(app_static(self.app));
     }
 }
 
@@ -112,7 +114,7 @@ fn toggle_(app: *mut AppData) {
 }
 
 fn held(app: *mut AppData) -> bool {
-    app_layout_held(app) != 0
+    app_layout_held(app_static(app)) != 0
 }
 
 fn active() {
@@ -177,16 +179,16 @@ fn toggle() {
     events_clear();
     // SAFETY: the fixture's AppData
     unsafe {
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         toggle_(app);
         assert!((&mut (*app).workspaces)[0].editor_first.get());
         assert!(!(&mut (*app).workspaces)[1].editor_first.get());
         assert_eq!(f.start(), f.editor);
         assert_eq!(events(), "layout chrome rebuilt ");
         assert!(held(app));
-        app_layout_release(app);
+        app_layout_release(app_static(app));
         events_clear();
         toggle_(app);
         assert!(!(&mut (*app).workspaces)[0].editor_first.get());
@@ -194,7 +196,7 @@ fn toggle() {
         assert_eq!(events(), "layout chrome rebuilt ");
         // No current workspace: nothing
         events_clear();
-        app_layout_release(app);
+        app_layout_release(app_static(app));
         (*app).current_ws.set(5);
         toggle_(app);
         assert_eq!(events(), "");

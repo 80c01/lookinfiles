@@ -3,6 +3,7 @@
 //! give it (with_notebook(), with_viewer()...), GLib strings put in its
 //! fields, the notice shown, the main loop spun for a while.
 
+use lookin::core::app_types::app_static;
 use super::{borrowed, cstr, iterate};
 use lookin::core::app_events::{app_notice, app_notice_get};
 use glib::gobject_ffi as gobject;
@@ -109,13 +110,13 @@ pub fn gstr(s: &str) -> *mut c_char {
 /// The notice shown (`app_notice_get(app, NULL, NULL)`)
 pub fn notice(app: *mut AppData) -> Option<String> {
     // SAFETY: a live AppData; the notice is kept by app_events
-    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())).map(str::to_string) }
+    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())).map(str::to_string) }
 }
 
 /// No notice (`app_notice(app, NULL, FALSE)`)
 pub fn notice_clear(app: *mut AppData) {
     // SAFETY: a live AppData
-    unsafe { app_notice(app, null(), 0) };
+    unsafe { app_notice(app_static(app), null(), 0) };
 }
 
 /// Spin the main loop for ms milliseconds

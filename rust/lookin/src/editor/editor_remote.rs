@@ -2,6 +2,7 @@
 //! (editor/editor_remote.rs): read over SFTP on a worker thread, the tab
 //! opened once the text is there.
 
+use crate::core::app_types::app_static;
 use crate::core::app_types::AppData;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::{editor_open_bytes, editor_open_text};
@@ -45,7 +46,7 @@ pub fn editor_remote_get_contents(path: &[u8]) -> Result<Vec<u8>, glib::Error> {
 /// The read is done: the tab, or a message in the preview (app the
 /// application's data)
 fn on_read(app: *mut AppData, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error>, size: u64) {
-    if app_tabs(app).into_iter().any(|t| tab_path(t).as_deref() == Some(full)) {
+    if app_tabs(app_static(app)).into_iter().any(|t| tab_path(t).as_deref() == Some(full)) {
         // opened meanwhile: show that tab
         editor_open_text(app, name, full);
         return;

@@ -79,7 +79,7 @@ fn set_current(app: App, l: &Location, path: Option<CString>) {
         }
         l.current = path;
     }
-    app_emit(app.as_raw(), APP_EVENT_PREVIEW_LOCATION);
+    app_emit(app, APP_EVENT_PREVIEW_LOCATION);
 }
 
 /// # Safety
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn preview_location_copy(app: *mut AppData) -> Gboolean {
     view.clipboard().set_text(&String::from_utf8_lossy(&path));
     // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
     let notice = crate::glib::cstring(&crate::glib::printf_s(&tr("Copied %s"), &path));
-    app_notice(app.as_raw(), notice.as_ptr(), FALSE);
+    app_notice(app, notice.as_ptr(), FALSE);
     TRUE
 }
 

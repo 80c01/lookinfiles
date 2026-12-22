@@ -64,10 +64,10 @@ fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, 
         let args = [Arg::S(old.to_bytes()), Arg::S(new.to_bytes()), Arg::S(e_str.to_bytes()), Arg::S(f_str.to_bytes())];
         cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
     };
-    notice(ctx.app, Some(summary.to_bytes()), false);
+    notice(app_static(ctx.app), Some(summary.to_bytes()), false);
     say(app_static(ctx.app), ctx.tab, ctx.message, &summary);
-    emit(ctx.app, APP_EVENT_FILES_CHANGED);
-    emit(ctx.app, APP_EVENT_STATUS_CHANGED);
+    emit(app_static(ctx.app), APP_EVENT_FILES_CHANGED);
+    emit(app_static(ctx.app), APP_EVENT_STATUS_CHANGED);
 }
 
 /// The edit of the server: applied, then the summary
@@ -91,7 +91,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
     };
     dialog.destroy();
     let (app, tab) = (ctx.app, ctx.tab);
-    if !tab_alive(app, tab) {
+    if !tab_alive(app_static(app), tab) {
         report_msg(&ctx, &tr("Could not send rename request to language server"));
         return;
     }
@@ -115,8 +115,8 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
 /// The dialog asking the new name
 fn show_rename_dialog(ctx: RenameCtx) {
     let app = ctx.app;
-    let Some(window) = app_window(app) else { return };
-    if !tab_alive(app, ctx.tab) || is_open(&window) {
+    let Some(window) = app_window(app_static(app)) else { return };
+    if !tab_alive(app_static(app), ctx.tab) || is_open(&window) {
         return;
     }
     let dialog = AppDialog::new(Some(&tr("Rename Symbol").to_string_lossy()), Some(&window));
@@ -166,7 +166,7 @@ fn on_prepare_done(tab: *mut EditorTab, mut ctx: RenameCtx, p: PrepareRenameAnsw
     }
     if let Some(placeholder) = p.placeholder.filter(|s| !s.is_empty()) {
         ctx.old_name = placeholder.to_bytes().to_vec();
-    } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(ctx.app, tab) {
+    } else if p.start_line >= 0 && p.start_line == p.end_line && p.end_col > p.start_col && tab_alive(app_static(ctx.app), tab) {
         if let Some(buffer) = tab_buffer(tab) {
             let line = code_edits_line(&buffer, p.start_line);
             let line = line.as_bytes();

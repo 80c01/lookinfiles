@@ -15,6 +15,8 @@
 //! no symbols: the outline comes from the scanner, each reading seen as a
 //! request of the server.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
@@ -92,7 +94,7 @@ fn message(tab: *mut EditorTab, text: &CStr) {
     calls_push(&format!("[message {name}: {text}]"));
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     calls_push("[layout]");
 }
 
@@ -171,7 +173,7 @@ fn world_init(pref: bool) -> World {
     // SAFETY: a zeroed AppData (valid zeroed), GTK started
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         (*app).settings_update(|s| s.tagbar = pref as c_int);
         (*app).editor_tagbar_width.set(200);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);

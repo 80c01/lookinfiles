@@ -61,7 +61,7 @@ fn counts(app: App) -> (c_int, c_int) {
 
 /// app_emit() of event
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 /// workspace_add(), or workspace_switch() to idx when Some
@@ -121,7 +121,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
         if term_layout_count(tree.as_deref()) > 1 {
             // SAFETY: the application, a C string
             unsafe { term_layout_apply(app.as_raw(), l.terminals.as_ptr()) };
-            app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }
 }

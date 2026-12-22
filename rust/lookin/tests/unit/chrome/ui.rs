@@ -9,6 +9,8 @@
 //! close, ui_confirm_quit() without unsaved changes saving the session.
 //! Needs a display: skipped without.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -57,13 +59,13 @@ fn fini() {
     }
 }
 
-unsafe extern "C" fn on_rebuilt(a: *mut AppData) {
-    assert!(a == APP.get());
+fn on_rebuilt(a: App) {
+    assert!(a.as_raw() == APP.get());
     REBUILT.set(REBUILT.get() + 1);
 }
 
-unsafe extern "C" fn on_changed(a: *mut AppData) {
-    assert!(a == APP.get());
+fn on_changed(a: App) {
+    assert!(a.as_raw() == APP.get());
     CHANGED.set(CHANGED.get() + 1);
 }
 
@@ -109,8 +111,8 @@ fn setup() -> *mut AppData {
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 800, 500);
         a.window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
         REBUILT.set(0);
         CHANGED.set(0);
         app
@@ -122,7 +124,7 @@ fn teardown() {
     // SAFETY: the window and AppData of setup()
     unsafe {
         g::gtk_window_destroy(WIN.get().cast());
-        app_events_free(app);
+        app_events_free(app_static(app));
         gobject::g_object_unref((*app).buffer.ptr().cast());
     }
 }
@@ -202,13 +204,13 @@ fn focus() {
         layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
         spin(100);
         g::gtk_widget_grab_focus((*app).tree_view.ptr());
-        focus_next_panel(app);
+        focus_next_panel(app_static(app));
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
-        focus_next_panel(app); // two panels: back to the explorer
+        focus_next_panel(app_static(app)); // two panels: back to the explorer
         spin(30);
         assert!(in_tree(app, focus_of()));
-        focus_prev_panel(app);
+        focus_prev_panel(app_static(app));
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
         // Alt+Left / Alt+Right: the same cycle
@@ -224,15 +226,14 @@ fn focus() {
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
         // Nothing to close
-        close_shown_tab(app);
+        close_shown_tab(app_static(app));
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
     }
     teardown();
 }
 
 unsafe extern "C" fn quit_once(data: *mut c_void) -> gffi::gboolean {
-    // SAFETY: the AppData of setup()
-    unsafe { ui_quit(data.cast()) };
+    ui_quit(app_static(data.cast()));
     gffi::G_SOURCE_REMOVE
 }
 
@@ -262,7 +263,7 @@ fn quit() {
         assert!(gffi::g_main_loop_is_running((*app).main_loop.cast()) == 0);
         gffi::g_main_loop_unref((*app).main_loop.cast());
         (*app).main_loop = null_mut();
-        ui_quit(app); // no loop: nothing
+        ui_quit(app_static(app)); // no loop: nothing
     }
     teardown();
 }

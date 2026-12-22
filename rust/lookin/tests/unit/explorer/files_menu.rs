@@ -14,6 +14,8 @@
 //! the hook test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON).
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -205,7 +207,7 @@ fn spin(ms: i64) {
     }
 }
 
-unsafe extern "C" fn on_status(a: *mut AppData) {
+fn on_status(a: App) {
     // SAFETY: the app; its notice borrowed
     let text = unsafe { borrowed(app_notice_get(a, null_mut(), null_mut())) }.unwrap_or("(null)").to_string();
     calls_push(&format!("[notice {text}]"));
@@ -308,7 +310,7 @@ fn setup() {
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
             terminal_spy::setup(app);
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
             bookmarks_init(app); // Bookmark…: its dialog
             files_menu_attach(null_mut());
             let view = (*app).tree_view.ptr();

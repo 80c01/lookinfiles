@@ -68,7 +68,7 @@ const REMOTE_FOLDER: &str = "remote_folder";
 // ---- The application, machines and folders (raw until step 6) -----------
 
 fn emit(app: App, event: c_int) {
-    crate::core::app_events::emit(app.as_raw(), event);
+    crate::core::app_events::emit(app, event);
 }
 
 fn view(app: App) -> c_int {

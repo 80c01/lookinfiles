@@ -8,6 +8,7 @@
 //! a note given (-n: the Notes view). Needs a display for the runs: skipped
 //! without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -262,7 +263,7 @@ fn check_folder_run(app: *mut AppData) {
         ));
         // Made before the main loop: the next launch is not a first one
         print(&format!("config while running {}\n", config_dir().is_dir() as i32));
-        app_emit(app, APP_EVENT_QUIT);
+        app_emit(app_static(app), APP_EVENT_QUIT);
     }
 }
 
@@ -329,7 +330,7 @@ fn check_note_run(app: *mut AppData) {
     // SAFETY: the running application's data
     unsafe {
         print(&format!("view {} dedicated {}\n", (*app).sidebar_view.get(), (*app).editor_dedicated.get() as i32));
-        app_emit(app, APP_EVENT_QUIT);
+        app_emit(app_static(app), APP_EVENT_QUIT);
     }
 }
 

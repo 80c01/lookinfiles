@@ -170,7 +170,7 @@ pub unsafe extern "C" fn diff_tab_select_for_compare(app: *mut AppData, path: *c
     if !app.is_null() && !new.is_null() {
         let msg = printf_s(&tr("Selected “%s” for compare"), basename(cstr(new).unwrap_or_default()));
         let msg = strdup(&msg);
-        app_notice(app, msg, glib::ffi::GFALSE);
+        app_notice(app_static(app), msg, glib::ffi::GFALSE);
         glib::ffi::g_free(msg.cast());
     }
 }
@@ -213,10 +213,10 @@ fn close_tab(dt: &DiffTab) {
     let Some(root) = dt.root.upgrade() else {
         return;
     };
-    let focus_back = focus_route::return_target(app.as_raw(), root.upcast_ref());
+    let focus_back = focus_route::return_target(app, root.upcast_ref());
     // SAFETY: the application and the page root (held here while it goes)
     unsafe { remove_page(app.as_raw(), &root) };
-    focus_route::return_focus(app.as_raw(), focus_back, &root);
+    focus_route::return_focus(app, focus_back, &root);
 }
 
 /// The tab menu closes the page
@@ -663,7 +663,7 @@ fn on_key_pressed(dt: &Rc<DiffTab>, keyval: gdk::Key, state: gdk::ModifierType) 
     }
     if act == PANEL_NEXT || act == PANEL_PREV || act == TAB_CLOSE || act == TAB_NEXT || act == TAB_PREV {
         if let Some(root) = dt.root.upgrade() {
-            focus_route::panel_action(dt.app.as_raw(), Some(root.upcast_ref()), act);
+            focus_route::panel_action(dt.app, Some(root.upcast_ref()), act);
         }
         return glib::Propagation::Stop;
     }

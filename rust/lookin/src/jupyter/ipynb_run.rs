@@ -1,6 +1,7 @@
 //! Running the cells of a Jupyter notebook tab (see ipynb_tab.rs and
 //! ipynb_tab_private.rs)
 
+use crate::core::app_types::app_static;
 use crate::core::remote_path::remote_path_locate;
 use crate::core::ssh_session::{ssh_session_argv, SshTarget};
 use crate::gettext::tr_static_cstr;
@@ -474,7 +475,7 @@ fn locate_remote(t: &IpynbTab, dir: &[u8]) -> Option<(Vec<Vec<u8>>, Vec<u8>, Vec
         let mut target = std::mem::MaybeUninit::<SshTarget>::zeroed();
         let mut remote: *mut c_char = std::ptr::null_mut();
         let mut machine: *mut c_char = std::ptr::null_mut();
-        if remote_path_locate(t.app(), dir.as_ptr(), target.as_mut_ptr(), &mut remote, &mut machine) == 0 {
+        if remote_path_locate(app_static(t.app()), dir.as_ptr(), target.as_mut_ptr(), &mut remote, &mut machine) == 0 {
             return None;
         }
         let args = ssh_session_argv(target.as_ptr(), 0) as *mut glib::ffi::GPtrArray;

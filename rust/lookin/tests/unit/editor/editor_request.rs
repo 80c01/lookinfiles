@@ -2,6 +2,7 @@
 //! tab (no notice), a missing file or a folder giving the "Cannot edit"
 //! notice with the base name, nothing without a request or an app.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new as zeroed_app, gstr, notice, notice_clear, spin};
 use crate::support::display::{no_display, window};
 use crate::support::{set_contents, setenv, tmp_dir, Suite};
@@ -38,7 +39,7 @@ fn app_new() -> (*mut AppData, *mut GtkWidget) {
 }
 
 fn request(app: *mut AppData) {
-    editor_edit_requested(app);
+    editor_edit_requested(app_static(app));
 }
 
 fn n_editors(app: *mut AppData) -> u32 {
@@ -74,13 +75,12 @@ fn missing() {
         let want = format!("Cannot edit “{base}”");
         assert_eq!(notice(app).as_deref(), Some(want.as_str()));
         let mut undo = 1;
-        app_notice_get(app, &mut undo, null_mut());
+        app_notice_get(app_static(app), &mut undo, null_mut());
         assert_eq!(undo, 0);
     }
-    // No request, no app: nothing
+    // No request: nothing
     notice_clear(app);
     request(app);
-    request(null_mut());
     assert_eq!(notice(app), None);
     std::fs::remove_dir(&dir).unwrap();
     destroy(win);

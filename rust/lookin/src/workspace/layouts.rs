@@ -58,7 +58,7 @@ pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
     let raw = app.as_raw();
     // SAFETY: the application; the strings returned are taken
     unsafe {
-        app_emit(raw, APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
+        app_emit(app_static(raw), APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
         let ws = &app.workspaces[app.current_ws.get() as usize];
         let mut l = SavedLayout::new(name);
         let lr = &mut l;
@@ -241,7 +241,7 @@ pub fn layouts_apply(app: *mut AppData, l: &SavedLayout) {
         arrange(app, l, null_mut(), None, None);
         workspace_switch(app.as_raw(), app.current_ws.get()); // re-applies the current workspace
         save_tagbars(app, l);
-        app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
 }
 
@@ -360,7 +360,7 @@ pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) 
     // SAFETY: the application; the snapshots of the preview, freed once
     unsafe {
         if apply {
-            app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
         }
         editor_tagbar_states_free(p.tagbars);
         #[cfg(have_vte)]

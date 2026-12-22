@@ -6,6 +6,8 @@
 //! of the mode goes to the filter field, Escape or Enter there back to the
 //! panel. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, Suite};
 use glib::ffi as gffi;
@@ -45,11 +47,11 @@ thread_local! {
     static REBUILT_EVENTS: Cell<u32> = const { Cell::new(0) };
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     LAYOUT_EVENTS.set(LAYOUT_EVENTS.get() + 1);
 }
 
-unsafe extern "C" fn on_rebuilt(_app: *mut AppData) {
+fn on_rebuilt(_app: App) {
     REBUILT_EVENTS.set(REBUILT_EVENTS.get() + 1);
 }
 
@@ -67,8 +69,8 @@ fn world_new(mode: c_int) -> World {
         let app = crate::support::app::app_new();
         LAYOUT_EVENTS.set(0);
         REBUILT_EVENTS.set(0);
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         let a = &mut *app;
         a.num_workspaces.set(1);
         a.workspaces[0].main_frac.set(0.3);
@@ -107,7 +109,7 @@ fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         settle();
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
 }
 

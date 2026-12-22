@@ -30,7 +30,7 @@ fn fold_with<R>(app: App, f: impl FnOnce(&mut OrgFold) -> R) -> R {
 /// `app` is the AppData.
 unsafe fn refresh_org_preview(app: App) -> bool {
     if is_org_file(crate::glib::cstr(preview_state_path(app)).unwrap_or_default()) {
-        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
         return true;
     }
     false

@@ -45,11 +45,11 @@ thread_local! {
 }
 
 fn emit(app: App, event: c_int) {
-    crate::core::app_events::emit(app.as_raw(), event);
+    crate::core::app_events::emit(app, event);
 }
 
 fn notice(app: App, msg: &[u8]) {
-    crate::core::app_events::notice(app.as_raw(), Some(msg), false);
+    crate::core::app_events::notice(app, Some(msg), false);
 }
 
 /// A disk came, went or changed: redraw once the burst of signals is over
@@ -221,7 +221,7 @@ pub fn local_machine_make_current(app: *mut AppData) {
 /// The folder shown when it is local, else the home folder
 fn local_folder(app: App) -> Vec<u8> {
     if let Some(base) = app.base_dir.get().as_deref() {
-        if remote_path::locate(app.as_raw(), base).is_none() {
+        if remote_path::locate(app, base).is_none() {
             return base.to_vec();
         }
     }

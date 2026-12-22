@@ -221,7 +221,7 @@ pub(super) fn save_configs(s: &S) {
     let saved = s.configs.borrow().save();
     if let Err(err) = saved {
         let text = printf_strs(&tr("The debug configuration was not saved: %s"), &[err.message().as_bytes()]);
-        notice(s.app, Some(&text), false);
+        notice(app_static(s.app), Some(&text), false);
     }
 }
 
@@ -324,7 +324,7 @@ pub(super) fn program_env(s: &S, adapter: c_int, cfg: &DebugConfig, python: Opti
         Err(err) => {
             let text = printf_strs(&tr("The environment of the debug configuration is wrong: %s"),
                                    &[err.message().as_bytes()]);
-            notice(s.app, Some(&text), false);
+            notice(app_static(s.app), Some(&text), false);
             return None;
         }
     };
@@ -364,7 +364,7 @@ pub(super) fn launch_program(s: &S, adapter: Adapter, root: Option<Vec<u8>>, pro
     let env = match &cwd {
         Some(cwd) if !file_test(cwd, TEST_IS_DIR) => {
             let text = printf_strs(&tr("The folder of the debug configuration is not there: %s"), &[cwd]);
-            notice(s.app, Some(&text), false);
+            notice(app_static(s.app), Some(&text), false);
             None
         }
         _ => program_env(s, adapter.adapter, cfg, python),

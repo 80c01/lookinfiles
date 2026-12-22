@@ -2,6 +2,7 @@
 //! shortly after each change; a notebook made in memory (no file yet) is
 //! written once a file name is chosen (Ctrl+S, or when it is closed)
 
+use crate::core::app_types::app_static;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::AppData;
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
@@ -54,7 +55,7 @@ fn doc_json(t: &IpynbTab) -> Vec<u8> {
 pub(crate) fn path_display(app: *mut AppData, path: &str) -> String {
     let c = crate::glib::cstring(path.as_bytes());
     // SAFETY: app is the application (or NULL), c a C string; the copy freed
-    unsafe { take_string(remote_path_display(app, c.as_ptr())) }
+    unsafe { take_string(remote_path_display(app_static(app), c.as_ptr())) }
 }
 
 /// Write the changes now (a notebook without a file: only says so)
@@ -170,7 +171,7 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
     // of GLib taken
     let remote = unsafe {
         let mut full: *mut c_char = null_mut();
-        if remote_path_parse(t.app(), c.as_ptr(), &mut full) == 0 {
+        if remote_path_parse(app_static(t.app()), c.as_ptr(), &mut full) == 0 {
             None
         } else if full.is_null() {
             Some(None)
@@ -281,7 +282,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
                     set_path(t, &path);
                     t.dirty.set(0);
                     t.set_status(&tr_text("Saved"), false);
-                    app_emit(t.app(), APP_EVENT_FILES_CHANGED);
+                    app_emit(app_static(t.app()), APP_EVENT_FILES_CHANGED);
                     return true;
                 }
                 Err(e) => problem = Some(printf_s(tr_static_cstr("Not saved: %s"), e.message())),

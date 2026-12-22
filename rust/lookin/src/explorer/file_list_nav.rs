@@ -90,7 +90,7 @@ unsafe fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name:
     // Reset expanded paths when changing root directory
     app.expanded_paths.borrow_mut().clear();
 
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 
     // Clear right pane
     audio_preview_stop(app.as_raw());
@@ -149,8 +149,7 @@ pub unsafe extern "C" fn navigate_to_path(app: *mut AppData, path: *const c_char
 ///
 /// # Safety
 /// `app` the application, `select_path` NULL or a C string.
-pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_path: *const c_char) {
-    let app = app_static(app);
+pub unsafe fn refresh_listing_with_path(app: App, select_path: *const c_char) {
     match app.sidebar_view.get() {
         // Bookmarks live in memory: rebuild synchronously, keeping the selected item
         SIDEBAR_VIEW_BOOKMARKS => bookmarks_refresh(app.as_raw()),
@@ -161,7 +160,7 @@ pub unsafe extern "C" fn refresh_listing_with_path(app: *mut AppData, select_pat
         SIDEBAR_VIEW_GAMES => games_refresh(app.as_raw()),
         _ => {
             start_async_dir_scan(app.as_raw(), app.base_dir.get().as_deref().unwrap_or_default(), crate::glib::cstr(select_path), None, false, false, false);
-            app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+            app_emit(app, APP_EVENT_CHROME_CHANGED);
         }
     }
 }
@@ -181,7 +180,7 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
     }
     if !app.left_vbox.ptr().is_null() && gtk::gtk_widget_get_visible(app.left_vbox.ptr()) == FALSE {
         gtk::gtk_widget_set_visible(app.left_vbox.ptr(), TRUE);
-        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
     explorer_set_view(app.as_raw(), SIDEBAR_VIEW_FILES);
     let base = app.base_dir.get().unwrap_or_default();
@@ -202,7 +201,7 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
     }
     // Unlike a plain refresh, the revealed entry is previewed
     start_async_dir_scan(app.as_raw(), base, Some(p), None, false, true, false);
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Drop the directory and git scans in progress (their rows are being put
@@ -236,10 +235,13 @@ pub unsafe extern "C" fn check_listing(app: *mut AppData) {
 
 /// # Safety
 /// `app` the application.
-pub unsafe extern "C" fn refresh_listing(app: *mut AppData) {
-    let row = tree_nav_selected(app);
-    let cur_path = row.as_ref().map(|r| g::cstring(g::cstr(r.path).unwrap_or_default()));
-    refresh_listing_with_path(app, cur_path.as_ref().map_or(null(), |c| c.as_ptr()));
+pub fn refresh_listing(app: App) {
+    // SAFETY: the widgets of the application's fields, used on the GTK thread
+    unsafe {
+        let row = tree_nav_selected(app.as_raw());
+        let cur_path = row.as_ref().map(|r| g::cstring(g::cstr(r.path).unwrap_or_default()));
+        refresh_listing_with_path(app, cur_path.as_ref().map_or(null(), |c| c.as_ptr()));
+    }
 }
 
 /// Toggle visibility of hidden files (dot-prefixed)
@@ -249,7 +251,7 @@ pub unsafe extern "C" fn refresh_listing(app: *mut AppData) {
 pub unsafe extern "C" fn toggle_hidden_files(app: *mut AppData) {
     let app = app_static(app);
     app.show_hidden.set(!app.show_hidden.get());
-    refresh_listing(app.as_raw());
+    refresh_listing(app);
 }
 
 /// Cycle sort mode: name -> date -> size -> extension
@@ -259,8 +261,8 @@ pub unsafe extern "C" fn toggle_hidden_files(app: *mut AppData) {
 pub unsafe extern "C" fn cycle_sort_mode(app: *mut AppData) {
     let app = app_static(app);
     app.sort_mode.set((app.sort_mode.get() + 1) % SORT_COUNT);
-    refresh_listing(app.as_raw());
-    app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
+    refresh_listing(app);
+    app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
 /// # Safety
@@ -333,10 +335,10 @@ pub unsafe extern "C" fn activate_selected_entry(app: *mut AppData) {
             video_tab_open(app.as_raw(), name.to_bytes(), full.to_bytes());
         } else if file_kind_is_media(kind) {
             if !app.viewer_box.ptr().is_null() && gtk::gtk_widget_get_visible(app.viewer_box.ptr()) == FALSE {
-                app_layout_begin(app.as_raw());
+                app_layout_begin(app);
                 gtk::gtk_widget_set_visible(app.viewer_box.ptr(), TRUE);
-                app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-                app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+                app_emit(app, APP_EVENT_CHROME_CHANGED);
+                app_emit(app, APP_EVENT_LAYOUT_REBUILT);
             }
             if !app.notebook.ptr().is_null() {
                 gtk::gtk_notebook_set_current_page(app.notebook.ptr().cast(), 0);
@@ -365,7 +367,7 @@ pub unsafe extern "C" fn on_row_activated(_tree: *mut c_void, row: Row, data: *m
 unsafe fn run_file_action(app: App, action: fn(*mut AppData) -> Option<Vec<u8>>) {
     if let Some(select) = action(app.as_raw()) {
         let select = g::cstring(&select);
-        refresh_listing_with_path(app.as_raw(), select.as_ptr());
+        refresh_listing_with_path(app, select.as_ptr());
     }
 }
 
@@ -424,7 +426,7 @@ unsafe fn walk_history(app: App, back: bool, steps: c_uint) {
         } else {
             c"No later folder"
         };
-        app_notice(app.as_raw(), text.as_ptr(), FALSE);
+        app_notice(app, text.as_ptr(), FALSE);
         return; // the view shown stays
     };
     explorer_set_view(app.as_raw(), SIDEBAR_VIEW_FILES);
@@ -482,7 +484,7 @@ pub unsafe extern "C" fn undo_last_file_move(app: *mut AppData) {
 pub unsafe extern "C" fn go_to_parent_directory(app: *mut AppData) {
     let app = app_static(app);
     if explorer_set_view(app.as_raw(), SIDEBAR_VIEW_FILES) != FALSE {
-        refresh_listing(app.as_raw());
+        refresh_listing(app);
         return;
     }
     let Some(base) = app.base_dir.get() else { return };

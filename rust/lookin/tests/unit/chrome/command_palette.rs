@@ -9,6 +9,8 @@
 //! are the real ones (the editor tab is a fake one). Needs a display:
 //! skipped without one.
 
+use lookin::core::app_types::App;
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -121,7 +123,7 @@ fn spin(ms: u64) {
     }
 }
 
-unsafe extern "C" fn on_quit(_a: *mut AppData) {
+fn on_quit(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[quit]"));
 }
 
@@ -321,7 +323,7 @@ fn setup() {
         (*app).window.set_ptr(win.cast());
         WIN.set(win);
         APP.set(app);
-        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
+        app_events_subscribe(app_static(app), APP_EVENT_QUIT, Some(on_quit));
         gffi::g_timeout_add(10, Some(drive), null_mut());
     }
 }
@@ -499,7 +501,7 @@ fn run() {
     respond_run();
     assert!(palette().is_null());
     // SAFETY: the suite's AppData
-    assert_eq!(unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())) }, Some("No task is running"));
+    assert_eq!(unsafe { borrowed(app_notice_get(app_static(app()), null_mut(), null_mut())) }, Some("No task is running"));
     // The last run first, then the one before, then the table
     show();
     assert_eq!(listed(0), "Stop Task");

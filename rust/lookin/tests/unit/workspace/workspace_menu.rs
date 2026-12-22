@@ -6,6 +6,8 @@
 //! workspace went meanwhile), the popover unparented once closed. Needs a
 //! display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
 use crate::support::widget_tree::is_type;
@@ -51,7 +53,7 @@ fn spin(ms: u64) {
     }
 }
 
-unsafe extern "C" fn on_save(_app: *mut AppData) {
+fn on_save(_app: App) {
     SAVES.set(SAVES.get() + 1);
 }
 
@@ -133,7 +135,7 @@ fn setup(workspaces: c_int, current: c_int) -> Fixture {
         (*app).num_workspaces.set(workspaces);
         (*app).current_ws.set(current);
         (*app).session_save_ws.set(-1);
-        app_events_subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, Some(on_save));
+        app_events_subscribe(app_static(app), APP_EVENT_SAVE_WORKSPACE_BOOKMARK, Some(on_save));
         let map = g::gtk_drawing_area_new();
         g::gtk_widget_set_size_request(map, 200, 30);
         let win = window(map);
@@ -152,7 +154,7 @@ fn teardown(f: &Fixture) {
     unsafe {
         g::gtk_window_destroy(f.win.cast());
         spin(20);
-        app_events_free(f.app);
+        app_events_free(app_static(f.app));
     }
 }
 

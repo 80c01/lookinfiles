@@ -153,7 +153,7 @@ fn base_dir(app: App) -> Option<Vec<u8>> {
 
 /// remote_path_display() of base_dir
 fn base_dir_shown(app: App) -> Option<String> {
-    base_dir(app).map(|b| text(&remote_path::display(app.as_raw(), &b)))
+    base_dir(app).map(|b| text(&remote_path::display(app, &b)))
 }
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused

@@ -51,7 +51,7 @@ fn history_reset() {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 /// A widget of the application (NULL: None)
@@ -189,7 +189,7 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
         tree_view.grab_focus();
     }
 
-    notice(app.as_raw(), Some(tr("★ Game Mode Unlocked! Select a game to play ★").as_bytes()), false);
+    notice(app, Some(tr("★ Game Mode Unlocked! Select a game to play ★").as_bytes()), false);
     true
 }
 const SUMMARIES: [(&str, &str); 10] = [

@@ -97,7 +97,7 @@ fn save_now() {
         let text = g::printf(&tr("The debug configuration was not saved: %s"), &[Arg::S(err.message().as_bytes())]);
         let app = SAVE_APP.with(|c| c.get());
         if !app.is_null() {
-            notice(app, Some(&text), false); // the application of the last change, alive
+            notice(app_static(app), Some(&text), false); // the application of the last change, alive
         }
     }
 }

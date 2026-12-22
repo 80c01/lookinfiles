@@ -15,6 +15,8 @@
 //! test_hooks::APP_INFO_LAUNCH_DEFAULT_FOR_URI).
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::spin;
 use crate::support::display::no_display;
 use crate::support::widget_tree::find;
@@ -114,13 +116,13 @@ unsafe fn fake_launch(uri: *const c_char, _context: *mut c_void, _error: *mut *m
     1
 }
 
-unsafe extern "C" fn on_chrome(_app: *mut AppData) {
+fn on_chrome(_app: App) {
     calls_push("[chrome]");
 }
 
-unsafe extern "C" fn on_open_ws(app: *mut AppData) {
-    // SAFETY: the app; NULL or a C string
-    let target = unsafe { crate::support::text(&(*app).session_open_target).as_deref() }.unwrap_or("(null)").to_string();
+fn on_open_ws(app: App) {
+    // SAFETY: the app's target, NULL or a C string
+    let target = crate::support::text(&app.session_open_target).as_deref().unwrap_or("(null)").to_string();
     calls_push(&format!("[open ws {target}]"));
 }
 
@@ -365,8 +367,8 @@ fn setup(xml: Option<&str>) {
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, Some(on_open_ws));
+            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app_static(app), APP_EVENT_OPEN_WORKSPACE_BOOKMARK, Some(on_open_ws));
             glib::g_timeout_add(20, Some(answer), null_mut());
         }
     }
@@ -499,7 +501,7 @@ fn add() {
     unsafe {
         (*app).bookmark_add_target.set(lookin::glib::take(glib::g_strdup(c"https://new.example/".as_ptr())).as_deref());
         (*app).bookmark_add_name.set(lookin::glib::take(glib::g_strdup(c"New".as_ptr())).as_deref());
-        bookmarks_add_requested(app);
+        bookmarks_add_requested(app_static(app));
         assert!(!(*app).bookmark_add_target.is_set());
         assert!(!(*app).bookmark_add_name.is_set());
     }

@@ -319,7 +319,7 @@ pub fn new_notebook(app: *mut AppData) -> Notebook {
     nb.set_vexpand(true);
     nb.set_scrollable(true);
     nb.set_group_name(Some("editor-tabs"));
-    focus_route::attach_notebook(app, &nb);
+    focus_route::attach_notebook(app_static(app), &nb);
 
     // The application outlives its widgets
     nb.connect_switch_page(move |nb, _, num| editor_switch_page(app, nb, num));
@@ -486,7 +486,7 @@ pub fn update_panel_visibilities(app: *mut AppData) {
        && !shown(viewer_box)
        && !shown(term_scroll)
     {
-        app_layout_hold(app);
+        app_layout_hold(app_static(app));
         if let Some(l) = wid(left_vbox) {
             l.set_visible(true);
         }
@@ -498,8 +498,8 @@ pub fn update_panel_visibilities(app: *mut AppData) {
     if let Some(p) = wid(editor_paned) {
         p.set_visible(shown(viewer_box) || dedicated);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
+    app_emit(app_static(app), APP_EVENT_LAYOUT_REBUILT);
 }
 
 /// # Safety
@@ -577,7 +577,7 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
     }
 
     // The focus may pass through the old notebook's next page meanwhile
-    focus_route::hold_history(app, true);
+    focus_route::hold_history(app_static(app), true);
     let was_current = old_nb.current_page() == old_page;
     take_page(&old_nb, &container, old_page);
     after_current_removed(app, &old_nb, was_current);
@@ -597,7 +597,7 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
     }
 
     update_panel_visibilities(app);
-    focus_route::hold_history(app, false);
+    focus_route::hold_history(app_static(app), false);
     if let Some(v) = tab_view(tab) {
         v.grab_focus();
     }
@@ -628,7 +628,7 @@ pub unsafe extern "C" fn editor_move_tab_to(app: *mut AppData, tab: *mut EditorT
 /// The preview's minimap follows the layout
 fn viewer_minimap_update(app: App) {
     // SAFETY: NULL or the application
-    unsafe { minimap_update_visibility(app.as_raw()) };
+    unsafe { minimap_update_visibility(app) };
 }
 
 /// The editor panel's notebook of a dedicated tab: the remembered one, the
@@ -688,7 +688,7 @@ pub fn split(app: *mut AppData, nb: &Notebook, side: c_int) -> Option<Notebook> 
     let new_paned = Paned::new(orient);
     new_paned.set_hexpand(true);
     new_paned.set_vexpand(true);
-    crate::widgets::panels::wire_paned(&new_paned, app);
+    crate::widgets::panels::wire_paned(&new_paned, app_static(app));
 
     let new_nb = new_notebook(app);
     let cur_w: &Widget = nb.upcast_ref();
@@ -869,7 +869,7 @@ fn editor_cleanup_after_drop(app: App, source: &Notebook) {
 /// into to at index (-1: append), with its tab label
 fn editor_move_page(app: App, from: &Notebook, to: &Notebook, child: &Widget, index: c_int) {
     let label = from.tab_label(child);
-    focus_route::hold_history(app.as_raw(), true);
+    focus_route::hold_history(app, true);
     let page = from.page_num(child);
     let was_current = from.current_page() == page;
     take_page(from, child, page);
@@ -877,7 +877,7 @@ fn editor_move_page(app: App, from: &Notebook, to: &Notebook, child: &Widget, in
     let page = to.insert_page(child, label.as_ref(), pos(index));
     page_set_draggable(to, child);
     to.set_current_page(Some(page));
-    focus_route::hold_history(app.as_raw(), false);
+    focus_route::hold_history(app, false);
 }
 
 /// A tab other than an editor tab (a terminal, a canvas) dropped on target
@@ -964,7 +964,7 @@ pub fn add_page_to(app: *mut AppData, nb: &Notebook, child: &Widget, label: Opti
         return;
     }
     if !is_preview(app, nb) {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
     }
     add_movable_page(app_static(app), nb, child, label);
 }
@@ -987,7 +987,7 @@ pub fn panel_add_page(app: *mut AppData, child: &Widget, label: Option<&Widget>)
     if editor_box(app_static(app)).is_none() {
         return;
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
     add_movable_page(app_static(app), &editor_panel_notebook(app_static(app)), child, label);
 }
 
@@ -1023,10 +1023,10 @@ pub fn add_like_file(app: *mut AppData, child: &Widget, label: Option<&Widget>) 
     };
     add_movable_page(app_static(app), &nb, child, label);
     if let Some(v) = wid(app_ref(app).map_or(null_mut(), |a| a.viewer_box.ptr())).filter(|v| !v.get_visible()) {
-        app_layout_begin(app);
+        app_layout_begin(app_static(app));
         v.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
+        app_emit(app_static(app), APP_EVENT_LAYOUT_REBUILT);
     }
 }
 
@@ -1130,7 +1130,7 @@ pub fn move_page_direction(app: *mut AppData, child: &Widget, dir: EditorMoveDir
     if !in_preview && !editor_box(app_static(app)).is_some_and(|b| cur_nb.is_ancestor(&b)) {
         return false; // a terminal of the terminal panel
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
     let to_preview = editor_swap_preview_side(app);
     if in_preview {
         // As for an editor tab: to the editor panel, except towards the preview's side

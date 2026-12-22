@@ -18,6 +18,8 @@
 // Without WebKitGTK, the helpers of its cases are left unused
 #![cfg_attr(not(have_webkit), allow(unused_imports, dead_code))]
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
 use crate::support::{borrowed, iterate, Suite};
@@ -84,29 +86,29 @@ unsafe fn fake_button(_gesture: *mut c_void) -> u32 {
     BUTTON.get()
 }
 
-unsafe extern "C" fn on_chrome(_a: *mut AppData) {
+fn on_chrome(_a: App) {
     push("[chrome]");
 }
-unsafe extern "C" fn on_layout(_a: *mut AppData) {
+fn on_layout(_a: App) {
     push("[layout]");
 }
-unsafe extern "C" fn on_rebuilt(_a: *mut AppData) {
+fn on_rebuilt(_a: App) {
     push("[rebuilt]");
 }
-unsafe extern "C" fn on_next(_a: *mut AppData) {
+fn on_next(_a: App) {
     push("[next panel]");
 }
-unsafe extern "C" fn on_prev(_a: *mut AppData) {
+fn on_prev(_a: App) {
     push("[previous panel]");
 }
-unsafe extern "C" fn on_status(a: *mut AppData) {
+fn on_status(a: App) {
     // SAFETY: the app; its notice borrowed
     let n = unsafe { borrowed(app_notice_get(a, null_mut(), null_mut())) }.unwrap_or("NULL").to_string();
     push(&format!("[notice {n}]"));
 }
-unsafe extern "C" fn on_bookmark(a: *mut AppData) {
+fn on_bookmark(a: App) {
     // SAFETY: the app's strings
-    let (t, n) = unsafe { (crate::support::text(&(*a).bookmark_add_target), crate::support::text(&(*a).bookmark_add_name)) };
+    let (t, n) = (crate::support::text(&a.bookmark_add_target), crate::support::text(&a.bookmark_add_name));
     push(&format!("[bookmark {} {}]", t.as_deref().unwrap_or("(null)"), n.as_deref().unwrap_or("(null)")));
 }
 
@@ -143,13 +145,13 @@ fn setup() -> Fixture {
         g::gtk_box_append(bx.cast(), nb2);
         let other = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), other);
-        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-        app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
+        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+        app_events_subscribe(app_static(app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
         g::gtk_window_present(win.cast());
         while g::gtk_widget_get_mapped(other) == 0 {
             iterate(true);
@@ -170,7 +172,7 @@ fn teardown(f: Fixture) {
         }
         g::gtk_window_destroy(f.win.cast());
         spin();
-        app_events_free(f.app);
+        app_events_free(app_static(f.app));
         (*f.app).bookmark_add_target.clear();
         (*f.app).bookmark_add_name.clear();
     }

@@ -46,7 +46,7 @@ thread_local! {
 fn redraw() {
     let app = APP.get();
     if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-        emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+        emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 
@@ -240,13 +240,13 @@ pub fn machine_wsl_terminal_selected(app: *mut AppData) {
     let argv = [b"wsl.exe".as_slice(), b"-d", &d.name, b"--cd", b"~"].map(<[u8]>::to_vec);
     set_running(&d.name);
     local_machine_make_current(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
+    emit(app_static(app), APP_EVENT_CHROME_CHANGED);
     terminal_open_command(app, &argv, None);
 }
 
 fn stop_failed(app: App, name: &[u8], e: &glib::Error) {
     let msg = g::printf_strs(&tr("Could not stop %1$s: %2$s"), &[name, e.message().as_bytes()]);
-    notice(app.as_raw(), Some(&msg), false);
+    notice(app, Some(&msg), false);
 }
 
 /// Stop (menu): wsl --terminate
@@ -269,7 +269,7 @@ pub fn machine_wsl_stop_selected(app: *mut AppData) {
     proc_.wait_check_async(None::<&gio::Cancellable>, move |res| {
         let app = APP.get();
         match res {
-            Ok(()) => notice(app, Some(&g::printf_s(&tr("%s stopped"), &d.name)), false),
+            Ok(()) => notice(app_static(app), Some(&g::printf_s(&tr("%s stopped"), &d.name)), false),
             Err(e) => stop_failed(app_static(app), &d.name, &e),
         }
         machine_wsl_forget();

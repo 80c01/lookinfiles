@@ -140,13 +140,13 @@ fn close_page(w: &gtk4::Widget) {
     if app.is_null() {
         return;
     }
-    let focus_back = focus_route::return_target(app, w);
+    let focus_back = focus_route::return_target(app_static(app), w);
     let keep = w.clone();
     if let Some(a) = app_mut(app).filter(|a| a.problems_page.ptr() == w.as_ptr()) {
         a.problems_page.clear();
     }
     remove_page(app_static(app), w);
-    focus_route::return_focus(app, focus_back, w);
+    focus_route::return_focus(app_static(app), focus_back, w);
     drop(pp);
     drop(keep); // frees the state
 }
@@ -260,7 +260,7 @@ fn populate(pp: &ProblemsPage) {
     if pp.app.is_null() {
         return;
     }
-    let (all, base_dir, open) = (code_diag_all(pp.app), app_base_dir(pp.app), workspace_open_paths(app_static(pp.app)));
+    let (all, base_dir, open) = (code_diag_all(pp.app), app_base_dir(app_static(pp.app)), workspace_open_paths(app_static(pp.app)));
     let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
     let mut kept: Vec<&CodeDiagEntry> = Vec::new();
 
@@ -516,7 +516,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
         };
         editor_goto(p.app, path.to_bytes(), line, column);
     }));
-    focus_route::attach_list(app.as_raw(), &list, &selection);
+    focus_route::attach_list(app, &list, &selection);
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Automatic);
@@ -574,22 +574,16 @@ pub extern "C" fn code_problems_show(app: *mut AppData, _tab: *mut EditorTab) {
 }
 
 /// Refresh the Problems tab if it is open
-pub extern "C" fn code_problems_refresh(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    if let Some(pp) = page_state(app_page(app_static(app))) {
+pub fn code_problems_refresh(app: App) {
+    if let Some(pp) = page_state(app_page(app)) {
         populate(&pp);
     }
 }
 
 /// Rebuild the Problems tab if the workspace folder changed since it was
 /// built
-pub extern "C" fn code_problems_folder_changed(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    if let Some(pp) = page_state(app_page(app_static(app))) {
+pub fn code_problems_folder_changed(app: App) {
+    if let Some(pp) = page_state(app_page(app)) {
         if *pp.base_dir.borrow() != app_base_dir(app) {
             populate(&pp);
         }
@@ -678,7 +672,7 @@ pub extern "C" fn code_problems_close_shown(app: *mut AppData) -> Gboolean {
     else {
         return FALSE;
     };
-    let focus = app_window(app).and_then(|win| GtkWindowExt::focus(&win));
+    let focus = app_window(app_static(app)).and_then(|win| GtkWindowExt::focus(&win));
     let focused = focus.is_some_and(|f| f == w || f.is_ancestor(&w));
     if !focused && (nb.current_page().is_none() || nb.current_page() != nb.page_num(&w)) {
         return FALSE;

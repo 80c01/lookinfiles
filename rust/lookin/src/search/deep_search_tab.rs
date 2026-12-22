@@ -332,7 +332,7 @@ pub(crate) fn start_search(dt: &DeepSearchTab) {
     };
     if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
         // over SFTP for a remote machine's folder
-        let shown = crate::core::remote_path::display(dt.app, &root);
+        let shown = crate::core::remote_path::display(app_static(dt.app), &root);
         // TRANSLATORS: %s is a folder path
         show_error(f, Some(f.folder.upcast_ref()), Some(printf_s(&tr("No such folder: %s"), &shown)));
         return;
@@ -483,12 +483,12 @@ fn close_page(app: App) {
         stop_search(&dt);
         dt.preview.cancel();
     }
-    let focus_back = focus_route::return_target(app.as_raw(), &closed);
+    let focus_back = focus_route::return_target(app, &closed);
     set_app_page(app, None);
     remove_page(app, &closed); // closed is kept alive here
-    focus_route::return_focus(app.as_raw(), focus_back, &closed);
+    focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state, once a search still running is done
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// The focus in the results (the name field without any), once the panels
@@ -535,7 +535,7 @@ unsafe extern "C" fn on_menu_close(_child: *mut Widget, data: *mut c_void) {
 unsafe extern "C" fn on_menu_bookmark(_child: *mut Widget, data: *mut c_void) {
     let app = data.cast::<AppData>();
     glib::idle_add_local_once(move || {
-        app_emit(app, APP_EVENT_SAVE_SEARCH_BOOKMARK)
+        app_emit(app_static(app), APP_EVENT_SAVE_SEARCH_BOOKMARK)
     });
 }
 
@@ -550,7 +550,7 @@ fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
     nb.set_tab_reorderable(page, true);
     nb.set_tab_detachable(page, true);
     set_app_page(app, Some(page));
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// The page of the workspace left (or None): taken out of the preview
@@ -569,7 +569,7 @@ fn detach_page(app: App) -> Option<gtk4::Widget> {
     if let Some(nb) = nb.filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&page));
     }
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
     Some(page)
 }
 
@@ -633,7 +633,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         let stop = header_button(&bar, c"process-stop", &tr("Stop the Search (Escape)"), Some(&tr("Stop")), tab,
                                  stop_search);
         header_button(&bar, c"bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
-            app_emit(dt.app, APP_EVENT_SAVE_SEARCH_BOOKMARK)
+            app_emit(app_static(dt.app), APP_EVENT_SAVE_SEARCH_BOOKMARK)
         });
         let beside = header_button(&bar, c"view-dual", &tr("Show the Preview on the Right"), None, tab,
                                    on_beside_clicked);
@@ -794,7 +794,7 @@ pub unsafe extern "C" fn deep_search_tab_show(app: *mut AppData, path: *const c_
     }
     let Some(dt) = ensure_page(app_static(app)) else { return };
     // machine:path, not the local folder it is seen at
-    let shown = crate::glib::take(remote_path_display(app, path)).unwrap_or_default();
+    let shown = crate::glib::take(remote_path_display(app_static(app), path)).unwrap_or_default();
     set_entry(&dt.form.folder, &shown);
     if show_page(app_static(app), &dt) {
         dt.form.name.grab_focus();
@@ -863,14 +863,8 @@ pub fn deep_search_tab_run_saved(app: *mut AppData, saved: &SavedDeepSearch) {
 
 /// The explorer's folder may have changed: show the button that puts it in
 /// the folder field when they differ
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn deep_search_tab_sync_folder(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    if let Some(dt) = tab_state(app_static(app)) {
+pub fn deep_search_tab_sync_folder(app: App) {
+    if let Some(dt) = tab_state(app) {
         sync_use_current(dt.app, &dt.form);
     }
 }
@@ -921,7 +915,7 @@ pub fn deep_search_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout
             if deep_search_page_notebook(&page).is_some() {
                 // Back with the editor panel or the terminal panes
                 set_app_page(app_static(app), Some(&page));
-                app_emit(app, APP_EVENT_CHROME_CHANGED);
+                app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
             } else {
                 insert_page(app_static(app), &dt, &page);
             }

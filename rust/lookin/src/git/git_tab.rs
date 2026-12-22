@@ -93,11 +93,11 @@ pub fn git_tab_made(app: *mut AppData) -> bool {
 }
 
 fn notice(app: App, text: &[u8]) {
-    crate::core::app_events::notice(app.as_raw(), Some(text), false);
+    crate::core::app_events::notice(app, Some(text), false);
 }
 
 fn focus_page(app: App, page: &gtk4::Box) {
-    focus_route::focus_page(app.as_raw(), page.upcast_ref());
+    focus_route::focus_page(app, page.upcast_ref());
 }
 
 /// What the sync of a remote machine's repository found off the interface

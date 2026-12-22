@@ -12,6 +12,8 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -217,25 +219,25 @@ fn spin(ms: i64) {
     }
 }
 
-unsafe extern "C" fn on_status(a: *mut AppData) {
+fn on_status(a: App) {
     // SAFETY: the app; its notice borrowed
     let text = unsafe { borrowed(app_notice_get(a, null_mut(), null_mut())) }.unwrap_or("(null)").to_string();
     calls_push(&format!("[notice {text}]"));
 }
 
-unsafe extern "C" fn on_layout(_a: *mut AppData) {
+fn on_layout(_a: App) {
     calls_push("[layout]");
 }
 
-unsafe extern "C" fn on_stale(_a: *mut AppData) {
+fn on_stale(_a: App) {
     calls_push("[stale]");
 }
 
-unsafe extern "C" fn on_next(_a: *mut AppData) {
+fn on_next(_a: App) {
     calls_push("[next panel]");
 }
 
-unsafe extern "C" fn on_close(_a: *mut AppData) {
+fn on_close(_a: App) {
     calls_push("[close tab]");
 }
 
@@ -345,11 +347,11 @@ fn setup() {
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-            app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
-            app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-            app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+            app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+            app_events_subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+            app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
             bookmarks_init(app);
             notes_init(app);
             glib::g_timeout_add(20, Some(answer), null_mut());

@@ -151,7 +151,7 @@ fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 fn tab_of(page: &impl IsA<glib::Object>) -> Option<Rc<Tab>> {
@@ -649,7 +649,7 @@ fn on_tick(tab: &Rc<Tab>) {
     let mut remote = false;
     if page.parent().is_some() {
         // The machine of the workspace shown (the tab is in its notebook)
-        let found = remote_path::active(tab.app.as_raw());
+        let found = remote_path::active(tab.app);
         remote = found.is_some();
         let machine = found.as_ref().and_then(|(_, name)| name.clone());
         active = found.map(|(m, _)| m);
@@ -717,13 +717,13 @@ fn close_page(app: App) {
     if let Some(tab) = tab_of(&closed) {
         stop(&tab);
     }
-    let focus_back = focus_route::return_target(app.as_raw(), &closed);
+    let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_sysmon_page(app, None);
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route::return_focus(app.as_raw(), focus_back, &closed);
+    focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state (a reading still running is then dropped)
     emit(app, APP_EVENT_CHROME_CHANGED); // the top bar chart
 }
@@ -862,7 +862,7 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     filter.set_margin_end(12);
     filter.set_margin_bottom(4);
     if let Some(view) = sysmon_procs_view(&procs) {
-        focus_route::list_search(app.as_raw(), &view, Some(filter.upcast_ref()));
+        focus_route::list_search(app, &view, Some(filter.upcast_ref()));
     }
     procs_head.append(&filter);
     bottom.append(&procs_head);
@@ -969,10 +969,10 @@ pub unsafe extern "C" fn sysmon_tab_show(app: *mut AppData) {
     // The preview panel holds the tab: show it when hidden
     let viewer = app.viewer_box.ptr();
     if !viewer.is_null() && gtk::ffi::gtk_widget_get_visible(viewer) == FALSE {
-        app_layout_begin(app.as_raw());
+        app_layout_begin(app);
         gtk::ffi::gtk_widget_set_visible(viewer, TRUE);
-        app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, APP_EVENT_CHROME_CHANGED);
+        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
     if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));

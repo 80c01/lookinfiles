@@ -106,8 +106,8 @@ fn on_files_clicked(app: *mut AppData) {
     // SAFETY: the application
     unsafe {
         if explorer_set_view(app, SIDEBAR_VIEW_FILES) != FALSE {
-            app_emit(app, APP_EVENT_CHROME_CHANGED);
-            app_emit(app, APP_EVENT_FILES_CHANGED);
+            app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
+            app_emit(app_static(app), APP_EVENT_FILES_CHANGED);
         } else {
             grab_tree(app);
         }
@@ -471,7 +471,7 @@ fn set_active(button: &gtk::Button, active: bool) {
 /// The folder section's text and tooltip: "▾ NAME", the full path
 fn section_texts(app: *mut AppData, base_dir: Option<&[u8]>) -> (String, String) {
     let (base, shown) = base_dir.map_or_else(Default::default, |b| {
-        (remote_path::display_name(app, b).unwrap_or_default(), remote_path::display(app, b))
+        (remote_path::display_name(app_static(app), b).unwrap_or_default(), remote_path::display(app_static(app), b))
     });
     let upper = crate::glib::utf8_strup(&base);
     (format!("▾ {}", String::from_utf8_lossy(&upper)), String::from_utf8_lossy(&shown).into_owned())

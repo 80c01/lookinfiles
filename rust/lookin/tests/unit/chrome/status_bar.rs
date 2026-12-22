@@ -9,6 +9,8 @@
 //! branches popover (rows, Ctrl+Q, a checkout); status_bar_free(). Needs a
 //! display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, skip, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -88,20 +90,20 @@ fn push(s: &str) {
     EVENTS.with(|e| e.borrow_mut().push_str(s));
 }
 
-unsafe extern "C" fn on_status(a: *mut AppData) {
+fn on_status(a: App) {
     push("[status]");
     update_status_bar(a);
 }
 
-unsafe extern "C" fn on_quit(_a: *mut AppData) {
+fn on_quit(_a: App) {
     push("[quit]");
 }
 
-unsafe extern "C" fn on_git(_a: *mut AppData) {
+fn on_git(_a: App) {
     push("[git]");
 }
 
-unsafe extern "C" fn on_location(a: *mut AppData) {
+fn on_location(a: App) {
     status_bar_show_location(a);
 }
 
@@ -252,10 +254,10 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(outer));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
-        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-        app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_QUIT, Some(on_quit));
+        app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_LOCATION, Some(on_location));
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         let r = cstr(&root());
         (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
@@ -293,7 +295,7 @@ fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
 }
 
 fn update() {
-    update_status_bar(app());
+    update_status_bar(app_static(app()));
 }
 
 fn branch_case() {
@@ -391,7 +393,7 @@ fn sort_case() {
 fn app_notice_text(t: Option<&str>, undo: bool) {
     let c = t.map(cstr);
     // SAFETY: the AppData, NULL or a C string
-    unsafe { app_notice(app(), c.as_ref().map_or(null(), |c| c.as_ptr()), undo as c_int) };
+    unsafe { app_notice(app_static(app()), c.as_ref().map_or(null(), |c| c.as_ptr()), undo as c_int) };
 }
 
 fn notice_case() {
@@ -678,9 +680,8 @@ fn free_case() {
     setup();
     status_bar_free(app());
     assert!(!status_bar_has_state(app()));
-    update_status_bar(app());
-    status_bar_show_location(app());
-    update_status_bar(null_mut());
+    update_status_bar(app_static(app()));
+    status_bar_show_location(app_static(app()));
 }
 
 fn init() {

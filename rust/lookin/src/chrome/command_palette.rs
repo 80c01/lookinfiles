@@ -239,7 +239,7 @@ unsafe fn c_task_choose(a: *mut AppData, _t: *mut EditorTab) {
 }
 unsafe fn c_task_stop(a: *mut AppData, _t: *mut EditorTab) {
     if task_run_stop(a) == FALSE {
-        app_notice(a, tr_static("No task is running"), FALSE);
+        app_notice(app_static(a), tr_static("No task is running"), FALSE);
     }
 }
 unsafe fn c_terminal(a: *mut AppData, _t: *mut EditorTab) {
@@ -255,7 +255,7 @@ unsafe fn c_themes(a: *mut AppData, _t: *mut EditorTab) {
     preferences_show(a, c"appearance".as_ptr());
 }
 unsafe fn c_quit(a: *mut AppData, _t: *mut EditorTab) {
-    app_emit(a, APP_EVENT_QUIT);
+    app_emit(app_static(a), APP_EVENT_QUIT);
 }
 
 macro_rules! cmd {

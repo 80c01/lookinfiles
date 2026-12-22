@@ -303,7 +303,7 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
     }
 
     let mut full_path: *mut c_char = null_mut();
-    if remote_path_parse(app, new_path, &mut full_path) != FALSE {
+    if remote_path_parse(app_static(app), new_path, &mut full_path) != FALSE {
         if full_path.is_null() {
             // "server:/etc/x" outside the mounted folder
             editor_mode_message(tab, tr("Only the folder opened on the remote machine can be used.").as_ptr());
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
         None => Some("error".to_string()),
     };
     if let Some(reason) = failed {
-        let shown = remote_path_display(app, full_path);
+        let shown = remote_path_display(app_static(app), full_path);
         let reason = crate::glib::cstring(reason.as_bytes());
         let msg = crate::glib::g_strdup_printf(c"Cannot save to %s: %s".as_ptr(), shown, reason.as_ptr());
         glib::g_free(shown.cast());
@@ -359,15 +359,15 @@ pub unsafe extern "C" fn editor_save_tab_as(app: *mut AppData, tab: *mut EditorT
 
     editor_tab_label_update(tab);
     if !app.is_null() {
-        app_emit(app, APP_EVENT_FILES_CHANGED);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app_static(app), APP_EVENT_FILES_CHANGED);
+        app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
     }
 
     let (line_count, char_count) = tab_buffer(tab).map_or((0, 0), |b| (b.line_count(), b.end_iter().offset()));
 
     editor_modes_update_status(tab);
     if is_emacs_like((*tab).mode.get()) {
-        let shown = remote_path_display(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+        let shown = remote_path_display(app_static(app), (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
         let msg = crate::glib::g_strdup_printf(c"Wrote %s".as_ptr(), shown);
         glib::g_free(shown.cast());
         emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
@@ -976,7 +976,7 @@ pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
 }
 
 /// Refresh the bars of every tab (also an application event handler)
-pub extern "C" fn editor_modes_refresh_bars(app: *mut AppData) {
+pub fn editor_modes_refresh_bars(app: App) {
     for t in app_tabs(app) {
         // SAFETY: one of the application's live tabs
         unsafe { editor_modes_update_status(t) };
@@ -985,7 +985,7 @@ pub extern "C" fn editor_modes_refresh_bars(app: *mut AppData) {
 
 /// The Git facts of every tab forgotten, the bars refreshed (also an
 /// application event handler)
-pub extern "C" fn editor_modes_refresh_git(app: *mut AppData) {
+pub fn editor_modes_refresh_git(app: App) {
     for t in app_tabs(app) {
         editor_info_forget(t);
     }
@@ -1158,7 +1158,7 @@ pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut Ed
     editor_modes_update_status(EditorTab::as_raw(tab));
     editor_watch_sync_view(EditorTab::as_raw(tab));
     if !app.is_null() {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
     }
 }
 
@@ -1226,7 +1226,7 @@ fn watch_hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
         } else if is_emacs_like((*tab).mode.get()) {
             emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
         } else if !(*tab).app.is_null() {
-            app_notice((*tab).app, msg, FALSE);
+            app_notice(app_static((*tab).app), msg, FALSE);
         }
     }
 }
@@ -1393,7 +1393,7 @@ pub unsafe extern "C" fn editor_modes_step_tab(tab: *mut EditorTab, step: c_int)
         nb = tab.nb.ptr();
     }
     if !nb.is_null() {
-        focus_route_step_tab(tab.app, nb.cast(), step, TRUE);
+        focus_route_step_tab(app_static(tab.app), nb.cast(), step, TRUE);
     }
 }
 

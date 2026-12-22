@@ -11,6 +11,7 @@
 //! there (refused), a delete. Needs a display (tab labels): skipped without
 //! one.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -138,7 +139,7 @@ fn path(tab: *mut EditorTab) -> Option<String> {
 fn assert_notice(app: *mut AppData, text: Option<&str>, undo: bool) {
     let mut u = (!undo) as i32;
     // SAFETY: a live AppData
-    let got = s(unsafe { app_notice_get(app, &mut u, null_mut()) });
+    let got = s(unsafe { app_notice_get(app_static(app), &mut u, null_mut()) });
     assert_eq!(got, text);
     assert_eq!(u, undo as i32);
 }
@@ -436,7 +437,7 @@ fn trash() {
     assert!(!can_undo(app));
     // A remote delete of a local path fails, with no notice
     // SAFETY: a live AppData, NULL text
-    unsafe { app_notice(app, null(), 0) };
+    unsafe { app_notice(app_static(app), null(), 0) };
     assert!(!err.keep(file_moves_delete_remote(app, p.as_bytes())));
     assert!(err.is_set());
     err.clear();
@@ -447,6 +448,6 @@ fn trash() {
 
 fn assert_notice_none(app: *mut AppData) {
     // SAFETY: a live AppData
-    assert!(unsafe { app_notice_get(app, null_mut(), null_mut()) }.is_null());
+    assert!(unsafe { app_notice_get(app_static(app), null_mut(), null_mut()) }.is_null());
 }
 

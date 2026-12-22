@@ -113,7 +113,7 @@ fn set_help_page(app: App, page: Option<&gtk::Widget>) {
 }
 
 fn emit(app: App, event: c_int) {
-    app_emit(app.as_raw(), event);
+    app_emit(app, event);
 }
 
 fn guide_state(app: App) -> Option<Rc<HelpGuide>> {
@@ -260,7 +260,7 @@ fn step_match(hg: &HelpGuide, step: i32) {
         } else {
             s(tr_static_cstr("Search the guide first (the search key of your mode)"))
         };
-        notice(hg.app.as_raw(), Some(msg.as_bytes()), false);
+        notice(hg.app, Some(msg.as_bytes()), false);
         return;
     }
     let n = matches.len() as i32;
@@ -378,7 +378,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
         }
         _ => {
             let msg = printf_s(&tr("Not in the built-in guide: %s"), page.as_deref().unwrap_or(url));
-            notice(hg.app.as_raw(), Some(&msg), false);
+            notice(hg.app, Some(&msg), false);
         }
     }
 }
@@ -428,13 +428,13 @@ fn scroll_end(hg: &HelpGuide, top: bool) {
 
 fn close_page(app: App) {
     let (Some(closed), Some(nb)) = (help_page(app), notebook(app)) else { return };
-    let focus_back = focus_route::return_target(app.as_raw(), &closed);
+    let focus_back = focus_route::return_target(app, &closed);
     let num = nb.page_num(&closed);
     set_help_page(app, None);
     if num.is_some() {
         nb.remove_page(num); // frees the state
     }
-    focus_route::return_focus(app.as_raw(), focus_back, &closed);
+    focus_route::return_focus(app, focus_back, &closed);
     emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
 }
 
@@ -450,8 +450,8 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     }
     let mut next = nav::PREFIX_NONE;
     // SAFETY: the application (read and written)
-    let action = unsafe {
-        let action = nav::nav_keys_lookup(app_nav_style(app.as_raw()), (*app).nav_prefix.get(), keyval.into_glib(), state.bits(),
+    let action = {
+        let action = nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval.into_glib(), state.bits(),
                                           Some(&mut next));
         (*app).nav_prefix.set(next);
         action
@@ -470,7 +470,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         nav::TAB_CLOSE => emit(app, APP_EVENT_CLOSE_TAB),
         nav::TAB_NEXT | nav::TAB_PREV => {
             if let Some(nb) = notebook(app) {
-                focus_route::step_tab(app.as_raw(), &nb, if action == nav::TAB_NEXT { 1 } else { -1 }, true);
+                focus_route::step_tab(app, &nb, if action == nav::TAB_NEXT { 1 } else { -1 }, true);
             }
         }
         nav::SEARCH | nav::SEARCH_BACKWARD => {
@@ -721,7 +721,7 @@ pub fn help_guide_show(app: *mut AppData, page: Option<&[u8]>) {
     }
     // The preview panel holds the tab: show it when hidden
     if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
-        app_layout_begin(app.as_raw());
+        app_layout_begin(app);
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
         emit(app, APP_EVENT_LAYOUT_REBUILT);

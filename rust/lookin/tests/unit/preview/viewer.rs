@@ -11,6 +11,8 @@
 //! viewer_explorer_focused(). The worker's end is polled (5 s at most).
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -62,15 +64,15 @@ fn clear_events() {
     EVENTS.with_borrow_mut(|e| e.clear());
 }
 
-unsafe extern "C" fn on_status(_app: *mut AppData) {
+fn on_status(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("[status]"));
 }
 
-unsafe extern "C" fn on_layout(_app: *mut AppData) {
+fn on_layout(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("[layout]"));
 }
 
-unsafe extern "C" fn on_close_tab(_app: *mut AppData) {
+fn on_close_tab(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push_str("[close]"));
 }
 
@@ -157,9 +159,9 @@ fn world_new() -> World {
         g::gtk_box_append(bx.cast(), (*app).notebook.ptr());
         g::gtk_window_set_child(win.cast(), bx);
         g::gtk_window_present(win.cast());
-        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close_tab));
+        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close_tab));
         let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void), unsafe extern "C" fn()>(
             on_selection_changed,
         );
@@ -194,7 +196,7 @@ fn world_free(w: World) {
     unsafe {
         gobject::g_object_unref((*w.app).tree.ptr().cast());
         preview_state_free(w.app);
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
     let _ = std::process::Command::new("chmod").args(["-R", "u+rwx", &w.dir]).status();
     let _ = std::process::Command::new("rm").args(["-rf", &w.dir]).status();
@@ -305,8 +307,7 @@ fn raw(w: &World) -> bool {
 }
 
 fn reload(w: &World) {
-    // SAFETY: the app
-    unsafe { viewer_reload_preview(w.app) };
+    viewer_reload_preview(app_static(w.app));
 }
 
 fn files() {

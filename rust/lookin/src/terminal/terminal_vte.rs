@@ -291,7 +291,7 @@ fn on_spawn_result(app: *mut AppData, term: Option<&Term>, error: Option<&glib::
         trace(&format!("terminal: spawn failed: {}", error.message()));
         if !app.is_null() {
             let text = crate::glib::printf_strs(&tr("Cannot start terminal: %s"), &[error.message().as_bytes()]);
-            notice(app, Some(&text), false);
+            notice(app_static(app), Some(&text), false);
         }
         if let Some(term) = term {
             #[cfg(not(have_builtin_term))]
@@ -411,7 +411,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
 
         // In the folder asked for when it is on the machine (a disk of it:
         // remote_path_locate()), else in its remote directory
-        let remote_dir = cwd.and_then(|cwd| remote_path::locate(app.as_raw(), cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
+        let remote_dir = cwd.and_then(|cwd| remote_path::locate(app, cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
         if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
             argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());
         }

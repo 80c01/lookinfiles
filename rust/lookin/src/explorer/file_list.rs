@@ -58,7 +58,7 @@ fn app_ref<'a>(app: App) -> &'a AppData {
 }
 
 fn emit(app: App, event: c_int) {
-    crate::core::app_events::emit(app.as_raw(), event);
+    crate::core::app_events::emit(app, event);
 }
 
 fn sync_monitors(app: App) {
@@ -274,13 +274,8 @@ pub(crate) fn start_async_git_scan(app: *mut AppData) {
 }
 
 /// Re-read the git status badges in a worker thread, then update the rows
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn refresh_git_status_in_place(app: *mut AppData) {
-    if !app.is_null() {
-        start_async_git_scan(app);
-    }
+pub fn refresh_git_status_in_place(app: App) {
+    start_async_git_scan(app.as_raw());
 }
 
 // ---- Views --------------------------------------------------------------
@@ -297,8 +292,7 @@ pub(crate) fn toggle_sidebar_view(app: *mut AppData, view_asked: c_int) {
     }
     tree_nav_set_view(app.as_raw(), if view(app) == view_asked { SIDEBAR_VIEW_FILES } else { view_asked });
     emit(app, APP_EVENT_CHROME_CHANGED);
-    // SAFETY: the application
-    unsafe { refresh_listing(app.as_raw()) };
+    refresh_listing(app);
     // Back to the files: the scan restores the selection
     if view(app) != SIDEBAR_VIEW_FILES || view_asked != SIDEBAR_VIEW_BOOKMARKS {
         tree_nav_select_first(app.as_raw());

@@ -6,6 +6,8 @@
 //! the counter, the keys, the render and the label helpers on a world of
 //! their own.
 
+use lookin::core::app_types::App;
+use lookin::core::app_types::app_static;
 use super::display;
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
@@ -26,7 +28,7 @@ thread_local! {
 }
 
 /// The APP_EVENT_CLOSE_TAB handler counting closed()
-pub extern "C" fn on_close(_app: *mut AppData) {
+pub fn on_close(_app: App) {
     CLOSED.set(CLOSED.get() + 1);
 }
 
@@ -65,7 +67,7 @@ pub fn world_init(create: impl FnOnce(*mut AppData) -> *mut GtkWidget, data_key:
     // widgets and its timer
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+        app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(7);
         let tab = create(app);
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()).cast::<GtkWidget>();
@@ -103,7 +105,7 @@ pub fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         spin(30);
-        app_events_free(w.app);
+        app_events_free(app_static(w.app));
     }
 }
 

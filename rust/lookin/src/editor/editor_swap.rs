@@ -3,6 +3,7 @@
 //! swapped, left of it. Each workspace keeps its side (VirtualLayout
 //! editor_first); editor_frac stays the preview's share either way.
 
+use crate::core::app_types::app_static;
 use crate::core::app_events::{emit, layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{AppData, VirtualLayout};
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
@@ -57,13 +58,13 @@ pub fn editor_swap_flip(app: *mut AppData) {
     if current_ws(app).is_none() {
         return;
     }
-    layout_begin(app);
+    layout_begin(app_static(app));
     if let Some(ws) = current_ws(app) {
         ws.editor_first.set(!ws.editor_first.get());
     }
     editor_swap_place(app);
-    emit(app, APP_EVENT_CHROME_CHANGED);
-    emit(app, APP_EVENT_LAYOUT_REBUILT);
+    emit(app_static(app), APP_EVENT_CHROME_CHANGED);
+    emit(app_static(app), APP_EVENT_LAYOUT_REBUILT);
 }
 
 /// editor_swap_flip() for the callers in unsafe code

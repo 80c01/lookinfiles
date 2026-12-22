@@ -9,6 +9,7 @@
 //! selected kept); the list cleared; calls on another widget.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, Suite};
 use glib::ffi as gffi;
@@ -581,7 +582,7 @@ fn menu_case() {
     let pop = menu(view, "a", &mut items);
     menu_click(pop, 2);
     // SAFETY: the AppData
-    assert_eq!(unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }, Some("Copied “/r/a”"));
+    assert_eq!(unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }, Some("Copied “/r/a”"));
     // The other files: no menu
     items.clear();
     assert!(menu(view, "2 other files", &mut items).is_null());

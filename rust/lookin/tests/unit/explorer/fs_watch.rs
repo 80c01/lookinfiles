@@ -9,6 +9,8 @@
 //! remote's folder watched once it appears); fs_watch_git_changed(), and
 //! fs_watch_free() dropping a pending refresh.
 
+use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::glib::ffi as glib;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
@@ -52,15 +54,15 @@ fn fini() {
     }
 }
 
-unsafe extern "C" fn on_files(_app: *mut AppData) {
+fn on_files(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push('F'));
 }
 
-unsafe extern "C" fn on_git(_app: *mut AppData) {
+fn on_git(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push('G'));
 }
 
-unsafe extern "C" fn on_stale(_app: *mut AppData) {
+fn on_stale(_app: App) {
     EVENTS.with_borrow_mut(|e| e.push('P'));
 }
 
@@ -114,9 +116,9 @@ fn assert_events(want: &str) {
 
 fn new_app() -> *mut AppData {
     let app: *mut AppData = crate::support::app::app_new();
-    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
-    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+    app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
+    app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+    app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
     app
 }
 
@@ -128,7 +130,7 @@ fn free_app(app: *mut AppData) {
         fs_watch_free(app); // twice: nothing
         fs_watch_free(null_mut());
         preview_state_free(app);
-        app_events_free(app);
+        app_events_free(app_static(app));
         (*app).expanded_paths.borrow_mut().clear();
         (*app).base_dir.clear();
     }

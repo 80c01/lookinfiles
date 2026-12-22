@@ -587,14 +587,14 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
     if let Some(paned) = widget_of(a.main_paned.ptr()).and_downcast::<gtk::Paned>() {
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
             let cur_pos = paned.position();
-            let total_w = workspace_width(app.as_raw());
+            let total_w = workspace_width(app);
             if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
                 let ws = &app.workspaces[app.current_ws.get() as usize];
                 ws.main_frac.set((cur_pos as f64 / total_w as f64).clamp(0.05, 0.95));
             }
         }
     }
-    app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     let vis = panel.get_visible();
     if !vis {
         let handler = st.filter_changed.borrow();
@@ -608,10 +608,10 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
         drop(handler);
         fill_help_panel(app, &st); // the global mode may have changed
     }
-    app_layout_hold(app.as_raw());
+    app_layout_hold(app);
     panel.set_visible(!vis);
-    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
-    app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     let a = app;
     if vis {
         if widget_of(a.left_vbox.ptr()).is_none_or(|l| l.get_visible()) {

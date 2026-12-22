@@ -4,6 +4,7 @@
 //! hidden entries included; no request, no folder or no app: nothing opened.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -107,7 +108,7 @@ fn run() {
     // SAFETY: r outlives its use by the app
     unsafe {
         (*app).deep_search_request = (&r as *const DeepSearchRequest).cast::<c_void>();
-        deep_search_request_run(app);
+        deep_search_request_run(app_static(app));
     }
     spin(100);
     // SAFETY: the world's widgets
@@ -146,7 +147,7 @@ fn run() {
     // SAFETY: bare outlives its use by the app
     unsafe {
         (*app).deep_search_request = (&bare as *const DeepSearchRequest).cast::<c_void>();
-        deep_search_request_run(app);
+        deep_search_request_run(app_static(app));
     }
     spin(100);
     let sv = read_saved(app);
@@ -185,11 +186,10 @@ fn nothing() {
     };
     // SAFETY: NULL and the world's app; r outlives its use
     unsafe {
-        deep_search_request_run(std::ptr::null_mut());
-        deep_search_request_run(app); // no request
+        deep_search_request_run(app_static(app)); // no request
         assert!((*app).deep_search_page.ptr().is_null());
         (*app).deep_search_request = (&r as *const DeepSearchRequest).cast::<c_void>();
-        deep_search_request_run(app); // no folder
+        deep_search_request_run(app_static(app)); // no folder
     }
     spin(30);
     // SAFETY: the app's field

@@ -370,7 +370,7 @@ pub fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
     if app.is_null() {
         return;
     }
-    if tab_buffer(tab).is_none() || app_window(app).is_none() {
+    if tab_buffer(tab).is_none() || app_window(app_static(app)).is_none() {
         return;
     }
     if !code_outline_supported(tab) {
