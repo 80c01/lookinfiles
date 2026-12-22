@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	7968	10117	1288	0	0	48
+# total	7968	10111	1288	0	0	48
 rust/lookin/src/app/main_app.rs	4	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	15	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -9,7 +9,7 @@ rust/lookin/src/canvas/canvas_page_private.rs	0	1	0	0	0	0
 rust/lookin/src/canvas/canvas_preview.rs	0	1	0	0	0	0
 rust/lookin/src/canvas/canvas_view.rs	9	26	5	0	0	0
 rust/lookin/src/capi.rs	0	21	0	0	0	0
-rust/lookin/src/chrome/command_palette.rs	63	118	1	0	0	0
+rust/lookin/src/chrome/command_palette.rs	62	117	1	0	0	0
 rust/lookin/src/chrome/diagnostics_tab.rs	8	16	4	0	0	0
 rust/lookin/src/chrome/help.rs	5	4	2	0	0	0
 rust/lookin/src/chrome/help_guide.rs	10	10	3	0	0	0
@@ -89,7 +89,7 @@ rust/lookin/src/diskuse/disk_usage_stats.rs	10	7	2	0	0	0
 rust/lookin/src/diskuse/disk_usage_tab.rs	53	22	1	0	0	0
 rust/lookin/src/diskuse/disk_usage_views.rs	6	9	4	0	0	0
 rust/lookin/src/diskuse/disk_usage_wheel.rs	17	13	1	0	0	0
-rust/lookin/src/editor/editor.rs	57	136	28	0	0	0
+rust/lookin/src/editor/editor.rs	57	137	28	0	0	0
 rust/lookin/src/editor/editor_block_cursor.rs	1	8	0	0	0	0
 rust/lookin/src/editor/editor_defs.rs	12	25	0	0	0	0
 rust/lookin/src/editor/editor_emacs.rs	8	9	0	0	0	0
@@ -102,7 +102,7 @@ rust/lookin/src/editor/editor_modes.rs	39	53	20	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	8	22	1	0	0	1
 rust/lookin/src/editor/editor_mx.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	39	100	26	0	0	0
-rust/lookin/src/editor/editor_notepad.rs	17	13	0	0	0	0
+rust/lookin/src/editor/editor_notepad.rs	18	13	0	0	0	0
 rust/lookin/src/editor/editor_org.rs	44	19	3	0	0	0
 rust/lookin/src/editor/editor_remote.rs	2	3	0	0	0	0
 rust/lookin/src/editor/editor_request.rs	1	1	1	0	0	0
@@ -141,7 +141,7 @@ rust/lookin/src/explorer/tree_nav.rs	20	34	18	0	0	0
 rust/lookin/src/formats/archive_extract.rs	5	23	0	0	0	0
 rust/lookin/src/formats/archive_listing_libarchive.rs	6	33	0	0	0	0
 rust/lookin/src/formats/parquet_codec.rs	1	2	0	0	0	0
-rust/lookin/src/games/editor_dunnet.rs	4	10	3	0	0	0
+rust/lookin/src/games/editor_dunnet.rs	4	4	3	0	0	0
 rust/lookin/src/games/game_cards.rs	0	2	0	0	0	0
 rust/lookin/src/games/game_chess.rs	0	2	0	0	0	0
 rust/lookin/src/games/game_fighter.rs	0	3	0	0	0	0

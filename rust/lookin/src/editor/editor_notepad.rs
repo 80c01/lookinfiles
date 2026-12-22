@@ -3,6 +3,8 @@
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).
 
+use crate::editor::editor_defs::tab_share;
+use std::rc::{Rc, Weak};
 use crate::editor::editor::editor_save;
 use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_mode_align_text, editor_mode_goto_line,
@@ -539,12 +541,30 @@ pub unsafe fn notepad_reset(tab: *mut EditorTab) {
 // Bars
 // ---------------------------------------------------------------------------
 
+/// The tab of a bar's handlers, held weakly: they do nothing once it is gone
+#[derive(Clone)]
+struct NpRef(Weak<EditorTab>);
+
+impl NpRef {
+    fn of(np: Np) -> NpRef {
+        NpRef(tab_share(np.tab).as_ref().map_or_else(Weak::new, Rc::downgrade))
+    }
+
+    /// f with the Notepad side of the tab (the default without it)
+    fn with<R: Default>(&self, f: impl FnOnce(Np) -> R) -> R {
+        let Some(tab) = self.0.upgrade() else { return R::default() };
+        // SAFETY: a tab, held while f runs
+        unsafe { Np::of(EditorTab::as_raw(&tab)) }.map(f).unwrap_or_default()
+    }
+}
+
 fn add_entry_keys(entry: &Entry, np: Np, on_key: fn(Np, &Widget, c_uint, gtk4::gdk::ModifierType) -> bool) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    let held = NpRef::of(np);
     keys.connect_key_pressed(move |ctrl, keyval, _code, state| {
         let Some(w) = ctrl.widget() else { return gtk4::glib::Propagation::Proceed };
-        if on_key(np, &w, keyval.into_glib(), state) {
+        if held.with(|np| on_key(np, &w, keyval.into_glib(), state)) {
             gtk4::glib::Propagation::Stop
         } else {
             gtk4::glib::Propagation::Proceed
@@ -566,7 +586,8 @@ fn on_bar_entry_escape(np: Np, _entry: &Widget, keyval: c_uint, _state: gtk4::gd
 fn button(label: &str, tooltip: &str, np: Np, on_click: fn(Np)) -> gtk4::Button {
     let btn = gtk4::Button::with_label(label);
     btn.set_tooltip_text(Some(tooltip));
-    btn.connect_clicked(move |_| on_click(np));
+    let held = NpRef::of(np);
+    btn.connect_clicked(move |_| held.with(on_click));
     btn
 }
 
@@ -574,7 +595,8 @@ fn close_button(tooltip: &str, np: Np, on_click: fn(Np)) -> Widget {
     let tooltip = cstring(tooltip.as_bytes());
     let btn: Widget = icon_button(c"window-close", Some(&tooltip)).upcast();
     if let Some(b) = btn.downcast_ref::<gtk4::Button>() {
-        b.connect_clicked(move |_| on_click(np));
+        let held = NpRef::of(np);
+        b.connect_clicked(move |_| held.with(on_click));
     }
     btn
 }
@@ -582,7 +604,8 @@ fn close_button(tooltip: &str, np: Np, on_click: fn(Np)) -> Widget {
 fn align_button(label: &str, tooltip: &str, just: gtk::GtkJustification, np: Np) -> gtk4::Button {
     let btn = gtk4::Button::with_label(label);
     btn.set_tooltip_text(Some(tooltip));
-    btn.connect_clicked(move |_| editor_mode_align_text(np.tab, just, 80));
+    let held = NpRef::of(np);
+    btn.connect_clicked(move |_| held.with(|np| editor_mode_align_text(np.tab, just, 80)));
     btn
 }
 
@@ -622,7 +645,8 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     let row1 = hbox(6);
     let find_entry = Entry::new();
     find_entry.set_hexpand(true);
-    find_entry.connect_changed(move |_| on_find_changed(np));
+    let held = NpRef::of(np);
+    find_entry.connect_changed(move |_| held.with(on_find_changed));
     add_entry_keys(&find_entry, np, on_entry_key);
     row1.append(&Label::new(Some(&tr_text("Find:"))));
     row1.append(&find_entry);
@@ -658,7 +682,8 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     });
     // Disconnected with the tab (on_np_buffer_changed())
     if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.ptr().cast()) {
-        let id = buffer.connect_changed(move |_| on_np_buffer_changed(tab));
+        let held = NpRef::of(np);
+        let id = buffer.connect_changed(move |_| held.with(|np| on_np_buffer_changed(np.tab)));
         tab_keep_handler(tab, &buffer, id);
     }
 
@@ -667,7 +692,8 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     let goto_entry = Entry::new();
     goto_entry.set_width_chars(8);
     goto_entry.set_input_purpose(gtk4::InputPurpose::Digits);
-    goto_entry.connect_activate(move |_| on_goto_confirm(np));
+    let held = NpRef::of(np);
+    goto_entry.connect_activate(move |_| held.with(on_goto_confirm));
     add_entry_keys(&goto_entry, np, on_bar_entry_escape);
     goto_bar.append(&Label::new(Some(&tr_text("Go to line:"))));
     goto_bar.append(&goto_entry);
@@ -682,12 +708,15 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     let save_bar = bar(true, gtk4::Orientation::Horizontal, 6);
     let save_entry = Entry::new();
     save_entry.set_hexpand(true);
-    save_entry.connect_activate(move |_| on_save_as_confirm(np));
+    let held = NpRef::of(np);
+    save_entry.connect_activate(move |_| held.with(on_save_as_confirm));
     add_entry_keys(&save_entry, np, on_bar_entry_escape);
     let save = gtk4::Button::with_label(&tr_text("Save"));
-    save.connect_clicked(move |_| on_save_as_confirm(np));
+    let held = NpRef::of(np);
+    save.connect_clicked(move |_| held.with(on_save_as_confirm));
     let cancel = gtk4::Button::with_label(&tr_text("Cancel"));
-    cancel.connect_clicked(move |_| hide_save_as(np));
+    let held = NpRef::of(np);
+    cancel.connect_clicked(move |_| held.with(hide_save_as));
     save_bar.append(&Label::new(Some(&tr_text("Save As:"))));
     save_bar.append(&save_entry);
     save_bar.append(&save);
@@ -710,13 +739,15 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     info_label.set_cursor_from_name(Some("pointer"));
     info_label.set_tooltip_text(Some(&tr_text("Click to open Problems panel (Ctrl+Shift+M)")));
     let info_click = gtk4::GestureClick::new();
+    let held = NpRef::of(np);
     info_click.connect_released(move |_, _, _, _| {
-        // SAFETY: the tab is alive while its bars are
-        unsafe {
-            if !(*np.tab).app.is_null() {
-                code_problems_show((*np.tab).app, np.tab);
+        held.with(|np| {
+            // SAFETY: the tab is held by with()
+            let app = unsafe { (*np.tab).app };
+            if !app.is_null() {
+                code_problems_show(app, np.tab);
             }
-        }
+        })
     });
     info_label.add_controller(info_click);
     status_box.append(&file_label);

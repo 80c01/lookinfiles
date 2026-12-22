@@ -12,7 +12,7 @@ use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_ki
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{app_mut, app_ref, app_window, tab_app, tab_buffer, tab_container, tab_minimap, tab_ref, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{tab_share, app_mut, app_ref, app_window, tab_buffer, tab_container, tab_minimap, tab_ref, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
 use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, nbk,
@@ -192,6 +192,11 @@ fn editors_update(app: App, tab: *mut EditorTab, add: bool) {
 fn buffer_of(b: *mut GtkTextBuffer) -> Option<gtk4::TextBuffer> {
     // SAFETY: NULL or a live text buffer of the application
     unsafe { (!b.is_null()).then(|| from_glib_none(b)) }
+}
+
+/// tab as its handlers hold it (NULL: never upgrades)
+fn weak_of(tab: *mut EditorTab) -> std::rc::Weak<EditorTab> {
+    tab_share(tab).as_ref().map_or_else(std::rc::Weak::new, Rc::downgrade)
 }
 
 /// The view of tab, built (with its focus, splits and mode)
@@ -485,8 +490,12 @@ fn build_view(app: App, tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
         t.preview_paused.set(paused);
     }
     let focus = gtk4::EventControllerFocus::new();
-    // The tab outlives its view's controller
-    focus.connect_enter(move |_| show_tab_in_preview(app_static(tab_app(tab)), tab));
+    let held = weak_of(tab);
+    focus.connect_enter(move |_| {
+        if let Some(tab) = held.upgrade() {
+            show_tab_in_preview(app_static(tab.app), EditorTab::as_raw(&tab));
+        }
+    });
     if let Some(view) = tab_view(tab) {
         view.add_controller(focus);
     }
@@ -520,8 +529,12 @@ fn editor_tab_add_page(app: App, tab: *mut EditorTab, target_nb: &gtk4::Notebook
     tab_minimap_update(tab);
 
     if let Some(buffer) = tab_buffer(tab) {
-        // The tab outlives the handler (released with it: editor_view_release())
-        let id = buffer.connect_modified_changed(move |_| on_editor_modified_changed(tab));
+        let held = weak_of(tab);
+        let id = buffer.connect_modified_changed(move |_| {
+            if let Some(tab) = held.upgrade() {
+                on_editor_modified_changed(EditorTab::as_raw(&tab));
+            }
+        });
         editor_view_keep_handler(tab, &buffer, id);
     }
 

@@ -44,7 +44,7 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
 use std::ptr::null;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use crate::core::app_events::APP_EVENT_QUIT;
 
 type Gboolean = glib::ffi::gboolean;
@@ -354,7 +354,7 @@ fn remember(id: &'static str) {
 
 struct Palette {
     app: App,
-    tab: *mut EditorTab, // current editor tab when opened, or NULL
+    tab: Weak<EditorTab>, // current editor tab when opened, if any
     dialog: glib::WeakRef<AppDialog>,
     list: gtk::ListView,
     shown: gtk::StringList,           // the labels listed
@@ -366,7 +366,7 @@ struct Palette {
 const PALETTE_KEY: &str = "palette";
 
 fn available(p: &Palette, c: &Command) -> bool {
-    !c.needs_tab || !p.tab.is_null()
+    !c.needs_tab || p.tab.upgrade().is_some()
 }
 
 fn refilter(p: &Palette) {
@@ -413,7 +413,9 @@ fn run_selected(p: &Palette) {
     let pos = p.selection.selected();
     let Some(index) = p.shown_index.borrow().get(pos as usize).copied() else { return };
     let c = &COMMANDS[index];
-    let (app, tab) = (p.app, p.tab);
+    let app = p.app;
+    let held = p.tab.upgrade();
+    let tab = held.as_ref().map_or(std::ptr::null_mut(), EditorTab::as_raw);
     if let Some(d) = p.dialog.upgrade() {
         d.destroy(); // the focus goes back
     }
@@ -512,7 +514,7 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
     // Keys: those of Notepad mode, and of the window (an editor command in
     // Vim or Emacs mode has keys of its own: see the help)
     // SAFETY: NULL or the current editor tab when the palette opened
-    let notepad = unsafe { p.tab.as_ref() }.is_none_or(|t| t.mode.get() == EDITOR_MODE_NOTEPAD);
+    let notepad = p.tab.upgrade().is_none_or(|t| t.mode.get() == EDITOR_MODE_NOTEPAD);
     let keys = match c.keys {
         Some(k) if notepad || !c.needs_tab => k.to_str().unwrap_or(""),
         _ => "",
@@ -572,7 +574,7 @@ pub fn show(app: *mut AppData) {
 
     let p = Rc::new(Palette {
         app: app_static(app),
-        tab,
+        tab: crate::editor::editor_defs::tab_share(tab).as_ref().map_or_else(Weak::new, Rc::downgrade),
         dialog: dialog.downgrade(),
         list: list.clone(),
         shown,

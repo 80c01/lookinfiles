@@ -3,6 +3,8 @@
 //! protected from editing keys, RET running the command line and a command
 //! history (M-p / M-n, Up / Down on the prompt line).
 
+use crate::core::app_types::Tab;
+use crate::editor::editor_defs::tab_share;
 use crate::core::app_types::EDITOR_MODE_EMACS;
 use crate::core::app_types::{AppData, EditorTab};
 use crate::editor::editor::{editor_open_buffer, editor_set_tab_mode};
@@ -34,22 +36,22 @@ struct DunnetBuffer {
 }
 
 /// The text buffer of tab
-fn buffer_of(tab: *const EditorTab) -> Option<gtk::TextBuffer> {
-    // SAFETY: NULL or an editor tab, its buffer NULL or a live buffer
-    unsafe { tab.as_ref().filter(|t| !t.buffer.ptr().is_null()).map(|t| from_glib_none(t.buffer.ptr())) }
+fn buffer_of(tab: &Tab) -> Option<gtk::TextBuffer> {
+    // SAFETY: the tab's buffer, not NULL
+    (!tab.buffer.ptr().is_null()).then(|| unsafe { from_glib_none(tab.buffer.ptr()) })
 }
 
 /// The text view of tab
-fn view_of(tab: *const EditorTab) -> Option<gtk::TextView> {
-    // SAFETY: NULL or an editor tab, its view NULL or a live text view
-    unsafe { tab.as_ref().filter(|t| !t.view.ptr().is_null()).map(|t| from_glib_none(t.view.ptr().cast::<gtk::ffi::GtkTextView>())) }
+fn view_of(tab: &Tab) -> Option<gtk::TextView> {
+    // SAFETY: the tab's view, a text view, not NULL
+    (!tab.view.ptr().is_null()).then(|| unsafe { from_glib_none(tab.view.ptr().cast::<gtk::ffi::GtkTextView>()) })
 }
 
-fn dunnet_buffer_get(tab: *const EditorTab) -> Option<Rc<RefCell<DunnetBuffer>>> {
+fn dunnet_buffer_get(tab: &Tab) -> Option<Rc<RefCell<DunnetBuffer>>> {
     buffer_of(tab).and_then(|b| rust_data::<_, RefCell<DunnetBuffer>>(&b, DUNNET_BUF_KEY))
 }
 
-fn scroll_to_insert(tab: *const EditorTab, buf: &gtk::TextBuffer) {
+fn scroll_to_insert(tab: &Tab, buf: &gtk::TextBuffer) {
     if let Some(view) = view_of(tab) {
         view.scroll_to_mark(&buf.get_insert(), 0.0, false, 0.0, 1.0);
     }
@@ -59,7 +61,7 @@ fn text(b: &[u8]) -> std::borrow::Cow<'_, str> {
     String::from_utf8_lossy(b)
 }
 
-fn dunnet_buffer_start(tab: *const EditorTab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) {
+fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) {
     db.game.reset();
     let mut initial = db.game.opening_text();
     initial.push(b'\n');
@@ -84,7 +86,9 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
     if app.is_null() {
         return null_mut();
     }
-    let tab = editor_open_buffer(app, DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
+    let raw = editor_open_buffer(app, DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
+    let Some(tab) = tab_share(raw) else { return null_mut() };
+    let tab = &tab;
     let Some(buf) = buffer_of(tab) else { return null_mut() };
 
     if let Some(view) = view_of(tab) {
@@ -92,8 +96,8 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
         color_column::set(&view, 0);
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
-    if (*tab).mode.get() != EDITOR_MODE_EMACS {
-        editor_set_tab_mode(app, tab, EDITOR_MODE_EMACS);
+    if tab.mode.get() != EDITOR_MODE_EMACS {
+        editor_set_tab_mode(app, raw, EDITOR_MODE_EMACS);
     }
 
     match dunnet_buffer_get(tab) {
@@ -111,17 +115,17 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
         }
     }
 
-    editor_modes_update_status(tab);
-    editor_mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)".as_ptr());
+    editor_modes_update_status(raw);
+    editor_mode_message(raw, c"Dunnet by Ron Schnell (type 'help' for commands)".as_ptr());
     if let Some(view) = view_of(tab) {
         view.grab_focus();
     }
-    tab
+    raw
 }
 
 /// TRUE when tab is a *dungeon* buffer with an active Dunnet session.
 pub extern "C" fn editor_dunnet_is_dungeon(tab: *const EditorTab) -> Gboolean {
-    dunnet_buffer_get(tab).is_some() as Gboolean
+    tab_share(tab.cast_mut()).is_some_and(|tab| dunnet_buffer_get(&tab).is_some()) as Gboolean
 }
 
 /// The text from the prompt to the end replaced by text
@@ -132,7 +136,7 @@ fn replace_input(buf: &gtk::TextBuffer, mark: &gtk::TextMark, input: &[u8]) {
     buf.set_modified(false);
 }
 
-fn submit_line(tab: *const EditorTab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &gtk::TextMark) {
+fn submit_line(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer, mark: &gtk::TextMark) {
     let mut p_it = buf.iter_at_mark(mark);
     let mut end_it = buf.end_iter();
     let cmd = buf.text(&p_it, &end_it, false);
@@ -172,6 +176,8 @@ fn key(k: gdk::Key) -> c_uint {
 
 /// Handle a key pressed in a *dungeon* buffer tab; TRUE when consumed.
 pub extern "C" fn editor_dunnet_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> Gboolean {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
     let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return FALSE };
     let mut db = db.borrow_mut();
     let Some(mark) = db.prompt_mark.clone() else { return FALSE };
