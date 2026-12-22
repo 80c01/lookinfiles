@@ -8,7 +8,7 @@
 use crate::canvas::canvas_view::canvas_view_open;
 use crate::editor::editor::editor_open_at;
 use crate::core::app_types::{AppData, app_static, App};
-use crate::notes::notes::notes_mgr_of;
+use crate::notes::notes::notes_mgr_with;
 use crate::notes::notes_store::{notes_store_find_path, NoteItem};
 use crate::core::app_types::{AreaFile, SearchArea};
 use std::ffi::{c_int, CStr, CString};
@@ -16,13 +16,13 @@ use std::ffi::{c_int, CStr, CString};
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
 
 /// The notebook name and the note of path (copied: the notes may change
-/// while they are used); `app` the application's data
+/// while they are used)
 fn find(app: App, path: &CStr) -> Option<(CString, NoteItem)> {
-    // SAFETY: the application's data; its notes manager NULL or alive
-    let mgr = unsafe { notes_mgr_of(app.as_raw()).as_ref() }?;
-    let (i, j) = notes_store_find_path(mgr, path.to_bytes())?;
-    let nb = &mgr.notebooks[i];
-    Some((nb.name.clone(), (*nb.notes[j]).clone()))
+    notes_mgr_with(app, |mgr| {
+        let (i, j) = notes_store_find_path(mgr, path.to_bytes())?;
+        let nb = &mgr.notebooks[i];
+        Some((nb.name.clone(), (*nb.notes[j]).clone()))
+    }).flatten()
 }
 
 fn describe_note(app: App, path: &CStr) -> Option<AreaFile> {

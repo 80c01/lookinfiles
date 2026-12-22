@@ -18,7 +18,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::AppData;
+use lookin::core::app_types::{app_static, AppData};
 use lookin::explorer::explorer_row::*;
 use lookin::explorer::explorer_tree::*;
 use lookin::explorer::tree_nav::{reveal_row, tree_nav_selected};
@@ -118,7 +118,7 @@ fn world_free(w: World) {
     // SAFETY: the world's AppData and window, freed here
     unsafe {
         notes_free(w.app);
-        assert!(notes_mgr_of(w.app).is_null());
+        assert!(notes_mgr_with(app_static(w.app), |_| ()).is_none());
         g::gtk_window_destroy(w.win.cast());
     }
     spin(20);
@@ -434,13 +434,13 @@ fn order() {
     world_free(w);
 }
 
-fn mgr(w: &World) -> *mut NotesManager {
-    notes_mgr_of(w.app)
+/// A copy of the notes as they are now
+fn mgr(w: &World) -> NotesManager {
+    notes_mgr_with(app_static(w.app), |m| m.clone()).expect("the manager")
 }
 
-fn trash_len(m: *mut NotesManager) -> c_uint {
-    // SAFETY: the manager
-    unsafe { (*m).trash.len() as c_uint }
+fn trash_len(w: &World) -> c_uint {
+    mgr(w).trash.len() as c_uint
 }
 
 fn trash() {
@@ -457,9 +457,8 @@ fn trash() {
         select_rel(&w, "General/Gone.md");
         notes_delete_selected(w.app);
         assert!(!exists("General/Gone.md"));
-        let mgr = mgr(&w);
-        assert_eq!(trash_len(mgr), 1);
-        let t: &TrashNoteItem = &(&(*mgr).trash)[0];
+        assert_eq!(trash_len(&w), 1);
+        let t: TrashNoteItem = (*mgr(&w).trash[0]).clone();
         assert_eq!(t.title.to_str().ok(), Some("Gone"));
         assert_eq!(t.original_nb.to_str().ok(), Some("General"));
         // named with the time (read again for trashed_at: a second may pass)
@@ -477,18 +476,18 @@ fn trash() {
         assert!(reveal_row(w.app, tr) != 0);
         notes_restore_selected(w.app);
         assert!(exists("General/Gone.md"));
-        assert!((*mgr).trash.is_empty());
+        assert!(mgr(&w).trash.is_empty());
         assert_eq!(selected_name(&w), Some("Gone"));
         notes_delete_selected(w.app);
-        assert_eq!(trash_len(mgr), 1);
+        assert_eq!(trash_len(&w), 1);
         DIALOGS_SEEN.set(0);
         set_answer(None); // Cancel: kept
         notes_empty_trash(w.app);
         assert_eq!(DIALOGS_SEEN.get(), 1);
-        assert_eq!(trash_len(mgr), 1);
+        assert_eq!(trash_len(&w), 1);
         set_answer(Some(""));
         notes_empty_trash(w.app);
-        assert!((*mgr).trash.is_empty());
+        assert!(mgr(&w).trash.is_empty());
         let d = std::fs::read_dir(in_root(".trash"));
         assert!(d.is_ok());
         assert!(d.unwrap().next().is_none());
@@ -535,7 +534,7 @@ fn keys() {
         notes_new_notebook(w.app);
         wait_dialogs(2); // a notice would come
         assert_eq!(DIALOGS_SEEN.get(), 1);
-        assert_eq!((*mgr(&w)).notebooks.len(), 2);
+        assert_eq!(mgr(&w).notebooks.len(), 2);
         // Left to others
         (*w.app).nav_prefix.set(2);
         assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));

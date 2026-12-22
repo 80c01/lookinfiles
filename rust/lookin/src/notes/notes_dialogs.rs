@@ -5,7 +5,6 @@ use crate::core::app_types::{AppData, app_static, App};
 use crate::gettext::tr;
 use crate::notes::note_types::{note_type_ext, note_type_name};
 use crate::notes::notebook_icons::{notebook_icon_normalize, NOTEBOOK_ICONS};
-use crate::notes::notes_store::NotebookItem;
 use crate::theme::icons::{glyph_image, glyph_image_update};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
 use crate::widgets::dialog::{window_of, AppDialog};
@@ -120,16 +119,17 @@ fn update_note_dialog_preview(entry: &gtk4::Entry, rb: &[Option<gtk4::CheckButto
 }
 
 /// The note dialog (title, type); on OK the title and type. notebooks:
-/// when given with io_nb, a "Notebook" drop-down lists them, starts on
-/// *io_nb and returns the choice there (moving the note); focus_notebook
+/// when given (their names and the current one's index), a "Notebook"
+/// drop-down lists them, starts on the current one and returns the choice
+/// there (moving the note); focus_notebook
 /// gives it the focus instead of the title
 ///
 /// # Safety
-/// `parent_win` is NULL or a window; the notebooks live.
+/// `parent_win` is NULL or a window.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn notes_prompt_note(parent_win: *mut gtk4::ffi::GtkWindow, title: &CStr, ok_btn_text: &CStr,
                                        init_title: Option<&CStr>, init_type: c_int, existing: bool,
-                                       notebooks: Option<(&[*mut NotebookItem], &mut *mut NotebookItem)>,
+                                       notebooks: Option<(&[CString], &mut usize)>,
                                        focus_notebook: bool) -> Option<(CString, c_int)> {
     let init_title = init_title.map(|t| t.to_string_lossy().into_owned());
 
@@ -146,26 +146,17 @@ pub(crate) unsafe fn notes_prompt_note(parent_win: *mut gtk4::ffi::GtkWindow, ti
     bx.append(&entry);
 
     let mut nb_dd: Option<gtk4::DropDown> = None;
-    let mut nb_items: Vec<*mut NotebookItem> = Vec::new();
     let mut io_nb = None;
     if let Some((notebooks, current)) = notebooks {
         let nb_lbl = start_label(&tr_text("Notebook:"));
         nb_lbl.set_margin_top(6);
         bx.append(&nb_lbl);
-        let mut labels: Vec<String> = Vec::new();
-        let mut init_idx = 0;
-        for &nb in notebooks {
-            if nb == *current {
-                init_idx = nb_items.len() as u32;
-            }
-            nb_items.push(nb);
-            labels.push((*nb).name.to_string_lossy().into_owned());
-        }
+        let labels: Vec<String> = notebooks.iter().map(|nb| nb.to_string_lossy().into_owned()).collect();
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let dd = gtk4::DropDown::from_strings(&labels);
-        dd.set_selected(init_idx);
+        dd.set_selected(*current as u32);
         dd.set_tooltip_text(Some(&tr_text("Notebook the note belongs to: pick another one to move the note")));
-        dd.set_sensitive(nb_items.len() > 1);
+        dd.set_sensitive(notebooks.len() > 1);
         bx.append(&dd);
         nb_dd = Some(dd);
         io_nb = Some(current);
@@ -242,8 +233,9 @@ pub(crate) unsafe fn notes_prompt_note(parent_win: *mut gtk4::ffi::GtkWindow, ti
         if !trimmed.is_empty() && !trimmed.contains('/') && !trimmed.contains('\\') {
             result = Some((crate::glib::cstring(trimmed.as_bytes()), note_dialog_type(&rb)));
             if let (Some(dd), Some(io_nb)) = (&nb_dd, io_nb) {
-                if let Some(&nb) = nb_items.get(dd.selected() as usize) {
-                    *io_nb = nb;
+                // (GTK_INVALID_LIST_POSITION: nothing chosen)
+                if dd.selected() != gtk4::INVALID_LIST_POSITION {
+                    *io_nb = dd.selected() as usize;
                 }
             }
         }
