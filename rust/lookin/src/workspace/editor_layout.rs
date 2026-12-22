@@ -4,7 +4,7 @@
 //! themselves; and the exact arrangement of the editor tabs, put back after
 //! a layout preview or a history step.
 
-use crate::core::app_types::{app_static, App as AppRef, AppData, EditorTab, Tab as CoreTab};
+use crate::core::app_types::{App, EditorTab, Tab as CoreTab};
 use crate::editor::editor::editor_close_tab;
 use crate::editor::editor_notebooks::{editor_notebooks, editor_page_layout_key, editor_remove_empty_notebooks,
                                       move_page_to, move_tab_to, notebook_new, page_is_movable,
@@ -36,13 +36,9 @@ use std::ffi::{c_int, CStr};
 
 /// The application's data, read and changed through these accessors only
 #[derive(Clone, Copy)]
-struct App(AppRef);
+struct Ctx(App);
 
-impl App {
-    fn new(app: *mut AppData) -> Option<App> {
-        (!app.is_null()).then(|| App(app_static(app)))
-    }
-
+impl Ctx {
     /// The editor tabs, in the order of the application's list
     fn editors(self) -> Vec<Tab> {
         self.0.editors.borrow().iter().cloned().map(Tab).collect()
@@ -228,7 +224,7 @@ fn tabs_of(node: &TabTreeNode) -> &[u32] {
 /// "[0,t,o...]": the files marker when it holds files, a "t" per terminal
 /// tab, an "o" per tool tab (editor_page_layout_key()); None when it holds
 /// none of them
-fn capture_notebook(app: App, nb: &Notebook) -> Option<TabTreeNode> {
+fn capture_notebook(app: Ctx, nb: &Notebook) -> Option<TabTreeNode> {
     let mut node = tab_tree_notebook_new();
     let mut files = false;
     for page in pages_of(nb) {
@@ -254,7 +250,7 @@ fn paned_frac(paned: &Paned) -> f64 {
     paned_frac_data(paned).unwrap_or(0.5)
 }
 
-fn capture_widget(app: App, w: Option<Widget>) -> Option<TabTreeNode> {
+fn capture_widget(app: Ctx, w: Option<Widget>) -> Option<TabTreeNode> {
     let w = w?;
     if let Some(nb) = w.downcast_ref::<Notebook>() {
         return capture_notebook(app, nb);
@@ -266,9 +262,9 @@ fn capture_widget(app: App, w: Option<Widget>) -> Option<TabTreeNode> {
 }
 
 /// Shape of the current workspace's editor panel; "" when it is not shown
-/// or holds no tab. (`app` NULL or the application's data)
-pub fn editor_layout_capture(app: *mut AppData) -> Vec<u8> {
-    let Some(app) = App::new(app) else { return Vec::new() };
+/// or holds no tab. 
+pub fn editor_layout_capture(app: App) -> Vec<u8> {
+    let app = Ctx(app);
     let (editor_box, _, dedicated) = app.fields();
     match editor_box {
         Some(b) if dedicated => tab_tree_to_string(capture_widget(app, b.first_child()).as_ref()),
@@ -286,7 +282,7 @@ fn capture_tools_of(nb: &Notebook, pane: c_int, text: &mut Vec<u8>) {
 }
 
 /// The panes of w in the order of capture_widget(), counting those it keeps
-fn capture_tools_widget(app: App, w: Option<Widget>, pane: &mut c_int, text: &mut Vec<u8>) {
+fn capture_tools_widget(app: Ctx, w: Option<Widget>, pane: &mut c_int, text: &mut Vec<u8>) {
     let Some(w) = w else { return };
     if let Some(nb) = w.downcast_ref::<Notebook>() {
         if capture_notebook(app, nb).is_some() {
@@ -301,9 +297,9 @@ fn capture_tools_widget(app: App, w: Option<Widget>, pane: &mut c_int, text: &mu
 
 /// Where the tool pages are, as layout_store.rs tool_tabs text. (`app` NULL
 /// or the application's data)
-pub fn editor_layout_capture_tools(app: *mut AppData) -> Vec<u8> {
+pub fn editor_layout_capture_tools(app: App) -> Vec<u8> {
     let mut text = Vec::new();
-    let Some(app) = App::new(app) else { return text };
+    let app = Ctx(app);
     let (editor_box, preview, dedicated) = app.fields();
     if let Some(nb) = preview {
         capture_tools_of(&nb, LAYOUT_TOOL_PREVIEW, &mut text);
@@ -316,7 +312,7 @@ pub fn editor_layout_capture_tools(app: *mut AppData) -> Vec<u8> {
 }
 
 /// Move page to the end of the preview notebook, its tab in front staying there
-fn move_to_preview(app: App, nb: &Notebook, page: &Widget) {
+fn move_to_preview(app: Ctx, nb: &Notebook, page: &Widget) {
     let front = current_of(nb);
     app.move_page(page, nb);
     if let Some(front) = front {
@@ -330,9 +326,9 @@ fn tool_place(page: &Widget, tools: &[u8]) -> Option<c_int> {
 }
 
 /// The tool pages of the editor panel that tools puts in the preview go
-/// there (`app` NULL or the application's data)
-pub fn editor_layout_place_tools(app: *mut AppData, tools: &[u8]) {
-    let Some(app) = App::new(app) else { return };
+/// there 
+pub fn editor_layout_place_tools(app: App, tools: &[u8]) {
+    let app = Ctx(app);
     let Some(preview) = app.preview() else { return };
     if tools.is_empty() {
         return;
@@ -349,20 +345,20 @@ pub fn editor_layout_place_tools(app: *mut AppData, tools: &[u8]) {
 
 /// Terminal tabs in the current workspace's editor panel (`app` NULL or the
 /// application's data)
-pub fn editor_layout_terminal_count(app: *mut AppData) -> u32 {
-    let Some(app) = App::new(app) else { return 0 };
+pub fn editor_layout_terminal_count(app: App) -> u32 {
+    let app = Ctx(app);
     app.notebooks().iter().flat_map(pages_of).filter(is_terminal).count() as u32
 }
 
 /// The movable pages of nb that are documents (canvases...), not tool tabs
-fn count_others(app: App, nb: &Notebook) -> u32 {
+fn count_others(app: Ctx, nb: &Notebook) -> u32 {
     pages_of(nb).iter().filter(|page| app.is_other(page) && layout_key(page).is_none()).count() as u32
 }
 
 /// Open file tabs and canvases, in the editor panel or the preview notebook
-/// (`app` NULL or the application's data)
-pub fn editor_layout_file_count(app: *mut AppData) -> u32 {
-    let Some(app) = App::new(app) else { return 0 };
+/// 
+pub fn editor_layout_file_count(app: App) -> u32 {
+    let app = Ctx(app);
     let mut n = app.editors().len() as u32;
     for nb in app.notebooks() {
         n += count_others(app, &nb);
@@ -383,7 +379,7 @@ pub fn editor_layout_wanted_terminals(text: &[u8]) -> u32 {
 // ---------------------------------------------------------------------------
 
 /// The first notebook of the panel (a new one when the panel is empty)
-fn panel_root(app: App) -> Option<Notebook> {
+fn panel_root(app: Ctx) -> Option<Notebook> {
     if let Some(nb) = app.notebooks().into_iter().next() {
         return Some(nb);
     }
@@ -398,7 +394,7 @@ fn panel_root(app: App) -> Option<Notebook> {
 }
 
 /// Split nb as node describes; leaves gets the notebooks, nodes their descriptions
-fn build<'a>(app: App, node: Option<&'a TabTreeNode>, nb: &Notebook, leaves: &mut Vec<Notebook>,
+fn build<'a>(app: Ctx, node: Option<&'a TabTreeNode>, nb: &Notebook, leaves: &mut Vec<Notebook>,
              nodes: &mut Vec<&'a TabTreeNode>) {
     let Some(node) = node else { return };
     if node.is_notebook {
@@ -477,7 +473,7 @@ struct Held {
 
 /// Gather every tab of the panel in root, split it as tree describes and
 /// place the tabs (see editor_layout_apply_spare())
-fn rebuild(app: App, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare: Option<&mut Vec<Widget>>,
+fn rebuild(app: Ctx, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare: Option<&mut Vec<Widget>>,
            tools: &[u8]) {
     let Held { files, ranks, terms, mut others, mut currents, mut focused } = held;
     #[cfg(have_vte)]
@@ -611,16 +607,16 @@ fn rebuild(app: App, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare:
 
 /// Rebuild the editor panel (already dedicated) as text describes (`app`
 /// NULL or the application's data)
-pub fn editor_layout_apply(app: *mut AppData, text: &[u8]) {
+pub fn editor_layout_apply(app: App, text: &[u8]) {
     editor_layout_apply_spare(app, text, None, b"");
 }
 
 /// The same for layout previews (no view closed); spare: terminals out of
 /// any notebook; tools: tool_tabs text (may be empty). (`app` NULL or the
 /// application's data)
-pub fn editor_layout_apply_spare(app: *mut AppData, text: &[u8], spare: Option<&mut Vec<Widget>>, tools: &[u8]) {
+pub fn editor_layout_apply_spare(app: App, text: &[u8], spare: Option<&mut Vec<Widget>>, tools: &[u8]) {
     let Some(tree) = tab_tree_parse(text) else { return };
-    let Some(app) = App::new(app) else { return };
+    let app = Ctx(app);
     if app.editor_box().is_none() {
         return;
     }

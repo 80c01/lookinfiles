@@ -36,7 +36,7 @@ impl EditorSnapshot {
     }
 }
 
-fn snapshot_widget(app: App, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>) -> Option<TabTreeNode> {
+fn snapshot_widget(app: Ctx, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>) -> Option<TabTreeNode> {
     let w = w?;
     if let Some(nb) = w.downcast_ref::<Notebook>() {
         let mut node = tab_tree_notebook_new();
@@ -59,10 +59,10 @@ fn snapshot_widget(app: App, w: Option<Widget>, pages: &mut Vec<WeakRef<Widget>>
     tab_tree_split_new(paned.orientation() == Orientation::Vertical, paned_frac(paned), first, second)
 }
 
-/// Exact arrangement of the editor tabs (`app` NULL or the application's data)
-pub fn editor_layout_snapshot(app: *mut AppData) -> EditorSnapshot {
+/// Exact arrangement of the editor tabs 
+pub fn editor_layout_snapshot(app: App) -> EditorSnapshot {
     let mut snap = EditorSnapshot::default();
-    let Some(app) = App::new(app) else { return snap };
+    let app = Ctx(app);
     let (editor_box, preview, _) = app.fields();
     if let Some(b) = editor_box {
         snap.panel = snapshot_widget(app, b.first_child(), &mut snap.pages);
@@ -131,7 +131,7 @@ fn set_aside(_page: &Widget, _spare: Option<&mut Vec<Widget>>) {}
 
 /// Put page (an editor tab or a terminal, in a notebook or in spare, or
 /// another movable page of a notebook) into nb
-fn place_page(app: App, page: &Widget, nb: &Notebook, spare: Option<&mut Vec<Widget>>) {
+fn place_page(app: Ctx, page: &Widget, nb: &Notebook, spare: Option<&mut Vec<Widget>>) {
     if let Some(tab) = app.tab_of_page(page) {
         if !tab.in_notebook(nb) {
             app.move_tab(&tab, nb);
@@ -177,8 +177,8 @@ fn order_pages(nb: &Notebook, snap: &EditorSnapshot, indices: &[u32], current: O
 
 /// Put the tabs back as taken (`app` NULL or the application's data; spare:
 /// terminals out of any notebook, or None)
-pub fn editor_layout_restore(app: *mut AppData, snap: &EditorSnapshot, mut spare: Option<&mut Vec<Widget>>) {
-    let Some(app) = App::new(app) else { return };
+pub fn editor_layout_restore(app: App, snap: &EditorSnapshot, mut spare: Option<&mut Vec<Widget>>) {
+    let app = Ctx(app);
     let (editor_box, preview, _) = app.fields();
     if editor_box.is_none() {
         return;

@@ -7,7 +7,6 @@
 use crate::core::app_types::{tab_ptrs, App};
 use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
-use crate::core::app_types::{app_static, AppData};
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
 use crate::core::remote_path;
@@ -60,17 +59,13 @@ type BarsCell = RefCell<Bars>;
 
 /// The bars of the application, None before the first create_*() (or for
 /// a NULL app)
-fn bars_cell(app: *mut AppData) -> Option<Rc<BarsCell>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+fn bars_cell(app: App) -> Option<Rc<BarsCell>> {
     app.ext.get::<BarsCell>()
 }
 
 /// A copy of the bars' widgets (no borrow held while they are changed)
 fn bars_of(app: App) -> Option<Bars> {
-    bars_cell(app.as_raw()).map(|c| c.borrow().clone())
+    bars_cell(app).map(|c| c.borrow().clone())
 }
 
 /// Change the bars, made on first use
@@ -80,14 +75,14 @@ fn bars_edit(app: App, f: impl FnOnce(&mut Bars)) {
 }
 
 /// Forget the bars' widgets (at exit); `app` is the application
-pub fn status_bar_free(app: *mut AppData) {
-    drop(app_static(app).ext.take::<BarsCell>());
+pub fn status_bar_free(app: App) {
+    drop(app.ext.take::<BarsCell>());
 }
 
 /// The bars' state is made (for the tests: made by the first create_*(),
 /// gone after status_bar_free())
-pub fn status_bar_has_state(app: *mut AppData) -> bool {
-    app_static(app).ext.has::<BarsCell>()
+pub fn status_bar_has_state(app: App) -> bool {
+    app.ext.has::<BarsCell>()
 }
 
 /// How long an app_notice() message stays
@@ -395,7 +390,7 @@ fn add_click(widget: &impl IsA<gtk::Widget>, handler: impl Fn() + 'static) {
 /// Bar at the bottom of the explorer panel: Git branch of the current
 /// directory (files view) and the app_notice() message with its Undo
 /// (`app` the application, alive as long as the bar)
-pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
+pub fn create_explorer_bar(app: App) -> gtk::Widget {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     bar.add_css_class("panel-statusbar");
 
@@ -403,7 +398,7 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
     status_branch.add_css_class("status-branch");
     status_branch.set_tooltip_text(Some(s(tr_static_cstr("Git Branch of the Current Directory — Click to View Branches"))));
     status_branch.set_cursor_from_name(Some("pointer"));
-    add_click(&status_branch, move || show_git_branches_popover(app_static(app)));
+    add_click(&status_branch, move || show_git_branches_popover(app));
     bar.append(&status_branch);
 
     let status_notice = status_item_new();
@@ -411,7 +406,7 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
     status_notice.set_halign(gtk::Align::Start);
     bar.append(&status_notice);
 
-    let status_undo = undo_button_new(app_static(app));
+    let status_undo = undo_button_new(app);
     status_undo.add_css_class("status-item");
     bar.append(&status_undo);
 
@@ -420,10 +415,10 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
     status_sort.add_css_class("status-dim");
     status_sort.set_cursor_from_name(Some("pointer"));
     // SAFETY: the application, alive as long as the bar
-    add_click(&status_sort, move || cycle_sort_mode(app_static(app)));
+    add_click(&status_sort, move || cycle_sort_mode(app));
     bar.append(&status_sort);
 
-    bars_edit(app_static(app), |b| {
+    bars_edit(app, |b| {
         b.branch = Some(status_branch);
         b.notice_label = Some(status_notice);
         b.undo_btn = Some(status_undo);
@@ -434,7 +429,7 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
 
 /// Where the app_notice() message goes in the top bar while the explorer
 /// panel is hidden (`app` the application, alive as long as the box)
-pub fn create_topbar_notice(app: *mut AppData) -> gtk::Widget {
+pub fn create_topbar_notice(app: App) -> gtk::Widget {
     let bx = gtk::Box::new(gtk::Orientation::Horizontal, 2);
     bx.set_valign(gtk::Align::Center);
     bx.set_visible(false);
@@ -445,12 +440,12 @@ pub fn create_topbar_notice(app: *mut AppData) -> gtk::Widget {
     label.add_css_class("topbar-notice");
     bx.append(&label);
 
-    let undo = undo_button_new(app_static(app));
+    let undo = undo_button_new(app);
     undo.add_css_class("status-pill");
     bx.append(&undo);
 
     let b2 = bx.clone();
-    bars_edit(app_static(app), |b| {
+    bars_edit(app, |b| {
         b.topbar_notice = Some(b2);
         b.topbar_notice_label = Some(label);
         b.topbar_undo_btn = Some(undo);
@@ -460,7 +455,7 @@ pub fn create_topbar_notice(app: *mut AppData) -> gtk::Widget {
 
 /// Preview bar: name of the previewed entry on the left; size,
 /// modification date, type and encoding on the right (`app` the application)
-pub fn create_preview_bar(app: *mut AppData) -> gtk::Widget {
+pub fn create_preview_bar(app: App) -> gtk::Widget {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     bar.add_css_class("panel-statusbar");
 
@@ -486,7 +481,7 @@ pub fn create_preview_bar(app: *mut AppData) -> gtk::Widget {
     bar.append(&status_encoding);
 
     let b2 = bar.clone();
-    bars_edit(app_static(app), |b| {
+    bars_edit(app, |b| {
         b.preview_bar = Some(b2);
         b.selection = Some(status_selection);
         b.size = Some(status_size);

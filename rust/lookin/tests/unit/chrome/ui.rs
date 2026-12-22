@@ -141,7 +141,7 @@ fn layout() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup() and its widgets
     unsafe {
-        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app_static(app), g::GTK_ORIENTATION_HORIZONTAL);
         let rp = (*app).right_paned.ptr();
         assert!(gobject::g_type_check_instance_is_a(rp.cast(), g::gtk_paned_get_type()) != 0);
         assert!(g::gtk_paned_get_end_child((*app).main_paned.ptr().cast()) == rp);
@@ -157,13 +157,13 @@ fn layout() {
         assert_eq!(h, 80);
         assert_eq!(REBUILT.get(), 1);
         // Built again: the same pair, stacked; the viewer no longer shrinks
-        layout_build(app, g::GTK_ORIENTATION_VERTICAL);
+        layout_build(app_static(app), g::GTK_ORIENTATION_VERTICAL);
         assert!((*app).right_paned.ptr() == rp);
         assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_VERTICAL);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) == 0);
         assert_eq!(REBUILT.get(), 2);
         // Toggled: beside again, the workspace records it
-        layout_toggle(app);
+        layout_toggle(app_static(app));
         assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_HORIZONTAL);
         assert_eq!((*app).workspaces[0].right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) != 0);
@@ -201,7 +201,7 @@ fn focus() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup() and its widgets
     unsafe {
-        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app_static(app), g::GTK_ORIENTATION_HORIZONTAL);
         spin(100);
         g::gtk_widget_grab_focus((*app).tree_view.ptr());
         focus_next_panel(app_static(app));
@@ -219,10 +219,10 @@ fn focus() {
         assert!(in_tree(app, focus_of()));
         // The explorer hidden: only the preview
         g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
-        focus_adjacent_panel(1, app);
+        focus_adjacent_panel(1, app_static(app));
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
-        focus_adjacent_panel(-1, app);
+        focus_adjacent_panel(-1, app_static(app));
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
         // Nothing to close
@@ -244,12 +244,12 @@ fn quit() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup(), its loop
     unsafe {
-        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app_static(app), g::GTK_ORIENTATION_HORIZONTAL);
         let session = session_default_path().into_string().unwrap();
         let session = Path::new(&session);
         let _ = std::fs::remove_file(session);
         // No unsaved change: confirmed, the session saved
-        assert!(ui_confirm_quit(app) != 0);
+        assert!(ui_confirm_quit(app_static(app)) != 0);
         assert!(session.exists());
         // Ctrl+Q: taken; a loop that does not run is left alone
         (*app).main_loop = gffi::g_main_loop_new(null_mut(), 0).cast();

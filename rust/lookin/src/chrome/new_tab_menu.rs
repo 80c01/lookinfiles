@@ -3,7 +3,7 @@
 
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::launcher_tab::launcher_tab_open;
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::editor::editor::editor_open_untitled;
 use crate::editor::editor_notebooks::editor_set_notebook_hook;
 use crate::gettext::tr;
@@ -26,7 +26,7 @@ fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
     // SAFETY: raw is the application, nb_ptr a live notebook held by the caller
     unsafe {
         match kind {
-            NEW_TAB_APPLICATION => launcher_tab_open(raw, nb_ptr),
+            NEW_TAB_APPLICATION => launcher_tab_open(app_static(raw), nb_ptr),
             NEW_TAB_EDITOR => {
                 // In the mode of the Preferences; the other modes are in Applications
                 editor_open_untitled(app_static(raw), nb_ptr, app.default_editor_mode.get());
@@ -35,7 +35,7 @@ fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
                 #[cfg(have_vte)]
                 terminal_add_tab_to(app_static(raw), nb).grab_focus();
             }
-            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(raw, None),
+            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app_static(raw), None),
             _ => {}
         }
     }
@@ -96,11 +96,7 @@ fn on_plus_clicked(button: &gtk::Button, app: App, nb: &glib::WeakRef<gtk::Noteb
 }
 
 /// The + button at the end of the tab bar of nb, opening its menu
-pub fn attach(app: *mut AppData, nb: &gtk::Notebook) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn attach(app: App, nb: &gtk::Notebook) {
     // The + of the workspace switcher
     let button = add_button::new(Some(&tr("New Tab").to_string_lossy()));
     button.set_widget_name("tab-new-btn");
@@ -114,8 +110,8 @@ pub fn attach(app: *mut AppData, nb: &gtk::Notebook) {
 ///
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook.
-pub unsafe extern "C" fn new_tab_menu_attach(app: *mut AppData, nb: *mut gtk::ffi::GtkNotebook) {
-    if app.is_null() || nb.is_null() {
+pub unsafe fn new_tab_menu_attach(app: App, nb: *mut gtk::ffi::GtkNotebook) {
+    if nb.is_null() {
         return;
     }
     crate::gtk_glue::adopt();
@@ -126,5 +122,5 @@ pub unsafe extern "C" fn new_tab_menu_attach(app: *mut AppData, nb: *mut gtk::ff
 /// Every editor notebook made from now on gets the + button
 pub fn new_tab_menu_init() {
     // SAFETY: the hook is a function of the right type
-    unsafe { editor_set_notebook_hook(Some(new_tab_menu_attach)) };
+    editor_set_notebook_hook(Some(new_tab_menu_attach));
 }

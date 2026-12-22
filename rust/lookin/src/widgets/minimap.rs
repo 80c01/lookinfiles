@@ -541,11 +541,11 @@ pub unsafe fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
 // --- The preview's minimap (app->viewer_minimap) ---------------------------
 
 /// The preview's minimap, None before it exists
-///
-/// # Safety
-/// `app` is the application's data.
-unsafe fn viewer_minimap(app: App) -> Option<gtk4::Widget> {
-    widget(app.viewer_minimap.ptr())
+fn viewer_minimap(app: App) -> Option<gtk4::Widget> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        widget(app.viewer_minimap.ptr())
+    }
 }
 
 /// The preview's minimap: a new_for_view() of app->text_view (already in
@@ -570,30 +570,30 @@ pub unsafe fn minimap_viewer_new(app: App) -> *mut Widget {
 
 /// TRUE while the preview's minimap exists, is enabled, but is hidden (it
 /// shows once the text is taller than the view)
-pub unsafe fn minimap_viewer_is_hidden(app: App) -> Gboolean {
+pub fn minimap_viewer_is_hidden(app: App) -> Gboolean {
     viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.get_visible()) as Gboolean
 }
 
 /// Show or hide the preview's minimap (its workspace's choice)
-pub unsafe fn minimap_viewer_set_enabled(app: App, enabled: Gboolean) {
+pub fn minimap_viewer_set_enabled(app: App, enabled: Gboolean) {
     if let Some(m) = viewer_minimap(app) {
         set_view_enabled(&m, enabled != FALSE);
     }
 }
 
-pub unsafe fn minimap_viewer_enabled(app: App) -> Gboolean {
+pub fn minimap_viewer_enabled(app: App) -> Gboolean {
     viewer_minimap(app).is_some_and(|m| view_enabled(&m)) as Gboolean
 }
 
 /// Drop the preview minimap's render (theme changed)
-pub unsafe fn minimap_viewer_cache_clear(app: App) {
+pub fn minimap_viewer_cache_clear(app: App) {
     if let Some(m) = viewer_minimap(app) {
         view_cache_clear(&m);
     }
 }
 
 /// Hide the minimap when the whole file is visible in the viewer
-pub unsafe fn minimap_update_visibility(app: App) {
+pub fn minimap_update_visibility(app: App) {
     if let Some(m) = viewer_minimap(app) {
         update_visibility(&m);
     }

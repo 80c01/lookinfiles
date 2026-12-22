@@ -340,7 +340,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     #[cfg(have_gsv)]
     crate::theme::text_style::vscode_scheme(&text_view.buffer(), &text_view);
     (*app).default_editor_mode.set(default_editor_mode);
-    crate::chrome::preferences::preferences_apply_startup(app, prefs);
+    crate::chrome::preferences::preferences_apply_startup(app_static(app), prefs);
     (*app).base_dir.set(Some(start_dir));
     (*app).start_dir.set(Some(&crate::glib::canonicalize_filename(start_dir, None)));
     (*app).term_scroll.set_ptr(raw(&term_scroll));
@@ -349,18 +349,18 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         terminal_init_in(app_static(app), Some(&term_scroll));
         profile::mark("terminal");
     }
-    workspace::workspaces_init(app);
+    workspace::workspaces_init(app_static(app));
     // Held until the top bar holds it
-    let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app);
+    let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app_static(app));
     let layouts_btn = icon_button(c"view-grid", Some(&crate::gettext::tr("Workspace Layouts (Alt+L)")));
     layouts_btn.add_css_class("status-pill");
     // SAFETY (both buttons): the application, alive as long as its widgets
-    layouts_btn.connect_clicked(move |_| unsafe { layout_switcher::layout_switcher_show(app) });
+    layouts_btn.connect_clicked(move |_| layout_switcher::layout_switcher_show(app_static(app)));
     (*app).layouts_btn.set_ptr(raw(&layouts_btn));
     // Top-bar gear button
     let prefs_btn = icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
-    prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app, std::ptr::null()) });
+    prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app_static(app), std::ptr::null()) });
     (*app).tree.set_ptr(explorer.cast());
     (*app).tree_view.set_ptr(raw(&tree_view));
     window.connect_is_active_notify(move |w| {
@@ -389,12 +389,12 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     crate::gtk_glue::set_data_ptr(&text_view, c"app", app.cast());
     code_nav_attach_preview(app_static(app), Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app_static(app)); // Ctrl+Click in a LaTeX PDF
-    let top_row = topbar::topbar_new(app, ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());
+    let top_row = topbar::topbar_new(app_static(app), ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());
     // Left-aligned action widget inside preview notebook tab header: Split/Dock button
-    notebook.set_action_widget(&topbar::topbar_split_button_new(app), gtk4::PackType::Start);
+    notebook.set_action_widget(&topbar::topbar_split_button_new(app_static(app)), gtk4::PackType::Start);
     // Right end of the tab bars: the + button and its menu of new tabs
-    new_tab_menu_attach(app, notebook.as_ptr());
-    new_tab_menu_attach(app, editor_notebook.as_ptr());
+    new_tab_menu_attach(app_static(app), notebook.as_ptr());
+    new_tab_menu_attach(app_static(app), editor_notebook.as_ptr());
     new_tab_menu_init();
     app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
     profile::mark("top bar");
@@ -430,7 +430,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     editor_notebook_enable_tab_drop(app_static(app), raw(&notebook));
     editor_notebook_enable_tab_drop(app_static(app), raw(&editor_notebook));
 
-    create_help_panel(window.as_ptr(), app);
+    create_help_panel(window.as_ptr(), app_static(app));
 
     // Ctrl+Q and the other window keys (ui.rs)
     capture_keys(&window, ui::on_window_key_press as *const (), app_static(app));
@@ -503,7 +503,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     // Search bars at the bottom of the explorer and of the preview
     viewer_box.append(&*borrow_c(search_bar_new(app_static(app), true)));
-    viewer_box.append(&create_preview_bar(app));
+    viewer_box.append(&create_preview_bar(app_static(app)));
 
     let left_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     left_vbox.set_widget_name("left-sidebar");
@@ -511,7 +511,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     left_vbox.append(&*borrow_c(create_sidebar_header(app_static(app))));
     left_vbox.append(&left_scroll);
     left_vbox.append(&*borrow_c(search_bar_new(app_static(app), false)));
-    left_vbox.append(&create_explorer_bar(app));
+    left_vbox.append(&create_explorer_bar(app_static(app)));
 
     let main_paned = gtk4::Paned::new(Orientation::Horizontal);
     expand(&main_paned);
@@ -523,7 +523,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     for p in [&main_paned, &editor_paned] {
         wire_paned_controllers(p, app_static(app));
     }
-    ui::wire_focus_tracking(app);
+    ui::wire_focus_tracking(app_static(app));
 
     (*app).left_vbox.set_ptr(raw(&left_vbox));
     (*app).main_paned.set_ptr(raw(&main_paned));
@@ -533,7 +533,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).editor_notebook.set_ptr(raw(&editor_notebook));
     focus_route_attach_notebook(app_static(app), raw(&editor_notebook));
     (*app).editor_dedicated.set(false);
-    ui::layout_build(app, gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
+    ui::layout_build(app_static(app), gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
     app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
 
     // Overlay badge for pane resize dimensions feedback

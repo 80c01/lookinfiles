@@ -14,7 +14,7 @@ use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, app_notice};
-use crate::core::app_types::{AppData, EditorTab, App, app_static};
+use crate::core::app_types::{EditorTab, App};
 use crate::debug::debug_session::{debug_choose_and_start, debug_start_or_continue, debug_stop, debug_toggle_breakpoint};
 use crate::editor::editor::{
     editor_close_current, editor_current_tab, editor_save_all_buffers, editor_save_current, editor_toggle_line_numbers,
@@ -63,7 +63,7 @@ use crate::editor::editor_modes::{CASE_LOWER, CASE_UPPER};
 
 /// A command: run on the app, and on the current editor tab when it needs
 /// one (tab: NULL otherwise)
-type CommandFunc = unsafe fn(app: *mut AppData, tab: *mut EditorTab);
+type CommandFunc = unsafe fn(app: App, tab: *mut EditorTab);
 
 struct Command {
     id: &'static str,      // kept in the recent list
@@ -79,183 +79,183 @@ fn msg(tab: *mut EditorTab, text: &CStr) {
 
 const MSG: CodeNavMessageFunc = Some(msg);
 
-unsafe fn c_format(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_format(app_static(a), t, true, MSG);
+unsafe fn c_format(a: App, t: *mut EditorTab) {
+    code_actions_format(a, t, true, MSG);
 }
-unsafe fn c_format_sel(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_format(app_static(a), t, false, MSG);
+unsafe fn c_format_sel(a: App, t: *mut EditorTab) {
+    code_actions_format(a, t, false, MSG);
 }
-unsafe fn c_actions(a: *mut AppData, t: *mut EditorTab) {
-    code_actions_show(app_static(a), t, MSG);
+unsafe fn c_actions(a: App, t: *mut EditorTab) {
+    code_actions_show(a, t, MSG);
 }
-unsafe fn c_rename(a: *mut AppData, t: *mut EditorTab) {
-    code_rename_start(app_static(a), t, MSG);
+unsafe fn c_rename(a: App, t: *mut EditorTab) {
+    code_rename_start(a, t, MSG);
 }
-unsafe fn c_definition(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_goto_definition(app_static(a), t, false, MSG);
+unsafe fn c_definition(a: App, t: *mut EditorTab) {
+    code_nav_goto_definition(a, t, false, MSG);
 }
-unsafe fn c_declaration(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_goto_definition(app_static(a), t, true, MSG);
+unsafe fn c_declaration(a: App, t: *mut EditorTab) {
+    code_nav_goto_definition(a, t, true, MSG);
 }
-unsafe fn c_references(a: *mut AppData, t: *mut EditorTab) {
-    code_refs_find(app_static(a), t, MSG);
+unsafe fn c_references(a: App, t: *mut EditorTab) {
+    code_refs_find(a, t, MSG);
 }
-unsafe fn c_expand(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_expand(_a: App, t: *mut EditorTab) {
     if editor_expand_run(t, TRUE, 1) == FALSE {
         msg(t, &tr("No larger selection"));
     }
 }
-unsafe fn c_shrink(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_shrink(_a: App, t: *mut EditorTab) {
     if editor_expand_run(t, FALSE, 1) == FALSE {
         msg(t, &tr("No smaller selection"));
     }
 }
-unsafe fn c_implementation(a: *mut AppData, t: *mut EditorTab) {
-    code_goto_implementation(app_static(a), t, false, MSG);
+unsafe fn c_implementation(a: App, t: *mut EditorTab) {
+    code_goto_implementation(a, t, false, MSG);
 }
-unsafe fn c_type_definition(a: *mut AppData, t: *mut EditorTab) {
-    code_goto_implementation(app_static(a), t, true, MSG);
+unsafe fn c_type_definition(a: App, t: *mut EditorTab) {
+    code_goto_implementation(a, t, true, MSG);
 }
 unsafe fn fold(t: *mut EditorTab, action: c_int) {
     if editor_fold_run(t, action) == FALSE {
         msg(t, &tr("No fold here"));
     }
 }
-unsafe fn c_fold(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_fold(_a: App, t: *mut EditorTab) {
     fold(t, EDITOR_FOLD_CLOSE);
 }
-unsafe fn c_unfold(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_unfold(_a: App, t: *mut EditorTab) {
     fold(t, EDITOR_FOLD_OPEN);
 }
-unsafe fn c_fold_all(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_fold_all(_a: App, t: *mut EditorTab) {
     fold(t, EDITOR_FOLD_CLOSE_EVERYTHING);
 }
-unsafe fn c_unfold_all(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_unfold_all(_a: App, t: *mut EditorTab) {
     fold(t, EDITOR_FOLD_OPEN_EVERYTHING);
 }
-unsafe fn c_back(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_back(app_static(a), t, MSG);
+unsafe fn c_back(a: App, t: *mut EditorTab) {
+    code_nav_back(a, t, MSG);
 }
-unsafe fn c_forward(a: *mut AppData, t: *mut EditorTab) {
-    code_nav_forward(app_static(a), t, MSG);
+unsafe fn c_forward(a: App, t: *mut EditorTab) {
+    code_nav_forward(a, t, MSG);
 }
-unsafe fn c_symbols(a: *mut AppData, t: *mut EditorTab) {
-    code_symbols_show(app_static(a), t, MSG);
+unsafe fn c_symbols(a: App, t: *mut EditorTab) {
+    code_symbols_show(a, t, MSG);
 }
-unsafe fn c_ws_symbols(a: *mut AppData, t: *mut EditorTab) {
-    code_workspace_symbols_show(app_static(a), t, MSG);
+unsafe fn c_ws_symbols(a: App, t: *mut EditorTab) {
+    code_workspace_symbols_show(a, t, MSG);
 }
-unsafe fn c_problems(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_show(app_static(a), t);
+unsafe fn c_problems(a: App, t: *mut EditorTab) {
+    code_problems_show(a, t);
 }
-unsafe fn c_next_problem(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_step(app_static(a), t, true, MSG);
+unsafe fn c_next_problem(a: App, t: *mut EditorTab) {
+    code_problems_step(a, t, true, MSG);
 }
-unsafe fn c_prev_problem(a: *mut AppData, t: *mut EditorTab) {
-    code_problems_step(app_static(a), t, false, MSG);
+unsafe fn c_prev_problem(a: App, t: *mut EditorTab) {
+    code_problems_step(a, t, false, MSG);
 }
-unsafe fn c_help(a: *mut AppData, t: *mut EditorTab) {
-    code_help_show(app_static(a), t);
+unsafe fn c_help(a: App, t: *mut EditorTab) {
+    code_help_show(a, t);
 }
-unsafe fn c_signature(a: *mut AppData, t: *mut EditorTab) {
-    code_help_signature(app_static(a), t);
+unsafe fn c_signature(a: App, t: *mut EditorTab) {
+    code_help_signature(a, t);
 }
-unsafe fn c_tagbar(a: *mut AppData, t: *mut EditorTab) {
-    editor_tagbar_toggle(app_static(a), t, MSG);
+unsafe fn c_tagbar(a: App, t: *mut EditorTab) {
+    editor_tagbar_toggle(a, t, MSG);
 }
-unsafe fn c_comment(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_comment(_a: App, t: *mut EditorTab) {
     if editor_lines_toggle_comment(t) == FALSE {
         msg(t, &tr("No comments known for this file type"));
     }
 }
-unsafe fn c_move_up(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_move_up(_a: App, t: *mut EditorTab) {
     editor_lines_move(t, -1);
 }
-unsafe fn c_move_down(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_move_down(_a: App, t: *mut EditorTab) {
     editor_lines_move(t, 1);
 }
-unsafe fn c_copy_up(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_copy_up(_a: App, t: *mut EditorTab) {
     editor_lines_duplicate(t, -1);
 }
-unsafe fn c_copy_down(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_copy_down(_a: App, t: *mut EditorTab) {
     editor_lines_duplicate(t, 1);
 }
-unsafe fn c_delete_line(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_delete_line(_a: App, t: *mut EditorTab) {
     editor_lines_delete(t);
 }
-unsafe fn c_indent(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_indent(_a: App, t: *mut EditorTab) {
     editor_mode_indent_selection(t, FALSE);
 }
-unsafe fn c_unindent(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_unindent(_a: App, t: *mut EditorTab) {
     editor_mode_indent_selection(t, TRUE);
 }
-unsafe fn c_upper(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_upper(_a: App, t: *mut EditorTab) {
     editor_mode_change_case(t, CASE_UPPER);
 }
-unsafe fn c_lower(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_lower(_a: App, t: *mut EditorTab) {
     editor_mode_change_case(t, CASE_LOWER);
 }
-unsafe fn c_wrap(_a: *mut AppData, t: *mut EditorTab) {
+unsafe fn c_wrap(_a: App, t: *mut EditorTab) {
     editor_mode_toggle_wrap(t);
 }
-unsafe fn c_numbers(a: *mut AppData, t: *mut EditorTab) {
-    editor_toggle_line_numbers(app_static(a), t);
+unsafe fn c_numbers(a: App, t: *mut EditorTab) {
+    editor_toggle_line_numbers(a, t);
 }
-unsafe fn c_save(a: *mut AppData, _t: *mut EditorTab) {
-    editor_save_current(app_static(a));
+unsafe fn c_save(a: App, _t: *mut EditorTab) {
+    editor_save_current(a);
 }
-unsafe fn c_save_all(a: *mut AppData, _t: *mut EditorTab) {
-    editor_save_all_buffers(app_static(a));
+unsafe fn c_save_all(a: App, _t: *mut EditorTab) {
+    editor_save_all_buffers(a);
 }
-unsafe fn c_close(a: *mut AppData, _t: *mut EditorTab) {
-    editor_close_current(app_static(a));
+unsafe fn c_close(a: App, _t: *mut EditorTab) {
+    editor_close_current(a);
 }
-unsafe fn c_debug(a: *mut AppData, t: *mut EditorTab) {
-    debug_start_or_continue(app_static(a), t);
+unsafe fn c_debug(a: App, t: *mut EditorTab) {
+    debug_start_or_continue(a, t);
 }
-unsafe fn c_debug_stop(a: *mut AppData, _t: *mut EditorTab) {
-    debug_stop(app_static(a));
+unsafe fn c_debug_stop(a: App, _t: *mut EditorTab) {
+    debug_stop(a);
 }
-unsafe fn c_debug_choose(a: *mut AppData, t: *mut EditorTab) {
-    debug_choose_and_start(app_static(a), t);
+unsafe fn c_debug_choose(a: App, t: *mut EditorTab) {
+    debug_choose_and_start(a, t);
 }
-unsafe fn c_breakpoint(a: *mut AppData, t: *mut EditorTab) {
-    debug_toggle_breakpoint(app_static(a), t);
+unsafe fn c_breakpoint(a: App, t: *mut EditorTab) {
+    debug_toggle_breakpoint(a, t);
 }
-unsafe fn c_quick_open(a: *mut AppData, _t: *mut EditorTab) {
-    quick_open_show(app_static(a));
+unsafe fn c_quick_open(a: App, _t: *mut EditorTab) {
+    quick_open_show(a);
 }
-unsafe fn c_recent(a: *mut AppData, _t: *mut EditorTab) {
-    quick_open_show_recent(app_static(a));
+unsafe fn c_recent(a: App, _t: *mut EditorTab) {
+    quick_open_show_recent(a);
 }
-unsafe fn c_search(a: *mut AppData, _t: *mut EditorTab) {
-    project_search_show(app_static(a));
+unsafe fn c_search(a: App, _t: *mut EditorTab) {
+    project_search_show(a);
 }
-unsafe fn c_task(a: *mut AppData, _t: *mut EditorTab) {
-    task_run_again(app_static(a));
+unsafe fn c_task(a: App, _t: *mut EditorTab) {
+    task_run_again(a);
 }
-unsafe fn c_task_choose(a: *mut AppData, _t: *mut EditorTab) {
-    task_run_choose(app_static(a));
+unsafe fn c_task_choose(a: App, _t: *mut EditorTab) {
+    task_run_choose(a);
 }
-unsafe fn c_task_stop(a: *mut AppData, _t: *mut EditorTab) {
-    if task_run_stop(app_static(a)) == FALSE {
-        app_notice(app_static(a), tr_static("No task is running"), FALSE);
+unsafe fn c_task_stop(a: App, _t: *mut EditorTab) {
+    if task_run_stop(a) == FALSE {
+        app_notice(a, tr_static("No task is running"), FALSE);
     }
 }
-unsafe fn c_terminal(a: *mut AppData, _t: *mut EditorTab) {
-    terminal_open(app_static(a), false, None);
+unsafe fn c_terminal(a: App, _t: *mut EditorTab) {
+    terminal_open(a, false, None);
 }
-unsafe fn c_terminal_below(a: *mut AppData, _t: *mut EditorTab) {
-    terminal_open(app_static(a), true, None);
+unsafe fn c_terminal_below(a: App, _t: *mut EditorTab) {
+    terminal_open(a, true, None);
 }
-unsafe fn c_preferences(a: *mut AppData, _t: *mut EditorTab) {
+unsafe fn c_preferences(a: App, _t: *mut EditorTab) {
     preferences_show(a, null());
 }
-unsafe fn c_themes(a: *mut AppData, _t: *mut EditorTab) {
+unsafe fn c_themes(a: App, _t: *mut EditorTab) {
     preferences_show(a, c"appearance".as_ptr());
 }
-unsafe fn c_quit(a: *mut AppData, _t: *mut EditorTab) {
-    app_emit(app_static(a), APP_EVENT_QUIT);
+unsafe fn c_quit(a: App, _t: *mut EditorTab) {
+    app_emit(a, APP_EVENT_QUIT);
 }
 
 macro_rules! cmd {
@@ -425,7 +425,7 @@ fn run_selected(p: &Palette) {
     remember(c.id);
     // SAFETY: the application and, for the commands that need one, its
     // current editor tab (still open)
-    unsafe { (c.run)(app.as_raw(), if c.needs_tab { tab } else { std::ptr::null_mut() }) };
+    unsafe { (c.run)(app, if c.needs_tab { tab } else { std::ptr::null_mut() }) };
 }
 
 fn move_selection(p: &Palette, delta: c_int) {
@@ -530,9 +530,8 @@ fn palette_of(dialog: &AppDialog) -> Option<Rc<Palette>> {
 }
 
 /// Show the palette over the application's window
-pub fn show(app: *mut AppData) {
-    // SAFETY: NULL or the application
-    let Some(a) = (unsafe { app.as_ref() }) else { return };
+pub fn show(app: App) {
+    let a = app;
     if a.window.ptr().is_null() {
         return;
     }
@@ -541,8 +540,7 @@ pub fn show(app: *mut AppData) {
     if app_dialog::is_open(&window) {
         return;
     }
-    // SAFETY: the application
-    let tab = editor_current_tab(app_static(app));
+    let tab = editor_current_tab(app);
     let dialog = AppDialog::new(Some(&tr("Commands").to_string_lossy()), Some(&window));
     dialog.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
     dialog.add_button(&tr("_Run").to_string_lossy(), RESPONSE_RUN);
@@ -573,7 +571,7 @@ pub fn show(app: *mut AppData) {
     area.append(&scroll);
 
     let p = Rc::new(Palette {
-        app: app_static(app),
+        app: app,
         tab: crate::editor::editor_defs::tab_share(tab).as_ref().map_or_else(Weak::new, Rc::downgrade),
         dialog: dialog.downgrade(),
         list: list.clone(),
@@ -631,9 +629,7 @@ pub fn show(app: *mut AppData) {
     entry.grab_focus();
 }
 
-/// # Safety
-/// `app` is NULL or an AppData; main thread.
-pub unsafe extern "C" fn command_palette_show(app: *mut AppData) {
+pub fn command_palette_show(app: App) {
     crate::gtk_glue::adopt();
     show(app);
 }

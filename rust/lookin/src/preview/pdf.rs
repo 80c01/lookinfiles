@@ -591,8 +591,7 @@ mod with_poppler {
     /// view can be wider than the scrolled window when the previous file had long
     /// unwrapped lines.
     fn pdf_fit_width(app: App) -> c_int {
-        // SAFETY: the application's widgets and open tabs, used on the GTK thread
-        unsafe {
+        {
             let mut alloc_w = match view_of(app) {
                 Some(view) => match view.ancestor(gtk4::ScrolledWindow::static_type()) {
                     Some(scroller) => scroller.width(),

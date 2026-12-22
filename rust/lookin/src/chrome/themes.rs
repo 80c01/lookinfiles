@@ -2,10 +2,10 @@
 //! zoom, the theme file edited in a tab, and the Appearance page of the
 //! Preferences dialog. Theme files: theme_store.
 
-use crate::core::app_types::{tab_ptrs, app_static, App};
+use crate::core::app_types::{tab_ptrs, App};
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::EditorTab;
 use crate::core::file_types::is_image_file;
 use crate::editor::editor::editor_open_file;
 use crate::editor::editor_modes::editor_modes_update_status;
@@ -208,7 +208,7 @@ fn refresh_editor_tabs(app: App) {
 
 /// The whole look again after a theme change (`app` NULL: no widget of
 /// the application)
-pub fn themes_refresh(app: *mut AppData, dark: bool) {
+pub fn themes_refresh(app: App, dark: bool) {
     let icons = theme_store_icon_set();
     icon_sets_use(icons.as_ref().map(|s| s.to_bytes()));
     if let Some(settings) = gtk::Settings::default() {
@@ -220,10 +220,6 @@ pub fn themes_refresh(app: *mut AppData, dark: bool) {
     text_style_refresh_scheme(dark as c_int);
     #[cfg(have_vte)]
     terminal_refresh_theme();
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
     refresh_editor_tabs(app);
     if let Some(window) = app_window(app) {
         queue_draw_tree(window.upcast_ref());
@@ -248,7 +244,7 @@ fn save_fonts(fonts: &FontChoice) {
 
 /// Apply the theme name (remember: saved as the choice); an error when
 /// it is missing or broken, nothing changed then
-pub fn themes_apply(app: *mut AppData, name: &[u8], remember: bool) -> Result<(), glib::Error> {
+pub fn themes_apply(app: App, name: &[u8], remember: bool) -> Result<(), glib::Error> {
     let mut fonts = FontChoice::default();
     load_user_fonts(&mut fonts);
     set_theme(name, &fonts)?;
@@ -260,7 +256,7 @@ pub fn themes_apply(app: *mut AppData, name: &[u8], remember: bool) -> Result<()
 }
 
 /// Font sizes one step up or down (0: the theme's), saved
-pub fn themes_zoom(app: *mut AppData, delta: c_int) {
+pub fn themes_zoom(app: App, delta: c_int) {
     let mut fonts = FontChoice::default();
     load_user_fonts(&mut fonts);
     for r in 0..FONT_COUNT {
@@ -389,7 +385,7 @@ pub fn themes_on_files_changed(app: App) {
         .and_then(|text| theme_parse(&text, Some(path.to_bytes())));
     // The file may rename its theme
     let error = match read {
-        Ok(t) => match themes_apply(app.as_raw(), t.name.to_bytes(), true) {
+        Ok(t) => match themes_apply(app, t.name.to_bytes(), true) {
             Ok(()) => return,
             Err(e) => e,
         },
@@ -558,7 +554,7 @@ fn on_row_selected(p: &Page, row: Option<&gtk::ListBoxRow>) {
     }
     if let Some(name) = row_name(p, row) {
         if name != current_name() && set_theme(name.to_bytes(), &user_fonts(p)).is_ok() {
-            themes_refresh(p.app.as_raw(), current_dark());
+            themes_refresh(p.app, current_dark());
         }
     }
     update_font_fields(p);
@@ -567,7 +563,7 @@ fn on_row_selected(p: &Page, row: Option<&gtk::ListBoxRow>) {
 
 fn apply_fonts_live(p: &Page) {
     if set_theme(current_name().to_bytes(), &user_fonts(p)).is_ok() {
-        themes_refresh(p.app.as_raw(), current_dark());
+        themes_refresh(p.app, current_dark());
     }
 }
 
@@ -668,7 +664,7 @@ fn page_button(dialog: &AppDialog, row: &gtk::Box, label: &str, response: c_int,
 
 impl ThemesPage {
     /// The page of dialog (`app` the application)
-    pub fn new(app: *mut AppData, dialog: &AppDialog) -> ThemesPage {
+    pub fn new(app: App, dialog: &AppDialog) -> ThemesPage {
         let original_name = current_name();
         let mut original_fonts = FontChoice::default();
         load_user_fonts(&mut original_fonts);
@@ -714,7 +710,7 @@ impl ThemesPage {
         b.append(&grid);
 
         let page = Rc::new(Page {
-            app: app_static(app),
+            app: app,
             widget: b,
             list: list.clone(),
             edit_btn,
@@ -805,7 +801,7 @@ impl ThemesPage {
             };
             if set_theme(name.to_bytes(), &fonts).is_ok() {
                 // Back to what was shown before
-                themes_refresh(p.app.as_raw(), current_dark());
+                themes_refresh(p.app, current_dark());
             }
         }
         if let Some(id) = p.row_selected.take() {
@@ -922,7 +918,7 @@ fn save_from_image(p: &Page) {
             }
             Ok(_) => show_new_theme(p, name.as_bytes()),
         }
-        themes_refresh(app.as_raw(), current_dark());
+        themes_refresh(app, current_dark());
     } else {
         let msg = printf_s(&tr("%s cannot be read as an image (or has no opaque pixel)."), path.as_bytes());
         notice(app, s(tr_static_cstr("Theme Not Created")), &lossy(&msg));

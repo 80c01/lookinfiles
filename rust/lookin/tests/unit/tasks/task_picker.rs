@@ -5,6 +5,7 @@
 //! without a window nor over another dialog. Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -45,9 +46,9 @@ fn calls() -> String {
     CALLS.with(|c| c.borrow().clone())
 }
 
-fn on_run(app: *mut AppData, def: &TaskDef, project: &std::ffi::CStr) {
+fn on_run(_app: App, def: &TaskDef, project: &std::ffi::CStr) {
     let (label, dir, project) = (def.label.to_str().ok(), def.dir.to_str().ok(), project.to_str().ok());
-    let s = format!("[run {} {} {} {}]", !app.is_null() as i32, label.unwrap(), dir.unwrap(), project.unwrap());
+    let s = format!("[run 1 {} {} {}]", label.unwrap(), dir.unwrap(), project.unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 

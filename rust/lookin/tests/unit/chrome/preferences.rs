@@ -222,7 +222,7 @@ fn setup() {
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         let (ws, b1, b2) = (gtk4::Label::new(Some("ws")), gtk4::Button::new(), gtk4::Button::new());
-        let top = topbar_new(app, ws.upcast_ref(), b1.upcast_ref(), b2.upcast_ref());
+        let top = topbar_new(app_static(app), ws.upcast_ref(), b1.upcast_ref(), b2.upcast_ref());
         g::gtk_box_append(bx.cast(), gtk4::prelude::ObjectType::as_ptr(&top));
         g::gtk_box_append(bx.cast(), (*app).text_view.ptr());
         let win = g::gtk_window_new();
@@ -252,7 +252,7 @@ fn modes() {
     // SAFETY: a zeroed AppData (as AppData a = {0}), freed here; the settings
     unsafe {
         let a = crate::support::app::app_new();
-        preferences_apply_startup(a, &s);
+        preferences_apply_startup(app_static(a), &s);
         assert_eq!((*a).settings.get().width, 1234);
     }
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
@@ -332,7 +332,7 @@ fn run2(section: Option<&str>, f: Option<Act>, response: c_int, then: c_int) {
     NEXT_ANSWER.with(|n| n.set(0));
     let s = section.map(cstr);
     // SAFETY: the test's AppData, NULL or a C string
-    unsafe { preferences_show(app(), s.as_ref().map_or(null(), |s| s.as_ptr())) };
+    unsafe { preferences_show(app_static(app()), s.as_ref().map_or(null(), |s| s.as_ptr())) };
 }
 
 fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
@@ -410,8 +410,7 @@ fn lsp() {
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
         app_dialog_present(other.cast());
         SHOWN_SECTION.with(|s| *s.borrow_mut() = None);
-        preferences_show(app(), c"code".as_ptr());
+        preferences_show(app_static(app()), c"code".as_ptr());
         app_dialog_destroy(other.cast());
-        preferences_show(null_mut(), null());
     }
 }

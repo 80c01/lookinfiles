@@ -93,7 +93,7 @@ fn world_new(mode: c_int) -> World {
         // A field first: where GTK would put the focus left by the panel
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), g::gtk_entry_new());
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.main_paned.ptr());
-        create_help_panel(null_mut(), app);
+        create_help_panel(null_mut(), app_static(app));
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.help_window.ptr());
         let win = display::window(a.workspace_hbox.ptr());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
@@ -238,7 +238,7 @@ fn sheet_case() {
         assert_eq!(none, "No shortcut holds every word of the filter\n");
         // Emacs: its keys, the title says so once shown again
         (*app).default_editor_mode.set(EDITOR_MODE_ORGMODE);
-        toggle_help_panel(app);
+        toggle_help_panel(app_static(app));
         settle();
         assert!(visible(help(app)));
         assert_eq!(borrowed(g::gtk_label_get_label(title.cast())), Some("<b>Keyboard Shortcuts</b> (Emacs mode)"));
@@ -259,9 +259,8 @@ fn toggle() {
     let app = w.app;
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        toggle_help_panel(null_mut());
         assert!(!visible(help(app)));
-        toggle_help_panel(app);
+        toggle_help_panel(app_static(app));
         settle();
         assert!(visible(help(app)));
         assert_eq!(LAYOUT_EVENTS.get(), 1);
@@ -284,13 +283,13 @@ fn toggle() {
         assert!(within(focus(&w), (*app).tree_view.ptr()));
         // Explorer hidden: the focus to the viewer, on Escape
         g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
-        toggle_help_panel(app);
+        toggle_help_panel(app_static(app));
         settle();
         assert!(press(app, gdk::GDK_KEY_Escape, 0));
         assert!(!visible(help(app)));
         assert!(focus(&w) == (*app).text_view.ptr());
         // The close button
-        toggle_help_panel(app);
+        toggle_help_panel(app_static(app));
         settle();
         gobject::g_signal_emit_by_name(find_type(help(app), g::gtk_button_get_type()).cast(), c"clicked".as_ptr());
         settle();
@@ -305,8 +304,7 @@ fn vim_keys() {
     }
     let w = world_new(EDITOR_MODE_VIM);
     let app = w.app;
-    // SAFETY: the world's AppData
-    unsafe { toggle_help_panel(app) };
+    toggle_help_panel(app_static(app));
     settle();
     assert!(press(app, gdk::GDK_KEY_slash, 0));
     // SAFETY: a GTK type

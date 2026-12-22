@@ -226,7 +226,7 @@ fn setup() {
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), (*app).text_view.ptr(), g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()), g::gtk_label_new(c"Two".as_ptr()));
         g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        let preview_bar_w = create_preview_bar(app); // held until appended
+        let preview_bar_w = create_preview_bar(app_static(app)); // held until appended
         let preview_bar = preview_bar_w.as_ptr();
         PREVIEW_BAR.set(preview_bar);
         g::gtk_box_append((*app).viewer_box.ptr().cast(), preview_bar);
@@ -235,11 +235,11 @@ fn setup() {
         g::gtk_widget_set_size_request(scroll, 300, 300);
         g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
         g::gtk_box_append((*app).left_vbox.ptr().cast(), scroll);
-        let explorer_bar_w = create_explorer_bar(app);
+        let explorer_bar_w = create_explorer_bar(app_static(app));
         let explorer_bar = explorer_bar_w.as_ptr();
         EXPLORER_BAR.set(explorer_bar);
         g::gtk_box_append((*app).left_vbox.ptr().cast(), explorer_bar);
-        let notice_box_w = create_topbar_notice(app);
+        let notice_box_w = create_topbar_notice(app_static(app));
         let notice_box = notice_box_w.as_ptr();
         NOTICE_BOX.set(notice_box);
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -677,8 +677,8 @@ fn free_case() {
         return;
     }
     setup();
-    status_bar_free(app());
-    assert!(!status_bar_has_state(app()));
+    status_bar_free(app_static(app()));
+    assert!(!status_bar_has_state(app_static(app())));
     update_status_bar(app_static(app()));
     status_bar_show_location(app_static(app()));
 }

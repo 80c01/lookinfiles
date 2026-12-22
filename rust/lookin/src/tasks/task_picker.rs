@@ -3,7 +3,7 @@
 //! Down from the field, Enter runs the selected one, Escape closes. Its
 //! items are a GObject type of glib-rs (TaskChoice).
 
-use crate::core::app_types::{App, AppData};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::tasks::task_def::{task_def_equal, TaskDef};
@@ -68,7 +68,7 @@ fn text(b: &[u8]) -> String {
 
 /// What the chosen task does: run(app, def, project), def among the tasks
 /// of project
-type Run = Rc<dyn Fn(*mut AppData, &TaskDef, &CStr)>;
+type Run = Rc<dyn Fn(App, &TaskDef, &CStr)>;
 
 /// text holds the needle (lower case), compared in lower case
 fn holds(text: &CStr, needle: &str) -> bool {
@@ -80,7 +80,7 @@ fn run_selected(app: App, dlg: &AppDialog, selection: &gtk4::SingleSelection, pr
     let Some(item) = selection.selected_item().and_then(|i| i.downcast::<TaskChoice>().ok()) else { return };
     let def = item.def();
     dlg.destroy();
-    run(app.as_raw(), &def, project);
+    run(app, &def, project);
 }
 
 /// Move the selection by delta rows from the field (Up / Down / Page Up /
@@ -130,7 +130,7 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
 /// The list of tasks (copied) of project, chosen (if any) selected first;
 /// run is called with the one chosen (`app` the application's data)
 pub fn task_picker_show(app: App, project: &CStr, tasks: &[TaskDef], chosen: Option<&TaskDef>,
-                        run: impl Fn(*mut AppData, &TaskDef, &CStr) + 'static) {
+                        run: impl Fn(App, &TaskDef, &CStr) + 'static) {
     // SAFETY: the application (step 6); its window NULL or live
     let Some(window) = (unsafe { dialog::window_of(app.window.ptr()) }).map(|w| (*w).clone()) else { return };
     if dialog::is_open(&window) {

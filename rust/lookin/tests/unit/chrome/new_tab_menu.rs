@@ -170,10 +170,9 @@ fn menu() {
     let nb = unsafe { (*app).notebook.ptr() };
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        new_tab_menu_attach(null_mut(), nb.cast());
-        new_tab_menu_attach(app, null_mut());
+        new_tab_menu_attach(app_static(app), null_mut());
         assert!(plus_of(nb).is_null());
-        new_tab_menu_attach(app, nb.cast());
+        new_tab_menu_attach(app_static(app), nb.cast());
         let plus = plus_of(nb);
         assert!(!plus.is_null());
         assert_eq!(name_of(plus), Some("tab-new-btn"));

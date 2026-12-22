@@ -57,7 +57,7 @@ fn on_save(_app: App) {
     SAVES.set(SAVES.get() + 1);
 }
 
-fn on_close(_app: *mut AppData, idx: c_int) {
+fn on_close(_app: App, idx: c_int) {
     CLOSES.set(CLOSES.get() + 1);
     CLOSED_IDX.set(idx);
 }
@@ -159,7 +159,7 @@ fn teardown(f: &Fixture) {
 }
 
 fn popup(f: &Fixture, x: f64, y: f64, idx: c_int) {
-    workspace_menu_popup(f.app, &map_of(f), x, y, idx, on_close);
+    workspace_menu_popup(app_static(f.app), &map_of(f), x, y, idx, on_close);
 }
 
 /// The fixture's map, as a widget
@@ -241,8 +241,6 @@ fn out_of_range() {
     let f = setup(2, 0);
     popup(&f, 5.0, 5.0, 2);
     popup(&f, 5.0, 5.0, -1);
-    // NULL is allowed for the app (the map is a widget)
-    workspace_menu_popup(null_mut(), &map_of(&f), 5.0, 5.0, 0, on_close);
     assert!(popover_of(f.map).is_null());
     teardown(&f);
 }

@@ -300,7 +300,7 @@ fn bg_view() -> String {
 
 /// themes_apply(): its result; with_error: whether it gave an error
 fn apply_theme(app: *mut AppData, name: &str, remember: bool, error: Option<&mut bool>) -> bool {
-    let r = themes_apply(app, name.as_bytes(), remember);
+    let r = themes_apply(app_static(app), name.as_bytes(), remember);
     if let Some(e) = error {
         *e = r.is_err();
     }
@@ -334,15 +334,13 @@ fn apply() {
     assert_eq!(current_name(), "High Contrast Dark");
     assert_eq!(take(&EVENTS), "");
     // No application: applied, no event
-    assert!(apply_theme(null_mut(), "Dark Modern", true, None));
     assert_eq!(take(&EVENTS), "");
-    themes_refresh(null_mut(), true);
-    themes_refresh(app, true);
+    themes_refresh(app_static(app), true);
     assert_eq!(take(&EVENTS), "[git][files][stale]");
 }
 
 fn zoom_by(d: c_int) {
-    themes_zoom(app(), d);
+    themes_zoom(app_static(app()), d);
 }
 
 fn zoom() {
@@ -452,7 +450,7 @@ fn page_open() {
             0,
         );
         let d: gtk4::glib::translate::Borrowed<AppDialog> = gtk4::glib::translate::from_glib_borrow(dialog.cast());
-        let page = ThemesPage::new(app(), &d);
+        let page = ThemesPage::new(app_static(app()), &d);
         let w = page.widget().as_ptr();
         PAGE.with(|p| *p.borrow_mut() = Some(page));
         PW.set(w);

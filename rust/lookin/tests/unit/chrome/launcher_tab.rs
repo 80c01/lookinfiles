@@ -210,7 +210,7 @@ fn id_at(page: *mut GtkWidget, pos: c_uint) -> String {
 
 fn open_in(app: *mut AppData, nb: *mut GtkNotebook) {
     // SAFETY: NULL or the world's AppData, NULL or a notebook
-    unsafe { launcher_tab_open(app, nb) };
+    unsafe { launcher_tab_open(app_static(app), nb) };
 }
 
 fn n_pages(nb: *mut GtkNotebook) -> c_int {
@@ -289,7 +289,7 @@ fn open() {
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
         g::gtk_notebook_set_current_page(nb, 0);
-        launcher_tab_open(app, nb);
+        launcher_tab_open(app_static(app), nb);
         settle();
         g::gtk_notebook_reorder_child(nb, launcher_at(app, 2), 1);
         // Enter on Vim: an editor tab in Vim mode takes the tab's place
@@ -306,7 +306,7 @@ fn open() {
         assert_eq!(current(nb), 1);
         // A click on Notepad, and on the web browser (left as it is without
         // a browser)
-        launcher_tab_open(app, nb);
+        launcher_tab_open(app_static(app), nb);
         settle();
         let page = launcher_at(app, 3);
         let list = find_type(page, g::gtk_list_view_get_type());
@@ -324,31 +324,25 @@ fn open() {
         let enb = editor_notebook_new(app_static(app));
         g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         settle();
-        launcher_tab_open(app, enb.cast());
+        launcher_tab_open(app_static(app), enb.cast());
         settle();
         assert_eq!(n_pages(enb.cast()), 1);
         assert!(g::gtk_widget_has_css_class(g::gtk_notebook_get_nth_page(enb.cast(), 0), c"launcher".as_ptr()) != 0);
-        launcher_tab_open(null_mut(), nb);
-        launcher_tab_open(app, null_mut());
+        launcher_tab_open(app_static(app), null_mut());
     }
     world_free(&w);
 }
 
-fn ws(app: *mut AppData, i: usize) -> *mut VirtualLayout {
-    // SAFETY: the world's AppData
-    unsafe { &mut (&mut (*app).workspaces)[i] }
+fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
+    &app_static(app).workspaces[i]
 }
 
 fn no_pages(app: *mut AppData) -> bool {
-    // SAFETY: the world's AppData
-    unsafe {
-        (*ws(app, 0)).launcher_pages.is_empty()
-    }
+    ws(app, 0).launcher_pages.is_empty()
 }
 
 fn close_shown(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the world's AppData
-    unsafe { launcher_tab_close_shown(app) != 0 }
+    launcher_tab_close_shown(app_static(app)) != 0
 }
 
 fn workspaces() {
@@ -360,8 +354,8 @@ fn workspaces() {
     let nb = nb_of(app);
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        launcher_tab_open(app, nb);
-        launcher_tab_open(app, nb);
+        launcher_tab_open(app_static(app), nb);
+        launcher_tab_open(app_static(app), nb);
         settle();
         assert_eq!(n_pages(nb), 4);
         // close_shown: the current one only, when the focus is in it or not
@@ -373,30 +367,30 @@ fn workspaces() {
         settle();
         assert!(close_shown(app));
         assert_eq!(n_pages(nb), 3);
-        launcher_tab_open(app, nb);
+        launcher_tab_open(app_static(app), nb);
         settle();
         // Hidden: both go aside; shown: back at their places
-        launcher_tab_workspace_hidden(app, ws(app, 0));
+        launcher_tab_workspace_hidden(app_static(app), ws(app, 0));
         settle();
         assert_eq!(n_pages(nb), 2);
-        assert_eq!((*ws(app, 0)).launcher_pages.len(), 2);
-        launcher_tab_workspace_shown(app, ws(app, 0));
+        assert_eq!(ws(app, 0).launcher_pages.len(), 2);
+        launcher_tab_workspace_shown(app_static(app), ws(app, 0));
         settle();
         assert_eq!(n_pages(nb), 4);
         assert!(!launcher_at(app, 2).is_null());
         assert!(!launcher_at(app, 3).is_null());
         assert!(no_pages(app));
         // Removed: another workspace's tabs only; the current workspace's tabs go
-        launcher_tab_workspace_removed(app, ws(app, 1));
+        launcher_tab_workspace_removed(app_static(app), ws(app, 1));
         assert_eq!(n_pages(nb), 4);
-        launcher_tab_workspace_hidden(app, ws(app, 0));
-        launcher_tab_workspace_removed(app, ws(app, 0));
+        launcher_tab_workspace_hidden(app_static(app), ws(app, 0));
+        launcher_tab_workspace_removed(app_static(app), ws(app, 0));
         assert!(no_pages(app));
-        launcher_tab_workspace_shown(app, ws(app, 0));
+        launcher_tab_workspace_shown(app_static(app), ws(app, 0));
         settle();
         assert_eq!(n_pages(nb), 2);
         // A middle click on the label closes it
-        launcher_tab_open(app, nb);
+        launcher_tab_open(app_static(app), nb);
         settle();
         let label = g::gtk_notebook_get_tab_label(nb, launcher_at(app, 2));
         let ctls = g::gtk_widget_observe_controllers(label);
@@ -410,8 +404,6 @@ fn workspaces() {
         gobject::g_object_unref(ctls.cast());
         settle();
         assert_eq!(n_pages(nb), 2);
-        assert!(!close_shown(null_mut()));
-        launcher_tab_workspace_hidden(app, null_mut());
     }
     world_free(&w);
 }

@@ -88,7 +88,7 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
         return glib::Propagation::Stop;
     }
     // SAFETY: the application, alive as long as its window
-    if unsafe { ui::ui_confirm_quit(app.as_raw()) } == 0 {
+    if ui::ui_confirm_quit(app) == 0 {
         glib::Propagation::Stop
     } else {
         glib::Propagation::Proceed
@@ -97,30 +97,30 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
 
 /// File given on the command line: edit it in the dedicated editor panel,
 /// with the explorer and the preview hidden
-///
-/// # Safety
-/// `app` is the application.
-unsafe fn open_start_file(app: App, path: &[u8]) {
-    let c_path = crate::glib::cstring(path);
-    select_by_path(app, c_path.as_ptr());
-    let name = crate::glib::cstring(crate::glib::basename(path));
-    editor_open_file(app, name.as_ptr(), c_path.as_ptr());
-    let tab = editor_current_tab(app);
-    if tab.is_null() || (*tab).path.get().as_deref() != Some(path) {
-        return; // not editable (media, too large...): keep the preview
-    }
-    if !app.editor_dedicated.get() {
-        editor_set_dedicated(app, TRUE);
-    }
-    let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
-    if visible(app.left_vbox.ptr()) {
-        topbar::toggle_files_pill(app.as_raw());
-    }
-    if visible(app.viewer_box.ptr()) {
-        topbar::toggle_preview_pill(app.as_raw());
-    }
-    if !(*tab).view.ptr().is_null() {
-        crate::gtk_glue::borrow_c((*tab).view.ptr()).grab_focus();
+fn open_start_file(app: App, path: &[u8]) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let c_path = crate::glib::cstring(path);
+        select_by_path(app, c_path.as_ptr());
+        let name = crate::glib::cstring(crate::glib::basename(path));
+        editor_open_file(app, name.as_ptr(), c_path.as_ptr());
+        let tab = editor_current_tab(app);
+        if tab.is_null() || (*tab).path.get().as_deref() != Some(path) {
+            return; // not editable (media, too large...): keep the preview
+        }
+        if !app.editor_dedicated.get() {
+            editor_set_dedicated(app, TRUE);
+        }
+        let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
+        if visible(app.left_vbox.ptr()) {
+            topbar::toggle_files_pill(app);
+        }
+        if visible(app.viewer_box.ptr()) {
+            topbar::toggle_preview_pill(app);
+        }
+        if !(*tab).view.ptr().is_null() {
+            crate::gtk_glue::borrow_c((*tab).view.ptr()).grab_focus();
+        }
     }
 }
 
@@ -403,13 +403,13 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     select_first_row(app);
     built.tree_view.grab_focus();
     drop(built.tree_view); // held by its window only, as the window is
-    workspace::workspace_apply_default_layout(app.as_raw()); // saved default layout (Alt+L), if any
+    workspace::workspace_apply_default_layout(app); // saved default layout (Alt+L), if any
     window.connect_close_request(move |w| on_window_close_request(w, app));
     // GTK alone holds the window now: closed, it is disposed, its "destroy"
     // quits the main loop
     drop(window);
     if target.is_none() {
-        session::session_restore(app.as_raw()); // the workspaces of the last session, if any
+        session::session_restore(app); // the workspaces of the last session, if any
     }
     if let Some(target) = target.filter(|_| target_is_note) {
         let spec = crate::glib::cstring(target);
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     } else if let Some(file) = &start_file {
         open_start_file(app, file);
     }
-    layout_history::layout_history_init(app.as_raw());
+    layout_history::layout_history_init(app);
     if first_launch || prefs.welcome != 0 {
         welcome_tab_show(app);
     }
@@ -477,10 +477,10 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     preview_sync_free(app);
     preview_state_free(app);
     sidebar_free(app);
-    topbar::topbar_free(app.as_raw());
-    layout_history::layout_history_free(app.as_raw());
-    workspace::workspace_view_free(app.as_raw());
-    status_bar_free(app.as_raw());
+    topbar::topbar_free(app);
+    layout_history::layout_history_free(app);
+    workspace::workspace_view_free(app);
+    status_bar_free(app);
     if !(*app).dir_cancellable.ptr().is_null() {
         gtk4::gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr());
         (*app).dir_cancellable.clear();

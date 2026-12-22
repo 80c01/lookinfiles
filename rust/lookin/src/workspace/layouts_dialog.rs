@@ -2,7 +2,7 @@
 //! delete, reset the default). Part of layouts.rs.
 
 use super::{layouts_apply, layouts_capture};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::App;
 use crate::gettext::{ctr, tr};
 use crate::glib::{self as g, strip};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
@@ -153,10 +153,10 @@ fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> c_int
     let mut index = 0;
     // layouts_capture() emits a signal: no borrow across it
     if is_default_name(&name) {
-        let def = layouts_capture(app.as_raw(), DEFAULT_NAME.as_bytes());
+        let def = layouts_capture(app, DEFAULT_NAME.as_bytes());
         d.borrow_mut().def = def;
     } else {
-        let l = layouts_capture(app.as_raw(), name.as_bytes());
+        let l = layouts_capture(app, name.as_bytes());
         let mut d = d.borrow_mut();
         layout_store_put(&mut d.layouts, l);
         if let Some(i) = layout_store_find(&d.layouts, name.as_bytes()) {
@@ -275,11 +275,7 @@ fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: c_int) {
 
 /// The Edit Layouts dialog: apply, save, delete, reset the default (`app`
 /// NULL or the application's data)
-pub fn layouts_show_dialog(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn layouts_show_dialog(app: App) {
     if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return;
     }
@@ -374,6 +370,6 @@ pub fn layouts_show_dialog(app: *mut AppData) {
     list.disconnect(selected_id);
     dlg.destroy();
     if let Some(l) = to_apply {
-        layouts_apply(app.as_raw(), &l);
+        layouts_apply(app, &l);
     }
 }

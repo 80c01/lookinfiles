@@ -7,7 +7,7 @@ use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_
 use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
 use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
+use crate::core::app_types::{VirtualLayout, App};
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
@@ -1043,11 +1043,7 @@ fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
 }
 
 /// Show the Diagnostics tab (made when missing), the check id selected
-pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn diagnostics_tab_show(app: App, id: Option<&[u8]>) {
     let Some(tab) = ensure_page(app) else { return };
     if let Some(id) = id {
         let busy = {
@@ -1073,16 +1069,12 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
 }
 
 /// Whether the Diagnostics tab is open
-pub fn diagnostics_tab_is_open(app: *mut AppData) -> bool {
-    !app.is_null() && tab_state(app_static(app)).is_some()
+pub fn diagnostics_tab_is_open(app: App) -> bool {
+    tab_state(app).is_some()
 }
 
 /// Close the Diagnostics tab when it is the page shown
-pub fn diagnostics_tab_close_shown(app: *mut AppData) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let app = app_static(app);
+pub fn diagnostics_tab_close_shown(app: App) -> bool {
     let (Some(page), Some(nb)) = (diag_page(app), notebook(app)) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
@@ -1091,27 +1083,18 @@ pub fn diagnostics_tab_close_shown(app: *mut AppData) -> bool {
     true
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn diagnostics_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn diagnostics_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
-    (*ws).diagnostics_page.set(Some(page));
+    ws.diagnostics_page.set(Some(page));
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn diagnostics_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).diagnostics_page.ptr().is_null() {
+pub fn diagnostics_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+    if ws.diagnostics_page.ptr().is_null() {
         return;
     }
-    let app = app_static(app);
     // The workspace's reference, taken over
-    let page: gtk::Widget = (*ws).diagnostics_page.take().expect("a page held");
+    let page: gtk::Widget = ws.diagnostics_page.take().expect("a page held");
     if let Some(tab) = rust_data::<_, DiagTab>(&page, PAGE_KEY) {
         if notebook(app).is_some() && app.diagnostics_page.ptr().is_null() {
             insert_page(app, &tab);
@@ -1119,21 +1102,18 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_shown(app: *mut AppData, ws: 
     }
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn diagnostics_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
-    {
-        drop(detach_page(app));
-    }
-    if !(*ws).diagnostics_page.ptr().is_null() {
-        let p = (*ws).diagnostics_page.take_ptr();
-        glib::gobject_ffi::g_object_unref(p.cast());
+pub fn diagnostics_tab_workspace_removed(app: App, ws: &VirtualLayout) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if app.current_ws.get() >= 0
+            && app.current_ws.get() < app.num_workspaces.get()
+            && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+        {
+            drop(detach_page(app));
+        }
+        if !ws.diagnostics_page.ptr().is_null() {
+            let p = ws.diagnostics_page.take_ptr();
+            glib::gobject_ffi::g_object_unref(p.cast());
+        }
     }
 }

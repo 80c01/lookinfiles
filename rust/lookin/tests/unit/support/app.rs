@@ -89,7 +89,7 @@ pub fn with_workspaces(app: *mut AppData) {
         (*app).viewer_box.set_ptr(sunk_box());
         (*app).term_scroll.set_ptr(sunk_box());
         g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
-        workspaces_init(app);
+        workspaces_init(app_static(app));
     }
 }
 

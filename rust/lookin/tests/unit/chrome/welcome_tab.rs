@@ -201,19 +201,19 @@ fn show() {
         // close_shown: not when another page is current
         g::gtk_notebook_set_current_page(nb, 2);
         settle();
-        assert!(welcome_tab_close_shown(app) == 0);
+        assert!(welcome_tab_close_shown(app_static(app)) == 0);
         g::gtk_notebook_set_current_page(nb, 1);
         settle();
         // Nor when the page is current but not mapped (viewer hidden)
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         settle();
-        assert!(welcome_tab_close_shown(app) == 0);
+        assert!(welcome_tab_close_shown(app_static(app)) == 0);
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         settle();
-        assert!(welcome_tab_close_shown(app) != 0);
+        assert!(welcome_tab_close_shown(app_static(app)) != 0);
         assert!((*app).welcome_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
-        assert!(welcome_tab_close_shown(app) == 0);
+        assert!(welcome_tab_close_shown(app_static(app)) == 0);
     }
     world_free(&w);
 }
@@ -266,27 +266,25 @@ fn workspaces() {
         welcome_tab_show(app_static(app));
         settle();
         let page = (*app).welcome_page.ptr();
-        let ws0 = &mut (&mut (*app).workspaces)[0] as *mut _;
-        let ws1 = &mut (&mut (*app).workspaces)[1] as *mut _;
-        welcome_tab_workspace_hidden(app, ws0);
+        let ws0 = &app_static(app).workspaces[0];
+        let ws1 = &app_static(app).workspaces[1];
+        welcome_tab_workspace_hidden(app_static(app), ws0);
         assert!((*app).welcome_page.ptr().is_null());
-        assert!((*ws0).welcome_page.ptr() == page);
+        assert!(ws0.welcome_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
-        welcome_tab_workspace_shown(app, ws1);
+        welcome_tab_workspace_shown(app_static(app), ws1);
         assert!((*app).welcome_page.ptr().is_null());
-        welcome_tab_workspace_shown(app, ws0);
+        welcome_tab_workspace_shown(app_static(app), ws0);
         assert!((*app).welcome_page.ptr() == page);
-        assert!((*ws0).welcome_page.ptr().is_null());
+        assert!(ws0.welcome_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 1);
         // Another workspace removed: the tab stays; the current one: it goes
         (*app).current_ws.set(0);
-        welcome_tab_workspace_removed(app, ws1);
+        welcome_tab_workspace_removed(app_static(app), ws1);
         assert!((*app).welcome_page.ptr() == page);
-        welcome_tab_workspace_removed(app, ws0);
+        welcome_tab_workspace_removed(app_static(app), ws0);
         assert!((*app).welcome_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
-        welcome_tab_workspace_hidden(app, null_mut());
-        welcome_tab_workspace_shown(null_mut(), ws0);
     }
     world_free(&w);
 }

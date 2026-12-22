@@ -142,7 +142,7 @@ fn found(app: App, job: &FindJob, f: Found) {
     }
     let chosen = run_state(app).borrow().chosen.get(&project).cloned();
     if job.choose {
-        let run = |app: *mut AppData, def: &TaskDef, project: &CStr| run_chosen(app_static(app), def, project.to_bytes());
+        let run = |app: App, def: &TaskDef, project: &CStr| run_chosen(app, def, project.to_bytes());
         task_picker_show(app, &cstring(&project), tasks, chosen.as_ref(), run);
         return;
     }
@@ -228,7 +228,7 @@ fn stop_action(app: App) {
 }
 
 fn ensure_actions() {
-    task_page_set_actions(Some(|app| run_last(app_static(app))), Some(|app| stop_action(app_static(app))));
+    task_page_set_actions(Some(|app| run_last(app_static(app.as_raw()))), Some(|app| stop_action(app_static(app.as_raw()))));
 }
 
 /// The focus is in the Build page

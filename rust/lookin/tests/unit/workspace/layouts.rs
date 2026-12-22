@@ -294,7 +294,7 @@ mod vte {
             (*ws).editor_first.set(true);
             (*app).settings_update(|s| s.tagbar = 1);
             (*app).editor_tagbar_width.set(-3);
-            let mut l = layouts_capture(app, b"Mine");
+            let mut l = layouts_capture(app_static(app), b"Mine");
             assert_eq!(CHANGED.get(), 1);
             let lf = &mut l;
             assert_eq!(s(&lf.name), Some("Mine"));
@@ -312,19 +312,18 @@ mod vte {
             lf.term_vis = 0;
             lf.stacked = 0;
             lf.main_frac = 0.5;
-            layouts_apply_panels(app, Some(&l));
+            layouts_apply_panels(app_static(app), Some(&l));
             assert!((*ws).preview_vis.get());
             assert!(!((*ws).files_vis.get() || (*ws).term_vis.get()));
             assert_eq!((*ws).right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
             assert_eq!((*ws).main_frac.get(), 0.5);
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(SWITCHES.get(), 0);
-            layouts_apply_panels(null_mut(), Some(&l));
-            layouts_apply_panels(app, None);
+            layouts_apply_panels(app_static(app), None);
             assert_eq!(SHOWS.get(), 1);
             // With the dedicated editor panel, the window is not empty
             (*app).editor_dedicated.set(true);
-            layouts_apply_panels(app, Some(&l));
+            layouts_apply_panels(app_static(app), Some(&l));
             assert!((*ws).editor_dedicated.get());
             assert!(!(*ws).preview_vis.get());
         }
@@ -357,7 +356,7 @@ mod vte {
             lf.tagbars = 1;
             lf.preview_tagbar = 1;
             lf.editor_tagbar = 1; // shown: the preference becomes TRUE
-            layouts_apply(app, &l);
+            layouts_apply(app_static(app), &l);
             spin(30);
             assert_eq!(SWITCHES.get(), 1);
             assert!(CHANGED.get() >= 1); // (editor_set_dedicated() emits it too)
@@ -379,7 +378,7 @@ mod vte {
             let path = settings_store_path();
             let _ = std::fs::remove_file(&path);
             l.tagbars = 0;
-            layouts_apply(app, &l);
+            layouts_apply(app_static(app), &l);
             assert!(!std::path::Path::new(&path).exists());
             assert_eq!(SWITCHES.get(), 2);
         }
@@ -395,7 +394,7 @@ mod vte {
         // SAFETY: the AppData and layout of the case
         unsafe {
             assert!(!layouts_preview_active());
-            let mut p = layouts_preview_begin(app);
+            let mut p = layouts_preview_begin(app_static(app));
             assert!(layouts_preview_active());
             let mut l = SavedLayout::new(b"P");
             l.term_vis = 1;
@@ -420,7 +419,7 @@ mod vte {
             assert_eq!(SWITCHES.get(), 0);
             assert_eq!(CHANGED.get(), 1); // the capture of the start
             // Ended with a layout: applied
-            let mut p = layouts_preview_begin(app);
+            let mut p = layouts_preview_begin(app_static(app));
             layouts_preview_show(&mut p, Some(&l));
             assert!(layouts_preview_end(p, Some(&l)));
             assert!(!layouts_preview_active());
@@ -575,7 +574,7 @@ mod vte {
         // SAFETY: the live AppData; the source removed before return
         unsafe {
             let id = glib::ffi::g_timeout_add(20, Some(drive), null_mut());
-            layouts_show_dialog(app());
+            layouts_show_dialog(app_static(app()));
             glib::ffi::g_source_remove(id);
         }
     }
@@ -658,9 +657,8 @@ mod vte {
             assert!((*app).workspaces[1].preview_vis.get());
             // Dismissed, NULL, out of range: nothing
             run_dialog(&[]);
-            layouts_show_dialog(null_mut());
             (*app).current_ws.set(2);
-            layouts_show_dialog(app);
+            layouts_show_dialog(app_static(app));
             (*app).current_ws.set(1);
             assert_eq!(SWITCHES.get(), 1);
         }

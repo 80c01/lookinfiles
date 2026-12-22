@@ -35,7 +35,7 @@ const PAGE_FILE_KEY: &CStr = c"editor-page-file";
 const PAGE_LAYOUT_KEY: &CStr = c"editor-page-layout-key";
 
 /// A hook run on each new editor notebook (editor.rs)
-pub type EditorNotebookHook = Option<unsafe extern "C" fn(app: *mut AppData, nb: *mut GtkNotebook)>;
+pub type EditorNotebookHook = Option<unsafe fn(app: App, nb: *mut GtkNotebook)>;
 
 static NOTEBOOK_HOOK: std::sync::Mutex<EditorNotebookHook> = std::sync::Mutex::new(None);
 
@@ -294,9 +294,7 @@ pub unsafe fn editor_notebook_enable_tab_drop(app: App, nb: *mut GtkWidget) {
     }
 }
 
-/// # Safety
-/// `hook` NULL or a function.
-pub unsafe extern "C" fn editor_set_notebook_hook(hook: EditorNotebookHook) {
+pub fn editor_set_notebook_hook(hook: EditorNotebookHook) {
     *NOTEBOOK_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
@@ -317,7 +315,7 @@ pub fn new_notebook(app: App) -> Notebook {
     let hook = *NOTEBOOK_HOOK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(hook) = hook {
         // SAFETY: the hook takes the application and a notebook
-        unsafe { hook(app.as_raw(), nb_ptr(&nb)) };
+        unsafe { hook(app, nb_ptr(&nb)) };
     }
     nb
 }
@@ -603,8 +601,7 @@ pub unsafe fn editor_move_tab_to(app: App, tab: *mut EditorTab, new_nb: *mut Gtk
 
 /// The preview's minimap follows the layout
 fn viewer_minimap_update(app: App) {
-    // SAFETY: NULL or the application
-    unsafe { minimap_update_visibility(app) };
+    minimap_update_visibility(app);
 }
 
 /// The editor panel's notebook of a dedicated tab: the remembered one, the

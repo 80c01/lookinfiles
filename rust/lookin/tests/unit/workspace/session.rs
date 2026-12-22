@@ -194,14 +194,13 @@ unsafe extern "C" fn on_print(text: *const c_char) {
 }
 
 fn save_now_of(app: *mut AppData) {
-    session_save_now(app);
+    session_save_now(app_static(app));
 }
 
 fn save_now() {
     if no_display() {
         return;
     }
-    save_now_of(null_mut());
     setup(3);
     let app = app();
     // Nothing to save: no file
@@ -259,7 +258,7 @@ fn save_now() {
     // SAFETY: the handler put back after the call
     unsafe {
         let old = glib::ffi::g_set_printerr_handler(Some(on_print));
-        session_save_now(app);
+        session_save_now(app_static(app));
         glib::ffi::g_set_printerr_handler(old);
     }
     let printed = PRINTED.with_borrow(|p| p.clone());
@@ -310,19 +309,18 @@ fn save_workspace() {
     let app = app();
     let out = cstr(path_in("saved.ini").to_str().unwrap());
     let mut err: Option<glib::Error> = None;
-    assert!(!keep(&mut err, session_save_workspace(null_mut(), 0, &out)));
-    assert!(!keep(&mut err, session_save_workspace(app, -1, &out)));
-    assert!(!keep(&mut err, session_save_workspace(app, 2, &out)));
+    assert!(!keep(&mut err, session_save_workspace(app_static(app), -1, &out)));
+    assert!(!keep(&mut err, session_save_workspace(app_static(app), 2, &out)));
     assert!(err.is_none());
     assert_eq!(CHANGED.get(), 0);
-    assert!(!keep(&mut err, session_save_workspace(app, 1, &out)));
+    assert!(!keep(&mut err, session_save_workspace(app_static(app), 1, &out)));
     assert_io_error(&err, G_IO_ERROR_NOT_FOUND);
     assert_eq!(message(&err), "This workspace has no folder");
     err = None;
-    assert!(session_save_workspace(app, 1, &out).is_err());
+    assert!(session_save_workspace(app_static(app), 1, &out).is_err());
     // SAFETY: the live AppData
     unsafe { (*app).workspaces[1].base_dir.set(lookin::glib::take(gpath("b")).as_deref())};
-    assert!(keep(&mut err, session_save_workspace(app, 1, &out)));
+    assert!(keep(&mut err, session_save_workspace(app_static(app), 1, &out)));
     assert!(err.is_none());
     assert_eq!(CHANGED.get(), 3);
     let text = std::fs::read_to_string(path_in("saved.ini")).unwrap();
@@ -345,7 +343,7 @@ fn write_file(rel: &str, fmt: &str) {
 /// refused as the C refused NULL
 fn open(app: *mut AppData, path: Option<&Path>, err: &mut Option<glib::Error>) -> bool {
     let Some(p) = path.map(|p| cstr(p.to_str().unwrap())) else { return false };
-    keep(err, session_open_workspace(app, &p))
+    keep(err, session_open_workspace(app_static(app), &p))
 }
 
 fn open_workspace() {
@@ -358,7 +356,6 @@ fn open_workspace() {
     unsafe { (*app).workspaces[0].base_dir.set(lookin::glib::take(gpath("a")).as_deref())};
     let missing = path_in("missing.ini");
     let mut err: Option<glib::Error> = None;
-    assert!(!open(null_mut(), Some(&missing), &mut err));
     assert!(!open(app, None, &mut err));
     assert!(err.is_none());
     assert!(!open(app, Some(&missing), &mut err));
@@ -412,8 +409,7 @@ fn open_workspace() {
     assert_eq!(unsafe { crate::support::text(&(*app).workspaces[3].base_dir).as_deref() }, Some(d().as_str()));
     // All in use
     while num() < MAX_VIRTUAL_LAYOUTS as c_int {
-        // SAFETY: the live AppData
-        unsafe { workspace_add(app) };
+        workspace_add(app_static(app));
     }
     let cur = current();
     assert!(!open(app, Some(&ok), &mut err));
@@ -431,7 +427,7 @@ fn write_session(fmt: &str) {
 }
 
 fn restore_of(app: *mut AppData) -> bool {
-    session_restore(app)
+    session_restore(app_static(app))
 }
 
 fn focus() -> *mut GtkWidget {
@@ -451,7 +447,6 @@ fn restore() {
     if no_display() {
         return;
     }
-    assert!(!restore_of(null_mut()));
     setup(1);
     let num = || unsafe { (*app()).num_workspaces.get() };
     let current = || unsafe { (*app()).current_ws.get() };

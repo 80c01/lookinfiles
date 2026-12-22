@@ -7,7 +7,7 @@ use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_p
 use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::{AppData, App};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
 use crate::editor::editor::{editor_open_file, editor_set_all_preview_paused};
@@ -146,8 +146,7 @@ pub extern "C" fn preferences_apply_ssh(ssh: c_int) {
 
 /// # Safety
 /// `app` is an AppData, `settings` Settings.
-pub unsafe extern "C" fn preferences_apply_startup(app: *mut AppData, settings: *const Settings) {
-    let app = app_static(app);
+pub unsafe fn preferences_apply_startup(app: App, settings: *const Settings) {
     app.settings.set(*settings);
     minimap_set_enabled((*settings).minimap);
 }
@@ -264,27 +263,30 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 
 /// The column line of the code preview and of every editor tab, in every
 /// workspace (the preview shows line numbers for code only)
-unsafe fn apply_color_column(app: App) {
-    let column = app.settings.get().color_column;
-    if !app.text_view.ptr().is_null() {
-        let view = crate::gtk_glue::borrow_c(app.text_view.ptr());
-        if diff_gutter::line_numbers(&*view) {
-            color_column::set(&*view, column);
-        }
-    }
-    let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
-        for tab in crate::core::app_types::tab_ptrs(l) {
-            if !(*tab).view.ptr().is_null() {
-                color_column::set(&*crate::gtk_glue::borrow_c((*tab).view.ptr()), column);
+fn apply_color_column(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let column = app.settings.get().color_column;
+        if !app.text_view.ptr().is_null() {
+            let view = crate::gtk_glue::borrow_c(app.text_view.ptr());
+            if diff_gutter::line_numbers(&*view) {
+                color_column::set(&*view, column);
             }
         }
-    };
-    set_all(&app.editors);
-    for i in 0..app.num_workspaces.get() {
-        if i == app.current_ws.get() {
-            continue;
+        let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
+            for tab in crate::core::app_types::tab_ptrs(l) {
+                if !(*tab).view.ptr().is_null() {
+                    color_column::set(&*crate::gtk_glue::borrow_c((*tab).view.ptr()), column);
+                }
+            }
+        };
+        set_all(&app.editors);
+        for i in 0..app.num_workspaces.get() {
+            if i == app.current_ws.get() {
+                continue;
+            }
+            set_all(&app.workspaces[i as usize].editors);
         }
-        set_all(&app.workspaces[i as usize].editors);
     }
 }
 
@@ -545,8 +547,7 @@ fn save_settings(p: &Preferences) {
     }
 
     let app = p.app;
-    // SAFETY: the application; the calls below take it and its widgets
-    unsafe {
+    {
         let old = &(*app).settings.get();
         if s.tagbar != old.tagbar {
             editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
@@ -556,22 +557,22 @@ fn save_settings(p: &Preferences) {
             editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean); // every tab: only when changed
         }
         if s.preview_tagbar != old.preview_tagbar {
-            workspace_set_preview_tagbar(app.as_raw(), s.preview_tagbar); // every workspace: only when changed
+            workspace_set_preview_tagbar(app, s.preview_tagbar); // every workspace: only when changed
         }
         if s.minimap != old.minimap {
             minimap_set_enabled(s.minimap); // every tab: only when changed
-            workspace_set_preview_minimap(app.as_raw(), s.minimap);
+            workspace_set_preview_minimap(app, s.minimap);
         }
         if s.timer_expiry != old.timer_expiry {
-            topbar_set_timer_expiry(app.as_raw(), s.timer_expiry); // before a restart, which keeps it
+            topbar_set_timer_expiry(app, s.timer_expiry); // before a restart, which keeps it
         }
         if s.timer_minutes != old.timer_minutes {
-            topbar_set_timer(app.as_raw(), s.timer_minutes); // restarts it: only when changed
+            topbar_set_timer(app, s.timer_minutes); // restarts it: only when changed
         }
         if s.clock_shown != old.clock_shown || s.clock_12h != old.clock_12h || s.clock_seconds != old.clock_seconds
             || s.timers_shown != old.timers_shown
         {
-            topbar_set_clock(app.as_raw(), &s);
+            topbar_set_clock(app, &s);
         }
         let column_changed = s.color_column != old.color_column;
         let editor = s.editor;
@@ -605,9 +606,8 @@ fn page_focus(p: &Preferences) -> Option<gtk::Widget> {
 
 /// Show the dialog (section: the page shown, None: the last one) and wait
 /// for its answer
-pub fn show(app: *mut AppData, section: Option<&str>) {
-    // SAFETY: NULL or the application
-    let Some(a) = (unsafe { app.as_ref() }) else { return };
+pub fn show(app: App, section: Option<&str>) {
+    let a = app;
     if a.window.ptr().is_null() {
         return;
     }
@@ -657,7 +657,7 @@ pub fn show(app: *mut AppData, section: Option<&str>) {
 
     let [line_numbers, wrap, update_preview, task_save_first, latex_on_save, tagbar, preview_tagbar, minimap] = checks;
     let p = Preferences {
-        app: app_static(app), dialog, stack, themes, mode, line_numbers, wrap, update_preview, task_save_first, latex_on_save,
+        app: app, dialog, stack, themes, mode, line_numbers, wrap, update_preview, task_save_first, latex_on_save,
         tagbar, preview_tagbar, minimap, ruler, ruler_column, width, height, welcome, clock_shown, clock_format,
         clock_seconds, timers, timer, timer_expiry, auto_terminal, auto_preview, auto_tagbar, auto_place, ssh,
     };
@@ -693,13 +693,13 @@ pub fn show(app: *mut AppData, section: Option<&str>) {
     if let Some(path) = lsp_to_edit {
         let full = crate::glib::cstring(crate::glib::path_bytes(&path).as_ref());
         // SAFETY: the application; C strings
-        unsafe { editor_open_file(app_static(app), c"lsp.ini".as_ptr(), full.as_ptr()) };
+        unsafe { editor_open_file(app, c"lsp.ini".as_ptr(), full.as_ptr()) };
     }
 }
 
 /// # Safety
 /// `app` is NULL or an AppData with a window; `section` NULL or a string.
-pub unsafe extern "C" fn preferences_show(app: *mut AppData, section: *const c_char) {
+pub unsafe fn preferences_show(app: App, section: *const c_char) {
     crate::gtk_glue::adopt();
     let section = (!section.is_null()).then(|| CStr::from_ptr(section).to_string_lossy().into_owned());
     show(app, section.as_deref());

@@ -106,8 +106,7 @@ fn selected_path(app: App) -> Option<Vec<u8>> {
 
 /// The preview's minimap follows the layout
 fn viewer_minimap_update(app: App) {
-    // SAFETY: NULL or the application
-    unsafe { minimap_update_visibility(app) };
+    minimap_update_visibility(app);
 }
 
 /// The minimap of tab follows its view

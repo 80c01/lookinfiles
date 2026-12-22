@@ -83,7 +83,7 @@ pub fn session_bookmark_save(app: App) {
 
     let id = session_snapshot_new_id();
     let result = match (session_snapshot_path(&id), session_target_make(&id)) {
-        (Some(path), Some(target)) => session_save_workspace(app.as_raw(), ws, &path).map(|()| target),
+        (Some(path), Some(target)) => session_save_workspace(app, ws, &path).map(|()| target),
         _ => Err(None),
     };
     match result {
@@ -101,7 +101,7 @@ pub fn session_bookmark_save(app: App) {
 pub fn session_bookmark_open(app: App) {
     let target = app.session_open_target.take();
     let path = target.as_deref().and_then(session_target_id).and_then(session_snapshot_path);
-    let result = path.map_or(Err(None), |p| session_open_workspace(app.as_raw(), &p));
+    let result = path.map_or(Err(None), |p| session_open_workspace(app, &p));
     if let Err(e) = result {
         let reason = e.map_or_else(|| tr_text("unknown error"), |e| e.message().to_string());
         let msg = g::printf_strs(&tr("Could not open this workspace:\n%s"), &[reason.as_bytes()]);

@@ -1,7 +1,7 @@
 //! The Applications tab: the applications a new tab can hold
 //! (chrome/launcher_tab.rs).
 
-use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
+use crate::core::app_types::{VirtualLayout, App};
 use crate::editor::editor::{editor_open_untitled, editor_open_untitled_as};
 use crate::editor::editor_notebooks::{editor_move_page_to, editor_remove_page};
 use crate::gettext::{tr, tr_found, N_};
@@ -328,11 +328,7 @@ fn on_row_bind(item: &gtk::ListItem) {
 // --- The tab ---
 
 /// Open an Applications tab at the end of nb
-pub fn launcher_tab_open_in(app: *mut AppData, nb: &gtk::Notebook) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn launcher_tab_open_in(app: App, nb: &gtk::Notebook) {
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -449,22 +445,16 @@ pub fn launcher_tab_open_in(app: *mut AppData, nb: &gtk::Notebook) {
 
 /// # Safety
 /// `app` NULL or the application, `nb` NULL or a notebook.
-pub unsafe extern "C" fn launcher_tab_open(app: *mut AppData, nb: *mut gtk::ffi::GtkNotebook) {
-    if app.is_null() || nb.is_null() {
+pub unsafe fn launcher_tab_open(app: App, nb: *mut gtk::ffi::GtkNotebook) {
+    if nb.is_null() {
         return;
     }
-    let app = app_static(app);
     crate::gtk_glue::adopt();
-    launcher_tab_open_in(app.as_raw(), &from_glib_borrow(nb));
+    launcher_tab_open_in(app, &from_glib_borrow(nb));
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn launcher_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return FALSE;
-    }
-    let a = app_static(app);
+pub fn launcher_tab_close_shown(app: App) -> Gboolean {
+    let a = app;
     let window = widget_of(a.window.ptr().cast()).and_downcast::<gtk::Window>();
     let mut w = window.and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
@@ -473,7 +463,7 @@ pub unsafe extern "C" fn launcher_tab_close_shown(app: *mut AppData) -> Gboolean
         w = cur.parent();
     }
     if lt.is_none() {
-        if let Some(nb) = preview_notebook(app_static(app)) {
+        if let Some(nb) = preview_notebook(app) {
             if let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) {
                 lt = tab_of(&page).filter(|_| page.is_mapped());
             }
@@ -506,28 +496,16 @@ fn detach_page(page: gtk::Widget) -> gtk::Widget {
     page
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn launcher_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn launcher_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let pages = preview_pages(app);
     for page in pages {
         // The list holds the page (a reference of its own)
-        (*ws).launcher_pages.push_held(&detach_page(page));
+        ws.launcher_pages.push_held(&detach_page(page));
     }
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn launcher_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    let pages = (*ws).launcher_pages.take();
+pub fn launcher_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+    let pages = ws.launcher_pages.take();
     if let Some(nb) = preview_notebook(app) {
         for page in pages {
             let Some(lt) = tab_of(&page) else { continue };
@@ -539,13 +517,7 @@ pub unsafe extern "C" fn launcher_tab_workspace_shown(app: *mut AppData, ws: *mu
     }
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn launcher_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn launcher_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     if app.current_ws.get() >= 0
         && app.current_ws.get() < app.num_workspaces.get()
         && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
@@ -554,5 +526,5 @@ pub unsafe extern "C" fn launcher_tab_workspace_removed(app: *mut AppData, ws: *
             drop(detach_page(page));
         }
     }
-    (*ws).launcher_pages.clear();
+    ws.launcher_pages.clear();
 }

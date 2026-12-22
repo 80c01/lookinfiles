@@ -201,8 +201,8 @@ mod vte {
             if !(*app).dir_cancellable.ptr().is_null() {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
-            layout_history_free(app);
-            assert!(!layout_history_has_state(app));
+            layout_history_free(app_static(app));
+            assert!(!layout_history_has_state(app_static(app)));
             assert!(!layout_history_is_made(&(*app).workspaces[0]));
             assert!(!layout_history_is_made(&(*app).workspaces[1]));
             let tabs = (*app).editors.borrow().clone();
@@ -258,8 +258,7 @@ mod vte {
                 stable_since = Instant::now();
             }
         }
-        // SAFETY: the live AppData
-        unsafe { layout_history_flush(app()) };
+        { layout_history_flush(app_static(app())) };
     }
 
     /// The explorer shown or hidden by hand, then the change announced
@@ -274,8 +273,7 @@ mod vte {
     }
 
     fn can_go(back: bool) -> bool {
-        // SAFETY: the live AppData
-        unsafe { layout_history_can_go(app(), back as i32) != 0 }
+        layout_history_can_go(app_static(app()), back as i32) != 0
     }
 
     fn notebook_of(tab: *mut EditorTab) -> *mut GtkWidget {
@@ -302,7 +300,7 @@ mod vte {
             assert_eq!(length(0), 0);
             assert!(!can_go(true));
             toggle_files();
-            layout_history_init(app);
+            layout_history_init(app_static(app));
             assert_eq!(length(0), 1);
             assert_eq!(CHROME.get(), 1);
             assert!(!(can_go(true) || can_go(false)));
@@ -327,7 +325,7 @@ mod vte {
             wait_length(0, plain + 1);
             let before = length(0);
             assert_eq!(before, plain + 1);
-            editor_layout_apply(app, b"H:0.500([0],[0])");
+            editor_layout_apply(app_static(app), b"H:0.500([0],[0])");
             app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, before + 1);
             assert_eq!(length(0), before + 1);
@@ -335,7 +333,7 @@ mod vte {
             let holder_b = notebook_of(b);
             assert!(holder_b != notebook_of(a));
             // Back: one notebook again, the panels shown
-            layout_history_back(app);
+            layout_history_back(app_static(app));
             assert_eq!(position(0), before - 1);
             assert!(first_child_is(g::gtk_notebook_get_type()));
             assert!(notebook_of(a) == notebook_of(b));
@@ -345,11 +343,11 @@ mod vte {
             spin(250);
             assert_eq!(length(0), before + 1);
             // Forward: split again
-            layout_history_forward(app);
+            layout_history_forward(app_static(app));
             assert!(first_child_is(g::gtk_paned_get_type()));
             assert_eq!(SHOWS.get(), 2);
             assert!(!can_go(false));
-            layout_history_forward(app); // at the end: nothing
+            layout_history_forward(app_static(app)); // at the end: nothing
             assert_eq!(SHOWS.get(), 2);
             // A tab moved to the other pane, the panel's shape the same: a step
             let left = notebook_of(a);
@@ -365,20 +363,20 @@ mod vte {
             app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, with_c + 1);
             assert_eq!(length(0), with_c + 1);
-            layout_history_back(app);
+            layout_history_back(app_static(app));
             // With a again, not with b (the step makes new notebooks: left is gone)
             let holder_c = notebook_of(c);
             assert!(holder_c == notebook_of(a));
             assert!(holder_c != notebook_of(b));
-            layout_history_forward(app);
+            layout_history_forward(app_static(app));
             assert!(!can_go(false));
             // Back to the first: the explorer as it was
             while can_go(true) {
-                layout_history_back(app);
+                layout_history_back(app_static(app));
             }
             assert_eq!(position(0), 0);
             assert!((*app).workspaces[0].files_vis.get());
-            layout_history_back(app);
+            layout_history_back(app_static(app));
             assert_eq!(position(0), 0);
             // A change after stepping back drops the forward entries
             toggle_files();
@@ -397,7 +395,7 @@ mod vte {
         let app = app();
         // SAFETY: the AppData of the case, live until teardown()
         unsafe {
-            layout_history_init(app);
+            layout_history_init(app_static(app));
             // Switching workspace: ignored
             (*app).switching_ws.set(true);
             toggle_files();
@@ -414,25 +412,25 @@ mod vte {
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             // During a preview: nothing, not even a step
-            let p = layouts_preview_begin(app);
+            let p = layouts_preview_begin(app_static(app));
             toggle_files();
             spin(250);
             assert_eq!(length(0), 2);
-            layout_history_back(app);
+            layout_history_back(app_static(app));
             assert_eq!(position(0), 1);
             layouts_preview_end(p, None);
             // Flush: a pending change recorded now; without one, nothing
             toggle_files();
-            layout_history_flush(app);
+            layout_history_flush(app_static(app));
             assert_eq!(length(0), 3);
-            layout_history_flush(app);
+            layout_history_flush(app_static(app));
             assert_eq!(length(0), 3);
             spin(250);
             assert_eq!(length(0), 3);
             // Flush while switching: the pending change dropped
             toggle_files();
             (*app).switching_ws.set(true);
-            layout_history_flush(app);
+            layout_history_flush(app_static(app));
             (*app).switching_ws.set(false);
             spin(250);
             assert_eq!(length(0), 3);
@@ -450,10 +448,10 @@ mod vte {
         // allowed where passed
         unsafe {
             // Before init: nothing
-            layout_history_workspace_changed(app);
-            layout_history_reset_current(app);
+            layout_history_workspace_changed(app_static(app));
+            layout_history_reset_current(app_static(app));
             assert!(!layout_history_is_made(&(*app).workspaces[0]));
-            layout_history_init(app);
+            layout_history_init(app_static(app));
             toggle_files();
             wait_length(0, 2);
             assert_eq!(length(0), 2);
@@ -461,35 +459,29 @@ mod vte {
             (*app).current_ws.set(1);
             terminal_workspace_shown(app_static(app), &mut (*app).workspaces[1]);
             let c = CHROME.get();
-            layout_history_workspace_changed(app);
+            layout_history_workspace_changed(app_static(app));
             assert_eq!(length(1), 1);
             assert_eq!(CHROME.get(), c + 1);
             toggle_files();
             wait_length(1, 2);
-            layout_history_workspace_changed(app);
+            layout_history_workspace_changed(app_static(app));
             assert_eq!(length(1), 2);
             // Reset: one entry
-            layout_history_reset_current(app);
+            layout_history_reset_current(app_static(app));
             assert_eq!(length(1), 1);
             assert_eq!(length(0), 2);
             // Removed: freed; NULL ignored
             layout_history_workspace_removed(&mut (*app).workspaces[1]);
             assert!(!layout_history_is_made(&(*app).workspaces[1]));
-            layout_history_workspace_removed(null_mut());
             layout_history_workspace_removed(&mut (*app).workspaces[1]);
             // can_go out of range or NULL
             (*app).current_ws.set(2);
             assert!(!can_go(true));
             (*app).current_ws.set(-1);
             assert!(!can_go(true));
-            assert!(layout_history_can_go(null_mut(), 1) == 0);
-            layout_history_back(app);
+            layout_history_back(app_static(app));
             (*app).current_ws.set(0);
             assert!(can_go(true));
-            layout_history_init(null_mut());
-            layout_history_free(null_mut());
-            layout_history_flush(null_mut());
-            layout_history_back(null_mut());
         }
         teardown();
     }

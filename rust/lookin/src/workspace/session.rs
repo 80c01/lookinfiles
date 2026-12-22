@@ -11,7 +11,7 @@ use crate::workspace::workspace::{workspace_add, workspace_restore_state, worksp
 #[cfg(have_vte)]
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{app_static, App, AppData, ExpandedPaths, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{App, ExpandedPaths, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
@@ -66,12 +66,9 @@ fn emit(app: App, event: c_int) {
 
 /// workspace_add(), or workspace_switch() to idx when Some
 fn add_or_switch(app: App, idx: Option<c_int>) {
-    // SAFETY: the application, idx one of its workspaces
-    unsafe {
-        match idx {
-            Some(idx) => workspace_switch(app.as_raw(), idx),
-            None => workspace_add(app.as_raw()),
-        }
+    match idx {
+        Some(idx) => workspace_switch(app, idx),
+        None => workspace_add(app),
     }
 }
 
@@ -112,8 +109,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
             ws.preview_vis.set(true); // never leave the window empty
         }
     }
-    // SAFETY: the application, its current workspace
-    unsafe { workspace_switch(app.as_raw(), current) }; // re-applies the current workspace
+    workspace_switch(app, current); // re-applies the current workspace
     #[cfg(have_vte)]
     {
         // New shells in the saved panes (the switch opened one)
@@ -188,7 +184,7 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
     // SAFETY: the application; C strings and NULL-terminated vectors of
     // them; the machine NULL or its own
     unsafe {
-        workspace_restore_state(app.as_raw(), current, sw.dir.as_ptr(), expanded.as_ptr(), selected, sw.show_hidden,
+        workspace_restore_state(app, current, sw.dir.as_ptr(), expanded.as_ptr(), selected, sw.show_hidden,
                                 sw.sort_mode, sw.view);
     }
     if let Some(id) = &sw.remote_id {
@@ -204,11 +200,7 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
 
 /// Save the workspaces (Ctrl+Q, window closed); `app` NULL or the
 /// application's data
-pub fn session_save_now(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn session_save_now(app: App) {
     if counts(app).0 <= 0 {
         return;
     }
@@ -232,11 +224,7 @@ pub fn session_save_now(app: *mut AppData) {
 /// Save workspace idx to path (a workspace bookmark); Err(None) for an
 /// index out of range or no application (`app` NULL or the application's
 /// data)
-pub fn session_save_workspace(app: *mut AppData, idx: c_int, path: &CStr) -> Result<(), Option<glib::Error>> {
-    if app.is_null() {
-        return Err(None);
-    }
-    let app = app_static(app);
+pub fn session_save_workspace(app: App, idx: c_int, path: &CStr) -> Result<(), Option<glib::Error>> {
     if idx < 0 || idx >= counts(app).0 {
         return Err(None);
     }
@@ -253,11 +241,7 @@ pub fn session_save_workspace(app: *mut AppData, idx: c_int, path: &CStr) -> Res
 /// all workspaces are in use; Err(None) without the application or when a
 /// remote machine could not be connected (`app` NULL or the application's
 /// data)
-pub fn session_open_workspace(app: *mut AppData, path: &CStr) -> Result<(), Option<glib::Error>> {
-    if app.is_null() {
-        return Err(None);
-    }
-    let app = app_static(app);
+pub fn session_open_workspace(app: App, path: &CStr) -> Result<(), Option<glib::Error>> {
     let Some(s) = session_load(path) else {
         let msg = tr_text("The saved workspace is missing or unreadable");
         return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &msg)));
@@ -278,11 +262,7 @@ pub fn session_open_workspace(app: *mut AppData, path: &CStr) -> Result<(), Opti
 
 /// Restore the saved workspaces; false when there is nothing to restore
 /// (`app` NULL or the application's data)
-pub fn session_restore(app: *mut AppData) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let app = app_static(app);
+pub fn session_restore(app: App) -> bool {
     let Some(s) = session_load(&session_default_path()) else { return false };
     let mut shown: c_int = -1;
     let mut current: c_int = 0;

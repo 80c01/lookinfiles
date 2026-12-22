@@ -282,15 +282,15 @@ fn world_free(w: World) {
 }
 
 fn show(app: *mut AppData, id: Option<&str>) {
-    diagnostics_tab_show(app, id.map(str::as_bytes));
+    diagnostics_tab_show(app_static(app), id.map(str::as_bytes));
 }
 
 fn is_open(app: *mut AppData) -> bool {
-    diagnostics_tab_is_open(app)
+    diagnostics_tab_is_open(app_static(app))
 }
 
 fn close_shown(app: *mut AppData) -> bool {
-    diagnostics_tab_close_shown(app)
+    diagnostics_tab_close_shown(app_static(app))
 }
 
 fn clicked(w: *mut GtkWidget) {
@@ -309,7 +309,6 @@ fn local() {
         let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         assert!(!is_open(app));
         assert!(!close_shown(app));
-        show(null_mut(), None);
         CHROME_EVENTS.set(0);
         show(app, Some("c"));
         assert!(is_open(app));
@@ -483,9 +482,8 @@ fn remote() {
     world_free(w);
 }
 
-fn ws(app: *mut AppData, i: usize) -> *mut VirtualLayout {
-    // SAFETY: the world's AppData
-    unsafe { &mut (&mut (*app).workspaces)[i] }
+fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
+    &app_static(app).workspaces[i]
 }
 
 fn workspaces() {
@@ -501,23 +499,22 @@ fn workspaces() {
         wait_checked(app);
         let page = (*app).diagnostics_page.ptr();
         (*app).current_ws.set(0);
-        diagnostics_tab_workspace_hidden(app, null_mut());
         assert!((*app).diagnostics_page.ptr() == page);
-        diagnostics_tab_workspace_hidden(app, ws(app, 0));
+        diagnostics_tab_workspace_hidden(app_static(app), ws(app, 0));
         assert!((*app).diagnostics_page.ptr().is_null());
-        assert!((*ws(app, 0)).diagnostics_page.ptr() == page);
+        assert!(ws(app, 0).diagnostics_page.ptr() == page);
         assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
         assert!(!is_open(app));
-        diagnostics_tab_workspace_shown(app, ws(app, 1)); // none there
+        diagnostics_tab_workspace_shown(app_static(app), ws(app, 1)); // none there
         assert!((*app).diagnostics_page.ptr().is_null());
-        diagnostics_tab_workspace_shown(app, ws(app, 0));
+        diagnostics_tab_workspace_shown(app_static(app), ws(app, 0));
         assert!((*app).diagnostics_page.ptr() == page);
-        assert!((*ws(app, 0)).diagnostics_page.ptr().is_null());
+        assert!(ws(app, 0).diagnostics_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Another workspace removed: the tab stays; the shown one: it goes
-        diagnostics_tab_workspace_removed(app, ws(app, 1));
+        diagnostics_tab_workspace_removed(app_static(app), ws(app, 1));
         assert!((*app).diagnostics_page.ptr() == page);
-        diagnostics_tab_workspace_removed(app, ws(app, 0));
+        diagnostics_tab_workspace_removed(app_static(app), ws(app, 0));
         assert!((*app).diagnostics_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         // The close button and the label's middle click

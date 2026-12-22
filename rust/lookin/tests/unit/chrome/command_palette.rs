@@ -352,8 +352,7 @@ fn close_palette() {
 }
 
 fn show() {
-    // SAFETY: the suite's AppData
-    unsafe { command_palette_show(app()) };
+    command_palette_show(app_static(app()));
 }
 
 fn not_shown() {
@@ -364,9 +363,8 @@ fn not_shown() {
     // SAFETY: NULL, a zeroed AppData, the suite's AppData; the dialog
     // destroyed here
     unsafe {
-        command_palette_show(null_mut());
         let bare = crate::support::app::app_new();
-        command_palette_show(bare);
+        command_palette_show(app_static(bare));
         assert!(palette().is_null());
         let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window.ptr());
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
@@ -510,7 +508,7 @@ fn run() {
     close_palette();
     // A row activated: Themes, the Appearance page (another section shown last)
     // SAFETY: the suite's AppData, a C string
-    unsafe { preferences_show(app(), c"clock".as_ptr()) };
+    unsafe { preferences_show(app_static(app()), c"clock".as_ptr()) };
     assert_eq!(prefs_section().as_deref(), Some("clock"));
     show();
     query("themes");

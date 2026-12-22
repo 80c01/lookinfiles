@@ -4,7 +4,7 @@
 use crate::chrome::user_guide_search::user_guide_matches_all;
 use crate::core::app_events::{app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::explorer::nav_keys::{nav_keys_lookup, nav_style_name, SEARCH, SEARCH_BACKWARD};
 use crate::games::games::games_check_help_key;
 use crate::gettext::{ctr, nc, tr, tr_found, N_};
@@ -575,13 +575,7 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
     st.scroll.set_child(Some(&grid));
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn toggle_help_panel(app: App) {
     let Some((panel, st)) = help_panel(app) else { return };
     let a = app;
     if let Some(paned) = widget_of(a.main_paned.ptr()).and_downcast::<gtk::Paned>() {
@@ -653,8 +647,7 @@ fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bo
         return true;
     }
     if keyval == gdk::Key::question || keyval == gdk::Key::Escape {
-        // SAFETY: the application
-        unsafe { toggle_help_panel(app.as_raw()) };
+        toggle_help_panel(app);
         return true;
     }
     games_check_help_key(app, keyval, state)
@@ -664,8 +657,7 @@ fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bo
 ///
 /// # Safety
 /// `app` the application.
-pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, app: *mut AppData) {
-    let app = app_static(app);
+pub unsafe fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, app: App) {
     crate::gtk_glue::adopt();
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
     panel.set_widget_name("help-panel");
@@ -687,7 +679,7 @@ pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, ap
     close_btn.add_css_class("help-close-btn");
     close_btn.set_tooltip_text(Some(&tr("Close Help Panel (?)").to_string_lossy()));
     // SAFETY: the application outlives its widgets
-    close_btn.connect_clicked(move |_| unsafe { toggle_help_panel(app.as_raw()) });
+    close_btn.connect_clicked(move |_| toggle_help_panel(app));
 
     let title_icon = icon_label(c"input-keyboard", None);
     title_icon.set_margin_end(6);

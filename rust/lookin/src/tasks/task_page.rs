@@ -126,7 +126,7 @@ impl Drop for BuildPage {
 }
 
 /// TaskPageAction: what a header button does
-pub type TaskPageAction = Option<fn(app: *mut AppData)>;
+pub type TaskPageAction = Option<fn(app: App)>;
 
 thread_local! {
     static ACTIONS: Cell<(TaskPageAction, TaskPageAction)> = const { Cell::new((None, None)) };
@@ -323,7 +323,7 @@ fn action_button(app: App, icon: &CStr, tooltip: &CStr, second: bool) -> gtk4::B
     button.connect_clicked(move |_| {
         let (run_again, stop) = ACTIONS.with(Cell::get);
         if let Some(action) = if second { stop } else { run_again } {
-            action(app.as_raw());
+            action(app);
         }
     });
     button

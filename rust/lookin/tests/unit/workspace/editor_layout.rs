@@ -171,11 +171,11 @@ mod vte_cases {
     }
 
     fn capture_of(app: *mut AppData) -> String {
-        String::from_utf8(editor_layout_capture(app)).unwrap()
+        String::from_utf8(editor_layout_capture(app_static(app))).unwrap()
     }
 
     fn capture_tools() -> String {
-        String::from_utf8(editor_layout_capture_tools(app())).unwrap()
+        String::from_utf8(editor_layout_capture_tools(app_static(app()))).unwrap()
     }
 
     #[track_caller]
@@ -212,11 +212,11 @@ mod vte_cases {
     }
 
     fn apply_text(text: &str) {
-        editor_layout_apply(app(), text.as_bytes());
+        editor_layout_apply(app_static(app()), text.as_bytes());
     }
 
     fn apply_spare(text: &str, spare: Option<&mut Vec<gtk4::Widget>>, tools: Option<&str>) {
-        editor_layout_apply_spare(app(), text.as_bytes(), spare, tools.unwrap_or_default().as_bytes());
+        editor_layout_apply_spare(app_static(app()), text.as_bytes(), spare, tools.unwrap_or_default().as_bytes());
     }
 
     fn new_spare() -> Vec<gtk4::Widget> {
@@ -242,11 +242,11 @@ mod vte_cases {
     }
 
     fn file_count(app: *mut AppData) -> c_uint {
-        editor_layout_file_count(app)
+        editor_layout_file_count(app_static(app))
     }
 
     fn terminal_count(app: *mut AppData) -> c_uint {
-        editor_layout_terminal_count(app)
+        editor_layout_terminal_count(app_static(app))
     }
 
     pub fn capture() {
@@ -269,8 +269,6 @@ mod vte_cases {
         assert_eq!(capture_tools(), "problems=p;build=e1");
         assert_eq!(file_count(app), 2);
         assert_eq!(terminal_count(app), 1);
-        assert_eq!(file_count(null_mut()), 0);
-        assert_eq!(terminal_count(null_mut()), 0);
         // A canvas-like page counts as a file, a fixed page not at all
         // SAFETY: notebooks of the suite
         unsafe {
@@ -284,7 +282,6 @@ mod vte_cases {
         unsafe { (*app).editor_dedicated.set(false) };
         assert_eq!(capture_of(app), "");
         assert_eq!(capture_tools(), "problems=p"); // the panel is not shown
-        assert_eq!(capture_of(null_mut()), "");
         assert_eq!(wanted(Some("H:0.500([t,t],V:0.300([0,t],[o]))")), 3);
         assert_eq!(wanted(None), 0);
         assert_eq!(wanted(Some("garbage(")), 0);
@@ -335,7 +332,6 @@ mod vte_cases {
             drop(spare);
             // Invalid text: nothing changes
             apply_text("garbage(");
-            editor_layout_apply(null_mut(), b"[0]");
             assert!(is_a(self::top(), g::gtk_paned_get_type()));
         }
         teardown();
@@ -374,7 +370,7 @@ mod vte_cases {
     }
 
     fn place_tools_text(tools: Option<&str>) {
-        editor_layout_place_tools(app(), tools.unwrap_or_default().as_bytes());
+        editor_layout_place_tools(app_static(app()), tools.unwrap_or_default().as_bytes());
     }
 
     pub fn place_tools() {
@@ -409,7 +405,7 @@ mod vte_cases {
     }
 
     fn snap() -> EditorSnapshot {
-        editor_layout_snapshot(app())
+        editor_layout_snapshot(app_static(app()))
     }
 
     fn same(a: &EditorSnapshot, b: &EditorSnapshot) -> bool {
@@ -417,7 +413,7 @@ mod vte_cases {
     }
 
     fn restore(s: &EditorSnapshot, spare: Option<&mut Vec<gtk4::Widget>>) {
-        editor_layout_restore(app(), s, spare);
+        editor_layout_restore(app_static(app()), s, spare);
     }
 
     pub fn snapshot() {
@@ -475,7 +471,6 @@ mod vte_cases {
             assert!(spare_at(&spare, 0) == extra);
             assert!(g::gtk_widget_get_parent(extra).is_null());
             drop(spare);
-            editor_layout_restore(null_mut(), &s0, None);
             drop((s0, same_s, s1, s2));
         }
         teardown();

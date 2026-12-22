@@ -423,8 +423,7 @@ mod vte {
     }
 
     fn show() {
-        // SAFETY: the live AppData
-        unsafe { layout_switcher_show(app()) };
+        layout_switcher_show(app_static(app()));
     }
 
     fn set_ws(i: c_int) {
@@ -452,8 +451,6 @@ mod vte {
         }
         setup(false);
         write_layouts(None);
-        // SAFETY: NULL is allowed
-        unsafe { layout_switcher_show(null_mut()) };
         set_ws(2);
         show();
         set_ws(-1);
@@ -545,7 +542,7 @@ mod vte {
             editor_open_untitled(app_static(app()), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
             editor_open_untitled(app_static(app()), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
             spin(30);
-            assert_eq!(editor_layout_file_count(app()), 2);
+            assert_eq!(editor_layout_file_count(app_static(app())), 2);
         }
         show();
         spin(30);

@@ -107,7 +107,7 @@ fn on_rebuilt(_app: App) {
     log_push("rebuilt;");
 }
 
-unsafe extern "C" fn hook(_app: *mut AppData, nb: *mut GtkNotebook) {
+unsafe fn hook(_app: App, nb: *mut GtkNotebook) {
     HOOKED.set(HOOKED.get() + 1);
     // SAFETY: a notebook
     unsafe { glib::gobject_ffi::g_object_set_data(nb.cast(), c"hooked".as_ptr(), HOOKED.get() as *mut c_void) };

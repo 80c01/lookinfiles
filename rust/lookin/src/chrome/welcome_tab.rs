@@ -1,7 +1,7 @@
 //! The Welcome tab: first steps for new users (chrome/welcome_tab.rs).
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
+use crate::core::app_types::{VirtualLayout, App};
 use crate::gettext::{tr, tr_found, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -396,13 +396,7 @@ pub fn welcome_tab_show(app: App) {
     focus_route::focus_page(app, &page);
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn welcome_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return FALSE;
-    }
-    let app = app_static(app);
+pub fn welcome_tab_close_shown(app: App) -> Gboolean {
     let (Some(page), Some(nb)) = (welcome_page(app), notebook(app)) else { return FALSE };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return FALSE;
@@ -411,27 +405,18 @@ pub unsafe extern "C" fn welcome_tab_close_shown(app: *mut AppData) -> Gboolean 
     TRUE
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn welcome_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn welcome_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
-    (*ws).welcome_page.set(Some(page));
+    ws.welcome_page.set(Some(page));
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn welcome_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).welcome_page.ptr().is_null() {
+pub fn welcome_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+    if ws.welcome_page.ptr().is_null() {
         return;
     }
-    let app = app_static(app);
     // The workspace's reference, taken over
-    let page: gtk::Widget = (*ws).welcome_page.take().expect("a page held");
+    let page: gtk::Widget = ws.welcome_page.take().expect("a page held");
     if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
         if notebook(app).is_some() && app.welcome_page.ptr().is_null() {
             insert_page(app, &st);
@@ -439,21 +424,18 @@ pub unsafe extern "C" fn welcome_tab_workspace_shown(app: *mut AppData, ws: *mut
     }
 }
 
-/// # Safety
-/// `app` NULL or the application, `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn welcome_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if app.current_ws.get() >= 0
-        && app.current_ws.get() < app.num_workspaces.get()
-        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
-    {
-        drop(detach_page(app));
-    }
-    if !(*ws).welcome_page.ptr().is_null() {
-        let p = (*ws).welcome_page.take_ptr();
-        glib::gobject_ffi::g_object_unref(p.cast());
+pub fn welcome_tab_workspace_removed(app: App, ws: &VirtualLayout) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if app.current_ws.get() >= 0
+            && app.current_ws.get() < app.num_workspaces.get()
+            && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
+        {
+            drop(detach_page(app));
+        }
+        if !ws.welcome_page.ptr().is_null() {
+            let p = ws.welcome_page.take_ptr();
+            glib::gobject_ffi::g_object_unref(p.cast());
+        }
     }
 }

@@ -265,14 +265,14 @@ fn setup() {
         g::gtk_box_append(panels.cast(), (*app).viewer_box.ptr());
         g::gtk_box_append(panels.cast(), (*app).term_scroll.ptr());
         let bar_w = topbar_new(
-            app,
+            app_static(app),
             &gtk4::Label::new(Some("ws")).upcast(),
             &gtk4::Button::with_label("layouts").upcast(),
             &gtk4::Button::with_label("prefs").upcast(),
         ); // held until appended
         let bar = bar_w.as_ptr();
         BAR.set(bar);
-        let split_w = topbar_split_button_new(app);
+        let split_w = topbar_split_button_new(app_static(app));
         let split = split_w.as_ptr();
         SPLIT.set(split);
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -568,14 +568,14 @@ fn free() {
     }
     setup();
     let app = app();
-    topbar_set_timer(app, 5);
-    topbar_set_timer_expiry(app, SETTINGS_EXPIRY_STOP);
+    topbar_set_timer(app_static(app), 5);
+    topbar_set_timer_expiry(app_static(app), SETTINGS_EXPIRY_STOP);
     // SAFETY: the suite's AppData (read)
     unsafe {
-        topbar_set_clock(app, &(*app).settings.get());
-        assert!(topbar_has_state(app));
-        topbar_free(app);
-        assert!(!topbar_has_state(app));
+        topbar_set_clock(app_static(app), &(*app).settings.get());
+        assert!(topbar_has_state(app_static(app)));
+        topbar_free(app_static(app));
+        assert!(!topbar_has_state(app_static(app)));
     }
     // A new bar state: nothing to update but the events
     clear_events();

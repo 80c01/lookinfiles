@@ -8,6 +8,7 @@
 //! only when shown), the workspaces' pages put aside, back and removed;
 //! calls on NULL. Needs a display: skipped without one.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, owned, setenv, Suite};
@@ -54,12 +55,12 @@ fn calls() -> String {
     CALLS.with(|c| c.borrow().clone())
 }
 
-fn act_again(app: *mut AppData) {
-    CALLS.with(|c| c.borrow_mut().push_str(&format!("[again {}]", !app.is_null() as i32)));
+fn act_again(_app: App) {
+    CALLS.with(|c| c.borrow_mut().push_str(&"[again 1]".to_string()));
 }
 
-fn act_stop(app: *mut AppData) {
-    CALLS.with(|c| c.borrow_mut().push_str(&format!("[stop {}]", !app.is_null() as i32)));
+fn act_stop(_app: App) {
+    CALLS.with(|c| c.borrow_mut().push_str(&"[stop 1]".to_string()));
 }
 
 fn spin(ms: u64) {

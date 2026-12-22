@@ -8,7 +8,7 @@
 //! want the application.
 
 use crate::core::app_events::{app_emit, APP_EVENT_QUIT};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::widgets::panels::{explorer_natural_width, workspace_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
@@ -148,7 +148,7 @@ fn finish(s: Rc<Switcher>) {
     let edit = s.edit.get();
     drop(s);
     if edit {
-        layouts_show_dialog(app.as_raw());
+        layouts_show_dialog(app);
     }
 }
 
@@ -185,7 +185,7 @@ fn panel_rule(panel: c_int) -> c_int {
 /// open files, unless a saved layout took its name), the presets; the index
 /// of the first preset
 fn rows(app: App) -> (Vec<SavedLayout>, usize) {
-    let mut layouts = vec![layouts_capture(app.as_raw(), tr_text("Current Layout").as_bytes())];
+    let mut layouts = vec![layouts_capture(app, tr_text("Current Layout").as_bytes())];
     let path = layout_store_default_path();
     let named = layout_store_load(&path);
     layouts.push(layout_store_load_default(&path));
@@ -193,7 +193,7 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
     let first_preset = layouts.len();
     // Auto: the open files in a grid fitted to the window
     let area = app.main_paned.get().or_else(|| app.window.get().map(|w| w.upcast::<gtk4::Widget>()));
-    let files = editor_layout_file_count(app.as_raw());
+    let files = editor_layout_file_count(app);
     let st = &app.settings.get();
     let place = st.auto_terminal_place;
     let rules = AutoRules {
@@ -221,11 +221,7 @@ fn rows(app: App) -> (Vec<SavedLayout>, usize) {
 /// Open the switcher (Alt+L), or select the next layout when open; without
 /// the top-bar button shown, the Edit Layouts dialog (`app` NULL or the
 /// application's data)
-pub fn layout_switcher_open(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn layout_switcher_open(app: App) {
     if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return;
     }
@@ -235,12 +231,12 @@ pub fn layout_switcher_open(app: *mut AppData) {
     }
     let button = app.layouts_btn.get().filter(|b| b.is_mapped());
     let Some(button) = button else {
-        layouts_show_dialog(app.as_raw());
+        layouts_show_dialog(app);
         return;
     };
 
     let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
-    let preview = layouts_preview_begin(app.as_raw());
+    let preview = layouts_preview_begin(app);
     let (layouts, first_preset) = rows(app);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -329,9 +325,6 @@ pub fn layout_switcher_open(app: *mut AppData) {
 
 /// Open the switcher (Alt+L), or select the next layout when open; the
 /// top-bar button's handler
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn layout_switcher_show(app: *mut AppData) {
+pub fn layout_switcher_show(app: App) {
     layout_switcher_open(app);
 }

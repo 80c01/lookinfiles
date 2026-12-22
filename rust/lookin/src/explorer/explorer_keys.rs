@@ -308,7 +308,7 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
                 if ctrl {
                     return false;
                 }
-                toggle_help_panel(app.as_raw());
+                toggle_help_panel(app);
                 true
             }
             // Toggle hidden files (files view only)
@@ -444,7 +444,7 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
             }
             KEY_ESCAPE => {
                 if !app.help_window.ptr().is_null() && gtk::gtk_widget_get_visible(app.help_window.ptr()) != FALSE {
-                    toggle_help_panel(app.as_raw());
+                    toggle_help_panel(app);
                     return true;
                 }
                 false

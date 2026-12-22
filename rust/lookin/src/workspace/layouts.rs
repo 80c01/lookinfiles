@@ -9,7 +9,7 @@
 use crate::code::code_problems::{code_problems_close, code_problems_open};
 use crate::code::code_refs::{code_refs_close, code_refs_open};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::debug::debug_tab::{debug_tab_close, debug_tab_open};
 use crate::editor::editor::editor_set_dedicated;
@@ -53,10 +53,9 @@ unsafe fn take_cstring(p: *mut std::ffi::c_char) -> std::ffi::CString {
 
 /// The current workspace's panels, editor splits and terminals, named name
 /// (`app` the application's data)
-pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
-    let app = app_static(app);
-    let raw = app.as_raw();
-    app_emit(app_static(raw), APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
+pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
+    let raw = app;
+    app_emit(app_static(raw.as_raw()), APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
     let ws = &app.workspaces[app.current_ws.get() as usize];
     let mut l = SavedLayout::new(name);
     let lr = &mut l;
@@ -72,14 +71,14 @@ pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
     #[cfg(have_vte)]
     {
         // SAFETY: the application; the string returned is taken
-        lr.terminals = unsafe { take_cstring(term_layout_capture(app_static(raw))) };
+        lr.terminals = unsafe { take_cstring(term_layout_capture(app_static(raw.as_raw()))) };
     }
     lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
     lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
     lr.tagbars = TRUE;
     lr.editor_tagbar = app.settings.get().tagbar; // the preference
     lr.editor_tagbar_as_is = TRUE;
-    lr.preview_tagbar = preview_tagbar_wanted(app_static(raw)); // this workspace's
+    lr.preview_tagbar = preview_tagbar_wanted(app_static(raw.as_raw())); // this workspace's
     lr.tagbar_width = app.editor_tagbar_width.get().max(0);
     l
 }
@@ -103,18 +102,20 @@ fn set_panels(app: App, l: &SavedLayout) {
 }
 
 /// Show the tagbars of a layout that saved them (not saved in settings.ini)
-unsafe fn set_tagbars(app: App, l: &SavedLayout) {
-    if l.tagbars == FALSE {
-        return;
+fn set_tagbars(app: App, l: &SavedLayout) {
+    {
+        if l.tagbars == FALSE {
+            return;
+        }
+        let app = app.as_raw();
+        editor_tagbar_set_width(app_static(app), l.tagbar_width);
+        preview_tagbar_place(app_static(app));
+        if l.editor_tagbar_as_is == FALSE {
+            editor_tagbar_set_shown(app_static(app), l.editor_tagbar);
+            ipynb_tab_set_tagbar_shown(app_static(app), l.editor_tagbar);
+        }
+        preview_tagbar_set_shown(app_static(app), l.preview_tagbar);
     }
-    let app = app.as_raw();
-    editor_tagbar_set_width(app_static(app), l.tagbar_width);
-    preview_tagbar_place(app_static(app));
-    if l.editor_tagbar_as_is == FALSE {
-        editor_tagbar_set_shown(app_static(app), l.editor_tagbar);
-        ipynb_tab_set_tagbar_shown(app_static(app), l.editor_tagbar);
-    }
-    preview_tagbar_set_shown(app_static(app), l.preview_tagbar);
 }
 
 /// An applied layout's tagbars stay on or off, as with their toggle keys
@@ -165,35 +166,40 @@ unsafe fn tool_open(app: App, i: usize) -> *mut GtkWidget {
 }
 
 /// Close tool tab i
-unsafe fn tool_close(app: App, i: usize) {
-    let app = app.as_raw();
-    match i {
-        0 => code_problems_close(app_static(app)),
-        1 => code_refs_close(app_static(app), FALSE),
-        2 => code_refs_close(app_static(app), TRUE),
-        3 => task_page_close(app_static(app)),
-        4 => deep_search_tab_close(app_static(app)),
-        _ => debug_tab_close(app_static(app)),
+fn tool_close(app: App, i: usize) {
+    {
+        let app = app.as_raw();
+        match i {
+            0 => code_problems_close(app_static(app)),
+            1 => code_refs_close(app_static(app), FALSE),
+            2 => code_refs_close(app_static(app), TRUE),
+            3 => task_page_close(app_static(app)),
+            4 => deep_search_tab_close(app_static(app)),
+            _ => debug_tab_close(app_static(app)),
+        }
     }
 }
 
 /// Open the tool tabs l places that are closed (in the preview, without
 /// focus; arrange() moves them); opened gets them (may be NULL)
-unsafe fn open_tools(app: App, l: &SavedLayout, opened: Option<&mut Vec<usize>>) {
-    let mut opened = opened;
-    for (i, key) in TOOL_TABS.iter().enumerate() {
-        if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some() && !tool_is_open(app, i)
-           && !tool_open(app, i).is_null()
-        {
-            if let Some(o) = opened.as_deref_mut() {
-                o.push(i);
+fn open_tools(app: App, l: &SavedLayout, opened: Option<&mut Vec<usize>>) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let mut opened = opened;
+        for (i, key) in TOOL_TABS.iter().enumerate() {
+            if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some() && !tool_is_open(app, i)
+               && !tool_open(app, i).is_null()
+            {
+                if let Some(o) = opened.as_deref_mut() {
+                    o.push(i);
+                }
             }
         }
     }
 }
 
 /// Close the tool tabs a preview opened
-unsafe fn close_tools(app: App, opened: &mut Vec<usize>) {
+fn close_tools(app: App, opened: &mut Vec<usize>) {
     for &i in opened.iter() {
         if tool_is_open(app, i) {
             tool_close(app, i);
@@ -214,9 +220,9 @@ unsafe fn arrange(app: App, l: &SavedLayout, term_spare: *mut gl::GPtrArray, edi
         editor_set_dedicated(app, l.editor_dedicated); // moves the open tabs
     }
     if splits {
-        editor_layout_apply_spare(app.as_raw(), l.editor_splits.to_bytes(), editor_spare, l.tool_tabs.to_bytes());
+        editor_layout_apply_spare(app, l.editor_splits.to_bytes(), editor_spare, l.tool_tabs.to_bytes());
     }
-    editor_layout_place_tools(app.as_raw(), l.tool_tabs.to_bytes());
+    editor_layout_place_tools(app, l.tool_tabs.to_bytes());
     #[cfg(have_vte)]
     {
         let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
@@ -232,12 +238,11 @@ unsafe fn arrange(app: App, l: &SavedLayout, term_spare: *mut gl::GPtrArray, edi
 
 /// Apply a layout to the current workspace. Nothing closes. (`app` the
 /// application's data)
-pub fn layouts_apply(app: *mut AppData, l: &SavedLayout) {
-    let app = app_static(app);
+pub fn layouts_apply(app: App, l: &SavedLayout) {
     // SAFETY: the application, no spares
     unsafe {
         arrange(app, l, null_mut(), None, None);
-        workspace_switch(app.as_raw(), app.current_ws.get()); // re-applies the current workspace
+        workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
         save_tagbars(app, l);
         app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
@@ -245,15 +250,11 @@ pub fn layouts_apply(app: *mut AppData, l: &SavedLayout) {
 
 /// Apply only the panel visibility, orientation, split fractions and tagbars
 /// (`app` NULL or the application's data)
-pub fn layouts_apply_panels(app: *mut AppData, l: Option<&SavedLayout>) {
-    let Some(l) = l.filter(|_| !app.is_null()) else { return };
-    let app = app_static(app);
+pub fn layouts_apply_panels(app: App, l: Option<&SavedLayout>) {
+    let Some(l) = l else { return };
     set_panels(app, l);
-    // SAFETY: the application
-    unsafe {
-        set_tagbars(app, l);
-        workspace_show_panels(app.as_raw());
-    }
+    set_tagbars(app, l);
+    workspace_show_panels(app);
 }
 
 // ---------------------------------------------------------------------------
@@ -289,13 +290,12 @@ unsafe extern "C" fn unref(data: *mut c_void) {
 
 /// Take the current workspace's arrangement as the start (`app` the
 /// application's data)
-pub fn layouts_preview_begin(app: *mut AppData) -> Box<LayoutsPreview> {
+pub fn layouts_preview_begin(app: App) -> Box<LayoutsPreview> {
     PREVIEW_DEPTH.with(|d| d.set(d.get() + 1));
     let panels = layouts_capture(app, b"");
-    let app = app_static(app);
     // SAFETY: the application; the snapshots are owned by the preview
     unsafe {
-        let editor = editor_layout_snapshot(app.as_raw());
+        let editor = editor_layout_snapshot(app);
         let tagbars = editor_tagbar_states_take(app);
         #[cfg(have_vte)]
         let terms = term_snapshot_take(app);
@@ -311,7 +311,7 @@ pub fn layouts_preview_begin(app: *mut AppData) -> Box<LayoutsPreview> {
 /// Everything back as at the start: terminals started meanwhile go to the spares
 unsafe fn restore_start(p: &mut LayoutsPreview) {
     close_tools(p.app, &mut p.opened);
-    editor_layout_restore(p.app.as_raw(), &p.editor, Some(&mut p.editor_spare));
+    editor_layout_restore(p.app, &p.editor, Some(&mut p.editor_spare));
     #[cfg(have_vte)]
     term_snapshot_restore(p.app, p.terms, p.term_spare);
     set_panels(p.app, &p.panels);
@@ -327,7 +327,7 @@ pub fn layouts_preview_show(p: &mut LayoutsPreview, l: Option<&SavedLayout>) {
         if let Some(l) = l {
             arrange(p.app, l, p.term_spare, Some(&mut p.editor_spare), Some(&mut p.opened));
         }
-        workspace_show_panels(p.app.as_raw());
+        workspace_show_panels(p.app);
     }
 }
 
@@ -344,10 +344,10 @@ pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) 
         p.editor_spare.clear();
         if let Some(l) = l {
             arrange(app, l, null_mut(), None, None);
-            workspace_switch(app.as_raw(), app.current_ws.get()); // re-applies the current workspace
+            workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
             save_tagbars(app, l);
         } else {
-            workspace_show_panels(app.as_raw());
+            workspace_show_panels(app);
         }
     }
     PREVIEW_DEPTH.with(|d| {

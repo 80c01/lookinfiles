@@ -271,7 +271,7 @@ fn items() {
     let mut buttons = Vec::new();
     let rows = rows_of(&f, &mut buttons);
     // SAFETY: the app
-    let minimap_on = unsafe { minimap_viewer_enabled(app_static(f.app)) } != 0;
+    let minimap_on = { minimap_viewer_enabled(app_static(f.app)) } != 0;
     let want = format!("|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
                        if minimap_on { "[x]" } else { "[ ]" });
     assert_eq!(rows, want);
@@ -296,7 +296,7 @@ fn items() {
     assert!(right_click(&f));
     click_row(&f, "Minimap");
     // SAFETY: the app
-    assert_eq!(unsafe { minimap_viewer_enabled(app_static(f.app)) } != 0, !minimap_on);
+    assert_eq!({ minimap_viewer_enabled(app_static(f.app)) } != 0, !minimap_on);
     // The toggles marked as they are now
     assert!(right_click(&f));
     let mut buttons = Vec::new();

@@ -95,7 +95,7 @@ fn world_new() -> World {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        create_help_panel(null_mut(), app);
+        create_help_panel(null_mut(), app_static(app));
         g::gtk_box_append(bx.cast(), (*app).help_window.ptr());
         let win = display::window(bx);
         g::gtk_window_set_default_size(win.cast(), 1000, 800);
@@ -222,7 +222,7 @@ fn press(app: *mut AppData, key: c_int, mods: c_uint) -> bool {
 }
 
 fn show(app: *mut AppData, page: Option<&str>) {
-    help_guide_show(app, page.map(str::as_bytes));
+    help_guide_show(app_static(app), page.map(str::as_bytes));
 }
 
 fn sensitive(w: *mut GtkWidget) -> bool {
@@ -236,7 +236,7 @@ fn clicked(w: *mut GtkWidget) {
 }
 
 fn is_open(app: *mut AppData) -> bool {
-    help_guide_is_open(app)
+    help_guide_is_open(app_static(app))
 }
 
 /// Whether the selection of b is the first link
@@ -385,9 +385,8 @@ fn search() {
     world_free(&w);
 }
 
-fn ws(app: *mut AppData, i: usize) -> *mut VirtualLayout {
-    // SAFETY: the world's AppData
-    unsafe { &mut (&mut (*app).workspaces)[i] }
+fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
+    &app_static(app).workspaces[i]
 }
 
 fn close() {
@@ -403,16 +402,16 @@ fn close() {
         settle();
         g::gtk_notebook_set_current_page(nb, 0);
         settle();
-        assert!(!help_guide_close_shown(app));
+        assert!(!help_guide_close_shown(app_static(app)));
         show(app, None);
         settle();
         // Current but not shown (viewer hidden): not closed
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         settle();
-        assert!(!help_guide_close_shown(app));
+        assert!(!help_guide_close_shown(app_static(app)));
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         settle();
-        assert!(help_guide_close_shown(app));
+        assert!(help_guide_close_shown(app_static(app)));
         assert!(!is_open(app));
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         // Close button, middle click
@@ -440,18 +439,17 @@ fn close() {
         settle();
         let title = title_of(app);
         let page = (*app).help_page.ptr();
-        help_guide_workspace_hidden(app, ws(app, 0));
+        help_guide_workspace_hidden(app_static(app), ws(app, 0));
         assert!(!is_open(app));
-        assert!((*ws(app, 0)).help_page.ptr() == page);
-        help_guide_workspace_shown(app, ws(app, 0));
+        assert!(ws(app, 0).help_page.ptr() == page);
+        help_guide_workspace_shown(app_static(app), ws(app, 0));
         assert!((*app).help_page.ptr() == page);
         assert_eq!(title_of(app), title);
         (*app).current_ws.set(0);
-        help_guide_workspace_removed(app, ws(app, 1));
+        help_guide_workspace_removed(app_static(app), ws(app, 1));
         assert!(is_open(app));
-        help_guide_workspace_removed(app, ws(app, 0));
+        help_guide_workspace_removed(app_static(app), ws(app, 0));
         assert!(!is_open(app));
-        show(null_mut(), None);
     }
     world_free(&w);
 }

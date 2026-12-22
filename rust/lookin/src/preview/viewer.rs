@@ -297,14 +297,14 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
         }
         gdk::GDK_KEY_question => {
             if !ctrl {
-                toggle_help_panel(app);
+                toggle_help_panel(app_static(app));
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_Escape => {
             if !(*app).help_window.ptr().is_null() && gtk::gtk_widget_get_visible((*app).help_window.ptr()) != FALSE {
-                toggle_help_panel(app);
+                toggle_help_panel(app_static(app));
                 return TRUE;
             }
             focus_route_preview_back(app_static(app))

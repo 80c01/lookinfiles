@@ -3,7 +3,7 @@
 //! Bookmark… (session_bookmark.rs) and Close Workspace.
 
 use crate::core::app_events::{app_emit, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -21,7 +21,7 @@ fn num_workspaces(app: App) -> c_int {
 }
 
 /// Run an item's action: Save as Bookmark (save) or Close Workspace
-fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(*mut AppData, c_int)) {
+fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(App, c_int)) {
     if idx >= num_workspaces(app) {
         return;
     }
@@ -29,7 +29,7 @@ fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(*mut AppData, c_i
         app.session_save_ws.set(idx);
         app_emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
     } else {
-        close(app.as_raw(), idx);
+        close(app, idx);
     }
 }
 
@@ -62,12 +62,8 @@ fn add_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&s
 /// Pop the menu of workspace idx up at (x, y) of map; close is called for
 /// Close Workspace (workspace_remove()); `app` NULL or the application's
 /// data
-pub fn workspace_menu_popup(app: *mut AppData, map: &impl IsA<gtk4::Widget>, x: f64, y: f64, idx: c_int,
-                            close: impl Fn(*mut AppData, c_int) + 'static) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn workspace_menu_popup(app: App, map: &impl IsA<gtk4::Widget>, x: f64, y: f64, idx: c_int,
+                            close: impl Fn(App, c_int) + 'static) {
     if idx < 0 || idx >= num_workspaces(app) {
         return;
     }
@@ -80,7 +76,7 @@ pub fn workspace_menu_popup(app: *mut AppData, map: &impl IsA<gtk4::Widget>, x: 
     popover.set_halign(gtk4::Align::Start);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    let close: Rc<dyn Fn(*mut AppData, c_int)> = Rc::new(close);
+    let close: Rc<dyn Fn(App, c_int)> = Rc::new(close);
     let c = close.clone();
     add_item(&bx, &popover, &tr_text("Save as Bookmark…"), None, true, move || run_action(app, idx, true, &*c));
     let sep = gtk4::Separator::new(gtk4::Orientation::Horizontal);
