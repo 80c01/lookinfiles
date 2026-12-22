@@ -178,7 +178,7 @@ fn add_view(w: *mut World, window: bool) {
         (&(*w).st)[i].plant(&*t);
         (*t).buffer.set_ptr(go::g_object_ref((*w).buffer.cast()).cast());
         (*st).tab = std::rc::Rc::downgrade(&crate::support::editor::tab_rc(t));
-        (*st).app = (*w).app;
+        (*st).app = (*w).app.as_ref();
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         // the view's own cursor, as editor_view_build() keeps it (a split's
         // view closed gives it back)

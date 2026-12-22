@@ -15,7 +15,7 @@ use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_comman
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::code::lsp_actions::LspCodeAction;
 use crate::code::lsp_protocol::LspTextEdit;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::EditorTab;
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_container, tab_view};
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, printf, Arg};
@@ -33,7 +33,7 @@ const ACTIONS_MAX: c_uint = 9; // listed: 1-9 apply them
 /// Where a request came from: the tab told how it went
 #[derive(Clone, Copy)]
 struct Job {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab,
     message: CodeNavMessageFunc,
     range: bool,
@@ -42,7 +42,7 @@ struct Job {
 impl Job {
     /// Whether the tab is still open
     fn alive(&self) -> bool {
-        tab_alive(app_static(self.app), self.tab)
+        tab_alive(app_static(self.app.as_raw()), self.tab)
     }
 
     /// Tell text to the tab while it is open
@@ -109,7 +109,7 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
 /// Format the selection of tab when there is one (and the server formats
 /// ranges), else the whole file (whole: always)
 pub fn code_actions_format(app: App, tab: *mut EditorTab, whole: bool, message: CodeNavMessageFunc) {
-    let mut j = Job { app: app.as_raw(), tab, message, range: false };
+    let mut j = Job { app: app, tab, message, range: false };
     let Some((buffer, _, _)) = j.widgets() else { return };
     let bounds = if !whole { buffer.selection_bounds() } else { None };
     let selection = bounds.is_some();
@@ -166,11 +166,11 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
                 from.say(&cstring(&printf(&format, &[Arg::U(failed)])));
             }
         });
-        code_edits_apply(app_static(from.app), edit, utf8, Some(done));
+        code_edits_apply(app_static(from.app.as_raw()), edit, utf8, Some(done));
     }
     if let Some(command) = &action.command {
         let arguments = action.arguments.as_ref().map(|a| a.to_bytes());
-        if !code_intel_execute_command(app_static(from.app), from.tab, command.to_bytes(), arguments) {
+        if !code_intel_execute_command(app_static(from.app.as_raw()), from.tab, command.to_bytes(), arguments) {
             from.say(&tr("The language server does not run the commands of its actions"));
         }
     }
@@ -191,7 +191,7 @@ fn choose(m: &Menu, index: c_uint) {
             Some(action) if action.edit.is_some() || action.command.is_some() => apply_action(j, action, utf8),
             _ => j.say(&tr("The language server gave no change for this action")),
         });
-        if !code_intel_resolve_action(app_static(j.app), j.tab, Some(a), answer) {
+        if !code_intel_resolve_action(app_static(j.app.as_raw()), j.tab, Some(a), answer) {
             j.say(&tr("The language server gave no change for this action"));
         }
     } else {
@@ -307,7 +307,7 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
 
 /// The code actions at the cursor (or the selection) of tab
 pub fn code_actions_show(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    let job = Job { app: app.as_raw(), tab, message, range: false };
+    let job = Job { app: app, tab, message, range: false };
     let Some((buf, Some(_), Some(_))) = job.widgets() else { return };
     let cannot = || tr("Code actions require a running language server");
     if !code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) {

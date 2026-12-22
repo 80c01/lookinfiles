@@ -5,7 +5,7 @@
 //! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
 
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
 use crate::core::remote_path;
 use crate::explorer::explorer_row::RowObj;
@@ -21,7 +21,6 @@ use gtk4::gio::prelude::*;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 pub const LOCAL_MACHINE_ROW: &CStr = c"local_machine";
@@ -35,7 +34,7 @@ thread_local! {
     /// The disks listed by the last local_machine_append_row(), the volume
     /// monitor whose changes redraw the view, and what is collapsed (for the
     /// session: both start expanded)
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static MONITOR: RefCell<Option<gio::VolumeMonitor>> = const { RefCell::new(None) };
     /// the disks listed last: the rows' (replaced at the next redraw)
     static DISKS: RefCell<Rc<Vec<DiskVolume>>> = RefCell::new(Rc::new(Vec::new()));
@@ -59,16 +58,16 @@ fn on_monitor_changed() {
     }
     let id = glib::timeout_add_local_once(std::time::Duration::from_millis(200), || {
         CHANGED_IDLE.set(None);
-        let app = APP.get();
-        if explorer_view(app_static(app)) == Some(SIDEBAR_VIEW_REMOTE) {
-            emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+        let Some(app) = APP.get() else { return };
+        if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
+            emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
         }
     });
     CHANGED_IDLE.set(Some(id));
 }
 
 fn ensure_monitor(app: App) -> gio::VolumeMonitor {
-    APP.set(app.as_raw());
+    APP.set(Some(app));
     if let Some(m) = MONITOR.with_borrow(Clone::clone) {
         return m;
     }
@@ -254,11 +253,11 @@ pub fn local_machine_open_terminal(app: App) {
 // ---- Disks: open, mount, unmount, eject --------------------------------
 
 fn notice_error(format: &CStr, name: &[u8], error: &glib::Error) {
-    let app = APP.get();
-    if app.is_null() || error.matches(gio::IOErrorEnum::FailedHandled) {
+    let Some(app) = APP.get() else { return };
+    if error.matches(gio::IOErrorEnum::FailedHandled) {
         return;
     }
-    notice(app_static(app), &g::printf_strs(format, &[name, error.message().as_bytes()]));
+    notice(app, &g::printf_strs(format, &[name, error.message().as_bytes()]));
 }
 
 fn mount_disk(v: &DiskVolume) {
@@ -272,9 +271,8 @@ fn mount_disk(v: &DiskVolume) {
             return;
         }
         let path = volume.get_mount().and_then(|m| m.root().path());
-        let app = APP.get();
-        if let (Some(path), false) = (path, app.is_null()) {
-            local_machine_open_dir(app_static(app), &g::path_bytes(&path));
+        if let (Some(path), Some(app)) = (path, APP.get()) {
+            local_machine_open_dir(app, &g::path_bytes(&path));
         }
     }));
 }
@@ -308,9 +306,8 @@ fn unmount_disk(app: App, v: &DiskVolume) {
             match res {
                 Err(error) => notice_error(&tr("Could not eject %1$s: %2$s"), &name, &error),
                 Ok(()) => {
-                    let app = APP.get();
-                    if !app.is_null() {
-                        notice(app_static(app), &g::printf_s(&tr("%s can be removed safely"), &name));
+                    if let Some(app) = APP.get() {
+                        notice(app, &g::printf_s(&tr("%s can be removed safely"), &name));
                     }
                 }
             }

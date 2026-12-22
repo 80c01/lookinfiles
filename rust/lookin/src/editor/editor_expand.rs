@@ -295,7 +295,7 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
     }
     // The ranges around the start of the selection
     let at = t.buffer.iter_at_offset(cur.start);
-    let app = tab_app(t.tab);
+    let Some(app) = tab_app(t.tab) else { return grow(t, x, count) };
     let lookup = Lookup { view: t.view.downgrade(), serial: x.borrow().serial, line: at.line(), index: at.line_index() };
     let (line, index) = (lookup.line, lookup.index);
     let applied = {
@@ -303,10 +303,10 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
         x.pending = count;
         std::mem::replace(&mut x.applied, cur)
     };
-    let sent = code_intel_request_with(app_static(app), t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
+    let sent = code_intel_request_with(app_static(app.as_raw()), t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
                                        c"textDocument/selectionRange",
                                        |path, utf8| {
-                                           let column = code_intel_server_column(app_static(app), path.to_bytes(), line, index, utf8);
+                                           let column = code_intel_server_column(app_static(app.as_raw()), path.to_bytes(), line, index, utf8);
                                            Some(lsp_selection_params(path.to_bytes(), line, column))
                                        },
                                        Box::new(move |app, tab, result, utf8| on_server_ranges(app_static(app.as_raw()), tab, result, utf8, lookup)));

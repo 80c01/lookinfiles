@@ -464,10 +464,10 @@ fn keys() {
         key_pressed(keys, gdk::GDK_KEY_Down as u32, gdk::GDK_CONTROL_MASK);
         assert!(!pointer_down(t));
         // A tab without app: the mode is not asked
-        (*t).app = null_mut();
+        (*t).app = None;
         assert!(!key_pressed(keys, gdk::GDK_KEY_f as u32, gdk::GDK_CONTROL_MASK));
         assert_eq!(g::gtk_widget_get_visible(find), 0);
-        (*t).app = app;
+        (*t).app = app.as_ref();
         tab_free(app, t);
         unref(b);
     }

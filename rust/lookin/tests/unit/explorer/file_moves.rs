@@ -345,7 +345,7 @@ fn watch() {
     let tab = tab_on(app, &w1);
     // SAFETY: a tab of tab_on(), GTK started
     unsafe {
-        (*tab).app = app;
+        (*tab).app = app.as_ref();
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         editor_watch_record(tab);
     }

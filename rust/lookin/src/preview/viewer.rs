@@ -547,13 +547,13 @@ unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewS
     preview_media_leave_players(app);
     cancel_preview(app);
     if let Some(lines) = lines.filter(|_| !app.buffer.ptr().is_null()) {
-        apply_viewer_language(app.as_raw(), null(), null());
+        apply_viewer_language(app, null(), null());
         set_view_monospace(app.text_view.ptr(), FALSE);
         gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_WORD_CHAR);
         set_view_text_padding(app.text_view.ptr());
         summary_view_render(&gtk4::glib::translate::from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>()), Some(lines));
     } else if !summary.is_null() && !app.buffer.ptr().is_null() {
-        apply_viewer_language(app.as_raw(), null(), null());
+        apply_viewer_language(app, null(), null());
         gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_NONE);
         set_view_text_padding(app.text_view.ptr());
         set_view_monospace(app.text_view.ptr(), TRUE); // summary columns are space-aligned

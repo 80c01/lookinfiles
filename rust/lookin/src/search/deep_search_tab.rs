@@ -53,7 +53,7 @@ const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 
 /// The state of the Deep Search page, kept on the page (it goes with it)
 pub(crate) struct DeepSearchTab {
-    pub(crate) app: *mut AppData,
+    pub(crate) app: App,
     page: glib::WeakRef<gtk4::Widget>, // the notebook page (app->deep_search_page)
     label: gtk4::Widget,               // tab label (kept while the page is detached)
     pub(crate) form: Form,
@@ -319,13 +319,13 @@ pub(crate) fn stop_search(dt: &DeepSearchTab) {
 pub(crate) fn start_search(dt: &DeepSearchTab) {
     let f = &dt.form;
     clear_errors(f);
-    let Some(root) = folder_path(app_static(dt.app), f) else {
+    let Some(root) = folder_path(app_static(dt.app.as_raw()), f) else {
         show_error(f, Some(f.folder.upcast_ref()), Some(tr("Type the folder to search").to_bytes().to_vec()));
         return;
     };
     if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
         // over SFTP for a remote machine's folder
-        let shown = crate::core::remote_path::display(app_static(dt.app), &root);
+        let shown = crate::core::remote_path::display(app_static(dt.app.as_raw()), &root);
         // TRANSLATORS: %s is a folder path
         show_error(f, Some(f.folder.upcast_ref()), Some(printf_s(&tr("No such folder: %s"), &shown)));
         return;
@@ -503,17 +503,17 @@ fn focus_after_move(page: &gtk4::Widget) {
 fn on_beside_clicked(dt: &DeepSearchTab) {
     let app = dt.app;
     let Some(page) = dt.page() else { return };
-    if !deep_search_page_notebook(&page).is_some_and(|nb| is_preview(app_static(app), &nb)) {
+    if !deep_search_page_notebook(&page).is_some_and(|nb| is_preview(app_static(app.as_raw()), &nb)) {
         return;
     }
     // SAFETY: the application's data, alive as long as its pages; a live page
     unsafe {
-        let away = if editor_swap_preview_side(app_static(app)) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
-        if editor_move_page_direction(app_static(app), page.as_ptr().cast(), away) == FALSE {
+        let away = if editor_swap_preview_side(app_static(app.as_raw())) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
+        if editor_move_page_direction(app_static(app.as_raw()), page.as_ptr().cast(), away) == FALSE {
             return;
         }
-        if editor_swap_active(app_static(app)) == FALSE {
-            editor_swap_toggle(app_static(app));
+        if editor_swap_active(app_static(app.as_raw())) == FALSE {
+            editor_swap_toggle(app_static(app.as_raw()));
         }
     }
     glib::idle_add_local_once(move || focus_after_move(&page));
@@ -626,11 +626,11 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         let stop = header_button(&bar, c"process-stop", &tr("Stop the Search (Escape)"), Some(&tr("Stop")), tab,
                                  stop_search);
         header_button(&bar, c"bookmark-new", &tr("Save Search as Bookmark…"), None, tab, |dt| {
-            app_emit(app_static(dt.app), APP_EVENT_SAVE_SEARCH_BOOKMARK)
+            app_emit(app_static(dt.app.as_raw()), APP_EVENT_SAVE_SEARCH_BOOKMARK)
         });
         let beside = header_button(&bar, c"view-dual", &tr("Show the Preview on the Right"), None, tab,
                                    on_beside_clicked);
-        header_button(&bar, c"window-close", &tr("Close Deep Search"), None, tab, |dt| close_page(app_static(dt.app)));
+        header_button(&bar, c"window-close", &tr("Close Deep Search"), None, tab, |dt| close_page(app_static(dt.app.as_raw())));
         page.append(&bar);
 
         let form = build_form(app, &page, tab);
@@ -724,7 +724,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         label.add_controller(rclick);
 
         DeepSearchTab {
-            app: app.as_raw(),
+            app: app,
             page: page_w.downgrade(),
             label,
             form,
@@ -752,7 +752,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
     let weak = Rc::downgrade(&dt);
     page.connect_map(move |page| {
         if let Some(dt) = weak.upgrade() {
-            let preview = deep_search_page_notebook(page.upcast_ref()).is_some_and(|nb| is_preview(app_static(dt.app), &nb));
+            let preview = deep_search_page_notebook(page.upcast_ref()).is_some_and(|nb| is_preview(app_static(dt.app.as_raw()), &nb));
             dt.beside.set_visible(preview);
         }
     });
@@ -807,7 +807,7 @@ pub fn deep_search_tab_read_saved(app: App) -> Option<SavedDeepSearch> {
     }
     let mut out = SavedDeepSearch::default();
     let o = &mut out;
-    o.folder = folder_path(app_static(dt.app), f).map(|p| crate::glib::cstring(&p));
+    o.folder = folder_path(app_static(dt.app.as_raw()), f).map(|p| crate::glib::cstring(&p));
     o.use_current_folder = o.folder.is_none();
     o.name = dup_nonempty(&field_text(&f.name), false);
     o.family = (f.family.selected() as c_int).wrapping_sub(1);
@@ -852,7 +852,7 @@ pub fn deep_search_tab_run_saved(app: App, saved: &SavedDeepSearch) {
 /// the folder field when they differ
 pub fn deep_search_tab_sync_folder(app: App) {
     if let Some(dt) = tab_state(app) {
-        sync_use_current(app_static(dt.app), &dt.form);
+        sync_use_current(app_static(dt.app.as_raw()), &dt.form);
     }
 }
 

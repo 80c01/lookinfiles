@@ -6,7 +6,7 @@
 //! outside the machine's remote directory, and a terminal in it.
 
 use crate::core::app_events::{notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::{app_static, App};
 use crate::core::disk_volumes::disk_volume_glyph;
 use crate::core::remote_disks::{self, Disk};
 use crate::core::vfs::vfs_exec_output;
@@ -23,7 +23,6 @@ use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 pub const MACHINE_DISKS_ROW: &CStr = c"remote_disks";
@@ -50,7 +49,7 @@ struct Md {
 // No borrow of MD is held across a call out of this module: expanding a
 // row and redrawing the view come back here
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static MD: RefCell<Md> = RefCell::new(Md::default());
 }
 
@@ -87,9 +86,9 @@ fn list_disks(mount: &[u8]) -> Result<Vec<Disk>, Vec<u8>> {
 
 /// The listing of machine id is done
 fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
-    let app = APP.get();
     MD.with_borrow_mut(|md| md.loading.remove(&id));
-    if !find_machine(app_static(app), &id).is_some_and(|m| m.borrow().is_connected) {
+    let Some(app) = APP.get() else { return };
+    if !find_machine(app, &id).is_some_and(|m| m.borrow().is_connected) {
         return; // gone or disconnected meanwhile: nothing to show
     }
     match result {
@@ -101,8 +100,8 @@ fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
             MD.with_borrow_mut(|md| md.errors.insert(id, message));
         }
     }
-    if explorer_view(app_static(app)) == Some(SIDEBAR_VIEW_REMOTE) {
-        emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    if explorer_view(app_static(app.as_raw())) == Some(SIDEBAR_VIEW_REMOTE) {
+        emit(app_static(app.as_raw()), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 
@@ -151,7 +150,7 @@ fn append_disk_row(parent: &RowObj, d: &Disk) {
 
 /// Append the rows below machine_row (a container) for rm
 pub fn machine_disks_append(machine_row: &RowObj, app: App, rm: &RemoteMachine) {
-    APP.set(app.as_raw());
+    APP.set(Some(app));
     let id = rm.id_bytes().unwrap_or_default();
     if !rm.is_connected {
         append_hint(machine_row, &id, tr("Not connected — Enter to connect").as_bytes());
@@ -220,7 +219,7 @@ pub fn machine_disks_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool
         let id = row.path_bytes();
         if expanded {
             MD.with_borrow_mut(|md| md.expanded.insert(id.clone()));
-            APP.set(app.as_raw());
+            APP.set(Some(app));
             maybe_list(machine_copy(app, &id).as_ref());
         } else {
             MD.with_borrow_mut(|md| md.expanded.remove(&id));
@@ -265,7 +264,7 @@ pub fn machine_disks_set_expanded(app: App, expanded: bool) {
         if m.is_connected {
             let id = m.id_bytes().unwrap_or_default();
             MD.with_borrow_mut(|md| md.expanded.insert(id));
-            APP.set(app.as_raw());
+            APP.set(Some(app));
             maybe_list(Some(&m));
         }
     }

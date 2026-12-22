@@ -13,7 +13,7 @@ use crate::editor::editor::editor_open;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
-use crate::core::app_types::{app_static, App, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{tab_buffer, tab_name, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_state, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
@@ -861,10 +861,10 @@ fn open_link(tab: &Tab) {
         };
         let target_c = crate::glib::cstring(&found);
         let target = target_c.as_ptr();
-        let app = tab.app;
+        let Some(app) = tab.app else { return };
         let tb = cbytes(target);
         if !glib::g_strstr_len(target, -1, c"://".as_ptr()).is_null() || tb.starts_with(b"mailto:") {
-            launch_uri(app_static(app), target);
+            launch_uri(app, target);
             org_echo(tab, target);
             return;
         }
@@ -906,15 +906,15 @@ fn open_link(tab: &Tab) {
             glib::g_free(ctype.cast());
             if text {
                 let path = crate::glib::cstr(path).unwrap_or_default();
-                editor_open(app_static(app), crate::glib::basename(path), path);
+                editor_open(app, crate::glib::basename(path), path);
             } else {
                 let uri = glib::g_filename_to_uri(path, null(), null_mut());
-                launch_uri(app_static(app), uri);
+                launch_uri(app, uri);
                 glib::g_free(uri.cast());
             }
         } else if glib::g_file_test(path, glib::G_FILE_TEST_IS_DIR) != FALSE {
             let uri = glib::g_filename_to_uri(path, null(), null_mut());
-            launch_uri(app_static(app), uri);
+            launch_uri(app, uri);
             glib::g_free(uri.cast());
         } else {
             echo_bytes(tab, &[b"No match for link \"", cbytes(target), b"\""].concat());

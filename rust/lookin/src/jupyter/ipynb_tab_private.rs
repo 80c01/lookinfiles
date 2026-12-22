@@ -2,8 +2,7 @@
 //! the tab's structure, the run states, and the functions of the files still
 //! in C. The Rust files of the tab call each other directly.
 
-use crate::core::app_types::app_static;
-use crate::core::app_types::AppData;
+use crate::core::app_types::App;
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gl;
@@ -34,7 +33,7 @@ pub const IPYNB_TAB_MAX_CHARS: c_uint = 24;
 /// The state of a notebook tab, owned by its page (IpynbPage): an Rc the
 /// page keeps until it is finalized; its handlers hold a Weak
 pub struct IpynbTab {
-    pub app: Cell<*mut AppData>,
+    pub app: App,
     /// The page (IpynbPage), gone once it is disposed
     pub root: Root,
     me: std::cell::OnceCell<std::rc::Weak<IpynbTab>>,
@@ -100,9 +99,9 @@ pub struct IpynbTab {
 impl IpynbTab {
     /// A tab with every field empty, in no page yet
     #[allow(clippy::new_without_default)]
-    pub fn new() -> Self {
+    pub fn new(app: App) -> Self {
         IpynbTab {
-            app: Cell::new(null_mut()),
+            app,
             root: Root::default(),
             me: std::cell::OnceCell::new(),
             tab_label: W::default(),
@@ -267,13 +266,13 @@ impl IpynbTab {
     }
 
     /// The application (step 6: still a raw AppData)
-    pub fn app(&self) -> *mut AppData {
-        self.app.get()
+    pub fn app(&self) -> App {
+        self.app
     }
 
     /// The application's window (for its dialogs)
     pub fn window(&self) -> Option<gtk4::Window> {
-        app_window(app_static(self.app.get()))
+        app_window(self.app)
     }
 
     /// The tab for the handlers, which must not keep it alive

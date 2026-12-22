@@ -5,7 +5,7 @@
 //! took, with Run Again, Stop and Close buttons. One page per workspace; it
 //! moves like an editor tab (drag, tab menu).
 
-use crate::core::app_types::{app_static, App, AppData, VirtualLayout};
+use crate::core::app_types::{app_static, App, VirtualLayout};
 use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, notebook_of_page, page_set_movable};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
@@ -86,7 +86,7 @@ fn is_preview(app: App, nb: &Notebook) -> bool {
 // ---------------------------------------------------------------------------
 
 struct BuildPage {
-    app: *mut AppData,
+    app: App,
     /// the page whose data this is, to tell app->build_page it is gone
     page_ptr: Cell<*mut GtkWidget>,
     /// tab label (kept while the page is set aside)
@@ -115,9 +115,8 @@ struct BuildPage {
 
 impl Drop for BuildPage {
     fn drop(&mut self) {
-        // SAFETY: NULL or the application's data
-        if !self.app.is_null() && unsafe { (*self.app).build_page.ptr() } == self.page_ptr.get() {
-            set_build_page(app_static(self.app), null_mut());
+        if self.app.build_page.ptr() == self.page_ptr.get() {
+            set_build_page(self.app, null_mut());
         }
         if let Some(id) = self.flush_id.take() {
             id.remove();
@@ -252,7 +251,7 @@ fn open_item(bp: &BuildPage, position: u32) {
     if let Some(path) = path {
         let path = cstring(&path);
         // SAFETY: the application's data, a C string
-        unsafe { editor_open_at(app_static(bp.app), path.as_ptr(), (line - 1).max(0), (column - 1).max(0)) };
+        unsafe { editor_open_at(app_static(bp.app.as_raw()), path.as_ptr(), (line - 1).max(0), (column - 1).max(0)) };
     }
 }
 
@@ -268,17 +267,17 @@ fn remove_page(app: App, page: &Widget) {
 
 fn close(bp: &BuildPage) {
     let app = bp.app;
-    let (build_page, nb, _) = app_widgets(app_static(app));
+    let (build_page, nb, _) = app_widgets(app_static(app.as_raw()));
     if build_page != bp.page_ptr.get() || nb.is_none() {
         return;
     }
     let Some(closed) = widget_of(build_page) else { return };
     // SAFETY: the application's data, its Build page
-    let focus_back = unsafe { focus_route_return_target(app_static(app), build_page) };
-    set_build_page(app_static(app), null_mut());
-    remove_page(app_static(app), &closed);
+    let focus_back = unsafe { focus_route_return_target(app_static(app.as_raw()), build_page) };
+    set_build_page(app_static(app.as_raw()), null_mut());
+    remove_page(app_static(app.as_raw()), &closed);
     // SAFETY: the application's data, the target given above, the page held
-    unsafe { focus_route_return(app_static(app), focus_back, closed.as_ptr()) };
+    unsafe { focus_route_return(app_static(app.as_raw()), focus_back, closed.as_ptr()) };
     drop(closed); // frees bp unless a run still writes to it
 }
 
@@ -388,7 +387,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     let label = icon_label(c"applications-engineering", Some(&tr("Build")));
     let page: Widget = page.upcast();
     let bp = Rc::new(BuildPage {
-        app: app.as_raw(),
+        app: app,
         page_ptr: Cell::new(page.as_ptr()),
         label,
         header,
@@ -439,7 +438,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
         let page = bp.page_ptr.get();
         // SAFETY: the application's data, the page and its tab label (live)
         unsafe {
-            editor_page_show_context_menu(app_static(bp.app), page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(on_menu_close),
+            editor_page_show_context_menu(app_static(bp.app.as_raw()), page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(on_menu_close),
                                           null_mut())
         };
     });

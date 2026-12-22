@@ -365,7 +365,7 @@ fn init_apply_free() {
     unsafe {
         assert!(!st.is_null());
         assert!((*st).tab.as_ptr() == t.cast_const());
-        assert!((*st).app == w.app);
+        assert!((*st).app.is_some_and(|a| std::ptr::eq(a, w.app)));
         // The three bars after the old status line, hidden; Notepad's shown
         assert!(!visible((*t).status_bar.ptr()));
         assert!(g::gtk_widget_get_next_sibling((*t).status_bar.ptr()) == (*st).np_box.p());

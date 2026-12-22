@@ -14,7 +14,7 @@ use crate::code::code_complete::{code_complete_attach, code_complete_handle_key}
 use crate::code::code_help::{code_help_attach, code_help_on_key};
 use crate::code::code_nav::{code_nav_goto_definition, code_nav_is_code};
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{app_static, App, EditorMode, EditorTab};
+use crate::core::app_types::{App, EditorMode, EditorTab};
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::text_encoding;
 use crate::debug::debug_session::debug_handle_key;
@@ -930,23 +930,29 @@ unsafe fn update_line_diagnostic(tab: &Tab, st: *mut EditorModeState, line_zero:
            && (*st).emacs_prefix == EMACS_PREFIX_NONE
            && (*st).org_prefix == ORG_PREFIX_NONE
         {
-            editor_info_update_line_diag(app_static((*st).app), EditorTab::as_raw(tab),
-                borrow_label((*st).emacs_mb_echo.p()).as_deref(), "", line_zero,
-                                         Some(&mut (*st).diag_shown));
+            if let Some(app) = (*st).app {
+                editor_info_update_line_diag(app, EditorTab::as_raw(tab),
+                    borrow_label((*st).emacs_mb_echo.p()).as_deref(), "", line_zero,
+                                             Some(&mut (*st).diag_shown));
+            }
         }
     } else if tab.mode.get() == EDITOR_MODE_VIM {
         if !(!(*st).vim_cl_entry.is_none() && gtk::gtk_widget_get_visible((*st).vim_cl_entry.p()) != FALSE)
            && (*st).vim_echo_sticky == FALSE
            && (*st).vim_ctrl_w == FALSE
         {
-            editor_info_update_line_diag(app_static((*st).app), EditorTab::as_raw(tab),
-                borrow_label((*st).vim_cl_echo.p()).as_deref(), "", line_zero,
-                                         Some(&mut (*st).diag_shown));
+            if let Some(app) = (*st).app {
+                editor_info_update_line_diag(app, EditorTab::as_raw(tab),
+                    borrow_label((*st).vim_cl_echo.p()).as_deref(), "", line_zero,
+                                             Some(&mut (*st).diag_shown));
+            }
         }
     } else if (*st).np_chord_k == FALSE {
-        editor_info_update_line_diag(app_static((*st).app), EditorTab::as_raw(tab),
-            borrow_label((*st).np_status_label.p()).as_deref(),
-                                     &tr("Ready").to_string_lossy(), line_zero, Some(&mut (*st).diag_shown));
+        if let Some(app) = (*st).app {
+            editor_info_update_line_diag(app, EditorTab::as_raw(tab),
+                borrow_label((*st).np_status_label.p()).as_deref(),
+                                         &tr("Ready").to_string_lossy(), line_zero, Some(&mut (*st).diag_shown));
+        }
     }
 }
 
@@ -966,7 +972,8 @@ pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
     let st = state_of(tab);
     let (line, col, percent, total) = get_cursor_position(tab);
     let modified = gtk::gtk_text_buffer_get_modified(tab.buffer.ptr()) != FALSE;
-    let info: EditorInfo = editor_info_get(app_static((*st).app), EditorTab::as_raw(tab));
+    let Some(app) = (*st).app else { return };
+    let info: EditorInfo = editor_info_get(app, EditorTab::as_raw(tab));
 
     if !(*st).np_info_label.is_none() {
         notepad_update_status(tab, st, &info, line, col, modified);
@@ -1018,7 +1025,9 @@ fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     buffer.place_cursor(&it);
     view.grab_focus();
-    code_nav_goto_definition(app_static(tab.app), EditorTab::as_raw(tab), false, Some(crate::editor::editor_modes::mode_message));
+    if let Some(app) = tab.app {
+        code_nav_goto_definition(app, EditorTab::as_raw(tab), false, Some(crate::editor::editor_modes::mode_message));
+    }
 }
 
 fn can_auto_complete(tab: *mut EditorTab) -> bool {
@@ -1108,7 +1117,9 @@ pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
         return;
     }
     let st = state_of(tab);
-    code_intel_detach(app_static((*st).app), EditorTab::as_raw(tab));
+    if let Some(app) = (*st).app {
+        code_intel_detach(app, EditorTab::as_raw(tab));
+    }
     editor_latex_detach(EditorTab::as_raw(tab));
     emacs_block_cursor_free(EditorTab::as_raw(tab));
     vim_free(EditorTab::as_raw(tab));
@@ -1183,8 +1194,8 @@ pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_cha
         // From now on the file ends with a break, for every view of it
         fb = text_encoding::line_break(tab.line_ending.get().map(std::ffi::CStr::to_bytes));
         tab.final_break.set(Some(fb));
-        if !tab.app.is_null() {
-            for t in tab_ptrs(&(*tab.app).editors) {
+        if let Some(app) = tab.app {
+            for t in tab_ptrs(&app.editors) {
                 if !t.is_null() && (*t).buffer.ptr() == tab.buffer.ptr() {
                     (*t).final_break.set(Some(fb));
                 }
@@ -1228,8 +1239,8 @@ fn watch_hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
             }
         } else if is_emacs_like((*tab).mode.get()) {
             emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-        } else if !(*tab).app.is_null() {
-            app_notice(app_static((*tab).app), msg, FALSE);
+        } else if let Some(app) = (*tab).app {
+            app_notice(app, msg, FALSE);
         }
     }
 }
@@ -1393,8 +1404,8 @@ pub unsafe extern "C" fn editor_modes_step_tab(tab: *mut EditorTab, step: c_int)
     if nb.is_null() {
         nb = tab.nb.ptr();
     }
-    if !nb.is_null() {
-        focus_route_step_tab(app_static(tab.app), nb.cast(), step, TRUE);
+    if let Some(app) = tab.app.filter(|_| !nb.is_null()) {
+        focus_route_step_tab(app, nb.cast(), step, TRUE);
     }
 }
 

@@ -15,7 +15,7 @@ use crate::code::code_scan::code_scan_text;
 use crate::code::code_scan_tex::code_outline_tex;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_protocol::LspSymbol;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::EditorTab;
 use crate::core::file_types::is_markdown_file;
 use crate::gettext::tr;
 use crate::editor::editor_defs::{tab_buffer, tab_name, tab_open_anywhere, tab_path};
@@ -42,7 +42,7 @@ pub type CodeOutlineFunc = Box<dyn Fn(&Rc<Vec<CodeOutlineEntry>>, &CStr)>;
 /// A request, held by what can still answer it: the server's answer, the
 /// wait for it, the scan
 struct Request {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab,
     cancellable: Option<gio::Cancellable>,
     func: Option<CodeOutlineFunc>,
@@ -70,7 +70,7 @@ fn request_live(r: &Req) -> bool {
     if q.answered || q.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
         return false;
     }
-    tab_open_anywhere(app_static(q.app), q.tab)
+    tab_open_anywhere(app_static(q.app.as_raw()), q.tab)
 }
 
 fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
@@ -174,7 +174,7 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
         let q = r.borrow();
         (q.app, q.tab)
     };
-    let source = code_intel_server_label(app_static(app), tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
+    let source = code_intel_server_label(app_static(app.as_raw()), tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
     answer(&r, entries, &source);
 }
 
@@ -183,7 +183,7 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
 pub fn code_outline_collect(app: App, tab: *mut EditorTab, cancellable: Option<&gio::Cancellable>,
                             func: CodeOutlineFunc) {
     let r = Rc::new(RefCell::new(Request {
-        app: app.as_raw(),
+        app: app,
         tab,
         cancellable: cancellable.cloned(),
         func: Some(func),

@@ -3,7 +3,6 @@
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).
 
-use crate::core::app_types::app_static;
 use crate::editor::editor_defs::tab_share;
 use std::rc::{Rc, Weak};
 use crate::editor::editor::editor_save;
@@ -492,7 +491,11 @@ fn on_save_as_confirm(np: Np) {
     if !path.is_empty() {
         let path = cstring(path.as_bytes());
         // SAFETY: the tab is alive (Np::of()); its app is the application
-        unsafe { editor_save_tab_as(app_static((*np.tab).app), np.tab, path.as_ptr()) };
+        unsafe {
+            if let Some(app) = (*np.tab).app {
+                editor_save_tab_as(app, np.tab, path.as_ptr());
+            }
+        }
     }
     hide_save_as(np);
 }
@@ -744,9 +747,8 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     info_click.connect_released(move |_, _, _, _| {
         held.with(|np| {
             // SAFETY: the tab is held by with()
-            let app = unsafe { (*np.tab).app };
-            if !app.is_null() {
-                code_problems_show(app_static(app), np.tab);
+            if let Some(app) = unsafe { (*np.tab).app } {
+                code_problems_show(app, np.tab);
             }
         })
     });
@@ -787,20 +789,20 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
     let np = Np { tab, st };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let app = (*tab).app;
+    let Some(app) = (*tab).app else { return FALSE };
 
     if np.get(|s| s.np_chord_k) != FALSE && !is_modifier_keyval(keyval) {
         // Ctrl+K Ctrl+I: help card; Ctrl+K Ctrl+O: tagbar
         np.set(|s| s.np_chord_k = FALSE);
         np.status("");
         if ctrl && letter(keyval, gdk::GDK_KEY_i, gdk::GDK_KEY_I) {
-            code_help_show(app_static(app), tab);
+            code_help_show(app, tab);
         } else if ctrl && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
-            editor_tagbar_toggle(app_static(app), tab, message_fn());
+            editor_tagbar_toggle(app, tab, message_fn());
         } else if ctrl && letter(keyval, gdk::GDK_KEY_r, gdk::GDK_KEY_R) {
-            code_rename_start(app_static(app), tab, message_fn());
+            code_rename_start(app, tab, message_fn());
         } else if ctrl && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
-            code_actions_format(app_static(app), tab, false, message_fn()); // the selection
+            code_actions_format(app, tab, false, message_fn()); // the selection
         } else {
             np.status("Ctrl+K: no command for this key");
         }
@@ -816,7 +818,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
     }
     if keyval == key(gdk::GDK_KEY_F6) && !ctrl {
         // F6 / Shift+F6: next / previous panel
-        app_emit(app_static(app), if shift { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
+        app_emit(app, if shift { APP_EVENT_FOCUS_PREV_PANEL } else { APP_EVENT_FOCUS_NEXT_PANEL });
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F3) && !ctrl {
@@ -830,7 +832,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
         if (*tab).path.with(|p| p.is_some_and(|p| !p.is_empty())) {
-            editor_save(app_static(app));
+            editor_save(app);
         } else {
             notepad_show_save_as(tab);
         }
@@ -874,31 +876,31 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if ctrl && shift && !alt && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
-        code_symbols_show(app_static(app), tab, message_fn());
+        code_symbols_show(app, tab, message_fn());
         return TRUE;
     }
     if ctrl && alt && !shift && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
-        code_workspace_symbols_show(app_static(app), tab, message_fn());
+        code_workspace_symbols_show(app, tab, message_fn());
         return TRUE;
     }
     if ctrl && shift && !alt && letter(keyval, gdk::GDK_KEY_m, gdk::GDK_KEY_M) {
-        code_problems_show(app_static(app), tab);
+        code_problems_show(app, tab);
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F8) && !ctrl && !alt {
-        code_problems_step(app_static(app), tab, !shift, message_fn());
+        code_problems_step(app, tab, !shift, message_fn());
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F2) && shift && !ctrl && !alt {
-        code_rename_start(app_static(app), tab, message_fn());
+        code_rename_start(app, tab, message_fn());
         return TRUE;
     }
     if shift && alt && !ctrl && letter(keyval, gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
-        code_actions_format(app_static(app), tab, false, message_fn()); // the selection, else the file
+        code_actions_format(app, tab, false, message_fn()); // the selection, else the file
         return TRUE;
     }
     if ctrl && !shift && !alt && keyval == key(gdk::GDK_KEY_period) {
-        code_actions_show(app_static(app), tab, message_fn());
+        code_actions_show(app, tab, message_fn());
         return TRUE;
     }
     // Whole lines, as in VS Code: Ctrl+/ comment, Alt+Up / Down move,
@@ -929,31 +931,31 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if ctrl && shift && !alt && keyval == key(gdk::GDK_KEY_space) {
-        code_help_signature(app_static(app), tab);
+        code_help_signature(app, tab);
         return TRUE;
     }
     if ctrl && !shift && !alt && keyval == key(gdk::GDK_KEY_space) {
-        code_complete_trigger(app_static(app), tab);
+        code_complete_trigger(app, tab);
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F12) && shift && !ctrl && !alt {
-        code_refs_find(app_static(app), tab, message_fn());
+        code_refs_find(app, tab, message_fn());
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F12) && !shift && !alt {
-        code_nav_goto_definition(app_static(app), tab, ctrl, message_fn());
+        code_nav_goto_definition(app, tab, ctrl, message_fn());
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_F12) && shift && ctrl && !alt {
-        code_goto_implementation(app_static(app), tab, false, message_fn());
+        code_goto_implementation(app, tab, false, message_fn());
         return TRUE;
     }
     if ctrl && alt && !shift && (keyval == key(gdk::GDK_KEY_minus) || keyval == key(gdk::GDK_KEY_KP_Subtract)) {
-        code_nav_back(app_static(app), tab, message_fn());
+        code_nav_back(app, tab, message_fn());
         return TRUE;
     }
     if ctrl && shift && !alt && (keyval == key(gdk::GDK_KEY_underscore) || keyval == key(gdk::GDK_KEY_minus)) {
-        code_nav_forward(app_static(app), tab, message_fn());
+        code_nav_forward(app, tab, message_fn());
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_Escape) {

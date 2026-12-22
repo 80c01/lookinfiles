@@ -13,7 +13,7 @@ use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
 use crate::code::lsp_protocol::LspCompletionList;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::EditorTab;
 use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_ref, tab_view};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::glib as g;
@@ -92,7 +92,7 @@ struct Ui {
 }
 
 struct CodeComplete {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab,
     can_auto: CodeCompleteCanAutoFunc,
     ui: RefCell<Option<Ui>>,
@@ -237,7 +237,7 @@ impl CodeComplete {
         self.pending_trigger.take();
         let id = self.lsp_req_id.replace(0);
         if id > 0 {
-            code_intel_cancel(app_static(self.app), self.tab, id);
+            code_intel_cancel(app_static(self.app.as_raw()), self.tab, id);
         }
     }
 
@@ -563,7 +563,7 @@ fn start_completion(cc: &C, trigger_char: Option<&CStr>, manual: bool) {
             on_lsp_completions(&cc, list, manual);
         }
     });
-    let id = code_intel_completion(app_static(cc.app), cc.tab, p.line, p.cur_col, trigger_char, func);
+    let id = code_intel_completion(app_static(cc.app.as_raw()), cc.tab, p.line, p.cur_col, trigger_char, func);
     if id > 0 {
         cc.lsp_req_id.set(id);
     } else if trigger_char.is_none() && (manual || p.text.len() >= 2) {
@@ -650,7 +650,7 @@ fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
     if text.len() != 1 {
         return false;
     }
-    let Some(srv) = code_intel_completion_triggers(app_static(cc.app), cc.tab) else { return false };
+    let Some(srv) = code_intel_completion_triggers(app_static(cc.app.as_raw()), cc.tab) else { return false };
     // strchr() finds the terminating NUL too
     text[0] == 0 || srv.contains(&text[0])
 }
@@ -759,7 +759,7 @@ pub fn code_complete_attach(app: App, tab: *mut EditorTab, can_auto: CodeComplet
     if comp_of_view(&view).is_some() {
         return;
     }
-    let cc: C = Rc::new(CodeComplete { app: app.as_raw(),
+    let cc: C = Rc::new(CodeComplete { app: app,
                                        tab,
                                        can_auto,
                                        ui: RefCell::new(None),

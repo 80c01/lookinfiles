@@ -194,7 +194,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
             commandline: null_mut(),
             host: null_mut(),
         });
-        std::rc::Rc::get_mut(&mut t.tab).unwrap().app = w.app;
+        std::rc::Rc::get_mut(&mut t.tab).unwrap().app = w.app.as_ref();
         t.tab.path.set(lookin::glib::take(path_of(path)).as_deref());
         t.tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         t.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));

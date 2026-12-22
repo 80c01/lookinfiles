@@ -171,7 +171,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
     unsafe {
         let mut w = Box::new(World { app: AppData::new(), tab: EditorTab::new_tab(), st: Planted::new(),
                                      win: std::ptr::null_mut() });
-        std::rc::Rc::get_mut(&mut w.tab).unwrap().app = w.app.as_raw();
+        std::rc::Rc::get_mut(&mut w.tab).unwrap().app = Some(w.app);
         // "/p/": the project
         w.tab.path.set(lookin::glib::take(crate::support::app::gstr(PROJECT.with_borrow(|p| p.join(&path[3..])).to_str().unwrap())).as_deref());
         crate::support::editor::list_set(&w.app.editors, &[EditorTab::as_raw(&w.tab)]);

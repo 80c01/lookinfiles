@@ -176,7 +176,7 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
         g::gtk_window_set_child(dialog_win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"explorer".as_ptr())));
         g::gtk_window_present(dialog_win.cast());
         DIALOG_WIN.set(dialog_win);
-        (*(*t).app.get()).window.set_ptr(dialog_win.cast());
+        (*(*t).app.as_raw()).window.set_ptr(dialog_win.cast());
         // The tabs open: this one, another on Open.ipynb
         let (other, other_win) = tab(Some(IPYNB_TEST_DOC));
         OTHER_WIN.set(other_win);
@@ -184,7 +184,7 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
         (*other).path.set_c(open.as_ptr());
         set_watched(t);
         for root in [(*t).root.get(), (*other).root.get()] {
-            (*(*t).app.get()).ipynb_pages.push_weak(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root.cast::<gtk4::ffi::GtkWidget>()));
+            (*(*t).app.as_raw()).ipynb_pages.push_weak(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root.cast::<gtk4::ffi::GtkWidget>()));
         }
         take_calls();
         (t, win, dir)
@@ -394,12 +394,12 @@ fn may_close() {
         drive_end(id);
         // confirm_quit asks the same of every notebook page
         let id = drive_with(&[(None, APP_RESPONSE_CANCEL)]);
-        assert_eq!(ipynb_tab_confirm_quit(app_static((*t).app.get())), 0);
+        assert_eq!(ipynb_tab_confirm_quit(app_static((*t).app.as_raw())), 0);
         drive_end(id);
         assert_eq!(seen(), "[Unsaved Notebook;Test.ipynb has never been saved. Save it before closing?;]");
         // Close Without Saving: given up
         let id = drive_with(&[(None, APP_RESPONSE_NO)]);
-        assert!(ipynb_tab_confirm_quit(app_static((*t).app.get())) != 0);
+        assert!(ipynb_tab_confirm_quit(app_static((*t).app.as_raw())) != 0);
         drive_end(id);
         assert_eq!((*t).dirty.get(), 0);
         // Save…: saved where typed

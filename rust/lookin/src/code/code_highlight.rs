@@ -12,7 +12,7 @@ use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{app_static, App, EditorTab};
 use crate::formats::json_view::JsonValue;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::editor::editor_defs::{tab_buffer, tab_path, tab_ref, tab_view};
@@ -31,7 +31,7 @@ const HIGHLIGHT_TAG: &CStr = c"code-occurrence";
 const PROVIDER: &CStr = c"documentHighlightProvider";
 
 struct Highlight {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab,
     buffer: TextBuffer,
     timer: Option<glib::SourceId>,
@@ -59,7 +59,7 @@ fn highlight_of(view: &gtk4::Widget) -> Option<H> {
 
 fn cancel_request(h: &mut Highlight) {
     if h.request != 0 {
-        code_intel_cancel(app_static(h.app), h.tab, h.request);
+        code_intel_cancel(app_static(h.app.as_raw()), h.tab, h.request);
     }
     h.request = 0;
 }
@@ -198,9 +198,9 @@ fn on_timer(h: &H) {
         (hm.app, hm.tab, hm.serial, hm.buffer.clone())
     };
     let mut request = 0;
-    if code_intel_provides(app_static(app), tab, CODE_INTEL_READY, Some(PROVIDER)) {
+    if code_intel_provides(app_static(app.as_raw()), tab, CODE_INTEL_READY, Some(PROVIDER)) {
         let params = |path: &CStr, utf8: bool| {
-            let column = code_intel_server_column(app_static(app), path.to_bytes(), line, ws, utf8);
+            let column = code_intel_server_column(app_static(app.as_raw()), path.to_bytes(), line, ws, utf8);
             Some(lsp_params_position(path.to_bytes(), line, column, -1))
         };
         let weak = Rc::downgrade(h);
@@ -209,7 +209,7 @@ fn on_timer(h: &H) {
         let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| {
             on_server_highlights(app, tab, result, utf8, &weak, serial, &looked_up)
         });
-        request = code_intel_request_with(app_static(app), tab, CODE_INTEL_READY, Some(PROVIDER),
+        request = code_intel_request_with(app_static(app.as_raw()), tab, CODE_INTEL_READY, Some(PROVIDER),
                                           c"textDocument/documentHighlight", params, func);
         h.borrow_mut().request = request;
     }
@@ -278,7 +278,7 @@ pub fn code_highlight_attach(app: App, tab: *mut EditorTab) {
     if highlight_of(&view).is_some() {
         return;
     }
-    let h: H = Rc::new(RefCell::new(Highlight { app: app.as_raw(), tab, buffer: buffer.clone(), timer: None, serial: 0, request: 0,
+    let h: H = Rc::new(RefCell::new(Highlight { app: app, tab, buffer: buffer.clone(), timer: None, serial: 0, request: 0,
                                                 shown: false, line: -1, start: 0, end: 0, handlers: Vec::new(),
                                                 destroy_handler: None }));
     set_rust_data(&view, HIGHLIGHT_KEY, h.clone());

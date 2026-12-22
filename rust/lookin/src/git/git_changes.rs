@@ -14,7 +14,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::{ntr, tr};
 use crate::git::git_commit_box::{git_commit_box_focus, git_commit_box_new, git_commit_box_set_root,
@@ -132,7 +132,7 @@ struct State {
 }
 
 struct Inner {
-    app: *mut AppData,
+    app: App,
     /// the view
     widget: gtk4::Paned,
     /// rows of each group holding files, their files below
@@ -562,7 +562,7 @@ fn on_activate(inner: &Inner, position: u32) {
     if status == b'D' {
         return;
     }
-    crate::core::app_events::emit_preview_path(app_static(inner.app), &crate::glib::build_filename(&root, &path), -1);
+    crate::core::app_events::emit_preview_path(app_static(inner.app.as_raw()), &crate::glib::build_filename(&root, &path), -1);
 }
 
 // --- Stage, unstage, discard, commit
@@ -678,8 +678,8 @@ fn after_write(inner: &Rc<Inner>) {
     if inner.state.borrow().root.is_some() {
         start_read(inner);
     }
-    emit(app_static(inner.app), APP_EVENT_GIT_STATUS_CHANGED);
-    emit(app_static(inner.app), APP_EVENT_PREVIEW_STALE);
+    emit(app_static(inner.app.as_raw()), APP_EVENT_GIT_STATUS_CHANGED);
+    emit(app_static(inner.app.as_raw()), APP_EVENT_PREVIEW_STALE);
     let written = inner.written.borrow().clone();
     if let Some(written) = written {
         written();
@@ -790,7 +790,7 @@ fn on_list_key(inner: &Rc<Inner>, keyval: gdk::Key, state: gdk::ModifierType) ->
     if mods.is_empty() && (keyval == gdk::Key::Right || keyval == gdk::Key::KP_Right) {
         dir = 1;
     }
-    match nav_style(app_static(inner.app)) {
+    match nav_style(app_static(inner.app.as_raw())) {
         NAV_STYLE_VIM => {
             if mods.is_empty() && keyval == gdk::Key::h {
                 dir = -1;
@@ -1004,7 +1004,7 @@ pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges 
         });
         list_box.append(&git_commit_box_widget(&commit_box));
         Inner {
-            app: app.as_raw(),
+            app: app,
             widget: paned.clone(),
             groups,
             tree,

@@ -11,7 +11,7 @@
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{app_static, App, EditorTab};
 use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_remote};
 use crate::editor::editor::editor_tab_write;
 use crate::editor::editor_modes::editor_tab_label_update;
@@ -71,7 +71,7 @@ pub type TaskRunDoneFunc = Option<unsafe fn(app: App, result: c_int, data: *mut 
 /// A task run, held by the state while it is the current one and by the
 /// calls under way (reads, the wait for its end, the remote machine's calls)
 struct Run {
-    app: *mut AppData,
+    app: App,
     def: TaskDef,
     /// here, or None
     proc_: RefCell<Option<gio::Subprocess>>,
@@ -183,7 +183,7 @@ fn call_then(app: App, then: TaskRunDoneFunc, data: *mut c_void, result: c_int) 
 
 /// Tell the one waiting for r (task_run_build_then()), once
 fn tell_then(r: &Run, result: c_int) {
-    call_then(app_static(r.app), r.then.take(), r.then_data.get(), result);
+    call_then(app_static(r.app.as_raw()), r.then.take(), r.then_data.get(), result);
 }
 
 /// Tell the one waiting for a run that did not start
@@ -366,7 +366,7 @@ fn publish_diagnostics(r: &Run, msgs: &[Message], local: bool) {
         };
         entries.push(CodeDiagEntry { path: cstring(file), diag });
     }
-    code_diag_set_task(app_static(r.app), &entries);
+    code_diag_set_task(app_static(r.app.as_raw()), &entries);
 }
 
 fn count_kind(msgs: &[Message], kind: c_int) -> c_uint {
@@ -409,7 +409,7 @@ fn finish_run(r: &Rc<Run>) {
         if let Some(pdf) = pdf {
             let pdf = cstring(&pdf);
             // SAFETY: the application's data, a C string
-            unsafe { latex_build_show_built(app_static(app), pdf.as_ptr()) };
+            unsafe { latex_build_show_built(app_static(app.as_raw()), pdf.as_ptr()) };
         } else {
             page_present(r.page.as_ref());
         }
@@ -428,10 +428,10 @@ fn finish_run(r: &Rc<Run>) {
     } else {
         printf_s(&tr("%s done"), label)
     };
-    notice(app_static(app), &msg);
+    notice(app_static(app.as_raw()), &msg);
     let result = if success { TASK_RUN_OK } else { TASK_RUN_FAILED };
     let current = {
-        let rs = run_state(app_static(app));
+        let rs = run_state(app_static(app.as_raw()));
         let mut st = rs.borrow_mut();
         if st.current.as_ref().is_some_and(|c| Rc::ptr_eq(c, r)) { st.current.take() } else { None }
     };
@@ -692,7 +692,7 @@ fn not_started(page: Option<Widget>, why: &[u8]) {
 
 fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
     Rc::new(Run {
-        app: app.as_raw(),
+        app: app,
         def: def.clone(),
         proc_: RefCell::new(None),
         input: RefCell::new(None),

@@ -403,7 +403,7 @@ pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) 
     });
     bx.append(&use_current);
     let t = tab.clone();
-    folder.connect_changed(move |_| with_tab(&t, |dt| sync_use_current(app_static(dt.app), &dt.form)));
+    folder.connect_changed(move |_| with_tab(&t, |dt| sync_use_current(app_static(dt.app.as_raw()), &dt.form)));
 
     let bx = form_row(&grid, 1, 0, &tr("Name"), 1);
     let name = field_new(tab, &tr("Part of the name, or *.jpg"),

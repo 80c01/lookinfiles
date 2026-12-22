@@ -82,10 +82,9 @@ pub fn tab_name(tab: *const EditorTab) -> Option<Vec<u8>> {
     unsafe { tab.as_ref().filter(|t| t.name.is_set()).map(|t| CStr::from_ptr(t.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes().to_vec()) }
 }
 
-/// The application of a tab (NULL for a NULL tab)
-pub fn tab_app(tab: *const EditorTab) -> *mut AppData {
-    // SAFETY: NULL or a live editor tab
-    unsafe { tab.as_ref().map_or(std::ptr::null_mut(), |t| t.app) }
+/// The application of a tab (None for a NULL tab or one made without)
+pub fn tab_app(tab: *const EditorTab) -> Option<App> {
+    tab_ref(tab)?.app
 }
 
 /// The path of a tab's file (None for a NULL tab or a buffer without one)

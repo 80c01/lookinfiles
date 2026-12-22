@@ -182,7 +182,7 @@ fn tab_init(app: *mut AppData, rel: &str, text: &str) -> *mut EditorTab {
         g::gtk_text_buffer_set_text((*tab).buffer.ptr(), t.as_ptr(), -1);
         g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        (*tab).app = app;
+        (*tab).app = app.as_ref();
         crate::support::editor::list_push(&(*app).editors, tab);
         tab
     }

@@ -7,7 +7,7 @@
 //! terminal in it (`docker exec -it`, through ssh on a remote machine).
 
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container};
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec_bytes;
@@ -23,7 +23,6 @@ use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 pub const CONTAINERS_ROW: &CStr = c"containers";
@@ -58,7 +57,7 @@ struct EngineState {
 // No borrow of STATES or COLLAPSED is held across a call out of this
 // module: expanding a row and redrawing the view come back here
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static STATES: RefCell<HashMap<Vec<u8>, EngineState>> = RefCell::new(HashMap::new());
     static COLLAPSED: RefCell<HashSet<Vec<u8>>> = RefCell::new(HashSet::new());
 }
@@ -94,9 +93,9 @@ pub fn machine_containers_forget(id: Option<&[u8]>) {
 }
 
 fn redraw() {
-    let app = APP.get();
-    if explorer_view(app_static(app)) == Some(SIDEBAR_VIEW_REMOTE) {
-        app_emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    let Some(app) = APP.get() else { return };
+    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
+        app_emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 
@@ -176,7 +175,7 @@ fn job_machine(machine: &[u8]) -> Option<RemoteMachine> {
     if machine.is_empty() {
         return None;
     }
-    machine_copy(app_static(APP.get()), machine).filter(|m| m.is_connected)
+    machine_copy(APP.get()?, machine).filter(|m| m.is_connected)
 }
 
 fn on_listed(machine: Vec<u8>, engine: c_int, a: Answer) {
@@ -258,7 +257,7 @@ fn append_container_row(parent: &RowObj, c: &Container) {
 /// (rm None) or a connected remote machine. expanded: machine_row is shown
 /// expanded, so its containers are listed if they are not yet.
 pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&RemoteMachine>, expanded: bool) {
-    APP.set(app.as_raw());
+    APP.set(Some(app));
     let machine: Vec<u8> = rm.map(|m| m.id_bytes().unwrap_or_default()).unwrap_or_default();
     if rm.is_some_and(|m| !m.is_connected) {
         return;
@@ -349,7 +348,7 @@ pub fn machine_containers_restore_expanded(app: App, root: &RowObj) {
 /// the other modules'); a Docker or Podman row was expanded or collapsed:
 /// remembered (true)
 pub fn machine_containers_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
-    APP.set(app.as_raw());
+    APP.set(Some(app));
     if expanded && row.is(LOCAL_MACHINE) {
         maybe_list(b"", None);
         return false;
@@ -483,11 +482,10 @@ fn ssh_argv(rm: &RemoteMachine, flags: c_int) -> Vec<Vec<u8>> {
 }
 
 fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int, a: Answer) {
-    let app = APP.get();
-    if !app.is_null() {
+    if let Some(app) = APP.get() {
         if !a.ran || a.status != 0 {
             let why = if a.ran { containers::error_text(&a.output) } else { a.error.unwrap_or_default() };
-            notice(app_static(app), &g::printf_strs(&tr("%1$s: %2$s"), &[&name, &why]));
+            notice(app, &g::printf_strs(&tr("%1$s: %2$s"), &[&name, &why]));
         } else {
             let format = if action == CONTAINER_STOP {
                 ctr("container", "%s stopped")
@@ -496,7 +494,7 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
             } else {
                 tr("%s started")
             };
-            notice(app_static(app), &g::printf_s(&format, &name));
+            notice(app, &g::printf_s(&format, &name));
         }
     }
     // List again, the machine's rows as they are until the answer

@@ -9,7 +9,8 @@ use std::cell::RefCell;
 /// tab_free() or never
 pub fn tab_new(app: *mut AppData, path: Option<&str>) -> RawTab {
     let mut tab = EditorTab::default();
-    tab.app = app;
+    // SAFETY: NULL or an AppData of app_new(), never freed
+    tab.app = unsafe { app.as_ref() };
     if let Some(p) = path {
         tab.path.set(Some(p.as_bytes()));
     }
@@ -20,7 +21,8 @@ pub fn tab_new(app: *mut AppData, path: Option<&str>) -> RawTab {
 /// their tab themselves
 pub fn tab_for(app: *mut AppData) -> Tab {
     let mut tab = EditorTab::default();
-    tab.app = app;
+    // SAFETY: NULL or an AppData of app_new(), never freed
+    tab.app = unsafe { app.as_ref() };
     std::rc::Rc::new(tab)
 }
 

@@ -1,7 +1,6 @@
 //! Emacs editor mode (editor/editor_modes_private.rs), a visual clone:
 //! modeline, minibuffer, prefix keys and commands.
 
-use crate::core::app_types::app_static;
 use std::rc::{Rc, Weak};
 use crate::editor::editor::{editor_close, editor_close_other_views, editor_save_current_force, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::{bar_clip, editor_mode_align_text,
@@ -18,7 +17,7 @@ use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL};
 use crate::core::app_types::EditorTab;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_share, app_mut, tab_app, tab_buffer, tab_ref, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::{tab_share, tab_buffer, tab_ref, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsIsearchStep, EmacsMiniMode, EmacsPromptFunc,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
@@ -540,8 +539,8 @@ fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, default_v
 /// ("server:~/a.txt" on a mounted machine)
 fn emacs_ask_write_file(tab: &Tab) {
     let shown = tab_path(EditorTab::as_raw(tab))
-        .map(|p| String::from_utf8_lossy(&crate::core::remote_path::display(app_static(tab_app(EditorTab::as_raw(tab))),
-            &p)).into_owned());
+        .zip(tab.app)
+        .map(|(p, app)| String::from_utf8_lossy(&crate::core::remote_path::display(app, &p)).into_owned());
     emacs_open_minibuffer(tab, EMACS_MINI_WRITE_FILE, "Write file: ", &shown.unwrap_or_default());
 }
 
@@ -569,11 +568,11 @@ fn answered_yes(text: Option<&str>) -> bool {
 
 /// Save the tab's file (the last focused editor)
 fn save_now(tab: &Tab) {
-    let app = tab_app(EditorTab::as_raw(tab));
-    if let Some(a) = app_mut(app) {
+    let Some(app) = tab.app else { return };
+    if let Some(a) = Some(app) {
         a.set_last_focused(EditorTab::as_raw(tab));
     }
-    editor_save_current_force(app_static(app));
+    editor_save_current_force(app);
 }
 
 fn emacs_confirm_save_cb(tab: *mut EditorTab, text: Option<&str>, _data: Option<&str>) {
@@ -610,7 +609,8 @@ fn emacs_save_buffer(tab: &Tab) {
 }
 
 fn reload(tab: &Tab) {
-    if let Err(err) = editor_watch_reload_tab(app_static(tab_app(EditorTab::as_raw(tab))), EditorTab::as_raw(tab), true) {
+    let Some(app) = tab.app else { return };
+    if let Err(err) = editor_watch_reload_tab(app, EditorTab::as_raw(tab), true) {
         emacs_echo(EditorTab::as_raw(tab), &err);
     }
 }
@@ -650,18 +650,18 @@ fn run_mx(tab: &Tab, text: &str) {
     let lower = text.to_ascii_lowercase();
     let cmd = lower.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r')); // g_strstrip()
     let has = |part: &str| cmd.contains(part);
-    let app = tab_app(EditorTab::as_raw(tab));
+    let Some(app) = tab.app else { return };
     if cmd == "dunnet" {
         emacs_close_minibuffer(EditorTab::as_raw(tab));
         // SAFETY: the application of a live tab
-        unsafe { editor_dunnet_open(app_static(app)) };
+        unsafe { editor_dunnet_open(app) };
     } else if cmd == "org-mode" || cmd == "text-mode" {
         // Major modes: Org-mode, or plain Emacs editing even for a .org file
         let org = cmd.starts_with('o');
         if let Some(t) = tab_ref(EditorTab::as_raw(tab)) {
             t.text_mode.set(!org);
         }
-        editor_set_mode(app_static(app), EditorTab::as_raw(tab), if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
+        editor_set_mode(app, EditorTab::as_raw(tab), if org { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
         orgmode_editor_reset_visibility(EditorTab::as_raw(tab));
         emacs_echo(EditorTab::as_raw(tab), if org { "Org-mode enabled" } else { "Text mode enabled" });
     } else if editor_mx_is_code(cmd.as_bytes()) {
@@ -693,7 +693,7 @@ fn run_mx(tab: &Tab, text: &str) {
                        "Auto-Revert mode disabled in current buffer"
                    });
         if on {
-            editor_watch_check_tab(app_static(app), EditorTab::as_raw(tab), false);
+            editor_watch_check_tab(app, EditorTab::as_raw(tab), false);
         }
     } else if has("write-file") {
         emacs_ask_write_file(tab);
@@ -718,7 +718,7 @@ fn run_mx(tab: &Tab, text: &str) {
         emacs_close_minibuffer(EditorTab::as_raw(tab));
     } else if has("line-numbers") {
         // display-line-numbers-mode
-        editor_toggle_line_numbers(app_static(app), EditorTab::as_raw(tab));
+        editor_toggle_line_numbers(app, EditorTab::as_raw(tab));
         emacs_close_minibuffer(EditorTab::as_raw(tab));
     } else if has("undo") {
         if let Some(b) = tab_buffer(EditorTab::as_raw(tab)) {
@@ -754,7 +754,8 @@ fn on_emacs_mb_entry_activate(tab: &Tab) {
             if !text.is_empty() {
                 let path = crate::glib::cstring(text.as_bytes());
                 // SAFETY: a live tab of the application, a C string
-                unsafe { editor_save_tab_as(app_static(tab_app(EditorTab::as_raw(tab))), EditorTab::as_raw(tab), path.as_ptr()) };
+                let Some(app) = tab.app else { return };
+                unsafe { editor_save_tab_as(app, EditorTab::as_raw(tab), path.as_ptr()) };
             }
             emacs_close_minibuffer(EditorTab::as_raw(tab));
         }
@@ -1034,9 +1035,8 @@ pub fn emacs_build_ui(tab: *mut EditorTab, st: &mut EditorModeState) {
     let held = weak.clone();
     ml_click.connect_released(move |_, _, _, _| {
         let Some(tab) = held.upgrade() else { return };
-        let app = tab.app;
-        if !app.is_null() {
-            code_problems_show(app_static(app), EditorTab::as_raw(&tab));
+        if let Some(app) = tab.app {
+            code_problems_show(app, EditorTab::as_raw(&tab));
         }
     });
     modes.add_controller(ml_click);
@@ -1173,7 +1173,7 @@ fn page(tab: &Tab, dir: f64) {
 /// The C-x keys
 fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -> Gboolean {
     let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let app = tab_app(EditorTab::as_raw(tab));
+    let Some(app) = tab.app else { return FALSE };
     if ctrl && is_key(gdk::GDK_KEY_s, gdk::GDK_KEY_S) && tab_path(EditorTab::as_raw(tab)).is_some() {
         emacs_save_buffer(tab);
         return TRUE;
@@ -1198,31 +1198,31 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_c, gdk::GDK_KEY_C) {
-        editor_close(app_static(app), EditorTab::as_raw(tab));
+        editor_close(app, EditorTab::as_raw(tab));
         return TRUE;
     }
     // Windows: split below / to the right (a second view of the file),
     // delete this one, keep only this one (the other views of the file)
     if !ctrl && !alt && is_key(gdk::GDK_KEY_2, gdk::GDK_KEY_3) {
         emacs_echo(EditorTab::as_raw(tab), "");
-        editor_split_tab(app_static(app), EditorTab::as_raw(tab),
+        editor_split_tab(app, EditorTab::as_raw(tab),
             if keyval == key(gdk::GDK_KEY_3) { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
         return TRUE;
     }
     if !ctrl && !alt && keyval == key(gdk::GDK_KEY_0) {
-        editor_close(app_static(app), EditorTab::as_raw(tab));
+        editor_close(app, EditorTab::as_raw(tab));
         return TRUE;
     }
     if !ctrl && !alt && keyval == key(gdk::GDK_KEY_1) {
         emacs_echo(EditorTab::as_raw(tab), "");
-        editor_close_other_views(app_static(app), EditorTab::as_raw(tab));
+        editor_close_other_views(app, EditorTab::as_raw(tab));
         return TRUE;
     }
     let action = nav_keys::nav_keys_ctrl_x(keyval, state);
     match action {
         nav_keys::PANEL_NEXT => {
             // other-window: the next panel
-            app_emit(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL);
+            app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL);
             return TRUE;
         }
         nav_keys::TAB_NEXT | nav_keys::TAB_PREV => {
@@ -1234,7 +1234,7 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
         }
         nav_keys::QUICK_OPEN => {
             // find-file: a file of the project
-            quick_open_show(app_static(app));
+            quick_open_show(app);
             return TRUE;
         }
         _ => {}
@@ -1246,18 +1246,18 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
 /// The M-g keys
 fn meta_g_key(tab: &Tab, keyval: c_uint) -> Gboolean {
     let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let app = tab_app(EditorTab::as_raw(tab));
+    let Some(app) = tab.app else { return FALSE };
     if is_key(gdk::GDK_KEY_g, gdk::GDK_KEY_G) {
         emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
     } else if is_key(gdk::GDK_KEY_i, gdk::GDK_KEY_I) {
         // imenu: the symbols of the buffer
-        code_symbols_show(app_static(app), EditorTab::as_raw(tab), message_fn());
+        code_symbols_show(app, EditorTab::as_raw(tab), message_fn());
     } else if is_key(gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
-        code_workspace_symbols_show(app_static(app), EditorTab::as_raw(tab), message_fn());
+        code_workspace_symbols_show(app, EditorTab::as_raw(tab), message_fn());
     } else if is_key(gdk::GDK_KEY_n, gdk::GDK_KEY_N) {
-        code_problems_step(app_static(app), EditorTab::as_raw(tab), true, message_fn());
+        code_problems_step(app, EditorTab::as_raw(tab), true, message_fn());
     } else if is_key(gdk::GDK_KEY_p, gdk::GDK_KEY_P) {
-        code_problems_step(app_static(app), EditorTab::as_raw(tab), false, message_fn());
+        code_problems_step(app, EditorTab::as_raw(tab), false, message_fn());
     }
     TRUE
 }
@@ -1271,7 +1271,7 @@ pub fn emacs_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> G
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let app = tab_app(EditorTab::as_raw(tab));
+    let Some(app) = tab.app else { return FALSE };
     let (Some(b), Some(view)) = (tab_buffer(EditorTab::as_raw(tab)),
         tab_view(EditorTab::as_raw(tab))) else { return FALSE };
     let insert = || b.iter_at_mark(&b.get_insert());
@@ -1317,7 +1317,7 @@ pub fn emacs_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> G
         set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
         if keyval == key(gdk::GDK_KEY_period) {
             // display-local-help: what the identifier at point is
-            code_help_show(app_static(app), EditorTab::as_raw(tab));
+            code_help_show(app, EditorTab::as_raw(tab));
         } else {
             emacs_echo(EditorTab::as_raw(tab),
                 "C-h: no help command for this key (C-h . describes the symbol at point)");
@@ -1424,24 +1424,24 @@ pub fn emacs_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> G
     }
     // xref: M-. definition (C-u M-. declaration), M-, back, C-M-, forward
     if alt && keyval == key(gdk::GDK_KEY_period) {
-        code_nav_goto_definition(app_static(app), EditorTab::as_raw(tab), get(tab, |s| s.emacs_universal_arg != 0), message_fn());
+        code_nav_goto_definition(app, EditorTab::as_raw(tab), get(tab, |s| s.emacs_universal_arg != 0), message_fn());
         return TRUE;
     }
     if alt && keyval == key(gdk::GDK_KEY_question) {
         // xref-find-references
-        code_refs_find(app_static(app), EditorTab::as_raw(tab), message_fn());
+        code_refs_find(app, EditorTab::as_raw(tab), message_fn());
         return TRUE;
     }
     if (alt && !ctrl && keyval == key(gdk::GDK_KEY_slash)) || (alt && ctrl && is_key(gdk::GDK_KEY_i, gdk::GDK_KEY_I)) {
         // completion-at-point (C-M-i) / dabbrev-expand (M-/)
-        code_complete_trigger(app_static(app), EditorTab::as_raw(tab));
+        code_complete_trigger(app, EditorTab::as_raw(tab));
         return TRUE;
     }
     if alt && keyval == key(gdk::GDK_KEY_comma) {
         if ctrl {
-            code_nav_forward(app_static(app), EditorTab::as_raw(tab), message_fn());
+            code_nav_forward(app, EditorTab::as_raw(tab), message_fn());
         } else {
-            code_nav_back(app_static(app), EditorTab::as_raw(tab), message_fn());
+            code_nav_back(app, EditorTab::as_raw(tab), message_fn());
         }
         return TRUE;
     }

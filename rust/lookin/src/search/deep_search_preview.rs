@@ -9,7 +9,7 @@
 
 use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::editor::editor_defs::{app_ref, widget_of};
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
@@ -23,7 +23,7 @@ use std::rc::{Rc, Weak};
 const PREVIEW_WAIT_MS: u32 = 50; // the result moved to is previewed after the list's next frame
 
 struct Inner {
-    app: *mut AppData,
+    app: App,
     page: glib::WeakRef<gtk4::Widget>,
     list: DeepSearchList,
     shown_in: RefCell<Option<glib::WeakRef<gtk4::Notebook>>>, // notebook the page was last shown in
@@ -64,7 +64,7 @@ impl Inner {
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {
-        viewer_box_of(app_static(self.app))
+        viewer_box_of(app_static(self.app.as_raw()))
     }
 
     /// Out of the preview notebook: a preview does not hide the results
@@ -78,7 +78,7 @@ impl Inner {
 
     /// Through the event bus: the preview module is not a dependency of search
     fn preview_now(&self, path: &CStr, line: i32) {
-        emit_preview_path(app_static(self.app), path.to_bytes(), line);
+        emit_preview_path(app_static(self.app.as_raw()), path.to_bytes(), line);
     }
 
     fn run_pending(&self) {
@@ -140,7 +140,7 @@ impl DeepSearchPreview {
     /// application's data, alive as long as the page (raw until step 6)
     pub fn new(app: App, page: &gtk4::Widget, list: &DeepSearchList) -> Self {
         let inner = Rc::new(Inner {
-            app: app.as_raw(),
+            app: app,
             page: page.downgrade(),
             list: list.clone(),
             shown_in: RefCell::default(),
@@ -170,10 +170,10 @@ impl DeepSearchPreview {
         let view = dp.list.view();
         if asked {
             dp.cancel();
-            deep_search_show_preview_panel(app_static(dp.app));
+            deep_search_show_preview_panel(app_static(dp.app.as_raw()));
             dp.preview_now(path, line);
             if !dp.beside_preview() {
-                focus_route::preview_from(app_static(dp.app), Some(view.upcast_ref()));
+                focus_route::preview_from(app_static(dp.app.as_raw()), Some(view.upcast_ref()));
             }
             return;
         }

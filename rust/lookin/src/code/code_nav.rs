@@ -21,7 +21,7 @@ use crate::code::code_symbol::{code_lang_detect, code_lang_family, code_lang_fro
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::jump_list::{JumpList, JumpLocation};
 use crate::code::lsp_protocol::LspLocation;
-use crate::core::app_types::{App, app_static, AppData, EditorTab};
+use crate::core::app_types::{App, app_static, EditorTab};
 use crate::core::vfs::vfs_file_contents;
 use crate::gettext::tr;
 use crate::glib as g;
@@ -315,7 +315,7 @@ pub fn code_nav_remember(app: App, path: &[u8], line: c_int, index: c_int) {
 
 /// What a lookup's answer goes to
 struct Asker {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab, // origin tab (checked again on the answer)
     serial: c_uint,
     message: CodeNavMessageFunc,
@@ -344,7 +344,7 @@ fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
 
     if let Some(target) = target {
         let sym = &target.symbol;
-        let dest = jump(app_static(app), k.tab, target.path.as_bytes(), sym.line, sym.column);
+        let dest = jump(app_static(app.as_raw()), k.tab, target.path.as_bytes(), sym.line, sym.column);
         let decl = sym.declaration;
         let path = shown_path(&target.path, root);
         let kind = code_symbol_kind_name(sym.kind);
@@ -385,7 +385,7 @@ fn lookup_done(k: &Asker, lk: &LookupInfo, a: &Answer) {
             tr("%s is defined here (no other definition found)")
         }
     } else if let Some((l, c)) = a.local {
-        let dest = jump(app_static(app), k.tab, &lk.origin, l, c);
+        let dest = jump(app_static(app.as_raw()), k.tab, &lk.origin, l, c);
         let msg = g::cstring(&g::printf(&tr("No definition of %s found: first use in this scope"), &[Arg::S(lk.name.as_bytes())]));
         say(k.message, if dest.is_null() { k.tab } else { dest }, &msg);
         return;
@@ -448,24 +448,24 @@ fn run_lookup(app: App, tab: *mut EditorTab, name: &CStr, declaration: bool, at_
     let info = LookupInfo { origin: origin.clone(), name: name.to_owned(), declaration, at_cursor, line, column };
     let lk = Lookup { origin, name: name.to_bytes().to_vec(), lang: tab_lang(tab), declaration, at_cursor, line, column,
                       text, texts, want_doc: found.is_some(), tags };
-    let mut k = Asker { app: app.as_raw(), tab, serial, message, found };
+    let mut k = Asker { app: app, tab, serial, message, found };
     gtk4::glib::MainContext::default().spawn_local(async move {
         let worker_cancel = cancel.clone();
         let answer = gio::spawn_blocking(move || lookup_thread(lk, &worker_cancel)).await;
         let Ok(answer) = answer else { return };
         let app = k.app;
-        let nav_cell = nav(app_static(app));
+        let nav_cell = nav(app_static(app.as_raw()));
         // A newer lookup replaced this one, or the tab is gone
         let current = {
             let nav = nav_cell.borrow();
             if k.found.is_some() { nav.find_serial } else { nav.serial }
         };
-        if k.serial != current || cancel.is_cancelled() || !tab_alive(app_static(app), k.tab) {
+        if k.serial != current || cancel.is_cancelled() || !tab_alive(app_static(app.as_raw()), k.tab) {
             return;
         }
         if let Some(found) = k.found.take() {
             nav_cell.borrow_mut().find_cancellable = None;
-            found(app_static(app), k.tab, answer.matches.first(), answer.doc.as_deref(), answer.root.as_deref());
+            found(app_static(app.as_raw()), k.tab, answer.matches.first(), answer.doc.as_deref(), answer.root.as_deref());
             return;
         }
         nav_cell.borrow_mut().cancellable = None;

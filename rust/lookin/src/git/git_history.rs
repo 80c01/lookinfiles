@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::gettext::{ntr, tr};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_graph::{GitGraph, GitGraphRow};
@@ -102,7 +102,7 @@ struct State {
 }
 
 struct Inner {
-    app: *mut AppData,
+    app: App,
     /// the view
     widget: gtk4::Paned,
     /// commit list (CommitRow items)
@@ -595,7 +595,7 @@ fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state:
     use gdk::ModifierType as M;
     let mods = state & (M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK);
     let key = keyval.to_lower();
-    let copy = match nav_style(app_static(inner.app)) {
+    let copy = match nav_style(app_static(inner.app.as_raw())) {
         NAV_STYLE_VIM => mods.is_empty() && keyval == gdk::Key::y,
         NAV_STYLE_EMACS => mods == M::ALT_MASK && key == gdk::Key::w,
         _ => mods == M::CONTROL_MASK && key == gdk::Key::c,
@@ -604,7 +604,7 @@ fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state:
         return glib::Propagation::Proceed;
     }
     if let Some(b) = commit_of(inner.selection.selected_item()) {
-        copy_commit(app_static(inner.app), list, &row_ref(&b), Copy::Hash);
+        copy_commit(app_static(inner.app.as_raw()), list, &row_ref(&b), Copy::Hash);
     }
     glib::Propagation::Stop
 }
@@ -651,11 +651,11 @@ fn on_cell_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
-    let entries = [(tr_text("Copy Hash"), Some(copy_hash_key(app_static(app))), Copy::Hash),
+    let entries = [(tr_text("Copy Hash"), Some(copy_hash_key(app_static(app.as_raw()))), Copy::Hash),
                    (tr_text("Copy Short Hash"), None, Copy::ShortHash), (tr_text("Copy Message"), None, Copy::Message)];
     for (label, hint, kind) in entries {
         let (commit, view) = (commit.clone(), view.clone());
-        menu_item(&bx, &popover, &label, hint, move || copy_commit(app_static(app), &view, &row_ref(&commit), kind));
+        menu_item(&bx, &popover, &label, hint, move || copy_commit(app_static(app.as_raw()), &view, &row_ref(&commit), kind));
     }
     popover.set_child(Some(&bx));
     popover.connect_closed(|popover| {
@@ -941,7 +941,7 @@ pub fn git_history_new(app: App) -> GitHistory {
     paned.set_position(220);
 
     let inner = Rc::new(Inner {
-        app: app.as_raw(),
+        app: app,
         widget: paned.clone(),
         store,
         selection: selection.clone(),

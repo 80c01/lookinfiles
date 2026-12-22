@@ -156,8 +156,7 @@ fn is_open(app: *mut AppData) -> bool {
 }
 
 fn close_shown(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the world's AppData
-    unsafe { sysmon_tab_close_shown(app) != 0 }
+    sysmon_tab_close_shown(app_static(app)) != 0
 }
 
 fn show(app: *mut AppData) {
@@ -271,7 +270,6 @@ fn close() {
         middle_click(g::gtk_notebook_get_tab_label(n, page(app)));
         spin(30);
         assert!(!is_open(app));
-        assert!(!close_shown(null_mut()));
     }
     world_free(&w);
 }

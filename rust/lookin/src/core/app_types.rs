@@ -67,7 +67,8 @@ pub struct EditorTab {
     pub tab_label: Slot<Widget>,
     pub minimap: Slot<Widget>,
     pub nb: Slot<Widget>,
-    pub app: *mut AppData,
+    /// None: a tab made without one (the tests')
+    pub app: Option<App>,
     pub mode: Cell<EditorMode>,
     pub text_mode: Cell<bool>,
     pub status_bar: Slot<Widget>,
@@ -232,7 +233,7 @@ impl Default for EditorTab {
             tab_label: Default::default(),
             minimap: Default::default(),
             nb: Default::default(),
-            app: null_mut(),
+            app: None,
             mode: Cell::new(0),
             text_mode: Cell::new(false),
             status_bar: Default::default(),

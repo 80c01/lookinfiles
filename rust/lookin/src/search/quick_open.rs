@@ -16,7 +16,7 @@ use crate::workspace::session_store::RecentList;
 use crate::code::code_index::{code_index_all_files, code_index_project_root};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s, printf_u};
@@ -46,7 +46,7 @@ const G_FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
 use crate::code::code_index::CODE_INDEX_MAX_FILES;
 
 struct Picker {
-    app: *mut AppData,
+    app: App,
     dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     list: gtk4::ListView,
     note: gtk4::Label,
@@ -190,7 +190,7 @@ fn listing_done(p: &Picker, files: Vec<CString>, truncated: bool) {
     p.truncated.set(truncated);
     // Recent files of this project, by rank
     let mut ranks = HashMap::new();
-    let recent = nav_history_recent(app_static(p.app));
+    let recent = nav_history_recent(app_static(p.app.as_raw()));
     let root = p.root.borrow().clone().unwrap_or_default();
     let n = root.len();
     for (i, path) in recent.files.iter().enumerate() {
@@ -313,27 +313,27 @@ fn choose(p: &Picker, edit: bool) {
     let is_folder = p.folders.borrow().as_ref().is_some_and(|f| f.contains(rel.as_bytes()));
     destroy_dialog(p); // drops the picker once its handlers return
     if !vfs_file_test(&path, G_FILE_TEST_EXISTS) {
-        notice(app_static(app), Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
+        notice(app_static(app.as_raw()), Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
         return;
     }
     let path_c = cstring(&path);
     if is_folder {
         // A recent folder becomes the explorer's folder
-        tree_nav_set_view(app_static(app), SIDEBAR_VIEW_FILES);
+        tree_nav_set_view(app_static(app.as_raw()), SIDEBAR_VIEW_FILES);
         // SAFETY: the picker's application (raw until step 6); a C string
-        unsafe { reload_directory(app_static(app), path_c.as_ptr()) };
+        unsafe { reload_directory(app_static(app.as_raw()), path_c.as_ptr()) };
         if let Some(tree) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.tree_view.ptr())) {
             tree.grab_focus();
         }
         return;
     }
-    nav_history_file_opened(app_static(app), Some(path_c.to_bytes()));
+    nav_history_file_opened(app_static(app.as_raw()), Some(path_c.to_bytes()));
     // SAFETY: as above
-    unsafe { reveal_path_in_tree(app_static(app), path_c.as_ptr()) };
+    unsafe { reveal_path_in_tree(app_static(app.as_raw()), path_c.as_ptr()) };
     if edit {
-        editor_open(app_static(app), crate::glib::basename(&path), &path);
+        editor_open(app_static(app.as_raw()), crate::glib::basename(&path), &path);
     } else {
-        focus_preview_tab(app_static(app));
+        focus_preview_tab(app_static(app.as_raw()));
     }
 }
 
@@ -442,7 +442,7 @@ fn picker_new(app: App, title: &CStr, placeholder: &CStr) -> Rc<Picker> {
     area.append(&note);
 
     let p = Rc::new(Picker {
-        app: app.as_raw(),
+        app: app,
         dialog: dialog.downgrade(),
         list: list.clone(),
         note,

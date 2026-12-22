@@ -60,7 +60,7 @@ struct State {
 /// Git tab state (in the application's Ext), created by git_tab_init(): the notebook page
 /// and its views
 struct GitTab {
-    app: *mut AppData,
+    app: App,
     /// notebook page of the tab
     page: gtk4::Box,
     /// the views
@@ -155,7 +155,7 @@ fn update_remote(g: &GitTab, dir: &[u8], reload: bool) {
     let job = gio::spawn_blocking(move || remote_sync(&dir));
     glib::MainContext::default().spawn_local(async move {
         if let Ok(r) = job.await {
-            on_remote_synced(app_static(app), serial, r);
+            on_remote_synced(app_static(app.as_raw()), serial, r);
         }
     });
 }
@@ -325,7 +325,7 @@ pub fn git_tab_init(app: App) {
     tab_box.append(&stack);
 
     let g = Rc::new(GitTab {
-        app: app.as_raw(), page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
+        app: app, page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
         state: RefCell::new(State::default()),
     });
     let old = app.ext.with_mut(|p: &mut Option<Rc<GitTab>>| p.replace(g));
@@ -353,7 +353,7 @@ fn show_history_view(g: &GitTab) {
             nb.set_current_page(Some(num));
         }
     }
-    focus_page(app_static(g.app), &g.page);
+    focus_page(app_static(g.app.as_raw()), &g.page);
 }
 
 /// The History view of the Git tab in front, with only the commits that

@@ -127,7 +127,7 @@ fn go_to(tb: &IpynbTagbar, entry: &CodeOutlineEntry) {
 fn panel_action(tb: &IpynbTagbar, action: c_int) {
     if let (Some(t), Some(p)) = (tb.tab(), tb.pane()) {
         let list = p.list().upcast::<gtk4::Widget>();
-        focus_route::panel_action(app_static(t.app()), Some(&list), action);
+        focus_route::panel_action(app_static(t.app().as_raw()), Some(&list), action);
     }
 }
 
@@ -154,7 +154,7 @@ fn callbacks(tb: &Rc<IpynbTagbar>) -> OutlinePaneCallbacks {
             }
         })),
         // The cells have no editing mode: the keys of the global mode
-        nav_style: Some(Box::new(move || tab(&w5).map_or(NAV_STYLE_NOTEPAD, |t| nav_style(app_static(t.app()))))),
+        nav_style: Some(Box::new(move || tab(&w5).map_or(NAV_STYLE_NOTEPAD, |t| nav_style(app_static(t.app().as_raw()))))),
         panel_action: Some(Box::new(move |action| {
             if let Some(tb) = w6.upgrade() {
                 panel_action(&tb, action);
@@ -241,8 +241,8 @@ pub fn ipynb_tagbar_wrap(t: &IpynbTab, content: &gtk4::Widget) -> gtk4::Widget {
     let app = t.app();
     // SAFETY (the width closures): the application (step 6: still raw)
     // outlives its tabs
-    let (pane, paned) = OutlinePane::new(content, move || unsafe { (*app).editor_tagbar_width.get() },
-                                         move |w| unsafe { (*app).editor_tagbar_width.set(w) },
+    let (pane, paned) = OutlinePane::new(content, move || (*app).editor_tagbar_width.get(),
+                                         move |w| (*app).editor_tagbar_width.set(w),
                                          &tr("Reading the headings…").to_string_lossy(), callbacks(&tb));
     tb.pane.replace(Some(pane));
     let paned = paned.upcast::<gtk4::Widget>();

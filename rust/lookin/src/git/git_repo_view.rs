@@ -11,7 +11,6 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::app_static;
-use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr};
 use crate::git::git_repo_info::{git_config_level_title, git_repo_info_read, GitConfigItem, GitRepoInfo};
 use crate::glib::{printf, Arg};
@@ -33,7 +32,7 @@ struct State {
 }
 
 struct Inner {
-    app: *mut AppData,
+    app: App,
     /// the view
     widget: gtk4::ScrolledWindow,
     /// reading, unreadable
@@ -270,7 +269,7 @@ fn show_info(v: &Inner, info: Option<GitRepoInfo>) {
 
 /// Open a config file in an editor tab, through the event bus
 fn edit_file(v: &Inner, path: &[u8]) {
-    crate::core::app_events::emit_edit_path(app_static(v.app), path);
+    crate::core::app_events::emit_edit_path(app_static(v.app.as_raw()), path);
 }
 
 // --- Reading
@@ -387,7 +386,7 @@ pub fn git_repo_view_new(app: App) -> GitRepoView {
     scroll.set_child(Some(&bx));
     focus_route::mark_focus(&scroll);
 
-    let v = Rc::new(Inner { app: app.as_raw(), widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
+    let v = Rc::new(Inner { app: app, widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
                             state: RefCell::new(State::default()) });
     let weak = Rc::downgrade(&v);
     v.filter.connect_search_changed(move |_| {

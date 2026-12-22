@@ -301,7 +301,7 @@ fn export_now(root: &gtk::Widget, generation: c_uint, svg: bool) {
         Ok(()) => tr("Canvas exported to %s").to_string_lossy().replacen("%s", &name, 1),
         Err(error) => tr("Canvas export failed: %s").to_string_lossy().replacen("%s", error.message(), 1),
     };
-    notice(app_static(p.app), &text);
+    notice(app_static(p.app.as_raw()), &text);
 }
 
 /// Export to the home folder, once the page is drawn again unselected (the
@@ -344,7 +344,7 @@ fn app_notebook(app: App) -> Option<gtk::Notebook> {
 
 /// In the window: a tab of the workspace shown
 fn page_shown(p: &CanvasPage) -> bool {
-    app_window(app_static(p.app)).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
+    app_window(app_static(p.app.as_raw())).is_some_and(|w| p.surface().root().is_some_and(|r| r.upcast_ref::<gtk::Widget>() == w.upcast_ref::<gtk::Widget>()))
 }
 
 /// The page roots of the application
@@ -395,7 +395,7 @@ fn close_page(p: &CanvasPage) {
     let n_ws = a.num_workspaces.get().max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
-        remove_page(app_static(app), &root);
+        remove_page(app_static(app.as_raw()), &root);
     } else if let Some(nb) = nb {
         // In the editor panel of a hidden workspace: a notebook left empty
         // goes when the workspace shows again
@@ -424,7 +424,7 @@ fn on_label_right_click(p: &CanvasPage) {
     let ui = p.ui();
     let (r, t): (*mut Widget, *mut Widget) = (root.to_glib_none().0, ui.tab_label.to_glib_none().0);
     // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(app_static(p.app), r, t, Some(on_menu_close), null_mut()) };
+    unsafe { editor_page_show_context_menu(app_static(p.app.as_raw()), r, t, Some(on_menu_close), null_mut()) };
 }
 
 fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {

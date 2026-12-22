@@ -171,7 +171,7 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
     // of GLib taken
     let remote = unsafe {
         let mut full: *mut c_char = null_mut();
-        if remote_path_parse(app_static(t.app()), c.as_ptr(), &mut full) == 0 {
+        if remote_path_parse(app_static(t.app().as_raw()), c.as_ptr(), &mut full) == 0 {
             None
         } else if full.is_null() {
             Some(None)
@@ -200,7 +200,7 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
 fn confirm_replace(t: &IpynbTab, path: &str) -> bool {
     let dlg = Dialog::new(t, &tr_text("Replace File"),
                           &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Replace"), APP_RESPONSE_OK)], APP_RESPONSE_CANCEL);
-    dialog_label(&dlg.body(), &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(app_static(t.app()), path)));
+    dialog_label(&dlg.body(), &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(app_static(t.app().as_raw()), path)));
     dlg.run(None, APP_RESPONSE_CANCEL) == APP_RESPONSE_OK
 }
 
@@ -222,7 +222,7 @@ fn set_path(t: &IpynbTab, path: &str) {
         label.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as i32);
     }
     if let Some(tab_label) = t.tab_label.opt() {
-        tab_label.set_tooltip_text(Some(&path_display(app_static(t.app()), path)));
+        tab_label.set_tooltip_text(Some(&path_display(app_static(t.app().as_raw()), path)));
     }
     let c = crate::glib::cstring(path.as_bytes());
     // SAFETY: the page (live while the tab saves), a C string
@@ -239,7 +239,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
         .join(t.name.string().unwrap_or_default())
         .to_string_lossy()
         .into_owned();
-    let mut text = path_display(app_static(t.app()), &local);
+    let mut text = path_display(app_static(t.app().as_raw()), &local);
     let mut problem: Option<String> = None;
     loop {
         let dlg = Dialog::new(t, &tr_text("Save Notebook"),
@@ -270,8 +270,8 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
             problem = Some(tr_text("Type a file name."));
             continue;
         };
-        let shown = path_display(app_static(t.app()), &path);
-        let open = ipynb_tab_find_path(app_static(t.app()), path.as_bytes());
+        let shown = path_display(app_static(t.app().as_raw()), &path);
+        let open = ipynb_tab_find_path(app_static(t.app().as_raw()), path.as_bytes());
         if open.is_some_and(|o| !std::ptr::eq(Rc::as_ptr(&o), t)) {
             problem = Some(printf_s(tr_static_cstr("%s is open in another tab."), &shown));
         } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as c_int) {
@@ -282,7 +282,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
                     set_path(t, &path);
                     t.dirty.set(0);
                     t.set_status(&tr_text("Saved"), false);
-                    app_emit(app_static(t.app()), APP_EVENT_FILES_CHANGED);
+                    app_emit(app_static(t.app().as_raw()), APP_EVENT_FILES_CHANGED);
                     return true;
                 }
                 Err(e) => problem = Some(printf_s(tr_static_cstr("Not saved: %s"), e.message())),

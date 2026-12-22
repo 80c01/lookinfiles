@@ -16,7 +16,7 @@ use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movabl
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
 
-use crate::core::app_types::{app_static, App, AppData, EditorTab, VirtualLayout};
+use crate::core::app_types::{app_static, App, EditorTab, VirtualLayout};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
@@ -68,7 +68,7 @@ fn prob_of(obj: &glib::Object) -> Ref<'_, Prob> {
 }
 
 struct ProblemsPage {
-    app: *mut AppData,
+    app: App,
     page: *mut Widget,
     label: gtk4::Widget, // tab label, owned ref
     summary: gtk4::Label,
@@ -88,7 +88,7 @@ struct ProblemsPage {
 impl Drop for ProblemsPage {
     fn drop(&mut self) {
         // (the application outlives its pages)
-        if let Some(a) = app_mut(self.app).filter(|a| a.problems_page.ptr() == self.page) {
+        if let Some(a) = app_mut(self.app.as_raw()).filter(|a| a.problems_page.ptr() == self.page) {
             a.problems_page.clear();
         }
     }
@@ -136,16 +136,13 @@ fn remove_page(app: App, w: &gtk4::Widget) {
 fn close_page(w: &gtk4::Widget) {
     let Some(pp) = state_of(w) else { return };
     let app = pp.app;
-    if app.is_null() {
-        return;
-    }
-    let focus_back = focus_route::return_target(app_static(app), w);
+    let focus_back = focus_route::return_target(app, w);
     let keep = w.clone();
-    if let Some(a) = app_mut(app).filter(|a| a.problems_page.ptr() == w.as_ptr()) {
+    if let Some(a) = app_mut(app.as_raw()).filter(|a| a.problems_page.ptr() == w.as_ptr()) {
         a.problems_page.clear();
     }
-    remove_page(app_static(app), w);
-    focus_route::return_focus(app_static(app), focus_back, w);
+    remove_page(app, w);
+    focus_route::return_focus(app, focus_back, w);
     drop(pp);
     drop(keep); // frees the state
 }
@@ -256,10 +253,7 @@ fn count_text(singular: &str, plural: &str, n: u32) -> String {
 }
 
 fn populate(pp: &ProblemsPage) {
-    if pp.app.is_null() {
-        return;
-    }
-    let (all, base_dir, open) = (code_diag_all(app_static(pp.app)), app_base_dir(app_static(pp.app)), workspace_open_paths(app_static(pp.app)));
+    let (all, base_dir, open) = (code_diag_all(pp.app), app_base_dir(pp.app), workspace_open_paths(pp.app));
     let (mut total_err, mut total_warn, mut total_info, mut total) = (0u32, 0u32, 0u32, 0u32);
     let mut kept: Vec<&CodeDiagEntry> = Vec::new();
 
@@ -465,7 +459,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     let label: gtk4::Widget = icon_label(c"dialog-warning", Some(tr_static_cstr("Problems"))).upcast();
 
     let pp = Rc::new_cyclic(|weak: &Weak<ProblemsPage>| ProblemsPage {
-        app: app.as_raw(),
+        app: app,
         page: page_ptr,
         label: label.clone(),
         summary,
@@ -513,7 +507,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
             }
             (it.path.clone(), it.line, it.column)
         };
-        editor_goto(app_static(p.app), path.to_bytes(), line, column);
+        editor_goto(app_static(p.app.as_raw()), path.to_bytes(), line, column);
     }));
     focus_route::attach_list(app, &list, &selection);
 

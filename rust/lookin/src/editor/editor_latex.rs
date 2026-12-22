@@ -459,9 +459,9 @@ fn trs(msgid: &str) -> String {
 fn dialog_ask(tab: &Tab, env: bool) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        let app = tab.app;
         let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
-        let window = window_of((*app).window.ptr());
+        let Some(app) = tab.app else { return };
+        let window = window_of(app.window.ptr());
         let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
         dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
         let ok = dlg.add_button(&if env { trs("_Insert") } else { trs("_Wrap") }, APP_RESPONSE_OK);

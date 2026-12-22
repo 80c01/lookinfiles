@@ -11,7 +11,7 @@ use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, c
 use crate::editor::editor::editor_current;
 use crate::editor::editor_defs::{app_base_dir, app_window, tab_buffer};
 use crate::code::code_index::{code_index_project_root, code_index_some_files, CodeReference};
-use crate::core::app_types::{app_static, App, AppData, SearchArea, VirtualLayout};
+use crate::core::app_types::{app_static, App, SearchArea, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
@@ -345,7 +345,7 @@ const OPT_COUNT: usize = 4;
 const OPTION_KEYS: [gdk::Key; OPT_COUNT] = [gdk::Key::m, gdk::Key::w, gdk::Key::r, gdk::Key::l];
 
 struct Prompt {
-    app: *mut AppData,
+    app: App,
     dialog: glib::WeakRef<AppDialog>, // owns the prompt (its response handler)
     entry: gtk4::Entry,
     options: Vec<gtk4::ToggleButton>,
@@ -444,7 +444,7 @@ fn on_response(p: &Prompt, response: c_int) {
         d.destroy(); // drops the prompt once its handlers return
     }
     if let Some(q) = query.filter(|q| !q.is_empty()) {
-        start_search(app_static(app), root, &q, &opts, &scope, area);
+        start_search(app_static(app.as_raw()), root, &q, &opts, &scope, area);
     }
 }
 
@@ -560,7 +560,7 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     bx.append(&note);
     drop(last);
 
-    let p = Rc::new(Prompt { app: app.as_raw(), dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
+    let p = Rc::new(Prompt { app: app, dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
                              ignored, search, root, area });
     let weak: Weak<Prompt> = Rc::downgrade(&p);
     for b in &options {

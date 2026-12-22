@@ -249,7 +249,7 @@ pub fn close_shown_tab(app: App) {
                || ipynb_tab_close_shown(app) != FALSE
                || diff_tab_close_shown(app) != FALSE
                || help_guide_close_shown(app)
-               || sysmon_tab_close_shown(app.as_raw()) != FALSE
+               || sysmon_tab_close_shown(app) != FALSE
                || diagnostics_tab_close_shown(app)
                || welcome_tab_close_shown(app) != FALSE
                || disk_usage_tab_close_shown(app) != FALSE

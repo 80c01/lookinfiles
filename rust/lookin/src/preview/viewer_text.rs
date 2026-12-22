@@ -529,13 +529,13 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
 
         let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
         if let Some(msg) = &td.error_msg {
-            apply_viewer_language(app.as_raw(), null(), null());
+            apply_viewer_language(app, null(), null());
             buffer.set_text(&msg.to_string_lossy());
             return;
         }
 
         if let Some(doc) = doc {
-            apply_viewer_language(app.as_raw(), null(), null());
+            apply_viewer_language(app, null(), null());
             let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>());
             preview_doc_show(&view, doc, Some(td.full.to_bytes()), Some(td.name.to_bytes()), td.fsize);
             preview_folding_shown(app, Some(doc), td.full.as_ptr());
@@ -549,12 +549,12 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>());
         let mut code = false;
         if is_md || is_html || is_org {
-            apply_viewer_language(app.as_raw(), null(), null());
+            apply_viewer_language(app, null(), null());
             set_view_monospace(app.text_view.ptr(), FALSE);
             view.set_wrap_mode(gtk4::WrapMode::WordChar);
             set_view_text_padding(app.text_view.ptr());
         } else {
-            let has_lang = apply_viewer_language(app.as_raw(), td.name.as_ptr(), opt_ptr(&td.content_type)) != FALSE;
+            let has_lang = apply_viewer_language(app, td.name.as_ptr(), opt_ptr(&td.content_type)) != FALSE;
             code = has_lang || is_code_file(td.name.as_ptr()) != FALSE || td.render_raw
                 || td.utf8_text.as_ref().is_some_and(|t| t.to_bytes().starts_with(b"#!"));
             // File contents (code or plain text) in the code font, as in

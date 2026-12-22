@@ -680,7 +680,7 @@ fn render_job(app: App, job: &DirPreviewJob) {
     unsafe {
         let (buffer, view) = (buffer_of(app), view_of(app));
         let (full, name) = (cstring(&job.full), cstring(&job.name));
-        apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
+        apply_viewer_language(app, std::ptr::null(), std::ptr::null());
         if let Some(mail) = &job.mail {
             search_forget_viewer_match(app);
             preview_doc_show(&view, mail, Some(full.to_bytes()), Some(name.to_bytes()), -1);

@@ -909,12 +909,12 @@ fn label_clicks() {
         assert_ne!(g::gtk_widget_has_focus((*w.tab).view.ptr()), 0);
         events_are("");
         // No app: nothing
-        (*w.tab).app = null_mut();
+        (*w.tab).app = None;
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"released");
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
         assert!(popover_of(tl(&w)).is_null());
         assert!(!(*w.app).editors.borrow().is_empty());
-        (*w.tab).app = w.app;
+        (*w.tab).app = w.app.as_ref();
         // The middle button released: closed (the real editor_close_tab())
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"pressed");
         assert!(!(*w.app).editors.borrow().is_empty());

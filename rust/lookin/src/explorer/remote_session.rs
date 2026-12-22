@@ -51,7 +51,7 @@ struct MasterEntry {
 // No borrow of MASTERS or CONNECTING is held across a call out of this
 // module: the callbacks of ssh and of the main loop come back here
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     /// machine id -> MasterEntry (boxed: ready() holds a pointer to it)
     static MASTERS: RefCell<HashMap<Vec<u8>, Box<MasterEntry>>> = RefCell::new(HashMap::new());
     /// ids of the machines being connected
@@ -207,7 +207,7 @@ fn program_path(argv0: Option<&[u8]>) -> Option<Vec<u8>> {
 /// Listen for ssh prompts (argv0: how this program was started) and remove
 /// the sockets of crashed sessions. Once, at start-up.
 pub fn remote_session_init(app: App, argv0: Option<&[u8]>) {
-    APP.set(app.as_raw());
+    APP.set(Some(app));
     let exe = program_path(argv0);
     let exe_c = exe.as_deref().map(crate::glib::cstring);
     // SAFETY: main thread; the application lives as long as the program; a
@@ -291,12 +291,11 @@ fn entry_finish_ready(e: &mut MasterEntry, ok: bool, text: &[u8]) {
     if !ok {
         e.failed = true; // not opened again in the background: that would ask again and again
         e.error = Some(text.to_vec());
-        let app = APP.get();
-        if e.waiters.is_empty() && !app.is_null() {
+        if let Some(app) = APP.get().filter(|_| e.waiters.is_empty()) {
             // opened in the background
             let error = e.error.as_deref().unwrap_or_default();
             let msg = crate::glib::printf_strs(&tr("Cannot open the SSH connection to %s: %s"), &[&e.label, error]);
-            notice(app_static(app), Some(&msg));
+            notice(app, Some(&msg));
         }
     }
     wake_waiters(e);
@@ -382,7 +381,8 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> *mut MasterEntry {
                 let rerr: Option<glib::Error> = glib::translate::from_glib_full(rerr);
                 glib::g_debug!(None::<&str>, "ssh relay not available: {}", rerr.as_ref().map_or("", |e| e.message()));
             }
-            e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), APP.get().cast(),
+            let data = APP.get().map_or(std::ptr::null_mut(), |a| a.as_raw()).cast();
+            e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), data,
                                       Some(on_link_ready), ep.cast());
             return e;
         }

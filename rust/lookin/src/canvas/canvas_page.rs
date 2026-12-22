@@ -52,7 +52,7 @@ fn items(p: &CanvasPage) -> Vec<CanvasItemRef> {
 /// A new page (no widgets yet: canvas_view.rs builds them)
 pub fn canvas_page_new(app: App) -> Rc<CanvasPage> {
     Rc::new_cyclic(|this| CanvasPage {
-        app: app.as_raw(),
+        app: app,
         this: this.clone(),
         ui: OnceCell::new(),
         dir: RefCell::new(None),
@@ -522,8 +522,8 @@ pub fn canvas_page_save_now(p: &CanvasPage) -> bool {
     canvas_page_update_extent(p);
     // The preview of this note shows the saved page (the file watcher only
     // sees the note's folder, not page.xml in it)
-    if row_is(app_static(p.app), &dir) {
-        app_emit(app_static(p.app), APP_EVENT_PREVIEW_STALE);
+    if row_is(app_static(p.app.as_raw()), &dir) {
+        app_emit(app_static(p.app.as_raw()), APP_EVENT_PREVIEW_STALE);
     }
     true
 }

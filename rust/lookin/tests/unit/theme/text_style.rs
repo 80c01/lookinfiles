@@ -6,6 +6,8 @@
 //! with an Org-mode language of its own (the program writes the real one,
 //! orgmode_install_gtksourceview_spec(), not part of this test).
 
+#[cfg(have_gsv)]
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -158,7 +160,7 @@ fn buffer_lang(b: *mut g::GtkTextBuffer, name: Option<&str>, org: bool) {
 fn viewer_lang(app: *mut lookin::core::app_types::AppData, name: Option<&str>, ctype: Option<&str>) -> bool {
     let (n, t) = (name.map(cstr), ctype.map(cstr));
     // SAFETY: the case's app, NULL or C strings
-    unsafe { apply_viewer_language(app, n.as_ref().map_or(null(), |n| n.as_ptr()), t.as_ref().map_or(null(), |t| t.as_ptr())) != 0 }
+    unsafe { apply_viewer_language(app_static(app), n.as_ref().map_or(null(), |n| n.as_ptr()), t.as_ref().map_or(null(), |t| t.as_ptr())) != 0 }
 }
 
 #[cfg(have_gsv)]

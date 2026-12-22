@@ -475,7 +475,7 @@ fn locate_remote(t: &IpynbTab, dir: &[u8]) -> Option<(Vec<Vec<u8>>, Vec<u8>, Vec
         let mut target = std::mem::MaybeUninit::<SshTarget>::zeroed();
         let mut remote: *mut c_char = std::ptr::null_mut();
         let mut machine: *mut c_char = std::ptr::null_mut();
-        if remote_path_locate(app_static(t.app()), dir.as_ptr(), target.as_mut_ptr(), &mut remote, &mut machine) == 0 {
+        if remote_path_locate(app_static(t.app().as_raw()), dir.as_ptr(), target.as_mut_ptr(), &mut remote, &mut machine) == 0 {
             return None;
         }
         let args = ssh_session_argv(target.as_ptr(), 0) as *mut glib::ffi::GPtrArray;
@@ -691,7 +691,7 @@ fn suggest_pythons(t: &IpynbTab, entry: &gtk4::Entry) {
 fn choose_python(t: &IpynbTab) {
     let file = choices_file();
     let current = chosen_in(&file, t.dir.bytes().as_deref()).map(|c| lossy(&c)).unwrap_or_default();
-    let folder = path_display(app_static(t.app()), &t.dir.string().unwrap_or_default());
+    let folder = path_display(app_static(t.app().as_raw()), &t.dir.string().unwrap_or_default());
     let mut text = current.clone();
     let mut problem: Option<String> = None;
     loop {

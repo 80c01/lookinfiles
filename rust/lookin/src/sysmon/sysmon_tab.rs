@@ -12,7 +12,7 @@
 //! signal handlers, the timer and the readings hold it weakly.
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
+use crate::core::app_types::{VirtualLayout, App};
 use crate::core::remote_path;
 use crate::core::ssh_session::ssh_exec_async;
 use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS,
@@ -986,13 +986,7 @@ pub fn sysmon_tab_is_open(app: App) -> Gboolean {
 /// Close the tab if it is the current page of the preview notebook (Ctrl+W,
 /// the top bar chart). Returns TRUE if it was closed.
 ///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let app = app_static(app);
+pub fn sysmon_tab_close_shown(app: App) -> Gboolean {
     let (Some(page), Some(nb)) = (sysmon_page(app), notebook(app)) else { return FALSE };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return FALSE;

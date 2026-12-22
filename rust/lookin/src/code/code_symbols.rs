@@ -13,7 +13,7 @@ use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
-use crate::core::app_types::{App, AppData, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{printf, utf8_strdown, Arg};
@@ -67,7 +67,7 @@ fn items(model: &impl IsA<gio::ListModel>) -> impl Iterator<Item = glib::Object>
 // --- Dialog ---
 
 struct Picker {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab,
     dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     list: gtk4::ListView,
@@ -131,7 +131,7 @@ impl Picker {
         // destroyed (the picker with it), then the jump made
         let path = tab_path(tab).unwrap_or_default();
         self.destroy_dialog();
-        code_nav_jump(app_static(app), tab, &path, line, col);
+        code_nav_jump(app_static(app.as_raw()), tab, &path, line, col);
     }
 }
 
@@ -244,7 +244,7 @@ fn show_picker(app: App, tab: *mut EditorTab, store: gio::ListStore, source: &CS
         let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
         let selection = gtk4::SingleSelection::new(Some(filtered.clone()));
         let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-        Picker { app: app.as_raw(), tab, dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
+        Picker { app: app, tab, dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
     });
     if let Some(kinds) = &p.kinds {
         row.append(kinds.widget());

@@ -172,7 +172,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         (*t).view_bound.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null(), &s, 0));
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
-        (*w).st.app = (*w).app;
+        (*w).st.app = (*w).app.as_ref();
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
         (*t).scroll.set_ptr(g::gtk_scrolled_window_new());
         g::gtk_scrolled_window_set_child((*t).scroll.ptr().cast(), (*t).view.ptr());

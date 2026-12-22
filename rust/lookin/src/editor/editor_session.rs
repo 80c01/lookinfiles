@@ -13,7 +13,7 @@ use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page
 use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]
 use crate::terminal::terminal::{terminal_add_tab_to, terminal_workspace_preview_tab_count};
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{app_static, App, EditorTab};
 use crate::glib::{cstr, cstring, Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, set_data_full, widget_array, widget_array_raw};
 use crate::workspace::tab_tree::{
@@ -330,7 +330,7 @@ fn place_file_page(app: App, path: &[u8], nb: &Notebook) -> Option<Widget> {
 }
 
 struct Restore {
-    app: *mut AppData,
+    app: App,
     files: Vec<Vec<u8>>,
     usable: Vec<bool>,         // per file: a regular file or a Canvas note now
     currents: Vec<Widget>,     // the current page of each notebook
@@ -375,7 +375,7 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         if index == TAB_TREE_TERMINAL {
             #[cfg(have_vte)]
             {
-                let vte = Some(terminal_add_tab_to(app_static(r.app), nb));
+                let vte = Some(terminal_add_tab_to(app_static(r.app.as_raw()), nb));
                 if is_current {
                     current = vte;
                 }
@@ -388,14 +388,14 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         let file = r.files[index as usize].clone();
         let cfile = cstring(&file);
         if is_web_entry(&file) {
-            let page = widget(browser_open_in(app_static(r.app), cfile.as_ptr(), nb.to_glib_none().0));
+            let page = widget(browser_open_in(app_static(r.app.as_raw()), cfile.as_ptr(), nb.to_glib_none().0));
             if page.is_some() && is_current {
                 current = page;
             }
             continue;
         }
         if is_canvas_dir(&file) {
-            let page = place_canvas(app_static(r.app), &file, nb);
+            let page = place_canvas(app_static(r.app.as_raw()), &file, nb);
             if page.is_some() && is_current {
                 current = page;
             }
@@ -403,7 +403,7 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         }
         let hook = *PAGE_HOOK.lock().unwrap_or_else(|e| e.into_inner());
         let own = match hook {
-            Some(hook) => widget(hook(app_static(r.app), cfile.as_ptr(), nb.to_glib_none().0)),
+            Some(hook) => widget(hook(app_static(r.app.as_raw()), cfile.as_ptr(), nb.to_glib_none().0)),
             None => None,
         };
         if own.is_some() {
@@ -412,11 +412,11 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
             }
             continue;
         }
-        let tab = place_view(app_static(r.app), &file, nb);
+        let tab = place_view(app_static(r.app.as_raw()), &file, nb);
         if !tab.is_null() && is_current {
             current = widget((*tab).container.ptr());
         }
-        let other = if tab.is_null() { place_file_page(app_static(r.app), &file, nb) } else { None };
+        let other = if tab.is_null() { place_file_page(app_static(r.app.as_raw()), &file, nb) } else { None };
         if other.is_some() && is_current {
             current = other;
         }
@@ -435,7 +435,7 @@ unsafe fn restore_tree(r: &mut Restore, node: Option<&TabTreeNode>, nb: &Noteboo
         restore_notebook(r, node, nb);
         return;
     }
-    let second = widget(editor_notebook_split(app_static(r.app), nb.to_glib_none().0, node.vertical as Gboolean).cast())
+    let second = widget(editor_notebook_split(app_static(r.app.as_raw()), nb.to_glib_none().0, node.vertical as Gboolean).cast())
         .and_then(|w| w.downcast::<Notebook>().ok());
     let Some(second) = second else {
         restore_tree(r, node.first.as_deref(), nb);
@@ -538,7 +538,7 @@ pub unsafe fn editor_session_restore(app: App, files: *const *const c_char, prev
             }
         })
         .collect();
-    let mut r = Restore { app: app.as_raw(), files: list, usable, currents: Vec::new(), focused: null_mut() };
+    let mut r = Restore { app: app, files: list, usable, currents: Vec::new(), focused: null_mut() };
     let preview = tab_tree_parse(cstr(preview_tabs).unwrap_or_default());
     let panel = tab_tree_parse(cstr(editor_tabs).unwrap_or_default());
     if preview.is_none() && panel.is_none() {

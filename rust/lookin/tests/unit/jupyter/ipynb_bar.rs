@@ -224,7 +224,7 @@ fn menu() {
         // tab
         let preview_nb: *mut g::GtkWidget = go::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
         g::gtk_notebook_append_page(preview_nb.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        (*(*t).app.get()).notebook.set_ptr(preview_nb);
+        (*(*t).app.as_raw()).notebook.set_ptr(preview_nb);
         let dir = tmp_dir("test_ipynb_bar-XXXXXX");
         let path = dir.join("Saved.ipynb");
         let path_c = cstr(path.to_str().unwrap());
@@ -234,7 +234,7 @@ fn menu() {
         assert_eq!((*t).dirty.get(), 0);
         assert_eq!((*t).save_source.get(), 0);
         assert!(path.is_file());
-        let (text, n_tabs) = text_tab((*t).app.get(), (*t).path.get());
+        let (text, n_tabs) = text_tab((*t).app.as_raw(), (*t).path.get());
         assert!(!text.is_null());
         assert_eq!(n_tabs, 1);
         assert_eq!(crate::support::text(&(*text).name).as_deref(), Some("Test.ipynb"));
@@ -242,14 +242,14 @@ fn menu() {
         g::gtk_notebook_set_current_page(preview_nb.cast(), 0);
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("");
-        let (again, n_tabs) = text_tab((*t).app.get(), (*t).path.get());
+        let (again, n_tabs) = text_tab((*t).app.as_raw(), (*t).path.get());
         assert!(again == text);
         assert_eq!(n_tabs, 1);
         assert_eq!(g::gtk_notebook_get_current_page(preview_nb.cast()), 1);
-        let tabs = (*(*t).app.get()).editors.borrow().clone();
-        editor_free_tabs(app_static((*t).app.get()), tabs, 1);
-        (*(*t).app.get()).editors.borrow_mut().clear();
-        (*(*t).app.get()).notebook.clear();
+        let tabs = (*(*t).app.as_raw()).editors.borrow().clone();
+        editor_free_tabs(app_static((*t).app.as_raw()), tabs, 1);
+        (*(*t).app.as_raw()).editors.borrow_mut().clear();
+        (*(*t).app.as_raw()).notebook.clear();
         go::g_object_unref(preview_nb.cast());
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);

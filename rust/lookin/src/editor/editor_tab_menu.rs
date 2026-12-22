@@ -8,7 +8,7 @@ use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab
 use crate::editor::editor::{editor_close, editor_preview_paused, editor_set_preview_paused, editor_set_mode, editor_split_tab, editor_tab_updates_preview, editor_toggle_line_numbers, EditorPageCloseFunc};
 use crate::editor::editor_notebooks::{editor_move_page_direction, editor_move_tab_direction, nbk, neighbor_notebook, notebook_of_page, tab_notebook, wid};
 use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
-use crate::core::app_types::{app_static, App, AppData, EditorTab, Tab};
+use crate::core::app_types::{App, EditorTab, Tab};
 use crate::editor::editor_defs::tab_share;
 use std::rc::{Rc, Weak};
 use crate::core::path_copy::{path_copy, path_copy_has_relative};
@@ -171,7 +171,7 @@ unsafe fn text(s: *const c_char) -> Option<String> {
 struct TabMenu {
     bx: gtk4::Box,
     popover: gtk4::Popover,
-    app: *mut AppData,
+    app: App,
     tab: Weak<EditorTab>,
 }
 
@@ -184,8 +184,8 @@ impl TabMenu {
             if let Some(p) = popover.upgrade() {
                 p.popdown();
             }
-            if let Some(tab) = tab.upgrade().filter(|_| !app.is_null()) {
-                on_tab_menu_action(app_static(app), &tab, action);
+            if let Some(tab) = tab.upgrade() {
+                on_tab_menu_action(app, &tab, action);
             }
         });
         self.bx.append(&btn);
@@ -304,7 +304,7 @@ pub unsafe fn editor_tab_show_context_menu(app: App, tab: *mut EditorTab, target
     let Some(tab) = tab_share(tab) else { return };
     let tab = &tab;
     let (popover, bx) = popover_new(&borrow_c(target_widget));
-    let m = TabMenu { bx, popover, app: app.as_raw(), tab: Rc::downgrade(tab) };
+    let m = TabMenu { bx, popover, app: app, tab: Rc::downgrade(tab) };
 
     // Only the moves that would do something
     let cur_nb = tab_notebook(app, EditorTab::as_raw(tab)).map_or(null_mut(), |n| n.as_ptr());
@@ -424,15 +424,15 @@ fn click(label: &Widget, button: i32, released: bool, tab: &Tab, handler: fn(&gt
 }
 
 fn on_tab_label_right_click(_g: &gtk4::GestureClick, tab: &Tab) {
-    if !tab.app.is_null() && !tab.tab_label.ptr().is_null() {
+    if let Some(app) = tab.app.filter(|_| !tab.tab_label.ptr().is_null()) {
         // SAFETY: the application, the tab and its label
-        unsafe { editor_tab_show_context_menu(app_static(tab.app), EditorTab::as_raw(tab), tab.tab_label.ptr()) };
+        unsafe { editor_tab_show_context_menu(app, EditorTab::as_raw(tab), tab.tab_label.ptr()) };
     }
 }
 
 fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: &Tab) {
-    if !tab.app.is_null() {
-        app_static(tab.app).set_last_focused(EditorTab::as_raw(tab));
+    if let Some(app) = tab.app {
+        app.set_last_focused(EditorTab::as_raw(tab));
         if !tab.view.ptr().is_null() {
             // SAFETY: the tab's view
             unsafe { borrow_c(tab.view.ptr()) }.grab_focus();
@@ -442,8 +442,8 @@ fn on_tab_label_left_click(_g: &gtk4::GestureClick, tab: &Tab) {
 
 fn on_tab_label_middle_click(g: &gtk4::GestureClick, tab: &Tab) {
     g.set_state(gtk4::EventSequenceState::Claimed);
-    if !tab.app.is_null() {
-        editor_close(app_static(tab.app), EditorTab::as_raw(tab));
+    if let Some(app) = tab.app {
+        editor_close(app, EditorTab::as_raw(tab));
     }
 }
 
@@ -463,7 +463,7 @@ pub unsafe fn editor_tab_label_connect(tab: *mut EditorTab) {
 /// The tab menu of a movable page
 #[derive(Clone)]
 struct PageMenu {
-    app: *mut AppData,
+    app: App,
     child: Widget,
     popover: gtk4::glib::WeakRef<gtk4::Popover>,
     on_close: Option<EditorPageCloseFunc>,
@@ -479,16 +479,16 @@ unsafe fn on_page_menu_action(pm: &PageMenu, action: c_int) {
     }
     match action {
         TAB_ACTION_MOVE_RIGHT => {
-            editor_move_page_direction(app_static(pm.app), c, EDITOR_MOVE_RIGHT);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_RIGHT);
         }
         TAB_ACTION_MOVE_LEFT => {
-            editor_move_page_direction(app_static(pm.app), c, EDITOR_MOVE_LEFT);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_LEFT);
         }
         TAB_ACTION_MOVE_DOWN => {
-            editor_move_page_direction(app_static(pm.app), c, EDITOR_MOVE_DOWN);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_DOWN);
         }
         TAB_ACTION_MOVE_UP => {
-            editor_move_page_direction(app_static(pm.app), c, EDITOR_MOVE_UP);
+            editor_move_page_direction(pm.app, c, EDITOR_MOVE_UP);
         }
         TAB_ACTION_CLOSE => {
             if let Some(f) = pm.on_close {
@@ -534,7 +534,7 @@ pub unsafe fn editor_page_show_context_menu_extra(app: App, child: *mut GtkWidge
         return;
     }
     let (popover, bx) = popover_new(&borrow_c(target_widget));
-    let pm = PageMenu { app: app.as_raw(), child: borrow_c(child).clone(), popover: popover.downgrade(), on_close, on_extra, data };
+    let pm = PageMenu { app: app, child: borrow_c(child).clone(), popover: popover.downgrade(), on_close, on_extra, data };
     let extra = text(extra_label).filter(|_| on_extra.is_some());
     if let Some(extra) = &extra {
         page_menu_item(&bx, &pm, extra, None, TAB_ACTION_PAGE_EXTRA);

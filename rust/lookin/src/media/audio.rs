@@ -396,7 +396,7 @@ pub(crate) fn raw_header(app: App, name: &[u8], full: &[u8], out: &mut Vec<u8>, 
     }
 
     // SAFETY: app is an AppData with its preview widgets
-    unsafe { apply_viewer_language(app.as_raw(), null(), null()) };
+    unsafe { apply_viewer_language(app, null(), null()) };
     let (view, _) = viewer_text(app);
     view_monospace(&view, true);
     view.set_wrap_mode(gtk4::WrapMode::None);

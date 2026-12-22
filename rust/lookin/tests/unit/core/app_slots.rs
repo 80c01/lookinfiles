@@ -282,7 +282,7 @@ fn app_data() {
 fn editor_tab() {
     let t = EditorTab::new_tab();
     let tab = &*t;
-    assert!(!tab.path.is_set() && tab.app.is_null() && tab.buffer.ptr().is_null());
+    assert!(!tab.path.is_set() && tab.app.is_none() && tab.buffer.ptr().is_null());
     assert!(tab.line_ending.get().is_none());
     assert_eq!(tab.mode.get(), 0);
     assert!(!tab.is_buffer.get());

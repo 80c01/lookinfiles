@@ -327,7 +327,7 @@ mod with_poppler {
             }
             let Some(buffer) = buffer_of(app) else { return };
 
-            apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
+            apply_viewer_language(app, std::ptr::null(), std::ptr::null());
             if let Some(view) = view_of(app) {
                 view_monospace(&*view, false);
                 view.set_wrap_mode(gtk4::WrapMode::WordChar);

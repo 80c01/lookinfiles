@@ -119,11 +119,8 @@ pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
     btn.add_css_class("sysmon-indicator");
     btn.set_tooltip_text(Some(&String::from_utf8_lossy(tr("System Monitor: CPU, memory, disks, network and processes").to_bytes())));
     btn.connect_clicked(move |_| {
-        // SAFETY: the application, alive as long as the button
-        unsafe {
-            if sysmon_tab_close_shown(app.as_raw()) == 0 {
-                sysmon_tab_show(app);
-            }
+        if sysmon_tab_close_shown(app) == 0 {
+            sysmon_tab_show(app);
         }
     });
     let ind = Rc::new(Indicator { chart, value, button: btn.downgrade(), prev: Cell::new(None), timer: RefCell::new(None) });

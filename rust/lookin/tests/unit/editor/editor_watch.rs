@@ -135,7 +135,7 @@ fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>
     // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
     unsafe {
         let t = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*t).app = w.app;
+        (*t).app = w.app.as_ref();
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).path.set(lookin::glib::take(gstr(&path_of(name))).as_deref());
         (*t).buffer.set_ptr(if shared.is_null() {

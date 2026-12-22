@@ -9,7 +9,7 @@
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
 use crate::debug::debug_launch::{debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python};
@@ -23,7 +23,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -36,7 +35,7 @@ thread_local! {
     static STORE: RefCell<Option<DebugConfigShared>> = const { RefCell::new(None) };
     static SAVE_SOURCE: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
     /// for the notice of a failure
-    static SAVE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static SAVE_APP: Cell<Option<App>> = const { Cell::new(None) };
     static CSS_DONE: Cell<bool> = const { Cell::new(false) };
     /// Every section and its state (the section owns it)
     static VIEWS: RefCell<Vec<(glib::WeakRef<gtk4::Widget>, Weak<View>)>> = const { RefCell::new(Vec::new()) };
@@ -66,7 +65,7 @@ const N_FIELDS: usize = 6;
 const FIELDS: [Field; N_FIELDS] = [Field::Program, Field::Module, Field::Args, Field::Cwd, Field::Env, Field::Python];
 
 struct View {
-    app: *mut AppData,
+    app: App,
     title: gtk4::Label, // the expander's label
     empty: gtk4::Label, // why there is no configuration
     grid: gtk4::Grid,
@@ -96,14 +95,14 @@ fn save_now() {
     if let Some(Err(err)) = saved {
         let text = g::printf(&tr("The debug configuration was not saved: %s"), &[Arg::S(err.message().as_bytes())]);
         let app = SAVE_APP.with(|c| c.get());
-        if !app.is_null() {
-            notice(app_static(app), Some(&text), false); // the application of the last change, alive
+        if let Some(app) = app {
+            notice(app, Some(&text), false); // the application of the last change, alive
         }
     }
 }
 
 fn save_soon(app: App) {
-    SAVE_APP.with(|c| c.set(app.as_raw()));
+    SAVE_APP.with(|c| c.set(Some(app)));
     if let Some(id) = SAVE_SOURCE.with(|c| c.take()) {
         id.remove();
     }
@@ -171,7 +170,7 @@ fn on_entry_changed(v: &View, f: Field, entry: &gtk4::Entry) {
         // A module is run instead of the script
         v.entries[Field::Program as usize].set_sensitive(value.is_empty());
     }
-    save_soon(app_static(v.app));
+    save_soon(app_static(v.app.as_raw()));
 }
 
 fn on_check_toggled(v: &View, check: &gtk4::CheckButton) {
@@ -189,7 +188,7 @@ fn on_check_toggled(v: &View, check: &gtk4::CheckButton) {
         }
     });
     if known {
-        save_soon(app_static(v.app));
+        save_soon(app_static(v.app.as_raw()));
     }
 }
 
@@ -324,7 +323,7 @@ fn refresh(v: &View) {
     // SAFETY: the section's application, alive as long as it; its current
     // tab NULL or an editor tab
     let path = unsafe {
-        let tab = editor_current_tab(app_static(v.app));
+        let tab = editor_current_tab(app_static(v.app.as_raw()));
         if tab.is_null() { None } else { (*tab).path.get() }
     };
     let Some(path) = path else {
@@ -484,7 +483,7 @@ pub fn debug_config_view_new(app: App) -> gtk4::Widget {
     bx.append(&grid);
     expander.set_child(Some(&bx));
 
-    let v = Rc::new(View { app: app.as_raw(),
+    let v = Rc::new(View { app: app,
                            title,
                            empty,
                            grid,

@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{emit, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::wsl_distros;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::local_machine::{local_machine_make_current, local_machine_open_dir};
@@ -20,7 +20,6 @@ use gtk4::gio;
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 
 pub const MACHINE_WSL_ROW: &CStr = c"machine_wsl";
 const WSL: &str = "machine_wsl";
@@ -34,7 +33,7 @@ pub use crate::core::wsl_distros::Distro;
 thread_local! {
     /// The distributions listed (None until then), whether a listing runs or
     /// is done, whether the WSL row is collapsed (session only)
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static DISTROS: RefCell<Option<Vec<Distro>>> = const { RefCell::new(None) };
     static LISTED: Cell<bool> = const { Cell::new(false) };
     // listings run on Windows only
@@ -44,9 +43,9 @@ thread_local! {
 }
 
 fn redraw() {
-    let app = APP.get();
-    if explorer_view(app_static(app)) == Some(SIDEBAR_VIEW_REMOTE) {
-        emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+    let Some(app) = APP.get() else { return };
+    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
+        emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
 
@@ -144,7 +143,7 @@ fn append_distro_row(parent: &RowObj, d: &Distro) {
 /// Append the WSL row and its distributions below local_row (the local
 /// machine), once they are listed; the first call lists them
 pub fn machine_wsl_append(local_row: Option<&RowObj>, app: App) {
-    APP.set(app.as_raw());
+    APP.set(Some(app));
     maybe_list();
     let Some(local_row) = local_row else { return };
     let distros = DISTROS.with_borrow(|d| d.clone().unwrap_or_default());
@@ -263,10 +262,10 @@ pub fn machine_wsl_stop_selected(app: App) {
         }
     };
     proc_.wait_check_async(None::<&gio::Cancellable>, move |res| {
-        let app = APP.get();
+        let Some(app) = APP.get() else { return };
         match res {
-            Ok(()) => notice(app_static(app), Some(&g::printf_s(&tr("%s stopped"), &d.name)), false),
-            Err(e) => stop_failed(app_static(app), &d.name, &e),
+            Ok(()) => notice(app, Some(&g::printf_s(&tr("%s stopped"), &d.name)), false),
+            Err(e) => stop_failed(app, &d.name, &e),
         }
         machine_wsl_forget();
         redraw();

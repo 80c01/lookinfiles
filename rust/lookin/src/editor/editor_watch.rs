@@ -10,7 +10,7 @@
 use crate::core::app_events::{emit, notice, APP_EVENT_STATUS_CHANGED};
 use crate::editor::editor_defs::tab_share;
 use crate::core::app_types::Tab;
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{App, EditorTab};
 use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
@@ -51,7 +51,7 @@ struct EditorWatch {
 
 /// Per-buffer watch state (attached to the GtkTextBuffer)
 struct BufferWatch {
-    app: *mut AppData,
+    app: Option<App>, // None once detached
     stamp: EditorStamp,              // last synced disk metadata
     notified_stamp: EditorStamp,     // last disk metadata already reported to Vim/Emacs
     monitored_path: Option<Vec<u8>>, // path currently monitored by monitor
@@ -121,11 +121,11 @@ fn tab_watch(tab: &Tab) -> Option<Bw> {
 
 fn buffer_watch_ensure(app: App, buffer: &gtk4::TextBuffer) -> Bw {
     if let Some(bw) = buffer_watch_get(buffer) {
-        bw.borrow_mut().app = app.as_raw();
+        bw.borrow_mut().app = Some(app);
         return bw;
     }
     let bw = Rc::new(RefCell::new(BufferWatch {
-        app: app.as_raw(),
+        app: Some(app),
         stamp: EditorStamp::default(),
         notified_stamp: EditorStamp::default(),
         monitored_path: None,
@@ -170,9 +170,8 @@ fn schedule_check(app: App) {
 /// A watched file changed: check soon, unless the watch is gone or detached
 /// (a late event while the application closes)
 fn watch_event(weak: &Weak<RefCell<BufferWatch>>) {
-    let app = weak.upgrade().map_or(std::ptr::null_mut(), |bw| bw.borrow().app);
-    if !app.is_null() {
-        schedule_check(app_static(app));
+    if let Some(app) = weak.upgrade().and_then(|bw| bw.borrow().app) {
+        schedule_check(app);
     }
 }
 
@@ -231,7 +230,8 @@ fn dismiss_conflict(tab: &Tab) {
     let cur = editor_stamp_read(path.as_deref().unwrap_or_default());
     bw.borrow_mut().synced(cur);
     rearm_monitor(&bw, path.as_deref());
-    sync_banners_for_buffer(app_static(tab.app), &buffer);
+    let Some(app) = tab.app else { return };
+    sync_banners_for_buffer(app, &buffer);
     grab_view_focus(tab);
 }
 
@@ -245,9 +245,7 @@ fn on_banner_compare_clicked(tab: &Tab) {
     let t = tab;
     let (Some(path), Some(buffer)) = (tab_path(EditorTab::as_raw(tab)),
         tab_buffer(EditorTab::as_raw(tab))) else { return };
-    if t.app.is_null() {
-        return;
-    }
+    let Some(app) = t.app else { return };
     let Ok(mut disk) = editor_remote_get_contents(&path) else { return };
     if std::str::from_utf8(&disk).is_err() {
         disk = text_encoding::to_utf8(&disk).0.as_bytes().to_vec();
@@ -258,16 +256,13 @@ fn on_banner_compare_clicked(tab: &Tab) {
     let title = s(printf_s(&tr("%s (Disk ↔ Buffer)"), &name));
     let llabel = s(printf_s(&tr("%s (On Disk)"), &name));
     let rlabel = s(printf_s(&tr("%s (Current Buffer)"), &name));
-    diff_tab_open_two_texts(app_static(t.app), &title, &llabel, &disk, &rlabel, buf_txt.as_bytes(), Some(&path), Some(&name));
+    diff_tab_open_two_texts(app, &title, &llabel, &disk, &rlabel, buf_txt.as_bytes(), Some(&path), Some(&name));
 }
 
 fn on_banner_reload_clicked(tab: &Tab) {
-    let app = tab.app;
-    if app.is_null() {
-        return;
-    }
-    if let Err(err) = editor_watch_reload_tab(app_static(app), EditorTab::as_raw(tab), true) {
-        notice(app_static(app), Some(err.as_bytes()), false);
+    let Some(app) = tab.app else { return };
+    if let Err(err) = editor_watch_reload_tab(app, EditorTab::as_raw(tab), true) {
+        notice(app, Some(err.as_bytes()), false);
     }
     grab_view_focus(tab);
 }
@@ -367,7 +362,8 @@ fn mode_notify(tab: &Tab, msg: &str, is_error: bool) {
         f(EditorTab::as_raw(tab), msg, is_error);
         return;
     }
-    notice(app_static(t.app), Some(msg.as_bytes()), false);
+    let Some(app) = t.app else { return };
+    notice(app, Some(msg.as_bytes()), false);
 }
 
 fn set_path(tab: &Tab) -> Option<Vec<u8>> {
@@ -402,8 +398,8 @@ pub fn editor_watch_record(tab: *mut EditorTab) {
     let Some(tab) = tab_share(tab) else { return };
     let tab = &tab;
     let (Some(buffer), Some(path)) = (tab_buffer(EditorTab::as_raw(tab)), set_path(tab)) else { return };
-    let app = tab.app;
-    let bw = buffer_watch_ensure(app_static(app), &buffer);
+    let Some(app) = tab.app else { return };
+    let bw = buffer_watch_ensure(app, &buffer);
     vfs_watch_forget(&path); // a remote file: read now, not the reading before a save
     let cur = editor_stamp_read(&path);
     let need_rearm = {
@@ -417,7 +413,7 @@ pub fn editor_watch_record(tab: *mut EditorTab) {
     if need_rearm {
         rearm_monitor(&bw, Some(&path));
     }
-    sync_banners_for_buffer(app_static(app), &buffer);
+    sync_banners_for_buffer(app, &buffer);
 }
 
 /// tab->path changed (Save As): watch the new path
@@ -464,7 +460,8 @@ fn disk_change(tab: &Tab) -> (bool, bool) {
             b.removed = false;
         }
         rearm_monitor(&bw, Some(&path));
-        sync_banners_for_buffer(app_static(tab.app), &buffer);
+        let Some(app) = tab.app else { return (false, false) };
+        sync_banners_for_buffer(app, &buffer);
         return (false, false);
     }
     (true, false)
@@ -832,7 +829,7 @@ pub fn editor_watch_reload_interactive(app: App, tab: *mut EditorTab) {
 
 fn detach(bw: &Bw) {
     let mut b = bw.borrow_mut();
-    b.app = std::ptr::null_mut();
+    b.app = None;
     b.cancel_monitor();
 }
 
@@ -850,7 +847,7 @@ pub fn editor_watch_free(app: App) {
     }
     let live: Vec<Bw> = LIVE_WATCHES.with(|w| w.borrow().iter().filter_map(Weak::upgrade).collect());
     for bw in live {
-        if bw.borrow().app == app.as_raw() {
+        if bw.borrow().app.is_some_and(|a| std::ptr::eq(a, app)) {
             detach(&bw);
         }
     }

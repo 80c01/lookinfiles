@@ -152,7 +152,7 @@ fn new_free() {
     let app = app_new();
     {
         let p = canvas_page_new(app_static(app));
-        assert_eq!(p.app, app);
+        assert!(std::ptr::eq(p.app, app));
         assert!(p.snap_grid.get());
         assert!(!p.history.borrow().can_undo());
         assert!(p.selection.borrow().is_empty());

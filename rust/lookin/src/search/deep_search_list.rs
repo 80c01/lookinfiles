@@ -11,7 +11,6 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::app_static;
-use crate::core::app_types::AppData;
 use crate::core::date_bins::date_bins_day_of;
 use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
 use crate::gettext::tr;
@@ -94,7 +93,7 @@ pub struct Handlers {
 }
 
 struct Inner {
-    app: *mut AppData,
+    app: App,
     handlers: Handlers,
     store: gio::ListStore,
     filtered: gtk4::FilterListModel, // the store through the range
@@ -258,7 +257,7 @@ impl Inner {
     }
 
     fn copy_path(&self, r: &DsRow) {
-        copy_path(app_static(self.app), r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
+        copy_path(app_static(self.app.as_raw()), r.hit().path.to_bytes(), PATH_COPY_ABSOLUTE);
     }
 }
 
@@ -452,7 +451,7 @@ pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
         scroll.set_hexpand(true);
         scroll.set_vexpand(true);
         scroll.set_child(Some(&view));
-        Inner { app: app.as_raw(), handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
+        Inner { app: app, handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
                 root: RefCell::default() }
     });
     let weak = Rc::downgrade(&inner);

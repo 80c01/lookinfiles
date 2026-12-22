@@ -143,7 +143,7 @@ pub(super) fn on_launched(msg: Option<&DapMessage>, r: &Req) {
     }
     if !msg.is_some_and(|m| m.success) {
         report_failure(&r.s, msg, tr_cstr("The program could not be started"));
-        debug_stop(app_static(r.s.app));
+        debug_stop(app_static(r.s.app.as_raw()));
     }
 }
 
@@ -154,7 +154,7 @@ pub(super) fn on_initialized(msg: Option<&DapMessage>, r: &Req) {
     let s = &r.s;
     if !msg.is_some_and(|m| m.success) {
         report_failure(s, msg, tr_cstr("The debug adapter did not start"));
-        debug_stop(app_static(s.app));
+        debug_stop(app_static(s.app.as_raw()));
         return;
     }
     s.caps.set(dap_parse_capabilities(msg.and_then(|m| m.body())));
@@ -164,8 +164,8 @@ pub(super) fn on_initialized(msg: Option<&DapMessage>, r: &Req) {
 
 /// Start the adapter of the session's argv with its launch arguments
 pub(super) fn launch(s: &S) {
-    debug_tab_show(app_static(s.app), true);
-    debug_tab_clear(app_static(s.app));
+    debug_tab_show(app_static(s.app.as_raw()), true);
+    debug_tab_clear(app_static(s.app.as_raw()));
     s.generation.set(s.generation.get().wrapping_add(1));
     let argv_v = s.adapter_argv.borrow().clone();
     let argv_p: Vec<std::path::PathBuf> = argv_v.iter().map(|a| crate::glib::path_from_bytes(a)).collect();
@@ -222,7 +222,7 @@ pub(super) fn save_configs(s: &S) {
     let saved = s.configs.borrow().save();
     if let Err(err) = saved {
         let text = printf_strs(&tr("The debug configuration was not saved: %s"), &[err.message().as_bytes()]);
-        notice(app_static(s.app), Some(&text), false);
+        notice(app_static(s.app.as_raw()), Some(&text), false);
     }
 }
 
@@ -325,7 +325,7 @@ pub(super) fn program_env(s: &S, adapter: c_int, cfg: &DebugConfig, python: Opti
         Err(err) => {
             let text = printf_strs(&tr("The environment of the debug configuration is wrong: %s"),
                                    &[err.message().as_bytes()]);
-            notice(app_static(s.app), Some(&text), false);
+            notice(app_static(s.app.as_raw()), Some(&text), false);
             return None;
         }
     };
@@ -365,7 +365,7 @@ pub(super) fn launch_program(s: &S, adapter: Adapter, root: Option<Vec<u8>>, pro
     let env = match &cwd {
         Some(cwd) if !file_test(cwd, TEST_IS_DIR) => {
             let text = printf_strs(&tr("The folder of the debug configuration is not there: %s"), &[cwd]);
-            notice(app_static(s.app), Some(&text), false);
+            notice(app_static(s.app.as_raw()), Some(&text), false);
             None
         }
         _ => program_env(s, adapter.adapter, cfg, python),
@@ -429,8 +429,8 @@ pub(super) fn built(app: App, result: c_int) {
 /// the tab, run by the configuration's Python (else the one found)
 pub(super) fn start_python(s: &S, tab: *mut EditorTab, path: &[u8], root: Option<Vec<u8>>) {
     let (_, buffer) = tab_info(tab);
-    if buffer.is_some_and(|b| b.is_modified()) && tab == current_tab(app_static(s.app)) {
-        editor_save_current(app_static(s.app));
+    if buffer.is_some_and(|b| b.is_modified()) && tab == current_tab(app_static(s.app.as_raw())) {
+        editor_save_current(app_static(s.app.as_raw()));
     }
     let cfg = s.configs.borrow_mut().get(&root_text(root.as_deref())).clone();
     let path = path.to_vec();
@@ -455,7 +455,7 @@ pub(super) fn start_python(s: &S, tab: *mut EditorTab, path: &[u8], root: Option
         None
     };
     if let Some(problem) = problem {
-        msg_tab(app_static(s.app), problem);
+        msg_tab(app_static(s.app.as_raw()), problem);
         return;
     }
     let runs = debuggee.as_deref().or(python.as_deref());

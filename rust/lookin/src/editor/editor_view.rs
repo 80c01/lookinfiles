@@ -33,7 +33,7 @@ use gtk4::prelude::*;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::gobject_ffi as gobject;
-use crate::core::app_types::{app_static, Tab};
+use crate::core::app_types::Tab;
 use crate::editor::editor_defs::tab_share;
 use std::rc::Weak;
 use std::ffi::{c_double, c_int, c_uint, c_void, CStr};
@@ -153,15 +153,14 @@ fn view_is_passive(buffer: &gtk4::TextBuffer, view: &gtk4::Widget) -> bool {
 fn on_editor_focus_enter(tab: &Tab) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if !tab.app.is_null() {
-            let app = tab.app;
+        if let Some(app) = tab.app {
             let tab = EditorTab::as_raw(tab);
             editor_view_activate(tab);
-            app_static(app).set_last_focused(tab);
-            update_active_panel_highlight(app_static(app));
-            app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
+            app.set_last_focused(tab);
+            update_active_panel_highlight(app);
+            app_emit(app, APP_EVENT_STATUS_CHANGED);
             editor_modes_update_status(tab);
-            editor_watch_check_tab(app_static(app), tab, false);
+            editor_watch_check_tab(app, tab, false);
         }
     }
 }
@@ -201,9 +200,8 @@ fn on_editor_view_key_press(view: Option<&gtk4::Widget>, tab: &Tab, keyval: c_ui
     if let Some(view) = view {
         end_stuck_drag(view, state);
     }
-    let app = tab.app;
     // SAFETY: the application and a tab
-    if !app.is_null() && unsafe { editor_modes_handle_key(app_static(app), EditorTab::as_raw(tab), keyval, keycode, state) } != 0 {
+    if tab.app.is_some_and(|app| unsafe { editor_modes_handle_key(app, EditorTab::as_raw(tab), keyval, keycode, state) } != 0) {
         return gtk4::glib::Propagation::Stop;
     }
     gtk4::glib::Propagation::Proceed
@@ -607,7 +605,7 @@ pub unsafe extern "C" fn editor_view_release(tab: *mut EditorTab) {
     }
     if active_of(tab.buffer.ptr()).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
         // The view left takes its own cursor back
-        let twin = tab_share(editor_view_twin(app_static(tab.app), EditorTab::as_raw(tab)));
+        let twin = tab.app.and_then(|app| tab_share(editor_view_twin(app, EditorTab::as_raw(tab))));
         set_active(tab.buffer.ptr(), twin.as_ref());
         if let Some(twin) = twin {
             twin.view_passive.set(false);

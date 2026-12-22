@@ -15,7 +15,7 @@ use crate::code::code_scan::code_scan_preferred;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{app_static, App, EditorTab};
 use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path, tab_ref};
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, canonicalize_filename, cstring, path_bytes, printf, Arg};
@@ -62,7 +62,7 @@ fn sym_of(obj: &glib::Object) -> Ref<'_, Sym> {
 }
 
 struct WsPicker {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab,
     root: Vec<u8>,
     lang: c_int,
@@ -94,7 +94,7 @@ fn rel_of<'a>(root: &[u8], path: &'a [u8]) -> &'a [u8] {
 impl WsPicker {
     /// Whether the picker's tab is still open
     fn tab_open(&self) -> bool {
-        tab_alive(app_static(self.app), self.tab)
+        tab_alive(app_static(self.app.as_raw()), self.tab)
     }
 
     /// The search waiting or running dropped
@@ -104,7 +104,7 @@ impl WsPicker {
         }
         let id = self.lsp_req_id.replace(0);
         if id > 0 && self.tab_open() {
-            code_intel_cancel(app_static(self.app), self.tab, id);
+            code_intel_cancel(app_static(self.app.as_raw()), self.tab, id);
         }
         if let Some(c) = self.cancellable.take() {
             c.cancel();
@@ -163,7 +163,7 @@ impl WsPicker {
         if let Some(d) = self.dialog.upgrade() {
             d.destroy();
         }
-        code_nav_jump(app_static(app), tab, path.to_bytes(), line, col);
+        code_nav_jump(app_static(app.as_raw()), tab, path.to_bytes(), line, col);
     }
 }
 
@@ -236,7 +236,7 @@ fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
                           query: query.to_vec(),
                           kinds: pp.kinds.kinds(),
                           lang: pp.lang,
-                          texts: snapshot_open_buffers(app_static(pp.app)),
+                          texts: snapshot_open_buffers(app_static(pp.app.as_raw())),
                           cache_path };
     let cancel = gio::Cancellable::new();
     pp.cancellable.replace(Some(cancel.clone()));
@@ -293,7 +293,7 @@ fn on_lsp_symbols(p: &Rc<WsPicker>, tab: *mut EditorTab, symbols: Option<&[LspSy
         };
         p.add_row(&s.name, detail.as_deref(), code_symbol_kind_name(s.kind), path, s.line, s.column);
     }
-    let srv = code_intel_server_label(app_static(p.app), tab);
+    let srv = code_intel_server_label(app_static(p.app.as_raw()), tab);
     p.update_note(srv.as_deref().map_or(&b"LSP"[..], str::as_bytes), more);
 }
 
@@ -311,7 +311,7 @@ fn run_search(pp: &Rc<WsPicker>) {
                 on_lsp_symbols(&p, tab, symbols, &q);
             }
         });
-        let id = code_intel_workspace_symbols(app_static(pp.app), pp.tab, &query, func);
+        let id = code_intel_workspace_symbols(app_static(pp.app.as_raw()), pp.tab, &query, func);
         if id > 0 {
             pp.lsp_req_id.set(id);
             return;
@@ -432,7 +432,7 @@ pub fn code_workspace_symbols_show(app: App, tab: *mut EditorTab, message: CodeN
                 run_search(&p);
             }
         })));
-        WsPicker { app: app.as_raw(),
+        WsPicker { app: app,
                    tab,
                    root,
                    lang: tab_path(tab).map_or(LANG_NONE, |p| code_lang_from_name(&p)),

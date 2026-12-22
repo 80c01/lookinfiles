@@ -3,7 +3,7 @@
 //! files.
 
 use crate::core::app_types::App;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::EditorTab;
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
@@ -59,7 +59,7 @@ pub struct EmacsIsearchStep {
 /// (editor_modes_init_tab() boxes it, editor_modes_free_tab() drops it)
 pub struct EditorModeState {
     pub tab: std::rc::Weak<EditorTab>,
-    pub app: *mut AppData,
+    pub app: Option<App>,
 
     pub tags_initialized: Gboolean,
 
@@ -166,7 +166,7 @@ impl Default for EditorModeState {
     fn default() -> Self {
         Self {
             tab: Default::default(),
-            app: std::ptr::null_mut(),
+            app: None,
             tags_initialized: Default::default(),
             np_box: Default::default(),
             np_find_bar: Default::default(),
@@ -279,7 +279,7 @@ pub type ModeState = Rc<RefCell<EditorModeState>>;
 /// A new mode state of tab in app (mode_state_put() gives it to the tab)
 pub fn mode_state_new(tab: *mut EditorTab, app: App) -> ModeState {
     let tab = crate::editor::editor_defs::tab_share(tab).as_ref().map_or_else(std::rc::Weak::new, Rc::downgrade);
-    Rc::new(RefCell::new(EditorModeState { tab, app: app.as_raw(), ..Default::default() }))
+    Rc::new(RefCell::new(EditorModeState { tab, app: Some(app), ..Default::default() }))
 }
 
 /// The mode state of a tab, in its Ext (editor_modes_init_tab() to

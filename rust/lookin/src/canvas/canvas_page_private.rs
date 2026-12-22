@@ -6,7 +6,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::App;
 use crate::glib::Gboolean;
 use gtk4 as gtk;
 use gtk4::glib;
@@ -229,7 +229,7 @@ pub struct CanvasDrag {
 /// The state of a Canvas page, shared by its root (which owns it) and its
 /// handlers (which hold it weakly)
 pub struct CanvasPage {
-    pub app: *mut AppData,
+    pub app: App,
     /// The page itself, for its handlers
     pub this: Weak<CanvasPage>,
     /// The widgets (none for a page made without them)

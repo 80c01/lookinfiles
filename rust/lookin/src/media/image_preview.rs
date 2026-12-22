@@ -154,7 +154,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     // SAFETY: the request's AppData
     unsafe {
         preview_busy_stop(app); // the picture is ready
-        apply_viewer_language(app.as_raw(), null(), null());
+        apply_viewer_language(app, null(), null());
     }
     let view = text_view(app);
     view_monospace(&*view, false);

@@ -271,18 +271,18 @@ fn close_tab(t: &IpynbTab) {
     ipynb_tab_save_now(t);
     t.closed.set(1);
     let Some(root) = t.root.widget() else { return }; // held to the end
-    pages_remove(app_static(app), &root);
+    pages_remove(app_static(app.as_raw()), &root);
     let nb = notebook_of(&root);
     if nb.is_some() && tab_shown(t) {
         // SAFETY: the application (step 6: still raw), the page held
-        unsafe { editor_remove_page(app_static(app), root.as_ptr()) };
+        unsafe { editor_remove_page(app_static(app.as_raw()), root.as_ptr()) };
     } else if let Some(nb) = nb {
         // In the editor panel of a hidden workspace: a notebook left empty
         // goes when the workspace shows again
         nb.remove_page(nb.page_num(&root));
     } else {
         // The arrays of its workspaces hold references on their pages
-        let app = app_static(app);
+        let app = app_static(app.as_raw());
         for i in 0..app.num_workspaces.get().max(0) as usize {
             app.workspaces[i].ipynb_pages.remove(&root);
         }
@@ -307,7 +307,7 @@ fn on_root_destroy(widget: &gtk4::Widget, t: &IpynbTab) {
     t.closed.set(1);
     ipynb_tab_save_now(t); // destroyed with its window or workspace: the last changes
     t.rebuild_source.remove();
-    pages_remove(app_static(t.app()), widget);
+    pages_remove(app_static(t.app().as_raw()), widget);
 }
 
 /// The tab's resources let go (its Drop)
@@ -331,7 +331,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
     // As wide as the name (up to IPYNB_TAB_MAX_CHARS) even when tabs are crowded
     text.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as c_int);
     bx.append(&text);
-    let shown = t.path.string().map(|p| path_display(app_static(t.app()), &p));
+    let shown = t.path.string().map(|p| path_display(app_static(t.app().as_raw()), &p));
     bx.set_tooltip_text(shown.as_deref());
 
     let mclick = gtk4::GestureClick::new();
@@ -355,7 +355,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
             // SAFETY: the application (step 6: still raw), the tab's live
             // page and label
             unsafe {
-                editor_page_show_context_menu(app_static(t.app()), t.root.get(), t.tab_label.get(), Some(on_menu_close), null_mut());
+                editor_page_show_context_menu(app_static(t.app().as_raw()), t.root.get(), t.tab_label.get(), Some(on_menu_close), null_mut());
             }
         }
     });
@@ -368,9 +368,8 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
 /// keep it until it is in a notebook.
 fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbDoc>) -> (Rc<IpynbTab>, IpynbPage) {
     ensure_css();
-    let tab = Rc::new(IpynbTab::new());
+    let tab = Rc::new(IpynbTab::new(app));
     let t = &*tab;
-    t.app.set(app.as_raw());
     t.path.put_bytes(path);
     t.name.put_bytes(Some(name));
     match path {
