@@ -12,7 +12,7 @@
 //! signal handlers, the timer and the readings hold it weakly.
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::core::remote_path;
 use crate::core::ssh_session::ssh_exec_async;
 use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS,
@@ -85,7 +85,7 @@ struct State {
 }
 
 struct Tab {
-    app: *mut AppData,
+    app: App,
     page: glib::WeakRef<gtk::Box>, // the notebook page (app->sysmon_page), which holds the tab
     label: gtk::Widget,            // tab label (kept while the page is detached)
     info: gtk::Label,              // header: uptime, CPUs, tasks
@@ -131,42 +131,34 @@ fn text(b: &[u8]) -> Cow<'_, str> {
 }
 
 /// The page of app (borrowed), None when it has none
-fn sysmon_page(app: *mut AppData) -> Option<gtk::Widget> {
-    if app.is_null() {
-        return None;
-    }
-    // SAFETY: the application's data; its page NULL or a live widget
-    let page = unsafe { (*app).sysmon_page.ptr() };
+fn sysmon_page(app: App) -> Option<gtk::Widget> {
+    let page = app.sysmon_page.ptr();
     // SAFETY: a live widget
     (!page.is_null()).then(|| unsafe { gtk::Widget::from_glib_none(page) })
 }
 
 /// The preview notebook of app
-fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    if app.is_null() {
-        return None;
-    }
-    // SAFETY: the application's data; its notebook NULL or a GtkNotebook
-    let nb = unsafe { (*app).notebook.ptr() };
+fn notebook(app: App) -> Option<gtk::Notebook> {
+    let nb = app.notebook.ptr();
     // SAFETY: a live GtkNotebook
     (!nb.is_null()).then(|| unsafe { gtk::Notebook::from_glib_none(nb.cast::<gtk::ffi::GtkNotebook>()) })
 }
 
 /// app->sysmon_page = page (no reference: the notebook holds it)
-fn set_sysmon_page(app: *mut AppData, page: Option<&gtk::Widget>) {
+fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
     // SAFETY: the application's data (not NULL: callers checked)
-    unsafe { (*app).sysmon_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    unsafe { app.sysmon_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
 fn tab_of(page: &impl IsA<glib::Object>) -> Option<Rc<Tab>> {
     rust_data::<_, Tab>(page, PAGE_KEY)
 }
 
-fn tab_state(app: *mut AppData) -> Option<Rc<Tab>> {
+fn tab_state(app: App) -> Option<Rc<Tab>> {
     sysmon_page(app).and_then(|p| tab_of(&p))
 }
 
@@ -657,7 +649,7 @@ fn on_tick(tab: &Rc<Tab>) {
     let mut remote = false;
     if page.parent().is_some() {
         // The machine of the workspace shown (the tab is in its notebook)
-        let found = remote_path::active(tab.app);
+        let found = remote_path::active(tab.app.as_raw());
         remote = found.is_some();
         let machine = found.as_ref().and_then(|(_, name)| name.clone());
         active = found.map(|(m, _)| m);
@@ -720,31 +712,30 @@ fn stop(tab: &Tab) {
     tab.cancel.cancel();
 }
 
-fn close_page(app: *mut AppData) {
+fn close_page(app: App) {
     let (Some(closed), Some(nb)) = (sysmon_page(app), notebook(app)) else { return };
     if let Some(tab) = tab_of(&closed) {
         stop(&tab);
     }
-    let focus_back = focus_route::return_target(app, &closed);
+    let focus_back = focus_route::return_target(app.as_raw(), &closed);
     let num = nb.page_num(&closed);
     set_sysmon_page(app, None);
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route::return_focus(app, focus_back, &closed);
+    focus_route::return_focus(app.as_raw(), focus_back, &closed);
     drop(closed); // frees the state (a reading still running is then dropped)
     emit(app, APP_EVENT_CHROME_CHANGED); // the top bar chart
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
-fn insert_page(app: *mut AppData, tab: &Tab) {
+fn insert_page(app: App, tab: &Tab) {
     let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
     let num = |p: *mut Widget| -> i32 {
         // SAFETY: NULL or a live widget
         (!p.is_null()).then(|| nb.page_num(&*unsafe { gtk::Widget::from_glib_borrow(p) })).flatten().map_or(-1, |n| n as i32)
     };
-    // SAFETY: the application's data
-    let (git_page, others) = unsafe { (git_tab_page(app), [(*app).refs_page.ptr(), (*app).search_page.ptr(), (*app).help_page.ptr()]) };
+    let (git_page, others) = (git_tab_page(app.as_raw()), [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr()]);
     let mut after = if git_page.is_null() { 0 } else { num(git_page) };
     for p in others {
         if !p.is_null() {
@@ -757,7 +748,7 @@ fn insert_page(app: *mut AppData, tab: &Tab) {
 }
 
 /// Take the page out of the notebook with its tab
-fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
+fn detach_page(app: App) -> Option<gtk::Widget> {
     let (page, nb) = (sysmon_page(app)?, notebook(app)?);
     if let Some(root) = page.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
@@ -786,7 +777,7 @@ fn on_filter_changed(tab: &Tab, entry: &gtk::SearchEntry) {
     }
 }
 
-fn ensure_page(app: *mut AppData) -> Option<Rc<Tab>> {
+fn ensure_page(app: App) -> Option<Rc<Tab>> {
     if let Some(tab) = tab_state(app) {
         return Some(tab);
     }
@@ -860,7 +851,7 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<Tab>> {
     let procs_title = section_title(tr_static_cstr("Processes"));
     procs_title.set_hexpand(true);
     procs_head.append(&procs_title);
-    let procs = sysmon_procs_new(app);
+    let procs = sysmon_procs_new(app.as_raw());
     let filter = gtk::SearchEntry::new();
     filter.set_search_delay(150);
     filter.set_placeholder_text(Some(&tr_static_cstr("Filter the processes").to_string_lossy()));
@@ -871,7 +862,7 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<Tab>> {
     filter.set_margin_end(12);
     filter.set_margin_bottom(4);
     if let Some(view) = sysmon_procs_view(&procs) {
-        focus_route::list_search(app, &view, Some(filter.upcast_ref()));
+        focus_route::list_search(app.as_raw(), &view, Some(filter.upcast_ref()));
     }
     procs_head.append(&filter);
     bottom.append(&procs_head);
@@ -970,14 +961,18 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<Tab>> {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn sysmon_tab_show(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(tab) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    let viewer = (*app).viewer_box.ptr();
+    let viewer = app.viewer_box.ptr();
     if !viewer.is_null() && gtk::ffi::gtk_widget_get_visible(viewer) == FALSE {
-        app_layout_begin(app);
+        app_layout_begin(app.as_raw());
         gtk::ffi::gtk_widget_set_visible(viewer, TRUE);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
     }
     if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
@@ -992,6 +987,10 @@ pub unsafe extern "C" fn sysmon_tab_show(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn sysmon_tab_is_open(app: *mut AppData) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
+    let app = app_static(app);
     tab_state(app).is_some() as Gboolean
 }
 
@@ -1001,6 +1000,10 @@ pub unsafe extern "C" fn sysmon_tab_is_open(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
+    let app = app_static(app);
     let (Some(page), Some(nb)) = (sysmon_page(app), notebook(app)) else { return FALSE };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return FALSE;
@@ -1014,7 +1017,11 @@ pub unsafe extern "C" fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` and `ws` are NULL or valid.
 pub unsafe extern "C" fn sysmon_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if ws.is_null() {
         return;
     }
     let Some(page) = detach_page(app) else { return };
@@ -1026,12 +1033,16 @@ pub unsafe extern "C" fn sysmon_tab_workspace_hidden(app: *mut AppData, ws: *mut
 /// # Safety
 /// `app` and `ws` are NULL or valid.
 pub unsafe extern "C" fn sysmon_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).sysmon_page.ptr().is_null() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if ws.is_null() || (*ws).sysmon_page.ptr().is_null() {
         return;
     }
     let page = (*ws).sysmon_page.take().expect("a page held");
     if let Some(tab) = tab_of(&page) {
-        if notebook(app).is_some() && (*app).sysmon_page.ptr().is_null() {
+        if notebook(app).is_some() && app.sysmon_page.ptr().is_null() {
             insert_page(app, &tab);
         }
     }
@@ -1042,10 +1053,14 @@ pub unsafe extern "C" fn sysmon_tab_workspace_shown(app: *mut AppData, ws: *mut 
 /// # Safety
 /// `app` and `ws` are NULL or valid.
 pub unsafe extern "C" fn sysmon_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
         return;
     }
-    let a = &mut *app;
+    let app = app_static(app);
+    if ws.is_null() {
+        return;
+    }
+    let a = app;
     if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()
        && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     {
