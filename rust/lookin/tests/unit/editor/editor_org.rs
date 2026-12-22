@@ -10,19 +10,20 @@
 //! Emacs minibuffer is real; Vim tabs have a real engine (Insert mode
 //! unless set otherwise).
 
+use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::mode_state_set;
+use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
-use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_CALLBACK, EMACS_PREFIX_CTRL_X,
+use lookin::editor::editor_modes_private::{EMACS_MINI_CALLBACK, EMACS_PREFIX_CTRL_X,
                                            EMACS_PREFIX_NONE};
 use lookin::editor::editor_org::{
     orgmode_editor_add_command_names, orgmode_editor_claims_key, orgmode_editor_command, orgmode_editor_handle_key,
@@ -100,7 +101,7 @@ unsafe fn now_local() -> *mut c_void {
 struct World {
     app: *mut AppData,
     tab: EditorTab,
-    st: EditorModeState,
+    st: Planted,
     win: *mut GtkWidget,
 }
 
@@ -193,14 +194,14 @@ fn events_now() -> String {
 fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
         (*w).tab.app = (*w).app;
         (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.mode.set(mode);
-        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
+        (*w).st.plant(&(*w).tab);
         (*w).st.tab = &mut (*w).tab;
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
         (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -409,7 +410,7 @@ fn is_org() {
         assert_eq!(name(43), Some("org-table-align"));
         assert!(!command(w, "org-nothing"));
         // No mode state: no key
-        mode_state_set(&(*w).tab, null_mut());
+        mode_state_take(&(*w).tab);
         assert!(!key(w, gdk::GDK_KEY_Tab, 0));
         assert!(!claims(w, gdk::GDK_KEY_Left, gdk::GDK_ALT_MASK));
     }

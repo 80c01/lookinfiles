@@ -12,6 +12,7 @@
 //! :only closes the other views, :set number toggles the view's numbers, :e
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
+use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, set_contents, setenv, skip, tmp_dir, Suite};
@@ -20,7 +21,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::mode_state_set;
+use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
                                APP_EVENT_FOCUS_PREV_PANEL};
@@ -121,7 +122,7 @@ struct World {
     app: *mut AppData,
     buffer: *mut g::GtkTextBuffer,
     tab: [lookin::core::app_types::Tab; 3],
-    st: [EditorModeState; 3],
+    st: [Planted; 3],
     holder: [*mut GtkWidget; 3],
     bx: *mut GtkWidget,
     win: *mut GtkWidget,
@@ -141,7 +142,7 @@ fn tabp(w: *mut World, i: usize) -> *mut EditorTab {
 
 fn stp(w: *mut World, i: usize) -> *mut EditorModeState {
     // SAFETY: a world
-    unsafe { (&raw mut (*w).st).cast::<EditorModeState>().add(i) }
+    unsafe { (&(*w).st)[i].ptr() }
 }
 
 fn tab_id(tab: *mut EditorTab) -> &'static str {
@@ -173,7 +174,7 @@ fn add_view(w: *mut World, window: bool) {
         (*t).name.set(lookin::glib::take(gstr("a.txt")).as_deref());
         (*t).path.set(lookin::glib::take((*w).path.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(EDITOR_MODE_VIM);
-        mode_state_set(&*t, st.cast());
+        (&(*w).st)[i].plant(&*t);
         (*t).buffer.set_ptr(go::g_object_ref((*w).buffer.cast()).cast());
         (*st).tab = t;
         (*st).app = (*w).app;
@@ -207,7 +208,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
             app: std::ptr::null_mut(),
             buffer: std::ptr::null_mut(),
             tab: std::array::from_fn(|_| EditorTab::new_tab()),
-            st: std::array::from_fn(|_| EditorModeState::default()),
+            st: std::array::from_fn(|_| Planted::new()),
             holder: [std::ptr::null_mut(); 3],
             bx: std::ptr::null_mut(),
             win: std::ptr::null_mut(),
@@ -793,16 +794,16 @@ fn echo() {
         keys(w, "n");
         echo_is(w, "E35: No previous regular expression", true);
         // a tab without mode state, a state without widgets
-        mode_state_set(&*t, null_mut());
+        mode_state_take(&*t);
         vecho(t, Some("ignored"));
-        mode_state_set(&*t, st.cast());
+        (&(*w).st)[0].plant(&*t);
         echo_is(w, "E35: No previous regular expression", true);
-        let mut bare: EditorModeState = EditorModeState::default();
+        let mut bare = Planted::new();
         bare.diag_shown = 1;
-        mode_state_set(&*t, (&raw mut bare).cast());
+        bare.plant(&*t);
         vecho(t, Some("ignored"));
         assert_eq!(bare.diag_shown, 0);
-        mode_state_set(&*t, st.cast());
+        (&(*w).st)[0].plant(&*t);
     }
     world_free(w);
 }
@@ -820,7 +821,7 @@ fn getters() {
         assert_eq!(vim_fixeol_enabled(null_mut()), 0);
         assert_ne!(vim_autoread_enabled(t), 0);
         assert_eq!(vim_fixeol_enabled(t), 0);
-        mode_state_set(&*t, null_mut());
+        mode_state_take(&*t);
         assert_ne!(vim_autoread_enabled(t), 0);
         assert_eq!(vim_fixeol_enabled(t), 0);
         assert_eq!(vim_is_inserting(t), 0);
@@ -828,17 +829,17 @@ fn getters() {
         assert_eq!(vim_cancel_pending(t), 0);
         vim_deactivate(t);
         vim_free(t);
-        mode_state_set(&*t, stp(w, 0).cast());
+        (&(*w).st)[0].plant(&*t);
         // the cursor: the buffer's without an engine
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_offset((*w).buffer, &mut it, 7);
         g::gtk_text_buffer_place_cursor((*w).buffer, &it);
         vim_cursor_get(t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
-        mode_state_set(&*t, null_mut());
+        mode_state_take(&*t);
         vim_cursor_get(t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
-        mode_state_set(&*t, stp(w, 0).cast());
+        (&(*w).st)[0].plant(&*t);
         // the engine's: Normal mode stays on the last character
         vim_activate(t);
         vim_cursor_get(t, &mut it);

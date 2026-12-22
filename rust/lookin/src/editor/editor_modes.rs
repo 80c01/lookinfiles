@@ -23,7 +23,7 @@ use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key}
 use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
                                  EditorInfo};
 use crate::editor::editor_latex::{editor_latex_attach, editor_latex_detach, editor_latex_handle_key};
-use crate::editor::editor_modes_private::{with_state, mode_state, mode_state_free, mode_state_new, mode_state_set, obj_ref, tab_keep_handler, WidgetPtr, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
+use crate::editor::editor_modes_private::{with_state, mode_state, mode_state_new, mode_state_put, mode_state_take, obj_ref, tab_keep_handler, WidgetPtr, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_NONE};
 use crate::editor::editor_notepad::{notepad_build_ui, notepad_handle_key, notepad_reset};
 use crate::editor::editor_org::{orgmode_editor_claims_key, orgmode_editor_handle_key, orgmode_editor_init,
@@ -1025,7 +1025,7 @@ pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut Edit
     }
     editor_modes_load_css();
 
-    mode_state_set(&*tab, mode_state_new(tab, app).cast());
+    mode_state_put(&*tab, mode_state_new(tab, app));
     let st = state_of(tab);
 
     if let Some(buffer) = tab_buffer(tab) {
@@ -1086,8 +1086,7 @@ pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
     editor_latex_detach(tab);
     emacs_block_cursor_free(tab);
     vim_free(tab);
-    mode_state_set(&*tab, null_mut());
-    mode_state_free(st.cast());
+    drop(mode_state_take(&*tab));
 }
 
 /// # Safety

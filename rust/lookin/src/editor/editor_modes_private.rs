@@ -6,7 +6,9 @@ use crate::core::app_types::{AppData, EditorTab};
 use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
+use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::rc::Rc;
 
 /// EmacsPrefix
 pub type EmacsPrefix = c_int;
@@ -270,43 +272,42 @@ impl<T: gtk4::prelude::IsA<gtk4::Widget>> WidgetPtr for Option<T> {
     }
 }
 
-/// A new mode state of tab in app, owned by the tab (mode_state_free())
-pub fn mode_state_new(tab: *mut EditorTab, app: *mut AppData) -> *mut c_void {
-    Box::into_raw(Box::new(EditorModeState { tab, app, ..Default::default() })).cast()
+/// The mode state of a tab, shared by its Ext slot and whoever uses it
+pub type ModeState = Rc<RefCell<EditorModeState>>;
+
+/// A new mode state of tab in app (mode_state_put() gives it to the tab)
+pub fn mode_state_new(tab: *mut EditorTab, app: *mut AppData) -> ModeState {
+    Rc::new(RefCell::new(EditorModeState { tab, app, ..Default::default() }))
 }
 
-/// Free a mode state of mode_state_new() (NULL: nothing)
-///
-/// # Safety
-/// `st` is NULL or a state of mode_state_new() not freed yet.
-pub unsafe fn mode_state_free(st: *mut c_void) {
-    if !st.is_null() {
-        drop(Box::from_raw(st.cast::<EditorModeState>()));
-    }
-}
-
-/// The mode state of a tab, in its Ext: the state of mode_state_new()
-/// (editor_modes_init_tab() to editor_modes_free_tab()) or, in the tests,
-/// one of theirs; it does not own it
+/// The mode state of a tab, in its Ext (editor_modes_init_tab() to
+/// editor_modes_free_tab())
 #[derive(Default)]
-struct ModeSlot(std::cell::Cell<Option<std::ptr::NonNull<EditorModeState>>>);
+struct ModeSlot(RefCell<Option<ModeState>>);
 
-/// The mode state of tab, or NULL
+fn slot_state(tab: *mut EditorTab) -> Option<ModeState> {
+    // SAFETY: NULL or an editor tab (the callers' contract)
+    let slot = unsafe { tab.as_ref() }.and_then(|t| t.ext.get::<ModeSlot>());
+    slot.and_then(|s| s.0.borrow().clone())
+}
+
+/// The mode state of tab, or NULL: valid while the tab holds it
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn mode_state(tab: *mut EditorTab) -> *mut EditorModeState {
-    let slot = tab.as_ref().and_then(|t| t.ext.get::<ModeSlot>());
-    slot.and_then(|s| s.0.get()).map_or(std::ptr::null_mut(), std::ptr::NonNull::as_ptr)
+    slot_state(tab).map_or(std::ptr::null_mut(), |s| s.as_ptr())
 }
 
-/// Make st (NULL: none) the mode state of tab, which does not own it: the
-/// caller frees the one it replaces (st alive while it is tab's)
-pub fn mode_state_set(tab: &EditorTab, st: *mut EditorModeState) {
-    match std::ptr::NonNull::new(st) {
-        Some(st) => tab.ext.get_or_init::<ModeSlot>().0.set(Some(st)),
-        None => drop(tab.ext.take::<ModeSlot>()),
-    }
+/// Make st the mode state of tab (the one it replaces is dropped)
+pub fn mode_state_put(tab: &EditorTab, st: ModeState) {
+    let old = tab.ext.get_or_init::<ModeSlot>().0.replace(Some(st));
+    drop(old); // with no borrow of the slot held
+}
+
+/// Take the mode state from tab (None: none)
+pub fn mode_state_take(tab: &EditorTab) -> Option<ModeState> {
+    tab.ext.take::<ModeSlot>().and_then(|s| s.0.take())
 }
 
 /// The mode state of tab, to read or change (None for NULL or no state).
@@ -318,9 +319,12 @@ pub fn mode_state_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorModeState
 }
 
 /// f with the mode state of tab (None for NULL or no state). f calls
-/// nothing that may reach the state again (no widget call, no signal)
+/// nothing that may reach the state again (no widget call, no signal): a
+/// call made while f runs finds no state
 pub fn with_state<T>(tab: *mut EditorTab, f: impl FnOnce(&mut EditorModeState) -> T) -> Option<T> {
-    mode_state_mut(tab).map(f)
+    let state = slot_state(tab)?;
+    let mut st = state.try_borrow_mut().ok()?;
+    Some(f(&mut st))
 }
 
 /// The Vim engine of a tab in Vim mode (tab NULL or an editor tab)

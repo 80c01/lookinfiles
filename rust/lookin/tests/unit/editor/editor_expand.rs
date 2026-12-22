@@ -13,6 +13,7 @@
 //! left alone in another mode (and holding the buffer's selection in Visual
 //! mode).
 
+use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, set_text};
 use crate::support::widget_tree::unref;
@@ -25,8 +26,7 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key, editor_expand_run};
-use lookin::editor::editor_modes_private::mode_state_set;
-use lookin::editor::editor_modes_private::EditorModeState;
+use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::test_hooks;
 use gtk4::glib::translate::ToGlibPtr;
 use lookin::vim::vim_engine::{cursor as vim_cursor, feed as vim_feed, mode as vim_mode, VimEngine, MODE_NORMAL, MODE_VISUAL};
@@ -148,7 +148,7 @@ fn check_calls(want: &str) {
 struct World {
     app: AppData,
     tab: lookin::core::app_types::Tab,
-    st: EditorModeState,
+    st: Planted,
     win: *mut GtkWidget,
 }
 
@@ -168,7 +168,7 @@ fn engine(w: &World) -> &VimEngine {
 fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
     // SAFETY: zeroed as the C test made it (memset); GTK started
     unsafe {
-        let mut w = Box::new(World { app: AppData::default(), tab: EditorTab::new_tab(), st: EditorModeState::default(),
+        let mut w = Box::new(World { app: AppData::default(), tab: EditorTab::new_tab(), st: Planted::new(),
                                      win: std::ptr::null_mut() });
         std::rc::Rc::get_mut(&mut w.tab).unwrap().app = &mut w.app;
         // "/p/": the project
@@ -177,7 +177,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
         w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text(w.tab.buffer.ptr(), text);
         w.tab.mode.set(mode);
-        mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
+        w.st.plant(&w.tab);
         w.st.tab = EditorTab::as_raw(&w.tab);
         if MSG_LABEL.get().is_null() {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(std::ptr::null()).cast()).cast());
@@ -479,10 +479,10 @@ fn keys() {
     assert!(!claims(&mut w, equal, gdk::GDK_CONTROL_MASK));
     // NULL refused
     assert_eq!(editor_expand_claims_key(null_mut(), right, as_), 0);
-    mode_state_set(&w.tab, null_mut());
+    mode_state_take(&w.tab);
     assert!(!claims(&mut w, right, as_));
     assert!(!handle(&mut w, right, as_));
-    mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
+    w.st.plant(&w.tab);
     place(&w, 11, 11);
     assert!(!handle(&mut w, up, as_));
     assert!(handle(&mut w, left, as_));

@@ -1400,14 +1400,16 @@ fn release_engine(tab: *mut EditorTab) {
             if shared.host.tab.get() == tab {
                 shared.host.tab.set(next);
             }
-            with_state(tab, |st| st.vim = None);
+            let old = with_state(tab, |st| st.vim.take());
+            drop(old);
             return;
         }
         if let Some(buffer) = tab_buffer(tab) {
             drop(take_rust_data::<_, SharedEngine>(&buffer, SHARED_ENGINE_KEY));
         }
     }
-    with_state(tab, |st| st.vim = None); // the engine goes with its last reference
+    let old = with_state(tab, |st| st.vim.take());
+    drop(old); // the engine goes with its last reference
 }
 
 /// Vim mode ends for tab

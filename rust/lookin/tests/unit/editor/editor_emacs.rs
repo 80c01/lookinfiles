@@ -10,6 +10,7 @@
 //! Cancel), the splits (closed), the line numbers, the modes switched, the
 //! buffer opened, the notebook stepped, the messages in the echo area.
 
+use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, set_contents, tmp_dir, Suite};
@@ -18,7 +19,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::{mode_state, mode_state_set};
+use lookin::editor::editor_modes_private::{mode_state, mode_state_take};
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
 use lookin::core::app_types::{AppData, EditorTab};
@@ -94,7 +95,7 @@ fn events_are(expected: &str) {
 struct World {
     app: *mut AppData,
     tab: lookin::core::app_types::Tab,
-    st: EditorModeState,
+    st: Planted,
     win: *mut GtkWidget,
     bx: *mut GtkWidget,
     dir: Option<PathBuf>,
@@ -133,7 +134,7 @@ fn iter() -> g::GtkTextIter {
 fn world_new(name: Option<&str>, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (pointers, integers: valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: EditorModeState::default(), win: std::ptr::null_mut(), bx: std::ptr::null_mut(),
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut(), bx: std::ptr::null_mut(),
                                               dir: None }));
         THE_WORLD.with(|c| c.set(w));
         (*w).app = crate::support::app::app_new();
@@ -146,7 +147,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         (*t).app = (*w).app;
         (*t).name.set(lookin::glib::take(name.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
-        mode_state_set(&*t, (&raw mut (*w).st).cast());
+        (*w).st.plant(&*t);
         #[cfg(have_gsv)]
         {
             extern "C" {
@@ -179,7 +180,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         (*t).tab_label.set_ptr(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(null()));
-        let st: *mut EditorModeState = &raw mut (*w).st;
+        let st: *mut EditorModeState = (*w).st.ptr();
         emacs_build_ui(t, &mut *st);
         // the other modes' bars too: the real editor_set_tab_mode() switches
         notepad_build_ui(t, st);
@@ -214,7 +215,7 @@ fn made_view(w: *mut World) -> *mut EditorTab {
 fn world_free(w: *mut World) {
     // SAFETY: a world of world_new(), freed once
     unsafe {
-        let st: *mut EditorModeState = &raw mut (*w).st;
+        let st: *mut EditorModeState = (*w).st.ptr();
         let mut t = made_view(w);
         while !t.is_null() {
             editor_close_tab((*w).app, t);
@@ -317,7 +318,7 @@ fn settle(_w: *mut World, ms: i64) {
 
 fn st(w: *mut World) -> *mut EditorModeState {
     // SAFETY: a world
-    unsafe { &raw mut (*w).st }
+    unsafe { (*w).st.ptr() }
 }
 
 fn tabp(w: *mut World) -> *mut EditorTab {
@@ -679,9 +680,9 @@ fn echo_case() {
         assert_eq!((*w).st.diag_shown, 0);
         (*w).st.emacs_mb_echo = l;
         // no mode state
-        mode_state_set(&(*w).tab, null_mut());
+        mode_state_take(&(*w).tab);
         emacs_echo_(w, Some("y"));
-        mode_state_set(&(*w).tab, st(w).cast());
+        (*w).st.plant(&(*w).tab);
         assert_eq!(echo(w), "");
     }
     world_free(w);

@@ -16,12 +16,13 @@
 //! its clearing); the Emacs minibuffer is real; Vim's Insert mode is the
 //! engine's.
 
+use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::mode_state_set;
+use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -30,7 +31,7 @@ use lookin::editor::editor_latex::{
     editor_latex_attach, editor_latex_env_command, editor_latex_handle_key, editor_latex_match_pair,
 };
 use lookin::editor::editor_modes_private::{
-    EditorModeState, EMACS_MINI_CALLBACK, EMACS_MINI_NONE, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE,
+    EMACS_MINI_CALLBACK, EMACS_MINI_NONE, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_NONE,
 };
 use lookin::test_hooks;
 use lookin::vim::vim_engine::{feed as vim_feed, feed_internal as vim_feed_keys, reset as vim_reset, VimEngine};
@@ -112,7 +113,7 @@ struct World {
     app: *mut AppData,
     buffer: *mut GtkTextBuffer,
     tab: EditorTab,
-    st: EditorModeState,
+    st: Planted,
     win: *mut GtkWidget,
     main_win: *mut GtkWidget,
     vim: Option<Rc<VimEngine>>,
@@ -201,7 +202,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
     // SAFETY: a zeroed World (valid zeroed), GTK started; the Vim host lives
     // as long as the program
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(),
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::default(), st: Planted::new(),
                                               win: std::ptr::null_mut(), main_win: std::ptr::null_mut(), vim: None }));
         (*w).app = crate::support::app::app_new();
         (*w).main_win = g::gtk_window_new();
@@ -218,7 +219,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*t).path.set(lookin::glib::take(path.map_or(null_mut(), crate::support::app::gstr)).as_deref());
         (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
-        mode_state_set(&*t, (&mut (*w).st as *mut EditorModeState).cast());
+        (*w).st.plant(&*t);
         (*w).st.tab = t;
         (*w).st.vim = (*w).vim.clone();
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("Ctrl+K")));
@@ -296,7 +297,7 @@ fn answer_prompt(text: Option<&str>) {
     // SAFETY: the current world's minibuffer; the prompt's data is ours once
     // taken
     unsafe {
-        let st = &mut (*cur).st as *mut EditorModeState;
+        let st = (*cur).st.ptr();
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         assert!((*st).emacs_prompt_cb.is_some());
         let Some(text) = text else {
@@ -423,9 +424,9 @@ fn files() {
     let w = world_new("x|", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's tab
     unsafe {
-        mode_state_set(&(*w).tab, null_mut());
+        mode_state_take(&(*w).tab);
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
-        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
+        (*w).st.plant(&(*w).tab);
         (*w).tab.buffer.clear();
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
         (*w).tab.buffer.set_ptr((*w).buffer);
@@ -1156,9 +1157,10 @@ fn linked_vim_and_views() {
         let mut tab2: EditorTab = std::ptr::read(&(*w).tab);
         // Its own Ext: the bit copy would share the world tab's map
         std::ptr::write(&mut tab2.ext, lookin::core::app_slots::Ext::default());
-        let mut st2: EditorModeState = std::ptr::read(&(*w).st);
+        let mut st2 = Planted::new();
+        std::ptr::write(st2.ptr(), std::ptr::read((*w).st.ptr()));
         st2.tab = &mut tab2;
-        mode_state_set(&tab2, (&mut st2 as *mut EditorModeState).cast());
+        st2.plant(&tab2);
         // Its own view slot (the bit copy shares the world tab's)
         std::ptr::write(&mut tab2.view, Default::default());
         tab2.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));

@@ -7,18 +7,17 @@
 //! on the next one when made passive), the handlers connected once, free
 //! stopping the frames and detaching the view.
 
+use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, set_text};
 use crate::support::widget_tree::{has_class, unref};
 use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
-use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::EditorTab;
 use lookin::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_handlers, emacs_block_cursor_set};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
-use lookin::editor::editor_modes_private::EditorModeState;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
@@ -47,7 +46,7 @@ fn spin(ms: u64) {
 #[repr(C)]
 struct World {
     tab: EditorTab,
-    st: EditorModeState,
+    st: Planted,
     win: *mut GtkWidget,
 }
 
@@ -55,10 +54,10 @@ fn world_init(text: &str) -> Box<World> {
     // SAFETY: the tab zeroed as the C test made it (memset): NULL
     // pointers, zero numbers; GTK started
     unsafe {
-        let mut w = Box::new(World { tab: EditorTab::default(), st: EditorModeState::default(), win: null_mut() });
+        let mut w = Box::new(World { tab: EditorTab::default(), st: Planted::new(), win: null_mut() });
         w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text(w.tab.buffer.ptr(), text);
-        mode_state_set(&w.tab, (&mut w.st as *mut EditorModeState).cast());
+        w.st.plant(&w.tab);
         w.st.tab = &mut w.tab;
         w.tab.mode.set(EDITOR_MODE_EMACS);
         w.tab.view.set_ptr(g::gtk_text_view_new_with_buffer(w.tab.buffer.ptr()));

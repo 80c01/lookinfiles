@@ -24,7 +24,7 @@ use crate::support::{borrowed, cstr, owned, set_contents, setenv, tmp_dir, Suite
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::{mode_state, mode_state_set};
+use lookin::editor::editor_modes_private::{mode_state, mode_state_put, mode_state_take};
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
 use lookin::core::app_types::{AppData, EditorTab};
@@ -1086,10 +1086,9 @@ fn keys() {
         glib::gobject_ffi::g_object_unref(loose.cast());
         g::gtk_notebook_set_current_page(w.nb.cast(), 1);
         // Without a state
-        let saved = mode_state(t);
-        mode_state_set(&*t, null_mut());
+        let saved = mode_state_take(&*t).expect("a state");
         assert!(!key(&w, gdk::GDK_KEY_u, ctrl));
-        mode_state_set(&*t, saved);
+        mode_state_put(&*t, saved);
     }
     world_free(w);
 }
@@ -1148,9 +1147,9 @@ fn claims_cancel() {
         (*w.app).set_last_focused(null_mut());
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         (*w.app).set_last_focused(t);
-        mode_state_set(&*t, null_mut());
+        let taken = mode_state_take(&*t).expect("a state");
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
-        mode_state_set(&*t, st.cast());
+        mode_state_put(&*t, taken);
         (*w.app).window.clear();
         assert!(!claims(&w, gdk::GDK_KEY_Right, alt));
         (*w.app).window.set_ptr(w.win.cast());

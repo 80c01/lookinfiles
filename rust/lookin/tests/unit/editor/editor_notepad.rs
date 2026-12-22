@@ -7,13 +7,13 @@
 //! messages in the status label, the alignment tags, the cursor of go to
 //! line, the files written by save and save as.
 
+use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::mode_state_set;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use lookin::core::app_types::{AppData, EditorTab};
@@ -68,7 +68,7 @@ unsafe extern "C" fn on_prev_panel(_app: *mut AppData) {
 struct World {
     app: *mut AppData,
     tab: EditorTab,
-    st: EditorModeState,
+    st: Planted,
     win: *mut GtkWidget,
 }
 
@@ -83,7 +83,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         // GtkText selects its text on focus by default: off, the bars select it
         glib::gobject_ffi::g_object_set(g::gtk_settings_get_default().cast(), c"gtk-entry-select-on-focus".as_ptr(),
                                         0 as c_int, std::ptr::null::<i8>());
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
@@ -91,7 +91,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
         (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
-        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
+        (*w).st.plant(&(*w).tab);
         (*w).st.tab = &mut (*w).tab;
         (*w).st.app = (*w).app;
         (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -104,7 +104,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_label_new(null_mut()));
-        notepad_build_ui(&mut (*w).tab, &mut (*w).st);
+        notepad_build_ui(&mut (*w).tab, (*w).st.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (*w).tab.view.ptr());
         g::gtk_box_append(bx.cast(), (*w).st.np_box.p());
@@ -137,7 +137,7 @@ fn tabp(w: *mut World) -> *mut EditorTab {
 
 fn st(w: *mut World) -> *mut EditorModeState {
     // SAFETY: a world
-    unsafe { &mut (*w).st }
+    unsafe { (*w).st.ptr() }
 }
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
@@ -417,8 +417,7 @@ fn build() {
         notepad_show_find(&mut bare, 1);
         notepad_reset(&mut bare);
         notepad_show_save_as(&mut bare);
-        let mut unbuilt: EditorModeState = EditorModeState::default();
-        mode_state_set(&bare, (&mut unbuilt as *mut EditorModeState).cast());
+        Planted::new().plant(&bare);
         notepad_reset(&mut bare); // the bars not built: nothing
     }
 }

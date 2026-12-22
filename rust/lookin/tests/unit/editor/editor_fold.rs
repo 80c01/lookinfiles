@@ -18,6 +18,7 @@
 //! texts the real editor_mode_message() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
+use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -28,7 +29,7 @@ use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_types::{AppData, EditorTab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::*;
-use lookin::editor::editor_modes_private::mode_state_set;
+use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use lookin::test_hooks;
 use lookin::widgets::diff_gutter::{diff_gutter_attach, DIFF_GUTTER_WIDTH};
@@ -156,7 +157,7 @@ struct World {
     app: *mut AppData,
     buffer: *mut GtkTextBuffer,
     tab: lookin::core::app_types::Tab,
-    st: EditorModeState,
+    st: Planted,
     win: *mut GtkWidget,
 }
 
@@ -210,11 +211,12 @@ fn wait_scans() {
 }
 
 /// t and st reset, then the view of the world's buffer on path
-unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, path: &str, mode: c_int) {
+unsafe fn view_init(w: *mut World, t: *mut EditorTab, planted: &Planted, path: &str, mode: c_int) {
     // SAFETY: the caller's tab and state (a new tab and state written over
     // them, theirs owning nothing yet), the world
     unsafe {
         std::ptr::write(t, EditorTab::default());
+        let st = planted.ptr();
         std::ptr::write(st, EditorModeState::default());
         (*t).app = (*w).app;
         (*t).path.set(Some(match path.strip_prefix("/p/") {
@@ -224,7 +226,7 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, st: *mut EditorModeState, 
         (*t).name.set(lookin::glib::take(glib::ffi::g_path_get_basename(cstr(path).as_ptr())).as_deref());
         (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
-        mode_state_set(&*t, st.cast());
+        planted.plant(&*t);
         (*st).tab = t;
         if MSG_LABEL.get().is_null() {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast());
@@ -251,7 +253,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
     }
     // SAFETY: a zeroed World (valid zeroed), GTK started
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: EditorModeState::default(), win: std::ptr::null_mut() }));
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         let c = cstr(text);
@@ -259,7 +261,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
         let mut start = std::mem::zeroed::<g::GtkTextIter>();
         g::gtk_text_buffer_get_start_iter((*w).buffer, &mut start);
         g::gtk_text_buffer_place_cursor((*w).buffer, &start);
-        view_init(w, EditorTab::as_raw(&(*w).tab), &mut (*w).st, path, mode);
+        view_init(w, EditorTab::as_raw(&(*w).tab), &(*w).st, path, mode);
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), (*w).tab.view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 400);
@@ -845,10 +847,10 @@ fn notepad_keys() {
         (*w).st.np_chord_k = 1;
         assert!(!claims(tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
         (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
-        mode_state_set(&(*w).tab, null_mut());
+        mode_state_take(&(*w).tab);
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
         assert!(!claims(tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        mode_state_set(&(*w).tab, (&mut (*w).st as *mut EditorModeState).cast());
+        (*w).st.plant(&(*w).tab);
         assert_eq!(editor_fold_handle_key(null_mut(), gdk::GDK_KEY_braceleft as c_uint, cs as c_uint), 0);
         assert!(!claims(null_mut(), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
     }
@@ -969,8 +971,8 @@ fn split() {
     // here
     unsafe {
         let t2 = EditorTab::new_tab();
-        let mut st2: EditorModeState = EditorModeState::default();
-        view_init(w, EditorTab::as_raw(&t2), &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
+        let st2 = Planted::new();
+        view_init(w, EditorTab::as_raw(&t2), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
         editor_fold_attach((*w).app, EditorTab::as_raw(&t2));
         // The folds are the buffer's: one per buffer, shared
@@ -1028,8 +1030,8 @@ fn last_view() {
     // here
     unsafe {
         let t2 = EditorTab::new_tab();
-        let mut st2: EditorModeState = EditorModeState::default();
-        view_init(w, EditorTab::as_raw(&t2), &mut st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
+        let st2 = Planted::new();
+        view_init(w, EditorTab::as_raw(&t2), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
         editor_fold_attach((*w).app, EditorTab::as_raw(&t2));
         insert_end(w, " ");
