@@ -238,7 +238,7 @@ fn init_buffer_tags(buffer: &TextBuffer) {
 fn cursor_iter(tab: &Tab, buffer: &TextBuffer) -> TextIter {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if tab.view_passive.get() && !tab.view_insert.ptr().is_null() {
+        if tab.view_passive.get() && tab.view_insert.is_set() {
             // Another view of the split file has the buffer's cursor
             if let Some(mark) = obj_ref::<gtk4::TextMark>(tab.view_insert.ptr().cast()) {
                 return buffer.iter_at_mark(&mark);
@@ -1045,7 +1045,7 @@ pub fn editor_modes_init_tab(app: App, tab: &Tab) {
         gtk::gtk_box_append(tab.container.ptr().cast(), (*st).vim_box.p());
 
         // Hide the old static status line if present
-        if !tab.status_bar.ptr().is_null() {
+        if tab.status_bar.is_set() {
             gtk::gtk_widget_set_visible(tab.status_bar.ptr(), FALSE);
         }
 
@@ -1348,7 +1348,7 @@ pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifier
                                                  -> Gboolean {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        let Some(tab) = app.last_focused().filter(|_| !app.window.ptr().is_null()) else { return FALSE };
+        let Some(tab) = app.last_focused().filter(|_| app.window.is_set()) else { return FALSE };
         let tab = &tab;
         let focus = gtk::gtk_window_get_focus(app.window.ptr().cast());
         // Only the tab whose view has the focus
@@ -1365,7 +1365,7 @@ pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifier
 pub fn editor_modes_step_tab(tab: &Tab, step: c_int) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if tab.container.ptr().is_null() {
+        if !tab.container.is_set() {
             return;
         }
         // The notebook holding the page now (a dragged tab changed notebook)

@@ -223,7 +223,6 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 pub fn render_image_preview(app: App, name: &[u8], full: &[u8]) {
     let cancellable = new_preview_cancellable(app);
 
-    // SAFETY: the AppData
     let raw = preview_state_raw(app) != FALSE;
     let rq = ImageRequest { app, name: name.to_vec(), cancellable: cancellable.clone(),
                             size: preview_size(app, raw, state_zoom(app)) };
@@ -256,7 +255,7 @@ fn set_zoom(app: App, zoom: f64) {
     if zoom == state_zoom(app) {
         return;
     }
-    if state(app).slides && !app.text_view.ptr().is_null() {
+    if state(app).slides && app.text_view.is_set() {
         preview_doc_keep_top(&text_view(app), state(app).path.as_deref());
     }
     preview_state_set_zoom(app, zoom);

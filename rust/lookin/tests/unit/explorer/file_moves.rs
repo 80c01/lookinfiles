@@ -205,7 +205,7 @@ fn free_app(app: App) {
             (*tab).path.clear();
             (*tab).name.clear();
             gobject::g_object_unref((*tab).tab_label.ptr().cast());
-            if !(*tab).buffer.ptr().is_null() {
+            if (*tab).buffer.is_set() {
                 gobject::g_object_unref((*tab).buffer.ptr().cast());
             }
             drop(tab);

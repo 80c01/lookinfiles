@@ -760,7 +760,7 @@ pub fn code_refs_workspace_hidden(app: App, ws: &VirtualLayout) {
 pub fn code_refs_workspace_shown(app: App, ws: &VirtualLayout) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if ws.refs_page.ptr().is_null() {
+        if !ws.refs_page.is_set() {
             return;
         }
         let page = ws.refs_page.take_ptr();

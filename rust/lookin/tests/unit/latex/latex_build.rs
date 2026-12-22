@@ -173,7 +173,7 @@ fn teardown() {
         spin(50);
         monitor_file(app, null());
         preview_state_free(app);
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }

@@ -174,22 +174,18 @@ fn notebook_ptr(nb: &gtk4::Notebook) -> *mut gtk::GtkNotebook {
 }
 
 /// The application's preview notebook
-fn preview_notebook(app: App) -> Borrowed<gtk4::Notebook> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_borrow(app.notebook.ptr().cast::<gtk::GtkNotebook>())
-    }
+fn preview_notebook(app: App) -> gtk4::Notebook {
+    app.notebook.get().and_downcast().expect("the preview notebook")
 }
 
 /// The tab holding the keyboard focus
 fn focused_tab(app: App) -> Option<Rc<BrowserTab>> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.window.ptr().is_null() {
+    {
+        if !app.window.is_set() {
             return None;
         }
-        let window: Borrowed<gtk4::Window> = from_glib_borrow(app.window.ptr());
-        let mut w = gtk4::prelude::GtkWindowExt::focus(&*window);
+        let window: gtk4::Window = app.window.get().and_downcast().expect("the main window");
+        let mut w = gtk4::prelude::GtkWindowExt::focus(&window);
         while let Some(widget) = w {
             if let Some(bt) = tab_of(&widget) {
                 return Some(bt);
@@ -203,7 +199,7 @@ fn focused_tab(app: App) -> Option<Rc<BrowserTab>> {
 /// The browser pages of the preview notebook, in order
 fn notebook_pages(app: App) -> Vec<gtk4::Widget> {
     {
-        if app.notebook.ptr().is_null() {
+        if !app.notebook.is_set() {
             return Vec::new();
         }
         let nb = preview_notebook(app);
@@ -299,12 +295,8 @@ unsafe extern "C" fn on_changed(data: *mut c_void, what: c_uint) {
 
 /// The preview panel holds the tabs: show it when hidden
 fn show_preview_panel(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.viewer_box.ptr().is_null() {
-            return;
-        }
-        let viewer: Borrowed<gtk4::Widget> = from_glib_borrow(app.viewer_box.ptr());
+    {
+        let Some(viewer) = app.viewer_box.get() else { return };
         if viewer.get_visible() {
             return;
         }
@@ -319,7 +311,6 @@ fn show_tab(bt: &BrowserTab, focus_page: bool) {
     let app = bt.app;
     let Some(page) = bt.page() else { return };
     let Some(nb) = notebook_of(page.upcast_ref()) else { return };
-    // SAFETY: the application's data
     if notebook_ptr(&nb).cast() == (*app).notebook.ptr() {
         show_preview_panel(app);
     }
@@ -343,7 +334,7 @@ fn insert_page(app: App, bt: &BrowserTab, nb: Option<&gtk4::Notebook>, position:
             Some(nb) => nb,
             None => {
                 preview = preview_notebook(app);
-                &*preview
+                &preview
             }
         };
         nb.insert_page(&page, Some(&bt.label), position);
@@ -759,7 +750,7 @@ pub unsafe fn browser_open(app: App, uri: *const c_char) {
         open_without_engine(app, uri);
         return;
     }
-    if app.notebook.ptr().is_null() {
+    if !app.notebook.is_set() {
         return;
     }
     let (bt, _page) = tab_new(app, null_mut());
@@ -779,7 +770,7 @@ pub unsafe fn browser_new_tab_in(app: App, nb: *mut gtk::GtkNotebook) {
         open_without_engine(app, None);
         return;
     }
-    if app.notebook.ptr().is_null() {
+    if !app.notebook.is_set() {
         return;
     }
     let (bt, _page) = tab_new(app, null_mut());
@@ -806,7 +797,7 @@ pub unsafe extern "C" fn browser_page_uri(page: *mut GtkWidget) -> *const c_char
 /// # Safety
 /// uri NULL or a C string; nb NULL or a notebook.
 pub unsafe fn browser_open_in(app: App, uri: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut GtkWidget {
-    if app.notebook.ptr().is_null() || uri.is_null() || nb.is_null() || web_engine_available() == 0 {
+    if !app.notebook.is_set() || uri.is_null() || nb.is_null() || web_engine_available() == 0 {
         return null_mut();
     }
     let (bt, _page) = tab_new(app, null_mut());
@@ -819,7 +810,7 @@ pub unsafe fn browser_open_in(app: App, uri: *const c_char, nb: *mut gtk::GtkNot
 /// page of the preview notebook (Ctrl+W); TRUE if it was closed
 pub fn browser_close_shown(app: App) -> Gboolean {
     let mut bt = focused_tab(app);
-    if bt.is_none() && !app.notebook.ptr().is_null() {
+    if bt.is_none() && app.notebook.is_set() {
         // Else the current page of the preview notebook
         let nb = preview_notebook(app);
         let page = nb.current_page().and_then(|i| nb.nth_page(Some(i)));
@@ -843,7 +834,7 @@ pub fn browser_workspace_hidden(app: App, ws: &VirtualLayout) {
 pub fn browser_workspace_shown(app: App, ws: &VirtualLayout) {
     for page in ws.browser_pages.take() {
         if let Some(bt) = tab_of(&page) {
-            if !app.notebook.ptr().is_null() {
+            if app.notebook.is_set() {
                 insert_page(app, &bt, None, None);
             }
         }

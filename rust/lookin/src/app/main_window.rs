@@ -331,7 +331,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     crate::chrome::preferences::preferences_apply_startup(app, prefs);
     app.base_dir.set(Some(start_dir));
     app.start_dir.set(Some(&crate::glib::canonicalize_filename(start_dir, None)));
-    app.term_scroll.set_ptr(raw(&term_scroll));
+    app.term_scroll.set(Some(term_scroll.upcast_ref()));
     #[cfg(have_vte)]
     {
         terminal_init_in(app, Some(&term_scroll));
@@ -344,13 +344,13 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     layouts_btn.add_css_class("status-pill");
     // SAFETY (both buttons): the application, alive as long as its widgets
     layouts_btn.connect_clicked(move |_| layout_switcher::layout_switcher_show(app));
-    app.layouts_btn.set_ptr(raw(&layouts_btn));
+    app.layouts_btn.set(Some(layouts_btn.upcast_ref()));
     // Top-bar gear button
     let prefs_btn = icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
     prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app, std::ptr::null()) });
     app.tree.set_ptr(explorer.cast());
-    app.tree_view.set_ptr(raw(&tree_view));
+    app.tree_view.set(Some(tree_view.upcast_ref()));
     window.connect_is_active_notify(move |w| {
         if w.is_active() {
             fs_watch_git_changed(app);
@@ -373,7 +373,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let c_start = crate::glib::cstring(start_dir);
     populate_tree(app, c_start.as_ptr(), FALSE, SORT_NAME);
     profile::mark("tree");
-    app.text_view.set_ptr(raw(&text_view));
+    app.text_view.set(Some(text_view.upcast_ref()));
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
     code_nav_attach_preview(app, Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
     latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
@@ -387,9 +387,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     profile::mark("top bar");
 
-    app.notebook.set_ptr(raw(&notebook));
+    app.notebook.set(Some(notebook.upcast_ref()));
     focus_route_attach_notebook(app, raw(&notebook));
-    app.preview_stack.set_ptr(raw(&preview_stack));
+    app.preview_stack.set(Some(preview_stack.upcast_ref()));
     preview_busy_attach(app, raw(&preview_page));
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
@@ -454,10 +454,10 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         move |_, _, _, _| {
             // SAFETY: the application, alive as long as its widgets
             unsafe {
-                if !app.tree_view.ptr().is_null() {
+                if app.tree_view.is_set() {
                     borrow_c(app.tree_view.ptr()).grab_focus();
                 }
-                if !app.tree.ptr().is_null() {
+                if app.tree.is_set() {
                     pressed_row.set(explorer_tree_get_selected(app.tree.ptr().cast()) as usize);
                 }
             }
@@ -469,7 +469,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         // SAFETY: as above
         unsafe {
             let pressed = pressed_row.get();
-            if n_press != 1 || app.tree.ptr().is_null() || pressed == 0 {
+            if n_press != 1 || !app.tree.is_set() || pressed == 0 {
                 return;
             }
             if explorer_tree_get_selected(app.tree.ptr().cast()) as usize == pressed {
@@ -519,12 +519,12 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     }
     ui::wire_focus_tracking(app);
 
-    app.left_vbox.set_ptr(raw(&left_vbox));
-    app.main_paned.set_ptr(raw(&main_paned));
-    app.viewer_box.set_ptr(raw(&viewer_box));
-    app.editor_paned.set_ptr(raw(&editor_paned));
-    app.editor_box.set_ptr(raw(&editor_box));
-    app.editor_notebook.set_ptr(raw(&editor_notebook));
+    app.left_vbox.set(Some(left_vbox.upcast_ref()));
+    app.main_paned.set(Some(main_paned.upcast_ref()));
+    app.viewer_box.set(Some(viewer_box.upcast_ref()));
+    app.editor_paned.set(Some(editor_paned.upcast_ref()));
+    app.editor_box.set(Some(editor_box.upcast_ref()));
+    app.editor_notebook.set(Some(editor_notebook.upcast_ref()));
     focus_route_attach_notebook(app, raw(&editor_notebook));
     app.editor_dedicated.set(false);
     ui::layout_build(app, gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
@@ -541,7 +541,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     expand(&workspace_hbox);
     workspace_hbox.append(&overlay);
     workspace_hbox.append(&*borrow_c(app.help_window.ptr()));
-    app.workspace_hbox.set_ptr(raw(&workspace_hbox));
+    app.workspace_hbox.set(Some(workspace_hbox.upcast_ref()));
 
     let outer_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     outer_vbox.append(&top_row);

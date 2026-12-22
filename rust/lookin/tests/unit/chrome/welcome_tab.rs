@@ -157,7 +157,7 @@ fn show() {
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         welcome_tab_show(app);
         settle();
-        assert!(!(*app).welcome_page.ptr().is_null());
+        assert!((*app).welcome_page.is_set());
         assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
         assert_eq!(LAYOUT_EVENTS.get(), 1);
         assert_eq!(CHROME_EVENTS.get(), 2);
@@ -207,7 +207,7 @@ fn show() {
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         settle();
         assert!(welcome_tab_close_shown(app) != 0);
-        assert!((*app).welcome_page.ptr().is_null());
+        assert!(!(*app).welcome_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
         assert!(welcome_tab_close_shown(app) == 0);
     }
@@ -229,7 +229,7 @@ fn close() {
         let bar = g::gtk_widget_get_first_child((*app).welcome_page.ptr());
         gobject::g_signal_emit_by_name(g::gtk_widget_get_last_child(bar).cast(), c"clicked".as_ptr());
         settle();
-        assert!((*app).welcome_page.ptr().is_null());
+        assert!(!(*app).welcome_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
         // A middle click on the tab label
         welcome_tab_show(app);
@@ -245,7 +245,7 @@ fn close() {
         }
         gobject::g_object_unref(ctls.cast());
         settle();
-        assert!((*app).welcome_page.ptr().is_null());
+        assert!(!(*app).welcome_page.is_set());
     }
     world_free(&w);
 }
@@ -265,21 +265,21 @@ fn workspaces() {
         let ws0 = &app.workspaces[0];
         let ws1 = &app.workspaces[1];
         welcome_tab_workspace_hidden(app, ws0);
-        assert!((*app).welcome_page.ptr().is_null());
+        assert!(!(*app).welcome_page.is_set());
         assert!(ws0.welcome_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
         welcome_tab_workspace_shown(app, ws1);
-        assert!((*app).welcome_page.ptr().is_null());
+        assert!(!(*app).welcome_page.is_set());
         welcome_tab_workspace_shown(app, ws0);
         assert!((*app).welcome_page.ptr() == page);
-        assert!(ws0.welcome_page.ptr().is_null());
+        assert!(!ws0.welcome_page.is_set());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 1);
         // Another workspace removed: the tab stays; the current one: it goes
         (*app).current_ws.set(0);
         welcome_tab_workspace_removed(app, ws1);
         assert!((*app).welcome_page.ptr() == page);
         welcome_tab_workspace_removed(app, ws0);
-        assert!((*app).welcome_page.ptr().is_null());
+        assert!(!(*app).welcome_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
     }
     world_free(&w);

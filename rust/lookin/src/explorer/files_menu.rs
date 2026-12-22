@@ -37,7 +37,6 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::rc::Rc;
@@ -206,7 +205,6 @@ fn menu_separator(m: &Menu) {
 
 /// Key of "open in the side panel" in the global mode (Vim t, Emacs C-o)
 fn side_panel_key(app: App) -> Option<&'static str> {
-    // SAFETY: the application's data (step 6)
     match app_nav_style(app) {
         NAV_STYLE_VIM => Some("t"),
         NAV_STYLE_EMACS => Some("C-o"),
@@ -332,7 +330,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
         };
 
         let popover = gtk4::Popover::new();
-        let tree_view: gtk4::Widget = from_glib_none(app.tree_view.ptr());
+        let tree_view = app.tree_view.get().expect("the explorer's view");
         popover.set_parent(&tree_view);
         popover.set_has_arrow(false);
         popover.set_position(gtk4::PositionType::Bottom);
@@ -376,12 +374,11 @@ fn on_side_button(app: App, gesture: &gtk4::GestureClick) {
 }
 
 pub fn files_menu_attach(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.tree_view.ptr().is_null() {
+    {
+        if !app.tree_view.is_set() {
             return;
         }
-        let tree_view: gtk4::Widget = from_glib_none(app.tree_view.ptr());
+        let tree_view = app.tree_view.get().expect("the explorer's view");
         let click = gtk4::GestureClick::new();
         click.set_button(GDK_BUTTON_SECONDARY);
         click.connect_pressed(move |gesture, _n_press, x, y| on_right_click(app, gesture, x, y));

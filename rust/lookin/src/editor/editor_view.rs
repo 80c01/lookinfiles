@@ -122,7 +122,7 @@ fn restore_cursor(tab: &Tab) {
 pub fn editor_view_activate(tab: &Tab) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if tab.buffer.ptr().is_null() || tab.view_insert.ptr().is_null() {
+        if !tab.buffer.is_set() || !tab.view_insert.is_set() {
             return;
         }
         let active = active_of(tab.buffer.ptr());
@@ -511,7 +511,7 @@ pub unsafe fn editor_view_build(app: App, tab: &Tab, buffer: *mut gtk::GtkTextBu
     gtk::gtk_widget_set_vexpand(hbox, TRUE);
     gtk::gtk_box_append(hbox.cast(), filler_lines_wrap(color_column_wrap(scroll, view), view));
     color_column_set(view, app.settings.get().color_column);
-    if !tab.minimap.ptr().is_null() {
+    if tab.minimap.is_set() {
         gtk::gtk_box_append(hbox.cast(), tab.minimap.ptr());
     }
     // Vim mode puts the window's status line under it (editor_vim)
@@ -577,7 +577,7 @@ unsafe fn disconnect_by_data(instance: *mut c_void, data: *mut c_void) {
 pub fn editor_view_release(tab: &Tab) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if tab.buffer.ptr().is_null() {
+        if !tab.buffer.is_set() {
             return;
         }
         code_help_detach(tab);
@@ -586,7 +586,7 @@ pub fn editor_view_release(tab: &Tab) {
         editor_fold_release(tab);
         disconnect_by_data(tab.buffer.ptr().cast(), Rc::as_ptr(tab).cast_mut().cast());
         tab_release_handlers(tab);
-        if !tab.view.ptr().is_null() {
+        if tab.view.is_set() {
             disconnect_by_data(tab.buffer.ptr().cast(), tab.view.ptr().cast());
         }
         if active_of(tab.buffer.ptr()).is_some_and(|a| Rc::ptr_eq(&a, tab)) {
@@ -598,7 +598,7 @@ pub fn editor_view_release(tab: &Tab) {
                 restore_cursor(&twin);
             }
         }
-        if !tab.view_insert.ptr().is_null() {
+        if tab.view_insert.is_set() {
             gtk::gtk_text_buffer_delete_mark(tab.buffer.ptr(), tab.view_insert.ptr());
             gtk::gtk_text_buffer_delete_mark(tab.buffer.ptr(), tab.view_bound.ptr());
             tab.view_insert.clear();

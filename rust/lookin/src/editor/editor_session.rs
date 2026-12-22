@@ -228,7 +228,7 @@ pub unsafe fn editor_session_capture(app: App, ws: c_int, files: *mut glib::GPtr
     } else {
         let mut nb = tab_tree_notebook_new();
         for t in &editors {
-            if !t.nb.ptr().is_null() && t.nb.ptr() == app.notebook.ptr() {
+            if t.nb.is_set() && t.nb.ptr() == app.notebook.ptr() {
                 add_tab(&c, &mut nb, &info(t), false);
             }
         }

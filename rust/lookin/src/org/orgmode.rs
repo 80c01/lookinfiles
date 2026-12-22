@@ -10,7 +10,6 @@ use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
 use crate::glib::Gboolean;
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
-use gtk4::glib::translate::from_glib_none;
 use crate::markup::md_out::MdOut;
 use crate::markup::md_show::md_out_show;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -21,7 +20,6 @@ use crate::org::org_time::Now;
 use crate::org::org_fold::{orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use crate::org::org_list::{org_toggle_checkbox, org_update_statistics};
 use crate::org::org_render::{org_render_parse, OrgLineInfo};
-use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
@@ -200,23 +198,15 @@ fn org_preview(app: App) -> bool {
 
 /// The preview's text view and buffer, None if not built
 fn preview_view(app: App) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.text_view.ptr().is_null() {
-            return None;
-        }
-        // SAFETY: the preview's live text view (AppData still raw: step 6)
-        Some((from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>()), preview_buffer(app)?))
+    {
+        let view = app.text_view.get()?.downcast().ok()?;
+        Some((view, preview_buffer(app)?))
     }
 }
 
 /// The preview's buffer, None if not built
 fn preview_buffer(app: App) -> Option<gtk4::TextBuffer> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        // SAFETY: NULL or the preview's live buffer (AppData still raw: step 6)
-        (!app.buffer.ptr().is_null()).then(|| from_glib_none(app.buffer.ptr()))
-    }
+    app.buffer.get()
 }
 
 /// The path of the previewed file
@@ -256,8 +246,7 @@ pub fn orgmode_handle_click(app: App, x: f64, y: f64) -> Gboolean {
         if let Some(target) = &info.link_target {
             if target.contains("://") {
                 let launcher = gtk4::UriLauncher::new(target);
-                // SAFETY: the main window, NULL or live (AppData still raw: step 6)
-                let window: Option<gtk4::Window> = (!app.window.ptr().is_null()).then(|| from_glib_none(app.window.ptr()));
+                let window: Option<gtk4::Window> = app.window.get().and_downcast();
                 launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
                 return 1;
             } else if std::path::Path::new(target).exists() {

@@ -50,7 +50,6 @@ use crate::theme::palette::{palette_color, PAL_FG_FAINT, PAL_FG_SUBTLE, PAL_SUCC
 use crate::widgets::dialog::AppDialog;
 use crate::widgets::icon_picker;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 
@@ -333,9 +332,7 @@ pub fn remote_toggle_collapse_expand(app: App) {
 
 /// The main window of the application
 fn app_window(app: App) -> Option<gtk4::Window> {
-    // SAFETY: the application (step 6); NULL or its window
-    let w: Option<gtk4::Widget> = unsafe { from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
-    w.and_then(|w| w.downcast().ok())
+    app.window.get().and_then(|w| w.downcast().ok())
 }
 
 /// A dialog with its title and buttons (label, response)

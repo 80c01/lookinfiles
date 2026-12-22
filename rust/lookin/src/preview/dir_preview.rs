@@ -45,7 +45,7 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_long, c_uint, CStr};
@@ -461,17 +461,11 @@ fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, jo
 
 /// The buffer and view of the preview
 fn buffer_of(app: App) -> gtk4::TextBuffer {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
-    }
+    app.buffer.get().expect("the preview's buffer")
 }
 
 fn view_of(app: App) -> gtk4::TextView {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
-    }
+    app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view")
 }
 
 /// Fill the buffer with the README alone (Markdown and Org rendered, other
@@ -607,7 +601,7 @@ pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
     bx.set_margin_top(8);
     bx.set_margin_end(20); // clear of the overlay scrollbar
     bx.set_visible(false);
-    if !app.text_view.ptr().is_null() {
+    if app.text_view.is_set() {
         let view = view_of(app);
         BUTTONS.with(|b| b.borrow_mut().push(FolderButtons { view: view.downgrade(), bx: bx.downgrade(), folder }));
         hide_on_change(&view.buffer(), &bx);

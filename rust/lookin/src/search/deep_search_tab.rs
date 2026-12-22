@@ -38,7 +38,6 @@ use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -171,8 +170,7 @@ fn tab_state(app: App) -> Option<Rc<DeepSearchTab>> {
 /// app->deep_search_page set to page (None: no page)
 fn set_app_page(app: App, page: Option<&gtk4::Widget>) {
     // the page is held by its notebook while it is the application's
-    // SAFETY: a live object
-    unsafe { app.deep_search_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr().cast())) };
+    app.deep_search_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 /// The page set aside in ws (its reference, taken), or None

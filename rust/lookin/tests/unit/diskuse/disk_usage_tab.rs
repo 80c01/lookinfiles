@@ -587,7 +587,7 @@ fn tab() {
         spin(50);
         clear_calls();
         assert!(close_shown(app));
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         assert_eq!(calls(), "[chrome]");
         assert!(!close_shown(app));
@@ -597,12 +597,12 @@ fn tab() {
         page = (*app).disk_usage_page.ptr();
         wait_read(page);
         clicked(header_button(page, 4));
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         show(app, Some(&root));
         page = (*app).disk_usage_page.ptr();
         wait_read(page);
         middle_release(g::gtk_notebook_get_tab_label(nb, page));
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
     }
     world_free(&w);
     drop((body, split));
@@ -628,11 +628,11 @@ fn workspaces() {
         wait_read(page);
         // Put aside with workspace 0, back
         disk_usage_tab_workspace_hidden(app, ws(app, 0));
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         assert!((*ws(app, 0)).disk_usage_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         disk_usage_tab_workspace_shown(app, ws(app, 1)); // none there
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         disk_usage_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).disk_usage_page.ptr() == page);
         assert!((*ws(app, 0)).disk_usage_page.ptr().is_null());
@@ -643,7 +643,7 @@ fn workspaces() {
         disk_usage_tab_workspace_removed(app, ws(app, 0));
         assert!((*app).disk_usage_page.ptr() == page);
         disk_usage_tab_workspace_removed(app, ws(app, 1));
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         show(app, Some(&root));
         page = (*app).disk_usage_page.ptr();
@@ -651,16 +651,16 @@ fn workspaces() {
         disk_usage_tab_workspace_hidden(app, ws(app, 0));
         disk_usage_tab_workspace_removed(app, ws(app, 0));
         assert!((*ws(app, 0)).disk_usage_page.ptr().is_null());
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         spin(300); // the reading stopped ends
         // Calls on NULL
         show(app, None);
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         // No notebook: no page
         let notebook = (*app).notebook.ptr();
         (*app).notebook.clear();
         show(app, Some(&root));
-        assert!((*app).disk_usage_page.ptr().is_null());
+        assert!(!(*app).disk_usage_page.is_set());
         (*app).notebook.set_ptr(notebook);
     }
     world_free(&w);

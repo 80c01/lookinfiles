@@ -91,7 +91,7 @@ fn is_latex(tab: &Tab) -> bool {
 fn view_of(tab: &Tab) -> LV {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if !tab.view.ptr().is_null() {
+        if tab.view.is_set() {
             get_data_ptr(&*borrow_c(tab.view.ptr()), VIEW_KEY) as LV
         } else {
             null_mut()
@@ -100,10 +100,7 @@ fn view_of(tab: &Tab) -> LV {
 }
 
 fn buffer_of(tab: &Tab) -> TextBuffer {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        TextBuffer::from_glib_none(tab.buffer.ptr())
-    }
+    tab.buffer.get().expect("the tab's buffer")
 }
 
 // ---------------------------------------------------------------------------
@@ -616,7 +613,7 @@ pub fn editor_latex_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboo
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_null()
-            || tab.buffer.ptr().is_null() {
+            || !tab.buffer.is_set() {
             return FALSE;
         }
         let st = mode_state(tab);
@@ -823,7 +820,7 @@ pub fn editor_latex_detach(tab: &Tab) {
 pub fn editor_latex_attach(tab: &Tab) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if tab.view.ptr().is_null() || tab.buffer.ptr().is_null() || !view_of(tab).is_null() {
+        if !tab.view.is_set() || !tab.buffer.is_set() || !view_of(tab).is_null() {
             return;
         }
         let buffer = buffer_of(tab);

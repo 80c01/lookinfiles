@@ -341,7 +341,7 @@ fn fixture_free(f: &Fixture) {
         }
         video_preview_free(app);
         spin(50);
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }

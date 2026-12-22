@@ -86,10 +86,7 @@ extern "C" {
 
 /// The preview's text view
 fn text_view_of(app: App) -> gtk4::TextView {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>())
-    }
+    app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view")
 }
 
 /// Scroll the viewer by lines (of the height of its first line)
@@ -300,7 +297,7 @@ pub unsafe fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
             FALSE
         }
         gdk::GDK_KEY_Escape => {
-            if !app.help_window.ptr().is_null() && gtk::gtk_widget_get_visible(app.help_window.ptr()) != FALSE {
+            if app.help_window.is_set() && gtk::gtk_widget_get_visible(app.help_window.ptr()) != FALSE {
                 toggle_help_panel(app);
                 return TRUE;
             }
@@ -446,7 +443,7 @@ unsafe fn run_pending_selection() {
     // Moved since without a preview (blocked handler) or view switched: the
     // preview is not this row's any more
     if let Some(row) = row {
-        if !app.tree.ptr().is_null() && explorer_tree_get_selected(app.tree.ptr().cast()).cast() == row.as_ptr() {
+        if app.tree.is_set() && explorer_tree_get_selected(app.tree.ptr().cast()).cast() == row.as_ptr() {
             show_selected_row(app);
         }
     }
@@ -477,7 +474,7 @@ pub unsafe fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
     if waiting {
         return; // already waiting: the latest row is previewed
     }
-    let tree_view: gtk4::Widget = from_glib_none(app.tree_view.ptr());
+    let tree_view = app.tree_view.get().expect("the explorer's view");
     let wait = after_frame(&tree_view, SELECTION_FRAME_WAIT_MS, || {
         // SAFETY: the application's data outlives its explorer
         unsafe { run_pending_selection() }
@@ -509,7 +506,7 @@ pub fn viewer_explorer_focused(app: App) {
 fn bring_preview_forward(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if !RELOADING_SELECTION.with(|r| r.get()) && !app.notebook.ptr().is_null() {
+        if !RELOADING_SELECTION.with(|r| r.get()) && app.notebook.is_set() {
             gtk::gtk_notebook_set_current_page(app.notebook.ptr().cast(), 0);
         }
     }
@@ -528,7 +525,7 @@ unsafe fn is(s: *const c_char, what: &CStr) -> bool {
 fn cancel_preview(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if !app.preview_cancellable.ptr().is_null() {
+        if app.preview_cancellable.is_set() {
             gtk4::gio::ffi::g_cancellable_cancel(app.preview_cancellable.ptr());
             app.preview_cancellable.clear();
         }
@@ -541,13 +538,13 @@ unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewS
                        full: *const c_char) {
     preview_media_leave_players(app);
     cancel_preview(app);
-    if let Some(lines) = lines.filter(|_| !app.buffer.ptr().is_null()) {
+    if let Some(lines) = lines.filter(|_| app.buffer.is_set()) {
         apply_viewer_language(app, null(), null());
         set_view_monospace(app.text_view.ptr(), FALSE);
         gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_WORD_CHAR);
         set_view_text_padding(app.text_view.ptr());
-        summary_view_render(&gtk4::glib::translate::from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>()), Some(lines));
-    } else if !summary.is_null() && !app.buffer.ptr().is_null() {
+        summary_view_render(&text_view_of(app), Some(lines));
+    } else if !summary.is_null() && app.buffer.is_set() {
         apply_viewer_language(app, null(), null());
         gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_NONE);
         set_view_text_padding(app.text_view.ptr());
@@ -558,8 +555,8 @@ unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewS
             if canvas_preview_show(app, crate::glib::cstr(full)) != FALSE {
                 gtk::gtk_text_buffer_set_text(app.buffer.ptr(), summary, -1);
             } else {
-                let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
-                let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>());
+                let buffer = app.buffer.get().expect("the preview's buffer");
+                let view = text_view_of(app);
                 render_canvas_summary(&buffer, &view, cstr(summary).unwrap_or_default(), cstr(full));
             }
         } else {
@@ -700,7 +697,7 @@ fn show_selected_row(app: App) {
             let tabs = app.editors.borrow().clone();
             for t in &tabs {
                 if glib::g_strcmp0(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
-                    if !t.buffer.ptr().is_null()
+                    if t.buffer.is_set()
                         && (t.is_buffer.get() || gtk::gtk_text_buffer_get_modified(t.buffer.ptr()) != FALSE)
                     {
                         editor_tab_write(t, t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());

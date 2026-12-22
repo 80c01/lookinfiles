@@ -431,7 +431,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     if let Some(found) = page_state(app_page(app)) {
         return Some(found);
     }
-    if app.notebook.ptr().is_null() {
+    if !app.notebook.is_set() {
         return None;
     }
     ensure_css();
@@ -614,12 +614,12 @@ pub fn code_problems_workspace_hidden(app: App, ws: &VirtualLayout) {
 pub fn code_problems_workspace_shown(app: App, ws: &VirtualLayout) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if ws.problems_page.ptr().is_null() {
+        if !ws.problems_page.is_set() {
             return;
         }
         let w: gtk4::Widget = ws.problems_page.take().expect("a page held"); // the workspace's reference
         let page = w.as_ptr();
-        if let Some(pp) = page_state(page).filter(|_| !app.notebook.ptr().is_null() && app.problems_page.ptr().is_null()) {
+        if let Some(pp) = page_state(page).filter(|_| app.notebook.is_set() && !app.problems_page.is_set()) {
             if page_notebook(&w).is_some() {
                 app.problems_page.set_ptr(page); // back with the editor panel or the terminal panes
             } else {

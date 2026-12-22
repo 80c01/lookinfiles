@@ -553,7 +553,7 @@ fn has_capability(client: &LspClient, cap: Capability) -> bool {
 /// The server of tab, started or not as when asks (None when none can take
 /// the request now)
 fn usable_server(app: App, tab: &Tab, when: c_int) -> Option<LspClient> {
-    if tab_path(tab).is_none() || tab.buffer.ptr().is_null() {
+    if tab_path(tab).is_none() || !tab.buffer.is_set() {
         return None;
     }
     let s = server_for(app, tab, when == CODE_INTEL_START)?;

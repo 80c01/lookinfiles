@@ -202,7 +202,6 @@ fn set_slot(app: App, s: Slot, page: Option<&gtk4::Widget>) {
 /// Clear the page pointers of AppData that point to page (going)
 fn forget_page(app: App, page: &gtk4::Widget) {
     for s in [Slot::Page, Slot::Session] {
-        // SAFETY: as slot(); only the pointers are compared (page is being destroyed)
         let is = {
             match s {
                 Slot::Page => app.debug_page.ptr() == page.as_ptr(),
@@ -217,7 +216,7 @@ fn forget_page(app: App, page: &gtk4::Widget) {
 
 /// Whether the session's closed tab is kept aside (AppData owns a reference)
 fn has_parked(app: App) -> bool {
-    !app.debug_parked_page.ptr().is_null()
+    app.debug_parked_page.is_set()
 }
 
 /// Take the parked page out (its reference with it)
@@ -228,7 +227,6 @@ fn take_parked(app: App) -> Option<gtk4::Widget> {
 /// Park a page (the one parked before dropped)
 fn park(app: App, page: gtk4::Widget) {
     drop(take_parked(app));
-    // SAFETY: as slot(); AppData keeps the reference
     { app.debug_parked_page.set(Some(page)) };
 }
 
@@ -795,7 +793,6 @@ pub fn debug_tab_workspace_shown(app: App, ws: &VirtualLayout) {
 
 /// Dropped with ws (as debug_tab_workspace_hidden())
 pub fn debug_tab_workspace_removed(app: App, ws: &VirtualLayout) {
-    // SAFETY: app is the application's data
     let current = {
         let a = &*app;
         a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])

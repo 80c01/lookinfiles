@@ -14,7 +14,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 type Gboolean = glib::ffi::gboolean;
@@ -106,8 +105,7 @@ fn welcome_page(app: App) -> Option<gtk::Widget> {
 }
 
 fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
-    // SAFETY: app is the application; the page is held by the notebook
-    unsafe { app.welcome_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    app.welcome_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 fn emit(app: App, event: c_int) {
@@ -412,13 +410,13 @@ pub fn welcome_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 }
 
 pub fn welcome_tab_workspace_shown(app: App, ws: &VirtualLayout) {
-    if ws.welcome_page.ptr().is_null() {
+    if !ws.welcome_page.is_set() {
         return;
     }
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.welcome_page.take().expect("a page held");
     if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && app.welcome_page.ptr().is_null() {
+        if notebook(app).is_some() && !app.welcome_page.is_set() {
             insert_page(app, &st);
         }
     }
@@ -433,7 +431,7 @@ pub fn welcome_tab_workspace_removed(app: App, ws: &VirtualLayout) {
         {
             drop(detach_page(app));
         }
-        if !ws.welcome_page.ptr().is_null() {
+        if ws.welcome_page.is_set() {
             let p = ws.welcome_page.take_ptr();
             glib::gobject_ffi::g_object_unref(p.cast());
         }

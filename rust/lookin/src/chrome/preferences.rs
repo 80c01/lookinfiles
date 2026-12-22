@@ -267,7 +267,7 @@ fn apply_color_column(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         let column = app.settings.get().color_column;
-        if !app.text_view.ptr().is_null() {
+        if app.text_view.is_set() {
             let view = crate::gtk_glue::borrow_c(app.text_view.ptr());
             if diff_gutter::line_numbers(&*view) {
                 color_column::set(&*view, column);
@@ -276,7 +276,7 @@ fn apply_color_column(app: App) {
         let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
             let open = l.borrow().clone(); // no borrow held in the loop
             for tab in open {
-                if !tab.view.ptr().is_null() {
+                if tab.view.is_set() {
                     color_column::set(&*crate::gtk_glue::borrow_c(tab.view.ptr()), column);
                 }
             }
@@ -608,7 +608,7 @@ fn page_focus(p: &Preferences) -> Option<gtk::Widget> {
 /// Show the dialog (section: the page shown, None: the last one) and wait
 /// for its answer
 pub fn show(app: App, section: Option<&str>) {
-    if app.window.ptr().is_null() {
+    if !app.window.is_set() {
         return;
     }
     // SAFETY: the main window, alive (borrowed, then referenced)

@@ -229,7 +229,7 @@ mod vte {
         // SAFETY: the AppData and window of setup()
         unsafe {
             // The listing the real workspace started ends with the window
-            if !(*app).dir_cancellable.ptr().is_null() {
+            if (*app).dir_cancellable.is_set() {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
             let tabs = (*app).editors.borrow().clone();
@@ -361,7 +361,7 @@ mod vte {
             let top = g::gtk_widget_get_first_child((*app).editor_box.ptr());
             assert!(is_type(top, g::gtk_paned_get_type()));
             let right = g::gtk_paned_get_end_child(top.cast());
-            assert!(!(*app).problems_page.ptr().is_null());
+            assert!((*app).problems_page.is_set());
             assert!(notebook_of((*app).problems_page.ptr()) == right);
             assert!(notebook_of((*a).container.ptr()) != (*app).notebook.ptr());
             assert!(notebook_of((*b).container.ptr()) != (*app).notebook.ptr());
@@ -398,14 +398,14 @@ mod vte {
             layouts_preview_show(&mut p, Some(&l));
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(terminals(), 3);
-            assert!(!(*app).build_page.ptr().is_null());
-            assert!(!(*app).problems_page.ptr().is_null());
+            assert!((*app).build_page.is_set());
+            assert!((*app).problems_page.is_set());
             assert!((*app).workspaces[1].term_vis.get());
             assert!(!(*app).workspaces[1].files_vis.get());
             // The start again: the tool tabs it opened close
             layouts_preview_show(&mut p, None);
-            assert!((*app).build_page.ptr().is_null());
-            assert!((*app).problems_page.ptr().is_null());
+            assert!(!(*app).build_page.is_set());
+            assert!(!(*app).problems_page.is_set());
             assert!(!(*app).workspaces[1].term_vis.get());
             assert!((*app).workspaces[1].files_vis.get());
             assert!(!layouts_preview_end(p, None));
@@ -420,7 +420,7 @@ mod vte {
             assert_eq!(SWITCHES.get(), 1);
             assert_eq!(CHANGED.get(), 3);
             assert_eq!(terminals(), 3);
-            assert!(!(*app).build_page.ptr().is_null());
+            assert!((*app).build_page.is_set());
         }
         teardown();
     }

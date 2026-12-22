@@ -277,7 +277,7 @@ pub unsafe fn notes_append_rows(root: *mut ExplorerRow, app: App) {
 pub fn notes_reexpand(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if app.tree.ptr().is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        if !app.tree.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
             return;
         }
         let Some(mgr) = notes_snapshot(app) else { return };
@@ -340,7 +340,7 @@ pub(crate) fn notes_select_path(app: App, path: &CStr) {
 pub fn notes_refresh(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if app.tree.ptr().is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        if !app.tree.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
             return;
         }
 
@@ -384,7 +384,7 @@ pub(crate) enum Selected {
 pub(crate) fn notes_selected(app: App) -> Selected {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if app.tree.ptr().is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        if !app.tree.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
             return Selected::None;
         }
 
@@ -673,7 +673,7 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
 pub fn notes_attach_context_menu(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if app.tree_view.ptr().is_null() {
+        if !app.tree_view.is_set() {
             return;
         }
         let click = gtk4::GestureClick::new();

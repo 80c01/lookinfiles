@@ -308,7 +308,7 @@ fn local() {
         CHROME_EVENTS.set(0);
         show(app, Some("c"));
         assert!(is_open(app));
-        assert!(!(*app).diagnostics_page.ptr().is_null());
+        assert!((*app).diagnostics_page.is_set());
         assert!(visible((*app).viewer_box.ptr()));
         assert_eq!(CHROME_EVENTS.get(), 2); // inserted, then the viewer shown
         // After the References and Help pages
@@ -377,7 +377,7 @@ fn local() {
         g::gtk_notebook_set_current_page(nb, 3);
         iterate_for(100);
         assert!(close_shown(app));
-        assert!((*app).diagnostics_page.ptr().is_null());
+        assert!(!(*app).diagnostics_page.is_set());
         assert!(!is_open(app));
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
     }
@@ -497,12 +497,12 @@ fn workspaces() {
         (*app).current_ws.set(0);
         assert!((*app).diagnostics_page.ptr() == page);
         diagnostics_tab_workspace_hidden(app, ws(app, 0));
-        assert!((*app).diagnostics_page.ptr().is_null());
+        assert!(!(*app).diagnostics_page.is_set());
         assert!(ws(app, 0).diagnostics_page.ptr() == page);
         assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
         assert!(!is_open(app));
         diagnostics_tab_workspace_shown(app, ws(app, 1)); // none there
-        assert!((*app).diagnostics_page.ptr().is_null());
+        assert!(!(*app).diagnostics_page.is_set());
         diagnostics_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).diagnostics_page.ptr() == page);
         assert!(ws(app, 0).diagnostics_page.ptr().is_null());
@@ -511,13 +511,13 @@ fn workspaces() {
         diagnostics_tab_workspace_removed(app, ws(app, 1));
         assert!((*app).diagnostics_page.ptr() == page);
         diagnostics_tab_workspace_removed(app, ws(app, 0));
-        assert!((*app).diagnostics_page.ptr().is_null());
+        assert!(!(*app).diagnostics_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         // The close button and the label's middle click
         show(app, None);
         wait_checked(app);
         clicked(header_button(app, true));
-        assert!((*app).diagnostics_page.ptr().is_null());
+        assert!(!(*app).diagnostics_page.is_set());
         show(app, None);
         wait_checked(app);
         let label = g::gtk_notebook_get_tab_label(nb, (*app).diagnostics_page.ptr());
@@ -530,7 +530,7 @@ fn workspaces() {
             gobject::g_object_unref(c.cast());
         }
         gobject::g_object_unref(ctls.cast());
-        assert!((*app).diagnostics_page.ptr().is_null());
+        assert!(!(*app).diagnostics_page.is_set());
     }
     world_free(w);
 }

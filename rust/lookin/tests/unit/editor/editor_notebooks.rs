@@ -612,7 +612,7 @@ fn cleanup() {
         (*app).editor_notebook.set_ptr(a);
         editor_cleanup_notebook(app, a);
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-        assert!((*app).editor_notebook.ptr().is_null());
+        assert!(!(*app).editor_notebook.is_set());
         // In a paned in the box: the sibling takes the paned's place; the
         // focus kept; editor_notebook the first one left
         let a = panel_notebook(app);
@@ -766,10 +766,10 @@ fn reordered() {
         assert!((*b).nb.ptr() == nb);
         // No tabs: nothing
         (*a).nb.clear();
-        assert!((*a).nb.ptr().is_null());
+        assert!(!(*a).nb.is_set());
         let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
         on_notebook_page_reordered(app, &gtk4::glib::translate::from_glib_none(nb.cast::<gtk4::ffi::GtkNotebook>()));
-        assert!((*a).nb.ptr().is_null());
+        assert!(!(*a).nb.is_set());
         *(*app).editors.borrow_mut() = editors;
     }
     world_free(&w);
@@ -903,7 +903,7 @@ fn dedicated() {
         // the current tab (the real editor_current_tab(): the last focused)
         (*app).set_last_focused(Some(&t));
         editor_move_tab_dedicated(app, None);
-        assert!(!(*app).editor_notebook.ptr().is_null());
+        assert!((*app).editor_notebook.is_set());
         assert!(parent((*app).editor_notebook.ptr()) == (*app).editor_box.ptr());
         assert_pages((*app).editor_notebook.ptr(), "t*");
         assert_pages((*app).notebook.ptr(), "preview* u");
@@ -913,7 +913,7 @@ fn dedicated() {
         (*app).editor_notebook.clear();
         editor_move_tab_dedicated(app, Some(&u));
         assert_pages(first, "t u*");
-        assert!((*app).editor_notebook.ptr().is_null());
+        assert!(!(*app).editor_notebook.is_set());
         (*app).editor_notebook.set_ptr(first);
         // Back to the preview; the empty notebook goes
         editor_move_tab_dedicated(app, Some(&u));

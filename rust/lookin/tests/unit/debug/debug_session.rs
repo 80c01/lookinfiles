@@ -114,7 +114,7 @@ fn text_view_type() -> glib::ffi::GType {
 fn console_text(app: App) -> String {
     // SAFETY: the case's AppData; its debug tab's console
     unsafe {
-        if (*app).debug_page.ptr().is_null() {
+        if !(*app).debug_page.is_set() {
             return String::new();
         }
         let buf = g::gtk_text_view_get_buffer(nth((*app).debug_page.ptr(), text_view_type(), 0).cast());
@@ -147,7 +147,7 @@ fn status_text(app: App) -> &'static str {
 }
 
 fn has_page(app: App) -> bool {
-    !(*app).debug_page.ptr().is_null()
+    (*app).debug_page.is_set()
 }
 
 fn wait_status(app: App, prefix: &str) -> bool {

@@ -386,7 +386,7 @@ fn tab_new(app: App, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::Box) {
 /// Show the tab of the video at path, opened in the editor panel and played
 /// when it is not open; a tab of another workspace moves to this one
 pub fn video_tab_open(app: App, name: &[u8], path: &[u8]) {
-    if app.notebook.ptr().is_null() {
+    if !app.notebook.is_set() {
         return;
     }
     crate::gtk_glue::adopt();

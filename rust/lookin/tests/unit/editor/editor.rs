@@ -1089,7 +1089,7 @@ fn workspace() {
         let panel = editor_detach_tabs(app);
         assert!(!panel.is_null());
         assert!((*app).editors.borrow().is_empty());
-        assert!((*app).editor_notebook.ptr().is_null());
+        assert!(!(*app).editor_notebook.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         assert!(is_ancestor(panel_nb, panel) || panel == panel_nb);

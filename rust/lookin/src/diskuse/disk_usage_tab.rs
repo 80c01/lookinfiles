@@ -553,7 +553,7 @@ fn reveal(dt: &DiskUsageTab, path: &CStr) {
     // SAFETY: the application's data, alive as long as the tab; a C string
     unsafe {
         reveal_path_in_tree(dt.app, path.as_ptr());
-        if !dt.app.tree_view.ptr().is_null() {
+        if dt.app.tree_view.is_set() {
             borrow_c(dt.app.tree_view.ptr()).grab_focus();
         }
     }
@@ -732,11 +732,11 @@ fn notebook(app: App) -> Option<gtk4::Notebook> {
 fn close_page(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if app.disk_usage_page.ptr().is_null() {
+        if !app.disk_usage_page.is_set() {
             return;
         }
         let Some(nb) = notebook(app) else { return };
-        let closed: gtk4::Widget = from_glib_none(app.disk_usage_page.ptr());
+        let Some(closed) = app.disk_usage_page.get() else { return };
         if let Some(dt) = page_state(&closed) {
             stop_scan(&dt);
         }
@@ -873,7 +873,6 @@ fn ensure_page(app: App) -> Option<Tab> {
                 }
             });
             bar.append(&stop);
-            // SAFETY: the application's data, alive as long as the tab
             header_button(c"window-close", &tr("Close Disk Usage"), |dt| close_page(dt.app));
             page.append(&bar);
 
@@ -1008,7 +1007,7 @@ pub unsafe fn disk_usage_tab_show(app: App, path: *const c_char) {
     dt.root.replace(path.to_owned());
     start_scan(&dt, false);
     // The preview panel holds the tab: show it when hidden
-    if !app.viewer_box.ptr().is_null() && !borrow_c(app.viewer_box.ptr()).get_visible() {
+    if app.viewer_box.is_set() && !borrow_c(app.viewer_box.ptr()).get_visible() {
         app_layout_begin(app);
         borrow_c(app.viewer_box.ptr()).set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -1027,7 +1026,7 @@ pub unsafe fn disk_usage_tab_show(app: App, path: *const c_char) {
 pub fn disk_usage_tab_close_shown(app: App) -> Gboolean {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if app.disk_usage_page.ptr().is_null() {
+        if !app.disk_usage_page.is_set() {
             return 0;
         }
         let Some(nb) = notebook(app) else { return 0 };
@@ -1049,12 +1048,12 @@ pub fn disk_usage_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 
 /// Workspace switch: the tab of the workspace shown comes back
 pub fn disk_usage_tab_workspace_shown(app: App, ws: &VirtualLayout) {
-    if ws.disk_usage_page.ptr().is_null() {
+    if !ws.disk_usage_page.is_set() {
         return;
     }
     let page: gtk4::Widget = ws.disk_usage_page.take().expect("a page held");
     if let Some(dt) = page_state(&page) {
-        if !app.notebook.ptr().is_null() && app.disk_usage_page.ptr().is_null() {
+        if app.notebook.is_set() && !app.disk_usage_page.is_set() {
             insert_page(app, &page, &dt.w.label);
         }
     }
@@ -1070,7 +1069,7 @@ pub fn disk_usage_tab_workspace_removed(app: App, ws: &VirtualLayout) {
             }
         }
     }
-    if !ws.disk_usage_page.ptr().is_null() {
+    if ws.disk_usage_page.is_set() {
         let page: gtk4::Widget = ws.disk_usage_page.take().expect("a page held");
         if let Some(dt) = page_state(&page) {
             stop_scan(&dt);

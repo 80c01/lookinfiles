@@ -372,18 +372,18 @@ fn close_reopen() {
         debug_tab_append(app, b"kept\n", DEBUG_OUT_INFO);
         spin(30);
         assert!(debug_tab_close_shown(app));
-        assert!((*app).debug_page.ptr().is_null());
+        assert!(!(*app).debug_page.is_set());
         assert!((*app).debug_parked_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
         assert!(!debug_tab_close_shown(app));
         debug_tab_append(app, b"more\n", DEBUG_OUT_INFO); // still written to
         debug_tab_reopen_closed(app);
         assert!((*app).debug_page.ptr() == page);
-        assert!((*app).debug_parked_page.ptr().is_null());
+        assert!(!(*app).debug_parked_page.is_set());
         assert_eq!(buffer_text(console_buffer(page)), "kept\nmore\n");
         // Another workspace: the page parked with the one left, back with it
         debug_tab_workspace_hidden(app, ws(app, 0));
-        assert!((*app).debug_page.ptr().is_null());
+        assert!(!(*app).debug_page.is_set());
         assert!((*ws(app, 0)).debug_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
         (*app).current_ws.set(1);
@@ -399,8 +399,8 @@ fn close_reopen() {
         debug_tab_workspace_removed(app, ws(app, 1));
         assert!((*ws(app, 1)).debug_page.ptr().is_null());
         debug_tab_close(app);
-        assert!((*app).debug_page.ptr().is_null());
-        assert!((*app).debug_parked_page.ptr().is_null()); // not the session's: gone
+        assert!(!(*app).debug_page.is_set());
+        assert!(!(*app).debug_parked_page.is_set()); // not the session's: gone
     }
     teardown(&f);
 }

@@ -697,7 +697,7 @@ pub fn editor_watch_check_all(app: App) {
     // in the order the buffers come in the list
     let mut by_buf: Vec<(*mut gtk4::ffi::GtkTextBuffer, Tab)> = Vec::new();
     for t in tabs {
-        if t.buffer.ptr().is_null() || set_path(&t).is_none() {
+        if !t.buffer.is_set() || set_path(&t).is_none() {
             continue;
         }
         match by_buf.iter_mut().find(|(b, _)| *b == t.buffer.ptr()) {

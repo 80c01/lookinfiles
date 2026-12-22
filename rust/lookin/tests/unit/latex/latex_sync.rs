@@ -318,20 +318,20 @@ fn teardown() {
     unsafe {
         latex_sync_free(app);
         spin(50);
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             gio::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
         }
         spin(50);
         g::gtk_window_destroy(WIN.get().cast());
         for i in 0..2 {
             let t = tab(i);
-            if !(*t).buffer.ptr().is_null() {
+            if (*t).buffer.is_set() {
                 gobject::g_object_unref((*t).buffer.ptr().cast());
                 (*t).buffer.clear();
             }
             (*t).path.clear();
         }
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }

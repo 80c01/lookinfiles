@@ -155,7 +155,7 @@ fn teardown() {
         g::gtk_window_destroy(WIN.get().cast());
         gobject::g_object_unref(tree().cast());
         let app = app();
-        if !(*app).buffer.ptr().is_null() {
+        if (*app).buffer.is_set() {
             gobject::g_object_unref((*app).buffer.ptr().cast());
         }
     }

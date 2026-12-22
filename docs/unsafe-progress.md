@@ -7,7 +7,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 6639 | -13702 |
+| unsafe | 20341 | 6603 | -13738 |
 | raw_ptr | 38798 | 7460 | -31338 |
 | extern_fn | 6957 | 747 | -6210 |
 | static_mut | 0 | 0 | +0 |
@@ -267,40 +267,40 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 86.1 %
+## Step 5: widgets and features (layers 2 to 5): 86.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 3836 now). 144 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 3800 now). 144 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 16 |
 | canvas/ | 26 | 24 | 1874 | 19 |
-| chrome/ | 13 | 0 | 1817 | 93 |
+| chrome/ | 13 | 0 | 1817 | 90 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 26 | 2978 | 63 |
 | core/ | 24 | 1 | 2028 | 1644 |
 | debug/ | 8 | 5 | 1160 | 14 |
 | diskuse/ | 7 | 0 | 761 | 207 |
-| editor/ | 25 | 6 | 2646 | 421 |
-| explorer/ | 24 | 6 | 1914 | 177 |
+| editor/ | 25 | 6 | 2646 | 410 |
+| explorer/ | 24 | 6 | 1914 | 175 |
 | formats/ | 2 | 0 | 42 | 42 |
-| games/ | 11 | 2 | 468 | 24 |
+| games/ | 11 | 2 | 468 | 22 |
 | git/ | 13 | 12 | 1219 | 5 |
 | jupyter/ | 12 | 5 | 1122 | 50 |
 | latex/ | 2 | 0 | 148 | 10 |
 | media/ | 12 | 7 | 893 | 22 |
 | notes/ | 4 | 0 | 359 | 43 |
 | office/ | 2 | 2 | 0 | 0 |
-| org/ | 3 | 1 | 110 | 6 |
-| preview/ | 28 | 6 | 2357 | 459 |
-| search/ | 11 | 5 | 1089 | 33 |
-| sysmon/ | 3 | 1 | 310 | 21 |
+| org/ | 3 | 1 | 110 | 4 |
+| preview/ | 28 | 6 | 2357 | 446 |
+| search/ | 11 | 5 | 1089 | 32 |
+| sysmon/ | 3 | 1 | 310 | 20 |
 | tasks/ | 6 | 1 | 553 | 89 |
 | terminal/ | 6 | 1 | 741 | 150 |
 | theme/ | 5 | 3 | 244 | 40 |
 | tools/ | 2 | 1 | 14 | 11 |
 | vim/ | 14 | 12 | 405 | 19 |
-| widgets/ | 19 | 10 | 1493 | 106 |
+| widgets/ | 19 | 10 | 1493 | 105 |
 | workspace/ | 11 | 6 | 636 | 52 |
 
 ## Step 6: AppData and tabs owned by Rust: 99.3 %

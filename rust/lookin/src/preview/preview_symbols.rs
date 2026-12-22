@@ -11,7 +11,7 @@ use crate::preview::preview_tagbar::preview_tagbar_set_outline;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use std::ffi::c_int;
 use std::rc::Rc;
 
@@ -39,14 +39,14 @@ pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_l
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         let Some(text) = text else { return };
-        if app.preview_cancellable.ptr().is_null() {
+        if !app.preview_cancellable.is_set() {
             return;
         }
         let lang = code_lang_detect(name, Some(text));
         if !code_scan_supported(lang) {
             return;
         }
-        let owner: gio::Cancellable = from_glib_none(app.preview_cancellable.ptr());
+        let owner: gio::Cancellable = app.preview_cancellable.get().expect("the preview's cancellable");
         let text = text.to_vec();
         let cancel = owner.clone();
         let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));

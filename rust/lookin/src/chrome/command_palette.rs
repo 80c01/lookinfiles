@@ -554,7 +554,7 @@ fn palette_of(dialog: &AppDialog) -> Option<Rc<Palette>> {
 
 /// Show the palette over the application's window
 pub fn show(app: App) {
-    if app.window.ptr().is_null() {
+    if !app.window.is_set() {
         return;
     }
     // SAFETY: the main window, alive (borrowed, then referenced)

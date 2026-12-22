@@ -12,7 +12,6 @@ use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
 use crate::preview::preview_folding::preview_folding_restoring;
 use crate::preview::preview_state::{preview_state_page, preview_state_path};
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint};
@@ -144,23 +143,17 @@ pub fn preview_sync_made(app: App) -> bool {
 
 /// The preview's text view
 fn text_view(app: App) -> gtk4::TextView {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
-    }
+    app.text_view.get().and_downcast::<gtk4::TextView>().expect("the preview's text view")
 }
 
 /// The preview's text view, None when it has none (tests)
 fn text_view_opt(app: App) -> Option<gtk4::TextView> {
-    (!app.text_view.ptr().is_null()).then(|| text_view(app))
+    (app.text_view.is_set()).then(|| text_view(app))
 }
 
 /// The preview's buffer
 fn buffer(app: App) -> gtk4::TextBuffer {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_none(app.buffer.ptr())
-    }
+    app.buffer.get().expect("the preview's buffer")
 }
 
 /// The iterator at offset, at line, as GTK clamps them
@@ -178,7 +171,7 @@ fn line_offset(app: App, s: &PreviewSync, line: c_int) -> c_int {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_offset(sources, line);
     }
-    if s.first_line.get() < 0 || app.buffer.ptr().is_null() {
+    if s.first_line.get() < 0 || !app.buffer.is_set() {
         return -1;
     }
     iter_at_line(&buffer(app), s.first_line.get().wrapping_add(line)).offset()
@@ -189,7 +182,7 @@ fn offset_line(app: App, s: &PreviewSync, offset: c_int) -> c_int {
     if let Some(sources) = &*s.sources.borrow() {
         return md_source_line(sources, offset);
     }
-    if s.first_line.get() < 0 || app.buffer.ptr().is_null() {
+    if s.first_line.get() < 0 || !app.buffer.is_set() {
         return -1;
     }
     (iter_at_offset(&buffer(app), offset).line() - s.first_line.get()).max(0)
@@ -237,7 +230,7 @@ fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64,
 /// bottom), or delta pixels of its line above the top of the view when
 /// delta >= 0
 fn scroll_to(app: App, offset: c_int, align: f64, delta: c_int) {
-    if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
+    if !app.buffer.is_set() || !app.text_view.is_set() {
         return;
     }
     let buffer = buffer(app);
@@ -301,7 +294,7 @@ fn settle_stop(s: &PreviewSync) {
 
 /// scroll_to() on a preview just put in the buffer
 fn scroll_settled(app: App, s: &PreviewSync, offset: c_int, align: f64, delta: c_int) {
-    if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
+    if !app.buffer.is_set() || !app.text_view.is_set() {
         return;
     }
     scroll_to(app, offset, align, delta);
@@ -356,12 +349,11 @@ struct CursorTab {
 
 /// The editor tab of buffer that has its cursor (a split view shares it)
 fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<CursorTab> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
+    {
         let buffer = buffer?;
         let mut found: Option<Rc<EditorTab>> = None;
         for t in editor_tabs(app) {
-            if t.buffer.ptr() == buffer.as_ptr() && !t.view.ptr().is_null() {
+            if t.buffer.ptr() == buffer.as_ptr() && t.view.is_set() {
                 if !t.view_passive.get() {
                     found = Some(t);
                     break;
@@ -372,7 +364,7 @@ fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<CursorTab> 
             }
         }
         found.map(|t| CursorTab {
-            view: from_glib_none(t.view.ptr().cast::<gtk4::ffi::GtkTextView>()),
+            view: t.view.get().and_downcast().expect("the tab's view"),
             buffer: buffer.clone(),
             path: t.path.get(),
             tab: t,
@@ -439,14 +431,13 @@ fn untrack(s: &PreviewSync) {
 
 /// Follow the cursor of the editor of the file shown, if one is open
 fn track_editor(app: App, s: &PreviewSync) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
+    {
         let mut buffer: Option<gtk4::TextBuffer> = None;
         let path = s.path.borrow().clone();
         if path.is_some() {
             for t in editor_tabs(app) {
-                if !t.buffer.ptr().is_null() && t.path.get().as_deref() == path.as_deref() {
-                    buffer = Some(from_glib_none(t.buffer.ptr()));
+                if t.buffer.is_set() && t.path.get().as_deref() == path.as_deref() {
+                    buffer = t.buffer.get();
                     break;
                 }
             }
@@ -586,8 +577,8 @@ pub unsafe fn preview_sync_showing(app: App, path: *const c_char, md: Option<&Md
     s.first_line.set(-1);
     s.synced_offset.set(-1);
     s.keep.set(keep);
-    if s.window.borrow().is_none() && !app.window.ptr().is_null() {
-        let window: gtk4::Window = from_glib_none(app.window.ptr());
+    if s.window.borrow().is_none() && app.window.is_set() {
+        let window: gtk4::Window = app.window.get().and_downcast().expect("the main window");
         let handler = window.connect_notify_local(Some("focus-widget"), move |_, _| {
             if let Some(s) = sync_of(app) {
                 track_editor(app, &s);

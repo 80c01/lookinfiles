@@ -35,7 +35,6 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-diagnostics-tab";
@@ -207,8 +206,7 @@ fn diag_page(app: App) -> Option<gtk::Widget> {
 }
 
 fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
-    // SAFETY: app is the application; the page is held by the notebook
-    unsafe { app.diagnostics_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    app.diagnostics_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 fn emit(app: App, event: c_int) {
@@ -1090,13 +1088,13 @@ pub fn diagnostics_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 }
 
 pub fn diagnostics_tab_workspace_shown(app: App, ws: &VirtualLayout) {
-    if ws.diagnostics_page.ptr().is_null() {
+    if !ws.diagnostics_page.is_set() {
         return;
     }
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.diagnostics_page.take().expect("a page held");
     if let Some(tab) = rust_data::<_, DiagTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && app.diagnostics_page.ptr().is_null() {
+        if notebook(app).is_some() && !app.diagnostics_page.is_set() {
             insert_page(app, &tab);
         }
     }
@@ -1111,7 +1109,7 @@ pub fn diagnostics_tab_workspace_removed(app: App, ws: &VirtualLayout) {
         {
             drop(detach_page(app));
         }
-        if !ws.diagnostics_page.ptr().is_null() {
+        if ws.diagnostics_page.is_set() {
             let p = ws.diagnostics_page.take_ptr();
             glib::gobject_ffi::g_object_unref(p.cast());
         }

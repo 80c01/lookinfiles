@@ -553,7 +553,7 @@ fn viewer_minimap(app: App) -> Option<gtk4::Widget> {
 /// window is built); the calls below do nothing before it exists
 pub unsafe fn minimap_viewer_new(app: App) -> *mut Widget {
     crate::gtk_glue::adopt();
-    let text_view = from_glib_borrow::<_, gtk4::Widget>(app.text_view.ptr()).clone();
+    let text_view = app.text_view.get().expect("the preview's text view");
     let minimap = new_for_view(text_view.unsafe_cast_ref::<gtk4::TextView>(), "preview");
     // Only on the Preview page: Git, References or an editor tab may share
     // the notebook, even while editors live in the dedicated panel

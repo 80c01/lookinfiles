@@ -247,12 +247,12 @@ fn check_folder_run(app: App) {
             s(g::gtk_widget_get_name(a.preview_stack.ptr()))
         ));
         // Preview first, then the Welcome tab of a first launch
-        print(&format!("welcome {}\n", (!a.welcome_page.ptr().is_null() && notebook_pages(a.notebook.ptr()) >= 2) as i32));
+        print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.ptr()) >= 2) as i32));
         print(&format!(
             "wired {} {} {}\n",
             (a.selection_changed_id.get() != 0) as i32,
-            (!a.help_window.ptr().is_null()) as i32,
-            (!a.workspace_hbox.ptr().is_null() && g::gtk_widget_get_parent(a.help_window.ptr()) == a.workspace_hbox.ptr()) as i32
+            (a.help_window.is_set()) as i32,
+            (a.workspace_hbox.is_set() && g::gtk_widget_get_parent(a.help_window.ptr()) == a.workspace_hbox.ptr()) as i32
         ));
         print(&format!("buffer {}\n", (a.buffer.ptr() == g::gtk_text_view_get_buffer(a.text_view.ptr().cast())) as i32));
         print(&format!(
@@ -304,7 +304,7 @@ fn check_file_run(app: App) {
             visible(a.editor_box.ptr())
         ));
         print(&format!("editor tabs {}\n", notebook_pages(a.editor_notebook.ptr())));
-        print(&format!("welcome {}\n", (!a.welcome_page.ptr().is_null()) as i32));
+        print(&format!("welcome {}\n", (a.welcome_page.is_set()) as i32));
         g::gtk_window_close(a.window.ptr());
     }
 }

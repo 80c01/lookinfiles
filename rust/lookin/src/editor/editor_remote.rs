@@ -8,7 +8,7 @@ use crate::editor::editor::{editor_open_bytes, editor_open_text};
 use crate::editor::editor_defs::{app_tabs, tab_path, EDIT_MAX_BYTES};
 use crate::glib::cstring;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, from_glib_none};
+use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -59,9 +59,8 @@ fn on_read(app: App, name: &[u8], full: &[u8], read: Result<Vec<u8>, glib::Error
         None
     };
     if let Some(msg) = msg {
-        // SAFETY: the application's data, its buffer NULL or a live buffer
         let buffer: Option<gtk4::TextBuffer> =
-            unsafe { Some(app).filter(|a| !a.buffer.ptr().is_null()).map(|a| from_glib_none(a.buffer.ptr())) };
+            app.buffer.get();
         if let Some(buffer) = buffer {
             buffer.set_text(&msg);
         }

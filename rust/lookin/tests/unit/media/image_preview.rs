@@ -319,7 +319,7 @@ fn render() {
     render_start(&w, "big.png", &big);
     // SAFETY: the app and its buffer
     unsafe {
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             (*app).preview_cancellable.clear();
         }
         (*app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());

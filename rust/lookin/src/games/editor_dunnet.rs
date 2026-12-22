@@ -13,7 +13,7 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::{color_column, diff_gutter};
 use gtk4 as gtk;
 use gtk4::gdk;
-use gtk4::glib::translate::{from_glib, from_glib_none};
+use gtk4::glib::translate::from_glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_uint, CStr};
@@ -35,14 +35,12 @@ struct DunnetBuffer {
 
 /// The text buffer of tab
 fn buffer_of(tab: &Tab) -> Option<gtk::TextBuffer> {
-    // SAFETY: the tab's buffer, not NULL
-    (!tab.buffer.ptr().is_null()).then(|| unsafe { from_glib_none(tab.buffer.ptr()) })
+    tab.buffer.get()
 }
 
 /// The text view of tab
 fn view_of(tab: &Tab) -> Option<gtk::TextView> {
-    // SAFETY: the tab's view, a text view, not NULL
-    (!tab.view.ptr().is_null()).then(|| unsafe { from_glib_none(tab.view.ptr().cast::<gtk::ffi::GtkTextView>()) })
+    tab.view.get().and_downcast()
 }
 
 fn dunnet_buffer_get(tab: &Tab) -> Option<Rc<RefCell<DunnetBuffer>>> {

@@ -220,7 +220,7 @@ fn build() {
         assert_eq!(g::gtk_text_view_get_wrap_mode(view), g::GTK_WRAP_NONE);
         assert_eq!(diff_gutter_get_line_numbers((*t).view.ptr()), 0);
         assert_eq!(color_column_get((*t).view.ptr()), 0);
-        assert!(!(*t).minimap.ptr().is_null());
+        assert!((*t).minimap.is_set());
         assert_ne!(g::gtk_widget_is_ancestor((*t).view.ptr(), (*t).window.ptr()), 0);
         assert_ne!(g::gtk_widget_is_ancestor((*t).minimap.ptr(), (*t).window.ptr()), 0);
         assert_ne!(g::gtk_widget_is_ancestor((*t).window.ptr(), (*t).container.ptr()), 0);
@@ -228,7 +228,7 @@ fn build() {
         assert!(has_class((*t).status_bar.ptr(), "editor-statusbar"));
         assert_eq!(status_text(&t), "Notepad mode");
         // Its own cursor marks, the first view active
-        assert!(!(*t).view_insert.ptr().is_null());
+        assert!((*t).view_insert.is_set());
         assert!(!(*t).view_passive.get());
         assert!(std::rc::Rc::ptr_eq(&editor_view_active(&t), &t));
         assert!(editor_view_twin(app, &t).is_none());
@@ -346,8 +346,8 @@ fn split() {
         assert!(!(*a).view_passive.get());
         assert_eq!(insert_of(b), 7);
         assert_eq!(bound_of(b), 2);
-        assert!((*c).view_insert.ptr().is_null());
-        assert!((*c).view_bound.ptr().is_null());
+        assert!(!(*c).view_insert.is_set());
+        assert!(!(*c).view_bound.is_set());
         // Released, it cannot take the cursor
         editor_view_activate(&c);
         assert!(std::rc::Rc::ptr_eq(&editor_view_active(&a), &a));

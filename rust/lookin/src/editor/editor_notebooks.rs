@@ -90,8 +90,7 @@ fn editor_nb(app: App) -> Option<Notebook> {
 }
 
 fn set_editor_nb(app: App, nb: Option<&Notebook>) {
-    // SAFETY: a live object
-    unsafe { app.editor_notebook.set_ptr(nb.map_or(null_mut(), ptr)) };
+    app.editor_notebook.set(nb.as_ref().map(|n| n.upcast_ref()));
 }
 
 fn set_last_focused(app: App, tab: Option<&Tab>) {

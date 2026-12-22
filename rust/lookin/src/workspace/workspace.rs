@@ -191,8 +191,8 @@ pub fn workspaces_init(app: App) {
 pub fn workspace_save_current(app: App) {
     // SAFETY: the widgets of the application's fields, used on the GTK thread
     unsafe {
-        if app.switching_ws.get() || app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() || app.left_vbox.ptr().is_null()
-           || app.viewer_box.ptr().is_null() || app.term_scroll.ptr().is_null() {
+        if app.switching_ws.get() || app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() || !app.left_vbox.is_set()
+           || !app.viewer_box.is_set() || !app.term_scroll.is_set() {
             return;
         }
         let v = view_get(app);
@@ -208,7 +208,7 @@ pub fn workspace_save_current(app: App) {
         ws.preview_tagbar.set(preview_tagbar_wanted(app) != 0);
         ws.preview_minimap.set(minimap_viewer_enabled(app) != 0);
         ws.editor_dedicated.set(app.editor_dedicated.get());
-        let nb = if app.editor_dedicated.get() && !app.editor_notebook.ptr().is_null() {
+        let nb = if app.editor_dedicated.get() && app.editor_notebook.is_set() {
             notebook_of(app.editor_notebook.ptr())
         } else {
             notebook_of(app.notebook.ptr())
@@ -223,7 +223,7 @@ pub fn workspace_save_current(app: App) {
         let paths = app.expanded_paths.borrow().clone();
         *ws.expanded_paths.borrow_mut() = paths;
 
-        if !app.tree.ptr().is_null() && !app.dir_scan_pending.get() {
+        if app.tree.is_set() && !app.dir_scan_pending.get() {
             let row = explorer_tree_get_selected(app.tree.ptr().cast());
             ws.selected_path.set(if row.is_null() { None } else { crate::glib::cstr((*row).path) });
         }
@@ -413,7 +413,7 @@ fn workspace_apply_positions_tick(app: App) -> gtk4::glib::ControlFlow {
 }
 
 pub fn workspace_apply_positions(app: App) {
-    if app.main_paned.ptr().is_null() {
+    if !app.main_paned.is_set() {
         return;
     }
     let v = view_get(app);
@@ -663,11 +663,11 @@ pub fn workspace_switch(app: App, idx: c_int) {
         }
 
         let text_view = widget_of(app.text_view.ptr()).filter(|_| ws.preview_vis.get());
-        let focus = if ws.files_vis.get() && !app.tree_view.ptr().is_null() {
+        let focus = if ws.files_vis.get() && app.tree_view.is_set() {
             widget_of(app.tree_view.ptr())
         } else if ws.notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
             let cur_tab = editor_current_tab(app);
-            match cur_tab.filter(|t| !t.view.ptr().is_null()) {
+            match cur_tab.filter(|t| t.view.is_set()) {
                 Some(t) => widget_of(t.view.ptr()),
                 None => text_view,
             }

@@ -107,7 +107,7 @@ fn on_window_notify_focus_widget(app: App) {
         let focus = window_focus(app);
         let open = app.editors.borrow().clone(); // no borrow held in the loop
         for t in open {
-            if !t.container.ptr().is_null() && (focus.is_null() || gtk::gtk_widget_is_ancestor(focus, t.container.ptr()) == FALSE) {
+            if t.container.is_set() && (focus.is_null() || gtk::gtk_widget_is_ancestor(focus, t.container.ptr()) == FALSE) {
                 editor_modes_cancel_pending(&t);
             }
         }
@@ -119,7 +119,7 @@ fn on_window_notify_focus_widget(app: App) {
 }
 
 pub fn wire_focus_tracking(app: App) {
-    if app.window.ptr().is_null() {
+    if !app.window.is_set() {
         return;
     }
     if let Some(window) = widget_of(app.window.ptr().cast()) {
@@ -157,18 +157,18 @@ pub fn focus_adjacent_panel(step: c_int, app: App) {
         let mut pages: Vec<*mut Widget> = Vec::new(); // the panels that are notebook pages
         let mut current: c_int = -1;
 
-        if app.left_vbox.ptr().is_null() || gtk::gtk_widget_get_visible(app.left_vbox.ptr()) != FALSE {
+        if !app.left_vbox.is_set() || gtk::gtk_widget_get_visible(app.left_vbox.ptr()) != FALSE {
             panels.push(app.tree_view.ptr());
         }
         let mut nbs: Vec<*mut Widget> = Vec::new();
-        if !app.editor_box.ptr().is_null() && gtk::gtk_widget_get_visible(app.editor_box.ptr()) != FALSE {
+        if app.editor_box.is_set() && gtk::gtk_widget_get_visible(app.editor_box.ptr()) != FALSE {
             let arr = editor_get_all_notebooks(app).cast::<gffi::GPtrArray>();
             for &nb in ptr_array_items(arr) {
                 nbs.push(nb.cast());
             }
             gffi::g_ptr_array_unref(arr);
         }
-        if app.viewer_box.ptr().is_null() || gtk::gtk_widget_get_visible(app.viewer_box.ptr()) != FALSE {
+        if !app.viewer_box.is_set() || gtk::gtk_widget_get_visible(app.viewer_box.ptr()) != FALSE {
             if editor_swap_active(app) != FALSE {
                 nbs.push(app.notebook.ptr());
             } else {
@@ -269,7 +269,7 @@ pub fn close_shown_tab(app: App) {
             }
         }
         let t = focused.or_else(|| editor_current_tab(app));
-        if let Some(t) = t.filter(|t| !t.container.ptr().is_null() && gtk::gtk_widget_get_mapped(t.container.ptr()) != FALSE) {
+        if let Some(t) = t.filter(|t| t.container.is_set() && gtk::gtk_widget_get_mapped(t.container.ptr()) != FALSE) {
             editor_close_tab(app, &t);
         }
     }
@@ -551,7 +551,7 @@ pub unsafe fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
     // The debugger's keys in the Debug and Build tabs (editor tabs take them
     // themselves)
     let focused = window_focus(app);
-    let in_build = !app.build_page.ptr().is_null() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, app.build_page.ptr()) != FALSE;
+    let in_build = app.build_page.is_set() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, app.build_page.ptr()) != FALSE;
     if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app).as_ref(), keyval, state) {
         return TRUE;
     }
@@ -694,7 +694,7 @@ fn sync_viewer_shrink(right_paned: &gtk4::Paned) {
 pub fn layout_build(app: App, orientation: gtk::GtkOrientation) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        if !app.right_paned.ptr().is_null() {
+        if app.right_paned.is_set() {
             gtk::gtk_orientable_set_orientation(app.right_paned.ptr().cast(), orientation);
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
             return;
@@ -703,7 +703,7 @@ pub fn layout_build(app: App, orientation: gtk::GtkOrientation) {
         let paned = gtk4::Paned::new(from_glib(orientation));
         paned.set_hexpand(true);
         paned.set_vexpand(true);
-        let center_child = widget_of(if app.editor_paned.ptr().is_null() { app.viewer_box.ptr() } else { app.editor_paned.ptr() });
+        let center_child = widget_of(if !app.editor_paned.is_set() { app.viewer_box.ptr() } else { app.editor_paned.ptr() });
         paned.set_start_child(center_child.as_ref());
         paned.set_resize_start_child(false);
         sync_viewer_shrink(&paned);

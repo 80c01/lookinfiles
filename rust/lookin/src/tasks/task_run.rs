@@ -603,7 +603,7 @@ fn editor_tabs(app: App) -> Vec<Tab> {
 fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
     // SAFETY: a tab of the application, its buffer a live one
     unsafe {
-        if !tab.path.is_set() || tab.buffer.ptr().is_null() || tab.is_buffer.get() {
+        if !tab.path.is_set() || !tab.buffer.is_set() || tab.is_buffer.get() {
             return false;
         }
         if gtk4::ffi::gtk_text_buffer_get_modified(tab.buffer.ptr()) == 0 {

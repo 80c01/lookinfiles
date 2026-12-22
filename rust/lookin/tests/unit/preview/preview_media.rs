@@ -42,7 +42,7 @@ type W = *mut g::GtkWidget;
 fn page(app: App) -> String {
     // SAFETY: the app and its stack
     unsafe {
-        if (*app).preview_stack.ptr().is_null() {
+        if !(*app).preview_stack.is_set() {
             "-".to_owned()
         } else {
             borrowed(g::gtk_stack_get_visible_child_name((*app).preview_stack.ptr().cast())).unwrap_or("(null)").to_owned()
@@ -129,7 +129,7 @@ fn teardown(f: Fixture) {
         audio_preview_free(app);
         video_preview_free(app);
         preview_state_free(app);
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             gio::g_cancellable_cancel((*app).preview_cancellable.ptr());
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();

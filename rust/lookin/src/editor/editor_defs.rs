@@ -4,7 +4,7 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab, Tab};
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none};
+use gtk4::glib::translate::from_glib_borrow;
 use std::ffi::c_int;
 
 /// EDIT_MAX_BYTES: the editing size cap
@@ -72,8 +72,7 @@ pub fn tab_path_or_name(tab: &EditorTab) -> Option<Vec<u8>> {
 
 /// The text buffer of a tab
 pub fn tab_buffer(tab: &EditorTab) -> Option<gtk4::TextBuffer> {
-    // SAFETY: NULL or the tab's live buffer
-    unsafe { (!tab.buffer.ptr().is_null()).then(|| from_glib_none(tab.buffer.ptr())) }
+    tab.buffer.get()
 }
 
 /// A widget of a tab, referenced without sinking it (a page not added yet

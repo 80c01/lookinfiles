@@ -13,7 +13,6 @@ use crate::preview::preview_state::preview_state_path;
 use crate::preview::preview_tagbar::{preview_tagbar_available, preview_tagbar_shown, preview_tagbar_toggle};
 use crate::theme::icons::icon_image;
 use crate::widgets::minimap::{minimap_viewer_enabled, minimap_viewer_set_enabled};
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 
 /// What a row of the menu does
@@ -137,7 +136,7 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
             menu.item(&trs("Copy Value Path"), Some("y"), Action::CopyValuePath);
         }
         let tagbar = preview_tagbar_available(app) != 0;
-        let minimap = !app.viewer_minimap.ptr().is_null();
+        let minimap = app.viewer_minimap.is_set();
         if tagbar || minimap {
             menu.separator();
         }
@@ -167,10 +166,8 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
 
 /// Connect the menu to the title of the Preview tab (page 0 of app->notebook)
 pub fn preview_menu_attach(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        // SAFETY: the caller's word: a GtkNotebook
-        let nb: gtk4::Notebook = from_glib_none(app.notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
+    {
+        let nb: gtk4::Notebook = app.notebook.get().and_downcast().expect("the preview notebook");
         let Some(label) = nb.nth_page(Some(0)).and_then(|page| nb.tab_label(&page)) else { return };
         let click = gtk4::GestureClick::new();
         click.set_button(gtk4::gdk::BUTTON_SECONDARY);

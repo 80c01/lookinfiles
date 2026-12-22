@@ -39,7 +39,7 @@ pub unsafe fn setup(app: App) {
     setenv("SHELL", dir.join("shell").to_str().unwrap());
     unsafe {
         let a = app;
-        let own = a.term_scroll.ptr().is_null();
+        let own = !a.term_scroll.is_set();
         if own {
             a.term_scroll.set_ptr(glib::gobject_ffi::g_object_ref_sink(gtk4::ffi::gtk_scrolled_window_new().cast()).cast());
         }
@@ -89,7 +89,7 @@ pub fn next() -> Option<String> {
 pub unsafe fn teardown(app: App) {
     let spy = SPY.take();
     unsafe {
-        if spy.own_panel && !(*app).term_scroll.ptr().is_null() {
+        if spy.own_panel && (*app).term_scroll.is_set() {
             glib::gobject_ffi::g_object_unref((*app).term_scroll.ptr().cast());
             (*app).term_scroll.clear();
         }

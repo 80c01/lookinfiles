@@ -478,7 +478,7 @@ fn run() {
         g::gtk_notebook_set_current_page(nb, 3);
         spin(30);
         assert!(close_shown(app));
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         assert!(!close_shown(app));
         assert!(!step(app, true));
@@ -510,15 +510,15 @@ fn run() {
         g::gtk_notebook_append_page(nb, page, g::gtk_label_new(c"b".as_ptr()));
         gobject::g_object_unref(page.cast());
         task_page_close(app);
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
 
         // The close button; the middle click on the tab
         page = open(app);
         clicked(button(page, 2));
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
         page = open(app);
         middle_release(g::gtk_notebook_get_tab_label(nb, page));
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
         task_page_close(app);
     }
     world_free(&w);
@@ -539,11 +539,11 @@ fn workspaces() {
         let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         let mut page = open(app);
         task_page_workspace_hidden(app, ws(app, 0));
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
         assert!((*ws(app, 0)).build_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         task_page_workspace_shown(app, ws(app, 1)); // none there
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
         task_page_workspace_shown(app, ws(app, 0));
         assert!((*app).build_page.ptr() == page);
         assert!((*ws(app, 0)).build_page.ptr().is_null());
@@ -553,7 +553,7 @@ fn workspaces() {
         task_page_workspace_removed(app, ws(app, 0));
         assert!((*app).build_page.ptr() == page);
         task_page_workspace_removed(app, ws(app, 1));
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         page = open(app);
         let _ = page;

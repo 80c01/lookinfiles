@@ -18,7 +18,7 @@ pub fn preview_media_leave_players(app: App) {
     unsafe {
         // Leave the player page before stopping it (its controls must not be
         // redrawn unallocated)
-        if !app.preview_stack.ptr().is_null() {
+        if app.preview_stack.is_set() {
             let stack: gtk4::Stack = from_glib_none(app.preview_stack.ptr().cast::<gtk4::ffi::GtkStack>());
             stack.set_visible_child_name("text");
         }

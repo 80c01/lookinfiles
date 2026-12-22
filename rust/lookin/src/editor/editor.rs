@@ -469,8 +469,7 @@ fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
 fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
     let name = cstring(&tab_name(tab).unwrap_or_default());
     let label = file_type_label(&name, Some(c""));
-    // SAFETY: a live object
-    unsafe { tab.tab_label.set_ptr(label.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    tab.tab_label.set(Some(label.upcast_ref()));
     label_update(tab);
 
     editor_tab_label_connect(tab);
@@ -650,8 +649,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
         let t = &tab;
         t.path.set(Some(full));
         t.name.set(name);
-        // SAFETY: a live widget
-        unsafe { t.nb.set_ptr(target_nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
+        t.nb.set(Some(target_nb.upcast_ref()));
         t.line_ending.set(Some(line_ending));
         t.final_break.set(Some(final_break));
         t.is_buffer.set(is_buffer);
@@ -686,8 +684,7 @@ pub fn open_buffer(app: App, name: &[u8], mode: EditorMode) -> Option<Tab> {
     let tab = tab_alloc(app);
     tab.name.set(Some(name));
     tab.is_buffer.set(true);
-    // SAFETY: a live widget
-    unsafe { tab.nb.set_ptr(target_nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    tab.nb.set(Some(target_nb.upcast_ref()));
     tab.line_ending.set(Some(c"Unix (LF)"));
     tab.final_break.set(Some(c"\n"));
     tab.mode.set(mode);
@@ -732,8 +729,7 @@ pub fn open_untitled(app: App, nb: Option<&gtk4::Notebook>, mode: EditorMode, ex
     };
     let tab = tab_alloc(app);
     tab.name.set(Some(&name));
-    // SAFETY: a live widget
-    unsafe { tab.nb.set_ptr(nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    tab.nb.set(Some(nb.upcast_ref()));
     tab.line_ending.set(Some(c"Unix (LF)"));
     tab.final_break.set(Some(c"\n"));
     tab.mode.set(mode);
@@ -787,8 +783,7 @@ pub fn add_view(app: App, tab: &Tab, nb: &gtk4::Notebook) -> Option<Tab> {
     let twin = tab_alloc(app);
     twin.path.set(tab_path(tab).as_deref());
     twin.name.set(tab_name(tab).as_deref());
-    // SAFETY: a live widget
-    unsafe { twin.nb.set_ptr(nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
+    twin.nb.set(Some(nb.upcast_ref()));
     twin.is_buffer.set(tab.is_buffer.get());
     twin.line_ending.set(tab.line_ending.get());
     twin.final_break.set(tab.final_break.get());
@@ -1185,12 +1180,11 @@ fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
     }
     drop(panel);
     let first = panel_notebooks(app).into_iter().next();
-    // SAFETY: a live widget
-    unsafe { app.editor_notebook.set_ptr(first.map_or(null_mut(), |n| n.upcast_ref::<gtk4::Widget>().as_ptr())) };
+    app.editor_notebook.set(first.as_ref().map(|n| n.upcast_ref()));
 
     let preview = app.notebook.ptr();
     for tab in &editors {
-        if !tab.tab_label.ptr().is_null() && tab.nb.ptr() == preview {
+        if tab.tab_label.is_set() && tab.nb.ptr() == preview {
             if let (Some(nb), Some(c)) = (nbk(preview), tab_container(tab)) {
                 nb.append_page(&c, widget_of::<gtk4::Widget>(tab.tab_label.ptr()).as_ref());
                 page_set_draggable(&nb, &c);

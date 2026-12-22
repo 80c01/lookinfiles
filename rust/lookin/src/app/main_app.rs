@@ -115,7 +115,7 @@ fn open_start_file(app: App, path: &[u8]) {
         if visible(app.viewer_box.ptr()) {
             topbar::toggle_preview_pill(app);
         }
-        if !tab.view.ptr().is_null() {
+        if tab.view.is_set() {
             crate::gtk_glue::borrow_c(tab.view.ptr()).grab_focus();
         }
     }
@@ -478,12 +478,12 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     layout_history::layout_history_free(app);
     workspace::workspace_view_free(app);
     status_bar_free(app);
-    if !(*app).dir_cancellable.ptr().is_null() {
+    if (*app).dir_cancellable.is_set() {
         gtk4::gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr());
         (*app).dir_cancellable.clear();
     }
     cancel_git_status_scan(app);
-    if !(*app).preview_cancellable.ptr().is_null() {
+    if (*app).preview_cancellable.is_set() {
         gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr());
         (*app).preview_cancellable.clear();
     }
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
             tabs.extend((*app).editors.borrow().iter().cloned()); // the shown workspace's
         }
         editor_free_tabs(app, tabs, glib::ffi::GFALSE);
-        if !ws.editor_panel.ptr().is_null() {
+        if ws.editor_panel.is_set() {
             ws.editor_panel.clear();
         }
         ws.remote_id.clear();

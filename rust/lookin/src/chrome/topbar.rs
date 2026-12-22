@@ -220,7 +220,7 @@ fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
 /// The Explorer pill: show or hide the explorer panel (`app` the application)
 pub fn toggle_files_pill(app: App) {
     let a = app;
-    if a.left_vbox.ptr().is_null() {
+    if !a.left_vbox.is_set() {
         return;
     }
     let cur = visible(a.left_vbox.ptr());
@@ -246,7 +246,7 @@ pub fn toggle_files_pill(app: App) {
 
 /// The Preview pill: show or hide the preview panel (`app` the application)
 pub fn toggle_preview_pill(app: App) {
-    if app.viewer_box.ptr().is_null() {
+    if !app.viewer_box.is_set() {
         return;
     }
     let cur = visible(app.viewer_box.ptr());
@@ -269,7 +269,7 @@ pub fn toggle_preview_pill(app: App) {
 }
 
 fn on_term_pill_clicked(app: App) {
-    if app.term_scroll.ptr().is_null() {
+    if !app.term_scroll.is_set() {
         return;
     }
     let cur = visible(app.term_scroll.ptr());

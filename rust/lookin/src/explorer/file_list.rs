@@ -233,7 +233,7 @@ pub fn cancel_git_status_scan(_app: App) {
 
 /// Read the git status badges of app->base_dir off the UI thread
 pub(crate) fn start_async_git_scan(app: App) {
-    if app.tree.ptr().is_null() || !app.base_dir.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
+    if !app.tree.is_set() || !app.base_dir.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
         cancel_git_scan();
         return;
     }

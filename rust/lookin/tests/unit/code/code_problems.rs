@@ -160,7 +160,7 @@ fn page() {
         store(app, "/z/far.c", vec![diag(0, 0, LSP_SEVERITY_ERROR, "elsewhere", None)]); // neither
 
         code_problems_show(app, &tab);
-        assert!(!(*app).problems_page.ptr().is_null());
+        assert!((*app).problems_page.is_set());
         assert_ne!(g::gtk_widget_get_visible((*app).viewer_box.ptr()), 0);
         assert_eq!(g::gtk_notebook_page_num(nb, (*app).problems_page.ptr()), 2); // after Git
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
@@ -245,12 +245,12 @@ fn page() {
         let ws = app.workspaces.as_ptr();
         let page = (*app).problems_page.ptr();
         code_problems_workspace_hidden(app, &*ws);
-        assert!((*app).problems_page.ptr().is_null());
+        assert!(!(*app).problems_page.is_set());
         assert!((*ws).problems_page.ptr() == page);
         assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
         code_problems_workspace_shown(app, &*ws);
         assert!((*app).problems_page.ptr() == page);
-        assert!((*ws).problems_page.ptr().is_null());
+        assert!(!(*ws).problems_page.is_set());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2);
 
         // Close it when it is the current page; not when another one is
@@ -260,7 +260,7 @@ fn page() {
         g::gtk_notebook_set_current_page(nb, g::gtk_notebook_page_num(nb, page));
         settle();
         assert_ne!(code_problems_close_shown(app), 0);
-        assert!((*app).problems_page.ptr().is_null());
+        assert!(!(*app).problems_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         assert_eq!(code_problems_close_shown(app), 0);
 
@@ -268,10 +268,10 @@ fn page() {
         assert!(!code_problems_open(app).is_null());
         g::gtk_notebook_set_current_page(nb, 0);
         code_problems_close(app);
-        assert!((*app).problems_page.ptr().is_null());
+        assert!(!(*app).problems_page.is_set());
         code_problems_open(app);
         code_problems_workspace_removed(app, &*ws);
-        assert!((*app).problems_page.ptr().is_null());
+        assert!(!(*app).problems_page.is_set());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
 
         // In an editor notebook (the real editor_remove_page): closed, the
@@ -285,7 +285,7 @@ fn page() {
         assert_eq!(page_notebook(page.cast()), enb.cast());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         code_problems_close(app);
-        assert!((*app).problems_page.ptr().is_null());
+        assert!(!(*app).problems_page.is_set());
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         assert_eq!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);

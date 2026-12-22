@@ -256,7 +256,7 @@ fn no_task() {
         let want = format!("No build file in {} or above (Makefile, Cargo.toml, package.json, go.mod…)", base.display());
         assert_ne!(serial_of(app), before);
         assert_eq!(notice_of(app), Some(want.as_str()));
-        assert!((*app).build_page.ptr().is_null());
+        assert!(!(*app).build_page.is_set());
         assert!(task_run_stop(app) == 0);
         // A broken tasks file: said
         write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
@@ -342,7 +342,7 @@ fn run() {
         task_run_build_then(app, Some(on_done), data(c"a"));
         wait_notice(app, before);
         assert_eq!(notice_of(app), Some("Running first <b>… (1 unsaved file)"));
-        assert!(!(*app).build_page.ptr().is_null());
+        assert!((*app).build_page.is_set());
         assert!(
             g::gtk_notebook_get_current_page((*app).notebook.ptr().cast())
                 == g::gtk_notebook_page_num((*app).notebook.ptr().cast(), (*app).build_page.ptr())

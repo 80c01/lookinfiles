@@ -63,7 +63,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         if !vfs_file_test(new_dir, FILE_TEST_IS_DIR) {
             return;
         }
-        if !app.preview_cancellable.ptr().is_null() {
+        if app.preview_cancellable.is_set() {
             gio::g_cancellable_cancel(app.preview_cancellable.ptr());
             app.preview_cancellable.clear();
         }
@@ -97,7 +97,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         // Clear right pane
         audio_preview_stop(app);
         video_preview_stop(app);
-        if !app.preview_stack.ptr().is_null() {
+        if app.preview_stack.is_set() {
             gtk::gtk_stack_set_visible_child_name(app.preview_stack.ptr().cast(), c"text".as_ptr());
         }
         gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_NONE);
@@ -172,7 +172,7 @@ pub unsafe fn reveal_path_in_tree(app: App, path: *const c_char) {
     if path.is_null() || !app.base_dir.is_set() {
         return;
     }
-    if !app.left_vbox.ptr().is_null() && gtk::gtk_widget_get_visible(app.left_vbox.ptr()) == FALSE {
+    if app.left_vbox.is_set() && gtk::gtk_widget_get_visible(app.left_vbox.ptr()) == FALSE {
         gtk::gtk_widget_set_visible(app.left_vbox.ptr(), TRUE);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
@@ -299,13 +299,13 @@ pub fn activate_selected_entry(app: App) {
                 let (name, full) = (row_text((*row).name), row_text((*row).path));
                 video_tab_open(app, name.to_bytes(), full.to_bytes());
             } else if file_kind_is_media(kind) {
-                if !app.viewer_box.ptr().is_null() && gtk::gtk_widget_get_visible(app.viewer_box.ptr()) == FALSE {
+                if app.viewer_box.is_set() && gtk::gtk_widget_get_visible(app.viewer_box.ptr()) == FALSE {
                     app_layout_begin(app);
                     gtk::gtk_widget_set_visible(app.viewer_box.ptr(), TRUE);
                     app_emit(app, APP_EVENT_CHROME_CHANGED);
                     app_emit(app, APP_EVENT_LAYOUT_REBUILT);
                 }
-                if !app.notebook.ptr().is_null() {
+                if app.notebook.is_set() {
                     gtk::gtk_notebook_set_current_page(app.notebook.ptr().cast(), 0);
                 }
             } else {

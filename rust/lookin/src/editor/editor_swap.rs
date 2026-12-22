@@ -21,7 +21,7 @@ fn current_ws(app: App) -> Option<&'static VirtualLayout> {
 fn panes(app: App) -> Option<(gtk4::Paned, gtk4::Widget, gtk4::Widget)> {
     // SAFETY: NULL or the application's data; its widgets NULL or live
     unsafe {
-        if app.editor_paned.ptr().is_null() || app.viewer_box.ptr().is_null() || app.editor_box.ptr().is_null() {
+        if !app.editor_paned.is_set() || !app.viewer_box.is_set() || !app.editor_box.is_set() {
             return None;
         }
         let paned: gtk4::Widget = from_glib_none(app.editor_paned.ptr());

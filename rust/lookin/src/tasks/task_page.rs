@@ -66,7 +66,6 @@ fn widget_of(p: *mut GtkWidget) -> Option<Widget> {
 
 /// (app->build_page, app->notebook, app->window)
 fn app_widgets(app: App) -> (*mut GtkWidget, Option<Notebook>, Option<gtk4::Window>) {
-    // SAFETY: the application's data, its widgets NULL or live
     let (page, nb, window) = { (app.build_page.ptr(), app.notebook.ptr(), app.window.ptr()) };
     (page, widget_of(nb).and_then(|w| w.downcast().ok()), widget_of(window.cast()).and_then(|w| w.downcast().ok()))
 }
@@ -77,7 +76,6 @@ fn set_build_page(app: App, page: *mut GtkWidget) {
 }
 
 fn is_preview(app: App, nb: &Notebook) -> bool {
-    // SAFETY: the application's data
     app.notebook.ptr() == nb.upcast_ref::<Widget>().as_ptr()
 }
 
@@ -293,7 +291,6 @@ unsafe fn on_menu_close(child: *mut GtkWidget) {
 fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
     let Some(nb) = app_widgets(app).1 else { return };
     let num = |p: *mut GtkWidget| widget_of(p).and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as c_int);
-    // SAFETY: the application's data, its pages NULL or live
     let (git_page, refs_page, search_page) = { (git_tab_page(app), app.refs_page.ptr(), app.search_page.ptr()) };
     let mut after = if git_page.is_null() { 0 } else { num(git_page) };
     if !refs_page.is_null() {
@@ -683,7 +680,7 @@ pub fn task_page_workspace_hidden(app: App, ws: &VirtualLayout) {
 
 /// The Build page of ws put back
 pub fn task_page_workspace_shown(app: App, ws: &VirtualLayout) {
-    if ws.build_page.ptr().is_null() {
+    if !ws.build_page.is_set() {
         return;
     }
     let page: Widget = ws.build_page.take().expect("a page held");
@@ -704,7 +701,7 @@ pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
             remove_page(app, &page); // still in the editor panel shown
         }
     }
-    if !ws.build_page.ptr().is_null() {
+    if ws.build_page.is_set() {
         drop(ws.build_page.take().expect("a page held"));
     }
 }

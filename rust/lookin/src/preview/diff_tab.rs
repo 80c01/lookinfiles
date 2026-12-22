@@ -986,7 +986,7 @@ fn label_text(p: *const c_char, dflt: &str) -> String {
 
 /// Whether the application has its preview notebook
 fn has_notebook(app: App) -> bool {
-    !app.notebook.ptr().is_null()
+    app.notebook.is_set()
 }
 
 /// # Safety

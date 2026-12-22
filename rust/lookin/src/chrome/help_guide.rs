@@ -32,7 +32,6 @@ use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlib};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-help-guide";
@@ -108,8 +107,7 @@ fn help_page(app: App) -> Option<gtk::Widget> {
 }
 
 fn set_help_page(app: App, page: Option<&gtk::Widget>) {
-    // SAFETY: app is the application; the page is held by the notebook
-    unsafe { app.help_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    app.help_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 fn emit(app: App, event: c_int) {
@@ -449,7 +447,6 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         return Stop;
     }
     let mut next = nav::PREFIX_NONE;
-    // SAFETY: the application (read and written)
     let action = {
         let action = nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval.into_glib(), state.bits(),
                                           Some(&mut next));
@@ -501,7 +498,6 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         }
         gdk::Key::H => step_history(hg, -1),
         gdk::Key::L => step_history(hg, 1),
-        // SAFETY: the application
         gdk::Key::question => toggle_help_panel(app),
         gdk::Key::Escape => {
             if widget_of((*app).help_window.ptr()).is_some_and(|w| w.get_visible()) {
@@ -632,7 +628,6 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
         }
     }));
     bar.append(&entry);
-    // SAFETY: the application (both buttons)
     header_button(&bar, c"dialog-question", tr_static_cstr("Show Keyboard Shortcuts (?)"), &weak,
                   |hg| toggle_help_panel(hg.app));
     header_button(&bar, c"window-close", tr_static_cstr("Close Help"), &weak, |hg| close_page(hg.app));
@@ -749,13 +744,13 @@ pub fn help_guide_workspace_hidden(app: App, ws: &VirtualLayout) {
 }
 
 pub fn help_guide_workspace_shown(app: App, ws: &VirtualLayout) {
-    if ws.help_page.ptr().is_null() {
+    if !ws.help_page.is_set() {
         return;
     }
     // The workspace's reference, taken over
     let page: gtk::Widget = ws.help_page.take().expect("a page held");
     if let Some(hg) = rust_data::<_, HelpGuide>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && app.help_page.ptr().is_null() {
+        if notebook(app).is_some() && !app.help_page.is_set() {
             insert_page(app, &hg);
         }
     }
@@ -770,7 +765,7 @@ pub fn help_guide_workspace_removed(app: App, ws: &VirtualLayout) {
         {
             drop(detach_page(app));
         }
-        if !ws.help_page.ptr().is_null() {
+        if ws.help_page.is_set() {
             let p = ws.help_page.take_ptr();
             glib::gobject_ffi::g_object_unref(p.cast());
         }

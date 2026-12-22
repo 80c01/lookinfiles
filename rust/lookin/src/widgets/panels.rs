@@ -109,8 +109,6 @@ pub fn panels_has_state(app: App) -> bool {
 /// A widget field of AppData (borrowed then cloned: a floating widget
 /// stays floating), None for NULL
 fn app_widget(app: App, get: fn(&AppData) -> *mut GtkWidget) -> Option<gtk4::Widget> {
-    // SAFETY: app is the application's state; the field is NULL or one of
-    // its widgets, alive while the window is
     let ptr = get(&*app);
     (!ptr.is_null()).then(|| unsafe { from_glib_borrow::<_, gtk4::Widget>(ptr) }.clone())
 }
@@ -201,13 +199,12 @@ fn first_notebook(w: &gtk4::Widget) -> Option<gtk4::Widget> {
 
 /// The container of the editor focused last, when that tab is still open
 fn last_editor_container(app: App) -> Option<gtk4::Widget> {
-    // SAFETY: the application's state; its editor list holds EditorTabs
-    unsafe {
+    {
         let last = app.last_focused()?;
-        if !app.editors.borrow().iter().any(|t| std::rc::Rc::ptr_eq(t, &last)) || last.container.ptr().is_null() {
+        if !app.editors.borrow().iter().any(|t| std::rc::Rc::ptr_eq(t, &last)) {
             return None;
         }
-        Some(from_glib_borrow::<_, gtk4::Widget>(last.container.ptr()).clone())
+        last.container.get()
     }
 }
 
@@ -377,7 +374,6 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
     let Some(ws) = current_layout(app) else { return };
 
     if is_app_paned(app, paned, |a| a.main_paned.ptr()) {
-        // SAFETY: ws is the shown workspace of app (read again after each call out)
         let (files, preview, dedicated, term) =
             (ws.files_vis.get(), ws.preview_vis.get(), ws.editor_dedicated.get(), ws.term_vis.get());
         if files && (preview || dedicated || term) {
@@ -388,7 +384,6 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
                 total_w = mw;
             }
             if total_w > 60 && (exact || (pos > 0 && pos < total_w)) {
-                // SAFETY: as above
                 let (horizontal, frac) = {
                     ws.main_frac.set(clamp(pos as f64 / total_w as f64, lo, hi));
                     (ws.right_orient.get() == HORIZONTAL, ws.right_frac.get())
@@ -406,8 +401,7 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
             }
         }
     } else if is_app_paned(app, paned, |a| a.editor_paned.ptr()) {
-        // SAFETY: as above
-        if  ws.preview_vis.get() && ws.editor_dedicated.get()  {
+        if ws.preview_vis.get() && ws.editor_dedicated.get() {
             let (len, pos) = length_and_position(paned, false);
             if len > 40 && (exact || (pos > 0 && pos < len)) {
                 let start = pos as f64 / len as f64;
@@ -416,7 +410,6 @@ fn record_paned_fraction(app: App, paned: &gtk4::Paned, exact: bool) {
             }
         }
     } else if is_app_paned(app, paned, |a| a.right_paned.ptr()) {
-        // SAFETY: as above
         let (shown, vertical) = ((ws.preview_vis.get() || ws.editor_dedicated.get()) && ws.term_vis.get(), ws.right_orient.get() == VERTICAL);
         if shown {
             let (len, pos) = length_and_position(paned, vertical);
@@ -444,7 +437,6 @@ fn split_menu_sides(paned: &gtk4::Paned, app: App) -> c_int {
         return -1;
     }
     if is_app_paned(app, paned, |a| a.editor_paned.ptr()) {
-        // SAFETY: the shown workspace of app
         let editor_first = current_layout(app).is_some_and(|ws| ws.editor_first.get());
         return if editor_first { SIDE_START } else { SIDE_END };
     }

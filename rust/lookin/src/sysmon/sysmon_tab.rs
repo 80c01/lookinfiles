@@ -40,7 +40,6 @@ use gtk4::prelude::*;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -146,8 +145,7 @@ fn notebook(app: App) -> Option<gtk::Notebook> {
 
 /// app->sysmon_page = page (no reference: the notebook holds it)
 fn set_sysmon_page(app: App, page: Option<&gtk::Widget>) {
-    // SAFETY: the application's data (not NULL: callers checked)
-    unsafe { app.sysmon_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    app.sysmon_page.set(page.as_ref().map(|p| p.upcast_ref()));
 }
 
 fn emit(app: App, event: c_int) {
@@ -1003,12 +1001,12 @@ pub fn sysmon_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
 
 /// Workspace switch: the tab of the workspace shown comes back
 pub fn sysmon_tab_workspace_shown(app: App, ws: &VirtualLayout) {
-    if ws.sysmon_page.ptr().is_null() {
+    if !ws.sysmon_page.is_set() {
         return;
     }
     let page = ws.sysmon_page.take().expect("a page held");
     if let Some(tab) = tab_of(&page) {
-        if notebook(app).is_some() && app.sysmon_page.ptr().is_null() {
+        if notebook(app).is_some() && !app.sysmon_page.is_set() {
             insert_page(app, &tab);
         }
     }
@@ -1023,7 +1021,7 @@ pub fn sysmon_tab_workspace_removed(app: App, ws: &VirtualLayout) {
             stop(&tab);
         }
     }
-    if !ws.sysmon_page.ptr().is_null() {
+    if ws.sysmon_page.is_set() {
         let page = ws.sysmon_page.take().expect("a page held");
         if let Some(tab) = tab_of(&page) {
             stop(&tab);

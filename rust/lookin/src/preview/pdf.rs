@@ -9,16 +9,12 @@ use crate::core::app_types::App;
 use crate::gettext::tr;
 #[cfg(have_poppler)]
 use gtk4::gio;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 
-/// The preview's buffer (borrowed: no reference taken), None without one (tests)
-fn buffer_of(app: App) -> Option<Borrowed<gtk4::TextBuffer>> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        (!app.buffer.ptr().is_null()).then(|| from_glib_borrow(app.buffer.ptr()))
-    }
+/// The preview's buffer, None without one (tests)
+fn buffer_of(app: App) -> Option<gtk4::TextBuffer> {
+    app.buffer.get()
 }
 
 /// Cancel the preview's task, if any, and forget its cancellable
@@ -97,11 +93,8 @@ mod with_poppler {
 
     /// The preview's text view (borrowed: it may be floating in a test),
     /// None without one (tests)
-    fn view_of(app: App) -> Option<Borrowed<gtk4::TextView>> {
-        // SAFETY: the application's widgets and open tabs, used on the GTK thread
-        unsafe {
-            (!app.text_view.ptr().is_null()).then(|| from_glib_borrow(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>()))
-        }
+    fn view_of(app: App) -> Option<gtk4::TextView> {
+        app.text_view.get().and_downcast::<gtk4::TextView>()
     }
 
     /// c is the preview's cancellable now
@@ -329,9 +322,9 @@ mod with_poppler {
 
             apply_viewer_language(app, std::ptr::null(), std::ptr::null());
             if let Some(view) = view_of(app) {
-                view_monospace(&*view, false);
+                view_monospace(&view, false);
                 view.set_wrap_mode(gtk4::WrapMode::WordChar);
-                view_text_padding(&*view);
+                view_text_padding(&view);
 
                 if let Some(hadj) = view.hadjustment() {
                     hadj.set_value(hadj.lower());
@@ -403,10 +396,10 @@ mod with_poppler {
             insert_tagged(&buffer, &mut iter, &meta_text, "pdf_meta");
 
             if !task.render_raw && task.page_textures.is_some() {
-                set_data_ptr(&*buffer, c"minimap_paged", 1 as *mut c_void);
+                set_data_ptr(&buffer, c"minimap_paged", 1 as *mut c_void);
                 append_pdf_pages(app, task, cancellable);
             } else {
-                set_data_ptr(&*buffer, c"minimap_paged", std::ptr::null_mut());
+                set_data_ptr(&buffer, c"minimap_paged", std::ptr::null_mut());
             }
             if task.render_raw {
                 if let Some(texts) = task.page_texts.as_deref() {
@@ -651,7 +644,7 @@ mod with_poppler {
 
     /// Re-render the shown PDF if the viewport width changed since it was fitted.
     pub fn pdf_preview_refit(app: App) {
-        if !shows_pages(app) || app.text_view.ptr().is_null() {
+        if !shows_pages(app) || !app.text_view.is_set() {
             return;
         }
         let w = pdf_fit_width(app);

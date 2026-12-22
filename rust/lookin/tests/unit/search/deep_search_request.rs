@@ -108,7 +108,7 @@ fn run() {
     spin(100);
     // SAFETY: the world's widgets
     unsafe {
-        assert!(!(*app).deep_search_page.ptr().is_null());
+        assert!((*app).deep_search_page.is_set());
         assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
         let nb = (*app).notebook.ptr().cast::<g::GtkNotebook>();
         assert_eq!(g::gtk_notebook_get_current_page(nb), g::gtk_notebook_page_num(nb, (*app).deep_search_page.ptr()));
@@ -176,10 +176,10 @@ fn nothing() {
         exclude: strs[5].as_ptr(),
     };
     deep_search_request_run(app); // no request
-    assert!((*app).deep_search_page.ptr().is_null());
+    assert!(!(*app).deep_search_page.is_set());
     (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
     deep_search_request_run(app); // no folder;
     spin(30);
-    assert!((*app).deep_search_page.ptr().is_null());
+    assert!(!(*app).deep_search_page.is_set());
     world_free(&mut w);
 }

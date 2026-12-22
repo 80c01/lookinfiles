@@ -70,7 +70,7 @@ fn echo_bytes(tab: &Tab, msg: &[u8]) {
 /// The tab edits an Org file in Org-mode (tab NULL or an editor tab)
 pub fn orgmode_editor_is_org(tab: &Tab) -> Gboolean {
     ({
-        !tab.buffer.ptr().is_null()
+        tab.buffer.is_set()
             && (tab.mode.get() == EDITOR_MODE_ORGMODE
                 || (!tab.text_mode.get() && tab_name(tab).is_some_and(|n| is_org_file(&n))))
     }) as Gboolean

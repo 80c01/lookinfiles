@@ -195,7 +195,7 @@ mod vte {
         // SAFETY: the AppData and window of setup()
         unsafe {
             // A listing the real workspace started ends with the window
-            if !(*app).dir_cancellable.ptr().is_null() {
+            if (*app).dir_cancellable.is_set() {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
             layout_history_free(app);

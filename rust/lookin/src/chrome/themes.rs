@@ -102,7 +102,7 @@ fn lossy(b: &[u8]) -> String {
 
 /// The application's window (None without one)
 fn app_window(app: App) -> Option<gtk::Window> {
-    if app.window.ptr().is_null() {
+    if !app.window.is_set() {
         return None;
     }
     // SAFETY: the main window, alive with the application (borrowed, then referenced)
@@ -194,7 +194,7 @@ fn refresh_editor_tabs(app: App) {
             let editors = if w < 0 { app.editors.borrow().clone() } else { app.workspaces[w as usize].editors.borrow().clone() };
             for tab in editors {
                 if seen.insert(std::rc::Rc::as_ptr(&tab) as usize) {
-                    if !tab.minimap.ptr().is_null() {
+                    if tab.minimap.is_set() {
                         view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>(tab.minimap.ptr()));
                     }
                     editor_modes_update_status(&tab);

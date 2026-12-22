@@ -454,14 +454,14 @@ fn media_end() {
         let v = video_stream();
         video_preview_free(app);
         g::gtk_media_file_clear(v.cast());
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
         }
     }
     spin(50);
     // SAFETY: as above
     unsafe {
-        if !(*app).preview_cancellable.ptr().is_null() {
+        if (*app).preview_cancellable.is_set() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }

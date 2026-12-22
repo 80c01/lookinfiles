@@ -203,7 +203,7 @@ fn world_free(w: World) {
         code_intel_shutdown(w.app);
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         for t in crate::support::editor::list_tabs(&(*w.app).editors) {
-            if !(*t).view.ptr().is_null() {
+            if (*t).view.is_set() {
                 unref((*t).view.ptr());
             }
             unref((*t).buffer.ptr());
