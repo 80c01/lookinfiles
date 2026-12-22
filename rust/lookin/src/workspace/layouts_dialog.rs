@@ -2,7 +2,7 @@
 //! delete, reset the default). Part of layouts.rs.
 
 use super::{layouts_apply, layouts_capture};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::{ctr, tr};
 use crate::glib::{self as g, strip};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
@@ -29,10 +29,8 @@ fn text(b: &[u8]) -> String {
 }
 
 /// The main window of the application
-fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
-    // SAFETY: the application (step 6); its window NULL or a live window
-    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none((*app).window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
-    w.and_then(|w| w.downcast().ok())
+fn app_window(app: App) -> Option<gtk4::Window> {
+    app.window.get()
 }
 
 fn margins(w: &impl IsA<gtk4::Widget>) {
@@ -42,7 +40,7 @@ fn margins(w: &impl IsA<gtk4::Widget>) {
     w.set_margin_end(16);
 }
 
-fn confirm(app: *mut AppData, title: &str, message: &str, ok_label: &str) -> bool {
+fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(ok_label, APP_RESPONSE_OK);
@@ -58,7 +56,7 @@ fn confirm(app: *mut AppData, title: &str, message: &str, ok_label: &str) -> boo
     resp == APP_RESPONSE_OK
 }
 
-fn notice(app: *mut AppData, title: &str, message: &str) {
+fn notice(app: App, title: &str, message: &str) {
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
     dlg.add_button(&tr_text("_Close"), APP_RESPONSE_CLOSE);
     let label = gtk4::Label::new(Some(message));
@@ -76,7 +74,7 @@ struct LayoutsDialog {
     presets: Vec<SavedLayout>, // built-in presets not replaced by a named layout
 }
 
-fn save_store(app: *mut AppData, d: &LayoutsDialog) {
+fn save_store(app: App, d: &LayoutsDialog) {
     let path = layout_store_default_path();
     if let Err(err) = layout_store_save(&path, &d.layouts, Some(&d.def)) {
         let why = err.as_ref().map_or("", |e| e.message());
@@ -98,7 +96,7 @@ fn is_default_name(name: &str) -> bool {
 
 /// Ask a name and save the current layout under it ("Default" replaces the
 /// default layout). Returns the list index saved to (0 = default), or -1.
-fn save_current(app: *mut AppData, d: &RefCell<LayoutsDialog>, suggestion: &str) -> c_int {
+fn save_current(app: App, d: &RefCell<LayoutsDialog>, suggestion: &str) -> c_int {
     let dlg = AppDialog::new(Some(&tr_text("Save Layout")), app_window(app).as_ref());
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(&tr_text("_Save"), APP_RESPONSE_OK);
@@ -155,10 +153,10 @@ fn save_current(app: *mut AppData, d: &RefCell<LayoutsDialog>, suggestion: &str)
     let mut index = 0;
     // layouts_capture() emits a signal: no borrow across it
     if is_default_name(&name) {
-        let def = layouts_capture(app, DEFAULT_NAME.as_bytes());
+        let def = layouts_capture(app.as_raw(), DEFAULT_NAME.as_bytes());
         d.borrow_mut().def = def;
     } else {
-        let l = layouts_capture(app, name.as_bytes());
+        let l = layouts_capture(app.as_raw(), name.as_bytes());
         let mut d = d.borrow_mut();
         layout_store_put(&mut d.layouts, l);
         if let Some(i) = layout_store_find(&d.layouts, name.as_bytes()) {
@@ -278,8 +276,11 @@ fn update_buttons(dlg: &AppDialog, d: &LayoutsDialog, index: c_int) {
 /// The Edit Layouts dialog: apply, save, delete, reset the default (`app`
 /// NULL or the application's data)
 pub fn layouts_show_dialog(app: *mut AppData) {
-    // SAFETY: NULL or the application (step 6)
-    if app.is_null() || unsafe { (*app).current_ws.get() < 0 || (*app).current_ws.get() >= (*app).num_workspaces.get() } {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return;
     }
     let path = layout_store_default_path();
@@ -373,6 +374,6 @@ pub fn layouts_show_dialog(app: *mut AppData) {
     list.disconnect(selected_id);
     dlg.destroy();
     if let Some(l) = to_apply {
-        layouts_apply(app, &l);
+        layouts_apply(app.as_raw(), &l);
     }
 }

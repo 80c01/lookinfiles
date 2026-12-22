@@ -8,7 +8,7 @@
 //! want the application.
 
 use crate::core::app_events::{app_emit, APP_EVENT_QUIT};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::tr;
 use crate::widgets::panels::{explorer_natural_width, workspace_width};
 use crate::workspace::editor_layout::editor_layout_file_count;
@@ -40,7 +40,7 @@ fn tr_text(msgid: &str) -> String {
 }
 
 struct Switcher {
-    app: *mut AppData,
+    app: App,
     popover: gtk4::Popover,
     list: gtk4::ListBox,
     layouts: Vec<SavedLayout>, // one per row: the current panels, the default, the saved ones, Auto, the presets
@@ -124,7 +124,7 @@ fn on_key_pressed(s: &Switcher, keyval: gdk::Key, state: gdk::ModifierType) -> g
     }
     if mods.contains(gdk::ModifierType::CONTROL_MASK) && (keyval == gdk::Key::q || keyval == gdk::Key::Q) {
         s.popover.popdown();
-        app_emit(s.app, APP_EVENT_QUIT);
+        app_emit(s.app.as_raw(), APP_EVENT_QUIT);
         return glib::Propagation::Stop;
     }
     glib::Propagation::Proceed
@@ -139,8 +139,7 @@ fn finish(s: Rc<Switcher>) {
     let applied = s.preview.take().is_some_and(|p| layouts_preview_end(p, chosen));
     if !applied {
         if let Some(focus) = &s.focus {
-            // SAFETY: the application (step 6)
-            let window = widget(unsafe { (*app).window.ptr().cast() });
+            let window = app.window.get().map(|w| w.upcast::<gtk4::Widget>());
             if window.is_some() && focus.root().map(|r| r.upcast::<gtk4::Widget>()) == window {
                 focus.grab_focus();
             }
@@ -149,7 +148,7 @@ fn finish(s: Rc<Switcher>) {
     let edit = s.edit.get();
     drop(s);
     if edit {
-        layouts_show_dialog(app);
+        layouts_show_dialog(app.as_raw());
     }
 }
 
@@ -166,9 +165,8 @@ fn on_closed(s: &Rc<Switcher>) {
 
 /// Share of the window the explorer needs for its widest visible row and its
 /// bars (0 when hidden or not laid out yet), rounded up
-fn explorer_fit_frac(app: *mut AppData) -> f64 {
-    // SAFETY: the application (step 6)
-    let (total, natural) = (workspace_width(app), explorer_natural_width(app));
+fn explorer_fit_frac(app: App) -> f64 {
+    let (total, natural) = (workspace_width(app.as_raw()), explorer_natural_width(app.as_raw()));
     if natural > 0 && total > 0 { (natural as f64 * 1000.0 / total as f64).ceil() / 1000.0 } else { 0.0 }
 }
 
@@ -183,28 +181,20 @@ fn panel_rule(panel: c_int) -> c_int {
     }
 }
 
-/// A widget of the application (NULL: None)
-fn widget(w: *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
-    // SAFETY: NULL or a live widget of the application
-    unsafe { glib::translate::from_glib_none(w) }
-}
-
 /// The rows: the current panels, the default, the saved ones, Auto (with
 /// open files, unless a saved layout took its name), the presets; the index
 /// of the first preset
-fn rows(app: *mut AppData) -> (Vec<SavedLayout>, usize) {
-    let mut layouts = vec![layouts_capture(app, tr_text("Current Layout").as_bytes())];
+fn rows(app: App) -> (Vec<SavedLayout>, usize) {
+    let mut layouts = vec![layouts_capture(app.as_raw(), tr_text("Current Layout").as_bytes())];
     let path = layout_store_default_path();
     let named = layout_store_load(&path);
     layouts.push(layout_store_load_default(&path));
     layouts.extend(named.iter().cloned());
     let first_preset = layouts.len();
     // Auto: the open files in a grid fitted to the window
-    // SAFETY: the application (step 6); its settings and widgets
-    let (files, area, st) = unsafe {
-        let area = if !(*app).main_paned.ptr().is_null() { (*app).main_paned.ptr() } else { (*app).window.ptr().cast() };
-        (editor_layout_file_count(app), widget(area), &(*app).settings.get())
-    };
+    let area = app.main_paned.get().or_else(|| app.window.get().map(|w| w.upcast::<gtk4::Widget>()));
+    let files = editor_layout_file_count(app.as_raw());
+    let st = &app.settings.get();
     let place = st.auto_terminal_place;
     let rules = AutoRules {
         show_terminal: panel_rule(st.auto_terminal),
@@ -232,25 +222,25 @@ fn rows(app: *mut AppData) -> (Vec<SavedLayout>, usize) {
 /// the top-bar button shown, the Edit Layouts dialog (`app` NULL or the
 /// application's data)
 pub fn layout_switcher_open(app: *mut AppData) {
-    // SAFETY: NULL or the application (step 6)
-    if app.is_null() || unsafe { (*app).current_ws.get() < 0 || (*app).current_ws.get() >= (*app).num_workspaces.get() } {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return;
     }
     if let Some(open) = open_switcher() {
         select_next(&open); // Alt+L again (from the top-bar button)
         return;
     }
-    // SAFETY: the application (step 6)
-    let button = widget(unsafe { (*app).layouts_btn.ptr() }).filter(|b| b.is_mapped());
+    let button = app.layouts_btn.get().filter(|b| b.is_mapped());
     let Some(button) = button else {
-        layouts_show_dialog(app);
+        layouts_show_dialog(app.as_raw());
         return;
     };
 
-    // SAFETY: the application (step 6); its window NULL or live
-    let window: Option<gtk4::Window> = widget(unsafe { (*app).window.ptr().cast() }).and_then(|w| w.downcast().ok());
-    let focus = window.and_then(|w| GtkWindowExt::focus(&w));
-    let preview = layouts_preview_begin(app);
+    let focus = app.window.get().and_then(|w| GtkWindowExt::focus(&w));
+    let preview = layouts_preview_begin(app.as_raw());
     let (layouts, first_preset) = rows(app);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
