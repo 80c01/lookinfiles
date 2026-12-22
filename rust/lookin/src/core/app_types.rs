@@ -143,7 +143,7 @@ pub struct AppData {
     pub session_save_ws: Cell<c_int>,
     pub session_open_target: Bytes,
     pub deep_search_open_target: Bytes,
-    pub deep_search_request: *const c_void, // DeepSearchRequest
+    pub deep_search_request: Cell<*const c_void>, // DeepSearchRequest
     pub bookmark_add_target: Bytes,
     pub bookmark_add_name: Bytes,
     pub preview_request_path: Bytes,
@@ -193,7 +193,7 @@ pub struct AppData {
     pub workspace_hbox: Slot<Widget>,
 
     pub window: Slot<Window>,
-    pub main_loop: *mut GMainLoop,
+    pub main_loop: Cell<*mut GMainLoop>,
 
 
     pub viewer_minimap: Slot<Widget>,
@@ -377,7 +377,7 @@ impl Default for AppData {
             session_save_ws: Cell::new(0),
             session_open_target: Bytes::default(),
             deep_search_open_target: Bytes::default(),
-            deep_search_request: null(),
+            deep_search_request: Cell::new(null()),
             bookmark_add_target: Bytes::default(),
             bookmark_add_name: Bytes::default(),
             preview_request_path: Bytes::default(),
@@ -420,7 +420,7 @@ impl Default for AppData {
             help_window: Default::default(),
             workspace_hbox: Default::default(),
             window: Default::default(),
-            main_loop: null_mut(),
+            main_loop: Cell::new(null_mut()),
             viewer_minimap: Default::default(),
             viewer_box: Default::default(),
             main_paned: Default::default(),

@@ -463,6 +463,36 @@ impl ExplorerTreeObj {
 
     // --- The safe API ------------------------------------------------------
 
+    /// Call f on "selection-changed"
+    pub fn connect_selection_changed<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+        self.connect_local("selection-changed", false, move |v| {
+            if let Ok(tree) = v[0].get::<ExplorerTreeObj>() {
+                f(&tree);
+            }
+            None
+        })
+    }
+
+    /// Call f on "row-toggled": the row and whether it is now open
+    pub fn connect_row_toggled<F: Fn(&Self, &RowObj, bool) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+        self.connect_local("row-toggled", false, move |v| {
+            if let (Ok(tree), Ok(row), Ok(open)) = (v[0].get::<ExplorerTreeObj>(), v[1].get::<RowObj>(), v[2].get::<bool>()) {
+                f(&tree, &row, open);
+            }
+            None
+        })
+    }
+
+    /// Call f on "row-activated"
+    pub fn connect_row_activated<F: Fn(&Self, &RowObj) + 'static>(&self, f: F) -> glib::SignalHandlerId {
+        self.connect_local("row-activated", false, move |v| {
+            if let (Ok(tree), Ok(row)) = (v[0].get::<ExplorerTreeObj>(), v[1].get::<RowObj>()) {
+                f(&tree, &row);
+            }
+            None
+        })
+    }
+
     /// A new tree
     pub fn new() -> ExplorerTreeObj {
         glib::Object::new()

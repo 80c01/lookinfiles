@@ -768,13 +768,11 @@ fn reordered() {
         g::gtk_notebook_reorder_child(nb.cast(), (*a).container.ptr(), 1);
         assert!((*a).nb.ptr() == nb);
         assert!((*b).nb.ptr() == nb);
-        // NULL app or notebook, no tabs: nothing
+        // No tabs: nothing
         (*a).nb.clear();
-        on_notebook_page_reordered(nb.cast(), (*a).container.ptr(), 0, null_mut());
-        on_notebook_page_reordered(null_mut(), (*a).container.ptr(), 0, app.cast());
         assert!((*a).nb.ptr().is_null());
         let editors = std::mem::take(&mut *(*app).editors.borrow_mut());
-        on_notebook_page_reordered(nb.cast(), (*a).container.ptr(), 0, app.cast());
+        on_notebook_page_reordered(app_static(app), &gtk4::glib::translate::from_glib_none(nb.cast::<gtk4::ffi::GtkNotebook>()));
         assert!((*a).nb.ptr().is_null());
         *(*app).editors.borrow_mut() = editors;
     }

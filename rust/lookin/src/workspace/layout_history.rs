@@ -6,7 +6,7 @@
 //! running terminals.
 
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_types::{app_static, App, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
 use crate::editor::editor_tagbar::{editor_tagbar_states_free, editor_tagbar_states_restore, editor_tagbar_states_same,
                                    editor_tagbar_states_take, EditorTagbarStates};
@@ -141,14 +141,13 @@ fn notify_chrome(app: App) {
 
 fn capture_entry(app: App) -> Rc<LayoutEntry> {
     let st = state_get(app);
-    let raw = app.as_raw();
     let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
     // SAFETY: the application; the snapshots are owned by the entry
     let e = {
-        Rc::new(LayoutEntry { panels: Box::new(layouts_capture(app_static(raw), b"")), editor: editor_layout_snapshot(app_static(raw)),
-                              tagbars: editor_tagbar_states_take(app_static(raw)),
+        Rc::new(LayoutEntry { panels: Box::new(layouts_capture(app, b"")), editor: editor_layout_snapshot(app),
+                              tagbars: editor_tagbar_states_take(app),
                               #[cfg(have_vte)]
-                              terms: term_snapshot_take(app_static(raw)) })
+                              terms: term_snapshot_take(app) })
     };
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
@@ -315,17 +314,16 @@ fn step(app: App, back: bool) {
     if let Some(st) = state_of(app) {
         st.busy.set(true);
     }
-    let raw = app.as_raw();
-    editor_layout_restore(app_static(raw), &target.editor, None);
+    editor_layout_restore(app, &target.editor, None);
     // SAFETY: the snapshots the entry owns
     unsafe {
         #[cfg(have_vte)]
-        term_snapshot_restore(app_static(raw), target.terms, null_mut());
-        editor_remove_empty_notebooks(app_static(raw));
-        layouts_apply_panels(app_static(raw), Some(&target.panels));
-        editor_tagbar_states_restore(app_static(raw), target.tagbars);
+        term_snapshot_restore(app, target.terms, null_mut());
+        editor_remove_empty_notebooks(app);
+        layouts_apply_panels(app, Some(&target.panels));
+        editor_tagbar_states_restore(app, target.tagbars);
     }
-    app_emit(app_static(raw), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
         st.busy.set(false);
     }

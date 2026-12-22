@@ -36,9 +36,9 @@ use lookin::preview::viewer::{on_selection_changed, on_viewer_key_press, viewer_
 use lookin::preview::viewer_text::load_file_content;
 use lookin::widgets::color_column::{color_column_get, color_column_set, color_column_wrap};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::path::Path;
-use std::ptr::{null, null_mut};
+use std::ptr::null;
 use lookin::core::app_events::{APP_EVENT_CLOSE_TAB, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 
 pub const SUITE: Suite = Suite {
@@ -162,12 +162,10 @@ fn world_new() -> World {
         app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close_tab));
-        let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void), unsafe extern "C" fn()>(
-            on_selection_changed,
-        );
-        (*app).selection_changed_id.set(gobject::g_signal_connect_data((*app).tree.ptr().cast(),
-                                                                     c"selection-changed".as_ptr(), Some(handler),
-                                                                     app.cast(), None, 0));
+        let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast()).expect("a tree");
+        let a = app_static(app);
+        let id = tree.connect_selection_changed(move |t| on_selection_changed(a, t));
+        (*app).selection_changed_id.set(id.as_raw());
         World { win, view, app, dir }
     };
     spin(50);
@@ -408,7 +406,7 @@ fn files() {
 
 fn key(w: &World, keyval: c_int, mods: gdk::GdkModifierType) -> bool {
     // SAFETY: the app; no controller (unused)
-    unsafe { on_viewer_key_press(null_mut(), keyval as c_uint, 0, mods, w.app.cast()) != 0 }
+    unsafe { on_viewer_key_press(app_static(w.app), keyval as c_uint, mods) != 0 }
 }
 
 fn page(w: &World) -> c_uint {

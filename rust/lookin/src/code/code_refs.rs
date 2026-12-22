@@ -38,7 +38,7 @@ use gtk4::glib;
 use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -389,7 +389,7 @@ fn close_slot(app: App, slot: Slot) {
     drop(closed); // frees the state
 }
 
-unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
+unsafe fn on_menu_close(child: *mut Widget) {
     if let Some(rp) = page_state(widget(child).as_ref()) {
         let (app, slot) = (rp.app, rp.slot);
         drop(rp);
@@ -506,7 +506,7 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         // The tab menu, as for an editor tab: move, close
         // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(on_menu_close), null_mut()) };
+        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(std::rc::Rc::new(|c| on_menu_close(c)))) };
     });
     label.add_controller(rclick);
     // SAFETY: the page, a live widget; a static C string

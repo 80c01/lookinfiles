@@ -25,7 +25,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gl;
 use gtk4::glib::translate::{from_glib_none, IntoGlib, ToGlibPtr};
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 use std::rc::Rc;
 
@@ -289,7 +289,7 @@ fn close_tab(t: &IpynbTab) {
     }
 }
 
-unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
+unsafe fn on_menu_close(child: *mut Widget) {
     let child: gtk4::Widget = from_glib_none(child);
     if let Some(t) = tab_of_widget(&child) {
         if t.closed.get() == 0 && ipynb_save_may_close(&t) {
@@ -355,7 +355,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
             // SAFETY: the application (step 6: still raw), the tab's live
             // page and label
             unsafe {
-                editor_page_show_context_menu(t.app(), t.root.get(), t.tab_label.get(), Some(on_menu_close), null_mut());
+                editor_page_show_context_menu(t.app(), t.root.get(), t.tab_label.get(), Some(std::rc::Rc::new(|c| on_menu_close(c))));
             }
         }
     });

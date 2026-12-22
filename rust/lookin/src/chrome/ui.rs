@@ -3,7 +3,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::core::app_types::{app_static, App};
+use crate::core::app_types::App;
 use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown, canvas_view_save};
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
 use crate::chrome::command_palette::command_palette_show;
@@ -17,7 +17,6 @@ use crate::code::code_refs::code_refs_close_shown;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
                               APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::AppData;
 use crate::debug::debug_session::debug_handle_key;
 use crate::debug::debug_tab::{debug_tab_close_shown, debug_tab_has_focus};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_close_shown;
@@ -313,8 +312,8 @@ pub fn ui_confirm_quit(app: App) -> gffi::gboolean {
 pub fn ui_quit(app: App) {
     // SAFETY: the widgets of the application's fields, used on the GTK thread
     unsafe {
-        if ui_confirm_quit(app) != FALSE && !app.main_loop.is_null() && gffi::g_main_loop_is_running(app.main_loop) != FALSE {
-            gffi::g_main_loop_quit(app.main_loop);
+        if ui_confirm_quit(app) != FALSE && !app.main_loop.get().is_null() && gffi::g_main_loop_is_running(app.main_loop.get()) != FALSE {
+            gffi::g_main_loop_quit(app.main_loop.get());
         }
     }
 }
@@ -325,34 +324,31 @@ fn is_key(keyval: c_uint, keys: &[c_uint]) -> bool {
 
 /// # Safety
 /// `data` the application.
-pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint, _keycode: c_uint,
-                                             state: gdk::GdkModifierType, data: gffi::gpointer) -> gffi::gboolean {
+pub unsafe fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> gffi::gboolean {
     use gdk::*;
-    let app = data as *mut AppData;
-
     // A dialog is open: its keys only (window shortcuts would act behind it)
-    if app_dialog_is_open((*app).window.ptr()) != 0 {
+    if app_dialog_is_open(app.window.ptr()) != 0 {
         return FALSE;
     }
 
     // Ctrl+Q: quit
     if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_q as c_uint, GDK_KEY_Q as c_uint]) {
-        ui_quit(app_static(app));
+        ui_quit(app);
         return TRUE;
     }
 
     // Keys the focused editor tab needs (Org-mode C-c prefixes, Alt+arrows)
-    if editor_modes_claims_key(app_static(app), keyval, state) != FALSE {
+    if editor_modes_claims_key(app, keyval, state) != FALSE {
         return FALSE;
     }
 
     // Ctrl+= / Ctrl+- / Ctrl+0 zoom the focused Canvas page
-    if canvas_view_claims_key(app_static(app), keyval, state) != FALSE {
+    if canvas_view_claims_key(app, keyval, state) != FALSE {
         return FALSE;
     }
 
     // Where the focus is decides what the keys below do
-    let mut info = focus_route_get(app_static(app));
+    let mut info = focus_route_get(app);
 
     // The focus in an editor tab (or on its tab) of a mode with its own keys
     let cur_mode = info.tab.take().filter(|_| info.area == FOCUS_AREA_EDITOR).map(|t| t.mode.get());
@@ -367,15 +363,15 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // Build output or the Debug console, a field, a button, an empty list):
     // taken here, so that Ctrl+W waits for its second key instead of
     // closing the tab at once, and that key never reaches the widget
-    if info.area == FOCUS_AREA_PAGE && info.nav_keys == FALSE && app_nav_style(app_static(app)) == NAV_STYLE_VIM {
+    if info.area == FOCUS_AREA_PAGE && info.nav_keys == FALSE && app_nav_style(app) == NAV_STYLE_VIM {
         let ctrl_w = state & (CONTROL | ALT | SHIFT) == CONTROL && gdk_keyval_to_lower(keyval) == GDK_KEY_w as c_uint;
-        if ctrl_w || (*app).nav_prefix.get() == NAV_PREFIX_CTRL_W {
+        if ctrl_w || app.nav_prefix.get() == NAV_PREFIX_CTRL_W {
             let mut next = NAV_PREFIX_NONE;
-            let action = nav_keys_lookup(NAV_STYLE_VIM, (*app).nav_prefix.get(), keyval, state, Some(&mut next));
-            (*app).nav_prefix.set(next);
+            let action = nav_keys_lookup(NAV_STYLE_VIM, app.nav_prefix.get(), keyval, state, Some(&mut next));
+            app.nav_prefix.set(next);
             match action {
                 NAV_PANEL_NEXT | NAV_PANEL_PREV | NAV_TAB_CLOSE | NAV_TAB_NEXT | NAV_TAB_PREV => {
-                    focus_route::panel_action(app_static(app), widget_of(info.focus).as_ref(), action)
+                    focus_route::panel_action(app, widget_of(info.focus).as_ref(), action)
                 }
                 _ => {}
             }
@@ -385,7 +381,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
 
     // F1: the user guide (Help tab), from anywhere
     if keyval == GDK_KEY_F1 as c_uint && state & (CONTROL | ALT | SHIFT) == 0 {
-        help_guide_show(app_static(app), None);
+        help_guide_show(app, None);
         return TRUE;
     }
 
@@ -393,23 +389,23 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // stop it; F8 / Shift+F8: next / previous message of the Build tab (an
     // editor tab steps through its diagnostics when the tab is closed).
     // Terminals keep their function keys.
-    if is_key(keyval, &[GDK_KEY_F7 as c_uint, GDK_KEY_F8 as c_uint]) && state & ALT == 0 && !focus_in_terminal(app_static(app)) {
+    if is_key(keyval, &[GDK_KEY_F7 as c_uint, GDK_KEY_F8 as c_uint]) && state & ALT == 0 && !focus_in_terminal(app) {
         let ctrl = state & CONTROL != 0;
         let shift = state & SHIFT != 0;
         if keyval == GDK_KEY_F7 as c_uint {
             if ctrl && !shift {
-                if task_run_stop(app_static(app)) == FALSE {
+                if task_run_stop(app) == FALSE {
                     let msg = tr("No task is running");
-                    app_notice(app_static(app), msg.as_ptr(), FALSE);
+                    app_notice(app, msg.as_ptr(), FALSE);
                 }
             } else if shift && !ctrl {
-                task_run_choose(app_static(app));
+                task_run_choose(app);
             } else if !ctrl {
-                task_run_again(app_static(app));
+                task_run_again(app);
             }
             return TRUE;
         }
-        if !ctrl && task_page_step(app_static(app), (!shift) as gffi::gboolean) != FALSE {
+        if !ctrl && task_page_step(app, (!shift) as gffi::gboolean) != FALSE {
             return TRUE;
         }
     }
@@ -418,7 +414,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     #[cfg(have_vte)]
     if state & (CONTROL | SHIFT | ALT) == CONTROL
        && is_key(keyval, &[GDK_KEY_Page_Down as c_uint, GDK_KEY_Page_Up as c_uint])
-       && crate::terminal::terminal::terminal_step_tab(app_static(app), if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) != FALSE
+       && crate::terminal::terminal::terminal_step_tab(app, if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) != FALSE
     {
         return TRUE;
     }
@@ -429,36 +425,36 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if !is_emacs_tab && state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
        && is_key(keyval, &[GDK_KEY_f as c_uint, GDK_KEY_F as c_uint])
     {
-        if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+        if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             let root = notes_get_root_dir();
-            project_search_show_notes(app_static(app), crate::glib::cstr(root), notes_search_area(app_static(app)));
+            project_search_show_notes(app, crate::glib::cstr(root), notes_search_area(app));
             gffi::g_free(root.cast());
         } else {
-            project_search_show(app_static(app));
+            project_search_show(app);
         }
         return TRUE;
     }
 
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
-    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app_static(app)), (*app).nav_prefix.get(), keyval, state, None) == NAV_QUICK_OPEN {
-        (*app).nav_prefix.set(NAV_PREFIX_NONE);
-        quick_open_show(app_static(app));
+    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_QUICK_OPEN {
+        app.nav_prefix.set(NAV_PREFIX_NONE);
+        quick_open_show(app);
         return TRUE;
     }
 
     // Symbols of the project: Emacs M-g s in the explorer, the viewer and the list pages
     if info.nav_keys != FALSE
-       && nav_keys_lookup(app_nav_style(app_static(app)), (*app).nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
+       && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
     {
-        (*app).nav_prefix.set(NAV_PREFIX_NONE);
-        code_workspace_symbols_show(app_static(app), None, None);
+        app.nav_prefix.set(NAV_PREFIX_NONE);
+        code_workspace_symbols_show(app, None, None);
         return TRUE;
     }
 
     // Navigation keys of the global mode go to the explorer, the viewer and
     // the list pages (Emacs C-s / C-r search there, Vim Ctrl+W starts a
     // window command)
-    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app_static(app)), (*app).nav_prefix.get(), keyval, state, None) != NAV_NONE {
+    if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, None) != NAV_NONE {
         return FALSE;
     }
 
@@ -467,20 +463,20 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if state & CONTROL != 0 && state & ALT == 0 {
         let shift = state & SHIFT != 0;
         if is_key(keyval, &[GDK_KEY_equal as c_uint, GDK_KEY_plus as c_uint, GDK_KEY_KP_Add as c_uint]) {
-            themes_zoom(app_static(app), 1);
+            themes_zoom(app, 1);
             return TRUE;
         }
         if !shift && is_key(keyval, &[GDK_KEY_minus as c_uint, GDK_KEY_KP_Subtract as c_uint]) {
-            themes_zoom(app_static(app), -1);
+            themes_zoom(app, -1);
             return TRUE;
         }
         if !shift && is_key(keyval, &[GDK_KEY_0 as c_uint, GDK_KEY_KP_0 as c_uint]) {
-            themes_zoom(app_static(app), 0);
+            themes_zoom(app, 0);
             return TRUE;
         }
         // Ctrl+,: Preferences, on the last section shown
         if !shift && keyval == GDK_KEY_comma as c_uint {
-            preferences_show(app_static(app), std::ptr::null());
+            preferences_show(app, std::ptr::null());
             return TRUE;
         }
     }
@@ -490,13 +486,13 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if state & ALT != 0 && state & CONTROL == 0 && is_key(keyval, &[GDK_KEY_Left as c_uint, GDK_KEY_Right as c_uint]) {
         if state & SHIFT != 0 {
             if keyval == GDK_KEY_Left as c_uint {
-                layout_history_back(app_static(app));
+                layout_history_back(app);
             } else {
-                layout_history_forward(app_static(app));
+                layout_history_forward(app);
             }
             return TRUE;
         }
-        focus_adjacent_panel(if keyval == GDK_KEY_Right as c_uint { 1 } else { -1 }, app_static(app));
+        focus_adjacent_panel(if keyval == GDK_KEY_Right as c_uint { 1 } else { -1 }, app);
         return TRUE;
     }
 
@@ -505,33 +501,33 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if state & ALT != 0 && state & CONTROL == 0 {
         if keyval >= GDK_KEY_1 as c_uint && keyval <= GDK_KEY_8 as c_uint {
             let idx = (keyval - GDK_KEY_1 as c_uint) as c_int;
-            if idx < (*app).num_workspaces.get() {
-                workspace_switch(app_static(app), idx);
+            if idx < app.num_workspaces.get() {
+                workspace_switch(app, idx);
             }
             return TRUE;
         }
         if is_key(keyval, &[GDK_KEY_plus as c_uint, GDK_KEY_equal as c_uint, GDK_KEY_KP_Add as c_uint]) {
-            workspace_add(app_static(app));
+            workspace_add(app);
             return TRUE;
         }
         if is_key(keyval, &[GDK_KEY_minus as c_uint, GDK_KEY_KP_Subtract as c_uint]) {
-            workspace_remove(app_static(app), (*app).current_ws.get());
+            workspace_remove(app, app.current_ws.get());
             return TRUE;
         }
         // Alt+T: Preferences on Appearance (themes and fonts)
         if is_key(keyval, &[GDK_KEY_t as c_uint, GDK_KEY_T as c_uint]) && state & CONTROL == 0 {
-            preferences_show(app_static(app), PREFERENCES_APPEARANCE.as_ptr());
+            preferences_show(app, PREFERENCES_APPEARANCE.as_ptr());
             return TRUE;
         }
         // Alt+R: recent folders and files
         if is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
-            quick_open_show_recent(app_static(app));
+            quick_open_show_recent(app);
             return TRUE;
         }
         // Alt+L: workspace layout switcher (Ctrl+Alt+L moves editor tabs;
         // Emacs tabs keep M-l)
         if !is_emacs_tab && is_key(keyval, &[GDK_KEY_l as c_uint, GDK_KEY_L as c_uint]) && state & CONTROL == 0 {
-            layout_switcher_show(app_static(app));
+            layout_switcher_show(app);
             return TRUE;
         }
     }
@@ -539,7 +535,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // Ctrl+Shift+L: stack the panels or restore side-by-side layout.
     // Shift makes the keyval uppercase, so accept both l and L.
     if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_l as c_uint, GDK_KEY_L as c_uint]) {
-        layout_toggle(app_static(app));
+        layout_toggle(app);
         return TRUE;
     }
 
@@ -548,23 +544,23 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if !is_emacs_tab && state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
        && is_key(keyval, &[GDK_KEY_b as c_uint, GDK_KEY_B as c_uint])
     {
-        browser_open(app_static(app), std::ptr::null());
+        browser_open(app, std::ptr::null());
         return TRUE;
     }
 
     // The debugger's keys in the Debug and Build tabs (editor tabs take them
     // themselves)
-    let focused = window_focus(app_static(app));
-    let in_build = !(*app).build_page.ptr().is_null() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, (*app).build_page.ptr()) != FALSE;
-    if (debug_tab_has_focus(app_static(app)) || in_build) && debug_handle_key(app_static(app), editor_current_tab(app_static(app)).as_ref(), keyval, state) {
+    let focused = window_focus(app);
+    let in_build = !app.build_page.ptr().is_null() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, app.build_page.ptr()) != FALSE;
+    if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app).as_ref(), keyval, state) {
         return TRUE;
     }
 
     // Ctrl+Shift+P: the command palette (a terminal keeps it)
     if state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
-       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app_static(app))
+       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app)
     {
-        command_palette_show(app_static(app));
+        command_palette_show(app);
         return TRUE;
     }
 
@@ -572,9 +568,9 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // explorer is a navigation key, handled above)
     // A terminal keeps Ctrl+P (the shell's previous command)
     if !is_modal_tab && state & CONTROL != 0 && state & (SHIFT | ALT) == 0
-       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app_static(app))
+       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app)
     {
-        quick_open_show(app_static(app));
+        quick_open_show(app);
         return TRUE;
     }
 
@@ -582,9 +578,9 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // tabs have their own key, for the project of their file; a terminal
     // keeps it)
     if info.area != FOCUS_AREA_EDITOR && state & CONTROL != 0 && state & ALT != 0 && state & SHIFT == 0
-       && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint]) && !focus_in_terminal(app_static(app))
+       && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint]) && !focus_in_terminal(app)
     {
-        code_workspace_symbols_show(app_static(app), None, None);
+        code_workspace_symbols_show(app, None, None);
         return TRUE;
     }
 
@@ -592,16 +588,16 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         // Ctrl+S: save current editor tab; Ctrl+W: close current editor tab
         // A terminal keeps Ctrl+S (the shell's forward history search)
         if state & CONTROL != 0 && state & SHIFT == 0 && is_key(keyval, &[GDK_KEY_s as c_uint, GDK_KEY_S as c_uint])
-           && !focus_in_terminal(app_static(app))
+           && !focus_in_terminal(app)
         {
-            if ipynb_tab_save_focused(app_static(app)) != FALSE {
+            if ipynb_tab_save_focused(app) != FALSE {
                 return TRUE;
             }
-            return editor_save_current(app_static(app));
+            return editor_save_current(app);
         }
         // A terminal keeps Ctrl+W (the shell erases the word before)
-        if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]) && !focus_in_terminal(app_static(app)) {
-            close_shown_tab(app_static(app));
+        if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]) && !focus_in_terminal(app) {
+            close_shown_tab(app);
             return TRUE;
         }
     }
@@ -624,38 +620,38 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         } else {
             -1
         };
-        if dir >= 0 && !focus_in_terminal(app_static(app)) {
-            let info = focus_route_get(app_static(app));
-            if info.tab.is_none() && !info.page.is_null() && editor_move_page_direction(app_static(app), info.page, dir) != FALSE {
+        if dir >= 0 && !focus_in_terminal(app) {
+            let info = focus_route_get(app);
+            if info.tab.is_none() && !info.page.is_null() && editor_move_page_direction(app, info.page, dir) != FALSE {
                 return TRUE;
             }
         }
         if right {
-            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_RIGHT);
+            editor_move_tab_direction(app, None, EDITOR_MOVE_RIGHT);
             return TRUE;
         }
         if left {
-            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_LEFT);
+            editor_move_tab_direction(app, None, EDITOR_MOVE_LEFT);
             return TRUE;
         }
         if down {
-            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_DOWN);
+            editor_move_tab_direction(app, None, EDITOR_MOVE_DOWN);
             return TRUE;
         }
         if up {
-            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_UP);
+            editor_move_tab_direction(app, None, EDITOR_MOVE_UP);
             return TRUE;
         }
         // Ctrl+Alt+N: line numbers of the current editor tab
         if is_key(keyval, &[GDK_KEY_n as c_uint, GDK_KEY_N as c_uint]) {
-            editor_toggle_line_numbers(app_static(app), None);
+            editor_toggle_line_numbers(app, None);
             return TRUE;
         }
     }
 
     // Ctrl+Shift+R: toggle Remote (SSH) view
     if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
-        toggle_remote_view(app_static(app));
+        toggle_remote_view(app);
         return TRUE;
     }
 
@@ -663,8 +659,8 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if (!is_emacs_tab && state & CONTROL != 0 && state & SHIFT == 0 && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]))
        || (keyval == GDK_KEY_F2 as c_uint && state & SHIFT == 0 && state & CONTROL == 0)
     {
-        if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
-            notes_edit_selected(app_static(app));
+        if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+            notes_edit_selected(app);
             return TRUE;
         }
     }
@@ -675,16 +671,14 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         return FALSE;
     }
 
-    terminal_open(app_static(app), keyval == GDK_KEY_T as c_uint /* new row below? */, None);
+    terminal_open(app, keyval == GDK_KEY_T as c_uint /* new row below? */, None);
     TRUE
 }
 
 /// Restore saved split proportion once new paned is laid out
 ///
-/// # Safety
-/// `data` the application.
-pub unsafe extern "C" fn layout_position_idle(data: gffi::gpointer) -> gffi::gboolean {
-    app_emit(app_static(data.cast()), APP_EVENT_LAYOUT_REBUILT);
+pub fn layout_position_idle(app: App) -> gffi::gboolean {
+    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     FALSE
 }
 

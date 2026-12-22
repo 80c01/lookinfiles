@@ -14,7 +14,7 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_path};
 use crate::terminal::terminal::terminal_open;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::app_events::app_notice;
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_text, file_kind_of_path, is_html_file};
 use crate::core::path_copy::{has_relative, path_copy, path_copy_has_relative};
 use crate::core::remote_path;
@@ -74,13 +74,14 @@ enum Action {
 }
 
 unsafe extern "C" fn on_launch_done(source: *mut gobject::GObject, res: *mut gio::GAsyncResult, data: *mut c_void) {
-    let app = data.cast::<AppData>();
+    // SAFETY: the box of open_default_app(), given back once
+    let app = *Box::from_raw(data.cast::<App>());
     let mut err: *mut gffi::GError = null_mut();
     let err_out = (&mut err as *mut *mut gffi::GError).cast();
     if crate::test_hooks::gtk_file_launcher_launch_finish(source.cast(), res.cast(), err_out) == FALSE {
         if gffi::g_error_matches(err, gtk::gtk_dialog_error_quark(), gtk::GTK_DIALOG_ERROR_DISMISSED) == FALSE {
             let msg = gffi::g_strdup_printf(tr_static("Cannot open with the default application: %s"), (*err).message);
-            app_notice(app_static(app), msg, FALSE);
+            app_notice(app, msg, FALSE);
             gffi::g_free(msg.cast());
         }
         gffi::g_clear_error(&mut err);
@@ -98,7 +99,7 @@ unsafe fn open_default_app(app: App, path: *const c_char) {
     let file = gio::g_file_new_for_path(path);
     let launcher = gtk::gtk_file_launcher_new(file);
     crate::test_hooks::gtk_file_launcher_launch(launcher.cast(), app.window.ptr().cast(), null_mut(), Some(on_launch_done),
-                                                app.as_raw().cast());
+                                                Box::into_raw(Box::new(app)).cast());
     gobject::g_object_unref(file.cast());
 }
 

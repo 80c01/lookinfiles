@@ -6,7 +6,7 @@ use crate::core::app_types::Tab;
 use crate::editor::editor::{editor_current, editor_switch_page};
 use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{app_static, App};
+use crate::core::app_types::App;
 use crate::editor::editor_defs::{app_tabs, tab_container, tab_minimap, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
@@ -21,7 +21,7 @@ use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Paned, Widget};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr::null_mut;
 
 // PaneZone (pane_geometry.rs)
@@ -491,14 +491,8 @@ fn sync_editors_order_from_notebook(app: App, nb: &Notebook) {
 
 /// # Safety
 /// `notebook` a notebook, `data` the application.
-pub unsafe extern "C" fn on_notebook_page_reordered(notebook: *mut GtkNotebook, _child: *mut GtkWidget,
-                                                    _page_num: c_uint, data: *mut c_void) {
-    if data.is_null() {
-        return;
-    }
-    if let Some(nb) = nbk(notebook) {
-        sync_editors_order_from_notebook(app_static(data.cast()), &nb);
-    }
+pub fn on_notebook_page_reordered(app: App, notebook: &gtk4::Notebook) {
+    sync_editors_order_from_notebook(app, notebook);
 }
 
 /// The current page of nb was removed: off the Git tab of the preview

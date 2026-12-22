@@ -22,7 +22,7 @@ use gtk4::glib;
 use gtk4::glib::object::ObjectType;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
@@ -237,7 +237,7 @@ fn focused_tab(app: App) -> Option<Rc<VideoTab>> {
     None
 }
 
-unsafe extern "C" fn on_menu_close(child: *mut gtk::GtkWidget, _data: *mut c_void) {
+unsafe fn on_menu_close(child: *mut gtk::GtkWidget) {
     if let Some(vt) = tab_of_ptr(child) {
         if !vt.closed.get() {
             vt.close();
@@ -277,7 +277,7 @@ fn tab_label_new(vt: &Weak<VideoTab>, name: &[u8], path: &[u8]) -> gtk4::Widget 
         let Some(root) = vt.root() else { return };
         // SAFETY: the tab's app and widgets
         unsafe {
-            editor_page_show_context_menu(vt.app, ptr(&root), ptr(&vt.tab_label), Some(on_menu_close), null_mut())
+            editor_page_show_context_menu(vt.app, ptr(&root), ptr(&vt.tab_label), Some(std::rc::Rc::new(|c| on_menu_close(c))))
         };
     }));
     bx.add_controller(rclick);

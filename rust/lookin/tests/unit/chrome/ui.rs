@@ -130,8 +130,8 @@ fn teardown() {
 }
 
 fn key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
-    // SAFETY: no controller is needed; the AppData of setup()
-    unsafe { on_window_key_press(null_mut(), keyval as c_uint, 0, state, app.cast()) != 0 }
+    // SAFETY: the AppData of setup()
+    unsafe { on_window_key_press(app_static(app), keyval as c_uint, state) != 0 }
 }
 
 fn layout() {
@@ -178,7 +178,7 @@ fn layout() {
         assert!(!key(app, gdk::GDK_KEY_l, gdk::GDK_CONTROL_MASK));
         assert_eq!(CHANGED.get(), 2);
         // The idle restoring the shares: once
-        assert!(layout_position_idle(app.cast()) == 0);
+        assert!(layout_position_idle(app_static(app)) == 0);
         assert_eq!(REBUILT.get(), 5);
     }
     teardown();
@@ -252,17 +252,17 @@ fn quit() {
         assert!(ui_confirm_quit(app_static(app)) != 0);
         assert!(session.exists());
         // Ctrl+Q: taken; a loop that does not run is left alone
-        (*app).main_loop = gffi::g_main_loop_new(null_mut(), 0).cast();
+        (*app).main_loop.set(gffi::g_main_loop_new(null_mut(), 0).cast());
         let _ = std::fs::remove_file(session);
         assert!(key(app, gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK));
         assert!(session.exists()); // confirmed first
-        assert!(gffi::g_main_loop_is_running((*app).main_loop.cast()) == 0);
+        assert!(gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0);
         // A running loop: left
         gffi::g_idle_add(Some(quit_once), app.cast());
-        gffi::g_main_loop_run((*app).main_loop.cast()); // returns once ui_quit() leaves it
-        assert!(gffi::g_main_loop_is_running((*app).main_loop.cast()) == 0);
-        gffi::g_main_loop_unref((*app).main_loop.cast());
-        (*app).main_loop = null_mut();
+        gffi::g_main_loop_run((*app).main_loop.get().cast()); // returns once ui_quit() leaves it
+        assert!(gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0);
+        gffi::g_main_loop_unref((*app).main_loop.get().cast());
+        (*app).main_loop.set(null_mut());
         ui_quit(app_static(app)); // no loop: nothing
     }
     teardown();

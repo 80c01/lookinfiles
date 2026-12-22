@@ -236,21 +236,17 @@ fn setup() {
     }
     clear_events();
     // SAFETY: a zeroed AppData (as g_new0) kept to the end, set up as the
-    // C test does; on_tree_row_toggled has row-toggled's signature
+    // C test does
     unsafe {
         let app = crate::support::app::app_new();
         APP.set(app);
         (*app).num_workspaces.set(1);
         search_init(app_static(app));
         crate::support::app::with_tree(app);
-        gobject::g_signal_connect_data(
-            (*app).tree.ptr().cast(),
-            c"row-toggled".as_ptr(),
-            Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(on_tree_row_toggled as *const ())),
-            app.cast(),
-            None,
-            0,
-        );
+        let a = app_static(app);
+        lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast())
+            .expect("a tree")
+            .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
         crate::support::app::with_viewer(app);
         g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).text_view.ptr());
         (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));

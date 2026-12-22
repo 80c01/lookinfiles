@@ -5,7 +5,7 @@
 //! deep_search_tab_form.rs.
 
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_SAVE_SEARCH_BOOKMARK};
-use crate::core::app_types::{app_static, App, AppData, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::gtk_glue::app_widget;
 use crate::core::remote_path::remote_path_display;
 use crate::core::vfs::vfs_file_test;
@@ -37,7 +37,7 @@ use gtk4::gio;
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, CStr};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -517,16 +517,10 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
     glib::idle_add_local_once(move || focus_after_move(&page));
 }
 
-/// The tab menu's Close
-unsafe extern "C" fn on_menu_close(_child: *mut Widget, data: *mut c_void) {
-    close_page(app_static(data.cast()));
-}
-
 /// The tab menu's Save as Bookmark…
-unsafe extern "C" fn on_menu_bookmark(_child: *mut Widget, data: *mut c_void) {
-    let app = data.cast::<AppData>();
+fn on_menu_bookmark(app: App) {
     glib::idle_add_local_once(move || {
-        app_emit(app_static(app), APP_EVENT_SAVE_SEARCH_BOOKMARK)
+        app_emit(app, APP_EVENT_SAVE_SEARCH_BOOKMARK)
     });
 }
 
@@ -715,8 +709,8 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
             // SAFETY: the application's data; live widgets; C strings
             unsafe {
                 editor_page_show_context_menu_extra(app, page.as_ptr().cast(), dt.label.as_ptr().cast(),
-                                                    Some(on_menu_close), app.as_raw().cast(),
-                                                    tr("Save as Bookmark…").as_ptr(), Some(on_menu_bookmark));
+                                                    Some(std::rc::Rc::new(move |_| close_page(app))),
+                                                    tr("Save as Bookmark…").as_ptr(), Some(std::rc::Rc::new(move |_| on_menu_bookmark(app))));
             }
         });
         label.add_controller(rclick);

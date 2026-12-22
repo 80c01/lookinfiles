@@ -3,7 +3,7 @@
 //! (vfs) and its remote commands; the password and passphrase prompts of
 //! ssh shown as dialogs (ssh_askpass).
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, AskFunc, Request};
 #[cfg(have_libssh)]
 use crate::core::ssh_link::{ssh_link_close, ssh_link_connect, ssh_link_enabled, ssh_link_is_up, ssh_link_reply,
@@ -179,8 +179,12 @@ fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8],
 }
 
 #[cfg(have_libssh)]
-unsafe extern "C" fn on_link_ask(ask: *mut SshLinkAsk, kind: c_int, prompt: *const c_char, data: *mut c_void) {
-    show_prompt_dialog(app_static(data.cast()), kind == ASK_NOTICE, kind == ASK_CONFIRM, bytes(prompt), Reply::Link(ask));
+unsafe extern "C" fn on_link_ask(ask: *mut SshLinkAsk, kind: c_int, prompt: *const c_char, _data: *mut c_void) {
+    let reply = Reply::Link(ask);
+    match APP.get() {
+        Some(app) => show_prompt_dialog(app, kind == ASK_NOTICE, kind == ASK_CONFIRM, bytes(prompt), reply),
+        None => reply.send(None),
+    }
 }
 
 /// This program's path for SSH_ASKPASS and the SSH channel relay, None
@@ -214,7 +218,7 @@ pub fn remote_session_init(app: App, argv0: Option<&[u8]>) {
     // C string or NULL (copied)
     unsafe {
         ssh_session_cleanup_stale();
-        ssh_session_on_master_missing(Some(on_master_missing), app.as_raw().cast());
+        ssh_session_on_master_missing(Some(on_master_missing), std::ptr::null_mut());
         #[cfg(have_libssh)]
         ssh_relay_set_program(exe_c.as_ref().map_or(null(), |c| c.as_ptr()));
     }
@@ -381,8 +385,7 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> *mut MasterEntry {
                 let rerr: Option<glib::Error> = glib::translate::from_glib_full(rerr);
                 glib::g_debug!(None::<&str>, "ssh relay not available: {}", rerr.as_ref().map_or("", |e| e.message()));
             }
-            let data = APP.get().map_or(std::ptr::null_mut(), |a| a.as_raw()).cast();
-            e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), data,
+            e.link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_link_ask), std::ptr::null_mut(),
                                       Some(on_link_ready), ep.cast());
             return e;
         }
@@ -396,10 +399,10 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> *mut MasterEntry {
 
 /// A background command (kernel, System Monitor) found no master: open it
 /// once for the connected machine it is for
-unsafe extern "C" fn on_master_missing(t: *const SshTarget, data: *mut c_void) {
-    let app = data as *mut AppData;
+unsafe extern "C" fn on_master_missing(t: *const SshTarget, _data: *mut c_void) {
+    let Some(app) = APP.get() else { return };
     let t = &*t;
-    for rm in remote_machines(app_static(app)) {
+    for rm in remote_machines(app) {
         let m = rm.borrow().clone();
         if !m.is_connected
             || m.host_bytes().as_deref() != crate::glib::cstr(t.host)

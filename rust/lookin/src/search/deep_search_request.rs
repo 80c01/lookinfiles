@@ -25,7 +25,7 @@ pub struct DeepSearchRequest {
 pub fn deep_search_request_run(app: App) {
     // SAFETY: a request of C strings, alive while the event runs
     unsafe {
-        let r = app.deep_search_request as *const DeepSearchRequest;
+        let r = app.deep_search_request.get() as *const DeepSearchRequest;
         if r.is_null() || (*r).folder.is_null() {
             return;
         }

@@ -28,7 +28,7 @@ use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::glib::translate::FromGlibPtrNone;
 use gtk4::prelude::*;
 use gtk4::Widget;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 
 use crate::core::path_copy::{PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
@@ -463,7 +463,6 @@ struct PageMenu {
     popover: gtk4::glib::WeakRef<gtk4::Popover>,
     on_close: Option<EditorPageCloseFunc>,
     on_extra: Option<EditorPageCloseFunc>,
-    data: *mut c_void,
 }
 
 unsafe fn on_page_menu_action(pm: &PageMenu, action: c_int) {
@@ -486,13 +485,13 @@ unsafe fn on_page_menu_action(pm: &PageMenu, action: c_int) {
             editor_move_page_direction(pm.app, c, EDITOR_MOVE_UP);
         }
         TAB_ACTION_CLOSE => {
-            if let Some(f) = pm.on_close {
-                f(c, pm.data);
+            if let Some(f) = &pm.on_close {
+                f(c);
             }
         }
         TAB_ACTION_PAGE_EXTRA => {
-            if let Some(f) = pm.on_extra {
-                f(c, pm.data);
+            if let Some(f) = &pm.on_extra {
+                f(c);
             }
         }
         _ => {}
@@ -502,7 +501,7 @@ unsafe fn on_page_menu_action(pm: &PageMenu, action: c_int) {
 fn page_menu_item(bx: &gtk4::Box, pm: &PageMenu, label: &str, shortcut: Option<&str>, action: c_int) {
     let (btn, _) = menu_button(label, shortcut);
     let pm = pm.clone();
-    // SAFETY: the page's callbacks and data, valid while its menu is shown
+    // SAFETY: the page's child, held by the menu
     btn.connect_clicked(move |_| unsafe { on_page_menu_action(&pm, action) });
     bx.append(&btn);
 }
@@ -513,24 +512,25 @@ fn page_menu_item(bx: &gtk4::Box, pm: &PageMenu, label: &str, shortcut: Option<&
 /// # Safety
 /// `app`, `child` and `target_widget` are NULL or what they say.
 pub unsafe fn editor_page_show_context_menu(app: App, child: *mut GtkWidget, target_widget: *mut GtkWidget,
-                                            on_close: Option<EditorPageCloseFunc>, data: *mut c_void) {
-    editor_page_show_context_menu_extra(app, child, target_widget, on_close, data, null_mut(), None);
+                                            on_close: Option<EditorPageCloseFunc>) {
+    editor_page_show_context_menu_extra(app, child, target_widget, on_close, null_mut(), None);
 }
 
 /// The same menu with an item of the page first: extra_label, which calls
-/// on_extra(child, data) once the menu is closed
+/// on_extra(child) once the menu is closed
 ///
 /// # Safety
 /// As editor_page_show_context_menu(); `extra_label` NULL or a C string.
 pub unsafe fn editor_page_show_context_menu_extra(app: App, child: *mut GtkWidget, target_widget: *mut GtkWidget,
-                                                  on_close: Option<EditorPageCloseFunc>, data: *mut c_void,
+                                                  on_close: Option<EditorPageCloseFunc>,
                                                   extra_label: *const c_char, on_extra: Option<EditorPageCloseFunc>) {
     if child.is_null() || target_widget.is_null() {
         return;
     }
     let (popover, bx) = popover_new(&borrow_c(target_widget));
-    let pm = PageMenu { app: app, child: borrow_c(child).clone(), popover: popover.downgrade(), on_close, on_extra, data };
-    let extra = text(extra_label).filter(|_| on_extra.is_some());
+    let (has_close, has_extra) = (on_close.is_some(), on_extra.is_some());
+    let pm = PageMenu { app, child: borrow_c(child).clone(), popover: popover.downgrade(), on_close, on_extra };
+    let extra = text(extra_label).filter(|_| has_extra);
     if let Some(extra) = &extra {
         page_menu_item(&bx, &pm, extra, None, TAB_ACTION_PAGE_EXTRA);
     }
@@ -554,7 +554,7 @@ pub unsafe fn editor_page_show_context_menu_extra(app: App, child: *mut GtkWidge
         page_menu_item(&bx, &pm, &move_name(i), Some(key), action);
         any_move = true;
     }
-    if on_close.is_some() {
+    if has_close {
         if any_move || extra.is_some() {
             separator(&bx);
         }

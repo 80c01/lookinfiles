@@ -34,7 +34,7 @@ use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::HashSet;
-use std::ffi::{c_int, c_uint, c_void, CString};
+use std::ffi::{c_int, c_uint, CString};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
@@ -149,7 +149,7 @@ fn close_page(w: &gtk4::Widget) {
 }
 
 /// SAFETY: child is the page given to editor_page_show_context_menu()
-unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
+unsafe fn on_menu_close(child: *mut Widget) {
     if let Some(w) = widget_of::<gtk4::Widget>(child) {
         close_page(&w);
     }
@@ -532,7 +532,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     rclick.connect_pressed(move |g, _, _, _| {
         g.set_state(gtk4::EventSequenceState::Claimed);
         // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(on_menu_close), null_mut()) };
+        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(std::rc::Rc::new(|c| on_menu_close(c)))) };
     });
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref());

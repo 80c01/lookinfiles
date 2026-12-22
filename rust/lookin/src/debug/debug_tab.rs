@@ -12,7 +12,6 @@
 //! A variable is a GObject type of its own (DebugVar), the items of the
 //! variables' tree.
 
-use crate::core::app_types::app_static;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, page_set_movable, remove_page};
 use crate::core::app_types::{App, VirtualLayout};
@@ -31,11 +30,10 @@ use gtk4::glib::subclass::prelude::*;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::GtkWidget;
 
 const MAX_CONSOLE_CHARS: i32 = 2 * 1024 * 1024;
 const TAB_KEY: &str = "lookin-debug-tab";
@@ -419,10 +417,6 @@ fn insert_page(app: App, t: &DebugTab) {
     set_slot(app, Slot::Page, Some(&page));
 }
 
-unsafe extern "C" fn on_menu_close(_child: *mut Widget, data: *mut c_void) {
-    debug_tab_close(app_static(data.cast()));
-}
-
 fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     let t = tab_of(app);
     if t.is_some() || app_notebook(app).is_none() {
@@ -571,7 +565,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         // SAFETY: the page and its label, alive while the label's gesture is
         unsafe {
             editor_page_show_context_menu(app, page.upcast_ref::<gtk4::Widget>().as_ptr(), label.as_ptr(),
-                                          Some(on_menu_close), app.as_raw().cast())
+                                          Some(std::rc::Rc::new(move |_| debug_tab_close(app))))
         };
     }));
     label.add_controller(rclick);

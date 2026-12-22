@@ -387,7 +387,9 @@ fn launch() {
         assert_eq!(tab_title(&w, 3), Some("Solitaire"));
         let chess = g::gtk_notebook_get_nth_page(nb, 2);
         assert!(!data(chess.cast(), c"is-game-tab").is_null());
-        assert!(data(chess.cast(), c"app-data") == app.cast());
+        let page: gtk4::Widget = gtk4::glib::translate::from_glib_none(chess.cast::<g::GtkWidget>());
+        let of = lookin::gtk_glue::rust_data::<_, lookin::core::app_types::App>(&page, "app-data");
+        assert!(of.is_some_and(|a| std::ptr::eq(*a, app_static(app))));
         spin(30);
         let sol_area = data(g::gtk_notebook_get_nth_page(nb, 3).cast(), c"game-focus-widget");
         assert!(g::gtk_window_get_focus(w.win.cast()).cast() == sol_area);

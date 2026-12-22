@@ -135,9 +135,9 @@ fn world_new(with_tab: bool) -> World {
         };
         // SAFETY: the app; the request lives through the call
         unsafe {
-            (*w.app).deep_search_request = (&r as *const DeepSearchRequest).cast();
+            (*w.app).deep_search_request.set((&r as *const DeepSearchRequest).cast());
             deep_search_request_run(app_static(w.app));
-            (*w.app).deep_search_request = null();
+            (*w.app).deep_search_request.set(null());
         }
         spin(100);
         // SAFETY: the app

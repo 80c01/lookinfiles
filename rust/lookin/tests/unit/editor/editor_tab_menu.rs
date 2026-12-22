@@ -25,11 +25,13 @@ use lookin::editor::editor::editor_close_tab;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_modes::editor_modes_init_tab;
 use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_set_movable};
+use lookin::editor::editor::EditorPageCloseFunc;
 use lookin::editor::editor_tab_menu::{editor_page_show_context_menu, editor_page_show_context_menu_extra,
                                       editor_tab_label_connect, editor_tab_show_context_menu};
 use lookin::git::git_state::{git_state_new, git_state_put};
 use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use lookin::widgets::minimap::{minimap_new_for_view, minimap_view_enabled, minimap_view_set_enabled};
+use std::rc::Rc;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;
@@ -762,7 +764,7 @@ fn tab_menu_moves() {
     }
 }
 
-unsafe extern "C" fn on_close(child: *mut GtkWidget, data: *mut c_void) {
+unsafe fn on_close(child: *mut GtkWidget, data: *mut c_void) {
     // SAFETY: a widget, the C string of the test
     let s = unsafe {
         format!("[on_close {} {}]", borrowed(g::gtk_widget_get_name(child)).unwrap_or(""),
@@ -771,7 +773,7 @@ unsafe extern "C" fn on_close(child: *mut GtkWidget, data: *mut c_void) {
     EVENTS.with(|e| e.borrow_mut().push_str(&s));
 }
 
-unsafe extern "C" fn on_extra(child: *mut GtkWidget, data: *mut c_void) {
+unsafe fn on_extra(child: *mut GtkWidget, data: *mut c_void) {
     // SAFETY: a widget, the C string of the test
     let s = unsafe {
         format!("[on_extra {} {}]", borrowed(g::gtk_widget_get_name(child)).unwrap_or(""),
@@ -781,6 +783,15 @@ unsafe extern "C" fn on_extra(child: *mut GtkWidget, data: *mut c_void) {
 }
 
 const D: *mut c_void = c"d".as_ptr() as *mut c_void;
+
+/// on_close() / on_extra() as the menu takes them, given D
+fn closing() -> EditorPageCloseFunc {
+    Rc::new(|child| unsafe { on_close(child, D) })
+}
+
+fn extra() -> EditorPageCloseFunc {
+    Rc::new(|child| unsafe { on_extra(child, D) })
+}
 
 fn page_menu() {
     if no_display() {
@@ -800,37 +811,37 @@ fn page_menu() {
         let target = label_new(c"target");
         g::gtk_box_append(g::gtk_widget_get_parent((*w.app).editor_box.ptr()).cast(), target);
         wait_allocated(target);
-        editor_page_show_context_menu(app_static(w.app), child, target, Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), child, target, Some(closing()));
         assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         click(target, "Close Tab");
         events_are("[on_close page d]");
         // No close: no Close Tab
-        editor_page_show_context_menu(app_static(w.app), child, target, None, D);
+        editor_page_show_context_menu(app_static(w.app), child, target, None);
         assert_menu(target, "Move Left [Ctrl+Alt+Left]");
         close_menu(target);
         // An extra item first
-        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
+        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(closing()), c"Extra".as_ptr(), Some(extra()));
         assert_menu(target, "Extra;-;Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         click(target, "Extra");
         events_are("[on_extra page d]");
         // Without its function: no extra item
-        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(on_close), D, c"Extra".as_ptr(), None);
+        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(closing()), c"Extra".as_ptr(), None);
         assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         close_menu(target);
         // Outside the editor box (the terminal panel), in no notebook: no moves
         let outside = g::gtk_notebook_get_nth_page(w.outside_nb.cast(), 0);
         g::gtk_widget_set_name(outside, c"out".as_ptr());
-        editor_page_show_context_menu_extra(app_static(w.app), outside, target, Some(on_close), D, c"Extra".as_ptr(), Some(on_extra));
+        editor_page_show_context_menu_extra(app_static(w.app), outside, target, Some(closing()), c"Extra".as_ptr(), Some(extra()));
         assert_menu(target, "Extra;-;Close Tab [Ctrl+W]");
         close_menu(target);
         let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(label_new(c"loose").cast()).cast();
-        editor_page_show_context_menu(app_static(w.app), loose, target, Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), loose, target, Some(closing()));
         assert_menu(target, "Close Tab [Ctrl+W]");
         close_menu(target);
         glib::gobject_ffi::g_object_unref(loose.cast());
         // Move Left: into the preview notebook; ed_nb left empty goes, the
         // editor panel hides
-        editor_page_show_context_menu(app_static(w.app), child, target, Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), child, target, Some(closing()));
         click(target, "Move Left");
         assert_current_in(child, (*w.app).notebook.ptr());
         assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()), 2);
@@ -845,7 +856,7 @@ fn page_menu() {
         let mut panel_nb: *mut GtkWidget = null_mut();
         for mv in MOVES {
             g::gtk_notebook_set_current_page((*w.app).notebook.ptr().cast(), 1);
-            editor_page_show_context_menu(app_static(w.app), child, target, Some(on_close), D);
+            editor_page_show_context_menu(app_static(w.app), child, target, Some(closing()));
             assert_menu(target,
                         "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
             click(target, mv);
@@ -862,8 +873,8 @@ fn page_menu() {
             assert_current_in(child, (*w.app).notebook.ptr());
         }
         events_are("");
-        editor_page_show_context_menu(app_static(w.app), null_mut(), target, Some(on_close), D);
-        editor_page_show_context_menu(app_static(w.app), child, null_mut(), Some(on_close), D);
+        editor_page_show_context_menu(app_static(w.app), null_mut(), target, Some(closing()));
+        editor_page_show_context_menu(app_static(w.app), child, null_mut(), Some(closing()));
         assert!(popover_of(target).is_null());
     }
     world_free(w);

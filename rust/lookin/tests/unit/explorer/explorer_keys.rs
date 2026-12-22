@@ -311,10 +311,9 @@ fn setup() {
             APP.set(app);
             (*app).num_workspaces.set(1);
             crate::support::app::with_tree(app);
-            let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, Row, glib::gboolean, *mut c_void),
-                                                unsafe extern "C" fn()>(on_tree_row_toggled);
-            gobject::g_signal_connect_data((*app).tree.ptr().cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(),
-                                           None, 0);
+            let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast()).expect("a tree");
+            let a = app_static(app);
+            tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             crate::support::app::with_viewer(app);
             crate::support::app::with_notebook(app);
             g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"p".as_ptr()),
@@ -477,7 +476,7 @@ fn media_end() {
 
 fn press(keyval: c_uint, state: c_uint) -> bool {
     // SAFETY: the app
-    unsafe { on_tree_key_press(null_mut(), keyval, 0, state, app().cast()) != 0 }
+    unsafe { on_tree_key_press(app_static(app()), keyval, state) != 0 }
 }
 
 fn key(keyval: c_uint, state: c_uint) -> bool {

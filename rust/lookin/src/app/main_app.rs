@@ -21,7 +21,7 @@ use crate::code::code_diag::code_diag_shutdown;
 use crate::code::code_intel::code_intel_shutdown;
 use crate::core::app_events::app_events_free;
 use crate::core::app_paths::APP_DIR_NAME;
-use crate::core::app_types::{VirtualLayout, App};
+use crate::core::app_types::App;
 use crate::core::i18n::i18n_init;
 use crate::core::profile;
 use crate::core::settings_store::{settings_store_load, settings_store_path};
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                                   args.first().map(Vec::as_slice));
     let app = built.app;
     let window = built.window;
-    let main_loop = (*app).main_loop;
+    let main_loop = app.main_loop.get();
 
     if start_fullscreen {
         window.fullscreen();
@@ -488,19 +488,19 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         (*app).preview_cancellable.clear();
     }
     for i in 0..(*app).num_workspaces.get() {
-        let ws = (&raw mut (*app.as_raw()).workspaces).cast::<VirtualLayout>().add(i as usize);
+        let ws = &app.workspaces[i as usize];
         // Not detached first: the window is destroyed (its "destroy" ended
         // the main loop), the notebooks AppData points to are freed
-        let mut tabs = std::mem::take(&mut *(*ws).editors.borrow_mut());
+        let mut tabs = std::mem::take(&mut *ws.editors.borrow_mut());
         if i == (*app).current_ws.get() {
             tabs.extend((*app).editors.borrow().iter().cloned()); // the shown workspace's
         }
         editor_free_tabs(app, tabs, glib::ffi::GFALSE);
-        if !(*ws).editor_panel.ptr().is_null() {
-            (*ws).editor_panel.clear();
+        if !ws.editor_panel.ptr().is_null() {
+            ws.editor_panel.clear();
         }
-        (*ws).remote_id.clear();
-        (*ws).remote_id.clear();
+        ws.remote_id.clear();
+        ws.remote_id.clear();
     }
     #[cfg(have_vte)]
     terminal_free(app);

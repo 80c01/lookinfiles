@@ -401,8 +401,10 @@ fn setup(dir: &str) {
             TREE.set(t);
             (*app).tree.set_ptr(t.cast());
             (*app).tree_view.set_ptr(explorer_tree_get_widget(t));
-            connect(t.cast(), c"row-toggled", on_tree_row_toggled as *const (), app.cast());
-            connect(t.cast(), c"row-activated", on_row_activated as *const (), app.cast());
+            let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(t.cast()).expect("a tree");
+            let a = app_static(app);
+            tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
+            tree.connect_row_activated(move |_, row| on_row_activated(a, row));
             crate::support::app::with_viewer(app);
             (*app).preview_stack.set_ptr(g::gtk_stack_new());
             g::gtk_stack_add_named((*app).preview_stack.ptr().cast(), (*app).text_view.ptr(), c"text".as_ptr());

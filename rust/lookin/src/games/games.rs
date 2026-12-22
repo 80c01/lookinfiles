@@ -550,7 +550,7 @@ pub fn games_launch(app: App, game_id: &[u8]) {
 
     set_data_ptr(&content, c"is-game-tab", 1usize as *mut c_void);
     set_rust_data(&content, "game-id", Rc::new(id));
-    set_data_ptr(&content, c"app-data", app.as_raw().cast());
+    set_rust_data(&content, "app-data", Rc::new(app));
 
     // Tab header: icon and title; closed with Ctrl+W or a middle click
     let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 6);

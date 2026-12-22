@@ -36,7 +36,7 @@ use gtk4::glib;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -218,7 +218,7 @@ fn close_tab(dt: &DiffTab) {
 }
 
 /// The tab menu closes the page
-unsafe extern "C" fn on_close_page(child: *mut GtkWidget, _data: *mut c_void) {
+unsafe fn on_close_page(child: *mut GtkWidget) {
     if let Some(dt) = borrowed(child).and_then(|c| tab_of(&c)) {
         close_tab(&dt);
     }
@@ -229,7 +229,7 @@ fn on_tab_right_click(dt: &DiffTab) {
         return;
     };
     // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(dt.app, raw(&root), raw(&dt.tab_label), Some(on_close_page), null_mut()) };
+    unsafe { editor_page_show_context_menu(dt.app, raw(&root), raw(&dt.tab_label), Some(std::rc::Rc::new(|c| on_close_page(c)))) };
 }
 
 fn on_root_destroy(root: &gtk::Widget, app: App, dt: &Weak<DiffTab>) {

@@ -152,9 +152,9 @@ fn find_app(w: *mut GtkWidget) {
     }
     // SAFETY: a live widget and its children
     unsafe {
-        let app = gobject::g_object_get_data(w.cast(), c"app".as_ptr());
-        if !app.is_null() && gobject::g_type_check_instance_is_a(w.cast(), g::gtk_text_view_get_type()) != 0 {
-            FOUND_APP.set(app.cast());
+        let widget: gtk4::Widget = gtk4::glib::translate::from_glib_none(w.cast::<g::GtkWidget>());
+        if let Some(app) = lookin::gtk_glue::rust_data::<_, lookin::core::app_types::App>(&widget, "app").filter(|_| gobject::g_type_check_instance_is_a(w.cast(), g::gtk_text_view_get_type()) != 0) {
+            FOUND_APP.set(app.as_raw());
             return;
         }
         let mut c = g::gtk_widget_get_first_child(w);
@@ -188,7 +188,7 @@ unsafe extern "C" fn on_poll(data: *mut c_void) -> gffi::gboolean {
         }
         gffi::g_list_free(tops);
         let app = FOUND_APP.get();
-        if app.is_null() || gffi::g_main_loop_is_running((*app).main_loop.cast()) == 0 {
+        if app.is_null() || gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0 {
             FOUND_APP.set(null_mut());
             return gffi::GTRUE;
         }

@@ -7,7 +7,7 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_path, prev
                                  preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{app_static, App, AppData, EditorMode, EditorTab, Tab, VirtualLayout};
+use crate::core::app_types::{App, AppData, EditorMode, EditorTab, Tab, VirtualLayout};
 use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_kind_is_media, file_kind_is_renderable,
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
@@ -39,7 +39,7 @@ use gtk4::ffi::{GtkNotebook, GtkTextBuffer, GtkWidget};
 use gtk4::glib::ffi as glib;
 use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr};
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
 use std::rc::Rc;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
@@ -58,7 +58,7 @@ pub type EditorOpenHook =
     Option<unsafe fn(app: App, name: *const c_char, full: *const c_char, dedicated: Gboolean) -> Gboolean>;
 
 /// The close (or extra item) callback of a movable page's tab menu (editor.rs)
-pub type EditorPageCloseFunc = unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void);
+pub type EditorPageCloseFunc = std::rc::Rc<dyn Fn(*mut GtkWidget)>;
 
 static OPEN_HOOK: std::sync::Mutex<EditorOpenHook> = std::sync::Mutex::new(None);
 
@@ -983,11 +983,8 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
 
 /// # Safety
 /// `notebook` a notebook, `data` the application.
-pub unsafe extern "C" fn on_editor_switch_page_changed(notebook: *mut GtkNotebook, _page: *mut GtkWidget, page_num: c_uint,
-                                                       data: *mut c_void) {
-    if let (Some(nb), false) = (nbk(notebook), data.is_null()) {
-        editor_switch_page(app_static(data.cast()), &nb, page_num);
-    }
+pub fn on_editor_switch_page_changed(app: App, notebook: &gtk4::Notebook, page_num: c_uint) {
+    editor_switch_page(app, notebook, page_num);
 }
 
 /// Whether tab may close: no unsaved change, or the user said so

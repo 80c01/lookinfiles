@@ -654,13 +654,9 @@ fn on_group_search(dt: &DiskUsageTab, request: &mut DeepSearchRequest) {
     // SAFETY: the folder of the request, a C string
     let exclude = excluded_patterns(dt, unsafe { CStr::from_ptr(request.folder) }.to_bytes());
     request.exclude = exclude.as_ref().map_or(null(), |e| e.as_ptr());
-    // SAFETY: the application's data; the request lives during the event
-    unsafe {
-        // Cell-less field of AppData (core/app_types.rs): written through its raw pointer
-        (*dt.app.as_raw()).deep_search_request = (request as *const DeepSearchRequest).cast();
-        app_emit(dt.app, APP_EVENT_RUN_DEEP_SEARCH);
-        (*dt.app.as_raw()).deep_search_request = null();
-    }
+    dt.app.deep_search_request.set((request as *const DeepSearchRequest).cast());
+    app_emit(dt.app, APP_EVENT_RUN_DEEP_SEARCH);
+    dt.app.deep_search_request.set(null());
     request.exclude = null();
 }
 

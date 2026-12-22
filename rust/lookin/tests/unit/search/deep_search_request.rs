@@ -107,7 +107,7 @@ fn run() {
     };
     // SAFETY: r outlives its use by the app
     unsafe {
-        (*app).deep_search_request = (&r as *const DeepSearchRequest).cast::<c_void>();
+        (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
         deep_search_request_run(app_static(app));
     }
     spin(100);
@@ -146,7 +146,7 @@ fn run() {
     };
     // SAFETY: bare outlives its use by the app
     unsafe {
-        (*app).deep_search_request = (&bare as *const DeepSearchRequest).cast::<c_void>();
+        (*app).deep_search_request.set((&bare as *const DeepSearchRequest).cast::<c_void>());
         deep_search_request_run(app_static(app));
     }
     spin(100);
@@ -162,7 +162,7 @@ fn run() {
     assert!(sv.hidden);
     // The request is borrowed: left as it was
     // SAFETY: the app's field
-    unsafe { assert!((*app).deep_search_request == (&bare as *const DeepSearchRequest).cast::<c_void>()) };
+    unsafe { assert!((*app).deep_search_request.get() == (&bare as *const DeepSearchRequest).cast::<c_void>()) };
     // SAFETY: the request's C string
     assert_eq!(unsafe { std::ffi::CStr::from_ptr(r.folder) }.to_str().ok(), w.dir.to_str());
     world_free(&mut w);
@@ -188,7 +188,7 @@ fn nothing() {
     unsafe {
         deep_search_request_run(app_static(app)); // no request
         assert!((*app).deep_search_page.ptr().is_null());
-        (*app).deep_search_request = (&r as *const DeepSearchRequest).cast::<c_void>();
+        (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
         deep_search_request_run(app_static(app)); // no folder
     }
     spin(30);

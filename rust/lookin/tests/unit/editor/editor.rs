@@ -37,7 +37,7 @@ use lookin::widgets::diff_gutter::diff_gutter_get_line_numbers;
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use lookin::core::app_events::{APP_EVENT_LATEX_SAVED, APP_EVENT_PREVIEW_STALE};
@@ -306,11 +306,10 @@ fn world_new() -> *mut AppData {
         THE_WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 1000, 600);
         (*app).window.set_ptr(win.cast());
-        let handler: unsafe extern "C" fn(*mut g::GtkNotebook, *mut GtkWidget, c_uint, *mut c_void) =
-            on_editor_switch_page_changed;
-        glib::gobject_ffi::g_signal_connect_data((*app).notebook.ptr().cast(), c"switch-page".as_ptr(),
-                                                 Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)),
-                                                 app.cast(), None, 0);
+        let nb: gtk4::Notebook =
+            gtk4::glib::translate::from_glib_none((*app).notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
+        let a = app_static(app);
+        nb.connect_switch_page(move |nb, _, n| on_editor_switch_page_changed(a, nb, n));
         app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
@@ -983,7 +982,6 @@ fn current_and_switch() {
         assert!(!(*app).file_dirty.get());
         assert!(!events_now().contains("[stale]"));
         (*ta).preview_paused.set(false);
-        on_editor_switch_page_changed((*app).notebook.ptr().cast(), null_mut(), 0, null_mut());
     }
     world_free();
 }

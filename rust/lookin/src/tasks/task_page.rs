@@ -24,7 +24,7 @@ use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, pango, Notebook, Widget};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -282,7 +282,7 @@ fn close(bp: &BuildPage) {
 }
 
 /// The tab menu's Close
-unsafe extern "C" fn on_menu_close(child: *mut GtkWidget, _data: *mut c_void) {
+unsafe fn on_menu_close(child: *mut GtkWidget) {
     if let Some(bp) = widget_of(child).and_then(|page| page_state(&page)) {
         close(&bp);
     }
@@ -438,8 +438,7 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
         let page = bp.page_ptr.get();
         // SAFETY: the application's data, the page and its tab label (live)
         unsafe {
-            editor_page_show_context_menu(bp.app, page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(on_menu_close),
-                                          null_mut())
+            editor_page_show_context_menu(bp.app, page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(std::rc::Rc::new(|c| on_menu_close(c))))
         };
     });
     bp.label.add_controller(rclick);

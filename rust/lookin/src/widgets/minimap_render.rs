@@ -9,9 +9,8 @@
 //! Written on gtk4-rs, cairo-rs and pango-rs; the drawing calls are those
 //! the C made, in the same order (the tests compare renders).
 
-use crate::core::app_types::app_static;
+use crate::core::app_types::App;
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
-use crate::core::app_types::AppData;
 use crate::core::line_diff;
 use crate::theme::palette::{self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
                             PAL_GUTTER_MODIFIED, PAL_RULE, PAL_SCROLLBAR};
@@ -149,10 +148,9 @@ fn is_paged_view(view: &gtk4::TextView) -> bool {
     if !get_data_ptr(&buffer, c"minimap_paged").is_null() || buffer.tag_table().lookup("pdf_page_badge").is_some() {
         return true;
     }
-    let app = get_data_ptr(view, c"app") as *const AppData;
-    !app.is_null() && {
-        preview_state_raw(app_static(app.cast_mut())) == FALSE && matches!(preview_state_kind(app_static(app.cast_mut())), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
-    }
+    crate::gtk_glue::rust_data::<_, App>(view, "app").is_some_and(|app| {
+        preview_state_raw(*app) == FALSE && matches!(preview_state_kind(*app), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
+    })
 }
 
 /// Scale, minimap scroll and slider for the view's current position (false

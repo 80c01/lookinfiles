@@ -3,9 +3,8 @@
 //! then the window presented. The only top-level window of the program:
 //! every other prompt is an AppDialog drawn over its content.
 //!
-//! The widgets made here are gtk4-rs objects; AppData stays a raw pointer
-//! (step 6), as do the handlers of the modules still on the C API, wired
-//! through connect().
+//! The widgets made here are gtk4-rs objects; their handlers are closures
+//! capturing the App.
 
 use crate::chrome::ui;
 use crate::workspace::workspace;
@@ -20,7 +19,7 @@ use crate::chrome::welcome_tab::welcome_tab_show;
 use crate::code::code_nav::code_nav_attach_preview;
 use crate::code::code_problems::{code_problems_folder_changed, code_problems_refresh};
 use crate::core::app_events::{app_emit, app_events_subscribe, AppEventHandler};
-use crate::core::app_types::{AppData, App, app_static};
+use crate::core::app_types::{AppData, App};
 use crate::core::profile;
 use crate::core::settings_store::Settings;
 use crate::debug::debug_session::debug_init;
@@ -37,7 +36,7 @@ use crate::editor::editor_watch::editor_watch_check_all;
 use crate::explorer::bookmarks::{bookmarks_add_requested, bookmarks_init};
 use crate::explorer::bookmarks_menu::bookmarks_attach_context_menu;
 use crate::explorer::explorer_keys::on_tree_key_press;
-use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_get_widget, explorer_tree_new};
+use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_get_widget, explorer_tree_new, ExplorerTreeObj};
 use crate::explorer::file_list::{on_tree_row_toggled, populate_tree, refresh_git_status_in_place};
 use crate::explorer::file_list_nav::on_row_activated;
 use crate::explorer::file_list_nav::refresh_listing;
@@ -83,12 +82,11 @@ use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
 use crate::gtk_glue::borrow_c;
-use gtk4::glib::gobject_ffi as gobject;
-use gtk4::glib::translate::{IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{IntoGlib, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
 use std::cell::Cell;
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use crate::core::app_events::{APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_EDIT_PATH, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_PREVIEW_LOCATION, APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE, APP_EVENT_QUIT, APP_EVENT_RUN_DEEP_SEARCH, APP_EVENT_SAVE_SEARCH_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED};
 
@@ -108,16 +106,6 @@ use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SOR
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_init_in;
 use crate::tasks::task_run::task_run_latex_saved;
-
-/// g_signal_connect() of a C handler of a module still on the C API
-///
-/// # Safety
-/// `object` is a live object, `handler` a C function of the signal's
-/// signature taking `data` last.
-unsafe fn connect(object: *mut c_void, signal: &CStr, handler: *const (), data: *mut c_void) -> std::ffi::c_ulong {
-    let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-    gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0)
-}
 
 /// The raw pointer of a widget, for AppData and the C-shaped modules (no
 /// reference: its parent holds it)
@@ -155,15 +143,15 @@ fn editor_tabs_notebook() -> gtk4::Notebook {
     nb
 }
 
-/// A key controller of the capture phase calling a C handler of
-/// key-pressed with app
-///
-/// # Safety
-/// `handler` is a key-pressed handler taking the application last.
-unsafe fn capture_keys(widget: &impl IsA<gtk4::Widget>, handler: *const (), app: App) {
+/// A key controller of the capture phase calling handler with app
+fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: unsafe fn(App, c_uint, c_uint) -> c_int) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    connect(keys.as_ptr().cast(), c"key-pressed", handler, app.as_raw().cast());
+    keys.connect_key_pressed(move |_, keyval, _, state| {
+        // SAFETY: the window built, the widgets of the application alive
+        let taken = unsafe { handler(app, keyval.into_glib(), state.into_glib()) };
+        if taken != FALSE { glib::Propagation::Stop } else { glib::Propagation::Proceed }
+    });
     widget.add_controller(keys);
 }
 
@@ -295,158 +283,164 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     profile::mark("base widgets");
 
     // Allocate and wire AppData
-    let app = AppData::new_raw();
+    let app = AppData::new();
 
     // Event subscriptions: before any code can emit (see app_events.rs)
-    subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, topbar::update_path_label);
-    subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, deep_search_tab_sync_folder);
-    subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, update_status_bar);
-    subscribe(app_static(app), APP_EVENT_PREVIEW_LOCATION, status_bar_show_location);
-    subscribe(app_static(app), APP_EVENT_PREVIEW_PATH, preview_show_requested);
-    subscribe(app_static(app), APP_EVENT_EDIT_PATH, editor_edit_requested);
-    subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, editor_modes_refresh_bars);
-    subscribe(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED, code_problems_refresh);
-    subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, code_problems_folder_changed);
-    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, editor_modes_refresh_git);
-    subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, workspace::workspace_save_current);
-    subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, layout_history::layout_history_on_change);
-    subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, workspace::workspace_apply_positions);
-    subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, layout_history::layout_history_on_change);
-    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, refresh_listing);
-    subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, viewer_reload_preview);
-    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, refresh_git_status_in_place);
-    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, refresh_diff_gutters);
-    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, refresh_diff_gutters);
-    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, themes_on_files_changed);
-    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, editor_watch_check_all);
-    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, editor_watch_check_all);
+    subscribe(app, APP_EVENT_CHROME_CHANGED, topbar::update_path_label);
+    subscribe(app, APP_EVENT_CHROME_CHANGED, deep_search_tab_sync_folder);
+    subscribe(app, APP_EVENT_STATUS_CHANGED, update_status_bar);
+    subscribe(app, APP_EVENT_PREVIEW_LOCATION, status_bar_show_location);
+    subscribe(app, APP_EVENT_PREVIEW_PATH, preview_show_requested);
+    subscribe(app, APP_EVENT_EDIT_PATH, editor_edit_requested);
+    subscribe(app, APP_EVENT_STATUS_CHANGED, editor_modes_refresh_bars);
+    subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, code_problems_refresh);
+    subscribe(app, APP_EVENT_CHROME_CHANGED, code_problems_folder_changed);
+    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, editor_modes_refresh_git);
+    subscribe(app, APP_EVENT_LAYOUT_CHANGED, workspace::workspace_save_current);
+    subscribe(app, APP_EVENT_LAYOUT_CHANGED, layout_history::layout_history_on_change);
+    subscribe(app, APP_EVENT_LAYOUT_REBUILT, workspace::workspace_apply_positions);
+    subscribe(app, APP_EVENT_LAYOUT_REBUILT, layout_history::layout_history_on_change);
+    subscribe(app, APP_EVENT_FILES_CHANGED, refresh_listing);
+    subscribe(app, APP_EVENT_PREVIEW_STALE, viewer_reload_preview);
+    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, refresh_git_status_in_place);
+    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, refresh_diff_gutters);
+    subscribe(app, APP_EVENT_FILES_CHANGED, refresh_diff_gutters);
+    subscribe(app, APP_EVENT_FILES_CHANGED, themes_on_files_changed);
+    subscribe(app, APP_EVENT_FILES_CHANGED, editor_watch_check_all);
+    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, editor_watch_check_all);
     editor_modes_init_watch_hooks();
-    subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, ui::focus_next_panel);
-    subscribe(app_static(app), APP_EVENT_FOCUS_PREV_PANEL, ui::focus_prev_panel);
-    subscribe(app_static(app), APP_EVENT_CLOSE_TAB, ui::close_shown_tab);
-    subscribe(app_static(app), APP_EVENT_QUIT, ui::ui_quit);
-    subscribe(app_static(app), APP_EVENT_LATEX_SAVED, task_run_latex_saved);
-    subscribe(app_static(app), APP_EVENT_SAVE_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_save);
-    subscribe(app_static(app), APP_EVENT_OPEN_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_open);
-    subscribe(app_static(app), APP_EVENT_SAVE_SEARCH_BOOKMARK, deep_search_bookmark_save);
-    subscribe(app_static(app), APP_EVENT_OPEN_SEARCH_BOOKMARK, deep_search_bookmark_open);
-    subscribe(app_static(app), APP_EVENT_SHOW_WELCOME, welcome_tab_show);
-    subscribe(app_static(app), APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
-    subscribe(app_static(app), APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
-    (*app).window.set_ptr(window.as_ptr());
-    (*app).main_loop = main_loop.into_glib_ptr(); // unreferenced by lookin_main
-    (*app).buffer.set_ptr(text_view.buffer().as_ptr()); // held by the text view
-    latex_sync_init(app_static(app));
+    subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, ui::focus_next_panel);
+    subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, ui::focus_prev_panel);
+    subscribe(app, APP_EVENT_CLOSE_TAB, ui::close_shown_tab);
+    subscribe(app, APP_EVENT_QUIT, ui::ui_quit);
+    subscribe(app, APP_EVENT_LATEX_SAVED, task_run_latex_saved);
+    subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_save);
+    subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_open);
+    subscribe(app, APP_EVENT_SAVE_SEARCH_BOOKMARK, deep_search_bookmark_save);
+    subscribe(app, APP_EVENT_OPEN_SEARCH_BOOKMARK, deep_search_bookmark_open);
+    subscribe(app, APP_EVENT_SHOW_WELCOME, welcome_tab_show);
+    subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
+    subscribe(app, APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
+    app.window.set_ptr(window.as_ptr());
+    app.main_loop.set(main_loop.into_glib_ptr()); // unreferenced by lookin_main
+    app.buffer.set_ptr(text_view.buffer().as_ptr()); // held by the text view
+    latex_sync_init(app);
     #[cfg(have_gsv)]
     crate::theme::text_style::vscode_scheme(&text_view.buffer(), &text_view);
-    (*app).default_editor_mode.set(default_editor_mode);
-    crate::chrome::preferences::preferences_apply_startup(app_static(app), prefs);
-    (*app).base_dir.set(Some(start_dir));
-    (*app).start_dir.set(Some(&crate::glib::canonicalize_filename(start_dir, None)));
-    (*app).term_scroll.set_ptr(raw(&term_scroll));
+    app.default_editor_mode.set(default_editor_mode);
+    crate::chrome::preferences::preferences_apply_startup(app, prefs);
+    app.base_dir.set(Some(start_dir));
+    app.start_dir.set(Some(&crate::glib::canonicalize_filename(start_dir, None)));
+    app.term_scroll.set_ptr(raw(&term_scroll));
     #[cfg(have_vte)]
     {
-        terminal_init_in(app_static(app), Some(&term_scroll));
+        terminal_init_in(app, Some(&term_scroll));
         profile::mark("terminal");
     }
-    workspace::workspaces_init(app_static(app));
+    workspace::workspaces_init(app);
     // Held until the top bar holds it
-    let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app_static(app));
+    let ws_minimap_obj = crate::workspace::workspace_minimap::create_workspace_minimap(app);
     let layouts_btn = icon_button(c"view-grid", Some(&crate::gettext::tr("Workspace Layouts (Alt+L)")));
     layouts_btn.add_css_class("status-pill");
     // SAFETY (both buttons): the application, alive as long as its widgets
-    layouts_btn.connect_clicked(move |_| layout_switcher::layout_switcher_show(app_static(app)));
-    (*app).layouts_btn.set_ptr(raw(&layouts_btn));
+    layouts_btn.connect_clicked(move |_| layout_switcher::layout_switcher_show(app));
+    app.layouts_btn.set_ptr(raw(&layouts_btn));
     // Top-bar gear button
     let prefs_btn = icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
-    prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app_static(app), std::ptr::null()) });
-    (*app).tree.set_ptr(explorer.cast());
-    (*app).tree_view.set_ptr(raw(&tree_view));
+    prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app, std::ptr::null()) });
+    app.tree.set_ptr(explorer.cast());
+    app.tree_view.set_ptr(raw(&tree_view));
     window.connect_is_active_notify(move |w| {
         if w.is_active() {
-            fs_watch_git_changed(app_static(app));
-            editor_watch_check_all(app_static(app));
+            fs_watch_git_changed(app);
+            editor_watch_check_all(app);
         }
     });
-    search_init(app_static(app));
-    bookmarks_init(app_static(app));
-    bookmarks_attach_context_menu(app_static(app));
-    notes_init(app_static(app));
-    notes_attach_context_menu(app_static(app));
+    search_init(app);
+    bookmarks_init(app);
+    bookmarks_attach_context_menu(app);
+    notes_init(app);
+    notes_attach_context_menu(app);
     remote_mounts_cleanup_stale(); // mounts a crashed session left
-    remote_init(app_static(app));
-    remote_session_init(app_static(app), argv0); // ssh password prompts
-    remote_attach_context_menu(app_static(app));
-    games_init(app_static(app));
-    files_menu_attach(app_static(app));
+    remote_init(app);
+    remote_session_init(app, argv0); // ssh password prompts
+    remote_attach_context_menu(app);
+    games_init(app);
+    files_menu_attach(app);
     orgmode_install_gtksourceview_spec();
     profile::mark("explorer views");
     let c_start = crate::glib::cstring(start_dir);
-    populate_tree(app_static(app), c_start.as_ptr(), FALSE, SORT_NAME);
+    populate_tree(app, c_start.as_ptr(), FALSE, SORT_NAME);
     profile::mark("tree");
-    (*app).text_view.set_ptr(raw(&text_view));
-    crate::gtk_glue::set_data_ptr(&text_view, c"app", app.cast());
-    code_nav_attach_preview(app_static(app), Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
-    latex_sync_attach_preview(app_static(app)); // Ctrl+Click in a LaTeX PDF
-    let top_row = topbar::topbar_new(app_static(app), ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());
+    app.text_view.set_ptr(raw(&text_view));
+    crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
+    code_nav_attach_preview(app, Some(crate::editor::editor_modes::mode_message)); // Ctrl+Click in source previews
+    latex_sync_attach_preview(app); // Ctrl+Click in a LaTeX PDF
+    let top_row = topbar::topbar_new(app, ws_minimap_obj.upcast_ref(), layouts_btn.upcast_ref(), prefs_btn.upcast_ref());
     // Left-aligned action widget inside preview notebook tab header: Split/Dock button
-    notebook.set_action_widget(&topbar::topbar_split_button_new(app_static(app)), gtk4::PackType::Start);
+    notebook.set_action_widget(&topbar::topbar_split_button_new(app), gtk4::PackType::Start);
     // Right end of the tab bars: the + button and its menu of new tabs
-    new_tab_menu_attach(app_static(app), notebook.as_ptr());
-    new_tab_menu_attach(app_static(app), editor_notebook.as_ptr());
+    new_tab_menu_attach(app, notebook.as_ptr());
+    new_tab_menu_attach(app, editor_notebook.as_ptr());
     new_tab_menu_init();
-    app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
     profile::mark("top bar");
 
-    (*app).notebook.set_ptr(raw(&notebook));
-    focus_route_attach_notebook(app_static(app), raw(&notebook));
-    (*app).preview_stack.set_ptr(raw(&preview_stack));
-    preview_busy_attach(app_static(app), raw(&preview_page));
+    app.notebook.set_ptr(raw(&notebook));
+    focus_route_attach_notebook(app, raw(&notebook));
+    app.preview_stack.set_ptr(raw(&preview_stack));
+    preview_busy_attach(app, raw(&preview_page));
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
     let text_row = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&text_row);
-    let wrapped = dir_preview_wrap(app_static(app), color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
+    let wrapped = dir_preview_wrap(app, color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
     text_row.append(&wrapped);
-    text_row.append(&*borrow_c(minimap_viewer_new(app_static(app))));
-    let full = crate::gtk_glue::to_c(preview_full_wrap(app_static(app), text_row.upcast_ref()));
-    text_page.append(&*borrow_c(preview_tagbar_wrap(app_static(app), full, raw(&text_view))));
+    text_row.append(&*borrow_c(minimap_viewer_new(app)));
+    let full = crate::gtk_glue::to_c(preview_full_wrap(app, text_row.upcast_ref()));
+    text_page.append(&*borrow_c(preview_tagbar_wrap(app, full, raw(&text_view))));
     color_column::hide_on_change(&text_view);
-    video_preview_init(app_static(app));
-    audio_preview_init(app_static(app));
-    git_tab_init(app_static(app));
-    debug_init(app_static(app));
+    video_preview_init(app);
+    audio_preview_init(app);
+    git_tab_init(app);
+    debug_init(app);
     profile::mark("media and git");
     editor_set_open_hook(Some(ipynb_tab_open)); // Jupyter notebooks: a tab of their own
     preview_source_use_for_images(); // pictures of remote documents: copies
     editor_session_set_page_hook(Some(video_tab_open_in)); // videos: restored as Video tabs
     for nb in [&notebook, &editor_notebook] {
-        connect(nb.as_ptr().cast(), c"switch-page", on_editor_switch_page_changed as *const (), app.cast());
+        nb.connect_switch_page(move |nb, _, page_num| on_editor_switch_page_changed(app, nb, page_num));
     }
     for nb in [&notebook, &editor_notebook] {
-        connect(nb.as_ptr().cast(), c"page-reordered", on_notebook_page_reordered as *const (), app.cast());
+        nb.connect_page_reordered(move |nb, _, _| on_notebook_page_reordered(app, nb));
     }
-    editor_notebook_enable_tab_drop(app_static(app), raw(&notebook));
-    editor_notebook_enable_tab_drop(app_static(app), raw(&editor_notebook));
+    editor_notebook_enable_tab_drop(app, raw(&notebook));
+    editor_notebook_enable_tab_drop(app, raw(&editor_notebook));
 
-    create_help_panel(window.as_ptr(), app_static(app));
+    create_help_panel(window.as_ptr(), app);
 
     // Ctrl+Q and the other window keys (ui.rs)
-    capture_keys(&window, ui::on_window_key_press as *const (), app_static(app));
+    capture_keys(&window, app, ui::on_window_key_press);
 
-    monitor_directory(app_static(app));
+    monitor_directory(app);
 
-    (*app).selection_changed_id.set(connect((*app).tree.ptr().cast(), c"selection-changed", on_selection_changed as *const (), app.cast()));
-    connect((*app).tree.ptr().cast(), c"row-toggled", on_tree_row_toggled as *const (), app.cast());
-    connect((*app).tree.ptr().cast(), c"row-activated", on_row_activated as *const (), app.cast());
+    // SAFETY: a live tree (explorer_tree_new())
+    if let Some(tree) = unsafe { ExplorerTreeObj::from_raw(explorer) } {
+        // SAFETY: the tree of the signal, the window built
+        let id = tree.connect_selection_changed(move |tree| unsafe { on_selection_changed(app, tree) });
+        // SAFETY: the id of a connected handler, kept to block it
+        app.selection_changed_id.set(unsafe { id.as_raw() });
+        tree.connect_row_toggled(move |_, row, expanded| on_tree_row_toggled(app, row, expanded));
+        tree.connect_row_activated(move |_, row| on_row_activated(app, row));
+    }
 
-    capture_keys(&tree_view, on_tree_key_press as *const (), app_static(app));
+    capture_keys(&tree_view, app, on_tree_key_press);
     focus_route::mark_nav(&tree_view);
 
     let tree_focus_ctrl = gtk4::EventControllerFocus::new();
     // SAFETY: the application, alive as long as its widgets
-    tree_focus_ctrl.connect_enter(move |_| viewer_explorer_focused(app_static(app)));
+    tree_focus_ctrl.connect_enter(move |_| viewer_explorer_focused(app));
     tree_view.add_controller(tree_focus_ctrl);
 
     let tree_click_ctrl = gtk4::GestureClick::new();
@@ -460,11 +454,11 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         move |_, _, _, _| {
             // SAFETY: the application, alive as long as its widgets
             unsafe {
-                if !(*app).tree_view.ptr().is_null() {
-                    borrow_c((*app).tree_view.ptr()).grab_focus();
+                if !app.tree_view.ptr().is_null() {
+                    borrow_c(app.tree_view.ptr()).grab_focus();
                 }
-                if !(*app).tree.ptr().is_null() {
-                    pressed_row.set(explorer_tree_get_selected((*app).tree.ptr().cast()) as usize);
+                if !app.tree.ptr().is_null() {
+                    pressed_row.set(explorer_tree_get_selected(app.tree.ptr().cast()) as usize);
                 }
             }
         }
@@ -475,43 +469,43 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         // SAFETY: as above
         unsafe {
             let pressed = pressed_row.get();
-            if n_press != 1 || (*app).tree.ptr().is_null() || pressed == 0 {
+            if n_press != 1 || app.tree.ptr().is_null() || pressed == 0 {
                 return;
             }
-            if explorer_tree_get_selected((*app).tree.ptr().cast()) as usize == pressed {
-                viewer_show_preview_page(app_static(app));
+            if explorer_tree_get_selected(app.tree.ptr().cast()) as usize == pressed {
+                viewer_show_preview_page(app);
             }
         }
     });
     tree_view.add_controller(tree_click_ctrl);
 
-    capture_keys(&text_view, on_viewer_key_press as *const (), app_static(app));
+    capture_keys(&text_view, app, on_viewer_key_press);
     focus_route::mark_nav(&text_view);
-    image_preview_attach_zoom(app_static(app), text_view.upcast_ref());
-    image_preview_attach_menu(app_static(app), &text_view);
-    preview_menu_attach(app_static(app));
-    text_chunks_attach(app_static(app));
+    image_preview_attach_zoom(app, text_view.upcast_ref());
+    image_preview_attach_menu(app, &text_view);
+    preview_menu_attach(app);
+    text_chunks_attach(app);
 
     let viewer_click_ctrl = gtk4::GestureClick::new();
     viewer_click_ctrl.set_button(gtk4::gdk::BUTTON_PRIMARY);
     viewer_click_ctrl.connect_pressed(move |_, n_press, x, y| {
-        if !(n_press == 1 && preview_folding_click(app_static(app), x, y) != 0) {
-            orgmode_handle_click(app_static(app), x, y);
+        if !(n_press == 1 && preview_folding_click(app, x, y) != 0) {
+            orgmode_handle_click(app, x, y);
         }
     });
     text_view.add_controller(viewer_click_ctrl);
 
     // Search bars at the bottom of the explorer and of the preview
-    viewer_box.append(&*borrow_c(search_bar_new(app_static(app), true)));
-    viewer_box.append(&create_preview_bar(app_static(app)));
+    viewer_box.append(&*borrow_c(search_bar_new(app, true)));
+    viewer_box.append(&create_preview_bar(app));
 
     let left_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     left_vbox.set_widget_name("left-sidebar");
     expand(&left_vbox);
-    left_vbox.append(&*borrow_c(create_sidebar_header(app_static(app))));
+    left_vbox.append(&*borrow_c(create_sidebar_header(app)));
     left_vbox.append(&left_scroll);
-    left_vbox.append(&*borrow_c(search_bar_new(app_static(app), false)));
-    left_vbox.append(&create_explorer_bar(app_static(app)));
+    left_vbox.append(&*borrow_c(search_bar_new(app, false)));
+    left_vbox.append(&create_explorer_bar(app));
 
     let main_paned = gtk4::Paned::new(Orientation::Horizontal);
     expand(&main_paned);
@@ -521,38 +515,38 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     left_vbox.set_size_request(80, -1);
 
     for p in [&main_paned, &editor_paned] {
-        wire_paned_controllers(p, app_static(app));
+        wire_paned_controllers(p, app);
     }
-    ui::wire_focus_tracking(app_static(app));
+    ui::wire_focus_tracking(app);
 
-    (*app).left_vbox.set_ptr(raw(&left_vbox));
-    (*app).main_paned.set_ptr(raw(&main_paned));
-    (*app).viewer_box.set_ptr(raw(&viewer_box));
-    (*app).editor_paned.set_ptr(raw(&editor_paned));
-    (*app).editor_box.set_ptr(raw(&editor_box));
-    (*app).editor_notebook.set_ptr(raw(&editor_notebook));
-    focus_route_attach_notebook(app_static(app), raw(&editor_notebook));
-    (*app).editor_dedicated.set(false);
-    ui::layout_build(app_static(app), gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
-    app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
+    app.left_vbox.set_ptr(raw(&left_vbox));
+    app.main_paned.set_ptr(raw(&main_paned));
+    app.viewer_box.set_ptr(raw(&viewer_box));
+    app.editor_paned.set_ptr(raw(&editor_paned));
+    app.editor_box.set_ptr(raw(&editor_box));
+    app.editor_notebook.set_ptr(raw(&editor_notebook));
+    focus_route_attach_notebook(app, raw(&editor_notebook));
+    app.editor_dedicated.set(false);
+    ui::layout_build(app, gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 
     // Overlay badge for pane resize dimensions feedback
     let overlay = gtk4::Overlay::new();
     expand(&overlay);
     overlay.set_child(Some(&main_paned));
 
-    panels_size_popup_attach(app_static(app), overlay.to_glib_none().0);
+    panels_size_popup_attach(app, overlay.to_glib_none().0);
 
     let workspace_hbox = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&workspace_hbox);
     workspace_hbox.append(&overlay);
-    workspace_hbox.append(&*borrow_c((*app).help_window.ptr()));
-    (*app).workspace_hbox.set_ptr(raw(&workspace_hbox));
+    workspace_hbox.append(&*borrow_c(app.help_window.ptr()));
+    app.workspace_hbox.set_ptr(raw(&workspace_hbox));
 
     let outer_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     outer_vbox.append(&top_row);
     outer_vbox.append(&workspace_hbox);
-    app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
+    app_emit(app, APP_EVENT_STATUS_CHANGED);
 
     // Dialogs are drawn over the window content, never in their own window
     let overlay = dialog::window_overlay_new(Some(outer_vbox.upcast_ref()));
@@ -562,5 +556,5 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     window.present();
     profile::mark("window presented");
 
-    MainWindow { app: app_static(app), window, tree_view }
+    MainWindow { app, window, tree_view }
 }

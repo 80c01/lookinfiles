@@ -489,14 +489,14 @@ fn go(bt: &BrowserTab, back: bool) {
     }
 }
 
-unsafe extern "C" fn on_menu_close(child: *mut GtkWidget, _data: *mut c_void) {
+unsafe fn on_menu_close(child: *mut GtkWidget) {
     if let Some(bt) = tab_of_raw(child) {
         close_tab(&bt);
     }
 }
 
 /// Add Bookmark… of the tab menu: the page's address, named after its title
-unsafe extern "C" fn on_menu_bookmark(child: *mut GtkWidget, _data: *mut c_void) {
+unsafe fn on_menu_bookmark(child: *mut GtkWidget) {
     let Some(bt) = tab_of_raw(child) else { return };
     let view = bt.view_ptr();
     let uri = if view.is_null() { None } else { crate::glib::cstr(web_engine_uri(view)).filter(|u| !u.is_empty()) };
@@ -705,8 +705,8 @@ unsafe fn tab_new(app: App, related: *mut GtkWidget) -> (Rc<BrowserTab>, gtk4::B
         let label: *mut GtkWidget = bt.label.to_glib_none().0;
         // SAFETY: the application's data, the page and its label; C strings
         unsafe {
-            editor_page_show_context_menu_extra(bt.app, bt.page_ptr(), label, Some(on_menu_close), null_mut(),
-                                                tr_static("Add Bookmark…"), Some(on_menu_bookmark))
+            editor_page_show_context_menu_extra(bt.app, bt.page_ptr(), label, Some(std::rc::Rc::new(|c| on_menu_close(c))),
+                                                tr_static("Add Bookmark…"), Some(std::rc::Rc::new(|c| on_menu_bookmark(c))))
         };
     });
     bt.label.add_controller(rclick);

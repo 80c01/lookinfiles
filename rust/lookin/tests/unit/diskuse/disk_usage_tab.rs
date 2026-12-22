@@ -68,7 +68,7 @@ fn on_rebuilt(app: App) {
 fn on_search(app: App) {
     // SAFETY: the request of the event
     let s = unsafe {
-        let r = &*(app.deep_search_request as *const DeepSearchRequest);
+        let r = &*(app.deep_search_request.get() as *const DeepSearchRequest);
         format!("[search {} exclude {}]", borrowed(r.folder).unwrap(), borrowed(r.exclude).unwrap_or("-"))
     };
     CALLS.with(|c| c.borrow_mut().push_str(&s));
@@ -550,7 +550,7 @@ fn tab() {
         assert!(!age.is_null());
         clicked(g::gtk_widget_get_ancestor(age, g::gtk_button_get_type()));
         assert_eq!(calls(), format!("[search {root} exclude /sub]"));
-        assert!((*app).deep_search_request.is_null());
+        assert!((*app).deep_search_request.get().is_null());
         // Included again
         clicked(include);
         wait_read(page);

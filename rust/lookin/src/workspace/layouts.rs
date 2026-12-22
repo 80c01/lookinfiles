@@ -9,7 +9,7 @@
 use crate::code::code_problems::{code_problems_close, code_problems_open};
 use crate::code::code_refs::{code_refs_close, code_refs_open};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{app_static, App};
+use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::debug::debug_tab::{debug_tab_close, debug_tab_open};
 use crate::editor::editor::editor_set_dedicated;
@@ -103,19 +103,16 @@ fn set_panels(app: App, l: &SavedLayout) {
 
 /// Show the tagbars of a layout that saved them (not saved in settings.ini)
 fn set_tagbars(app: App, l: &SavedLayout) {
-    {
-        if l.tagbars == FALSE {
-            return;
-        }
-        let app = app.as_raw();
-        editor_tagbar_set_width(app_static(app), l.tagbar_width);
-        preview_tagbar_place(app_static(app));
-        if l.editor_tagbar_as_is == FALSE {
-            editor_tagbar_set_shown(app_static(app), l.editor_tagbar);
-            ipynb_tab_set_tagbar_shown(app_static(app), l.editor_tagbar);
-        }
-        preview_tagbar_set_shown(app_static(app), l.preview_tagbar);
+    if l.tagbars == FALSE {
+        return;
     }
+    editor_tagbar_set_width(app, l.tagbar_width);
+    preview_tagbar_place(app);
+    if l.editor_tagbar_as_is == FALSE {
+        editor_tagbar_set_shown(app, l.editor_tagbar);
+        ipynb_tab_set_tagbar_shown(app, l.editor_tagbar);
+    }
+    preview_tagbar_set_shown(app, l.preview_tagbar);
 }
 
 /// An applied layout's tagbars stay on or off, as with their toggle keys
@@ -154,29 +151,25 @@ fn tool_is_open(app: App, i: usize) -> bool {
 
 /// Open tool tab i; its page (NULL: not opened)
 unsafe fn tool_open(app: App, i: usize) -> *mut GtkWidget {
-    let app = app.as_raw();
     match i {
-        0 => code_problems_open(app_static(app)),
-        1 => code_refs_open(app_static(app), FALSE),
-        2 => code_refs_open(app_static(app), TRUE),
-        3 => task_page_open(app_static(app)).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
-        4 => deep_search_tab_open(app_static(app)).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
-        _ => debug_tab_open(app_static(app)).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
+        0 => code_problems_open(app),
+        1 => code_refs_open(app, FALSE),
+        2 => code_refs_open(app, TRUE),
+        3 => task_page_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
+        4 => deep_search_tab_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
+        _ => debug_tab_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
     }
 }
 
 /// Close tool tab i
 fn tool_close(app: App, i: usize) {
-    {
-        let app = app.as_raw();
-        match i {
-            0 => code_problems_close(app_static(app)),
-            1 => code_refs_close(app_static(app), FALSE),
-            2 => code_refs_close(app_static(app), TRUE),
-            3 => task_page_close(app_static(app)),
-            4 => deep_search_tab_close(app_static(app)),
-            _ => debug_tab_close(app_static(app)),
-        }
+    match i {
+        0 => code_problems_close(app),
+        1 => code_refs_close(app, FALSE),
+        2 => code_refs_close(app, TRUE),
+        3 => task_page_close(app),
+        4 => deep_search_tab_close(app),
+        _ => debug_tab_close(app),
     }
 }
 

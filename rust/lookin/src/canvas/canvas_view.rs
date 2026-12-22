@@ -41,7 +41,7 @@ use gtk4::glib;
 use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
@@ -407,7 +407,7 @@ fn close_page(p: &CanvasPage) {
 }
 
 /// The tab menu closes a page
-unsafe extern "C" fn on_menu_close(child: *mut Widget, _data: *mut c_void) {
+unsafe fn on_menu_close(child: *mut Widget) {
     if let Some(p) = borrowed(child).and_then(|c| canvas_page_of(&*c)).filter(|p| !p.closed.get()) {
         close_page(&p);
     }
@@ -421,7 +421,7 @@ fn on_label_right_click(p: &CanvasPage) {
     let ui = p.ui();
     let (r, t): (*mut Widget, *mut Widget) = (root.to_glib_none().0, ui.tab_label.to_glib_none().0);
     // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(p.app, r, t, Some(on_menu_close), null_mut()) };
+    unsafe { editor_page_show_context_menu(p.app, r, t, Some(std::rc::Rc::new(|c| on_menu_close(c)))) };
 }
 
 fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {

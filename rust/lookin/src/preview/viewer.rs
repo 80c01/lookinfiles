@@ -4,12 +4,12 @@
 //!
 //! Written on the C API of GTK, as the C was (src/preview/viewer.c).
 
-use crate::core::app_types::{app_static, App};
+use crate::explorer::explorer_tree::ExplorerTreeObj;
+use crate::core::app_types::App;
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::AppData;
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::vfs::vfs_file_test;
@@ -69,7 +69,7 @@ use std::cell::{Cell, RefCell};
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use crate::glib::cstr;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::{null, null_mut};
 
 use crate::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_VIDEO};
@@ -159,72 +159,69 @@ fn run_viewer_nav(app: App, action: c_int) {
 ///
 /// # Safety
 /// `data` the application's data.
-pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
-                                             _keycode: c_uint, state: gdk::GdkModifierType, data: *mut c_void)
-                                             -> Gboolean {
-    let app = data.cast::<AppData>();
-    let prefix = (*app).nav_prefix.get();
+pub unsafe fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+    let prefix = app.nav_prefix.get();
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav_keys::PREFIX_CTRL_X || prefix == nav_keys::PREFIX_CTRL_W || prefix == nav_keys::PREFIX_META_G {
         let mut next = nav_keys::PREFIX_NONE;
-        let action = nav_keys_lookup(app_nav_style(app_static(app)), prefix, keyval, state, Some(&mut next));
-        (*app).nav_prefix.set(next);
-        run_viewer_nav(app_static(app), action);
+        let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
+        app.nav_prefix.set(next);
+        run_viewer_nav(app, action);
         return TRUE;
     }
 
-    if preview_tagbar_key(app_static(app), keyval, state) != FALSE {
+    if preview_tagbar_key(app, keyval, state) != FALSE {
         return TRUE;
     }
 
-    if orgmode_handle_viewer_key(app_static(app), keyval, state) != FALSE || preview_folding_key(app_static(app), keyval, state) != FALSE
-        || preview_location_key(app_static(app), keyval, state) != FALSE
+    if orgmode_handle_viewer_key(app, keyval, state) != FALSE || preview_folding_key(app, keyval, state) != FALSE
+        || preview_location_key(app, keyval, state) != FALSE
     {
         return TRUE;
     }
 
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
-    if plain && image_preview_zoom_key(app_static(app), keyval) {
+    if plain && image_preview_zoom_key(app, keyval) {
         return TRUE;
     }
 
     let paging = keyval == gdk::GDK_KEY_Page_Down as c_uint || keyval == gdk::GDK_KEY_Page_Up as c_uint;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
     if paging && plain
-        && pdf_preview_jump(app_static(app), if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
+        && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
     {
         return TRUE;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
-    let pages = preview_state_pages(app_static(app));
-    if paging && pages > 0 && preview_state_raw(app_static(app)) == FALSE && plain {
-        let mut page = preview_state_page(app_static(app));
+    let pages = preview_state_pages(app);
+    if paging && pages > 0 && preview_state_raw(app) == FALSE && plain {
+        let mut page = preview_state_page(app);
         if keyval == gdk::GDK_KEY_Page_Down as c_uint && page < pages {
             page += 1;
         } else if keyval == gdk::GDK_KEY_Page_Up as c_uint && page > 0 {
             page -= 1;
         }
-        if page != preview_state_page(app_static(app)) {
-            preview_state_set_page(app_static(app), page, pages);
-            viewer_reload_preview(app_static(app));
+        if page != preview_state_page(app) {
+            preview_state_set_page(app, page, pages);
+            viewer_reload_preview(app);
         }
         return TRUE;
     }
 
     // Video preview: Left / Right seek 5 s
-    if (*app).nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app_static(app), keyval, state) {
+    if app.nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
         return TRUE;
     }
 
     let mut next = nav_keys::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app_static(app)), (*app).nav_prefix.get(), keyval, state, Some(&mut next));
-    (*app).nav_prefix.set(next);
+    let action = nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval, state, Some(&mut next));
+    app.nav_prefix.set(next);
     match action {
         nav_keys::NONE => {}
         nav_keys::FORWARD | nav_keys::BACKWARD => return FALSE, // the text view's own Left / Right
         _ => {
-            run_viewer_nav(app_static(app), action);
+            run_viewer_nav(app, action);
             return TRUE;
         }
     }
@@ -233,21 +230,21 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     match keyval as i32 {
         gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
             if ctrl {
-                bookmarks_add_from_context(app_static(app));
+                bookmarks_add_from_context(app);
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_a | gdk::GDK_KEY_A => {
             if ctrl {
-                toggle_bookmarks_view(app_static(app));
+                toggle_bookmarks_view(app);
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_u | gdk::GDK_KEY_U => {
             if ctrl {
-                toggle_notes_view(app_static(app));
+                toggle_notes_view(app);
                 return TRUE;
             }
             FALSE
@@ -256,58 +253,58 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
             if ctrl {
                 return FALSE;
             }
-            toggle_fullscreen((*app).window.ptr());
+            toggle_fullscreen(app.window.ptr());
             TRUE
         }
         gdk::GDK_KEY_p | gdk::GDK_KEY_P | gdk::GDK_KEY_space => {
-            if !preview_state_name(app_static(app)).is_null() && preview_state_raw(app_static(app)) == FALSE {
-                if preview_state_kind(app_static(app)) == FILE_KIND_VIDEO {
-                    video_preview_toggle_play(app_static(app));
+            if !preview_state_name(app).is_null() && preview_state_raw(app) == FALSE {
+                if preview_state_kind(app) == FILE_KIND_VIDEO {
+                    video_preview_toggle_play(app);
                     return TRUE;
-                } else if preview_state_kind(app_static(app)) == FILE_KIND_AUDIO {
-                    audio_preview_toggle_play(app_static(app));
+                } else if preview_state_kind(app) == FILE_KIND_AUDIO {
+                    audio_preview_toggle_play(app);
                     return TRUE;
                 }
             }
             FALSE
         }
         gdk::GDK_KEY_m | gdk::GDK_KEY_M => {
-            if !preview_state_name(app_static(app)).is_null() && file_kind_is_renderable(preview_state_kind(app_static(app))) {
-                preview_state_set_raw(app_static(app), (preview_state_raw(app_static(app)) == FALSE) as Gboolean);
-                app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
-                if !preview_state_path(app_static(app)).is_null() {
-                    load_file_content(app_static(app), preview_state_name(app_static(app)), preview_state_path(app_static(app)));
+            if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
+                preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
+                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                if !preview_state_path(app).is_null() {
+                    load_file_content(app, preview_state_name(app), preview_state_path(app));
                 }
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_e | gdk::GDK_KEY_E => {
-            if !preview_state_path(app_static(app)).is_null() && !preview_state_name(app_static(app)).is_null() {
-                if vfs_file_test(crate::glib::cstr(preview_state_path(app_static(app))).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
+            if !preview_state_path(app).is_null() && !preview_state_name(app).is_null() {
+                if vfs_file_test(crate::glib::cstr(preview_state_path(app)).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
                     return FALSE;
                 }
-                if file_kind_is_media(preview_state_kind(app_static(app))) {
+                if file_kind_is_media(preview_state_kind(app)) {
                     return FALSE;
                 }
-                editor_open_file(app_static(app), preview_state_name(app_static(app)), preview_state_path(app_static(app)));
+                editor_open_file(app, preview_state_name(app), preview_state_path(app));
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_question => {
             if !ctrl {
-                toggle_help_panel(app_static(app));
+                toggle_help_panel(app);
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_Escape => {
-            if !(*app).help_window.ptr().is_null() && gtk::gtk_widget_get_visible((*app).help_window.ptr()) != FALSE {
-                toggle_help_panel(app_static(app));
+            if !app.help_window.ptr().is_null() && gtk::gtk_widget_get_visible(app.help_window.ptr()) != FALSE {
+                toggle_help_panel(app);
                 return TRUE;
             }
-            focus_route_preview_back(app_static(app))
+            focus_route_preview_back(app)
         }
         _ => FALSE,
     }
@@ -449,7 +446,7 @@ unsafe fn run_pending_selection() {
     // Moved since without a preview (blocked handler) or view switched: the
     // preview is not this row's any more
     if let Some(row) = row {
-        if !(*app).tree.ptr().is_null() && explorer_tree_get_selected((*app).tree.ptr().cast()).cast() == row.as_ptr() {
+        if !app.tree.ptr().is_null() && explorer_tree_get_selected(app.tree.ptr().cast()).cast() == row.as_ptr() {
             show_selected_row(app);
         }
     }
@@ -459,29 +456,28 @@ unsafe fn run_pending_selection() {
 /// drawn it
 ///
 /// # Safety
-/// `tree` the explorer's tree; `user_data` the application's data.
-pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut c_void) {
-    let app = user_data.cast::<AppData>();
-    let row = explorer_tree_get_selected(tree);
+/// `tree` the explorer's tree.
+pub unsafe fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
+    let row = explorer_tree_get_selected(tree.as_ptr().cast());
     crate::core::memory_trim::soon(); // the previous previews' memory, once browsing stops
     // A workspace switch previews its selection at once (it sets
     // switching_ws around it)
-    if row.is_null() || (*app).switching_ws.get() {
+    if row.is_null() || app.switching_ws.get() {
         pending_selection_clear();
-        show_selected_row(app_static(app));
+        show_selected_row(app);
         return;
     }
     let row_obj: gtk4::glib::Object = from_glib_none(row.cast::<gtk4::glib::gobject_ffi::GObject>());
     let waiting = PENDING.with(|p| {
         let mut p = p.borrow_mut();
-        p.app = Some(app_static(app));
+        p.app = Some(app);
         p.row = Some(row_obj);
         p.wait.is_some()
     });
     if waiting {
         return; // already waiting: the latest row is previewed
     }
-    let tree_view: gtk4::Widget = from_glib_none((*app).tree_view.ptr());
+    let tree_view: gtk4::Widget = from_glib_none(app.tree_view.ptr());
     let wait = after_frame(&tree_view, SELECTION_FRAME_WAIT_MS, || {
         // SAFETY: the application's data outlives its explorer
         unsafe { run_pending_selection() }
@@ -490,7 +486,7 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
         Some(wait) => PENDING.with(|p| p.borrow_mut().wait = Some(wait)),
         None => {
             pending_selection_clear(); // explorer not realized: preview now
-            show_selected_row(app_static(app));
+            show_selected_row(app);
         }
     }
 }

@@ -5,7 +5,6 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::core::app_types::app_static;
 use crate::explorer::bookmarks::bookmarks_refresh;
 use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
 use crate::editor::editor::editor_open_file;
@@ -17,7 +16,7 @@ use crate::explorer::remote::remote_refresh;
 use crate::explorer::remote_menu::remote_activate_selected;
 use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{App, AppData};
+use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::archive_tree::{archive_tree_is_archive, archive_tree_resolve};
@@ -42,7 +41,7 @@ use crate::notes::notes_actions::notes_activate_selected;
 use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::null;
 
 /// G_FILE_TEST_IS_DIR
@@ -320,14 +319,11 @@ pub fn activate_selected_entry(app: App) {
 
 /// explorer_tree "row-activated" (double click): same action as Enter
 ///
-/// # Safety
-/// `row` a row of the tree, `data` the application.
-pub unsafe extern "C" fn on_row_activated(_tree: *mut c_void, row: Row, data: *mut c_void) {
-    let app = data as *mut AppData;
-    if tree_nav_selected(app_static(app)) != row {
-        select_row(app_static(app), row);
+pub fn on_row_activated(app: App, row: &RowObj) {
+    if tree_nav_selected(app) != row.as_raw() {
+        select_row(app, row.as_raw());
     }
-    activate_selected_entry(app_static(app));
+    activate_selected_entry(app);
 }
 
 /// Run a file action, then refresh the tree selecting what it returned

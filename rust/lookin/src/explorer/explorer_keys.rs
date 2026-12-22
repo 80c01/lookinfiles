@@ -12,7 +12,7 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_name, prev
 use crate::search::search::{do_search, show_search};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
                               APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_renderable, file_kind_is_text, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
@@ -39,7 +39,7 @@ use crate::notes::notes_actions::{notes_edit_selected, notes_toggle_sort};
 use crate::widgets::focus_route::focus_route_step_tab;
 use crate::widgets::panels::{app_nav_style, toggle_fullscreen};
 use gtk4::ffi as gtk;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -456,63 +456,60 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
 
 /// # Safety
 /// `data` the application.
-pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventControllerKey, keyval: c_uint,
-                                           _keycode: c_uint, state: c_uint, data: *mut c_void) -> Gboolean {
-    let app = data.cast::<AppData>();
-
+pub unsafe fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> Gboolean {
     // Consume trailing Return/Space immediately following secret unlock
-    if (*app).game_mode_just_unlocked.get() {
-        (*app).game_mode_just_unlocked.set(false);
+    if app.game_mode_just_unlocked.get() {
+        app.game_mode_just_unlocked.set(false);
         if matches!(keyval, KEY_RETURN | KEY_KP_ENTER | KEY_ISO_ENTER | KEY_SPACE) {
             return TRUE;
         }
     }
 
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
-    if (*app).nav_prefix.get() == nav::PREFIX_NONE
-        && tree_nav_selected_row(app_static(app)).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app_static(app)))
-        && video_preview_seek_key(app_static(app), keyval, state)
+    if app.nav_prefix.get() == nav::PREFIX_NONE
+        && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
+        && video_preview_seek_key(app, keyval, state)
     {
         return TRUE;
     }
 
-    let prefix = (*app).nav_prefix.get();
+    let prefix = app.nav_prefix.get();
     let mut next = nav::PREFIX_NONE;
-    let action = nav_keys_lookup(app_nav_style(app_static(app)), prefix, keyval, state, Some(&mut next));
+    let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav::PREFIX_CTRL_X || prefix == nav::PREFIX_CTRL_W || prefix == nav::PREFIX_META_G {
-        (*app).nav_prefix.set(next);
-        run_nav(app_static(app), action);
+        app.nav_prefix.set(next);
+        run_nav(app, action);
         return TRUE;
     }
 
     // Bookmark manager keys (add, new folder, edit, delete, reorder)
-    if bookmarks_handle_key(app_static(app), keyval, state) {
+    if bookmarks_handle_key(app, keyval, state) {
         return TRUE;
     }
 
     // Notes manager keys (new note, new notebook, edit, move, delete, restore, reorder)
-    if notes_handle_key(app_static(app), keyval, state) != FALSE {
+    if notes_handle_key(app, keyval, state) != FALSE {
         return TRUE;
     }
 
     // Remote manager keys (connect, terminal, add, edit, delete)
-    if remote_handle_key(app_static(app), keyval, state) {
+    if remote_handle_key(app, keyval, state) {
         return TRUE;
     }
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
-    if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app_static(app), keyval) {
-        (*app).nav_prefix.set(nav::PREFIX_NONE);
+    if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) {
+        app.nav_prefix.set(nav::PREFIX_NONE);
         return TRUE;
     }
 
-    (*app).nav_prefix.set(next);
+    app.nav_prefix.set(next);
     if action != nav::NONE {
-        run_nav(app_static(app), action);
+        run_nav(app, action);
         return TRUE;
     }
-    (*app).nav_recenter_step.set(0);
-    handle_action_key(app_static(app), keyval, state) as Gboolean
+    app.nav_recenter_step.set(0);
+    handle_action_key(app, keyval, state) as Gboolean
 }

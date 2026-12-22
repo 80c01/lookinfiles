@@ -8,14 +8,14 @@
 
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::profile;
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::archive_tree::archive_tree_handle_row_toggled;
 use crate::explorer::bookmarks::{bookmarks_append_rows, bookmarks_handle_row_toggled, bookmarks_reexpand};
 use crate::explorer::dir_scan::{dir_scan_add_self, dir_scan_collect_expand_all, dir_scan_is_self, dir_scan_read,
                                 dir_scan_read_async, DirScanNode, PathSet};
-use crate::explorer::explorer_row::{ExplorerRow, RowObj};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list_nav::refresh_listing;
 use crate::explorer::fs_watch::sync_directory_monitors;
@@ -36,7 +36,7 @@ use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::{c_char, c_int, c_uint, CStr};
 
 pub(crate) use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                                         SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
@@ -47,7 +47,6 @@ const MERGE_MAX_CHANGES: c_uint = 64;
 /// the UI thread
 const EXPAND_ALL_MAX_ROWS: c_uint = 10000;
 
-type Row = *mut ExplorerRow;
 
 fn emit(app: App, event: c_int) {
     crate::core::app_events::emit(app, event);
@@ -639,19 +638,8 @@ fn on_dir_collapsed(app: App, row: &RowObj) {
     row.set_loaded(false);
 }
 
-/// A row was expanded or collapsed (explorer_tree "row-toggled"): lazy
-/// loading of directories, folder icons
-///
-/// # Safety
-/// `row` a row of the tree, `user_data` the application.
-pub unsafe extern "C" fn on_tree_row_toggled(_tree: *mut c_void, row: Row, expanded: Gboolean, user_data: *mut c_void) {
-    let app = user_data as *mut AppData;
-    if let Some(row) = RowObj::from_raw(row) {
-        row_toggled(app_static(app), &row, expanded != FALSE);
-    }
-}
-
-fn row_toggled(app: App, row: &RowObj, expanded: bool) {
+/// The explorer's "row-toggled": a folder opened or closed
+pub fn on_tree_row_toggled(app: App, row: &RowObj, expanded: bool) {
     if row_raw_handled(app, row, expanded) || !row.is("dir") {
         return;
     }

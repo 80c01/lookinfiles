@@ -329,11 +329,6 @@ fn selected() -> String {
     if row.is_null() { "-".to_string() } else { unsafe { borrowed((*row).label) }.unwrap().to_string() }
 }
 
-unsafe extern "C" fn on_toggled(t: Tree, row: Row, expanded: glib::gboolean, data: *mut c_void) {
-    // SAFETY: as the signal gives them
-    unsafe { on_tree_row_toggled(t, row, expanded, data) };
-}
-
 /// The folder names offered by a dropdown, and the default index
 fn folder_names() -> (String, c_uint) {
     let (names, def) = bookmarks_folder_names(app_static(app()));
@@ -352,9 +347,10 @@ fn setup(xml: Option<&str>) {
             TREE.set(tree);
             (*app).tree.set_ptr(tree.cast());
             (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
-            let handler = std::mem::transmute::<unsafe extern "C" fn(Tree, Row, glib::gboolean, *mut c_void),
-                                                unsafe extern "C" fn()>(on_toggled);
-            gobject::g_signal_connect_data(tree.cast(), c"row-toggled".as_ptr(), Some(handler), app.cast(), None, 0);
+            let a = app_static(app);
+            lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(tree.cast())
+                .expect("a tree")
+                .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             (*app).text_view.set_ptr(g::gtk_text_view_new());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
             (*app).notebook.set_ptr(gobject::g_object_ref_sink(g::gtk_notebook_new().cast()).cast()); // browser tabs
