@@ -9,7 +9,8 @@ use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_vim::vim_is_inserting;
 use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
-use crate::core::app_types::EditorTab;
+use crate::core::app_types::{EditorTab, Tab};
+use crate::editor::editor_defs::tab_share;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes_private::{mode_state, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
@@ -26,6 +27,7 @@ use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 const VIEW_KEY: &CStr = c"editor-latex";
@@ -41,7 +43,7 @@ const PREFIX_C_C_C_F: c_int = 2; // Emacs C-c C-f (font commands)
 
 /// State of one editor view
 struct LatexView {
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     buffer: TextBuffer,
     // The name being typed in a \begin / \end, and its partner's
     own_start: Option<TextMark>,
@@ -78,8 +80,8 @@ unsafe fn borrow_opt(w: *mut GtkWidget) -> Option<gtk4::Widget> {
     (!w.is_null()).then(|| borrow_c(w).clone())
 }
 
-unsafe fn is_latex(tab: *mut EditorTab) -> bool {
-    let Some(path) = (!tab.is_null()).then(|| (*tab).path.get()).flatten() else { return false };
+unsafe fn is_latex(tab: &Tab) -> bool {
+    let Some(path) = tab.path.get() else { return false };
     if code_lang_from_name(&path) != LANG_LATEX {
         return false;
     }
@@ -87,16 +89,16 @@ unsafe fn is_latex(tab: *mut EditorTab) -> bool {
     !ext.is_some_and(|e| e.eq_ignore_ascii_case(b".bib"))
 }
 
-unsafe fn view_of(tab: *mut EditorTab) -> LV {
-    if !tab.is_null() && !(*tab).view.ptr().is_null() {
-        get_data_ptr(&*borrow_c((*tab).view.ptr()), VIEW_KEY) as LV
+unsafe fn view_of(tab: &Tab) -> LV {
+    if !tab.view.ptr().is_null() {
+        get_data_ptr(&*borrow_c(tab.view.ptr()), VIEW_KEY) as LV
     } else {
         null_mut()
     }
 }
 
-unsafe fn buffer_of(tab: *mut EditorTab) -> TextBuffer {
-    TextBuffer::from_glib_none((*tab).buffer.ptr())
+unsafe fn buffer_of(tab: &Tab) -> TextBuffer {
+    TextBuffer::from_glib_none(tab.buffer.ptr())
 }
 
 // ---------------------------------------------------------------------------
@@ -159,10 +161,10 @@ fn blank_after(it: &TextIter) -> bool {
     blank_slice(it, &e)
 }
 
-unsafe fn place_cursor(tab: *mut EditorTab, it: &TextIter) {
+unsafe fn place_cursor(tab: &Tab, it: &TextIter) {
     let b = buffer_of(tab);
     b.place_cursor(it);
-    if let Ok(view) = borrow_c((*tab).view.ptr()).clone().downcast::<gtk4::TextView>() {
+    if let Ok(view) = borrow_c(tab.view.ptr()).clone().downcast::<gtk4::TextView>() {
         view.scroll_mark_onscreen(&b.get_insert());
     }
 }
@@ -176,7 +178,7 @@ fn insert(b: &TextBuffer, it: &mut TextIter, text: &[u8]) {
 // ---------------------------------------------------------------------------
 
 /// \name{selection}, or \name{} with the cursor between the braces
-unsafe fn wrap_command(tab: *mut EditorTab, name: &[u8]) {
+unsafe fn wrap_command(tab: &Tab, name: &[u8]) {
     let b = buffer_of(tab);
     b.begin_user_action();
     if let Some((mut s, mut e)) = b.selection_bounds() {
@@ -203,7 +205,7 @@ unsafe fn wrap_command(tab: *mut EditorTab, name: &[u8]) {
 
 /// The lines of the selection inside \begin{name} ... \end{name}, indented;
 /// without a selection, an empty environment at the cursor
-unsafe fn insert_env(tab: *mut EditorTab, name: &[u8]) {
+unsafe fn insert_env(tab: &Tab, name: &[u8]) {
     let b = buffer_of(tab);
     b.begin_user_action();
     if let Some((mut s, mut e)) = b.selection_bounds() {
@@ -277,7 +279,7 @@ unsafe fn insert_env(tab: *mut EditorTab, name: &[u8]) {
 }
 
 /// Enter after an open \begin{name}: the new line, then \end{name}
-unsafe fn close_on_enter(tab: *mut EditorTab) -> bool {
+unsafe fn close_on_enter(tab: &Tab) -> bool {
     let b = buffer_of(tab);
     if b.has_selection() {
         return false;
@@ -307,13 +309,13 @@ unsafe fn close_on_enter(tab: *mut EditorTab) -> bool {
 }
 
 /// Emacs C-c ]: \end{name} of the environment left open around the cursor
-unsafe fn close_env(tab: *mut EditorTab) {
+unsafe fn close_env(tab: &Tab) {
     let b = buffer_of(tab);
     let mut cur = cursor_iter(&b);
     let text = buffer_text(&b);
     let all = text.as_bytes();
     let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
-        editor_mode_message(tab, c"No open environment here".as_ptr());
+        editor_mode_message(EditorTab::as_raw(tab), c"No open environment here".as_ptr());
         return;
     };
     let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
@@ -341,7 +343,7 @@ enum GoTo {
     End,   // after the \end around the cursor (again: the one around that)
 }
 
-unsafe fn go_to(tab: *mut EditorTab, wher: GoTo) {
+unsafe fn go_to(tab: &Tab, wher: GoTo) {
     let b = buffer_of(tab);
     let cur = cursor_iter(&b);
     let text = buffer_text(&b);
@@ -366,7 +368,7 @@ unsafe fn go_to(tab: *mut EditorTab, wher: GoTo) {
         Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
         None => {
             let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
-            editor_mode_message(tab, msg.as_ptr());
+            editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
         }
     }
 }
@@ -382,7 +384,7 @@ fn default_name(env: bool) -> Vec<u8> {
 }
 
 /// Use the name answered (the default when empty): TRUE when valid
-unsafe fn take_answer(tab: *mut EditorTab, answer: &[u8], env: bool) -> bool {
+unsafe fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
     // g_strchug() and g_strchomp()
     let space = |c: &u8| ascii_space(*c as char);
     let first = answer.iter().position(|c| !space(c)).unwrap_or(answer.len());
@@ -394,7 +396,7 @@ unsafe fn take_answer(tab: *mut EditorTab, answer: &[u8], env: bool) -> bool {
     }
     if !latex_edit::valid_name(&name) {
         let msg = if env { c"Not an environment name" } else { c"Not a command name" };
-        editor_mode_message(tab, msg.as_ptr());
+        editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
         return false;
     }
     if env {
@@ -408,15 +410,16 @@ unsafe fn take_answer(tab: *mut EditorTab, answer: &[u8], env: bool) -> bool {
 }
 
 fn on_emacs_answer(tab: *mut EditorTab, text: Option<&str>, data: Option<&str>) {
-    // SAFETY: the tab of the prompt, alive while it answers
-    unsafe { take_answer(tab, text.unwrap_or_default().as_bytes(), data == Some("env")) };
+    let Some(tab) = tab_share(tab) else { return };
+    // SAFETY: a tab and its widgets
+    unsafe { take_answer(&tab, text.unwrap_or_default().as_bytes(), data == Some("env")) };
 }
 
-unsafe fn emacs_ask(tab: *mut EditorTab, env: bool) {
+unsafe fn emacs_ask(tab: &Tab, env: bool) {
     let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
     text.extend_from_slice(&default_name(env));
     text.extend_from_slice(b"): ");
-    emacs_prompt(tab, &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
+    emacs_prompt(EditorTab::as_raw(tab), &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
                  Some(if env { "env" } else { "command" }.to_string()));
 }
 
@@ -426,8 +429,8 @@ fn trs(msgid: &str) -> String {
 }
 
 /// Notepad: the name in an AppDialog
-unsafe fn dialog_ask(tab: *mut EditorTab, env: bool) {
-    let app = (*tab).app;
+unsafe fn dialog_ask(tab: &Tab, env: bool) {
+    let app = tab.app;
     let title = if env { tr("Insert Environment") } else { tr("Wrap in Command") };
     let window = window_of((*app).window.ptr());
     let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_deref());
@@ -478,7 +481,7 @@ fn is_letter(keyval: c_uint, lower: c_int) -> bool {
     unsafe { gdk::gdk_keyval_to_lower(keyval) == lower as c_uint }
 }
 
-unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+unsafe fn notepad_key(tab: &Tab, st: *mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
@@ -509,7 +512,7 @@ unsafe fn notepad_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_u
     false
 }
 
-unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, lv: LV, keyval: c_uint, state: c_uint) -> bool {
+unsafe fn emacs_key(tab: &Tab, st: *mut EditorModeState, lv: LV, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     if (*st).emacs_prefix != EMACS_PREFIX_NONE || (*st).emacs_mini_mode != EMACS_MINI_NONE {
@@ -526,15 +529,15 @@ unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, lv: LV, keyva
             emacs_ask(tab, false);
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_f) {
             (*lv).prefix = PREFIX_C_C_C_F;
-            editor_mode_message(tab, c"C-c C-f-".as_ptr());
+            editor_mode_message(EditorTab::as_raw(tab), c"C-c C-f-".as_ptr());
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as c_uint {
             close_env(tab);
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as c_uint {
-            editor_fold_emacs_prefix(tab); // C-c @: hideshow
+            editor_fold_emacs_prefix(EditorTab::as_raw(tab)); // C-c @: hideshow
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g) {
-            editor_mode_message(tab, c"Quit".as_ptr());
+            editor_mode_message(EditorTab::as_raw(tab), c"Quit".as_ptr());
         } else {
-            editor_mode_message(tab, c"C-c: this key is not a LaTeX command".as_ptr());
+            editor_mode_message(EditorTab::as_raw(tab), c"C-c: this key is not a LaTeX command".as_ptr());
         }
         return true;
     }
@@ -560,7 +563,7 @@ unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, lv: LV, keyva
                 } else {
                     c"C-c C-f: C-b, C-i, C-e or C-t"
                 };
-                editor_mode_message(tab, msg.as_ptr());
+                editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
             }
         }
         return true;
@@ -570,7 +573,7 @@ unsafe fn emacs_key(tab: *mut EditorTab, st: *mut EditorModeState, lv: LV, keyva
     }
     if ctrl && !alt && is_letter(keyval, gdk::GDK_KEY_c) && !lv.is_null() {
         (*lv).prefix = PREFIX_C_C;
-        editor_mode_message(tab, c"C-c-".as_ptr());
+        editor_mode_message(EditorTab::as_raw(tab), c"C-c-".as_ptr());
         return true;
     }
     if ctrl && alt && (is_letter(keyval, gdk::GDK_KEY_a) || is_letter(keyval, gdk::GDK_KEY_e)) {
@@ -595,14 +598,16 @@ fn is_modifier(keyval: c_uint) -> bool {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_null() || (*tab).buffer.ptr().is_null() {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
+    if is_modifier(keyval) || !is_latex(tab) || mode_state(EditorTab::as_raw(tab)).is_null() || tab.buffer.ptr().is_null() {
         return FALSE;
     }
-    let st = mode_state(tab);
-    let done = match (*tab).mode.get() {
+    let st = mode_state(EditorTab::as_raw(tab));
+    let done = match tab.mode.get() {
         EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state),
         EDITOR_MODE_EMACS => emacs_key(tab, st, view_of(tab), keyval, state),
-        EDITOR_MODE_VIM => vim_is_inserting(tab) != FALSE && is_enter(keyval, state) && close_on_enter(tab),
+        EDITOR_MODE_VIM => vim_is_inserting(EditorTab::as_raw(tab)) != FALSE && is_enter(keyval, state) && close_on_enter(tab),
         _ => false,
     };
     done as Gboolean
@@ -613,6 +618,8 @@ pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state
 /// # Safety
 /// `tab` is NULL or an editor tab, `pos` NULL or an iterator of its buffer.
 pub unsafe fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut GtkTextIter) -> Gboolean {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
     if !is_latex(tab) || pos.is_null() {
         return FALSE;
     }
@@ -640,6 +647,8 @@ pub unsafe fn editor_latex_env_command(tab: *mut EditorTab, args: *const c_char,
         }
         FALSE
     };
+    let Some(tab) = tab_share(tab) else { return fail(b":Env works in LaTeX files only") };
+    let tab = &tab;
     if !is_latex(tab) {
         return fail(b":Env works in LaTeX files only");
     }
@@ -686,8 +695,9 @@ fn on_cursor_moved(b: &TextBuffer, lv: &mut LatexView) {
         }
         lv.linked = false;
     }
-    // SAFETY: the view's tab, alive with its view (which holds lv)
-    if !unsafe { is_latex(lv.tab) } {
+    let Some(tab) = lv.tab.upgrade() else { return };
+    // SAFETY: a tab and its widgets
+    if !unsafe { is_latex(&tab) } {
         return;
     }
     // Cheap test first: the line holds a \begin or an \end
@@ -722,7 +732,8 @@ unsafe fn mirror(b: &TextBuffer, view: *mut GtkWidget, at: &mut TextIter) {
         return;
     }
     let lv = &mut *lv;
-    let st = mode_state(lv.tab);
+    let Some(tab) = lv.tab.upgrade() else { return };
+    let st = mode_state(EditorTab::as_raw(&tab));
     if REPLAYING.load(Ordering::Relaxed) > 0 || (!st.is_null() && (*st).vim.as_ref().is_some_and(|e| e.undoing.get())) {
         lv.linked = false;
         return;
@@ -800,12 +811,14 @@ pub fn editor_latex_detach(tab: *mut EditorTab) {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_latex_attach(tab: *mut EditorTab) {
-    if tab.is_null() || (*tab).view.ptr().is_null() || (*tab).buffer.ptr().is_null() || !view_of(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if tab.view.ptr().is_null() || tab.buffer.ptr().is_null() || !view_of(tab).is_null() {
         return;
     }
     let buffer = buffer_of(tab);
     let lv = Box::into_raw(Box::new(LatexView {
-        tab,
+        tab: Rc::downgrade(tab),
         buffer: buffer.clone(),
         own_start: None,
         own_end: None,
@@ -814,9 +827,9 @@ pub unsafe fn editor_latex_attach(tab: *mut EditorTab) {
         linked: false,
         prefix: PREFIX_NONE,
     }));
-    let view = borrow_c((*tab).view.ptr()).clone();
+    let view = borrow_c(tab.view.ptr()).clone();
     crate::gtk_glue::set_data_full(&view, VIEW_KEY, lv.cast(), Some(latex_view_free));
-    VIEWS.with(|v| v.borrow_mut().push((tab as usize, view.downgrade())));
+    VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(tab) as usize, view.downgrade())));
     // Disconnected once the view is disposed
     let weak = view.downgrade();
     let on_cursor = gtk4::glib::RustClosure::new_local(move |values| {

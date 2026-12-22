@@ -2,7 +2,7 @@
 //! editor/editor_modes.rs, core/app_types.rs) the Rust editor
 //! modules share.
 
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{AppData, EditorTab, Tab};
 use gtk4::glib::translate::{from_glib_borrow, from_glib_none};
 use std::ffi::{c_int, CStr};
 
@@ -54,6 +54,12 @@ pub fn tab_ref<'a>(tab: *const EditorTab) -> Option<&'a EditorTab> {
     // SAFETY: NULL or a live editor tab, which outlives the calls of its
     // widgets' handlers (AppData and EditorTab stay raw until step 6)
     unsafe { tab.as_ref() }
+}
+
+/// The Tab of a raw view (None for NULL): a public function converts once
+pub fn tab_share(tab: *mut EditorTab) -> Option<Tab> {
+    // SAFETY: NULL or a view of a tab still alive, as for tab_ref()
+    unsafe { EditorTab::from_raw(tab) }
 }
 
 /// The application's fields, to change (None for NULL)
