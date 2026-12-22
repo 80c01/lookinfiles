@@ -12,144 +12,152 @@ use crate::code::code_nav::{code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{tab_ptrs, AppData, EditorTab, VirtualLayout};
-use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::core::app_types::{app_static, App, AppData, EditorTab, Tab};
+use crate::editor::editor_defs::{tab_path, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::gtk_glue::{borrow_c, get_data_ptr, set_data_full};
+use crate::gtk_glue::borrow_c;
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
 use gtk4::ffi as gtk;
-use gtk4::glib::translate::FromGlibPtrNone;
 use gtk4::glib::{SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
 use gtk4::{gio, Widget};
-use std::ffi::{c_int, c_void, CStr};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::{c_int, c_void};
 use std::ptr::null_mut;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 const REFRESH_DELAY: Duration = Duration::from_millis(600); // pause in the edits before the outline is read again
 const CURSOR_DELAY: Duration = Duration::from_millis(80); // cursor moves are followed after this pause
-const TAGBAR_KEY: &CStr = c"editor-tagbar";
+const TAGBAR_KEY: &str = "editor-tagbar";
 
 use crate::explorer::nav_keys::{NAV_STYLE_EMACS, NAV_STYLE_NOTEPAD, NAV_STYLE_VIM};
 
-/// struct Tagbar (app_types.rs: EditorTab tagbar)
-pub struct Tagbar {
-    app: *mut AppData,
-    tab: *mut EditorTab, // NULL once released
-    pane: Option<OutlinePane>, // set right after the tagbar is made
-    cancellable: Option<gio::Cancellable>,
-    refresh_source: Option<SourceId>,
-    cursor_source: Option<SourceId>,
-    stale: bool,  // the buffer changed while the tagbar was hidden
-    wanted: bool, // shown in this tab (when the file has an outline)
-    status: gtk4::Box, // Vim mode: the tagbar window's status line
+/// The tagbar of a tab: an Rc held by its GtkPaned (data TAGBAR_KEY, which
+/// owns it) and by the tab (its Ext, editor_tagbar_wrap() to
+/// editor_tagbar_release()); the callbacks of its pane and its handlers
+/// hold it weakly
+struct Tagbar {
+    app: App,
+    tab: RefCell<Weak<EditorTab>>, // gone once released
+    pane: OnceCell<OutlinePane>,   // set right after the tagbar is made
+    cancellable: RefCell<Option<gio::Cancellable>>,
+    refresh_source: RefCell<Option<SourceId>>,
+    cursor_source: RefCell<Option<SourceId>>,
+    stale: Cell<bool>,  // the buffer changed while the tagbar was hidden
+    wanted: Cell<bool>, // shown in this tab (when the file has an outline)
+    status: gtk4::Box,  // Vim mode: the tagbar window's status line
     status_order: gtk4::Label, // "Name" (grouped by kind) or "Order" (file order)
     status_file: gtk4::Label,
-    vim_statusline: Option<Widget>,  // Vim mode: the view's status line, else None
-    vim_commandline: Option<Widget>, // Vim mode: the command line, else None
-    focused: bool,                   // the focus is in the list or its search bar
-    focus: Vec<gtk4::EventControllerFocus>, // of the list and its search bar
-    handlers: Vec<(gtk4::glib::Object, SignalHandlerId)>, // disconnected on release
+    vim_statusline: RefCell<Option<Widget>>,  // Vim mode: the view's status line, else None
+    vim_commandline: RefCell<Option<Widget>>, // Vim mode: the command line, else None
+    focused: Cell<bool>,                      // the focus is in the list or its search bar
+    focus: RefCell<Vec<gtk4::EventControllerFocus>>, // of the list and its search bar
+    handlers: RefCell<Vec<(gtk4::glib::Object, SignalHandlerId)>>, // disconnected on release
 }
-
-type T = *mut Tagbar;
 
 impl Tagbar {
     fn pane(&self) -> &OutlinePane {
-        self.pane.as_ref().expect("the pane is set in editor_tagbar_wrap()")
+        self.pane.get().expect("the pane is set in editor_tagbar_wrap()")
+    }
+
+    /// The tab (None once released or closed)
+    fn tab(&self) -> Option<Tab> {
+        self.tab.borrow().upgrade()
+    }
+}
+
+impl Drop for Tagbar {
+    fn drop(&mut self) {
+        if let Some(c) = self.cancellable.take() {
+            c.cancel();
+        }
+        clear_source(&self.refresh_source);
+        clear_source(&self.cursor_source);
     }
 }
 
 /// The tagbar of a tab, in its Ext (editor_tagbar_wrap() to
-/// editor_tagbar_release()); the paned owns the tagbar, not the tab
-struct TagbarSlot(std::cell::Cell<T>);
+/// editor_tagbar_release()); the paned owns it too
+#[derive(Default)]
+struct TagbarSlot(RefCell<Option<Rc<Tagbar>>>);
 
-impl Default for TagbarSlot {
-    fn default() -> Self {
-        TagbarSlot(std::cell::Cell::new(null_mut()))
-    }
+/// The tagbar of tab, None for none
+fn tagbar_in(tab: &EditorTab) -> Option<Rc<Tagbar>> {
+    tab.ext.get::<TagbarSlot>().and_then(|s| s.0.borrow().clone())
 }
 
-/// The tagbar of tab, NULL for none (tab NULL or an editor tab)
-unsafe fn tagbar_of(tab: *mut EditorTab) -> T {
-    match tab.as_ref() {
-        Some(t) => t.ext.get::<TagbarSlot>().map_or(null_mut(), |s| s.0.get()),
-        None => null_mut(),
-    }
+/// The tagbar of tab, None for none (tab NULL or an editor tab)
+unsafe fn tagbar_of(tab: *mut EditorTab) -> Option<Rc<Tagbar>> {
+    tab.as_ref().and_then(tagbar_in)
 }
 
-fn clear_source(id: &mut Option<SourceId>) {
-    if let Some(id) = id.take() {
+fn clear_source(id: &RefCell<Option<SourceId>>) {
+    let id = id.take();
+    if let Some(id) = id {
         id.remove();
     }
 }
 
-unsafe extern "C" fn tagbar_free(data: *mut c_void) {
-    let mut tb = Box::from_raw(data as T);
-    if let Some(c) = tb.cancellable.take() {
-        c.cancel();
-    }
-    clear_source(&mut tb.refresh_source);
-    clear_source(&mut tb.cursor_source);
-}
-
-unsafe fn tagbar_wanted(tb: T) -> bool {
-    !(*tb).tab.is_null() && (*tb).wanted && code_outline_supported((*tb).tab)
+fn tagbar_wanted(tb: &Tagbar) -> bool {
+    tb.tab().is_some_and(|t| tb.wanted.get() && code_outline_supported(EditorTab::as_raw(&t)))
 }
 
 // --- Pane callbacks ---
 
-unsafe fn cursor_line(tb: T) -> c_int {
-    let tab = (*tb).tab;
-    if tab.is_null() {
-        return -1;
-    }
-    let mark = if (*tab).view_passive.get() && !(*tab).view_insert.ptr().is_null() {
-        (*tab).view_insert.ptr()
-    } else {
-        gtk::gtk_text_buffer_get_insert((*tab).buffer.ptr())
+fn cursor_line(tb: &Tagbar) -> c_int {
+    let Some(tab) = tb.tab() else { return -1 };
+    let Some(buffer) = tab.buffer.get() else { return -1 };
+    let mark = match tab.view_insert.get() {
+        Some(mark) if tab.view_passive.get() => mark,
+        _ => buffer.get_insert(),
     };
-    let mut it: gtk::GtkTextIter = std::mem::zeroed();
-    gtk::gtk_text_buffer_get_iter_at_mark((*tab).buffer.ptr(), &mut it, mark);
-    gtk::gtk_text_iter_get_line(&it)
+    buffer.iter_at_mark(&mark).line()
 }
 
-unsafe fn go_to(tb: T, entry: &CodeOutlineEntry) {
-    let tab = (*tb).tab;
-    if tab.is_null() {
-        return;
-    }
-    let dest = if (*tab).path.with(|p| p.is_some_and(|p| !p.is_empty())) {
-        code_nav_jump((*tb).app, tab, &crate::editor::editor_defs::tab_path(tab).unwrap_or_default(), entry.line, entry.column)
+fn go_to(tb: &Tagbar, entry: &CodeOutlineEntry) {
+    let Some(tab) = tb.tab() else { return };
+    let raw = EditorTab::as_raw(&tab);
+    let dest = if tab.path.with(|p| p.is_some_and(|p| !p.is_empty())) {
+        code_nav_jump(tb.app.as_raw(), raw, &tab_path(raw).unwrap_or_default(), entry.line, entry.column)
     } else {
-        let mut where_: gtk::GtkTextIter = std::mem::zeroed();
-        gtk::gtk_text_buffer_get_iter_at_line_index((*tab).buffer.ptr(), &mut where_, entry.line, entry.column);
-        gtk::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &where_);
-        editor_center_cursor(tab);
-        tab
+        if let Some(buffer) = tab.buffer.get() {
+            // A column off the line goes to the line's end, a line off the buffer to its end
+            let at = buffer.iter_at_line_index(entry.line, entry.column).unwrap_or_else(|| {
+                let mut at = buffer.iter_at_line(entry.line).unwrap_or_else(|| buffer.end_iter());
+                if !at.ends_line() {
+                    at.forward_to_line_end();
+                }
+                at
+            });
+            buffer.place_cursor(&at);
+        }
+        editor_center_cursor(raw);
+        raw
     };
-    if !dest.is_null() && !(*dest).view.ptr().is_null() {
-        gtk::gtk_widget_grab_focus((*dest).view.ptr());
+    let dest = if dest == raw { Some(tab.clone()) } else { tb.app.tab_of(dest) };
+    if let Some(view) = dest.and_then(|d| d.view.get()) {
+        view.grab_focus();
     }
 }
 
-unsafe fn escape(tb: T) {
-    if !(*tb).tab.is_null() && !(*(*tb).tab).view.ptr().is_null() {
-        gtk::gtk_widget_grab_focus((*(*tb).tab).view.ptr());
+fn escape(tb: &Tagbar) {
+    if let Some(view) = tb.tab().and_then(|t| t.view.get()) {
+        view.grab_focus();
     }
 }
 
-unsafe fn close_tagbar(tb: T) {
-    if !(*tb).tab.is_null() {
-        editor_tagbar_toggle((*tb).app, (*tb).tab, None);
+fn close_tagbar(tb: &Tagbar) {
+    if let Some(tab) = tb.tab() {
+        toggle(tb.app, &tab, None);
     }
 }
 
 /// The navigation keys of the tab's mode
-unsafe fn nav_style(tb: T) -> c_int {
-    let mode = if (*tb).tab.is_null() { EDITOR_MODE_NOTEPAD } else { (*(*tb).tab).mode.get() };
+fn nav_style(tb: &Tagbar) -> c_int {
+    let mode = tb.tab().map_or(EDITOR_MODE_NOTEPAD, |t| t.mode.get());
     if mode == EDITOR_MODE_VIM {
         return NAV_STYLE_VIM;
     }
@@ -159,80 +167,117 @@ unsafe fn nav_style(tb: T) -> c_int {
     NAV_STYLE_NOTEPAD
 }
 
-unsafe fn panel_action(tb: T, action: c_int) {
-    let list = (*tb).pane().list().upcast::<Widget>();
-    focus_route::panel_action((*tb).app, Some(&list), action);
+fn panel_action(tb: &Tagbar, action: c_int) {
+    let list = tb.pane().list().upcast::<Widget>();
+    focus_route::panel_action(tb.app.as_raw(), Some(&list), action);
 }
 
 /// The status line of Vim's Tagbar window (airline style): "Tagbar", the
 /// sort ("Name" or "Order"), the file
-unsafe fn update_status(tb: T) {
-    if (*tb).tab.is_null() || !(*tb).status.get_visible() {
+fn update_status(tb: &Tagbar) {
+    let Some(tab) = tb.tab() else { return };
+    if !tb.status.get_visible() {
         return;
     }
-    (*tb).status_order.set_text(if (*tb).pane().grouped() { "Name" } else { "Order" });
-    let name = (*(*tb).tab).name.get();
-    (*tb).status_file.set_text(&name.map_or("[No Name]".into(), |n| String::from_utf8_lossy(&n).into_owned()));
+    tb.status_order.set_text(if tb.pane().grouped() { "Name" } else { "Order" });
+    let name = tab.name.get();
+    tb.status_file.set_text(&name.map_or("[No Name]".into(), |n| String::from_utf8_lossy(&n).into_owned()));
 }
 
 /// As airline does, the status line of the window without the focus is
 /// grey: the tagbar's or the view's, by where the focus is
 fn update_active(tb: &Tagbar) {
     let inactive = "vim-statusline-inactive";
-    if tb.focused {
+    if tb.focused.get() {
         tb.status.remove_css_class(inactive);
     } else {
         tb.status.add_css_class(inactive);
     }
-    let Some(line) = &tb.vim_statusline else { return };
-    if tb.focused {
+    let line = tb.vim_statusline.borrow().clone();
+    let Some(line) = line else { return };
+    if tb.focused.get() {
         line.add_css_class(inactive);
     } else {
         line.remove_css_class(inactive);
     }
 }
 
-fn on_focus_changed(tb: &mut Tagbar) {
-    let focused = tb.focus.iter().any(|c| c.contains_focus());
-    if focused == tb.focused {
+fn on_focus_changed(tb: &Tagbar) {
+    let focused = tb.focus.borrow().iter().any(|c| c.contains_focus());
+    if focused == tb.focused.get() {
         return;
     }
-    tb.focused = focused;
+    tb.focused.set(focused);
     update_active(tb);
 }
 
-unsafe fn watch_focus(tb: T, widget: &Widget) {
+fn watch_focus(tb: &Rc<Tagbar>, widget: &Widget) {
     let c = gtk4::EventControllerFocus::new();
-    // SAFETY: the tagbar lives as long as its pane, hence the widget
-    let id = c.connect_contains_focus_notify(move |_| on_focus_changed(&mut *tb));
-    (*tb).handlers.push((c.clone().upcast(), id));
+    let weak = Rc::downgrade(tb);
+    let id = c.connect_contains_focus_notify(move |_| {
+        if let Some(tb) = weak.upgrade() {
+            on_focus_changed(&tb);
+        }
+    });
+    tb.handlers.borrow_mut().push((c.clone().upcast(), id));
     widget.add_controller(c.clone());
-    (*tb).focus.push(c);
+    tb.focus.borrow_mut().push(c);
 }
 
 /// In the Vim command line, the search bar takes the place of the command
 /// line while it is shown
 fn on_search_bar_visible(bar: &Widget, tb: &Tagbar) {
-    if let Some(line) = &tb.vim_commandline {
+    let line = tb.vim_commandline.borrow().clone();
+    if let Some(line) = line {
         line.set_visible(!bar.get_visible());
     }
 }
 
-/// The pane's callbacks on tb
-///
-/// # Safety
-/// `tb` lives as long as the pane calls back: release detaches the pane
-/// before the tagbar can go (the pane's widget owns both).
-unsafe fn callbacks(tb: T) -> OutlinePaneCallbacks {
-    // SAFETY (each closure): tb is alive while the pane calls back (above)
+/// The pane's callbacks on tb (they hold it weakly: the pane's widget owns
+/// the tagbar)
+fn callbacks(tb: &Rc<Tagbar>) -> OutlinePaneCallbacks {
+    let weak = Rc::downgrade(tb);
+    let w = weak.clone();
+    let go = Box::new(move |e: &CodeOutlineEntry| {
+        if let Some(tb) = w.upgrade() {
+            go_to(&tb, e);
+        }
+    });
+    let w = weak.clone();
+    let line = Box::new(move || w.upgrade().map_or(-1, |tb| cursor_line(&tb)));
+    let w = weak.clone();
+    let esc = Box::new(move || {
+        if let Some(tb) = w.upgrade() {
+            escape(&tb);
+        }
+    });
+    let w = weak.clone();
+    let close = Box::new(move || {
+        if let Some(tb) = w.upgrade() {
+            close_tagbar(&tb);
+        }
+    });
+    let w = weak.clone();
+    let style = Box::new(move || w.upgrade().map_or(NAV_STYLE_NOTEPAD, |tb| nav_style(&tb)));
+    let w = weak.clone();
+    let action = Box::new(move |action| {
+        if let Some(tb) = w.upgrade() {
+            panel_action(&tb, action);
+        }
+    });
+    let sort = Box::new(move || {
+        if let Some(tb) = weak.upgrade() {
+            update_status(&tb);
+        }
+    });
     OutlinePaneCallbacks {
-        go_to: Some(Box::new(move |e| unsafe { go_to(tb, e) })),
-        cursor_line: Some(Box::new(move || unsafe { cursor_line(tb) })),
-        escape: Some(Box::new(move || unsafe { escape(tb) })),
-        close: Some(Box::new(move || unsafe { close_tagbar(tb) })),
-        nav_style: Some(Box::new(move || unsafe { nav_style(tb) })),
-        panel_action: Some(Box::new(move |action| unsafe { panel_action(tb, action) })),
-        sort_changed: Some(Box::new(move || unsafe { update_status(tb) })),
+        go_to: Some(go),
+        cursor_line: Some(line),
+        escape: Some(esc),
+        close: Some(close),
+        nav_style: Some(style),
+        panel_action: Some(action),
+        sort_changed: Some(sort),
     }
 }
 
@@ -258,70 +303,74 @@ fn status_new() -> (gtk4::Box, gtk4::Label, gtk4::Label) {
 
 // --- Cursor and outline ---
 
-unsafe fn on_cursor_timeout(tb: T) {
-    (*tb).cursor_source = None; // the source ends with this call
-    if !(*tb).pane().has_focus() {
-        (*tb).pane().follow_cursor();
+fn on_cursor_timeout(tb: &Tagbar) {
+    tb.cursor_source.take(); // the source ends with this call
+    if !tb.pane().has_focus() {
+        tb.pane().follow_cursor();
     }
 }
 
-unsafe fn on_mark_set(buffer: &gtk4::TextBuffer, mark: &gtk4::TextMark, tb: T) {
-    if *mark != buffer.get_insert() || !(*tb).pane().shown() {
+fn on_mark_set(buffer: &gtk4::TextBuffer, mark: &gtk4::TextMark, tb: &Rc<Tagbar>) {
+    if *mark != buffer.get_insert() || !tb.pane().shown() {
         return;
     }
-    if (*tb).cursor_source.is_none() {
-        // SAFETY: the source goes with the tagbar (tagbar_free)
-        (*tb).cursor_source = Some(gtk4::glib::timeout_add_local_once(CURSOR_DELAY, move || on_cursor_timeout(tb)));
+    if tb.cursor_source.borrow().is_none() {
+        let weak = Rc::downgrade(tb);
+        let id = gtk4::glib::timeout_add_local_once(CURSOR_DELAY, move || {
+            if let Some(tb) = weak.upgrade() {
+                on_cursor_timeout(&tb);
+            }
+        });
+        *tb.cursor_source.borrow_mut() = Some(id);
     }
 }
 
-unsafe fn refresh_now(tb: T) {
-    clear_source(&mut (*tb).refresh_source);
-    if (*tb).tab.is_null() {
-        return;
-    }
-    (*tb).stale = false;
-    if let Some(c) = (*tb).cancellable.take() {
+fn refresh_now(tb: &Rc<Tagbar>) {
+    clear_source(&tb.refresh_source);
+    let Some(tab) = tb.tab() else { return };
+    tb.stale.set(false);
+    let old = tb.cancellable.take();
+    if let Some(c) = old {
         c.cancel();
     }
     let cancellable = gio::Cancellable::new();
-    (*tb).cancellable = Some(cancellable.clone());
-    // tb stays alive while its cancellable is not cancelled: nothing to free
-    let on_outline = move |entries: &std::rc::Rc<Vec<CodeOutlineEntry>>, source: &CStr| {
-        // SAFETY: tb is alive while its cancellable is not cancelled
-        unsafe {
-            (*tb).pane().set_entries(entries.clone(), source == c"Markdown headings",
-                                     Some(&source.to_string_lossy()));
-            update_status(tb); // headings are in file order; the file may have a new name
-        }
+    *tb.cancellable.borrow_mut() = Some(cancellable.clone());
+    let weak = Rc::downgrade(tb);
+    let on_outline = move |entries: &Rc<Vec<CodeOutlineEntry>>, source: &std::ffi::CStr| {
+        let Some(tb) = weak.upgrade() else { return };
+        tb.pane().set_entries(entries.clone(), source == c"Markdown headings", Some(&source.to_string_lossy()));
+        update_status(&tb); // headings are in file order; the file may have a new name
     };
-    code_outline_collect((*tb).app, (*tb).tab, Some(&cancellable), Box::new(on_outline));
+    code_outline_collect(tb.app.as_raw(), EditorTab::as_raw(&tab), Some(&cancellable), Box::new(on_outline));
 }
 
-unsafe fn update_visibility(tb: T) {
+fn update_visibility(tb: &Rc<Tagbar>) {
     let show = tagbar_wanted(tb);
-    if show == (*tb).pane().shown() {
+    if show == tb.pane().shown() {
         return;
     }
-    (*tb).pane().set_shown(show);
-    if show && (!(*tb).pane().has_entries() || (*tb).stale) {
+    tb.pane().set_shown(show);
+    if show && (!tb.pane().has_entries() || tb.stale.get()) {
         refresh_now(tb);
     }
 }
 
-unsafe fn on_buffer_changed(tb: T) {
-    if !(*tb).pane().shown() {
+fn on_buffer_changed(tb: &Rc<Tagbar>) {
+    if !tb.pane().shown() {
         // Saved under another name, the file may now have an outline
-        (*tb).stale = true;
+        tb.stale.set(true);
         update_visibility(tb);
         return;
     }
-    clear_source(&mut (*tb).refresh_source);
-    // SAFETY: the source goes with the tagbar (tagbar_free)
-    (*tb).refresh_source = Some(gtk4::glib::timeout_add_local_once(REFRESH_DELAY, move || {
-        (*tb).refresh_source = None; // the source ends with this call
-        refresh_now(tb);
-    }));
+    clear_source(&tb.refresh_source);
+    let weak = Rc::downgrade(tb);
+    let id = gtk4::glib::timeout_add_local_once(REFRESH_DELAY, move || {
+        if let Some(tb) = weak.upgrade() {
+            tb.refresh_source.take(); // the source ends with this call
+            refresh_now(&tb);
+        }
+    });
+    *tb.refresh_source.borrow_mut() = Some(id);
 }
 
 // --- Public ---
@@ -333,50 +382,70 @@ unsafe fn on_buffer_changed(tb: T) {
 /// `app` is the application, `tab` an editor tab with a buffer, `content` a widget.
 pub unsafe fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content: *mut gtk::GtkWidget)
                                             -> *mut gtk::GtkWidget {
+    let app = app_static(app);
+    let tab = EditorTab::from_raw(tab).expect("a tab to wrap");
     let (status, status_order, status_file) = status_new();
-    let tb = Box::into_raw(Box::new(Tagbar {
+    let tb = Rc::new(Tagbar {
         app,
-        tab,
-        pane: None,
-        cancellable: None,
-        refresh_source: None,
-        cursor_source: None,
-        stale: false,
-        wanted: (*app).settings.get().tagbar != 0, // new tabs follow Preferences → Editor
+        tab: RefCell::new(Rc::downgrade(&tab)),
+        pane: OnceCell::new(),
+        cancellable: RefCell::new(None),
+        refresh_source: RefCell::new(None),
+        cursor_source: RefCell::new(None),
+        stale: Cell::new(false),
+        wanted: Cell::new(app.settings.get().tagbar != 0), // new tabs follow Preferences → Editor
         status,
         status_order,
         status_file,
-        vim_statusline: None,
-        vim_commandline: None,
-        focused: false,
-        focus: Vec::new(),
-        handlers: Vec::new(),
-    }));
-    (*tab).ext.get_or_init::<TagbarSlot>().0.set(tb);
-    // SAFETY (the width closures): the application outlives its tabs
-    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || unsafe { (*app).editor_tagbar_width.get() },
-                                         move |w| unsafe { (*app).editor_tagbar_width.set(w) },
-                                         &tr("Reading the symbols…").to_string_lossy(), callbacks(tb));
-    (*tb).pane = Some(pane);
-    (*tb).pane().set_footer(&(*tb).status);
-    let list = (*tb).pane().list().upcast::<Widget>();
-    let bar = (*tb).pane().search_bar().upcast::<Widget>();
-    watch_focus(tb, &list);
-    watch_focus(tb, &bar);
-    // SAFETY (the closures): the tagbar lives until release disconnects them
-    let id = bar.connect_visible_notify(move |bar| on_search_bar_visible(bar, &*tb));
-    (*tb).handlers.push((bar.upcast(), id));
-    set_data_full(&paned, TAGBAR_KEY, tb.cast(), Some(tagbar_free));
-    let buffer = gtk4::TextBuffer::from_glib_none((*tab).buffer.ptr());
-    let id = buffer.connect_mark_set(move |b, _, mark| on_mark_set(b, mark, tb));
-    (*tb).handlers.push((buffer.clone().upcast(), id));
+        vim_statusline: RefCell::new(None),
+        vim_commandline: RefCell::new(None),
+        focused: Cell::new(false),
+        focus: RefCell::new(Vec::new()),
+        handlers: RefCell::new(Vec::new()),
+    });
+    *tab.ext.get_or_init::<TagbarSlot>().0.borrow_mut() = Some(tb.clone());
+    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || app.editor_tagbar_width.get(),
+                                         move |w| app.editor_tagbar_width.set(w),
+                                         &tr("Reading the symbols…").to_string_lossy(), callbacks(&tb));
+    tb.pane.set(pane).ok().expect("the pane is set once");
+    tb.pane().set_footer(&tb.status);
+    let list = tb.pane().list().upcast::<Widget>();
+    let bar = tb.pane().search_bar().upcast::<Widget>();
+    watch_focus(&tb, &list);
+    watch_focus(&tb, &bar);
+    let weak = Rc::downgrade(&tb);
+    let id = bar.connect_visible_notify(move |bar| {
+        if let Some(tb) = weak.upgrade() {
+            on_search_bar_visible(bar, &tb);
+        }
+    });
+    tb.handlers.borrow_mut().push((bar.upcast(), id));
+    // SAFETY: TAGBAR_KEY holds an Rc<Tagbar>, read by tagbar_of_pane() only
+    paned.set_data(TAGBAR_KEY, tb.clone());
+    let buffer = tab.buffer.get().expect("a tab with a buffer");
+    let weak = Rc::downgrade(&tb);
+    let id = buffer.connect_mark_set(move |b, _, mark| {
+        if let Some(tb) = weak.upgrade() {
+            on_mark_set(b, mark, &tb);
+        }
+    });
+    tb.handlers.borrow_mut().push((buffer.clone().upcast(), id));
+    let weak = Rc::downgrade(&tb);
     let id = buffer.connect_local("changed", true, move |_| {
-        on_buffer_changed(tb);
+        if let Some(tb) = weak.upgrade() {
+            on_buffer_changed(&tb);
+        }
         None
     });
-    (*tb).handlers.push((buffer.upcast(), id));
-    update_visibility(tb);
+    tb.handlers.borrow_mut().push((buffer.upcast(), id));
+    update_visibility(&tb);
     crate::gtk_glue::to_c(paned)
+}
+
+/// The tagbar of a pane made by editor_tagbar_wrap()
+fn tagbar_of_pane(pane: &Widget) -> Option<Rc<Tagbar>> {
+    // SAFETY: TAGBAR_KEY holds an Rc<Tagbar> (editor_tagbar_wrap())
+    unsafe { pane.data::<Rc<Tagbar>>(TAGBAR_KEY).map(|t| t.as_ref().clone()) }
 }
 
 /// Stop following tab->buffer (the tab is closing)
@@ -384,39 +453,35 @@ pub unsafe fn editor_tagbar_wrap(app: *mut AppData, tab: *mut EditorTab, content
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_tagbar_release(tab: *mut EditorTab) {
-    let tb = tagbar_of(tab);
-    if tb.is_null() {
-        return;
-    }
-    for (object, id) in std::mem::take(&mut (*tb).handlers) {
+    let Some(tb) = tagbar_of(tab) else { return };
+    let handlers = tb.handlers.take();
+    for (object, id) in handlers {
         object.disconnect(id);
     }
-    if let Some(c) = &(*tb).cancellable {
+    let cancellable = tb.cancellable.borrow().clone();
+    if let Some(c) = cancellable {
         c.cancel();
     }
-    clear_source(&mut (*tb).refresh_source);
-    clear_source(&mut (*tb).cursor_source);
-    editor_tagbar_set_vim(tab, null_mut(), null_mut());
-    (*tb).pane().detach();
-    (*tb).tab = null_mut();
+    clear_source(&tb.refresh_source);
+    clear_source(&tb.cursor_source);
+    set_vim(&tb, None, None);
+    tb.pane().detach();
+    *tb.tab.borrow_mut() = Weak::new();
     drop((*tab).ext.take::<TagbarSlot>());
 }
 
 /// The editor tabs of the other workspaces than the current one
-unsafe fn other_workspaces(app: *mut AppData) -> impl Iterator<Item = Vec<*mut EditorTab>> {
-    let base = std::ptr::addr_of_mut!((*app).workspaces).cast::<VirtualLayout>();
-    let (n, cur) = ((*app).num_workspaces.get(), (*app).current_ws.get());
-    (0..n.max(0)).filter(move |&i| i != cur).map(move |i| tab_ptrs(&(*base.add(i as usize)).editors))
+fn other_workspaces(app: App) -> Vec<Vec<Tab>> {
+    let (n, cur) = (app.num_workspaces.get(), app.current_ws.get());
+    (0..n.max(0)).filter(|&i| i != cur).map(|i| app.workspaces[i as usize].editors.borrow().clone()).collect()
 }
 
-unsafe fn update_tabs(tabs: Vec<*mut EditorTab>, shown: bool) {
+fn update_tabs(tabs: &[Tab], shown: bool) {
     for t in tabs {
-        if t.is_null() || tagbar_of(t).is_null() {
-            continue;
+        if let Some(tb) = tagbar_in(t) {
+            tb.wanted.set(shown);
+            update_visibility(&tb);
         }
-        let tb = tagbar_of(t);
-        (*tb).wanted = shown;
-        update_visibility(tb);
     }
 }
 
@@ -429,17 +494,19 @@ pub unsafe fn editor_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
     if app.is_null() {
         return;
     }
-    (*app).settings_update(|s| s.tagbar = shown);
-    update_tabs(tab_ptrs(&(*app).editors), shown != 0);
+    let app = app_static(app);
+    app.settings_update(|s| s.tagbar = shown);
+    let tabs = app.editors.borrow().clone();
+    update_tabs(&tabs, shown != 0);
     for tabs in other_workspaces(app) {
-        update_tabs(tabs, shown != 0);
+        update_tabs(&tabs, shown != 0);
     }
 }
 
-unsafe fn place_tabs(tabs: Vec<*mut EditorTab>) {
+fn place_tabs(tabs: &[Tab]) {
     for t in tabs {
-        if !t.is_null() && !tagbar_of(t).is_null() {
-            (*tagbar_of(t)).pane().place();
+        if let Some(tb) = tagbar_in(t) {
+            tb.pane().place();
         }
     }
 }
@@ -450,14 +517,37 @@ unsafe fn place_tabs(tabs: Vec<*mut EditorTab>) {
 /// # Safety
 /// `app` is NULL or the application.
 pub unsafe fn editor_tagbar_set_width(app: *mut AppData, width: c_int) {
-    if app.is_null() || (*app).editor_tagbar_width.get() == width {
+    if app.is_null() || app_static(app).editor_tagbar_width.get() == width {
         return;
     }
-    (*app).editor_tagbar_width.set(width);
-    place_tabs(tab_ptrs(&(*app).editors));
+    let app = app_static(app);
+    app.editor_tagbar_width.set(width);
+    let tabs = app.editors.borrow().clone();
+    place_tabs(&tabs);
     for tabs in other_workspaces(app) {
-        place_tabs(tabs);
+        place_tabs(&tabs);
     }
+}
+
+/// editor_tagbar_toggle() on a tab
+fn toggle(app: App, tab: &Tab, message: CodeNavMessageFunc) {
+    let Some(tb) = tagbar_in(tab) else { return };
+    let raw = EditorTab::as_raw(tab);
+    let shown = tb.pane().shown();
+    if !shown && !code_outline_supported(raw) {
+        if let Some(message) = message {
+            message(raw, &tr("No tagbar for this file type (code and Markdown files)"));
+        }
+        return;
+    }
+    tb.wanted.set(!shown); // this tab only: Preferences → Editor sets the others
+    update_visibility(&tb);
+    if tb.wanted.get() && tb.pane().shown() {
+        tb.pane().focus();
+    } else if let Some(view) = tab.view.get() {
+        view.grab_focus();
+    }
+    app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
 }
 
 /// Show the tagbar of tab, the focus in it, or hide it, the focus back in
@@ -467,25 +557,32 @@ pub unsafe fn editor_tagbar_set_width(app: *mut AppData, width: c_int) {
 /// # Safety
 /// `app` is NULL or the application, `tab` NULL or one of its tabs.
 pub unsafe fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    let tb = tagbar_of(tab);
-    if app.is_null() || tb.is_null() {
+    if app.is_null() || tagbar_of(tab).is_none() {
         return;
     }
-    let shown = (*tb).pane().shown();
-    if !shown && !code_outline_supported(tab) {
-        if let Some(message) = message {
-            message(tab, &tr("No tagbar for this file type (code and Markdown files)"));
-        }
-        return;
+    let app = app_static(app);
+    if let Some(tab) = EditorTab::from_raw(tab) {
+        toggle(app, &tab, message);
     }
-    (*tb).wanted = !shown; // this tab only: Preferences → Editor sets the others
-    update_visibility(tb);
-    if (*tb).wanted && (*tb).pane().shown() {
-        (*tb).pane().focus();
-    } else if !(*tab).view.ptr().is_null() {
-        gtk::gtk_widget_grab_focus((*tab).view.ptr());
+}
+
+/// editor_tagbar_set_vim() on a tagbar
+fn set_vim(tb: &Rc<Tagbar>, statusline: Option<Widget>, commandline: Option<Widget>) {
+    let old = tb.vim_statusline.borrow().clone();
+    if let Some(old) = old.filter(|w| Some(w) != statusline.as_ref()) {
+        old.remove_css_class("vim-statusline-inactive");
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    let old = tb.vim_commandline.borrow().clone();
+    if let Some(old) = old.filter(|w| Some(w) != commandline.as_ref()) {
+        old.set_visible(true);
+    }
+    let host = commandline.as_ref().and_then(|c| c.parent());
+    tb.status.set_visible(statusline.is_some());
+    *tb.vim_statusline.borrow_mut() = statusline;
+    *tb.vim_commandline.borrow_mut() = commandline;
+    tb.pane().set_search_host(host.and_downcast::<gtk4::Box>().as_ref());
+    update_status(tb);
+    update_active(tb);
 }
 
 /// Vim mode (both non-NULL) or not (NULL): the tagbar shows its own status
@@ -497,30 +594,15 @@ pub unsafe fn editor_tagbar_toggle(app: *mut AppData, tab: *mut EditorTab, messa
 /// `tab` is NULL or an editor tab; the widgets NULL or widgets.
 pub unsafe fn editor_tagbar_set_vim(tab: *mut EditorTab, statusline: *mut gtk::GtkWidget,
                                                commandline: *mut gtk::GtkWidget) {
-    let tb = tagbar_of(tab);
-    if tb.is_null() {
-        return;
-    }
+    let Some(tb) = tagbar_of(tab) else { return };
     let statusline = (!statusline.is_null()).then(|| borrow_c(statusline).clone());
     let commandline = (!commandline.is_null()).then(|| borrow_c(commandline).clone());
-    if let Some(old) = (*tb).vim_statusline.as_ref().filter(|w| Some(*w) != statusline.as_ref()) {
-        old.remove_css_class("vim-statusline-inactive");
-    }
-    if let Some(old) = (*tb).vim_commandline.as_ref().filter(|w| Some(*w) != commandline.as_ref()) {
-        old.set_visible(true);
-    }
-    let host = commandline.as_ref().and_then(|c| c.parent());
-    (*tb).status.set_visible(statusline.is_some());
-    (*tb).vim_statusline = statusline;
-    (*tb).vim_commandline = commandline;
-    (*tb).pane().set_search_host(host.and_downcast::<gtk4::Box>().as_ref());
-    update_status(tb);
-    update_active(&*tb);
+    set_vim(&tb, statusline, commandline);
 }
 
 /// The tagbar of tab, an opaque pointer (NULL: none), for the tests
 pub fn editor_tagbar_ptr(tab: &EditorTab) -> *mut c_void {
-    tab.ext.get::<TagbarSlot>().map_or(null_mut(), |s| s.0.get().cast())
+    tagbar_in(tab).map_or(null_mut(), |tb| Rc::as_ptr(&tb).cast_mut().cast())
 }
 
 /// tab forgets its tagbar without releasing it (the tab closed), for the
@@ -534,7 +616,7 @@ pub fn editor_tagbar_forget(tab: &EditorTab) {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_tagbar_available(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null() && !tagbar_of(tab).is_null() && code_outline_supported(tab)) as Gboolean
+    (!tab.is_null() && tagbar_of(tab).is_some() && code_outline_supported(tab)) as Gboolean
 }
 
 /// Whether the tagbar of tab is shown
@@ -542,7 +624,7 @@ pub unsafe fn editor_tagbar_available(tab: *mut EditorTab) -> Gboolean {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_tagbar_shown(tab: *mut EditorTab) -> Gboolean {
-    (!tab.is_null() && !tagbar_of(tab).is_null() && (*tagbar_of(tab)).pane().shown()) as Gboolean
+    tagbar_of(tab).is_some_and(|tb| tb.pane().shown()) as Gboolean
 }
 
 /// The list of the tagbar of tab, to focus (Alt+Left / Alt+Right), or NULL
@@ -550,11 +632,10 @@ pub unsafe fn editor_tagbar_shown(tab: *mut EditorTab) -> Gboolean {
 /// # Safety
 /// `tab` is NULL or an editor tab.
 pub unsafe fn editor_tagbar_list(tab: *mut EditorTab) -> *mut gtk::GtkWidget {
-    if editor_tagbar_shown(tab) != 0 {
+    match tagbar_of(tab).filter(|tb| tb.pane().shown()) {
         // held by the pane
-        (*tagbar_of(tab)).pane().list().upcast_ref::<Widget>().as_ptr()
-    } else {
-        null_mut()
+        Some(tb) => tb.pane().list().upcast_ref::<Widget>().as_ptr(),
+        None => null_mut(),
     }
 }
 
@@ -567,14 +648,11 @@ pub struct EditorTagbarStates {
     last: Gboolean,                      // settings.tagbar
 }
 
-unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: Vec<*mut EditorTab>) {
+fn take_tabs(st: &mut EditorTagbarStates, tabs: &[Tab]) {
     for t in tabs {
-        if t.is_null() || tagbar_of(t).is_null() {
-            continue;
-        }
-        let tb = tagbar_of(t);
-        if let Some(paned) = (*tb).pane().widget() {
-            st.panes.push((paned.upcast::<Widget>().downgrade(), (*tb).wanted));
+        let Some(tb) = tagbar_in(t) else { continue };
+        if let Some(paned) = tb.pane().widget() {
+            st.panes.push((paned.upcast::<Widget>().downgrade(), tb.wanted.get()));
         }
     }
 }
@@ -582,10 +660,12 @@ unsafe fn take_tabs(st: &mut EditorTagbarStates, tabs: Vec<*mut EditorTab>) {
 /// # Safety
 /// `app` is the application.
 pub unsafe fn editor_tagbar_states_take(app: *mut AppData) -> *mut EditorTagbarStates {
-    let mut st = Box::new(EditorTagbarStates { panes: Vec::new(), last: (*app).settings.get().tagbar });
-    take_tabs(&mut st, tab_ptrs(&(*app).editors));
+    let app = app_static(app);
+    let mut st = Box::new(EditorTagbarStates { panes: Vec::new(), last: app.settings.get().tagbar });
+    let tabs = app.editors.borrow().clone();
+    take_tabs(&mut st, &tabs);
     for tabs in other_workspaces(app) {
-        take_tabs(&mut st, tabs);
+        take_tabs(&mut st, &tabs);
     }
     Box::into_raw(st)
 }
@@ -599,13 +679,12 @@ pub unsafe fn editor_tagbar_states_restore(app: *mut AppData, st: *const EditorT
         return;
     }
     let st = &*st;
-    (*app).settings_update(|s| s.tagbar = st.last);
+    app_static(app).settings_update(|s| s.tagbar = st.last);
     for (pane, wanted) in &st.panes {
         let Some(pane) = pane.upgrade() else { continue }; // closed meanwhile
-        let tb = get_data_ptr(&pane, TAGBAR_KEY) as T;
-        if !tb.is_null() && !(*tb).tab.is_null() {
-            (*tb).wanted = *wanted;
-            update_visibility(tb);
+        if let Some(tb) = tagbar_of_pane(&pane).filter(|tb| tb.tab().is_some()) {
+            tb.wanted.set(*wanted);
+            update_visibility(&tb);
         }
     }
 }
