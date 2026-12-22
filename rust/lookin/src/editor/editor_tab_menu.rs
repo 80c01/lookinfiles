@@ -79,11 +79,15 @@ unsafe fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
             minimap_view_set_enabled(tab.minimap.ptr(), (minimap_view_enabled(tab.minimap.ptr()) == FALSE) as Gboolean);
         }
         TAB_ACTION_CLOSE => editor_close(app.as_raw(), EditorTab::as_raw(tab)),
-        TAB_ACTION_COPY_NAME => path_copy(app.as_raw(), tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_NAME),
-        TAB_ACTION_COPY_RELATIVE => path_copy(app.as_raw(), tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_RELATIVE),
-        TAB_ACTION_COPY_PATH => path_copy(app.as_raw(), tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_ABSOLUTE),
+        TAB_ACTION_COPY_NAME => path_copy(app.as_raw(), tab.path.cstring().as_deref()
+            .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_NAME),
+        TAB_ACTION_COPY_RELATIVE => path_copy(app.as_raw(), tab.path.cstring().as_deref()
+            .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_RELATIVE),
+        TAB_ACTION_COPY_PATH => path_copy(app.as_raw(), tab.path.cstring().as_deref()
+            .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_ABSOLUTE),
         TAB_ACTION_PREVIEW_UPDATES => {
-            editor_set_preview_paused(app.as_raw(), EditorTab::as_raw(tab), !editor_preview_paused(app.as_raw(), tab_path(EditorTab::as_raw(tab)).as_deref()));
+            editor_set_preview_paused(app.as_raw(), EditorTab::as_raw(tab), !editor_preview_paused(app.as_raw(),
+                tab_path(EditorTab::as_raw(tab)).as_deref()));
         }
         TAB_ACTION_RELOAD => editor_watch_reload_interactive(app.as_raw(), EditorTab::as_raw(tab)),
         TAB_ACTION_COMPARE_SAVED => {
@@ -108,17 +112,21 @@ unsafe fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
         TAB_ACTION_COMPARE_HEAD => {
             let Some(buffer) = tab_buffer(tab).filter(|_| tab.path.is_set()) else { return };
             let buf_txt = buffer.is_modified().then(|| buffer_text(&buffer));
-            diff_tab_open_head(app.as_raw(), tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), buf_txt.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
+            diff_tab_open_head(app.as_raw(), tab.path.cstring().as_deref()
+                .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), buf_txt.as_ref()
+                    .map_or(std::ptr::null(), |t| t.as_ptr()));
         }
         TAB_ACTION_COMPARE_SELECT => {
             if tab.path.is_set() {
-                diff_tab_select_for_compare(app.as_raw(), tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+                diff_tab_select_for_compare(app.as_raw(), tab.path.cstring().as_deref()
+                    .map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
         TAB_ACTION_COMPARE_WITH => {
             let sel = diff_tab_selected_for_compare(app.as_raw());
             if !sel.is_null() && tab.path.is_set() {
-                diff_tab_open_files(app.as_raw(), sel, tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+                diff_tab_open_files(app.as_raw(), sel, tab.path.cstring().as_deref()
+                    .map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
         TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app.as_raw(), EditorTab::as_raw(tab), EDITOR_MODE_NOTEPAD),
@@ -334,13 +342,15 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
         } else {
             "Ctrl+K Ctrl+O"
         };
-        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(EditorTab::as_raw(tab)) != FALSE, TAB_ACTION_TAGBAR);
+        m.toggle_item(&trs("Tagbar"), Some(key), editor_tagbar_shown(EditorTab::as_raw(tab)) != FALSE,
+            TAB_ACTION_TAGBAR);
     }
     if !tab.minimap.ptr().is_null() {
         m.toggle_item(&trs("Minimap"), None, minimap_view_enabled(tab.minimap.ptr()) != FALSE, TAB_ACTION_MINIMAP);
     }
     if editor_tab_updates_preview(EditorTab::as_raw(tab)) != FALSE {
-        m.toggle_item(&trs("Update Preview"), None, !editor_preview_paused(app, tab_path(EditorTab::as_raw(tab)).as_deref()),
+        m.toggle_item(&trs("Update Preview"), None, !editor_preview_paused(app,
+            tab_path(EditorTab::as_raw(tab)).as_deref()),
                       TAB_ACTION_PREVIEW_UPDATES);
     }
 

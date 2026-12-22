@@ -244,7 +244,8 @@ fn buffer_text(buffer: &gtk4::TextBuffer) -> glib::GString {
 
 fn on_banner_compare_clicked(tab: &Tab) {
     let t = tab;
-    let (Some(path), Some(buffer)) = (tab_path(EditorTab::as_raw(tab)), tab_buffer(EditorTab::as_raw(tab))) else { return };
+    let (Some(path), Some(buffer)) = (tab_path(EditorTab::as_raw(tab)),
+        tab_buffer(EditorTab::as_raw(tab))) else { return };
     if t.app.is_null() {
         return;
     }
@@ -322,7 +323,8 @@ pub fn editor_watch_sync_view(tab: *mut EditorTab) {
     let Some(tab) = tab_share(tab) else { return };
     let tab = &tab;
     let t = tab;
-    let (Some(container), Some(buffer)) = (tab_container(EditorTab::as_raw(tab)), tab_buffer(EditorTab::as_raw(tab))) else { return };
+    let (Some(container), Some(buffer)) = (tab_container(EditorTab::as_raw(tab)),
+        tab_buffer(EditorTab::as_raw(tab))) else { return };
     let state = buffer_watch_get(&buffer).map(|bw| {
         let b = bw.borrow();
         (b.conflict, b.removed)
@@ -379,7 +381,8 @@ fn set_path(tab: &Tab) -> Option<Vec<u8>> {
 /// TRUE when the raw bytes on disk equal the current buffer text +
 /// final_break (e.g. after `touch` or an identical rewrite)
 fn disk_matches_buffer(tab: &Tab, cur: &EditorStamp) -> bool {
-    let (Some(path), Some(buffer)) = (tab_path(EditorTab::as_raw(tab)), tab_buffer(EditorTab::as_raw(tab))) else { return false };
+    let (Some(path), Some(buffer)) = (tab_path(EditorTab::as_raw(tab)),
+        tab_buffer(EditorTab::as_raw(tab))) else { return false };
     if !cur.exists || cur.file.size > EDIT_MAX_BYTES {
         return false;
     }

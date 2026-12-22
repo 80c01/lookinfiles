@@ -600,14 +600,16 @@ fn is_modifier(keyval: c_uint) -> bool {
 pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
     let Some(tab) = tab_share(tab) else { return FALSE };
     let tab = &tab;
-    if is_modifier(keyval) || !is_latex(tab) || mode_state(EditorTab::as_raw(tab)).is_null() || tab.buffer.ptr().is_null() {
+    if is_modifier(keyval) || !is_latex(tab) || mode_state(EditorTab::as_raw(tab)).is_null()
+        || tab.buffer.ptr().is_null() {
         return FALSE;
     }
     let st = mode_state(EditorTab::as_raw(tab));
     let done = match tab.mode.get() {
         EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state),
         EDITOR_MODE_EMACS => emacs_key(tab, st, view_of(tab), keyval, state),
-        EDITOR_MODE_VIM => vim_is_inserting(EditorTab::as_raw(tab)) != FALSE && is_enter(keyval, state) && close_on_enter(tab),
+        EDITOR_MODE_VIM => vim_is_inserting(EditorTab::as_raw(tab)) != FALSE && is_enter(keyval, state)
+            && close_on_enter(tab),
         _ => false,
     };
     done as Gboolean
