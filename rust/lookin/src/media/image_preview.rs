@@ -7,7 +7,7 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_path, prev
                                  preview_state_slides, preview_state_zoom};
 use crate::search::search::search_forget_viewer_match;
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
@@ -39,26 +39,26 @@ const FALSE: gl::gboolean = 0;
 
 /// A preview waiting for its image
 struct ImageRequest {
-    app: *mut AppData,
+    app: App,
     name: Vec<u8>,
     cancellable: gtk4::gio::Cancellable, // the preview's
     size: ImageDecodeSize,
 }
 
 /// The preview's text view (borrowed: it may be floating in a test)
-fn text_view(app: *mut AppData) -> Borrowed<gtk4::TextView> {
+fn text_view(app: App) -> Borrowed<gtk4::TextView> {
     // SAFETY: app is the AppData with its text view (every caller's contract)
-    unsafe { from_glib_borrow((*app).text_view.ptr().cast::<gtk::GtkTextView>()) }
+    unsafe { from_glib_borrow(app.text_view.ptr().cast::<gtk::GtkTextView>()) }
 }
 
 /// The preview's buffer
-fn buffer_of(app: *mut AppData) -> Borrowed<gtk4::TextBuffer> {
+fn buffer_of(app: App) -> Borrowed<gtk4::TextBuffer> {
     // SAFETY: as text_view()
-    unsafe { from_glib_borrow((*app).buffer.ptr()) }
+    unsafe { from_glib_borrow(app.buffer.ptr()) }
 }
 
 /// Whether c is the preview's current cancellable
-fn is_current(app: *mut AppData, c: &gtk4::gio::Cancellable) -> bool {
+fn is_current(app: App, c: &gtk4::gio::Cancellable) -> bool {
     crate::core::app_types::app_data(app).is_some_and(|a| a.preview_cancellable.ptr() == c.to_glib_none().0)
 }
 
@@ -70,7 +70,7 @@ struct State {
     slides: bool,
 }
 
-fn state(app: *mut AppData) -> State {
+fn state(app: App) -> State {
     // SAFETY: as text_view(); the path a C string of the state or NULL
     unsafe {
         State { path: crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec), kind: preview_state_kind(app),
@@ -78,12 +78,12 @@ fn state(app: *mut AppData) -> State {
     }
 }
 
-fn state_zoom(app: *mut AppData) -> f64 {
+fn state_zoom(app: App) -> f64 {
     state(app).zoom
 }
 
 /// How the preview shows an image now (zoom and box: those of the view)
-fn preview_size(app: *mut AppData, render_raw: bool, zoom: f64) -> ImageDecodeSize {
+fn preview_size(app: App, render_raw: bool, zoom: f64) -> ImageDecodeSize {
     ImageDecodeSize {
         render_raw,
         zoom: if zoom > 0.0 { zoom } else { 1.0 },
@@ -153,8 +153,8 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     }
     // SAFETY: the request's AppData
     unsafe {
-        preview_busy_stop(app); // the picture is ready
-        apply_viewer_language(app, null(), null());
+        preview_busy_stop(app.as_raw()); // the picture is ready
+        apply_viewer_language(app.as_raw(), null(), null());
     }
     let view = text_view(app);
     view_monospace(&*view, false);
@@ -169,7 +169,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 
     let buffer = buffer_of(app);
     buffer.set_text("");
-    search_forget_viewer_match(app);
+    search_forget_viewer_match(app.as_raw());
 
     if let Some(msg) = &d.error_msg {
         buffer.set_text(msg);
@@ -221,7 +221,8 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 /// Render the image preview of a file (cancels the previous preview;
 /// `app` the AppData with its text view)
 pub fn render_image_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
-    let cancellable = new_preview_cancellable(app);
+    let app = app_static(app);
+    let cancellable = new_preview_cancellable(app.as_raw());
 
     // SAFETY: the AppData
     let raw = unsafe { preview_state_raw(app) } != FALSE;
@@ -234,6 +235,7 @@ pub fn render_image_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
 /// Decode these images ahead, at the size another file is first shown
 /// (`app` the AppData)
 pub fn image_preview_prefetch(app: *mut AppData, paths: &[&[u8]]) {
+    let app = app_static(app);
     // Another file is shown fitted, at the zoom of 1 (show_selected_row())
     let size = preview_size(app, false, 1.0);
     image_decode_prefetch(paths, &size);
@@ -241,12 +243,12 @@ pub fn image_preview_prefetch(app: *mut AppData, paths: &[&[u8]]) {
 
 // --- Zoom ---
 
-fn zoomable(app: *mut AppData) -> bool {
+fn zoomable(app: App) -> bool {
     state(app).path.is_some()
         && (state(app).kind == FILE_KIND_IMAGE || state(app).kind == FILE_KIND_PDF || state(app).slides)
 }
 
-fn set_zoom(app: *mut AppData, zoom: f64) {
+fn set_zoom(app: App, zoom: f64) {
     let max = if state(app).slides { PREVIEW_DOC_IMAGE_ZOOM_MAX } else { PREVIEW_ZOOM_MAX };
     // CLAMP(): the low bound wins when they cross, as in C
     let mut zoom = if zoom > max { max } else if zoom < PREVIEW_ZOOM_MIN { PREVIEW_ZOOM_MIN } else { zoom };
@@ -261,14 +263,15 @@ fn set_zoom(app: *mut AppData, zoom: f64) {
     }
     // SAFETY: the AppData
     unsafe {
-        preview_state_set_zoom(app, zoom);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        preview_state_set_zoom(app.as_raw(), zoom);
+        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
     }
 }
 
 /// Zoom keys for images and PDFs: + / = zoom in, - zoom out, 0 back to the
 /// fitted size. True if the key was used (`app` the AppData).
 pub fn image_preview_zoom_key(app: *mut AppData, keyval: c_uint) -> bool {
+    let app = app_static(app);
     use gtk4::gdk::Key;
     if !zoomable(app) {
         return false;
@@ -287,7 +290,7 @@ pub fn image_preview_zoom_key(app: *mut AppData, keyval: c_uint) -> bool {
     true
 }
 
-fn on_preview_scroll(app: *mut AppData, controller: &gtk4::EventControllerScroll, dy: f64)
+fn on_preview_scroll(app: App, controller: &gtk4::EventControllerScroll, dy: f64)
                             -> gtk4::glib::Propagation {
     let state = controller.current_event_state();
     if !state.contains(gtk4::gdk::ModifierType::CONTROL_MASK) || !zoomable(app) || dy == 0.0 {
@@ -299,7 +302,7 @@ fn on_preview_scroll(app: *mut AppData, controller: &gtk4::EventControllerScroll
 
 // --- Copy Image (preview context menu) ---
 
-fn on_copy_image(app: *mut AppData) {
+fn on_copy_image(app: App) {
     let Some(path) = state(app).path.filter(|_| state(app).kind == FILE_KIND_IMAGE) else { return };
     let name = crate::glib::basename(&path).to_vec();
     // Worker: the whole image, upright, at its own size (capped)
@@ -313,12 +316,12 @@ fn on_copy_image(app: *mut AppData) {
             }
             None => printf(&tr("Cannot copy image “%s”"), &[Arg::S(&name)]),
         };
-        notice(app, Some(&msg), false);
+        notice(app.as_raw(), Some(&msg), false);
     });
 }
 
 /// Whether an image is previewed (the menu item shows only then)
-fn image_shown(app: *mut AppData) -> bool {
+fn image_shown(app: App) -> bool {
     state(app).path.is_some() && state(app).kind == FILE_KIND_IMAGE
 }
 
@@ -326,6 +329,7 @@ fn image_shown(app: *mut AppData) -> bool {
 /// previewed): copies the whole image, upright, to the clipboard (`app`
 /// the AppData)
 pub fn image_preview_attach_menu(app: *mut AppData, view: &gtk4::TextView) {
+    let app = app_static(app);
     let group = gtk4::gio::SimpleActionGroup::new();
     let action = gtk4::gio::SimpleAction::new("copy-image", None);
     action.set_enabled(false);
@@ -349,6 +353,7 @@ pub fn image_preview_attach_menu(app: *mut AppData, view: &gtk4::TextView) {
 
 /// Ctrl+wheel over the preview zooms images and PDFs (`app` the AppData)
 pub fn image_preview_attach_zoom(app: *mut AppData, view: &gtk4::Widget) {
+    let app = app_static(app);
     let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL |
                                                   gtk4::EventControllerScrollFlags::DISCRETE);
     scroll.set_propagation_phase(gtk4::PropagationPhase::Capture);

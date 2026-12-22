@@ -2,7 +2,7 @@
 //! media_player stream, its title, a metadata line and the track menus; in
 //! the raw view, the file's details and a hex dump of its header.
 
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{App, app_static, AppData};
 use crate::core::file_types::file_extension;
 use crate::core::file_types::FILE_KIND_VIDEO;
 use crate::gettext::tr;
@@ -32,16 +32,14 @@ struct VideoPreview {
 }
 
 
-fn video_of(app: *mut AppData) -> Option<Rc<VideoPreview>> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.with(|v: &Option<Rc<VideoPreview>>| v.clone())
+fn video_of(app: App) -> Option<Rc<VideoPreview>> {
+    app.ext.with(|v: &Option<Rc<VideoPreview>>| v.clone())
 }
 
 /// true if app has its video player (from video_preview_init() to
 /// video_preview_free())
 pub fn video_preview_ready(app: *mut AppData) -> bool {
+    let app = app_static(app);
     video_of(app).is_some()
 }
 
@@ -105,7 +103,7 @@ impl VideoPreview {
     }
 }
 
-fn update_video_metadata_label(app: *mut AppData, stream: Option<&gtk4::MediaStream>) {
+fn update_video_metadata_label(app: App, stream: Option<&gtk4::MediaStream>) {
     if let Some(v) = video_of(app) {
         v.update_metadata_label(stream);
     }
@@ -114,7 +112,11 @@ fn update_video_metadata_label(app: *mut AppData, stream: Option<&gtk4::MediaStr
 /// Initialize video preview widgets inside app->preview_stack (`app` NULL
 /// or an AppData)
 pub fn video_preview_init(app: *mut AppData) {
-    let Some(stack) = preview_stack(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    let Some(stack) = preview_stack(app.as_raw()) else { return };
     crate::gtk_glue::adopt();
 
     let video_scroll = gtk4::ScrolledWindow::new();
@@ -193,12 +195,13 @@ pub fn video_preview_init(app: *mut AppData) {
     let v = Rc::new(VideoPreview { widget: video_widget, title: video_title, meta: video_meta,
                                     status: video_status, details: RefCell::new(None),
                                     current_path: RefCell::new(None) });
-    let old = app_static(app).ext.with_mut(|p: &mut Option<Rc<VideoPreview>>| p.replace(v));
+    let old = app.ext.with_mut(|p: &mut Option<Rc<VideoPreview>>| p.replace(v));
     drop(old);
 }
 
 /// Stop playback and clear the active video stream (`app` NULL or an AppData)
 pub fn video_preview_stop(app: *mut AppData) {
+    let app = app_static(app);
     let Some(v) = video_of(app) else { return };
     if v.current_path.borrow().is_none() {
         return;
@@ -219,17 +222,19 @@ pub fn video_preview_stop(app: *mut AppData) {
 
 /// Stop playback and free the player state (at exit)
 pub fn video_preview_free(app: *mut AppData) {
+    let app = app_static(app);
     if video_of(app).is_none() {
         return;
     }
-    video_preview_stop(app);
+    video_preview_stop(app.as_raw());
     // The stream outlives this state (the widget holds it): its handlers
     // see no state from now on
-    drop(app_static(app).ext.take::<RefCell<Option<Rc<VideoPreview>>>>());
+    drop(app.ext.take::<RefCell<Option<Rc<VideoPreview>>>>());
 }
 
 /// Pause video playback if currently playing
 pub fn video_preview_pause(app: *mut AppData) {
+    let app = app_static(app);
     let Some(v) = video_of(app) else { return };
     if let Some(stream) = v.stream().filter(|s| s.is_playing()) {
         stream.pause();
@@ -238,6 +243,7 @@ pub fn video_preview_pause(app: *mut AppData) {
 
 /// Toggle play/pause state of the active video stream
 pub fn video_preview_toggle_play(app: *mut AppData) {
+    let app = app_static(app);
     let Some(v) = video_of(app) else { return };
     if let Some(stream) = v.stream() {
         if stream.is_playing() {
@@ -251,6 +257,10 @@ pub fn video_preview_toggle_play(app: *mut AppData) {
 /// Video preview shown (not raw) and keyval Left / Right without
 /// modifiers: seek 5 s back / forward. True when the key was used.
 pub fn video_preview_seek_key(app: *mut AppData, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> bool {
+    if app.is_null() {
+        return false;
+    }
+    let app = app_static(app);
     let Some(v) = video_of(app) else { return false };
     let plain = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SHIFT_MASK |
                 gdk::ModifierType::SUPER_MASK;
@@ -273,20 +283,20 @@ pub fn video_preview_seek_key(app: *mut AppData, keyval: c_uint, state: gdk::ffi
     true
 }
 
-fn render_video_raw(app: *mut AppData, name: &[u8], full: &[u8]) {
-    video_preview_stop(app);
+fn render_video_raw(app: App, name: &[u8], full: &[u8]) {
+    video_preview_stop(app.as_raw());
     let mut out = Vec::new();
-    raw_header(app, name, full, &mut out,
+    raw_header(app.as_raw(), name, full, &mut out,
                &tr("Container:    %s\n"), &tr("Modified:     %s\n"),
                &tr("              Press 'm' to switch to interactive video player\n"));
     // Read first 512 bytes for hex dump
     header_dump(&mut out, full, None);
-    raw_show(app, &out);
+    raw_show(app.as_raw(), &out);
 }
 
 // --- Container details (size, codecs, duration), read in a worker thread ---
 
-fn on_video_tags_ready(app: *mut AppData, path: &[u8], cancellable: &gtk4::gio::Cancellable,
+fn on_video_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellable,
                               tags: Option<MediaTags>) {
     let Some(v) = video_of(app) else { return };
     let Some(tags) = tags else { return };
@@ -300,8 +310,8 @@ fn on_video_tags_ready(app: *mut AppData, path: &[u8], cancellable: &gtk4::gio::
     v.update_metadata_label(v.stream().as_ref());
 }
 
-fn read_video_tags(app: *mut AppData, full: &[u8]) {
-    let cancellable = new_preview_cancellable(app);
+fn read_video_tags(app: App, full: &[u8]) {
+    let cancellable = new_preview_cancellable(app.as_raw());
     let path = full.to_vec();
     let worker_path = path.clone();
     let work = gtk4::gio::spawn_blocking(move || media_tags_read_file(&worker_path));
@@ -318,9 +328,10 @@ pub fn render_video_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     crate::gtk_glue::adopt();
 
-    cancel_preview(app);
+    cancel_preview(app.as_raw());
 
     // SAFETY: app is an AppData
     if unsafe { preview_state_raw(app) } != 0 {
@@ -329,7 +340,7 @@ pub fn render_video_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
     }
 
     let Some(v) = video_of(app) else { return };
-    if let Some(stack) = preview_stack(app) {
+    if let Some(stack) = preview_stack(app.as_raw()) {
         stack.set_visible_child_name("video");
     }
 
@@ -338,7 +349,7 @@ pub fn render_video_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
         return;
     }
 
-    video_preview_stop(app);
+    video_preview_stop(app.as_raw());
     v.current_path.replace(Some(path.to_vec()));
 
     v.title.set_text(&String::from_utf8_lossy(name));
