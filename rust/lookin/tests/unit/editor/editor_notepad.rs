@@ -8,7 +8,6 @@
 //! line, the files written by save and save as.
 
 use lookin::core::app_types::EditorTab;
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
@@ -19,7 +18,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
-use lookin::core::app_types::{AppData, Tab};
+use lookin::core::app_types::Tab;
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_notepad::{
@@ -69,7 +68,7 @@ fn on_prev_panel(_app: App) {
 
 #[repr(C)]
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     st: Planted,
     win: *mut GtkWidget,
@@ -86,8 +85,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         // GtkText selects its text on focus by default: off, the bars select it
         glib::gobject_ffi::g_object_set(g::gtk_settings_get_default().cast(), c"gtk-entry-select-on-focus".as_ptr(),
                                         0 as c_int, std::ptr::null::<i8>());
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
-        (*w).app = crate::support::app::app_new();
+        let w = Box::into_raw(Box::new(World { app: crate::support::app::app_new(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
         (*w).tab = crate::support::editor::tab_new((*w).app, None);
@@ -96,7 +94,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         (*w).st.plant(&(*w).tab);
         (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
-        (*w).st.app = (*w).app.as_ref();
+        (*w).st.app = Some((*w).app);
         (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);
         g::gtk_text_buffer_set_text((*w).tab.buffer.ptr(), c.as_ptr(), -1);
@@ -825,7 +823,7 @@ fn save() {
         let want_file = format!("{want}\n");
         assert_eq!(std::fs::read_to_string(&path).expect("saved"), want_file);
         assert_eq!(g::gtk_text_buffer_get_modified(buf(w)), 0);
-        editor_watch_free(app_static((*w).app));
+        editor_watch_free((*w).app);
         (*(*w).app).editors.borrow_mut().clear();
         (*(*w).app).editors.borrow_mut().clear();
         let _ = std::fs::remove_file(&path);
@@ -945,8 +943,8 @@ fn keys() {
         message_is(w, "No previous location");
         events_are("");
         // F6: the panels; Ctrl+F6 not taken
-        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
+        app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
+        app_events_subscribe((*w).app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
         assert!(key(w, gdk::GDK_KEY_F6, 0));
         assert!(key(w, gdk::GDK_KEY_F6, gdk::GDK_SHIFT_MASK));
         events_are("[next panel][prev panel]");

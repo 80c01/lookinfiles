@@ -6,7 +6,6 @@
 //! preview, Left going to the group, a clean work tree, the count alone
 //! while hidden. Needs a display and git.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
@@ -46,7 +45,6 @@ fn on_status(_app: App) {
 }
 
 fn on_preview(app: App) {
-    // SAFETY: the suite's AppData
     let p = crate::support::text(&app.preview_request_path).as_deref().map(str::to_string);
     PREVIEW.set(p);
 }
@@ -110,9 +108,9 @@ fn view() {
     // until the end of the process; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_PATH, Some(on_preview));
-        let c = git_changes_new(app_static(app), on_counted);
+        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_PATH, Some(on_preview));
+        let c = git_changes_new(app, on_counted);
         git_changes_set_written(&c, on_written);
         let w: *mut GtkWidget = git_changes_widget(&c).as_ptr();
         g::gtk_widget_set_size_request(w, 700, 700);
@@ -176,7 +174,7 @@ fn view() {
         git_changes_cancel(&c);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
-        app_events_free(app_static(app));
+        app_events_free(app);
     }
     gv::done();
 }

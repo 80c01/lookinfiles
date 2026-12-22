@@ -10,7 +10,7 @@
 //! removed drops it.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -19,7 +19,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::{AppData, EditorTab, SearchArea};
+use lookin::core::app_types::{EditorTab, SearchArea};
 use lookin::search::project_search::*;
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
@@ -54,7 +54,7 @@ fn spin(ms: u64) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: W,
     dir: String,
 }
@@ -73,7 +73,7 @@ fn world_new() -> World {
     let d = cstr(&dir);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let w = unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).base_dir.set(lookin::glib::take(glib::g_strdup(d.as_ptr())).as_deref());
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
@@ -95,18 +95,15 @@ fn world_free(w: World) {
     unsafe {
         app_dialog_dismiss_top(w.win.cast());
         for k in 0..(*w.app).num_workspaces.get() as usize {
-            project_search_workspace_removed(app_static(w.app), &mut (&mut (*w.app).workspaces)[k]);
+            project_search_workspace_removed(w.app, &w.app.workspaces[k]);
         }
     }
     spin(30);
     // SAFETY: as above
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(50);
-    // SAFETY: the app, no longer used
-    unsafe {
-        app_events_free(app_static(w.app));
-        (*w.app).base_dir.clear();
-    }
+    app_events_free(w.app);
+    (*w.app).base_dir.clear();
     let _ = std::fs::remove_dir_all(&w.dir);
 }
 
@@ -243,8 +240,7 @@ fn respond(d: W, r: c_int) {
 }
 
 fn search_page(w: &World) -> W {
-    // SAFETY: the app
-    unsafe { (*w.app).search_page.ptr() }
+    (*w.app).search_page.ptr()
 }
 
 /// The header of the Search tab once the search ended (at most 10 s)
@@ -262,8 +258,8 @@ fn searched(w: &World) -> String {
     unreachable!("the search did not end");
 }
 
-fn show(app: *mut AppData) {
-    project_search_show(app_static(app));
+fn show(app: App) {
+    project_search_show(app);
 }
 
 fn prompt() {
@@ -369,11 +365,8 @@ fn search() {
         }
     };
     select(&tab, 4, 8);
-    // SAFETY: the app; the tab outlives its use
-    unsafe {
-        crate::support::editor::list_set(&(*w.app).editors, &[tab.clone()]);
-        (*w.app).set_last_focused(Some(&tab));
-    }
+    crate::support::editor::list_set(&(*w.app).editors, &[tab.clone()]);
+    (*w.app).set_last_focused(Some(&tab));
     show(w.app);
     let d = dialog_of(&w);
     assert_eq!(text_of(entry_n(d, 0)), "beta");
@@ -403,9 +396,9 @@ fn notes_and_workspaces() {
     let area = SearchArea { exclude: b"*.md", xml_name: None, describe: None, open: None };
     let w = world_new();
     let dir = cstr(&w.dir);
-    project_search_show_notes(app_static(w.app), None, area.clone());
+    project_search_show_notes(w.app, None, area.clone());
     assert!(dialog_of(&w).is_null());
-    project_search_show_notes(app_static(w.app), Some(dir.to_bytes()), area);
+    project_search_show_notes(w.app, Some(dir.to_bytes()), area);
     let d = dialog_of(&w);
     assert!(!d.is_null());
     let t = texts(d);
@@ -422,13 +415,13 @@ fn notes_and_workspaces() {
     // SAFETY: the app and its workspaces
     unsafe {
         let app = w.app;
-        let ws = move |k: usize| &app_static(app).workspaces[k];
-        project_search_workspace_hidden(app_static(app), ws(0));
+        let ws = move |k: usize| &app.workspaces[k];
+        project_search_workspace_hidden(app, ws(0));
         assert_eq!(g::gtk_notebook_page_num((*app).notebook.ptr().cast(), page), -1);
         (*app).current_ws.set(1);
-        project_search_workspace_shown(app_static(app), ws(1)); // none
+        project_search_workspace_shown(app, ws(1)); // none
         (*app).current_ws.set(0);
-        project_search_workspace_shown(app_static(app), ws(0));
+        project_search_workspace_shown(app, ws(0));
         assert!(g::gtk_notebook_page_num((*app).notebook.ptr().cast(), page) >= 0);
     }
     // The notes' search does not change the project's filters
@@ -441,7 +434,7 @@ fn notes_and_workspaces() {
     // Removed: its tab goes, its state too
     // SAFETY: the app and its workspaces
     unsafe {
-        project_search_workspace_removed(app_static(w.app), &mut (&mut (*w.app).workspaces)[0]);
+        project_search_workspace_removed(w.app, &w.app.workspaces[0]);
         assert!(!project_search_workspace_has_state(&(&(*w.app).workspaces)[0]));
         assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()), 0);
     }

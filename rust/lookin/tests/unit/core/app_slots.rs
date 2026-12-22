@@ -8,7 +8,7 @@ use gtk4::glib;
 use gtk4::glib::prelude::*;
 use gtk4::glib::translate::ToGlibPtr;
 use lookin::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
-use lookin::core::app_types::{app_static, AppData, EditorTab, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use lookin::core::app_types::{AppData, EditorTab, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -268,14 +268,6 @@ fn app_data() {
         assert_eq!(ws.main_frac.get(), 0.0);
     }
     assert!(!app.ext.has::<Counter>());
-    // The bridges of the transition
-    let raw = app.as_raw();
-    assert!(std::ptr::eq(app_static(raw), app));
-    let raw2 = AppData::new_raw();
-    assert!(!raw2.is_null() && raw2 != raw);
-    let app2 = app_static(raw2);
-    assert!(app2.text_view.ptr().is_null());
-    assert!(std::ptr::eq(app2.as_raw(), raw2));
 }
 
 /// EditorTab::new_tab(): every field NULL, 0 or FALSE; freed with its last Tab

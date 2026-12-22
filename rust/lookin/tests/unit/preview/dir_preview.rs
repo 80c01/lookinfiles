@@ -11,13 +11,12 @@
 //! Usage tabs opened on the folder). The worker's end is polled (5 s at
 //! most). Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::git::git_state::{git_state_new, git_state_put};
 use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
 use std::ffi::c_int;
@@ -45,7 +44,7 @@ const OLD: i64 = 946684800;
 struct World {
     win: *mut g::GtkWidget,
     view: *mut g::GtkWidget,
-    app: *mut AppData,
+    app: App,
     dir: String,
 }
 
@@ -101,13 +100,13 @@ fn world_new() -> World {
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 600);
         let view = g::gtk_text_view_new();
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).text_view.set_ptr(view);
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        let wrapped = dir_preview_wrap(app_static(app), &gtk4::glib::translate::from_glib_none(sw));
+        let wrapped = dir_preview_wrap(app, &gtk4::glib::translate::from_glib_none(sw));
         let wrapped: &gtk4::Widget = gtk4::prelude::Cast::upcast_ref(&wrapped);
         g::gtk_box_append(bx.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(wrapped).0);
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
@@ -135,10 +134,7 @@ fn world_free(w: World) {
         g::gtk_window_destroy(w.win.cast());
     }
     spin(50);
-    // SAFETY: as above
-    unsafe {
-        git_state_put(&(*w.app).ext, None);
-    }
+    git_state_put(&(*w.app).ext, None);
     let _ = std::process::Command::new("chmod").args(["-R", "u+rwx", &w.dir]).status();
     let _ = std::process::Command::new("rm").args(["-rf", &w.dir]).status();
 }
@@ -168,8 +164,7 @@ fn iter() -> g::GtkTextIter {
 }
 
 fn buffer(w: &World) -> *mut g::GtkTextBuffer {
-    // SAFETY: the app
-    unsafe { (*w.app).buffer.ptr() }
+    (*w.app).buffer.ptr()
 }
 
 /// The text, paintables as U+FFFC: offsets kept
@@ -186,7 +181,7 @@ fn show(w: &World, path: &str) {
     let name = Path::new(path).file_name().map_or(path.to_string(), |n| n.to_str().unwrap().to_string());
     let (n, p) = (cstr(&name), cstr(path));
     // SAFETY: the app; two strings
-    unsafe { dir_preview_show(app_static(w.app), n.as_ptr(), p.as_ptr()) };
+    unsafe { dir_preview_show(w.app, n.as_ptr(), p.as_ptr()) };
 }
 
 fn buttons(w: &World) -> *mut g::GtkWidget {
@@ -238,13 +233,11 @@ fn clear(w: &World) {
 }
 
 fn set_hidden(w: &World, on: bool) {
-    // SAFETY: the app
-    unsafe { (*w.app).show_hidden.set(on as _) };
+    (*w.app).show_hidden.set(on as _);
 }
 
 fn set_sort(w: &World, mode: c_int) {
-    // SAFETY: the app
-    unsafe { (*w.app).sort_mode.set(mode) };
+    (*w.app).sort_mode.set(mode);
 }
 
 fn overview() {

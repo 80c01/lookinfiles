@@ -4,7 +4,6 @@
 //! its chip, All Branches (the a key), Ctrl+C copying the hash, an empty
 //! repository, a folder that is no repository. Needs a display and git.
 
-use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::{borrowed, cstr, Suite};
@@ -84,7 +83,7 @@ fn view() {
     // until the end of the process; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        let h = git_history_new(app_static(app));
+        let h = git_history_new(app);
         let w: *mut GtkWidget = gtk4::prelude::ObjectType::as_ptr(&git_history_widget(&h));
         g::gtk_widget_set_size_request(w, 900, 600);
         let win = display::window(w);
@@ -104,7 +103,7 @@ fn view() {
         g::gtk_single_selection_set_selected(sel, 121);
         assert!(key(cv, gdk::GDK_KEY_c as u32, gdk::GDK_CONTROL_MASK));
         let mut undo = 0;
-        assert!(borrowed(app_notice_get(app_static(app), &mut undo, null_mut())).unwrap().starts_with("Copied “"));
+        assert!(borrowed(app_notice_get(app, &mut undo, null_mut())).unwrap().starts_with("Copied “"));
         assert!(gv::wait_label(w, "] Add a  •  Ann Lee"));
         // All Branches with a (not in the filter)
         g::gtk_widget_grab_focus(cv);
@@ -145,7 +144,7 @@ fn view() {
         git_history_cancel(&h);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
-        app_events_free(app_static(app));
+        app_events_free(app);
     }
     gv::done();
 }

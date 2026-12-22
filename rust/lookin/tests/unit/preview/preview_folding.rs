@@ -6,7 +6,6 @@
 //! preview shows another file or no fold points. Needs a display: skipped
 //! without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, iterate, Suite};
@@ -15,7 +14,6 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_subscribe;
-use lookin::core::app_types::AppData;
 use lookin::preview::preview_doc::{PreviewDoc, PreviewFold};
 use lookin::preview::preview_folding::{preview_folding_click, preview_folding_free, preview_folding_made, preview_folding_key,
                                        preview_folding_restoring, preview_folding_shown, preview_folding_state};
@@ -60,7 +58,7 @@ fn on_stale(_app: App) {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: *mut g::GtkWidget,
 }
 
@@ -80,7 +78,7 @@ fn spin_n(n: usize) {
 fn setup() -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 500, 300);
         (*app).text_view.set_ptr(g::gtk_text_view_new());
@@ -89,7 +87,7 @@ fn setup() -> Fixture {
         g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
         g::gtk_window_set_child(win.cast(), sw);
         g::gtk_window_present(win.cast());
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         Fixture { app, win }
     };
     STALE.set(0);
@@ -97,19 +95,19 @@ fn setup() -> Fixture {
     f
 }
 
-fn handlers_of(buffer: *mut g::GtkTextBuffer, app: *mut AppData) -> c_uint {
+fn handlers_of(buffer: *mut g::GtkTextBuffer, app: App) -> c_uint {
     // SAFETY: a live buffer
     unsafe {
         gobject::g_signal_handler_find(buffer.cast(), gobject::G_SIGNAL_MATCH_DATA, 0, 0, null_mut(), null_mut(),
-                                       app.cast()) as c_uint
+                                       std::ptr::from_ref(app).cast_mut().cast()) as c_uint
     }
 }
 
 fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
-        preview_folding_free(app_static(f.app));
-        assert!(!preview_folding_made(app_static(f.app)));
+        preview_folding_free(f.app);
+        assert!(!preview_folding_made(f.app));
         // The buffer's cursor no longer followed
         assert_eq!(handlers_of((*f.app).buffer.ptr(), f.app), 0);
         g::gtk_window_destroy(f.win.cast());
@@ -136,7 +134,7 @@ fn add_fold(doc: &mut PreviewDoc, start: c_int, end: c_int, id: &str) {
 fn shown(f: &Fixture, doc: Option<&PreviewDoc>, path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: the app; path NULL or a string
-    unsafe { preview_folding_shown(app_static(f.app), doc, p.as_ref().map_or(null(), |c| c.as_ptr())) };
+    unsafe { preview_folding_shown(f.app, doc, p.as_ref().map_or(null(), |c| c.as_ptr())) };
 }
 
 fn new_doc() -> PreviewDoc {
@@ -156,7 +154,7 @@ fn show(f: &Fixture, path: Option<&str>) {
 fn set_file(f: &Fixture, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the app; two strings
-    unsafe { preview_state_set_file(app_static(f.app), p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(f.app, p.as_ptr(), n.as_ptr()) };
 }
 
 fn iter() -> g::GtkTextIter {
@@ -216,7 +214,7 @@ fn tag_background(f: &Fixture, tag: &str) -> String {
 }
 
 fn key(f: &Fixture, keyval: c_int, state: gdk::GdkModifierType) -> bool {
-    preview_folding_key(app_static(f.app), keyval as c_uint, state) != 0
+    preview_folding_key(f.app, keyval as c_uint, state) != 0
 }
 
 /// The fold state of path (a copy), None when never changed
@@ -234,16 +232,16 @@ impl Fold {
     }
 }
 
-fn state_of(app: *mut AppData, path: Option<&str>) -> Option<Fold> {
+fn state_of(app: App, path: Option<&str>) -> Option<Fold> {
     let p = path.map(cstr);
     // SAFETY: app NULL or live; path NULL or a string
-    unsafe { preview_folding_state(app_static(app), p.as_ref().map_or(null(), |c| c.as_ptr())) }.map(Fold)
+    unsafe { preview_folding_state(app, p.as_ref().map_or(null(), |c| c.as_ptr())) }.map(Fold)
 }
 
 fn restoring(f: &Fixture, path: &str) -> bool {
     let p = cstr(path);
     // SAFETY: the app; a string
-    unsafe { preview_folding_restoring(app_static(f.app), p.as_ptr()) != 0 }
+    unsafe { preview_folding_restoring(f.app, p.as_ptr()) != 0 }
 }
 
 fn char_count(f: &Fixture) -> c_int {
@@ -438,7 +436,7 @@ fn point_of(f: &Fixture, offset: c_int) -> (f64, f64) {
 
 fn click_at(f: &Fixture, offset: c_int) -> bool {
     let (x, y) = point_of(f, offset);
-    preview_folding_click(app_static(f.app), x, y) != 0
+    preview_folding_click(f.app, x, y) != 0
 }
 
 fn click() {

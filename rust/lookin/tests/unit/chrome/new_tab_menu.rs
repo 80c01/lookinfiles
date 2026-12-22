@@ -5,14 +5,13 @@
 //! opens them in that notebook; a menu of a notebook gone opens nothing.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, iterate, setenv, tmp_dir, Suite};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::chrome::new_tab_menu::{new_tab_menu_attach, new_tab_menu_init};
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::EDITOR_MODE_EMACS;
 use lookin::editor::editor_notebooks::{editor_notebook_new, editor_set_notebook_hook};
 use crate::support::dialog::app_dialog_window_overlay_new;
@@ -48,7 +47,7 @@ fn fini() {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
 }
 
@@ -64,7 +63,7 @@ fn world_new() -> World {
     // GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        let a = &mut *app;
+        let a = app;
         a.num_workspaces.set(1);
         a.default_editor_mode.set(EDITOR_MODE_EMACS);
         a.settings_update(|s| s.update_preview = 1);
@@ -155,9 +154,8 @@ fn name_of(w: *mut GtkWidget) -> Option<&'static str> {
     unsafe { borrowed(g::gtk_widget_get_name(w)) }
 }
 
-fn editors_len(app: *mut AppData) -> u32 {
-    // SAFETY: the list of a live AppData
-    unsafe { (*app).editors.borrow().len() as u32 }
+fn editors_len(app: App) -> u32 {
+    (*app).editors.borrow().len() as u32
 }
 
 fn menu() {
@@ -166,13 +164,12 @@ fn menu() {
     }
     let w = world_new();
     let app = w.app;
-    // SAFETY: the notebook of the world
-    let nb = unsafe { (*app).notebook.ptr() };
+    let nb = (*app).notebook.ptr();
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        new_tab_menu_attach(app_static(app), null_mut());
+        new_tab_menu_attach(app, null_mut());
         assert!(plus_of(nb).is_null());
-        new_tab_menu_attach(app_static(app), nb.cast());
+        new_tab_menu_attach(app, nb.cast());
         let plus = plus_of(nb);
         assert!(!plus.is_null());
         assert_eq!(name_of(plus), Some("tab-new-btn"));
@@ -224,11 +221,11 @@ fn editor_notebooks() {
     // SAFETY (the calls of the case): the world's AppData and widgets; the
     // menu and the notebook referenced while out of the window
     unsafe {
-        let before = editor_notebook_new(app_static(app));
+        let before = editor_notebook_new(app);
         g::gtk_box_append((*app).editor_box.ptr().cast(), before);
         assert!(plus_of(before).is_null());
         new_tab_menu_init();
-        let enb = editor_notebook_new(app_static(app));
+        let enb = editor_notebook_new(app);
         g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
         settle();
         let plus = plus_of(enb);

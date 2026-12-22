@@ -3,7 +3,7 @@
 //! give it (with_notebook(), with_viewer()...), GLib strings put in its
 //! fields, the notice shown, the main loop spun for a while.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use super::{borrowed, cstr, iterate};
 use lookin::core::app_events::{app_notice, app_notice_get};
 use glib::gobject_ffi as gobject;
@@ -18,14 +18,14 @@ use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
 /// A new AppData (`AppData::new()`: as `g_new0(AppData, 1)`), never freed,
-/// as the raw pointer the modules still take
-pub fn app_new() -> *mut AppData {
-    AppData::new_raw()
+/// as the App the modules take
+pub fn app_new() -> App {
+    AppData::new()
 }
 
 /// app->notebook: a new preview notebook (floating, as gtk_notebook_new()
 /// gives: the case packs it or not)
-pub fn with_notebook(app: *mut AppData) -> *mut GtkWidget {
+pub fn with_notebook(app: App) -> *mut GtkWidget {
     // SAFETY: GTK started; app a live AppData
     unsafe {
         (*app).notebook.set_ptr(g::gtk_notebook_new());
@@ -36,7 +36,7 @@ pub fn with_notebook(app: *mut AppData) -> *mut GtkWidget {
 /// The editor area: app->editor_paned (horizontal) whose end child is
 /// app->editor_box (vertical), holding app->editor_notebook (floating, as
 /// GTK gives them)
-pub fn with_editor_area(app: *mut AppData) {
+pub fn with_editor_area(app: App) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
         (*app).editor_paned.set_ptr(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL));
@@ -50,7 +50,7 @@ pub fn with_editor_area(app: *mut AppData) {
 /// The preview's text: app->text_view (floating), its buffer app->buffer
 /// (not referenced: the view's), and app->viewer_box (vertical, floating,
 /// empty)
-pub fn with_viewer(app: *mut AppData) {
+pub fn with_viewer(app: App) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
         (*app).text_view.set_ptr(g::gtk_text_view_new());
@@ -60,7 +60,7 @@ pub fn with_viewer(app: *mut AppData) {
 }
 
 /// The explorer: app->tree, its widget app->tree_view (floating)
-pub fn with_tree(app: *mut AppData) {
+pub fn with_tree(app: App) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
         (*app).tree.set_ptr(explorer_tree_new().cast());
@@ -78,7 +78,7 @@ fn sunk_box() -> *mut GtkWidget {
 /// first): an explorer (its widget sunk), the expanded folders, the panels
 /// workspace_save_current() reads (sunk boxes; the terminal hidden), then
 /// workspaces_init()
-pub fn with_workspaces(app: *mut AppData) {
+pub fn with_workspaces(app: App) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
         let tree = explorer_tree_new();
@@ -89,7 +89,7 @@ pub fn with_workspaces(app: *mut AppData) {
         (*app).viewer_box.set_ptr(sunk_box());
         (*app).term_scroll.set_ptr(sunk_box());
         g::gtk_widget_set_visible((*app).term_scroll.ptr(), 0);
-        workspaces_init(app_static(app));
+        workspaces_init(app);
     }
 }
 
@@ -108,15 +108,15 @@ pub fn gstr(s: &str) -> *mut c_char {
 }
 
 /// The notice shown (`app_notice_get(app, NULL, NULL)`)
-pub fn notice(app: *mut AppData) -> Option<String> {
+pub fn notice(app: App) -> Option<String> {
     // SAFETY: a live AppData; the notice is kept by app_events
-    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())).map(str::to_string) }
+    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())).map(str::to_string) }
 }
 
 /// No notice (`app_notice(app, NULL, FALSE)`)
-pub fn notice_clear(app: *mut AppData) {
+pub fn notice_clear(app: App) {
     // SAFETY: a live AppData
-    unsafe { app_notice(app_static(app), null(), 0) };
+    unsafe { app_notice(app, null(), 0) };
 }
 
 /// Spin the main loop for ms milliseconds

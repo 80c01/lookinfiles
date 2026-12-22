@@ -7,8 +7,8 @@
 //! dimmed, last), a number key applies one (its edit, then its command), a
 //! disabled one says why, one without edit is resolved first; no actions.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter, iter_at_line, set_text, text};
@@ -20,7 +20,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use lookin::code::code_actions::*;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_types::{AppData};
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_uint};
 use std::path::PathBuf;
@@ -88,7 +87,7 @@ fn spin(ms: u64) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
 }
@@ -98,7 +97,7 @@ fn world_new(content: &str) -> World {
     let path = PROJECT.with_borrow(|p| p.join("main.c"));
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).name.set(lookin::glib::take(gstr("main.c")).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -122,7 +121,7 @@ fn world_new(content: &str) -> World {
 
 /// The server restarted with capabilities caps
 fn restart(w: &World, caps: &str) {
-    code_intel_shutdown(app_static(w.app));
+    code_intel_shutdown(w.app);
     fake_lsp::reset();
     fake_lsp::caps(caps);
     fake_lsp::ready(w.app, &w.tab);
@@ -154,7 +153,7 @@ fn pos(l: i32, c: i32) -> String {
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
         spin(30);
         (*w.app).editors.borrow_mut().clear();
@@ -176,7 +175,7 @@ fn place(w: &World, line: i32, offset: i32) {
 }
 
 fn fmt(w: &World, whole: bool) {
-    code_actions_format(app_static(w.app), &w.tab, whole, Some(on_message));
+    code_actions_format(w.app, &w.tab, whole, Some(on_message));
 }
 
 fn indent() {
@@ -339,7 +338,7 @@ fn show_actions(w: &World, actions: &str) {
     // (the C waited for any, and pressed on no popover when the answer was
     // slow under load)
     let before = log().len();
-    code_actions_show(app_static(w.app), &w.tab, Some(on_message));
+    code_actions_show(w.app, &w.tab, Some(on_message));
     let n = N_ACTIONS.get();
     N_ACTIONS.set(n + 1);
     answer(ACTIONS, n, Some(actions), &[&format!("\"start\":{},\"end\":{}", pos(0, 4), pos(0, 4))]);
@@ -412,7 +411,7 @@ fn actions() {
     // No server
     restart(&w, "{\"documentFormattingProvider\":true,\"documentRangeFormattingProvider\":true}");
     log_clear();
-    code_actions_show(app_static(w.app), &w.tab, Some(on_message));
+    code_actions_show(w.app, &w.tab, Some(on_message));
     assert_eq!(log(), "message main.c: Code actions require a running language server;");
     world_free(w);
 }

@@ -7,7 +7,6 @@
 //! without one.
 
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, Suite};
@@ -50,7 +49,7 @@ const NAV_PREFIX_G: c_int = 1;
 const GTK_INVALID_LIST_POSITION: c_uint = u32::MAX;
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     explorer: *mut GtkWidget,
     preview_nb: *mut GtkWidget,
@@ -132,7 +131,8 @@ unsafe fn borrow(w: *mut GtkWidget) -> Option<glib::translate::Borrowed<gtk4::Wi
 }
 
 unsafe extern "C" fn on_focus_widget(_win: *mut gobject::GObject, _pspec: *mut gobject::GParamSpec, data: gffi::gpointer) {
-    focus_changed(app_static(data.cast()));
+    // SAFETY: data is the case's AppData, never freed
+    focus_changed(unsafe { &*data.cast::<AppData>() });
 }
 
 fn on_focus_widget_ptr() -> *const () {
@@ -146,9 +146,9 @@ fn world() -> Box<World> {
     // set up as the C test does
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-        app_events_subscribe(app_static(app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-        app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
+        app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+        app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
+        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         let row = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
 
         let explorer = new_list(5, None);
@@ -171,8 +171,8 @@ fn world() -> Box<World> {
         g::gtk_scrolled_window_set_child(scroll.cast(), list);
         g::gtk_widget_set_size_request(scroll, 200, 200);
         g::gtk_box_append(list_page.cast(), scroll);
-        attach_list(app_static(app), &*borrow(list).unwrap(), &glib::translate::from_glib_none(sel));
-        list_search(app_static(app), &*borrow(list).unwrap(), borrow(filter).as_deref());
+        attach_list(app, &*borrow(list).unwrap(), &glib::translate::from_glib_none(sel));
+        list_search(app, &*borrow(list).unwrap(), borrow(filter).as_deref());
         g::gtk_notebook_append_page(preview_nb.cast(), list_page, null_mut());
         let hidden_page = g::gtk_button_new();
         g::gtk_notebook_append_page(preview_nb.cast(), hidden_page, null_mut());
@@ -183,12 +183,12 @@ fn world() -> Box<World> {
         mark_focus(&*borrow(marked).unwrap());
         g::gtk_box_append(marked_page.cast(), marked);
         g::gtk_notebook_append_page(preview_nb.cast(), marked_page, null_mut());
-        focus_route_attach_notebook(app_static(app), preview_nb);
+        focus_route_attach_notebook(app, preview_nb);
         g::gtk_box_append(row.cast(), preview_nb);
 
         let editor_nb = g::gtk_notebook_new();
         g::gtk_notebook_set_group_name(editor_nb.cast(), c"editor-tabs".as_ptr());
-        let tabs = [crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)];
+        let tabs = [crate::support::editor::tab_new(None, None), crate::support::editor::tab_new(None, None)];
         for i in 0..2 {
             let t = tabs[i].clone();
             (*t).container.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
@@ -212,7 +212,7 @@ fn world() -> Box<World> {
             win.cast(),
             c"notify::focus-widget".as_ptr(),
             Some(std::mem::transmute::<*const (), unsafe extern "C" fn()>(on_focus_widget_ptr())),
-            app.cast(),
+            std::ptr::from_ref(app).cast_mut().cast(),
             None,
             0,
         );
@@ -247,15 +247,14 @@ fn world_free(w: Box<World>) {
             0,
             null_mut(),
             on_focus_widget_ptr() as *mut c_void,
-            w.app.cast(),
+            std::ptr::from_ref(w.app).cast_mut().cast(),
         );
         // The program's window outlives its idles; this one does not
         (*w.app).window.clear();
         g::gtk_window_destroy(w.win.cast());
     }
     spin(30);
-    // SAFETY: the list of the world's tabs
-    unsafe { (*w.app).editors.borrow_mut().clear() };
+    (*w.app).editors.borrow_mut().clear();
     // app (and the tabs) leaked: an idle of the module may still name it
 }
 
@@ -272,12 +271,11 @@ fn container(w: &World, i: usize) -> *mut GtkWidget {
 }
 
 fn text_view(w: &World) -> *mut GtkWidget {
-    // SAFETY: the world's AppData
-    unsafe { (*w.app).text_view.ptr() }
+    (*w.app).text_view.ptr()
 }
 
-fn info_of(app: *mut AppData) -> FocusInfo {
-    focus_route_get(app_static(app))
+fn info_of(app: App) -> FocusInfo {
+    focus_route_get(app)
 }
 
 fn grab(wid: *mut GtkWidget) {
@@ -320,8 +318,8 @@ fn get() {
     assert!(info.nav_keys == 0);
     // SAFETY: the world's AppData and pages
     unsafe {
-        assert!(crate::support::editor::is_tab(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(container(&w, 0)).unwrap()), &tab(&w, 0)));
-        assert!(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(w.list_page).unwrap()).is_none());
+        assert!(crate::support::editor::is_tab(lookin::widgets::focus_route::page_tab(w.app, &borrow(container(&w, 0)).unwrap()), &tab(&w, 0)));
+        assert!(lookin::widgets::focus_route::page_tab(w.app, &borrow(w.list_page).unwrap()).is_none());
     }
 
     // A terminal page: none of the areas, its mark dropped
@@ -334,7 +332,7 @@ fn get() {
 
 fn step(w: &World, nb: *mut GtkWidget, step: c_int, focus: bool) -> bool {
     // SAFETY: the world's AppData, NULL or a notebook
-    unsafe { focus_route_step_tab(app_static(w.app), nb.cast(), step, focus as gffi::gboolean) != 0 }
+    unsafe { focus_route_step_tab(w.app, nb.cast(), step, focus as gffi::gboolean) != 0 }
 }
 
 fn current(nb: *mut GtkWidget) -> c_int {
@@ -372,7 +370,7 @@ fn step_tab() {
 
 fn focus_page_of(w: &World, page: *mut GtkWidget) {
     // SAFETY: the world's AppData, a page
-    unsafe { focus_route_focus_page(app_static(w.app), page) };
+    unsafe { focus_route_focus_page(w.app, page) };
 }
 
 fn focus_page() {
@@ -397,12 +395,12 @@ fn focus_page() {
 }
 
 fn hold(w: &World, on: bool) {
-    focus_route_hold_history(app_static(w.app), on as gffi::gboolean);
+    focus_route_hold_history(w.app, on as gffi::gboolean);
 }
 
 fn return_target(w: &World, page: *mut GtkWidget) -> *mut GtkWidget {
     // SAFETY: the world's AppData, a page
-    unsafe { focus_route_return_target(app_static(w.app), page) }
+    unsafe { focus_route_return_target(w.app, page) }
 }
 
 fn return_case() {
@@ -425,7 +423,7 @@ fn return_case() {
     unsafe {
         g::gtk_notebook_remove_page(w.editor_nb.cast(), 0);
         crate::support::editor::list_remove(&(*w.app).editors, &tab(&w, 0));
-        focus_route_return(app_static(w.app), target, null_mut());
+        focus_route_return(w.app, target, null_mut());
     }
     assert!(focus_in(&w, w.explorer)); // a row of the list, or the list
 
@@ -455,12 +453,12 @@ fn return_case() {
 }
 
 fn back(w: &World) -> bool {
-    focus_route_preview_back(app_static(w.app)) != 0
+    focus_route_preview_back(w.app) != 0
 }
 
 fn preview_from(w: &World, from: *mut GtkWidget) {
     // SAFETY: the world's AppData, a live widget
-    unsafe { lookin::widgets::focus_route::preview_from(app_static(w.app), borrow(from).as_deref()) };
+    unsafe { lookin::widgets::focus_route::preview_from(w.app, borrow(from).as_deref()) };
 }
 
 fn preview_back() {
@@ -493,15 +491,15 @@ fn panel_action() {
     let w = world();
     // SAFETY: the world's AppData, NULL, a live view
     unsafe {
-        lookin::widgets::focus_route::panel_action(app_static(w.app), None, NAV_PANEL_NEXT);
-        lookin::widgets::focus_route::panel_action(app_static(w.app), None, NAV_PANEL_PREV);
-        lookin::widgets::focus_route::panel_action(app_static(w.app), None, NAV_TAB_CLOSE);
-        lookin::widgets::focus_route::panel_action(app_static(w.app), None, NAV_DOWN);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_PANEL_NEXT);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_PANEL_PREV);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_TAB_CLOSE);
+        lookin::widgets::focus_route::panel_action(w.app, None, NAV_DOWN);
         assert_eq!(emitted(0), 1);
         assert_eq!(emitted(1), 1);
         assert_eq!(emitted(2), 1);
         set_current(w.editor_nb, 0);
-        lookin::widgets::focus_route::panel_action(app_static(w.app), borrow(view(&w, 0)).as_deref(), NAV_TAB_NEXT);
+        lookin::widgets::focus_route::panel_action(w.app, borrow(view(&w, 0)).as_deref(), NAV_TAB_NEXT);
     }
     assert_eq!(current(w.editor_nb), 1);
     world_free(w);
@@ -542,8 +540,7 @@ fn list_keys() {
     let w = world();
     set_current(w.preview_nb, 1);
     spin(30);
-    // SAFETY: the world's AppData
-    unsafe { (*w.app).default_editor_mode.set(0) }; // Notepad
+    (*w.app).default_editor_mode.set(0); // Notepad
     assert!(press(w.list, CAPTURE, gdk::GDK_KEY_Down, 0));
     assert_eq!(selected(&w), 0); // none: the first
     press(w.list, CAPTURE, gdk::GDK_KEY_Down, 0);
@@ -591,8 +588,7 @@ fn list_keys() {
 }
 
 fn nav_prefix(w: &World) -> c_int {
-    // SAFETY: the world's AppData
-    unsafe { (*w.app).nav_prefix.get() }
+    (*w.app).nav_prefix.get()
 }
 
 fn vim_prefix() {
@@ -602,8 +598,7 @@ fn vim_prefix() {
     let w = world();
     set_current(w.preview_nb, 1);
     spin(30);
-    // SAFETY: the world's AppData
-    unsafe { (*w.app).default_editor_mode.set(1) }; // Vim
+    (*w.app).default_editor_mode.set(1); // Vim
     grab(w.list);
     spin(10);
     press(w.list, CAPTURE, gdk::GDK_KEY_G, gdk::GDK_SHIFT_MASK);

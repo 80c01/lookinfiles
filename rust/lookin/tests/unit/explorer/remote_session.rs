@@ -13,7 +13,6 @@
 //! it serves SFTP from a folder (support/sftp_test_server.rs). libssh is
 //! off (LOOKINFILES_SSH_LIBSSH=0). Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -23,7 +22,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::core::ssh_askpass::{ssh_askpass_address, ssh_askpass_helper_main, ssh_askpass_is_helper};
 use lookin::core::ssh_session::{ssh_session_argv, ssh_session_set_env, ssh_session_set_program};
 use lookin::core::vfs::vfs_is_remote;
@@ -76,7 +74,7 @@ struct Dirs {
 static DIRS: OnceLock<Dirs> = OnceLock::new();
 
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// How the next dialog is answered: 0 OK / Yes, 1 Cancel / No, 2 dismissed
     static ANSWER: Cell<i32> = const { Cell::new(0) };
@@ -100,8 +98,8 @@ fn dirs() -> &'static Dirs {
     DIRS.get().unwrap()
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn s(p: *const c_char) -> Option<&'static str> {
@@ -230,7 +228,7 @@ fn init() {
 }
 
 fn fini() {
-    if !app().is_null() {
+    if APP.get().is_some() {
         remote_session_shutdown();
         assert!(ssh_askpass_address().is_none());
     }
@@ -353,11 +351,11 @@ unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
     if let (true, Some(waiting)) = (AGAIN.get() != 0, waiting) {
         if AGAIN.get() == 1 {
             let m = waiting.borrow().clone();
-            let r = remote_session_connect(app_static(app()), &m, b"/virtual/again");
+            let r = remote_session_connect(app(), &m, b"/virtual/again");
             AGAIN_RESULT.set(r.is_ok());
             AGAIN_ERROR.set(r.err().flatten().map_or(null_mut(), |e| lookin::glib::strdup(&e)));
         } else {
-            delete_machine(app_static(app()), &waiting);
+            delete_machine(app(), &waiting);
         }
         AGAIN.set(0);
         WAITING.set(None);
@@ -408,17 +406,17 @@ fn machine(id: &str, what: &str, name: &str) -> MachineRef {
     rm.set_identity_file(Some(b""));
     rm.set_mount_point(Some(format!("/virtual/{id}").as_bytes()));
     rm.is_connected = true;
-    add_machine(app_static(app()), rm)
+    add_machine(app(), rm)
 }
 
 fn setup(mux: bool) {
-    if app().is_null() {
+    if APP.get().is_none() {
         let app = crate::support::app::app_new();
-        APP.set(app);
+        APP.set(Some(app));
         // SAFETY: GTK started; the suite's app; a handler of the event's
         // signature
         unsafe {
-            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
             let win = g::gtk_window_new();
             g::gtk_window_set_default_size(win.cast(), 600, 500);
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"x".as_ptr())));
@@ -426,7 +424,7 @@ fn setup(mux: bool) {
             WIN.set(win);
             (*app).window.set_ptr(win.cast());
             let p = cstr(&dirs().program);
-            remote_session_init(app_static(app), Some(p.to_bytes()));
+            remote_session_init(app, Some(p.to_bytes()));
             assert!(ssh_askpass_address().is_some());
             // The askpass helper: this program through the script (the C
             // test's program answered as the helper without arguments of
@@ -435,16 +433,16 @@ fn setup(mux: bool) {
         }
     }
     let app = app();
-    for rm in remote_machines(app_static(app)) {
+    for rm in remote_machines(app) {
         let m = rm.borrow().clone();
         remote_session_close(&m);
-        delete_machine(app_static(app), &rm);
+        delete_machine(app, &rm);
     }
     set_mux(mux);
     // SAFETY: the suite's app
     unsafe {
         (*app).window.set_ptr(WIN.get().cast());
-        app_notice(app_static(app), null(), 0);
+        app_notice(app, null(), 0);
     }
     ANSWER.set(0);
     PASSWORD.set("secret");
@@ -462,7 +460,7 @@ fn connect_rm(rm: Option<&MachineRef>) -> (bool, Option<String>) {
     let m = rm.borrow().clone();
     // SAFETY: a callback of a timeout's signature
     let t = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
-    let r = remote_session_connect(app_static(app()), &m, &mount);
+    let r = remote_session_connect(app(), &m, &mount);
     // SAFETY: our timeout
     unsafe { gffi::g_source_remove(t) };
     (r.is_ok(), r.err().flatten().map(|e| String::from_utf8(e).unwrap()))
@@ -479,7 +477,7 @@ fn wait_driven(ms: u64) {
 
 fn notice_now() -> Option<&'static str> {
     // SAFETY: the suite's app
-    s(unsafe { app_notice_get(app_static(app()), null_mut(), null_mut()) })
+    s(unsafe { app_notice_get(app(), null_mut(), null_mut()) })
 }
 
 fn remote(p: &[u8]) -> bool {
@@ -637,8 +635,7 @@ fn password() {
     }
     // No window: refused without a dialog
     seen_clear();
-    // SAFETY: the suite's app
-    unsafe { (*app()).window.clear() };
+    (*app()).window.clear();
     ANSWER.set(0);
     assert!(!connect_rm(Some(&rm)).0);
     assert_eq!(seen(), "");

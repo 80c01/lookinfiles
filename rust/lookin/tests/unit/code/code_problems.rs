@@ -7,8 +7,8 @@
 //! back; stepping moves the cursor and says the problem; close and
 //! close_shown (also from an editor notebook, which then goes).
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{cursor_offset, iter, set_text};
@@ -19,7 +19,6 @@ use gtk4::ffi::GtkWidget;
 use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_store};
 use lookin::code::code_problems::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::RefCell;
@@ -59,12 +58,12 @@ fn diag(line: i32, col: i32, sev: c_int, message: &str, source: Option<&str>) ->
                     source: source.map(cstr) }
 }
 
-fn store(app: *mut AppData, path: &str, items: Vec<LspDiagnostic>) {
-    code_diag_store(app_static(app), path.as_bytes(), None, items);
+fn store(app: App, path: &str, items: Vec<LspDiagnostic>) {
+    code_diag_store(app, path.as_bytes(), None, items);
 }
 
-fn forget(app: *mut AppData, path: &str) {
-    code_diag_forget(app_static(app), path.as_bytes());
+fn forget(app: App, path: &str) {
+    code_diag_forget(app, path.as_bytes());
 }
 
 /// The text of the labels under w, '|' between them
@@ -90,14 +89,13 @@ fn settle() {
     }
 }
 
-fn page_text(app: *mut AppData) -> String {
+fn page_text(app: App) -> String {
     let mut s = String::new();
-    // SAFETY: the app's Problems page
-    labels(&mut s, unsafe { (*app).problems_page.ptr() });
+    labels(&mut s, (*app).problems_page.ptr());
     s
 }
 
-fn assert_page(app: *mut AppData, expected: &str) {
+fn assert_page(app: App, expected: &str) {
     settle();
     assert_eq!(page_text(app), expected);
 }
@@ -134,7 +132,7 @@ fn page() {
     // SAFETY: the test's AppData and tab (not freed, as in C), GTK started
     unsafe {
         (*app).base_dir.set(lookin::glib::take(gstr("/p")).as_deref());
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/q/open.c"));
+        let tab = crate::support::editor::tab_new(None, Some("/q/open.c"));
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), "int x;\nint y\nint z\n");
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
@@ -142,8 +140,8 @@ fn page() {
         crate::support::app::with_notebook(app);
         let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        git_tab_init(app_static(app)); // the real Git tab, second
-        let _git_page = git_tab_page(app_static(app));
+        git_tab_init(app); // the real Git tab, second
+        let _git_page = git_tab_page(app);
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), null_mut());
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
@@ -161,7 +159,7 @@ fn page() {
         store(app, "/p/sub/b.py", vec![diag(2, 0, LSP_SEVERITY_INFO, "note", Some(""))]); // under the folder
         store(app, "/z/far.c", vec![diag(0, 0, LSP_SEVERITY_ERROR, "elsewhere", None)]); // neither
 
-        code_problems_show(app_static(app), &tab);
+        code_problems_show(app, &tab);
         assert!(!(*app).problems_page.ptr().is_null());
         assert_ne!(g::gtk_widget_get_visible((*app).viewer_box.ptr()), 0);
         assert_eq!(g::gtk_notebook_page_num(nb, (*app).problems_page.ptr()), 2); // after Git
@@ -211,7 +209,7 @@ fn page() {
 
         // Another folder: what is under it
         (*app).base_dir.set(lookin::glib::take(gstr("/z")).as_deref());
-        code_problems_folder_changed(app_static(app));
+        code_problems_folder_changed(app);
         assert_page(app, concat!(
             "2 errors · 1 warning|Errors|Warnings|Info|Filter…|",
             "open.c  (2)|warning  unused x   (1:5)|error  expected ';' here   [clang] (2:6)|",
@@ -221,36 +219,36 @@ fn page() {
         // Stepping: forward from the start of the tab, wrapping; nothing in
         // a clean file
         log_clear();
-        assert_ne!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
-        assert_ne!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
-        assert_ne!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app, &tab, true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app, &tab, true, Some(on_message)), false);
+        assert_ne!(code_problems_step(app, &tab, true, Some(on_message)), false);
         assert_eq!(log(), concat!(
             "message [warning] unused x (1:5);message [error] expected ';' here (2:6);",
             "message [warning] unused x (1:5);"
         ));
         assert_eq!(cursor_offset((*tab).buffer.ptr()), 4);
-        assert_ne!(code_problems_step(app_static(app), &tab, false, None), false);
+        assert_ne!(code_problems_step(app, &tab, false, None), false);
         assert_eq!(cursor_offset((*tab).buffer.ptr()), 12);
         forget(app, "/q/open.c");
         log_clear();
-        assert_eq!(code_problems_step(app_static(app), &tab, true, Some(on_message)), false);
+        assert_eq!(code_problems_step(app, &tab, true, Some(on_message)), false);
         assert_eq!(log(), "message No diagnostics in this file;");
-        code_problems_refresh(app_static(app));
+        code_problems_refresh(app);
         assert_page(app, "1 error · 0 warnings|Errors|Warnings|Info|Filter…|far.c  (1)|error  elsewhere   (1:1)|");
         forget(app, "/z/far.c");
-        code_problems_refresh(app_static(app));
+        code_problems_refresh(app);
         assert_page(app, "No problems detected in this workspace's files|Errors|Warnings|Info|Filter…|");
 
         // A workspace hidden keeps the tab aside, shown puts it back
         (*app).num_workspaces.set(2);
         (*app).current_ws.set(0);
-        let ws = (&mut (*app).workspaces).as_mut_ptr();
+        let ws = app.workspaces.as_ptr();
         let page = (*app).problems_page.ptr();
-        code_problems_workspace_hidden(app_static(app), &*ws);
+        code_problems_workspace_hidden(app, &*ws);
         assert!((*app).problems_page.ptr().is_null());
         assert!((*ws).problems_page.ptr() == page);
         assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
-        code_problems_workspace_shown(app_static(app), &*ws);
+        code_problems_workspace_shown(app, &*ws);
         assert!((*app).problems_page.ptr() == page);
         assert!((*ws).problems_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2);
@@ -258,21 +256,21 @@ fn page() {
         // Close it when it is the current page; not when another one is
         g::gtk_notebook_set_current_page(nb, 0);
         settle();
-        assert_eq!(code_problems_close_shown(app_static(app)), 0);
+        assert_eq!(code_problems_close_shown(app), 0);
         g::gtk_notebook_set_current_page(nb, g::gtk_notebook_page_num(nb, page));
         settle();
-        assert_ne!(code_problems_close_shown(app_static(app)), 0);
+        assert_ne!(code_problems_close_shown(app), 0);
         assert!((*app).problems_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
-        assert_eq!(code_problems_close_shown(app_static(app)), 0);
+        assert_eq!(code_problems_close_shown(app), 0);
 
         // Opened without being shown; closed; removed with its workspace
-        assert!(!code_problems_open(app_static(app)).is_null());
+        assert!(!code_problems_open(app).is_null());
         g::gtk_notebook_set_current_page(nb, 0);
-        code_problems_close(app_static(app));
+        code_problems_close(app);
         assert!((*app).problems_page.ptr().is_null());
-        code_problems_open(app_static(app));
-        code_problems_workspace_removed(app_static(app), &*ws);
+        code_problems_open(app);
+        code_problems_workspace_removed(app, &*ws);
         assert!((*app).problems_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
 
@@ -282,18 +280,18 @@ fn page() {
         g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         let enb = g::gtk_notebook_new();
         g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
-        let page = code_problems_open(app_static(app));
-        editor_move_page_to(app_static(app), page.cast(), enb.cast(), -1);
+        let page = code_problems_open(app);
+        editor_move_page_to(app, page.cast(), enb.cast(), -1);
         assert_eq!(page_notebook(page.cast()), enb.cast());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
-        code_problems_close(app_static(app));
+        code_problems_close(app);
         assert!((*app).problems_page.ptr().is_null());
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         assert_eq!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
 
         g::gtk_window_destroy(win.cast());
-        code_diag_shutdown(app_static(app));
+        code_diag_shutdown(app);
     }
     let _ = null::<c_char>();
 }

@@ -8,6 +8,7 @@
 //! code and the end, then debugged again and stopped with Shift+F5. Needs
 //! a display: skipped without one.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -18,7 +19,6 @@ use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{app_static, AppData};
 use lookin::debug::debug_session::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
@@ -111,7 +111,7 @@ fn text_view_type() -> glib::ffi::GType {
     unsafe { g::gtk_text_view_get_type() }
 }
 
-fn console_text(app: *mut AppData) -> String {
+fn console_text(app: App) -> String {
     // SAFETY: the case's AppData; its debug tab's console
     unsafe {
         if (*app).debug_page.ptr().is_null() {
@@ -129,7 +129,7 @@ fn console_text(app: *mut AppData) -> String {
 }
 
 /// Spin until the console holds text (5 s at most)
-fn wait_console(app: *mut AppData, text: &str) -> bool {
+fn wait_console(app: App, text: &str) -> bool {
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end {
         if console_text(app).contains(text) {
@@ -141,17 +141,16 @@ fn wait_console(app: *mut AppData, text: &str) -> bool {
     false
 }
 
-fn status_text(app: *mut AppData) -> &'static str {
+fn status_text(app: App) -> &'static str {
     // SAFETY: the case's AppData; its debug tab's first label
     unsafe { borrowed(g::gtk_label_get_text(nth((*app).debug_page.ptr(), g::gtk_label_get_type(), 0).cast())).unwrap_or("") }
 }
 
-fn has_page(app: *mut AppData) -> bool {
-    // SAFETY: the case's AppData
-    unsafe { !(*app).debug_page.ptr().is_null() }
+fn has_page(app: App) -> bool {
+    !(*app).debug_page.ptr().is_null()
 }
 
-fn wait_status(app: *mut AppData, prefix: &str) -> bool {
+fn wait_status(app: App, prefix: &str) -> bool {
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end {
         if has_page(app) && status_text(app).starts_with(prefix) {
@@ -164,26 +163,26 @@ fn wait_status(app: *mut AppData, prefix: &str) -> bool {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     py: Tab,
     c: Tab,
     txt: Tab,
 }
 
-fn tab_init(app: *mut AppData, rel: &str, text: &str) -> Tab {
+fn tab_init(app: App, rel: &str, text: &str) -> Tab {
     let path = put(rel, text);
     let p = cstr(path.to_str().unwrap());
     let t = cstr(text);
     // SAFETY: a zeroed tab (as memset), set up as the C test does
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).path.set(lookin::glib::take(gffi::g_strdup(p.as_ptr())).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         g::gtk_text_buffer_set_text((*tab).buffer.ptr(), t.as_ptr(), -1);
         g::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
-        (*tab).app.set(app.as_ref());
+        (*tab).app.set(Some(app));
         crate::support::editor::list_push(&(*app).editors, &tab);
         tab
     }
@@ -203,11 +202,11 @@ fn setup() -> Fixture {
         let py = tab_init(app, "proj/app.py", "a = 1\nb = 2\nc = 3\n");
         let c = tab_init(app, "proj/main.c", "int main(void) {\n    return 0;\n}\n");
         let txt = tab_init(app, "proj/readme.txt", "read me\n");
-        debug_init(app_static(app));
-        let session = debug_session_key(app_static(app));
+        debug_init(app);
+        let session = debug_session_key(app);
         assert!(session != 0);
-        debug_init(app_static(app)); // once
-        assert!(debug_session_key(app_static(app)) == session);
+        debug_init(app); // once
+        assert!(debug_session_key(app) == session);
         Fixture { app, win, py, c, txt }
     }
 }
@@ -215,9 +214,9 @@ fn setup() -> Fixture {
 fn teardown(f: &Fixture) {
     // SAFETY: the fixture of setup(), not used after
     unsafe {
-        debug_free(app_static(f.app));
-        assert!(debug_session_key(app_static(f.app)) == 0);
-        debug_free(app_static(f.app));
+        debug_free(f.app);
+        assert!(debug_session_key(f.app) == 0);
+        debug_free(f.app);
         spin(100);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
@@ -237,17 +236,17 @@ fn teardown(f: &Fixture) {
     }
 }
 
-fn key(app: *mut AppData, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
-    debug_handle_key(app_static(app), tab, keyval, state)
+fn key(app: App, tab: Option<&Tab>, keyval: u32, state: u32) -> bool {
+    debug_handle_key(app, tab, keyval, state)
 }
 
-fn active(app: *mut AppData) -> bool {
-    debug_active(app_static(app))
+fn active(app: App) -> bool {
+    debug_active(app)
 }
 
-fn notice(app: *mut AppData) -> Option<&'static str> {
+fn notice(app: App) -> Option<&'static str> {
     // SAFETY: the case's AppData
-    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }
+    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }
 }
 
 fn keys() {
@@ -271,7 +270,7 @@ fn keys() {
     assert_eq!(notice(app), Some("Open a file of the program to debug, then F5"));
     assert!(key(app, Some(&f.txt), gdk::GDK_KEY_F5 as u32, 0));
     assert_eq!(notice(app), Some("No debugger for this kind of file"));
-    debug_start_or_continue(app_static(app), Some(&f.c));
+    debug_start_or_continue(app, Some(&f.c));
     assert_eq!(notice(app), Some("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
     assert!(!active(app));
     // F9 toggles a breakpoint (the line of the cursor)
@@ -302,7 +301,7 @@ fn session() {
     }
     let f = setup();
     let app = f.app;
-    debug_toggle_breakpoint(app_static(app), Some(&f.py));
+    debug_toggle_breakpoint(app, Some(&f.py));
     assert!(key(app, Some(&f.py), gdk::GDK_KEY_F5 as u32, 0));
     assert!(active(app));
     assert!(has_page(app));

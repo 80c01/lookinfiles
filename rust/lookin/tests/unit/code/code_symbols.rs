@@ -8,8 +8,8 @@
 //! file lists its headings without the drop-down; a text file gets a
 //! message.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter, iter_at_line, set_text};
@@ -21,7 +21,6 @@ use gtk4::gdk::ffi as gdk;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_nav::code_nav_back;
 use lookin::code::code_symbols::code_symbols_show;
-use lookin::core::app_types::{AppData};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::RefCell;
@@ -117,7 +116,7 @@ fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
 }
@@ -126,7 +125,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
     let app = app_new();
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
+        let tab = crate::support::editor::tab_new(None, Some(path));
         (*tab).name.set(lookin::glib::take(gstr(std::path::Path::new(path).file_name().unwrap().to_str().unwrap())).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), content);
@@ -146,7 +145,7 @@ fn world_new(path: &str, content: &str, cursor_line: i32) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         app_dialog_dismiss_top(w.win.cast());
         spin(20);
         g::gtk_window_destroy(w.win.cast());
@@ -245,7 +244,7 @@ const C_TEXT: &str = concat!(
 );
 
 fn show(w: &World) {
-    code_symbols_show(app_static(w.app), &w.tab, Some(on_message));
+    code_symbols_show(w.app, &w.tab, Some(on_message));
 }
 
 fn c_file() {
@@ -370,7 +369,7 @@ fn markdown() {
         let it = iter_at_line((*w.tab).buffer.ptr(), 4, 0);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &it);
         MESSAGES.with_borrow_mut(String::clear);
-        assert!(code_nav_back(app_static(w.app), &w.tab, Some(on_message)));
+        assert!(code_nav_back(w.app, &w.tab, Some(on_message)));
         assert_eq!(jumped(&w), "0:0");
         assert_eq!(messages(), "notes.md: Back to notes.md:1;");
     }

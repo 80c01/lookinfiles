@@ -4,7 +4,6 @@
 //! copied by y (not with a modifier) with a notice, the view's buffer
 //! switched, freed. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -12,7 +11,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
-use lookin::core::app_types::AppData;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::*;
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file};
@@ -75,19 +73,19 @@ fn clipboard_text(w: *mut g::GtkWidget) -> Option<String> {
     }
 }
 
-fn current(app: *mut AppData) -> Option<&'static str> {
+fn current(app: App) -> Option<&'static str> {
     // SAFETY: NULL or the case's app; the string lives until the next change
-    unsafe { borrowed(preview_location_current(app_static(app))) }
+    unsafe { borrowed(preview_location_current(app)) }
 }
 
-fn key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
-    preview_location_key(app_static(app), keyval, state) != 0
+fn key(app: App, keyval: c_uint, state: c_uint) -> bool {
+    preview_location_key(app, keyval, state) != 0
 }
 
-fn set_file(app: *mut AppData, path: &str, name: &str) {
+fn set_file(app: App, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the case's app, C strings
-    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
 }
 
 fn add_path(doc: &mut PreviewDoc, start: i32, path: &str) {
@@ -95,10 +93,10 @@ fn add_path(doc: &mut PreviewDoc, start: i32, path: &str) {
     doc.add_path(start, p.to_bytes());
 }
 
-fn shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: Option<&str>) {
+fn shown(app: App, doc: Option<&PreviewDoc>, path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: the case's app, NULL or a C string
-    unsafe { preview_location_shown(app_static(app), doc, p.as_ref().map_or(null(), |p| p.as_ptr())) };
+    unsafe { preview_location_shown(app, doc, p.as_ref().map_or(null(), |p| p.as_ptr())) };
 }
 
 fn set_text(buffer: *mut g::GtkTextBuffer, text: &str) {
@@ -111,24 +109,22 @@ fn follow() {
     if no_display() {
         return;
     }
-    let app: *mut AppData = crate::support::app::app_new();
+    let app: App = crate::support::app::app_new();
     // SAFETY: the case's app; GTK is started
     unsafe {
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_LOCATION, Some(on_location));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
         EVENTS.set(0);
         (*app).text_view.set_ptr(g::gtk_text_view_new());
         gobject::g_object_ref_sink((*app).text_view.ptr().cast());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
     }
-    // SAFETY: the case's app
-    let buffer = move || unsafe { (*app).buffer.ptr() };
+    let buffer = move || (*app).buffer.ptr();
     set_text(buffer(), "{\n  \"a\": 1,\n  \"b\": [2]\n}\n");
     set_file(app, "/x/data.json", "data.json");
 
     // Nothing shown yet
     assert!(current(app).is_none());
-    // SAFETY: the case's app
-    assert_eq!(preview_location_copy(app_static(app)), 0);
+    assert_eq!(preview_location_copy(app), 0);
     assert!(!key(app, gdk::GDK_KEY_y as c_uint, 0));
 
     let mut doc = PreviewDoc::new();
@@ -160,16 +156,14 @@ fn follow() {
     assert!(!key(app, gdk::GDK_KEY_y as c_uint, gdk::GDK_ALT_MASK));
     assert!(!key(app, gdk::GDK_KEY_x as c_uint, 0));
     assert!(key(app, gdk::GDK_KEY_y as c_uint, 0));
-    // SAFETY: the case's app
-    assert_eq!(clipboard_text(unsafe { (*app).text_view.ptr() }).as_deref(), Some("$.a"));
+    assert_eq!(clipboard_text((*app).text_view.ptr()).as_deref(), Some("$.a"));
     // SAFETY: the case's app; the notice lives in it
-    assert_eq!(unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }, Some("Copied $.a"));
+    assert_eq!(unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }, Some("Copied $.a"));
 
     // Another file previewed: none
     set_file(app, "/x/other.json", "other.json");
     assert!(current(app).is_none());
-    // SAFETY: the case's app
-    assert_eq!(preview_location_copy(app_static(app)), 0);
+    assert_eq!(preview_location_copy(app), 0);
     set_file(app, "/x/data.json", "data.json");
     assert_eq!(current(app), Some("$.a"));
 
@@ -219,14 +213,14 @@ fn follow() {
     assert!(current(app).is_none());
     drop(doc);
 
-    preview_location_free(app_static(app));
-    assert!(!preview_location_made(app_static(app)));
-    preview_location_free(app_static(app));
+    preview_location_free(app);
+    assert!(!preview_location_made(app));
+    preview_location_free(app);
     cursor_at(buffer(), 0); // disconnected: no call into freed state
     // SAFETY: the case's view, state and app
     unsafe {
         gobject::g_object_unref((*app).text_view.ptr().cast());
-        preview_state_free(app_static(app));
-        app_events_free(app_static(app));
+        preview_state_free(app);
+        app_events_free(app);
     }
 }

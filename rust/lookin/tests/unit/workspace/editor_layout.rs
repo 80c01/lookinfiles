@@ -38,14 +38,14 @@ fn init() {
 
 #[cfg(have_vte)]
 mod vte_cases {
-    use lookin::core::app_types::app_static;
+    use lookin::core::app_types::App;
     use crate::support::display::{self, no_display};
     use crate::support::{cstr, setenv, tmp_dir};
     use glib::ffi as gffi;
     use glib::gobject_ffi as gobject;
     use gtk4::ffi as g;
     use gtk4::ffi::{GtkNotebook, GtkWidget};
-    use lookin::core::app_types::AppData;
+    
     use lookin::editor::editor::{editor_add_view, editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks::*;
@@ -60,13 +60,13 @@ mod vte_cases {
     use std::time::{Duration, Instant};
 
     thread_local! {
-        static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+        static APP: Cell<Option<App>> = const { Cell::new(None) };
         static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
         static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     }
 
-    fn app() -> *mut AppData {
-        APP.get()
+    fn app() -> App {
+        APP.get().expect("the application")
     }
 
     fn spin(ms: u64) {
@@ -91,7 +91,7 @@ mod vte_cases {
         // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
         unsafe {
             let app = crate::support::app::app_new();
-            APP.set(app);
+            APP.set(Some(app));
             (*app).base_dir.set(lookin::glib::cstr(d.as_ptr()));
             (*app).num_workspaces.set(1);
             (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
@@ -110,14 +110,14 @@ mod vte_cases {
             g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
             g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
             g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
-            terminal_init(app_static(app), (*app).term_scroll.ptr());
-            terminal_workspace_init(app_static(app), &mut (&mut (*app).workspaces)[0]);
+            terminal_init(app, (*app).term_scroll.ptr());
+            terminal_workspace_init(app, &app.workspaces[0]);
             let win = display::window(app_dialog_window_overlay_new(bx));
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
             (*app).window.set_ptr(win.cast());
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
         }
     }
@@ -127,35 +127,33 @@ mod vte_cases {
         unsafe {
             let app = app();
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app_static(app), tabs, 1);
+            editor_free_tabs(app, tabs, 1);
             (*app).editors.borrow_mut().clear();
-            (&mut (*app).workspaces)[0].editors.borrow_mut().clear();
+            app.workspaces[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app_static(app));
+            terminal_free(app);
             gobject::g_object_unref((*app).buffer.ptr().cast());
             (*app).base_dir.clear();
         }
-        APP.set(null_mut());
+        APP.set(None);
         let dir = DIR.with(|x| x.borrow_mut().take()).unwrap();
         let status = std::process::Command::new("/bin/sh").arg("-c").arg(format!("rm -rf '{}'", dir.display())).status();
         assert!(status.is_ok_and(|s| s.success()));
     }
 
     fn root() -> *mut GtkNotebook {
-        // SAFETY: the suite's AppData
-        unsafe { (*app()).editor_notebook.ptr().cast() }
+        (*app()).editor_notebook.ptr().cast()
     }
 
     fn preview() -> *mut GtkNotebook {
-        // SAFETY: the suite's AppData
-        unsafe { (*app()).notebook.ptr().cast() }
+        (*app()).notebook.ptr().cast()
     }
 
     fn tab_in(nb: *mut GtkNotebook) -> lookin::core::app_types::Tab {
         // SAFETY: the suite's AppData, a notebook
-        unsafe { editor_open_untitled(app_static(app()), nb, EDITOR_MODE_NOTEPAD).expect("a tab") }
+        unsafe { editor_open_untitled(app(), nb, EDITOR_MODE_NOTEPAD).expect("a tab") }
     }
 
     // The key is kept, not copied (a static string)
@@ -170,12 +168,12 @@ mod vte_cases {
         }
     }
 
-    fn capture_of(app: *mut AppData) -> String {
-        String::from_utf8(editor_layout_capture(app_static(app))).unwrap()
+    fn capture_of(app: App) -> String {
+        String::from_utf8(editor_layout_capture(app)).unwrap()
     }
 
     fn capture_tools() -> String {
-        String::from_utf8(editor_layout_capture_tools(app_static(app()))).unwrap()
+        String::from_utf8(editor_layout_capture_tools(app())).unwrap()
     }
 
     #[track_caller]
@@ -203,20 +201,20 @@ mod vte_cases {
 
     fn split(nb: *mut GtkNotebook, vertical: bool) -> *mut GtkWidget {
         // SAFETY: the suite's AppData, a notebook
-        unsafe { editor_notebook_split(app_static(app()), nb, vertical as gffi::gboolean) }
+        unsafe { editor_notebook_split(app(), nb, vertical as gffi::gboolean) }
     }
 
     fn add_terminal(nb: *mut GtkNotebook) -> *mut GtkWidget {
         // SAFETY: the suite's AppData, a notebook
-        unsafe { terminal_add_tab(app_static(app()), nb.cast()) }
+        unsafe { terminal_add_tab(app(), nb.cast()) }
     }
 
     fn apply_text(text: &str) {
-        editor_layout_apply(app_static(app()), text.as_bytes());
+        editor_layout_apply(app(), text.as_bytes());
     }
 
     fn apply_spare(text: &str, spare: Option<&mut Vec<gtk4::Widget>>, tools: Option<&str>) {
-        editor_layout_apply_spare(app_static(app()), text.as_bytes(), spare, tools.unwrap_or_default().as_bytes());
+        editor_layout_apply_spare(app(), text.as_bytes(), spare, tools.unwrap_or_default().as_bytes());
     }
 
     fn new_spare() -> Vec<gtk4::Widget> {
@@ -241,12 +239,12 @@ mod vte_cases {
         unsafe { gobject::g_type_check_instance_is_a(w.cast(), t) != 0 }
     }
 
-    fn file_count(app: *mut AppData) -> c_uint {
-        editor_layout_file_count(app_static(app))
+    fn file_count(app: App) -> c_uint {
+        editor_layout_file_count(app)
     }
 
-    fn terminal_count(app: *mut AppData) -> c_uint {
-        editor_layout_terminal_count(app_static(app))
+    fn terminal_count(app: App) -> c_uint {
+        editor_layout_terminal_count(app)
     }
 
     pub fn capture() {
@@ -278,8 +276,7 @@ mod vte_cases {
             g::gtk_notebook_append_page(right.cast(), g::gtk_label_new(c"fixed".as_ptr()), g::gtk_label_new(c"Fixed".as_ptr()));
         }
         assert_eq!(file_count(app), 3);
-        // SAFETY: the suite's AppData
-        unsafe { (*app).editor_dedicated.set(false) };
+        (*app).editor_dedicated.set(false);
         assert_eq!(capture_of(app), "");
         assert_eq!(capture_tools(), "problems=p"); // the panel is not shown
         assert_eq!(wanted(Some("H:0.500([t,t],V:0.300([0,t],[o]))")), 3);
@@ -338,8 +335,7 @@ mod vte_cases {
     }
 
     fn n_editors() -> c_uint {
-        // SAFETY: the suite's AppData
-        unsafe { (*app()).editors.borrow().len() as u32 }
+        (*app()).editors.borrow().len() as u32
     }
 
     pub fn two_views() {
@@ -350,10 +346,9 @@ mod vte_cases {
         let a = tab_in(root());
         let right = split(root(), false);
         // SAFETY: the suite's AppData, a tab, a notebook
-        let v = unsafe { editor_add_view(app_static(app()), &a, right.cast()).expect("a tab") };
+        let v = unsafe { editor_add_view(app(), &a, right.cast()).expect("a tab") };
         assert_eq!(n_editors(), 2);
-        // SAFETY: the suite's AppData
-        unsafe { (*app()).set_last_focused(Some(&v)) };
+        (*app()).set_last_focused(Some(&v));
         // With spare (a preview): both stay
         let mut spare = new_spare();
         apply_spare("[0]", Some(&mut spare), None);
@@ -363,13 +358,12 @@ mod vte_cases {
         apply_text("[0]");
         spin(30);
         assert_eq!(n_editors(), 1);
-        // SAFETY: the suite's AppData
-        assert!(unsafe { crate::support::editor::is_tab((*app()).last_focused(), &a) });
+        assert!(crate::support::editor::is_tab((*app()).last_focused(), &a));
         teardown();
     }
 
     fn place_tools_text(tools: Option<&str>) {
-        editor_layout_place_tools(app_static(app()), tools.unwrap_or_default().as_bytes());
+        editor_layout_place_tools(app(), tools.unwrap_or_default().as_bytes());
     }
 
     pub fn place_tools() {
@@ -404,7 +398,7 @@ mod vte_cases {
     }
 
     fn snap() -> EditorSnapshot {
-        editor_layout_snapshot(app_static(app()))
+        editor_layout_snapshot(app())
     }
 
     fn same(a: &EditorSnapshot, b: &EditorSnapshot) -> bool {
@@ -412,7 +406,7 @@ mod vte_cases {
     }
 
     fn restore(s: &EditorSnapshot, spare: Option<&mut Vec<gtk4::Widget>>) {
-        editor_layout_restore(app_static(app()), s, spare);
+        editor_layout_restore(app(), s, spare);
     }
 
     pub fn snapshot() {
@@ -441,7 +435,7 @@ mod vte_cases {
             // Everything in one pane, reordered
             apply_text("[0,t]");
             spin(30);
-            editor_move_tab_to(app_static(app), &d, root(), 0, 0);
+            editor_move_tab_to(app, &d, root(), 0, 0);
             (*app).set_last_focused(Some(&c));
             let s1 = snap();
             assert!(!same(&s0, &s1));

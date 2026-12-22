@@ -4,7 +4,7 @@
 //! edit applied to an open tab at once and to a closed file on a worker,
 //! done called with the counts, a missing file counted as failed.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
@@ -15,7 +15,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
 use lookin::code::code_edits::*;
 use lookin::code::lsp_protocol::*;
-use lookin::core::app_types::AppData;
 use std::cell::Cell;
 use gtk4::glib::translate::from_glib_none;
 use std::ffi::c_uint;
@@ -118,8 +117,8 @@ fn file_edits(path: &std::path::Path, edits: Vec<LspTextEdit>) -> LspFileEdits {
     LspFileEdits { path: cstr(path.to_str().unwrap()), edits }
 }
 
-fn apply(app: *mut AppData, e: &LspWorkspaceEdit) {
-    code_edits_apply(app_static(app), e, true, Some(on_done("data")));
+fn apply(app: App, e: &LspWorkspaceEdit) {
+    code_edits_apply(app, e, true, Some(on_done("data")));
 }
 
 fn workspace() {
@@ -137,7 +136,7 @@ fn workspace() {
     // SAFETY: a zeroed AppData and tab, freed at the end; the edits handed
     // to their arrays
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(open_path.to_str().unwrap()));
+        let tab = crate::support::editor::tab_new(None, Some(open_path.to_str().unwrap()));
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), "in the tab\n");
         crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);

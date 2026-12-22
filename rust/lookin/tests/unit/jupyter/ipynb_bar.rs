@@ -7,14 +7,13 @@
 //! Edit as JSON saving first, then the file opened as text in an editor
 //! tab, nothing opened without a file). Needs a display.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, spin, tab, take_calls, IPYNB_TEST_DOC};
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
 use glib::prelude::ObjectType;
 use lookin::jupyter::ipynb_bar::ipynb_bar_new;
@@ -41,8 +40,8 @@ fn init() {
 
 /// The editor tab of path (opened by editor_open_text_file()) and how many
 /// tabs app has
-unsafe fn text_tab(app: *mut AppData, path: *const c_char) -> (Tab, u32) {
-    unsafe { (editor_find_tab(app_static(app), path).expect("a tab"), (*app).editors.borrow().len() as u32) }
+unsafe fn text_tab(app: App, path: *const c_char) -> (Tab, u32) {
+    unsafe { (editor_find_tab(app, path).expect("a tab"), (*app).editors.borrow().len() as u32) }
 }
 
 fn assert_calls(expected: &str) {
@@ -225,7 +224,7 @@ fn menu() {
         // tab
         let preview_nb: *mut g::GtkWidget = go::g_object_ref_sink(g::gtk_notebook_new().cast()).cast();
         g::gtk_notebook_append_page(preview_nb.cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        (*(*t).app.as_raw()).notebook.set_ptr(preview_nb);
+        (*(*t).app).notebook.set_ptr(preview_nb);
         let dir = tmp_dir("test_ipynb_bar-XXXXXX");
         let path = dir.join("Saved.ipynb");
         let path_c = cstr(path.to_str().unwrap());
@@ -235,21 +234,21 @@ fn menu() {
         assert_eq!((*t).dirty.get(), 0);
         assert_eq!((*t).save_source.get(), 0);
         assert!(path.is_file());
-        let (text, n_tabs) = text_tab((*t).app.as_raw(), (*t).path.get());
+        let (text, n_tabs) = text_tab((*t).app, (*t).path.get());
         assert_eq!(n_tabs, 1);
         assert_eq!(crate::support::text(&(*text).name).as_deref(), Some("Test.ipynb"));
         assert_eq!(g::gtk_notebook_page_num(preview_nb.cast(), (*text).container.ptr()), 1);
         g::gtk_notebook_set_current_page(preview_nb.cast(), 0);
         click(popover, "Open the File as Text in an Editor Tab");
         assert_calls("");
-        let (again, n_tabs) = text_tab((*t).app.as_raw(), (*t).path.get());
+        let (again, n_tabs) = text_tab((*t).app, (*t).path.get());
         assert!(std::rc::Rc::ptr_eq(&again, &text));
         assert_eq!(n_tabs, 1);
         assert_eq!(g::gtk_notebook_get_current_page(preview_nb.cast()), 1);
-        let tabs = (*(*t).app.as_raw()).editors.borrow().clone();
+        let tabs = (*(*t).app).editors.borrow().clone();
         editor_free_tabs((*t).app, tabs, 1);
-        (*(*t).app.as_raw()).editors.borrow_mut().clear();
-        (*(*t).app.as_raw()).notebook.clear();
+        (*(*t).app).editors.borrow_mut().clear();
+        (*(*t).app).notebook.clear();
         go::g_object_unref(preview_nb.cast());
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_dir(&dir);

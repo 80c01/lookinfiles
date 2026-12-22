@@ -6,7 +6,6 @@
 //! of the mode goes to the filter field, Escape or Enter there back to the
 //! panel. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -18,7 +17,6 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::chrome::help::{create_help_panel, toggle_help_panel};
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
@@ -38,7 +36,7 @@ fn init() {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
 }
 
@@ -69,9 +67,9 @@ fn world_new(mode: c_int) -> World {
         let app = crate::support::app::app_new();
         LAYOUT_EVENTS.set(0);
         REBUILT_EVENTS.set(0);
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        let a = &mut *app;
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        let a = app;
         a.num_workspaces.set(1);
         a.workspaces[0].main_frac.set(0.3);
         a.default_editor_mode.set(mode);
@@ -93,7 +91,7 @@ fn world_new(mode: c_int) -> World {
         // A field first: where GTK would put the focus left by the panel
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), g::gtk_entry_new());
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.main_paned.ptr());
-        create_help_panel(null_mut(), app_static(app));
+        create_help_panel(null_mut(), app);
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.help_window.ptr());
         let win = display::window(a.workspace_hbox.ptr());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
@@ -109,7 +107,7 @@ fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         settle();
-        app_events_free(app_static(w.app));
+        app_events_free(w.app);
     }
 }
 
@@ -136,13 +134,12 @@ fn find_type(root: *mut GtkWidget, t: gffi::GType) -> *mut GtkWidget {
     null_mut()
 }
 
-fn help(app: *mut AppData) -> *mut GtkWidget {
-    // SAFETY: the world's AppData
-    unsafe { (*app).help_window.ptr() }
+fn help(app: App) -> *mut GtkWidget {
+    (*app).help_window.ptr()
 }
 
 /// The grid's labels, one per line (sections marked with #)
-fn sheet(app: *mut AppData) -> String {
+fn sheet(app: App) -> String {
     // SAFETY: a GTK type
     let grid = find_type(help(app), unsafe { g::gtk_grid_get_type() });
     let mut s = String::new();
@@ -162,7 +159,7 @@ fn count_lines(text: &str, prefix: &str) -> usize {
     text.lines().filter(|l| l.starts_with(prefix)).count()
 }
 
-fn filter(app: *mut AppData, text: &str) {
+fn filter(app: App, text: &str) {
     // SAFETY: a GTK type
     let e = find_type(help(app), unsafe { g::gtk_search_entry_get_type() });
     let t = cstr(text);
@@ -173,7 +170,7 @@ fn filter(app: *mut AppData, text: &str) {
     }
 }
 
-fn press(app: *mut AppData, key: c_int, mods: c_uint) -> bool {
+fn press(app: App, key: c_int, mods: c_uint) -> bool {
     let mut handled: gffi::gboolean = 0;
     // SAFETY: the panel's key controller; key-pressed (guint, guint,
     // GdkModifierType) returns a gboolean
@@ -238,7 +235,7 @@ fn sheet_case() {
         assert_eq!(none, "No shortcut holds every word of the filter\n");
         // Emacs: its keys, the title says so once shown again
         (*app).default_editor_mode.set(EDITOR_MODE_ORGMODE);
-        toggle_help_panel(app_static(app));
+        toggle_help_panel(app);
         settle();
         assert!(visible(help(app)));
         assert_eq!(borrowed(g::gtk_label_get_label(title.cast())), Some("<b>Keyboard Shortcuts</b> (Emacs mode)"));
@@ -260,7 +257,7 @@ fn toggle() {
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
         assert!(!visible(help(app)));
-        toggle_help_panel(app_static(app));
+        toggle_help_panel(app);
         settle();
         assert!(visible(help(app)));
         assert_eq!(LAYOUT_EVENTS.get(), 1);
@@ -283,13 +280,13 @@ fn toggle() {
         assert!(within(focus(&w), (*app).tree_view.ptr()));
         // Explorer hidden: the focus to the viewer, on Escape
         g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
-        toggle_help_panel(app_static(app));
+        toggle_help_panel(app);
         settle();
         assert!(press(app, gdk::GDK_KEY_Escape, 0));
         assert!(!visible(help(app)));
         assert!(focus(&w) == (*app).text_view.ptr());
         // The close button
-        toggle_help_panel(app_static(app));
+        toggle_help_panel(app);
         settle();
         gobject::g_signal_emit_by_name(find_type(help(app), g::gtk_button_get_type()).cast(), c"clicked".as_ptr());
         settle();
@@ -304,7 +301,7 @@ fn vim_keys() {
     }
     let w = world_new(EDITOR_MODE_VIM);
     let app = w.app;
-    toggle_help_panel(app_static(app));
+    toggle_help_panel(app);
     settle();
     assert!(press(app, gdk::GDK_KEY_slash, 0));
     // SAFETY: a GTK type

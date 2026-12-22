@@ -175,7 +175,7 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
         g::gtk_window_set_child(dialog_win.cast(), app_dialog_window_overlay_new(g::gtk_label_new(c"explorer".as_ptr())));
         g::gtk_window_present(dialog_win.cast());
         DIALOG_WIN.set(dialog_win);
-        (*(*t).app.as_raw()).window.set_ptr(dialog_win.cast());
+        (*(*t).app).window.set_ptr(dialog_win.cast());
         // The tabs open: this one, another on Open.ipynb
         let (other, other_win) = tab(Some(IPYNB_TEST_DOC));
         OTHER_WIN.set(other_win);
@@ -183,7 +183,7 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
         (*other).path.set_c(open.as_ptr());
         set_watched(t);
         for root in [(*t).root.get(), (*other).root.get()] {
-            (*(*t).app.as_raw()).ipynb_pages.push_weak(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root.cast::<gtk4::ffi::GtkWidget>()));
+            (*(*t).app).ipynb_pages.push_weak(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root.cast::<gtk4::ffi::GtkWidget>()));
         }
         take_calls();
         (t, win, dir)

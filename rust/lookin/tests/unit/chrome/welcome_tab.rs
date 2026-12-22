@@ -5,7 +5,6 @@
 //! close_shown close it; workspaces hidden, shown and removed. Needs a
 //! display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -16,7 +15,6 @@ use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::gio::ffi as gio;
 use lookin::chrome::welcome_tab::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use std::cell::Cell;
 use std::ffi::c_int;
@@ -49,7 +47,7 @@ fn on_layout(_app: App) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
 }
 
@@ -82,9 +80,9 @@ fn world_new() -> World {
         let app = crate::support::app::app_new();
         CHROME_EVENTS.set(0);
         LAYOUT_EVENTS.set(0);
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_layout));
-        let a = &mut *app;
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_layout));
+        let a = app;
         a.num_workspaces.set(2);
         a.notebook.set_ptr(g::gtk_notebook_new());
         g::gtk_notebook_append_page(a.notebook.ptr().cast(), named_page("preview"), null_mut());
@@ -110,14 +108,14 @@ fn world_new() -> World {
 fn world_free(w: &World) {
     // SAFETY: the world's AppData and window, not used after
     unsafe {
-        let a = &mut *w.app;
+        let a = w.app;
         for k in 0..a.num_workspaces.get() as usize {
-            let ws = &mut a.workspaces[k];
+            let ws = &a.workspaces[k];
             ws.welcome_page.clear();
         }
         g::gtk_window_destroy(w.win.cast());
         settle();
-        app_events_free(app_static(w.app));
+        app_events_free(w.app);
     }
 }
 
@@ -137,16 +135,14 @@ fn texts(s: &mut String, w: *mut GtkWidget) {
     }
 }
 
-fn has_text(app: *mut AppData, text: &str) -> bool {
+fn has_text(app: App, text: &str) -> bool {
     let mut s = String::new();
-    // SAFETY: the world's AppData
-    texts(&mut s, unsafe { (*app).welcome_page.ptr() });
+    texts(&mut s, (*app).welcome_page.ptr());
     s.contains(text)
 }
 
-fn nb_of(app: *mut AppData) -> *mut GtkNotebook {
-    // SAFETY: the world's AppData
-    unsafe { (*app).notebook.ptr().cast() }
+fn nb_of(app: App) -> *mut GtkNotebook {
+    (*app).notebook.ptr().cast()
 }
 
 fn show() {
@@ -159,7 +155,7 @@ fn show() {
     // SAFETY (the calls and reads of the case): the world's AppData and widgets
     unsafe {
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
-        welcome_tab_show(app_static(app));
+        welcome_tab_show(app);
         settle();
         assert!(!(*app).welcome_page.ptr().is_null());
         assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
@@ -177,7 +173,7 @@ fn show() {
         // Shown again: the same page
         let page = (*app).welcome_page.ptr();
         g::gtk_notebook_set_current_page(nb, 0);
-        welcome_tab_show(app_static(app));
+        welcome_tab_show(app);
         settle();
         assert!((*app).welcome_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
@@ -201,19 +197,19 @@ fn show() {
         // close_shown: not when another page is current
         g::gtk_notebook_set_current_page(nb, 2);
         settle();
-        assert!(welcome_tab_close_shown(app_static(app)) == 0);
+        assert!(welcome_tab_close_shown(app) == 0);
         g::gtk_notebook_set_current_page(nb, 1);
         settle();
         // Nor when the page is current but not mapped (viewer hidden)
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         settle();
-        assert!(welcome_tab_close_shown(app_static(app)) == 0);
+        assert!(welcome_tab_close_shown(app) == 0);
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         settle();
-        assert!(welcome_tab_close_shown(app_static(app)) != 0);
+        assert!(welcome_tab_close_shown(app) != 0);
         assert!((*app).welcome_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
-        assert!(welcome_tab_close_shown(app_static(app)) == 0);
+        assert!(welcome_tab_close_shown(app) == 0);
     }
     world_free(&w);
 }
@@ -227,7 +223,7 @@ fn close() {
     let nb = nb_of(app);
     // SAFETY (the calls and reads of the case): the world's AppData and widgets
     unsafe {
-        welcome_tab_show(app_static(app));
+        welcome_tab_show(app);
         settle();
         // The Close button of the header
         let bar = g::gtk_widget_get_first_child((*app).welcome_page.ptr());
@@ -236,7 +232,7 @@ fn close() {
         assert!((*app).welcome_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
         // A middle click on the tab label
-        welcome_tab_show(app_static(app));
+        welcome_tab_show(app);
         settle();
         let label = g::gtk_notebook_get_tab_label(nb, (*app).welcome_page.ptr());
         let ctls = g::gtk_widget_observe_controllers(label);
@@ -263,26 +259,26 @@ fn workspaces() {
     let nb = nb_of(app);
     // SAFETY (the calls and reads of the case): the world's AppData and widgets
     unsafe {
-        welcome_tab_show(app_static(app));
+        welcome_tab_show(app);
         settle();
         let page = (*app).welcome_page.ptr();
-        let ws0 = &app_static(app).workspaces[0];
-        let ws1 = &app_static(app).workspaces[1];
-        welcome_tab_workspace_hidden(app_static(app), ws0);
+        let ws0 = &app.workspaces[0];
+        let ws1 = &app.workspaces[1];
+        welcome_tab_workspace_hidden(app, ws0);
         assert!((*app).welcome_page.ptr().is_null());
         assert!(ws0.welcome_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
-        welcome_tab_workspace_shown(app_static(app), ws1);
+        welcome_tab_workspace_shown(app, ws1);
         assert!((*app).welcome_page.ptr().is_null());
-        welcome_tab_workspace_shown(app_static(app), ws0);
+        welcome_tab_workspace_shown(app, ws0);
         assert!((*app).welcome_page.ptr() == page);
         assert!(ws0.welcome_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 1);
         // Another workspace removed: the tab stays; the current one: it goes
         (*app).current_ws.set(0);
-        welcome_tab_workspace_removed(app_static(app), ws1);
+        welcome_tab_workspace_removed(app, ws1);
         assert!((*app).welcome_page.ptr() == page);
-        welcome_tab_workspace_removed(app_static(app), ws0);
+        welcome_tab_workspace_removed(app, ws0);
         assert!((*app).welcome_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
     }

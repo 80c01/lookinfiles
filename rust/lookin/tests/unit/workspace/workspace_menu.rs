@@ -6,7 +6,6 @@
 //! workspace went meanwhile), the popover unparented once closed. Needs a
 //! display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
@@ -15,7 +14,6 @@ use crate::support::{borrowed, iterate, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
-use lookin::core::app_types::AppData;
 use lookin::workspace::workspace_menu::workspace_menu_popup;
 use std::cell::Cell;
 use std::ffi::c_int;
@@ -120,7 +118,7 @@ fn item_hint(btn: *mut GtkWidget) -> Option<String> {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     map: *mut GtkWidget,
 }
@@ -135,7 +133,7 @@ fn setup(workspaces: c_int, current: c_int) -> Fixture {
         (*app).num_workspaces.set(workspaces);
         (*app).current_ws.set(current);
         (*app).session_save_ws.set(-1);
-        app_events_subscribe(app_static(app), APP_EVENT_SAVE_WORKSPACE_BOOKMARK, Some(on_save));
+        app_events_subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, Some(on_save));
         let map = g::gtk_drawing_area_new();
         g::gtk_widget_set_size_request(map, 200, 30);
         let win = window(map);
@@ -154,12 +152,12 @@ fn teardown(f: &Fixture) {
     unsafe {
         g::gtk_window_destroy(f.win.cast());
         spin(20);
-        app_events_free(app_static(f.app));
+        app_events_free(f.app);
     }
 }
 
 fn popup(f: &Fixture, x: f64, y: f64, idx: c_int) {
-    workspace_menu_popup(app_static(f.app), &map_of(f), x, y, idx, on_close);
+    workspace_menu_popup(f.app, &map_of(f), x, y, idx, on_close);
 }
 
 /// The fixture's map, as a widget
@@ -258,8 +256,7 @@ fn save() {
     assert_eq!(SAVES.get(), 0); // after the popover is gone
     spin(100);
     assert_eq!(SAVES.get(), 1);
-    // SAFETY: the fixture's AppData
-    assert_eq!(unsafe { (*f.app).session_save_ws.get() }, 2);
+    assert_eq!((*f.app).session_save_ws.get(), 2);
     assert_eq!(CLOSES.get(), 0);
     assert!(popover_of(f.map).is_null()); // unparented once closed
     teardown(&f);
@@ -277,19 +274,16 @@ fn close() {
     assert_eq!(CLOSES.get(), 1);
     assert_eq!(CLOSED_IDX.get(), 1);
     assert_eq!(SAVES.get(), 0);
-    // SAFETY: the fixture's AppData
-    assert_eq!(unsafe { (*f.app).session_save_ws.get() }, -1);
+    assert_eq!((*f.app).session_save_ws.get(), -1);
     // The workspace went before the action ran: nothing
     popup(&f, 5.0, 5.0, 2);
     click(item(popover_of(f.map), 1));
-    // SAFETY: the fixture's AppData
-    unsafe { (*f.app).num_workspaces.set(2) };
+    (*f.app).num_workspaces.set(2);
     spin(100);
     assert_eq!(CLOSES.get(), 1);
     popup(&f, 5.0, 5.0, 1);
     click(item(popover_of(f.map), 0));
-    // SAFETY: the fixture's AppData
-    unsafe { (*f.app).num_workspaces.set(1) };
+    (*f.app).num_workspaces.set(1);
     spin(100);
     assert_eq!(SAVES.get(), 0);
     teardown(&f);

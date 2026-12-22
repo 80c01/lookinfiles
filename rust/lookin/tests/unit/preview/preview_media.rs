@@ -9,7 +9,7 @@
 //! hold), the neighbours decoded ahead on the named pipes they open. Waits
 //! poll. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::media_test_files::media_test_init;
 use crate::support::{borrowed, cstr, iterate, owned, tmp_dir, Suite};
@@ -17,7 +17,6 @@ use gtk4::ffi as g;
 use gtk4::gdk_pixbuf::ffi as px;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
 use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_new, explorer_tree_select};
 use lookin::media::audio::{audio_preview_free, audio_preview_init};
@@ -40,7 +39,7 @@ use lookin::core::file_types::{FILE_KIND_AUDIO, FILE_KIND_IMAGE, FILE_KIND_PDF, 
 
 type W = *mut g::GtkWidget;
 
-fn page(app: *mut AppData) -> String {
+fn page(app: App) -> String {
     // SAFETY: the app and its stack
     unsafe {
         if (*app).preview_stack.ptr().is_null() {
@@ -52,7 +51,7 @@ fn page(app: *mut AppData) -> String {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: W,
 }
 
@@ -105,7 +104,7 @@ fn setup() -> Fixture {
     media_test_init(); // a silent GStreamer, when there is one (after g_test_init(), as in C: once)
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 400, 300);
         let view = g::gtk_text_view_new();
@@ -116,8 +115,8 @@ fn setup() -> Fixture {
         g::gtk_window_set_child(win.cast(), stack);
         (*app).preview_stack.set_ptr(stack);
         (*app).window.set_ptr(win.cast());
-        audio_preview_init(app_static(app));
-        video_preview_init(app_static(app));
+        audio_preview_init(app);
+        video_preview_init(app);
         g::gtk_window_present(win.cast());
         Fixture { app, win }
     }
@@ -127,9 +126,9 @@ fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
         let app = f.app;
-        audio_preview_free(app_static(app));
-        video_preview_free(app_static(app));
-        preview_state_free(app_static(app));
+        audio_preview_free(app);
+        video_preview_free(app);
+        preview_state_free(app);
         if !(*app).preview_cancellable.ptr().is_null() {
             gio::g_cancellable_cancel((*app).preview_cancellable.ptr());
             (*app).preview_cancellable.clear();
@@ -144,7 +143,7 @@ fn label_text(f: &Fixture, name: &str) -> String {
     unsafe { borrowed(g::gtk_label_get_text(find_named((*f.app).preview_stack.ptr(), name).cast())).unwrap().to_owned() }
 }
 
-fn buffer_text(app: *mut AppData) -> String {
+fn buffer_text(app: App) -> String {
     // SAFETY: the app's buffer
     unsafe {
         let mut a: g::GtkTextIter = std::mem::zeroed();
@@ -156,7 +155,7 @@ fn buffer_text(app: *mut AppData) -> String {
 
 /// The PDF preview's message about name: cannot open it (a missing file),
 /// or no poppler (10 s at most)
-fn pdf_message(app: *mut AppData, name: &str) -> bool {
+fn pdf_message(app: App, name: &str) -> bool {
     let open = format!("[ Cannot open PDF: {name} (");
     let disabled = format!("[ PDF preview disabled for {name}:");
     let end = Instant::now() + Duration::from_secs(10);
@@ -172,7 +171,7 @@ fn pdf_message(app: *mut AppData, name: &str) -> bool {
 }
 
 /// No PDF message about name in the next 300 ms (an absence: a bounded wait)
-fn no_pdf_message(app: *mut AppData, name: &str) {
+fn no_pdf_message(app: App, name: &str) {
     let end = Instant::now() + Duration::from_millis(300);
     while Instant::now() < end {
         if !iterate(false) {
@@ -185,11 +184,11 @@ fn no_pdf_message(app: *mut AppData, name: &str) {
 fn show(f: &Fixture, kind: c_int, name: &str, full: &str) {
     let (n, p) = (cstr(name), cstr(full));
     // SAFETY: the app; C strings
-    unsafe { preview_media_show(app_static(f.app), kind, n.as_ptr(), p.as_ptr()) };
+    unsafe { preview_media_show(f.app, kind, n.as_ptr(), p.as_ptr()) };
 }
 
 fn leave(f: &Fixture) {
-    preview_media_leave_players(app_static(f.app));
+    preview_media_leave_players(f.app);
 }
 
 fn players() {
@@ -239,7 +238,7 @@ fn players() {
     unsafe {
         let stack = (*f.app).preview_stack.ptr();
         (*f.app).preview_stack.clear();
-        preview_media_leave_players(app_static(f.app));
+        preview_media_leave_players(f.app);
         (*f.app).preview_stack.set_ptr(stack);
     }
     assert_files(&f, "-", "-");

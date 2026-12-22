@@ -9,14 +9,13 @@
 //! selection signalled again, then the cached copy; an error in the buffer;
 //! not for other rows). Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::zip_builder::ZipBuilder;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::explorer::archive_tree::*;
 use lookin::explorer::explorer_row::*;
 use lookin::explorer::explorer_tree::*;
@@ -40,7 +39,7 @@ type Row = *mut ExplorerRow;
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
     static WIN: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
     static SELECTIONS: Cell<i32> = const { Cell::new(0) };
@@ -64,8 +63,8 @@ fn root() -> &'static PathBuf {
     ROOT.get().unwrap()
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn tree() -> Tree {
@@ -75,7 +74,7 @@ fn tree() -> Tree {
 unsafe extern "C" fn on_toggled(_t: Tree, row: Row, expanded: c_int, _data: *mut c_void) {
     // SAFETY: row is a live row of its tree
     if let Some(row) = unsafe { RowObj::from_raw(row) } {
-        archive_tree_handle_row_toggled(app_static(app()), &row, expanded != 0);
+        archive_tree_handle_row_toggled(app(), &row, expanded != 0);
     }
 }
 
@@ -142,7 +141,7 @@ fn setup() {
         let sel: unsafe extern "C" fn(Tree, *mut c_void) = on_selection;
         connect(tree, c"row-toggled", std::mem::transmute::<_, unsafe extern "C" fn()>(tog));
         connect(tree, c"selection-changed", std::mem::transmute::<_, unsafe extern "C" fn()>(sel));
-        APP.set(app);
+        APP.set(Some(app));
         TREE.set(tree);
         WIN.set(win);
     }
@@ -160,7 +159,7 @@ fn teardown() {
             gobject::g_object_unref((*app).buffer.ptr().cast());
         }
     }
-    APP.set(null_mut());
+    APP.set(None);
     TREE.set(null_mut());
 }
 
@@ -302,7 +301,7 @@ fn is_entry(row: Row) -> bool {
 
 fn toggled(row: Row, expanded: bool) -> bool {
     // SAFETY: row NULL or a live row
-    unsafe { RowObj::from_raw(row) }.is_some_and(|row| archive_tree_handle_row_toggled(app_static(app()), &row, expanded))
+    unsafe { RowObj::from_raw(row) }.is_some_and(|row| archive_tree_handle_row_toggled(app(), &row, expanded))
 }
 
 fn expand(row: Row, expanded: bool) {
@@ -483,8 +482,7 @@ fn errors() {
 }
 
 fn buffer() -> *mut g::GtkTextBuffer {
-    // SAFETY: the suite's app
-    unsafe { (*app()).buffer.ptr().cast() }
+    (*app()).buffer.ptr().cast()
 }
 
 fn buffer_starts(prefix: &str) -> bool {
@@ -495,7 +493,7 @@ fn buffer_starts(prefix: &str) -> bool {
 fn resolve_row(row: Row) -> Option<String> {
     // SAFETY: a live row
     unsafe { RowObj::from_raw(row) }
-        .and_then(|row| archive_tree_resolve(app_static(app()), &row))
+        .and_then(|row| archive_tree_resolve(app(), &row))
         .map(|p| String::from_utf8(p).unwrap())
 }
 

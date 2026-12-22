@@ -204,7 +204,7 @@ fn server_start(w: &mut World, caps: &str) {
     fake_lsp::reset();
     ANSWERED.set(0);
     fake_lsp::caps(caps);
-    fake_lsp::ready(w.app.as_raw(), &w.tab.clone());
+    fake_lsp::ready(w.app, &w.tab.clone());
 }
 
 fn drain() {

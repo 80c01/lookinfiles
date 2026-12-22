@@ -5,11 +5,10 @@
 //! selected link again, only when the kind changed and the bookmarks view
 //! is shown. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, tmp_dir, Suite};
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
 use lookin::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_new_root, explorer_row_set_label, ExplorerRow, RowObj};
@@ -162,8 +161,8 @@ fn apply() {
     unsafe { gobject::g_object_unref(root_row.cast()) };
 }
 
-fn icon_check(app: *mut AppData, target: &CStr) {
-    bookmark_icon_check(app_static(app), target.to_bytes());
+fn icon_check(app: App, target: &CStr) {
+    bookmark_icon_check(app, target.to_bytes());
 }
 
 fn set_label(row: Row, label: &str) {
@@ -183,14 +182,13 @@ fn check() {
     // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started; the
     // tree's widget goes into the test's window
     let (app, win) = unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).tree.set_ptr(explorer_tree_new().cast());
         (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
         let win = window(explorer_tree_get_widget((*app).tree.ptr().cast()).cast());
         (app, win)
     };
-    // SAFETY: the case's app
-    let tree = unsafe { (*app).tree.ptr() };
+    let tree = (*app).tree.ptr();
     // SAFETY: a live tree
     let top = unsafe { explorer_tree_get_root(tree.cast()) };
     let (g, e) = (cstr("g"), cstr(""));
@@ -255,8 +253,7 @@ fn check() {
     assert_eq!(EMITTED.get(), 1);
     // Another view shown: relabelled on the bookmarks view only
     let _ = std::fs::remove_dir(&target_path);
-    // SAFETY: the case's app
-    unsafe { (*app).sidebar_view.set(SIDEBAR_VIEW_FILES) };
+    (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
@@ -296,8 +293,7 @@ fn check() {
     set_label(link, "kept");
     let _ = std::fs::remove_dir(&target_path);
     path_kind_clear();
-    // SAFETY: the case's app
-    unsafe { (*app).tree.clear() };
+    (*app).tree.clear();
     icon_check(app, &target);
     wait_kind(&target);
     // SAFETY: a live row

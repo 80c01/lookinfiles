@@ -6,12 +6,11 @@
 //! (opened for writing while a reader waits, closed at once: an empty
 //! file). Waits poll. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
 use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_new, explorer_tree_select, explorer_tree_visible_row};
 use lookin::preview::image_prefetch::image_prefetch_neighbours;
@@ -136,9 +135,9 @@ fn renew(root: Row) {
 }
 
 /// The names the prefetch opens; expected: those it should (waited for)
-fn prefetch(app: *mut AppData, root: Row, expected: &str) -> String {
+fn prefetch(app: App, root: Row, expected: &str) -> String {
     renew(root);
-    image_prefetch_neighbours(app_static(app));
+    image_prefetch_neighbours(app);
     serve_until_quiet(expected);
     take_opened()
 }
@@ -160,13 +159,13 @@ fn neighbours() {
         g::gtk_window_set_child(win.cast(), view);
         g::gtk_window_set_default_size(win.cast(), 400, 300);
         g::gtk_window_present(win.cast());
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).text_view.set_ptr(view);
         (win, app)
     };
 
     // No tree: nothing
-    image_prefetch_neighbours(app_static(app));
+    image_prefetch_neighbours(app);
 
     // SAFETY: a new tree held by the case
     let tree = unsafe { explorer_tree_new() };
@@ -213,7 +212,7 @@ fn neighbours() {
     unsafe {
         gobject::g_object_unref(tree.cast());
         (*app).tree.clear();
-        image_prefetch_neighbours(app_static(app));
+        image_prefetch_neighbours(app);
     }
     serve_until_quiet("");
     // SAFETY: as above

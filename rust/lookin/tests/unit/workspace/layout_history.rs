@@ -29,7 +29,6 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
-    use lookin::core::app_types::app_static;
     use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
@@ -39,7 +38,7 @@ mod vte {
     use gtk4::ffi::{GtkNotebook, GtkWidget};
     use lookin::core::app_events::{app_emit, app_events_free, app_events_subscribe, app_layout_hold, app_layout_release,
                                    APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT, APP_EVENT_LAYOUT_CHANGED};
-    use lookin::core::app_types::{AppData, VirtualLayout};
+    use lookin::core::app_types::VirtualLayout;
     use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks::{editor_move_tab_to, editor_notebook_new};
@@ -59,7 +58,7 @@ mod vte {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
 
     thread_local! {
-        static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+        static APP: Cell<Option<App>> = const { Cell::new(None) };
         static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
         static SHOWS: Cell<i32> = const { Cell::new(0) };
         static CHROME: Cell<i32> = const { Cell::new(0) };
@@ -83,8 +82,8 @@ mod vte {
         assert!(status.success());
     }
 
-    fn app() -> *mut AppData {
-        APP.get()
+    fn app() -> App {
+        APP.get().expect("the application")
     }
 
     // The real workspace: workspace_show_panels() seen by the chrome event
@@ -94,16 +93,14 @@ mod vte {
     // not: the test keeps it set.
 
     fn on_any_event(a: App) {
-        assert!(a.as_raw() == app());
-        // SAFETY: the live AppData of the case
-        if !unsafe { (*app()).switching_ws.get() } {
+        assert!(std::ptr::eq(a, app()));
+        if !{ (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
 
     fn on_chrome(a: App) {
-        // SAFETY: as on_any_event()
-        unsafe {
+        {
             on_any_event(a);
             let app = app();
             if !(*app).switching_ws.get() {
@@ -141,7 +138,7 @@ mod vte {
 
     fn setup() {
         let app = app_new();
-        APP.set(app);
+        APP.set(Some(app));
         // SAFETY: GTK initialized; the AppData given the widgets the modules use
         unsafe {
             (*app).base_dir.set(lookin::glib::take(gstr(DIR.get().unwrap().to_str().unwrap())).as_deref());
@@ -165,27 +162,27 @@ mod vte {
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
             (*app).window.set_ptr(win.cast());
-            terminal_init(app_static(app), (*app).term_scroll.ptr().cast());
+            terminal_init(app, (*app).term_scroll.ptr().cast());
             for w in 0..2 {
-                let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
+                let ws: &VirtualLayout = &app.workspaces[w];
                 (*ws).files_vis.set(true);
                 (*ws).preview_vis.set(true);
                 (*ws).right_frac.set(0.7);
                 (*ws).editor_frac.set(0.5);
                 (*ws).editor_dedicated.set(true);
-                terminal_workspace_init(app_static(app), &*ws);
+                terminal_workspace_init(app, &*ws);
             }
-            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[0]);
+            terminal_workspace_shown(app, &app.workspaces[0]);
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
-            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
+            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(layout_history_on_change));
             for e in 0..APP_EVENT_COUNT as c_int {
                 if e != APP_EVENT_CHROME_CHANGED {
-                    app_events_subscribe(app_static(app), e, Some(on_any_event));
+                    app_events_subscribe(app, e, Some(on_any_event));
                 }
             }
-            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
             SHOWS.set(0);
             CHROME.set(0);
             PERIOD.set(0);
@@ -201,19 +198,19 @@ mod vte {
             if !(*app).dir_cancellable.ptr().is_null() {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
-            layout_history_free(app_static(app));
-            assert!(!layout_history_has_state(app_static(app)));
+            layout_history_free(app);
+            assert!(!layout_history_has_state(app));
             assert!(!layout_history_is_made(&(*app).workspaces[0]));
             assert!(!layout_history_is_made(&(*app).workspaces[1]));
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app_static(app), tabs, 1);
+            editor_free_tabs(app, tabs, 1);
             (*app).editors.borrow_mut().clear();
             (*app).workspaces[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app_static(app));
-            app_events_free(app_static(app));
+            terminal_free(app);
+            app_events_free(app);
             gtk4::glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks may still point to it
         }
@@ -222,13 +219,11 @@ mod vte {
     /// Entries in a workspace's history (struct LayoutHistory starts with
     /// its stack)
     fn length(w: usize) -> u32 {
-        // SAFETY: the live AppData
-        layout_history_length(unsafe { &(*app()).workspaces[w] }).0 as u32
+        layout_history_length(&(*app()).workspaces[w]).0 as u32
     }
 
     fn position(w: usize) -> u32 {
-        // SAFETY: as length()
-        layout_history_length(unsafe { &(*app()).workspaces[w] }).1 as u32
+        layout_history_length(&(*app()).workspaces[w]).1 as u32
     }
 
     /// Wait for the debounced recording (however loaded the machine):
@@ -258,22 +253,21 @@ mod vte {
                 stable_since = Instant::now();
             }
         }
-        { layout_history_flush(app_static(app())) };
+        { layout_history_flush(app()) };
     }
 
     /// The explorer shown or hidden by hand, then the change announced
     fn toggle_files() {
         let app = app();
-        // SAFETY: the live AppData
-        unsafe {
-            let ws = &mut (*app).workspaces[(*app).current_ws.get() as usize];
+        {
+            let ws = &app.workspaces[(*app).current_ws.get() as usize];
             ws.files_vis.set(!ws.files_vis.get());
-            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
         }
     }
 
     fn can_go(back: bool) -> bool {
-        layout_history_can_go(app_static(app()), back as i32) != 0
+        layout_history_can_go(app(), back as i32) != 0
     }
 
     fn notebook_of(tab: &lookin::core::app_types::Tab) -> *mut GtkWidget {
@@ -300,7 +294,7 @@ mod vte {
             assert_eq!(length(0), 0);
             assert!(!can_go(true));
             toggle_files();
-            layout_history_init(app_static(app));
+            layout_history_init(app);
             assert_eq!(length(0), 1);
             assert_eq!(CHROME.get(), 1);
             assert!(!(can_go(true) || can_go(false)));
@@ -310,7 +304,7 @@ mod vte {
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             assert_eq!(CHROME.get(), 2);
-            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
             spin(250);
             assert_eq!(length(0), 2);
             assert_eq!(CHROME.get(), 2);
@@ -319,21 +313,21 @@ mod vte {
             // An editor split is a step
             let plain = length(0);
             let enb: *mut GtkNotebook = (*app).editor_notebook.ptr().cast();
-            let a = editor_open_untitled(app_static(app), enb, EDITOR_MODE_NOTEPAD);
-            let b = editor_open_untitled(app_static(app), enb, EDITOR_MODE_NOTEPAD);
-            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
+            let a = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
+            let b = editor_open_untitled(app, enb, EDITOR_MODE_NOTEPAD);
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED); // the tabs in the panel: a step
             wait_length(0, plain + 1);
             let before = length(0);
             assert_eq!(before, plain + 1);
-            editor_layout_apply(app_static(app), b"H:0.500([0],[0])");
-            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
+            editor_layout_apply(app, b"H:0.500([0],[0])");
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, before + 1);
             assert_eq!(length(0), before + 1);
             assert!(first_child_is(g::gtk_paned_get_type()));
             let holder_b = notebook_of(b.as_ref().expect("a tab"));
             assert!(holder_b != notebook_of(a.as_ref().expect("a tab")));
             // Back: one notebook again, the panels shown
-            layout_history_back(app_static(app));
+            layout_history_back(app);
             assert_eq!(position(0), before - 1);
             assert!(first_child_is(g::gtk_notebook_get_type()));
             assert!(notebook_of(a.as_ref().expect("a tab")) == notebook_of(b.as_ref().expect("a tab")));
@@ -343,40 +337,40 @@ mod vte {
             spin(250);
             assert_eq!(length(0), before + 1);
             // Forward: split again
-            layout_history_forward(app_static(app));
+            layout_history_forward(app);
             assert!(first_child_is(g::gtk_paned_get_type()));
             assert_eq!(SHOWS.get(), 2);
             assert!(!can_go(false));
-            layout_history_forward(app_static(app)); // at the end: nothing
+            layout_history_forward(app); // at the end: nothing
             assert_eq!(SHOWS.get(), 2);
             // A tab moved to the other pane, the panel's shape the same: a step
             let left = notebook_of(a.as_ref().expect("a tab"));
             settle_history();
             let without_c = length(0);
-            let c = editor_open_untitled(app_static(app), left.cast(), EDITOR_MODE_NOTEPAD);
-            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
+            let c = editor_open_untitled(app, left.cast(), EDITOR_MODE_NOTEPAD);
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, without_c + 1);
             settle_history();
             let with_c = length(0);
             assert_eq!(with_c, without_c + 1);
-            editor_move_tab_to(app_static(app), c.as_ref().expect("a new tab"), notebook_of(b.as_ref().expect("a tab")).cast(), -1, 0);
-            app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
+            editor_move_tab_to(app, c.as_ref().expect("a new tab"), notebook_of(b.as_ref().expect("a tab")).cast(), -1, 0);
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, with_c + 1);
             assert_eq!(length(0), with_c + 1);
-            layout_history_back(app_static(app));
+            layout_history_back(app);
             // With a again, not with b (the step makes new notebooks: left is gone)
             let holder_c = notebook_of(c.as_ref().expect("a tab"));
             assert!(holder_c == notebook_of(a.as_ref().expect("a tab")));
             assert!(holder_c != notebook_of(b.as_ref().expect("a tab")));
-            layout_history_forward(app_static(app));
+            layout_history_forward(app);
             assert!(!can_go(false));
             // Back to the first: the explorer as it was
             while can_go(true) {
-                layout_history_back(app_static(app));
+                layout_history_back(app);
             }
             assert_eq!(position(0), 0);
             assert!((*app).workspaces[0].files_vis.get());
-            layout_history_back(app_static(app));
+            layout_history_back(app);
             assert_eq!(position(0), 0);
             // A change after stepping back drops the forward entries
             toggle_files();
@@ -393,9 +387,8 @@ mod vte {
         }
         setup();
         let app = app();
-        // SAFETY: the AppData of the case, live until teardown()
-        unsafe {
-            layout_history_init(app_static(app));
+        {
+            layout_history_init(app);
             // Switching workspace: ignored
             (*app).switching_ws.set(true);
             toggle_files();
@@ -404,33 +397,33 @@ mod vte {
             toggle_files(); // back as recorded
             (*app).switching_ws.set(false);
             // A held layout: recorded once released
-            app_layout_hold(app_static(app));
+            app_layout_hold(app);
             toggle_files();
             spin(250);
             assert_eq!(length(0), 1);
-            app_layout_release(app_static(app));
+            app_layout_release(app);
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             // During a preview: nothing, not even a step
-            let p = layouts_preview_begin(app_static(app));
+            let p = layouts_preview_begin(app);
             toggle_files();
             spin(250);
             assert_eq!(length(0), 2);
-            layout_history_back(app_static(app));
+            layout_history_back(app);
             assert_eq!(position(0), 1);
             layouts_preview_end(p, None);
             // Flush: a pending change recorded now; without one, nothing
             toggle_files();
-            layout_history_flush(app_static(app));
+            layout_history_flush(app);
             assert_eq!(length(0), 3);
-            layout_history_flush(app_static(app));
+            layout_history_flush(app);
             assert_eq!(length(0), 3);
             spin(250);
             assert_eq!(length(0), 3);
             // Flush while switching: the pending change dropped
             toggle_files();
             (*app).switching_ws.set(true);
-            layout_history_flush(app_static(app));
+            layout_history_flush(app);
             (*app).switching_ws.set(false);
             spin(250);
             assert_eq!(length(0), 3);
@@ -444,42 +437,40 @@ mod vte {
         }
         setup();
         let app = app();
-        // SAFETY: the AppData of the case, live until teardown(); NULL is
-        // allowed where passed
-        unsafe {
+        {
             // Before init: nothing
-            layout_history_workspace_changed(app_static(app));
-            layout_history_reset_current(app_static(app));
+            layout_history_workspace_changed(app);
+            layout_history_reset_current(app);
             assert!(!layout_history_is_made(&(*app).workspaces[0]));
-            layout_history_init(app_static(app));
+            layout_history_init(app);
             toggle_files();
             wait_length(0, 2);
             assert_eq!(length(0), 2);
             // Another workspace: seeded once
             (*app).current_ws.set(1);
-            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[1]);
+            terminal_workspace_shown(app, &app.workspaces[1]);
             let c = CHROME.get();
-            layout_history_workspace_changed(app_static(app));
+            layout_history_workspace_changed(app);
             assert_eq!(length(1), 1);
             assert_eq!(CHROME.get(), c + 1);
             toggle_files();
             wait_length(1, 2);
-            layout_history_workspace_changed(app_static(app));
+            layout_history_workspace_changed(app);
             assert_eq!(length(1), 2);
             // Reset: one entry
-            layout_history_reset_current(app_static(app));
+            layout_history_reset_current(app);
             assert_eq!(length(1), 1);
             assert_eq!(length(0), 2);
             // Removed: freed; NULL ignored
-            layout_history_workspace_removed(&mut (*app).workspaces[1]);
+            layout_history_workspace_removed(&app.workspaces[1]);
             assert!(!layout_history_is_made(&(*app).workspaces[1]));
-            layout_history_workspace_removed(&mut (*app).workspaces[1]);
+            layout_history_workspace_removed(&app.workspaces[1]);
             // can_go out of range or NULL
             (*app).current_ws.set(2);
             assert!(!can_go(true));
             (*app).current_ws.set(-1);
             assert!(!can_go(true));
-            layout_history_back(app_static(app));
+            layout_history_back(app);
             (*app).current_ws.set(0);
             assert!(can_go(true));
         }

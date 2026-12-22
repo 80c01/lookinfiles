@@ -6,7 +6,6 @@
 //! reordered, styled; new text boxes, shapes, tables, pictures (scaled
 //! down), their place; the tool and the panel.
 
-use lookin::core::app_types::app_static;
 use crate::support::app::app_new;
 use crate::support::canvas_page_test::{
     page_test_button, page_test_close, page_test_count_class, page_test_doc, page_test_items, page_test_open,
@@ -151,7 +150,7 @@ fn new_free() {
     }
     let app = app_new();
     {
-        let p = canvas_page_new(app_static(app));
+        let p = canvas_page_new(app);
         assert!(std::ptr::eq(p.app, app));
         assert!(p.snap_grid.get());
         assert!(!p.history.borrow().can_undo());

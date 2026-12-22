@@ -9,7 +9,6 @@
 //! close, ui_confirm_quit() without unsaved changes saving the session.
 //! Needs a display: skipped without.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{setenv, tmp_dir, Suite};
@@ -20,11 +19,10 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::chrome::ui::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use lookin::core::app_types::AppData;
 use crate::support::dialog::app_dialog_window_overlay_new;
 use lookin::workspace::session_store::session_default_path;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 
@@ -38,7 +36,7 @@ pub const SUITE: Suite = Suite {
 };
 
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static REBUILT: Cell<i32> = const { Cell::new(0) };
@@ -60,12 +58,12 @@ fn fini() {
 }
 
 fn on_rebuilt(a: App) {
-    assert!(a.as_raw() == APP.get());
+    assert!(std::ptr::eq(a, APP.get().expect("the application")));
     REBUILT.set(REBUILT.get() + 1);
 }
 
 fn on_changed(a: App) {
-    assert!(a.as_raw() == APP.get());
+    assert!(std::ptr::eq(a, APP.get().expect("the application")));
     CHANGED.set(CHANGED.get() + 1);
 }
 
@@ -78,18 +76,18 @@ fn spin(ms: u64) {
     }
 }
 
-fn setup() -> *mut AppData {
+fn setup() -> App {
     let dir = DIR.with(|d| d.borrow().clone()).unwrap();
     let dir = crate::support::cstr(dir.to_str().unwrap());
     // SAFETY: a zeroed AppData (as g_new0) with the widgets ui uses; GTK
     // initialized
     unsafe {
         let app = crate::support::app::app_new();
-        APP.set(app);
-        let a = &mut *app;
+        APP.set(Some(app));
+        let a = app;
         a.base_dir.set(lookin::glib::cstr(dir.as_ptr()));
         a.num_workspaces.set(1);
-        let ws = &mut a.workspaces[0];
+        let ws = &a.workspaces[0];
         ws.files_vis.set(true);
         ws.preview_vis.set(true);
         ws.base_dir.set(lookin::glib::cstr(dir.as_ptr()));
@@ -111,8 +109,8 @@ fn setup() -> *mut AppData {
         WIN.set(win);
         g::gtk_window_set_default_size(win.cast(), 800, 500);
         a.window.set_ptr(win.cast());
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
         REBUILT.set(0);
         CHANGED.set(0);
         app
@@ -120,18 +118,18 @@ fn setup() -> *mut AppData {
 }
 
 fn teardown() {
-    let app = APP.get();
+    let app = APP.get().expect("the application");
     // SAFETY: the window and AppData of setup()
     unsafe {
         g::gtk_window_destroy(WIN.get().cast());
-        app_events_free(app_static(app));
+        app_events_free(app);
         gobject::g_object_unref((*app).buffer.ptr().cast());
     }
 }
 
-fn key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
+fn key(app: App, keyval: c_int, state: c_uint) -> bool {
     // SAFETY: the AppData of setup()
-    unsafe { on_window_key_press(app_static(app), keyval as c_uint, state) != 0 }
+    unsafe { on_window_key_press(app, keyval as c_uint, state) != 0 }
 }
 
 fn layout() {
@@ -141,7 +139,7 @@ fn layout() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup() and its widgets
     unsafe {
-        layout_build(app_static(app), g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
         let rp = (*app).right_paned.ptr();
         assert!(gobject::g_type_check_instance_is_a(rp.cast(), g::gtk_paned_get_type()) != 0);
         assert!(g::gtk_paned_get_end_child((*app).main_paned.ptr().cast()) == rp);
@@ -157,13 +155,13 @@ fn layout() {
         assert_eq!(h, 80);
         assert_eq!(REBUILT.get(), 1);
         // Built again: the same pair, stacked; the viewer no longer shrinks
-        layout_build(app_static(app), g::GTK_ORIENTATION_VERTICAL);
+        layout_build(app, g::GTK_ORIENTATION_VERTICAL);
         assert!((*app).right_paned.ptr() == rp);
         assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_VERTICAL);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) == 0);
         assert_eq!(REBUILT.get(), 2);
         // Toggled: beside again, the workspace records it
-        layout_toggle(app_static(app));
+        layout_toggle(app);
         assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_HORIZONTAL);
         assert_eq!((*app).workspaces[0].right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) != 0);
@@ -178,7 +176,7 @@ fn layout() {
         assert!(!key(app, gdk::GDK_KEY_l, gdk::GDK_CONTROL_MASK));
         assert_eq!(CHANGED.get(), 2);
         // The idle restoring the shares: once
-        assert!(layout_position_idle(app_static(app)) == 0);
+        assert!(layout_position_idle(app) == 0);
         assert_eq!(REBUILT.get(), 5);
     }
     teardown();
@@ -189,7 +187,7 @@ fn focus_of() -> *mut GtkWidget {
     unsafe { g::gtk_window_get_focus(WIN.get().cast()) }
 }
 
-fn in_tree(app: *mut AppData, f: *mut GtkWidget) -> bool {
+fn in_tree(app: App, f: *mut GtkWidget) -> bool {
     // SAFETY: the AppData of setup(); f NULL or a widget
     unsafe { f == (*app).tree_view.ptr() || (!f.is_null() && g::gtk_widget_is_ancestor(f, (*app).tree_view.ptr()) != 0) }
 }
@@ -201,16 +199,16 @@ fn focus() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup() and its widgets
     unsafe {
-        layout_build(app_static(app), g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
         spin(100);
         g::gtk_widget_grab_focus((*app).tree_view.ptr());
-        focus_next_panel(app_static(app));
+        focus_next_panel(app);
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
-        focus_next_panel(app_static(app)); // two panels: back to the explorer
+        focus_next_panel(app); // two panels: back to the explorer
         spin(30);
         assert!(in_tree(app, focus_of()));
-        focus_prev_panel(app_static(app));
+        focus_prev_panel(app);
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
         // Alt+Left / Alt+Right: the same cycle
@@ -219,22 +217,17 @@ fn focus() {
         assert!(in_tree(app, focus_of()));
         // The explorer hidden: only the preview
         g::gtk_widget_set_visible((*app).left_vbox.ptr(), 0);
-        focus_adjacent_panel(1, app_static(app));
+        focus_adjacent_panel(1, app);
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
-        focus_adjacent_panel(-1, app_static(app));
+        focus_adjacent_panel(-1, app);
         spin(30);
         assert!(focus_of() == (*app).text_view.ptr());
         // Nothing to close
-        close_shown_tab(app_static(app));
+        close_shown_tab(app);
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 1);
     }
     teardown();
-}
-
-unsafe extern "C" fn quit_once(data: *mut c_void) -> gffi::gboolean {
-    ui_quit(app_static(data.cast()));
-    gffi::G_SOURCE_REMOVE
 }
 
 fn quit() {
@@ -244,12 +237,12 @@ fn quit() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup(), its loop
     unsafe {
-        layout_build(app_static(app), g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
         let session = session_default_path().into_string().unwrap();
         let session = Path::new(&session);
         let _ = std::fs::remove_file(session);
         // No unsaved change: confirmed, the session saved
-        assert!(ui_confirm_quit(app_static(app)) != 0);
+        assert!(ui_confirm_quit(app) != 0);
         assert!(session.exists());
         // Ctrl+Q: taken; a loop that does not run is left alone
         (*app).main_loop.set(gffi::g_main_loop_new(null_mut(), 0).cast());
@@ -258,12 +251,12 @@ fn quit() {
         assert!(session.exists()); // confirmed first
         assert!(gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0);
         // A running loop: left
-        gffi::g_idle_add(Some(quit_once), app.cast());
+        glib::idle_add_local_once(move || ui_quit(app));
         gffi::g_main_loop_run((*app).main_loop.get().cast()); // returns once ui_quit() leaves it
         assert!(gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0);
         gffi::g_main_loop_unref((*app).main_loop.get().cast());
         (*app).main_loop.set(null_mut());
-        ui_quit(app_static(app)); // no loop: nothing
+        ui_quit(app); // no loop: nothing
     }
     teardown();
 }

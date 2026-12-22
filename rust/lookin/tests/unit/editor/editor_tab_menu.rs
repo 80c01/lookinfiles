@@ -11,15 +11,14 @@
 //! are the real ones, their effects checked; a remote machine is a mount
 //! never reached; no language server (support/fake_lsp.rs turns them off).
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
-use lookin::core::app_types::app_static;
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::core::app_types::{AppData};
 use lookin::core::vfs::{vfs_mount, SshTarget};
 use lookin::editor::editor::editor_close_tab;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -77,13 +76,13 @@ fn fini() {
 fn select_compare(path: Option<&str>) {
     let c = path.map(cstr);
     // SAFETY: a throwaway app for the notice, NULL or a C string
-    unsafe { diff_tab_select_for_compare(app_static(crate::support::app::app_new()), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
+    unsafe { diff_tab_select_for_compare(crate::support::app::app_new(), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
 }
 
 // ---------------------------------------------------------------------------
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
     ed_nb: *mut GtkWidget,      // an editor notebook (in the editor box)
@@ -405,7 +404,7 @@ fn events_clear() {
 #[allow(non_snake_case)]
 fn SHOW(w: &World) {
     // SAFETY: the world's app and tab
-    unsafe { editor_tab_show_context_menu(app_static(w.app), &w.tab, (*w.tab).tab_label.ptr()) };
+    unsafe { editor_tab_show_context_menu(w.app, &w.tab, (*w.tab).tab_label.ptr()) };
 }
 
 fn tl(w: &World) -> *mut GtkWidget {
@@ -426,9 +425,8 @@ fn set_path(w: &World, path: &str) {
     }
 }
 
-fn editors_len(app: *mut AppData) -> c_uint {
-    // SAFETY: the app's list
-    unsafe { (*app).editors.borrow().len() as u32 }
+fn editors_len(app: App) -> c_uint {
+    (*app).editors.borrow().len() as u32
 }
 
 // ---------------------------------------------------------------------------
@@ -490,7 +488,7 @@ fn tab_menu_items() {
         // The editor panel left of the preview: the preview is right
         (*w.app).num_workspaces.set(1);
         (*w.app).current_ws.set(0);
-        (&mut (*w.app).workspaces)[0].editor_first.set(true);
+        w.app.workspaces[0].editor_first.set(true);
         (*w.tab).mode.set(EDITOR_MODE_EMACS);
         SHOW(&w);
         let t = menu_text(tl(&w));
@@ -523,7 +521,7 @@ fn tab_menu_items() {
         let t = menu_text(tl(&w));
         assert!(t.starts_with("Move Right [Ctrl+Alt+Right];-;(Tab Mode)"));
         close_menu(tl(&w));
-        editor_tab_show_context_menu(app_static(w.app), &w.tab, null_mut());
+        editor_tab_show_context_menu(w.app, &w.tab, null_mut());
         assert!(popover_of(tl(&w)).is_null());
     }
     world_free(w);
@@ -576,7 +574,7 @@ fn tab_menu_actions() {
     let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's app, tab and widgets
     unsafe {
-        editor_modes_init_tab(app_static(w.app), &w.tab); // its modes' state: the modes switch
+        editor_modes_init_tab(w.app, &w.tab); // its modes' state: the modes switch
         append(w.ed_nb, label_new(c"2"), null_mut());
         add_up_neighbor(&mut w);
         let items: [(&str, &str); 9] = [
@@ -598,7 +596,7 @@ fn tab_menu_actions() {
             events_are(ev);
             if i == 7 {
                 // Select for Compare: the file selected, noticed
-                assert_eq!(borrowed(diff_tab_selected_for_compare(app_static(w.app))), crate::support::text(&(*w.tab).path).as_deref());
+                assert_eq!(borrowed(diff_tab_selected_for_compare(w.app)), crate::support::text(&(*w.tab).path).as_deref());
                 assert_eq!(notice(w.app).as_deref(), Some("Selected “main.c” for compare"));
             }
             if i <= 1 {
@@ -613,7 +611,7 @@ fn tab_menu_actions() {
                 assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
                 assert!(g::gtk_orientable_get_orientation(paned.cast())
                     == if i == 0 { g::GTK_ORIENTATION_HORIZONTAL } else { g::GTK_ORIENTATION_VERTICAL });
-                editor_close_tab(app_static(w.app), &twin);
+                editor_close_tab(w.app, &twin);
                 assert_eq!(editors_len(w.app), 1);
                 wait_ms(20);
             }
@@ -811,37 +809,37 @@ fn page_menu() {
         let target = label_new(c"target");
         g::gtk_box_append(g::gtk_widget_get_parent((*w.app).editor_box.ptr()).cast(), target);
         wait_allocated(target);
-        editor_page_show_context_menu(app_static(w.app), child, target, Some(closing()));
+        editor_page_show_context_menu(w.app, child, target, Some(closing()));
         assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         click(target, "Close Tab");
         events_are("[on_close page d]");
         // No close: no Close Tab
-        editor_page_show_context_menu(app_static(w.app), child, target, None);
+        editor_page_show_context_menu(w.app, child, target, None);
         assert_menu(target, "Move Left [Ctrl+Alt+Left]");
         close_menu(target);
         // An extra item first
-        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(closing()), c"Extra".as_ptr(), Some(extra()));
+        editor_page_show_context_menu_extra(w.app, child, target, Some(closing()), c"Extra".as_ptr(), Some(extra()));
         assert_menu(target, "Extra;-;Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         click(target, "Extra");
         events_are("[on_extra page d]");
         // Without its function: no extra item
-        editor_page_show_context_menu_extra(app_static(w.app), child, target, Some(closing()), c"Extra".as_ptr(), None);
+        editor_page_show_context_menu_extra(w.app, child, target, Some(closing()), c"Extra".as_ptr(), None);
         assert_menu(target, "Move Left [Ctrl+Alt+Left];-;Close Tab [Ctrl+W]");
         close_menu(target);
         // Outside the editor box (the terminal panel), in no notebook: no moves
         let outside = g::gtk_notebook_get_nth_page(w.outside_nb.cast(), 0);
         g::gtk_widget_set_name(outside, c"out".as_ptr());
-        editor_page_show_context_menu_extra(app_static(w.app), outside, target, Some(closing()), c"Extra".as_ptr(), Some(extra()));
+        editor_page_show_context_menu_extra(w.app, outside, target, Some(closing()), c"Extra".as_ptr(), Some(extra()));
         assert_menu(target, "Extra;-;Close Tab [Ctrl+W]");
         close_menu(target);
         let loose: *mut GtkWidget = glib::gobject_ffi::g_object_ref_sink(label_new(c"loose").cast()).cast();
-        editor_page_show_context_menu(app_static(w.app), loose, target, Some(closing()));
+        editor_page_show_context_menu(w.app, loose, target, Some(closing()));
         assert_menu(target, "Close Tab [Ctrl+W]");
         close_menu(target);
         glib::gobject_ffi::g_object_unref(loose.cast());
         // Move Left: into the preview notebook; ed_nb left empty goes, the
         // editor panel hides
-        editor_page_show_context_menu(app_static(w.app), child, target, Some(closing()));
+        editor_page_show_context_menu(w.app, child, target, Some(closing()));
         click(target, "Move Left");
         assert_current_in(child, (*w.app).notebook.ptr());
         assert_eq!(g::gtk_notebook_get_n_pages((*w.app).notebook.ptr().cast()), 2);
@@ -856,7 +854,7 @@ fn page_menu() {
         let mut panel_nb: *mut GtkWidget = null_mut();
         for mv in MOVES {
             g::gtk_notebook_set_current_page((*w.app).notebook.ptr().cast(), 1);
-            editor_page_show_context_menu(app_static(w.app), child, target, Some(closing()));
+            editor_page_show_context_menu(w.app, child, target, Some(closing()));
             assert_menu(target,
                         "Move Right [Ctrl+Alt+Right];Move Down [Ctrl+Alt+Down];Move Up [Ctrl+Alt+Up];-;Close Tab [Ctrl+W]");
             click(target, mv);
@@ -869,12 +867,12 @@ fn page_menu() {
             assert_current_in(child, panel_nb);
             assert_ne!(g::gtk_widget_get_visible((*w.app).editor_box.ptr()), 0);
             assert_eq!(g::gtk_notebook_get_current_page((*w.app).notebook.ptr().cast()), 0);
-            editor_move_page_to(app_static(w.app), child, (*w.app).notebook.ptr().cast(), -1);
+            editor_move_page_to(w.app, child, (*w.app).notebook.ptr().cast(), -1);
             assert_current_in(child, (*w.app).notebook.ptr());
         }
         events_are("");
-        editor_page_show_context_menu(app_static(w.app), null_mut(), target, Some(closing()));
-        editor_page_show_context_menu(app_static(w.app), child, null_mut(), Some(closing()));
+        editor_page_show_context_menu(w.app, null_mut(), target, Some(closing()));
+        editor_page_show_context_menu(w.app, child, null_mut(), Some(closing()));
         assert!(popover_of(target).is_null());
     }
     world_free(w);
@@ -924,7 +922,7 @@ fn label_clicks() {
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
         assert!(popover_of(tl(&w)).is_null());
         assert!(!(*w.app).editors.borrow().is_empty());
-        (*w.tab).app.set(w.app.as_ref());
+        (*w.tab).app.set(Some(w.app));
         // The middle button released: closed (the real editor_close_tab())
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_MIDDLE as c_uint, c"pressed");
         assert!(!(*w.app).editors.borrow().is_empty());

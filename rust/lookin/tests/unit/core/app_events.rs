@@ -1,7 +1,6 @@
 //! app_events: the event bus: subscriptions in order, emits, the handlers'
 //! limit, notices, the layout hold, and the events numbered without a gap.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::{borrowed, Suite};
 use lookin::core::app_events::{
@@ -9,7 +8,6 @@ use lookin::core::app_events::{
     app_layout_release, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED, APP_EVENT_LAYOUT_CHANGED,
     APP_EVENT_COUNT, APP_EVENT_QUIT, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED,
 };
-use lookin::core::app_types::AppData;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
 
@@ -65,7 +63,7 @@ fn on_layout(app: App) {
 }
 
 /// A zeroed AppData (g_new0), freed with g_free
-fn new_app() -> *mut AppData {
+fn new_app() -> App {
     crate::support::app::app_new()
 }
 
@@ -85,56 +83,56 @@ fn emit() {
     clear();
     let app = new_app();
     let n = APP_EVENT_COUNT as c_int;
-    app_emit(app_static(app), APP_EVENT_CHROME_CHANGED); // nothing subscribed
-    app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(second));
-    app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(first));
-    app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
-    app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
-    app_emit(app_static(app), -1);
-    app_emit(app_static(app), n);
+    app_emit(app, APP_EVENT_CHROME_CHANGED); // nothing subscribed
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(second));
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(first));
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app, APP_EVENT_STATUS_CHANGED);
+    app_emit(app, -1);
+    app_emit(app, n);
     assert_eq!(calls(), "21");
     // Four handlers an event at most
     for _ in 0..3 {
-        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(second));
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(second));
     }
-    app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_status));
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_status));
     expect_critical(c"*APP_EVENT_MAX_HANDLERS*");
-    app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(first));
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(first));
     assert_expected_messages();
     clear();
-    app_emit(app_static(app), APP_EVENT_FILES_CHANGED);
+    app_emit(app, APP_EVENT_FILES_CHANGED);
     assert_eq!(calls(), "222S");
     expect_critical(c"*event >= 0*");
-    app_events_subscribe(app_static(app), n, Some(first));
+    app_events_subscribe(app, n, Some(first));
     assert_expected_messages();
     expect_critical(c"*handler != NULL*");
-    app_events_subscribe(app_static(app), APP_EVENT_QUIT, None);
+    app_events_subscribe(app, APP_EVENT_QUIT, None);
     assert_expected_messages();
     // The last event of the enum is known to the Rust
-    app_events_subscribe(app_static(app), n - 1, Some(first));
+    app_events_subscribe(app, n - 1, Some(first));
     clear();
-    app_emit(app_static(app), n - 1);
+    app_emit(app, n - 1);
     assert_eq!(calls(), "1");
-    app_events_free(app_static(app));
-    assert!(!app_events_exist(app_static(app)));
-    app_events_free(app_static(app));
+    app_events_free(app);
+    assert!(!app_events_exist(app));
+    app_events_free(app);
 }
 
 /// A handler subscribing to the event emitted runs in the same emit
 fn subscribe_in_emit() {
     clear();
     let app = new_app();
-    app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(late));
-    app_emit(app_static(app), APP_EVENT_FILES_CHANGED);
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(late));
+    app_emit(app, APP_EVENT_FILES_CHANGED);
     assert_eq!(calls(), "L1");
-    app_events_free(app_static(app));
+    app_events_free(app);
 }
 
-fn notice_get(app: *mut AppData, undo: Option<&mut i32>, serial: Option<&mut u32>) -> Option<String> {
+fn notice_get(app: App, undo: Option<&mut i32>, serial: Option<&mut u32>) -> Option<String> {
     // SAFETY: the case's AppData; outputs NULL or valid; the notice read at once
     unsafe {
         borrowed(app_notice_get(
-            app_static(app),
+            app,
             undo.map_or(std::ptr::null_mut(), |u| u as *mut i32),
             serial.map_or(std::ptr::null_mut(), |s| s as *mut u32),
         ))
@@ -142,9 +140,9 @@ fn notice_get(app: *mut AppData, undo: Option<&mut i32>, serial: Option<&mut u32
     }
 }
 
-fn notice_set(app: *mut AppData, text: Option<&std::ffi::CStr>, undo: bool) {
+fn notice_set(app: App, text: Option<&std::ffi::CStr>, undo: bool) {
     // SAFETY: NULL or the case's AppData; NULL or a C string
-    unsafe { app_notice(app_static(app), text.map_or(std::ptr::null::<c_char>(), |t| t.as_ptr()), undo.into()) };
+    unsafe { app_notice(app, text.map_or(std::ptr::null::<c_char>(), |t| t.as_ptr()), undo.into()) };
 }
 
 fn notice() {
@@ -155,7 +153,7 @@ fn notice() {
     assert!(notice_get(app, Some(&mut undo), Some(&mut serial)).is_none());
     assert!(undo == 0);
     assert_eq!(serial, 0);
-    app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+    app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
     notice_set(app, Some(c"Moved 2 files"), true);
     assert_eq!(notice_get(app, Some(&mut undo), Some(&mut serial)).as_deref(), Some("Moved 2 files"));
     assert!(undo != 0);
@@ -167,23 +165,23 @@ fn notice() {
     assert_eq!(notice_get(app, None, Some(&mut serial)).as_deref(), Some("Saved"));
     assert_eq!(serial, 3);
     assert_eq!(calls(), "SSS");
-    app_events_free(app_static(app));
+    app_events_free(app);
 }
 
 fn layout() {
     clear();
     let app = new_app();
-    assert!(app_layout_held(app_static(app)) == 0);
-    app_layout_release(app_static(app)); // nothing held
-    app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-    app_layout_begin(app_static(app)); // the snapshot comes before the hold
-    assert!(app_layout_held(app_static(app)) != 0);
-    app_layout_release(app_static(app));
-    assert!(app_layout_held(app_static(app)) == 0);
-    app_layout_hold(app_static(app));
-    assert!(app_layout_held(app_static(app)) != 0);
+    assert!(app_layout_held(app) == 0);
+    app_layout_release(app); // nothing held
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_layout_begin(app); // the snapshot comes before the hold
+    assert!(app_layout_held(app) != 0);
+    app_layout_release(app);
+    assert!(app_layout_held(app) == 0);
+    app_layout_hold(app);
+    assert!(app_layout_held(app) != 0);
     assert_eq!(calls(), "F");
-    app_events_free(app_static(app));
+    app_events_free(app);
 }
 
 fn count() {

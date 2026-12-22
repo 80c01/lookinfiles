@@ -12,8 +12,8 @@
 //! no language server (support::fake_lsp turns them off: folds from the
 //! built-in scan).
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, set_text};
@@ -26,7 +26,6 @@ use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor_view::{active_of, set_active};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_modes::editor_modes_free_tab;
@@ -88,13 +87,13 @@ fn buffer_new(text: &str) -> *mut GtkTextBuffer {
     b
 }
 
-fn tab_new(app: *mut AppData, name: &str, mode: c_int, b: *mut GtkTextBuffer) -> Tab {
+fn tab_new(app: App, name: &str, mode: c_int, b: *mut GtkTextBuffer) -> Tab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).mode.set(mode);
-        editor_view_build(app_static(app), &t, b);
+        editor_view_build(app, &t, b);
         glib::gobject_ffi::g_object_ref_sink((*t).container.ptr().cast());
         crate::support::editor::list_push(&(*app).editors, &t);
         t
@@ -109,12 +108,11 @@ fn tab_drop(t: &Tab) {
     (*t).name.clear();
 }
 
-fn remove_tab(app: *mut AppData, t: &Tab) {
-    // SAFETY: an app and one of its tabs
-    unsafe { crate::support::editor::list_remove(&(*app).editors, t) };
+fn remove_tab(app: App, t: &Tab) {
+    crate::support::editor::list_remove(&(*app).editors, t);
 }
 
-fn tab_free(app: *mut AppData, t: Tab) {
+fn tab_free(app: App, t: Tab) {
     remove_tab(app, &t);
     editor_view_release(&t);
     tab_drop(&t);
@@ -233,7 +231,7 @@ fn build() {
         assert!(!(*t).view_insert.ptr().is_null());
         assert!(!(*t).view_passive.get());
         assert!(std::rc::Rc::ptr_eq(&editor_view_active(&t), &t));
-        assert!(editor_view_twin(app_static(app), &t).is_none());
+        assert!(editor_view_twin(app, &t).is_none());
         assert!(!controller((*t).view.ptr(), g::gtk_event_controller_key_get_type(), g::GTK_PHASE_CAPTURE).is_null());
         assert!(!controller((*t).view.ptr(), g::gtk_event_controller_legacy_get_type(), g::GTK_PHASE_CAPTURE).is_null());
         // A new view watched from the start (not following the cursor)
@@ -281,8 +279,8 @@ fn split() {
         assert_eq!(offset_of(b, (*c).view_insert.ptr()), 3);
         assert_eq!(offset_of(b, (*c).view_bound.ptr()), 5);
         assert!(std::rc::Rc::ptr_eq(&editor_view_active(&c), &a));
-        assert!(crate::support::editor::is_tab(editor_view_twin(app_static(app), &a), &c));
-        assert!(crate::support::editor::is_tab(editor_view_twin(app_static(app), &c), &a));
+        assert!(crate::support::editor::is_tab(editor_view_twin(app, &a), &c));
+        assert!(crate::support::editor::is_tab(editor_view_twin(app, &c), &a));
         // No view with the cursor recorded: the tab itself
         set_active(b, None);
         assert!(std::rc::Rc::ptr_eq(&editor_view_active(&c), &c));
@@ -458,7 +456,7 @@ fn keys() {
         (*t).app.set(None);
         assert!(!key_pressed(keys, gdk::GDK_KEY_f as u32, gdk::GDK_CONTROL_MASK));
         assert_eq!(g::gtk_widget_get_visible(find), 0);
-        (*t).app.set(app.as_ref());
+        (*t).app.set(Some(app));
         tab_free(app, t);
         unref(b);
     }

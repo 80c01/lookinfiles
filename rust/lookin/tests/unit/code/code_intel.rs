@@ -16,7 +16,6 @@
 
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
-use lookin::core::app_types::app_static;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
@@ -32,7 +31,6 @@ use lookin::code::code_intel::{
 };
 use lookin::code::lsp_actions::LspCodeAction;
 use lookin::code::lsp_protocol::LspLocation;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::EDITOR_MODE_ORGMODE;
 use lookin::formats::json_view::JsonValue;
 use std::cell::RefCell;
@@ -100,11 +98,11 @@ fn write_project(name: &str, text: &str) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
 }
 
-fn tab_new(app: *mut AppData, name: &str, content: &str) -> Tab {
+fn tab_new(app: App, name: &str, content: &str) -> Tab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
         let t = crate::support::editor::tab_new(app, Some(&in_project(name)));
@@ -115,14 +113,11 @@ fn tab_new(app: *mut AppData, name: &str, content: &str) -> Tab {
     }
 }
 
-fn tab_free(app: *mut AppData, t: Tab) {
-    // SAFETY: a tab of tab_new(), freed once
-    unsafe {
-        crate::support::editor::list_remove(&(*app).editors, &t);
-        unref((*t).buffer.ptr());
-        (*t).path.clear();
-        drop(t);
-    }
+fn tab_free(app: App, t: Tab) {
+    crate::support::editor::list_remove(&(*app).editors, &t);
+    unref((*t).buffer.ptr());
+    (*t).path.clear();
+    drop(t);
 }
 
 fn world_new(name: &str, content: &str) -> World {
@@ -134,19 +129,16 @@ fn world_new(name: &str, content: &str) -> World {
 }
 
 fn world_free(w: World) {
-    // SAFETY: the world's app and its tabs
-    unsafe {
-        code_intel_shutdown(app_static(w.app));
-        while !(*w.app).editors.borrow().is_empty() {
-            let t = crate::support::editor::list_tabs(&(*w.app).editors)[0].clone();
-            tab_free(w.app, t);
-        }
-        code_diag_shutdown(app_static(w.app));
+    code_intel_shutdown(w.app);
+    while !(*w.app).editors.borrow().is_empty() {
+        let t = crate::support::editor::list_tabs(&(*w.app).editors)[0].clone();
+        tab_free(w.app, t);
     }
+    code_diag_shutdown(w.app);
 }
 
 fn label(w: &World) -> Option<String> {
-    code_intel_server_label(app_static(w.app), &w.tab)
+    code_intel_server_label(w.app, &w.tab)
 }
 
 unsafe fn on_locations(_app: App, _tab: &Tab, locs: Option<&[LspLocation]>, data: *mut c_void) {
@@ -180,7 +172,6 @@ fn logged(line: &str) -> bool {
 }
 
 fn buffer_text(t: &Tab) -> String {
-    // SAFETY: a tab
     text((*t).buffer.ptr())
 }
 
@@ -195,15 +186,15 @@ fn definition(w: &World, line: i32, index: i32, n: Option<usize>) -> bool {
     let answer = Box::new(move |a, t: &lookin::core::app_types::Tab, l: Option<&[LspLocation]>| unsafe {
         on_locations(a, t, l, d as *mut c_void)
     });
-    code_intel_definition(app_static(w.app), &w.tab, line, index, false, answer)
+    code_intel_definition(w.app, &w.tab, line, index, false, answer)
 }
 
 fn provides(w: &World, when: c_int, provider: Option<&str>) -> bool {
     let p = provider.map(cstr);
-    code_intel_provides(app_static(w.app), &w.tab, when, p.as_deref())
+    code_intel_provides(w.app, &w.tab, when, p.as_deref())
 }
 
-fn request(app: *mut AppData, tab: &Tab, provider: Option<&str>, method: &str, n: usize) -> i64 {
+fn request(app: App, tab: &Tab, provider: Option<&str>, method: &str, n: usize) -> i64 {
     let p = provider.map(cstr);
     let m = cstr(method);
     let destroy = std::rc::Rc::new(Destroy(n));
@@ -216,7 +207,7 @@ fn request(app: *mut AppData, tab: &Tab, provider: Option<&str>, method: &str, n
         let json = result.map_or_else(|| "NULL".to_string(), |r| String::from_utf8(r.to_json()).unwrap());
         calls_push(&format!("[result {} u{} {json}]", destroy.0 as i32, utf8 as i32));
     });
-    code_intel_request_with(app_static(app), &tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer)
+    code_intel_request_with(app, &tab, CODE_INTEL_READY, p.as_deref(), &m, params, answer)
 }
 
 fn none() {
@@ -229,12 +220,12 @@ fn none() {
     assert!(!definition(&w, 0, 0, None));
     assert!(!provides(&w, CODE_INTEL_START, None));
     assert_eq!(label(&w), None);
-    assert_eq!(code_intel_signature_triggers(app_static(w.app), &w.tab), b"(,");
-    assert!(code_intel_completion_triggers(app_static(w.app), &w.tab).is_none());
+    assert_eq!(code_intel_signature_triggers(w.app, &w.tab), b"(,");
+    assert!(code_intel_completion_triggers(w.app, &w.tab).is_none());
     assert_eq!(fake_lsp::count("initialize"), 0);
     // Org-mode: no server even when one is configured
     fake_lsp::serve(Some("c"));
-    code_intel_shutdown(app_static(w.app));
+    code_intel_shutdown(w.app);
     (*w.tab).mode.set(EDITOR_MODE_ORGMODE);
     assert!(!provides(&w, CODE_INTEL_START, None));
     world_free(w);
@@ -250,8 +241,7 @@ fn server() {
     write_project("other.c", "/* été */ int y;\n");
     write_project("main.c", "on disk\n");
     let w = world_new("main.c", "int été = 1;\nint main(void) { return été; }\n");
-    // SAFETY: the world's app and tab
-    code_intel_attach(app_static(w.app), &w.tab);
+    code_intel_attach(w.app, &w.tab);
     // Starting: the program's name; then the server's
     fake_lsp::spin_until(|| fake_lsp::count("initialize") == 1);
     let l = label(&w);
@@ -264,8 +254,8 @@ fn server() {
     assert_eq!(label(&w).as_deref(), Some("Fake Server"));
     assert!(provides(&w, CODE_INTEL_READY, Some("definitionProvider")));
     assert!(!provides(&w, CODE_INTEL_READY, Some("hoverProvider")));
-    assert!(!code_intel_hover(app_static(w.app), &w.tab, 0, 0, Box::new(|_, _, _| {})));
-    assert!(!code_intel_utf8_positions(app_static(w.app), &w.tab));
+    assert!(!code_intel_hover(w.app, &w.tab, 0, 0, Box::new(|_, _, _| {})));
+    assert!(!code_intel_utf8_positions(w.app, &w.tab));
     let (_, params) = fake_lsp::wait("textDocument/didOpen", 0);
     assert!(params.contains("int main(void)"));
     let uri = format!("\"uri\":\"file://{}/main.c\"", project());
@@ -307,24 +297,23 @@ fn server() {
     ));
     fake_lsp::barrier();
     let canon = cstr(&in_project("main.c"));
-    let d = code_diag_file(app_static(w.app), canon.as_bytes());
+    let d = code_diag_file(w.app, canon.as_bytes());
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].column, 4);
     assert_eq!(d[0].end_column, 7);
     assert_eq!(label(&w).as_deref(), Some("Fake Server: 1 error"));
     let other_s = in_project("other.c");
     let other = cstr(&other_s);
-    code_diag_store(app_static(w.app), other.as_bytes(), None, Vec::new());
-    assert!(code_diag_known(app_static(w.app), other.as_bytes()));
+    code_diag_store(w.app, other.as_bytes(), None, Vec::new());
+    assert!(code_diag_known(w.app, other.as_bytes()));
     fake_lsp::send(&format!(
         "{{\"method\":\"textDocument/publishDiagnostics\",\"params\":{{\"uri\":\"file://{other_s}\",\"diagnostics\":[]}}}}"
     ));
     fake_lsp::barrier();
-    assert!(!code_diag_known(app_static(w.app), other.as_bytes()));
+    assert!(!code_diag_known(w.app, other.as_bytes()));
 
     // Code actions: the diagnostics they touch sent along
-    // SAFETY: the world's app and tab
-    assert!(code_intel_code_actions(app_static(w.app), &w.tab, 0, 0, 0, 5, on_actions(2)));
+    assert!(code_intel_code_actions(w.app, &w.tab, 0, 0, 0, 5, on_actions(2)));
     let (id, params) = fake_lsp::wait("textDocument/codeAction", 0);
     assert!(params.contains("\"message\":\"bad\""));
     assert!(params.contains("\"character\":4"));
@@ -332,8 +321,7 @@ fn server() {
     fake_lsp::spin_until(|| !calls().is_empty());
     assert_eq!(calls(), "[actions 2 1]");
     calls_clear();
-    // SAFETY: the world's app and tab
-    assert!(code_intel_code_actions(app_static(w.app), &w.tab, 1, 0, 1, 3, on_actions(3)));
+    assert!(code_intel_code_actions(w.app, &w.tab, 1, 0, 1, 3, on_actions(3)));
     let (_, params) = fake_lsp::wait("textDocument/codeAction", 1);
     assert!(params.contains("\"diagnostics\":[]"));
 
@@ -350,12 +338,10 @@ fn server() {
     fake_lsp::spin_until(|| logged("response 78 {\"applied\":false}"));
 
     // A completion cancelled
-    // SAFETY: the world's app and tab
-    let id = code_intel_completion(app_static(w.app), &w.tab, 0, 0, None, Box::new(|_, _, _| calls_push("[completion 4]")));
+    let id = code_intel_completion(w.app, &w.tab, 0, 0, None, Box::new(|_, _, _| calls_push("[completion 4]")));
     assert!(id > 0);
     fake_lsp::wait("textDocument/completion", 0);
-    // SAFETY: the world's app and tab
-    code_intel_cancel(app_static(w.app), &w.tab, id);
+    code_intel_cancel(w.app, &w.tab, id);
     let (_, params) = fake_lsp::wait("$/cancelRequest", 0);
     assert_eq!(params, format!("{{\"id\":{id}}}"));
 
@@ -389,21 +375,18 @@ fn server() {
     let answer = Box::new(|a, t: &lookin::core::app_types::Tab, l: Option<&[LspLocation]>| unsafe {
         on_locations(a, t, l, null_mut())
     });
-    // SAFETY: the world's app and tab
-    code_intel_definition(app_static(w.app), &w.tab, 0, 0, false, answer);
+    code_intel_definition(w.app, &w.tab, 0, 0, false, answer);
     let (_, params) = fake_lsp::wait("textDocument/didClose", 0);
     assert!(params.contains("util.c"));
 
     // Detached: closed, its diagnostics forgotten
-    // SAFETY: the world's app and tab
-    code_intel_detach(app_static(w.app), &w.tab);
+    code_intel_detach(w.app, &w.tab);
     let (_, params) = fake_lsp::wait("textDocument/didClose", 1);
     assert!(params.contains(&uri));
-    assert!(!code_diag_known(app_static(w.app), canon.as_bytes()));
+    assert!(!code_diag_known(w.app, canon.as_bytes()));
 
     // Shut down: a new server for the next request
-    // SAFETY: the world's app
-    code_intel_shutdown(app_static(w.app));
+    code_intel_shutdown(w.app);
     fake_lsp::wait("exit", 0);
     assert!(definition(&w, 0, 0, None));
     fake_lsp::spin_until(|| fake_lsp::count("initialize") == 2);
@@ -444,13 +427,11 @@ fn builtin() {
     }
     fake_lsp::serve(None);
     let w = world_new("data.json", "{\"a\": [1, 2}\n");
-    // SAFETY: the world's app and tab
-    code_intel_attach(app_static(w.app), &w.tab);
+    code_intel_attach(w.app, &w.tab);
     let canon = cstr(&in_project("data.json"));
-    fake_lsp::spin_until(|| code_diag_known(app_static(w.app), canon.as_bytes()));
+    fake_lsp::spin_until(|| code_diag_known(w.app, canon.as_bytes()));
     assert!(label(&w).unwrap().starts_with("built-in: 1 error"));
     // Fixed: no diagnostic after the delay
-    // SAFETY: the world's tab
     set_text((*w.tab).buffer.ptr(), "{\"a\": [1, 2]}\n");
     fake_lsp::spin_until(|| label(&w).as_deref() == Some("built-in"));
     world_free(w);
@@ -465,20 +446,19 @@ fn columns() {
     let path = cstr(&in_project("cols.c"));
     let app = app_new();
     let missing = cstr(&in_project("missing.c"));
-    assert_eq!(code_intel_server_column(app_static(app), path.as_bytes(), 1, 6, false), 3);
-    assert_eq!(code_intel_server_column(app_static(app), path.as_bytes(), 1, 6, true), 6);
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 1, 3, false), 6);
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 1, 1, false), 2);
+    assert_eq!(code_intel_server_column(app, path.as_bytes(), 1, 6, false), 3);
+    assert_eq!(code_intel_server_column(app, path.as_bytes(), 1, 6, true), 6);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 3, false), 6);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 1, false), 2);
     // A byte column inside a character: its start (tags there abort GTK)
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 1, 1, true), 0);
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 1, 4, true), 2);
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 1, 6, true), 6);
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 1, 99, true), 7);
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 9, 4, false), 0);
-    assert_eq!(code_intel_byte_index(app_static(app), missing.as_bytes(), 0, 4, false), 0);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 1, true), 0);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 4, true), 2);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 6, true), 6);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 99, true), 7);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 9, 4, false), 0);
+    assert_eq!(code_intel_byte_index(app, missing.as_bytes(), 0, 4, false), 0);
     // An open tab's text, not the file's
     let t = tab_new(app, "cols.c", "a\nxyz\n");
-    // SAFETY: an app, a C string
-    assert_eq!(code_intel_byte_index(app_static(app), path.as_bytes(), 1, 3, false), 3);
+    assert_eq!(code_intel_byte_index(app, path.as_bytes(), 1, 3, false), 3);
     tab_free(app, t);
 }

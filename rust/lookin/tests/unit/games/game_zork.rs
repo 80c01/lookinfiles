@@ -5,7 +5,6 @@
 //! (score), death by the grue and restart; the history on Up / Down (kept
 //! to 30 commands). Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, Suite};
 use glib::gobject_ffi as gobject;
@@ -65,7 +64,7 @@ fn world_init() -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's widgets
     unsafe {
         let app = crate::support::app::app_new();
-        let tab: *mut GtkWidget = game_zork_create_tab(app_static(app)).cast();
+        let tab: *mut GtkWidget = game_zork_create_tab(app).cast();
         let entry = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
         let view = find(tab, g::gtk_text_view_get_type());
         let score = g::gtk_widget_get_last_child(g::gtk_widget_get_first_child(tab));

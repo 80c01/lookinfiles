@@ -11,7 +11,6 @@
 //! unless set otherwise).
 
 use lookin::core::app_types::EditorTab;
-use lookin::core::app_types::app_static;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
 use crate::support::display::no_display;
@@ -21,7 +20,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{App, AppData, Tab};
+use lookin::core::app_types::{App, Tab};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
@@ -101,7 +100,7 @@ unsafe fn now_local() -> *mut c_void {
 
 #[repr(C)]
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     st: Planted,
     win: *mut GtkWidget,
@@ -196,8 +195,7 @@ fn events_now() -> String {
 fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
-        (*w).app = crate::support::app::app_new();
+        let w = Box::into_raw(Box::new(World { app: crate::support::app::app_new(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
         (*w).tab = crate::support::editor::tab_new((*w).app, None);
@@ -311,7 +309,7 @@ fn cursor_is(w: *mut World, line: i32, col: i32) {
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
     // SAFETY: the world's app and tab
-    unsafe { orgmode_editor_handle_key(app_static((*w).app), &tabp(w), keyval as c_uint, mods as c_uint) != 0 }
+    unsafe { orgmode_editor_handle_key((*w).app, &tabp(w), keyval as c_uint, mods as c_uint) != 0 }
 }
 
 fn claims(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {

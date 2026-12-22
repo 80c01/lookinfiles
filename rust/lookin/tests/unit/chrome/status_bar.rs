@@ -10,7 +10,6 @@
 //! display: skipped without one.
 
 use lookin::core::app_types::EditorTab;
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, skip, tmp_dir, Suite};
@@ -23,7 +22,6 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::status_bar::*;
 use gtk4::glib::object::ObjectType;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{AppData};
 use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_n_children, ExplorerRow};
 use lookin::explorer::explorer_tree::*;
 use lookin::explorer::file_list::on_tree_row_toggled;
@@ -62,7 +60,7 @@ use lookin::core::file_types::FILE_KIND_TEXT;
 
 thread_local! {
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static EXPLORER_BAR: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static NOTICE_BOX: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
@@ -75,8 +73,8 @@ fn root() -> String {
     ROOT.with(|r| r.borrow().clone())
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn events() -> String {
@@ -122,7 +120,7 @@ fn spin(ms: u64) {
 fn reload() {
     let r = cstr(&root());
     // SAFETY: the AppData, a C string
-    unsafe { reload_directory(app_static(app()), r.as_ptr()) };
+    unsafe { reload_directory(app(), r.as_ptr()) };
     let end = Instant::now() + Duration::from_secs(10);
     while row_named("big.bin").is_null() && Instant::now() < end {
         // SAFETY: GTK initialized
@@ -203,7 +201,7 @@ fn visible(w: *mut GtkWidget) -> bool {
 }
 
 fn setup() {
-    if !app().is_null() {
+    if APP.get().is_some() {
         return;
     }
     clear_events();
@@ -211,10 +209,10 @@ fn setup() {
     // C test does
     unsafe {
         let app = crate::support::app::app_new();
-        APP.set(app);
+        APP.set(Some(app));
         (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
-        let a = app_static(app);
+        let a = app;
         lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast())
             .expect("a tree")
             .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
@@ -223,7 +221,7 @@ fn setup() {
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), (*app).text_view.ptr(), g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()), g::gtk_label_new(c"Two".as_ptr()));
         g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-        let preview_bar_w = create_preview_bar(app_static(app)); // held until appended
+        let preview_bar_w = create_preview_bar(app); // held until appended
         let preview_bar = preview_bar_w.as_ptr();
         PREVIEW_BAR.set(preview_bar);
         g::gtk_box_append((*app).viewer_box.ptr().cast(), preview_bar);
@@ -232,11 +230,11 @@ fn setup() {
         g::gtk_widget_set_size_request(scroll, 300, 300);
         g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
         g::gtk_box_append((*app).left_vbox.ptr().cast(), scroll);
-        let explorer_bar_w = create_explorer_bar(app_static(app));
+        let explorer_bar_w = create_explorer_bar(app);
         let explorer_bar = explorer_bar_w.as_ptr();
         EXPLORER_BAR.set(explorer_bar);
         g::gtk_box_append((*app).left_vbox.ptr().cast(), explorer_bar);
-        let notice_box_w = create_topbar_notice(app_static(app));
+        let notice_box_w = create_topbar_notice(app);
         let notice_box = notice_box_w.as_ptr();
         NOTICE_BOX.set(notice_box);
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -251,10 +249,10 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(outer));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app_static(app), APP_EVENT_QUIT, Some(on_quit));
-        app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_LOCATION, Some(on_location));
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
+        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_LOCATION, Some(on_location));
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         let r = cstr(&root());
         (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
@@ -292,7 +290,7 @@ fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
 }
 
 fn update() {
-    update_status_bar(app_static(app()));
+    update_status_bar(app());
 }
 
 fn branch_case() {
@@ -327,13 +325,11 @@ fn branch_case() {
     update();
     assert_eq!(tooltip(branch()).as_deref(), Some("Git Branch: main\nUp to date with upstream\nClick to view branches"));
     // Another view: no branch, no sort
-    // SAFETY: the AppData
-    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS) };
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     update();
     assert!(!visible(branch()));
     assert!(!visible(sort()));
-    // SAFETY: the AppData
-    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
     update();
 }
 
@@ -368,29 +364,24 @@ fn sort_case() {
         (-2, "⇅ Name", "Sorted by Name — Click to Change (o)"),
     ];
     for (mode, label, tip) in SORTS {
-        // SAFETY: the AppData
-        unsafe { (*app()).sort_mode.set(mode) };
+        (*app()).sort_mode.set(mode);
         update();
         assert!(visible(sort()));
         assert_eq!(text(sort()), label);
         assert_eq!(tooltip(sort()).as_deref(), Some(tip));
     }
     // Its click: the next mode
-    // SAFETY: the AppData
-    unsafe { (*app()).sort_mode.set(1) };
+    { (*app()).sort_mode.set(1) };
     press(sort());
-    // SAFETY: the AppData
-    unsafe {
-        assert_eq!((*app()).sort_mode.get(), 2);
-        (*app()).sort_mode.set(0);
-    }
+    assert_eq!((*app()).sort_mode.get(), 2);
+    (*app()).sort_mode.set(0);
     reload();
 }
 
 fn app_notice_text(t: Option<&str>, undo: bool) {
     let c = t.map(cstr);
     // SAFETY: the AppData, NULL or a C string
-    unsafe { app_notice(app_static(app()), c.as_ref().map_or(null(), |c| c.as_ptr()), undo as c_int) };
+    unsafe { app_notice(app(), c.as_ref().map_or(null(), |c| c.as_ptr()), undo as c_int) };
 }
 
 fn notice_case() {
@@ -425,7 +416,7 @@ fn notice_case() {
     let from = Path::new(&root()).join("m1.txt");
     let to = Path::new(&root()).join("m2.txt");
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app_static(app()), from.to_str().unwrap().as_bytes(), to.to_str().unwrap().as_bytes()).is_ok());
+    assert!(file_moves_rename(app(), from.to_str().unwrap().as_bytes(), to.to_str().unwrap().as_bytes()).is_ok());
     app_notice_text(Some("Renamed"), true);
     // SAFETY: the undo button
     unsafe { gobject::g_signal_emit_by_name(undo().cast(), c"clicked".as_ptr()) };
@@ -435,7 +426,7 @@ fn notice_case() {
 }
 
 fn select_named(name: &str) {
-    select_row(app_static(app()), row_named(name));
+    select_row(app(), row_named(name));
 }
 
 fn preview_bar_case() {
@@ -473,8 +464,8 @@ fn preview_bar_case() {
     // Previewed: its detected kind and encoding
     // SAFETY: the AppData, C strings
     unsafe {
-        preview_state_set_file(app_static(app), full_c.as_ptr(), c"big.bin".as_ptr());
-        preview_state_set_detected(app_static(app), FILE_KIND_TEXT, c"UTF-8".as_ptr(), c"text/plain".as_ptr());
+        preview_state_set_file(app, full_c.as_ptr(), c"big.bin".as_ptr());
+        preview_state_set_detected(app, FILE_KIND_TEXT, c"UTF-8".as_ptr(), c"text/plain".as_ptr());
     }
     update();
     assert!(visible(pv(6)));
@@ -494,36 +485,33 @@ fn preview_bar_case() {
     // SAFETY: the AppData; the tab lives to the list's end below
     unsafe {
         crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        preview_state_set_file(app_static(app), full_c.as_ptr(), null());
+        preview_state_set_file(app, full_c.as_ptr(), null());
     }
     update();
     assert_eq!(text(pv(0)), "tab-name");
     // SAFETY: the AppData, C strings
-    unsafe { preview_state_set_file(app_static(app), full_c.as_ptr(), c"shown".as_ptr()) };
+    unsafe { preview_state_set_file(app, full_c.as_ptr(), c"shown".as_ptr()) };
     update();
     assert_eq!(text(pv(0)), "shown");
-    // SAFETY: the list of one tab
-    unsafe {
-        (*app).editors.borrow_mut().clear();
-        (*app).editors.borrow_mut().clear();
-    }
+    (*app).editors.borrow_mut().clear();
+    (*app).editors.borrow_mut().clear();
     // The location at the cursor
     // SAFETY: a document freed here, the AppData's buffer
     unsafe {
         let mut doc = PreviewDoc::new();
         doc.add_path(0, b"$.a");
         g::gtk_text_buffer_set_text((*app).buffer.ptr().cast(), c"{\"a\": 1}\n".as_ptr(), -1);
-        preview_location_shown(app_static(app), Some(&doc), full_c.as_ptr());
+        preview_location_shown(app, Some(&doc), full_c.as_ptr());
     }
     assert!(visible(pv(1)));
     assert_eq!(text(pv(1)), "$.a");
     // SAFETY: the AppData, a C string
     unsafe {
-        preview_location_shown(app_static(app), None, full_c.as_ptr());
+        preview_location_shown(app, None, full_c.as_ptr());
     }
     assert!(!visible(pv(1)));
     // SAFETY: the AppData
-    unsafe { preview_state_set_file(app_static(app), null(), null()) };
+    unsafe { preview_state_set_file(app, null(), null()) };
     // Another page: the bar hidden
     // SAFETY: the AppData's notebook
     unsafe { g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 1) };
@@ -674,10 +662,10 @@ fn free_case() {
         return;
     }
     setup();
-    status_bar_free(app_static(app()));
-    assert!(!status_bar_has_state(app_static(app())));
-    update_status_bar(app_static(app()));
-    status_bar_show_location(app_static(app()));
+    status_bar_free(app());
+    assert!(!status_bar_has_state(app()));
+    update_status_bar(app());
+    status_bar_show_location(app());
 }
 
 fn init() {

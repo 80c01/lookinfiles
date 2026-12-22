@@ -21,7 +21,6 @@
 
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
-use lookin::core::app_types::app_static;
 use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, set_contents, setenv, tmp_dir, Suite};
@@ -31,7 +30,6 @@ use lookin::editor::editor_view::editor_view_scroll_watch;
 use lookin::canvas::canvas_page::{canvas_page_new, canvas_page_of, canvas_page_set_on};
 use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor::{editor_find_tab, editor_set_open_hook};
 use lookin::editor::editor_notebooks::{editor_get_all_notebooks, editor_page_file, editor_page_set_file};
 use lookin::editor::editor_session::{editor_session_capture, editor_session_restore, editor_session_set_page_hook};
@@ -159,7 +157,7 @@ fn page_new(key: Option<&str>, value: &str) -> *mut GtkWidget {
         let page = g::gtk_label_new(v.as_ptr());
         match key {
             Some("dir") => {
-                let p = canvas_page_new(app_static(crate::support::app::app_new()));
+                let p = canvas_page_new(crate::support::app::app_new());
                 *p.dir.borrow_mut() = Some(PathBuf::from(value));
                 canvas_page_set_on(&*widget(page), p);
             }
@@ -180,7 +178,7 @@ extern "C" {
     fn gtk_source_buffer_new(table: *mut std::ffi::c_void) -> *mut g::GtkTextBuffer;
 }
 
-fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> Tab {
+fn tab_new(app: App, path: Option<&str>, nb: *mut GtkWidget) -> Tab {
     // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
@@ -210,13 +208,12 @@ fn tab_new(app: *mut AppData, path: Option<&str>, nb: *mut GtkWidget) -> Tab {
     }
 }
 
-fn append_editor(app: *mut AppData, t: &Tab) {
-    // SAFETY: an app
-    unsafe { crate::support::editor::list_push(&(*app).editors, t) };
+fn append_editor(app: App, t: &Tab) {
+    crate::support::editor::list_push(&(*app).editors, t);
 }
 
 /// A tab of file name (in the test folder) in nb, in app->editors
-fn open_tab(app: *mut AppData, name: &str, nb: *mut GtkWidget) -> Tab {
+fn open_tab(app: App, name: &str, nb: *mut GtkWidget) -> Tab {
     let f = if name.starts_with('/') || !name.contains('/') { file_of(name) } else { name.to_string() };
     let t = tab_new(app, Some(&f), nb);
     append_editor(app, &t);
@@ -242,7 +239,7 @@ unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, dedicated:
                                     g::gtk_label_new(c"tab".as_ptr()));
         return 1;
     }
-    append_editor(app.as_raw(), &tab_new(app.as_raw(), Some(&full_s), (*app).notebook.ptr()));
+    append_editor(app, &tab_new(app, Some(&full_s), (*app).notebook.ptr()));
     1
 }
 
@@ -254,7 +251,6 @@ fn watched() -> String {
         let tabs = v.borrow().clone();
         for t in tabs {
             if let Some(w) = editor_view_scroll_watch(&t) {
-                // SAFETY: a tab of the case, its name NULL or a C string
                 let name = { crate::support::text(&(*t).name) }.unwrap_or_default();
                 s.push_str(&format!("{}{}:{}", if s.is_empty() { "" } else { " " }, name, w.follow_cursor.get() as i32));
             }
@@ -268,12 +264,12 @@ fn assert_watched(expected: &str) {
 }
 
 /// A browser tab on uri out of any notebook (a ref), NULL without WebKit
-fn web_page(app: *mut AppData, uri: &str) -> *mut GtkWidget {
+fn web_page(app: App, uri: &str) -> *mut GtkWidget {
     let u = cstr(uri);
     // SAFETY: GTK started, an app
     unsafe {
         let nb = glib::gobject_ffi::g_object_ref_sink(g::gtk_notebook_new().cast()) as *mut GtkWidget;
-        let page = browser_open_in(app_static(app), u.as_ptr(), nb.cast());
+        let page = browser_open_in(app, u.as_ptr(), nb.cast());
         if !page.is_null() {
             glib::gobject_ffi::g_object_ref(page.cast());
             g::gtk_notebook_remove_page(nb.cast(), 0);
@@ -299,7 +295,7 @@ unsafe fn video_hook(_app: App, path: *const c_char, nb: *mut GtkNotebook) -> *m
 // Worlds
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
 }
 
@@ -331,7 +327,7 @@ fn world_clear(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         for i in 1..(*w.app).num_workspaces.get() as usize {
-            let ws = &mut (&mut (*w.app).workspaces)[i];
+            let ws = &w.app.workspaces[i];
             ws.editors.borrow_mut().clear();
             ws.editor_panel.clear();
             for a in [&ws.canvas_pages, &ws.browser_pages, &ws.video_pages, &ws.ipynb_pages] {
@@ -339,7 +335,7 @@ fn world_clear(w: &World) {
             }
         }
         (*w.app).editors.borrow_mut().clear();
-        app_events_free(app_static(w.app));
+        app_events_free(w.app);
         TABS.with(|v| {
             for t in v.borrow_mut().drain(..) {
                 (*t).path.clear();
@@ -371,7 +367,7 @@ fn is_terminal(p: *mut GtkWidget) -> bool {
     }
 }
 
-fn pages(app: *mut AppData, nb: *mut GtkWidget) -> String {
+fn pages(app: App, nb: *mut GtkWidget) -> String {
     let mut s = String::from("[");
     // SAFETY: a notebook and its pages, the app's tabs
     unsafe {
@@ -415,15 +411,15 @@ fn pages(app: *mut AppData, nb: *mut GtkWidget) -> String {
     s
 }
 
-fn assert_pages(app: *mut AppData, nb: *mut GtkWidget, expected: &str) {
+fn assert_pages(app: App, nb: *mut GtkWidget, expected: &str) {
     assert_eq!(pages(app, nb), expected);
 }
 
 /// The notebooks of the editor panel
-fn n_notebooks(app: *mut AppData) -> u32 {
+fn n_notebooks(app: App) -> u32 {
     // SAFETY: an app; the array returned is ours
     unsafe {
-        let nbs = editor_get_all_notebooks(app_static(app));
+        let nbs = editor_get_all_notebooks(app);
         let items = lookin::glib::ptr_array_items::<GtkWidget>(nbs.cast());
         let n = items.len() as u32;
         for &nb in items {
@@ -452,20 +448,20 @@ fn new_list() -> *mut glib::ffi::GPtrArray {
 }
 
 /// editor_session_capture() into list: the two trees (owned)
-fn capture_into(app: *mut AppData, ws: c_int, list: *mut glib::ffi::GPtrArray) -> (Option<String>, Option<String>) {
+fn capture_into(app: App, ws: c_int, list: *mut glib::ffi::GPtrArray) -> (Option<String>, Option<String>) {
     let unset = cstr("unset");
     let mut p = unset.as_ptr() as *mut c_char;
     let mut e = unset.as_ptr() as *mut c_char;
     // SAFETY: NULL or an app, an array of strings; the trees given back are
     // g_malloc'd or NULL
     unsafe {
-        editor_session_capture(app_static(app), ws, list.cast(), &mut p, &mut e);
+        editor_session_capture(app, ws, list.cast(), &mut p, &mut e);
         assert!(p != unset.as_ptr() as *mut c_char && e != unset.as_ptr() as *mut c_char);
         (crate::support::owned(p), crate::support::owned(e))
     }
 }
 
-fn capture(app: *mut AppData, ws: c_int, files: &str, preview: Option<&str>, editor: Option<&str>) {
+fn capture(app: App, ws: c_int, files: &str, preview: Option<&str>, editor: Option<&str>) {
     let list = new_list();
     let (p, e) = capture_into(app, ws, list);
     assert_eq!(files_text(list), files);
@@ -627,7 +623,7 @@ fn capture_hidden() {
         open_tab(app, "a.c", (*app).notebook.ptr()); // of the shown workspace
         (*app).num_workspaces.set(3);
         (*app).current_ws.set(0);
-        let ws = &mut (&mut (*app).workspaces)[1] as *mut lookin::core::app_types::VirtualLayout;
+        let ws = &app.workspaces[1];
         let x = tab_new(app, None, (*app).notebook.ptr());
         (*x).path.set(lookin::glib::take(gstr(&file_of("x.c"))).as_deref());
         crate::support::editor::list_push(&(*ws).editors, &x);
@@ -645,11 +641,11 @@ fn capture_hidden() {
         #[cfg(have_vte)]
         {
             // Two terminal tabs set aside with it (the real terminal_workspace_hidden())
-            terminal_workspace_init(app_static(app), &*ws);
+            terminal_workspace_init(app, &*ws);
             for _ in 0..2 {
                 g::gtk_notebook_append_page((*app).notebook.ptr().cast(), terminal_new(), g::gtk_label_new(c"t".as_ptr()));
             }
-            terminal_workspace_hidden(app_static(app), &*ws);
+            terminal_workspace_hidden(app, &*ws);
         }
         // Its panel, set aside (not allocated): the share kept, or one half
         let v = g::gtk_paned_new(g::GTK_ORIENTATION_VERTICAL);
@@ -735,12 +731,12 @@ fn session_files() -> Files {
     Files(f)
 }
 
-fn restore(app: *mut AppData, files: Option<&Files>, preview: Option<&str>, editor: Option<&str>) {
+fn restore(app: App, files: Option<&Files>, preview: Option<&str>, editor: Option<&str>) {
     let p = preview.map(cstr);
     let e = editor.map(cstr);
     // SAFETY: NULL or an app, NULL or a NULL-terminated array of strings
     unsafe {
-        editor_session_restore(app_static(app), files.map_or(std::ptr::null(), |f| f.as_ptr()),
+        editor_session_restore(app, files.map_or(std::ptr::null(), |f| f.as_ptr()),
                                p.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
                                e.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()));
     }
@@ -847,7 +843,7 @@ fn restore_panel() {
         assert_pages(app, (*app).notebook.ptr(), "[preview*,file:$D/e.ipynb]");
         assert!(crate::support::editor::is_tab((*app).last_focused(), &crate::support::editor::list_tabs(&(*app).editors)[0]));
         for t in crate::support::editor::list_tabs(&(*app).editors) {
-            let first = editor_find_tab(app_static(app), (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).expect("a tab");
+            let first = editor_find_tab(app, (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).expect("a tab");
             assert!((*t).buffer.ptr() == (*first).buffer.ptr());
         }
         assert_eq!(calls(),

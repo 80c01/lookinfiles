@@ -7,7 +7,6 @@
 //! nothing; a server without edits is said.
 
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr, notice, notice_clear};
 use crate::support::display::no_display;
@@ -19,7 +18,6 @@ use gtk4::ffi::GtkWidget;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_rename::code_rename_start;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_FILES_CHANGED};
-use lookin::core::app_types::{AppData};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::RefCell;
@@ -113,7 +111,7 @@ fn find_type(root: *mut GtkWidget, ty: glib::ffi::GType) -> *mut GtkWidget {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
 }
@@ -125,8 +123,8 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
     let path = PROJECT.with_borrow(|p| p.join(name));
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        let tab = crate::support::editor::tab_new(None, Some(path.to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), content);
@@ -151,7 +149,7 @@ fn world_new(name: &str, content: &str, line: i32, offset: i32, caps: Option<&st
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         app_dialog_dismiss_top(w.win.cast());
         spin(20);
         g::gtk_window_destroy(w.win.cast());
@@ -162,7 +160,7 @@ fn world_free(w: World) {
         (*w.tab).name.clear();
         drop(w.tab);
         notice_clear(w.app);
-        app_events_free(app_static(w.app));
+        app_events_free(w.app);
     }
 }
 
@@ -261,7 +259,7 @@ fn wait_message() {
 const C_TEXT: &str = "int count(void);\nint total = count();\n";
 
 fn start(w: &World, with_message: bool) {
-    code_rename_start(app_static(w.app), &w.tab, if with_message { Some(on_message) } else { None });
+    code_rename_start(w.app, &w.tab, if with_message { Some(on_message) } else { None });
 }
 
 fn refusals() {

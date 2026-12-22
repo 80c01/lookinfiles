@@ -10,6 +10,7 @@
 //! explorer search cleared, the viewer match forgotten. Needs a display:
 //! skipped without one.
 
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -17,7 +18,6 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::{app_static, AppData};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
 use lookin::explorer::explorer_tree::explorer_tree_get_root;
@@ -53,7 +53,7 @@ fn spin(ms: u64) {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: W,
     bars: [W; 2], // explorer, viewer
     rows: [Row; 5],
@@ -65,7 +65,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
     let t = cstr(text);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).default_editor_mode.set(mode);
         crate::support::app::with_tree(app);
         let root = explorer_tree_get_root((*app).tree.ptr().cast());
@@ -78,7 +78,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
         (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         g::gtk_text_buffer_set_text((*app).buffer.ptr(), t.as_ptr(), -1);
         (*app).text_view.set_ptr(g::gtk_text_view_new_with_buffer((*app).buffer.ptr()));
-        search_init(app_static(app));
+        search_init(app);
         let hbox = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         let mut bars = [null_mut(); 2];
         for (k, bar) in bars.iter_mut().enumerate() {
@@ -87,7 +87,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
             g::gtk_widget_set_size_request(scroll, 200, 120);
             g::gtk_scrolled_window_set_child(scroll.cast(), if k == 0 { (*app).tree_view.ptr() } else { (*app).text_view.ptr() });
             g::gtk_box_append(bx.cast(), scroll);
-            *bar = search_bar_new(app_static(app), k != 0);
+            *bar = search_bar_new(app, k != 0);
             g::gtk_box_append(bx.cast(), *bar);
             g::gtk_box_append(hbox.cast(), bx);
         }
@@ -104,8 +104,8 @@ fn teardown(f: Fixture) {
     spin(20);
     // SAFETY: the app, no longer used
     unsafe {
-        search_free(app_static(f.app));
-        assert!(!search_exists(app_static(f.app)));
+        search_free(f.app);
+        assert!(!search_exists(f.app));
         gobject::g_object_unref((*f.app).buffer.ptr().cast());
         gobject::g_object_unref((*f.app).tree.ptr().cast());
     }
@@ -198,7 +198,7 @@ fn key(f: &Fixture, k: usize, keyval: c_int, state: c_uint) -> bool {
 fn selected(f: &Fixture) -> Option<String> {
     // SAFETY: the app; the row kept by the tree
     unsafe {
-        let row = tree_nav_selected(app_static(f.app));
+        let row = tree_nav_selected(f.app);
         if row.is_null() {
             None
         } else {
@@ -286,7 +286,7 @@ fn has_class(w: W, class: &std::ffi::CStr) -> bool {
 }
 
 fn show(f: &Fixture, from_viewer: bool, backward: bool) {
-    show_search(app_static(f.app), from_viewer, backward);
+    show_search(f.app, from_viewer, backward);
 }
 
 fn click(w: W) {
@@ -295,11 +295,8 @@ fn click(w: W) {
 }
 
 fn set_mode(f: &Fixture, mode: c_int) {
-    // SAFETY: the app
-    unsafe {
-        (*f.app).default_editor_mode.set(mode);
-        search_mode_changed(app_static(f.app));
-    }
+    (*f.app).default_editor_mode.set(mode);
+    search_mode_changed(f.app);
 }
 
 fn find_from() {
@@ -371,19 +368,18 @@ fn explorer_notepad() {
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
     assert!(key(&f, 0, gdk::GDK_KEY_Escape, 0));
     assert!(!visible(f.bars[0]));
-    // SAFETY: the app
-    assert!(has_focus(&f, unsafe { (*f.app).tree_view.ptr() }));
+    assert!(has_focus(&f, (*f.app).tree_view.ptr()));
     // n / N (do_search) after the bar closed
-    do_search(app_static(f.app), 1);
+    do_search(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
-    select_row(app_static(f.app), f.rows[0]);
-    do_search(app_static(f.app), -1);
+    select_row(f.app, f.rows[0]);
+    do_search(f.app, -1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
     // The listing changed: the search is forgotten
-    search_clear_explorer(app_static(f.app));
+    search_clear_explorer(f.app);
     assert_eq!(text_of(entry(&f, 0)), "");
-    select_row(app_static(f.app), f.rows[0]);
-    search_again(app_static(f.app), 1);
+    select_row(f.app, f.rows[0]);
+    search_again(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("alpha"));
     teardown(f);
 }
@@ -393,7 +389,7 @@ fn explorer_emacs() {
         return;
     }
     let f = setup(EDITOR_MODE_EMACS, "");
-    select_row(app_static(f.app), f.rows[1]);
+    select_row(f.app, f.rows[1]);
     show(&f, false, false);
     assert_eq!(prompt(&f, 0), "I-search: ");
     assert!(has_class(f.bars[0], c"emacs-minibuffer"));
@@ -459,14 +455,13 @@ fn viewer_emacs() {
     assert!(!visible(f.bars[1]));
     assert_selection(&f, 18, 21);
     assert_eq!(ranges(&f, "viewer-search-match"), "");
-    // SAFETY: the app
-    assert!(has_focus(&f, unsafe { (*f.app).text_view.ptr() }));
+    assert!(has_focus(&f, (*f.app).text_view.ptr()));
     // n from the viewer: the next one, selected
-    do_viewer_search(app_static(f.app), 1);
+    do_viewer_search(f.app, 1);
     assert_selection(&f, 4, 7);
     // Forgotten: from the top again
-    search_forget_viewer_match(app_static(f.app));
-    do_viewer_search(app_static(f.app), -1);
+    search_forget_viewer_match(f.app);
+    do_viewer_search(f.app, -1);
     assert_selection(&f, 18, 21);
     // C-g: no selection, the bar closed
     show(&f, true, false);
@@ -480,7 +475,7 @@ fn viewer_emacs() {
     show(&f, true, false);
     set_text(entry(&f, 1), "x");
     assert_eq!(prompt(&f, 1), "Failing I-search: ");
-    hide_search(app_static(f.app));
+    hide_search(f.app);
     teardown(f);
 }
 
@@ -497,10 +492,10 @@ fn viewer_vim() {
     assert_eq!(echo(&f, 1).as_deref(), Some("E486: Pattern not found: xy"));
     set_text(entry(&f, 1), "ab");
     assert_eq!(echo(&f, 1), None);
-    search_again(app_static(f.app), 1);
-    search_again(app_static(f.app), 1);
+    search_again(f.app, 1);
+    search_again(f.app, 1);
     assert_eq!(echo(&f, 1), None);
-    search_again(app_static(f.app), 1);
+    search_again(f.app, 1);
     assert_eq!(echo(&f, 1).as_deref(), Some("search hit BOTTOM, continuing at TOP"));
     assert!(!key(&f, 1, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK)); // Emacs keys do nothing here
     assert!(key(&f, 1, gdk::GDK_KEY_Escape, 0));

@@ -18,6 +18,7 @@
 // Without poppler, the helpers of its cases are left unused
 #![cfg_attr(not(have_poppler), allow(unused_imports, dead_code))]
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, owned, setenv, tmp_dir, Suite};
@@ -27,7 +28,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::{app_static, AppData};
 use lookin::latex::latex_sync::*;
 use lookin::preview::pdf::{pdf_preview_point_align, render_pdf_preview};
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_file, preview_state_set_raw};
@@ -61,7 +61,7 @@ thread_local! {
     static DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static LOG_PATH: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static MODS: Cell<gdk::GdkModifierType> = const { Cell::new(0) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     /// EditorTab tabs[2] (g_malloc0'd, freed in teardown)
     static TABS: RefCell<Vec<Tab>> = const { RefCell::new(Vec::new()) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
@@ -87,8 +87,8 @@ else\n\
   echo 'SyncTeX result end'\n\
 fi\n";
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn dir() -> String {
@@ -119,7 +119,7 @@ fn runs() -> String {
 
 /// The place's height in the preview's view (-1: not on screen)
 fn height_of(page: c_int, y: f64) -> f64 {
-    pdf_preview_point_align(app_static(app()), page, y)
+    pdf_preview_point_align(app(), page, y)
 }
 
 fn vadj() -> *mut g::GtkAdjustment {
@@ -248,8 +248,8 @@ fn setup() {
     // the C test does; the window shown
     unsafe {
         let app = crate::support::app::app_new();
-        APP.set(app);
-        TABS.set(vec![crate::support::editor::tab_new(null_mut(), None), crate::support::editor::tab_new(null_mut(), None)]);
+        APP.set(Some(app));
+        TABS.set(vec![crate::support::editor::tab_new(None, None), crate::support::editor::tab_new(None, None)]);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         const NAMES: [&str; 2] = ["doc.tex", "ch.tex"];
         for (i, name) in NAMES.iter().enumerate() {
@@ -290,9 +290,9 @@ fn setup() {
         (*app).window.set_ptr(win.cast());
         // The PDF previewed, its ten pages shown
         let pdf = cstr(&in_dir("doc.pdf"));
-        preview_state_set_file(app_static(app), pdf.as_ptr(), c"doc.pdf".as_ptr());
-        preview_state_set_detected(app_static(app), FILE_KIND_PDF, null(), null());
-        render_pdf_preview(app_static(app), c"doc.pdf".as_ptr(), pdf.as_ptr());
+        preview_state_set_file(app, pdf.as_ptr(), c"doc.pdf".as_ptr());
+        preview_state_set_detected(app, FILE_KIND_PDF, null(), null());
+        render_pdf_preview(app, c"doc.pdf".as_ptr(), pdf.as_ptr());
     }
     #[cfg(have_poppler)]
     {
@@ -316,7 +316,7 @@ fn teardown() {
     let app = app();
     // SAFETY: the suite's AppData, tabs and window, freed here
     unsafe {
-        latex_sync_free(app_static(app));
+        latex_sync_free(app);
         spin(50);
         if !(*app).preview_cancellable.ptr().is_null() {
             gio::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
@@ -335,8 +335,8 @@ fn teardown() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }
-        preview_state_set_file(app_static(app), null(), null());
-        preview_state_free(app_static(app));
+        preview_state_set_file(app, null(), null());
+        preview_state_free(app);
         (*app).editors.borrow_mut().clear();
         for t in TABS.with_borrow(Vec::clone) {
             drop(t);
@@ -401,9 +401,9 @@ fn cursor_followed() {
         return;
     }
     setup();
-    latex_sync_init(app_static(app()));
-    latex_sync_init(app_static(app())); // once
-    assert!(latex_sync_exists(app_static(app())));
+    latex_sync_init(app());
+    latex_sync_init(app()); // once
+    assert!(latex_sync_exists(app()));
     focus(1); // the first view may have the focus already
     focus(0);
     move_to(0, 3);
@@ -430,7 +430,7 @@ fn cursor_followed() {
 fn set_file(name: &str, shown: &std::ffi::CStr) {
     let p = cstr(&in_dir(name));
     // SAFETY: the suite's AppData, C strings
-    unsafe { preview_state_set_file(app_static(app()), p.as_ptr(), shown.as_ptr()) };
+    unsafe { preview_state_set_file(app(), p.as_ptr(), shown.as_ptr()) };
 }
 
 fn not_followed() {
@@ -438,7 +438,7 @@ fn not_followed() {
         return;
     }
     setup();
-    latex_sync_init(app_static(app()));
+    latex_sync_init(app());
     focus(1);
     focus(0);
     // No SyncTeX data
@@ -447,10 +447,10 @@ fn not_followed() {
     still_at_top(300);
     // Raw
     set_file("doc.pdf", c"doc.pdf");
-    preview_state_set_raw(app_static(app()), 1);
+    preview_state_set_raw(app(), 1);
     move_to(0, 6);
     still_at_top(300);
-    preview_state_set_raw(app_static(app()), 0);
+    preview_state_set_raw(app(), 0);
     // Not a .tex file
     let p = cstr(&in_dir("notes.txt"));
     // SAFETY: the tab's path replaced
@@ -470,14 +470,13 @@ fn after_build() {
         return;
     }
     setup();
-    latex_sync_init(app_static(app()));
-    latex_sync_after_build(app_static(app())); // nothing followed yet, no tab: no run;
+    latex_sync_init(app());
+    latex_sync_after_build(app()); // nothing followed yet, no tab: no run;
     still_at_top(200);
     assert_eq!(runs(), "");
-    // SAFETY: the suite's AppData
-    unsafe { (*app()).set_last_focused(Some(&tab(1))) };
+    (*app()).set_last_focused(Some(&tab(1)));
     move_to(1, 1);
-    latex_sync_after_build(app_static(app())); // follows the last tab, asks at once
+    latex_sync_after_build(app()); // follows the last tab, asks at once
     wait_run();
     wait_line_shown(1, 1);
     assert_eq!(runs(), "view -i 2:0:D/ch.tex -o D/doc.pdf\n");
@@ -486,11 +485,10 @@ fn after_build() {
         use lookin::preview::pdf::pdf_preview_show_point;
         // Again on the same line: forced, the place kept at its height (the
         // preview scrolled meanwhile: shown there again)
-        // SAFETY: the suite's AppData
-        assert!(pdf_preview_show_point(app_static(app()), 2, 20.5, 0.6));
+        assert!(pdf_preview_show_point(app(), 2, 20.5, 0.6));
         let keep = height_of(2, 20.5);
         assert!(keep > 0.5);
-        latex_sync_after_build(app_static(app()));
+        latex_sync_after_build(app());
         scroll_top();
         wait_run();
         wait_shown(2, 20.5, keep);
@@ -557,10 +555,10 @@ fn ctrl_click_poppler() {
     use lookin::preview::pdf::pdf_preview_show_point;
     setup();
     let app = app();
-    latex_sync_attach_preview(app_static(app)); // not initialised: nothing
-    assert!(!latex_sync_exists(app_static(app)));
-    latex_sync_init(app_static(app));
-    latex_sync_attach_preview(app_static(app));
+    latex_sync_attach_preview(app); // not initialised: nothing
+    assert!(!latex_sync_exists(app));
+    latex_sync_init(app);
+    latex_sync_attach_preview(app);
     focus(1);
     focus(0); // doc.tex followed
     // A point of the second page's picture (its left half), in the view's
@@ -568,7 +566,7 @@ fn ctrl_click_poppler() {
     // SAFETY: the suite's AppData, its buffer and view; the picture's
     // scale a gdouble kept on it
     let (x, y, py, want_edit) = unsafe {
-        assert!(pdf_preview_show_point(app_static(app), 1, 0.0, 0.1));
+        assert!(pdf_preview_show_point(app, 1, 0.0, 0.1));
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_start_iter((*app).buffer.ptr(), &mut it);
         let mut n = 0;
@@ -620,17 +618,15 @@ fn ctrl_click_poppler() {
         }
     }
     assert_eq!(insert_line(1), (6, 0));
-    // SAFETY: the suite's AppData
-    assert!(crate::support::editor::is_tab(unsafe { (*app).last_focused() }, &tab(1)));
+    assert!(crate::support::editor::is_tab((*app).last_focused(), &tab(1)));
     assert_eq!(runs(), want_edit);
     // ch.tex is followed now (doc.tex had the focus): a compilation asks
     // for its cursor's line (7, where the click opened it), at the height
     // of the place clicked
-    // SAFETY: the suite's AppData
-    assert!(pdf_preview_show_point(app_static(app), 1, py, 0.4));
+    assert!(pdf_preview_show_point(app, 1, py, 0.4));
     let keep = height_of(1, py);
     assert!(keep > 0.3);
-    latex_sync_after_build(app_static(app));
+    latex_sync_after_build(app);
     wait_run();
     wait_shown(7, 70.5, keep);
     assert_eq!(runs(), "view -i 7:0:D/ch.tex -o D/doc.pdf\n");
@@ -639,11 +635,11 @@ fn ctrl_click_poppler() {
     move_to(1, 0);
     MODS.set(gdk::GDK_CONTROL_MASK);
     press(x, y);
-    latex_sync_free(app_static(app));
-    assert!(!latex_sync_exists(app_static(app)));
+    latex_sync_free(app);
+    assert!(!latex_sync_exists(app));
     spin(300);
     assert_eq!(insert_line(1).0, 0);
-    latex_sync_free(app_static(app));
+    latex_sync_free(app);
     teardown();
 }
 

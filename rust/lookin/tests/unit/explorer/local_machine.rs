@@ -11,14 +11,12 @@
 //! with the folder shown; the terminals are real, their shell a fake that
 //! logs its folder (support::terminal_spy).
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::fake_volumes::{self as fake, FakeVolume};
 use crate::support::{borrowed, cstr, iterate, setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_row::{RowObj, explorer_row_child, explorer_row_is, explorer_row_n_children, explorer_row_remove_children, ExplorerRow};
 use lookin::explorer::explorer_tree::{
     explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_is_expanded, explorer_tree_new, explorer_tree_select,
@@ -61,7 +59,7 @@ const MARK: &std::ffi::CStr = c"/lmtest-mark";
 thread_local! {
     static HOME: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
 }
 
@@ -83,8 +81,8 @@ fn fini() {
     }
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn tree() -> Tree {
@@ -114,13 +112,13 @@ fn rel(path: &str) -> String {
 /// file shown (the real preview_state): a marker file is put in the
 /// preview, and the next event (or the calls cleared) logs its loss with
 /// the folder shown then
-fn note_reload(app: *mut AppData) {
+fn note_reload(app: App) {
     // SAFETY: the suite's AppData
     unsafe {
-        if preview_state_path(app_static(app)).is_null() {
+        if preview_state_path(app).is_null() {
             let base = crate::support::text(&(*app).base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
             push(&format!("[reload {base}]"));
-            preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
+            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
         }
     }
 }
@@ -137,12 +135,12 @@ fn took_terminal() {
 }
 
 fn on_chrome(app: App) {
-    note_reload(app.as_raw());
+    note_reload(app);
     push("[chrome]");
 }
 
 fn on_files(app: App) {
-    note_reload(app.as_raw());
+    note_reload(app);
     push("[files]");
 }
 
@@ -170,22 +168,22 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
 
 fn notice() -> Option<String> {
     // SAFETY: the suite's AppData; the notice is kept by app_events
-    unsafe { borrowed(app_notice_get(app_static(app()), null_mut(), null_mut())).map(str::to_string) }
+    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
 }
 
 fn notice_clear() {
     // SAFETY: the suite's AppData
-    unsafe { app_notice(app_static(app()), null(), 0) };
+    unsafe { app_notice(app(), null(), 0) };
 }
 
 fn setup() {
     // SAFETY: the suite's objects, made once, on the main thread
     unsafe {
-        if app().is_null() {
+        if APP.get().is_none() {
             let app = crate::support::app::app_new();
-            APP.set(app);
-            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
+            APP.set(Some(app));
+            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
             let mut rm = RemoteMachine::new();
             rm.set_id(Some(b"rem_1"));
             rm.set_name(Some(b"m1"));
@@ -193,7 +191,7 @@ fn setup() {
             rm.set_remote_path(Some(b"/home/u"));
             rm.set_mount_point(Some(b"/virtual/m1"));
             rm.is_connected = true;
-            add_machine(app_static(app), rm);
+            add_machine(app, rm);
             let tree = explorer_tree_new();
             TREE.set(tree);
             let scroll = g::gtk_scrolled_window_new();
@@ -254,8 +252,8 @@ fn rebuild() -> String {
         let root = explorer_tree_get_root(tree());
         explorer_row_remove_children(root);
         let root_obj = RowObj::from_raw(root).unwrap();
-        assert!(local_machine_append_row(&root_obj, app_static(app())).is_some());
-        local_machine_restore_expanded(app_static(app()), &root_obj);
+        assert!(local_machine_append_row(&root_obj, app()).is_some());
+        local_machine_restore_expanded(app(), &root_obj);
         let mut s = String::new();
         rows_text(&mut s, root);
         s
@@ -304,9 +302,8 @@ fn rows() {
         " local_machine <host> [● This computer  (<user>)] +{ machine_disks Disks [3] +{ disk File System [/] disk Data [/media/data] disk KEY [not mounted] } }"
     );
     // A remote workspace: the badge without the dot
-    // SAFETY: the suite's AppData
-    unsafe { (*app()).current_remote_id.set(Some("rem_1").map(str::as_bytes)) };
-    assert!(!local_machine_is_current(app_static(app())));
+    (*app()).current_remote_id.set(Some("rem_1").map(str::as_bytes));
+    assert!(!local_machine_is_current(app()));
     assert!(rebuild().starts_with(" local_machine <host> [This computer (<user>)] +{"));
     // The disks found by id
     assert_eq!(disk(Some(&data)).as_deref(), Some("Data"));
@@ -357,17 +354,17 @@ fn selection() {
     // SAFETY: the suite's AppData and tree; NULL is allowed
     unsafe {
         select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
-        assert!(local_machine_selected(app_static(app())));
-        assert!(local_machine_owns_selected(app_static(app())));
-        assert!(local_machine_selected_disk(app_static(app())).is_none());
+        assert!(local_machine_selected(app()));
+        assert!(local_machine_owns_selected(app()));
+        assert!(local_machine_selected_disk(app()).is_none());
         select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
-        assert!(!local_machine_selected(app_static(app())));
-        assert!(local_machine_owns_selected(app_static(app())));
+        assert!(!local_machine_selected(app()));
+        assert!(local_machine_owns_selected(app()));
         select_row_of(LOCAL_DISK_ROW, Some("Data"));
-        assert!(local_machine_owns_selected(app_static(app())));
-        assert_eq!(local_machine_selected_disk(app_static(app())).unwrap().path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
+        assert!(local_machine_owns_selected(app()));
+        assert_eq!(local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
         explorer_tree_unselect_all(tree());
-        assert!(!local_machine_owns_selected(app_static(app())));
+        assert!(!local_machine_owns_selected(app()));
     }
 }
 
@@ -384,8 +381,8 @@ fn open() {
         (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
         (*app).workspaces[0].remote_id.set(Some("rem_1").map(str::as_bytes));
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        local_machine_open(app_static(app));
-        cancel_listing_scans(app_static(app));
+        local_machine_open(app);
+        cancel_listing_scans(app);
         assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
         assert!(!(*app).current_remote_id.is_set());
         assert!(!(*app).workspaces[0].remote_id.is_set());
@@ -393,7 +390,7 @@ fn open() {
         // A local folder shown: kept
         clear_calls();
         (*app).base_dir.set(Some(&format!("{}/work", home_dir()).as_bytes()));
-        local_machine_open_terminal(app_static(app));
+        local_machine_open_terminal(app);
         took_terminal();
         assert_eq!(calls(), "[chrome][chrome][terminal /work]"); // the module's, the terminal's
         clear_calls();
@@ -401,24 +398,24 @@ fn open() {
         // A workspace index out of range is left alone
         (*app).current_ws.set(3);
         (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
-        local_machine_make_current(app_static(app));
+        local_machine_make_current(app);
         assert!(!(*app).current_remote_id.is_set());
         // The keys on the machine row: its files, its terminal
         rebuild();
         select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
-        local_machine_activate_selected(app_static(app));
+        local_machine_activate_selected(app);
         (*app).current_ws.set(0); // (a terminal goes to the workspace shown)
-        local_machine_terminal_selected(app_static(app));
+        local_machine_terminal_selected(app);
         (*app).current_ws.set(3);
-        local_machine_toggle_selected(app_static(app)); // not a disk: as Enter
-        cancel_listing_scans(app_static(app));
+        local_machine_toggle_selected(app); // not a disk: as Enter
+        cancel_listing_scans(app);
         took_terminal();
         assert_eq!(calls(), "[chrome][reload /work][chrome][chrome][chrome][chrome][reload /work][chrome][terminal /work]");
         // Enter on Disks expands or collapses it
         let disks = find(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
         assert!(explorer_tree_is_expanded(tree(), disks) != 0);
         select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
-        local_machine_activate_selected(app_static(app));
+        local_machine_activate_selected(app);
         assert_eq!(explorer_tree_is_expanded(tree(), disks), 0);
     }
 }
@@ -434,68 +431,65 @@ fn disks() {
     fake::disk_add_volume("KEY", Some("12-34"), None, "drive-removable-media-usb", Some(&key), true, true);
     fake::disk_add_mount("CD", Some(&cd), "media-optical", false, true, None);
     rebuild();
-    // SAFETY: the suite's AppData and tree
-    unsafe {
-        // A mounted disk opens; its terminal opens in it
-        select_row_of(LOCAL_DISK_ROW, Some("Data"));
-        local_machine_activate_selected(app_static(app));
-        cancel_listing_scans(app_static(app));
-        local_machine_terminal_selected(app_static(app));
-        took_terminal();
-        assert_eq!(calls(), "[chrome][reload /media/data][chrome][chrome][chrome][terminal /media/data]");
-        // Unmounted: the explorer leaves it first
-        clear_calls();
-        (*app).base_dir.set(Some(&format!("{data}/sub").as_bytes()));
-        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE); // the Machines view: redrawn once it is gone
-        local_machine_toggle_selected(app_static(app));
-        cancel_listing_scans(app_static(app));
-        wait_for(|| calls() == "[chrome][reload ][files]" && fake::log_text() == "[unmount Data op 1]");
-        assert_eq!(calls(), "[chrome][reload ][files]");
-        assert_eq!(fake::log_text(), "[unmount Data op 1]");
-        assert_eq!(notice(), None);
-        // A volume mounts, then opens; no terminal while not mounted
-        rebuild();
-        clear_calls();
-        fake::log_clear();
-        select_row_of(LOCAL_DISK_ROW, Some("KEY"));
-        local_machine_terminal_selected(app_static(app));
-        assert_eq!(calls(), "");
-        local_machine_activate_selected(app_static(app));
-        wait_for(|| calls() == "[chrome][reload /media/key][chrome][chrome]" && fake::log_text() == "[mount KEY op 1]");
-        cancel_listing_scans(app_static(app));
-        assert_eq!(fake::log_text(), "[mount KEY op 1]");
-        assert_eq!(calls(), "[chrome][reload /media/key][chrome][chrome]"); // the files view then: no redraw; the folder read
-        // The eject: the notice
-        rebuild();
-        clear_calls();
-        fake::log_clear();
-        select_row_of(LOCAL_DISK_ROW, Some("CD"));
-        (*app).base_dir.set(Some(&format!("{cd}x").as_bytes())); // a sibling: not left
-        local_machine_toggle_selected(app_static(app));
-        wait_for(|| notice().as_deref() == Some("CD can be removed safely") && fake::log_text() == "[eject CD op 1]");
-        assert_eq!(fake::log_text(), "[eject CD op 1]");
-        assert!(!calls().contains("[reload"));
-        assert_eq!(notice().as_deref(), Some("CD can be removed safely"));
-        // Errors as notices, a handled one not
-        rebuild();
-        notice_clear();
-        fake::set_fail(1);
-        select_row_of(LOCAL_DISK_ROW, Some("KEY"));
-        local_machine_toggle_selected(app_static(app)); // mounted now: eject
-        wait_for(|| notice().as_deref() == Some("Could not eject KEY: eject: target is busy"));
-        assert_eq!(notice().as_deref(), Some("Could not eject KEY: eject: target is busy"));
-        notice_clear();
-        fake::set_fail(2);
-        local_machine_toggle_selected(app_static(app));
-        spin(300);
-        assert_eq!(notice(), None);
-        // A disk that cannot be unmounted: its notice; the file system too
-        fake::set_fail(0);
-        rebuild();
-        select_row_of(LOCAL_DISK_ROW, Some("File System"));
-        local_machine_toggle_selected(app_static(app));
-        assert_eq!(notice().as_deref(), Some("File System cannot be unmounted"));
-    }
+    // A mounted disk opens; its terminal opens in it
+    select_row_of(LOCAL_DISK_ROW, Some("Data"));
+    local_machine_activate_selected(app);
+    cancel_listing_scans(app);
+    local_machine_terminal_selected(app);
+    took_terminal();
+    assert_eq!(calls(), "[chrome][reload /media/data][chrome][chrome][chrome][terminal /media/data]");
+    // Unmounted: the explorer leaves it first
+    clear_calls();
+    (*app).base_dir.set(Some(&format!("{data}/sub").as_bytes()));
+    (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE); // the Machines view: redrawn once it is gone
+    local_machine_toggle_selected(app);
+    cancel_listing_scans(app);
+    wait_for(|| calls() == "[chrome][reload ][files]" && fake::log_text() == "[unmount Data op 1]");
+    assert_eq!(calls(), "[chrome][reload ][files]");
+    assert_eq!(fake::log_text(), "[unmount Data op 1]");
+    assert_eq!(notice(), None);
+    // A volume mounts, then opens; no terminal while not mounted
+    rebuild();
+    clear_calls();
+    fake::log_clear();
+    select_row_of(LOCAL_DISK_ROW, Some("KEY"));
+    local_machine_terminal_selected(app);
+    assert_eq!(calls(), "");
+    local_machine_activate_selected(app);
+    wait_for(|| calls() == "[chrome][reload /media/key][chrome][chrome]" && fake::log_text() == "[mount KEY op 1]");
+    cancel_listing_scans(app);
+    assert_eq!(fake::log_text(), "[mount KEY op 1]");
+    assert_eq!(calls(), "[chrome][reload /media/key][chrome][chrome]"); // the files view then: no redraw; the folder read
+    // The eject: the notice
+    rebuild();
+    clear_calls();
+    fake::log_clear();
+    select_row_of(LOCAL_DISK_ROW, Some("CD"));
+    (*app).base_dir.set(Some(&format!("{cd}x").as_bytes())); // a sibling: not left
+    local_machine_toggle_selected(app);
+    wait_for(|| notice().as_deref() == Some("CD can be removed safely") && fake::log_text() == "[eject CD op 1]");
+    assert_eq!(fake::log_text(), "[eject CD op 1]");
+    assert!(!calls().contains("[reload"));
+    assert_eq!(notice().as_deref(), Some("CD can be removed safely"));
+    // Errors as notices, a handled one not
+    rebuild();
+    notice_clear();
+    fake::set_fail(1);
+    select_row_of(LOCAL_DISK_ROW, Some("KEY"));
+    local_machine_toggle_selected(app); // mounted now: eject
+    wait_for(|| notice().as_deref() == Some("Could not eject KEY: eject: target is busy"));
+    assert_eq!(notice().as_deref(), Some("Could not eject KEY: eject: target is busy"));
+    notice_clear();
+    fake::set_fail(2);
+    local_machine_toggle_selected(app);
+    spin(300);
+    assert_eq!(notice(), None);
+    // A disk that cannot be unmounted: its notice; the file system too
+    fake::set_fail(0);
+    rebuild();
+    select_row_of(LOCAL_DISK_ROW, Some("File System"));
+    local_machine_toggle_selected(app);
+    assert_eq!(notice().as_deref(), Some("File System cannot be unmounted"));
 }
 
 fn mount_errors() {
@@ -511,11 +505,11 @@ fn mount_errors() {
     rebuild();
     fake::set_fail(1);
     select_row_of(LOCAL_DISK_ROW, Some("KEY"));
-    local_machine_toggle_selected(app_static(app));
+    local_machine_toggle_selected(app);
     wait_for(|| notice().as_deref() == Some("Could not mount KEY: mount: target is busy"));
     assert_eq!(notice().as_deref(), Some("Could not mount KEY: mount: target is busy"));
     select_row_of(LOCAL_DISK_ROW, Some("Data"));
-    local_machine_toggle_selected(app_static(app));
+    local_machine_toggle_selected(app);
     wait_for(|| notice().as_deref() == Some("Could not unmount Data: unmount: target is busy"));
     assert_eq!(notice().as_deref(), Some("Could not unmount Data: unmount: target is busy"));
 }
@@ -538,8 +532,7 @@ fn monitor() {
     assert_eq!(calls(), "[files]");
     // Not shown: no redraw
     clear_calls();
-    // SAFETY: the suite's AppData
-    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
     fake::emit(c"volume-removed", v.cast());
     spin(400);
     assert_eq!(calls(), "");

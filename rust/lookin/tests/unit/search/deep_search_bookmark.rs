@@ -7,14 +7,13 @@
 //! bookmark runs the search; a missing one shows a message.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::AppData;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::search::deep_search_bookmark::{deep_search_bookmark_open, deep_search_bookmark_save};
 use lookin::search::deep_search_request::{deep_search_request_run, DeepSearchRequest};
@@ -98,7 +97,7 @@ fn find_type(root: W, t: glib::GType) -> W {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: W,
     dir: String,
 }
@@ -106,7 +105,7 @@ struct World {
 fn world_new(with_tab: bool) -> World {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     let w = unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
         g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
@@ -119,7 +118,7 @@ fn world_new(with_tab: bool) -> World {
         (*app).window.set_ptr(win.cast());
         let dir = tmp_dir("dsbm-XXXXXX").to_str().unwrap().to_owned();
         (*app).base_dir.set(lookin::glib::take(glib::g_strdup(c"/".as_ptr())).as_deref());
-        bookmarks_init(app_static(app));
+        bookmarks_init(app);
         World { app, win, dir }
     };
     if with_tab {
@@ -133,30 +132,23 @@ fn world_new(with_tab: bool) -> World {
             before: null(),
             exclude: null(),
         };
-        // SAFETY: the app; the request lives through the call
-        unsafe {
-            (*w.app).deep_search_request.set((&r as *const DeepSearchRequest).cast());
-            deep_search_request_run(app_static(w.app));
-            (*w.app).deep_search_request.set(null());
-        }
+        (*w.app).deep_search_request.set((&r as *const DeepSearchRequest).cast());
+        deep_search_request_run(w.app);
+        (*w.app).deep_search_request.set(null());
         spin(100);
-        // SAFETY: the app
-        assert!(!unsafe { (*w.app).deep_search_page.ptr() }.is_null());
+        assert!(!{ (*w.app).deep_search_page.ptr() }.is_null());
     }
     w
 }
 
 fn world_free(w: World) {
-    deep_search_tab_close(app_static(w.app));
+    deep_search_tab_close(w.app);
     spin(100);
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(50);
-    // SAFETY: the app
-    unsafe {
-        bookmarks_free(app_static(w.app));
-        (*w.app).base_dir.clear();
-    }
+    bookmarks_free(w.app);
+    (*w.app).base_dir.clear();
     let _ = std::fs::remove_dir(&w.dir);
 }
 
@@ -264,9 +256,9 @@ fn last_id() -> Option<String> {
     Some(xml[start..(start + 16).min(xml.len())].to_owned())
 }
 
-fn notice(app: *mut AppData) -> Option<String> {
+fn notice(app: App) -> Option<String> {
     // SAFETY: the app
-    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())).map(str::to_owned) }
+    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())).map(str::to_owned) }
 }
 
 fn store_path(id: &str) -> String {
@@ -288,7 +280,7 @@ fn save() {
     let w = world_new(true);
     let mut a = answer(w.win, Some("  My search  "), false, 0); // Enter
     answer_next(&mut a);
-    deep_search_bookmark_save(app_static(w.app));
+    deep_search_bookmark_save(w.app);
     assert_eq!(a.seen, 1);
     assert!(!a.check_active);
     assert!(a.check_sensitive);
@@ -320,11 +312,11 @@ fn current_folder() {
     // The check toggled: the explorer's folder, the name left empty: the default one
     let mut a = answer(w.win, Some("   "), true, APP_RESPONSE_OK);
     answer_next(&mut a);
-    deep_search_bookmark_save(app_static(w.app));
+    deep_search_bookmark_save(w.app);
     assert_eq!(a.seen, 1);
     assert!(a.hint_after.as_deref().unwrap().contains("current folder"));
     assert_ne!(a.hint_before, a.hint_after);
-    let cur = deep_search_tab_read_saved(app_static(w.app)).expect("criteria");
+    let cur = deep_search_tab_read_saved(w.app).expect("criteria");
     let def = String::from_utf8(saved_deep_search_default_name(Some(&cur))).unwrap();
     assert_eq!(a.initial.as_deref(), Some(def.as_str()));
     assert_eq!(notice(w.app), Some(format!("Saved search “{def}” to bookmarks")));
@@ -334,20 +326,19 @@ fn current_folder() {
     assert!(s.use_current_folder);
     assert!(s.folder.is_none());
     // Opened: the search runs in the tab, the target taken
-    deep_search_tab_close(app_static(w.app));
+    deep_search_tab_close(w.app);
     spin(50);
     let idc = cstr(&id);
     // SAFETY: the app; a C string
     unsafe {
         (*w.app).deep_search_open_target.set(lookin::glib::take(glib::g_strdup(cstr(&String::from_utf8(deep_search_target_make(idc.as_bytes()).unwrap()).unwrap()).as_ptr())).as_deref());
-        deep_search_bookmark_open(app_static(w.app));
+        deep_search_bookmark_open(w.app);
     }
     spin(100);
-    // SAFETY: the app; a zeroed SavedDeepSearch filled and cleared here
-    unsafe {
+    {
         assert!(!(*w.app).deep_search_open_target.is_set());
         assert!(!(*w.app).deep_search_page.ptr().is_null());
-        let back = deep_search_tab_read_saved(app_static(w.app)).expect("criteria");
+        let back = deep_search_tab_read_saved(w.app).expect("criteria");
         assert_eq!(st(&back.extensions), Some("c, h"));
         assert_eq!(st(&back.min_size), Some("1024"));
     }
@@ -363,7 +354,7 @@ fn cancel() {
     let before = bookmarks_xml();
     let mut a = answer(w.win, Some("Never"), false, APP_RESPONSE_CANCEL);
     answer_next(&mut a);
-    deep_search_bookmark_save(app_static(w.app));
+    deep_search_bookmark_save(w.app);
     assert_eq!(a.seen, 1);
     assert_eq!(before, bookmarks_xml());
     assert_eq!(notice(w.app), None);
@@ -378,7 +369,7 @@ fn no_dialog() {
     // No Deep Search tab
     let mut a = answer(w.win, None, false, APP_RESPONSE_OK);
     let id = answer_next(&mut a);
-    deep_search_bookmark_save(app_static(w.app));
+    deep_search_bookmark_save(w.app);
     spin(50);
     assert_eq!(a.seen, 0);
     // SAFETY: our source, still there
@@ -386,10 +377,10 @@ fn no_dialog() {
     world_free(w);
     // No bookmarks
     let w = world_new(true);
-    bookmarks_free(app_static(w.app));
+    bookmarks_free(w.app);
     a.win = w.win;
     let id = answer_next(&mut a);
-    deep_search_bookmark_save(app_static(w.app));
+    deep_search_bookmark_save(w.app);
     spin(50);
     assert_eq!(a.seen, 0);
     // SAFETY: our source, still there
@@ -407,14 +398,11 @@ fn open_missing() {
     // SAFETY: the app
     unsafe {
         (*w.app).deep_search_open_target.set(lookin::glib::take(glib::g_strdup(c"lookinfiles-search://0123456789abcdef".as_ptr())).as_deref());
-        deep_search_bookmark_open(app_static(w.app));
+        deep_search_bookmark_open(w.app);
     }
     assert_eq!(a.seen, 1);
     assert_eq!(a.message.as_deref(), Some("Could not open this saved search."));
-    // SAFETY: the app
-    unsafe {
-        assert!(!(*w.app).deep_search_open_target.is_set());
-        assert!((*w.app).deep_search_page.ptr().is_null());
-    }
+    assert!(!(*w.app).deep_search_open_target.is_set());
+    assert!((*w.app).deep_search_page.ptr().is_null());
     world_free(w);
 }

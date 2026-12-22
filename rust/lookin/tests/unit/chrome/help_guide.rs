@@ -7,7 +7,6 @@
 //! workspaces hidden, shown and removed. Needs a display: skipped without
 //! one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -20,7 +19,7 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::help::create_help_panel;
 use lookin::chrome::help_guide::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_types::{AppData, VirtualLayout};
+use lookin::core::app_types::VirtualLayout;
 use lookin::editor::editor_defs::EDITOR_MODE_VIM;
 use lookin::markup::markdown_link::*;
 use std::cell::Cell;
@@ -42,7 +41,7 @@ fn init() {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     #[allow(dead_code)]
     entry: *mut GtkWidget,
@@ -78,7 +77,7 @@ fn world_new() -> World {
     let w = unsafe {
         let app = crate::support::app::app_new();
         CHROME_EVENTS.set(0);
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         (*app).num_workspaces.set(2);
         (*app).default_editor_mode.set(EDITOR_MODE_VIM);
         crate::support::app::with_notebook(app);
@@ -95,7 +94,7 @@ fn world_new() -> World {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        create_help_panel(null_mut(), app_static(app));
+        create_help_panel(null_mut(), app);
         g::gtk_box_append(bx.cast(), (*app).help_window.ptr());
         let win = display::window(bx);
         g::gtk_window_set_default_size(win.cast(), 1000, 800);
@@ -110,13 +109,13 @@ fn world_free(w: &World) {
     // SAFETY: the world's AppData and window
     unsafe {
         for k in 0..(*w.app).num_workspaces.get() as usize {
-            let ws = &mut (&mut (*w.app).workspaces)[k];
+            let ws = &w.app.workspaces[k];
             ws.help_page.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
     settle();
-    app_events_free(app_static(w.app));
+    app_events_free(w.app);
 }
 
 fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
@@ -137,7 +136,7 @@ fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
     null_mut()
 }
 
-fn header_child(app: *mut AppData, n: i32) -> *mut GtkWidget {
+fn header_child(app: App, n: i32) -> *mut GtkWidget {
     // SAFETY: the Help page's header
     unsafe {
         let mut c = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child((*app).help_page.ptr()));
@@ -148,22 +147,22 @@ fn header_child(app: *mut AppData, n: i32) -> *mut GtkWidget {
     }
 }
 
-fn title_of(app: *mut AppData) -> String {
+fn title_of(app: App) -> String {
     // SAFETY: the header's title label
     unsafe { borrowed(g::gtk_label_get_text(header_child(app, 3).cast())) }.unwrap().to_owned()
 }
 
-fn view_of(app: *mut AppData) -> *mut GtkWidget {
+fn view_of(app: App) -> *mut GtkWidget {
     // SAFETY: the Help page
-    find_type(unsafe { (*app).help_page.ptr() }, unsafe { g::gtk_text_view_get_type() })
+    find_type((*app).help_page.ptr(), unsafe { g::gtk_text_view_get_type() })
 }
 
-fn buffer_of(app: *mut AppData) -> *mut GtkTextBuffer {
+fn buffer_of(app: App) -> *mut GtkTextBuffer {
     // SAFETY: the Help page's text view
     unsafe { g::gtk_text_view_get_buffer(view_of(app).cast()) }
 }
 
-fn text_of(app: *mut AppData) -> String {
+fn text_of(app: App) -> String {
     // SAFETY: the page's buffer; the text freed here
     unsafe {
         let b = buffer_of(app);
@@ -177,7 +176,7 @@ fn text_of(app: *mut AppData) -> String {
     }
 }
 
-fn tag_count(app: *mut AppData, name: &std::ffi::CStr) -> i32 {
+fn tag_count(app: App, name: &std::ffi::CStr) -> i32 {
     // SAFETY: the page's buffer and its tag table
     unsafe {
         let b = buffer_of(app);
@@ -197,7 +196,7 @@ fn tag_count(app: *mut AppData, name: &std::ffi::CStr) -> i32 {
     }
 }
 
-fn press(app: *mut AppData, key: c_int, mods: c_uint) -> bool {
+fn press(app: App, key: c_int, mods: c_uint) -> bool {
     let mut handled: gffi::gboolean = 0;
     // SAFETY: the view's controllers; the capture key controller kept by it
     unsafe {
@@ -221,8 +220,8 @@ fn press(app: *mut AppData, key: c_int, mods: c_uint) -> bool {
     handled != 0
 }
 
-fn show(app: *mut AppData, page: Option<&str>) {
-    help_guide_show(app_static(app), page.map(str::as_bytes));
+fn show(app: App, page: Option<&str>) {
+    help_guide_show(app, page.map(str::as_bytes));
 }
 
 fn sensitive(w: *mut GtkWidget) -> bool {
@@ -235,8 +234,8 @@ fn clicked(w: *mut GtkWidget) {
     unsafe { gobject::g_signal_emit_by_name(w.cast(), c"clicked".as_ptr()) };
 }
 
-fn is_open(app: *mut AppData) -> bool {
-    help_guide_is_open(app_static(app))
+fn is_open(app: App) -> bool {
+    help_guide_is_open(app)
 }
 
 /// Whether the selection of b is the first link
@@ -344,7 +343,7 @@ fn search() {
     unsafe {
         // n before any search: a notice
         assert!(press(app, gdk::GDK_KEY_n, 0));
-        assert_eq!(borrowed(app_notice_get(app_static(app), null_mut(), null_mut())), Some("Search the guide first (the search key of your mode)"));
+        assert_eq!(borrowed(app_notice_get(app, null_mut(), null_mut())), Some("Search the guide first (the search key of your mode)"));
         // /: the search field
         assert!(press(app, gdk::GDK_KEY_slash, 0));
         let entry = header_child(app, 4);
@@ -385,8 +384,8 @@ fn search() {
     world_free(&w);
 }
 
-fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
-    &app_static(app).workspaces[i]
+fn ws(app: App, i: usize) -> &'static VirtualLayout {
+    &app.workspaces[i]
 }
 
 fn close() {
@@ -402,16 +401,16 @@ fn close() {
         settle();
         g::gtk_notebook_set_current_page(nb, 0);
         settle();
-        assert!(!help_guide_close_shown(app_static(app)));
+        assert!(!help_guide_close_shown(app));
         show(app, None);
         settle();
         // Current but not shown (viewer hidden): not closed
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
         settle();
-        assert!(!help_guide_close_shown(app_static(app)));
+        assert!(!help_guide_close_shown(app));
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         settle();
-        assert!(help_guide_close_shown(app_static(app)));
+        assert!(help_guide_close_shown(app));
         assert!(!is_open(app));
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         // Close button, middle click
@@ -439,16 +438,16 @@ fn close() {
         settle();
         let title = title_of(app);
         let page = (*app).help_page.ptr();
-        help_guide_workspace_hidden(app_static(app), ws(app, 0));
+        help_guide_workspace_hidden(app, ws(app, 0));
         assert!(!is_open(app));
         assert!(ws(app, 0).help_page.ptr() == page);
-        help_guide_workspace_shown(app_static(app), ws(app, 0));
+        help_guide_workspace_shown(app, ws(app, 0));
         assert!((*app).help_page.ptr() == page);
         assert_eq!(title_of(app), title);
         (*app).current_ws.set(0);
-        help_guide_workspace_removed(app_static(app), ws(app, 1));
+        help_guide_workspace_removed(app, ws(app, 1));
         assert!(is_open(app));
-        help_guide_workspace_removed(app_static(app), ws(app, 0));
+        help_guide_workspace_removed(app, ws(app, 0));
         assert!(!is_open(app));
     }
     world_free(&w);

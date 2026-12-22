@@ -14,7 +14,6 @@
 //! the hook test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON).
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
@@ -23,7 +22,6 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::bookmarks_init;
@@ -73,7 +71,7 @@ thread_local! {
     static LAUNCH_ERROR: Cell<c_int> = const { Cell::new(0) };
     /// the button pressed, -1: GTK's
     static BUTTON: Cell<c_int> = const { Cell::new(-1) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<W> = const { Cell::new(null_mut()) };
 }
 
@@ -127,8 +125,8 @@ fn calls_clear() {
     CALLS.with_borrow_mut(String::clear);
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn note(what: &str, path: Option<&str>) {
@@ -156,7 +154,7 @@ unsafe fn on_open(_a: App, name: *const c_char, full: *const c_char,
 fn select_compare(path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: a throwaway app for the notice, NULL or a C string
-    unsafe { diff_tab_select_for_compare(app_static(crate::support::app::app_new()), p.as_ref().map_or(null(), |c| c.as_ptr())) };
+    unsafe { diff_tab_select_for_compare(crate::support::app::app_new(), p.as_ref().map_or(null(), |c| c.as_ptr())) };
 }
 
 /// In place of the launcher: the file noted, the answer of LAUNCH_ERROR
@@ -262,11 +260,10 @@ fn write_file(rel: &str, text: &[u8]) {
 fn show(rel: &str) {
     let dir = cstr(&at(rel));
     // SAFETY: the app; a C string
-    unsafe { reload_directory(app_static(app()), dir.as_ptr()) };
+    unsafe { reload_directory(app(), dir.as_ptr()) };
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
-    // SAFETY: the app
-    while i < 100 && unsafe { !(*app()).dir_cancellable.ptr().is_null() || (*app()).dir_scan_pending.get() } {
+    while i < 100 && { !(*app()).dir_cancellable.ptr().is_null() || (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -274,16 +271,16 @@ fn show(rel: &str) {
 }
 
 fn setup() {
-    if app().is_null() {
+    if APP.get().is_none() {
         // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
         unsafe {
             editor_set_open_hook(Some(on_open));
-            let app: *mut AppData = crate::support::app::app_new();
-            APP.set(app);
+            let app: App = crate::support::app::app_new();
+            APP.set(Some(app));
             (*app).num_workspaces.set(1); // the folders' history
             crate::support::app::with_tree(app);
             let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast()).expect("a tree");
-            let a = app_static(app);
+            let a = app;
             tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             crate::support::app::with_viewer(app);
             crate::support::app::with_notebook(app);
@@ -307,22 +304,19 @@ fn setup() {
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
             terminal_spy::setup(app);
-            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-            bookmarks_init(app_static(app)); // Bookmark…: its dialog
+            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+            bookmarks_init(app); // Bookmark…: its dialog
             let view = (*app).tree_view.ptr();
             (*app).tree_view.clear();
-            files_menu_attach(app_static(app)); // no tree: nothing
+            files_menu_attach(app); // no tree: nothing
             (*app).tree_view.set_ptr(view);
-            files_menu_attach(app_static(app));
+            files_menu_attach(app);
             glib::g_timeout_add(20, Some(answer), null_mut());
         }
     }
-    // SAFETY: the app
-    unsafe {
-        (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        (*app()).show_hidden.set(false);
-        (*app()).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-    }
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    (*app()).show_hidden.set(false);
+    (*app()).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
     select_compare(None);
     LAUNCH_ERROR.set(0);
     show("");
@@ -330,8 +324,7 @@ fn setup() {
 }
 
 fn tree_view() -> W {
-    // SAFETY: the app
-    unsafe { (*app()).tree_view.ptr() }
+    (*app()).tree_view.ptr()
 }
 
 fn gesture(b: c_uint) -> *mut g::GtkGesture {
@@ -530,19 +523,17 @@ fn click(name: Option<&str>, label: &str) {
 fn selected_name() -> Option<String> {
     // SAFETY: the app; a live row
     unsafe {
-        let row = tree_nav_selected(app_static(app()));
+        let row = tree_nav_selected(app());
         if row.is_null() { None } else { borrowed((*row).name).map(str::to_string) }
     }
 }
 
 fn set_mode(mode: c_int) {
-    // SAFETY: the app
-    unsafe { (*app()).default_editor_mode.set(mode) };
+    (*app()).default_editor_mode.set(mode);
 }
 
 fn base_dir() -> String {
-    // SAFETY: the app
-    unsafe { crate::support::text(&(*app()).base_dir).as_deref() }.unwrap_or("(null)").to_string()
+    { crate::support::text(&(*app()).base_dir).as_deref() }.unwrap_or("(null)").to_string()
 }
 
 fn n_pages() -> c_int {
@@ -568,13 +559,13 @@ fn menus() {
     // preview_state): a text
     // SAFETY: the app; the selected row's path
     unsafe {
-        preview_state_set_file(app_static(app()), (*tree_nav_selected(app_static(app()))).path, c"data.bin".as_ptr());
-        preview_state_set_detected(app_static(app()), FILE_KIND_TEXT, null(), null());
+        preview_state_set_file(app(), (*tree_nav_selected(app())).path, c"data.bin".as_ptr());
+        preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null());
     }
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
     assert_menu(Some("data.bin"), &shown);
     // SAFETY: the app
-    unsafe { preview_state_set_file(app_static(app()), null(), null()) };
+    unsafe { preview_state_set_file(app(), null(), null()) };
     // An HTML page: in a browser tab when there are browser tabs
     if browser_available() != 0 {
         assert_menu(Some("page.html"),
@@ -591,8 +582,7 @@ fn menus() {
     // Below the rows, ".": the folder shown's; nothing selected below
     assert_menu(None, FOLDER_MENU);
     assert_eq!(selected_name(), None);
-    // SAFETY: the app
-    unsafe { (*app()).show_hidden.set(true) };
+    (*app()).show_hidden.set(true);
     show("");
     assert_menu(Some("."), FOLDER_MENU);
     assert_eq!(selected_name().as_deref(), Some("."));
@@ -624,16 +614,15 @@ fn menus() {
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app_static(app()), from.as_bytes(), to.as_bytes()).is_ok());
+    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
     assert!(menu_at(None).unwrap().ends_with("|Copy Path|-|Undo (u)"));
     popdown();
-    drop(file_moves_undo(app_static(app())));
+    drop(file_moves_undo(app()));
     // The popovers closed go away
     spin(50);
     assert_eq!(n_popovers(), 0);
     // Another view: no menu
-    // SAFETY: the app
-    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE) };
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
     assert_eq!(menu_at(Some("r.txt")), None);
 }
 
@@ -660,7 +649,6 @@ fn actions() {
     // SAFETY: C strings, a live target
     unsafe { vfs_mount(root_c.as_ptr(), &target, c"/srv".as_ptr()) };
     click(Some("data.bin"), "Open With Default App");
-    // SAFETY: a C string
     vfs_unmount(root_c.to_bytes());
     assert_eq!(calls(), "[notice Opening with another application is not available on a remote machine yet]");
     if browser_available() != 0 {
@@ -692,7 +680,7 @@ fn actions() {
     assert_eq!(calls(), "[notice Selected “a.txt” for compare]");
     let this = at("a.txt");
     // SAFETY: the app; the path borrowed
-    assert_eq!(unsafe { borrowed(diff_tab_selected_for_compare(app_static(app()))) }, Some(this.as_str()));
+    assert_eq!(unsafe { borrowed(diff_tab_selected_for_compare(app())) }, Some(this.as_str()));
     let other = at("sub/s.txt");
     select_compare(Some(&other));
     click(Some("a.txt"), "Compare with “s.txt”");
@@ -711,7 +699,7 @@ fn actions() {
     assert_eq!(deep_folder(), "/sub");
     click(Some("sub"), "Open");
     // SAFETY: the app's tree, a live row
-    assert!(unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app_static(app()))) } != 0);
+    assert!(unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) } != 0);
     let pages = n_pages();
     click(Some("sub"), "Disk Usage");
     assert_eq!(n_pages(), pages + 1);
@@ -751,7 +739,7 @@ fn actions() {
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app_static(app()), from.as_bytes(), to.as_bytes()).is_ok());
+    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
     click(None, "Undo");
     assert_eq!(calls(), "[notice Renamed back to “m1”]");
     assert!(std::path::Path::new(&from).exists());

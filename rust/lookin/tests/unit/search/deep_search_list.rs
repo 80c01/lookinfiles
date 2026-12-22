@@ -7,7 +7,7 @@
 //! (not asked); the right-click menu; a reset empties the list.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -15,7 +15,6 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::search::deep_search::DeepHit;
 use lookin::search::deep_search_charts::DeepSearchRange;
 use lookin::search::deep_search_list::*;
@@ -71,8 +70,8 @@ fn world_new() -> World {
     };
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave; the list's widgets, alive in the window
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
-        let list = deep_search_list_new(app_static(app), h);
+        let app: App = crate::support::app::app_new();
+        let list = deep_search_list_new(app, h);
         let view: W = list.view().to_glib_none().0;
         let win = window(list.widget().to_glib_none().0);
         g::gtk_window_set_default_size(win.cast(), 1000, 500);

@@ -11,7 +11,6 @@
 //! (queued: done by hand, the cells made again as here; done: made again as
 //! here).
 
-use lookin::core::app_types::app_static;
 use super::borrowed;
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
@@ -203,11 +202,11 @@ pub unsafe fn build_cells(t: *mut IpynbTab) {
 /// GTK initialized (no_display() false)
 pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
     unsafe {
-        let tab = std::rc::Rc::new(IpynbTab::new(app_static(crate::support::app::app_new())));
+        let tab = std::rc::Rc::new(IpynbTab::new(crate::support::app::app_new()));
         let t = std::rc::Rc::as_ptr(&tab) as *mut IpynbTab;
         let win = g::gtk_window_new();
-        (*(*t).app.as_raw()).window.set_ptr(win.cast());
-        (*(*t).app.as_raw()).editor_tagbar_width.set(180);
+        (*(*t).app).window.set_ptr(win.cast());
+        (*(*t).app).editor_tagbar_width.set(180);
         (*t).doc.put(match json {
             Some(j) => IpynbDoc::parse(j.as_bytes()).expect("a notebook"),
             None => {

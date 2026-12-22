@@ -5,13 +5,11 @@
 //! collapsing it, the keys doing nothing on a distribution never listed.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::explorer::explorer_row::{RowObj, explorer_row_append, explorer_row_append_container, explorer_row_n_children, ExplorerRow};
 use lookin::explorer::explorer_tree::{
     explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_is_expanded, explorer_tree_new, explorer_tree_select,
@@ -56,7 +54,7 @@ fn calls() -> String {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     tree: Tree,
     win: *mut g::GtkWidget,
     local: Row,
@@ -98,9 +96,9 @@ fn fixture_new() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
     // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_event));
-        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_event));
+        let app: App = crate::support::app::app_new();
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_event));
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_event));
         let tree = explorer_tree_new();
         let scroll = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree).cast());
@@ -129,7 +127,7 @@ fn fixture_free(f: Fixture) {
     unsafe {
         g::gtk_window_destroy(f.win.cast());
         glib::gobject_ffi::g_object_unref(f.tree.cast());
-        app_events_free(app_static(f.app));
+        app_events_free(f.app);
     }
     while iterate(false) {}
 }
@@ -145,10 +143,10 @@ fn no_listing() {
     // SAFETY: a row of the tree or NULL, the fixture's app, C strings
     unsafe {
         let obj = RowObj::from_raw(row);
-        machine_wsl_append(obj.as_ref(), app_static(f.app));
-        machine_wsl_append(None, app_static(f.app));
+        machine_wsl_append(obj.as_ref(), f.app);
+        machine_wsl_append(None, f.app);
         machine_wsl_forget();
-        machine_wsl_append(obj.as_ref(), app_static(f.app));
+        machine_wsl_append(obj.as_ref(), f.app);
         assert_eq!(explorer_row_n_children(row), 0);
         assert!(machine_wsl_find(b"Ubuntu").is_none());
         assert!(machine_wsl_find(b"").is_none());
@@ -163,10 +161,10 @@ fn toggled(row: Row, expanded: bool) -> bool {
     unsafe { RowObj::from_raw(row) }.is_some_and(|r| machine_wsl_row_toggled(&r, expanded))
 }
 
-fn restore(app: *mut AppData, root: Row) {
+fn restore(app: App, root: Row) {
     // SAFETY: NULL or the tree's root
     if let Some(root) = unsafe { RowObj::from_raw(root) } {
-        machine_wsl_restore_expanded(app_static(app), &root);
+        machine_wsl_restore_expanded(app, &root);
     }
 }
 
@@ -212,24 +210,24 @@ fn selection() {
     select(f.tree, f.wsl);
     // SAFETY: NULL or the fixture's app throughout
     unsafe {
-        assert!(machine_wsl_owns_selected(app_static(f.app)));
-        assert!(machine_wsl_selected(app_static(f.app)).is_none());
+        assert!(machine_wsl_owns_selected(f.app));
+        assert!(machine_wsl_selected(f.app).is_none());
         // Enter on the WSL row: collapsed, then expanded
-        machine_wsl_activate_selected(app_static(f.app));
+        machine_wsl_activate_selected(f.app);
         assert!(!is_expanded(f.tree, f.wsl));
-        machine_wsl_activate_selected(app_static(f.app));
+        machine_wsl_activate_selected(f.app);
         assert!(is_expanded(f.tree, f.wsl));
         // A distribution never listed: nothing
         select(f.tree, f.distro);
-        assert!(machine_wsl_owns_selected(app_static(f.app)));
-        assert!(machine_wsl_selected(app_static(f.app)).is_none());
-        machine_wsl_activate_selected(app_static(f.app));
-        machine_wsl_terminal_selected(app_static(f.app));
-        machine_wsl_stop_selected(app_static(f.app));
+        assert!(machine_wsl_owns_selected(f.app));
+        assert!(machine_wsl_selected(f.app).is_none());
+        machine_wsl_activate_selected(f.app);
+        machine_wsl_terminal_selected(f.app);
+        machine_wsl_stop_selected(f.app);
         assert_eq!(calls(), "");
-        assert!(app_notice_get(app_static(f.app), null_mut(), null_mut()).is_null());
+        assert!(app_notice_get(f.app, null_mut(), null_mut()).is_null());
         select(f.tree, f.local);
-        assert!(!machine_wsl_owns_selected(app_static(f.app)));
+        assert!(!machine_wsl_owns_selected(f.app));
     }
     fixture_free(f);
 }

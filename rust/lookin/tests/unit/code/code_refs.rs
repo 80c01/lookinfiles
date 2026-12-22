@@ -14,7 +14,7 @@
 //! the workspaces hidden / shown / removed.
 
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::{app_static, App};
+use lookin::core::app_types::{App};
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, iter_at_line, set_text};
@@ -32,7 +32,7 @@ use lookin::code::code_refs::{
     code_refs_workspace_hidden, code_refs_workspace_removed, code_refs_workspace_shown,
 };
 use lookin::code::code_refs_find::code_refs_find;
-use lookin::core::app_types::{AppData, AreaFile, SearchArea};
+use lookin::core::app_types::{AreaFile, SearchArea};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_notebooks::{editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
@@ -54,7 +54,7 @@ pub const SUITE: Suite = Suite {
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
-    static THE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static THE_APP: Cell<Option<App>> = const { Cell::new(None) };
 }
 
 fn init() {
@@ -98,7 +98,7 @@ fn loc(name: &str, line: i32, column: i32) -> String {
 /// The editor's open hook (the real editor_open_at() opening a file
 /// without a tab): a tab made by hand on it, its text read from the file
 unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
-    let t = crate::support::editor::tab_new(app.as_raw(), None);
+    let t = crate::support::editor::tab_new(app, None);
     (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
     (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).unwrap();
@@ -111,10 +111,10 @@ unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated
 
 /// The place editor_open_at() went to: the tab it focused, its cursor
 fn log_opened() {
-    let app = THE_APP.get();
+    let Some(app) = THE_APP.get() else { return };
     // SAFETY: the world's app; its focused tab
     unsafe {
-        let t = if app.is_null() { None } else { (*app).last_focused() };
+        let t = app.last_focused();
         let Some(t) = t else {
             return;
         };
@@ -200,7 +200,7 @@ fn assert_labels(page: *mut GtkWidget, expected: &str) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
 }
@@ -225,7 +225,7 @@ fn world_new(server: bool) -> World {
     let app = app_new();
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).name.set(lookin::glib::take(gstr("a.c")).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(r.join("a.c").to_str().unwrap())).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -235,11 +235,11 @@ fn world_new(server: bool) -> World {
         g::gtk_text_buffer_place_cursor((*tab).buffer.ptr(), &it);
         (*tab).view.set_ptr(g::gtk_text_view_new_with_buffer((*tab).buffer.ptr()));
         crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
-        THE_APP.set(app);
+        THE_APP.set(Some(app));
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        git_tab_init(app_static(app)); // the real Git tab, second
-        let _git_page = git_tab_page(app_static(app));
+        git_tab_init(app); // the real Git tab, second
+        let _git_page = git_tab_page(app);
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         g::gtk_widget_set_size_request((*app).viewer_box.ptr(), 600, 400);
@@ -257,10 +257,10 @@ fn world_new(server: bool) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's app and window
     unsafe {
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
     }
-    THE_APP.set(null_mut());
+    THE_APP.set(None);
     let _ = std::fs::remove_dir_all(root());
     ROOT.set(String::new());
     log_clear();
@@ -306,8 +306,7 @@ fn activate(list: *mut GtkWidget, position: u32) {
 }
 
 fn find(w: &World) -> bool {
-    // SAFETY: the world's app and tab
-    code_refs_find(app_static(w.app), &w.tab, Some(on_message))
+    code_refs_find(w.app, &w.tab, Some(on_message))
 }
 
 fn server() {
@@ -320,17 +319,15 @@ fn server() {
     let (id, params) = fake_lsp::wait(REFERENCES, 0);
     assert!(params.contains("\"position\":{\"line\":1,\"character\":21}")); // the word's start
     assert!(params.contains("\"includeDeclaration\":true"));
-    // SAFETY: the world's app
-    assert!(code_refs_page(app_static(w.app)).is_null());
+    assert!(code_refs_page(w.app).is_null());
     // Answered: b.c's then the tab's own; the lookup's file comes first
     let locs = format!("[{},{},{},{}]", loc("b.c", 2, 21), loc("a.c", 1, 23), loc("b.c", 0, 11), loc("a.c", 0, 4));
     log_clear();
     fake_lsp::reply(id, Some(&locs));
-    // SAFETY: the world's app
-    fake_lsp::spin_until(|| !{ code_refs_page(app_static(w.app)) }.is_null());
+    fake_lsp::spin_until(|| !{ code_refs_page(w.app) }.is_null());
     // SAFETY: the world's app, notebook and buffers
     unsafe {
-        let page = code_refs_page(app_static(w.app));
+        let page = code_refs_page(w.app);
         assert!(!page.is_null());
         let nb: *mut g::GtkNotebook = (*w.app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2); // after Git
@@ -367,7 +364,7 @@ fn server() {
         g::gtk_text_buffer_get_start_iter((*w.tab).buffer.ptr(), &mut start);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &start);
         log_clear();
-        assert!(code_nav_back(app_static(w.app), &w.tab, Some(on_message)));
+        assert!(code_nav_back(w.app, &w.tab, Some(on_message)));
         assert_eq!(logged(), "open <p>/a.c 1:23;message Back to a.c:2;");
         g::gtk_text_buffer_get_iter_at_line_index((*w.tab).buffer.ptr(), &mut start, 1, 23);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &start);
@@ -393,8 +390,7 @@ fn index() {
     let mut page = null_mut();
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end && {
-        // SAFETY: the world's app
-        page = code_refs_page(app_static(w.app));
+        page = code_refs_page(w.app);
         page.is_null()
     } {
         // SAFETY: the default main context
@@ -464,12 +460,12 @@ fn search() {
     let a = area();
     // SAFETY: the world's app; the arrays and strings alive over the calls
     unsafe {
-        code_refs_show_searching(app_static(w.app), c"count".as_ptr(), r.as_ptr());
-        let page = code_refs_search_page(app_static(w.app));
+        code_refs_show_searching(w.app, c"count".as_ptr(), r.as_ptr());
+        let page = code_refs_search_page(w.app);
         assert!(!page.is_null());
         assert_labels(page, "Searching for count in <name>…|");
         let refs = some_refs();
-        code_refs_show_search(app_static(w.app), c"count".as_ptr(), &refs, r.as_ptr(), c"any case".as_ptr(), c"stopped at 2".as_ptr(), Some(a));
+        code_refs_show_search(w.app, c"count".as_ptr(), &refs, r.as_ptr(), c"any case".as_ptr(), c"stopped at 2".as_ptr(), Some(a));
         drop(refs);
         assert_labels(
             page,
@@ -484,14 +480,14 @@ fn search() {
         assert_eq!(logged(), "area open <p>/c.h 0:4;");
 
         // Set aside with its workspace's results, then back
-        let aside = code_refs_detach_search(app_static(w.app));
+        let aside = code_refs_detach_search(w.app);
         assert!(aside == page);
-        assert!(code_refs_search_page(app_static(w.app)).is_null());
+        assert!(code_refs_search_page(w.app).is_null());
         let refs = some_refs();
         code_refs_set_search(aside, c"counter".as_ptr(), &refs, r.as_ptr(), c"whole words".as_ptr(), null(), None);
         drop(refs);
-        code_refs_attach_search(app_static(w.app), aside);
-        assert!(code_refs_search_page(app_static(w.app)) == page);
+        code_refs_attach_search(w.app, aside);
+        assert!(code_refs_search_page(w.app) == page);
         assert_labels(
             page,
             concat!(
@@ -511,8 +507,8 @@ fn pages() {
     // SAFETY: the world's app and notebook; its workspaces
     unsafe {
         let nb: *mut g::GtkNotebook = (*w.app).notebook.ptr().cast();
-        let refs = code_refs_open(app_static(w.app), 0);
-        let search = code_refs_open(app_static(w.app), 1);
+        let refs = code_refs_open(w.app, 0);
+        let search = code_refs_open(w.app, 1);
         assert!(!refs.is_null());
         assert!(!search.is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 5);
@@ -521,30 +517,30 @@ fn pages() {
         // close_shown: only the current one
         g::gtk_notebook_set_current_page(nb, 0);
         settle(50);
-        assert_eq!(code_refs_close_shown(app_static(w.app)), 0);
+        assert_eq!(code_refs_close_shown(w.app), 0);
         g::gtk_notebook_set_current_page(nb, 3);
         settle(50);
-        assert_ne!(code_refs_close_shown(app_static(w.app)), 0);
-        assert!(code_refs_search_page(app_static(w.app)).is_null());
+        assert_ne!(code_refs_close_shown(w.app), 0);
+        assert!(code_refs_search_page(w.app).is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         // Workspaces: set aside, back, dropped
         (*w.app).num_workspaces.set(2);
         (*w.app).current_ws.set(0);
-        let ws0 = &app_static(w.app).workspaces[0];
-        code_refs_workspace_hidden(app_static(w.app), ws0);
-        assert!(code_refs_page(app_static(w.app)).is_null());
+        let ws0 = &w.app.workspaces[0];
+        code_refs_workspace_hidden(w.app, ws0);
+        assert!(code_refs_page(w.app).is_null());
         assert!((*ws0).refs_page.ptr() == refs);
-        code_refs_workspace_shown(app_static(w.app), ws0);
-        assert!(code_refs_page(app_static(w.app)) == refs);
+        code_refs_workspace_shown(w.app, ws0);
+        assert!(code_refs_page(w.app) == refs);
         assert_eq!(g::gtk_notebook_page_num(nb, refs), 2);
         // The tab label's menu closes it
         log_clear();
-        code_refs_close(app_static(w.app), 0);
-        assert!(code_refs_page(app_static(w.app)).is_null());
+        code_refs_close(w.app, 0);
+        assert!(code_refs_page(w.app).is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
-        code_refs_open(app_static(w.app), 0);
-        code_refs_workspace_removed(app_static(w.app), ws0);
-        assert!(code_refs_page(app_static(w.app)).is_null());
+        code_refs_open(w.app, 0);
+        code_refs_workspace_removed(w.app, ws0);
+        assert!(code_refs_page(w.app).is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
     }
     world_free(w);

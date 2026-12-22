@@ -7,13 +7,12 @@
 //! a missing file, a dead machine and a file over the editing cap, and the
 //! tab already open shown again. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
-use lookin::core::app_types::{AppData};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::editor::editor::editor_find_tab;
@@ -86,17 +85,15 @@ fn init() {
 }
 
 fn fini() {
-    // SAFETY: no session in use any more
     vfs_shutdown();
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).arg(RUNTIME.get().unwrap()).status();
 }
 
-fn spin_until(buffer: *mut GtkTextBuffer, before: &str, app: *mut AppData, tabs: u32) {
+fn spin_until(buffer: *mut GtkTextBuffer, before: &str, app: App, tabs: u32) {
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end {
         let changed = buffer_text(buffer) != before;
-        // SAFETY: a live AppData
-        if changed || unsafe { (*app).editors.borrow().len() as u32 } != tabs {
+        if changed || { (*app).editors.borrow().len() as u32 } != tabs {
             break;
         }
         if !iterate(false) {
@@ -145,8 +142,8 @@ fn set_text(buffer: *mut GtkTextBuffer, text: &str) {
     unsafe { g::gtk_text_buffer_set_text(buffer, t.as_ptr(), -1) };
 }
 
-fn remote_open(app: *mut AppData, name: &CStr, full: &CStr) {
-    editor_remote_open(app_static(app), name.to_bytes(), full.to_bytes());
+fn remote_open(app: App, name: &CStr, full: &CStr) {
+    editor_remote_open(app, name.to_bytes(), full.to_bytes());
 }
 
 fn open() {
@@ -193,7 +190,7 @@ fn open() {
         remote_open(app, c"open.txt", c"/virtual/er/open.txt");
         spin_until(buf, "before", app, 1);
         assert_eq!((*app).editors.borrow().len() as u32, 2);
-        let tab = editor_find_tab(app_static(app), c"/virtual/er/open.txt".as_ptr()).expect("a tab");
+        let tab = editor_find_tab(app, c"/virtual/er/open.txt".as_ptr()).expect("a tab");
         assert_eq!(CStr::from_ptr((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_str().unwrap(), "open.txt");
         assert_eq!(buffer_text((*tab).buffer.ptr()), "line one\nline two"); // the final newline kept aside
         assert_eq!(buffer_text(buf), "before");

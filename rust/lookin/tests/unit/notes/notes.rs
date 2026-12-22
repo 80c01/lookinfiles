@@ -10,6 +10,7 @@
 //! Alt, another view), the context menu's items. Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -18,7 +19,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::{app_static, AppData};
 use lookin::explorer::explorer_row::*;
 use lookin::explorer::explorer_tree::*;
 use lookin::explorer::tree_nav::{reveal_row, tree_nav_selected};
@@ -75,7 +75,7 @@ fn root() -> PathBuf {
 
 struct World {
     win: *mut GtkWidget,
-    app: *mut AppData,
+    app: App,
 }
 
 fn spin(ms: u64) {
@@ -106,8 +106,8 @@ fn world_new() -> World {
         g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
         g::gtk_window_present(win.cast());
-        notes_init(app_static(app));
-        notes_refresh(app_static(app));
+        notes_init(app);
+        notes_refresh(app);
         World { win, app }
     };
     spin(30);
@@ -117,8 +117,8 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's AppData and window, freed here
     unsafe {
-        notes_free(app_static(w.app));
-        assert!(notes_mgr_with(app_static(w.app), |_| ()).is_none());
+        notes_free(w.app);
+        assert!(notes_mgr_with(w.app, |_| ()).is_none());
         g::gtk_window_destroy(w.win.cast());
     }
     spin(20);
@@ -137,8 +137,7 @@ fn exists(rel: &str) -> bool {
 }
 
 fn tree(w: &World) -> *mut std::ffi::c_void {
-    // SAFETY: the world's AppData
-    unsafe { (*w.app).tree.ptr().cast() }
+    (*w.app).tree.ptr().cast()
 }
 
 fn top(w: &World) -> *mut ExplorerRow {
@@ -155,8 +154,7 @@ fn row_of(w: &World, rel: &str) -> *mut ExplorerRow {
 fn select_rel(w: &World, rel: &str) {
     let r = row_of(w, rel);
     assert!(!r.is_null());
-    // SAFETY: the world's AppData, a row of its tree
-    assert!(reveal_row(app_static(w.app), r) != 0);
+    assert!(reveal_row(w.app, r) != 0);
 }
 
 fn manifest() -> String {
@@ -308,10 +306,10 @@ fn dialog_labels() -> String {
 
 // --- Cases ---
 
-fn find_or_create(app: *mut AppData, spec: Option<&str>) -> Option<String> {
+fn find_or_create(app: App, spec: Option<&str>) -> Option<String> {
     let c = spec.map(cstr);
     // SAFETY: NULL or the world's AppData, NULL or a C string; the path owned
-    unsafe { owned(notes_find_or_create(app_static(app), c.as_ref().map_or(null(), |c| c.as_ptr()))) }
+    unsafe { owned(notes_find_or_create(app, c.as_ref().map_or(null(), |c| c.as_ptr()))) }
 }
 
 fn rows() {
@@ -355,7 +353,7 @@ fn rows() {
 
     // SAFETY (the calls of the case): the world's AppData and rows
     unsafe {
-        notes_refresh(app_static(w.app));
+        notes_refresh(w.app);
         let work = row_of(&w, "Work");
         assert!(!work.is_null());
         assert_eq!(s((*work).badge), Some("<span foreground=\"#6e7681\">1</span>"));
@@ -364,21 +362,21 @@ fn rows() {
         assert_eq!(s((*plan).icon_name), Some("note.org"));
         assert_eq!(s((*plan).badge), Some("<span foreground=\"#c586c0\" size=\"small\">org</span>"));
         assert!(explorer_tree_is_expanded(tree(&w).cast(), work) != 0);
-        assert!(notes_any_expanded(app_static(w.app)) != 0);
-        notes_toggle_collapse_expand(app_static(w.app));
-        assert!(notes_any_expanded(app_static(w.app)) == 0);
+        assert!(notes_any_expanded(w.app) != 0);
+        notes_toggle_collapse_expand(w.app);
+        assert!(notes_any_expanded(w.app) == 0);
         assert!(explorer_tree_is_expanded(tree(&w).cast(), row_of(&w, "Work")) == 0);
-        notes_toggle_collapse_expand(app_static(w.app));
-        assert!(notes_any_expanded(app_static(w.app)) != 0);
+        notes_toggle_collapse_expand(w.app);
+        assert!(notes_any_expanded(w.app) != 0);
 
         // Rows only for the Notes view
         let other = explorer_row_new_root();
         (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        notes_append_rows(other, app_static(w.app));
+        notes_append_rows(other, w.app);
         assert_eq!(n_children(other), 0);
-        assert!(notes_handle_key(app_static(w.app), gdk::GDK_KEY_a as c_uint, 0) == 0);
+        assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
         (*w.app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
-        notes_append_rows(other, app_static(w.app));
+        notes_append_rows(other, w.app);
         assert_eq!(n_children(other), 3);
         gobject::g_object_unref(other.cast());
     }
@@ -387,15 +385,15 @@ fn rows() {
 
 fn selected_name(w: &World) -> Option<&'static str> {
     // SAFETY: the world's AppData; the selected row
-    unsafe { s((*tree_nav_selected(app_static(w.app))).name) }
+    unsafe { s((*tree_nav_selected(w.app)).name) }
 }
 
 fn reorder(w: &World, delta: c_int) {
-    notes_move_reorder(app_static(w.app), delta);
+    notes_move_reorder(w.app, delta);
 }
 
 fn toggle_sort(w: &World) {
-    notes_toggle_sort(app_static(w.app));
+    notes_toggle_sort(w.app);
 }
 
 fn order() {
@@ -406,7 +404,7 @@ fn order() {
     for n in ["B", "a", "C"] {
         find_or_create(w.app, Some(n));
     }
-    { notes_refresh(app_static(w.app)) };
+    { notes_refresh(w.app) };
     assert_eq!(titles(&w, "General"), "Welcome Note,B,a,C");
     select_rel(&w, "General/B.md");
     reorder(&w, 1);
@@ -432,7 +430,7 @@ fn order() {
 
 /// A copy of the notes as they are now
 fn mgr(w: &World) -> NotesManager {
-    notes_mgr_with(app_static(w.app), |m| m.clone()).expect("the manager")
+    notes_mgr_with(w.app, |m| m.clone()).expect("the manager")
 }
 
 fn trash_len(w: &World) -> c_uint {
@@ -449,9 +447,9 @@ fn trash() {
     // SAFETY (the calls of the case): the world's AppData, its manager
     // and rows
     unsafe {
-        notes_refresh(app_static(w.app));
+        notes_refresh(w.app);
         select_rel(&w, "General/Gone.md");
-        notes_delete_selected(app_static(w.app));
+        notes_delete_selected(w.app);
         assert!(!exists("General/Gone.md"));
         assert_eq!(trash_len(&w), 1);
         let t: TrashNoteItem = (*mgr(&w).trash[0]).clone();
@@ -469,27 +467,27 @@ fn trash() {
         assert_eq!(s((*tr).badge), Some("<span foreground=\"#6e7681\" size=\"small\">from General</span>"));
 
         // Restored where it was, then trashed again and the trash emptied
-        assert!(reveal_row(app_static(w.app), tr) != 0);
-        notes_restore_selected(app_static(w.app));
+        assert!(reveal_row(w.app, tr) != 0);
+        notes_restore_selected(w.app);
         assert!(exists("General/Gone.md"));
         assert!(mgr(&w).trash.is_empty());
         assert_eq!(selected_name(&w), Some("Gone"));
-        notes_delete_selected(app_static(w.app));
+        notes_delete_selected(w.app);
         assert_eq!(trash_len(&w), 1);
         DIALOGS_SEEN.set(0);
         set_answer(None); // Cancel: kept
-        notes_empty_trash(app_static(w.app));
+        notes_empty_trash(w.app);
         assert_eq!(DIALOGS_SEEN.get(), 1);
         assert_eq!(trash_len(&w), 1);
         set_answer(Some(""));
-        notes_empty_trash(app_static(w.app));
+        notes_empty_trash(w.app);
         assert!(mgr(&w).trash.is_empty());
         let d = std::fs::read_dir(in_root(".trash"));
         assert!(d.is_ok());
         assert!(d.unwrap().next().is_none());
         // Empty: a notice
         DIALOGS_SEEN.set(0);
-        notes_empty_trash(app_static(w.app));
+        notes_empty_trash(w.app);
         wait_dialogs(1);
         assert_eq!(DIALOGS_SEEN.get(), 1);
         assert!(dialog_labels().contains("|The Trash bin is already empty.|"));
@@ -498,8 +496,8 @@ fn trash() {
     world_free(w);
 }
 
-fn handle_key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
-    notes_handle_key(app_static(app), keyval as c_uint, state) != 0
+fn handle_key(app: App, keyval: c_int, state: c_uint) -> bool {
+    notes_handle_key(app, keyval as c_uint, state) != 0
 }
 
 fn keys() {
@@ -508,37 +506,34 @@ fn keys() {
     }
     let w = world_new();
     let answering = start_answering(&w);
-    // SAFETY (the reads of the case): the world's AppData and manager
-    unsafe {
-        (*w.app).nav_prefix.set(2);
-        set_answer(Some("  Ideas  "));
-        assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
-        assert_eq!((*w.app).nav_prefix.get(), 0);
-        assert!(exists("Ideas"));
-        assert_eq!(selected_name(&w), Some("Ideas"));
-        // The same name again: a notice
-        set_answer(Some("Ideas"));
-        DIALOGS_SEEN.set(0);
-        notes_new_notebook(app_static(w.app));
-        wait_dialogs(2);
-        assert_eq!(DIALOGS_SEEN.get(), 2);
-        assert!(dialog_labels().contains("|A notebook with that name already exists. Please choose a different name.|"));
-        // "..": refused (no notice of a name taken)
-        set_answer(Some(".."));
-        DIALOGS_SEEN.set(0);
-        notes_new_notebook(app_static(w.app));
-        wait_dialogs(2); // a notice would come
-        assert_eq!(DIALOGS_SEEN.get(), 1);
-        assert_eq!(mgr(&w).notebooks.len(), 2);
-        // Left to others
-        (*w.app).nav_prefix.set(2);
-        assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
-        assert!(!handle_key(w.app, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
-        assert!(!handle_key(w.app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
-        assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_ALT_MASK));
-        assert!(!handle_key(w.app, gdk::GDK_KEY_x, 0));
-        assert_eq!((*w.app).nav_prefix.get(), 2);
-    }
+    (*w.app).nav_prefix.set(2);
+    set_answer(Some("  Ideas  "));
+    assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
+    assert_eq!((*w.app).nav_prefix.get(), 0);
+    assert!(exists("Ideas"));
+    assert_eq!(selected_name(&w), Some("Ideas"));
+    // The same name again: a notice
+    set_answer(Some("Ideas"));
+    DIALOGS_SEEN.set(0);
+    notes_new_notebook(w.app);
+    wait_dialogs(2);
+    assert_eq!(DIALOGS_SEEN.get(), 2);
+    assert!(dialog_labels().contains("|A notebook with that name already exists. Please choose a different name.|"));
+    // "..": refused (no notice of a name taken)
+    set_answer(Some(".."));
+    DIALOGS_SEEN.set(0);
+    notes_new_notebook(w.app);
+    wait_dialogs(2); // a notice would come
+    assert_eq!(DIALOGS_SEEN.get(), 1);
+    assert_eq!(mgr(&w).notebooks.len(), 2);
+    // Left to others
+    (*w.app).nav_prefix.set(2);
+    assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_CONTROL_MASK));
+    assert!(!handle_key(w.app, gdk::GDK_KEY_d, gdk::GDK_CONTROL_MASK));
+    assert!(!handle_key(w.app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
+    assert!(!handle_key(w.app, gdk::GDK_KEY_a, gdk::GDK_ALT_MASK));
+    assert!(!handle_key(w.app, gdk::GDK_KEY_x, 0));
+    assert_eq!((*w.app).nav_prefix.get(), 2);
     stop_answering(answering);
     world_free(w);
 }
@@ -550,7 +545,7 @@ fn menu() {
     let w = world_new();
     // SAFETY (the calls of the case): the world's AppData and widgets
     unsafe {
-        notes_attach_context_menu(app_static(w.app));
+        notes_attach_context_menu(w.app);
         let list = g::gtk_widget_observe_controllers((*w.app).tree_view.ptr());
         let mut menu = null_mut();
         for i in 0..gio::g_list_model_get_n_items(list) {
@@ -567,7 +562,7 @@ fn menu() {
         // Below the rows: none selected, the menu to make notes
         gobject::g_signal_emit_by_name(menu.cast(), c"pressed".as_ptr(), 1 as c_int, 10.0f64, 500.0f64);
         spin(30);
-        assert!(tree_nav_selected(app_static(w.app)).is_null());
+        assert!(tree_nav_selected(w.app).is_null());
         let pop = find_type((*w.app).tree_view.ptr(), g::gtk_popover_get_type());
         assert!(!pop.is_null());
         assert!(g::gtk_widget_get_visible(pop) != 0);

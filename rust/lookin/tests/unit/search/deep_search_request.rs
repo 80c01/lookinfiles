@@ -4,12 +4,11 @@
 //! hidden entries included; no request, no folder or no app: nothing opened.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::core::app_types::AppData;
 use lookin::search::deep_search_request::{deep_search_request_run, DeepSearchRequest};
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
@@ -42,7 +41,7 @@ fn spin(ms: u64) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     dir: PathBuf,
 }
@@ -51,7 +50,7 @@ fn world_new() -> World {
     // SAFETY: GTK is started (no_display() was false); a zeroed AppData is
     // what g_new0() gave; the widgets go into the test's window
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
         g::gtk_widget_set_vexpand((*app).notebook.ptr(), 1);
@@ -68,22 +67,21 @@ fn world_new() -> World {
 }
 
 fn world_free(w: &mut World) {
-    deep_search_tab_close(app_static(w.app));
+    deep_search_tab_close(w.app);
     spin(100);
     // SAFETY: the test's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(50);
     let _ = std::fs::remove_dir(&w.dir);
-    // SAFETY: base_dir from g_strdup()
-    unsafe { (*w.app).base_dir.clear() };
+    (*w.app).base_dir.clear();
 }
 
 fn s(p: &Option<std::ffi::CString>) -> Option<&str> {
     p.as_deref().map(|p| p.to_str().unwrap())
 }
 
-fn read_saved(app: *mut AppData) -> SavedDeepSearch {
-    deep_search_tab_read_saved(app_static(app)).expect("criteria")
+fn read_saved(app: App) -> SavedDeepSearch {
+    deep_search_tab_read_saved(app).expect("criteria")
 }
 
 fn run() {
@@ -105,11 +103,8 @@ fn run() {
         before: strs[4].as_ptr(),
         exclude: strs[5].as_ptr(),
     };
-    // SAFETY: r outlives its use by the app
-    unsafe {
-        (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
-        deep_search_request_run(app_static(app));
-    }
+    (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
+    deep_search_request_run(app);
     spin(100);
     // SAFETY: the world's widgets
     unsafe {
@@ -144,11 +139,8 @@ fn run() {
         before: null(),
         exclude: null(),
     };
-    // SAFETY: bare outlives its use by the app
-    unsafe {
-        (*app).deep_search_request.set((&bare as *const DeepSearchRequest).cast::<c_void>());
-        deep_search_request_run(app_static(app));
-    }
+    (*app).deep_search_request.set((&bare as *const DeepSearchRequest).cast::<c_void>());
+    deep_search_request_run(app);
     spin(100);
     let sv = read_saved(app);
     assert_eq!(s(&sv.folder), w.dir.to_str());
@@ -161,8 +153,7 @@ fn run() {
     assert_eq!(sv.kind, DEEP_KIND_FILES);
     assert!(sv.hidden);
     // The request is borrowed: left as it was
-    // SAFETY: the app's field
-    unsafe { assert!((*app).deep_search_request.get() == (&bare as *const DeepSearchRequest).cast::<c_void>()) };
+    assert!((*app).deep_search_request.get() == (&bare as *const DeepSearchRequest).cast::<c_void>());
     // SAFETY: the request's C string
     assert_eq!(unsafe { std::ffi::CStr::from_ptr(r.folder) }.to_str().ok(), w.dir.to_str());
     world_free(&mut w);
@@ -184,15 +175,11 @@ fn nothing() {
         before: strs[4].as_ptr(),
         exclude: strs[5].as_ptr(),
     };
-    // SAFETY: NULL and the world's app; r outlives its use
-    unsafe {
-        deep_search_request_run(app_static(app)); // no request
-        assert!((*app).deep_search_page.ptr().is_null());
-        (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
-        deep_search_request_run(app_static(app)); // no folder
-    }
+    deep_search_request_run(app); // no request
+    assert!((*app).deep_search_page.ptr().is_null());
+    (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
+    deep_search_request_run(app); // no folder;
     spin(30);
-    // SAFETY: the app's field
-    unsafe { assert!((*app).deep_search_page.ptr().is_null()) };
+    assert!((*app).deep_search_page.ptr().is_null());
     world_free(&mut w);
 }

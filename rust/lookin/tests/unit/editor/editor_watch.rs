@@ -8,15 +8,14 @@
 //! buttons, the save and reload dialogs answered, editor_watch_free(). The
 //! comparison is a real Diff tab (support::diff_tab_spy).
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_watch::{
     editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
@@ -83,7 +82,6 @@ fn hook_auto(_tab: &lookin::core::app_types::Tab) -> bool {
 
 fn hook_notify(tab: &lookin::core::app_types::Tab, msg: &str, is_error: bool) {
     let tab = tab;
-    // SAFETY: the tab of the world, its name NULL or a C string
     let name = crate::support::text(&(*tab).name);
     calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as c_int));
 }
@@ -113,7 +111,7 @@ fn drop_file(name: &str) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     bx: *mut GtkWidget,
 }
@@ -136,8 +134,8 @@ fn world() -> World {
 fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>) -> Tab {
     // SAFETY: a zeroed EditorTab (valid zeroed), its widgets made
     unsafe {
-        let t = crate::support::editor::tab_new(std::ptr::null_mut(), None);
-        (*t).app.set(w.app.as_ref());
+        let t = crate::support::editor::tab_new(None, None);
+        (*t).app.set(Some(w.app));
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).path.set(lookin::glib::take(gstr(&path_of(name))).as_deref());
         (*t).buffer.set_ptr(if shared.is_null() {
@@ -166,7 +164,7 @@ fn tab_new(w: &World, name: &str, shared: *mut GtkTextBuffer, text: Option<&str>
 fn world_free(w: &World) {
     // SAFETY: a world of world(), its tabs
     unsafe {
-        editor_watch_free(app_static(w.app));
+        editor_watch_free(w.app);
         g::gtk_window_destroy(w.win.cast());
         (*w.app).diff_pages.clear();
         for t in crate::support::editor::list_tabs(&(*w.app).editors) {
@@ -176,7 +174,7 @@ fn world_free(w: &World) {
             drop(t);
         }
         (*w.app).editors.borrow_mut().clear();
-        app_events_free(app_static(w.app));
+        app_events_free(w.app);
     }
     while iterate(false) {}
     use_hooks(-1);
@@ -364,15 +362,15 @@ unsafe extern "C" fn on_changed(b: *mut GtkTextBuffer, _data: *mut c_void) {
 }
 
 /// editor_watch_reload_tab(): its result and its error (owned)
-fn reload_err(app: *mut AppData, t: &Tab, notice: bool) -> (bool, Option<String>) {
-    match editor_watch_reload_tab(app_static(app), &t, notice) {
+fn reload_err(app: App, t: &Tab, notice: bool) -> (bool, Option<String>) {
+    match editor_watch_reload_tab(app, &t, notice) {
         Ok(()) => (true, None),
         Err(e) => (false, Some(e)),
     }
 }
 
-fn reload_tab(app: *mut AppData, t: &Tab, notice: bool) -> bool {
-    editor_watch_reload_tab(app_static(app), &t, notice).is_ok()
+fn reload_tab(app: App, t: &Tab, notice: bool) -> bool {
+    editor_watch_reload_tab(app, &t, notice).is_ok()
 }
 
 fn reload() {
@@ -383,7 +381,6 @@ fn reload() {
     use_hooks(0);
     put("r.txt", b"alpha\nbeta\ngamma\n");
     let t = tab_new(&w, "r.txt", null_mut(), Some("alpha\nbeta\ngamma"));
-    // SAFETY: the tab's buffer
     let split = tab_new(&w, "r.txt", (*t).buffer.ptr(), None);
     // SAFETY: the tabs of the world
     unsafe {
@@ -484,8 +481,8 @@ fn notice_default() {
     world_free(&w);
 }
 
-fn check_tab(app: *mut AppData, t: &Tab, force: bool) {
-    editor_watch_check_tab(app_static(app), &t, force);
+fn check_tab(app: App, t: &Tab, force: bool) {
+    editor_watch_check_tab(app, &t, force);
 }
 
 fn check() {
@@ -622,7 +619,6 @@ fn check_all() {
     put("s.txt", b"s\n");
     put("u.txt", b"u\n");
     let active = tab_new(&w, "s.txt", null_mut(), Some("s"));
-    // SAFETY: the tab's buffer
     let passive = tab_new(&w, "s.txt", (*active).buffer.ptr(), None);
     let other = tab_new(&w, "u.txt", null_mut(), Some("u"));
     // SAFETY: the tabs and the app of the world
@@ -632,17 +628,17 @@ fn check_all() {
         (*active).mode.set(EDITOR_MODE_VIM);
         (*passive).mode.set(EDITOR_MODE_EMACS);
         (*other).mode.set(EDITOR_MODE_EMACS);
-        editor_watch_check_all(app_static(w.app)); // records
+        editor_watch_check_all(w.app); // records
         put("s.txt", b"s2\n");
-        editor_watch_check_all(app_static(w.app));
+        editor_watch_check_all(w.app);
         check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
         // The passive view first in the list: the active one still checked
         crate::support::editor::list_remove(&(*w.app).editors, &active);
         crate::support::editor::list_push(&(*w.app).editors, &active);
-        editor_watch_check_all(app_static(w.app));
+        editor_watch_check_all(w.app);
         check_calls("");
         put("s.txt", b"s3\n");
-        editor_watch_check_all(app_static(w.app));
+        editor_watch_check_all(w.app);
         check_calls("[s.txt: W11: Warning: File \"s.txt\" has changed since editing started (use :e! to reload) 1]");
     }
     // The monitor: a change seen without a call, after the debounce
@@ -660,8 +656,7 @@ fn check_all() {
     }
     assert_eq!(s, "u2");
     // After editor_watch_free(): no more
-    // SAFETY: the world's app
-    editor_watch_free(app_static(w.app));
+    editor_watch_free(w.app);
     put("u.txt", b"u3\n");
     let end = Instant::now() + Duration::from_millis(400);
     while Instant::now() < end {
@@ -739,8 +734,8 @@ fn answer_source(w: &World) -> u32 {
     unsafe { glib::ffi::g_timeout_add(10, Some(answer_dialog), w as *const World as *mut c_void) }
 }
 
-fn before(app: *mut AppData, t: &Tab) -> c_int {
-    editor_watch_before_save(app_static(app), &t)
+fn before(app: App, t: &Tab) -> c_int {
+    editor_watch_before_save(app, &t)
 }
 
 fn before_save() {
@@ -795,22 +790,22 @@ fn reload_interactive() {
     // SAFETY: the app and the tab of the world
     unsafe {
         ANSWER.set(0);
-        editor_watch_reload_interactive(app_static(w.app), &t);
+        editor_watch_reload_interactive(w.app, &t);
         check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>");
         check_text(&t, "mine");
         ANSWER.set(1);
-        editor_watch_reload_interactive(app_static(w.app), &t);
+        editor_watch_reload_interactive(w.app, &t);
         check_text(&t, "disk");
         check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
                      [i.txt: Reloaded i.txt (changed on disk) 0]");
         // A buffer tab (*scratch*): no question
         set_text(&t, "mine");
         (*t).is_buffer.set(true);
-        editor_watch_reload_interactive(app_static(w.app), &t);
+        editor_watch_reload_interactive(w.app, &t);
         check_text(&t, "disk");
         check_calls("[i.txt: Reloaded i.txt (changed on disk) 0]");
         drop_file("i.txt");
-        editor_watch_reload_interactive(app_static(w.app), &t);
+        editor_watch_reload_interactive(w.app, &t);
         check_calls("[i.txt: Cannot read i.txt: file does not exist 1]");
         glib::ffi::g_source_remove(src);
     }

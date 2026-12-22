@@ -4,9 +4,8 @@
 //! waits; next() gives the folder of the next shell opened.
 
 #[cfg(have_vte)]
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use super::{setenv, tmp_dir};
-use lookin::core::app_types::AppData;
 #[cfg(have_vte)]
 use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
 use std::cell::RefCell;
@@ -32,14 +31,14 @@ fn script(dir: &std::path::Path, name: &str, text: &str) {
 
 /// # Safety
 /// app is a live AppData, GTK initialized
-pub unsafe fn setup(app: *mut AppData) {
+pub unsafe fn setup(app: App) {
     let dir = tmp_dir("term-spy-XXXXXX");
     let log = dir.join("log");
     setenv("TERM_SPY_LOG", log.to_str().unwrap());
     script(&dir, "shell", "#!/bin/sh\nprintf '%s\\n' \"$PWD\" >> \"$TERM_SPY_LOG\"\nexec cat > /dev/null\n");
     setenv("SHELL", dir.join("shell").to_str().unwrap());
     unsafe {
-        let a = &mut *app;
+        let a = app;
         let own = a.term_scroll.ptr().is_null();
         if own {
             a.term_scroll.set_ptr(glib::gobject_ffi::g_object_ref_sink(gtk4::ffi::gtk_scrolled_window_new().cast()).cast());
@@ -50,12 +49,12 @@ pub unsafe fn setup(app: *mut AppData) {
         // The panel exists with VTE only (terminal/terminal.rs)
         #[cfg(have_vte)]
         {
-            terminal_init(app_static(app), a.term_scroll.ptr().cast());
+            terminal_init(app, a.term_scroll.ptr().cast());
             for i in 0..a.num_workspaces.get() as usize {
-                terminal_workspace_init(app_static(app), &mut a.workspaces[i]);
+                terminal_workspace_init(app, &a.workspaces[i]);
             }
             if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-                terminal_workspace_shown(app_static(app), &mut a.workspaces[a.current_ws.get() as usize]);
+                terminal_workspace_shown(app, &a.workspaces[a.current_ws.get() as usize]);
             }
         }
         SPY.with_borrow_mut(|s| *s = Spy { dir: Some(dir), log: Some(log), own_panel: own });
@@ -87,7 +86,7 @@ pub fn next() -> Option<String> {
 
 /// # Safety
 /// app is the AppData of setup()
-pub unsafe fn teardown(app: *mut AppData) {
+pub unsafe fn teardown(app: App) {
     let spy = SPY.take();
     unsafe {
         if spy.own_panel && !(*app).term_scroll.ptr().is_null() {
@@ -95,7 +94,7 @@ pub unsafe fn teardown(app: *mut AppData) {
             (*app).term_scroll.clear();
         }
         #[cfg(have_vte)]
-        terminal_free(app_static(app));
+        terminal_free(app);
     }
     if let Some(dir) = spy.dir {
         std::fs::remove_dir_all(dir).unwrap();

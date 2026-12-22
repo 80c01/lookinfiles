@@ -9,8 +9,8 @@
 //! message in Emacs mode; outside a call it is said; Escape hides the card;
 //! a trigger character asks after the delay.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{insert_at_cursor, place_cursor, set_text, text};
@@ -23,7 +23,6 @@ use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_st
 use lookin::code::code_help::*;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::lsp_protocol::LspDiagnostic;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, CStr};
@@ -109,7 +108,7 @@ unsafe fn on_message_c(_tab: &Tab, message: *const c_char) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
 }
@@ -119,7 +118,7 @@ fn world_new(name: &str, content: &str) -> World {
     let path = PROJECT.with_borrow(|p| p.join(name));
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -138,7 +137,7 @@ fn world_new(name: &str, content: &str) -> World {
         log_clear();
         fake_lsp::reset();
         fake_lsp::caps(CAPS_ALL);
-        code_help_attach(app_static(app), &tab, Some(on_message));
+        code_help_attach(app, &tab, Some(on_message));
         World { app, tab, win }
     }
 }
@@ -148,20 +147,20 @@ fn set_diag(w: &World, severity: c_int, message: Option<&str>) {
     // SAFETY: the world's app and tab; the array handed over
     unsafe {
         let Some(message) = message else {
-            code_diag_forget(app_static(w.app), CStr::from_ptr((*w.tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes());
+            code_diag_forget(w.app, CStr::from_ptr((*w.tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes());
             return;
         };
         let d = LspDiagnostic { end_column: 40, severity, message: cstr(message), ..Default::default() };
         let buffer: gtk4::TextBuffer = glib::translate::from_glib_none((*w.tab).buffer.ptr());
-        code_diag_store(app_static(w.app), CStr::from_ptr((*w.tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes(), Some(&buffer), vec![d]);
+        code_diag_store(w.app, CStr::from_ptr((*w.tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes(), Some(&buffer), vec![d]);
     }
 }
 
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(app_static(w.app));
-        code_diag_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
+        code_diag_shutdown(w.app);
         code_help_detach(&w.tab);
         g::gtk_window_destroy(w.win.cast());
         (*w.app).editors.borrow_mut().clear();
@@ -224,11 +223,11 @@ fn wait_index(w: &World) {
 }
 
 fn show(w: &World) {
-    code_help_show(app_static(w.app), &w.tab);
+    code_help_show(w.app, &w.tab);
 }
 
 fn sig(w: &World) {
-    code_help_signature(app_static(w.app), &w.tab);
+    code_help_signature(w.app, &w.tab);
 }
 
 fn on_key(w: &World, keyval: u32) {
@@ -316,7 +315,7 @@ fn help() {
 
 /// The server started again with capabilities caps, ready
 fn restart(w: &World, caps: &str) {
-    code_intel_shutdown(app_static(w.app));
+    code_intel_shutdown(w.app);
     fake_lsp::reset();
     fake_lsp::caps(caps);
     fake_lsp::ready(w.app, &w.tab);

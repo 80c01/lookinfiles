@@ -2,7 +2,6 @@
 //! paned's children put in that order, a toggle flipping the side, holding
 //! the layout and emitting its events, the direction towards the preview.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::display::no_display;
@@ -11,7 +10,6 @@ use crate::support::{setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::*;
-use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
 use lookin::editor::editor_swap::*;
 use std::cell::RefCell;
@@ -53,7 +51,7 @@ fn on_rebuilt(_app: App) {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     paned: *mut GtkWidget,
     viewer: *mut GtkWidget,
     editor: *mut GtkWidget,
@@ -92,28 +90,28 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         unref(self.paned);
-        app_events_free(app_static(self.app));
+        app_events_free(self.app);
     }
 }
 
-fn is_active(app: *mut AppData) -> bool {
-    editor_swap_active(app_static(app)) != 0
+fn is_active(app: App) -> bool {
+    editor_swap_active(app) != 0
 }
 
-fn side(app: *mut AppData) -> i32 {
-    editor_swap_preview_side(app_static(app))
+fn side(app: App) -> i32 {
+    editor_swap_preview_side(app)
 }
 
-fn place_(app: *mut AppData) {
-    editor_swap_place(app_static(app));
+fn place_(app: App) {
+    editor_swap_place(app);
 }
 
-fn toggle_(app: *mut AppData) {
-    editor_swap_flip(app_static(app));
+fn toggle_(app: App) {
+    editor_swap_flip(app);
 }
 
-fn held(app: *mut AppData) -> bool {
-    app_layout_held(app_static(app)) != 0
+fn held(app: App) -> bool {
+    app_layout_held(app) != 0
 }
 
 fn active() {
@@ -123,20 +121,17 @@ fn active() {
     let f = Fixture::new();
     let app = f.app;
     assert!(!is_active(app));
-    // SAFETY: the fixture's AppData
-    unsafe {
-        (&mut (*app).workspaces)[1].editor_first.set(true);
-        assert!(!is_active(app));
-        (*app).current_ws.set(1);
-        assert!(is_active(app));
-        assert_eq!(side(app), EDITOR_MOVE_RIGHT);
-        (&mut (*app).workspaces)[2].editor_first.set(true); // past the last one
-        (*app).current_ws.set(2); // out of range
-        assert!(!is_active(app));
-        assert_eq!(side(app), EDITOR_MOVE_LEFT);
-        (*app).current_ws.set(-1);
-        assert!(!is_active(app));
-    }
+    app.workspaces[1].editor_first.set(true);
+    assert!(!is_active(app));
+    (*app).current_ws.set(1);
+    assert!(is_active(app));
+    assert_eq!(side(app), EDITOR_MOVE_RIGHT);
+    app.workspaces[2].editor_first.set(true); // past the last one
+    (*app).current_ws.set(2); // out of range
+    assert!(!is_active(app));
+    assert_eq!(side(app), EDITOR_MOVE_LEFT);
+    (*app).current_ws.set(-1);
+    assert!(!is_active(app));
 }
 
 fn place() {
@@ -145,25 +140,22 @@ fn place() {
     }
     let f = Fixture::new();
     let app = f.app;
-    // SAFETY: the fixture's AppData
-    unsafe {
-        (&mut (*app).workspaces)[0].editor_first.set(true);
-        place_(app);
-        assert_eq!(f.start(), f.editor);
-        assert_eq!(f.end(), f.viewer);
-        // Already in order: kept
-        place_(app);
-        assert_eq!(f.start(), f.editor);
-        (&mut (*app).workspaces)[0].editor_first.set(false);
-        place_(app);
-        assert_eq!(f.start(), f.viewer);
-        assert_eq!(f.end(), f.editor);
-        // Without the editor box: nothing moves
-        (&mut (*app).workspaces)[0].editor_first.set(true);
-        (*app).editor_box.clear();
-        place_(app);
-        assert_eq!(f.start(), f.viewer);
-    }
+    app.workspaces[0].editor_first.set(true);
+    place_(app);
+    assert_eq!(f.start(), f.editor);
+    assert_eq!(f.end(), f.viewer);
+    // Already in order: kept
+    place_(app);
+    assert_eq!(f.start(), f.editor);
+    app.workspaces[0].editor_first.set(false);
+    place_(app);
+    assert_eq!(f.start(), f.viewer);
+    assert_eq!(f.end(), f.editor);
+    // Without the editor box: nothing moves
+    app.workspaces[0].editor_first.set(true);
+    (*app).editor_box.clear();
+    place_(app);
+    assert_eq!(f.start(), f.viewer);
 }
 
 fn toggle() {
@@ -173,29 +165,26 @@ fn toggle() {
     let f = Fixture::new();
     let app = f.app;
     events_clear();
-    // SAFETY: the fixture's AppData
-    unsafe {
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        toggle_(app);
-        assert!((&mut (*app).workspaces)[0].editor_first.get());
-        assert!(!(&mut (*app).workspaces)[1].editor_first.get());
-        assert_eq!(f.start(), f.editor);
-        assert_eq!(events(), "layout chrome rebuilt ");
-        assert!(held(app));
-        app_layout_release(app_static(app));
-        events_clear();
-        toggle_(app);
-        assert!(!(&mut (*app).workspaces)[0].editor_first.get());
-        assert_eq!(f.start(), f.viewer);
-        assert_eq!(events(), "layout chrome rebuilt ");
-        // No current workspace: nothing
-        events_clear();
-        app_layout_release(app_static(app));
-        (*app).current_ws.set(5);
-        toggle_(app);
-        assert_eq!(events(), "");
-        assert!(!held(app));
-    }
+    app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+    app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+    app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+    toggle_(app);
+    assert!(app.workspaces[0].editor_first.get());
+    assert!(!app.workspaces[1].editor_first.get());
+    assert_eq!(f.start(), f.editor);
+    assert_eq!(events(), "layout chrome rebuilt ");
+    assert!(held(app));
+    app_layout_release(app);
+    events_clear();
+    toggle_(app);
+    assert!(!app.workspaces[0].editor_first.get());
+    assert_eq!(f.start(), f.viewer);
+    assert_eq!(events(), "layout chrome rebuilt ");
+    // No current workspace: nothing
+    events_clear();
+    app_layout_release(app);
+    (*app).current_ws.set(5);
+    toggle_(app);
+    assert_eq!(events(), "");
+    assert!(!held(app));
 }

@@ -13,7 +13,7 @@
 //! here); the API on NULL. Needs a display and GStreamer (silent:
 //! support/media_test_files.rs): skipped without them.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
@@ -24,7 +24,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::{AppData, VirtualLayout};
+use lookin::core::app_types::VirtualLayout;
 use lookin::editor::editor::{editor_attach_tabs, editor_detach_tabs};
 use lookin::editor::editor_notebooks::{editor_get_all_notebooks, editor_page_file};
 use lookin::media::media_player::{media_player_get_track, media_player_track_labels, MEDIA_TRACK_AUDIO,
@@ -162,10 +162,10 @@ fn nth(a: *mut glib::GPtrArray, i: usize) -> *mut c_void {
 }
 
 /// The first notebook of the editor panel shown, or NULL
-fn editor_nb(app: *mut AppData) -> W {
+fn editor_nb(app: App) -> W {
     // SAFETY: the app; the array released here
     unsafe {
-        let nbs = editor_get_all_notebooks(app_static(app));
+        let nbs = editor_get_all_notebooks(app);
         let nb = if (*nbs).len > 0 { nth(nbs.cast(), 0) as W } else { null_mut() };
         glib::g_ptr_array_unref(nbs.cast());
         nb
@@ -281,7 +281,7 @@ fn grab_focus(w: W) {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: W,
     entry: W,
 }
@@ -321,7 +321,7 @@ fn fixture_init() -> Fixture {
         g::gtk_paned_set_position((*app).editor_paned.ptr().cast(), 450);
         let entry = g::gtk_entry_new();
         g::gtk_box_append(root.cast(), entry);
-        video_preview_init(app_static(app));
+        video_preview_init(app);
         g::gtk_widget_set_size_request(root, 1000, 400);
         let win = window(root);
         (*app).window.set_ptr(win.cast());
@@ -335,17 +335,17 @@ fn fixture_free(f: &Fixture) {
     unsafe {
         let app = f.app;
         for i in 0..2 {
-            let ws = &mut (&mut (*app).workspaces)[i];
+            let ws = &app.workspaces[i];
             ws.video_pages.clear();
             ws.editor_panel.clear();
         }
-        video_preview_free(app_static(app));
+        video_preview_free(app);
         spin(50);
         if !(*app).preview_cancellable.ptr().is_null() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }
-        preview_state_free(app_static(app));
+        preview_state_free(app);
         g::gtk_window_destroy(f.win.cast());
         spin(20);
         // Every tab gone with its page
@@ -427,26 +427,25 @@ fn setup() -> bool {
     true
 }
 
-fn tab_open(app: *mut AppData, name: Option<&str>, path: Option<&str>) {
+fn tab_open(app: App, name: Option<&str>, path: Option<&str>) {
     // No name or no path (NULL in C): nothing to open
     let (Some(n), Some(p)) = (name, path) else { return };
-    video_tab_open(app_static(app), n.as_bytes(), p.as_bytes());
+    video_tab_open(app, n.as_bytes(), p.as_bytes());
 }
 
-fn open_in(app: *mut AppData, path: Option<&str>, nb: *mut g::GtkNotebook) -> W {
+fn open_in(app: App, path: Option<&str>, nb: *mut g::GtkNotebook) -> W {
     let p = path.map(cstr);
     // SAFETY: app NULL or an AppData; the path NULL or live; nb NULL or a notebook
-    unsafe { video_tab_open_in(app_static(app), p.as_ref().map_or(null(), |c| c.as_ptr()), nb) }
+    unsafe { video_tab_open_in(app, p.as_ref().map_or(null(), |c| c.as_ptr()), nb) }
 }
 
-fn close_shown(app: *mut AppData) -> bool {
-    video_tab_close_shown(app_static(app)) != 0
+fn close_shown(app: App) -> bool {
+    video_tab_close_shown(app) != 0
 }
 
 /// The video pages of the app, or of its workspace k
-fn video_pages(app: *mut AppData, k: Option<usize>) -> Vec<gtk4::Widget> {
-    // SAFETY: the app and its workspace
-    unsafe { k.map_or_else(|| (*app).video_pages.snapshot(), |k| (*ws(app, k)).video_pages.snapshot()) }
+fn video_pages(app: App, k: Option<usize>) -> Vec<gtk4::Widget> {
+    k.map_or_else(|| (*app).video_pages.snapshot(), |k| (*ws(app, k)).video_pages.snapshot())
 }
 
 fn open() {
@@ -457,13 +456,13 @@ fn open() {
     let app = f.app;
     // The preview's player playing: paused by the tab
     let clip = path_of("clip.mkv");
-    render_video_preview(app_static(app), b"clip.mkv", clip.as_bytes());
+    render_video_preview(app, b"clip.mkv", clip.as_bytes());
     // SAFETY: the app
     let pv = unsafe {
         g::gtk_video_get_media_stream(find_named((*app).preview_stack.ptr(), "video-player").cast())
     };
     assert!(poll_until(is_prepared, pv));
-    video_preview_toggle_play(app_static(app));
+    video_preview_toggle_play(app);
     assert!(is_playing(pv));
 
     let movie = path_of("movie.mkv");
@@ -471,8 +470,7 @@ fn open() {
     let mut nb = editor_nb(app);
     assert!(!nb.is_null());
     assert_eq!(n_pages(nb), 1);
-    // SAFETY: the app
-    assert_eq!(n_pages(unsafe { (*app).notebook.ptr() }), 1);
+    assert_eq!(n_pages((*app).notebook.ptr()), 1);
     let root = current(nb);
     assert_eq!(page_file(root).as_deref(), Some(movie.as_str()));
     // SAFETY: the tab's widgets
@@ -700,8 +698,7 @@ fn close() {
     let app = f.app;
     let movie = path_of("movie.mkv");
     let clip = path_of("clip.mkv");
-    // SAFETY: the app
-    let pnb: *mut g::GtkNotebook = unsafe { (*app).notebook.ptr().cast() };
+    let pnb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
     // Nothing to close
     assert!(!close_shown(app));
     // The tab with the focus: stopped (the pipeline gone), forgotten
@@ -774,8 +771,8 @@ fn close() {
     fixture_free(&f);
 }
 
-fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
-    &app_static(app).workspaces[i]
+fn ws(app: App, i: usize) -> &'static VirtualLayout {
+    &app.workspaces[i]
 }
 
 /// The other workspace shown, as workspace.c does
@@ -784,13 +781,13 @@ fn switch_ws(f: &Fixture) {
     // SAFETY: the app and its workspaces
     unsafe {
         let cur = (*app).current_ws.get() as usize;
-        video_tab_workspace_hidden(app_static(app), ws(app, cur));
-        (*ws(app, cur)).editor_panel.set_ptr(editor_detach_tabs(app_static(app)));
+        video_tab_workspace_hidden(app, ws(app, cur));
+        (*ws(app, cur)).editor_panel.set_ptr(editor_detach_tabs(app));
         (*app).current_ws.set((1 - cur) as c_int);
         let panel = (*ws(app, 1 - cur)).editor_panel.ptr();
         (*ws(app, 1 - cur)).editor_panel.clear();
-        editor_attach_tabs(app_static(app), Vec::new(), panel);
-        video_tab_workspace_shown(app_static(app), ws(app, 1 - cur));
+        editor_attach_tabs(app, Vec::new(), panel);
+        video_tab_workspace_shown(app, ws(app, 1 - cur));
     }
 }
 
@@ -804,8 +801,7 @@ fn workspaces() {
     let clip = path_of("clip.mkv");
     let notes = path_of("notes.mkv");
     let dir = DIR.with_borrow(|d| d.clone());
-    // SAFETY: the app
-    let pnb: *mut g::GtkNotebook = unsafe { (*app).notebook.ptr().cast() };
+    let pnb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
     // open_in: not a video, no notebook; a tab paused, movable
     assert!(open_in(app, Some(&dir), pnb).is_null());
     assert!(open_in(app, Some(&movie), null_mut()).is_null());
@@ -852,7 +848,6 @@ fn workspaces() {
     assert!(kept[0].as_ptr() as W == b);
     assert!(kept[1].as_ptr() as W == a);
     drop(kept); // (its references would keep the pages alive)
-    // SAFETY: the workspace
     assert!(!{ (*ws(app, 0)).editor_panel.ptr() }.is_null());
     assert!(editor_nb(app).is_null());
     assert_eq!(video_pages(app, None).len() as u32, 3);
@@ -881,15 +876,15 @@ fn workspaces() {
         assert!(!g::gtk_notebook_get_tab_label(pnb, a).is_null());
         assert_eq!((*ws(app, 1)).video_pages.len(), 1); // c
         // Removed: the shown workspace's preview tabs closed with it
-        video_tab_workspace_removed(app_static(app), ws(app, 0));
+        video_tab_workspace_removed(app, ws(app, 0));
         assert!((*ws(app, 0)).video_pages.is_empty());
         assert_eq!(n_pages(pnb.cast()), 1);
         assert_eq!(video_pages(app, None).len() as u32, 2); // c, d2
         // Another one's: its kept tabs dropped
-        video_tab_workspace_removed(app_static(app), ws(app, 1));
+        video_tab_workspace_removed(app, ws(app, 1));
         assert!((*ws(app, 1)).video_pages.is_empty());
         assert_eq!(video_pages(app, None).len() as u32, 1); // d2, in its panel
-        video_tab_workspace_removed(app_static(app), ws(app, 1));
+        video_tab_workspace_removed(app, ws(app, 1));
         if !(*ws(app, 1)).editor_panel.ptr().is_null() {
             gobject::g_object_unref((*ws(app, 1)).editor_panel.ptr().cast());
             (*ws(app, 1)).editor_panel.clear();
@@ -910,17 +905,16 @@ fn null_case() {
     assert!(!close_shown(bare));
     // SAFETY: a bare app and its workspaces
     unsafe {
-        video_tab_workspace_hidden(app_static(bare), ws(bare, 0));
-        video_tab_workspace_shown(app_static(bare), ws(bare, 0));
-        video_tab_workspace_removed(app_static(bare), ws(bare, 0));
+        video_tab_workspace_hidden(bare, ws(bare, 0));
+        video_tab_workspace_shown(bare, ws(bare, 0));
+        video_tab_workspace_removed(bare, ws(bare, 0));
         assert!((*ws(bare, 0)).video_pages.is_empty());
         (*bare).notebook.set_ptr(gobject::g_object_ref_sink(g::gtk_notebook_new().cast()).cast());
     }
     tab_open(bare, None, Some("/a.mkv"));
     tab_open(bare, Some("a.mkv"), None);
     assert!(video_pages(bare, None).is_empty());
-    // SAFETY: the bare app
-    assert!(open_in(bare, None, unsafe { (*bare).notebook.ptr().cast() }).is_null());
+    assert!(open_in(bare, None, (*bare).notebook.ptr().cast()).is_null());
     // SAFETY: our reference and the bare app
     unsafe {
         gobject::g_object_unref((*bare).notebook.ptr().cast());

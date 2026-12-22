@@ -6,7 +6,6 @@
 //! once; hidden; not grabbed once locked or taken off the surface; another
 //! block selected alone; the handle moving to a new current shape.
 
-use lookin::core::app_types::app_static;
 use crate::support::canvas_page_test::{page_test_close, page_test_items, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
 use crate::support::setenv;
@@ -296,7 +295,7 @@ fn new_free() {
         return;
     }
     // A page without widgets; a handle made and dropped
-    let page = canvas_page_new(app_static(crate::support::app::app_new()));
+    let page = canvas_page_new(crate::support::app::app_new());
     let r = canvas_rotate_new();
     assert!(r.handle.has_css_class("canvas-rotate"));
     assert!(r.target.upgrade().is_none());

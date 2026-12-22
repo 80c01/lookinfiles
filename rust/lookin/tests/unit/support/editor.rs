@@ -1,15 +1,15 @@
 //! For the suites that need an editor tab: a new one (every field NULL, 0
 //! or FALSE, as the C tests' g_new0), its application and path set.
 
-use lookin::core::app_types::{AppData, EditorTab, Tab};
+use lookin::core::app_types::App;
+use lookin::core::app_types::{EditorTab, Tab};
 use std::cell::RefCell;
 
 /// A new tab of app (NULL: none), its path a copy of path (None: NULL),
 /// owned by the Tab returned and by the lists it is put in
-pub fn tab_new(app: *mut AppData, path: Option<&str>) -> Tab {
+pub fn tab_new(app: impl Into<Option<App>>, path: Option<&str>) -> Tab {
     let tab = EditorTab::default();
-    // SAFETY: NULL or an AppData of app_new(), never freed
-    tab.app.set(unsafe { app.as_ref() });
+    tab.app.set(app.into());
     if let Some(p) = path {
         tab.path.set(Some(p.as_bytes()));
     }

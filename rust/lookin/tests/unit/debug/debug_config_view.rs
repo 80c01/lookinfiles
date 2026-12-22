@@ -5,8 +5,8 @@
 //! window's notice, the checks, the store set to NULL writing the changes.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -15,7 +15,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::{AppData};
 use lookin::debug::debug_config::*;
 use lookin::debug::debug_config_view::*;
 use std::cell::RefCell;
@@ -174,7 +173,7 @@ fn wait_file(file: &Path, needle: &str) -> bool {
 fn new_tab(path: &Path) -> Tab {
     // SAFETY: a zeroed tab, its path a copy
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).path.set(lookin::glib::take(gffi::g_strdup(cstr(path.to_str().unwrap()).as_ptr())).as_deref());
         tab
     }
@@ -185,17 +184,14 @@ fn free_tab(tab: Tab) {
     drop(tab);
 }
 
-fn new_app() -> *mut AppData {
+fn new_app() -> App {
     crate::support::app::app_new()
 }
 
-fn set_editors(app: *mut AppData, tab: Option<&Tab>) {
-    // SAFETY: the case's AppData; its list of one tab, freed by the case
-    unsafe {
-        (*app).editors.borrow_mut().clear();
-        if let Some(tab) = tab {
-            crate::support::editor::list_push(&(*app).editors, tab);
-        }
+fn set_editors(app: App, tab: Option<&Tab>) {
+    (*app).editors.borrow_mut().clear();
+    if let Some(tab) = tab {
+        crate::support::editor::list_push(&(*app).editors, tab);
     }
 }
 
@@ -210,7 +206,7 @@ fn empty() {
     let app = new_app();
     // SAFETY (the calls of the case): the view of the case, freed here
     unsafe {
-        let view_w = debug_config_view_new(app_static(app));
+        let view_w = debug_config_view_new(app);
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         assert!(g::gtk_widget_has_css_class(view, c"debug-config".as_ptr()) != 0);
         assert!(g::gtk_expander_get_expanded(view.cast()) == 0);
@@ -243,7 +239,7 @@ fn compiled() {
         let tab = new_tab(&put("c/src/main.c", "int main(void) { return 0; }\n"));
         let app = new_app();
         set_editors(app, Some(&tab));
-        let view_w = debug_config_view_new(app_static(app));
+        let view_w = debug_config_view_new(app);
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         let win = show(view);
         g::gtk_expander_set_expanded(view.cast(), 1);
@@ -313,7 +309,7 @@ fn python() {
         let tab = new_tab(&put("py/tool.py", "print(1)\n"));
         let app = new_app();
         set_editors(app, Some(&tab));
-        let view_w = debug_config_view_new(app_static(app));
+        let view_w = debug_config_view_new(app);
         let view = gtk4::glib::object::ObjectType::as_ptr(&view_w);
         g::gtk_expander_set_expanded(view.cast(), 1);
         let win = show(view);
@@ -364,10 +360,10 @@ fn python() {
         // The save fails: told
         set_active(check(view, 2), false);
         let end = Instant::now() + Duration::from_secs(5);
-        while app_notice_get(app_static(app), null_mut(), null_mut()).is_null() && Instant::now() < end {
+        while app_notice_get(app, null_mut(), null_mut()).is_null() && Instant::now() < end {
             spin(50);
         }
-        assert!(text(app_notice_get(app_static(app), null_mut(), null_mut())).unwrap().starts_with("The debug configuration was not saved: "));
+        assert!(text(app_notice_get(app, null_mut(), null_mut())).unwrap().starts_with("The debug configuration was not saved: "));
         // No tab: the empty section
         set_editors(app, None);
         debug_config_view_refresh(&view_w);

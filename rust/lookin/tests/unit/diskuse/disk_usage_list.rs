@@ -9,7 +9,7 @@
 //! selected kept); the list cleared; calls on another widget.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, Suite};
 use glib::ffi as gffi;
@@ -19,7 +19,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::AppData;
 use lookin::core::disk_scan::{DiskFile, DiskNode, DiskScanSnapshot};
 use lookin::diskuse::disk_usage_list::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
@@ -221,9 +220,8 @@ fn selected_name(list: *mut GtkWidget) -> Option<String> {
 }
 
 /// A list of the handlers (floating, as from C)
-fn list_new(app: *mut AppData, h: &DiskUsageListHandlers) -> *mut GtkWidget {
-    // SAFETY: the AppData, the handlers (copied), alive as long as the list
-    to_c(disk_usage_list_new(app_static(app), Some(h)))
+fn list_new(app: App, h: &DiskUsageListHandlers) -> *mut GtkWidget {
+    to_c(disk_usage_list_new(app, Some(h)))
 }
 
 /// The column view of a list (held by the list)
@@ -307,7 +305,7 @@ fn child(n: *mut DiskNode, i: usize) -> *mut DiskNode {
     unsafe { (*(*(*n).children).pdata.add(i)).cast::<DiskNode>() }
 }
 
-fn app_new() -> (*mut AppData, *mut GtkWidget) {
+fn app_new() -> (App, *mut GtkWidget) {
     // SAFETY: a zeroed AppData (as g_new0)
     unsafe {
         let app = crate::support::app::app_new();
@@ -455,14 +453,12 @@ fn rows() {
     assert!(key(view, gdk::GDK_KEY_Right, 0));
     assert_eq!(calls(), "[selected a][activate a /r/a]");
     clear_calls();
-    // SAFETY: the AppData
-    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_VIM) };
+    (*app).default_editor_mode.set(EDITOR_MODE_VIM);
     assert!(key(view, gdk::GDK_KEY_h, 0));
     assert!(key(view, gdk::GDK_KEY_l, 0));
     assert_eq!(calls(), "[up][activate a /r/a]");
     clear_calls();
-    // SAFETY: the AppData
-    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD) };
+    (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
 
     // Cleared
     clear(list);
@@ -582,7 +578,7 @@ fn menu_case() {
     let pop = menu(view, "a", &mut items);
     menu_click(pop, 2);
     // SAFETY: the AppData
-    assert_eq!(unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }, Some("Copied “/r/a”"));
+    assert_eq!(unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }, Some("Copied “/r/a”"));
     // The other files: no menu
     items.clear();
     assert!(menu(view, "2 other files", &mut items).is_null());

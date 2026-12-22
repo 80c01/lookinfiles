@@ -5,7 +5,7 @@
 //! (Ctrl+Q, unknown keys) and Ctrl+W closing the tab. Needs a display:
 //! skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::game_tab::{button_label, closed, key_press, label, markup, on_close, render, set_closed, spin};
 use crate::support::{setenv, Suite};
@@ -15,7 +15,6 @@ use gtk4::ffi::{GtkEventController, GtkGesture, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
-use lookin::core::app_types::AppData;
 use lookin::games::game_chess::game_chess_create_tab;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
@@ -41,7 +40,7 @@ fn init() {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     tab: *mut GtkWidget,
     area: *mut GtkWidget,
@@ -57,8 +56,8 @@ fn world_init() -> World {
     // widgets and controllers
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
-        let tab = game_chess_create_tab(app_static(app));
+        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+        let tab = game_chess_create_tab(app);
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
         let header = g::gtk_widget_get_first_child(tab);
         let status = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));
@@ -87,7 +86,7 @@ fn world_free(w: &World) {
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(30);
-    app_events_free(app_static(w.app));
+    app_events_free(w.app);
 }
 
 fn press(w: &World, keyval: c_int, state: c_uint) -> bool {

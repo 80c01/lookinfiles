@@ -18,7 +18,6 @@
 // Without WebKitGTK, the helpers of its cases are left unused
 #![cfg_attr(not(have_webkit), allow(unused_imports, dead_code))]
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
@@ -30,7 +29,6 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
                                APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::AppData;
 #[cfg(have_webkit)]
 use lookin::preview::browser::{browser_page_uri, browser_workspace_hidden, browser_workspace_removed,
                                browser_workspace_shown};
@@ -107,7 +105,6 @@ fn on_status(a: App) {
     push(&format!("[notice {n}]"));
 }
 fn on_bookmark(a: App) {
-    // SAFETY: the app's strings
     let (t, n) = (crate::support::text(&a.bookmark_add_target), crate::support::text(&a.bookmark_add_name));
     push(&format!("[bookmark {} {}]", t.as_deref().unwrap_or("(null)"), n.as_deref().unwrap_or("(null)")));
 }
@@ -115,7 +112,7 @@ fn on_bookmark(a: App) {
 type W = *mut g::GtkWidget;
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: W,
     nb2: W,
     other: W,
@@ -125,7 +122,7 @@ fn setup() -> Fixture {
     CALLS.with_borrow_mut(String::clear);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).num_workspaces.set(2);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 800, 400);
@@ -145,13 +142,13 @@ fn setup() -> Fixture {
         g::gtk_box_append(bx.cast(), nb2);
         let other = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), other);
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-        app_events_subscribe(app_static(app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
-        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app_static(app), APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+        app_events_subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev));
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, APP_EVENT_ADD_BOOKMARK, Some(on_bookmark));
         g::gtk_window_present(win.cast());
         while g::gtk_widget_get_mapped(other) == 0 {
             iterate(true);
@@ -172,7 +169,7 @@ fn teardown(f: Fixture) {
         }
         g::gtk_window_destroy(f.win.cast());
         spin();
-        app_events_free(app_static(f.app));
+        app_events_free(f.app);
         (*f.app).bookmark_add_target.clear();
         (*f.app).bookmark_add_name.clear();
     }
@@ -409,16 +406,16 @@ mod engine {
         assert!(cond());
     }
 
-    pub fn open_uri(app: *mut AppData, uri: Option<&str>) {
+    pub fn open_uri(app: App, uri: Option<&str>) {
         let u = uri.map(crate::support::cstr);
         // SAFETY: the app; NULL or a C string
-        unsafe { browser_open(app_static(app), u.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
+        unsafe { browser_open(app, u.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
     }
 
-    pub fn open_in(app: *mut AppData, uri: Option<&str>, nb: W) -> W {
+    pub fn open_in(app: App, uri: Option<&str>, nb: W) -> W {
         let u = uri.map(crate::support::cstr);
         // SAFETY: NULL or the app; NULL or a C string; NULL or a notebook
-        unsafe { browser_open_in(app_static(app), u.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), nb.cast()) }
+        unsafe { browser_open_in(app, u.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), nb.cast()) }
     }
 
     pub fn set_page(nb: W, n: i32) {
@@ -500,10 +497,10 @@ fn open() {
         assert_eq!(page_uri(b), None);
         assert_eq!(address(b), "");
         // In another notebook, shown; NULL: the preview notebook
-        browser_new_tab_in(app_static(app), f.nb2.cast());
+        browser_new_tab_in(app, f.nb2.cast());
         assert_eq!(n_pages(f.nb2), 2);
         assert_eq!(current(f.nb2), 1);
-        browser_new_tab_in(app_static(app), null_mut());
+        browser_new_tab_in(app, null_mut());
         assert_eq!(n_pages((*app).notebook.ptr()), 4);
         assert_eq!(current((*app).notebook.ptr()), 3);
         expect("[notice fake view 3][chrome][notice fake view 4][chrome]");
@@ -529,8 +526,7 @@ fn page() {
     use_fake();
     let f = setup();
     let app = f.app;
-    // SAFETY: the fixture's app and widgets
-    let nb = unsafe { (*app).notebook.ptr() };
+    let nb = (*app).notebook.ptr();
     open_uri(app, Some("https://example.org/a"));
     let a = nth(nb, 1);
     spin();
@@ -643,8 +639,7 @@ fn windows() {
     use_fake();
     let f = setup();
     let app = f.app;
-    // SAFETY: the fixture's app
-    let nb = unsafe { (*app).notebook.ptr() };
+    let nb = (*app).notebook.ptr();
     open_uri(app, Some("https://example.org/a"));
     open_uri(app, Some("https://example.org/z"));
     let a = nth(nb, 1);
@@ -686,30 +681,29 @@ fn close() {
     use_fake();
     let f = setup();
     let app = f.app;
-    // SAFETY: the fixture's app
-    let nb = unsafe { (*app).notebook.ptr() };
+    let nb = (*app).notebook.ptr();
     open_uri(app, Some("https://example.org/a"));
     open_uri(app, Some("https://example.org/b"));
     // SAFETY: the app, a notebook
-    unsafe { browser_new_tab_in(app_static(app), f.nb2.cast()) };
+    unsafe { browser_new_tab_in(app, f.nb2.cast()) };
     spin();
     CALLS.with_borrow_mut(String::clear);
     // SAFETY: the app and its widgets
     unsafe {
         // Ctrl+W: the tab with the focus (in the editor notebook)
-        assert!(browser_close_shown(app_static(app)) != 0);
+        assert!(browser_close_shown(app) != 0);
         assert_eq!(n_pages(f.nb2), 1);
         // Else the current page of the preview notebook, when mapped
         grab(f.other);
         set_page(nb, 1);
-        assert!(browser_close_shown(app_static(app)) != 0);
+        assert!(browser_close_shown(app) != 0);
         assert_eq!(n_pages(nb), 2);
         grab(f.other);
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0);
-        assert!(browser_close_shown(app_static(app)) == 0);
+        assert!(browser_close_shown(app) == 0);
         g::gtk_widget_set_visible((*app).viewer_box.ptr(), 1);
         set_page(nb, 0);
-        assert!(browser_close_shown(app_static(app)) == 0);
+        assert!(browser_close_shown(app) == 0);
     }
     // A middle click on the tab
     let b = nth(nb, 1);
@@ -762,12 +756,12 @@ fn workspaces() {
         let nb = (*app).notebook.ptr();
         open_uri(app, Some("https://example.org/a"));
         open_uri(app, Some("https://example.org/b"));
-        browser_new_tab_in(app_static(app), f.nb2.cast());
+        browser_new_tab_in(app, f.nb2.cast());
         let a = nth(nb, 1);
-        let ws = &raw mut (*app).workspaces[0];
-        let ws1 = &raw mut (*app).workspaces[1];
+        let ws = &app.workspaces[0];
+        let ws1 = &app.workspaces[1];
         // Hidden: the preview notebook's tabs put aside, the others stay
-        browser_workspace_hidden(app_static(app), &*ws);
+        browser_workspace_hidden(app, &*ws);
         assert_eq!(n_pages(nb), 1);
         assert_eq!(n_pages(f.nb2), 2);
         assert_eq!((*ws).browser_pages.len(), 2);
@@ -775,26 +769,26 @@ fn workspaces() {
         // Closed while aside (window.close())
         load(a, "fake:close");
         wait_for(|| (*ws).browser_pages.len() == 1);
-        browser_workspace_hidden(app_static(app), &*ws1); // none: no array
+        browser_workspace_hidden(app, &*ws1); // none: no array
         assert!((*ws1).browser_pages.is_empty());
         // Shown: back, last
         CALLS.with_borrow_mut(String::clear);
-        browser_workspace_shown(app_static(app), &*ws);
+        browser_workspace_shown(app, &*ws);
         assert!((*ws).browser_pages.is_empty());
         assert_eq!(n_pages(nb), 2);
         assert_eq!(page_uri(nth(nb, 1)).as_deref(), Some("https://example.org/b"));
         expect("[chrome]");
-        browser_workspace_shown(app_static(app), &*ws);
+        browser_workspace_shown(app, &*ws);
         // Removed, the current one: its tabs go; another: its kept tabs go
         (*app).current_ws.set(0);
-        browser_workspace_removed(app_static(app), &*ws);
+        browser_workspace_removed(app, &*ws);
         assert_eq!(n_pages(nb), 1);
         open_uri(app, Some("https://example.org/c"));
-        browser_workspace_hidden(app_static(app), &*ws);
-        browser_workspace_removed(app_static(app), &*ws1);
+        browser_workspace_hidden(app, &*ws);
+        browser_workspace_removed(app, &*ws1);
         assert!(!(*ws).browser_pages.is_empty());
         (*app).current_ws.set(1);
-        browser_workspace_removed(app_static(app), &*ws);
+        browser_workspace_removed(app, &*ws);
         assert!((*ws).browser_pages.is_empty());
     }
     teardown(f);
@@ -807,16 +801,15 @@ fn no_engine_body() {
     // SAFETY: the fixture's app and notebooks
     unsafe {
         assert!(browser_available() == 0);
-        browser_open(app_static(app), c"https://example.org/a".as_ptr());
-        browser_open(app_static(app), std::ptr::null());
-        browser_new_tab_in(app_static(app), f.nb2.cast());
-        assert!(browser_open_in(app_static(app), c"https://example.org/a".as_ptr(), f.nb2.cast()).is_null());
-        assert!(browser_close_shown(app_static(app)) == 0);
+        browser_open(app, c"https://example.org/a".as_ptr());
+        browser_open(app, std::ptr::null());
+        browser_new_tab_in(app, f.nb2.cast());
+        assert!(browser_open_in(app, c"https://example.org/a".as_ptr(), f.nb2.cast()).is_null());
+        assert!(browser_close_shown(app) == 0);
     }
     const WHY: &str = "Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)";
     expect(&format!("[launch https://example.org/a][notice {WHY}][notice {WHY}]"));
-    // SAFETY: the app
-    assert_eq!(n_pages(unsafe { (*app).notebook.ptr() }), 1);
+    assert_eq!(n_pages((*app).notebook.ptr()), 1);
     assert_eq!(n_pages(f.nb2), 1);
     teardown(f);
 }

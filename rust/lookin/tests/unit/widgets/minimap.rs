@@ -5,7 +5,6 @@
 //! press below the slider and the wheel scrolling the view; the render
 //! drawing the text and following it. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, owned, Suite};
 use glib::ffi as gffi;
@@ -190,38 +189,38 @@ fn viewer() {
     // widgets of the case
     unsafe {
         let app = crate::support::app::app_new();
-        assert!(minimap_viewer_is_hidden(app_static(app)) == 0);
-        minimap_update_visibility(app_static(app)); // before it exists: nothing
+        assert!(minimap_viewer_is_hidden(app) == 0);
+        minimap_update_visibility(app); // before it exists: nothing
         let row = row_of(&mut w);
         (*app).text_view.set_ptr(w.view);
         let nb = g::gtk_notebook_new();
         g::gtk_notebook_append_page(nb.cast(), row, g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Git".as_ptr()));
         (*app).notebook.set_ptr(nb);
-        w.minimap = minimap_viewer_new(app_static(app));
+        w.minimap = minimap_viewer_new(app);
         assert!((*app).viewer_minimap.ptr() == w.minimap);
         g::gtk_box_append(row.cast(), w.minimap);
         w.win = display::window(nb);
         set_lines(&w, 300);
         assert!(visible_soon(w.minimap, true));
-        assert!(minimap_viewer_is_hidden(app_static(app)) == 0);
+        assert!(minimap_viewer_is_hidden(app) == 0);
         // Another page: hidden
         g::gtk_notebook_set_current_page(nb.cast(), 1);
-        minimap_update_visibility(app_static(app));
+        minimap_update_visibility(app);
         spin(100);
         assert!(!visible_soon(w.minimap, false));
-        assert!(minimap_viewer_is_hidden(app_static(app)) != 0);
+        assert!(minimap_viewer_is_hidden(app) != 0);
         g::gtk_notebook_set_current_page(nb.cast(), 0);
-        minimap_update_visibility(app_static(app));
+        minimap_update_visibility(app);
         spin(100);
         assert!(visible_soon(w.minimap, true));
         // Turned off: not "hidden" (it would not show)
-        minimap_viewer_set_enabled(app_static(app), 0);
+        minimap_viewer_set_enabled(app, 0);
         spin(50);
-        assert!(minimap_viewer_enabled(app_static(app)) == 0);
-        assert!(minimap_viewer_is_hidden(app_static(app)) == 0);
-        minimap_viewer_set_enabled(app_static(app), 1);
-        minimap_viewer_cache_clear(app_static(app));
+        assert!(minimap_viewer_enabled(app) == 0);
+        assert!(minimap_viewer_is_hidden(app) == 0);
+        minimap_viewer_set_enabled(app, 1);
+        minimap_viewer_cache_clear(app);
         invalidate(&*lookin::gtk_glue::borrow_c((*app).viewer_minimap.ptr()));
         spin(100);
         assert!(visible_soon(w.minimap, true));

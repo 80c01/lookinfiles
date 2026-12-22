@@ -15,7 +15,6 @@
 //! no symbols: the outline comes from the scanner, each reading seen as a
 //! request of the server.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
@@ -25,7 +24,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::EditorTab;
 use lookin::editor::editor_tagbar::{
     editor_tagbar_available, editor_tagbar_forget, editor_tagbar_list, editor_tagbar_ptr, editor_tagbar_release, editor_tagbar_set_shown,
     editor_tagbar_set_vim, editor_tagbar_set_width, editor_tagbar_shown, editor_tagbar_states_free,
@@ -88,7 +87,6 @@ fn path_of(path: Option<&str>) -> *mut c_char {
 }
 
 fn message(tab: &lookin::core::app_types::Tab, text: &CStr) {
-    // SAFETY: a tab with its name
     let name = { crate::support::text(&(*tab).name) }.unwrap_or_default();
     let text = text.to_str().unwrap_or("");
     calls_push(&format!("[message {name}: {text}]"));
@@ -160,7 +158,7 @@ struct Tab {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     bx: *mut GtkWidget,
 }
@@ -173,7 +171,7 @@ fn world_init(pref: bool) -> World {
     // SAFETY: a zeroed AppData (valid zeroed), GTK started
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         (*app).settings_update(|s| s.tagbar = pref as c_int);
         (*app).editor_tagbar_width.set(200);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -194,7 +192,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
             commandline: null_mut(),
             host: null_mut(),
         });
-        t.tab.app.set(w.app.as_ref());
+        t.tab.app.set(Some(w.app));
         t.tab.path.set(lookin::glib::take(path_of(path)).as_deref());
         t.tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         t.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -207,7 +205,7 @@ fn tab_init(w: &World, path: Option<&str>, name: &str, text: &str) -> Box<Tab> {
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), t.tab.view.ptr());
         g::gtk_widget_set_hexpand(sw, 1);
-        t.paned = editor_tagbar_wrap(app_static(w.app), &t.tab, sw);
+        t.paned = editor_tagbar_wrap(w.app, &t.tab, sw);
         g::gtk_widget_set_vexpand(t.paned, 1);
         g::gtk_box_append(w.bx.cast(), t.paned);
         t.statusline = g::gtk_label_new(c"status".as_ptr());
@@ -234,7 +232,7 @@ fn tab_clear(t: &mut Tab) {
 fn world_clear(w: &World) {
     // SAFETY: a world of world_init()
     unsafe {
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
         spin(30);
         (*w.app).editors.borrow_mut().clear();
@@ -413,18 +411,15 @@ fn available(t: &mut Tab) -> bool {
     editor_tagbar_available(&tp(t)) != 0
 }
 
-fn toggle(app: *mut AppData, t: &lookin::core::app_types::Tab, with_message: bool) {
-    editor_tagbar_toggle(app_static(app), &t, if with_message { Some(message) } else { None });
+fn toggle(app: App, t: &lookin::core::app_types::Tab, with_message: bool) {
+    editor_tagbar_toggle(app, &t, if with_message { Some(message) } else { None });
 }
 
 fn move_to_ws1(w: &World, t: &mut Tab) {
-    // SAFETY: the world's app
-    unsafe {
-        (*w.app).num_workspaces.set(2);
-        (*w.app).current_ws.set(0);
-        crate::support::editor::list_remove(&(*w.app).editors, &tp(t));
-        crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, &tp(t));
-    }
+    (*w.app).num_workspaces.set(2);
+    (*w.app).current_ws.set(0);
+    crate::support::editor::list_remove(&(*w.app).editors, &tp(t));
+    crate::support::editor::list_push(&(&(*w.app).workspaces)[1].editors, &tp(t));
 }
 
 fn show() {
@@ -466,21 +461,17 @@ fn show() {
     // SAFETY: the tab
     assert!(focus_in(&w, unsafe { editor_tagbar_list(&tp(&mut c)) }));
     check_calls("[layout][layout]");
-    // SAFETY: the world's app
-    assert_ne!(unsafe { (*w.app).settings.get().tagbar }, 0); // this tab only
+    assert_ne!((*w.app).settings.get().tagbar, 0); // this tab only
     // The preference: every tab, here and in another workspace
     move_to_ws1(&w, &mut md);
-    // SAFETY: the world's app
-    unsafe {
-        editor_tagbar_set_shown(app_static(w.app), 0);
-        assert_eq!((*w.app).settings.get().tagbar, 0);
-    }
+    editor_tagbar_set_shown(w.app, 0);
+    assert_eq!((*w.app).settings.get().tagbar, 0);
     assert!(!shown(&mut c));
     assert!(!shown(&mut md));
     // A tab opened next: hidden
     let mut c2 = tab_init(&w, Some("/p/two.c"), "two.c", C_TEXT);
     assert!(!shown(&mut c2));
-    editor_tagbar_set_shown(app_static(w.app), 1);
+    editor_tagbar_set_shown(w.app, 1);
     assert!(shown(&mut md));
     assert!(shown(&mut c2));
     assert!(!shown(&mut txt));
@@ -489,7 +480,7 @@ fn show() {
     // SAFETY: the panes, the world's app
     unsafe {
         let before = g::gtk_paned_get_position(c.paned.cast());
-        editor_tagbar_set_width(app_static(w.app), 300);
+        editor_tagbar_set_width(w.app, 300);
         spin(100);
         assert_eq!((*w.app).editor_tagbar_width.get(), 300);
         assert_eq!(g::gtk_paned_get_position(c.paned.cast()), before - 100);
@@ -660,8 +651,7 @@ fn activate() {
     let (line, index) = insert_line(&mut c);
     assert_eq!(line, 8);
     assert_eq!(index, 5);
-    // SAFETY: the world's app
-    assert!(crate::support::editor::is_tab(unsafe { (*w.app).last_focused() }, &tp(&mut c)));
+    assert!(crate::support::editor::is_tab((*w.app).last_focused(), &tp(&mut c)));
     assert!(focus_of(&w) == c.tab.view.ptr());
     // No file: the cursor placed and centred (the real
     // editor_center_cursor(): the view scrolled down to it)
@@ -806,39 +796,39 @@ fn states() {
     move_to_ws1(&w, &mut d);
     // SAFETY: the world's app and tabs; states taken and freed once
     unsafe {
-        let s0 = editor_tagbar_states_take(app_static(w.app));
+        let s0 = editor_tagbar_states_take(w.app);
         assert_ne!(editor_tagbar_states_same(s0, s0), 0);
         assert_eq!(editor_tagbar_states_same(s0, null_mut()), 0);
         assert_eq!(editor_tagbar_states_same(null_mut(), s0), 0);
         assert_ne!(editor_tagbar_states_same(null_mut(), null_mut()), 0);
         // Only the preference differs
         (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
-        let pref = editor_tagbar_states_take(app_static(w.app));
+        let pref = editor_tagbar_states_take(w.app);
         assert_eq!(editor_tagbar_states_same(s0, pref), 0);
         editor_tagbar_states_free(pref);
         (*w.app).settings_update(|s| s.tagbar = ((*w.app).settings.get().tagbar == 0) as c_int);
         toggle(w.app, &tp(&mut b), false);
         toggle(w.app, &tp(&mut d), false);
-        let s1 = editor_tagbar_states_take(app_static(w.app));
+        let s1 = editor_tagbar_states_take(w.app);
         assert_eq!(editor_tagbar_states_same(s0, s1), 0);
         // Back: the tabs and the preference
-        editor_tagbar_set_shown(app_static(w.app), 1);
-        let s2 = editor_tagbar_states_take(app_static(w.app));
+        editor_tagbar_set_shown(w.app, 1);
+        let s2 = editor_tagbar_states_take(w.app);
         assert_eq!(editor_tagbar_states_same(s1, s2), 0); // the preference
-        editor_tagbar_states_restore(app_static(w.app), s0);
+        editor_tagbar_states_restore(w.app, s0);
         assert_eq!((*w.app).settings.get().tagbar, 0);
         assert!(!shown(&mut a));
         assert!(!shown(&mut b));
         assert!(!shown(&mut d));
-        let s3 = editor_tagbar_states_take(app_static(w.app));
+        let s3 = editor_tagbar_states_take(w.app);
         assert_ne!(editor_tagbar_states_same(s0, s3), 0);
-        editor_tagbar_states_restore(app_static(w.app), s1);
+        editor_tagbar_states_restore(w.app, s1);
         assert!(shown(&mut b));
         assert!(shown(&mut d));
         assert!(!shown(&mut a));
         // A tab released or closed meanwhile: skipped
         editor_tagbar_release(&tp(&mut a));
-        editor_tagbar_states_restore(app_static(w.app), s2);
+        editor_tagbar_states_restore(w.app, s2);
         assert!(!shown(&mut a));
         let gone = editor_tagbar_ptr(&b.tab);
         g::gtk_box_remove(w.bx.cast(), b.paned);
@@ -847,11 +837,11 @@ fn states() {
                                                                 null_mut(), null_mut(), gone);
         editor_tagbar_forget(&b.tab); // the tab closed
         crate::support::editor::list_remove(&(*w.app).editors, &tp(&mut b));
-        editor_tagbar_states_restore(app_static(w.app), s0);
+        editor_tagbar_states_restore(w.app, s0);
         assert!(editor_tagbar_states_same(s1, s0) == 0);
-        editor_tagbar_states_restore(app_static(w.app), null_mut());
+        editor_tagbar_states_restore(w.app, null_mut());
         // Only the panes still alive in both count
-        let s4 = editor_tagbar_states_take(app_static(w.app));
+        let s4 = editor_tagbar_states_take(w.app);
         assert!(!shown(&mut d));
         assert_ne!(editor_tagbar_states_same(s3, s4), 0);
         editor_tagbar_states_free(s0);

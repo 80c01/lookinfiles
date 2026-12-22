@@ -4,12 +4,10 @@
 //! file, the state (a copy, left as it was by later changes), freeing, and
 //! a NULL app.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::{cstr, Suite};
 use lookin::core::app_events::app_events_subscribe;
 
-use lookin::core::app_types::AppData;
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
 use lookin::preview::preview_state::preview_state_set_file;
 use std::cell::Cell;
@@ -36,14 +34,14 @@ fn on_stale(_app: App) {
     STALE.set(STALE.get() + 1);
 }
 
-fn new_app(path: Option<&str>) -> *mut AppData {
+fn new_app(path: Option<&str>) -> App {
     // SAFETY: a new AppData (never freed)
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         if let Some(path) = path {
             let (p, x) = (cstr(path), cstr("x"));
-            preview_state_set_file(app_static(app), p.as_ptr(), x.as_ptr());
+            preview_state_set_file(app, p.as_ptr(), x.as_ptr());
         }
         STALE.set(0);
         app
@@ -53,31 +51,31 @@ fn new_app(path: Option<&str>) -> *mut AppData {
 type Lines = Option<HashSet<c_int>>;
 
 /// The lines folded by hand (None: no state) and the global state
-fn state(app: *mut AppData) -> (Lines, c_int) {
-    org_fold_state(app_static(app))
+fn state(app: App) -> (Lines, c_int) {
+    org_fold_state(app)
 }
 
-fn lines(app: *mut AppData) -> Lines {
+fn lines(app: App) -> Lines {
     state(app).0
 }
 
-fn global(app: *mut AppData) -> c_int {
+fn global(app: App) -> c_int {
     state(app).1
 }
 
-fn toggle_fold(app: *mut AppData, line: c_int) -> bool {
-    orgmode_toggle_heading_fold(app_static(app), line) != 0
+fn toggle_fold(app: App, line: c_int) -> bool {
+    orgmode_toggle_heading_fold(app, line) != 0
 }
 
-fn cycle_global(app: *mut AppData) {
-    orgmode_cycle_global_fold(app_static(app));
+fn cycle_global(app: App) {
+    orgmode_cycle_global_fold(app);
 }
 
-fn fold_free(app: *mut AppData) {
-    org_fold_free(app_static(app));
+fn fold_free(app: App) {
+    org_fold_free(app);
 }
 
-fn folded(app: *mut AppData, line: c_int) -> bool {
+fn folded(app: App, line: c_int) -> bool {
     lines(app).is_some_and(|t| t.contains(&line))
 }
 

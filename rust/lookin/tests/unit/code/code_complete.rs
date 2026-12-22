@@ -8,8 +8,8 @@
 //! once with it; Escape and a newline hide; a stale answer is ignored;
 //! can_auto FALSE does not ask.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{set_text, text};
@@ -20,7 +20,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::code::code_complete::*;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_types::{AppData};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_uint;
 use std::path::PathBuf;
@@ -57,7 +56,7 @@ fn can_auto(_tab: &lookin::core::app_types::Tab) -> bool {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
 }
@@ -67,7 +66,7 @@ fn world_new(content: &str) -> World {
     let path = PROJECT.with_borrow(|p| p.join("main.c"));
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).name.set(lookin::glib::take(gstr("main.c")).as_deref());
         (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -92,7 +91,7 @@ fn world_new(content: &str) -> World {
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
         AUTO_OK.set(true);
-        code_complete_attach(app_static(app), &tab, Some(can_auto));
+        code_complete_attach(app, &tab, Some(can_auto));
         World { app, tab, win }
     }
 }
@@ -101,7 +100,7 @@ fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
         code_complete_detach(&w.tab);
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         g::gtk_window_destroy(w.win.cast());
         (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).view.ptr());
@@ -197,7 +196,6 @@ fn rows(w: &World) -> String {
 }
 
 fn text_of(w: &World) -> String {
-    // SAFETY: the world's tab
     text((*w.tab).buffer.ptr())
 }
 
@@ -206,11 +204,10 @@ fn key(w: &World, keyval: u32, state: gdk::GdkModifierType) -> bool {
 }
 
 fn trigger(w: &World) {
-    code_complete_trigger(app_static(w.app), &w.tab);
+    code_complete_trigger(w.app, &w.tab);
 }
 
 fn insert(w: &World, s: &str) {
-    // SAFETY: the world's tab
     crate::support::text::insert_at_cursor((*w.tab).buffer.ptr(), s);
 }
 

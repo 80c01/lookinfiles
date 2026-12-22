@@ -3,7 +3,6 @@
 //! the path), a file that is no note left alone by describe() and open(), a
 //! file of a Canvas note opened, no manager.
 
-use lookin::core::app_types::app_static;
 use crate::support::Suite;
 use lookin::notes::notes::notes_mgr_replace;
 use lookin::notes::notes_search::notes_search_area;
@@ -20,7 +19,7 @@ pub const SUITE: Suite = Suite {
 use lookin::notes::note_types::{NOTE_TYPE_CANVAS, NOTE_TYPE_MARKDOWN};
 
 fn area() {
-    let a = notes_search_area(app_static(crate::support::app::app_new()));
+    let a = notes_search_area(crate::support::app::app_new());
     assert_eq!(a.exclude, b".trash/, notes.xml");
     assert_eq!(a.xml_name, Some(&b"page.xml"[..]));
     assert!(a.describe.is_some());
@@ -28,7 +27,7 @@ fn area() {
 }
 
 fn describe() {
-    let a0 = notes_search_area(app_static(crate::support::app::app_new()));
+    let a0 = notes_search_area(crate::support::app::app_new());
     assert!(a0.describe.is_some());
     let mut nb = NotebookItem::new(b"Work", Some(b"book"), b"/n/Work");
     nb.notes.push(NoteItem::new(b"Plan.md", b"Plan <1>", b"/n/Work/Plan.md", NOTE_TYPE_MARKDOWN));
@@ -37,8 +36,8 @@ fn describe() {
     mgr.notebooks.push(nb);
     {
         let app = crate::support::app::app_new();
-        assert!(notes_mgr_replace(app_static(app), Some(mgr)).is_none());
-        let a = notes_search_area(app_static(app));
+        assert!(notes_mgr_replace(app, Some(mgr)).is_none());
+        let a = notes_search_area(app);
         let (desc, open) = (a.describe.unwrap(), a.open.unwrap());
         let f = desc(c"/n/Work/Plan.md").expect("a note");
         assert_eq!(f.title, b"Plan <1>");
@@ -51,7 +50,7 @@ fn describe() {
         assert!(!open(c"/elsewhere.md", 3, 0));
         // a Canvas note opens in its view (none here: no editor notebook)
         assert!(open(c"/n/Work/Board.canvas/page.xml", 3, 0));
-        let m = notes_mgr_replace(app_static(app), None).expect("the manager");
+        let m = notes_mgr_replace(app, None).expect("the manager");
         assert!(desc(c"/n/Work/Plan.md").is_none());
         assert!(!open(c"/n/Work/Plan.md", 3, 0));
         drop(m);

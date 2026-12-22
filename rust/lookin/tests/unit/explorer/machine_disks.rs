@@ -16,7 +16,6 @@
 //! are real (support/terminal_spy.rs), their ssh this test logging the
 //! command. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -24,7 +23,6 @@ use crate::support::{borrowed, cstr, iterate, owned, setenv, terminal_spy, tmp_d
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::core::disk_volumes::disk_volume_glyph;
 use lookin::core::remote_disks::Disk;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
@@ -81,7 +79,7 @@ static DIRS: OnceLock<Dirs> = OnceLock::new();
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
     static MA: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
     static MB: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
@@ -98,8 +96,8 @@ fn U(rest: &str) -> String {
     format!("{}{}", dirs().remote_root, rest)
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn tree() -> Tree {
@@ -174,19 +172,18 @@ fn init() {
 }
 
 fn fini() {
-    // SAFETY: no mount used after this
     vfs_shutdown();
     if let Some(d) = DIRS.get() {
         let _ = std::process::Command::new("rm").args(["-rf", &d.runtime]).status();
     }
 }
 
-fn note_reload(app: *mut AppData) {
+fn note_reload(app: App) {
     // SAFETY: the suite's app
     unsafe {
-        if preview_state_path(app_static(app)).is_null() {
+        if preview_state_path(app).is_null() {
             calls_push(&format!("[reload {}]", crate::support::text(&(*app).base_dir).as_deref().unwrap_or("(null)")));
-            preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
+            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
         }
     }
 }
@@ -209,12 +206,12 @@ fn took_terminal() -> Option<String> {
 }
 
 fn on_chrome(app: App) {
-    note_reload(app.as_raw());
+    note_reload(app);
     calls_push("[chrome]");
 }
 
 fn on_files(app: App) {
-    note_reload(app.as_raw());
+    note_reload(app);
     calls_push("[files]");
 }
 
@@ -302,7 +299,7 @@ fn add_machine(id: &str, host: &str, mount: &str, connected: bool) -> MachineRef
         // SAFETY: C strings, the target copied by vfs_mount()
         unsafe { vfs_mount(mc.as_ptr(), &t, root.as_ptr()) };
     }
-    lookin::explorer::remote_store::add_machine(app_static(app()), m)
+    lookin::explorer::remote_store::add_machine(app(), m)
 }
 
 fn set_connected(rm: &MachineRef, yes: bool) {
@@ -322,14 +319,14 @@ fn moff() -> MachineRef {
 }
 
 fn setup() {
-    if app().is_null() {
+    if APP.get().is_none() {
         let app = crate::support::app::app_new();
-        APP.set(app);
+        APP.set(Some(app));
         // SAFETY: GTK started; the suite's app, handlers of the events'
         // signature
         unsafe {
-            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
+            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
             terminal_spy::setup(app);
         }
         MA.set(Some(add_machine("rem_a", &format!("{PREFIX}a"), "/virtual/a", true)));
@@ -356,7 +353,7 @@ fn setup() {
     let app = app();
     // SAFETY: the suite's app and tree
     unsafe {
-        machine_disks_set_expanded(app_static(app), false);
+        machine_disks_set_expanded(app, false);
         machine_disks_forget(None);
         spin(300); // no listing left running
         explorer_row_remove_children(explorer_tree_get_root(tree()));
@@ -367,8 +364,8 @@ fn setup() {
         (*app).current_remote_id.clear();
         (*app).workspaces[0].remote_id.clear();
         (*app).workspaces[0].remote_id.clear();
-        app_notice(app_static(app), std::ptr::null(), 0);
-        preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
+        app_notice(app, std::ptr::null(), 0);
+        preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
     }
     calls_clear();
     take_log();
@@ -411,16 +408,16 @@ fn rebuild(folder_open: bool) -> String {
         let root = explorer_tree_get_root(tree());
         explorer_row_remove_children(root);
         let a = container(root, "remote", "a", "rem_a");
-        machine_disks_append(&RowObj::from_raw(a).unwrap(), app_static(app), &ma().borrow().clone());
+        machine_disks_append(&RowObj::from_raw(a).unwrap(), app, &ma().borrow().clone());
         let off = container(root, "remote", "off", "rem_off");
-        machine_disks_append(&RowObj::from_raw(off).unwrap(), app_static(app), &moff().borrow().clone());
+        machine_disks_append(&RowObj::from_raw(off).unwrap(), app, &moff().borrow().clone());
         let folder = container(root, "remote_folder", "F", "rfold_1");
         let b = container(folder, "remote", "b", "rem_b");
-        machine_disks_append(&RowObj::from_raw(b).unwrap(), app_static(app), &mb().borrow().clone());
+        machine_disks_append(&RowObj::from_raw(b).unwrap(), app, &mb().borrow().clone());
         if folder_open {
             explorer_tree_set_expanded(tree(), folder, 1);
         }
-        machine_disks_restore_expanded(app_static(app), &RowObj::from_raw(root).unwrap());
+        machine_disks_restore_expanded(app, &RowObj::from_raw(root).unwrap());
         let mut out = String::new();
         rows_text(&mut out, root);
         out
@@ -467,7 +464,7 @@ fn find_disk(id: &str, target: &str) -> Row {
 
 fn toggled(row: Row, expanded: bool) -> bool {
     // SAFETY: the suite's app, NULL or a live row
-    unsafe { RowObj::from_raw(row) }.is_some_and(|r| machine_disks_row_toggled(app_static(app()), &r, expanded))
+    unsafe { RowObj::from_raw(row) }.is_some_and(|r| machine_disks_row_toggled(app(), &r, expanded))
 }
 
 fn is_expanded(id: Option<&str>) -> bool {
@@ -586,8 +583,7 @@ fn disconnected_meanwhile() {
     assert!(find(Some("rem_b"), Some("/")).is_none());
     // Not shown: no redraw
     set_connected(&mb(), true);
-    // SAFETY: the suite's app
-    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
     rebuild(true);
     wait_until(b_listed);
     assert_eq!(calls(), "");
@@ -600,12 +596,12 @@ fn disconnected_meanwhile() {
     m.set_id(Some(b"rem_nomp"));
     m.set_host(Some(format!("{PREFIX}nomp").as_bytes()));
     m.is_connected = true;
-    let nomp = lookin::explorer::remote_store::add_machine(app_static(app()), m);
+    let nomp = lookin::explorer::remote_store::add_machine(app(), m);
     // SAFETY: the suite's tree
     let row = container(unsafe { explorer_tree_get_root(tree()) }, "remote", "n", "rem_nomp");
     toggled(row, true);
     // SAFETY: a live row
-    unsafe { machine_disks_append(&RowObj::from_raw(row).unwrap(), app_static(app()), &nomp.borrow().clone()) };
+    unsafe { machine_disks_append(&RowObj::from_raw(row).unwrap(), app(), &nomp.borrow().clone()) };
     spin(300);
     set_connected(&nomp, false); // left out of the next tests
     toggled(row, false);
@@ -648,13 +644,13 @@ fn expanded() {
     assert!(!toggled(find_row("remote_folder", None), true));
     // Everything: the connected machines, their Disks rows reset
     toggled(find_row(MACHINE_DISKS_ROW, Some("rem_b")), false);
-    machine_disks_set_expanded(app_static(app()), true);
+    machine_disks_set_expanded(app(), true);
     assert!(is_expanded(Some("rem_a")));
     assert!(is_expanded(Some("rem_b")));
     assert!(!is_expanded(Some("rem_off")));
     let text = rebuild(true);
     assert!(text.contains(" remote b +{ remote_disks Disks [2] +{"), "{text}");
-    machine_disks_set_expanded(app_static(app()), false);
+    machine_disks_set_expanded(app(), false);
     assert!(!any_expanded());
 }
 
@@ -663,16 +659,16 @@ fn select(row: Row) -> bool {
     unsafe { explorer_tree_select(tree(), row) != 0 }
 }
 
-fn owns(app: *mut AppData) -> bool {
-    machine_disks_owns_selected(app_static(app))
+fn owns(app: App) -> bool {
+    machine_disks_owns_selected(app)
 }
 
 fn selected_machine() -> Option<String> {
-    machine_disks_selected_machine(app_static(app())).map(|m| String::from_utf8(m).unwrap())
+    machine_disks_selected_machine(app()).map(|m| String::from_utf8(m).unwrap())
 }
 
 fn activate() -> bool {
-    machine_disks_activate_selected(app_static(app()))
+    machine_disks_activate_selected(app())
 }
 
 fn selection_and_keys() {
@@ -681,7 +677,7 @@ fn selection_and_keys() {
     }
     setup();
     let app = app();
-    machine_disks_set_expanded(app_static(app), true);
+    machine_disks_set_expanded(app, true);
     wait_until(both_listed);
     rebuild(true);
     calls_clear();
@@ -714,18 +710,15 @@ fn selection_and_keys() {
     assert!(owns(app));
     assert_eq!(selected_machine().as_deref(), Some("rem_a"));
     assert!(activate());
-    cancel_listing_scans(app_static(app));
+    cancel_listing_scans(app);
     assert_eq!(calls(), "[chrome][reload /virtual/a/data][chrome]");
-    // SAFETY: the suite's app
-    unsafe {
-        assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), Some("/virtual/a/data"));
-        assert_eq!(crate::support::text(&(*app).current_remote_id).as_deref(), Some("rem_a"));
-        assert_eq!(crate::support::text(&(*app).workspaces[0].remote_id).as_deref(), Some("rem_a"));
-        assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
-    }
+    assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), Some("/virtual/a/data"));
+    assert_eq!(crate::support::text(&(*app).current_remote_id).as_deref(), Some("rem_a"));
+    assert_eq!(crate::support::text(&(*app).workspaces[0].remote_id).as_deref(), Some("rem_a"));
+    assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
     // Its terminal: through the machine's ssh, in the disk's folder
     calls_clear();
-    machine_disks_terminal_selected(app_static(app));
+    machine_disks_terminal_selected(app);
     assert!(calls().starts_with("[chrome][chrome]"), "{}", calls()); // the module's, the terminal's
     #[cfg(have_vte)]
     {
@@ -735,33 +728,27 @@ fn selection_and_keys() {
     // The root disk: a mount of its own
     calls_clear();
     assert!(select(find_disk("rem_a", "/")));
-    // SAFETY: the suite's app
-    unsafe {
-        (*app).current_ws.set(5); // out of range: no workspace changed
-        (*app).workspaces[0].remote_id.clear();
-        (*app).workspaces[0].remote_id.clear();
-    }
+    (*app).current_ws.set(5); // out of range: no workspace changed
+    (*app).workspaces[0].remote_id.clear();
+    (*app).workspaces[0].remote_id.clear();
     assert!(activate());
-    // SAFETY: the suite's app
-    unsafe {
-        cancel_listing_scans(app_static(app));
-        // its private folder mounted (remote_session_files_open())
-        assert!(vfs_is_remote((*app).base_dir.get().as_deref().unwrap_or_default()));
-        assert!(!crate::support::text(&(*app).base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
-        assert!(!(*app).workspaces[0].remote_id.is_set());
-        (*app).current_ws.set(0);
-    }
+    cancel_listing_scans(app);
+    // its private folder mounted (remote_session_files_open())
+    assert!(vfs_is_remote((*app).base_dir.get().as_deref().unwrap_or_default()));
+    assert!(!crate::support::text(&(*app).base_dir).as_deref().unwrap_or("").starts_with("/virtual/a"));
+    assert!(!(*app).workspaces[0].remote_id.is_set());
+    (*app).current_ws.set(0);
     #[cfg(have_vte)]
     {
         // Its terminal: at the machine's root
-        machine_disks_terminal_selected(app_static(app));
+        machine_disks_terminal_selected(app);
         assert_eq!(took_terminal().as_deref(), Some("cd '/' 2>/dev/null; exec $SHELL -l"));
     }
     // Disconnected: nothing
     calls_clear();
     set_connected(&ma(), false);
     assert!(activate());
-    machine_disks_terminal_selected(app_static(app));
+    machine_disks_terminal_selected(app);
     assert_eq!(calls(), "");
     set_connected(&ma(), true);
     // No private folder for it (no mount point)
@@ -770,7 +757,7 @@ fn selection_and_keys() {
     assert!(activate());
     assert_eq!(calls(), "");
     // SAFETY: the suite's app
-    assert_eq!(s(unsafe { app_notice_get(app_static(app), null_mut(), null_mut()) }), Some("Could not create a private folder for the disk"));
+    assert_eq!(s(unsafe { app_notice_get(app, null_mut(), null_mut()) }), Some("Could not create a private folder for the disk"));
     ma().borrow_mut().set_mount_point(mount.as_deref());
     // A hint row
     machine_disks_forget(Some(b"rem_b"));

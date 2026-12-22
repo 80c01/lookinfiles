@@ -13,7 +13,6 @@
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
@@ -28,7 +27,7 @@ use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
                                APP_EVENT_FOCUS_PREV_PANEL};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::EditorTab;
 use lookin::editor::editor::{editor_add_view, editor_close_tab, editor_set_open_hook};
 use lookin::editor::editor_defs::EDITOR_MODE_VIM;
 use lookin::editor::editor_modes_private::EditorModeState;
@@ -122,7 +121,7 @@ fn on_prev_panel(_app: App) {
 /// Two views of one buffer (a split file): the second only when asked
 #[repr(C)]
 struct World {
-    app: *mut AppData,
+    app: App,
     buffer: *mut g::GtkTextBuffer,
     tab: [lookin::core::app_types::Tab; 3],
     st: [Planted; 3],
@@ -180,7 +179,7 @@ fn add_view(w: *mut World, window: bool) {
         (&(*w).st)[i].plant(&*t);
         (*t).buffer.set_ptr(go::g_object_ref((*w).buffer.cast()).cast());
         (*st).tab = std::rc::Rc::downgrade(&t);
-        (*st).app = (*w).app.as_ref();
+        (*st).app = Some((*w).app);
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         // the view's own cursor, as editor_view_build() keeps it (a split's
         // view closed gives it back)
@@ -208,7 +207,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (pointers, integers: valid zeroed)
     unsafe {
         let w = Box::into_raw(Box::new(World {
-            app: std::ptr::null_mut(),
+            app: crate::support::app::app_new(),
             buffer: std::ptr::null_mut(),
             tab: std::array::from_fn(|_| EditorTab::new_tab()),
             st: std::array::from_fn(|_| Planted::new()),
@@ -220,14 +219,13 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
             n: 0,
         }));
         THE_WORLD.with(|c| c.set(w));
-        (*w).app = crate::support::app::app_new();
         (*w).tab = std::array::from_fn(|_| crate::support::editor::tab_new((*w).app, None));
         (*(*w).app).base_dir.set(lookin::glib::take(gstr("/base")).as_deref());
-        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
+        app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
+        app_events_subscribe((*w).app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
-        app_events_subscribe(app_static((*w).app), APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+        app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_window_set_child((*w).win.cast(), app_dialog_window_overlay_new((*w).bx));
         #[cfg(have_gsv)]
@@ -291,9 +289,9 @@ fn world_free(w: *mut World) {
     // SAFETY: a world of world_new(), freed once
     unsafe {
         while let Some(t) = made_view(w) {
-            editor_close_tab(app_static((*w).app), &t);
+            editor_close_tab((*w).app, &t);
         }
-        editor_watch_free(app_static((*w).app)); // (save as watches the file)
+        editor_watch_free((*w).app); // (save as watches the file)
         for i in 0..(*w).n {
             vim_free(&tabp(w, i));
         }
@@ -364,7 +362,7 @@ fn idle() {
         assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
-        editor_close_tab(app_static((*w).app), &twin);
+        editor_close_tab((*w).app, &twin);
         assert!(made_view(w).is_none());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
     }
@@ -1147,8 +1145,8 @@ fn files() {
         ex(w, "only");
         events_are("");
         echo_is(w, "Already only one window", false);
-        editor_add_view(app_static((*w).app), &t, (*w).ed_nb.cast());
-        editor_add_view(app_static((*w).app), &t, (*w).ed_nb.cast());
+        editor_add_view((*w).app, &t, (*w).ed_nb.cast());
+        editor_add_view((*w).app, &t, (*w).ed_nb.cast());
         assert_eq!((*(*w).app).editors.borrow().len() as u32, 3);
         g::gtk_widget_grab_focus((*t).view.ptr()); // (the engine back in t0's view)
         (*(*w).app).set_last_focused(Some(&t));
@@ -1917,7 +1915,7 @@ fn disk_changed() {
         ex(w, "wq!");
         idle_asking(w);
         events_are("[save t0][close a.txt]");
-        editor_watch_free(app_static((*w).app));
+        editor_watch_free((*w).app);
     }
     world_free(w);
     let _ = std::fs::remove_file(&path);

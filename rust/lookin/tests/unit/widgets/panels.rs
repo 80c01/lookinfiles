@@ -7,7 +7,6 @@
 //! kept on it. The drag is told through the click gesture's signals. Needs
 //! a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, Suite};
@@ -16,7 +15,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkGesture, GtkWidget};
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::widgets::panels::*;
 use std::cell::Cell;
@@ -46,7 +44,7 @@ fn on_layout(_app: App) {
 }
 
 /// AppData app = {0}
-fn zeroed_app() -> *mut AppData {
+fn zeroed_app() -> App {
     crate::support::app::app_new()
 }
 
@@ -57,20 +55,17 @@ fn css(w: *mut GtkWidget, class: &std::ffi::CStr) -> bool {
 
 fn nav_style() {
     let app = zeroed_app();
-    // SAFETY (the calls of the case): the zeroed AppData of the case
-    unsafe {
-        (*app).default_editor_mode.set(EDITOR_MODE_VIM);
-        assert_eq!(app_nav_style(app_static(app)), NAV_STYLE_VIM);
-        (*app).default_editor_mode.set(EDITOR_MODE_EMACS);
-        assert_eq!(app_nav_style(app_static(app)), NAV_STYLE_EMACS);
-        (*app).default_editor_mode.set(EDITOR_MODE_ORGMODE);
-        assert_eq!(app_nav_style(app_static(app)), NAV_STYLE_EMACS);
-        (*app).default_editor_mode.set(9);
-        assert_eq!(app_nav_style(app_static(app)), NAV_STYLE_NOTEPAD);
-        assert_eq!(explorer_default_width(app_static(app)), 0);
-        assert!(!panels_resizing(app_static(app)));
-        panels_free(app_static(app));
-    }
+    (*app).default_editor_mode.set(EDITOR_MODE_VIM);
+    assert_eq!(app_nav_style(app), NAV_STYLE_VIM);
+    (*app).default_editor_mode.set(EDITOR_MODE_EMACS);
+    assert_eq!(app_nav_style(app), NAV_STYLE_EMACS);
+    (*app).default_editor_mode.set(EDITOR_MODE_ORGMODE);
+    assert_eq!(app_nav_style(app), NAV_STYLE_EMACS);
+    (*app).default_editor_mode.set(9);
+    assert_eq!(app_nav_style(app), NAV_STYLE_NOTEPAD);
+    assert_eq!(explorer_default_width(app), 0);
+    assert!(!panels_resizing(app));
+    panels_free(app);
 }
 
 fn render(w: *mut GtkWidget) {
@@ -85,28 +80,28 @@ fn width() {
     let app = zeroed_app();
     // SAFETY (the calls of the case): the AppData and widgets of the case
     unsafe {
-        assert_eq!(workspace_width(app_static(app)), 0);
+        assert_eq!(workspace_width(app), 0);
         // Not laid out: the main paned (0) and a help panel shown but not
         // measured yet (400)
         (*app).main_paned.set_ptr(gobject::g_object_ref_sink(g::gtk_paned_new(g::GTK_ORIENTATION_HORIZONTAL).cast()).cast());
         (*app).help_window.set_ptr(gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast());
-        assert_eq!(workspace_width(app_static(app)), 400);
+        assert_eq!(workspace_width(app), 400);
         g::gtk_widget_set_visible((*app).help_window.ptr(), 0);
-        assert_eq!(workspace_width(app_static(app)), 0);
+        assert_eq!(workspace_width(app), 0);
         // Laid out: the workspace box first
         (*app).workspace_hbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
         g::gtk_widget_set_size_request((*app).workspace_hbox.ptr(), 500, 100);
         let win = display::window((*app).workspace_hbox.ptr());
         render((*app).workspace_hbox.ptr());
-        assert_eq!(workspace_width(app_static(app)), g::gtk_widget_get_width((*app).workspace_hbox.ptr()));
-        assert!(workspace_width(app_static(app)) >= 500);
+        assert_eq!(workspace_width(app), g::gtk_widget_get_width((*app).workspace_hbox.ptr()));
+        assert!(workspace_width(app) >= 500);
         // Too narrow: the window
         g::gtk_widget_set_size_request((*app).workspace_hbox.ptr(), 40, 100);
         g::gtk_window_set_default_size(win.cast(), 40, 100);
         render((*app).workspace_hbox.ptr());
         (*app).window.set_ptr(win.cast());
         if g::gtk_widget_get_width((*app).workspace_hbox.ptr()) <= 60 && g::gtk_widget_get_width(win) > 60 {
-            assert_eq!(workspace_width(app_static(app)), g::gtk_widget_get_width(win));
+            assert_eq!(workspace_width(app), g::gtk_widget_get_width(win));
         }
         g::gtk_window_destroy(win.cast());
         gobject::g_object_unref((*app).main_paned.ptr().cast());
@@ -152,33 +147,33 @@ fn highlight() {
         (*app).window.set_ptr(win.cast());
 
         g::gtk_widget_grab_focus(field_b);
-        assert!(update_active_panel_highlight(app_static(app)) != 0);
+        assert!(update_active_panel_highlight(app) != 0);
         assert!(css((*app).editor_box.ptr(), c"panel-focused"));
         assert!(css(nb_b, c"notebook-focused"));
         assert!(!css(nb_a, c"notebook-focused"));
         // The same panel: FALSE
-        assert!(update_active_panel_highlight(app_static(app)) == 0);
+        assert!(update_active_panel_highlight(app) == 0);
         // Another panel
         g::gtk_widget_grab_focus(left_field);
-        assert!(update_active_panel_highlight(app_static(app)) != 0);
+        assert!(update_active_panel_highlight(app) != 0);
         assert!(css((*app).left_vbox.ptr(), c"panel-focused"));
         assert!(!css((*app).editor_box.ptr(), c"panel-focused"));
         assert!(!css(nb_b, c"notebook-focused"));
 
         // Focus in the panel outside the notebooks: the notebook of the editor
         // focused last, when it is in the list, else the first one
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).container.set_ptr(field_b);
         // (a tab no list owns is no last focused tab)
         (*app).set_last_focused(Some(&tab));
         assert!((*app).last_focused().is_none());
         g::gtk_widget_grab_focus(editor_button);
-        assert!(update_active_panel_highlight(app_static(app)) != 0);
+        assert!(update_active_panel_highlight(app) != 0);
         assert!(css(nb_a, c"notebook-focused"));
         assert!(!css(nb_b, c"notebook-focused"));
         crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
         (*app).set_last_focused(Some(&tab));
-        assert!(update_active_panel_highlight(app_static(app)) == 0);
+        assert!(update_active_panel_highlight(app) == 0);
         assert!(css(nb_b, c"notebook-focused"));
         assert!(!css(nb_a, c"notebook-focused"));
         // The last editor's notebook in another panel: the first one of this
@@ -187,23 +182,23 @@ fn highlight() {
         let field_left = page(nb_left);
         g::gtk_box_append((*app).left_vbox.ptr().cast(), nb_left);
         (*tab).container.set_ptr(field_left);
-        assert!(update_active_panel_highlight(app_static(app)) == 0);
+        assert!(update_active_panel_highlight(app) == 0);
         assert!(css(nb_a, c"notebook-focused"));
         assert!(!css(nb_left, c"notebook-focused"));
         (*tab).container.set_ptr(field_b);
-        assert!(update_active_panel_highlight(app_static(app)) == 0);
+        assert!(update_active_panel_highlight(app) == 0);
         assert!(css(nb_b, c"notebook-focused"));
 
         // Outside every panel
         g::gtk_widget_grab_focus(outside);
-        assert!(update_active_panel_highlight(app_static(app)) != 0);
+        assert!(update_active_panel_highlight(app) != 0);
         assert!(!css((*app).editor_box.ptr(), c"panel-focused"));
         assert!(!css(nb_b, c"notebook-focused"));
-        assert!(update_active_panel_highlight(app_static(app)) == 0);
+        assert!(update_active_panel_highlight(app) == 0);
         (*app).editors.borrow_mut().clear();
         g::gtk_window_destroy(win.cast());
-        panels_free(app_static(app));
-        assert!(!panels_has_state(app_static(app)));
+        panels_free(app);
+        assert!(!panels_has_state(app));
         drop(tab);
     }
 }
@@ -265,10 +260,10 @@ fn drag() {
     EMITS.with(|e| e.set(0));
     // SAFETY (the calls of the case): the AppData and widgets of the case
     unsafe {
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         (*app).num_workspaces.set(1);
         (*app).current_ws.set(0);
-        let ws = &mut (&mut (*app).workspaces)[0] as *mut lookin::core::app_types::VirtualLayout;
+        let ws = &app.workspaces[0];
         (*ws).files_vis.set(true);
         (*ws).preview_vis.set(true);
         (*app).left_vbox.set_ptr(sized(100));
@@ -284,10 +279,10 @@ fn drag() {
         g::gtk_widget_set_size_request((*app).workspace_hbox.ptr(), 600, 200);
         let overlay = g::gtk_overlay_new();
         g::gtk_overlay_set_child(overlay.cast(), (*app).workspace_hbox.ptr());
-        panels_size_popup_attach(app_static(app), overlay.cast());
+        panels_size_popup_attach(app, overlay.cast());
         for p in [(*app).main_paned.ptr(), other] {
             let p: gtk4::Paned = glib::translate::from_glib_none(p.cast::<g::GtkPaned>());
-            wire_paned_controllers(&p, app_static(app));
+            wire_paned_controllers(&p, app);
         }
         assert!(g::gtk_paned_get_wide_handle((*app).main_paned.ptr().cast()) != 0);
         let win = display::window(overlay);
@@ -303,7 +298,7 @@ fn drag() {
         assert!(!click.is_null());
         let x = (g::gtk_paned_get_position((*app).main_paned.ptr().cast()) + 2) as f64;
         emit_click(click, c"pressed", x, 100.0);
-        assert!(panels_resizing(app_static(app)));
+        assert!(panels_resizing(app));
         let b = badge(overlay);
         assert!(!b.is_null());
         assert!(g::gtk_widget_get_visible(b) != 0);
@@ -312,7 +307,7 @@ fn drag() {
         assert!(text.contains("  |  "));
         // Moved: the share recorded, a layout event
         g::gtk_paned_set_position((*app).main_paned.ptr().cast(), 300);
-        let total = workspace_width(app_static(app));
+        let total = workspace_width(app);
         assert!(((*ws).main_frac.get() - 300.0 / total as f64).abs() <= 1e-9);
         assert_eq!(emits(), 1);
         // Kept 5 % from the edges
@@ -320,7 +315,7 @@ fn drag() {
         assert_eq!((*ws).main_frac.get(), 0.05);
         // Released: no longer dragging, the badge hidden
         emit_click(click, c"released", x, 100.0);
-        assert!(!panels_resizing(app_static(app)));
+        assert!(!panels_resizing(app));
         assert!(g::gtk_widget_get_visible(b) == 0);
         let after = emits();
         g::gtk_paned_set_position((*app).main_paned.ptr().cast(), 250);
@@ -328,14 +323,14 @@ fn drag() {
 
         // Pressed far from the separator: no drag
         emit_click(click, c"pressed", 590.0, 100.0);
-        assert!(!panels_resizing(app_static(app)));
+        assert!(!panels_resizing(app));
 
         // Another paned: its share kept on it
         render(overlay);
         let click2 = click_of(other);
         let x2 = (g::gtk_paned_get_position(other.cast()) + 2) as f64;
         emit_click(click2, c"pressed", x2, 100.0);
-        assert!(panels_resizing(app_static(app)));
+        assert!(panels_resizing(app));
         let len = g::gtk_widget_get_width(other);
         g::gtk_paned_set_position(other.cast(), len / 4);
         let frac = gobject::g_object_get_data(other.cast(), c"term-paned-frac".as_ptr()) as *const f64;
@@ -344,7 +339,7 @@ fn drag() {
         emit_click(click2, c"released", x2, 100.0);
 
         g::gtk_window_destroy(win.cast());
-        panels_free(app_static(app));
-        app_events_free(app_static(app));
+        panels_free(app);
+        app_events_free(app);
     }
 }

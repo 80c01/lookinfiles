@@ -7,7 +7,6 @@
 //! reset forgetting another file's request, no bar: nothing. Needs a
 //! display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, setenv, Suite};
@@ -15,7 +14,6 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
-use lookin::core::app_types::AppData;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_full::*;
 use lookin::widgets::dialog::app_dialog_get_type;
@@ -45,7 +43,7 @@ thread_local! {
     static ANSWER: Cell<i32> = const { Cell::new(0) };
     static DIALOG_WIN: Cell<*mut g::GtkWidget> = const { Cell::new(null_mut()) };
     static DIALOG_TEXT: RefCell<Option<String>> = const { RefCell::new(None) };
-    static DRIVE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static DRIVE_APP: Cell<Option<App>> = const { Cell::new(None) };
 }
 
 fn on_stale(_app: App) {
@@ -53,7 +51,7 @@ fn on_stale(_app: App) {
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: *mut g::GtkWidget,
     bar: *mut g::GtkWidget,
     label: *mut g::GtkWidget,
@@ -69,11 +67,11 @@ fn setup() -> Fixture {
     STALE.set(0);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        let app: App = crate::support::app::app_new();
+        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         let win = g::gtk_window_new();
         let content = g::gtk_label_new(c"preview".as_ptr());
-        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app_static(app), &lookin::gtk_glue::borrow_c(content)));
+        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(content)));
         assert!(is_a(wrap, g::gtk_box_get_type()));
         let bar = g::gtk_widget_get_first_child(wrap);
         assert!(g::gtk_widget_get_next_sibling(bar) == content);
@@ -93,11 +91,11 @@ fn teardown(f: Fixture) {
     unsafe {
         g::gtk_window_destroy(f.win.cast());
         // The bar gone with its box: no dangling pointer, the calls do nothing
-        assert!(!preview_full_has_bar(app_static(f.app)));
+        assert!(!preview_full_has_bar(f.app));
     }
     assert!(!wanted(f.app, Some("/a")));
     update(f.app, Some("/a"), 1, 2);
-    app_events_free(app_static(f.app));
+    app_events_free(f.app);
 }
 
 fn text(f: &Fixture) -> &'static str {
@@ -115,20 +113,20 @@ fn sensitive(w: *mut g::GtkWidget) -> bool {
     unsafe { g::gtk_widget_get_sensitive(w) != 0 }
 }
 
-fn update(app: *mut AppData, path: Option<&str>, shown: i64, total: i64) {
-    preview_full_update(app_static(app), path.map(Path::new), shown, total);
+fn update(app: App, path: Option<&str>, shown: i64, total: i64) {
+    preview_full_update(app, path.map(Path::new), shown, total);
 }
 
-fn update_count(app: *mut AppData, path: &str, shown: i64, total: i64, kind: c_int) {
-    preview_full_update_count(app_static(app), Some(Path::new(path)), shown, total, kind);
+fn update_count(app: App, path: &str, shown: i64, total: i64, kind: c_int) {
+    preview_full_update_count(app, Some(Path::new(path)), shown, total, kind);
 }
 
-fn wanted(app: *mut AppData, path: Option<&str>) -> bool {
-    preview_full_wanted(app_static(app), path.map(Path::new))
+fn wanted(app: App, path: Option<&str>) -> bool {
+    preview_full_wanted(app, path.map(Path::new))
 }
 
-fn reset(app: *mut AppData, path: &str) {
-    preview_full_reset(app_static(app), Some(Path::new(path)));
+fn reset(app: App, path: &str) {
+    preview_full_reset(app, Some(Path::new(path)));
 }
 
 fn find_type(root: *mut g::GtkWidget, t: glib::GType) -> *mut g::GtkWidget {
@@ -175,7 +173,7 @@ unsafe extern "C" fn drive(_data: *mut c_void) -> glib::gboolean {
         find_message(dialog);
         let answer = ANSWER.get();
         if answer == 2 {
-            update(DRIVE_APP.get(), Some("/other"), 1, 2);
+            update(DRIVE_APP.get().expect("the application"), Some("/other"), 1, 2);
         }
         if answer == 3 {
             app_dialog_dismiss_top(win.cast());
@@ -194,7 +192,7 @@ fn click(f: &Fixture) {
 fn click_answer(f: &Fixture, a: i32) {
     ANSWER.set(a);
     DIALOG_WIN.set(f.win);
-    DRIVE_APP.set(f.app);
+    DRIVE_APP.set(Some(f.app));
     DIALOG_TEXT.set(None);
     // SAFETY: a function of the right type
     unsafe { glib::g_timeout_add(5, Some(drive), null_mut()) };
@@ -206,7 +204,7 @@ fn click_answer(f: &Fixture, a: i32) {
 fn click_direct(f: &Fixture) {
     ANSWER.set(1);
     DIALOG_WIN.set(f.win);
-    DRIVE_APP.set(f.app);
+    DRIVE_APP.set(Some(f.app));
     DIALOG_TEXT.set(None);
     // SAFETY: a function of the right type
     let id = unsafe { glib::g_timeout_add(5, Some(drive), null_mut()) };
@@ -260,12 +258,12 @@ fn bar() {
         let mut doc = PreviewDoc::new();
         doc.parts = 9;
         doc.parts_drawn = 4;
-        preview_full_update_shown(app_static(app), Some(Path::new("/a")), Some(&doc), 5, 10);
+        preview_full_update_shown(app, Some(Path::new("/a")), Some(&doc), 5, 10);
         assert_eq!(text(&f), "Partial preview: 4 of 9 slides drawn");
         doc.parts_drawn = 9;
-        preview_full_update_shown(app_static(app), Some(Path::new("/a")), Some(&doc), 5, 10);
+        preview_full_update_shown(app, Some(Path::new("/a")), Some(&doc), 5, 10);
         assert_eq!(text(&f), "Partial preview: 5 bytes of 10 bytes shown");
-        preview_full_update_shown(app_static(app), Some(Path::new("/a")), None, -1, 10);
+        preview_full_update_shown(app, Some(Path::new("/a")), None, -1, 10);
         assert!(!visible(f.bar));
     }
 
@@ -341,10 +339,10 @@ fn none() {
     if no_display() {
         return;
     }
-    let app: *mut AppData = crate::support::app::app_new();
+    let app: App = crate::support::app::app_new();
     update(app, Some("/a"), 1, 2);
     update_count(app, "/a", 1, 2, PREVIEW_FULL_PAGES);
-    preview_full_update_shown(app_static(app), Some(Path::new("/a")), None, 1, 2);
+    preview_full_update_shown(app, Some(Path::new("/a")), None, 1, 2);
     reset(app, "/a");
     assert!(!wanted(app, Some("/a")));
 }

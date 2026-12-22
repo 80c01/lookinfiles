@@ -5,7 +5,7 @@
 //! close it; nothing is shown when nothing applies; a page without a tab
 //! label gets none. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -13,7 +13,6 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_menu::preview_menu_attach;
@@ -38,7 +37,7 @@ fn init() {
 type W = *mut g::GtkWidget;
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: W,
     label: W,
 }
@@ -58,7 +57,7 @@ fn is_a(w: *mut std::ffi::c_void, t: glib::GType) -> bool {
 fn setup(minimap: bool) -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         let win = g::gtk_window_new();
         (*app).window.set_ptr(win.cast());
         g::gtk_window_set_default_size(win.cast(), 600, 400);
@@ -67,18 +66,18 @@ fn setup(minimap: bool) -> Fixture {
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
-        let page = preview_tagbar_wrap(app_static(app), sw, (*app).text_view.ptr());
+        let page = preview_tagbar_wrap(app, sw, (*app).text_view.ptr());
         let label = g::gtk_label_new(c"Preview".as_ptr());
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
         g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
         if minimap {
-            minimap_viewer_new(app_static(app));
+            minimap_viewer_new(app);
         }
         g::gtk_window_present(win.cast());
         Fixture { app, win, label }
     };
     spin();
-    preview_menu_attach(app_static(f.app));
+    preview_menu_attach(f.app);
     f
 }
 
@@ -242,10 +241,10 @@ fn set_headings(f: &Fixture) {
     }
 }
 
-fn set_file(app: *mut AppData, path: &str, name: &str) {
+fn set_file(app: App, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
 }
 
 fn items() {
@@ -262,7 +261,7 @@ fn items() {
     unsafe {
         let mut doc = PreviewDoc::new();
         doc.add_path(0, b"$.a");
-        preview_location_shown(app_static(f.app), Some(&doc), repo_c.as_ptr());
+        preview_location_shown(f.app, Some(&doc), repo_c.as_ptr());
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_start_iter((*f.app).buffer.ptr(), &mut it);
         g::gtk_text_buffer_place_cursor((*f.app).buffer.ptr(), &it);
@@ -270,8 +269,7 @@ fn items() {
     assert!(right_click(&f));
     let mut buttons = Vec::new();
     let rows = rows_of(&f, &mut buttons);
-    // SAFETY: the app
-    let minimap_on = { minimap_viewer_enabled(app_static(f.app)) } != 0;
+    let minimap_on = { minimap_viewer_enabled(f.app) } != 0;
     let want = format!("|Copy Name|Copy Git Relative Path|Copy Path|Copy Value Path key y|---|[ ] Tagbar key o|{} Minimap",
                        if minimap_on { "[x]" } else { "[ ]" });
     assert_eq!(rows, want);
@@ -291,12 +289,10 @@ fn items() {
     assert_eq!(clipboard_text(&f), "$.a");
     assert!(right_click(&f));
     click_row(&f, "Tagbar");
-    // SAFETY: the app
-    assert!(preview_tagbar_shown(app_static(f.app)) != 0);
+    assert!(preview_tagbar_shown(f.app) != 0);
     assert!(right_click(&f));
     click_row(&f, "Minimap");
-    // SAFETY: the app
-    assert_eq!(minimap_viewer_enabled(app_static(f.app)) != 0, !minimap_on);
+    assert_eq!(minimap_viewer_enabled(f.app) != 0, !minimap_on);
     // The toggles marked as they are now
     assert!(right_click(&f));
     let mut buttons = Vec::new();
@@ -348,7 +344,7 @@ fn no_label() {
     }
     // SAFETY: a zeroed AppData is what g_new0() gave (kept, as the C test did); GTK is started
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         crate::support::app::with_notebook(app);
         gobject::g_object_ref_sink((*app).notebook.ptr().cast());
         // A page added without a tab label (none until the notebook is
@@ -356,7 +352,7 @@ fn no_label() {
         let page = g::gtk_label_new(c"page".as_ptr());
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, null_mut());
         assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
-        preview_menu_attach(app_static(app));
+        preview_menu_attach(app);
         assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
         gobject::g_object_unref((*app).notebook.ptr().cast()); // balances the reference above
     }

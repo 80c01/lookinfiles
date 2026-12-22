@@ -5,7 +5,6 @@
 //! notice, no stash and no tag, a folder that is no repository.
 //! Needs a display and git.
 
-use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::{borrowed, owned, Suite};
@@ -81,7 +80,7 @@ fn view() {
     // until the end of the process; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        let v = git_stash_view_new(app_static(app));
+        let v = git_stash_view_new(app);
         let w: *mut GtkWidget = gtk4::prelude::ObjectType::as_ptr(&git_stash_view_widget(&v));
         g::gtk_widget_set_size_request(w, 700, 600);
         let win = display::window(w);
@@ -105,7 +104,7 @@ fn view() {
         // Ctrl+C copies the name
         assert!(key(list, gdk::GDK_KEY_c as u32, gdk::GDK_CONTROL_MASK));
         let mut undo = 0;
-        assert_eq!(borrowed(app_notice_get(app_static(app), &mut undo, null_mut())), Some("Copied “stash@{0}”"));
+        assert_eq!(borrowed(app_notice_get(app, &mut undo, null_mut())), Some("Copied “stash@{0}”"));
         assert!(!key(list, gdk::GDK_KEY_x as u32, 0));
         // Left on an entry: its group; Left again folds it, Right unfolds
         assert!(key(list, gdk::GDK_KEY_Left as u32, 0));
@@ -136,7 +135,7 @@ fn view() {
         git_stash_view_cancel(&v);
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
-        app_events_free(app_static(app));
+        app_events_free(app);
     }
     gv::done();
 }

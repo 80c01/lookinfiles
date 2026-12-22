@@ -12,7 +12,6 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -21,7 +20,6 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_is, explorer_row_n_children, ExplorerRow};
 use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_selected, explorer_tree_get_widget,
@@ -70,7 +68,7 @@ thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     /// the folder of the test
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
 }
 
@@ -87,9 +85,8 @@ fn init() {
 }
 
 fn fini() {
-    let app = APP.get();
-    if !app.is_null() {
-        cancel_listing_scans(app_static(app));
+    if let Some(app) = APP.get() {
+        cancel_listing_scans(app);
     }
     let locked = at("d/locked");
     // (the C ignored the result)
@@ -110,8 +107,8 @@ fn calls_clear() {
     CALLS.with_borrow_mut(String::clear);
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn tree() -> Tree {
@@ -134,12 +131,12 @@ fn rel(path: *const c_char) -> String {
 /// cleared) logs its loss with the folder shown then
 const MARK: &std::ffi::CStr = c"/fltest-mark";
 
-unsafe fn note_reload(app: *mut AppData) {
+unsafe fn note_reload(app: App) {
     // SAFETY: the app
     unsafe {
-        if preview_state_path(app_static(app)).is_null() {
+        if preview_state_path(app).is_null() {
             calls_push(&format!("[reload {}]", rel((*app).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))));
-            preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
+            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
         }
     }
 }
@@ -154,7 +151,7 @@ unsafe fn on_open(_app: App, name: *const c_char, path: *const c_char,
 
 fn on_chrome(app: App) {
     // SAFETY: the app
-    unsafe { note_reload(app.as_raw()) };
+    unsafe { note_reload(app) };
     calls_push("[chrome]");
 }
 
@@ -200,8 +197,7 @@ fn spin(ms: i64) {
 fn settle() {
     spin(300);
     let mut i = 0;
-    // SAFETY: the app
-    while i < 100 && unsafe { (*app()).dir_scan_pending.get() } {
+    while i < 100 && { (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -317,15 +313,13 @@ fn find(r: &str) -> Row {
 }
 
 fn selected() -> String {
-    // SAFETY: the app
-    let row = tree_nav_selected(app_static(app()));
+    let row = tree_nav_selected(app());
     // SAFETY: a live row
     if row.is_null() { "-".to_string() } else { rel(unsafe { (*row).path }) }
 }
 
 fn expanded_text() -> String {
-    // SAFETY: the app
-    let set = unsafe { (*app()).expanded_paths.borrow().clone() };
+    let set = (*app()).expanded_paths.borrow().clone();
     let mut keys: Vec<String> = set.iter().map(|k| rel(cstr(&String::from_utf8_lossy(k)).as_ptr())).collect();
     keys.sort();
     keys.iter().map(|k| format!(" {k}")).collect()
@@ -389,20 +383,20 @@ unsafe fn connect(object: *mut c_void, signal: &std::ffi::CStr, handler: *const 
 }
 
 fn setup(dir: &str) {
-    if app().is_null() {
+    if APP.get().is_none() {
         calls_clear();
         // SAFETY: GTK started; a zeroed AppData given its widgets (kept, as in the C)
         unsafe {
             editor_set_open_hook(Some(on_open));
             let app = crate::support::app::app_new();
-            APP.set(app);
+            APP.set(Some(app));
             (*app).num_workspaces.set(1);
             let t = explorer_tree_new();
             TREE.set(t);
             (*app).tree.set_ptr(t.cast());
             (*app).tree_view.set_ptr(explorer_tree_get_widget(t));
             let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(t.cast()).expect("a tree");
-            let a = app_static(app);
+            let a = app;
             tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             tree.connect_row_activated(move |_, row| on_row_activated(a, row));
             crate::support::app::with_viewer(app);
@@ -424,14 +418,14 @@ fn setup(dir: &str) {
             g::gtk_window_set_child(win.cast(), bx);
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+            app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
         }
     }
     let app = app();
-    cancel_listing_scans(app_static(app));
+    cancel_listing_scans(app);
     settle();
     // SAFETY: the app
     unsafe {
@@ -441,12 +435,12 @@ fn setup(dir: &str) {
         (*app).sort_mode.set(0);
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(&at(dir))).as_deref()); // first: the git scan that follows reads it
         let d = cstr(&at(dir));
-        populate_tree(app_static(app), d.as_ptr(), 0, 0);
+        populate_tree(app, d.as_ptr(), 0, 0);
     }
     settle();
     // SAFETY: the app
     unsafe {
-        app_notice(app_static(app), null(), 0);
+        app_notice(app, null(), 0);
         note_reload(app);
     }
     calls_clear();
@@ -462,26 +456,25 @@ fn reset_calls() {
 fn with_path(path: &str, f: unsafe fn(App, *const c_char)) {
     let p = cstr(&at(path));
     // SAFETY: the app, a C string
-    unsafe { f(app_static(app()), p.as_ptr()) };
+    unsafe { f(app(), p.as_ptr()) };
 }
 
 fn refresh_with(path: &str) {
     let p = cstr(&at(path));
     // SAFETY: the app, a C string
-    unsafe { refresh_listing_with_path(app_static(app()), p.as_ptr()) };
+    unsafe { refresh_listing_with_path(app(), p.as_ptr()) };
 }
 
 fn base_dir() -> String {
-    // SAFETY: the app
-    rel(unsafe { (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr) })
+    rel((*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
 }
 
 fn call(f: fn(App)) {
-    f(app_static(app()));
+    f(app());
 }
 
 fn any_expanded() -> bool {
-    files_any_expanded(app_static(app())) != 0
+    files_any_expanded(app()) != 0
 }
 
 fn listing() {
@@ -524,8 +517,7 @@ fn listing() {
     // every folder forgotten, one not shown too (no row collapsed then)
     set_expanded(find("d/b"), false);
     set_expanded(find("d/locked"), false);
-    // SAFETY: the app
-    unsafe { (*app()).expanded_paths.borrow_mut().insert(at("d/gone").into_bytes()) };
+    (*app()).expanded_paths.borrow_mut().insert(at("d/gone").into_bytes());
     assert!(any_expanded());
     call(toggle_collapse_expand_files);
     settle();
@@ -556,8 +548,7 @@ fn hidden_and_sort() {
     setup("d");
     call(toggle_hidden_files);
     settle();
-    // SAFETY: the app
-    assert!(unsafe { (*app()).show_hidden.get() });
+    assert!((*app()).show_hidden.get());
     assert_rows(" ./ a/ b/ locked/ .hid.txt f.txt movie.mp4 pic.png z.zip"); // the folder itself too
     // SAFETY: a live row
     assert!(unsafe { (*child(root_row(), 0)).children }.is_null()); // not expandable
@@ -566,17 +557,15 @@ fn hidden_and_sort() {
     settle();
     assert_rows(" a/ b/ locked/ f.txt movie.mp4 pic.png z.zip");
     reset_calls();
-    // SAFETY: the app
-    let before = unsafe { (*app()).sort_mode.get() };
+    let before = (*app()).sort_mode.get();
     call(cycle_sort_mode);
     settle();
-    // SAFETY: the app
-    assert_ne!(unsafe { (*app()).sort_mode.get() }, before);
+    assert_ne!((*app()).sort_mode.get(), before);
     assert!(calls().contains("[status"));
 }
 
 fn select(row: Row) {
-    select_row(app_static(app()), row);
+    select_row(app(), row);
 }
 
 fn unlink(r: &str) {
@@ -597,7 +586,7 @@ fn merge() {
     // A file made: the listing merged, the rows there kept
     write_file("d/a/y.txt", "y\n");
     write_file("d/g.txt", "g\n");
-    refresh_listing(app_static(app()));
+    refresh_listing(app());
     settle();
     assert_rows(" a/+{ sub/ x.txt y.txt } b/ locked/ f.txt g.txt movie.mp4 pic.png z.zip");
     assert!(find("d/a/x.txt") == kept);
@@ -623,11 +612,9 @@ fn merge() {
     // SAFETY: the tree; the handler disconnected below
     let id = unsafe { connect(tree().cast(), c"selection-changed", on_selection as *const (), null_mut()) };
     reset_calls();
-    // SAFETY: the app
-    unsafe { (*app()).switching_ws.set(true) };
+    (*app()).switching_ws.set(true);
     refresh_with("d/a/x.txt");
-    // SAFETY: the app
-    unsafe { (*app()).switching_ws.set(false) };
+    (*app()).switching_ws.set(false);
     settle();
     unlink("d/n.txt");
     // SAFETY: our handler
@@ -642,7 +629,7 @@ fn merge() {
     for i in 0..70 {
         write_file(&format!("d/m{i:02}"), "");
     }
-    refresh_listing(app_static(app()));
+    refresh_listing(app());
     settle();
     assert!(!find("d/m69").is_null());
     assert!(is_expanded(find("d/a")));
@@ -657,7 +644,7 @@ fn merge() {
 
 fn notice() -> Option<String> {
     // SAFETY: the app; the notice kept by app_events
-    unsafe { borrowed(app_notice_get(app_static(app()), null_mut(), null_mut())).map(str::to_string) }
+    unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())).map(str::to_string) }
 }
 
 fn navigation() {
@@ -675,7 +662,7 @@ fn navigation() {
     // read again
     write_file("d/a/y.txt", "y\n");
     // SAFETY: the app; its own base_dir, as in the C
-    unsafe { reload_directory(app_static(app()), (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
+    unsafe { reload_directory(app(), (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
     settle();
     assert_eq!(base_dir(), "/d/a");
     assert_rows(" sub/ x.txt y.txt");
@@ -702,14 +689,14 @@ fn navigation() {
     settle();
     assert_eq!(base_dir(), "/d/a/sub");
     // SAFETY: the app
-    unsafe { app_notice(app_static(app()), null(), 0) };
+    unsafe { app_notice(app(), null(), 0) };
     call(go_forward_directory);
     assert_eq!(notice().as_deref(), Some("No later folder"));
-    go_history_directory(app_static(app()), 1, 2);
+    go_history_directory(app(), 1, 2);
     settle();
     assert_eq!(base_dir(), "/d/a");
     // back into the parent of the folder shown: the folder selected
-    go_history_directory(app_static(app()), 1, 1);
+    go_history_directory(app(), 1, 1);
     settle();
     assert_eq!(base_dir(), "/d");
     // A file not first in its folder: it selected
@@ -788,15 +775,15 @@ fn activate() {
     let f = cstr(&at("d/f.txt"));
     // SAFETY: the app, C strings
     unsafe {
-        preview_state_set_file(app_static(app()), f.as_ptr(), c"f.txt".as_ptr());
-        preview_state_set_detected(app_static(app()), FILE_KIND_VIDEO, null(), null());
+        preview_state_set_file(app(), f.as_ptr(), c"f.txt".as_ptr());
+        preview_state_set_detected(app(), FILE_KIND_VIDEO, null(), null());
     }
     select(find("d/f.txt"));
     call(activate_selected_entry);
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     assert_eq!(video_tab_shown(), "[video f.txt /d/f.txt] of 2");
     // SAFETY: the app
-    unsafe { preview_state_set_detected(app_static(app()), FILE_KIND_TEXT, null(), null()) };
+    unsafe { preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null()) };
     // An image: the viewer shown, the preview in front
     reset_calls();
     // SAFETY: the app's widgets
@@ -827,8 +814,7 @@ fn activate() {
 }
 
 fn sidebar_view() -> c_int {
-    // SAFETY: the app
-    unsafe { (*app()).sidebar_view.get() }
+    (*app()).sidebar_view.get()
 }
 
 fn views() {
@@ -878,14 +864,14 @@ fn git_case() {
     // A file below changed: its badge and its folder's, in place
     write_file("repo/lib/l.c", "int l2;\n");
     let row = find("repo/lib/l.c");
-    refresh_git_status_in_place(app_static(app()));
+    refresh_git_status_in_place(app());
     settle();
     assert_rows(" lib/[M]+{ l.c[M] } README[M] new.txt[U]");
     assert!(find("repo/lib/l.c") == row);
     // Staged meanwhile, asked again while it runs: the last state
-    refresh_git_status_in_place(app_static(app()));
+    refresh_git_status_in_place(app());
     git("repo", &["add", "-A"]);
-    refresh_git_status_in_place(app_static(app()));
+    refresh_git_status_in_place(app());
     settle();
     assert_rows(" lib/[M]+{ l.c[M] } README[M] new.txt[A]");
     call(cancel_git_status_scan);

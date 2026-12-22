@@ -7,7 +7,6 @@
 //! clock setters, topbar_free(). The explorer and the clock are the real
 //! ones. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -21,7 +20,6 @@ use lookin::chrome::topbar::*;
 use lookin::gtk_glue::rust_data;
 use gtk4::prelude::*;
 use lookin::core::app_events::*;
-use lookin::core::app_types::AppData;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
@@ -56,7 +54,7 @@ use lookin::core::settings_store::SETTINGS_EXPIRY_STOP;
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static HOME: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static BAR: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static SPLIT: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
@@ -91,8 +89,8 @@ fn root() -> PathBuf {
     ROOT.with(|r| r.borrow().clone()).unwrap()
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn bar() -> *mut GtkWidget {
@@ -220,7 +218,7 @@ fn data_str(w: *mut GtkWidget, key: &str) -> Option<String> {
 fn go(dir: &str) {
     let d = cstr(dir);
     // SAFETY: the suite's AppData, a C string
-    unsafe { reload_directory(app_static(app()), d.as_ptr()) };
+    unsafe { reload_directory(app(), d.as_ptr()) };
     let end = Instant::now() + Duration::from_secs(10);
     while data_str(crumbs(), TOPBAR_BUILT_DIR).as_deref() != Some(dir) && Instant::now() < end {
         // SAFETY: GTK initialized
@@ -231,7 +229,7 @@ fn go(dir: &str) {
 }
 
 fn setup() {
-    if !app().is_null() {
+    if APP.get().is_some() {
         return;
     }
     clear_events();
@@ -239,11 +237,11 @@ fn setup() {
     // C test does
     unsafe {
         let app = crate::support::app::app_new();
-        APP.set(app);
+        APP.set(Some(app));
         (*app).num_workspaces.set(1);
-        search_init(app_static(app));
+        search_init(app);
         crate::support::app::with_tree(app);
-        let a = app_static(app);
+        let a = app;
         lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast())
             .expect("a tree")
             .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
@@ -261,14 +259,14 @@ fn setup() {
         g::gtk_box_append(panels.cast(), (*app).viewer_box.ptr());
         g::gtk_box_append(panels.cast(), (*app).term_scroll.ptr());
         let bar_w = topbar_new(
-            app_static(app),
+            app,
             &gtk4::Label::new(Some("ws")).upcast(),
             &gtk4::Button::with_label("layouts").upcast(),
             &gtk4::Button::with_label("prefs").upcast(),
         ); // held until appended
         let bar = bar_w.as_ptr();
         BAR.set(bar);
-        let split_w = topbar_split_button_new(app_static(app));
+        let split_w = topbar_split_button_new(app);
         let split = split_w.as_ptr();
         SPLIT.set(split);
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
@@ -281,10 +279,10 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(outer));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(update_path_label));
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(update_path_label));
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     }
     go(&home());
@@ -292,7 +290,7 @@ fn setup() {
 }
 
 fn update() {
-    update_path_label(app_static(app()));
+    update_path_label(app());
 }
 
 fn label_text(w: *mut GtkWidget) -> String {
@@ -316,8 +314,7 @@ fn clicked(w: *mut GtkWidget) {
 }
 
 fn base_dir() -> Option<String> {
-    // SAFETY: the suite's AppData
-    unsafe { crate::support::text(&(*app()).base_dir).as_deref() }.map(str::to_owned)
+    { crate::support::text(&(*app()).base_dir).as_deref() }.map(str::to_owned)
 }
 
 fn label() {
@@ -326,27 +323,20 @@ fn label() {
     }
     setup();
     go(&home());
-    // SAFETY: the suite's AppData
-    unsafe {
-        (*app()).sort_mode.set(2);
-        (*app()).show_hidden.set(true);
-    }
+    (*app()).sort_mode.set(2);
+    (*app()).show_hidden.set(true);
     clear_events();
     update();
     let want = format!("Directory: {}   [sort: size] [hidden: on] [view: files]", home());
     assert_eq!(label_text(path_label()), want);
     assert!(!visible(path_label()));
     assert_eq!(events(), "[status][layout]");
-    // SAFETY: the suite's AppData
-    unsafe {
-        (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        (*app()).sort_mode.set(0);
-        (*app()).show_hidden.set(false);
-    }
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    (*app()).sort_mode.set(0);
+    (*app()).show_hidden.set(false);
     update();
     assert!(label_text(path_label()).ends_with("[sort: name] [hidden: off] [view: bookmarks]"));
-    // SAFETY: the suite's AppData
-    unsafe { (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES) };
+    (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES);
     update();
 }
 
@@ -476,23 +466,18 @@ fn mode() {
     assert!(!pop.is_null());
     assert_eq!(texts(pop), "Global Mode Notepad Emacs Vim");
     assert!(has_class(button(pop, 0), c"menu-item-current"));
-    // SAFETY: the suite's AppData
-    unsafe {
-        (*app).nav_prefix.set(3);
-        clicked(button(pop, 2));
-        assert_eq!((*app).default_editor_mode.get(), EDITOR_MODE_VIM);
-        assert_eq!((*app).nav_prefix.get(), 0);
-    }
+    (*app).nav_prefix.set(3);
+    clicked(button(pop, 2));
+    assert_eq!((*app).default_editor_mode.get(), EDITOR_MODE_VIM);
+    assert_eq!((*app).nav_prefix.get(), 0);
     spin(100); // unparented at idle once closed
     assert!(popover_of(mode).is_null());
     assert_eq!(texts(mode), "Vim");
     // Changed elsewhere: the pill follows
-    // SAFETY: the suite's AppData
-    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_EMACS) };
+    (*app).default_editor_mode.set(EDITOR_MODE_EMACS);
     update();
     assert_eq!(texts(mode), "Emacs");
-    // SAFETY: the suite's AppData
-    unsafe { (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD) };
+    (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
     update();
 }
 
@@ -564,15 +549,12 @@ fn free() {
     }
     setup();
     let app = app();
-    topbar_set_timer(app_static(app), 5);
-    topbar_set_timer_expiry(app_static(app), SETTINGS_EXPIRY_STOP);
-    // SAFETY: the suite's AppData (read)
-    unsafe {
-        topbar_set_clock(app_static(app), &(*app).settings.get());
-        assert!(topbar_has_state(app_static(app)));
-        topbar_free(app_static(app));
-        assert!(!topbar_has_state(app_static(app)));
-    }
+    topbar_set_timer(app, 5);
+    topbar_set_timer_expiry(app, SETTINGS_EXPIRY_STOP);
+    topbar_set_clock(app, &(*app).settings.get());
+    assert!(topbar_has_state(app));
+    topbar_free(app);
+    assert!(!topbar_has_state(app));
     // A new bar state: nothing to update but the events
     clear_events();
     update();

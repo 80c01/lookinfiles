@@ -6,7 +6,6 @@
 //! maps, and the viewer keys (Tab, Shift+Tab, t, Space; modifiers, a raw
 //! preview and another file ignored).
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, setenv, tmp_dir, Suite};
@@ -21,7 +20,6 @@ use gtk4::gdk::ffi::{
 };
 use lookin::core::app_events::app_events_subscribe;
 
-use lookin::core::app_types::AppData;
 use lookin::org::org_fold::{org_fold_free, org_fold_state};
 use lookin::org::orgmode::{
     ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key, orgmode_heading_level,
@@ -197,29 +195,29 @@ fn render() {
 }
 
 /// The buffer of the app
-fn app_buffer(app: *mut AppData) -> gtk4::TextBuffer {
+fn app_buffer(app: App) -> gtk4::TextBuffer {
     // SAFETY: an AppData of ours, with a live buffer
     unsafe { from_glib_none((*app).buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>()) }
 }
 
-fn cursor_at(app: *mut AppData, line: c_int) {
+fn cursor_at(app: App, line: c_int) {
     let buf = app_buffer(app);
     let it = buf.iter_at_line(line).expect("a line");
     buf.place_cursor(&it);
 }
 
-fn fold_state(app: *mut AppData) -> (Option<std::collections::HashSet<c_int>>, c_int) {
-    org_fold_state(app_static(app))
+fn fold_state(app: App) -> (Option<std::collections::HashSet<c_int>>, c_int) {
+    org_fold_state(app)
 }
 
-fn show(app: *mut AppData, path: &PathBuf) {
+fn show(app: App, path: &PathBuf) {
     let text = read_file(path);
     let (folded, global) = fold_state(app);
     render_to(&app_buffer(app), &text, path.to_str(), Some("doc.org"), folded.as_ref(), global);
 }
 
-fn key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
-    orgmode_handle_viewer_key(app_static(app), keyval as c_uint, state) != 0
+fn key(app: App, keyval: c_int, state: c_uint) -> bool {
+    orgmode_handle_viewer_key(app, keyval as c_uint, state) != 0
 }
 
 fn keys() {
@@ -232,9 +230,9 @@ fn keys() {
     // the end; C strings
     let app = unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         (*app).buffer.set_ptr(gtk_text_buffer_new(null_mut()).cast());
-        preview_state_set_file(app_static(app), pc.as_ptr(), c"doc.org".as_ptr());
+        preview_state_set_file(app, pc.as_ptr(), c"doc.org".as_ptr());
         app
     };
     show(app, &path);
@@ -283,16 +281,16 @@ fn keys() {
     // A raw preview, another file, no app: not handled
     // SAFETY: the AppData of ours; C strings
     unsafe {
-        preview_state_set_raw(app_static(app), 1);
+        preview_state_set_raw(app, 1);
         assert!(!key(app, GDK_KEY_Tab, 0));
-        preview_state_set_raw(app_static(app), 0);
-        preview_state_set_file(app_static(app), pc.as_ptr(), c"doc.md".as_ptr());
+        preview_state_set_raw(app, 0);
+        preview_state_set_file(app, pc.as_ptr(), c"doc.md".as_ptr());
     }
     assert!(!key(app, GDK_KEY_Tab, 0));
     // SAFETY: NULL or the AppData of ours
     unsafe {
-        assert!(orgmode_handle_click(app_static(app), 0.0, 0.0) == 0); // no text view
-        org_fold_free(app_static(app));
+        assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
+        org_fold_free(app);
         glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
     }
     std::fs::remove_file(&path).unwrap();

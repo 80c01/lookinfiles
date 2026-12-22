@@ -7,7 +7,6 @@
 //! their own.
 
 use lookin::core::app_types::App;
-use lookin::core::app_types::app_static;
 use super::display;
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
@@ -16,7 +15,6 @@ use gtk4::ffi::{GtkEventController, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
-use lookin::core::app_types::AppData;
 use lookin::games::game_rand::game_srand;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, CStr};
@@ -42,7 +40,7 @@ pub fn set_closed(n: i32) {
 }
 
 pub struct World {
-    pub app: *mut AppData,
+    pub app: App,
     pub win: *mut GtkWidget,
     pub tab: *mut GtkWidget,
     pub area: *mut GtkWidget,
@@ -67,9 +65,9 @@ pub fn world_init(create: impl FnOnce(App) -> *mut GtkWidget, data_key: &CStr) -
     // widgets and its timer
     unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
+        app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(7);
-        let tab = create(app_static(app));
+        let tab = create(app);
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()).cast::<GtkWidget>();
         let header = g::gtk_widget_get_first_child(tab);
         let score = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));
@@ -105,7 +103,7 @@ pub fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(w.win.cast());
         spin(30);
-        app_events_free(app_static(w.app));
+        app_events_free(w.app);
     }
 }
 

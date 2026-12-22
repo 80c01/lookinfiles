@@ -6,7 +6,6 @@
 //! without one.
 
 use lookin::core::app_types::App;
-use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
 use glib::gobject_ffi as gobject;
@@ -14,7 +13,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_types::AppData;
 use lookin::tasks::task_def::TaskDef;
 use lookin::tasks::task_picker::task_picker_show;
 use lookin::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -128,7 +126,7 @@ fn task(label: &str, detail: Option<&str>, dir: &str) -> TaskDef {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     tasks: Vec<TaskDef>,
 }
@@ -176,7 +174,7 @@ fn selected(sel: *mut g::GtkSingleSelection) -> c_uint {
 }
 
 fn picker(w: &World, project: &str, chosen: Option<&TaskDef>) {
-    task_picker_show(app_static(w.app), &cstr(project), &w.tasks, chosen, on_run);
+    task_picker_show(w.app, &cstr(project), &w.tasks, chosen, on_run);
 }
 
 fn is_open(w: &World) -> bool {
@@ -303,8 +301,7 @@ fn show() {
     assert_eq!(calls(), "[run 1 make /p/proj /p/other/proj]");
 
     // No window: nothing
-    // SAFETY: the world's AppData
-    unsafe { (*w.app).window.clear() };
+    (*w.app).window.clear();
     picker(&w, "/p/proj", None);
     assert!(!is_open(&w));
     world_free(&w);

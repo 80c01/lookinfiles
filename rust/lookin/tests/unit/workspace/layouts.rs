@@ -39,7 +39,6 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
-    use lookin::core::app_types::app_static;
     use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
@@ -51,7 +50,7 @@ mod vte {
     use gtk4::ffi::{GtkListBox, GtkWidget};
     use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT,
                                    APP_EVENT_LAYOUT_CHANGED};
-    use lookin::core::app_types::{AppData, VirtualLayout};
+    use lookin::core::app_types::VirtualLayout;
     use lookin::core::settings_store::settings_store_path;
     use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
@@ -77,7 +76,7 @@ mod vte {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
 
     thread_local! {
-        static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+        static APP: Cell<Option<App>> = const { Cell::new(None) };
         static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
         static SWITCHES: Cell<i32> = const { Cell::new(0) };
         static SHOWS: Cell<i32> = const { Cell::new(0) };
@@ -105,8 +104,8 @@ mod vte {
         assert!(status.success());
     }
 
-    fn app() -> *mut AppData {
-        APP.get()
+    fn app() -> App {
+        APP.get().expect("the application")
     }
 
     // The real workspace: workspace_switch() and workspace_show_panels()
@@ -117,16 +116,14 @@ mod vte {
     // panels does not: the test keeps it set.
 
     fn on_any_event(a: App) {
-        assert!(a.as_raw() == app());
-        // SAFETY: the live AppData of the case
-        if !unsafe { (*app()).switching_ws.get() } {
+        assert!(std::ptr::eq(a, app()));
+        if !{ (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
 
     fn on_workspace_chrome(a: App) {
-        // SAFETY: as on_any_event()
-        unsafe {
+        {
             on_any_event(a);
             let app = app();
             if !(*app).switching_ws.get() {
@@ -174,7 +171,7 @@ mod vte {
         let status = std::process::Command::new("rm").arg("-rf").arg(dir.join("lookinfiles")).status().unwrap();
         assert!(status.success());
         let app = app_new();
-        APP.set(app);
+        APP.set(Some(app));
         // SAFETY: GTK initialized; the AppData given the widgets the modules use
         unsafe {
             (*app).base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
@@ -202,23 +199,23 @@ mod vte {
             // The explorer the real workspace lists into (outside the window)
             (*app).tree.set_ptr(explorer_tree_new().cast());
             (*app).tree_view.set_ptr(glib::gobject_ffi::g_object_ref_sink(explorer_tree_get_widget((*app).tree.ptr().cast()).cast()).cast());
-            terminal_init(app_static(app), (*app).term_scroll.ptr().cast());
+            terminal_init(app, (*app).term_scroll.ptr().cast());
             for w in 0..2 {
-                let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
+                let ws: &VirtualLayout = &app.workspaces[w];
                 (*ws).files_vis.set(true);
                 (*ws).preview_vis.set(true);
                 (*ws).right_frac.set(0.7);
                 (*ws).editor_frac.set(0.5);
-                terminal_workspace_init(app_static(app), &*ws);
+                terminal_workspace_init(app, &*ws);
             }
-            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[1]);
-            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
+            terminal_workspace_shown(app, &app.workspaces[1]);
+            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
             for e in 0..APP_EVENT_COUNT as c_int {
                 if e != APP_EVENT_CHROME_CHANGED {
-                    app_events_subscribe(app_static(app), e, Some(on_any_event));
+                    app_events_subscribe(app, e, Some(on_any_event));
                 }
             }
-            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_workspace_chrome));
+            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_workspace_chrome));
             SWITCHES.set(0);
             SHOWS.set(0);
             CHANGED.set(0);
@@ -236,15 +233,15 @@ mod vte {
                 gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr().cast());
             }
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app_static(app), tabs, 1);
+            editor_free_tabs(app, tabs, 1);
             (*app).editors.borrow_mut().clear();
             (*app).workspaces[0].editors.borrow_mut().clear();
             (*app).workspaces[1].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app_static(app));
-            app_events_free(app_static(app));
+            terminal_free(app);
+            app_events_free(app);
             glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks of the tool tabs may still point to it
         }
@@ -262,8 +259,7 @@ mod vte {
 
     /// Terminals of the current workspace's terminal panel
     fn terminals() -> u32 {
-        // SAFETY: the live AppData
-        unsafe {
+        {
             let app = app();
             count_vte(terminal_workspace_box(&(*app).workspaces[(*app).current_ws.get() as usize]).cast())
         }
@@ -283,9 +279,8 @@ mod vte {
         }
         setup();
         let app = app();
-        // SAFETY: the AppData and layout of the case
-        unsafe {
-            let ws: *mut VirtualLayout = &mut (*app).workspaces[1];
+        {
+            let ws: &VirtualLayout = &app.workspaces[1];
             (*ws).files_vis.set(false);
             (*ws).term_vis.set(true);
             (*ws).right_orient.set(g::GTK_ORIENTATION_VERTICAL);
@@ -294,7 +289,7 @@ mod vte {
             (*ws).editor_first.set(true);
             (*app).settings_update(|s| s.tagbar = 1);
             (*app).editor_tagbar_width.set(-3);
-            let mut l = layouts_capture(app_static(app), b"Mine");
+            let mut l = layouts_capture(app, b"Mine");
             assert_eq!(CHANGED.get(), 1);
             let lf = &mut l;
             assert_eq!(s(&lf.name), Some("Mine"));
@@ -312,18 +307,18 @@ mod vte {
             lf.term_vis = 0;
             lf.stacked = 0;
             lf.main_frac = 0.5;
-            layouts_apply_panels(app_static(app), Some(&l));
+            layouts_apply_panels(app, Some(&l));
             assert!((*ws).preview_vis.get());
             assert!(!((*ws).files_vis.get() || (*ws).term_vis.get()));
             assert_eq!((*ws).right_orient.get(), g::GTK_ORIENTATION_HORIZONTAL);
             assert_eq!((*ws).main_frac.get(), 0.5);
             assert_eq!(SHOWS.get(), 1);
             assert_eq!(SWITCHES.get(), 0);
-            layouts_apply_panels(app_static(app), None);
+            layouts_apply_panels(app, None);
             assert_eq!(SHOWS.get(), 1);
             // With the dedicated editor panel, the window is not empty
             (*app).editor_dedicated.set(true);
-            layouts_apply_panels(app_static(app), Some(&l));
+            layouts_apply_panels(app, Some(&l));
             assert!((*ws).editor_dedicated.get());
             assert!(!(*ws).preview_vis.get());
         }
@@ -343,8 +338,8 @@ mod vte {
         let app = app();
         // SAFETY: the AppData, tabs and layout of the case
         unsafe {
-            let a: lookin::core::app_types::Tab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
-            let b: lookin::core::app_types::Tab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
+            let a: lookin::core::app_types::Tab = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
+            let b: lookin::core::app_types::Tab = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
             let mut l = SavedLayout::new(b"X");
             let lf = &mut l;
             lf.files_vis = 1;
@@ -356,7 +351,7 @@ mod vte {
             lf.tagbars = 1;
             lf.preview_tagbar = 1;
             lf.editor_tagbar = 1; // shown: the preference becomes TRUE
-            layouts_apply(app_static(app), &l);
+            layouts_apply(app, &l);
             spin(30);
             assert_eq!(SWITCHES.get(), 1);
             assert!(CHANGED.get() >= 1); // (editor_set_dedicated() emits it too)
@@ -378,7 +373,7 @@ mod vte {
             let path = settings_store_path();
             let _ = std::fs::remove_file(&path);
             l.tagbars = 0;
-            layouts_apply(app_static(app), &l);
+            layouts_apply(app, &l);
             assert!(!std::path::Path::new(&path).exists());
             assert_eq!(SWITCHES.get(), 2);
         }
@@ -391,10 +386,9 @@ mod vte {
         }
         setup();
         let app = app();
-        // SAFETY: the AppData and layout of the case
-        unsafe {
+        {
             assert!(!layouts_preview_active());
-            let mut p = layouts_preview_begin(app_static(app));
+            let mut p = layouts_preview_begin(app);
             assert!(layouts_preview_active());
             let mut l = SavedLayout::new(b"P");
             l.term_vis = 1;
@@ -419,7 +413,7 @@ mod vte {
             assert_eq!(SWITCHES.get(), 0);
             assert_eq!(CHANGED.get(), 1); // the capture of the start
             // Ended with a layout: applied
-            let mut p = layouts_preview_begin(app_static(app));
+            let mut p = layouts_preview_begin(app);
             layouts_preview_show(&mut p, Some(&l));
             assert!(layouts_preview_end(p, Some(&l)));
             assert!(!layouts_preview_active());
@@ -574,7 +568,7 @@ mod vte {
         // SAFETY: the live AppData; the source removed before return
         unsafe {
             let id = glib::ffi::g_timeout_add(20, Some(drive), null_mut());
-            layouts_show_dialog(app_static(app()));
+            layouts_show_dialog(app());
             glib::ffi::g_source_remove(id);
         }
     }
@@ -592,8 +586,7 @@ mod vte {
         }
         setup();
         let app = app();
-        // SAFETY: the AppData of the case
-        unsafe {
+        {
             let path = layout_store_default_path().into_string().unwrap();
             let text = || std::fs::read_to_string(&path).unwrap_or_default();
             (*app).workspaces[1].term_vis.set(true); // not the built-in default
@@ -658,7 +651,7 @@ mod vte {
             // Dismissed, NULL, out of range: nothing
             run_dialog(&[]);
             (*app).current_ws.set(2);
-            layouts_show_dialog(app_static(app));
+            layouts_show_dialog(app);
             (*app).current_ws.set(1);
             assert_eq!(SWITCHES.get(), 1);
         }

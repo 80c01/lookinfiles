@@ -16,6 +16,7 @@
 //! its clearing); the Emacs minibuffer is real; Vim's Insert mode is the
 //! engine's.
 
+use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
@@ -24,7 +25,7 @@ use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{AppData, EditorTab, Tab};
+use lookin::core::app_types::{EditorTab, Tab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer};
 use lookin::editor::editor_latex::{
@@ -110,7 +111,7 @@ unsafe fn label_set_text(label: *mut c_void, text: *const c_char) {
 
 #[repr(C)]
 struct World {
-    app: *mut AppData,
+    app: App,
     buffer: *mut GtkTextBuffer,
     tab: Tab,
     st: Planted,
@@ -202,9 +203,8 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
     // SAFETY: a zeroed World (valid zeroed), GTK started; the Vim host lives
     // as long as the program
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(),
+        let w = Box::into_raw(Box::new(World { app: crate::support::app::app_new(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(),
                                               win: std::ptr::null_mut(), main_win: std::ptr::null_mut(), vim: None }));
-        (*w).app = crate::support::app::app_new();
         (*w).main_win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).main_win.cast(), 500, 300);
         g::gtk_window_set_child((*w).main_win.cast(),

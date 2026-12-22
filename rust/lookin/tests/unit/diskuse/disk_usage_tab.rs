@@ -9,7 +9,6 @@
 //! aside, back and removed; calls on NULL. Needs a display: skipped without
 //! one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
@@ -20,7 +19,7 @@ use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{AppData, VirtualLayout};
+use lookin::core::app_types::VirtualLayout;
 use lookin::diskuse::disk_usage_list::disk_usage_list_selected_name;
 use lookin::diskuse::disk_usage_tab::*;
 use lookin::search::deep_search_request::DeepSearchRequest;
@@ -85,7 +84,7 @@ fn spin(ms: u64) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     viewer: *mut GtkWidget,
     root: PathBuf,
@@ -101,9 +100,9 @@ fn world_new(viewer_hidden: bool) -> World {
     // SAFETY: a zeroed AppData (as g_new0), set up as the C test does
     let (app, win, viewer) = unsafe {
         let app = crate::support::app::app_new();
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
-        app_events_subscribe(app_static(app), APP_EVENT_RUN_DEEP_SEARCH, Some(on_search));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_LAYOUT_REBUILT, Some(on_rebuilt));
+        app_events_subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, Some(on_search));
         let win = g::gtk_window_new();
         (*app).window.set_ptr(win.cast());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);
@@ -415,14 +414,14 @@ fn menu_item(page: *mut GtkWidget, name: &str, item: &str) {
     spin(100);
 }
 
-fn show(app: *mut AppData, path: Option<&str>) {
+fn show(app: App, path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: NULL or the world's AppData, NULL or a C string
-    unsafe { disk_usage_tab_show(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr())) };
+    unsafe { disk_usage_tab_show(app, p.as_ref().map_or(null(), |p| p.as_ptr())) };
 }
 
-fn close_shown(app: *mut AppData) -> bool {
-    disk_usage_tab_close_shown(app_static(app)) != 0
+fn close_shown(app: App) -> bool {
+    disk_usage_tab_close_shown(app) != 0
 }
 
 fn middle_release(tab: *mut GtkWidget) {
@@ -609,8 +608,8 @@ fn tab() {
     drop((body, split));
 }
 
-fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
-    &app_static(app).workspaces[i]
+fn ws(app: App, i: usize) -> &'static VirtualLayout {
+    &app.workspaces[i]
 }
 
 fn workspaces() {
@@ -628,29 +627,29 @@ fn workspaces() {
         let mut page = (*app).disk_usage_page.ptr();
         wait_read(page);
         // Put aside with workspace 0, back
-        disk_usage_tab_workspace_hidden(app_static(app), ws(app, 0));
+        disk_usage_tab_workspace_hidden(app, ws(app, 0));
         assert!((*app).disk_usage_page.ptr().is_null());
         assert!((*ws(app, 0)).disk_usage_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
-        disk_usage_tab_workspace_shown(app_static(app), ws(app, 1)); // none there
+        disk_usage_tab_workspace_shown(app, ws(app, 1)); // none there
         assert!((*app).disk_usage_page.ptr().is_null());
-        disk_usage_tab_workspace_shown(app_static(app), ws(app, 0));
+        disk_usage_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).disk_usage_page.ptr() == page);
         assert!((*ws(app, 0)).disk_usage_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2);
         assert!(!find_label(g::gtk_notebook_get_tab_label(nb, page), "Disk Usage").is_null());
         // Removed: the workspace shown takes its page away, another its own
         (*app).current_ws.set(1);
-        disk_usage_tab_workspace_removed(app_static(app), ws(app, 0));
+        disk_usage_tab_workspace_removed(app, ws(app, 0));
         assert!((*app).disk_usage_page.ptr() == page);
-        disk_usage_tab_workspace_removed(app_static(app), ws(app, 1));
+        disk_usage_tab_workspace_removed(app, ws(app, 1));
         assert!((*app).disk_usage_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         show(app, Some(&root));
         page = (*app).disk_usage_page.ptr();
         let _ = page;
-        disk_usage_tab_workspace_hidden(app_static(app), ws(app, 0));
-        disk_usage_tab_workspace_removed(app_static(app), ws(app, 0));
+        disk_usage_tab_workspace_hidden(app, ws(app, 0));
+        disk_usage_tab_workspace_removed(app, ws(app, 0));
         assert!((*ws(app, 0)).disk_usage_page.ptr().is_null());
         assert!((*app).disk_usage_page.ptr().is_null());
         spin(300); // the reading stopped ends

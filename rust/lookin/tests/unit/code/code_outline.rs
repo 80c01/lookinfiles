@@ -7,8 +7,8 @@
 //! gets no answer; data is destroyed once, also for a file without an
 //! outline.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::set_text;
@@ -17,7 +17,6 @@ use gtk4::ffi as g;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::code::code_outline::{code_outline_collect, code_outline_supported, CodeOutlineFunc};
 use lookin::code::code_outline_tree::CodeOutlineEntry;
-use lookin::core::app_types::{AppData};
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
 use std::path::PathBuf;
@@ -110,7 +109,7 @@ fn spin(ms: u64) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
 }
 
@@ -123,7 +122,7 @@ fn world_new(name: &str, text: &str) -> World {
     let path = PROJECT.with_borrow(|p| p.join(name));
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
+        let tab = crate::support::editor::tab_new(None, Some(path.to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), text);
@@ -137,7 +136,7 @@ fn world_new(name: &str, text: &str) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         (*w.app).editors.borrow_mut().clear();
         glib::gobject_ffi::g_object_unref((*w.tab).buffer.ptr().cast());
         (*w.tab).path.clear();
@@ -150,7 +149,7 @@ fn collect(w: &World, cancellable: *mut gtk4::gio::ffi::GCancellable) {
     // SAFETY: NULL or a live GCancellable of the test
     let cancellable: Option<gtk4::gio::Cancellable> =
         unsafe { (!cancellable.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancellable)) };
-    code_outline_collect(app_static(w.app), &w.tab, cancellable.as_ref(), func());
+    code_outline_collect(w.app, &w.tab, cancellable.as_ref(), func());
 }
 
 fn supported(tab: &Tab) -> bool {
@@ -192,7 +191,6 @@ fn markdown() {
 /// The server's symbols (JSON)
 fn symbols(w: &World) -> String {
     const S: [(&str, Option<&str>, i32); 3] = [("run", Some("Tool"), 4), ("Tool", None, 1), ("main", None, 9)];
-    // SAFETY: the world's tab
     let path = { crate::support::text(&(*w.tab).path) }.unwrap();
     let path = path.as_str();
     let mut out = String::from("[");

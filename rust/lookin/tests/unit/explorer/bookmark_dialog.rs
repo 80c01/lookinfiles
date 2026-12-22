@@ -9,7 +9,7 @@
 //! chosen, Remove) and the folder dialog (a blank name refused, the icon
 //! chosen, no location). Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, Suite};
@@ -17,7 +17,6 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::AppData;
 use lookin::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
                                         bookmark_message, bookmark_normalize_target, BookmarkDialogSpec};
 use std::ffi::CStr;
@@ -216,7 +215,7 @@ unsafe extern "C" fn drive(_data: *mut c_void) -> glib::gboolean {
     glib::GTRUE
 }
 
-fn setup(list: &[Answer], base_dir: Option<&str>) -> *mut AppData {
+fn setup(list: &[Answer], base_dir: Option<&str>) -> App {
     ANSWERS.set(list.to_vec());
     NEXT.set(0);
     SEEN.with_borrow_mut(String::clear);
@@ -233,14 +232,14 @@ fn setup(list: &[Answer], base_dir: Option<&str>) -> *mut AppData {
     app
 }
 
-fn teardown(app: *mut AppData) {
+fn teardown(app: App) {
     assert_eq!(NEXT.get(), ANSWERS.with_borrow(Vec::len));
     // SAFETY: the test window and app
     unsafe {
         g::gtk_window_destroy(WIN.get().cast());
         WIN.set(null_mut());
         (*app).base_dir.clear();
-        app_events_free(app_static(app));
+        app_events_free(app);
     }
     while iterate(false) {}
 }
@@ -314,8 +313,8 @@ fn remove_source(id: c_uint) {
     unsafe { glib::g_source_remove(id) };
 }
 
-fn msg(app: *mut AppData, ok: &str, cancel: Option<&str>) -> bool {
-    bookmark_message(app_static(app), "Title", "Text", ok, cancel)
+fn msg(app: App, ok: &str, cancel: Option<&str>) -> bool {
+    bookmark_message(app, "Title", "Text", ok, cancel)
 }
 
 fn message() {
@@ -360,8 +359,8 @@ struct Out {
     folder: c_uint,
 }
 
-fn item_dialog(app: *mut AppData, spec: &BookmarkDialogSpec, out: &mut Out) -> c_int {
-    let (resp, o) = bookmark_item_dialog(app_static(app), spec);
+fn item_dialog(app: App, spec: &BookmarkDialogSpec, out: &mut Out) -> c_int {
+    let (resp, o) = bookmark_item_dialog(app, spec);
     if let Some(o) = o {
         out.name = Some(String::from_utf8(o.name).unwrap());
         out.target = o.target.map(|t| String::from_utf8(t).unwrap());

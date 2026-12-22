@@ -5,12 +5,11 @@
 //! first; for no text, all of them, most recent first. Needs a display:
 //! skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use lookin::explorer::nav_history::nav_history_folder_changed;
 use std::cell::RefCell;
@@ -108,9 +107,9 @@ fn type_text(entry: *mut g::GtkWidget, text: &str) {
     run_loop();
 }
 
-fn recent(app: *mut AppData, rel: &str) {
+fn recent(app: App, rel: &str) {
     let p = if rel.starts_with('/') { rel.to_string() } else { format!("{}/{}", root(), rel) };
-    nav_history_folder_changed(app_static(app), Some(b"/start"), Some(p.as_bytes()), None);
+    nav_history_folder_changed(app, Some(b"/start"), Some(p.as_bytes()), None);
 }
 
 fn is_open(entry: *mut g::GtkWidget) -> bool {
@@ -122,9 +121,8 @@ fn recent_case() {
     if no_display() {
         return;
     }
-    let app: *mut AppData = crate::support::app::app_new();
-    // SAFETY: the case's app
-    unsafe { (*app).num_workspaces.set(1) };
+    let app: App = crate::support::app::app_new();
+    (*app).num_workspaces.set(1);
     // Most recent last
     recent(app, "other");
     recent(app, "/srv/proj");
@@ -138,7 +136,7 @@ fn recent_case() {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), g::gtk_button_new_with_label(c"other".as_ptr()));
-        folder_suggest_attach(&gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry), app_static(app));
+        folder_suggest_attach(&gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry), app);
         let win = window(bx);
         g::gtk_widget_grab_focus(entry);
         (entry, win)

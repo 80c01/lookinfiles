@@ -11,8 +11,8 @@
 //! there (refused), a delete. Needs a display (tab labels): skipped without
 //! one.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -21,7 +21,6 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_notice, app_notice_get};
-use lookin::core::app_types::{AppData};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::editor::editor_watch::{editor_watch_disk_changed, editor_watch_record};
@@ -106,10 +105,10 @@ fn there(rel: &str) -> bool {
     std::path::Path::new(&at(rel)).exists()
 }
 
-fn tab_on(app: *mut AppData, path: &str) -> Tab {
+fn tab_on(app: App, path: &str) -> Tab {
     // SAFETY: a zeroed EditorTab as g_new0(); GTK is started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path));
+        let tab = crate::support::editor::tab_new(None, Some(path));
         let p = cstr(path);
         (*tab).name.set(lookin::glib::take(gffi::g_path_get_basename(p.as_ptr())).as_deref());
         (*tab).is_buffer.set(true);
@@ -133,14 +132,13 @@ fn label_of(tab: &Tab) -> Option<&'static str> {
 }
 
 fn path(tab: &Tab) -> Option<String> {
-    // SAFETY: a live tab
     crate::support::text(&(*tab).path)
 }
 
-fn assert_notice(app: *mut AppData, text: Option<&str>, undo: bool) {
+fn assert_notice(app: App, text: Option<&str>, undo: bool) {
     let mut u = (!undo) as i32;
     // SAFETY: a live AppData
-    let got = s(unsafe { app_notice_get(app_static(app), &mut u, null_mut()) });
+    let got = s(unsafe { app_notice_get(app, &mut u, null_mut()) });
     assert_eq!(got, text);
     assert_eq!(u, undo as i32);
 }
@@ -176,33 +174,31 @@ impl Err {
     }
 }
 
-fn rename_p(app: *mut AppData, from: &str, to: &str, err: &mut Err) -> bool {
-    err.keep(file_moves_rename(app_static(app), from.as_bytes(), to.as_bytes()))
+fn rename_p(app: App, from: &str, to: &str, err: &mut Err) -> bool {
+    err.keep(file_moves_rename(app, from.as_bytes(), to.as_bytes()))
 }
 
 fn exists(p: &str) -> bool {
     file_moves_exists(p.as_bytes())
 }
 
-fn undo(app: *mut AppData) -> Option<String> {
-    file_moves_undo(app_static(app)).map(|p| String::from_utf8(p).unwrap())
+fn undo(app: App) -> Option<String> {
+    file_moves_undo(app).map(|p| String::from_utf8(p).unwrap())
 }
 
-fn can_undo(app: *mut AppData) -> bool {
-    file_moves_can_undo(app_static(app))
+fn can_undo(app: App) -> bool {
+    file_moves_can_undo(app)
 }
 
-fn expanded_has(app: *mut AppData, p: &str) -> bool {
-    // SAFETY: the app's table
-    unsafe { (*app).expanded_paths.borrow().contains(p.as_bytes()) }
+fn expanded_has(app: App, p: &str) -> bool {
+    (*app).expanded_paths.borrow().contains(p.as_bytes())
 }
 
-fn expanded_size(app: *mut AppData) -> u32 {
-    // SAFETY: the app's table
-    unsafe { (*app).expanded_paths.borrow().len() as u32 }
+fn expanded_size(app: App) -> u32 {
+    (*app).expanded_paths.borrow().len() as u32
 }
 
-fn free_app(app: *mut AppData) {
+fn free_app(app: App) {
     // SAFETY: an AppData of this suite, its tabs of tab_on()
     unsafe {
         for tab in crate::support::editor::list_tabs(&(*app).editors) {
@@ -237,8 +233,7 @@ fn rename() {
     std::fs::create_dir(&dir).unwrap();
     let sub = at("dir/sub");
     std::fs::create_dir(&sub).unwrap();
-    // SAFETY: the app's table
-    unsafe { (*app).expanded_paths.borrow_mut().insert(dir.clone().into_bytes()) };
+    (*app).expanded_paths.borrow_mut().insert(dir.clone().into_bytes());
     let on_dir = tab_on(app, &dir);
     let below = tab_on(app, &inner);
     let other = tab_on(app, &longer);
@@ -257,7 +252,6 @@ fn rename() {
     assert_eq!(label_of(&on_dir), Some("moved"));
     let inner_moved = at("moved/sub/f.c");
     assert_eq!(path(&below).as_deref(), Some(inner_moved.as_str()));
-    // SAFETY: a live tab
     assert_eq!(crate::support::text(&(*below).name).as_deref(), Some("f.c"));
     assert_eq!(label_of(&below), Some("f.c"));
     assert_eq!(path(&other).as_deref(), Some(longer.as_str()));
@@ -289,8 +283,7 @@ fn rename() {
     assert!(exists(&link)); // a broken link exists
 
     // Undo: back, the tabs too, the top folder not added to the expanded
-    // SAFETY: the app's table
-    unsafe { (*app).expanded_paths.borrow_mut().clear() };
+    (*app).expanded_paths.borrow_mut().clear();
     assert_eq!(undo(app).as_deref(), Some(dir.as_str()));
     assert!(there("dir/sub"));
     assert_eq!(path(&on_dir).as_deref(), Some(dir.as_str()));
@@ -340,16 +333,14 @@ fn watch() {
     let tab = tab_on(app, &w1);
     // SAFETY: a tab of tab_on(), GTK started
     unsafe {
-        (*tab).app.set(app.as_ref());
+        (*tab).app.set(Some(app));
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         editor_watch_record(&tab);
     }
     std::fs::write(&w1, "longer text").unwrap();
-    // SAFETY: a live tab
     assert!(editor_watch_disk_changed(&tab, None));
     assert!(rename_p(app, &w1, &w2, &mut Err::new()));
     assert_eq!(path(&tab).as_deref(), Some(w2.as_str()));
-    // SAFETY: a live tab
     assert!(!editor_watch_disk_changed(&tab, None)); // read again at the rename
     let _ = std::fs::remove_file(&w2);
 }
@@ -394,12 +385,11 @@ fn remote() {
     assert!(there("here.txt"));
     assert!(!there("rmt/fresh"));
     // A delete, for good: a notice without undo
-    assert!(err.keep(file_moves_delete_remote(app_static(app), r("b").as_bytes())));
+    assert!(err.keep(file_moves_delete_remote(app, r("b").as_bytes())));
     assert!(!err.is_set());
     assert!(!there("rmt/b"));
     assert_notice(app, Some("Deleted “b”"), false);
     assert!(!can_undo(app));
-    // SAFETY: the mount of this case
     vfs_unmount(local.to_bytes());
     let _ = std::fs::remove_file(&sock);
     free_app(app);
@@ -415,7 +405,7 @@ fn trash() {
     touch("bin.txt");
     let p = at("bin.txt");
     let mut err = Err::new();
-    assert!(err.keep(file_moves_trash(app_static(app), p.as_bytes())));
+    assert!(err.keep(file_moves_trash(app, p.as_bytes())));
     assert!(!err.is_set());
     assert!(!there("bin.txt"));
     assert_notice(app, Some("Moved “bin.txt” to the trash"), true);
@@ -424,14 +414,14 @@ fn trash() {
     assert!(there("bin.txt"));
     assert_notice(app, Some("Restored “bin.txt” from the trash"), false);
     // A missing file: not trashed, the undo kept as it was (none)
-    assert!(!err.keep(file_moves_trash(app_static(app), at("missing").as_bytes())));
+    assert!(!err.keep(file_moves_trash(app, at("missing").as_bytes())));
     assert!(err.is_set());
     err.clear();
     assert!(!can_undo(app));
     // A remote delete of a local path fails, with no notice
     // SAFETY: a live AppData, NULL text
-    unsafe { app_notice(app_static(app), null(), 0) };
-    assert!(!err.keep(file_moves_delete_remote(app_static(app), p.as_bytes())));
+    unsafe { app_notice(app, null(), 0) };
+    assert!(!err.keep(file_moves_delete_remote(app, p.as_bytes())));
     assert!(err.is_set());
     err.clear();
     assert_notice_none(app);
@@ -439,8 +429,8 @@ fn trash() {
     free_app(app);
 }
 
-fn assert_notice_none(app: *mut AppData) {
+fn assert_notice_none(app: App) {
     // SAFETY: a live AppData
-    assert!(unsafe { app_notice_get(app_static(app), null_mut(), null_mut()) }.is_null());
+    assert!(unsafe { app_notice_get(app, null_mut(), null_mut()) }.is_null());
 }
 

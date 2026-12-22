@@ -9,12 +9,10 @@
 //! remote's folder watched once it appears); fs_watch_git_changed(), and
 //! fs_watch_free() dropping a pending refresh.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::glib::ffi as glib;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
-use lookin::core::app_types::AppData;
 use lookin::explorer::fs_watch::*;
 use lookin::preview::preview_state::{preview_state_free, preview_state_set_file};
 use std::cell::RefCell;
@@ -114,57 +112,52 @@ fn assert_events(want: &str) {
     assert_eq!(settle(), want);
 }
 
-fn new_app() -> *mut AppData {
-    let app: *mut AppData = crate::support::app::app_new();
-    app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
-    app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-    app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+fn new_app() -> App {
+    let app: App = crate::support::app::app_new();
+    app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+    app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+    app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
     app
 }
 
-fn free_app(app: *mut AppData) {
-    // SAFETY: the app of new_app()
-    unsafe {
-        fs_watch_free(app_static(app));
-        assert!(!fs_watch_has_state(app_static(app)));
-        fs_watch_free(app_static(app)); // twice: nothing
-        preview_state_free(app_static(app));
-        app_events_free(app_static(app));
-        (*app).expanded_paths.borrow_mut().clear();
-        (*app).base_dir.clear();
-    }
+fn free_app(app: App) {
+    fs_watch_free(app);
+    assert!(!fs_watch_has_state(app));
+    fs_watch_free(app); // twice: nothing
+    preview_state_free(app);
+    app_events_free(app);
+    (*app).expanded_paths.borrow_mut().clear();
+    (*app).base_dir.clear();
 }
 
-fn set_base(app: *mut AppData, rel: Option<&str>) {
+fn set_base(app: App, rel: Option<&str>) {
     // SAFETY: the app
     unsafe {
         (*app).base_dir.set(lookin::glib::take(rel.map_or(null_mut(), at_dup)).as_deref());
     }
 }
 
-fn expand(app: *mut AppData, rel: &str) {
-    // SAFETY: the app's set of paths
-    unsafe { (*app).expanded_paths.borrow_mut().insert(at(rel).to_str().unwrap().as_bytes().to_vec()) };
+fn expand(app: App, rel: &str) {
+    (*app).expanded_paths.borrow_mut().insert(at(rel).to_str().unwrap().as_bytes().to_vec());
 }
 
-fn remove_all_expanded(app: *mut AppData) {
-    // SAFETY: the app's set
-    unsafe { (*app).expanded_paths.borrow_mut().clear() };
+fn remove_all_expanded(app: App) {
+    (*app).expanded_paths.borrow_mut().clear();
 }
 
-fn show(app: *mut AppData, rel: Option<&str>, name: Option<&str>) {
+fn show(app: App, rel: Option<&str>, name: Option<&str>) {
     let p = rel.map(|r| cstr(at(r).to_str().unwrap()));
     let n = name.map(cstr);
     // SAFETY: the app; NULL or C strings
     unsafe {
-        preview_state_set_file(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr()), n.as_ref().map_or(null(), |n| n.as_ptr()))
+        preview_state_set_file(app, p.as_ref().map_or(null(), |p| p.as_ptr()), n.as_ref().map_or(null(), |n| n.as_ptr()))
     };
 }
 
-fn watch_file(app: *mut AppData, rel: Option<&str>) {
+fn watch_file(app: App, rel: Option<&str>) {
     let p = rel.map(|r| cstr(at(r).to_str().unwrap()));
     // SAFETY: the app; NULL or a C string
-    unsafe { monitor_file(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr())) };
+    unsafe { monitor_file(app, p.as_ref().map_or(null(), |p| p.as_ptr())) };
 }
 
 fn folders() {
@@ -173,13 +166,10 @@ fn folders() {
     make_dir("w/b");
     put("w/f.txt", "x");
     set_base(app, Some("w"));
-    // SAFETY: the app throughout
-    unsafe {
-        expand(app, "w/a");
-        expand(app, "w/gone"); // missing: pruned
-        sync_directory_monitors(app_static(app));
-        assert_eq!((*app).expanded_paths.borrow().len() as u32, 1);
-    }
+    expand(app, "w/a");
+    expand(app, "w/gone"); // missing: pruned
+    sync_directory_monitors(app);
+    assert_eq!((*app).expanded_paths.borrow().len() as u32, 1);
     assert_events("");
     // An entry made: the files changed, once for several
     put("w/new.txt", "x");
@@ -207,21 +197,21 @@ fn folders() {
     // A pending folder change forgotten (the listing is read anyway)
     put("w/forgot.txt", "x");
     run_for(50_000, false);
-    fs_watch_forget_dir_changes(app_static(app));
+    fs_watch_forget_dir_changes(app);
     assert_events("G"); // its writing still told
     // Collapsed: no longer watched; expanded again: watched
     remove_all_expanded(app);
-    monitor_directory(app_static(app));
+    monitor_directory(app);
     put("w/a/in2.c", "x");
     assert_events("");
     expand(app, "w/a");
-    monitor_directory(app_static(app));
+    monitor_directory(app);
     put("w/a/in3.c", "x");
     assert_events("F");
     // Another folder shown: the old one no longer watched
     set_base(app, Some("w/b"));
     remove_all_expanded(app);
-    sync_directory_monitors(app_static(app));
+    sync_directory_monitors(app);
     put("w/other.txt", "x");
     assert_events("");
     put("w/b/i", "x");
@@ -229,7 +219,7 @@ fn folders() {
     // A refresh pending at the end: dropped
     put("w/b/j", "x");
     run_for(50_000, false);
-    fs_watch_free(app_static(app));
+    fs_watch_free(app);
     assert_events("");
     free_app(app);
 }
@@ -241,10 +231,9 @@ fn preview() {
     watch_file(app, Some("p/shown.md"));
     put("p/shown.md", "changed");
     assert_events("GP");
-    // SAFETY: the app
-    assert!(!unsafe { (*app).file_dirty.get() });
+    assert!(!{ (*app).file_dirty.get() });
     // Its editor tab keeps the preview (Update Preview unchecked)
-    let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+    let tab = crate::support::editor::tab_new(None, None);
     // SAFETY: the tab and the app's list of tabs throughout
     unsafe {
         (*tab).path.set(lookin::glib::take(at_dup("p/shown.md")).as_deref());
@@ -279,8 +268,8 @@ fn preview() {
     let cfg_c = cstr(cfg.to_str().unwrap());
     // SAFETY: the app; C strings
     unsafe {
-        preview_state_set_file(app_static(app), cfg_c.as_ptr(), c"lookin-test.ini".as_ptr());
-        monitor_file(app_static(app), cfg_c.as_ptr());
+        preview_state_set_file(app, cfg_c.as_ptr(), c"lookin-test.ini".as_ptr());
+        monitor_file(app, cfg_c.as_ptr());
     }
     put(".config/lookin-test.ini", "b");
     assert_events("GP"); // no tab on it
@@ -293,7 +282,7 @@ fn preview() {
     // Another file of a watched folder written: not the preview
     watch_file(app, None);
     set_base(app, Some("p"));
-    sync_directory_monitors(app_static(app));
+    sync_directory_monitors(app);
     show(app, Some("p/shown.md"), Some("shown.md"));
     put("p/other.md", "o");
     assert_events("F");
@@ -303,17 +292,14 @@ fn preview() {
     // The file previewed in a watched folder: written, stale
     watch_file(app, None);
     set_base(app, Some("p"));
-    sync_directory_monitors(app_static(app));
+    sync_directory_monitors(app);
     show(app, Some("p/shown.md"), Some("shown.md"));
     put("p/shown.md", "z");
     assert_events("GP");
-    // SAFETY: the app's list and the tab
-    unsafe {
-        (*app).editors.borrow_mut().clear();
-        (*app).editors.borrow_mut().clear();
-        (*tab).path.clear();
-        drop(tab);
-    }
+    (*app).editors.borrow_mut().clear();
+    (*app).editors.borrow_mut().clear();
+    (*tab).path.clear();
+    drop(tab);
     free_app(app);
 }
 
@@ -325,8 +311,8 @@ fn git() {
     put("repo/.git/HEAD", "ref: refs/heads/main\n");
     put("repo/src/main.c", "x");
     set_base(app, Some("repo/src"));
-    sync_directory_monitors(app_static(app));
-    sync_directory_monitors(app_static(app)); // the same .git: kept;
+    sync_directory_monitors(app);
+    sync_directory_monitors(app); // the same .git: kept;
     // .git written: the git status, not the files
     put("repo/.git/index", "x");
     assert_events("G");
@@ -345,31 +331,25 @@ fn git() {
     // Out of the repository: .git no longer watched
     set_base(app, Some("plain")); // not "w": the first test gave it a .git
     make_dir("plain");
-    sync_directory_monitors(app_static(app));
+    sync_directory_monitors(app);
     put("repo/.git/index", "y");
     assert_events("");
     // Asked (window focused again)
-    fs_watch_git_changed(app_static(app));
-    fs_watch_git_changed(app_static(app));
+    fs_watch_git_changed(app);
+    fs_watch_git_changed(app);
     assert_events("G");
     // schedule_refresh() with nothing pending: no event
-    schedule_refresh(app_static(app));
+    schedule_refresh(app);
     assert_events("");
     // Asked twice, then freed: nothing runs later
-    // SAFETY: the app throughout
-    unsafe {
-        (*app).file_dirty.set(true);
-        show(app, Some("plain"), Some("plain"));
-        fs_watch_git_changed(app_static(app));
-        schedule_refresh(app_static(app));
-        schedule_refresh(app_static(app));
-        fs_watch_free(app_static(app));
-    }
+    (*app).file_dirty.set(true);
+    show(app, Some("plain"), Some("plain"));
+    fs_watch_git_changed(app);
+    schedule_refresh(app);
+    schedule_refresh(app);
+    fs_watch_free(app);
     assert_events("");
-    // SAFETY: the app
-    unsafe {
-        assert!(!fs_watch_has_state(app_static(app)));
-        assert!((*app).file_dirty.get());
-    }
+    assert!(!fs_watch_has_state(app));
+    assert!((*app).file_dirty.get());
     free_app(app);
 }

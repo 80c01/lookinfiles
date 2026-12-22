@@ -6,8 +6,8 @@
 //! ignored; an edit clears the marks; a passive view moving the cursor does
 //! nothing; detach stops it.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{insert_at_end, place_cursor, select_range, set_text, tag_ranges};
@@ -17,7 +17,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::code::code_highlight::{code_highlight_attach, code_highlight_detach};
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_types::{AppData};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -46,7 +45,7 @@ fn fini() {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
     win: *mut GtkWidget,
 }
@@ -57,7 +56,7 @@ impl World {
         let path = PROJECT.with_borrow(|p| p.join(name));
         // SAFETY: a zeroed AppData and EditorTab, GTK started
         unsafe {
-            let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+            let tab = crate::support::editor::tab_new(None, None);
             (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
             (*tab).path.set(lookin::glib::take(gstr(path.to_str().unwrap())).as_deref());
             (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
@@ -67,7 +66,7 @@ impl World {
             let win = window((*tab).view.ptr());
             fake_lsp::reset();
             fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
-            code_highlight_attach(app_static(app), &tab);
+            code_highlight_attach(app, &tab);
             World { app, tab, win }
         }
     }
@@ -89,7 +88,7 @@ impl World {
         // SAFETY: the world's objects, freed once
         unsafe {
             code_highlight_detach(&self.tab);
-            code_intel_shutdown(app_static(self.app));
+            code_intel_shutdown(self.app);
             g::gtk_window_destroy(self.win.cast());
             (*self.app).editors.borrow_mut().clear();
             unref((*self.tab).view.ptr());
@@ -142,7 +141,6 @@ fn words() {
     wait_ms(400);
     assert_eq!(w.marks(), "");
     // Detached: nothing more
-    // SAFETY: the world's tab
     code_highlight_detach(&w.tab);
     w.cursor_at(17);
     wait_ms(400);

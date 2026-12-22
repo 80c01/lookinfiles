@@ -7,7 +7,7 @@
 //! orgmode_install_gtksourceview_spec(), not part of this test).
 
 #[cfg(have_gsv)]
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -157,10 +157,10 @@ fn buffer_lang(b: *mut g::GtkTextBuffer, name: Option<&str>, org: bool) {
 }
 
 #[cfg(have_gsv)]
-fn viewer_lang(app: *mut lookin::core::app_types::AppData, name: Option<&str>, ctype: Option<&str>) -> bool {
+fn viewer_lang(app: App, name: Option<&str>, ctype: Option<&str>) -> bool {
     let (n, t) = (name.map(cstr), ctype.map(cstr));
     // SAFETY: the case's app, NULL or C strings
-    unsafe { apply_viewer_language(app_static(app), n.as_ref().map_or(null(), |n| n.as_ptr()), t.as_ref().map_or(null(), |t| t.as_ptr())) != 0 }
+    unsafe { apply_viewer_language(app, n.as_ref().map_or(null(), |n| n.as_ptr()), t.as_ref().map_or(null(), |t| t.as_ptr())) != 0 }
 }
 
 #[cfg(have_gsv)]
@@ -186,7 +186,7 @@ fn languages() {
     buffer_lang(plain, Some("a.c"), false);
     buffer_lang(std::ptr::null_mut(), Some("a.c"), false);
 
-    let app: *mut lookin::core::app_types::AppData = crate::support::app::app_new();
+    let app: App = crate::support::app::app_new();
     // SAFETY: the case's app
     unsafe { (*app).buffer.set_ptr(b) };
     assert!(viewer_lang(app, Some("tool.sh"), None));
@@ -250,7 +250,6 @@ fn scheme() {
     assert!(xml.contains("parent-scheme=\"Adwaita-dark\""));
     assert!(!xml.contains("@bg_view"));
     // A new palette on a light base: written again, set on the buffer
-    // SAFETY: a valid role and colour string
     palette_set(pal("bg_view"), b"#fafafa");
     text_style_refresh_scheme(0);
     assert_eq!(text_background(b).as_deref(), Some("#fafafa"));

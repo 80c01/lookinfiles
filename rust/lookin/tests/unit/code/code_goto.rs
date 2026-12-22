@@ -9,7 +9,7 @@
 //! failed answer is said; a stale answer is ignored.
 
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::{app_static, App};
+use lookin::core::app_types::{App};
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter_at_line, set_text};
@@ -19,7 +19,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::code::code_goto::code_goto_implementation;
 use lookin::code::code_intel::code_intel_shutdown;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor::editor_set_open_hook;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, CStr};
@@ -41,7 +40,7 @@ pub const SUITE: Suite = Suite {
 
 thread_local! {
     static LOG: RefCell<String> = const { RefCell::new(String::new()) };
-    static THE_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static THE_APP: Cell<Option<App>> = const { Cell::new(None) };
     static PROJECT: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
@@ -98,7 +97,7 @@ fn log_path(path: &str) {
 /// text read from the file
 unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated: glib::ffi::gboolean)
                              -> glib::ffi::gboolean {
-    let t = crate::support::editor::tab_new(app.as_raw(), None);
+    let t = crate::support::editor::tab_new(app, None);
     (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
     (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).expect("the file read");
@@ -111,10 +110,10 @@ unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated
 
 /// The place jumped to: the tab editor_open_at() focused, its cursor
 fn log_jump() {
-    let app = THE_APP.get();
+    let Some(app) = THE_APP.get() else { return };
     // SAFETY: the world's app, its focused tab
     unsafe {
-        let t = if app.is_null() { None } else { (*app).last_focused() };
+        let t = app.last_focused();
         let Some(t) = t else {
             return;
         };
@@ -174,17 +173,17 @@ unsafe fn on_message_c(tab: &Tab, message: *const c_char) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: Tab,
 }
 
 fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
     let app = app_new();
-    THE_APP.set(app);
+    THE_APP.set(Some(app));
     let path = PathBuf::from(project()).join(name);
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some(path.to_str().unwrap()));
+        let tab = crate::support::editor::tab_new(None, Some(path.to_str().unwrap()));
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text((*tab).buffer.ptr(), text);
@@ -201,7 +200,7 @@ fn world_new(name: &str, text: &str, line: i32, offset: i32) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects and the tabs opened, freed once
     unsafe {
-        code_intel_shutdown(app_static(w.app));
+        code_intel_shutdown(w.app);
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
         for t in crate::support::editor::list_tabs(&(*w.app).editors) {
             if !(*t).view.ptr().is_null() {
@@ -213,7 +212,7 @@ fn world_free(w: World) {
             drop(t);
         }
         (*w.app).editors.borrow_mut().clear();
-        THE_APP.set(null_mut());
+        THE_APP.set(None);
     }
 }
 
@@ -241,7 +240,7 @@ fn loc(path: &str, line: i32, col: i32) -> String {
 const C_TEXT: &str = "int area(struct shape* s) {\n    return shape_area(s);\n}\n\n";
 
 fn goto(w: &World, type_def: bool) -> bool {
-    code_goto_implementation(app_static(w.app), &w.tab, type_def, Some(on_message))
+    code_goto_implementation(w.app, &w.tab, type_def, Some(on_message))
 }
 
 fn refusals() {
@@ -263,7 +262,6 @@ fn refusals() {
     fake_lsp::ready(w.app, &w.tab);
     assert!(goto(&w, true));
     assert_eq!(log(), "message main.c: No language server gives type definitions for this file;");
-    // SAFETY: no app
     world_free(w);
 }
 

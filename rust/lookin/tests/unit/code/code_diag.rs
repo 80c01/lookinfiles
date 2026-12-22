@@ -19,7 +19,6 @@ use gtk4::ffi::GtkTextBuffer;
 use lookin::code::code_diag::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
 use lookin::core::app_events::*;
-use lookin::core::app_types::{app_static, AppData};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
@@ -88,22 +87,22 @@ fn ranges(buf: *mut GtkTextBuffer, name: &str) -> String {
 /// "int x = y\nfoo bar\n\nend"
 const TEXT: &str = "int x = y\nfoo bar\n\nend";
 
-fn known(app: *mut AppData, path: &str) -> bool {
-    code_diag_known(app_static(app), path.as_bytes())
+fn known(app: App, path: &str) -> bool {
+    code_diag_known(app, path.as_bytes())
 }
 
-fn at(app: *mut AppData, tab: &Tab, line: i32, index: i32) -> Option<String> {
-    code_diag_at(app_static(app), &tab, line, index).map(|s| String::from_utf8(s).unwrap())
+fn at(app: App, tab: &Tab, line: i32, index: i32) -> Option<String> {
+    code_diag_at(app, &tab, line, index).map(|s| String::from_utf8(s).unwrap())
 }
 
-fn on_line(app: *mut AppData, tab: &Tab, line: i32, sev: &mut c_int) -> Option<String> {
-    let (text, severity) = code_diag_line(app_static(app), &tab, line).unzip();
+fn on_line(app: App, tab: &Tab, line: i32, sev: &mut c_int) -> Option<String> {
+    let (text, severity) = code_diag_line(app, &tab, line).unzip();
     *sev = severity.unwrap_or(LSP_SEVERITY_ERROR);
     text.map(|s| String::from_utf8(s).unwrap())
 }
 
-fn step(app: *mut AppData, tab: &Tab, line: i32, index: i32, forward: bool, l: &mut i32, c: &mut i32) -> bool {
-    match code_diag_step(app_static(app), &tab, line, index, forward) {
+fn step(app: App, tab: &Tab, line: i32, index: i32, forward: bool, l: &mut i32, c: &mut i32) -> bool {
+    match code_diag_step(app, &tab, line, index, forward) {
         Some((sl, sc, _)) => {
             (*l, *c) = (sl, sc);
             true
@@ -112,8 +111,8 @@ fn step(app: *mut AppData, tab: &Tab, line: i32, index: i32, forward: bool, l: &
     }
 }
 
-fn count(app: *mut AppData, tab: &Tab, errors: &mut c_uint, warnings: &mut c_uint) {
-    (*errors, *warnings) = code_diag_count(app_static(app), &tab);
+fn count(app: App, tab: &Tab, errors: &mut c_uint, warnings: &mut c_uint) {
+    (*errors, *warnings) = code_diag_count(app, &tab);
 }
 
 fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
@@ -132,22 +131,22 @@ fn store() {
     log_clear();
     // SAFETY: a zeroed AppData and its tab, freed at the end
     unsafe {
-        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-        app_events_subscribe(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), Some("/p/a.c"));
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+        app_events_subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, Some(on_diags));
+        let tab = crate::support::editor::tab_new(None, Some("/p/a.c"));
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let buf = (*tab).buffer.ptr();
         set_text(buf, TEXT);
         crate::support::editor::list_set(&(*app).editors, &[tab.clone()]);
 
         assert!(!known(app, "/p/a.c"));
-        assert!(code_diag_file(app_static(app), b"/p/a.c").is_empty());
+        assert!(code_diag_file(app, b"/p/a.c").is_empty());
         let d = vec![
             diag(1, 4, 1, 7, LSP_SEVERITY_WARNING, "unused *bar*", Some("clang")),
             diag(0, 9, 0, 9, LSP_SEVERITY_ERROR, "expected ';'\nafter y", None), // line end
             diag(1, 0, 1, 0, LSP_SEVERITY_HINT, "hint", None),                    // a word
         ];
-        code_diag_store(app_static(app), b"/p/a.c", None, d);
+        code_diag_store(app, b"/p/a.c", None, d);
         assert_eq!(log(), "status;diags;");
         assert!(known(app, "/p/a.c"));
         assert!(!known(app, "/p/b.c"));
@@ -178,7 +177,7 @@ fn store() {
 
         // Steps: forward from the start, then wrapping; backward
         let (mut l, mut c) = (-1, -1);
-        let (gl, gc, got) = code_diag_step(app_static(app), &tab, 0, 0, true).unwrap();
+        let (gl, gc, got) = code_diag_step(app, &tab, 0, 0, true).unwrap();
         assert_eq!(gl, 0);
         assert_eq!(gc, 9);
         assert_eq!(got.message.to_str(), Ok("expected ';'\nafter y"));
@@ -200,10 +199,10 @@ fn store() {
             entry("/q/z.c", ld(4, 7, LSP_SEVERITY_ERROR, "closed", Some("gcc"))),
         ];
         log_clear();
-        code_diag_set_task(app_static(app), &entries);
+        code_diag_set_task(app, &entries);
         assert_eq!(log(), "status;diags;");
         assert!(known(app, "/q/z.c"));
-        let all = code_diag_all(app_static(app));
+        let all = code_diag_all(app);
         let s: String = all
             .iter()
             .map(|x| {
@@ -222,20 +221,20 @@ fn store() {
 
         // Forget the server's; an empty task drops the task's
         log_clear();
-        code_diag_forget(app_static(app), b"/p/a.c");
-        code_diag_forget(app_static(app), b"/p/a.c"); // nothing left: not announced
+        code_diag_forget(app, b"/p/a.c");
+        code_diag_forget(app, b"/p/a.c"); // nothing left: not announced
         assert_eq!(log(), "status;diags;");
         assert!(known(app, "/p/a.c"));
-        code_diag_set_task(app_static(app), &[]);
+        code_diag_set_task(app, &[]);
         assert!(!known(app, "/p/a.c"));
         assert_eq!(ranges(buf, "lsp-warning"), "");
-        assert_eq!(code_diag_all(app_static(app)).len(), 0);
+        assert_eq!(code_diag_all(app).len(), 0);
         log_clear();
-        code_diag_set_task(app_static(app), &[]); // nothing before, nothing now: quiet
+        code_diag_set_task(app, &[]); // nothing before, nothing now: quiet
         assert_eq!(log(), "");
 
-        code_diag_shutdown(app_static(app));
-        assert!(!code_diag_exists(app_static(app)));
+        code_diag_shutdown(app);
+        assert!(!code_diag_exists(app));
         (*app).editors.borrow_mut().clear();
         unref(buf);
         (*tab).path.clear();

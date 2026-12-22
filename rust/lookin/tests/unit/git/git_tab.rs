@@ -4,7 +4,6 @@
 //! git_tab_show_history() (a file: the History filtered; outside: a notice),
 //! the cleanup. Needs a display and git.
 
-use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::{borrowed, cstr, Suite};
@@ -72,15 +71,15 @@ fn tab() {
     // until the end of the process; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        assert!(git_tab_page(app_static(app)).is_null());
-        git_tab_init(app_static(app)); // no notebook: nothing
-        assert!(git_tab_page(app_static(app)).is_null());
+        assert!(git_tab_page(app).is_null());
+        git_tab_init(app); // no notebook: nothing
+        assert!(git_tab_page(app).is_null());
         (*app).notebook.set_ptr(g::gtk_notebook_new().cast());
         (*app).base_dir.set(lookin::glib::cstr(root_c.as_ptr()));
         let win = display::window((*app).notebook.ptr().cast());
         (*app).window.set_ptr(win.cast());
-        git_tab_init(app_static(app));
-        let page: *mut GtkWidget = git_tab_page(app_static(app)).cast();
+        git_tab_init(app);
+        let page: *mut GtkWidget = git_tab_page(app).cast();
         assert!(!page.is_null());
         let notebook: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_get_n_pages(notebook), 1);
@@ -111,33 +110,33 @@ fn tab() {
 
         // The History of a file
         let file = path_c(&root.join("src").join("a.c"));
-        git_tab_show_history(app_static(app), file.as_ptr());
+        git_tab_show_history(app, file.as_ptr());
         assert_eq!(visible_child(stack), Some("history"));
         assert!(gv::has_label(page, "|History of|src/a.c|"));
-        git_tab_show_history(app_static(app), none_c.as_ptr());
+        git_tab_show_history(app, none_c.as_ptr());
         let mut undo = 0;
-        assert_eq!(borrowed(app_notice_get(app_static(app), &mut undo, null_mut())), Some("Not in the repository of the current folder"));
-        git_tab_show_history(app_static(app), null());
+        assert_eq!(borrowed(app_notice_get(app, &mut undo, null_mut())), Some("Not in the repository of the current folder"));
+        git_tab_show_history(app, null());
 
         // Outside a repository, in the Bookmarks view: hidden
-        git_tab_update(app_static(app), none_c.as_ptr());
+        git_tab_update(app, none_c.as_ptr());
         assert!(g::gtk_widget_get_visible(page) == 0);
-        git_tab_update(app_static(app), root_c.as_ptr());
+        git_tab_update(app, root_c.as_ptr());
         assert!(g::gtk_widget_get_visible(page) != 0);
         (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        git_tab_reload(app_static(app));
+        git_tab_reload(app);
         assert!(g::gtk_widget_get_visible(page) == 0);
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        git_tab_reload(app_static(app));
+        git_tab_reload(app);
         assert!(g::gtk_widget_get_visible(page) != 0);
-        git_tab_cleanup(app_static(app));
-        assert!(!git_tab_made(app_static(app)));
-        assert!(git_tab_page(app_static(app)).is_null());
-        git_tab_cleanup(app_static(app));
-        git_tab_update(app_static(app), root_c.as_ptr()); // after the cleanup: nothing
+        git_tab_cleanup(app);
+        assert!(!git_tab_made(app));
+        assert!(git_tab_page(app).is_null());
+        git_tab_cleanup(app);
+        git_tab_update(app, root_c.as_ptr()); // after the cleanup: nothing
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
-        app_events_free(app_static(app));
+        app_events_free(app);
         (*app).base_dir.clear();
     }
     gv::done();

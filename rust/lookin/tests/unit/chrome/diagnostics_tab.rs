@@ -8,7 +8,6 @@
 //! its reply applied) or refusing; workspaces hidden, shown and removed;
 //! close_shown. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
@@ -19,7 +18,7 @@ use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::gio::ffi as gio;
 use lookin::chrome::diagnostics_tab::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_types::{AppData, VirtualLayout};
+use lookin::core::app_types::VirtualLayout;
 use lookin::core::ssh_session::ssh_session_control_path;
 use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
 use std::cell::{Cell, RefCell};
@@ -122,7 +121,7 @@ fn find_type(root: *mut GtkWidget, t: glib::ffi::GType) -> *mut GtkWidget {
 }
 
 /// The header's text (the label after the title)
-fn info_text(app: *mut AppData) -> String {
+fn info_text(app: App) -> String {
     // SAFETY: the page's header
     unsafe {
         let bar = g::gtk_widget_get_first_child((*app).diagnostics_page.ptr());
@@ -130,7 +129,7 @@ fn info_text(app: *mut AppData) -> String {
     }
 }
 
-fn header_button(app: *mut AppData, close: bool) -> *mut GtkWidget {
+fn header_button(app: App, close: bool) -> *mut GtkWidget {
     // SAFETY: the page's header
     unsafe {
         let bar = g::gtk_widget_get_first_child((*app).diagnostics_page.ptr());
@@ -139,7 +138,7 @@ fn header_button(app: *mut AppData, close: bool) -> *mut GtkWidget {
     }
 }
 
-fn main_list(app: *mut AppData) -> *mut GtkWidget {
+fn main_list(app: App) -> *mut GtkWidget {
     // SAFETY: the page; GTK types
     unsafe { find_type(g::gtk_widget_get_last_child((*app).diagnostics_page.ptr()), g::gtk_list_view_get_type()) }
 }
@@ -153,7 +152,7 @@ fn iterate_for(ms: u64) {
 }
 
 /// Until the checks are done (the header no longer "Checking…")
-fn wait_checked(app: *mut AppData) {
+fn wait_checked(app: App) {
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end && info_text(app) == "Checking…" {
         // SAFETY: GTK initialized
@@ -186,7 +185,7 @@ fn texts(s: &mut String, w: *mut GtkWidget) {
     }
 }
 
-fn list_text(app: *mut AppData) -> String {
+fn list_text(app: App) -> String {
     let mut s = String::new();
     texts(&mut s, main_list(app));
     s
@@ -222,7 +221,7 @@ fn list_button(w: *mut GtkWidget, prefix: &str) -> *mut GtkWidget {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     #[allow(dead_code)]
     refs: *mut GtkWidget,
@@ -236,7 +235,7 @@ fn world_new() -> World {
     unsafe {
         let app = crate::support::app::app_new();
         (*app).base_dir.set(lookin::glib::cstr(proj.as_ptr()));
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         crate::support::app::with_notebook(app);
         let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
@@ -266,31 +265,28 @@ fn world_free(w: World) {
     // SAFETY: the world's AppData and window, freed here
     unsafe {
         for k in 0..(*app).num_workspaces.get() as usize {
-            let ws = &mut (&mut (*app).workspaces)[k];
+            let ws = &app.workspaces[k];
             ws.diagnostics_page.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
     iterate_for(50);
-    remote_free(app_static(app));
-    // SAFETY: as above
-    unsafe {
-        app_events_free(app_static(app));
-        (*app).current_remote_id.clear();
-        (*app).base_dir.clear();
-    }
+    remote_free(app);
+    app_events_free(app);
+    (*app).current_remote_id.clear();
+    (*app).base_dir.clear();
 }
 
-fn show(app: *mut AppData, id: Option<&str>) {
-    diagnostics_tab_show(app_static(app), id.map(str::as_bytes));
+fn show(app: App, id: Option<&str>) {
+    diagnostics_tab_show(app, id.map(str::as_bytes));
 }
 
-fn is_open(app: *mut AppData) -> bool {
-    diagnostics_tab_is_open(app_static(app))
+fn is_open(app: App) -> bool {
+    diagnostics_tab_is_open(app)
 }
 
-fn close_shown(app: *mut AppData) -> bool {
-    diagnostics_tab_close_shown(app_static(app))
+fn close_shown(app: App) -> bool {
+    diagnostics_tab_close_shown(app)
 }
 
 fn clicked(w: *mut GtkWidget) {
@@ -357,7 +353,7 @@ fn local() {
         let copy = list_button(list, "Copy");
         assert!(!copy.is_null());
         clicked(copy);
-        let notice = borrowed(app_notice_get(app_static(app), null_mut(), null_mut()));
+        let notice = borrowed(app_notice_get(app, null_mut(), null_mut()));
         assert!(notice.is_some());
         assert!(notice.unwrap().starts_with("Copied: "));
 
@@ -394,7 +390,7 @@ fn dup(s: &str) -> *mut c_char {
     unsafe { gffi::g_strdup(c.as_ptr()) }
 }
 
-fn machine(app: *mut AppData, id: &str, host: &str, connected: bool) {
+fn machine(app: App, id: &str, host: &str, connected: bool) {
     let mut rm = RemoteMachine::new();
     rm.set_id(Some(id.as_bytes()));
     rm.set_name(Some(b"Box"));
@@ -408,17 +404,17 @@ fn machine(app: *mut AppData, id: &str, host: &str, connected: bool) {
         assert!(path.is_some());
         let _ = std::fs::write(path.unwrap(), "");
     }
-    add_machine(app_static(app), rm);
+    add_machine(app, rm);
 }
 
-fn set_remote(app: *mut AppData, id: &str) {
+fn set_remote(app: App, id: &str) {
     // SAFETY: the world's AppData
     unsafe {
         (*app).current_remote_id.set(lookin::glib::take(dup(id)).as_deref());
     }
 }
 
-fn drop_down(app: *mut AppData) -> *mut GtkWidget {
+fn drop_down(app: App) -> *mut GtkWidget {
     // SAFETY: the page's header; GTK types
     unsafe { find_type(g::gtk_widget_get_first_child((*app).diagnostics_page.ptr()), g::gtk_drop_down_get_type()) }
 }
@@ -482,8 +478,8 @@ fn remote() {
     world_free(w);
 }
 
-fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
-    &app_static(app).workspaces[i]
+fn ws(app: App, i: usize) -> &'static VirtualLayout {
+    &app.workspaces[i]
 }
 
 fn workspaces() {
@@ -500,21 +496,21 @@ fn workspaces() {
         let page = (*app).diagnostics_page.ptr();
         (*app).current_ws.set(0);
         assert!((*app).diagnostics_page.ptr() == page);
-        diagnostics_tab_workspace_hidden(app_static(app), ws(app, 0));
+        diagnostics_tab_workspace_hidden(app, ws(app, 0));
         assert!((*app).diagnostics_page.ptr().is_null());
         assert!(ws(app, 0).diagnostics_page.ptr() == page);
         assert_eq!(g::gtk_notebook_page_num(nb, page), -1);
         assert!(!is_open(app));
-        diagnostics_tab_workspace_shown(app_static(app), ws(app, 1)); // none there
+        diagnostics_tab_workspace_shown(app, ws(app, 1)); // none there
         assert!((*app).diagnostics_page.ptr().is_null());
-        diagnostics_tab_workspace_shown(app_static(app), ws(app, 0));
+        diagnostics_tab_workspace_shown(app, ws(app, 0));
         assert!((*app).diagnostics_page.ptr() == page);
         assert!(ws(app, 0).diagnostics_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Another workspace removed: the tab stays; the shown one: it goes
-        diagnostics_tab_workspace_removed(app_static(app), ws(app, 1));
+        diagnostics_tab_workspace_removed(app, ws(app, 1));
         assert!((*app).diagnostics_page.ptr() == page);
-        diagnostics_tab_workspace_removed(app_static(app), ws(app, 0));
+        diagnostics_tab_workspace_removed(app, ws(app, 0));
         assert!((*app).diagnostics_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         // The close button and the label's middle click

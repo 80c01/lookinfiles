@@ -16,7 +16,6 @@
 //! one's ssh, this program, its host). Needs a display: skipped without
 //! one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::fake_volumes as fake;
@@ -27,7 +26,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::core::ssh_session::ssh_session_set_program;
 use lookin::explorer::explorer_row::*;
 use lookin::explorer::explorer_tree::*;
@@ -89,7 +87,7 @@ static DIRS: OnceLock<Dirs> = OnceLock::new();
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
     static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// The next dialogs' answers: "o" OK, "a" Save & Connect, "c" Cancel;
@@ -103,8 +101,8 @@ fn root() -> &'static str {
     &DIRS.get().unwrap().root
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn tree() -> Tree {
@@ -215,7 +213,7 @@ fn init() {
 }
 
 fn fini() {
-    if !app().is_null() {
+    if APP.get().is_some() {
         remote_session_shutdown();
     }
     if let Some(d) = DIRS.get() {
@@ -436,12 +434,11 @@ fn row_of(label: &str) -> Row {
 }
 
 fn select_label(label: &str) {
-    select_row(app_static(app()), row_of(label));
+    select_row(app(), row_of(label));
 }
 
 fn selected() -> String {
-    // SAFETY: the suite's app
-    let row = tree_nav_selected(app_static(app()));
+    let row = tree_nav_selected(app());
     // SAFETY: a live row
     if row.is_null() { "-".to_string() } else { s(unsafe { (*row).label }).unwrap_or("").to_string() }
 }
@@ -454,10 +451,6 @@ fn glyph(r: Row) -> Option<&'static str> {
 fn path(r: Row) -> Option<&'static str> {
     // SAFETY: a live row
     s(unsafe { (*r).path })
-}
-
-unsafe extern "C" fn on_toggled(_t: Tree, row: Row, expanded: c_int, data: *mut c_void) {
-    remote_handle_row_toggled(app_static(data.cast()), row, expanded);
 }
 
 fn xml() -> String {
@@ -475,9 +468,9 @@ fn xml() -> String {
 
 /// The view on remotes.xml (none when !sample), no ~/.ssh/config
 fn setup(sample: bool) {
-    if app().is_null() {
+    if APP.get().is_none() {
         let app = crate::support::app::app_new();
-        APP.set(app);
+        APP.set(Some(app));
         // SAFETY: GTK started; the suite's app; handlers of the signals'
         // and events' signatures
         unsafe {
@@ -487,9 +480,11 @@ fn setup(sample: bool) {
             TREE.set(tree);
             (*app).tree.set_ptr(tree.cast());
             (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
-            let tog: unsafe extern "C" fn(Tree, Row, c_int, *mut c_void) = on_toggled;
-            gobject::g_signal_connect_data(tree.cast(), c"row-toggled".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(tog)),
-                                           app.cast(), None, 0);
+            lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(tree.cast())
+                .expect("a tree")
+                .connect_row_toggled(move |_, row, open| {
+                    remote_handle_row_toggled(app, row.as_raw(), open.into());
+                });
             (*app).text_view.set_ptr(g::gtk_text_view_new());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
             let scroll = g::gtk_scrolled_window_new();
@@ -500,14 +495,14 @@ fn setup(sample: bool) {
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            remote_attach_context_menu(app_static(app));
+            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+            remote_attach_context_menu(app);
             gffi::g_timeout_add(20, Some(answer), null_mut());
             terminal_spy::setup(app);
         }
     }
     let app = app();
-    for rm in remote_machines(app_static(app)) {
+    for rm in remote_machines(app) {
         let m = rm.borrow().clone();
         if m.is_connected {
             remote_session_close(&m);
@@ -515,7 +510,7 @@ fn setup(sample: bool) {
     }
     // SAFETY: the suite's tree
     unsafe { explorer_tree_unselect_all(tree()) };
-    remote_free(app_static(app));
+    remote_free(app);
     let p = config_file("remotes.xml");
     if sample {
         std::fs::write(&p, xml()).unwrap();
@@ -527,8 +522,8 @@ fn setup(sample: bool) {
     unsafe {
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        remote_init(app_static(app));
-        remote_refresh(app_static(app));
+        remote_init(app);
+        remote_refresh(app);
     }
     spin(50);
     calls_clear();
@@ -538,30 +533,28 @@ fn sample() -> String {
     format!(" L Prod/<1>+{{ Alpha<u@{PREFIX}ok:22> }} Spare/ Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>")
 }
 
-fn any_expanded(app: *mut AppData) -> bool {
-    remote_any_expanded(app_static(app))
+fn any_expanded(app: App) -> bool {
+    remote_any_expanded(app)
 }
 
-fn toggled(app: *mut AppData, row: Row, expanded: bool) -> bool {
-    remote_handle_row_toggled(app_static(app), row, expanded as c_int) != 0
+fn toggled(app: App, row: Row, expanded: bool) -> bool {
+    remote_handle_row_toggled(app, row, expanded as c_int) != 0
 }
 
 fn refresh() {
-    remote_refresh(app_static(app()));
+    remote_refresh(app());
 }
 
 fn set_view(view: c_int) {
-    // SAFETY: the suite's app
-    unsafe { (*app()).sidebar_view.set(view) };
+    (*app()).sidebar_view.set(view);
 }
 
 fn view() -> c_int {
-    // SAFETY: the suite's app
-    unsafe { (*app()).sidebar_view.get() }
+    (*app()).sidebar_view.get()
 }
 
 fn sel_machine() -> MachineRef {
-    remote_get_selected(app_static(app())).expect("a selected machine")
+    remote_get_selected(app()).expect("a selected machine")
 }
 
 fn expand(row: Row, yes: bool) {
@@ -598,7 +591,7 @@ fn rows() {
     assert_eq!(selected(), "Beta");
     assert!(calls().contains("[chrome]"));
     select_label("Prod");
-    assert!(remote_get_selected(app_static(app())).is_none());
+    assert!(remote_get_selected(app()).is_none());
     // Not the Machines view: nothing redrawn
     set_view(SIDEBAR_VIEW_FILES);
     calls_clear();
@@ -610,8 +603,8 @@ fn rows() {
     assert!(!toggled(app(), row_of("  (empty)"), true));
 }
 
-fn toggle_all(app: *mut AppData) {
-    remote_toggle_collapse_expand(app_static(app));
+fn toggle_all(app: App) {
+    remote_toggle_collapse_expand(app);
 }
 
 fn collapse() {
@@ -641,7 +634,7 @@ fn collapse() {
 }
 
 fn call(f: fn(App)) {
-    f(app_static(app()));
+    f(app());
 }
 
 
@@ -676,7 +669,7 @@ fn dialogs() {
     set_script("e1=x;c");
     call(remote_add_dialog);
     assert_eq!(calls(), "[dialog Add Remote Machine (SSH)][dialog Add Remote Machine (SSH)]");
-    assert_eq!(remote_machines(app_static(app())).len(), 4);
+    assert_eq!(remote_machines(app()).len(), 4);
     // Edited: renamed, its port, moved to the top level
     set_script("e0=Gamma;e3=2200;f0;o");
     call(remote_edit_dialog);
@@ -699,7 +692,7 @@ fn dialogs() {
     assert_eq!(glyph(row_of("Box")), Some("folder"));
     set_script("e0=   ;o");
     call(remote_new_folder_dialog);
-    assert_eq!(remote_folders(app_static(app())).len(), 3);
+    assert_eq!(remote_folders(app()).len(), 3);
     select_label("Prod");
     set_script("e0=Live;o");
     call(remote_edit_dialog);
@@ -719,8 +712,8 @@ fn dialogs() {
     set_script("");
 }
 
-fn key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
-    remote_handle_key(app_static(app), keyval, state)
+fn key(app: App, keyval: c_uint, state: c_uint) -> bool {
+    remote_handle_key(app, keyval, state)
 }
 
 fn connect() {
@@ -752,12 +745,12 @@ fn connect() {
         assert_eq!(crate::support::text(&(*app).workspaces[1].remote_id).as_deref(), Some("rem_a"));
         assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
         // Disconnected: back home
-        assert!(remote_disconnect_machine(app_static(app), b"rem_a"));
+        assert!(remote_disconnect_machine(app, b"rem_a"));
         assert!(!rm.borrow().is_connected);
         assert!(!(*app).current_remote_id.is_set());
         assert!(!(*app).workspaces[1].remote_id.is_set());
         assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), s(gffi::g_get_home_dir()));
-        assert!(!remote_disconnect_machine(app_static(app), b"rem_none"));
+        assert!(!remote_disconnect_machine(app, b"rem_none"));
     }
     // Refused: its message
     set_view(SIDEBAR_VIEW_REMOTE);
@@ -779,15 +772,15 @@ fn connect() {
     // SAFETY: the suite's app, its machines
     unsafe {
         let id = crate::support::text(&(*app).current_remote_id).as_deref().unwrap().to_owned();
-        let rm = find_machine(app_static(app), id.as_bytes()).unwrap();
+        let rm = find_machine(app, id.as_bytes()).unwrap();
         assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
         assert!(rm.borrow().is_connected);
         // Already connected: opened again
         set_view(SIDEBAR_VIEW_REMOTE);
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
-        assert!(remote_connect_machine(app_static(app), id.as_bytes()));
+        assert!(remote_connect_machine(app, id.as_bytes()));
         assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
-        assert!(!remote_connect_machine(app_static(app), b"rem_none"));
+        assert!(!remote_connect_machine(app, b"rem_none"));
         // c on a connected machine: disconnected
         set_view(SIDEBAR_VIEW_REMOTE);
         refresh();

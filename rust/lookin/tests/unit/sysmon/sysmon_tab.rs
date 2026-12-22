@@ -5,13 +5,13 @@
 //! putting it aside and back, a workspace removed dropping it. Needs a
 //! display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, Suite};
 use glib::ffi::g_usleep;
 use glib::gobject_ffi::{g_object_unref, g_signal_emit_by_name, g_type_check_instance_is_a, GTypeInstance};
 use gtk4::ffi as g;
-use lookin::core::app_types::{AppData, VirtualLayout};
+use lookin::core::app_types::VirtualLayout;
 use lookin::core::sysstat_host::sysstat_host_available;
 use lookin::sysmon::sysmon_tab::{
     sysmon_tab_close_shown, sysmon_tab_is_open, sysmon_tab_show, sysmon_tab_workspace_hidden, sysmon_tab_workspace_removed,
@@ -44,26 +44,24 @@ fn spin(ms: u64) {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut g::GtkWidget,
 }
 
-fn nb(app: *mut AppData) -> *mut g::GtkNotebook {
-    // SAFETY: the world's AppData
-    unsafe { (*app).notebook.ptr().cast() }
+fn nb(app: App) -> *mut g::GtkNotebook {
+    (*app).notebook.ptr().cast()
 }
 
-fn page(app: *mut AppData) -> *mut g::GtkWidget {
-    // SAFETY: the world's AppData
-    unsafe { (*app).sysmon_page.ptr() }
+fn page(app: App) -> *mut g::GtkWidget {
+    (*app).sysmon_page.ptr()
 }
 
 /// Workspace k of the AppData
-fn ws(app: *mut AppData, k: usize) -> &'static VirtualLayout {
-    &app_static(app).workspaces[k]
+fn ws(app: App, k: usize) -> &'static VirtualLayout {
+    &app.workspaces[k]
 }
 
-fn ws_page(app: *mut AppData, k: usize) -> *mut g::GtkWidget {
+fn ws_page(app: App, k: usize) -> *mut g::GtkWidget {
     (*ws(app, k)).sysmon_page.ptr()
 }
 
@@ -93,7 +91,7 @@ fn world_free(w: &World) {
     // SAFETY: the world's AppData and window
     unsafe {
         for k in 0..2 {
-            sysmon_tab_workspace_removed(app_static(w.app), ws(w.app, k));
+            sysmon_tab_workspace_removed(w.app, ws(w.app, k));
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -151,16 +149,16 @@ fn find_tooltip(w: *mut g::GtkWidget, tip: &str) -> *mut g::GtkWidget {
     children(w).into_iter().map(|c| find_tooltip(c, tip)).find(|f| !f.is_null()).unwrap_or(null_mut())
 }
 
-fn is_open(app: *mut AppData) -> bool {
-    sysmon_tab_is_open(app_static(app)) != 0
+fn is_open(app: App) -> bool {
+    sysmon_tab_is_open(app) != 0
 }
 
-fn close_shown(app: *mut AppData) -> bool {
-    sysmon_tab_close_shown(app_static(app)) != 0
+fn close_shown(app: App) -> bool {
+    sysmon_tab_close_shown(app) != 0
 }
 
-fn show(app: *mut AppData) {
-    sysmon_tab_show(app_static(app));
+fn show(app: App) {
+    sysmon_tab_show(app);
 }
 
 fn open() {
@@ -289,25 +287,25 @@ fn workspaces() {
         show(app);
         let p = page(app);
         // Workspace 0 left: the tab put aside
-        sysmon_tab_workspace_hidden(app_static(app), ws(app, 0));
+        sysmon_tab_workspace_hidden(app, ws(app, 0));
         assert!(!is_open(app));
         assert!(ws_page(app, 0) == p);
         assert_eq!(g::gtk_notebook_get_n_pages(n), 3);
         // Workspace 1 shown: no tab; its own one opened, then put aside
-        sysmon_tab_workspace_shown(app_static(app), ws(app, 1));
+        sysmon_tab_workspace_shown(app, ws(app, 1));
         assert!(!is_open(app));
         show(app);
         let other = page(app);
         assert!(other != p);
-        sysmon_tab_workspace_hidden(app_static(app), ws(app, 1));
+        sysmon_tab_workspace_hidden(app, ws(app, 1));
         assert!(ws_page(app, 1) == other);
         // Workspace 0 back: its tab back, in its place
-        sysmon_tab_workspace_shown(app_static(app), ws(app, 0));
+        sysmon_tab_workspace_shown(app, ws(app, 0));
         assert!(page(app) == p);
         assert!(ws_page(app, 0).is_null());
         assert_eq!(g::gtk_notebook_page_num(n, p), 2);
         // Workspace 1 removed: its tab goes
-        sysmon_tab_workspace_removed(app_static(app), ws(app, 1));
+        sysmon_tab_workspace_removed(app, ws(app, 1));
         assert!(ws_page(app, 1).is_null());
         assert!(is_open(app));
     }

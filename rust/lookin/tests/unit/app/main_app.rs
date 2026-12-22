@@ -8,7 +8,7 @@
 //! a note given (-n: the Notes view). Needs a display for the runs: skipped
 //! without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -17,7 +17,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::app::main_app::lookin_main;
 use lookin::core::app_events::{app_emit, APP_EVENT_QUIT};
-use lookin::core::app_types::AppData;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void, CStr};
 use std::path::{Path, PathBuf};
@@ -63,7 +62,7 @@ fn print(s: &str) {
 
 thread_local! {
     static ROOT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
-    static FOUND_APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static FOUND_APP: Cell<Option<App>> = const { Cell::new(None) };
     static POLLS: Cell<i32> = const { Cell::new(0) };
 }
 
@@ -147,14 +146,14 @@ fn own_folders() {
 }
 
 fn find_app(w: *mut GtkWidget) {
-    if !FOUND_APP.get().is_null() {
+    if FOUND_APP.get().is_some() {
         return;
     }
     // SAFETY: a live widget and its children
     unsafe {
         let widget: gtk4::Widget = gtk4::glib::translate::from_glib_none(w.cast::<g::GtkWidget>());
         if let Some(app) = lookin::gtk_glue::rust_data::<_, lookin::core::app_types::App>(&widget, "app").filter(|_| gobject::g_type_check_instance_is_a(w.cast(), g::gtk_text_view_get_type()) != 0) {
-            FOUND_APP.set(app.as_raw());
+            FOUND_APP.set(Some(*app));
             return;
         }
         let mut c = g::gtk_widget_get_first_child(w);
@@ -165,7 +164,7 @@ fn find_app(w: *mut GtkWidget) {
     }
 }
 
-type CheckFunc = fn(*mut AppData);
+type CheckFunc = fn(App);
 
 /// Once the main loop runs the window: check it, then leave
 unsafe extern "C" fn on_poll(data: *mut c_void) -> gffi::gboolean {
@@ -180,18 +179,19 @@ unsafe extern "C" fn on_poll(data: *mut c_void) -> gffi::gboolean {
     unsafe {
         let tops = g::gtk_window_list_toplevels();
         let mut l = tops;
-        while !l.is_null() && FOUND_APP.get().is_null() {
+        while !l.is_null() && FOUND_APP.get().is_none() {
             if g::gtk_widget_get_mapped((*l).data.cast()) != 0 {
                 find_app((*l).data.cast());
             }
             l = (*l).next;
         }
         gffi::g_list_free(tops);
-        let app = FOUND_APP.get();
-        if app.is_null() || gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0 {
-            FOUND_APP.set(null_mut());
+        let running = |a: &App| gffi::g_main_loop_is_running(a.main_loop.get().cast()) != 0;
+        if !FOUND_APP.get().is_some_and(|a| running(&a)) {
+            FOUND_APP.set(None);
             return gffi::GTRUE;
         }
+        let app = FOUND_APP.get().expect("the application");
         // What arrives at idle (the listing, the preview) first
         for _ in 0..200 {
             crate::support::iterate(false);
@@ -227,7 +227,7 @@ fn config_dir() -> PathBuf {
     Path::new(s(unsafe { gffi::g_get_user_config_dir() })).join("lookinfiles")
 }
 
-fn check_folder_run(app: *mut AppData) {
+fn check_folder_run(app: App) {
     // SAFETY: the running application's data and widgets
     unsafe {
         let a = &*app;
@@ -263,7 +263,7 @@ fn check_folder_run(app: *mut AppData) {
         ));
         // Made before the main loop: the next launch is not a first one
         print(&format!("config while running {}\n", config_dir().is_dir() as i32));
-        app_emit(app_static(app), APP_EVENT_QUIT);
+        app_emit(app, APP_EVENT_QUIT);
     }
 }
 
@@ -292,7 +292,7 @@ fn folder() {
     );
 }
 
-fn check_file_run(app: *mut AppData) {
+fn check_file_run(app: App) {
     // SAFETY: the running application's data and widgets
     unsafe {
         let a = &*app;
@@ -326,12 +326,9 @@ fn file() {
     trap_assert(TRAP_STDOUT, Some(c"dedicated 1 panels 0 0 1\neditor tabs 1\nwelcome 0\nrc 0\n"), line!());
 }
 
-fn check_note_run(app: *mut AppData) {
-    // SAFETY: the running application's data
-    unsafe {
-        print(&format!("view {} dedicated {}\n", (*app).sidebar_view.get(), (*app).editor_dedicated.get() as i32));
-        app_emit(app_static(app), APP_EVENT_QUIT);
-    }
+fn check_note_run(app: App) {
+    print(&format!("view {} dedicated {}\n", (*app).sidebar_view.get(), (*app).editor_dedicated.get() as i32));
+    app_emit(app, APP_EVENT_QUIT);
 }
 
 fn note() {

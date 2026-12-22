@@ -14,7 +14,6 @@
 //! Needs a display: skipped without one.
 
 use lookin::core::app_types::App;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -24,7 +23,6 @@ use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_free;
-use lookin::core::app_types::AppData;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::editor::editor::editor_set_open_hook;
@@ -248,13 +246,13 @@ type Action = fn(App) -> Option<Vec<u8>>;
 /// Run an action with its dialogs answered; an error dialog shown after it
 /// described and closed. The path returned, relative to root, and what was
 /// seen.
-fn act(app: *mut AppData, action: Action, list: &[Answer]) -> (Option<String>, String) {
+fn act(app: App, action: Action, list: &[Answer]) -> (Option<String>, String) {
     ANSWERS.set(list.to_vec());
     NEXT.set(0);
     SEEN.with_borrow_mut(String::clear);
     // SAFETY: a callback of a timeout's signature
     let id = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
-    let path = action(app_static(app)).map(|p| String::from_utf8(p).unwrap());
+    let path = action(app).map(|p| String::from_utf8(p).unwrap());
     // SAFETY: the timeout added above
     unsafe { gffi::g_source_remove(id) };
     settle();
@@ -287,7 +285,7 @@ fn there(rel: &str) -> bool {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     tree: Tree,
 }
 
@@ -320,7 +318,7 @@ fn world_free(w: &World) {
         gobject::g_object_unref(w.tree.cast());
         (*w.app).expanded_paths.borrow_mut().clear();
         (*w.app).base_dir.clear();
-        app_events_free(app_static(w.app));
+        app_events_free(w.app);
     }
 }
 
@@ -355,13 +353,11 @@ fn make(rel: &str, dir: bool) {
 }
 
 fn expanded(w: &World, rel: &str) -> bool {
-    // SAFETY: the world's table
-    unsafe { (*w.app).expanded_paths.borrow().contains(at(rel).as_bytes()) }
+    (*w.app).expanded_paths.borrow().contains(at(rel).as_bytes())
 }
 
 fn expanded_size(w: &World) -> u32 {
-    // SAFETY: the world's table
-    unsafe { (*w.app).expanded_paths.borrow().len() as u32 }
+    (*w.app).expanded_paths.borrow().len() as u32
 }
 
 fn create() {
@@ -407,8 +403,7 @@ fn create() {
     assert!(expanded(&w, "w/d"));
     assert!(expanded(&w, "w/d/sub"));
     // A file selected: in its folder; "~" alone for HOME
-    // SAFETY: the world's table
-    unsafe { (*w.app).expanded_paths.borrow_mut().clear() };
+    (*w.app).expanded_paths.borrow_mut().clear();
     select(&w, row(&w, "file", "w/d/sub"));
     let (got, dialogs) = act(w.app, file_action_new_file, &[(Some("top.md"), Some("~"), 0)]);
     assert_eq!(got.as_deref(), Some("/top.md"));
@@ -487,14 +482,10 @@ fn rename() {
     let (_, dialogs) = act(w.app, file_action_rename_selected, &[(Some("z"), None, 0)]);
     assert_eq!(dialogs, "");
     select(&w, row(&w, "file", "r/taken"));
-    // SAFETY: the world's app
-    unsafe { (*w.app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS) };
+    (*w.app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     let (_, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(dialogs, "");
-    // SAFETY: the world's app; NULL app: refused
-    unsafe {
-        (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-    }
+    (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     world_free(&w);
 }
 
@@ -567,7 +558,6 @@ fn remote() {
     assert!(dialogs.starts_with("[ 'Delete Folder' 'Delete the folder “olddir” and everything in it"), "{dialogs}");
     assert!(!there("rmt/olddir"));
     world_free(&w);
-    // SAFETY: the mount of this case
     vfs_unmount(local.to_bytes());
     let _ = std::fs::remove_file(&sock);
 }

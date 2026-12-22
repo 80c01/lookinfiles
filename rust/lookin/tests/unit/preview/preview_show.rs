@@ -10,7 +10,6 @@
 //! notebook's first; the players are seen on their streams (the file they
 //! hold). Waits poll. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::media_test_files::media_test_init;
@@ -21,7 +20,6 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED,
                                APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::explorer::fs_watch::monitor_file;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init};
@@ -69,7 +67,7 @@ fn clear() {
 
 type W = *mut g::GtkWidget;
 
-fn page(app: *mut AppData) -> String {
+fn page(app: App) -> String {
     // SAFETY: the app and its stack
     unsafe {
         if (*app).preview_stack.ptr().is_null() {
@@ -81,7 +79,7 @@ fn page(app: *mut AppData) -> String {
 }
 
 /// The line the last load opened on, -1: its top (no line asked for)
-fn goto_seen(app: *mut AppData) -> c_int {
+fn goto_seen(app: App) -> c_int {
     while iterate(false) {}
     // SAFETY: the app's buffer
     unsafe {
@@ -131,7 +129,7 @@ fn find_named(root: W, name: &str) -> W {
 }
 
 /// The file a player's stream holds ("-": none)
-fn player_file(app: *mut AppData, video: bool) -> String {
+fn player_file(app: App, video: bool) -> String {
     // SAFETY: the app's stack and its players
     unsafe {
         let w = find_named((*app).preview_stack.ptr(), if video { "video-player" } else { "audio-controls" });
@@ -149,13 +147,13 @@ fn player_file(app: *mut AppData, video: bool) -> String {
     }
 }
 
-fn assert_players(app: *mut AppData, audio: &str, video: &str) {
+fn assert_players(app: App, audio: &str, video: &str) {
     assert_eq!(player_file(app, false), audio);
     assert_eq!(player_file(app, true), video);
 }
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     buffer: *mut g::GtkTextBuffer,
     stack: W,
 }
@@ -164,7 +162,7 @@ fn setup() -> Fixture {
     media_test_init(); // a silent GStreamer, when there is one (after g_test_init(), as in C: once)
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
     let f = unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         let stack = gobject::g_object_ref_sink(g::gtk_stack_new().cast()) as W;
         let view = g::gtk_text_view_new();
         g::gtk_stack_add_named(stack.cast(), view, c"text".as_ptr());
@@ -172,10 +170,10 @@ fn setup() -> Fixture {
         let buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer(view.cast()).cast()) as *mut g::GtkTextBuffer;
         (*app).buffer.set_ptr(buffer);
         (*app).preview_stack.set_ptr(stack);
-        audio_preview_init(app_static(app));
-        video_preview_init(app_static(app));
-        app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-        app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
+        audio_preview_init(app);
+        video_preview_init(app);
+        app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+        app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         Fixture { app, buffer, stack }
     };
     clear();
@@ -192,14 +190,14 @@ fn teardown(f: Fixture) {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }
-        preview_sync_free(app_static(app));
-        monitor_file(app_static(app), null());
-        audio_preview_free(app_static(app));
-        video_preview_free(app_static(app));
-        preview_state_free(app_static(app));
+        preview_sync_free(app);
+        monitor_file(app, null());
+        audio_preview_free(app);
+        video_preview_free(app);
+        preview_state_free(app);
         gobject::g_object_unref(f.stack.cast());
         gobject::g_object_unref(f.buffer.cast());
-        app_events_free(app_static(app));
+        app_events_free(app);
     }
     clear();
     // The AppData kept: a watch's source may still hold it
@@ -255,13 +253,11 @@ fn loaded(f: &Fixture, text: &str) -> bool {
 }
 
 fn dirty(f: &Fixture) -> bool {
-    // SAFETY: the app
-    unsafe { (*f.app).file_dirty.get() }
+    (*f.app).file_dirty.get()
 }
 
 fn set_dirty(f: &Fixture, on: bool) {
-    // SAFETY: the app
-    unsafe { (*f.app).file_dirty.set(on) };
+    (*f.app).file_dirty.set(on);
 }
 
 /// True once the watched file's change set file_dirty (5 s at most)
@@ -276,29 +272,29 @@ fn watched(f: &Fixture, path: &str) -> bool {
     dirty(f)
 }
 
-fn show_path(app: *mut AppData, path: Option<&str>, line: c_int) {
+fn show_path(app: App, path: Option<&str>, line: c_int) {
     let p = path.map(cstr);
     // SAFETY: NULL or the app; NULL or a C string
-    unsafe { preview_show_path(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr()), line) };
+    unsafe { preview_show_path(app, p.as_ref().map_or(null(), |p| p.as_ptr()), line) };
 }
 
-fn set_file(app: *mut AppData, path: &str, name: &str) {
+fn set_file(app: App, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
 }
 
-fn render(app: *mut AppData, video: bool, name: &str, full: &str) {
+fn render(app: App, video: bool, name: &str, full: &str) {
     if video {
-        render_video_preview(app_static(app), name.as_bytes(), full.as_bytes());
+        render_video_preview(app, name.as_bytes(), full.as_bytes());
     } else {
-        render_audio_preview(app_static(app), name.as_bytes(), full.as_bytes());
+        render_audio_preview(app, name.as_bytes(), full.as_bytes());
     }
 }
 
-fn state_path(app: *mut AppData) -> Option<String> {
+fn state_path(app: App) -> Option<String> {
     // SAFETY: the app
-    unsafe { borrowed(preview_state_path(app_static(app))).map(str::to_owned) }
+    unsafe { borrowed(preview_state_path(app)).map(str::to_owned) }
 }
 
 fn file() {
@@ -313,15 +309,14 @@ fn file() {
     std::fs::write(&song, "not audio").unwrap();
     render(app, false, "song.ogg", &song);
     set_file(app, "/x/b.txt", "b.txt");
-    preview_state_set_page(app_static(app), 3, 9);
-    preview_state_set_raw(app_static(app), 1);
-    preview_state_set_zoom(app_static(app), 2.0);
+    preview_state_set_page(app, 3, 9);
+    preview_state_set_raw(app, 1);
+    preview_state_set_zoom(app, 2.0);
     set_dirty(&f, true);
     clear();
     show_path(app, Some(&path), 7);
     // Loaded before the state names the new file: the other file's page dropped
-    // SAFETY: the app
-    assert_eq!(preview_state_page(app_static(app)), 0);
+    assert_eq!(preview_state_page(app), 0);
     // The page left as it was, the players untouched, until the text is in
     assert_eq!(page(app), "audio");
     assert_players(app, "song.ogg", "-");
@@ -329,25 +324,25 @@ fn file() {
     assert_eq!(state_path(app).as_deref(), Some(path.as_str()));
     // SAFETY: the app
     unsafe {
-        assert_eq!(borrowed(preview_state_name(app_static(app))), Some("a.txt"));
-        assert_eq!(preview_state_raw(app_static(app)), 0);
-        assert_eq!(preview_state_zoom(app_static(app)), 1.0);
-        assert!(preview_state_from_editor(app_static(app)) != 0);
+        assert_eq!(borrowed(preview_state_name(app)), Some("a.txt"));
+        assert_eq!(preview_state_raw(app), 0);
+        assert_eq!(preview_state_zoom(app), 1.0);
+        assert!(preview_state_from_editor(app) != 0);
     }
     assert!(!dirty(&f));
     assert!(loaded(&f, "line 0\nline 1\n"));
     assert_eq!(goto_seen(app), 7);
     assert!(watched(&f, &path));
     // The same name again: raw and zoom kept
-    preview_state_set_raw(app_static(app), 1);
-    preview_state_set_zoom(app_static(app), 2.0);
+    preview_state_set_raw(app, 1);
+    preview_state_set_zoom(app, 2.0);
     write_lines(&path, "again", 20);
     clear();
     show_path(app, Some(&path), -1);
     assert!(loaded(&f, "again 0\n"));
     assert!(goto_seen(app) <= 0); // at the top
-    assert!(preview_state_raw(app_static(app)) != 0);
-    assert_eq!(preview_state_zoom(app_static(app)), 2.0);
+    assert!(preview_state_raw(app) != 0);
+    assert_eq!(preview_state_zoom(app), 2.0);
     // Nothing: no buffer, no path, no app (no new job)
     clear();
     // SAFETY: the app throughout
@@ -357,7 +352,7 @@ fn file() {
         show_path(app, Some(&path), 1);
         (*app).buffer.set_ptr(f.buffer);
         show_path(app, None, 1);
-        preview_show_requested(app_static(app));
+        preview_show_requested(app);
         assert!((*app).preview_cancellable.ptr() == job);
     }
     assert_eq!(events(), "");
@@ -389,8 +384,7 @@ fn folder() {
     assert!(overview_of(&f, &base));
     assert_eq!(events(), "layout;status;");
     assert_eq!(state_path(app), None);
-    // SAFETY: the app
-    assert!(preview_state_from_editor(app_static(app)) != 0);
+    assert!(preview_state_from_editor(app) != 0);
     // The file is no longer watched (even shown again by another way)
     set_file(app, &path, "a.txt");
     set_dirty(&f, false);
@@ -440,7 +434,7 @@ fn requested() {
         (*app).notebook.set_ptr(nb);
         (*app).preview_request_path.set(lookin::glib::take(glib::g_strdup(p.as_ptr())).as_deref());
         (*app).preview_request_line.set(4);
-        preview_show_requested(app_static(app));
+        preview_show_requested(app);
         assert!(!(*app).preview_request_path.is_set());
         assert_eq!(g::gtk_notebook_get_current_page(nb.cast()), 0);
         nb

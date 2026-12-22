@@ -11,7 +11,6 @@
 
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
-use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -23,7 +22,7 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::command_palette::command_palette_show;
 use lookin::chrome::preferences::preferences_show;
 use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_QUIT};
-use lookin::core::app_types::{AppData, EditorMode};
+use lookin::core::app_types::EditorMode;
 use lookin::core::settings_store::Settings;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::widgets::dialog::*;
@@ -47,7 +46,7 @@ pub const SUITE: Suite = Suite {
 use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE};
 
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static TAB: RefCell<Option<Tab>> = const { RefCell::new(None) };
@@ -72,8 +71,8 @@ fn fini() {
     }
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn win() -> *mut GtkWidget {
@@ -301,7 +300,7 @@ fn first_row() -> (String, String) {
 }
 
 fn setup() {
-    if !app().is_null() {
+    if APP.get().is_some() {
         return;
     }
     EVENTS.with(|e| e.borrow_mut().clear());
@@ -311,7 +310,7 @@ fn setup() {
         let app = crate::support::app::app_new();
         (*app).num_workspaces.set(1);
         (*app).settings.set(Settings::default());
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).view.set_ptr(g::gtk_text_view_new());
         (*tab).name.set(lookin::glib::take(gffi::g_strdup(c"tab.txt".as_ptr())).as_deref());
         TAB.set(Some(tab.clone()));
@@ -323,16 +322,15 @@ fn setup() {
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
         WIN.set(win);
-        APP.set(app);
-        app_events_subscribe(app_static(app), APP_EVENT_QUIT, Some(on_quit));
+        APP.set(Some(app));
+        app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
         gffi::g_timeout_add(10, Some(drive), null_mut());
     }
 }
 
 fn set_tab(present: bool, mode: EditorMode) {
     let tab = TAB.with_borrow(Clone::clone).expect("the suite's tab");
-    // SAFETY: the suite's AppData and tab
-    unsafe {
+    {
         (*app()).editors.borrow_mut().clear();
         (*app()).editors.borrow_mut().clear();
         if present {
@@ -354,7 +352,7 @@ fn close_palette() {
 }
 
 fn show() {
-    command_palette_show(app_static(app()));
+    command_palette_show(app());
 }
 
 fn not_shown() {
@@ -366,7 +364,7 @@ fn not_shown() {
     // destroyed here
     unsafe {
         let bare = crate::support::app::app_new();
-        command_palette_show(app_static(bare));
+        command_palette_show(bare);
         assert!(palette().is_null());
         let other = app_dialog_new_empty(c"Other".as_ptr(), (*app()).window.ptr());
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
@@ -501,7 +499,7 @@ fn run() {
     respond_run();
     assert!(palette().is_null());
     // SAFETY: the suite's AppData
-    assert_eq!(unsafe { borrowed(app_notice_get(app_static(app()), null_mut(), null_mut())) }, Some("No task is running"));
+    assert_eq!(unsafe { borrowed(app_notice_get(app(), null_mut(), null_mut())) }, Some("No task is running"));
     // The last run first, then the one before, then the table
     show();
     assert_eq!(listed(0), "Stop Task");
@@ -510,7 +508,7 @@ fn run() {
     close_palette();
     // A row activated: Themes, the Appearance page (another section shown last)
     // SAFETY: the suite's AppData, a C string
-    unsafe { preferences_show(app_static(app()), c"clock".as_ptr()) };
+    unsafe { preferences_show(app(), c"clock".as_ptr()) };
     assert_eq!(prefs_section().as_deref(), Some("clock"));
     show();
     query("themes");

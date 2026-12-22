@@ -7,13 +7,12 @@
 //! nothing once stopped or for a file that cannot be read. Waits poll.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
 use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_start, text_chunks_stop};
 use lookin::widgets::color_column::{color_column_get, color_column_set, color_column_wrap};
@@ -44,7 +43,7 @@ fn init() {
 type W = *mut g::GtkWidget;
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: W,
     wrap: W,
     dir: String,
@@ -53,7 +52,7 @@ struct Fixture {
 fn setup() -> Fixture {
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 500, 300);
         (*app).text_view.set_ptr(g::gtk_text_view_new());
@@ -67,10 +66,10 @@ fn setup() -> Fixture {
         let view = gtk4::prelude::Cast::downcast::<gtk4::TextView>(lookin::gtk_glue::borrow_c((*app).text_view.ptr()).clone()).expect("a text view");
         lookin::widgets::color_column::hide_on_change(&view);
         (*app).settings_update(|s| s.color_column = 80);
-        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app_static(app), &lookin::gtk_glue::borrow_c(overlay)));
+        let wrap = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(overlay)));
         g::gtk_window_set_child(win.cast(), wrap);
         g::gtk_window_present(win.cast());
-        text_chunks_attach(app_static(app));
+        text_chunks_attach(app);
         let dir = tmp_dir("test-text-chunks-XXXXXX").to_str().unwrap().to_owned();
         Fixture { app, win, wrap, dir }
     }
@@ -79,7 +78,7 @@ fn setup() -> Fixture {
 fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
-        text_chunks_stop(app_static(f.app));
+        text_chunks_stop(f.app);
         // The scroll handler stays on the adjustment: the view kept
         gobject::g_object_ref((*f.app).text_view.ptr().cast());
         g::gtk_window_destroy(f.win.cast());
@@ -212,11 +211,11 @@ fn bar_text(f: &Fixture) -> Option<String> {
 fn start(f: &Fixture, path: &str, offset: i64, size: i64, first_line: c_int, numbers: bool) {
     let p = cstr(path);
     // SAFETY: the app; a C string
-    unsafe { text_chunks_start(app_static(f.app), p.as_ptr(), offset, size, first_line, numbers as c_int) };
+    unsafe { text_chunks_start(f.app, p.as_ptr(), offset, size, first_line, numbers as c_int) };
 }
 
 fn stop(f: &Fixture) {
-    text_chunks_stop(app_static(f.app));
+    text_chunks_stop(f.app);
 }
 
 fn chunks() {
@@ -238,7 +237,7 @@ fn chunks() {
     let path = write_file(&f, "big.txt", &s);
     // The first 64 KB shown, as the viewer does
     set_text(&f, &s, 65536);
-    preview_full_update(app_static(f.app), Some(std::path::Path::new(&path)), 65536, s.len() as i64);
+    preview_full_update(f.app, Some(std::path::Path::new(&path)), 65536, s.len() as i64);
     start(&f, &path, 65536, s.len() as i64, 1, false);
     // Each scroll to the end: one chunk more
     scroll_end(&f);
@@ -414,8 +413,7 @@ fn gutter_width(f: &Fixture) -> c_int {
 }
 
 fn view(f: &Fixture) -> W {
-    // SAFETY: the app
-    unsafe { (*f.app).text_view.ptr() }
+    (*f.app).text_view.ptr()
 }
 
 fn line_numbers() {

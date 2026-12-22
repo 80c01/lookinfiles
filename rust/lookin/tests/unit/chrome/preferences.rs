@@ -7,7 +7,6 @@
 //! (created, opened through the editor's open hook). The Appearance page
 //! and the dialogs are the real ones. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, unsetenv, Suite};
@@ -19,7 +18,6 @@ use lookin::chrome::preferences::*;
 use lookin::chrome::topbar::topbar_new;
 use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::core::settings_store::{settings_store_load, settings_store_path, Settings};
 use lookin::core::ssh_session::ssh_session_transport;
 use lookin::editor::editor::editor_set_open_hook;
@@ -55,7 +53,7 @@ use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPO
 type Act = fn(*mut GtkWidget);
 
 thread_local! {
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static OPENED: RefCell<String> = const { RefCell::new(String::new()) };
@@ -87,8 +85,8 @@ fn fini() {
     }
 }
 
-fn app() -> *mut AppData {
-    APP.with(|a| a.get())
+fn app() -> App {
+    APP.with(|a| a.get()).expect("the application")
 }
 
 fn win() -> *mut GtkWidget {
@@ -205,7 +203,7 @@ fn settings_text() -> String {
 }
 
 fn setup() {
-    if !app().is_null() {
+    if APP.with(|a| a.get()).is_some() {
         return;
     }
     EVENTS.with(|e| e.borrow_mut().clear());
@@ -214,15 +212,15 @@ fn setup() {
     // lives to the end of the suite
     unsafe {
         let app = crate::support::app::app_new();
-        APP.with(|a| a.set(app));
+        APP.with(|a| a.set(Some(app)));
         (*app).num_workspaces.set(1);
-        search_init(app_static(app));
+        search_init(app);
         (*app).settings.set(Settings::default());
         (*app).text_view.set_ptr(g::gtk_text_view_new());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         let (ws, b1, b2) = (gtk4::Label::new(Some("ws")), gtk4::Button::new(), gtk4::Button::new());
-        let top = topbar_new(app_static(app), ws.upcast_ref(), b1.upcast_ref(), b2.upcast_ref());
+        let top = topbar_new(app, ws.upcast_ref(), b1.upcast_ref(), b2.upcast_ref());
         g::gtk_box_append(bx.cast(), gtk4::prelude::ObjectType::as_ptr(&top));
         g::gtk_box_append(bx.cast(), (*app).text_view.ptr());
         let win = g::gtk_window_new();
@@ -231,7 +229,7 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
+        app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         editor_set_open_hook(Some(open_hook));
         gffi::g_timeout_add(10, Some(drive), null_mut());
     }
@@ -252,7 +250,7 @@ fn modes() {
     // SAFETY: a zeroed AppData (as AppData a = {0}), freed here; the settings
     unsafe {
         let a = crate::support::app::app_new();
-        preferences_apply_startup(app_static(a), &s);
+        preferences_apply_startup(a, &s);
         assert_eq!((*a).settings.get().width, 1234);
     }
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
@@ -332,7 +330,7 @@ fn run2(section: Option<&str>, f: Option<Act>, response: c_int, then: c_int) {
     NEXT_ANSWER.with(|n| n.set(0));
     let s = section.map(cstr);
     // SAFETY: the test's AppData, NULL or a C string
-    unsafe { preferences_show(app_static(app()), s.as_ref().map_or(null(), |s| s.as_ptr())) };
+    unsafe { preferences_show(app(), s.as_ref().map_or(null(), |s| s.as_ptr())) };
 }
 
 fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
@@ -361,8 +359,7 @@ fn dialog() {
     // Apply: saved and applied
     EVENTS.with(|e| e.borrow_mut().clear());
     run(Some(PREFERENCES_APPEARANCE), Some(set_fields), APP_RESPONSE_OK);
-    // SAFETY: the test's AppData
-    unsafe {
+    {
         let app = app();
         assert_eq!((*app).default_editor_mode.get(), EDITOR_MODE_VIM);
         assert_eq!((*app).settings.get().color_column, 100);
@@ -410,7 +407,7 @@ fn lsp() {
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
         app_dialog_present(other.cast());
         SHOWN_SECTION.with(|s| *s.borrow_mut() = None);
-        preferences_show(app_static(app()), c"code".as_ptr());
+        preferences_show(app(), c"code".as_ptr());
         app_dialog_destroy(other.cast());
     }
 }

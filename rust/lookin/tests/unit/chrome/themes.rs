@@ -8,7 +8,6 @@
 //! the real ones; the files opened go through the editor's open hook.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -19,7 +18,6 @@ use gtk4::ffi::{GtkListBox, GtkWidget};
 use gtk4::gdk_pixbuf::ffi as pixbuf;
 use lookin::chrome::themes::*;
 use lookin::core::app_events::*;
-use lookin::core::app_types::AppData;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::theme::fonts::{fonts_family, fonts_size};
 use lookin::theme::palette::{palette_color, PAL_BG_VIEW};
@@ -57,7 +55,7 @@ use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPO
 thread_local! {
     static ROOT: RefCell<PathBuf> = RefCell::new(PathBuf::new());
     static UDIR: RefCell<String> = const { RefCell::new(String::new()) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
     static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
     static OPENED: RefCell<String> = const { RefCell::new(String::new()) };
@@ -74,8 +72,8 @@ thread_local! {
     static RESPONSES: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn udir() -> String {
@@ -245,7 +243,7 @@ fn choice_text() -> String {
 }
 
 fn setup() {
-    if !app().is_null() {
+    if APP.get().is_some() {
         return;
     }
     clear(&EVENTS);
@@ -257,7 +255,7 @@ fn setup() {
     // C test does; drive has GSourceFunc's signature
     unsafe {
         let app = crate::support::app::app_new();
-        APP.set(app);
+        APP.set(Some(app));
         (*app).num_workspaces.set(1);
         (*app).text_view.set_ptr(g::gtk_text_view_new());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
@@ -267,9 +265,9 @@ fn setup() {
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).text_view.ptr()));
         g::gtk_window_present(win.cast());
         (*app).window.set_ptr(win.cast());
-        app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
-        app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, Some(on_git));
+        app_events_subscribe(app, APP_EVENT_FILES_CHANGED, Some(on_files));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         editor_set_open_hook(Some(open_hook));
         gffi::g_timeout_add(10, Some(drive), null_mut());
     }
@@ -299,8 +297,8 @@ fn bg_view() -> String {
 }
 
 /// themes_apply(): its result; with_error: whether it gave an error
-fn apply_theme(app: *mut AppData, name: &str, remember: bool, error: Option<&mut bool>) -> bool {
-    let r = themes_apply(app_static(app), name.as_bytes(), remember);
+fn apply_theme(app: App, name: &str, remember: bool, error: Option<&mut bool>) -> bool {
+    let r = themes_apply(app, name.as_bytes(), remember);
     if let Some(e) = error {
         *e = r.is_err();
     }
@@ -335,12 +333,12 @@ fn apply() {
     assert_eq!(take(&EVENTS), "");
     // No application: applied, no event
     assert_eq!(take(&EVENTS), "");
-    themes_refresh(app_static(app), true);
+    themes_refresh(app, true);
     assert_eq!(take(&EVENTS), "[git][files][stale]");
 }
 
 fn zoom_by(d: c_int) {
-    themes_zoom(app_static(app()), d);
+    themes_zoom(app(), d);
 }
 
 fn zoom() {
@@ -369,7 +367,7 @@ fn zoom() {
 }
 
 fn files_changed() {
-    themes_on_files_changed(app_static(app()));
+    themes_on_files_changed(app());
 }
 
 fn file_edited() {
@@ -450,7 +448,7 @@ fn page_open() {
             0,
         );
         let d: gtk4::glib::translate::Borrowed<AppDialog> = gtk4::glib::translate::from_glib_borrow(dialog.cast());
-        let page = ThemesPage::new(app_static(app()), &d);
+        let page = ThemesPage::new(app(), &d);
         let w = page.widget().as_ptr();
         PAGE.with(|p| *p.borrow_mut() = Some(page));
         PW.set(w);

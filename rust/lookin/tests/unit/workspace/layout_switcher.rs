@@ -37,7 +37,6 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
-    use lookin::core::app_types::app_static;
     use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
@@ -48,7 +47,7 @@ mod vte {
     use gtk4::ffi as g;
     use gtk4::ffi::{GtkListBox, GtkWidget};
     use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT, APP_EVENT_QUIT};
-    use lookin::core::app_types::{AppData, VirtualLayout};
+    use lookin::core::app_types::VirtualLayout;
     use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks::editor_notebook_new;
@@ -70,7 +69,7 @@ mod vte {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
 
     thread_local! {
-        static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+        static APP: Cell<Option<App>> = const { Cell::new(None) };
         static WIN: Cell<*mut GtkWidget> = const { Cell::new(null_mut()) };
         static SHOWS: Cell<i32> = const { Cell::new(0) };
         static SWITCHES: Cell<i32> = const { Cell::new(0) };
@@ -97,8 +96,8 @@ mod vte {
         assert!(status.success());
     }
 
-    fn app() -> *mut AppData {
-        APP.get()
+    fn app() -> App {
+        APP.get().expect("the application")
     }
 
     // The real workspace: workspace_switch() and workspace_show_panels()
@@ -109,16 +108,14 @@ mod vte {
     // panels does not: the test keeps it set.
 
     fn on_any_event(a: App) {
-        assert!(a.as_raw() == app());
-        // SAFETY: the live AppData of the case
-        if !unsafe { (*app()).switching_ws.get() } {
+        assert!(std::ptr::eq(a, app()));
+        if !{ (*app()).switching_ws.get() } {
             PERIOD.set(0);
         }
     }
 
     fn on_workspace_chrome(a: App) {
-        // SAFETY: as on_any_event()
-        unsafe {
+        {
             on_any_event(a);
             let app = app();
             if !(*app).switching_ws.get() {
@@ -143,7 +140,7 @@ mod vte {
     }
 
     fn on_quit(a: App) {
-        assert!(a.as_raw() == app());
+        assert!(std::ptr::eq(a, app()));
         QUITS.set(QUITS.get() + 1);
     }
 
@@ -175,7 +172,7 @@ mod vte {
 
     fn setup(button: bool) {
         let app = app_new();
-        APP.set(app);
+        APP.set(Some(app));
         // SAFETY: GTK initialized; the AppData given the widgets the modules use
         unsafe {
             (*app).base_dir.set(lookin::glib::take(gstr(DIR.get().unwrap().to_str().unwrap())).as_deref());
@@ -207,27 +204,27 @@ mod vte {
             // The explorer the real workspace lists into (outside the window)
             (*app).tree.set_ptr(explorer_tree_new().cast());
             (*app).tree_view.set_ptr(go::g_object_ref_sink(explorer_tree_get_widget((*app).tree.ptr().cast()).cast()).cast());
-            terminal_init(app_static(app), (*app).term_scroll.ptr().cast());
+            terminal_init(app, (*app).term_scroll.ptr().cast());
             for w in 0..2 {
-                let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
+                let ws: &VirtualLayout = &app.workspaces[w];
                 (*ws).files_vis.set(true);
                 (*ws).preview_vis.set(true);
                 (*ws).right_frac.set(0.7);
                 (*ws).editor_frac.set(0.5);
                 (*ws).editor_dedicated.set(true);
-                terminal_workspace_init(app_static(app), &*ws);
+                terminal_workspace_init(app, &*ws);
             }
-            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[0]);
+            terminal_workspace_shown(app, &app.workspaces[0]);
             (*app).editor_dedicated.set(true);
-            (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
+            (*app).editor_notebook.set_ptr(editor_notebook_new(app));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
-            app_events_subscribe(app_static(app), APP_EVENT_QUIT, Some(on_quit));
+            app_events_subscribe(app, APP_EVENT_QUIT, Some(on_quit));
             for e in 0..APP_EVENT_COUNT as c_int {
                 if e != APP_EVENT_CHROME_CHANGED {
-                    app_events_subscribe(app_static(app), e, Some(on_any_event));
+                    app_events_subscribe(app, e, Some(on_any_event));
                 }
             }
-            app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_workspace_chrome));
+            app_events_subscribe(app, APP_EVENT_CHROME_CHANGED, Some(on_workspace_chrome));
             SHOWS.set(0);
             SWITCHES.set(0);
             QUITS.set(0);
@@ -250,14 +247,14 @@ mod vte {
             spin(30);
             glib::ffi::g_source_remove(DISMISSER.get());
             let tabs = (*app).editors.borrow().clone();
-            editor_free_tabs(app_static(app), tabs, 1);
+            editor_free_tabs(app, tabs, 1);
             (*app).editors.borrow_mut().clear();
             (*app).workspaces[0].editors.borrow_mut().clear();
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app_static(app));
-            app_events_free(app_static(app));
+            terminal_free(app);
+            app_events_free(app);
             go::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks may still point to it
         }
@@ -400,18 +397,15 @@ mod vte {
         assert!(popover().is_null());
     }
 
-    fn ws() -> *mut VirtualLayout {
-        // SAFETY: the live AppData
-        unsafe { &mut (*app()).workspaces[(*app()).current_ws.get() as usize] }
+    fn ws() -> &'static VirtualLayout {
+        &app().workspaces[app().current_ws.get() as usize]
     }
 
     fn files_vis() -> bool {
-        // SAFETY: the live AppData
-        unsafe { (*ws()).files_vis.get() }
+        (*ws()).files_vis.get()
     }
 
     fn write_layouts(contents: Option<&str>) {
-        // SAFETY: the path handed over
         let path = PathBuf::from(layout_store_default_path().into_string().unwrap());
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         match contents {
@@ -423,12 +417,11 @@ mod vte {
     }
 
     fn show() {
-        layout_switcher_show(app_static(app()));
+        layout_switcher_show(app());
     }
 
     fn set_ws(i: c_int) {
-        // SAFETY: the live AppData
-        unsafe { (*app()).current_ws.set(i) };
+        (*app()).current_ws.set(i);
     }
 
     fn has_focus(w: *mut GtkWidget) -> bool {
@@ -539,10 +532,10 @@ mod vte {
         // (the preview notebook: closing put the editor panel back anew)
         // SAFETY: the live AppData and its preview notebook
         unsafe {
-            editor_open_untitled(app_static(app()), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
-            editor_open_untitled(app_static(app()), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            editor_open_untitled(app(), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            editor_open_untitled(app(), (*app()).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
             spin(30);
-            assert_eq!(editor_layout_file_count(app_static(app())), 2);
+            assert_eq!(editor_layout_file_count(app()), 2);
         }
         show();
         spin(30);

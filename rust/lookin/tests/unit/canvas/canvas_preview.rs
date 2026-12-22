@@ -3,7 +3,7 @@
 //! sized to its blocks with a margin), shown again in place of the old
 //! page; no page for an empty, broken or missing note or without a stack.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::app::app_new;
 use crate::support::canvas_page_test::page_test_run;
 use crate::support::display::{no_display, window};
@@ -14,7 +14,6 @@ use gtk4::ffi::GtkWidget;
 use lookin::canvas::canvas_doc::*;
 use lookin::canvas::canvas_page_private::{CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_RECT};
 use lookin::canvas::canvas_preview::canvas_preview_show;
-use lookin::core::app_types::AppData;
 use std::path::{Path, PathBuf};
 
 pub const SUITE: Suite = Suite { name: "canvas_preview", display: true, cases: &[("show", show)], init: Some(init), ..Suite::BASE };
@@ -43,8 +42,8 @@ fn n_children(w: *mut GtkWidget) -> usize {
     children(w).len()
 }
 
-fn show_note(app: *mut AppData, dir: Option<&Path>) -> bool {
-    canvas_preview_show(app_static(app), dir.map(|d| d.to_str().unwrap().as_bytes())) != 0
+fn show_note(app: App, dir: Option<&Path>) -> bool {
+    canvas_preview_show(app, dir.map(|d| d.to_str().unwrap().as_bytes())) != 0
 }
 
 fn size_request(w: *mut GtkWidget) -> (i32, i32) {

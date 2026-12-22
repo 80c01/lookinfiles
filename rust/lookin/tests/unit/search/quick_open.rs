@@ -8,7 +8,7 @@
 //! folders (not the one shown) then the recent files.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -17,7 +17,6 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_notice_get};
-use lookin::core::app_types::AppData;
 use lookin::explorer::nav_history::{nav_history_file_opened, nav_history_folder_changed};
 use lookin::search::quick_open::{quick_open_show, quick_open_show_recent};
 use lookin::widgets::dialog::app_dialog_get_type;
@@ -87,7 +86,7 @@ fn find_type(root: W, t: glib::GType) -> W {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: W,
     dir: String,
 }
@@ -104,7 +103,7 @@ fn world_new() -> World {
     let d = cstr(&dir);
     // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave (kept, as the C test did)
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()),
@@ -126,11 +125,8 @@ fn world_free(w: World) {
     unsafe { g::gtk_window_destroy(w.win.cast()) };
     spin(50);
     let _ = std::fs::remove_dir_all(&w.dir);
-    // SAFETY: the app
-    unsafe {
-        app_events_free(app_static(w.app));
-        (*w.app).base_dir.clear();
-    }
+    app_events_free(w.app);
+    (*w.app).base_dir.clear();
 }
 
 fn dialog_of(w: &World) -> W {
@@ -284,8 +280,8 @@ fn any_label(list: W, mapped_only: bool, check: impl Fn(&str) -> bool) -> bool {
     found
 }
 
-fn show(app: *mut AppData) {
-    quick_open_show(app_static(app));
+fn show(app: App) {
+    quick_open_show(app);
 }
 
 fn list() {
@@ -361,7 +357,7 @@ fn gone() {
     spin(50);
     assert!(dialog_of(&w).is_null());
     // SAFETY: the app
-    let notice = unsafe { borrowed(app_notice_get(app_static(w.app), null_mut(), null_mut())) };
+    let notice = unsafe { borrowed(app_notice_get(w.app, null_mut(), null_mut())) };
     assert_eq!(notice, Some(format!("“{path}” no longer exists").as_str()));
     world_free(w);
 }
@@ -374,8 +370,8 @@ fn recent() {
     let guide = format!("{}/docs/guide.md", w.dir);
     let util = format!("{}/src/util.c", w.dir);
     let (gc, uc) = (cstr(&guide), cstr(&util));
-    nav_history_file_opened(app_static(w.app), Some(gc.to_bytes()));
-    nav_history_file_opened(app_static(w.app), Some(uc.to_bytes())); // the most recent
+    nav_history_file_opened(w.app, Some(gc.to_bytes()));
+    nav_history_file_opened(w.app, Some(uc.to_bytes())); // the most recent
     // Nothing typed: the recent files of the project first, most recent first
     show(w.app);
     wait_listed(&w);
@@ -387,9 +383,9 @@ fn recent() {
     // Alt+R: the recent places, folders first but the one shown
     let other = format!("{}/src", w.dir);
     let (dc, oc) = (cstr(&w.dir), cstr(&other));
-    nav_history_folder_changed(app_static(w.app), None, Some(dc.to_bytes()), None);
-    nav_history_folder_changed(app_static(w.app), None, Some(oc.to_bytes()), None);
-    quick_open_show_recent(app_static(w.app));
+    nav_history_folder_changed(w.app, None, Some(dc.to_bytes()), None);
+    nav_history_folder_changed(w.app, None, Some(oc.to_bytes()), None);
+    quick_open_show_recent(w.app);
     assert!(!dialog_of(&w).is_null());
     assert_eq!(wait_row(&w, 0, &other), Some(other.clone()));
     assert_eq!(wait_row(&w, 1, &util), Some(util.clone()));

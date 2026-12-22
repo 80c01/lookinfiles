@@ -2,8 +2,8 @@
 //! tabs (Notepad mode): their messages in the status label, the tagbar
 //! toggled, the Problems page opened, names that are not theirs refused.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr, spin};
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, set_contents, setenv, tmp_dir, Suite};
@@ -11,7 +11,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::editor::editor_modes_private::mode_state;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{AppData};
 use lookin::editor::editor::{editor_find_tab, editor_open_file};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_mx::*;
@@ -66,7 +65,7 @@ fn is_code() {
 }
 
 struct World {
-    app: *mut AppData,
+    app: App,
     win: *mut GtkWidget,
     dir: PathBuf,
 }
@@ -94,9 +93,9 @@ impl World {
         let (n, p) = (cstr(name), cstr(path.to_str().unwrap()));
         // SAFETY: the world's AppData, C strings
         let tab = unsafe {
-            editor_open_file(app_static(self.app), n.as_ptr(), p.as_ptr());
+            editor_open_file(self.app, n.as_ptr(), p.as_ptr());
             spin(50);
-            editor_find_tab(app_static(self.app), p.as_ptr()).expect("a tab")
+            editor_find_tab(self.app, p.as_ptr()).expect("a tab")
         };
         tab
     }
@@ -130,7 +129,6 @@ fn text_file() {
     }
     let w = World::new();
     let tab = w.open_file("plain.txt", "just words\n");
-    // SAFETY: a live tab
     assert_eq!((*tab).mode.get(), EDITOR_MODE_NOTEPAD);
     assert!(run_ex(&tab, Some("TypeDefinition")));
     assert_eq!(status(&tab), "No code navigation for this file type");
@@ -146,13 +144,10 @@ fn text_file() {
     run_code(&tab, None);
     assert_eq!(status(&tab), "");
     // The Problems page
-    // SAFETY: the world's AppData
-    unsafe {
-        assert!((*w.app).problems_page.ptr().is_null());
-        assert!(run_ex(&tab, Some("Problems")));
-        spin(30);
-        assert!(!(*w.app).problems_page.ptr().is_null());
-    }
+    assert!((*w.app).problems_page.ptr().is_null());
+    assert!(run_ex(&tab, Some("Problems")));
+    spin(30);
+    assert!(!(*w.app).problems_page.ptr().is_null());
     w.clear();
 }
 

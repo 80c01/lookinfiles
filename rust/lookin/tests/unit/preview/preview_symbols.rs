@@ -5,13 +5,12 @@
 //! preview cancellable; a scan whose preview was replaced meanwhile is
 //! dropped. Waits poll. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{cstr, iterate, Suite};
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_types::AppData;
 use lookin::preview::preview_symbols::preview_symbols_start;
 use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
 use std::ffi::{c_int, c_uint};
@@ -25,7 +24,7 @@ pub const SUITE: Suite = Suite {
 };
 
 struct Fixture {
-    app: *mut AppData,
+    app: App,
     win: *mut g::GtkWidget,
     buffer: *mut g::GtkTextBuffer,
     vadj: *mut g::GtkAdjustment,
@@ -34,7 +33,7 @@ struct Fixture {
 fn setup() -> Fixture {
     // SAFETY: a zeroed AppData is what g_new0() gave; GTK is started
     unsafe {
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         (*app).settings_update(|s| s.preview_tagbar = 1);
         (*app).preview_cancellable.set_ptr_full(gio::g_cancellable_new());
         let win = g::gtk_window_new();
@@ -42,14 +41,14 @@ fn setup() -> Fixture {
         let view = g::gtk_text_view_new();
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), view);
-        g::gtk_window_set_child(win.cast(), preview_tagbar_wrap(app_static(app), sw, view));
+        g::gtk_window_set_child(win.cast(), preview_tagbar_wrap(app, sw, view));
         let buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer(view.cast()).cast()).cast();
         let vadj = gobject::g_object_ref(g::gtk_scrollable_get_vadjustment(view.cast()).cast()).cast();
         let text: String = (0..60).map(|i| format!("line {i}\n")).collect();
         let t = cstr(&text);
         g::gtk_text_buffer_set_text(buffer, t.as_ptr(), -1);
         g::gtk_window_present(win.cast());
-        preview_tagbar_set_shown(app_static(app), 1);
+        preview_tagbar_set_shown(app, 1);
         Fixture { app, win, buffer, vadj }
     }
 }
@@ -70,7 +69,7 @@ fn teardown(f: Fixture) {
 fn n_rows(f: &Fixture) -> c_uint {
     // SAFETY: the fixture's app; the list's model
     unsafe {
-        let list = preview_tagbar_list(app_static(f.app));
+        let list = preview_tagbar_list(f.app);
         if list.is_null() {
             return 0;
         }
@@ -124,7 +123,7 @@ fn wait_scan_end(owner: *mut gio::GCancellable) {
 fn row_line(f: &Fixture, i: c_uint) -> c_int {
     // SAFETY: the tag bar's list; the fixture's buffer
     unsafe {
-        gobject::g_signal_emit_by_name(preview_tagbar_list(app_static(f.app)).cast(), c"activate".as_ptr(), i);
+        gobject::g_signal_emit_by_name(preview_tagbar_list(f.app).cast(), c"activate".as_ptr(), i);
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_iter_at_mark(f.buffer, &mut it, g::gtk_text_buffer_get_insert(f.buffer));
         g::gtk_text_iter_get_line(&it)
@@ -133,8 +132,8 @@ fn row_line(f: &Fixture, i: c_uint) -> c_int {
 
 const C_TEXT: &str = "static int helper(int a) {\n    return a;\n}\n\nint main(void) {\n    return 0;\n}\n";
 
-fn start(app: *mut AppData, name: &str, text: Option<&str>, first_line: c_int) {
-    preview_symbols_start(app_static(app), name.as_bytes(), text.map(str::as_bytes), first_line);
+fn start(app: App, name: &str, text: Option<&str>, first_line: c_int) {
+    preview_symbols_start(app, name.as_bytes(), text.map(str::as_bytes), first_line);
 }
 
 /// A new preview: its cancellable replaces the old one

@@ -3,12 +3,11 @@
 //! empty one or a file outside any repository. Needs a display: skipped
 //! without one.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::core::app_events::app_notice_get;
-use lookin::core::app_types::AppData;
 use lookin::core::path_copy::{path_copy, path_copy_has_relative};
 
 pub const SUITE: Suite = Suite { name: "path_copy", display: true, cases: &[("copy", copy)], init: Some(init), ..Suite::BASE };
@@ -39,12 +38,12 @@ fn clipboard_text(win: *mut g::GtkWidget) -> Option<String> {
     }
 }
 
-fn check(app: *mut AppData, win: *mut g::GtkWidget, text: Option<&str>, serial: u32) {
+fn check(app: App, win: *mut g::GtkWidget, text: Option<&str>, serial: u32) {
     assert_eq!(clipboard_text(win).as_deref(), text);
     let mut undo = 1;
     let mut s = 0u32;
     // SAFETY: the case's AppData; the notice is kept by app_events
-    let notice = unsafe { borrowed(app_notice_get(app_static(app), &mut undo, &mut s)) };
+    let notice = unsafe { borrowed(app_notice_get(app, &mut undo, &mut s)) };
     let want = text.map(|t| format!("Copied “{t}”"));
     assert_eq!(notice, want.as_deref());
     assert!(undo == 0);
@@ -57,10 +56,10 @@ fn has_relative(path: Option<&str>) -> bool {
     unsafe { path_copy_has_relative(p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr())) != 0 }
 }
 
-fn copy_path(app: *mut AppData, path: Option<&str>, kind: i32) {
+fn copy_path(app: App, path: Option<&str>, kind: i32) {
     let p = path.map(cstr);
     // SAFETY: NULL or the case's AppData; NULL or a C string
-    unsafe { path_copy(app_static(app), p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()), kind) };
+    unsafe { path_copy(app, p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()), kind) };
 }
 
 fn copy() {

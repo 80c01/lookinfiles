@@ -62,7 +62,7 @@ fn undo(b: *mut GtkTextBuffer) {
 fn tab_new(path: Option<&str>, name: &str, t: &str) -> Tab {
     // SAFETY: a zeroed EditorTab, GTK started
     unsafe {
-        let tab = crate::support::editor::tab_new(std::ptr::null_mut(), None);
+        let tab = crate::support::editor::tab_new(None, None);
         (*tab).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
         (*tab).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));

@@ -12,7 +12,6 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
@@ -23,7 +22,6 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::chrome::help::create_help_panel;
 use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_CLOSE_TAB,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
-use lookin::core::app_types::AppData;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
 use lookin::explorer::explorer_keys::on_tree_key_press;
@@ -87,7 +85,7 @@ thread_local! {
     /// the folder of the test
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
     static FULLSCREEN: Cell<bool> = const { Cell::new(false) };
-    static APP: Cell<*mut AppData> = const { Cell::new(null_mut()) };
+    static APP: Cell<Option<App>> = const { Cell::new(None) };
     static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// the explorer's search bar (search.rs, real)
     static SEARCH_BAR: Cell<W> = const { Cell::new(null_mut()) };
@@ -163,8 +161,8 @@ fn calls_clear() {
     CALLS.with_borrow_mut(String::clear);
 }
 
-fn app() -> *mut AppData {
-    APP.get()
+fn app() -> App {
+    APP.get().expect("the application")
 }
 
 fn root() -> String {
@@ -198,9 +196,9 @@ fn shows(path: Option<&str>, name: Option<&str>, kind: c_int) {
     let n = name.map(cstr);
     // SAFETY: the app; NULL or C strings
     unsafe {
-        preview_state_set_file(app_static(app()), p.as_ref().map_or(null(), |c| c.as_ptr()),
+        preview_state_set_file(app(), p.as_ref().map_or(null(), |c| c.as_ptr()),
                                n.as_ref().map_or(null(), |c| c.as_ptr()));
-        preview_state_set_detected(app_static(app()), kind, null(), null());
+        preview_state_set_detected(app(), kind, null(), null());
     }
 }
 
@@ -292,11 +290,10 @@ fn write_file(rel: &str, text: &[u8]) {
 fn show(rel: &str) {
     let dir = cstr(&at(rel));
     // SAFETY: the app; a C string
-    unsafe { reload_directory(app_static(app()), dir.as_ptr()) };
+    unsafe { reload_directory(app(), dir.as_ptr()) };
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
-    // SAFETY: the app
-    while i < 100 && unsafe { !(*app()).dir_cancellable.ptr().is_null() || (*app()).dir_scan_pending.get() } {
+    while i < 100 && { !(*app()).dir_cancellable.ptr().is_null() || (*app()).dir_scan_pending.get() } {
         spin(50);
         i += 1;
     }
@@ -304,15 +301,15 @@ fn show(rel: &str) {
 }
 
 fn setup() {
-    if app().is_null() {
+    if APP.get().is_none() {
         // SAFETY: GTK is started; a zeroed AppData is what g_new0() gave
         unsafe {
-            let app: *mut AppData = crate::support::app::app_new();
-            APP.set(app);
+            let app: App = crate::support::app::app_new();
+            APP.set(Some(app));
             (*app).num_workspaces.set(1);
             crate::support::app::with_tree(app);
             let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast()).expect("a tree");
-            let a = app_static(app);
+            let a = app;
             tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             crate::support::app::with_viewer(app);
             crate::support::app::with_notebook(app);
@@ -321,14 +318,14 @@ fn setup() {
             g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()),
                                         g::gtk_label_new(c"Two".as_ptr()));
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            create_help_panel(null_mut(), app_static(app)); // the real cheat sheet
+            create_help_panel(null_mut(), app); // the real cheat sheet
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).help_window.ptr());
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(scroll, 300, -1);
             g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             g::gtk_widget_set_vexpand(scroll, 1);
-            search_init(app_static(app));
-            let search_bar = search_bar_new(app_static(app), false).cast::<g::GtkWidget>();
+            search_init(app);
+            let search_bar = search_bar_new(app, false).cast::<g::GtkWidget>();
             SEARCH_BAR.set(search_bar);
             let left = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_box_append(left.cast(), scroll);
@@ -346,26 +343,26 @@ fn setup() {
             g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(bx));
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
-            app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-            app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
-            app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
-            app_events_subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
-            app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
-            bookmarks_init(app_static(app));
-            notes_init(app_static(app));
+            app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
+            app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
+            app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
+            app_events_subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
+            app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+            bookmarks_init(app);
+            notes_init(app);
             glib::g_timeout_add(20, Some(answer), null_mut());
         }
     }
     let app = app();
     // SAFETY: the app
     unsafe {
-        explorer_set_view(app_static(app), SIDEBAR_VIEW_FILES);
+        explorer_set_view(app, SIDEBAR_VIEW_FILES);
         (*app).show_hidden.set(false);
         (*app).sort_mode.set(0);
         (*app).nav_prefix.set(0);
         (*app).nav_recenter_step.set(0);
         (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-        preview_state_free(app_static(app)); // nothing shown, rendered, zoom 1
+        preview_state_free(app); // nothing shown, rendered, zoom 1
         g::gtk_widget_set_visible((*app).help_window.ptr(), 0);
     }
     show("");
@@ -432,8 +429,8 @@ fn media_begin() {
         MEDIA_STACK.set(stack);
         g::gtk_stack_add_named(stack.cast(), g::gtk_label_new(c"text".as_ptr()), c"text".as_ptr());
         (*app()).preview_stack.set_ptr(stack);
-        audio_preview_init(app_static(app()));
-        video_preview_init(app_static(app()));
+        audio_preview_init(app());
+        video_preview_init(app());
         g::gtk_media_stream_set_muted(audio_stream(), 1);
         g::gtk_media_stream_set_muted(video_stream(), 1);
     }
@@ -453,9 +450,9 @@ fn media_end() {
     let app = app();
     // SAFETY: the app, its players and the stack
     unsafe {
-        audio_preview_free(app_static(app));
+        audio_preview_free(app);
         let v = video_stream();
-        video_preview_free(app_static(app));
+        video_preview_free(app);
         g::gtk_media_file_clear(v.cast());
         if !(*app).preview_cancellable.ptr().is_null() {
             gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
@@ -476,7 +473,7 @@ fn media_end() {
 
 fn press(keyval: c_uint, state: c_uint) -> bool {
     // SAFETY: the app
-    unsafe { on_tree_key_press(app_static(app()), keyval, state) != 0 }
+    unsafe { on_tree_key_press(app(), keyval, state) != 0 }
 }
 
 fn key(keyval: c_uint, state: c_uint) -> bool {
@@ -498,7 +495,7 @@ fn key(keyval: c_uint, state: c_uint) -> bool {
 fn selected() -> String {
     // SAFETY: the app; a live row
     unsafe {
-        let row = tree_nav_selected(app_static(app()));
+        let row = tree_nav_selected(app());
         if row.is_null() { "-".to_string() } else { borrowed((*row).name).unwrap().to_string() }
     }
 }
@@ -535,7 +532,7 @@ fn select_name(name: &str) {
         for i in 0..explorer_row_n_children(r) {
             let c = explorer_row_child(r, i);
             if borrowed((*c).name) == Some(name) {
-                select_row(app_static(app()), c);
+                select_row(app(), c);
                 return;
             }
         }
@@ -589,7 +586,7 @@ fn scroll_value() -> f64 {
 
 fn sel_expanded() -> bool {
     // SAFETY: the app's tree, a live row
-    unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app_static(app()))) != 0 }
+    unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) != 0 }
 }
 
 fn visible(w: W) -> bool {
@@ -598,43 +595,35 @@ fn visible(w: W) -> bool {
 }
 
 fn help_visible() -> bool {
-    // SAFETY: the app
-    visible(unsafe { (*app()).help_window.ptr() })
+    visible((*app()).help_window.ptr())
 }
 
 fn set_mode(mode: c_int) {
-    // SAFETY: the app
-    unsafe { (*app()).default_editor_mode.set(mode) };
+    (*app()).default_editor_mode.set(mode);
 }
 
 fn nav_prefix() -> c_int {
-    // SAFETY: the app
-    unsafe { (*app()).nav_prefix.get() }
+    (*app()).nav_prefix.get()
 }
 
 fn set_nav_prefix(p: c_int) {
-    // SAFETY: the app
-    unsafe { (*app()).nav_prefix.set(p) };
+    (*app()).nav_prefix.set(p);
 }
 
 fn recenter_step() -> c_int {
-    // SAFETY: the app
-    unsafe { (*app()).nav_recenter_step.get() }
+    (*app()).nav_recenter_step.get()
 }
 
 fn base_dir() -> String {
-    // SAFETY: the app
-    unsafe { crate::support::text(&(*app()).base_dir).as_deref() }.unwrap_or("(null)").to_string()
+    { crate::support::text(&(*app()).base_dir).as_deref() }.unwrap_or("(null)").to_string()
 }
 
 fn show_hidden() -> bool {
-    // SAFETY: the app
-    unsafe { (*app()).show_hidden.get() }
+    (*app()).show_hidden.get()
 }
 
 fn sidebar_view() -> c_int {
-    // SAFETY: the app
-    unsafe { (*app()).sidebar_view.get() }
+    (*app()).sidebar_view.get()
 }
 
 fn set_default_size(w: c_int, h: c_int) {
@@ -648,7 +637,7 @@ fn n_pages() -> c_int {
 }
 
 fn hide_search_bar() {
-    hide_search(app_static(app()));
+    hide_search(app());
 }
 
 fn navigation() {
@@ -663,8 +652,7 @@ fn navigation() {
     assert_eq!(selected(), "sub");
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert!(sel_expanded());
-    // SAFETY: the app
-    wait_children(tree_nav_selected(app_static(app()))); // its rows read
+    wait_children(tree_nav_selected(app())); // its rows read
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert_eq!(selected(), "deep");
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
@@ -764,8 +752,7 @@ fn navigation() {
     set_default_size(700, 160);
     spin(300);
     select_name("f05.txt");
-    // SAFETY: the app
-    unsafe { (*app()).nav_recenter_step.set(0) };
+    (*app()).nav_recenter_step.set(0);
     assert!(key(gdk::GDK_KEY_l as c_uint, CTRL));
     spin(200);
     let center = scroll_value();
@@ -792,8 +779,7 @@ fn view_keys() {
     assert!(key(gdk::GDK_KEY_I as c_uint, SHIFT));
     assert!(!show_hidden());
     assert!(key(gdk::GDK_KEY_o as c_uint, 0));
-    // SAFETY: the app
-    assert_eq!(unsafe { (*app()).sort_mode.get() }, 1);
+    assert_eq!((*app()).sort_mode.get(), 1);
     // Dialogs: a, A, r, F2, d, Delete, Ctrl+D (cancelled)
     select_name("a.txt");
     calls_clear();
@@ -853,11 +839,10 @@ fn view_keys() {
     // F on a file of a folder expanded: that folder
     select_name("other");
     assert!(key(gdk::GDK_KEY_space as c_uint, 0));
-    // SAFETY: the app
-    wait_children(tree_nav_selected(app_static(app())));
+    wait_children(tree_nav_selected(app()));
     let o = find_row(root_row(), "o.txt");
     assert!(!o.is_null());
-    select_row(app_static(app()), o);
+    select_row(app(), o);
     calls_clear();
     assert!(key(gdk::GDK_KEY_F as c_uint, SHIFT));
     assert_eq!(calls(), "");
@@ -899,7 +884,7 @@ fn view_keys() {
     let (from, to) = (at("m1"), at("m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app_static(app()), from.as_bytes(), to.as_bytes()).is_ok());
+    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
     calls_clear();
     assert!(key(gdk::GDK_KEY_u as c_uint, 0));
     assert!(calls().starts_with("[notice Renamed back to “m1”]"), "{}", calls());
@@ -974,7 +959,7 @@ fn preview_keys() {
     // not raw, not without a name
     let shown = cstr(&at("movie.mp4"));
     shows(Some(&at("movie.mp4")), Some("movie.mp4"), FILE_KIND_VIDEO);
-    render_video_preview(app_static(app), b"movie.mp4", shown.as_bytes());
+    render_video_preview(app, b"movie.mp4", shown.as_bytes());
     assert!(press(gdk::GDK_KEY_space as c_uint, 0));
     assert_plays(video_stream());
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
@@ -985,7 +970,7 @@ fn preview_keys() {
     unsafe { g::gtk_media_stream_pause(video_stream()) };
     assert_eq!(calls(), "");
     // SAFETY: the app
-    unsafe { preview_state_set_detected(app_static(app), FILE_KIND_AUDIO, null(), null()) };
+    unsafe { preview_state_set_detected(app, FILE_KIND_AUDIO, null(), null()) };
     // The audio player: no file loaded, nothing to play
     let stream = audio_stream();
     assert!(key(gdk::GDK_KEY_p as c_uint, 0));
@@ -995,7 +980,7 @@ fn preview_keys() {
     let song = at("song.ogg");
     // (the C ignored the result)
     let _ = std::fs::write(&song, "not a song");
-    render_audio_preview(app_static(app), b"song.ogg", song.as_bytes());
+    render_audio_preview(app, b"song.ogg", song.as_bytes());
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
     assert_plays(stream);
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
@@ -1004,9 +989,9 @@ fn preview_keys() {
     assert_eq!(calls(), "");
     media_end();
     let _ = std::fs::remove_file(&song);
-    preview_state_set_raw(app_static(app), 1);
+    preview_state_set_raw(app, 1);
     assert!(!key(gdk::GDK_KEY_p as c_uint, 0));
-    preview_state_set_raw(app_static(app), 0);
+    preview_state_set_raw(app, 0);
     shows(Some("/x/song.ogg"), None, FILE_KIND_AUDIO); // no name
     assert!(!key(gdk::GDK_KEY_p as c_uint, 0));
     assert!(key(gdk::GDK_KEY_space as c_uint, 0)); // taken all the same
@@ -1015,28 +1000,24 @@ fn preview_keys() {
     calls_clear();
     assert!(key(gdk::GDK_KEY_m as c_uint, 0));
     assert_eq!(calls(), "[layout][stale]");
-    // SAFETY: the app
-    assert!(preview_state_raw(app_static(app)) != 0);
+    assert!(preview_state_raw(app) != 0);
     calls_clear();
     assert!(key(gdk::GDK_KEY_M as c_uint, SHIFT));
     assert_eq!(calls(), "[layout][stale]");
-    // SAFETY: the app
-    assert_eq!(preview_state_raw(app_static(app)), 0);
+    assert_eq!(preview_state_raw(app), 0);
     shows(Some("/x/b.md"), None, FILE_KIND_MARKDOWN); // no name
     assert!(!key(gdk::GDK_KEY_m as c_uint, 0));
     shows(Some("/x/b.bin"), Some("b.bin"), FILE_KIND_BINARY);
     assert!(!key(gdk::GDK_KEY_m as c_uint, 0));
-    // SAFETY: the app
-    assert_eq!(preview_state_raw(app_static(app)), 0);
+    assert_eq!(preview_state_raw(app), 0);
     // + on a picture: its zoom
     // SAFETY: the app
-    unsafe { preview_state_set_detected(app_static(app), FILE_KIND_IMAGE, null(), null()) };
+    unsafe { preview_state_set_detected(app, FILE_KIND_IMAGE, null(), null()) };
     calls_clear();
     set_nav_prefix(1);
     assert!(key(gdk::GDK_KEY_plus as c_uint, 0));
     assert_eq!(calls(), "[stale]");
-    // SAFETY: the app
-    assert_eq!(preview_state_zoom(app_static(app)), 1.25);
+    assert_eq!(preview_state_zoom(app), 1.25);
     assert_eq!(nav_prefix(), 0);
     assert!(!key(gdk::GDK_KEY_plus as c_uint, CTRL));
     // After Vim's Ctrl+W, + is the prefix's: no zoom
@@ -1045,8 +1026,7 @@ fn preview_keys() {
     calls_clear();
     assert!(key(gdk::GDK_KEY_plus as c_uint, 0));
     assert_eq!(calls(), "");
-    // SAFETY: the app
-    assert_eq!(preview_state_zoom(app_static(app)), 1.25);
+    assert_eq!(preview_state_zoom(app), 1.25);
     set_mode(EDITOR_MODE_NOTEPAD);
     // Left on the video shown, the selected row's (sub/s.txt, a video for
     // the preview): a seek, taken by the real player with the file loaded
@@ -1054,19 +1034,18 @@ fn preview_keys() {
     let movie = at("movie.mp4");
     select_name("sub");
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
-    // SAFETY: the app
-    wait_children(tree_nav_selected(app_static(app)));
+    wait_children(tree_nav_selected(app));
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
     assert_eq!(selected(), "s.txt");
     let nested = at("sub/s.txt");
     shows(Some(&nested), Some("s.txt"), FILE_KIND_VIDEO);
     media_begin();
-    render_video_preview(app_static(app), b"s.txt", nested.as_bytes());
+    render_video_preview(app, b"s.txt", nested.as_bytes());
     calls_clear();
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
     assert_eq!(selected(), "s.txt");
-    video_preview_stop(app_static(app)); // no file: not taken
+    video_preview_stop(app); // no file: not taken
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
     assert_eq!(selected(), "sub");
     assert_eq!(calls(), "");
@@ -1090,37 +1069,33 @@ fn unlock_and_views() {
     let app = app();
     select_name("sub");
     // After the game mode's unlock, Return or Space is eaten once
-    // SAFETY: the app
-    unsafe { (*app).game_mode_just_unlocked.set(true) };
+    (*app).game_mode_just_unlocked.set(true);
     assert!(key(gdk::GDK_KEY_space as c_uint, 0));
-    // SAFETY: the app
-    assert!(!unsafe { (*app).game_mode_just_unlocked.get() });
+    assert!(!{ (*app).game_mode_just_unlocked.get() });
     assert!(!sel_expanded());
-    // SAFETY: the app
-    unsafe { (*app).game_mode_just_unlocked.set(true) };
+    (*app).game_mode_just_unlocked.set(true);
     assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
-    // SAFETY: the app
-    assert!(!unsafe { (*app).game_mode_just_unlocked.get() });
+    assert!(!{ (*app).game_mode_just_unlocked.get() });
     assert_ne!(selected(), "sub");
     // The bookmarks view's keys go to it; o sorts it
-    explorer_set_view(app_static(app), SIDEBAR_VIEW_BOOKMARKS);
+    explorer_set_view(app, SIDEBAR_VIEW_BOOKMARKS);
     calls_clear();
     assert!(key(gdk::GDK_KEY_a as c_uint, 0));
     spin(60);
     assert_eq!(calls(), "[dialog Add Bookmark]");
     assert!(key(gdk::GDK_KEY_o as c_uint, 0));
     // Ctrl+Enter on a bookmark of a folder: no folder row, nothing
-    bookmarks_add_fixed_at(app_static(app), b"Sub", at("sub").as_bytes(), 0);
+    bookmarks_add_fixed_at(app, b"Sub", at("sub").as_bytes(), 0);
     assert_eq!(selected(), "Sub");
     let shown = base_dir();
     assert!(key(gdk::GDK_KEY_Return as c_uint, CTRL));
     spin(100);
     assert_eq!(base_dir(), shown);
     // The notes view: r edits the note, F2 too
-    explorer_set_view(app_static(app), SIDEBAR_VIEW_NOTES);
+    explorer_set_view(app, SIDEBAR_VIEW_NOTES);
     assert!(key(gdk::GDK_KEY_F2 as c_uint, 0));
     assert!(key(gdk::GDK_KEY_o as c_uint, 0));
     // The machines view: t its terminal
-    explorer_set_view(app_static(app), SIDEBAR_VIEW_REMOTE);
+    explorer_set_view(app, SIDEBAR_VIEW_REMOTE);
     assert!(key(gdk::GDK_KEY_F5 as c_uint, 0));
 }

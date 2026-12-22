@@ -11,7 +11,6 @@
 //! buffer opened, the notebook stepped, the messages in the echo area.
 
 use lookin::core::app_types::Tab;
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
@@ -25,7 +24,7 @@ use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::{mode_state, mode_state_take};
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::EditorTab;
 use lookin::editor::editor::editor_close_tab;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
 use lookin::editor::editor_emacs::*;
@@ -96,7 +95,7 @@ fn events_are(expected: &str) {
 
 #[repr(C)]
 struct World {
-    app: *mut AppData,
+    app: App,
     tab: lookin::core::app_types::Tab,
     st: Planted,
     win: *mut GtkWidget,
@@ -137,13 +136,12 @@ fn iter() -> g::GtkTextIter {
 fn world_new(name: Option<&str>, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (pointers, integers: valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut(), bx: std::ptr::null_mut(),
+        let w = Box::into_raw(Box::new(World { app: crate::support::app::app_new(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut(), bx: std::ptr::null_mut(),
                                               dir: None }));
         THE_WORLD.with(|c| c.set(w));
-        (*w).app = crate::support::app::app_new();
         (*w).tab = crate::support::editor::tab_new((*w).app, None);
-        app_events_subscribe(app_static((*w).app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
-        app_events_subscribe(app_static((*w).app), APP_EVENT_FILES_CHANGED, Some(on_files_changed));
+        app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
+        app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).win.cast(), 400, 300);
         (*(*w).app).window.set_ptr((*w).win.cast());
@@ -173,7 +171,7 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         (*t).view_bound.set_ptr(g::gtk_text_buffer_create_mark((*t).buffer.ptr(), null(), &s, 0));
         g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
-        (*w).st.app = (*w).app.as_ref();
+        (*w).st.app = Some((*w).app);
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()));
         (*t).scroll.set_ptr(g::gtk_scrolled_window_new());
         g::gtk_scrolled_window_set_child((*t).scroll.ptr().cast(), (*t).view.ptr());
@@ -220,9 +218,9 @@ fn world_free(w: *mut World) {
     unsafe {
         let st: *mut EditorModeState = (*w).st.ptr();
         while let Some(t) = made_view(w) {
-            editor_close_tab(app_static((*w).app), &t);
+            editor_close_tab((*w).app, &t);
         }
-        editor_watch_free(app_static((*w).app)); // (save watches the file)
+        editor_watch_free((*w).app); // (save watches the file)
         // The test's own tab: its fold timers stopped, or they would read this
         // world's app in a later test's loop
         editor_fold_release(&(*w).tab);
@@ -232,7 +230,7 @@ fn world_free(w: *mut World) {
         THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
         g::gtk_window_destroy((*w).win.cast());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
-        editor_watch_free(app_static((*w).app));
+        editor_watch_free((*w).app);
         go::g_object_unref((*w).tab.buffer.ptr().cast());
         go::g_object_unref((*w).tab.tab_label.ptr().cast());
         (*w).tab.name.clear();
@@ -298,7 +296,7 @@ fn log_split(w: *mut World) {
         assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
-        editor_close_tab(app_static((*w).app), &twin);
+        editor_close_tab((*w).app, &twin);
         assert!(made_view(w).is_none());
         g::gtk_widget_grab_focus((*w).tab.view.ptr());
         (*(*w).app).set_last_focused(Some(&(*w).tab));
@@ -1005,7 +1003,7 @@ fn mx_case() {
         assert_eq!((*dungeon).mode.get(), EDITOR_MODE_EMACS);
         assert!((*dungeon).is_buffer.get());
         assert!((*dungeon).nb.ptr() == (*(*w).app).notebook.ptr());
-        editor_close_tab(app_static((*w).app), &dungeon);
+        editor_close_tab((*w).app, &dungeon);
         assert!(made_view(w).is_none());
         go::g_object_unref((*(*w).app).notebook.ptr().cast());
         (*(*w).app).notebook.clear();

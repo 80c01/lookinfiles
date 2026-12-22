@@ -8,7 +8,6 @@
 //! end is seen on the busy notice (preview_busy): shown before, hidden by
 //! the picture shown. Needs a display: skipped without one.
 
-use lookin::core::app_types::app_static;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -18,7 +17,6 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
-use lookin::core::app_types::AppData;
 use lookin::media::image_preview::*;
 use lookin::preview::preview_busy::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap};
 use lookin::preview::preview_state::*;
@@ -60,14 +58,13 @@ fn clear_calls() {
 }
 
 /// The zoom set by the test
-fn set_zoom(app: *mut AppData, zoom: f64) {
-    preview_state_set_zoom(app_static(app), zoom);
+fn set_zoom(app: App, zoom: f64) {
+    preview_state_set_zoom(app, zoom);
     SEEN_ZOOM.set(zoom);
 }
 
 /// The preview made stale; its zoom (the real preview_state) when changed
 fn on_stale(app: App) {
-    // SAFETY: the app
     let z = preview_state_zoom(app);
     if z != SEEN_ZOOM.get() {
         SEEN_ZOOM.set(z);
@@ -88,7 +85,7 @@ fn spin(ms: u64) {
 struct World {
     win: *mut g::GtkWidget,
     view: *mut g::GtkWidget,
-    app: *mut AppData,
+    app: App,
     notice: *mut g::GtkWidget,    // preview_busy's notice
     busy: *mut gio::GCancellable, // its rendering: never cancelled
     dir: PathBuf,
@@ -103,15 +100,15 @@ fn world_new() -> World {
         let scroller = g::gtk_scrolled_window_new();
         let view = g::gtk_text_view_new();
         g::gtk_scrolled_window_set_child(scroller.cast(), view);
-        let app: *mut AppData = crate::support::app::app_new();
+        let app: App = crate::support::app::app_new();
         let wrap = preview_busy_wrap(scroller);
         g::gtk_window_set_child(win.cast(), wrap);
-        preview_busy_attach(app_static(app), wrap);
+        preview_busy_attach(app, wrap);
         let notice = g::gtk_widget_get_last_child(wrap);
         let busy = gio::g_cancellable_new();
         (*app).text_view.set_ptr(view);
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()));
-        app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
+        app_events_subscribe(app, APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
         World { win, view, app, notice, busy, dir }
     };
@@ -135,8 +132,8 @@ fn world_free(w: World) {
     // SAFETY: as above
     unsafe {
         gobject::g_object_unref(w.busy.cast());
-        app_events_free(app_static(w.app));
-        preview_state_free(app_static(w.app));
+        app_events_free(w.app);
+        preview_state_free(w.app);
     }
     clear_calls();
     std::fs::remove_dir_all(&w.dir).unwrap();
@@ -163,12 +160,12 @@ fn notice_visible(w: &World) -> bool {
 /// The busy notice shown at once
 fn busy_show(w: &World) {
     // SAFETY: the world's app and cancellable
-    unsafe { preview_busy_show_then(app_static(w.app), c"x".as_ptr(), w.busy, Box::new(|| {})) };
+    unsafe { preview_busy_show_then(w.app, c"x".as_ptr(), w.busy, Box::new(|| {})) };
     assert!(notice_visible(w));
 }
 
 fn render_start(w: &World, name: &str, path: &str) {
-    render_image_preview(app_static(w.app), name.as_bytes(), path.as_bytes());
+    render_image_preview(w.app, name.as_bytes(), path.as_bytes());
 }
 
 fn base_name(path: &str) -> &str {
@@ -213,15 +210,15 @@ fn first_paintable(w: &World, at: &mut g::GtkTextIter) -> *mut gdk::GdkPaintable
     null_mut()
 }
 
-fn set_file(app: *mut AppData, path: &str) {
+fn set_file(app: App, path: &str) {
     let p = cstr(path);
     // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), p.as_ptr()) };
+    unsafe { preview_state_set_file(app, p.as_ptr(), p.as_ptr()) };
 }
 
-fn detected(app: *mut AppData, kind: c_int) {
+fn detected(app: App, kind: c_int) {
     // SAFETY: the app
-    unsafe { preview_state_set_detected(app_static(app), kind, null(), null()) };
+    unsafe { preview_state_set_detected(app, kind, null(), null()) };
 }
 
 fn render() {
@@ -236,21 +233,21 @@ fn render() {
     // SAFETY: the world's app, buffer and widgets throughout
     unsafe {
         // A viewer search left its match at "p" (offset 2)
-        search_init(app_static(app));
-        let bar = gobject::g_object_ref_sink(search_bar_new(app_static(app), true).cast()) as *mut g::GtkWidget;
+        search_init(app);
+        let bar = gobject::g_object_ref_sink(search_bar_new(app, true).cast()) as *mut g::GtkWidget;
         g::gtk_text_buffer_set_text((*app).buffer.ptr(), c"abp".as_ptr(), -1);
-        show_search(app_static(app), true, false);
+        show_search(app, true, false);
         let mut entry = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(bar));
         while !entry.is_null() && gobject::g_type_check_instance_is_a(entry.cast(), g::gtk_entry_get_type()) == 0 {
             entry = g::gtk_widget_get_next_sibling(entry);
         }
         g::gtk_editable_set_text(entry.cast(), c"p".as_ptr());
-        hide_search(app_static(app));
+        hide_search(app);
         render_wait(&w, &png);
         // The render forgot it: the next "p" is the first of the text, not the
         // one after offset 2. Offsets count the text without the picture (the
         // search reads gtk_text_buffer_get_text())
-        do_viewer_search(app_static(app), 1);
+        do_viewer_search(app, 1);
         let buffer = (*app).buffer.ptr();
         let (mut ms, mut me, mut first, mut last): (g::GtkTextIter, g::GtkTextIter, g::GtkTextIter, g::GtkTextIter) =
             (std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed());
@@ -260,7 +257,7 @@ fn render() {
         let p_at = plain[..plain.find('p').unwrap()].chars().count() as c_int;
         assert_eq!(g::gtk_text_iter_get_offset(&ms), p_at);
         assert_eq!(g::gtk_text_iter_get_offset(&me), p_at + 1);
-        search_free(app_static(app));
+        search_free(app);
         gobject::g_object_unref(bar.cast());
         g::gtk_text_buffer_select_range(buffer, &ms, &ms);
         let text = buffer_text(&w);
@@ -296,10 +293,10 @@ fn render() {
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("  [fitted, press m for 1:1, + / - to zoom]"));
     // 1:1 asked (m), shown smaller than the file: how to fit it again
-    preview_state_set_raw(app_static(app), 1);
+    preview_state_set_raw(app, 1);
     render_wait(&w, &big);
     assert!(buffer_text(&w).contains("3000 × 2000 px"));
-    preview_state_set_raw(app_static(app), 0);
+    preview_state_set_raw(app, 0);
 
     // A missing file: its message alone
     let missing = w.dir.join("none.png").to_str().unwrap().to_owned();
@@ -334,13 +331,12 @@ fn render() {
     world_free(w);
 }
 
-fn key(app: *mut AppData, keyval: c_uint) -> bool {
-    // SAFETY: the app
-    image_preview_zoom_key(app_static(app), keyval)
+fn key(app: App, keyval: c_uint) -> bool {
+    image_preview_zoom_key(app, keyval)
 }
 
-fn zoom(app: *mut AppData) -> f64 {
-    preview_state_zoom(app_static(app))
+fn zoom(app: App) -> f64 {
+    preview_state_zoom(app)
 }
 
 fn zoom_keys() {
@@ -400,7 +396,7 @@ fn zoom_keys() {
     assert_eq!(calls(), " zoom 1.2500 stale");
     clear_calls();
     detected(app, FILE_KIND_DOCUMENT);
-    preview_state_set_slides(app_static(app), 1);
+    preview_state_set_slides(app, 1);
     set_zoom(app, 2.9);
     set_file(app, "/s.pptx");
     // SAFETY: the view's buffer
@@ -416,15 +412,15 @@ fn zoom_keys() {
     world_free(w);
 }
 
-fn notice(app: *mut AppData) -> Option<&'static str> {
+fn notice(app: App) -> Option<&'static str> {
     // SAFETY: the app; its notice
-    unsafe { borrowed(app_notice_get(app_static(app), null_mut(), null_mut())) }
+    unsafe { borrowed(app_notice_get(app, null_mut(), null_mut())) }
 }
 
-fn serial(app: *mut AppData) -> c_uint {
+fn serial(app: App) -> c_uint {
     let mut s: c_uint = 0;
     // SAFETY: the app
-    unsafe { app_notice_get(app_static(app), null_mut(), &mut s) };
+    unsafe { app_notice_get(app, null_mut(), &mut s) };
     s
 }
 
@@ -433,7 +429,7 @@ fn copy_image(w: &World) {
     unsafe { g::gtk_widget_activate_action(w.view, c"image.copy-image".as_ptr(), null::<c_char>()) };
 }
 
-fn wait_notice(app: *mut AppData, serial0: c_uint) {
+fn wait_notice(app: App, serial0: c_uint) {
     let end = Instant::now() + Duration::from_secs(5);
     while Instant::now() < end {
         if serial(app) != serial0 {
@@ -454,8 +450,8 @@ fn copy_menu() {
     // SAFETY: the world's app and view; the controllers' list released here
     let right = unsafe {
         let view: gtk4::Widget = gtk4::glib::translate::from_glib_none(w.view);
-        image_preview_attach_menu(app_static(app), gtk4::prelude::Cast::downcast_ref(&view).unwrap());
-        image_preview_attach_zoom(app_static(app), &view);
+        image_preview_attach_menu(app, gtk4::prelude::Cast::downcast_ref(&view).unwrap());
+        image_preview_attach_zoom(app, &view);
         let mut right: *mut g::GtkGesture = null_mut();
         let controllers = g::gtk_widget_observe_controllers(w.view);
         for i in 0..gio::g_list_model_get_n_items(controllers) {
