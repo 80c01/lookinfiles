@@ -12,7 +12,7 @@ use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_ki
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{app_mut, app_ref, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{tab_alive, app_mut, app_ref, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
 use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, nbk,
@@ -1423,6 +1423,9 @@ fn save_current_impl(app: App, check_disk: bool) -> bool {
                 v.grab_focus();
             }
             return act == EDITOR_WATCH_SAVE_RELOADED;
+        }
+        if !tab_alive(app, tab) {
+            return false; // closed while the dialog was up
         }
     }
     match tab_write(tab, &path) {

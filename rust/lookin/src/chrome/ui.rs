@@ -106,7 +106,8 @@ fn on_window_notify_focus_widget(app: App) {
         // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
         focus_route::focus_changed(app);
         let focus = window_focus(app);
-        for t in app.editors.borrow().clone() {
+        let open = app.editors.borrow().clone(); // no borrow held in the loop
+        for t in open {
             if !t.container.ptr().is_null() && (focus.is_null() || gtk::gtk_widget_is_ancestor(focus, t.container.ptr()) == FALSE) {
                 editor_modes_cancel_pending(&t);
             }

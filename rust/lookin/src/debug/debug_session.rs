@@ -246,9 +246,10 @@ fn on_buffer_changed(app: App, buffer: &gtk4::TextBuffer) {
 
 fn buffer_path(s: &DebugSession, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
     let want: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
-    for t in (*s.app).editors.borrow().clone() {
+    let open = s.app.editors.borrow().clone(); // no borrow held in the loop
+    for t in open {
         if t.buffer.ptr() == want {
-            return (*t).path.get();
+            return t.path.get();
         }
     }
     None
@@ -546,8 +547,9 @@ fn show_frame(s: &S, index: c_uint) {
             let path = cstring(path.as_bytes());
             // SAFETY: the session's application; a C string
             let tab = unsafe { editor_open_at(s.app, path.as_ptr(), f.line - 1, 0) };
-            if let Some(tab) = tab {
-                show_current(s, &tab, f.line);
+            match tab {
+                Some(tab) => show_current(s, &tab, f.line),
+                None => clear_current(s), // the file cannot be opened
             }
         }
         None => clear_current(s),

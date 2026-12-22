@@ -113,7 +113,6 @@ fn say(message: CodeNavMessageFunc, tab: &Tab, text: &CStr) {
     }
 }
 
-/// Whether tab is still open
 fn buffer_text(buffer: &gtk4::TextBuffer) -> Vec<u8> {
     let (s, e) = buffer.bounds();
     buffer.text(&s, &e, true).as_bytes().to_vec()

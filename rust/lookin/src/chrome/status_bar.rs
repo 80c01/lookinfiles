@@ -682,7 +682,8 @@ pub fn update_status_bar(app: App) {
     let shown = bytes_of(preview_state_path(app));
     if let Some(shown) = &shown {
         if entry.as_ref().map(|e| &e.2) != Some(shown) {
-            for t in app.editors.borrow().clone() {
+            let open = app.editors.borrow().clone(); // no borrow held in the loop
+            for t in open {
                 if bytes_of(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
                     continue;
                 }

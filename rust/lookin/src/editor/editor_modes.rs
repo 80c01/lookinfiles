@@ -1174,7 +1174,8 @@ pub unsafe fn editor_tab_file_text(tab: &Tab) -> *mut c_char {
         fb = text_encoding::line_break(tab.line_ending.get().map(std::ffi::CStr::to_bytes));
         tab.final_break.set(Some(fb));
         if let Some(app) = tab.app {
-            for t in app.editors.borrow().clone() {
+            let open = app.editors.borrow().clone(); // no borrow held in the loop
+            for t in open {
                 if t.buffer.ptr() == tab.buffer.ptr() {
                     t.final_break.set(Some(fb));
                 }

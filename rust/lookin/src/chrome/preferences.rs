@@ -274,7 +274,8 @@ fn apply_color_column(app: App) {
             }
         }
         let set_all = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| {
-            for tab in l.borrow().clone() {
+            let open = l.borrow().clone(); // no borrow held in the loop
+            for tab in open {
                 if !tab.view.ptr().is_null() {
                     color_column::set(&*crate::gtk_glue::borrow_c(tab.view.ptr()), column);
                 }
