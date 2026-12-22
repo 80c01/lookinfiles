@@ -412,7 +412,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         let spec = crate::glib::cstring(target);
         match crate::glib::take(notes_find_or_create(app, spec.as_ptr())) {
             Some(note_path) => {
-                if (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+                if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
                     toggle_notes_view(app);
                 }
                 if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
@@ -461,8 +461,8 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     diff_tab_free(app);
     git_tab_cleanup(app);
     panels_free(app);
-    drop(git_state_take(&(*app).ext));
-    (*app).expanded_paths.borrow_mut().clear();
+    drop(git_state_take(&app.ext));
+    app.expanded_paths.borrow_mut().clear();
     search_free(app);
     bookmarks_free(app);
     notes_free(app);
@@ -478,22 +478,22 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     layout_history::layout_history_free(app);
     workspace::workspace_view_free(app);
     status_bar_free(app);
-    if (*app).dir_cancellable.is_set() {
-        gtk4::gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr());
-        (*app).dir_cancellable.clear();
+    if app.dir_cancellable.is_set() {
+        gtk4::gio::ffi::g_cancellable_cancel(app.dir_cancellable.ptr());
+        app.dir_cancellable.clear();
     }
     cancel_git_status_scan(app);
-    if (*app).preview_cancellable.is_set() {
-        gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr());
-        (*app).preview_cancellable.clear();
+    if app.preview_cancellable.is_set() {
+        gtk4::gio::ffi::g_cancellable_cancel(app.preview_cancellable.ptr());
+        app.preview_cancellable.clear();
     }
-    for i in 0..(*app).num_workspaces.get() {
+    for i in 0..app.num_workspaces.get() {
         let ws = &app.workspaces[i as usize];
         // Not detached first: the window is destroyed (its "destroy" ended
         // the main loop), the notebooks AppData points to are freed
         let mut tabs = std::mem::take(&mut *ws.editors.borrow_mut());
-        if i == (*app).current_ws.get() {
-            tabs.extend((*app).editors.borrow().iter().cloned()); // the shown workspace's
+        if i == app.current_ws.get() {
+            tabs.extend(app.editors.borrow().iter().cloned()); // the shown workspace's
         }
         editor_free_tabs(app, tabs, glib::ffi::GFALSE);
         if ws.editor_panel.is_set() {

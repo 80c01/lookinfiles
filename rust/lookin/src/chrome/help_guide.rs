@@ -448,9 +448,9 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
     }
     let mut next = nav::PREFIX_NONE;
     let action = {
-        let action = nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval.into_glib(), state.bits(),
+        let action = nav::nav_keys_lookup(app_nav_style(app), app.nav_prefix.get(), keyval.into_glib(), state.bits(),
                                           Some(&mut next));
-        (*app).nav_prefix.set(next);
+        app.nav_prefix.set(next);
         action
     };
     match action {
@@ -500,7 +500,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         gdk::Key::L => step_history(hg, 1),
         gdk::Key::question => toggle_help_panel(app),
         gdk::Key::Escape => {
-            if widget_of((*app).help_window.ptr()).is_some_and(|w| w.get_visible()) {
+            if widget_of(app.help_window.ptr()).is_some_and(|w| w.get_visible()) {
                 toggle_help_panel(app);
                 return Stop;
             }

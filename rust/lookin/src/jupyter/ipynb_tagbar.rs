@@ -240,10 +240,8 @@ pub fn ipynb_tagbar_wrap(t: &IpynbTab, content: &gtk4::Widget) -> gtk4::Widget {
         stale: Cell::new(true),
     });
     let app = t.app();
-    // SAFETY (the width closures): the application (step 6: still raw)
-    // outlives its tabs
-    let (pane, paned) = OutlinePane::new(content, move || (*app).editor_tagbar_width.get(),
-                                         move |w| (*app).editor_tagbar_width.set(w),
+    let (pane, paned) = OutlinePane::new(content, move || app.editor_tagbar_width.get(),
+                                         move |w| app.editor_tagbar_width.set(w),
                                          &tr("Reading the headings…").to_string_lossy(), callbacks(&tb));
     tb.pane.replace(Some(pane));
     let paned = paned.upcast::<gtk4::Widget>();

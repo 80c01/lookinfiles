@@ -188,7 +188,7 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
                 editor_open_untitled(app, nb_ptr, EDITOR_MODE_ORGMODE);
             }
             LaunchKind::Markdown => {
-                editor_open_untitled_as(app, nb_ptr, (*app).default_editor_mode.get(), c".md".as_ptr());
+                editor_open_untitled_as(app, nb_ptr, app.default_editor_mode.get(), c".md".as_ptr());
             }
             LaunchKind::Vim => {
                 editor_open_untitled(app, nb_ptr, EDITOR_MODE_VIM);

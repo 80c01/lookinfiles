@@ -549,7 +549,7 @@ fn save_settings(p: &Preferences) {
 
     let app = p.app;
     {
-        let old = &(*app).settings.get();
+        let old = &app.settings.get();
         if s.tagbar != old.tagbar {
             editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
             ipynb_tab_set_tagbar_shown(app, s.tagbar);
@@ -577,7 +577,7 @@ fn save_settings(p: &Preferences) {
         }
         let column_changed = s.color_column != old.color_column;
         let editor = s.editor;
-        (*app).settings.set(s);
+        app.settings.set(s);
         if column_changed {
             apply_color_column(app);
         }

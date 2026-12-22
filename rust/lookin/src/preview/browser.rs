@@ -311,7 +311,7 @@ fn show_tab(bt: &BrowserTab, focus_page: bool) {
     let app = bt.app;
     let Some(page) = bt.page() else { return };
     let Some(nb) = notebook_of(page.upcast_ref()) else { return };
-    if notebook_ptr(&nb).cast() == (*app).notebook.ptr() {
+    if notebook_ptr(&nb).cast() == app.notebook.ptr() {
         show_preview_panel(app);
     }
     nb.set_current_page(nb.page_num(&page));
@@ -366,7 +366,7 @@ fn close_tab(bt: &BrowserTab) {
     let nb = notebook_of(&closed);
     // SAFETY: the application's data; the page referenced while it is closed
     unsafe {
-        let window = (*app).window.ptr();
+        let window = app.window.ptr();
         if nb.is_some() && !window.is_null() && closed.root().is_some_and(|r| {
             let r: *mut gtk::GtkRoot = r.to_glib_none().0;
             r.cast::<c_void>() == window.cast()
@@ -379,9 +379,9 @@ fn close_tab(bt: &BrowserTab) {
             // goes when the workspace shows again
             nb.remove_page(nb.page_num(&closed));
         } else {
-            let n = (*app).num_workspaces.get().clamp(0, (&(*app).workspaces).len() as c_int);
+            let n = app.num_workspaces.get().clamp(0, app.workspaces.len() as c_int);
             for i in 0..n as usize {
-                (&(*app).workspaces)[i].browser_pages.remove(&closed);
+                app.workspaces[i].browser_pages.remove(&closed);
             }
         }
     }
@@ -499,8 +499,8 @@ unsafe fn on_menu_bookmark(child: *mut GtkWidget) {
     let app = bt.app;
     // After the context menu is gone: the bookmark dialog is modal
     glib::idle_add_local_once(move || {
-        (*app).bookmark_add_target.set(Some(&uri));
-        (*app).bookmark_add_name.set(title.as_deref());
+        app.bookmark_add_target.set(Some(&uri));
+        app.bookmark_add_name.set(title.as_deref());
         app_emit(app, APP_EVENT_ADD_BOOKMARK);
         
     });
@@ -844,8 +844,8 @@ pub fn browser_workspace_shown(app: App, ws: &VirtualLayout) {
 /// A workspace is removed: its browser tabs go
 pub fn browser_workspace_removed(app: App, ws: &VirtualLayout) {
     let cur = app.current_ws.get();
-    if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < (&app.workspaces).len()
-        && std::ptr::eq(ws, &(&app.workspaces)[cur as usize])
+    if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < app.workspaces.len()
+        && std::ptr::eq(ws, &app.workspaces[cur as usize])
     {
         for page in notebook_pages(app) {
             detach_page(&page);
