@@ -6,7 +6,7 @@
 //!
 //! Written with gio-rs; its state is in the application's Ext.
 
-use crate::core::app_events::{APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::APP_EVENT_FILES_CHANGED;
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;

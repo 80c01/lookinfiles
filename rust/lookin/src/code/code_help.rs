@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_hover, code_intel_signature, code_intel_signature_triggers};
 use crate::code::code_nav::{code_nav_find, code_nav_is_code, CodeNavMessageFunc};
@@ -32,7 +33,7 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk;
 use gtk4::gdk::ffi as gdkffi;
 use gtk4::glib;
-use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_ref, tab_view};
+use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::graphene;
 use gtk4::prelude::*;
@@ -67,7 +68,7 @@ struct Card {
 
 struct CodeHelp {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     message: CodeNavMessageFunc,
     card: RefCell<Option<Card>>,
     showing: Cell<CardKind>,  // card on screen
@@ -92,7 +93,7 @@ struct CodeHelp {
 type H = Rc<CodeHelp>;
 
 /// The view of a tab
-fn view_of(tab: *mut EditorTab) -> Option<gtk4::TextView> {
+fn view_of(tab: &Tab) -> Option<gtk4::TextView> {
     tab_view(tab)
 }
 
@@ -101,7 +102,7 @@ fn help_of_view(view: &gtk4::TextView) -> Option<H> {
 }
 
 /// The help of a tab
-fn help_of(tab: *mut EditorTab) -> Option<H> {
+fn help_of(tab: &Tab) -> Option<H> {
     view_of(tab).and_then(|v| help_of_view(&v))
 }
 
@@ -134,34 +135,39 @@ fn line_text(it: &gtk4::TextIter) -> glib::GString {
 }
 
 impl CodeHelp {
+    /// The tab served (None: closed)
+    fn tab(&self) -> Option<Tab> {
+        self.tab.upgrade()
+    }
+
     fn say(&self, text: &CStr) {
-        if let Some(f) = self.message {
-            f(self.tab, text);
+        if let (Some(f), Some(tab)) = (self.message, self.tab()) {
+            f(&tab, text);
         }
     }
 
     fn is_emacs(&self) -> bool {
-        let mode = tab_ref(self.tab).map_or(-1, |t| t.mode.get());
+        let mode = self.tab().map_or(-1, |t| t.mode.get());
         mode == EDITOR_MODE_EMACS || mode == EDITOR_MODE_ORGMODE
     }
 
     /// Whether the tab is code the index knows
     fn is_code(&self) -> bool {
-        code_nav_is_code(self.tab)
+        self.tab().is_some_and(|t| code_nav_is_code(&t))
     }
 
     fn lang(&self) -> c_int {
-        code_lang_from_name(&tab_path(self.tab).unwrap_or_default())
+        code_lang_from_name(&self.tab().and_then(|t| tab_path(&t)).unwrap_or_default())
     }
 
     /// The tab's text view
     fn view(&self) -> Option<gtk4::TextView> {
-        view_of(self.tab)
+        view_of(&self.tab()?)
     }
 
     /// The cursor of the tab's buffer
     fn cursor(&self) -> Option<gtk4::TextIter> {
-        let buffer = tab_buffer(self.tab)?;
+        let buffer = tab_buffer(&*self.tab()?)?;
         Some(buffer.iter_at_mark(&buffer.get_insert()))
     }
 
@@ -186,7 +192,7 @@ impl CodeHelp {
         if let Some(c) = self.card.borrow().as_ref() {
             return Some(c.clone());
         }
-        let container = tab_container(self.tab)?;
+        let container = tab_container(&*self.tab()?)?;
         ensure_css();
         let popover = gtk4::Popover::new();
         popover.add_css_class("code-help");
@@ -255,7 +261,8 @@ impl CodeHelp {
         buf.delete(&mut start, &mut first);
         card.scroll.set_size_request(card_width(&card.text, &buf), -1);
 
-        let (Some(tbuf), Some(container)) = (tab_buffer(self.tab), tab_container(self.tab)) else { return };
+        let Some(tab) = self.tab() else { return };
+        let (Some(tbuf), Some(container)) = (tab_buffer(&tab), tab_container(&tab)) else { return };
         let lines = tbuf.line_count();
         let mut it = tbuf.iter_at_line(self.anchor_line.get().clamp(0, lines - 1)).unwrap_or_else(|| tbuf.end_iter());
         let mut eol = it;
@@ -317,7 +324,7 @@ fn card_width(text: &gtk4::TextView, buf: &gtk4::TextBuffer) -> c_int {
 }
 
 /// Close any card of the tab
-pub fn code_help_hide(tab: *mut EditorTab) {
+pub fn code_help_hide(tab: &Tab) {
     if let Some(h) = help_of(tab) {
         h.hide();
     }
@@ -486,12 +493,12 @@ fn on_found(h: &CodeHelp, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Optio
 
 fn index_lookup(hp: &H, name: &CStr) {
     let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>| {
+    let func = Box::new(move |_app, _tab: &Tab, m: Option<&CodeMatch>, doc: Option<&CStr>, root: Option<&CStr>| {
         if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
             on_found(&h, m, doc, root);
         }
     });
-    let found = code_nav_find(hp.app, hp.tab, name.to_bytes(), Some(func));
+    let found = hp.tab().is_some_and(|t| code_nav_find(hp.app, &t, name.to_bytes(), Some(func)));
     if !found && hp.asked.get() == CardKind::Help {
         hp.say(&tr("No code information for this file type"));
     }
@@ -509,7 +516,7 @@ fn show_diagnostics(h: &CodeHelp, it: &gtk4::TextIter, kind: CardKind, diagnosti
 
 /// Help for the identifier at it (from the keyboard, or under the mouse)
 fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
-    let diagnostics = code_diag_at(hp.app, hp.tab, it.line(), it.line_index());
+    let diagnostics = hp.tab().and_then(|t| code_diag_at(hp.app, &t, it.line(), it.line_index()));
     if !hp.is_code() {
         if let Some(d) = diagnostics {
             show_diagnostics(hp, it, kind, d);
@@ -535,7 +542,7 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
     hp.anchor_line.set(it.line());
     hp.anchor_index.set(ws);
     let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab, markdown: Option<&CStr>| {
+    let func = Box::new(move |_app, _tab: &Tab, markdown: Option<&CStr>| {
         let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) else { return };
         match markdown {
             Some(md) => h.show_card(h.asked.get(), md.to_bytes(), false),
@@ -545,14 +552,14 @@ fn request_help(hp: &H, it: &gtk4::TextIter, kind: CardKind) {
             }
         }
     });
-    if !code_intel_hover(hp.app, hp.tab, hp.anchor_line.get(), ws, func) {
+    if !hp.tab().is_some_and(|t| code_intel_hover(hp.app, &t, hp.anchor_line.get(), ws, func)) {
         let word = hp.word.borrow().clone();
         index_lookup(hp, &word);
     }
 }
 
 /// Help card for the identifier at the cursor
-pub fn code_help_show(_app: App, tab: *mut EditorTab) {
+pub fn code_help_show(_app: App, tab: &Tab) {
     if let Some(h) = help_of(tab) {
         if let Some(cursor) = h.cursor() {
             request_help(&h, &cursor, CardKind::Help);
@@ -621,19 +628,19 @@ fn request_signature(hp: &H, explicit: bool) {
     hp.anchor_line.set(it.line());
     hp.anchor_index.set(ns);
     let (weak, serial) = (Rc::downgrade(hp), hp.serial.get());
-    let func = Box::new(move |_app, _tab, sig: Option<&LspSignature>| {
+    let func = Box::new(move |_app, _tab: &Tab, sig: Option<&LspSignature>| {
         if let Some(h) = weak.upgrade().filter(|h| h.serial.get() == serial) {
             on_signature(&h, sig);
         }
     });
-    if !code_intel_signature(hp.app, hp.tab, hp.anchor_line.get(), index, func) {
+    if !hp.tab().is_some_and(|t| code_intel_signature(hp.app, &t, hp.anchor_line.get(), index, func)) {
         let call = hp.call.borrow().clone();
         index_lookup(hp, &call);
     }
 }
 
 /// Signature help for the call at the cursor
-pub fn code_help_signature(_app: App, tab: *mut EditorTab) {
+pub fn code_help_signature(_app: App, tab: &Tab) {
     if let Some(h) = help_of(tab) {
         request_signature(&h, true);
     }
@@ -659,7 +666,7 @@ fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
     }
     let open_card = hp.showing.get() == CardKind::Signature || hp.asked.get() == CardKind::Signature;
     let c = text.first().copied().unwrap_or(0);
-    let triggers = code_intel_signature_triggers(hp.app, hp.tab);
+    let triggers = hp.tab().map(|t| code_intel_signature_triggers(hp.app, &t)).unwrap_or_default();
     // strchr() finds the terminating NUL too
     let trigger = len == 1 && (c == 0 || triggers.contains(&c) || c == b')');
     if trigger {
@@ -672,7 +679,7 @@ fn on_insert_text(hp: &H, text: &[u8], len: c_int) {
 }
 
 fn on_cursor_moved(hp: &H) {
-    if tab_ref(hp.tab).is_some_and(|t| t.view_passive.get()) {
+    if hp.tab().is_some_and(|t| t.view_passive.get()) {
         return; // another view of the split file moved it
     }
     if hp.showing.get() == CardKind::Signature {
@@ -690,7 +697,7 @@ fn on_cursor_moved(hp: &H) {
 // ---------------------------------------------------------------------------
 
 fn on_hover_timer(hp: &H) {
-    let path = tab_path(hp.tab).unwrap_or_default();
+    let path = hp.tab().and_then(|t| tab_path(&t)).unwrap_or_default();
     if (!hp.is_code() && code_lint_source_name(&path).is_none()) || hp.showing.get() == CardKind::Signature {
         return;
     }
@@ -741,7 +748,7 @@ fn is_modifier(keyval: c_uint) -> bool {
 
 /// A key reached the tab (before the mode): help cards close, Escape
 /// closes the signature card too
-pub fn code_help_on_key(tab: *mut EditorTab, keyval: c_uint) {
+pub fn code_help_on_key(tab: &Tab, keyval: c_uint) {
     let Some(h) = help_of(tab) else { return };
     h.cancel_hover();
     if is_modifier(keyval) {
@@ -757,7 +764,7 @@ pub fn code_help_on_key(tab: *mut EditorTab, keyval: c_uint) {
 }
 
 /// Stop following tab's buffer (shared by a split view): the tab is closing
-pub fn code_help_detach(tab: *mut EditorTab) {
+pub fn code_help_detach(tab: &Tab) {
     let Some(view) = view_of(tab) else { return };
     let Some(h) = help_of_view(&view) else { return };
     if let Some(id) = h.destroy_handler.take() {
@@ -769,15 +776,15 @@ pub fn code_help_detach(tab: *mut EditorTab) {
 
 /// Install the mouse, key and buffer handlers on a new tab (once); message
 /// shows one-line messages of the tab's mode
-pub fn code_help_attach(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub fn code_help_attach(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     let Some(view) = view_of(tab) else { return };
     let Some(buffer) = tab_buffer(tab) else { return };
     if help_of_view(&view).is_some() {
         return;
     }
     let h: H = Rc::new(CodeHelp {
-        app: app,
-        tab,
+        app,
+        tab: Rc::downgrade(tab),
         message,
         card: RefCell::new(None),
         showing: Cell::new(CardKind::None),

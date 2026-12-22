@@ -149,11 +149,11 @@ fn collect(w: &World, cancellable: *mut gtk4::gio::ffi::GCancellable) {
     // SAFETY: NULL or a live GCancellable of the test
     let cancellable: Option<gtk4::gio::Cancellable> =
         unsafe { (!cancellable.is_null()).then(|| gtk4::glib::translate::from_glib_none(cancellable)) };
-    code_outline_collect(app_static(w.app), w.tab, cancellable.as_ref(), func());
+    code_outline_collect(app_static(w.app), &crate::support::editor::tab_rc(w.tab), cancellable.as_ref(), func());
 }
 
 fn supported(tab: *mut EditorTab) -> bool {
-    code_outline_supported(tab)
+    code_outline_supported(&crate::support::editor::tab_rc(tab))
 }
 
 const C_TEXT: &str = "int b(void) {\n}\n#define MAX 3\nint a(void) {\n}\n";
@@ -313,7 +313,6 @@ fn unsupported() {
     SERVER_ON.set(true);
     let w = world_new("notes.txt", "# not markdown\n");
     assert!(!supported(w.tab));
-    assert!(!supported(null_mut()));
     collect(&w, null_mut());
     assert_eq!(DESTROYED.get(), 1);
     spin(50);

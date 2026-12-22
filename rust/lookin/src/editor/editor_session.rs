@@ -6,6 +6,9 @@
 //! name their file (editor_page_set_file(): Jupyter notebooks, videos) are
 //! kept by that file.
 
+use std::rc::Rc;
+use std::rc::Weak;
+use crate::core::app_types::Tab;
 use crate::preview::browser::{browser_available, browser_open_in, browser_page_uri};
 use crate::canvas::canvas_view::{canvas_view_open_dir, canvas_view_page_dir_of};
 use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
@@ -64,9 +67,9 @@ struct Capture {
     tabs: Vec<TabInfo>,
 }
 
-/// The tabs of a list of the application (EditorTab*)
-fn tabs_of(editors: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>) -> Vec<*mut EditorTab> {
-    crate::core::app_types::tab_ptrs(editors)
+/// The tabs of a list of the application, a snapshot
+fn tabs_of(editors: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>) -> Vec<Tab> {
+    editors.borrow().clone()
 }
 
 /// A browser tab's entry in the list of files: its address (a scheme,
@@ -199,11 +202,11 @@ pub unsafe fn editor_session_capture(app: App, ws: c_int, files: *mut glib::GPtr
     let shown = ws == app.current_ws.get();
     let w = &app.workspaces[ws as usize];
     let editors = tabs_of(if shown { &app.editors } else { &w.editors });
-    let focused = if shown { app.last_focused() } else { null_mut() };
-    let info = |t: *mut EditorTab| TabInfo {
-        container: widget((*t).container.ptr()),
-        path: (*t).path.get(),
-        focused: t == focused,
+    let focused = if shown { app.last_focused() } else { None };
+    let info = |t: &Tab| TabInfo {
+        container: widget(t.container.ptr()),
+        path: t.path.get(),
+        focused: focused.as_ref().is_some_and(|f| Rc::ptr_eq(t, f)),
     };
     let known: Vec<Vec<u8>> = (0..(*files).len)
         .map(|i| cstr(*(*files).pdata.add(i as usize) as *const c_char).unwrap_or_default().to_vec())
@@ -211,7 +214,7 @@ pub unsafe fn editor_session_capture(app: App, ws: c_int, files: *mut glib::GPtr
     let n_known = (*files).len as usize;
     let c = Capture {
         files: RefCell::new(known),
-        tabs: editors.iter().filter(|t| !t.is_null()).map(|&t| info(t)).collect(),
+        tabs: editors.iter().map(info).collect(),
     };
 
     // The preview notebook: its pages when shown; otherwise its editor
@@ -224,8 +227,8 @@ pub unsafe fn editor_session_capture(app: App, ws: c_int, files: *mut glib::GPtr
         }
     } else {
         let mut nb = tab_tree_notebook_new();
-        for &t in &editors {
-            if !t.is_null() && !(*t).nb.ptr().is_null() && (*t).nb.ptr() == app.notebook.ptr() {
+        for t in &editors {
+            if !t.nb.ptr().is_null() && t.nb.ptr() == app.notebook.ptr() {
                 add_tab(&c, &mut nb, &info(t), false);
             }
         }
@@ -333,37 +336,34 @@ struct Restore {
     files: Vec<Vec<u8>>,
     usable: Vec<bool>,         // per file: a regular file or a Canvas note now
     currents: Vec<Widget>,     // the current page of each notebook
-    focused: *mut EditorTab,
+    focused: Weak<EditorTab>,
 }
 
 /// A view of path in nb (an editor notebook or the preview notebook): the
 /// file opened and its tab moved there, or a second view of it when it is
-/// already open in another editor notebook. NULL when it cannot be edited.
-unsafe fn place_view(app: App, path: &[u8], nb: &Notebook) -> *mut EditorTab {
+/// already open in another editor notebook. None when it cannot be edited.
+unsafe fn place_view(app: App, path: &[u8], nb: &Notebook) -> Option<Tab> {
     let nbp: *mut gtk::GtkNotebook = nb.to_glib_none().0;
-    let open = editor_tab_of_path(app, path);
-    if open.is_null() {
+    let Some(open) = editor_tab_of_path(app, path) else {
         editor_open(app, crate::glib::basename(path), path);
-        let tab = editor_tab_of_path(app, path);
-        if !tab.is_null() && (*tab).nb.ptr() != nbp.cast() {
-            editor_move_tab_to(app, tab, nbp, -1, FALSE); // the notebooks still empty stay
+        let tab = editor_tab_of_path(app, path)?;
+        if tab.nb.ptr() != nbp.cast() {
+            editor_move_tab_to(app, &tab, nbp, -1, FALSE); // the notebooks still empty stay
         }
-        if !tab.is_null() {
-            editor_view_watch_scroll(tab, true); // the layout settles under it
-        }
-        return tab;
-    }
+        editor_view_watch_scroll(&tab, true); // the layout settles under it
+        return Some(tab);
+    };
     if let Some(t) = tabs_of(&app.editors)
         .into_iter()
-        .find(|&t| (*t).nb.ptr() == nbp.cast() && (*t).path.get().as_deref() == (*open).path.get().as_deref())
+        .find(|t| t.nb.ptr() == nbp.cast() && t.path.get().as_deref() == open.path.get().as_deref())
     {
-        return t; // one view of a file per notebook
+        return Some(t); // one view of a file per notebook
     }
     // The preview notebook has no split views
     if nbp.cast() != app.notebook.ptr() {
-        add_view(app, open, nb)
+        add_view(app, &open, nb)
     } else {
-        null_mut()
+        None
     }
 }
 
@@ -412,15 +412,15 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
             continue;
         }
         let tab = place_view(r.app, &file, nb);
-        if !tab.is_null() && is_current {
-            current = widget((*tab).container.ptr());
+        if let Some(tab) = tab.as_ref().filter(|_| is_current) {
+            current = widget(tab.container.ptr());
         }
-        let other = if tab.is_null() { place_file_page(r.app, &file, nb) } else { None };
+        let other = if tab.is_none() { place_file_page(r.app, &file, nb) } else { None };
         if other.is_some() && is_current {
             current = other;
         }
-        if !tab.is_null() && i as c_int == node.focused {
-            r.focused = tab;
+        if let Some(tab) = tab.as_ref().filter(|_| i as c_int == node.focused) {
+            r.focused = Rc::downgrade(tab);
         }
     }
     if let Some(current) = current {
@@ -536,7 +536,7 @@ pub unsafe fn editor_session_restore(app: App, files: *const *const c_char, prev
             }
         })
         .collect();
-    let mut r = Restore { app: app, files: list, usable, currents: Vec::new(), focused: null_mut() };
+    let mut r = Restore { app: app, files: list, usable, currents: Vec::new(), focused: Weak::new() };
     let preview = tab_tree_parse(cstr(preview_tabs).unwrap_or_default());
     let panel = tab_tree_parse(cstr(editor_tabs).unwrap_or_default());
     if preview.is_none() && panel.is_none() {
@@ -563,8 +563,8 @@ pub unsafe fn editor_session_restore(app: App, files: *const *const c_char, prev
             nb.set_current_page(nb.page_num(page));
         }
     }
-    if !r.focused.is_null() {
-        app.set_last_focused(r.focused); // new files open beside it
+    if let Some(focused) = r.focused.upgrade() {
+        app.set_last_focused(Some(&focused)); // new files open beside it
     }
     if std::env::var_os("LOOKIN_DEBUG_VIEWS").is_some() {
         for ms in [1500, 5000] {

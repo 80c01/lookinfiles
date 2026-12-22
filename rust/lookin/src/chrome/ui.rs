@@ -3,7 +3,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::core::app_types::{tab_ptrs, app_static, App};
+use crate::core::app_types::{app_static, App};
 use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown, canvas_view_save};
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
 use crate::chrome::command_palette::command_palette_show;
@@ -17,7 +17,7 @@ use crate::code::code_refs::code_refs_close_shown;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
                               APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData};
+use crate::core::app_types::AppData;
 use crate::debug::debug_session::debug_handle_key;
 use crate::debug::debug_tab::{debug_tab_close_shown, debug_tab_has_focus};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_close_shown;
@@ -49,7 +49,7 @@ use crate::tasks::task_page::{task_page_close_shown, task_page_step};
 use crate::tasks::task_run::{task_run_again, task_run_choose, task_run_stop};
 use crate::terminal::terminal::terminal_open;
 use crate::widgets::dialog::app_dialog_is_open;
-use crate::widgets::focus_route::{self, focus_route_focus_page, focus_route_get, FocusInfo, FOCUS_AREA_EDITOR,
+use crate::widgets::focus_route::{self, focus_route_focus_page, focus_route_get, FOCUS_AREA_EDITOR,
                                   FOCUS_AREA_PAGE};
 use crate::widgets::panels::{app_nav_style, update_active_panel_highlight, wire_paned_controllers};
 use crate::workspace::layout_history::{layout_history_back, layout_history_forward};
@@ -106,9 +106,9 @@ fn on_window_notify_focus_widget(app: App) {
         // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
         focus_route::focus_changed(app);
         let focus = window_focus(app);
-        for t in tab_ptrs(&app.editors) {
-            if !t.is_null() && !(*t).container.ptr().is_null() && (focus.is_null() || gtk::gtk_widget_is_ancestor(focus, (*t).container.ptr()) == FALSE) {
-                editor_modes_cancel_pending(t);
+        for t in app.editors.borrow().clone() {
+            if !t.container.ptr().is_null() && (focus.is_null() || gtk::gtk_widget_is_ancestor(focus, t.container.ptr()) == FALSE) {
+                editor_modes_cancel_pending(&t);
             }
         }
         // The editor mode shown in the status bar follows the focused panel
@@ -123,7 +123,6 @@ pub fn wire_focus_tracking(app: App) {
         return;
     }
     if let Some(window) = widget_of(app.window.ptr().cast()) {
-        // SAFETY: the application outlives its window
         window.connect_notify_local(Some("focus-widget"), move |_, _| on_window_notify_focus_widget(app));
     }
     update_active_panel_highlight(app);
@@ -132,9 +131,12 @@ pub fn wire_focus_tracking(app: App) {
 /// The tagbar list on screen in page (editor tab, notebook tab or preview),
 /// or NULL
 unsafe fn page_tagbar(app: App, page: *mut Widget) -> *mut Widget {
-    let tab = widget_of(page).map_or(std::ptr::null_mut(), |p| focus_route::page_tab(app, &p));
-    let mut list = if tab.is_null() { ipynb_tab_tagbar_list(page) } else { editor_tagbar_list(tab) };
-    if list.is_null() && tab.is_null() {
+    let tab = widget_of(page).and_then(|p| focus_route::page_tab(app, &p));
+    let mut list = match &tab {
+        Some(tab) => editor_tagbar_list(tab),
+        None => ipynb_tab_tagbar_list(page),
+    };
+    if list.is_null() && tab.is_none() {
         list = preview_tagbar_list(app);
     }
     if list.is_null() || gtk::gtk_widget_get_mapped(list) == FALSE || gtk::gtk_widget_is_ancestor(list, page) == FALSE {
@@ -198,8 +200,7 @@ pub fn focus_adjacent_panel(step: c_int, app: App) {
 
         // Which panel owns the focus? The tagbar inside a page first; a focused
         // tab bar counts as its page
-        let mut info: FocusInfo = std::mem::zeroed();
-        focus_route_get(app, &mut info);
+        let info = focus_route_get(app);
         let mut pass = 0;
         while pass < 2 && current < 0 {
             let mut w = if pass == 0 { info.focus } else { info.page };
@@ -240,9 +241,9 @@ pub fn focus_prev_panel(app: App) {
 pub fn close_shown_tab(app: App) {
     // SAFETY: the widgets of the application's fields, used on the GTK thread
     unsafe {
-        let mut info: FocusInfo = std::mem::zeroed();
-        focus_route_get(app, &mut info);
-        if !(info.area == FOCUS_AREA_EDITOR && !info.tab.is_null()) {
+        let info = focus_route_get(app);
+        let focused = info.tab.filter(|_| info.area == FOCUS_AREA_EDITOR);
+        if focused.is_none() {
             if launcher_tab_close_shown(app) != FALSE
                || canvas_view_close_shown(app) != FALSE
                || video_tab_close_shown(app) != FALSE
@@ -267,9 +268,9 @@ pub fn close_shown_tab(app: App) {
                 return;
             }
         }
-        let t = if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() { info.tab } else { editor_current_tab(app) };
-        if !t.is_null() && !(*t).container.ptr().is_null() && gtk::gtk_widget_get_mapped((*t).container.ptr()) != FALSE {
-            editor_close_tab(app, t);
+        let t = focused.or_else(|| editor_current_tab(app));
+        if let Some(t) = t.filter(|t| !t.container.ptr().is_null() && gtk::gtk_widget_get_mapped(t.container.ptr()) != FALSE) {
+            editor_close_tab(app, &t);
         }
     }
 }
@@ -350,18 +351,15 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     // Where the focus is decides what the keys below do
-    let mut info: FocusInfo = std::mem::zeroed();
-    focus_route_get(app_static(app), &mut info);
+    let mut info = focus_route_get(app_static(app));
 
     // The focus in an editor tab (or on its tab) of a mode with its own keys
-    let cur_tab = if info.area == FOCUS_AREA_EDITOR { info.tab } else { null_mut() };
-    let is_modal_tab = !cur_tab.is_null()
-                       && ((*cur_tab).mode.get() == EDITOR_MODE_EMACS || (*cur_tab).mode.get() == EDITOR_MODE_ORGMODE
-                           || (*cur_tab).mode.get() == EDITOR_MODE_VIM);
+    let cur_mode = info.tab.take().filter(|_| info.area == FOCUS_AREA_EDITOR).map(|t| t.mode.get());
+    let is_modal_tab = matches!(cur_mode, Some(EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE | EDITOR_MODE_VIM));
 
     // Emacs and Org-mode tabs keep C-r (search backward), C-S-f / C-S-b
     // (select forward / backward) and M-l (downcase word)
-    let is_emacs_tab = is_modal_tab && ((*cur_tab).mode.get() == EDITOR_MODE_EMACS || (*cur_tab).mode.get() == EDITOR_MODE_ORGMODE);
+    let is_emacs_tab = matches!(cur_mode, Some(EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE));
 
     // Vim Ctrl+W window commands (c, w, W, h, l...) in a page whose focused
     // widget has no navigation keys of its own (a text view such as the
@@ -452,7 +450,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
        && nav_keys_lookup(app_nav_style(app_static(app)), (*app).nav_prefix.get(), keyval, state, None) == NAV_WORKSPACE_SYMBOLS
     {
         (*app).nav_prefix.set(NAV_PREFIX_NONE);
-        code_workspace_symbols_show(app_static(app), null_mut(), None);
+        code_workspace_symbols_show(app_static(app), None, None);
         return TRUE;
     }
 
@@ -557,7 +555,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // themselves)
     let focused = window_focus(app_static(app));
     let in_build = !(*app).build_page.ptr().is_null() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, (*app).build_page.ptr()) != FALSE;
-    if (debug_tab_has_focus(app_static(app)) || in_build) && debug_handle_key(app_static(app), editor_current_tab(app_static(app)), keyval, state) {
+    if (debug_tab_has_focus(app_static(app)) || in_build) && debug_handle_key(app_static(app), editor_current_tab(app_static(app)).as_ref(), keyval, state) {
         return TRUE;
     }
 
@@ -585,7 +583,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if info.area != FOCUS_AREA_EDITOR && state & CONTROL != 0 && state & ALT != 0 && state & SHIFT == 0
        && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint]) && !focus_in_terminal(app_static(app))
     {
-        code_workspace_symbols_show(app_static(app), null_mut(), None);
+        code_workspace_symbols_show(app_static(app), None, None);
         return TRUE;
     }
 
@@ -626,31 +624,30 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
             -1
         };
         if dir >= 0 && !focus_in_terminal(app_static(app)) {
-            let mut info: FocusInfo = std::mem::zeroed();
-            focus_route_get(app_static(app), &mut info);
-            if info.tab.is_null() && !info.page.is_null() && editor_move_page_direction(app_static(app), info.page, dir) != FALSE {
+            let info = focus_route_get(app_static(app));
+            if info.tab.is_none() && !info.page.is_null() && editor_move_page_direction(app_static(app), info.page, dir) != FALSE {
                 return TRUE;
             }
         }
         if right {
-            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_RIGHT);
+            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_RIGHT);
             return TRUE;
         }
         if left {
-            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_LEFT);
+            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_LEFT);
             return TRUE;
         }
         if down {
-            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_DOWN);
+            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_DOWN);
             return TRUE;
         }
         if up {
-            editor_move_tab_direction(app_static(app), null_mut(), EDITOR_MOVE_UP);
+            editor_move_tab_direction(app_static(app), None, EDITOR_MOVE_UP);
             return TRUE;
         }
         // Ctrl+Alt+N: line numbers of the current editor tab
         if is_key(keyval, &[GDK_KEY_n as c_uint, GDK_KEY_N as c_uint]) {
-            editor_toggle_line_numbers(app_static(app), null_mut());
+            editor_toggle_line_numbers(app_static(app), None);
             return TRUE;
         }
     }

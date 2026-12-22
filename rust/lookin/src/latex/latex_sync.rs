@@ -100,7 +100,6 @@ fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
 /// The PDF shown in the preview when it has SyncTeX data
 fn synced_pdf(app: App) -> Option<Vec<u8>> {
     let pdf = preview_path(app)?;
-    // SAFETY: the AppData of the state
     if !pdf.ends_with(b".pdf") || preview_state_raw(app) != 0 {
         return None;
     }
@@ -342,7 +341,7 @@ impl LatexSync {
         let cinput = crate::glib::cstring(&input);
         // SAFETY: the AppData of the state; a C string
         let tab = unsafe { editor_open_at(self.app, cinput.as_ptr(), line, 0) };
-        if let Some(tab) = self.app.tab_of(tab) {
+        if let Some(tab) = tab {
             self.track_tab(&tab);
         }
     }
@@ -358,7 +357,6 @@ impl LatexSync {
         let Some(pdf) = synced_pdf(app) else { return };
         let Some(view) = gesture.widget().and_downcast::<TextView>() else { return };
         let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
-        // SAFETY: the AppData of the state
         let Some((page, px, py)) = pdf_preview_page_at(app, bx, by) else {
             return;
         };
@@ -368,7 +366,6 @@ impl LatexSync {
         let Some(proc_) = spawn_synctex(&pdf, &[b"edit", b"-o", &edit]) else {
             return; // synctex is not installed
         };
-        // SAFETY: the AppData of the state
         let align = pdf_preview_point_align(app, page, py);
         let click = EditClick { pdf, page, y: py, align };
         if let Some(old) = self.editing.take() {

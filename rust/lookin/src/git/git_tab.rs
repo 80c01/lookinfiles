@@ -28,7 +28,7 @@ use crate::glib::{printf, Arg};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
-use crate::core::app_types::{app_data};
+use crate::core::app_types::app_data;
 use crate::gtk_glue::app_widget;
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};

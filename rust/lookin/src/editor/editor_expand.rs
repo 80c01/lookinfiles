@@ -8,6 +8,9 @@
 
 #![forbid(unsafe_code)]
 
+use std::rc::Weak;
+use std::rc::Rc;
+use crate::core::app_types::Tab;
 use crate::code::code_intel::{code_intel_byte_index, code_intel_request_with, code_intel_server_column,
                               CODE_INTEL_READY};
 use crate::editor::editor_modes::mode_message;
@@ -15,7 +18,7 @@ use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD,
+use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD,
                                  EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes_private::{mode_state_mut, tab_vim};
 use crate::gettext::tr_static_cstr;
@@ -45,7 +48,7 @@ const NO_SPAN: Span = Span { start: -1, end: -1 };
 /// The state of a view (its data EXPAND_KEY); borrowed only between calls
 /// out of the module
 struct Expand {
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     buffer: glib::WeakRef<TextBuffer>,
     ranges: Option<Vec<Span>>, // around the place asked, smallest first
     history: Vec<Span>,        // selected before each growth
@@ -73,27 +76,26 @@ fn reset(x: &mut Expand) {
     x.serial = x.serial.wrapping_add(1);
 }
 
-/// What the module needs of a tab
+/// What the module needs of a tab, during one call
 #[derive(Clone)]
-struct Tab {
-    tab: *mut EditorTab,
+struct Shown {
+    tab: Tab,
     view: TextView,
     buffer: TextBuffer,
 }
 
-/// The view and buffer of tab (NULL or an editor tab; None: no tab, view
-/// or buffer)
-fn tab_of(tab: *mut EditorTab) -> Option<Tab> {
-    Some(Tab { tab, view: tab_view(tab)?, buffer: tab_buffer(tab)? })
+/// The view and buffer of tab (None: no view or buffer)
+fn tab_of(tab: &Tab) -> Option<Shown> {
+    Some(Shown { tab: tab.clone(), view: tab_view(tab)?, buffer: tab_buffer(tab)? })
 }
 
-fn expand_of(t: &Tab, create: bool) -> Option<std::rc::Rc<X>> {
+fn expand_of(t: &Shown, create: bool) -> Option<std::rc::Rc<X>> {
     let x = rust_data::<_, X>(&t.view, EXPAND_KEY);
     if x.is_some() || !create {
         return x;
     }
     let x = std::rc::Rc::new(RefCell::new(Expand {
-        tab: t.tab,
+        tab: Rc::downgrade(&t.tab),
         buffer: t.buffer.downgrade(),
         ranges: None,
         history: Vec::new(),
@@ -113,12 +115,12 @@ fn expand_of(t: &Tab, create: bool) -> Option<std::rc::Rc<X>> {
     Some(x)
 }
 
-fn vim_of(t: &Tab) -> Option<std::rc::Rc<VimEngine>> {
-    tab_vim(t.tab)
+fn vim_of(t: &Shown) -> Option<std::rc::Rc<VimEngine>> {
+    tab_vim(&t.tab)
 }
 
 /// The selection now (a point when there is none)
-fn current(t: &Tab) -> Span {
+fn current(t: &Shown) -> Span {
     let (s, e) = if let Some(vim) = vim_of(t) {
         match vim_selection(&vim) {
             Some((s, e)) => (s.0, e.0),
@@ -136,7 +138,7 @@ fn current(t: &Tab) -> Span {
     Span { start: s.offset(), end: e.offset() }
 }
 
-fn apply(t: &Tab, x: &X, span: Span) {
+fn apply(t: &Shown, x: &X, span: Span) {
     let s = t.buffer.iter_at_offset(span.start);
     let e = t.buffer.iter_at_offset(span.end);
     if let Some(vim) = vim_of(t) {
@@ -149,7 +151,7 @@ fn apply(t: &Tab, x: &X, span: Span) {
 }
 
 /// Grow count times through x.ranges; FALSE when it could not grow once
-fn grow(t: &Tab, x: &X, count: c_int) -> bool {
+fn grow(t: &Shown, x: &X, count: c_int) -> bool {
     let mut any = false;
     for _ in 0..count {
         let cur = current(t);
@@ -176,17 +178,17 @@ fn spans_of_bytes(text: &str, ranges: &[SelectionRange]) -> Vec<Span> {
 }
 
 /// The built-in ranges around character offset at
-fn builtin_ranges(t: &Tab, at: c_int) -> Vec<Span> {
+fn builtin_ranges(t: &Shown, at: c_int) -> Vec<Span> {
     let (s, e) = t.buffer.bounds();
     let text = t.buffer.text(&s, &e, true);
     let byte = text.char_indices().nth(at.max(0) as usize).map_or(text.len(), |(i, _)| i);
-    let lang = code_lang_from_name(&tab_path(t.tab).unwrap_or_default());
+    let lang = code_lang_from_name(&tab_path(&t.tab).unwrap_or_default());
     let bytes = selection_ranges_compute(text.as_bytes(), byte, lang);
     spans_of_bytes(&text, &bytes)
 }
 
 /// A position of the server in the buffer, as a character offset
-fn offset_at(app: App, t: &Tab, line: c_int, column: c_int, utf8: bool) -> c_int {
+fn offset_at(app: App, t: &Shown, line: c_int, column: c_int, utf8: bool) -> c_int {
     if line >= t.buffer.line_count() {
         return t.buffer.end_iter().offset();
     }
@@ -195,7 +197,7 @@ fn offset_at(app: App, t: &Tab, line: c_int, column: c_int, utf8: bool) -> c_int
     if !end.ends_line() {
         end.forward_to_line_end();
     }
-    let index = code_intel_byte_index(app, &tab_path(t.tab).unwrap_or_default(), line, column, utf8);
+    let index = code_intel_byte_index(app, &tab_path(&t.tab).unwrap_or_default(), line, column, utf8);
     let index = index.clamp(0, end.line_index().max(0));
     t.buffer.iter_at_line_index(line, index).map_or(it.offset(), |i| i.offset())
 }
@@ -208,13 +210,13 @@ struct Lookup {
     index: c_int,
 }
 
-fn on_server_ranges(app: App, tab: *mut EditorTab, result: Option<&crate::formats::json_view::JsonValue>,
+fn on_server_ranges(app: App, tab: &Tab, result: Option<&crate::formats::json_view::JsonValue>,
                     utf8: bool, l: Lookup) {
     let Some(view) = l.view.upgrade() else { return };
     let Some(x) = rust_data::<_, X>(&view, EXPAND_KEY) else { return };
     {
         let x = x.borrow();
-        if x.tab != tab || x.serial != l.serial || x.pending == 0 {
+        if !std::ptr::eq(x.tab.as_ptr(), Rc::as_ptr(tab)) || x.serial != l.serial || x.pending == 0 {
             return;
         }
     }
@@ -246,17 +248,17 @@ fn on_server_ranges(app: App, tab: *mut EditorTab, result: Option<&crate::format
 }
 
 /// Grow (FALSE: shrink) the selection of tab count times; FALSE when there
-/// is nothing to grow to or to shrink back to (tab NULL or an editor tab)
-pub fn editor_expand_run(tab: *mut EditorTab, grow_it: Gboolean, count: c_int) -> Gboolean {
+/// is nothing to grow to or to shrink back to (tab: an editor tab)
+pub fn editor_expand_run(tab: &Tab, grow_it: Gboolean, count: c_int) -> Gboolean {
     let Some(t) = tab_of(tab) else { return FALSE };
     let Some(x) = expand_of(&t, true) else { return FALSE };
-    if tab_ref(tab).is_some_and(|t| t.mode.get() == EDITOR_MODE_ORGMODE) {
+    if tab.mode.get() == EDITOR_MODE_ORGMODE {
         return FALSE;
     }
     expand_run(&t, &x, grow_it != FALSE, count.max(1)) as Gboolean
 }
 
-fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
+fn expand_run(t: &Shown, x: &X, grow_it: bool, count: c_int) -> bool {
     let cur = current(t);
     if cur != x.borrow().applied {
         reset(&mut x.borrow_mut());
@@ -295,7 +297,7 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
     }
     // The ranges around the start of the selection
     let at = t.buffer.iter_at_offset(cur.start);
-    let Some(app) = tab_app(t.tab) else { return grow(t, x, count) };
+    let Some(app) = tab_app(&t.tab) else { return grow(t, x, count) };
     let lookup = Lookup { view: t.view.downgrade(), serial: x.borrow().serial, line: at.line(), index: at.line_index() };
     let (line, index) = (lookup.line, lookup.index);
     let applied = {
@@ -303,13 +305,13 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
         x.pending = count;
         std::mem::replace(&mut x.applied, cur)
     };
-    let sent = code_intel_request_with(app, t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
+    let sent = code_intel_request_with(app, &t.tab, CODE_INTEL_READY, Some(c"selectionRangeProvider"),
                                        c"textDocument/selectionRange",
                                        |path, utf8| {
                                            let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
                                            Some(lsp_selection_params(path.to_bytes(), line, column))
                                        },
-                                       Box::new(move |app, tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)));
+                                       Box::new(move |app, tab: &Tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)));
     if sent != 0 {
         return true;
     }
@@ -324,9 +326,9 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
 }
 
 /// The expand / shrink key of the tab's mode (Notepad Shift+Alt+Left /
-/// Right, Emacs C-= / C--; tab NULL or an editor tab)
-pub fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    let Some(mode) = tab_ref(tab).filter(|_| mode_state_mut(tab).is_some()).map(|t| t.mode.get()) else { return FALSE };
+/// Right, Emacs C-= / C--; tab: an editor tab)
+pub fn editor_expand_claims_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+    let Some(mode) = mode_state_mut(tab).map(|_| tab.mode.get()) else { return FALSE };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
@@ -341,8 +343,8 @@ pub fn editor_expand_claims_key(tab: *mut EditorTab, keyval: c_uint, state: gdk:
     FALSE
 }
 
-/// Expand / shrink selection keys (tab NULL or an editor tab)
-pub fn editor_expand_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+/// Expand / shrink selection keys (tab: an editor tab)
+pub fn editor_expand_handle_key(tab: &Tab, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     if editor_expand_claims_key(tab, keyval, state) == 0 {
         return FALSE;
     }

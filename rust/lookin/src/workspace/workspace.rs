@@ -147,31 +147,29 @@ fn ws_at(app: App, idx: c_int) -> &'static VirtualLayout {
 /// Default view of a workspace: files view of `dir` (hidden files off, sorted
 /// by name), explorer and preview shown, no terminal, no editor
 fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
-    {
-        let w = ws_at(app, idx);
-        w.reset();
-        w.files_vis.set(true);
-        w.preview_vis.set(true);
-        w.term_vis.set(false);
-        w.right_orient.set(gtk::GTK_ORIENTATION_HORIZONTAL);
-        w.main_frac.set(0.0); // the explorer's default width
-        w.right_frac.set(0.70);
-        w.base_dir.set(dir.or_else(|| app.base_dir.get()).as_deref());
-        w.selected_path.clear();
-        w.show_hidden.set(false);
-        w.sidebar_view.set(SIDEBAR_VIEW_FILES);
-        w.sort_mode.set(SORT_NAME);
-        w.notebook_page.set(0);
-        w.editors.borrow_mut().clear();
-        w.editor_dedicated.set(false);
-        w.editor_first.set(false);
-        w.editor_frac.set(0.50);
-        w.render_raw.set(false);
-        w.preview_tagbar.set(app.settings.get().preview_tagbar != 0); // the preferences
-        w.preview_minimap.set(app.settings.get().minimap != 0);
-        #[cfg(have_vte)]
-        crate::terminal::terminal::terminal_workspace_init(app, w);
-    }
+    let w = ws_at(app, idx);
+    w.reset();
+    w.files_vis.set(true);
+    w.preview_vis.set(true);
+    w.term_vis.set(false);
+    w.right_orient.set(gtk::GTK_ORIENTATION_HORIZONTAL);
+    w.main_frac.set(0.0); // the explorer's default width
+    w.right_frac.set(0.70);
+    w.base_dir.set(dir.or_else(|| app.base_dir.get()).as_deref());
+    w.selected_path.clear();
+    w.show_hidden.set(false);
+    w.sidebar_view.set(SIDEBAR_VIEW_FILES);
+    w.sort_mode.set(SORT_NAME);
+    w.notebook_page.set(0);
+    w.editors.borrow_mut().clear();
+    w.editor_dedicated.set(false);
+    w.editor_first.set(false);
+    w.editor_frac.set(0.50);
+    w.render_raw.set(false);
+    w.preview_tagbar.set(app.settings.get().preview_tagbar != 0); // the preferences
+    w.preview_minimap.set(app.settings.get().minimap != 0);
+    #[cfg(have_vte)]
+    crate::terminal::terminal::terminal_workspace_init(app, w);
 }
 
 pub fn workspaces_init(app: App) {
@@ -279,107 +277,105 @@ fn paned_handle_size(paned: &Paned) -> c_int {
 }
 
 fn apply_ws_positions_now(app: App) -> bool {
-    {
-        if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
-            return true;
-        }
-        let ws = ws_at(app, app.current_ws.get());
-        let main_paned = paned_of(app.main_paned.ptr());
-        let mut ready = true;
-        let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
-        let mut total_w = workspace_width(app);
-        if total_w <= 0 {
-            total_w = mw;
-        }
-
-        let mut target_file_w = (ws.main_frac.get() * total_w as f64 + 0.5) as c_int;
-        if ws.main_frac.get() <= 0.0 {
-            // The explorer's default width: absolute, then kept as a share like
-            // a width the user chose
-            let def_w = explorer_default_width(app);
-            if def_w > 0 && total_w > 0 {
-                target_file_w = def_w;
-                ws.main_frac.set(clamp(def_w as f64 / total_w as f64, 0.05, 0.95));
-            } else {
-                target_file_w = (SPLIT_SIDE_DEFAULT_SHARE * total_w as f64 + 0.5) as c_int;
-            }
-        }
-        if target_file_w > mw - 40 && mw > 80 {
-            target_file_w = mw - 40;
-        }
-        // Width the right side gets next to the explorer: computed rather than
-        // read, since its allocation is the previous workspace's until the next
-        // layout (a wrong guess makes the split jump on the second frame)
-        let mut right_w = mw;
-        if let Some(main) = main_paned.as_ref().filter(|_| ws.files_vis.get() && mw > 60) {
-            right_w = mw - target_file_w - paned_handle_size(main);
-        }
-
-        if let Some(main) = main_paned.as_ref().filter(|_| ws.files_vis.get()) {
-            if ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get() {
-                if mw > 60 {
-                    main.set_position(target_file_w);
-                } else {
-                    ready = false;
-                }
-            }
-        }
-
-        let editor_paned = paned_of(app.editor_paned.ptr());
-        let right_paned = paned_of(app.right_paned.ptr());
-        if let Some(editor_paned) = editor_paned.filter(|_| ws.preview_vis.get() && ws.editor_dedicated.get()) {
-            let mut ew = editor_paned.width();
-            if ew <= 40 {
-                if let Some(right) = right_paned.as_ref().filter(|_| ws.term_vis.get() && ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL) {
-                    let r_pos = right.position();
-                    if r_pos > 40 {
-                        ew = r_pos;
-                    }
-                } else if mw > 40 {
-                    ew = right_w;
-                }
-            }
-            if ew > 40 {
-                // editor_frac is the preview's share, on either side
-                let start = if ws.editor_first.get() { 1.0 - ws.editor_frac.get() } else { ws.editor_frac.get() };
-                editor_paned.set_position((start * ew as f64 + 0.5) as c_int);
-            } else {
-                ready = false;
-            }
-        }
-
-        let right_shown = ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get();
-        if let Some(right_paned) = right_paned.filter(|_| right_shown) {
-            right_paned.set_resize_start_child(false);
-            right_paned.set_resize_end_child(true);
-
-            let mut len = if ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL { right_paned.height() } else { right_paned.width() };
-            if ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL {
-                if view_get(app).apply_frames.get() <= 1 || len <= 40 {
-                    len = right_w;
-                }
-            } else if len <= 40 && mh > 40 {
-                len = mh;
-            }
-
-            if len > 40 {
-                right_paned.set_position((ws.right_frac.get() * len as f64 + 0.5) as c_int);
-            } else {
-                ready = false;
-            }
-        }
-
-        #[cfg(have_vte)]
-        {
-            if let Some(term_box) = crate::terminal::terminal::workspace_box(ws).filter(|_| ws.term_vis.get()) {
-                apply_paned_fractions_recursive(term_box.upcast_ref());
-            }
-        }
-        if let Some(editor_box) = widget_of(app.editor_box.ptr()).filter(|_| ws.editor_dedicated.get()) {
-            apply_paned_fractions_recursive(&editor_box);
-        }
-        ready
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+        return true;
     }
+    let ws = ws_at(app, app.current_ws.get());
+    let main_paned = paned_of(app.main_paned.ptr());
+    let mut ready = true;
+    let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
+    let mut total_w = workspace_width(app);
+    if total_w <= 0 {
+        total_w = mw;
+    }
+
+    let mut target_file_w = (ws.main_frac.get() * total_w as f64 + 0.5) as c_int;
+    if ws.main_frac.get() <= 0.0 {
+        // The explorer's default width: absolute, then kept as a share like
+        // a width the user chose
+        let def_w = explorer_default_width(app);
+        if def_w > 0 && total_w > 0 {
+            target_file_w = def_w;
+            ws.main_frac.set(clamp(def_w as f64 / total_w as f64, 0.05, 0.95));
+        } else {
+            target_file_w = (SPLIT_SIDE_DEFAULT_SHARE * total_w as f64 + 0.5) as c_int;
+        }
+    }
+    if target_file_w > mw - 40 && mw > 80 {
+        target_file_w = mw - 40;
+    }
+    // Width the right side gets next to the explorer: computed rather than
+    // read, since its allocation is the previous workspace's until the next
+    // layout (a wrong guess makes the split jump on the second frame)
+    let mut right_w = mw;
+    if let Some(main) = main_paned.as_ref().filter(|_| ws.files_vis.get() && mw > 60) {
+        right_w = mw - target_file_w - paned_handle_size(main);
+    }
+
+    if let Some(main) = main_paned.as_ref().filter(|_| ws.files_vis.get()) {
+        if ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get() {
+            if mw > 60 {
+                main.set_position(target_file_w);
+            } else {
+                ready = false;
+            }
+        }
+    }
+
+    let editor_paned = paned_of(app.editor_paned.ptr());
+    let right_paned = paned_of(app.right_paned.ptr());
+    if let Some(editor_paned) = editor_paned.filter(|_| ws.preview_vis.get() && ws.editor_dedicated.get()) {
+        let mut ew = editor_paned.width();
+        if ew <= 40 {
+            if let Some(right) = right_paned.as_ref().filter(|_| ws.term_vis.get() && ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL) {
+                let r_pos = right.position();
+                if r_pos > 40 {
+                    ew = r_pos;
+                }
+            } else if mw > 40 {
+                ew = right_w;
+            }
+        }
+        if ew > 40 {
+            // editor_frac is the preview's share, on either side
+            let start = if ws.editor_first.get() { 1.0 - ws.editor_frac.get() } else { ws.editor_frac.get() };
+            editor_paned.set_position((start * ew as f64 + 0.5) as c_int);
+        } else {
+            ready = false;
+        }
+    }
+
+    let right_shown = ws.preview_vis.get() || ws.editor_dedicated.get() || ws.term_vis.get();
+    if let Some(right_paned) = right_paned.filter(|_| right_shown) {
+        right_paned.set_resize_start_child(false);
+        right_paned.set_resize_end_child(true);
+
+        let mut len = if ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL { right_paned.height() } else { right_paned.width() };
+        if ws.right_orient.get() == gtk::GTK_ORIENTATION_HORIZONTAL {
+            if view_get(app).apply_frames.get() <= 1 || len <= 40 {
+                len = right_w;
+            }
+        } else if len <= 40 && mh > 40 {
+            len = mh;
+        }
+
+        if len > 40 {
+            right_paned.set_position((ws.right_frac.get() * len as f64 + 0.5) as c_int);
+        } else {
+            ready = false;
+        }
+    }
+
+    #[cfg(have_vte)]
+    {
+        if let Some(term_box) = crate::terminal::terminal::workspace_box(ws).filter(|_| ws.term_vis.get()) {
+            apply_paned_fractions_recursive(term_box.upcast_ref());
+        }
+    }
+    if let Some(editor_box) = widget_of(app.editor_box.ptr()).filter(|_| ws.editor_dedicated.get()) {
+        apply_paned_fractions_recursive(&editor_box);
+    }
+    ready
 }
 
 /// CLAMP() of C
@@ -395,47 +391,42 @@ pub(crate) fn clamp(x: f64, low: f64, high: f64) -> f64 {
 
 /// A frame of the main paned while the positions are applied
 fn workspace_apply_positions_tick(app: App) -> gtk4::glib::ControlFlow {
-    {
+    let v = view_get(app);
+    v.apply_frames.set(v.apply_frames.get() + 1);
+
+    if v.apply_frames.get() <= 3 {
+        let ready = apply_ws_positions_now(app);
         let v = view_get(app);
-        v.apply_frames.set(v.apply_frames.get() + 1);
-
-        if v.apply_frames.get() <= 3 {
-            let ready = apply_ws_positions_now(app);
-            let v = view_get(app);
-            if !ready && v.apply_frames.get() == 2 && v.retry_count.get() < 10 {
-                v.retry_count.set(v.retry_count.get() + 1);
-                v.apply_frames.set(1); // wait until widgets are allocated
-            }
-            return gtk4::glib::ControlFlow::Continue;
+        if !ready && v.apply_frames.get() == 2 && v.retry_count.get() < 10 {
+            v.retry_count.set(v.retry_count.get() + 1);
+            v.apply_frames.set(1); // wait until widgets are allocated
         }
-
-        app_layout_release(app);
-        drop(view_get(app).tick_id.take()); // removed by the Break below
-        pdf_preview_refit(app); // the pane sizes are final now
-        if let Some(minimap) = view_get(app).minimap.upgrade() {
-            minimap.queue_draw();
-        }
-        gtk4::glib::ControlFlow::Break
+        return gtk4::glib::ControlFlow::Continue;
     }
+
+    app_layout_release(app);
+    drop(view_get(app).tick_id.take()); // removed by the Break below
+    pdf_preview_refit(app); // the pane sizes are final now
+    if let Some(minimap) = view_get(app).minimap.upgrade() {
+        minimap.queue_draw();
+    }
+    gtk4::glib::ControlFlow::Break
 }
 
 pub fn workspace_apply_positions(app: App) {
-    {
-        if app.main_paned.ptr().is_null() {
-            return;
-        }
-        let v = view_get(app);
-        app_layout_hold(app);
-        v.apply_frames.set(0);
-        v.retry_count.set(0);
-        apply_ws_positions_now(app);
-        let v = view_get(app);
-        if !v.ticking() {
-            if let Some(main) = widget_of(app.main_paned.ptr()) {
-                // SAFETY: the application, alive while the main paned runs frames
-                let id = main.add_tick_callback(move |_, _| workspace_apply_positions_tick(app));
-                v.tick_id.set(Some(id));
-            }
+    if app.main_paned.ptr().is_null() {
+        return;
+    }
+    let v = view_get(app);
+    app_layout_hold(app);
+    v.apply_frames.set(0);
+    v.retry_count.set(0);
+    apply_ws_positions_now(app);
+    let v = view_get(app);
+    if !v.ticking() {
+        if let Some(main) = widget_of(app.main_paned.ptr()) {
+            let id = main.add_tick_callback(move |_, _| workspace_apply_positions_tick(app));
+            v.tick_id.set(Some(id));
         }
     }
 }
@@ -448,30 +439,28 @@ struct ParkedRows(RefCell<Option<ExplorerTreeState>>);
 /// Put the explorer rows (and git badges) of the current workspace aside and
 /// show those of workspace idx. FALSE when idx had none: the tree is left empty.
 fn swap_explorer_rows(app: App, idx: c_int) -> bool {
-    {
-        let to = ws_at(app, idx);
-        let from = (app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get())
-            .then(|| ws_at(app, app.current_ws.get()));
-        // Rows still waiting for their listing are not worth keeping
-        let keep = from.filter(|_| !app.dir_scan_pending.get());
-        cancel_listing_scans(app);
+    let to = ws_at(app, idx);
+    let from = (app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get())
+        .then(|| ws_at(app, app.current_ws.get()));
+    // Rows still waiting for their listing are not worth keeping
+    let keep = from.filter(|_| !app.dir_scan_pending.get());
+    cancel_listing_scans(app);
 
-        let parked = to.ext.take::<ParkedRows>().and_then(|p| p.0.take());
-        let had_rows = parked.is_some();
-        let old = tree_nav_tree(app).map(|tree| tree.swap_state(parked));
-        let old_git = git_state_take(&app.ext);
-        git_state_put(&app.ext, git_state_take(&to.ext));
+    let parked = to.ext.take::<ParkedRows>().and_then(|p| p.0.take());
+    let had_rows = parked.is_some();
+    let old = tree_nav_tree(app).map(|tree| tree.swap_state(parked));
+    let old_git = git_state_take(&app.ext);
+    git_state_put(&app.ext, git_state_take(&to.ext));
 
-        if let Some(from) = keep {
-            let replaced = from.ext.get_or_init::<ParkedRows>().0.replace(old);
-            drop(replaced);
-            git_state_put(&from.ext, old_git);
-        } else {
-            drop(old);
-            drop(old_git);
-        }
-        had_rows
+    if let Some(from) = keep {
+        let replaced = from.ext.get_or_init::<ParkedRows>().0.replace(old);
+        drop(replaced);
+        git_state_put(&from.ext, old_git);
+    } else {
+        drop(old);
+        drop(old_git);
     }
+    had_rows
 }
 
 /// Show the panels of workspace ws as it records them: visibility and the
@@ -679,7 +668,10 @@ pub fn workspace_switch(app: App, idx: c_int) {
             widget_of(app.tree_view.ptr())
         } else if ws.notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
             let cur_tab = editor_current_tab(app);
-            if !cur_tab.is_null() && !(*cur_tab).view.ptr().is_null() { widget_of((*cur_tab).view.ptr()) } else { text_view }
+            match cur_tab.filter(|t| !t.view.ptr().is_null()) {
+                Some(t) => widget_of(t.view.ptr()),
+                None => text_view,
+            }
         } else {
             text_view
         };
@@ -692,19 +684,17 @@ pub fn workspace_switch(app: App, idx: c_int) {
 /// Show the panels the current workspace records (visibility, orientation,
 /// split sizes) without switching it: no rescan, no focus change
 pub fn workspace_show_panels(app: App) {
-    {
-        if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
-            return;
-        }
-        let ws = ws_at(app, app.current_ws.get());
-        app.switching_ws.set(true);
-        show_ws_panels(app, ws);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        minimap_update_visibility(app);
-        workspace_apply_positions(app);
-        app.switching_ws.set(false);
-        workspace_save_current(app);
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+        return;
     }
+    let ws = ws_at(app, app.current_ws.get());
+    app.switching_ws.set(true);
+    show_ws_panels(app, ws);
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    minimap_update_visibility(app);
+    workspace_apply_positions(app);
+    app.switching_ws.set(false);
+    workspace_save_current(app);
 }
 
 /// Default layout of new workspaces (layouts.ini, built-in if none)
@@ -747,26 +737,24 @@ fn apply_default_terminals(app: App, def: &SavedLayout) {
 }
 
 pub fn workspace_add(app: App) {
-    {
-        if app.num_workspaces.get() >= MAX_VIRTUAL_LAYOUTS as c_int {
-            return;
-        }
-        // Save the current workspace intact before creating the new one
-        workspace_save_current(app);
-
-        // A new workspace starts from the default view (start directory, files
-        // view) with the panels of the default layout, never from a copy of the
-        // current workspace
-        let new_idx = app.num_workspaces.get();
-        init_workspace_slot(app, new_idx, app.start_dir.get());
-        let def = load_default_layout();
-        set_default_panels(ws_at(app, new_idx), &def);
-        app.num_workspaces.set(app.num_workspaces.get() + 1);
-        ws_minimap_update_size(app);
-        workspace_switch(app, new_idx); // opens one terminal if term_vis
-        apply_default_terminals(app, &def);
-        layout_history_reset_current(app);
+    if app.num_workspaces.get() >= MAX_VIRTUAL_LAYOUTS as c_int {
+        return;
     }
+    // Save the current workspace intact before creating the new one
+    workspace_save_current(app);
+
+    // A new workspace starts from the default view (start directory, files
+    // view) with the panels of the default layout, never from a copy of the
+    // current workspace
+    let new_idx = app.num_workspaces.get();
+    init_workspace_slot(app, new_idx, app.start_dir.get());
+    let def = load_default_layout();
+    set_default_panels(ws_at(app, new_idx), &def);
+    app.num_workspaces.set(app.num_workspaces.get() + 1);
+    ws_minimap_update_size(app);
+    workspace_switch(app, new_idx); // opens one terminal if term_vis
+    apply_default_terminals(app, &def);
+    layout_history_reset_current(app);
 }
 
 /// Session restore: give workspace idx this folder, expanded folders,
@@ -805,16 +793,14 @@ pub unsafe fn workspace_restore_state(app: App, idx: c_int, dir: *const c_char,
 /// Startup: give the current workspace the panels of the default layout
 /// (layouts.ini) when it has been customized
 pub fn workspace_apply_default_layout(app: App) {
-    {
-        if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
-            return;
-        }
-        let def = load_default_layout();
-        if def.is_customized() {
-            set_default_panels(ws_at(app, app.current_ws.get()), &def);
-            workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
-            apply_default_terminals(app, &def);
-        }
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+        return;
+    }
+    let def = load_default_layout();
+    if def.is_customized() {
+        set_default_panels(ws_at(app, app.current_ws.get()), &def);
+        workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
+        apply_default_terminals(app, &def);
     }
 }
 

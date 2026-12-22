@@ -6,7 +6,7 @@
 //! outside the machine's remote directory, and a terminal in it.
 
 use crate::core::app_events::{notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{App};
+use crate::core::app_types::App;
 use crate::core::disk_volumes::disk_volume_glyph;
 use crate::core::remote_disks::{self, Disk};
 use crate::core::vfs::vfs_exec_output;

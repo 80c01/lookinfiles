@@ -162,18 +162,14 @@ fn found(app: App, job: &FindJob, f: Found) {
 /// The folder whose project F7 builds: the focused editor tab's file's, else
 /// the explorer's; and the tab's file when it is a .tex file
 fn start_dir(app: App) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
-    // SAFETY: the application's data; the focused tab one of its tabs
-    unsafe {
-        let mut info: FocusInfo = std::mem::zeroed();
-        focus_route_get(app, &mut info);
-        if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() && !(*info.tab).is_buffer.get() {
-            if let Some(path) = (*info.tab).path.get().as_deref() {
-                let tex = path.ends_with(b".tex").then(|| path.to_vec());
-                return (Some(dirname(path)), tex);
-            }
+    let info = focus_route_get(app);
+    if let Some(tab) = info.tab.filter(|t| info.area == FOCUS_AREA_EDITOR && !t.is_buffer.get()) {
+        if let Some(path) = tab.path.get().as_deref() {
+            let tex = path.ends_with(b".tex").then(|| path.to_vec());
+            return (Some(dirname(path)), tex);
         }
-        (app.base_dir.get(), None)
     }
+    (app.base_dir.get(), None)
 }
 
 /// Find the tasks from the folder start and the .tex file tex (may be
@@ -232,7 +228,6 @@ fn ensure_actions() {
 
 /// The focus is in the Build page
 fn in_build_page(app: App) -> bool {
-    // SAFETY: the application's data, its widgets NULL or live
     let (window, page) = { (app.window.ptr(), app.build_page.ptr()) };
     if window.is_null() || page.is_null() {
         return false;

@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::Tab;
 use crate::code::code_intel::{code_intel_byte_index, code_intel_cancel, code_intel_provides, code_intel_request_with,
                               code_intel_server_column, CODE_INTEL_READY};
 use crate::code::code_nav::code_nav_is_code;
@@ -15,7 +16,7 @@ use crate::code::lsp_protocol::lsp_params_position;
 use crate::core::app_types::{App, EditorTab};
 use crate::formats::json_view::JsonValue;
 use crate::theme::text_tags::{text_tag_create, TagVal};
-use crate::editor::editor_defs::{tab_buffer, tab_path, tab_ref, tab_view};
+use crate::editor::editor_defs::{tab_buffer, tab_path, tab_view};
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
 use gtk4::prelude::*;
 use gtk4::{glib, TextBuffer, TextIter};
@@ -32,7 +33,7 @@ const PROVIDER: &CStr = c"documentHighlightProvider";
 
 struct Highlight {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     buffer: TextBuffer,
     timer: Option<glib::SourceId>,
     serial: c_uint,  // of the latest lookup: older answers are dropped
@@ -48,7 +49,7 @@ struct Highlight {
 type H = Rc<RefCell<Highlight>>;
 
 /// The view of tab, if it has one
-fn view_of(tab: *mut EditorTab) -> Option<gtk4::Widget> {
+fn view_of(tab: &Tab) -> Option<gtk4::Widget> {
     tab_view(tab).map(|v| v.upcast())
 }
 
@@ -58,8 +59,8 @@ fn highlight_of(view: &gtk4::Widget) -> Option<H> {
 }
 
 fn cancel_request(h: &mut Highlight) {
-    if h.request != 0 {
-        code_intel_cancel(h.app, h.tab, h.request);
+    if let Some(tab) = h.tab.upgrade().filter(|_| h.request != 0) {
+        code_intel_cancel(h.app, &tab, h.request);
     }
     h.request = 0;
 }
@@ -118,16 +119,16 @@ fn iter_at(buf: &TextBuffer, line: c_int, index: c_int) -> Option<TextIter> {
 }
 
 /// The language of the file of tab
-fn lang_of(tab: *mut EditorTab) -> c_int {
+fn lang_of(tab: &Tab) -> c_int {
     code_lang_from_name(&tab_path(tab).unwrap_or_default())
 }
 
-fn on_server_highlights(app: App, tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool,
+fn on_server_highlights(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool,
                         weak: &Weak<RefCell<Highlight>>, serial: c_uint, word: &str) {
     let Some(h) = weak.upgrade() else { return };
     let buf = {
         let mut hm = h.borrow_mut();
-        if hm.tab != tab || serial != hm.serial {
+        if !std::ptr::eq(hm.tab.as_ptr(), Rc::as_ptr(tab)) || serial != hm.serial {
             return;
         }
         hm.request = 0;
@@ -160,7 +161,8 @@ fn on_server_highlights(app: App, tab: *mut EditorTab, result: Option<&JsonValue
 fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
     let buf = &h.buffer;
     let it = buf.iter_at_mark(&buf.get_insert());
-    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !code_nav_is_code(h.tab) {
+    let tab = h.tab.upgrade()?;
+    if buf.has_selection() || buf.char_count() >= HIGHLIGHT_MAX_CHARS || !code_nav_is_code(&tab) {
         return None;
     }
     let mut s = it;
@@ -170,7 +172,7 @@ fn word_at_cursor(h: &Highlight) -> Option<(c_int, c_int, c_int, String)> {
         e.forward_to_line_end();
     }
     let text = s.slice(&e);
-    let (ws, we) = code_word_at(text.as_bytes(), it.line_index(), lang_of(h.tab))?;
+    let (ws, we) = code_word_at(text.as_bytes(), it.line_index(), lang_of(&tab))?;
     Some((it.line(), ws, we, text[ws as usize..we as usize].to_string()))
 }
 
@@ -195,8 +197,10 @@ fn on_timer(h: &H) {
         hm.line = line;
         hm.start = ws;
         hm.end = we;
-        (hm.app, hm.tab, hm.serial, hm.buffer.clone())
+        (hm.app, hm.tab.upgrade(), hm.serial, hm.buffer.clone())
     };
+    let Some(tab) = tab else { return };
+    let tab = &tab;
     let mut request = 0;
     if code_intel_provides(app, tab, CODE_INTEL_READY, Some(PROVIDER)) {
         let params = |path: &CStr, utf8: bool| {
@@ -206,7 +210,7 @@ fn on_timer(h: &H) {
         let weak = Rc::downgrade(h);
         let looked_up = word.clone();
         // code_intel answers with the app and an open tab
-        let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| {
+        let func = Box::new(move |app, tab: &Tab, result: Option<&JsonValue>, utf8| {
             on_server_highlights(app, tab, result, utf8, &weak, serial, &looked_up)
         });
         request = code_intel_request_with(app, tab, CODE_INTEL_READY, Some(PROVIDER),
@@ -264,7 +268,7 @@ fn on_view_destroy(view: &gtk4::Widget) {
 }
 
 /// Stop marking the occurrences in tab (its view is going)
-pub fn code_highlight_detach(tab: *mut EditorTab) {
+pub fn code_highlight_detach(tab: &Tab) {
     if let Some(view) = view_of(tab) {
         on_view_destroy(&view);
     }
@@ -272,13 +276,13 @@ pub fn code_highlight_detach(tab: *mut EditorTab) {
 
 /// Mark the occurrences of the identifier at the cursor of tab (once per
 /// view)
-pub fn code_highlight_attach(app: App, tab: *mut EditorTab) {
+pub fn code_highlight_attach(app: App, tab: &Tab) {
     let Some(view) = view_of(tab) else { return };
     let Some(buffer) = tab_buffer(tab) else { return };
     if highlight_of(&view).is_some() {
         return;
     }
-    let h: H = Rc::new(RefCell::new(Highlight { app: app, tab, buffer: buffer.clone(), timer: None, serial: 0, request: 0,
+    let h: H = Rc::new(RefCell::new(Highlight { app, tab: Rc::downgrade(tab), buffer: buffer.clone(), timer: None, serial: 0, request: 0,
                                                 shown: false, line: -1, start: 0, end: 0, handlers: Vec::new(),
                                                 destroy_handler: None }));
     set_rust_data(&view, HIGHLIGHT_KEY, h.clone());
@@ -299,8 +303,8 @@ pub fn code_highlight_attach(app: App, tab: *mut EditorTab) {
     let moved = buffer.connect_cursor_position_notify(move |_| {
         let Some(h) = weak.upgrade() else { return };
         // the tab lives as long as its view (and its Highlight)
-        let tab = h.borrow().tab;
-        if tab_ref(tab).is_some_and(|t| t.view_passive.get()) {
+        let tab = h.borrow().tab.upgrade();
+        if tab.is_none_or(|t| t.view_passive.get()) {
             return; // another view of the split file moved it
         }
         schedule(&h);

@@ -8,14 +8,13 @@
 
 use std::rc::Rc;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::tab_share;
 use crate::editor::editor::editor_open;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
-use crate::core::app_types::{App, EditorTab};
+use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
-use crate::editor::editor_defs::{tab_buffer, tab_name, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
+use crate::editor::editor_defs::{tab_buffer, tab_name, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_state, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
                                           ORG_PREFIX_C_C, ORG_PREFIX_C_C_C_X, ORG_PREFIX_NONE, ORG_PREFIX_PRIORITY,
                                           ORG_PREFIX_SPARSE};
@@ -69,22 +68,20 @@ fn echo_bytes(tab: &Tab, msg: &[u8]) {
 // ---------------------------------------------------------------------------
 
 /// The tab edits an Org file in Org-mode (tab NULL or an editor tab)
-pub fn orgmode_editor_is_org(tab: *mut EditorTab) -> Gboolean {
-    let Some(tab) = tab_share(tab) else { return FALSE };
-    let tab = &tab;
-    tab_ref(EditorTab::as_raw(tab)).is_some_and(|t| {
-        !t.buffer.ptr().is_null()
-            && (t.mode.get() == EDITOR_MODE_ORGMODE
-                || (!t.text_mode.get() && tab_name(EditorTab::as_raw(tab)).is_some_and(|n| is_org_file(&n))))
+pub fn orgmode_editor_is_org(tab: &Tab) -> Gboolean {
+    ({
+        !tab.buffer.ptr().is_null()
+            && (tab.mode.get() == EDITOR_MODE_ORGMODE
+                || (!tab.text_mode.get() && tab_name(tab).is_some_and(|n| is_org_file(&n))))
     }) as Gboolean
 }
 
 unsafe fn state_of(tab: &Tab) -> *mut EditorModeState {
-    mode_state(EditorTab::as_raw(tab))
+    mode_state(tab)
 }
 
 fn tab_mode(tab: &Tab) -> c_int {
-    tab_ref(EditorTab::as_raw(tab)).map_or(-1, |t| t.mode.get())
+    tab.mode.get()
 }
 
 fn emacs_like(tab: &Tab) -> bool {
@@ -94,13 +91,13 @@ fn emacs_like(tab: &Tab) -> bool {
 /// Show a message in the bar of the tab's mode
 fn org_echo_str(tab: &Tab, msg: &str) {
     match tab_mode(tab) {
-        EDITOR_MODE_VIM => vim_echo(EditorTab::as_raw(tab), msg),
+        EDITOR_MODE_VIM => vim_echo(tab, msg),
         EDITOR_MODE_NOTEPAD => {
-            if let Some(Some(l)) = with_state(EditorTab::as_raw(tab), |s| s.np_status_label.clone()) {
+            if let Some(Some(l)) = with_state(tab, |s| s.np_status_label.clone()) {
                 l.set_text(msg);
             }
         }
-        _ => emacs_echo(EditorTab::as_raw(tab), msg),
+        _ => emacs_echo(tab, msg),
     }
 }
 
@@ -110,7 +107,7 @@ unsafe fn org_echo(tab: &Tab, msg: *const c_char) {
 
 /// The tab's buffer (an editor tab has one)
 fn buf(tab: &Tab) -> gtk4::TextBuffer {
-    tab_buffer(EditorTab::as_raw(tab)).expect("an editor tab has its buffer")
+    tab_buffer(tab).expect("an editor tab has its buffer")
 }
 
 fn buffer_lines(tab: &Tab) -> org_doc::Lines {
@@ -147,7 +144,7 @@ fn place_cursor(tab: &Tab, line: c_int, col: c_int) {
     if let Some(it) = b.iter_at_line_offset(line.max(0), col.max(0)) {
         b.place_cursor(&it);
     }
-    if let Some(v) = tab_view(EditorTab::as_raw(tab)) {
+    if let Some(v) = tab_view(tab) {
         v.scroll_mark_onscreen(&b.get_insert());
     }
 }
@@ -211,7 +208,7 @@ fn show_all(tab: &Tab) {
 
 /// Set the "revealing" flag of the tab's mode state (no state: nothing)
 fn set_revealing(tab: &Tab, on: bool) {
-    with_state(EditorTab::as_raw(tab), |s| s.org_revealing = on as Gboolean);
+    with_state(tab, |s| s.org_revealing = on as Gboolean);
 }
 
 /// Folding hid the cursor: move it to the visible line above
@@ -252,8 +249,8 @@ fn reveal_cursor(tab: &Tab) {
 /// The cursor moved into a folded heading: reveal it (the tab of the
 /// buffer's handler, disconnected when the tab is released)
 fn on_org_cursor_moved(tab: &Tab, buffer: &gtk4::TextBuffer) {
-    if with_state(EditorTab::as_raw(tab), |s| s.org_revealing != FALSE).unwrap_or(true)
-        || orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
+    if with_state(tab, |s| s.org_revealing != FALSE).unwrap_or(true)
+        || orgmode_editor_is_org(tab) == FALSE {
         return;
     }
     let Some(t) = buffer.tag_table().lookup(FOLD_TAG.to_str().unwrap_or_default()) else { return };
@@ -266,26 +263,22 @@ fn on_org_cursor_moved(tab: &Tab, buffer: &gtk4::TextBuffer) {
 }
 
 /// Watch the cursor of tab (an editor tab with a buffer)
-pub fn orgmode_editor_init(tab: *mut EditorTab) {
-    let Some(tab) = tab_share(tab) else { return };
-    let tab = &tab;
-    if let Some(buffer) = tab_buffer(EditorTab::as_raw(tab)) {
+pub fn orgmode_editor_init(tab: &Tab) {
+    if let Some(buffer) = tab_buffer(tab) {
         let held = Rc::downgrade(tab);
         let id = buffer.connect_notify_local(Some("cursor-position"), move |b, _| {
             if let Some(tab) = held.upgrade() {
                 on_org_cursor_moved(&tab, b);
             }
         });
-        tab_keep_handler(EditorTab::as_raw(tab), &buffer, id);
+        tab_keep_handler(tab, &buffer, id);
     }
-    orgmode_editor_reset_visibility(EditorTab::as_raw(tab));
+    orgmode_editor_reset_visibility(tab);
 }
 
 /// Fold the file as it opens (tab: an editor tab with a buffer)
-pub fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
-    let Some(tab) = tab_share(tab) else { return };
-    let tab = &tab;
-    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
+pub fn orgmode_editor_reset_visibility(tab: &Tab) {
+    if orgmode_editor_is_org(tab) == FALSE {
         show_all(tab); // text-mode: nothing stays hidden
         return;
     }
@@ -297,49 +290,47 @@ pub fn orgmode_editor_reset_visibility(tab: *mut EditorTab) {
 
 /// TAB on a heading (FOLDED -> CHILDREN -> SUBTREE), a drawer or a block
 fn cycle_at(tab: &Tab, lines: &[Vec<u8>], line: c_int) -> bool {
-    {
-        let mut last = line;
-        let kind = org_doc::org_fold_kind(lines, line, &mut last);
-        if kind == ORG_FOLD_NONE {
-            return false;
-        }
-        if last <= line {
-            org_echo_str(tab, "EMPTY ENTRY");
-            return true;
-        }
-        let end = last + 1;
-        if kind != ORG_FOLD_HEADING {
-            let folded = line_hidden(tab, line + 1);
-            set_lines_hidden(tab, line + 1, end, !folded);
-            org_echo_str(tab, if folded { "Shown" } else { "Folded" });
-        } else if line_hidden(tab, line + 1) {
-            set_lines_hidden(tab, line + 1, end, false);
-            let mut children = false;
-            for j in line + 1..end {
-                let mut dl: c_int = 0;
-                if j < org_doc::org_entry_end(lines, line) && org_doc::org_fold_kind(lines, j, &mut dl) == ORG_FOLD_DRAWER {
-                    set_lines_hidden(tab, j + 1, dl + 1, true);
-                }
-                if org_doc::heading_level(org_doc::org_line(lines, j)) == 0 || org_doc::org_heading_parent(lines, j) != line {
-                    continue;
-                }
-                children = true;
-                set_lines_hidden(tab, j + 1, org_doc::org_subtree_end(lines, j), true);
-            }
-            org_echo_str(tab, if children { "CHILDREN" } else { "SUBTREE (NO CHILDREN)" });
-        } else {
-            let mut any_hidden = false;
-            let mut j = line + 2;
-            while j < end && !any_hidden {
-                any_hidden = line_hidden(tab, j);
-                j += 1;
-            }
-            set_lines_hidden(tab, line + 1, end, !any_hidden);
-            org_echo_str(tab, if any_hidden { "SUBTREE" } else { "FOLDED" });
-        }
-        fix_cursor(tab);
-        true
+    let mut last = line;
+    let kind = org_doc::org_fold_kind(lines, line, &mut last);
+    if kind == ORG_FOLD_NONE {
+        return false;
     }
+    if last <= line {
+        org_echo_str(tab, "EMPTY ENTRY");
+        return true;
+    }
+    let end = last + 1;
+    if kind != ORG_FOLD_HEADING {
+        let folded = line_hidden(tab, line + 1);
+        set_lines_hidden(tab, line + 1, end, !folded);
+        org_echo_str(tab, if folded { "Shown" } else { "Folded" });
+    } else if line_hidden(tab, line + 1) {
+        set_lines_hidden(tab, line + 1, end, false);
+        let mut children = false;
+        for j in line + 1..end {
+            let mut dl: c_int = 0;
+            if j < org_doc::org_entry_end(lines, line) && org_doc::org_fold_kind(lines, j, &mut dl) == ORG_FOLD_DRAWER {
+                set_lines_hidden(tab, j + 1, dl + 1, true);
+            }
+            if org_doc::heading_level(org_doc::org_line(lines, j)) == 0 || org_doc::org_heading_parent(lines, j) != line {
+                continue;
+            }
+            children = true;
+            set_lines_hidden(tab, j + 1, org_doc::org_subtree_end(lines, j), true);
+        }
+        org_echo_str(tab, if children { "CHILDREN" } else { "SUBTREE (NO CHILDREN)" });
+    } else {
+        let mut any_hidden = false;
+        let mut j = line + 2;
+        while j < end && !any_hidden {
+            any_hidden = line_hidden(tab, j);
+            j += 1;
+        }
+        set_lines_hidden(tab, line + 1, end, !any_hidden);
+        org_echo_str(tab, if any_hidden { "SUBTREE" } else { "FOLDED" });
+    }
+    fix_cursor(tab);
+    true
 }
 
 /// Global visibility: 0 SHOW ALL, 1 OVERVIEW, 2 CONTENTS (OrgStartupVisibility)
@@ -517,7 +508,7 @@ fn org_run(tab: &Tab, cmd: OrgCmd, args: Option<OrgArgs>, remap: bool) -> bool {
             place_cursor(tab, pos.line, pos.col);
             set_revealing(tab, false);
             reveal_cursor(tab);
-            editor_tab_label_update(EditorTab::as_raw(tab));
+            editor_tab_label_update(tab);
         }
         if let Some(msg) = msg {
             echo_bytes(tab, &msg);
@@ -627,20 +618,16 @@ fn keep_msg(msg: &mut Option<Vec<u8>>, f: impl FnOnce(&mut Option<Vec<u8>>) -> b
 }
 
 fn run_table(tab: &Tab, f: TableFn) -> bool {
-    {
-        let mut a = OrgArgs::new();
-        a.table_fn = Some(f);
-        org_run(tab, cmd_table, Some(a), false)
-    }
+    let mut a = OrgArgs::new();
+    a.table_fn = Some(f);
+    org_run(tab, cmd_table, Some(a), false)
 }
 
 fn run_table_dir(tab: &Tab, f: TableDirFn, dir: c_int) -> bool {
-    {
-        let mut a = OrgArgs::new();
-        a.table_dir_fn = Some(f);
-        a.arg = dir;
-        org_run(tab, cmd_table_dir, Some(a), false)
-    }
+    let mut a = OrgArgs::new();
+    a.table_dir_fn = Some(f);
+    a.arg = dir;
+    org_run(tab, cmd_table_dir, Some(a), false)
 }
 
 /// Shift the timestamp under the cursor: ch 'd' moves the day, else the
@@ -691,9 +678,7 @@ fn can_prompt(tab: &Tab) -> bool {
 /// A minibuffer answer handler of bytes (text, data: None for none)
 fn prompt_cb(f: fn(&Tab, Option<&[u8]>, Option<&[u8]>)) -> EmacsPromptFunc {
     Some(std::rc::Rc::new(move |tab, text, data| {
-        if let Some(tab) = tab_share(tab) {
-            f(&tab, text.map(str::as_bytes), data.map(str::as_bytes));
-        }
+        f(tab, text.map(str::as_bytes), data.map(str::as_bytes));
     }))
 }
 
@@ -711,7 +696,6 @@ fn on_date_answer(tab: &Tab, text: Option<&[u8]>, data: Option<&[u8]>) {
     if planning && (text.eq_ignore_ascii_case(b"none") || text.eq_ignore_ascii_case(b"remove")) {
         a.text = Some(data.to_vec());
         a.text2 = None;
-        // SAFETY: the tab of the minibuffer, open while it asks
         if org_run(tab, cmd_planning, Some(a), false) {
             echo_bytes(tab, &[data, b" removed"].concat());
         }
@@ -734,7 +718,6 @@ fn on_date_answer(tab: &Tab, text: Option<&[u8]>, data: Option<&[u8]>) {
     if planning {
         a.text = Some(data.to_vec());
         a.text2 = Some(t.clone());
-        // SAFETY: the tab of the minibuffer, open while it asks
         if org_run(tab, cmd_planning, Some(a), false) {
             echo_bytes(tab, &[data, b" ", &t].concat());
         }
@@ -767,7 +750,7 @@ fn prompt_date(tab: &Tab, what: &CStr) {
             [&low[..], b" (today, +3, +2w, mon, 2026-11-02 10:00, none): "].concat()
         };
         let data = String::from_utf8_lossy(&[if with_time { &b"@"[..] } else { &b""[..] }, w].concat()).into_owned();
-        emacs_prompt(EditorTab::as_raw(tab), &String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
+        emacs_prompt(tab, &String::from_utf8_lossy(&prompt), "", prompt_cb(on_date_answer), Some(data));
     }
 }
 
@@ -778,23 +761,21 @@ fn on_tags_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
 }
 
 fn prompt_tags(tab: &Tab) {
-    {
-        if !can_prompt(tab) {
-            return;
-        }
-        let lines = buffer_lines(tab);
-        let h = org_doc::org_heading_at(&lines, cursor_pos(tab).line);
-        if h < 0 {
-            org_echo_str(tab, "Before first heading");
-            return;
-        }
-        let cfg = org_doc::org_todo_config_new(&lines);
-        let tags = org_doc::org_get_tags(&lines, h, Some(&cfg)).unwrap_or_default();
-        let initial = String::from_utf8_lossy(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" }).into_owned();
-        emacs_prompt(EditorTab::as_raw(tab), "Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
-        let tag_names = org_doc::org_collect_tags(&lines, Some(&cfg)).iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
-        emacs_prompt_set_completions(EditorTab::as_raw(tab), tag_names, true);
+    if !can_prompt(tab) {
+        return;
     }
+    let lines = buffer_lines(tab);
+    let h = org_doc::org_heading_at(&lines, cursor_pos(tab).line);
+    if h < 0 {
+        org_echo_str(tab, "Before first heading");
+        return;
+    }
+    let cfg = org_doc::org_todo_config_new(&lines);
+    let tags = org_doc::org_get_tags(&lines, h, Some(&cfg)).unwrap_or_default();
+    let initial = String::from_utf8_lossy(if tags.len() >= 2 { &tags[1..tags.len() - 1] } else { b"" }).into_owned();
+    emacs_prompt(tab, "Tags (a:b or a b): ", &initial, prompt_cb(on_tags_answer), None);
+    let tag_names = org_doc::org_collect_tags(&lines, Some(&cfg)).iter().map(|t| String::from_utf8_lossy(t).into_owned()).collect();
+    emacs_prompt_set_completions(tab, tag_names, true);
 }
 
 fn on_link_desc_answer(tab: &Tab, text: Option<&[u8]>, target: Option<&[u8]>) {
@@ -811,27 +792,25 @@ fn on_link_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
         org_echo_str(tab, "No link inserted");
         return;
     }
-    emacs_prompt(EditorTab::as_raw(tab), "Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
+    emacs_prompt(tab, "Description: ", "", prompt_cb(on_link_desc_answer), Some(target.to_string()));
 }
 
 fn prompt_link(tab: &Tab) {
-    {
-        if !can_prompt(tab) {
-            return;
-        }
-        emacs_prompt(EditorTab::as_raw(tab), "Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
-        // Tab completes internal links to the headings of the file
-        let lines = buffer_lines(tab);
-        let cfg = org_doc::org_todo_config_new(&lines);
-        let mut targets: Vec<String> = Vec::new();
-        for l in &lines {
-            let Some(h) = org_doc::org_heading_parse(l, Some(&cfg)) else { continue };
-            if let Some(title) = h.title.filter(|t| !t.is_empty()) {
-                targets.push(format!("*{}", String::from_utf8_lossy(&title)));
-            }
-        }
-        emacs_prompt_set_completions(EditorTab::as_raw(tab), targets, false);
+    if !can_prompt(tab) {
+        return;
     }
+    emacs_prompt(tab, "Link (URL, file:path, *Heading): ", "", prompt_cb(on_link_answer), None);
+    // Tab completes internal links to the headings of the file
+    let lines = buffer_lines(tab);
+    let cfg = org_doc::org_todo_config_new(&lines);
+    let mut targets: Vec<String> = Vec::new();
+    for l in &lines {
+        let Some(h) = org_doc::org_heading_parse(l, Some(&cfg)) else { continue };
+        if let Some(title) = h.title.filter(|t| !t.is_empty()) {
+            targets.push(format!("*{}", String::from_utf8_lossy(&title)));
+        }
+    }
+    emacs_prompt_set_completions(tab, targets, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -968,77 +947,74 @@ fn navigate(tab: &Tab, nav: OrgNav) {
 /// Show only the headings that match (TODO entries, or a regexp) and the
 /// headings above them
 fn sparse_tree(tab: &Tab, re: Option<&gtk4::glib::Regex>) {
-    {
-        let lines = buffer_lines(tab);
-        let cfg = org_doc::org_todo_config_new(&lines);
-        let n = lines.len() as c_int;
-        let mut keep = vec![false; n as usize];
-        let mut count = 0;
-        let mut before_first = true;
-        for i in 0..n {
-            let l = org_doc::org_line(&lines, i);
-            if org_doc::heading_level(l) > 0 {
-                before_first = false;
-            }
-            if before_first || (i == n - 1 && l.is_empty()) {
-                keep[i as usize] = true;
-                continue;
-            }
-            if org_doc::heading_level(l) == 0 {
-                continue;
-            }
-            let mut matched = false;
-            if let Some(re) = re {
-                let ee = org_doc::org_entry_end(&lines, i);
-                for j in i..ee {
-                    let line = String::from_utf8_lossy(org_doc::org_line(&lines, j)).into_owned();
-                    if re.match_(gtk4::glib::GString::from(line).as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).is_ok_and(|mi| mi.matches()) {
-                        matched = true;
-                        keep[j as usize] = true;
-                    }
-                }
-            } else {
-                let kw = org_doc::org_heading_parse(l, Some(&cfg)).and_then(|h| h.keyword);
-                matched = kw.is_some_and(|k| !org_doc::org_todo_is_done(Some(&cfg), &k));
-            }
-            if !matched {
-                continue;
-            }
-            count += 1;
+    let lines = buffer_lines(tab);
+    let cfg = org_doc::org_todo_config_new(&lines);
+    let n = lines.len() as c_int;
+    let mut keep = vec![false; n as usize];
+    let mut count = 0;
+    let mut before_first = true;
+    for i in 0..n {
+        let l = org_doc::org_line(&lines, i);
+        if org_doc::heading_level(l) > 0 {
+            before_first = false;
+        }
+        if before_first || (i == n - 1 && l.is_empty()) {
             keep[i as usize] = true;
-            let mut p = org_doc::org_heading_parent(&lines, i);
-            while p >= 0 && !keep[p as usize] {
-                keep[p as usize] = true;
-                p = org_doc::org_heading_parent(&lines, p);
-            }
+            continue;
         }
-        show_all(tab);
-        let mut i = 0;
-        while i < n {
-            let mut j = i;
-            while j < n && keep[j as usize] == keep[i as usize] {
-                j += 1;
-            }
-            if !keep[i as usize] {
-                set_lines_hidden(tab, i, j, true);
-            }
-            i = j;
+        if org_doc::heading_level(l) == 0 {
+            continue;
         }
-        fix_cursor(tab);
-        let m = if re.is_none() {
-            format!("{count} TODO entries found")
+        let mut matched = false;
+        if let Some(re) = re {
+            let ee = org_doc::org_entry_end(&lines, i);
+            for j in i..ee {
+                let line = String::from_utf8_lossy(org_doc::org_line(&lines, j)).into_owned();
+                if re.match_(gtk4::glib::GString::from(line).as_gstr(), gtk4::glib::RegexMatchFlags::DEFAULT).is_ok_and(|mi| mi.matches()) {
+                    matched = true;
+                    keep[j as usize] = true;
+                }
+            }
         } else {
-            format!("{count} match{} found", if count == 1 { "" } else { "es" })
-        };
-        echo_bytes(tab, m.as_bytes());
+            let kw = org_doc::org_heading_parse(l, Some(&cfg)).and_then(|h| h.keyword);
+            matched = kw.is_some_and(|k| !org_doc::org_todo_is_done(Some(&cfg), &k));
+        }
+        if !matched {
+            continue;
+        }
+        count += 1;
+        keep[i as usize] = true;
+        let mut p = org_doc::org_heading_parent(&lines, i);
+        while p >= 0 && !keep[p as usize] {
+            keep[p as usize] = true;
+            p = org_doc::org_heading_parent(&lines, p);
+        }
     }
+    show_all(tab);
+    let mut i = 0;
+    while i < n {
+        let mut j = i;
+        while j < n && keep[j as usize] == keep[i as usize] {
+            j += 1;
+        }
+        if !keep[i as usize] {
+            set_lines_hidden(tab, i, j, true);
+        }
+        i = j;
+    }
+    fix_cursor(tab);
+    let m = if re.is_none() {
+        format!("{count} TODO entries found")
+    } else {
+        format!("{count} match{} found", if count == 1 { "" } else { "es" })
+    };
+    echo_bytes(tab, m.as_bytes());
 }
 
 fn on_regexp_answer(tab: &Tab, text: Option<&[u8]>, _data: Option<&[u8]>) {
     let Some(text) = text.filter(|t| !t.is_empty()) else { return };
     let pattern = String::from_utf8_lossy(text).into_owned();
     match gtk4::glib::Regex::new(&pattern, gtk4::glib::RegexCompileFlags::CASELESS, gtk4::glib::RegexMatchFlags::DEFAULT) {
-        // SAFETY: the tab of the minibuffer, open while it asks
         Ok(Some(re)) => sparse_tree(tab, Some(&re)),
         Ok(None) => {}
         Err(err) => echo_bytes(tab, err.message().as_bytes()),
@@ -1159,12 +1135,10 @@ fn line_ctx(tab: &Tab) -> LineCtx {
 }
 
 fn run_simple(tab: &Tab, cmd: OrgCmd, arg: c_int, ch: u8, remap: bool) -> bool {
-    {
-        let mut a = OrgArgs::new();
-        a.arg = arg;
-        a.ch = ch;
-        org_run(tab, cmd, Some(a), remap)
-    }
+    let mut a = OrgArgs::new();
+    a.arg = arg;
+    a.ch = ch;
+    org_run(tab, cmd, Some(a), remap)
 }
 
 /// The item at line has a checkbox
@@ -1174,31 +1148,29 @@ fn item_has_checkbox(lines: &[Vec<u8>], item: c_int) -> bool {
 
 /// C-c C-c: what makes sense on the cursor line
 fn ctrl_c_ctrl_c(tab: &Tab) {
-    {
-        let c = line_ctx(tab);
-        if c.table {
-            run_table(tab, org_table::org_table_align);
-            return;
-        }
-        let lines = buffer_lines(tab);
-        let line = cursor_pos(tab).line;
-        let item = org_list::org_item_at(&lines, line);
-        let checkbox = item_has_checkbox(&lines, item);
-        let l = org_doc::org_line(&lines, line);
-        let has = |n: &[u8]| l.windows(n.len()).any(|w| w == n);
-        let cookie = l.contains(&b'[') && (has(b"/]") || has(b"%]"));
-        let keyword = l.starts_with(b"#+");
-        if checkbox {
-            run_simple(tab, cmd_checkbox, 0, 0, false);
-        } else if cookie {
-            run_simple(tab, cmd_stats, 0, 0, false);
-        } else if c.heading {
-            prompt_tags(tab);
-        } else if keyword {
-            org_echo_str(tab, "Local setup has been refreshed");
-        } else {
-            org_echo_str(tab, "C-c C-c can do nothing useful here");
-        }
+    let c = line_ctx(tab);
+    if c.table {
+        run_table(tab, org_table::org_table_align);
+        return;
+    }
+    let lines = buffer_lines(tab);
+    let line = cursor_pos(tab).line;
+    let item = org_list::org_item_at(&lines, line);
+    let checkbox = item_has_checkbox(&lines, item);
+    let l = org_doc::org_line(&lines, line);
+    let has = |n: &[u8]| l.windows(n.len()).any(|w| w == n);
+    let cookie = l.contains(&b'[') && (has(b"/]") || has(b"%]"));
+    let keyword = l.starts_with(b"#+");
+    if checkbox {
+        run_simple(tab, cmd_checkbox, 0, 0, false);
+    } else if cookie {
+        run_simple(tab, cmd_stats, 0, 0, false);
+    } else if c.heading {
+        prompt_tags(tab);
+    } else if keyword {
+        org_echo_str(tab, "Local setup has been refreshed");
+    } else {
+        org_echo_str(tab, "C-c C-c can do nothing useful here");
     }
 }
 
@@ -1305,7 +1277,7 @@ fn do_action(tab: &Tab, act: Act) -> bool {
             }
             Act::RegexpTree => {
                 if can_prompt(tab) {
-                    emacs_prompt(EditorTab::as_raw(tab), "Regexp: ", "", prompt_cb(on_regexp_answer), None);
+                    emacs_prompt(tab, "Regexp: ", "", prompt_cb(on_regexp_answer), None);
                 }
                 true
             }
@@ -1320,13 +1292,8 @@ fn do_action(tab: &Tab, act: Act) -> bool {
 }
 
 /// Add the Org commands' names to names (M-x completion) in an Org tab
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn orgmode_editor_add_command_names(tab: *mut EditorTab, names: &mut Vec<String>) {
-    let Some(tab) = tab_share(tab) else { return };
-    let tab = &tab;
-    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
+pub fn orgmode_editor_add_command_names(tab: &Tab, names: &mut Vec<String>) {
+    if orgmode_editor_is_org(tab) == FALSE {
         return;
     }
     names.extend(COMMANDS.iter().map(|(name, _)| name.to_string_lossy().into_owned()));
@@ -1334,10 +1301,8 @@ pub unsafe fn orgmode_editor_add_command_names(tab: *mut EditorTab, names: &mut 
 
 /// # Safety
 /// `tab` is NULL or an editor tab, `name` NULL or a C string.
-pub unsafe extern "C" fn orgmode_editor_command(tab: *mut EditorTab, name: *const c_char) -> Gboolean {
-    let Some(tab) = tab_share(tab) else { return FALSE };
-    let tab = &tab;
-    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE {
+pub unsafe fn orgmode_editor_command(tab: &Tab, name: *const c_char) -> Gboolean {
+    if orgmode_editor_is_org(tab) == FALSE {
         return FALSE;
     }
     for &(n, act) in COMMANDS {
@@ -1452,85 +1417,82 @@ unsafe fn handle_prefix(tab: &Tab, st: *mut EditorModeState, keyval: c_uint, sta
     true
 }
 
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe extern "C" fn orgmode_editor_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(tab) = tab_share(tab) else { return FALSE };
-    let tab = &tab;
-    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE || mode_state(EditorTab::as_raw(tab)).is_null() {
-        return FALSE;
-    }
-    if (*state_of(tab)).org_prefix != ORG_PREFIX_NONE {
-        return TRUE;
-    }
-    if state & gdk::GDK_ALT_MASK != 0
-        && state & gdk::GDK_CONTROL_MASK == 0
-        && (keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right))
-    {
-        let c = line_ctx(tab);
-        if c.heading || c.table || c.item {
+pub fn orgmode_editor_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if orgmode_editor_is_org(tab) == FALSE || mode_state(tab).is_null() {
+            return FALSE;
+        }
+        if (*state_of(tab)).org_prefix != ORG_PREFIX_NONE {
             return TRUE;
         }
-        let lines = buffer_lines(tab);
-        let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0;
-        return in_item as Gboolean;
+        if state & gdk::GDK_ALT_MASK != 0
+            && state & gdk::GDK_CONTROL_MASK == 0
+            && (keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right))
+        {
+            let c = line_ctx(tab);
+            if c.heading || c.table || c.item {
+                return TRUE;
+            }
+            let lines = buffer_lines(tab);
+            let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0;
+            return in_item as Gboolean;
+        }
+        FALSE
     }
-    FALSE
 }
 
 /// Alt (+Shift) + arrows: structure editing
 fn handle_meta_arrow(tab: &Tab, keyval: c_uint, shift: bool) -> bool {
-    {
-        let c = line_ctx(tab);
-        let horizontal = keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right);
-        let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Down) { 1 } else { -1 };
-        if c.table {
-            if horizontal {
-                if !shift {
-                    run_table_dir(tab, org_table::org_table_move_column, dir);
-                    return true;
-                }
-                run_table(tab, if dir > 0 { org_table::org_table_insert_column } else { org_table::org_table_delete_column });
-                return true;
-            }
+    let c = line_ctx(tab);
+    let horizontal = keyval == key(gdk::GDK_KEY_Left) || keyval == key(gdk::GDK_KEY_Right);
+    let dir = if keyval == key(gdk::GDK_KEY_Right) || keyval == key(gdk::GDK_KEY_Down) { 1 } else { -1 };
+    if c.table {
+        if horizontal {
             if !shift {
-                run_table_dir(tab, org_table::org_table_move_row, dir);
+                run_table_dir(tab, org_table::org_table_move_column, dir);
                 return true;
             }
-            run_table(tab, if dir > 0 { org_table::org_table_insert_row } else { org_table::org_table_delete_row });
+            run_table(tab, if dir > 0 { org_table::org_table_insert_column } else { org_table::org_table_delete_column });
             return true;
         }
-        if c.heading {
-            if horizontal {
-                do_action(tab, match (dir > 0, shift) {
-                    (true, true) => Act::DemoteSubtree,
-                    (true, false) => Act::Demote,
-                    (false, true) => Act::PromoteSubtree,
-                    (false, false) => Act::Promote,
-                });
-                return true;
-            }
-            if shift {
-                return false;
-            }
-            do_action(tab, if dir > 0 { Act::MoveDown } else { Act::MoveUp });
+        if !shift {
+            run_table_dir(tab, org_table::org_table_move_row, dir);
             return true;
         }
-        let lines = buffer_lines(tab);
-        let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0;
-        if in_item {
-            if horizontal {
-                run_simple(tab, cmd_indent_item, dir, 0, false);
-                return true;
-            }
-            if shift {
-                return false;
-            }
-            run_simple(tab, cmd_move_item, dir, 0, true);
-            return true;
-        }
-        false
+        run_table(tab, if dir > 0 { org_table::org_table_insert_row } else { org_table::org_table_delete_row });
+        return true;
     }
+    if c.heading {
+        if horizontal {
+            do_action(tab, match (dir > 0, shift) {
+                (true, true) => Act::DemoteSubtree,
+                (true, false) => Act::Demote,
+                (false, true) => Act::PromoteSubtree,
+                (false, false) => Act::Promote,
+            });
+            return true;
+        }
+        if shift {
+            return false;
+        }
+        do_action(tab, if dir > 0 { Act::MoveDown } else { Act::MoveUp });
+        return true;
+    }
+    let lines = buffer_lines(tab);
+    let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0;
+    if in_item {
+        if horizontal {
+            run_simple(tab, cmd_indent_item, dir, 0, false);
+            return true;
+        }
+        if shift {
+            return false;
+        }
+        run_simple(tab, cmd_move_item, dir, 0, true);
+        return true;
+    }
+    false
 }
 
 /// Shift + arrows: timestamps, TODO keywords, priorities, bullets
@@ -1569,115 +1531,112 @@ fn handle_shift_arrow(tab: &Tab, keyval: c_uint) -> bool {
 
 /// TAB without modifiers
 fn handle_tab(tab: &Tab, can_insert: bool) -> bool {
-    {
-        let c = line_ctx(tab);
-        if c.table {
-            run_table(tab, org_table::org_table_next_field);
-            return true;
-        }
-        if can_insert && run_simple(tab, cmd_template, 0, 0, false) {
-            return true;
-        }
-        let lines = buffer_lines(tab);
-        let pos = cursor_pos(tab);
-        let mut done = cycle_at(tab, &lines, pos.line);
-        if !done && c.item && can_insert {
-            // An empty item: TAB changes its level
-            let l = org_doc::org_line(&lines, pos.line);
-            if org_list::org_item_parse(l).is_some_and(|it| l.get(it.content as usize).is_none())
-                && pos.col == org_doc::width(l)
-            {
-                done = run_simple(tab, cmd_indent_item, 1, 0, false) || run_simple(tab, cmd_indent_item, -1, 0, false);
-            }
-        }
-        done
+    let c = line_ctx(tab);
+    if c.table {
+        run_table(tab, org_table::org_table_next_field);
+        return true;
     }
+    if can_insert && run_simple(tab, cmd_template, 0, 0, false) {
+        return true;
+    }
+    let lines = buffer_lines(tab);
+    let pos = cursor_pos(tab);
+    let mut done = cycle_at(tab, &lines, pos.line);
+    if !done && c.item && can_insert {
+        // An empty item: TAB changes its level
+        let l = org_doc::org_line(&lines, pos.line);
+        if org_list::org_item_parse(l).is_some_and(|it| l.get(it.content as usize).is_none())
+            && pos.col == org_doc::width(l)
+        {
+            done = run_simple(tab, cmd_indent_item, 1, 0, false) || run_simple(tab, cmd_indent_item, -1, 0, false);
+        }
+    }
+    done
 }
 
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn orgmode_editor_handle_key(_app: App, tab: *mut EditorTab, keyval: c_uint,
+pub fn orgmode_editor_handle_key(_app: App, tab: &Tab, keyval: c_uint,
                                                    state: c_uint) -> Gboolean {
-    let Some(tab) = tab_share(tab) else { return FALSE };
-    let tab = &tab;
-    if orgmode_editor_is_org(EditorTab::as_raw(tab)) == FALSE || mode_state(EditorTab::as_raw(tab)).is_null() {
-        return FALSE;
-    }
-    let st = state_of(tab);
-    if (*st).emacs_prefix != EMACS_PREFIX_NONE || is_modifier_key(keyval) {
-        return FALSE;
-    }
-
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let can_insert = !(tab.mode.get() == EDITOR_MODE_VIM && vim_is_inserting(EditorTab::as_raw(tab)) == FALSE);
-
-    if (*st).org_prefix != ORG_PREFIX_NONE {
-        return handle_prefix(tab, st, keyval, state) as Gboolean;
-    }
-
-    if emacs_like(tab) && ctrl && !alt && !shift && (keyval == key(gdk::GDK_KEY_c) || keyval == key(gdk::GDK_KEY_C)) {
-        (*st).org_prefix = ORG_PREFIX_C_C;
-        org_echo_str(tab, "C-c-");
-        return TRUE;
-    }
-
-    // Visibility, tables, templates
-    if keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || (keyval == key(gdk::GDK_KEY_Tab) && shift && !ctrl && !alt) {
-        if line_ctx(tab).table {
-            run_table(tab, org_table::org_table_prev_field);
-        } else {
-            global_cycle(tab);
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if orgmode_editor_is_org(tab) == FALSE || mode_state(tab).is_null() {
+            return FALSE;
         }
-        return TRUE;
-    }
-    if keyval == key(gdk::GDK_KEY_Tab) && !ctrl && !alt && !shift {
-        return handle_tab(tab, can_insert) as Gboolean;
-    }
-
-    let ret = keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter);
-    if ret && !ctrl && !alt && !shift && can_insert && line_ctx(tab).table {
-        run_table(tab, org_table::org_table_next_row);
-        return TRUE;
-    }
-
-    // M-RET / M-S-RET: new heading or item; C-RET / C-S-RET: after the subtree
-    if ret && alt && !ctrl {
-        let lines = buffer_lines(tab);
-        let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0 && !line_ctx(tab).heading;
-        if in_item {
-            run_simple(tab, cmd_insert_item, if shift { 1 } else { 0 }, 0, false);
-        } else {
-            do_action(tab, if shift { Act::InsertTodoHeading } else { Act::InsertHeading });
+        let st = state_of(tab);
+        if (*st).emacs_prefix != EMACS_PREFIX_NONE || is_modifier_key(keyval) {
+            return FALSE;
         }
-        return TRUE;
-    }
-    if ret && ctrl && !alt {
-        do_action(tab, if shift { Act::InsertTodoHeadingAfter } else { Act::InsertHeadingAfter });
-        return TRUE;
-    }
 
-    let arrow = keyval == key(gdk::GDK_KEY_Left)
-        || keyval == key(gdk::GDK_KEY_Right)
-        || keyval == key(gdk::GDK_KEY_Up)
-        || keyval == key(gdk::GDK_KEY_Down);
-    if arrow && alt && !ctrl {
-        return handle_meta_arrow(tab, keyval, shift) as Gboolean;
-    }
-    if arrow && shift && !alt && !ctrl {
-        return handle_shift_arrow(tab, keyval) as Gboolean;
-    }
+        let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
+        let alt = state & gdk::GDK_ALT_MASK != 0;
+        let shift = state & gdk::GDK_SHIFT_MASK != 0;
+        let can_insert = !(tab.mode.get() == EDITOR_MODE_VIM && vim_is_inserting(tab) == FALSE);
 
-    // Ctrl+Space on a checkbox item: toggle it (elsewhere: set the mark)
-    if keyval == key(gdk::GDK_KEY_space) && ctrl && !alt && !shift {
-        let lines = buffer_lines(tab);
-        let item = org_list::org_item_at(&lines, cursor_pos(tab).line);
-        let bx = item_has_checkbox(&lines, item);
-        if bx {
-            run_simple(tab, cmd_checkbox, 0, 0, false);
+        if (*st).org_prefix != ORG_PREFIX_NONE {
+            return handle_prefix(tab, st, keyval, state) as Gboolean;
+        }
+
+        if emacs_like(tab) && ctrl && !alt && !shift && (keyval == key(gdk::GDK_KEY_c) || keyval == key(gdk::GDK_KEY_C)) {
+            (*st).org_prefix = ORG_PREFIX_C_C;
+            org_echo_str(tab, "C-c-");
             return TRUE;
         }
+
+        // Visibility, tables, templates
+        if keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || (keyval == key(gdk::GDK_KEY_Tab) && shift && !ctrl && !alt) {
+            if line_ctx(tab).table {
+                run_table(tab, org_table::org_table_prev_field);
+            } else {
+                global_cycle(tab);
+            }
+            return TRUE;
+        }
+        if keyval == key(gdk::GDK_KEY_Tab) && !ctrl && !alt && !shift {
+            return handle_tab(tab, can_insert) as Gboolean;
+        }
+
+        let ret = keyval == key(gdk::GDK_KEY_Return) || keyval == key(gdk::GDK_KEY_KP_Enter);
+        if ret && !ctrl && !alt && !shift && can_insert && line_ctx(tab).table {
+            run_table(tab, org_table::org_table_next_row);
+            return TRUE;
+        }
+
+        // M-RET / M-S-RET: new heading or item; C-RET / C-S-RET: after the subtree
+        if ret && alt && !ctrl {
+            let lines = buffer_lines(tab);
+            let in_item = org_list::org_item_at(&lines, cursor_pos(tab).line) >= 0 && !line_ctx(tab).heading;
+            if in_item {
+                run_simple(tab, cmd_insert_item, if shift { 1 } else { 0 }, 0, false);
+            } else {
+                do_action(tab, if shift { Act::InsertTodoHeading } else { Act::InsertHeading });
+            }
+            return TRUE;
+        }
+        if ret && ctrl && !alt {
+            do_action(tab, if shift { Act::InsertTodoHeadingAfter } else { Act::InsertHeadingAfter });
+            return TRUE;
+        }
+
+        let arrow = keyval == key(gdk::GDK_KEY_Left)
+            || keyval == key(gdk::GDK_KEY_Right)
+            || keyval == key(gdk::GDK_KEY_Up)
+            || keyval == key(gdk::GDK_KEY_Down);
+        if arrow && alt && !ctrl {
+            return handle_meta_arrow(tab, keyval, shift) as Gboolean;
+        }
+        if arrow && shift && !alt && !ctrl {
+            return handle_shift_arrow(tab, keyval) as Gboolean;
+        }
+
+        // Ctrl+Space on a checkbox item: toggle it (elsewhere: set the mark)
+        if keyval == key(gdk::GDK_KEY_space) && ctrl && !alt && !shift {
+            let lines = buffer_lines(tab);
+            let item = org_list::org_item_at(&lines, cursor_pos(tab).line);
+            let bx = item_has_checkbox(&lines, item);
+            if bx {
+                run_simple(tab, cmd_checkbox, 0, 0, false);
+                return TRUE;
+            }
+        }
+        FALSE
     }
-    FALSE
 }

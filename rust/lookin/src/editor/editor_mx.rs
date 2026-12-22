@@ -5,7 +5,9 @@
 //! lsp-find-type-definition) and the Vim Ex ones (:Symbols, :WSymbols,
 //! :TagbarToggle, :References, :Problems, :Rename, :Format, :CodeAction,
 //! :Implementation, :TypeDefinition).
+#![forbid(unsafe_code)]
 
+use crate::core::app_types::Tab;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_nav::CodeNavMessageFunc;
@@ -14,7 +16,6 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
-use crate::core::app_types::EditorTab;
 use crate::editor::editor_defs::tab_app;
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 
@@ -38,48 +39,42 @@ pub fn editor_mx_is_code(cmd: &[u8]) -> bool {
 }
 
 /// Run it in tab (NULL or an editor tab; the minibuffer already closed)
-pub fn editor_mx_run_code(tab: *mut EditorTab, c: &[u8]) {
+pub fn editor_mx_run_code(tab: &Tab, c: &[u8]) {
     let Some(app) = tab_app(tab) else { return };
-    // SAFETY: the tab and its application, alive during the call
-    unsafe {
-        if c.starts_with(b"imenu-list") {
-            editor_tagbar_toggle(app, tab, MESSAGE); // the tagbar
-        } else if c.starts_with(b"flymake-") {
-            code_problems_show(app, tab);
-        } else if c == b"lsp-rename" {
-            code_rename_start(app, tab, MESSAGE);
-        } else if c.starts_with(b"lsp-format-") {
-            code_actions_format(app, tab, c == b"lsp-format-buffer", MESSAGE);
-        } else if c == b"lsp-execute-code-action" {
-            code_actions_show(app, tab, MESSAGE);
-        } else if c.starts_with(b"lsp-find-") {
-            code_goto_implementation(app, tab, c == b"lsp-find-type-definition", MESSAGE);
-        }
+    if c.starts_with(b"imenu-list") {
+        editor_tagbar_toggle(app, tab, MESSAGE); // the tagbar
+    } else if c.starts_with(b"flymake-") {
+        code_problems_show(app, tab);
+    } else if c == b"lsp-rename" {
+        code_rename_start(app, tab, MESSAGE);
+    } else if c.starts_with(b"lsp-format-") {
+        code_actions_format(app, tab, c == b"lsp-format-buffer", MESSAGE);
+    } else if c == b"lsp-execute-code-action" {
+        code_actions_show(app, tab, MESSAGE);
+    } else if c.starts_with(b"lsp-find-") {
+        code_goto_implementation(app, tab, c == b"lsp-find-type-definition", MESSAGE);
     }
 }
 
 /// Run the Vim Ex command name (full name, without arguments) in tab
 /// (NULL or an editor tab); FALSE when it is not one of them
-pub fn editor_mx_run_ex(tab: *mut EditorTab, n: &[u8]) -> bool {
+pub fn editor_mx_run_ex(tab: &Tab, n: &[u8]) -> bool {
     let Some(app) = tab_app(tab) else { return false };
-    // SAFETY: the tab and its application, alive during the call
-    unsafe {
-        match n {
-            b"Symbols" => code_symbols_show(app, tab, MESSAGE),
-            b"WSymbols" => code_workspace_symbols_show(app, tab, MESSAGE),
-            b"TagbarToggle" => editor_tagbar_toggle(app, tab, MESSAGE),
-            b"References" => {
-                code_refs_find(app, tab, MESSAGE);
-            }
-            b"Problems" => code_problems_show(app, tab),
-            b"Rename" => code_rename_start(app, tab, MESSAGE),
-            b"Format" => code_actions_format(app, tab, true, MESSAGE),
-            b"CodeAction" => code_actions_show(app, tab, MESSAGE),
-            b"Implementation" | b"TypeDefinition" => {
-                code_goto_implementation(app, tab, n[0] == b'T', MESSAGE);
-            }
-            _ => return false,
+    match n {
+        b"Symbols" => code_symbols_show(app, tab, MESSAGE),
+        b"WSymbols" => code_workspace_symbols_show(app, Some(tab), MESSAGE),
+        b"TagbarToggle" => editor_tagbar_toggle(app, tab, MESSAGE),
+        b"References" => {
+            code_refs_find(app, tab, MESSAGE);
         }
+        b"Problems" => code_problems_show(app, tab),
+        b"Rename" => code_rename_start(app, tab, MESSAGE),
+        b"Format" => code_actions_format(app, tab, true, MESSAGE),
+        b"CodeAction" => code_actions_show(app, tab, MESSAGE),
+        b"Implementation" | b"TypeDefinition" => {
+            code_goto_implementation(app, tab, n[0] == b'T', MESSAGE);
+        }
+        _ => return false,
     }
     true
 }

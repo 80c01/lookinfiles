@@ -330,13 +330,13 @@ mod vte {
             wait_length(0, before + 1);
             assert_eq!(length(0), before + 1);
             assert!(first_child_is(g::gtk_paned_get_type()));
-            let holder_b = notebook_of(b);
-            assert!(holder_b != notebook_of(a));
+            let holder_b = notebook_of(crate::support::editor::raw(&b));
+            assert!(holder_b != notebook_of(crate::support::editor::raw(&a)));
             // Back: one notebook again, the panels shown
             layout_history_back(app_static(app));
             assert_eq!(position(0), before - 1);
             assert!(first_child_is(g::gtk_notebook_get_type()));
-            assert!(notebook_of(a) == notebook_of(b));
+            assert!(notebook_of(crate::support::editor::raw(&a)) == notebook_of(crate::support::editor::raw(&b)));
             assert_eq!(SHOWS.get(), 1);
             assert!(can_go(false));
             // The step back itself is not recorded
@@ -350,7 +350,7 @@ mod vte {
             layout_history_forward(app_static(app)); // at the end: nothing
             assert_eq!(SHOWS.get(), 2);
             // A tab moved to the other pane, the panel's shape the same: a step
-            let left = notebook_of(a);
+            let left = notebook_of(crate::support::editor::raw(&a));
             settle_history();
             let without_c = length(0);
             let c = editor_open_untitled(app_static(app), left.cast(), EDITOR_MODE_NOTEPAD);
@@ -359,15 +359,15 @@ mod vte {
             settle_history();
             let with_c = length(0);
             assert_eq!(with_c, without_c + 1);
-            editor_move_tab_to(app_static(app), c, notebook_of(b).cast(), -1, 0);
+            editor_move_tab_to(app_static(app), c.as_ref().expect("a new tab"), notebook_of(crate::support::editor::raw(&b)).cast(), -1, 0);
             app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
             wait_length(0, with_c + 1);
             assert_eq!(length(0), with_c + 1);
             layout_history_back(app_static(app));
             // With a again, not with b (the step makes new notebooks: left is gone)
-            let holder_c = notebook_of(c);
-            assert!(holder_c == notebook_of(a));
-            assert!(holder_c != notebook_of(b));
+            let holder_c = notebook_of(crate::support::editor::raw(c));
+            assert!(holder_c == notebook_of(crate::support::editor::raw(&a)));
+            assert!(holder_c != notebook_of(crate::support::editor::raw(&b)));
             layout_history_forward(app_static(app));
             assert!(!can_go(false));
             // Back to the first: the explorer as it was

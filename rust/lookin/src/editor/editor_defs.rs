@@ -5,7 +5,7 @@
 use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab, Tab};
 use gtk4::glib::translate::{from_glib_borrow, from_glib_none};
-use std::ffi::{c_int, CStr};
+use std::ffi::c_int;
 
 /// EDIT_MAX_BYTES: the editing size cap
 pub const EDIT_MAX_BYTES: i64 = 2 * 1024 * 1024;
@@ -77,35 +77,29 @@ pub fn app_ref<'a>(app: *const AppData) -> Option<&'a AppData> {
 }
 
 /// The name of a tab (its file's base name, a buffer's name)
-pub fn tab_name(tab: *const EditorTab) -> Option<Vec<u8>> {
-    // SAFETY: NULL or a live editor tab, its name NULL or a C string
-    unsafe { tab.as_ref().filter(|t| t.name.is_set()).map(|t| CStr::from_ptr(t.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes().to_vec()) }
+pub fn tab_name(tab: &EditorTab) -> Option<Vec<u8>> {
+    tab.name.get()
 }
 
-/// The application of a tab (None for a NULL tab or one made without)
-pub fn tab_app(tab: *const EditorTab) -> Option<App> {
-    tab_ref(tab)?.app
+/// The application of a tab (None for one made without)
+pub fn tab_app(tab: &EditorTab) -> Option<App> {
+    tab.app
 }
 
-/// The path of a tab's file (None for a NULL tab or a buffer without one)
-pub fn tab_path(tab: *const EditorTab) -> Option<Vec<u8>> {
-    // SAFETY: NULL or a live editor tab, its path NULL or a C string
-    unsafe { tab.as_ref().filter(|t| t.path.is_set()).map(|t| CStr::from_ptr(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_bytes().to_vec()) }
+/// The path of a tab's file (None for a buffer without one)
+pub fn tab_path(tab: &EditorTab) -> Option<Vec<u8>> {
+    tab.path.get()
 }
 
 /// The path of a tab's file, else its name (a buffer's)
-pub fn tab_path_or_name(tab: *const EditorTab) -> Option<Vec<u8>> {
-    // SAFETY: NULL or a live editor tab, its path and name NULL or C strings
-    unsafe {
-        let t = tab.as_ref()?;
-        if t.path.is_set() { t.path.get() } else { t.name.get() }
-    }
+pub fn tab_path_or_name(tab: &EditorTab) -> Option<Vec<u8>> {
+    if tab.path.is_set() { tab.path.get() } else { tab.name.get() }
 }
 
 /// The text buffer of a tab
-pub fn tab_buffer(tab: *const EditorTab) -> Option<gtk4::TextBuffer> {
-    // SAFETY: NULL or a live editor tab, its buffer NULL or a live buffer
-    unsafe { tab.as_ref().filter(|t| !t.buffer.ptr().is_null()).map(|t| from_glib_none(t.buffer.ptr())) }
+pub fn tab_buffer(tab: &EditorTab) -> Option<gtk4::TextBuffer> {
+    // SAFETY: NULL or the tab's live buffer
+    unsafe { (!tab.buffer.ptr().is_null()).then(|| from_glib_none(tab.buffer.ptr())) }
 }
 
 /// A widget of a tab, referenced without sinking it (a page not added yet
@@ -117,34 +111,34 @@ where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
 }
 
 /// The text view of a tab
-pub fn tab_view(tab: *const EditorTab) -> Option<gtk4::TextView> {
-    widget_of(tab_ref(tab)?.view.ptr())
+pub fn tab_view(tab: &EditorTab) -> Option<gtk4::TextView> {
+    widget_of(tab.view.ptr())
 }
 
-/// The editor tabs of the application, in app->editors order (none for NULL)
-pub fn app_tabs(app: App) -> Vec<*mut EditorTab> {
-    app_ref(app).map_or_else(Vec::new, |a| crate::core::app_types::tab_ptrs(&a.editors))
+/// The editor tabs of the application, in app->editors order (a snapshot)
+pub fn app_tabs(app: App) -> Vec<Tab> {
+    app.editors.borrow().clone()
 }
 
 /// The minimap of a tab (None without one)
-pub fn tab_minimap(tab: *const EditorTab) -> Option<gtk4::Widget> {
-    widget_of(tab_ref(tab)?.minimap.ptr())
+pub fn tab_minimap(tab: &EditorTab) -> Option<gtk4::Widget> {
+    widget_of(tab.minimap.ptr())
 }
 
 /// The container of a tab (its page's widget; None without one)
-pub fn tab_container(tab: *const EditorTab) -> Option<gtk4::Widget> {
-    widget_of(tab_ref(tab)?.container.ptr())
+pub fn tab_container(tab: &EditorTab) -> Option<gtk4::Widget> {
+    widget_of(tab.container.ptr())
 }
 
 /// Whether tab is one of the application's open tabs
-pub fn tab_alive(app: App, tab: *const EditorTab) -> bool {
-    !tab.is_null() && app_tabs(app).iter().any(|&t| std::ptr::eq(t, tab))
+pub fn tab_alive(app: App, tab: &EditorTab) -> bool {
+    app.editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab))
 }
 
 /// Whether tab is open in the current workspace or another one
-pub fn tab_open_anywhere(app: App, tab: *const EditorTab) -> bool {
-    let Some(a) = app_ref(app) else { return false };
-    let listed = |l: &std::cell::RefCell<Vec<crate::core::app_types::Tab>>| l.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab));
+pub fn tab_open_anywhere(app: App, tab: &EditorTab) -> bool {
+    let a: &AppData = app;
+    let listed = |l: &std::cell::RefCell<Vec<Tab>>| l.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab));
     listed(&a.editors)
         || (0..a.num_workspaces.get()).any(|i| i != a.current_ws.get() && listed(&a.workspaces[i as usize].editors))
 }
@@ -162,15 +156,11 @@ pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
 }
 
 /// The scrolled window of a tab's view (None without one)
-pub fn tab_scroll(tab: *const EditorTab) -> Option<gtk4::ScrolledWindow> {
-    widget_of(tab_ref(tab)?.scroll.ptr())
+pub fn tab_scroll(tab: &EditorTab) -> Option<gtk4::ScrolledWindow> {
+    widget_of(tab.scroll.ptr())
 }
 
-/// The final line break of a tab's file ("" for none or a NULL tab)
-pub fn tab_final_break(tab: *const EditorTab) -> Vec<u8> {
-    // SAFETY: NULL or a live editor tab, its final_break NULL or a static
-    // C string
-    unsafe {
-        tab.as_ref().and_then(|t| t.final_break.get()).map_or(Vec::new(), |b| b.to_bytes().to_vec())
-    }
+/// The final line break of a tab's file ("" for none)
+pub fn tab_final_break(tab: &EditorTab) -> Vec<u8> {
+    tab.final_break.get().map_or(Vec::new(), |b| b.to_bytes().to_vec())
 }

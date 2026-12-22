@@ -106,7 +106,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_label_new(null_mut()));
-        notepad_build_ui(EditorTab::as_raw(&(*w).tab), (*w).st.ptr());
+        notepad_build_ui(&(*w).tab, (*w).st.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (*w).tab.view.ptr());
         g::gtk_box_append(bx.cast(), (*w).st.np_box.p());
@@ -149,7 +149,7 @@ fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
     // SAFETY: a world's tab and state
-    unsafe { notepad_handle_key(tabp(w), st(w), keyval as c_uint, mods as c_uint) != 0 }
+    unsafe { notepad_handle_key(&crate::support::editor::tab_rc(tabp(w)), st(w), keyval as c_uint, mods as c_uint) != 0 }
 }
 
 fn events_are(expected: &str) {
@@ -408,19 +408,13 @@ fn build() {
     }
     world_free(w);
     // NULL tabs and tabs without a mode state
-    // SAFETY: NULL, a zeroed tab and state (valid zeroed)
-    unsafe {
-        notepad_show_find(null_mut(), 0);
-        notepad_hide_find(null_mut());
-        notepad_show_save_as(null_mut());
-        notepad_hide_save_as(null_mut());
-        notepad_reset(null_mut());
+    {
         let bare = EditorTab::new_tab();
-        notepad_show_find(EditorTab::as_raw(&bare), 1);
-        notepad_reset(EditorTab::as_raw(&bare));
-        notepad_show_save_as(EditorTab::as_raw(&bare));
+        notepad_show_find(&bare, 1);
+        notepad_reset(&bare);
+        notepad_show_save_as(&bare);
         Planted::new().plant(&bare);
-        notepad_reset(EditorTab::as_raw(&bare)); // the bars not built: nothing
+        notepad_reset(&bare); // the bars not built: nothing
     }
 }
 
@@ -499,7 +493,7 @@ fn find() {
         status_is(w, "");
         cursor_is(w, 0, 0);
         // F3 with nothing to find opens the bar
-        notepad_hide_find(tabp(w));
+        notepad_hide_find(&crate::support::editor::tab_rc(tabp(w)));
         assert!(key(w, gdk::GDK_KEY_F3, 0));
         assert!(visible((*st).np_find_bar.p()));
         // Escape in the entry closes the bar; the match becomes the selection
@@ -520,19 +514,19 @@ fn find() {
         cursor_is(w, 3, 0);
         // Overlapping matches: tagged one after the other
         set_text(w, "aaa");
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         set_entry((*st).np_find_entry.p(), "aa");
         assert_tags(w, "[0 2]", "[0 2]");
         // A selection ending where the current match starts: found again
         set_text(w, "xbar bar");
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         set_entry((*st).np_find_entry.p(), "zz");
         set_entry((*st).np_find_entry.p(), "bar");
         assert_eq!((*st).np_ms, 1);
         select_range(w, 0, 1);
         assert!(key(w, gdk::GDK_KEY_F3, 0));
         assert_eq!((*st).np_ms, 1);
-        notepad_hide_find(tabp(w));
+        notepad_hide_find(&crate::support::editor::tab_rc(tabp(w)));
     }
     // Ctrl+Shift+F and Ctrl+F6 are not taken
     assert!(!key(w, gdk::GDK_KEY_f, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK));
@@ -549,7 +543,7 @@ fn selection_query() {
     unsafe {
         // A selection on one line becomes the query, the search from its start
         select_range(w, 4, 7);
-        notepad_show_find(tabp(w), 1);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 1);
         assert_eq!(entry_text((*st).np_find_entry.p()), "two");
         assert_eq!((*st).np_origin, 4);
         assert_eq!((*st).np_ms, -1); // set without a search
@@ -561,21 +555,21 @@ fn selection_query() {
         assert_tags(w, "[4 7][14 17]", "");
         // Across lines: kept
         select_range(w, 2, 10);
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         assert_eq!(entry_text((*st).np_find_entry.p()), "two");
         assert!(!visible((*st).np_replace_box.p()));
         assert_eq!((*st).np_origin, 2);
         // Longer than 200 characters: kept
         set_text(w, &"a".repeat(201));
         select_range(w, 0, 201);
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         assert_eq!(entry_text((*st).np_find_entry.p()), "two");
         select_range(w, 0, 200);
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         assert_eq!(entry_text((*st).np_find_entry.p()).len(), 200);
         // The go to bar closes when the find bar opens
         g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         assert!(!visible((*st).np_goto_bar.p()));
     }
     world_free(w);
@@ -622,9 +616,9 @@ fn replace() {
         assert!(entry_key((*st).np_replace_entry.p(), gdk::GDK_KEY_Return, gdk::GDK_SHIFT_MASK));
         text_is(w, "a lion, a lion, a dog");
         // A selection equal to the query is replaced
-        notepad_hide_find(tabp(w));
+        notepad_hide_find(&crate::support::editor::tab_rc(tabp(w)));
         set_text(w, "x dog y");
-        notepad_show_find(tabp(w), 1);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 1);
         set_entry((*st).np_find_entry.p(), "zz");
         set_entry((*st).np_find_entry.p(), "DOG");
         (*st).np_ms = -1;
@@ -706,7 +700,7 @@ fn goto() {
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_line(buf(w), &mut it, 1);
         g::gtk_text_buffer_place_cursor(buf(w), &it);
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         set_entry((*st).np_find_entry.p(), "three");
         assert!(key(w, gdk::GDK_KEY_g, gdk::GDK_CONTROL_MASK));
         assert!(visible((*st).np_goto_bar.p()));
@@ -757,7 +751,7 @@ fn goto() {
         activate((*st).np_goto_entry.p());
         status_is(w, "The file has 1 line");
         // notepad_reset closes it
-        notepad_reset(tabp(w));
+        notepad_reset(&crate::support::editor::tab_rc(tabp(w)));
         assert!(!visible((*st).np_goto_bar.p()));
     }
     world_free(w);
@@ -780,7 +774,7 @@ fn save() {
         activate((*st).np_save_entry.p());
         events_are("");
         assert!(!visible((*st).np_save_bar.p()));
-        notepad_show_save_as(tabp(w));
+        notepad_show_save_as(&crate::support::editor::tab_rc(tabp(w)));
         let dir = tmp_dir("test-notepad-XXXXXX");
         let target = dir.join("new.txt").to_string_lossy().into_owned();
         set_entry((*st).np_save_entry.p(), &target);
@@ -796,11 +790,11 @@ fn save() {
         let _ = std::fs::remove_dir(&dir);
         assert!(!visible((*st).np_save_bar.p()));
         // Cancel, Escape
-        notepad_show_save_as(tabp(w));
+        notepad_show_save_as(&crate::support::editor::tab_rc(tabp(w)));
         click((*st).np_save_bar.p(), 1);
         assert!(!visible((*st).np_save_bar.p()));
         events_are("");
-        notepad_show_save_as(tabp(w));
+        notepad_show_save_as(&crate::support::editor::tab_rc(tabp(w)));
         assert!(entry_key((*st).np_save_entry.p(), gdk::GDK_KEY_Escape, 0));
         assert!(!visible((*st).np_save_bar.p()));
         // An empty path as no path; no name: untitled.txt
@@ -809,7 +803,7 @@ fn save() {
         (*w).tab.name.clear();
         assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK));
         assert_eq!(entry_text((*st).np_save_entry.p()), "untitled.txt");
-        notepad_hide_save_as(tabp(w));
+        notepad_hide_save_as(&crate::support::editor::tab_rc(tabp(w)));
         // A path: saved (the real editor_save_current(): the current tab
         // written over the file, unmodified); Ctrl+Shift+S asks
         let save_dir = tmp_dir("test_editor_notepad-XXXXXX");
@@ -821,7 +815,7 @@ fn save() {
         crate::support::editor::list_set(&(*(*w).app).editors, &[tabp(w)]);
         let p = cstr(&path.to_string_lossy());
         assert_ne!(glib::ffi::g_file_set_contents(p.as_ptr(), c"older text\n".as_ptr().cast(), -1, null_mut()), 0);
-        editor_watch_record(tabp(w)); // as opened from it: no conflict
+        editor_watch_record(&crate::support::editor::tab_rc(tabp(w))); // as opened from it: no conflict
         g::gtk_text_buffer_set_modified(buf(w), 1);
         assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
         let (mut ws, mut we) = (iter(), iter());
@@ -842,15 +836,15 @@ fn save() {
         events_are("");
         // notepad_reset closes every bar
         g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
-        notepad_show_find(tabp(w), 0);
-        notepad_reset(tabp(w));
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
+        notepad_reset(&crate::support::editor::tab_rc(tabp(w)));
         assert!(!visible((*st).np_find_bar.p()));
         assert!(!visible((*st).np_goto_bar.p()));
         assert!(!visible((*st).np_save_bar.p()));
         // Escape closes them too
-        notepad_show_save_as(tabp(w));
+        notepad_show_save_as(&crate::support::editor::tab_rc(tabp(w)));
         g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
-        notepad_show_find(tabp(w), 0);
+        notepad_show_find(&crate::support::editor::tab_rc(tabp(w)), 0);
         g::gtk_widget_set_visible((*st).np_goto_bar.p(), 1);
         assert!(key(w, gdk::GDK_KEY_Escape, 0));
         assert!(!visible((*st).np_find_bar.p()));

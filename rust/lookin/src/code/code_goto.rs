@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::Tab;
 use crate::code::code_index::code_index_project_root;
 use crate::code::code_intel::{code_intel_byte_index, code_intel_provides, code_intel_request_with, code_intel_server_column,
                               code_intel_server_label, CODE_INTEL_START};
@@ -14,7 +15,7 @@ use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc}
 use crate::code::code_refs_find::code_refs_show_implementations;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::{lsp_params_position, lsp_parse_locations, LspLocation};
-use crate::core::app_types::{App, EditorTab};
+use crate::core::app_types::App;
 use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
@@ -40,7 +41,7 @@ thread_local! {
 }
 
 /// message(tab, text), when there is one
-fn tell(message: CodeNavMessageFunc, tab: *mut EditorTab, text: &CStr) {
+fn tell(message: CodeNavMessageFunc, tab: &Tab, text: &CStr) {
     if let Some(f) = message {
         f(tab, text);
     }
@@ -56,7 +57,7 @@ fn shown_path<'a>(path: &'a [u8], root: Option<&[u8]>) -> &'a [u8] {
     }
 }
 
-fn on_locations(app: App, mut tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool, g: Goto) {
+fn on_locations(app: App, tab: &Tab, result: Option<&JsonValue>, utf8: bool, g: Goto) {
     if g.serial != GOTO_SERIAL.with(Cell::get) {
         return;
     }
@@ -70,6 +71,7 @@ fn on_locations(app: App, mut tab: *mut EditorTab, result: Option<&JsonValue>, u
         !(crate::glib::canonicalize_filename(loc.path.to_bytes(), None) == g.origin && loc.line == g.line && loc.column >= g.start && loc.column <= g.end)
     });
     let name = g.name.to_bytes();
+    let mut told = tab.clone();
     let msg: Option<Vec<u8>> = if locs.is_empty() {
         let format = if g.type_ { tr("No type definition found for %s") } else { tr("No implementation of %s found") };
         Some(printf(&format, &[Arg::S(name)]))
@@ -78,13 +80,11 @@ fn on_locations(app: App, mut tab: *mut EditorTab, result: Option<&JsonValue>, u
         None
     } else {
         let loc = &locs[0];
-        let dest = code_nav_jump(app, tab, loc.path.to_bytes(), loc.line, loc.column);
+        let dest = code_nav_jump(app, Some(tab), loc.path.to_bytes(), loc.line, loc.column);
         let root = code_index_project_root(&g.origin);
         let server = code_intel_server_label(app, tab).map(|s| cstring(s.as_bytes()));
         let path = shown_path(loc.path.to_bytes(), root.as_deref()).to_vec();
-        let text = if dest.is_null() {
-            printf(&tr("%1$s:%2$d cannot be opened in an editor tab"), &[Arg::S(&path), Arg::D(loc.line + 1)])
-        } else {
+        let text = if let Some(dest) = dest {
             // TRANSLATORS: the last %s is the language server, e.g. clangd
             let format = if g.type_ {
                 tr("Type of %1$s: %2$s:%3$d (%4$s)")
@@ -93,13 +93,15 @@ fn on_locations(app: App, mut tab: *mut EditorTab, result: Option<&JsonValue>, u
             };
             let label = server.unwrap_or_else(|| tr("language server"));
             let text = printf(&format, &[Arg::S(g.name.to_bytes()), Arg::S(&path), Arg::D(loc.line + 1), Arg::S(label.to_bytes())]);
-            tab = dest;
+            told = dest;
             text
+        } else {
+            printf(&tr("%1$s:%2$d cannot be opened in an editor tab"), &[Arg::S(&path), Arg::D(loc.line + 1)])
         };
         Some(text)
     };
     if let Some(msg) = msg {
-        tell(g.message, tab, &cstring(&msg));
+        tell(g.message, &told, &cstring(&msg));
     }
 }
 
@@ -107,7 +109,7 @@ fn on_locations(app: App, mut tab: *mut EditorTab, result: Option<&JsonValue>, u
 /// identifier at the cursor of tab. False (and a message) when the tab is
 /// not code; true otherwise, with a message when there is no identifier or
 /// no server to ask.
-pub fn code_goto_implementation(app: App, tab: *mut EditorTab, type_definition: bool,
+pub fn code_goto_implementation(app: App, tab: &Tab, type_definition: bool,
                                 message: CodeNavMessageFunc) -> bool {
     let Some(buffer) = tab_buffer(tab) else { return false };
     if !code_nav_is_code(tab) {
@@ -157,7 +159,7 @@ pub fn code_goto_implementation(app: App, tab: *mut EditorTab, type_definition: 
         let column = code_intel_server_column(app, path.to_bytes(), word_line, word_start, utf8);
         Some(lsp_params_position(path.to_bytes(), word_line, column, -1))
     };
-    let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));
+    let func = Box::new(move |app, tab: &Tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));
     let id = code_intel_request_with(app, tab, CODE_INTEL_START, Some(provider), method, params, func);
     if id == 0 {
         tell(message, tab, &tr("The language server did not answer"));

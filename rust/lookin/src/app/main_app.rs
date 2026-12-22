@@ -87,7 +87,6 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
         dialog::dismiss_top(window);
         return glib::Propagation::Stop;
     }
-    // SAFETY: the application, alive as long as its window
     if ui::ui_confirm_quit(app) == 0 {
         glib::Propagation::Stop
     } else {
@@ -104,10 +103,8 @@ fn open_start_file(app: App, path: &[u8]) {
         select_by_path(app, c_path.as_ptr());
         let name = crate::glib::cstring(crate::glib::basename(path));
         editor_open_file(app, name.as_ptr(), c_path.as_ptr());
-        let tab = editor_current_tab(app);
-        if tab.is_null() || (*tab).path.get().as_deref() != Some(path) {
-            return; // not editable (media, too large...): keep the preview
-        }
+        // None: not editable (media, too large...): keep the preview
+        let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
         if !app.editor_dedicated.get() {
             editor_set_dedicated(app, TRUE);
         }
@@ -118,8 +115,8 @@ fn open_start_file(app: App, path: &[u8]) {
         if visible(app.viewer_box.ptr()) {
             topbar::toggle_preview_pill(app);
         }
-        if !(*tab).view.ptr().is_null() {
-            crate::gtk_glue::borrow_c((*tab).view.ptr()).grab_focus();
+        if !tab.view.ptr().is_null() {
+            crate::gtk_glue::borrow_c(tab.view.ptr()).grab_focus();
         }
     }
 }

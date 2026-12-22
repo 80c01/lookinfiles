@@ -402,7 +402,7 @@ fn events_clear() {
 #[allow(non_snake_case)]
 fn SHOW(w: &World) {
     // SAFETY: the world's app and tab
-    unsafe { editor_tab_show_context_menu(app_static(w.app), w.tab, (*w.tab).tab_label.ptr()) };
+    unsafe { editor_tab_show_context_menu(app_static(w.app), &crate::support::editor::tab_rc(w.tab), (*w.tab).tab_label.ptr()) };
 }
 
 fn tl(w: &World) -> *mut GtkWidget {
@@ -521,8 +521,7 @@ fn tab_menu_items() {
         let t = menu_text(tl(&w));
         assert!(t.starts_with("Move Right [Ctrl+Alt+Right];-;(Tab Mode)"));
         close_menu(tl(&w));
-        editor_tab_show_context_menu(app_static(w.app), null_mut(), tl(&w));
-        editor_tab_show_context_menu(app_static(w.app), w.tab, null_mut());
+        editor_tab_show_context_menu(app_static(w.app), &crate::support::editor::tab_rc(w.tab), null_mut());
         assert!(popover_of(tl(&w)).is_null());
     }
     world_free(w);
@@ -575,7 +574,7 @@ fn tab_menu_actions() {
     let mut w = world_new(true, EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's app, tab and widgets
     unsafe {
-        editor_modes_init_tab(app_static(w.app), w.tab); // its modes' state: the modes switch
+        editor_modes_init_tab(app_static(w.app), &crate::support::editor::tab_rc(w.tab)); // its modes' state: the modes switch
         append(w.ed_nb, label_new(c"2"), null_mut());
         add_up_neighbor(&mut w);
         let items: [(&str, &str); 9] = [
@@ -612,7 +611,7 @@ fn tab_menu_actions() {
                 assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
                 assert!(g::gtk_orientable_get_orientation(paned.cast())
                     == if i == 0 { g::GTK_ORIENTATION_HORIZONTAL } else { g::GTK_ORIENTATION_VERTICAL });
-                editor_close_tab(app_static(w.app), twin);
+                editor_close_tab(app_static(w.app), &crate::support::editor::tab_rc(twin));
                 assert_eq!(editors_len(w.app), 1);
                 wait_ms(20);
             }
@@ -732,7 +731,7 @@ fn tab_menu_moves() {
             click(tl(&w), mv);
             events_are("");
             let nb = (*w.tab).nb.ptr();
-            assert!((*w.app).last_focused() == w.tab);
+            assert!(crate::support::editor::raw((*w.app).last_focused()) == w.tab);
             assert!(g::gtk_notebook_get_tab_label(nb.cast(), page) == (*w.tab).tab_label.ptr());
             assert_ne!(g::gtk_notebook_get_tab_reorderable(nb.cast(), page), 0);
             assert_ne!(g::gtk_notebook_get_tab_detachable(nb.cast(), page), 0);
@@ -898,13 +897,13 @@ fn label_clicks() {
     let w = world_new(true, EDITOR_MODE_NOTEPAD);
     // SAFETY: the world's app, tab and widgets
     unsafe {
-        editor_tab_label_connect(w.tab);
+        editor_tab_label_connect(&crate::support::editor::tab_rc(w.tab));
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint, c"pressed");
         assert!(!popover_of(tl(&w)).is_null());
         close_menu(tl(&w));
-        assert!((*w.app).last_focused().is_null());
+        assert!(crate::support::editor::raw((*w.app).last_focused()).is_null());
         emit_click(tl(&w), gtk4::gdk::ffi::GDK_BUTTON_PRIMARY as c_uint, c"pressed");
-        assert!((*w.app).last_focused() == w.tab);
+        assert!(crate::support::editor::raw((*w.app).last_focused()) == w.tab);
         wait_ms(20);
         assert_ne!(g::gtk_widget_has_focus((*w.tab).view.ptr()), 0);
         events_are("");

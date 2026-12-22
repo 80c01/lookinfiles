@@ -406,7 +406,7 @@ fn editor() {
     // The editor last focused: followed when shown again
     // SAFETY: the app; the tab outlives it in the fixture; the editor's view
     unsafe {
-        (*f.app).set_last_focused(EditorTab::as_raw(&f.tab));
+        (*f.app).set_last_focused(Some(&f.tab));
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_iter_at_line(f.ebuf, &mut it, 20);
         g::gtk_text_view_scroll_to_iter(f.tab.view.ptr().cast(), &mut it, 0.0, 1, 0.0, 0.0);

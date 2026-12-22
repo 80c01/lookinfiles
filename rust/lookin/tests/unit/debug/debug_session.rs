@@ -237,7 +237,9 @@ fn teardown(f: &Fixture) {
 }
 
 fn key(app: *mut AppData, tab: *mut EditorTab, keyval: u32, state: u32) -> bool {
-    debug_handle_key(app_static(app), tab, keyval, state)
+    // NULL: no current tab
+    let tab = (!tab.is_null()).then(|| crate::support::editor::tab_rc(tab));
+    debug_handle_key(app_static(app), tab.as_ref(), keyval, state)
 }
 
 fn active(app: *mut AppData) -> bool {
@@ -270,7 +272,7 @@ fn keys() {
     assert_eq!(notice(app), Some("Open a file of the program to debug, then F5"));
     assert!(key(app, f.txt, gdk::GDK_KEY_F5 as u32, 0));
     assert_eq!(notice(app), Some("No debugger for this kind of file"));
-    debug_start_or_continue(app_static(app), f.c);
+    debug_start_or_continue(app_static(app), Some(&crate::support::editor::tab_rc(f.c)));
     assert_eq!(notice(app), Some("Debugging needs lldb-dap, or GDB 14 or later (gdb -i dap)"));
     assert!(!active(app));
     // F9 toggles a breakpoint (the line of the cursor)
@@ -301,7 +303,7 @@ fn session() {
     }
     let f = setup();
     let app = f.app;
-    debug_toggle_breakpoint(app_static(app), f.py);
+    debug_toggle_breakpoint(app_static(app), Some(&crate::support::editor::tab_rc(f.py)));
     assert!(key(app, f.py, gdk::GDK_KEY_F5 as u32, 0));
     assert!(active(app));
     assert!(has_page(app));

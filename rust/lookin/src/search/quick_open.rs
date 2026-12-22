@@ -16,7 +16,7 @@ use crate::workspace::session_store::RecentList;
 use crate::code::code_index::{code_index_all_files, code_index_project_root};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{App};
+use crate::core::app_types::App;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s, printf_u};

@@ -21,7 +21,6 @@ use lookin::core::app_types::{AppData, EditorTab};
 use lookin::widgets::focus_route::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint, c_void};
-use std::mem::MaybeUninit;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
@@ -279,12 +278,7 @@ fn text_view(w: &World) -> *mut GtkWidget {
 }
 
 fn info_of(app: *mut AppData) -> FocusInfo {
-    let mut info = MaybeUninit::<FocusInfo>::uninit();
-    // SAFETY: NULL or the world's AppData; focus_route_get fills info
-    unsafe {
-        focus_route_get(app_static(app), info.as_mut_ptr());
-        info.assume_init()
-    }
+    focus_route_get(app_static(app))
 }
 
 fn grab(wid: *mut GtkWidget) {
@@ -322,13 +316,13 @@ fn get() {
     grab(view(&w, 1));
     let info = info_of(w.app);
     assert_eq!(info.area, FOCUS_AREA_EDITOR);
-    assert!(info.tab == tab(&w, 1));
+    assert!(crate::support::editor::raw(&info.tab) == tab(&w, 1));
     assert!(info.page == container(&w, 1));
     assert!(info.nav_keys == 0);
     // SAFETY: the world's AppData and pages
     unsafe {
-        assert!(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(container(&w, 0)).unwrap()) == tab(&w, 0));
-        assert!(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(w.list_page).unwrap()).is_null());
+        assert!(crate::support::editor::raw(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(container(&w, 0)).unwrap())) == tab(&w, 0));
+        assert!(crate::support::editor::raw(lookin::widgets::focus_route::page_tab(app_static(w.app), &borrow(w.list_page).unwrap())).is_null());
     }
 
     // A terminal page: none of the areas, its mark dropped

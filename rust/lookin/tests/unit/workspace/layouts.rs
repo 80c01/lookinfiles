@@ -343,8 +343,8 @@ mod vte {
         let app = app();
         // SAFETY: the AppData, tabs and layout of the case
         unsafe {
-            let a: *mut EditorTab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
-            let b: *mut EditorTab = editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD);
+            let a: *mut EditorTab = crate::support::editor::raw(editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD));
+            let b: *mut EditorTab = crate::support::editor::raw(editor_open_untitled(app_static(app), (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD));
             let mut l = SavedLayout::new(b"X");
             let lf = &mut l;
             lf.files_vis = 1;

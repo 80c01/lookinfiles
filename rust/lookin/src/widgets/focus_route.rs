@@ -12,10 +12,11 @@
 //! callers holding raw pointers. The application state (`AppData`) is read
 //! in the few `app_*` helpers below.
 
-use crate::core::app_types::{tab_ptrs, App};
+use crate::core::app_types::Tab;
+use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL,
                               APP_EVENT_FOCUS_PREV_PANEL};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::AppData;
 use crate::explorer::nav_keys::{self, nav_keys_lookup, NAV_STYLE_EMACS};
 use crate::gtk_glue::{clear_rust_data, rust_data, set_rust_data};
 use crate::widgets::panels::nav_style;
@@ -53,15 +54,15 @@ pub struct Focus {
     pub focus: Option<gtk::Widget>,
     pub notebook: Option<gtk::Notebook>,
     pub page: Option<gtk::Widget>,
-    /// The editor tab of page, or NULL (AppData's own: step 6)
-    pub tab: *mut EditorTab,
+    /// The editor tab of page
+    pub tab: Option<Tab>,
     /// The focus is in a widget of mark_nav()
     pub nav_keys: bool,
 }
 
 impl Default for Focus {
     fn default() -> Self {
-        Focus { area: FOCUS_AREA_NONE, focus: None, notebook: None, page: None, tab: std::ptr::null_mut(),
+        Focus { area: FOCUS_AREA_NONE, focus: None, notebook: None, page: None, tab: None,
                 nav_keys: false }
     }
 }
@@ -73,7 +74,7 @@ pub struct FocusInfo {
     pub focus: *mut gtk::ffi::GtkWidget,
     pub notebook: *mut gtk::ffi::GtkNotebook,
     pub page: *mut gtk::ffi::GtkWidget,
-    pub tab: *mut EditorTab,
+    pub tab: Option<Tab>,
     pub nav_keys: Gboolean,
 }
 
@@ -105,12 +106,9 @@ fn app_notebook(app: App) -> Option<gtk::Notebook> {
 }
 
 /// The editor view of an editor tab
-fn tab_view(tab: *mut EditorTab) -> Option<gtk::Widget> {
-    if tab.is_null() {
-        return None;
-    }
+fn tab_view(tab: &Tab) -> Option<gtk::Widget> {
     // SAFETY: a tab of AppData's list (page_tab()), alive; as in widget_field()
-    let ptr = unsafe { (*tab).view.ptr() };
+    let ptr = tab.view.ptr();
     (!ptr.is_null()).then(|| unsafe { glib::translate::from_glib_borrow::<_, gtk::Widget>(ptr) }.clone())
 }
 
@@ -139,18 +137,10 @@ fn layout_busy(app: App) -> bool {
     app.switching_ws.get() || app_layout_held(app) != 0
 }
 
-/// The editor tab shown in page, or NULL
-pub fn page_tab(app: App, page: &gtk::Widget) -> *mut EditorTab {
+/// The editor tab shown in page
+pub fn page_tab(app: App, page: &gtk::Widget) -> Option<Tab> {
     let page = page.as_ptr();
-    // SAFETY: the application's state; its editor list holds EditorTabs
-    unsafe {
-        for t in tab_ptrs(&app.editors) {
-            if !t.is_null() && (*t).container.ptr() == page {
-                return t;
-            }
-        }
-    }
-    std::ptr::null_mut()
+    app.editors.borrow().iter().find(|t| t.container.ptr() == page).cloned()
 }
 
 // --- Widgets
@@ -224,7 +214,7 @@ fn classify_page(app: App, info: &mut Focus, nb: gtk::Notebook, page: Option<gtk
         return;
     };
     info.tab = page_tab(app, &page);
-    info.area = if !info.tab.is_null() {
+    info.area = if info.tab.is_some() {
         FOCUS_AREA_EDITOR
     } else if app_text_view(app).is_some_and(|t| t.is_ancestor(&page)) {
         FOCUS_AREA_PREVIEW
@@ -350,7 +340,7 @@ fn focus_list(list: &gtk::Widget) -> bool {
 /// text, the list of a list page
 pub fn focus_page(app: App, page: &gtk::Widget) {
     let tab = page_tab(app, page);
-    let target = if !tab.is_null() {
+    let target = if let Some(tab) = &tab {
         tab_view(tab)
     } else if let Some(text) = app_text_view(app).filter(|t| t.is_ancestor(page)) {
         Some(text)
@@ -962,20 +952,17 @@ unsafe fn widget(ptr: *mut RawWidget) -> Option<glib::translate::Borrowed<gtk::W
 }
 
 /// get(), with borrowed pointers
-///
-/// # Safety
-/// `info` writable.
-pub unsafe fn focus_route_get(app: App, info: *mut FocusInfo) {
+pub fn focus_route_get(app: App) -> FocusInfo {
     use glib::translate::ToGlibPtr;
     let f = get(app);
-    *info = FocusInfo {
+    FocusInfo {
         area: f.area,
         focus: f.focus.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0),
         notebook: f.notebook.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0),
         page: f.page.as_ref().map_or(std::ptr::null_mut(), |w| w.to_glib_none().0),
         tab: f.tab,
         nav_keys: f.nav_keys.into(),
-    };
+    }
 }
 
 /// focus_page()

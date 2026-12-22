@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{App};
+use crate::core::app_types::App;
 use crate::gettext::{ntr, tr};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_graph::{GitGraph, GitGraphRow};

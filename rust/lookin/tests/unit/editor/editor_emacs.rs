@@ -121,7 +121,7 @@ fn tab_id(tab: *mut EditorTab) -> &'static str {
 
 /// A save by the real editor_save_current_force(): the files changed
 fn on_files_changed(app: App) {
-    events_push(&format!("[save {}]", tab_id(app.last_focused())));
+    events_push(&format!("[save {}]", tab_id(crate::support::editor::raw(app.last_focused()))));
 }
 
 fn on_next_panel(_app: App) {
@@ -183,10 +183,10 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(null()));
         let st: *mut EditorModeState = (*w).st.ptr();
-        emacs_build_ui(t, &mut *st);
+        emacs_build_ui(&crate::support::editor::tab_rc(t), &mut *st);
         // the other modes' bars too: the real editor_set_tab_mode() switches
-        notepad_build_ui(t, st);
-        vim_build_ui(t, st);
+        notepad_build_ui(&crate::support::editor::tab_rc(t), st);
+        vim_build_ui(&crate::support::editor::tab_rc(t), st);
         g::gtk_box_append(bx.cast(), (*w).st.emacs_box.p());
         g::gtk_box_append(bx.cast(), (*w).st.np_box.p());
         g::gtk_box_append(bx.cast(), (*w).st.vim_box.p());
@@ -220,16 +220,16 @@ fn world_free(w: *mut World) {
         let st: *mut EditorModeState = (*w).st.ptr();
         let mut t = made_view(w);
         while !t.is_null() {
-            editor_close_tab(app_static((*w).app), t);
+            editor_close_tab(app_static((*w).app), &crate::support::editor::tab_rc(t));
             t = made_view(w);
         }
         editor_watch_free(app_static((*w).app)); // (save watches the file)
         // The test's own tab: its fold timers stopped, or they would read this
         // world's app in a later test's loop
-        editor_fold_release(EditorTab::as_raw(&(*w).tab));
+        editor_fold_release(&(*w).tab);
         (*(*w).app).editors.borrow_mut().clear();
         (*(*w).app).editors.borrow_mut().clear();
-        vim_free(EditorTab::as_raw(&(*w).tab));
+        vim_free(&(*w).tab);
         THE_WORLD.with(|c| c.set(null_mut())); // (no dialog to answer any more)
         g::gtk_window_destroy((*w).win.cast());
         while glib::ffi::g_main_context_iteration(null_mut(), 0) != 0 {}
@@ -300,10 +300,10 @@ fn log_split(w: *mut World) {
         assert!(g::gtk_paned_get_end_child(paned.cast()) == (*twin).nb.ptr());
         let right = g::gtk_orientable_get_orientation(paned.cast()) == g::GTK_ORIENTATION_HORIZONTAL;
         events_push(&format!("[split t0 {}]", if right { "right" } else { "down" }));
-        editor_close_tab(app_static((*w).app), twin);
+        editor_close_tab(app_static((*w).app), &crate::support::editor::tab_rc(twin));
         assert!(made_view(w).is_null());
         g::gtk_widget_grab_focus((*w).tab.view.ptr());
-        (*(*w).app).set_last_focused(EditorTab::as_raw(&(*w).tab));
+        (*(*w).app).set_last_focused(Some(&(*w).tab));
     }
 }
 
@@ -334,7 +334,7 @@ fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
 }
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
-    emacs_handle_key(tabp(w), keyval as c_uint, mods as c_uint) != 0
+    emacs_handle_key(&crate::support::editor::tab_rc(tabp(w)), keyval as c_uint, mods as c_uint) != 0
 }
 
 /// Feed the minibuffer's key controller
@@ -420,7 +420,7 @@ fn mini_mode(w: *mut World) -> EmacsMiniMode {
 }
 
 fn emacs_echo_(w: *mut World, msg: Option<&str>) {
-    emacs_echo(tabp(w), msg.unwrap_or_default());
+    emacs_echo(&crate::support::editor::tab_rc(tabp(w)), msg.unwrap_or_default());
 }
 
 /// The cursor's line after an alignment, as an event: its leading spaces
@@ -665,7 +665,6 @@ fn echo_case() {
     let w = world_new(Some("a.txt"), "x");
     // SAFETY: the world's tab, state and widgets
     unsafe {
-        emacs_echo(null_mut(), "x"); // nothing
         g::gtk_widget_add_css_class((*w).st.emacs_mb_echo.p(), c"editor-diag-error".as_ptr());
         (*w).st.diag_shown = 1;
         emacs_echo_(w, Some("hello"));
@@ -690,7 +689,8 @@ fn echo_case() {
     world_free(w);
 }
 
-fn on_answer(tab: *mut EditorTab, text: Option<&str>, d: Option<&str>) {
+fn on_answer(tab: &lookin::core::app_types::Tab, text: Option<&str>, d: Option<&str>) {
+    let tab = crate::support::editor::raw(tab);
     let w = the_world();
     ANSWERS.with(|a| a.set(a.get() + 1));
     // closed before the callback
@@ -702,7 +702,7 @@ fn on_answer(tab: *mut EditorTab, text: Option<&str>, d: Option<&str>) {
     }
     events_push(&format!("[answer {} '{}' {}]", tab_id(tab), text.unwrap_or("(null)"), d.unwrap_or("-")));
     if d == Some("again") {
-        emacs_prompt(tab, "Next: ", "", answer_cb(), Some("next".into()));
+        emacs_prompt(&crate::support::editor::tab_rc(tab), "Next: ", "", answer_cb(), Some("next".into()));
     }
 }
 
@@ -715,15 +715,15 @@ fn names(items: &[&str]) -> Vec<String> {
 }
 
 fn prompt_(w: *mut World, prompt: &str, initial: Option<&str>, cb: EmacsPromptFunc, data: Option<&str>) {
-    emacs_prompt(tabp(w), prompt, initial.unwrap_or_default(), cb, data.map(String::from));
+    emacs_prompt(&crate::support::editor::tab_rc(tabp(w)), prompt, initial.unwrap_or_default(), cb, data.map(String::from));
 }
 
 fn set_completions(w: *mut World, a: Vec<String>, word: bool) {
-    emacs_prompt_set_completions(tabp(w), a, word);
+    emacs_prompt_set_completions(&crate::support::editor::tab_rc(tabp(w)), a, word);
 }
 
 fn close_mb(w: *mut World) {
-    emacs_close_minibuffer(tabp(w));
+    emacs_close_minibuffer(&crate::support::editor::tab_rc(tabp(w)));
 }
 
 fn prompt() {
@@ -1008,11 +1008,11 @@ fn mx_case() {
         assert_eq!((*dungeon).mode.get(), EDITOR_MODE_EMACS);
         assert!((*dungeon).is_buffer.get());
         assert!((*dungeon).nb.ptr() == (*(*w).app).notebook.ptr());
-        editor_close_tab(app_static((*w).app), dungeon);
+        editor_close_tab(app_static((*w).app), &crate::support::editor::tab_rc(dungeon));
         assert!(made_view(w).is_null());
         go::g_object_unref((*(*w).app).notebook.ptr().cast());
         (*(*w).app).notebook.clear();
-        (*(*w).app).set_last_focused(tabp(w));
+        (*(*w).app).set_last_focused(Some(&crate::support::editor::tab_rc(tabp(w))));
         g::gtk_widget_grab_focus((*w).tab.view.ptr());
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         // auto-revert-mode toggles
@@ -1102,13 +1102,15 @@ fn write_file(path: &str, text: &str, mtime_s: i64) {
     }
 }
 
-fn notify_hook(tab: *mut EditorTab, msg: &str, is_error: bool) {
+fn notify_hook(tab: &lookin::core::app_types::Tab, msg: &str, is_error: bool) {
+    let tab = crate::support::editor::raw(tab);
     events_push(&format!("[notify {} {msg} {}]", tab_id(tab), is_error as c_int));
 }
 
-fn auto_reload_hook(tab: *mut EditorTab) -> bool {
+fn auto_reload_hook(tab: &lookin::core::app_types::Tab) -> bool {
+    let tab = crate::support::editor::raw(tab);
     // SAFETY: the world's tab, its mode state NULL or an EditorModeState
-    unsafe { !mode_state(tab).is_null() && (*mode_state(tab)).emacs_auto_revert != 0 }
+    unsafe { !mode_state(&crate::support::editor::tab_rc(tab)).is_null() && (*mode_state(&crate::support::editor::tab_rc(tab))).emacs_auto_revert != 0 }
 }
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
@@ -1126,17 +1128,17 @@ fn save_revert() {
         let path = (*w).dir.as_ref().unwrap().join("f.txt").to_string_lossy().into_owned();
         write_file(&path, "disk\n", 1000000);
         (*w).tab.path.set(lookin::glib::take(gstr(&path)).as_deref());
-        editor_watch_record(tabp(w));
+        editor_watch_record(&crate::support::editor::tab_rc(tabp(w)));
         // C-x C-s: saved
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
         assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
         events_are("[save t0]");
-        assert!((*(*w).app).last_focused() == tabp(w));
+        assert!(crate::support::editor::raw((*(*w).app).last_focused()) == tabp(w));
         let wrote = format!("Wrote {path}");
         assert_eq!(echo(w), wrote);
         // changed on disk: asked first
         write_file(&path, "changed\n", 2000000);
-        (*(*w).app).set_last_focused(null_mut());
+        (*(*w).app).set_last_focused(None);
         assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
         assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK));
         events_are("");
@@ -1149,7 +1151,7 @@ fn save_revert() {
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_CALLBACK);
         activate(w, " \tYes");
         events_are("[save t0]");
-        assert!((*(*w).app).last_focused() == tabp(w));
+        assert!(crate::support::editor::raw((*(*w).app).last_focused()) == tabp(w));
         assert_eq!(echo(w), wrote);
         // removed on disk; the path as name without one
         let _ = std::fs::remove_file(&path);
@@ -1164,7 +1166,7 @@ fn save_revert() {
         (*w).tab.name.set(lookin::glib::take(gstr("f.txt")).as_deref());
         // revert: a clean buffer reloads at once
         write_file(&path, "from disk\n", 3000000);
-        editor_watch_record(tabp(w));
+        editor_watch_record(&crate::support::editor::tab_rc(tabp(w)));
         g::gtk_text_buffer_set_modified(buf(w), 0);
         mx(w, "revert-buffer");
         assert_text(w, "from disk");
@@ -1835,7 +1837,7 @@ fn isearch() {
 }
 
 fn isearch_exit_(w: *mut World, accept: bool) {
-    emacs_isearch_exit(tabp(w), accept as c_int);
+    emacs_isearch_exit(&crate::support::editor::tab_rc(tabp(w)), accept as c_int);
 }
 
 fn isearch_exit() {

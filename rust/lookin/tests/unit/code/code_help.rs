@@ -97,9 +97,9 @@ fn markdown(text: &str) -> String {
     format!("{{\"contents\":{{\"kind\":\"markdown\",\"value\":\"{text}\"}}}}")
 }
 
-fn on_message(_tab: *mut EditorTab, message: &CStr) {
+fn on_message(_tab: &lookin::core::app_types::Tab, message: &CStr) {
     // SAFETY: a live tab; a C string
-    unsafe { on_message_c(_tab, message.as_ptr()) }
+    unsafe { on_message_c(crate::support::editor::raw(_tab), message.as_ptr()) }
 }
 
 unsafe fn on_message_c(_tab: *mut EditorTab, message: *const c_char) {
@@ -137,7 +137,7 @@ fn world_new(name: &str, content: &str) -> World {
         log_clear();
         fake_lsp::reset();
         fake_lsp::caps(CAPS_ALL);
-        code_help_attach(app_static(app), tab, Some(on_message));
+        code_help_attach(app_static(app), &crate::support::editor::tab_rc(tab), Some(on_message));
         World { app, tab, win }
     }
 }
@@ -161,7 +161,7 @@ fn world_free(w: World) {
     unsafe {
         code_intel_shutdown(app_static(w.app));
         code_diag_shutdown(app_static(w.app));
-        code_help_detach(w.tab);
+        code_help_detach(&crate::support::editor::tab_rc(w.tab));
         g::gtk_window_destroy(w.win.cast());
         (*w.app).editors.borrow_mut().clear();
         unref((*w.tab).view.ptr());
@@ -224,15 +224,15 @@ fn wait_index(w: &World) {
 }
 
 fn show(w: &World) {
-    code_help_show(app_static(w.app), w.tab);
+    code_help_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab));
 }
 
 fn sig(w: &World) {
-    code_help_signature(app_static(w.app), w.tab);
+    code_help_signature(app_static(w.app), &crate::support::editor::tab_rc(w.tab));
 }
 
 fn on_key(w: &World, keyval: u32) {
-    code_help_on_key(w.tab, keyval as c_uint);
+    code_help_on_key(&crate::support::editor::tab_rc(w.tab), keyval as c_uint);
 }
 
 fn help() {

@@ -4,6 +4,7 @@
 //! the folded lines hidden by an invisible tag; the fold column of the
 //! gutter; the commands of each mode.
 
+use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_cancel, code_intel_request_with, CODE_INTEL_RUNNING};
 use crate::editor::editor_modes::mode_message;
@@ -11,8 +12,7 @@ use crate::code::code_symbol::code_lang_from_name;
 use crate::code::fold_ranges::{fold_ranges_compute, fold_ranges_normalize, fold_ranges_starting, fold_style_for_name,
                                FoldRange};
 use crate::code::lsp_fold::{lsp_fold_params, lsp_fold_parse};
-use crate::core::app_types::EditorTab;
-use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes_private::{mode_state_mut, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use crate::gettext::tr_static_cstr;
 use crate::glib::{Gboolean, FALSE};
@@ -25,7 +25,6 @@ use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark, TextTag};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -145,19 +144,19 @@ fn job_folds(buffer: &glib::WeakRef<TextBuffer>, serial: c_uint) -> Option<F> {
     folds_of_buffer(&buffer.upgrade()?).filter(|f| f.serial.get() == serial)
 }
 
-fn folds_of(tab: *mut EditorTab) -> Option<F> {
-    if tab_ref(tab)?.mode.get() == EDITOR_MODE_ORGMODE {
+fn folds_of(tab: &Tab) -> Option<F> {
+    if tab.mode.get() == EDITOR_MODE_ORGMODE {
         return None;
     }
     folds_of_buffer(&tab_buffer(tab)?)
 }
 
 /// A tab showing the buffer
-fn tab_of(f: &Folds) -> *mut EditorTab {
-    let Some(b) = f.buffer() else { return null_mut() };
+fn tab_of(f: &Folds) -> Option<Tab> {
+    let b = f.buffer()?;
     // f.app is the application (its list of tabs); the timers of its folds
     // stop with the buffer's last view (editor_fold_release())
-    app_tabs(f.app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.buffer.ptr() == b.as_ptr())).unwrap_or(null_mut())
+    app_tabs(f.app).into_iter().find(|t| t.buffer.ptr() == b.as_ptr())
 }
 
 // --- Folded ranges ---
@@ -363,7 +362,7 @@ fn apply_ranges(f: &Folds, new_ranges: Vec<FoldRange>) {
 /// Scan the text of f's buffer with the built-in scanner in a worker
 /// thread (the tests see it start and end through
 /// test_hooks::fold_scan_event())
-fn start_scan(f: &Folds, tab: *mut EditorTab) {
+fn start_scan(f: &Folds, tab: &Tab) {
     if let Some(c) = f.cancel.take() {
         c.cancel();
     }
@@ -396,9 +395,8 @@ fn start_scan(f: &Folds, tab: *mut EditorTab) {
 
 fn on_server_late(f: &Folds) {
     f.wait_timer.take();
-    let tab = tab_of(f);
-    if !tab.is_null() {
-        start_scan(f, tab);
+    if let Some(tab) = tab_of(f) {
+        start_scan(f, &tab);
     }
 }
 
@@ -420,10 +418,8 @@ fn on_server_ranges(job: Job, result: Option<&crate::formats::json_view::JsonVal
 
 fn on_timer(f: &F) {
     f.timer.take();
-    let tab = tab_of(f);
-    if tab.is_null() {
-        return;
-    }
+    let Some(tab) = tab_of(f) else { return };
+    let tab = &tab;
     f.serial.set(f.serial.get() + 1);
     stop(&f.wait_timer);
     if f.request.get() > 0 {
@@ -434,7 +430,7 @@ fn on_timer(f: &F) {
     let request = code_intel_request_with(f.app, tab, CODE_INTEL_RUNNING, Some(c"foldingRangeProvider"),
                                           c"textDocument/foldingRange",
                                           |path, _utf8| Some(lsp_fold_params(path.to_bytes())),
-                                          Box::new(move |_app, _tab, result, _utf8| on_server_ranges(job, result)));
+                                          Box::new(move |_app, _tab: &Tab, result, _utf8| on_server_ranges(job, result)));
     f.request.set(request);
     if request > 0 {
         let weak = Rc::downgrade(f);
@@ -469,7 +465,7 @@ fn on_changed(f: &F) {
 // --- The gutter ---
 
 /// The fold arrow of line in tab's gutter
-fn gutter_state(tab: *mut EditorTab, line: c_int) -> c_uint {
+fn gutter_state(tab: &Tab, line: c_int) -> c_uint {
     let Some(f) = folds_of(tab) else { return DIFF_GUTTER_FOLD_NONE };
     let Some(b) = f.buffer() else { return DIFF_GUTTER_FOLD_NONE };
     if folded_index_at(&f, &b, line).is_some() {
@@ -483,7 +479,7 @@ fn gutter_state(tab: *mut EditorTab, line: c_int) -> c_uint {
 }
 
 /// A click on the fold arrow of line in tab's gutter (view: the tab's view)
-fn gutter_click(view: &gtk4::TextView, tab: *mut EditorTab, line: c_int) {
+fn gutter_click(view: &gtk4::TextView, tab: &Tab, line: c_int) {
     let Some(f) = folds_of(tab) else { return };
     let Some(b) = f.buffer() else { return };
     if let Some(i) = folded_index_at(&f, &b, line) {
@@ -502,11 +498,16 @@ fn gutter_click(view: &gtk4::TextView, tab: *mut EditorTab, line: c_int) {
 
 /// Fold tab's buffer (once per buffer: the views of a split file share it)
 /// and show the fold column in its gutter
-pub fn editor_fold_attach(app: App, tab: *mut EditorTab) {
+pub fn editor_fold_attach(app: App, tab: &Tab) {
     let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
     // (the tab lives until editor_fold_release() takes the functions back)
-    diff_gutter::set_fold_funcs(&view, Some(Rc::new(move |_, line| gutter_state(tab, line))),
-                                Some(Rc::new(move |v, line| gutter_click(v, tab, line))));
+    let (state, click) = (Rc::downgrade(tab), Rc::downgrade(tab));
+    diff_gutter::set_fold_funcs(&view, Some(Rc::new(move |_, line| state.upgrade().map_or(0, |t| gutter_state(&t, line)))),
+                                Some(Rc::new(move |v, line| {
+                                    if let Some(tab) = click.upgrade() {
+                                        gutter_click(v, &tab, line);
+                                    }
+                                })));
     if let Some(known) = folds_of_buffer(&buffer) {
         if known.orphaned.get() {
             // Shown again after its last view went: read it again
@@ -562,7 +563,7 @@ pub fn editor_fold_attach(app: App, tab: *mut EditorTab) {
 }
 
 /// The view of tab is closing: its gutter forgets it
-pub fn editor_fold_release(tab: *mut EditorTab) {
+pub fn editor_fold_release(tab: &Tab) {
     let Some(view) = tab_view(tab) else { return };
     diff_gutter::set_fold_funcs(&view, None, None);
     // The last view of the buffer: its timers would find no tab (and do
@@ -570,7 +571,7 @@ pub fn editor_fold_release(tab: *mut EditorTab) {
     // can outlive it, held by a pending idle of its view)
     let Some(buffer) = tab_buffer(tab) else { return };
     let Some(f) = folds_of_buffer(&buffer) else { return };
-    if app_tabs(f.app).into_iter().any(|t| t != tab && tab_ref(t).is_some_and(|t| t.buffer.ptr() == buffer.as_ptr())) {
+    if app_tabs(f.app).into_iter().any(|t| !Rc::ptr_eq(&t, tab) && t.buffer.ptr() == buffer.as_ptr()) {
         return; // another view (a split) keeps it
     }
     for timer in [&f.timer, &f.wait_timer] {
@@ -666,7 +667,7 @@ fn step(f: &Folds, b: &TextBuffer, line: c_int, forward: bool) -> bool {
 
 /// Run action at the cursor line of tab; FALSE when there was nothing to
 /// do (no fold there)
-pub fn editor_fold_run(tab: *mut EditorTab, action: c_int) -> Gboolean {
+pub fn editor_fold_run(tab: &Tab, action: c_int) -> Gboolean {
     let Some(f) = folds_of(tab) else { return FALSE };
     let Some(b) = f.buffer() else { return FALSE };
     fold_run(&f, &b, action) as Gboolean
@@ -721,17 +722,17 @@ const PREFIX_C_C: isize = 1;
 const PREFIX_C_C_AT: isize = 2;
 
 /// The prefix typed in tab's view (its data PREFIX_KEY, read by the tests)
-fn prefix_of(tab: *mut EditorTab) -> isize {
+fn prefix_of(tab: &Tab) -> isize {
     tab_view(tab).map_or(PREFIX_NONE, |v| get_data_ptr(&v, PREFIX_KEY) as isize)
 }
 
-fn set_prefix(tab: *mut EditorTab, p: isize) {
+fn set_prefix(tab: &Tab, p: isize) {
     if let Some(v) = tab_view(tab) {
         set_data_ptr(&v, PREFIX_KEY, p as *mut c_void);
     }
 }
 
-fn run_key(tab: *mut EditorTab, action: c_int) {
+fn run_key(tab: &Tab, action: c_int) {
     if editor_fold_run(tab, action) == 0 {
         mode_message(tab, tr_static_cstr("No fold here"));
     }
@@ -743,7 +744,7 @@ fn is_letter(keyval: c_uint, lower: c_uint) -> bool {
 }
 
 /// LaTeX tabs have their own C-c prefix, which hands C-c @ over
-fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
+fn latex_owns_c_c(tab: &Tab) -> bool {
     let Some(p) = tab_path(tab) else { return false };
     let p = &p[..];
     if code_lang_from_name(p) != CODE_LANG_LATEX {
@@ -756,7 +757,7 @@ fn latex_owns_c_c(tab: *mut EditorTab) -> bool {
 }
 
 /// C-c @ given (by LaTeX's C-c prefix): the next key is a hideshow command
-pub fn editor_fold_emacs_prefix(tab: *mut EditorTab) {
+pub fn editor_fold_emacs_prefix(tab: &Tab) {
     if tab_view(tab).is_none() {
         return;
     }
@@ -766,7 +767,7 @@ pub fn editor_fold_emacs_prefix(tab: *mut EditorTab) {
 
 /// hideshow: C-c @ C-c / C-e toggle, C-h / C-d hide, C-s show, C-M-h / C-t
 /// hide all, C-M-s / C-a show all
-fn emacs_command(tab: *mut EditorTab, keyval: c_uint, ctrl: bool, alt: bool) {
+fn emacs_command(tab: &Tab, keyval: c_uint, ctrl: bool, alt: bool) {
     mode_message(tab, c"");
     if ctrl && alt && is_letter(keyval, gdk::GDK_KEY_h as c_uint) {
         run_key(tab, EDITOR_FOLD_CLOSE_EVERYTHING);
@@ -789,7 +790,7 @@ fn emacs_command(tab: *mut EditorTab, keyval: c_uint, ctrl: bool, alt: bool) {
     }
 }
 
-fn emacs_key(tab: *mut EditorTab, st: &EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+fn emacs_key(tab: &Tab, st: &EditorModeState, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
     let prefix = prefix_of(tab);
@@ -824,7 +825,7 @@ fn emacs_key(tab: *mut EditorTab, st: &EditorModeState, keyval: c_uint, state: c
 
 /// Ctrl+Shift+[ / ], and the second key of Ctrl+K: Ctrl+L, Ctrl+[, Ctrl+],
 /// Ctrl+0, Ctrl+J
-fn notepad_key(tab: *mut EditorTab, st: &mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
+fn notepad_key(tab: &Tab, st: &mut EditorModeState, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let alt = state & gdk::GDK_ALT_MASK != 0;
@@ -862,8 +863,8 @@ fn notepad_key(tab: *mut EditorTab, st: &mut EditorModeState, keyval: c_uint, st
 }
 
 /// Whether editor_fold_handle_key() takes this key before the mode
-pub fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(mode) = tab_ref(tab).map(|t| t.mode.get()) else { return FALSE };
+pub fn editor_fold_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    let mode = tab.mode.get();
     if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }
@@ -886,8 +887,8 @@ pub fn editor_fold_claims_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint
 }
 
 /// The fold keys of Notepad and Emacs mode; TRUE when taken
-pub fn editor_fold_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(mode) = tab_ref(tab).map(|t| t.mode.get()) else { return FALSE };
+pub fn editor_fold_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    let mode = tab.mode.get();
     if mode_state_mut(tab).is_none() || folds_of(tab).is_none() {
         return FALSE;
     }

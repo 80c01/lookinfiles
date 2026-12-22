@@ -14,7 +14,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{App};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::{ntr, tr};
 use crate::git::git_commit_box::{git_commit_box_focus, git_commit_box_new, git_commit_box_set_root,

@@ -65,7 +65,8 @@ fn log_clear() {
     LOG.with_borrow_mut(String::clear);
 }
 
-fn on_message(tab: *mut EditorTab, message: &CStr) {
+fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
+    let tab = crate::support::editor::raw(tab);
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(tab, message.as_ptr()) }
 }
@@ -175,7 +176,7 @@ fn place(w: &World, line: i32, offset: i32) {
 }
 
 fn fmt(w: &World, whole: bool) {
-    code_actions_format(app_static(w.app), w.tab, whole, Some(on_message));
+    code_actions_format(app_static(w.app), &crate::support::editor::tab_rc(w.tab), whole, Some(on_message));
 }
 
 fn indent() {
@@ -338,7 +339,7 @@ fn show_actions(w: &World, actions: &str) {
     // (the C waited for any, and pressed on no popover when the answer was
     // slow under load)
     let before = log().len();
-    code_actions_show(app_static(w.app), w.tab, Some(on_message));
+    code_actions_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message));
     let n = N_ACTIONS.get();
     N_ACTIONS.set(n + 1);
     answer(ACTIONS, n, Some(actions), &[&format!("\"start\":{},\"end\":{}", pos(0, 4), pos(0, 4))]);
@@ -411,7 +412,7 @@ fn actions() {
     // No server
     restart(&w, "{\"documentFormattingProvider\":true,\"documentRangeFormattingProvider\":true}");
     log_clear();
-    code_actions_show(app_static(w.app), w.tab, Some(on_message));
+    code_actions_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message));
     assert_eq!(log(), "message main.c: Code actions require a running language server;");
     world_free(w);
 }

@@ -3,6 +3,8 @@
 //! AppDialog asks the new name, the workspace edit is applied to the open
 //! tabs and the files (code_edits.rs), a summary is shown.
 
+use std::rc::Weak;
+use crate::core::app_types::Tab;
 use crate::code::code_edits::{code_edits_apply, code_edits_line};
 use crate::code::code_intel::{code_intel_prepare_rename, code_intel_rename, code_intel_supports_rename,
                               code_intel_utf8_positions, PrepareRenameAnswer};
@@ -25,7 +27,7 @@ const RESPONSE_RENAME: c_int = 1;
 
 struct RenameCtx {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     message: CodeNavMessageFunc,
     line: c_int,
     col: c_int, // byte index
@@ -34,7 +36,7 @@ struct RenameCtx {
 }
 
 /// Say msg to tab through message, when the tab is still open
-fn say(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, msg: &CStr) {
+fn say(app: App, tab: &Tab, message: CodeNavMessageFunc, msg: &CStr) {
     if let Some(message) = message {
         if tab_alive(app, tab) {
             message(tab, msg);
@@ -43,7 +45,9 @@ fn say(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, msg: &CStr) {
 }
 
 fn report_msg(ctx: &RenameCtx, msg: &CStr) {
-    say(ctx.app, ctx.tab, ctx.message, msg);
+    if let Some(tab) = ctx.tab.upgrade() {
+        say(ctx.app, &tab, ctx.message, msg);
+    }
 }
 
 /// After the edits: the summary
@@ -65,7 +69,7 @@ fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, 
         cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
     };
     notice(ctx.app, Some(summary.to_bytes()), false);
-    say(ctx.app, ctx.tab, ctx.message, &summary);
+    report_msg(ctx, &summary);
     emit(ctx.app, APP_EVENT_FILES_CHANGED);
     emit(ctx.app, APP_EVENT_STATUS_CHANGED);
 }
@@ -90,20 +94,20 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
         return;
     };
     dialog.destroy();
-    let (app, tab) = (ctx.app, ctx.tab);
-    if !tab_alive(app, tab) {
+    let app = ctx.app;
+    let Some(tab) = ctx.tab.upgrade().filter(|t| tab_alive(app, t)) else {
         report_msg(&ctx, &tr("Could not send rename request to language server"));
         return;
-    }
+    };
     let name = cstring(&next);
     let ctx = Rc::new(RefCell::new(Some(ctx)));
     let answered = ctx.clone();
-    let answer = Box::new(move |app, _tab, edit: Option<&LspWorkspaceEdit>| {
+    let answer = Box::new(move |app, _tab: &Tab, edit: Option<&LspWorkspaceEdit>| {
         if let Some(ctx) = answered.take() {
             on_rename_edits(app, ctx, next, edit);
         }
     });
-    if !code_intel_rename(app, tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
+    if !code_intel_rename(app, &tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),
                          name.as_bytes(), answer)
     {
         if let Some(ctx) = ctx.take() {
@@ -116,7 +120,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
 fn show_rename_dialog(ctx: RenameCtx) {
     let app = ctx.app;
     let Some(window) = app_window(app) else { return };
-    if !tab_alive(app, ctx.tab) || is_open(&window) {
+    if !ctx.tab.upgrade().is_some_and(|t| tab_alive(app, &t)) || is_open(&window) {
         return;
     }
     let dialog = AppDialog::new(Some(&tr("Rename Symbol").to_string_lossy()), Some(&window));
@@ -159,7 +163,7 @@ fn show_rename_dialog(ctx: RenameCtx) {
 
 /// The answer to prepareRename: the dialog, with the server's name of the
 /// symbol when it gave one
-fn on_prepare_done(tab: *mut EditorTab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
+fn on_prepare_done(tab: &Tab, mut ctx: RenameCtx, p: PrepareRenameAnswer) {
     if !p.ok {
         report_msg(&ctx, &tr("Cannot rename the symbol at the cursor"));
         return;
@@ -180,7 +184,7 @@ fn on_prepare_done(tab: *mut EditorTab, mut ctx: RenameCtx, p: PrepareRenameAnsw
 
 /// Start renaming the symbol under the cursor of tab. Requires a running
 /// language server that supports rename; message may be NULL.
-pub fn code_rename_start(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub fn code_rename_start(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     let Some(buffer) = tab_buffer(tab) else { return };
     let tell = |text: &CStr| {
         if let Some(message) = message {
@@ -208,11 +212,11 @@ pub fn code_rename_start(app: App, tab: *mut EditorTab, message: CodeNavMessageF
         return;
     };
 
-    let ctx = RenameCtx { app: app, tab, message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) };
+    let ctx = RenameCtx { app, tab: Rc::downgrade(tab), message, line, col, old_name: word, utf8: code_intel_utf8_positions(app, tab) };
     // The context comes back if the request cannot be sent
     let slot = Rc::new(RefCell::new(Some(ctx)));
     let answered = slot.clone();
-    let answer = Box::new(move |_app, tab, p: PrepareRenameAnswer| {
+    let answer = Box::new(move |_app, tab: &Tab, p: PrepareRenameAnswer| {
         if let Some(ctx) = answered.take() {
             on_prepare_done(tab, ctx, p);
         }

@@ -91,7 +91,7 @@ fn jumped(app: *mut AppData, path: &str) -> String {
     let p = cstr(path);
     // SAFETY: an app; its tab, if any
     unsafe {
-        let tab = editor_find_tab(app_static(app), p.as_ptr());
+        let tab = crate::support::editor::raw(editor_find_tab(app_static(app), p.as_ptr()));
         if tab.is_null() {
             return String::new();
         }
@@ -285,7 +285,7 @@ fn key(entry: *mut GtkWidget, keyval: u32, mods: gdk::GdkModifierType) -> bool {
 }
 
 fn show(w: &World) {
-    code_workspace_symbols_show(app_static(w.app), w.tab, None);
+    code_workspace_symbols_show(app_static(w.app), Some(&crate::support::editor::tab_rc(w.tab)), None);
 }
 
 fn n_editors(w: &World) -> u32 {

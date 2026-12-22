@@ -337,7 +337,8 @@ fn set_tab(present: bool, mode: EditorMode) {
         if present {
             crate::support::editor::list_push(&(*app()).editors, tab);
         }
-        (*app()).set_last_focused(if present { tab } else { null_mut() });
+        let held = present.then(|| crate::support::editor::tab_rc(tab));
+        (*app()).set_last_focused(held.as_ref());
         (*tab).mode.set(mode);
     }
 }

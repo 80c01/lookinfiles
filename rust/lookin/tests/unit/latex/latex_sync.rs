@@ -474,7 +474,7 @@ fn after_build() {
     still_at_top(200);
     assert_eq!(runs(), "");
     // SAFETY: the suite's AppData
-    unsafe { (*app()).set_last_focused(tab(1)) };
+    unsafe { (*app()).set_last_focused(Some(&crate::support::editor::tab_rc(tab(1)))) };
     move_to(1, 1);
     latex_sync_after_build(app_static(app())); // follows the last tab, asks at once
     wait_run();
@@ -620,7 +620,7 @@ fn ctrl_click_poppler() {
     }
     assert_eq!(insert_line(1), (6, 0));
     // SAFETY: the suite's AppData
-    assert!(unsafe { (*app).last_focused() } == tab(1));
+    assert!(unsafe { crate::support::editor::raw((*app).last_focused()) } == tab(1));
     assert_eq!(runs(), want_edit);
     // ch.tex is followed now (doc.tex had the focus): a compilation asks
     // for its cursor's line (7, where the click opened it), at the height

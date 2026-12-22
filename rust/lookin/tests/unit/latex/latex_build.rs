@@ -273,7 +273,7 @@ fn show_pdf() {
     // strings
     unsafe {
         // Not built yet: nothing
-        (*app).set_last_focused(tab(0));
+        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab(0))));
         latex_build_show_pdf(app_static(app), tab_path(0).as_ptr());
         assert!(latex_build_exists(app_static(app)));
         spin(300);
@@ -288,7 +288,7 @@ fn show_pdf() {
         check_calls("");
         // Another tab selected meanwhile
         preview_state_set_file(app_static(app), null(), null());
-        (*app).set_last_focused(tab(1));
+        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab(1))));
         latex_build_show_pdf(app_static(app), tab_path(0).as_ptr());
         spin(300);
         check_calls("");
@@ -297,7 +297,7 @@ fn show_pdf() {
         latex_build_show_pdf(app_static(app), tab_path(1).as_ptr());
         latex_build_show_pdf(app_static(app), null());
         assert!(!latex_build_exists(app_static(app)));
-        (*app).set_last_focused(tab(0));
+        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(tab(0))));
         latex_build_show_pdf(app_static(app), tab_path(0).as_ptr());
         latex_build_show_pdf(app_static(app), tab_path(1).as_ptr());
         wait_calls("[load main.pdf main.pdf][status]");

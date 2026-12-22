@@ -155,7 +155,7 @@ mod vte_cases {
 
     fn tab_in(nb: *mut GtkNotebook) -> *mut EditorTab {
         // SAFETY: the suite's AppData, a notebook
-        unsafe { editor_open_untitled(app_static(app()), nb, EDITOR_MODE_NOTEPAD) }
+        unsafe { crate::support::editor::raw(editor_open_untitled(app_static(app()), nb, EDITOR_MODE_NOTEPAD)) }
     }
 
     // The key is kept, not copied (a static string)
@@ -350,11 +350,11 @@ mod vte_cases {
         let a = tab_in(root());
         let right = split(root(), false);
         // SAFETY: the suite's AppData, a tab, a notebook
-        let v = unsafe { editor_add_view(app_static(app()), a, right.cast()) };
+        let v = unsafe { crate::support::editor::raw(editor_add_view(app_static(app()), &crate::support::editor::tab_rc(a), right.cast())) };
         assert!(!v.is_null());
         assert_eq!(n_editors(), 2);
         // SAFETY: the suite's AppData
-        unsafe { (*app()).set_last_focused(v) };
+        unsafe { (*app()).set_last_focused(Some(&crate::support::editor::tab_rc(v))) };
         // With spare (a preview): both stay
         let mut spare = new_spare();
         apply_spare("[0]", Some(&mut spare), None);
@@ -365,7 +365,7 @@ mod vte_cases {
         spin(30);
         assert_eq!(n_editors(), 1);
         // SAFETY: the suite's AppData
-        assert!(unsafe { (*app()).last_focused() } == a);
+        assert!(unsafe { crate::support::editor::raw((*app()).last_focused()) } == a);
         teardown();
     }
 
@@ -433,7 +433,7 @@ mod vte_cases {
             let d = tab_in(preview());
             g::gtk_notebook_set_current_page(root(), 0);
             g::gtk_notebook_set_current_page(right.cast(), 0);
-            (*app).set_last_focused(b);
+            (*app).set_last_focused(Some(&crate::support::editor::tab_rc(b)));
             spin(30);
             let s0 = snap();
             let same_s = snap();
@@ -442,8 +442,8 @@ mod vte_cases {
             // Everything in one pane, reordered
             apply_text("[0,t]");
             spin(30);
-            editor_move_tab_to(app_static(app), d, root(), 0, 0);
-            (*app).set_last_focused(c);
+            editor_move_tab_to(app_static(app), &crate::support::editor::tab_rc(d), root(), 0, 0);
+            (*app).set_last_focused(Some(&crate::support::editor::tab_rc(c)));
             let s1 = snap();
             assert!(!same(&s0, &s1));
             // Put back as taken
@@ -460,7 +460,7 @@ mod vte_cases {
             assert_eq!(g::gtk_notebook_get_current_page(first), 0);
             assert!(holder((*c).container.ptr()) == second && holder(vte) == second);
             assert!(holder((*d).container.ptr()) == preview());
-            assert!((*app).last_focused() == b);
+            assert!(crate::support::editor::raw((*app).last_focused()) == b);
             let s2 = snap();
             assert!(same(&s0, &s2));
             // A terminal not in the snapshot goes to spare with one

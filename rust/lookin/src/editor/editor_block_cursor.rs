@@ -7,8 +7,10 @@
 //! frames after a jump, a zoom or a resize: it is placed again on each of
 //! those frames so it never stays behind.
 
+use std::rc::Weak;
+use crate::core::app_types::Tab;
 use crate::core::app_types::EditorTab;
-use crate::editor::editor_defs::{tab_buffer, tab_ref, tab_view};
+use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_modes_private::{mode_state_mut, EditorModeState};
 use crate::editor::editor_view::editor_view_queue_revalidate;
 use crate::glib::Gboolean;
@@ -18,7 +20,7 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 const BLOCK_CURSOR_TAG_NAME: &str = "emacs_block_cursor";
@@ -27,7 +29,7 @@ const SETTLE_FRAMES: i32 = 12;
 
 /// What a view drawing the cursor of a tab holds (its data BLOCK_KEY)
 struct Block {
-    tab: Cell<*mut EditorTab>, // NULL once the tab is freed
+    tab: RefCell<Weak<EditorTab>>, // empty once the tab is freed
     buffer: glib::WeakRef<gtk::TextBuffer>,
     ids: RefCell<Vec<glib::SignalHandlerId>>, // on the buffer
     tick: RefCell<Option<gtk::TickCallbackId>>,
@@ -35,9 +37,9 @@ struct Block {
 }
 
 /// The tab drawn in view, None once the tab is freed
-fn tab_of_view(view: &gtk::TextView) -> Option<*mut EditorTab> {
-    let tab = rust_data::<_, Block>(view, BLOCK_KEY)?.tab.get();
-    tab_ref(tab).filter(|_| mode_state_mut(tab).is_some()).map(|_| tab)
+fn tab_of_view(view: &gtk::TextView) -> Option<Tab> {
+    let tab = rust_data::<_, Block>(view, BLOCK_KEY)?.tab.borrow().upgrade()?;
+    mode_state_mut(&tab).is_some().then_some(tab)
 }
 
 /// The line-end box of a state
@@ -52,9 +54,9 @@ fn hide_eol_box(st: &EditorModeState) {
 }
 
 /// Place the line-end box at the cursor (hidden mid-line); TRUE if shown
-fn place_eol_box(tab: *mut EditorTab) -> bool {
+fn place_eol_box(tab: &Tab) -> bool {
     let (Some(view), Some(b), Some(st)) = (tab_view(tab), tab_buffer(tab), mode_state_mut(tab)) else { return false };
-    let passive = tab_ref(tab).is_some_and(|t| t.view_passive.get());
+    let passive = tab.view_passive.get();
     let it = b.iter_at_mark(&b.get_insert());
     if st.emacs_block_on == 0 || passive || (!it.is_end() && !it.ends_line()) {
         hide_eol_box(st);
@@ -84,8 +86,8 @@ fn place_eol_box(tab: *mut EditorTab) -> bool {
 /// One frame of settling: the box placed again, until SETTLE_FRAMES
 fn settle_tick(view: &gtk::TextView) -> glib::ControlFlow {
     let more = tab_of_view(view).is_some_and(|tab| {
-        place_eol_box(tab)
-            && mode_state_mut(tab).is_some_and(|st| {
+        place_eol_box(&tab)
+            && mode_state_mut(&tab).is_some_and(|st| {
                 st.emacs_block_frames += 1;
                 st.emacs_block_frames < SETTLE_FRAMES
             })
@@ -94,7 +96,7 @@ fn settle_tick(view: &gtk::TextView) -> glib::ControlFlow {
         return glib::ControlFlow::Continue;
     }
     if let Some(tab) = tab_of_view(view) {
-        if let Some(st) = mode_state_mut(tab) {
+        if let Some(st) = mode_state_mut(&tab) {
             st.emacs_block_tick = 0;
         }
     }
@@ -105,7 +107,7 @@ fn settle_tick(view: &gtk::TextView) -> glib::ControlFlow {
 }
 
 /// Follow the layout for the next frames
-fn settle(tab: *mut EditorTab) {
+fn settle(tab: &Tab) {
     let Some(view) = tab_view(tab) else { return };
     let Some(block) = rust_data::<_, Block>(&view, BLOCK_KEY) else { return };
     let Some(st) = mode_state_mut(tab) else { return };
@@ -116,11 +118,11 @@ fn settle(tab: *mut EditorTab) {
     }
 }
 
-fn block_cursor_update(tab: *mut EditorTab) {
+fn block_cursor_update(tab: &Tab) {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
     let Some(st) = mode_state_mut(tab) else { return };
     // The tag is the buffer's: drawn by the view of a split file that has the cursor
-    if tab_ref(tab).is_some_and(|t| t.view_passive.get()) {
+    if tab.view_passive.get() {
         hide_eol_box(st);
         return;
     }
@@ -165,31 +167,37 @@ fn watch_vadjustment(view: &gtk::TextView) {
         let weak = view.downgrade();
         adj.connect_changed(move |_| {
             if let Some(tab) = weak.upgrade().as_ref().and_then(tab_of_view) {
-                settle(tab);
+                settle(&tab);
             }
         });
     }
 }
 
-/// Draw an Emacs block cursor in the tab (TRUE) or GTK's thin caret (FALSE;
-/// tab NULL or an editor tab)
-pub fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolean) {
+/// Draw an Emacs block cursor in the tab (TRUE) or GTK's thin caret (FALSE)
+pub fn emacs_block_cursor_set(tab: &Tab, on: Gboolean) {
     let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
     let Some(st) = mode_state_mut(tab) else { return };
     // Once per view: the views of a split file share the buffer
-    if rust_data::<_, Block>(&view, BLOCK_KEY).is_none_or(|b| b.tab.get().is_null()) {
-        let ids = vec![b.connect_notify_local(Some("cursor-position"), move |_, _| block_cursor_update(tab)),
+    if rust_data::<_, Block>(&view, BLOCK_KEY).is_none_or(|b| b.tab.borrow().upgrade().is_none()) {
+        let (moved, changed, gone) = (Rc::downgrade(tab), Rc::downgrade(tab), Rc::downgrade(tab));
+        let ids = vec![b.connect_notify_local(Some("cursor-position"), move |_, _| {
+                           if let Some(tab) = moved.upgrade() {
+                               block_cursor_update(&tab);
+                           }
+                       }),
                        b.connect_local("changed", true, move |_| {
-                           block_cursor_update(tab);
+                           if let Some(tab) = changed.upgrade() {
+                               block_cursor_update(&tab);
+                           }
                            None
                        })];
         // The state forgets the view when it goes (a weak pointer in the C)
         let view_gone = view.add_weak_ref_notify_local(move || {
-            if let Some(st) = mode_state_mut(tab) {
+            if let Some(st) = gone.upgrade().as_ref().and_then(mode_state_mut) {
                 st.emacs_block_view = None;
             }
         });
-        set_rust_data(&view, BLOCK_KEY, Rc::new(Block { tab: Cell::new(tab), buffer: b.downgrade(), ids: RefCell::new(ids),
+        set_rust_data(&view, BLOCK_KEY, Rc::new(Block { tab: RefCell::new(Rc::downgrade(tab)), buffer: b.downgrade(), ids: RefCell::new(ids),
                                                          tick: RefCell::new(None),
                                                          view_gone: RefCell::new(Some(view_gone)) }));
         view.connect_notify_local(Some("vadjustment"), |view, _| watch_vadjustment(view));
@@ -207,13 +215,13 @@ pub fn emacs_block_cursor_set(tab: *mut EditorTab, on: Gboolean) {
 
 /// Detach the block cursor from the tab's view before the tab is freed
 /// (tab NULL or an editor tab)
-pub fn emacs_block_cursor_free(tab: *mut EditorTab) {
+pub fn emacs_block_cursor_free(tab: &Tab) {
     let Some(st) = mode_state_mut(tab) else { return };
     // The view the cursor was set on, while alive
     let Some(view) = st.emacs_block_view.take().and_then(|w| w.upgrade()) else { return };
     st.emacs_block_tick = 0;
     if let Some(block) = rust_data::<_, Block>(&view, BLOCK_KEY) {
-        block.tab.set(std::ptr::null_mut());
+        block.tab.take();
         if let Some(id) = block.tick.borrow_mut().take() {
             id.remove();
         }
@@ -231,9 +239,9 @@ pub fn emacs_block_cursor_free(tab: *mut EditorTab) {
 
 /// The number of handlers the cursor of the tab's view keeps on its buffer
 /// (0 once freed), for the unit tests
-pub fn emacs_block_cursor_handlers(tab: *mut EditorTab) -> usize {
+pub fn emacs_block_cursor_handlers(tab: &Tab) -> usize {
     tab_view(tab)
         .and_then(|v| rust_data::<_, Block>(&v, BLOCK_KEY))
-        .filter(|b| !b.tab.get().is_null())
+        .filter(|b| b.tab.borrow().upgrade().is_some())
         .map_or(0, |b| b.ids.borrow().len())
 }

@@ -327,7 +327,8 @@ fn start_search(app: App, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearch
 
 /// The selection of the current editor tab when it is on one line
 fn selected_text(app: App) -> Option<Vec<u8>> {
-    let buffer = tab_buffer(editor_current(app))?;
+    let tab = editor_current(app)?;
+    let buffer = tab_buffer(&tab)?;
     let (a, b) = buffer.selection_bounds()?;
     let text = buffer.text(&a, &b, false).as_bytes().to_vec();
     if text.is_empty() || text.contains(&b'\n') {

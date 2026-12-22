@@ -92,17 +92,17 @@ fn known(app: *mut AppData, path: &str) -> bool {
 }
 
 fn at(app: *mut AppData, tab: *mut EditorTab, line: i32, index: i32) -> Option<String> {
-    code_diag_at(app_static(app), tab, line, index).map(|s| String::from_utf8(s).unwrap())
+    code_diag_at(app_static(app), &crate::support::editor::tab_rc(tab), line, index).map(|s| String::from_utf8(s).unwrap())
 }
 
 fn on_line(app: *mut AppData, tab: *mut EditorTab, line: i32, sev: &mut c_int) -> Option<String> {
-    let (text, severity) = code_diag_line(app_static(app), tab, line).unzip();
+    let (text, severity) = code_diag_line(app_static(app), &crate::support::editor::tab_rc(tab), line).unzip();
     *sev = severity.unwrap_or(LSP_SEVERITY_ERROR);
     text.map(|s| String::from_utf8(s).unwrap())
 }
 
 fn step(app: *mut AppData, tab: *mut EditorTab, line: i32, index: i32, forward: bool, l: &mut i32, c: &mut i32) -> bool {
-    match code_diag_step(app_static(app), tab, line, index, forward) {
+    match code_diag_step(app_static(app), &crate::support::editor::tab_rc(tab), line, index, forward) {
         Some((sl, sc, _)) => {
             (*l, *c) = (sl, sc);
             true
@@ -112,7 +112,7 @@ fn step(app: *mut AppData, tab: *mut EditorTab, line: i32, index: i32, forward: 
 }
 
 fn count(app: *mut AppData, tab: *mut EditorTab, errors: &mut c_uint, warnings: &mut c_uint) {
-    (*errors, *warnings) = code_diag_count(app_static(app), tab);
+    (*errors, *warnings) = code_diag_count(app_static(app), &crate::support::editor::tab_rc(tab));
 }
 
 fn entry(path: &str, d: LspDiagnostic) -> CodeDiagEntry {
@@ -177,7 +177,7 @@ fn store() {
 
         // Steps: forward from the start, then wrapping; backward
         let (mut l, mut c) = (-1, -1);
-        let (gl, gc, got) = code_diag_step(app_static(app), tab, 0, 0, true).unwrap();
+        let (gl, gc, got) = code_diag_step(app_static(app), &crate::support::editor::tab_rc(tab), 0, 0, true).unwrap();
         assert_eq!(gl, 0);
         assert_eq!(gc, 9);
         assert_eq!(got.message.to_str(), Ok("expected ';'\nafter y"));

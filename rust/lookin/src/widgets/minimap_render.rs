@@ -11,7 +11,7 @@
 
 use crate::core::app_types::app_static;
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
-use crate::core::app_types::{AppData};
+use crate::core::app_types::AppData;
 use crate::core::line_diff;
 use crate::theme::palette::{self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
                             PAL_GUTTER_MODIFIED, PAL_RULE, PAL_SCROLLBAR};
@@ -150,7 +150,6 @@ fn is_paged_view(view: &gtk4::TextView) -> bool {
         return true;
     }
     let app = get_data_ptr(view, c"app") as *const AppData;
-    // SAFETY: "app" of a view is the application's data, alive with it
     !app.is_null() && {
         preview_state_raw(app_static(app.cast_mut())) == FALSE && matches!(preview_state_kind(app_static(app.cast_mut())), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
     }

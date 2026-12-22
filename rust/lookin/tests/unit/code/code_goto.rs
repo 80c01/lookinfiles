@@ -113,7 +113,7 @@ fn log_jump() {
     let app = THE_APP.get();
     // SAFETY: the world's app, its focused tab
     unsafe {
-        let t = if app.is_null() { null_mut() } else { (*app).last_focused() };
+        let t = if app.is_null() { null_mut() } else { crate::support::editor::raw((*app).last_focused()) };
         if t.is_null() {
             return;
         }
@@ -122,7 +122,7 @@ fn log_jump() {
         log_push("jump ");
         log_path(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
-        (*app).set_last_focused(null_mut());
+        (*app).set_last_focused(None);
     }
 }
 
@@ -161,7 +161,8 @@ fn labels(s: &mut String, w: *mut GtkWidget) {
     }
 }
 
-fn on_message(tab: *mut EditorTab, message: &CStr) {
+fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
+    let tab = crate::support::editor::raw(tab);
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(tab, message.as_ptr()) }
 }
@@ -239,7 +240,7 @@ fn loc(path: &str, line: i32, col: i32) -> String {
 const C_TEXT: &str = "int area(struct shape* s) {\n    return shape_area(s);\n}\n\n";
 
 fn goto(w: &World, type_def: bool) -> bool {
-    code_goto_implementation(app_static(w.app), w.tab, type_def, Some(on_message))
+    code_goto_implementation(app_static(w.app), &crate::support::editor::tab_rc(w.tab), type_def, Some(on_message))
 }
 
 fn refusals() {

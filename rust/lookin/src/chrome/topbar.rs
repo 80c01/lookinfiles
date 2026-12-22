@@ -241,8 +241,7 @@ pub fn toggle_files_pill(app: App) {
     } else if preview_vis {
         grab(a.text_view.ptr());
     } else if editor_vis {
-        // SAFETY: the application; its current tab NULL or alive
-        let view = unsafe { editor_current_tab(app).as_ref() }.map_or(null_mut(), |t| t.view.ptr());
+        let view = editor_current_tab(app).as_ref().map_or(null_mut(), |t| t.view.ptr());
         grab(view);
     }
 }
@@ -425,7 +424,6 @@ fn on_history_right_clicked(app: App, button: &gtk::Widget, back: bool) {
 fn history_button_new(app: App, icon: &CStr, tooltip: &'static CStr, back: bool) -> gtk::Button {
     let btn = icon_button(icon, Some(tooltip));
     btn.add_css_class("breadcrumb-item");
-    // SAFETY: the application
     btn.connect_clicked(move |_| {
         if back {
             go_back_directory(app);
@@ -464,7 +462,6 @@ fn layout_history_button_new(icon: &CStr, tooltip: &'static CStr, app: App, back
     btn.add_css_class("status-pill");
     btn.add_css_class("layout-history-btn");
     btn.set_sensitive(false);
-    // SAFETY: the application
     btn.connect_clicked(move |_| {
         if back {
             layout_history_back(app);
@@ -504,7 +501,6 @@ fn set_global_mode(app: App, mode: c_int) {
     if mode == app.default_editor_mode.get() {
         return;
     }
-    // SAFETY: the application (written)
     {
         app.default_editor_mode.set(mode);
         app.nav_prefix.set(NAV_PREFIX_NONE); // a prefix of the old mode (g, C-x)
@@ -909,11 +905,9 @@ fn tab_action_button_new(icon: &CStr, name: &str, tooltip: &'static CStr) -> gtk
 /// The split and swap buttons of the preview notebook (`app` the application)
 pub fn topbar_split_button_new(app: App) -> gtk::Widget {
     let split_btn = tab_action_button_new(c"view-dual", "tab-split-btn", tr_static_cstr("Split Preview Tab from Main Panel"));
-    // SAFETY: the application (both buttons)
     split_btn.connect_clicked(move |_| editor_toggle_dedicated(app));
     let swap_btn = tab_action_button_new(c"swap-horizontal", "tab-swap-btn", tr_static_cstr("Swap Preview and Editor Panels"));
     swap_btn.set_visible(false);
-    // SAFETY: as above
     swap_btn.connect_clicked(move |_| editor_swap_toggle(app));
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.append(&split_btn);

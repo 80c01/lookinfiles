@@ -59,10 +59,10 @@ fn messages() -> String {
 fn jumped(w: &World) -> String {
     // SAFETY: the world's app and tab
     unsafe {
-        if (*w.app).last_focused() != w.tab {
+        if crate::support::editor::raw((*w.app).last_focused()) != w.tab {
             return String::new();
         }
-        (*w.app).set_last_focused(null_mut());
+        (*w.app).set_last_focused(None);
         let b = (*w.tab).buffer.ptr();
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_mark(b, &mut it, g::gtk_text_buffer_get_insert(b));
@@ -70,7 +70,8 @@ fn jumped(w: &World) -> String {
     }
 }
 
-fn on_message(tab: *mut EditorTab, message: &CStr) {
+fn on_message(tab: &lookin::core::app_types::Tab, message: &CStr) {
+    let tab = crate::support::editor::raw(tab);
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(tab, message.as_ptr()) }
 }
@@ -243,7 +244,7 @@ const C_TEXT: &str = concat!(
 );
 
 fn show(w: &World) {
-    code_symbols_show(app_static(w.app), w.tab, Some(on_message));
+    code_symbols_show(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message));
 }
 
 fn c_file() {
@@ -368,7 +369,7 @@ fn markdown() {
         let it = iter_at_line((*w.tab).buffer.ptr(), 4, 0);
         g::gtk_text_buffer_place_cursor((*w.tab).buffer.ptr(), &it);
         MESSAGES.with_borrow_mut(String::clear);
-        assert!(code_nav_back(app_static(w.app), w.tab, Some(on_message)));
+        assert!(code_nav_back(app_static(w.app), &crate::support::editor::tab_rc(w.tab), Some(on_message)));
         assert_eq!(jumped(&w), "0:0");
         assert_eq!(messages(), "notes.md: Back to notes.md:1;");
     }
@@ -384,7 +385,6 @@ fn not_code() {
     spin(30);
     assert!(dialog_of(&w).is_null());
     assert_eq!(messages(), "notes.txt: No code navigation for this file type;");
-    code_symbols_show(app_static(w.app), null_mut(), Some(on_message));
     world_free(w);
     // A C file without any symbol
     let w = world_new("/nowhere/empty.c", "/* nothing */\n", 0);

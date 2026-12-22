@@ -403,7 +403,7 @@ fn on_reveal(app: App, path: &CStr) {
 
 fn on_open(app: App, path: &CStr, line: c_int, column: c_int) {
     // SAFETY: the application's data, alive as long as its pages; a C string
-    if unsafe { editor_open_at(app, path.as_ptr(), line, column) }.is_null() {
+    if unsafe { editor_open_at(app, path.as_ptr(), line, column) }.is_none() {
         on_reveal(app, path);
     }
 }

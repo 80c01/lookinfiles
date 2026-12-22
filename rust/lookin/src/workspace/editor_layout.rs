@@ -4,7 +4,7 @@
 //! themselves; and the exact arrangement of the editor tabs, put back after
 //! a layout preview or a history step.
 
-use crate::core::app_types::{App, EditorTab, Tab as CoreTab};
+use crate::core::app_types::{App, Tab as CoreTab};
 use crate::editor::editor::editor_close_tab;
 use crate::editor::editor_notebooks::{editor_notebooks, editor_page_layout_key, editor_remove_empty_notebooks,
                                       move_page_to, move_tab_to, notebook_new, page_is_movable,
@@ -66,7 +66,7 @@ impl Ctx {
     }
 
     fn set_focused(self, tab: Tab) {
-        self.0.set_last_focused(EditorTab::as_raw(&tab.0));
+        self.0.set_last_focused(Some(&tab.0));
     }
 
     fn set_editor_notebook(self, nb: &Notebook) {
@@ -78,8 +78,7 @@ impl Ctx {
     }
 
     fn move_tab(self, tab: &Tab, nb: &Notebook) {
-        // SAFETY: the application's data, one of its editor tabs
-        unsafe { move_tab_to(self.0, EditorTab::as_raw(&tab.0), nb, -1, false) }
+        move_tab_to(self.0, &tab.0, nb, -1, false)
     }
 
     fn move_page(self, page: &Widget, nb: &Notebook) {
@@ -99,8 +98,7 @@ impl Ctx {
     }
 
     fn close_tab(self, tab: &Tab) {
-        // SAFETY: the application's data, one of its editor tabs (closed)
-        unsafe { editor_close_tab(self.0, EditorTab::as_raw(&tab.0)) }
+        editor_close_tab(self.0, &tab.0)
     }
 
     #[cfg(have_vte)]

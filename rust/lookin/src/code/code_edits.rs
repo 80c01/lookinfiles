@@ -114,7 +114,7 @@ pub fn code_edits_apply(app: App, edit: &LspWorkspaceEdit, utf8: bool, done: Opt
         if fe.edits.is_empty() {
             continue;
         }
-        if let Some(buf) = tab_buffer(editor_tab_of_path(app, fe.path.to_bytes())) {
+        if let Some(buf) = editor_tab_of_path(app, fe.path.to_bytes()).and_then(|t| tab_buffer(&t)) {
             edits += code_edits_apply_buffer(&buf, &fe.edits, utf8);
             done_files += 1;
         } else {

@@ -41,7 +41,7 @@ fn init() {
 /// The editor tab of path (opened by editor_open_text_file()) and how many
 /// tabs app has
 unsafe fn text_tab(app: *mut AppData, path: *const c_char) -> (*mut EditorTab, u32) {
-    unsafe { (editor_find_tab(app_static(app), path), (*app).editors.borrow().len() as u32) }
+    unsafe { (crate::support::editor::raw(editor_find_tab(app_static(app), path)), (*app).editors.borrow().len() as u32) }
 }
 
 fn assert_calls(expected: &str) {

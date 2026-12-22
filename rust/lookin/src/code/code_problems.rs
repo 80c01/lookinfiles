@@ -5,6 +5,7 @@
 //! The list items are BoxedAnyObjects of Prob; the page's state is an Rc
 //! in the data of the page widget.
 
+use crate::core::app_types::Tab;
 use crate::code::code_nav::CodeNavMessageFunc;
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
@@ -16,7 +17,7 @@ use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movabl
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
 use crate::code::code_index::code_index_project_root;
 
-use crate::core::app_types::{App, EditorTab, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
 use crate::glib::Arg;
@@ -233,7 +234,7 @@ fn path_under(dir: &[u8], path: &[u8]) -> bool {
 /// Files open in the editor tabs of the shown workspace (canonical paths,
 /// as the diagnostics are keyed)
 fn workspace_open_paths(app: App) -> HashSet<Vec<u8>> {
-    app_tabs(app).into_iter().filter_map(|t| tab_path(t)).map(|p| g::canonicalize_filename(&p, None)).collect()
+    app_tabs(app).into_iter().filter_map(|t| tab_path(&t)).map(|p| g::canonicalize_filename(&p, None)).collect()
 }
 
 fn in_workspace(base: Option<&[u8]>, open: &HashSet<Vec<u8>>, path: &[u8]) -> bool {
@@ -543,7 +544,7 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
 }
 
 /// Open and focus the Problems tab in the preview notebook
-pub fn code_problems_show(app: App, _tab: *mut EditorTab) {
+pub fn code_problems_show(app: App, _tab: &Tab) {
     let Some(pp) = ensure_page(app) else { return };
     populate(&pp);
     let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
@@ -670,7 +671,7 @@ pub fn code_problems_close_shown(app: App) -> Gboolean {
 
 /// Jump to the next (forward) or previous diagnostic in tab and report its
 /// message via message(); true if a diagnostic was jumped to
-pub fn code_problems_step(app: App, tab: *mut EditorTab, forward: bool, message: CodeNavMessageFunc) -> bool {
+pub fn code_problems_step(app: App, tab: &Tab, forward: bool, message: CodeNavMessageFunc) -> bool {
     let (Some(buffer), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return false };
     let cur = buffer.iter_at_mark(&buffer.get_insert());
     let (line, idx) = (cur.line(), cur.line_index());

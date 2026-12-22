@@ -2,6 +2,7 @@
 //! the mode state of a tab, its prefixes, and the functions of the mode
 //! files.
 
+use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
 use crate::glib::Gboolean;
@@ -40,7 +41,7 @@ pub const ORG_PREFIX_PRIORITY: OrgPrefix = 4;
 
 /// EmacsPromptFunc: answer of emacs_prompt(): text typed (None: no
 /// answer), data given to emacs_prompt()
-pub type EmacsPromptFunc = Option<std::rc::Rc<dyn Fn(*mut EditorTab, Option<&str>, Option<&str>)>>;
+pub type EmacsPromptFunc = Option<std::rc::Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)>>;
 
 pub use crate::vim::vim_engine::VimEngine;
 
@@ -277,8 +278,8 @@ impl<T: gtk4::prelude::IsA<gtk4::Widget>> WidgetPtr for Option<T> {
 pub type ModeState = Rc<RefCell<EditorModeState>>;
 
 /// A new mode state of tab in app (mode_state_put() gives it to the tab)
-pub fn mode_state_new(tab: *mut EditorTab, app: App) -> ModeState {
-    let tab = crate::editor::editor_defs::tab_share(tab).as_ref().map_or_else(std::rc::Weak::new, Rc::downgrade);
+pub fn mode_state_new(tab: &Tab, app: App) -> ModeState {
+    let tab = Rc::downgrade(tab);
     Rc::new(RefCell::new(EditorModeState { tab, app: Some(app), ..Default::default() }))
 }
 
@@ -287,9 +288,8 @@ pub fn mode_state_new(tab: *mut EditorTab, app: App) -> ModeState {
 #[derive(Default)]
 struct ModeSlot(RefCell<Option<ModeState>>);
 
-fn slot_state(tab: *mut EditorTab) -> Option<ModeState> {
-    // SAFETY: NULL or an editor tab (the callers' contract)
-    let slot = unsafe { tab.as_ref() }.and_then(|t| t.ext.get::<ModeSlot>());
+fn slot_state(tab: &Tab) -> Option<ModeState> {
+    let slot = tab.ext.get::<ModeSlot>();
     slot.and_then(|s| s.0.borrow().clone())
 }
 
@@ -297,7 +297,7 @@ fn slot_state(tab: *mut EditorTab) -> Option<ModeState> {
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab.
-pub unsafe fn mode_state(tab: *mut EditorTab) -> *mut EditorModeState {
+pub unsafe fn mode_state(tab: &Tab) -> *mut EditorModeState {
     slot_state(tab).map_or(std::ptr::null_mut(), |s| s.as_ptr())
 }
 
@@ -314,7 +314,7 @@ pub fn mode_state_take(tab: &EditorTab) -> Option<ModeState> {
 
 /// The mode state of tab, to read or change (None for NULL or no state).
 /// Short-lived: not kept across a call that may reach the state again
-pub fn mode_state_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorModeState> {
+pub fn mode_state_mut<'a>(tab: &Tab) -> Option<&'a mut EditorModeState> {
     // SAFETY: NULL or an editor tab, its mode state NULL or its own (alive
     // with the tab)
     unsafe { mode_state(tab).as_mut() }
@@ -323,18 +323,18 @@ pub fn mode_state_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorModeState
 /// f with the mode state of tab (None for NULL or no state). f calls
 /// nothing that may reach the state again (no widget call, no signal): a
 /// call made while f runs finds no state
-pub fn with_state<T>(tab: *mut EditorTab, f: impl FnOnce(&mut EditorModeState) -> T) -> Option<T> {
+pub fn with_state<T>(tab: &Tab, f: impl FnOnce(&mut EditorModeState) -> T) -> Option<T> {
     let state = slot_state(tab)?;
     let mut st = state.try_borrow_mut().ok()?;
     Some(f(&mut st))
 }
 
 /// The Vim engine of a tab in Vim mode (tab NULL or an editor tab)
-pub fn tab_vim(tab: *mut EditorTab) -> Option<std::rc::Rc<VimEngine>> {
+pub fn tab_vim(tab: &Tab) -> Option<std::rc::Rc<VimEngine>> {
     // SAFETY: NULL or an editor tab, its mode state NULL or its own
     unsafe {
         let st = mode_state(tab);
-        if !st.is_null() && (*tab).mode.get() == crate::editor::editor_defs::EDITOR_MODE_VIM {
+        if !st.is_null() && tab.mode.get() == crate::editor::editor_defs::EDITOR_MODE_VIM {
             (*st).vim.clone()
         } else {
             None
@@ -361,20 +361,20 @@ pub unsafe fn obj_ref<T: gtk4::glib::object::ObjectType + gtk4::prelude::IsA<gtk
 thread_local! {
     /// The handlers (closures) of each tab on its buffer and other objects,
     /// disconnected when the tab is released (editor_view_release())
-    static TAB_HANDLERS: std::cell::RefCell<Vec<(*mut EditorTab, gtk4::glib::WeakRef<gtk4::glib::Object>, gtk4::glib::SignalHandlerId)>> =
+    static TAB_HANDLERS: std::cell::RefCell<Vec<(std::rc::Weak<EditorTab>, gtk4::glib::WeakRef<gtk4::glib::Object>, gtk4::glib::SignalHandlerId)>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Keep a handler of tab on object, disconnected when the tab is released
-pub fn tab_keep_handler<O: gtk4::prelude::IsA<gtk4::glib::Object>>(tab: *mut EditorTab, object: &O, id: gtk4::glib::SignalHandlerId) {
+pub fn tab_keep_handler<O: gtk4::prelude::IsA<gtk4::glib::Object>>(tab: &Tab, object: &O, id: gtk4::glib::SignalHandlerId) {
     let weak = gtk4::prelude::ObjectExt::downgrade(object.upcast_ref::<gtk4::glib::Object>());
-    TAB_HANDLERS.with_borrow_mut(|v| v.push((tab, weak, id)));
+    TAB_HANDLERS.with_borrow_mut(|v| v.push((Rc::downgrade(tab), weak, id)));
 }
 
 /// Disconnect the handlers tab_keep_handler() kept for tab
-pub fn tab_release_handlers(tab: *mut EditorTab) {
+pub fn tab_release_handlers(tab: &Tab) {
     let mine: Vec<_> = TAB_HANDLERS.with_borrow_mut(|v| {
-        let (mine, rest) = std::mem::take(v).into_iter().partition(|(t, ..)| *t == tab);
+        let (mine, rest) = std::mem::take(v).into_iter().partition(|(t, ..)| std::ptr::eq(t.as_ptr(), Rc::as_ptr(tab)));
         *v = rest;
         mine
     });

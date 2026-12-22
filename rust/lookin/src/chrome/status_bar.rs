@@ -4,7 +4,7 @@
 //! date, type and encoding of the previewed entry). Editor tabs have their
 //! own bar (editor_modes).
 
-use crate::core::app_types::{tab_ptrs, App};
+use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
@@ -165,7 +165,6 @@ fn undo_button_new(app: App) -> gtk::Button {
     undo.set_focusable(false);
     undo.set_tooltip_text(Some(s(tr_static_cstr("Undo the Last Trash or Rename (u)"))));
     undo.set_visible(false);
-    // SAFETY: the application, alive as long as its bars
     undo.connect_clicked(move |_| undo_last_file_move(app));
     undo
 }
@@ -414,7 +413,6 @@ pub fn create_explorer_bar(app: App) -> gtk::Widget {
     let status_sort = status_item_new();
     status_sort.add_css_class("status-dim");
     status_sort.set_cursor_from_name(Some("pointer"));
-    // SAFETY: the application, alive as long as the bar
     add_click(&status_sort, move || cycle_sort_mode(app));
     bar.append(&status_sort);
 
@@ -681,21 +679,16 @@ pub fn update_status_bar(app: App) {
         tree_nav_selected_row(app).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
-    // SAFETY: the application (the preview state's strings are copied at once)
     let shown = bytes_of(preview_state_path(app));
     if let Some(shown) = &shown {
         if entry.as_ref().map(|e| &e.2) != Some(shown) {
-            // SAFETY: the application's editor list holds EditorTabs, their
-            // path and name NULL or C strings
-            unsafe {
-                for t in tab_ptrs(&app.editors) {
-                    if t.is_null() || bytes_of((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
-                        continue;
-                    }
-                    let name = bytes_of(preview_state_name(app)).or_else(|| bytes_of((*t).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))).unwrap_or_default();
-                    entry = Some((name, b"file".to_vec(), shown.clone()));
-                    break;
+            for t in app.editors.borrow().clone() {
+                if bytes_of(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
+                    continue;
                 }
+                let name = bytes_of(preview_state_name(app)).or_else(|| bytes_of(t.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))).unwrap_or_default();
+                entry = Some((name, b"file".to_vec(), shown.clone()));
+                break;
             }
         }
     }
@@ -713,7 +706,6 @@ pub fn update_status_bar(app: App) {
 
         // The previewed file's kind comes from its content; others from their name
         let previewed = shown.as_ref() == Some(&full);
-        // SAFETY: the application; strings copied at once
         let (kind, content_type, encoding) = {
             if previewed {
                 (preview_state_kind(app), bytes_of(preview_state_content_type(app)), bytes_of(preview_state_encoding(app)))

@@ -8,10 +8,11 @@
 //! the LaTeX tasks of its document come first (task_latex): its messages are
 //! read from its .log, its PDF shown in the preview.
 
+use crate::core::app_types::Tab;
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::{App, EditorTab};
+use crate::core::app_types::App;
 use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_remote};
 use crate::editor::editor::editor_tab_write;
 use crate::editor::editor_modes::editor_tab_label_update;
@@ -31,7 +32,7 @@ use crate::tasks::task_parse::{clean_line, Message, TaskParser, MSG_ERROR, MSG_N
 use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{task_remote_free, task_remote_local_path, task_remote_start, task_remote_stop,
                                 TaskRemote, TaskRemoteFuncs};
-use crate::widgets::focus_route::{focus_route_get, FocusInfo, FOCUS_AREA_EDITOR};
+use crate::widgets::focus_route::{focus_route_get, FOCUS_AREA_EDITOR};
 use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
@@ -594,30 +595,28 @@ fn on_exited(r: Rc<Run>) {
 }
 
 /// The editor tabs of the application
-fn editor_tabs(app: App) -> Vec<*mut EditorTab> {
-    // SAFETY: the application's data
-    crate::core::app_types::tab_ptrs(&app.editors)
+fn editor_tabs(app: App) -> Vec<Tab> {
+    app.editors.borrow().clone()
 }
 
 /// tab edits a file under dir and is not saved
-fn unsaved_tab_under(tab: *const EditorTab, dir: &[u8]) -> bool {
-    // SAFETY: NULL or a tab of the application, its buffer a live one
+fn unsaved_tab_under(tab: &Tab, dir: &[u8]) -> bool {
+    // SAFETY: a tab of the application, its buffer a live one
     unsafe {
-        let Some(t) = tab.as_ref() else { return false };
-        if !t.path.is_set() || t.buffer.ptr().is_null() || t.is_buffer.get() {
+        if !tab.path.is_set() || tab.buffer.ptr().is_null() || tab.is_buffer.get() {
             return false;
         }
-        if gtk4::ffi::gtk_text_buffer_get_modified(t.buffer.ptr()) == 0 {
+        if gtk4::ffi::gtk_text_buffer_get_modified(tab.buffer.ptr()) == 0 {
             return false;
         }
-        let p = t.path.get().unwrap_or_default();
+        let p = tab.path.get().unwrap_or_default();
         p.len() > dir.len() && p.starts_with(dir) && p[dir.len()] == b'/'
     }
 }
 
 /// Unsaved editor tabs of files under dir
 fn unsaved_under(app: App, dir: &[u8]) -> c_uint {
-    editor_tabs(app).into_iter().filter(|&t| unsaved_tab_under(t, dir)).count() as c_uint
+    editor_tabs(app).into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as c_uint
 }
 
 /// Save the edited tabs of files under dir, as Ctrl+S does (a file changed
@@ -628,19 +627,19 @@ fn save_under(app: App, dir: &[u8]) -> c_uint {
     // a reload may change the list
     for tab in editor_tabs(app) {
         // The views of a file share its buffer: saved once
-        if !editor_tabs(app).contains(&tab) || !unsaved_tab_under(tab, dir) {
+        if !editor_tabs(app).iter().any(|t| Rc::ptr_eq(t, &tab)) || !unsaved_tab_under(&tab, dir) {
             continue;
         }
         // SAFETY: the application's data, one of its tabs (checked above);
         // the error set on failure, freed here
         unsafe {
-            if editor_watch_before_save(app, tab) != EDITOR_WATCH_SAVE_OK {
+            if editor_watch_before_save(app, &tab) != EDITOR_WATCH_SAVE_OK {
                 continue;
             }
             let mut error: *mut glib::ffi::GError = null_mut();
-            if editor_tab_write(tab, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), &mut error) != 0 {
+            if editor_tab_write(&tab, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), &mut error) != 0 {
                 gtk4::ffi::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
-                editor_tab_label_update(tab);
+                editor_tab_label_update(&tab);
                 saved += 1;
             } else {
                 let error: glib::Error = from_glib_full(error);
@@ -831,7 +830,6 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
         st.last = Some(def.clone());
         st.last_project = Some(project.to_vec());
     }
-    // SAFETY: the application's data
     let save_first = { app.settings.get().task_save_first != 0 };
     let saved = if !quiet && save_first { save_under(app, project) } else { 0 };
     code_diag_set_task(app, &[]); // the last task's messages are old now

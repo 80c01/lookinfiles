@@ -2,10 +2,9 @@
 //! zoom, the theme file edited in a tab, and the Appearance page of the
 //! Preferences dialog. Theme files: theme_store.
 
-use crate::core::app_types::{tab_ptrs, App};
+use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::EditorTab;
 use crate::core::file_types::is_image_file;
 use crate::editor::editor::editor_open_file;
 use crate::editor::editor_modes::editor_modes_update_status;
@@ -187,19 +186,19 @@ fn queue_draw_tree(widget: &gtk::Widget) {
 
 /// Editor tabs of every workspace: minimap caches cleared, status (zoom) updated
 fn refresh_editor_tabs(app: App) {
-    let mut seen: HashSet<*mut EditorTab> = HashSet::new();
+    let mut seen: HashSet<usize> = HashSet::new(); // the tabs seen, by address
     // SAFETY: the application; its editor lists hold EditorTabs alive
     // while it runs, their minimaps are widgets or NULL
     unsafe {
         minimap_viewer_cache_clear(app);
         for w in -1..app.num_workspaces.get() {
-            let editors = if w < 0 { tab_ptrs(&app.editors) } else { tab_ptrs(&app.workspaces[w as usize].editors) };
+            let editors = if w < 0 { app.editors.borrow().clone() } else { app.workspaces[w as usize].editors.borrow().clone() };
             for tab in editors {
-                if !tab.is_null() && seen.insert(tab) {
-                    if !(*tab).minimap.ptr().is_null() {
-                        view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>((*tab).minimap.ptr()));
+                if seen.insert(std::rc::Rc::as_ptr(&tab) as usize) {
+                    if !tab.minimap.ptr().is_null() {
+                        view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>(tab.minimap.ptr()));
                     }
-                    editor_modes_update_status(tab);
+                    editor_modes_update_status(&tab);
                 }
             }
         }

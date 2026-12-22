@@ -104,7 +104,7 @@ pub unsafe fn latex_build_show_pdf(app: App, path: *const c_char) {
         // Still the selected tab
         let tab = app.last_focused();
         let Some(pdf) = pdf else { return };
-        if tab.is_null() || (*tab).path.get().as_deref() != Some(saved.as_bytes()) {
+        if !tab.is_some_and(|t| t.path.get().as_deref() == Some(saved.as_bytes())) {
             return;
         }
         if cstr(preview_state_path(app)) == Some(pdf.as_bytes()) {

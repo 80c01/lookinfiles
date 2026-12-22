@@ -11,7 +11,7 @@
 
 use crate::cmacros::clamp;
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{AppData, EditorTab, VirtualLayout, App};
+use crate::core::app_types::{AppData, VirtualLayout, App};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{adopt, set_data_full};
 use crate::widgets::split_menu::{SplitMenu, SplitMenuHooks};
@@ -117,7 +117,6 @@ fn app_widget(app: App, get: fn(&AppData) -> *mut GtkWidget) -> Option<gtk4::Wid
 
 /// The paned is the one of that AppData field
 fn is_app_paned(app: App, paned: &gtk4::Paned, get: fn(&AppData) -> *mut GtkWidget) -> bool {
-    // SAFETY: app is the application's state, not NULL
     let ptr = get(&*app);
     !ptr.is_null() && paned.upcast_ref::<gtk4::Widget>().as_ptr() == ptr
 }
@@ -146,7 +145,6 @@ fn current_layout(app: App) -> Option<*mut VirtualLayout> {
 
 /// NavStyle of the global mode
 pub fn nav_style(app: App) -> c_int {
-    // SAFETY: the application's state
     match app.default_editor_mode.get() {
         EDITOR_MODE_VIM => NAV_STYLE_VIM,
         EDITOR_MODE_EMACS | EDITOR_MODE_ORGMODE => NAV_STYLE_EMACS,
@@ -209,11 +207,11 @@ fn first_notebook(w: &gtk4::Widget) -> Option<gtk4::Widget> {
 fn last_editor_container(app: App) -> Option<gtk4::Widget> {
     // SAFETY: the application's state; its editor list holds EditorTabs
     unsafe {
-        let last: *mut EditorTab = app.last_focused();
-        if last.is_null() || !app.editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), last.cast_const())) || (*last).container.ptr().is_null() {
+        let last = app.last_focused()?;
+        if !app.editors.borrow().iter().any(|t| std::rc::Rc::ptr_eq(t, &last)) || last.container.ptr().is_null() {
             return None;
         }
-        Some(from_glib_borrow::<_, gtk4::Widget>((*last).container.ptr()).clone())
+        Some(from_glib_borrow::<_, gtk4::Widget>(last.container.ptr()).clone())
     }
 }
 

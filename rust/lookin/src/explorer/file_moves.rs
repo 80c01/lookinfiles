@@ -6,7 +6,6 @@
 //! AppData stays a raw pointer until step 6: the functions taking `app`
 //! want NULL or the application.
 
-use crate::core::app_types::EditorTab;
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
@@ -67,23 +66,19 @@ fn base_dir(app: App) -> Option<Vec<u8>> {
 
 /// old_path became new_path: retarget the editor tabs on it (or inside it)
 fn retarget_editor_tabs(app: App, old: &[u8], new_path: &[u8]) {
-    // SAFETY: the application (step 6); its editors a list of NULL or live
-    // tabs whose path and name are NULL or g_malloc'd strings they own
-    unsafe {
-        let tabs = app.editors.borrow().clone();
-        for tab in &tabs {
-            let Some(path) = tab.path.get() else { continue };
-            let same = path == old;
-            let inside = path.starts_with(old) && matches!(path.get(old.len()), Some(b'/') | Some(b'\\'));
-            if !same && !inside {
-                continue;
-            }
-            let moved = [new_path, &path[old.len()..]].concat();
-            tab.path.set(Some(&moved));
-            tab.name.set(Some(basename(&moved)));
-            editor_tab_label_update(EditorTab::as_raw(tab));
-            editor_watch_retarget(EditorTab::as_raw(tab));
+    let tabs = app.editors.borrow().clone();
+    for tab in &tabs {
+        let Some(path) = tab.path.get() else { continue };
+        let same = path == old;
+        let inside = path.starts_with(old) && matches!(path.get(old.len()), Some(b'/') | Some(b'\\'));
+        if !same && !inside {
+            continue;
         }
+        let moved = [new_path, &path[old.len()..]].concat();
+        tab.path.set(Some(&moved));
+        tab.name.set(Some(basename(&moved)));
+        editor_tab_label_update(tab);
+        editor_watch_retarget(tab);
     }
 }
 

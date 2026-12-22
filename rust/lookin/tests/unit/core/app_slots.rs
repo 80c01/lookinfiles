@@ -255,7 +255,7 @@ fn ext_reentrant_default() {
 fn app_data() {
     let app = AppData::new();
     assert!(app.buffer.ptr().is_null() && !app.base_dir.is_set() && app.window.ptr().is_null());
-    assert!(app.editors.borrow().is_empty() && app.last_focused().is_null());
+    assert!(app.editors.borrow().is_empty() && crate::support::editor::raw(app.last_focused()).is_null());
     assert!(!app.show_hidden.get());
     assert_eq!(app.num_workspaces.get(), 0);
     assert_eq!(app.current_ws.get(), 0);

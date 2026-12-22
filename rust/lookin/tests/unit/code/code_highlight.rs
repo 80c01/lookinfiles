@@ -66,7 +66,7 @@ impl World {
             let win = window((*tab).view.ptr());
             fake_lsp::reset();
             fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"documentHighlightProvider\":true}");
-            code_highlight_attach(app_static(app), tab);
+            code_highlight_attach(app_static(app), &crate::support::editor::tab_rc(tab));
             World { app, tab, win }
         }
     }
@@ -88,7 +88,7 @@ impl World {
     fn free(self) {
         // SAFETY: the world's objects, freed once
         unsafe {
-            code_highlight_detach(self.tab);
+            code_highlight_detach(&crate::support::editor::tab_rc(self.tab));
             code_intel_shutdown(app_static(self.app));
             g::gtk_window_destroy(self.win.cast());
             (*self.app).editors.borrow_mut().clear();
@@ -145,7 +145,7 @@ fn words() {
     assert_eq!(w.marks(), "");
     // Detached: nothing more
     // SAFETY: the world's tab
-    code_highlight_detach(w.tab);
+    code_highlight_detach(&crate::support::editor::tab_rc(w.tab));
     w.cursor_at(17);
     wait_ms(400);
     assert_eq!(w.marks(), "");

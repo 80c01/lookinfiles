@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::rc::Weak;
+use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_document_symbols, code_intel_server_label};
 use crate::code::code_nav::code_nav_is_code;
@@ -42,7 +44,7 @@ pub type CodeOutlineFunc = Box<dyn Fn(&Rc<Vec<CodeOutlineEntry>>, &CStr)>;
 /// wait for it, the scan
 struct Request {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     cancellable: Option<gio::Cancellable>,
     func: Option<CodeOutlineFunc>,
     wait_source: Option<glib::SourceId>, // the SERVER_WAIT timeout, None once over
@@ -52,13 +54,13 @@ struct Request {
 
 type Req = Rc<RefCell<Request>>;
 
-fn is_markdown(tab: *mut EditorTab) -> bool {
+fn is_markdown(tab: &Tab) -> bool {
     tab_name(tab).is_some_and(|n| is_markdown_file(&n))
 }
 
 /// Whether tab has an outline: source code of a known language, or
 /// Markdown
-pub fn code_outline_supported(tab: *mut EditorTab) -> bool {
+pub fn code_outline_supported(tab: &Tab) -> bool {
     tab_buffer(tab).is_some() && (is_markdown(tab) || code_nav_is_code(tab))
 }
 
@@ -69,7 +71,7 @@ fn request_live(r: &Req) -> bool {
     if q.answered || q.cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
         return false;
     }
-    tab_open_anywhere(q.app, q.tab)
+    q.tab.upgrade().is_some_and(|t| tab_open_anywhere(q.app, &t))
 }
 
 fn answer(r: &Req, entries: Vec<CodeOutlineEntry>, source: &CStr) {
@@ -126,7 +128,9 @@ fn start_scan(r: Req, check_tab: bool) {
     if over || (check_tab && !request_live(&r)) {
         return;
     }
-    let tab = r.borrow().tab;
+    let tab = r.borrow().tab.upgrade();
+    let Some(tab) = tab else { return };
+    let tab = &tab;
     let Some(buffer) = tab_buffer(tab) else { return };
     r.borrow_mut().scanning = true;
     let (s, e) = buffer.bounds();
@@ -171,19 +175,20 @@ fn on_server_symbols(r: Req, symbols: Option<&[LspSymbol]>) {
     code_outline_sort(&mut entries);
     let (app, tab) = {
         let q = r.borrow();
-        (q.app, q.tab)
+        (q.app, q.tab.upgrade())
     };
-    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
+    let Some(tab) = tab else { return };
+    let source = code_intel_server_label(app, &tab).map_or_else(|| tr("language server"), |s| crate::glib::cstring(s.as_bytes()));
     answer(&r, entries, &source);
 }
 
 /// Collect the outline of tab and call func on the UI thread, unless tab
 /// was closed or cancellable cancelled meanwhile
-pub fn code_outline_collect(app: App, tab: *mut EditorTab, cancellable: Option<&gio::Cancellable>,
+pub fn code_outline_collect(app: App, tab: &Tab, cancellable: Option<&gio::Cancellable>,
                             func: CodeOutlineFunc) {
     let r = Rc::new(RefCell::new(Request {
-        app: app,
-        tab,
+        app,
+        tab: Rc::downgrade(tab),
         cancellable: cancellable.cloned(),
         func: Some(func),
         wait_source: None,
@@ -198,7 +203,7 @@ pub fn code_outline_collect(app: App, tab: *mut EditorTab, cancellable: Option<&
         return;
     }
     let server = r.clone();
-    let func = Box::new(move |_app, _tab, symbols: Option<&[LspSymbol]>| on_server_symbols(server, symbols));
+    let func = Box::new(move |_app, _tab: &Tab, symbols: Option<&[LspSymbol]>| on_server_symbols(server, symbols));
     if !code_intel_document_symbols(app, tab, func) {
         start_scan(r, false);
         return;

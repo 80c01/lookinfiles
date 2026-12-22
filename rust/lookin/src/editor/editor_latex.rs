@@ -10,7 +10,6 @@ use crate::editor::editor_emacs::emacs_prompt;
 use crate::editor::editor_vim::vim_is_inserting;
 use crate::code::code_symbol::{code_lang_from_name, LANG_LATEX};
 use crate::core::app_types::{EditorTab, Tab};
-use crate::editor::editor_defs::tab_share;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use crate::editor::editor_fold::editor_fold_emacs_prefix;
 use crate::editor::editor_modes_private::{mode_state, EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
@@ -81,14 +80,12 @@ unsafe fn borrow_opt(w: *mut GtkWidget) -> Option<gtk4::Widget> {
 }
 
 fn is_latex(tab: &Tab) -> bool {
-    {
-        let Some(path) = tab.path.get() else { return false };
-        if code_lang_from_name(&path) != LANG_LATEX {
-            return false;
-        }
-        let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);
-        !ext.is_some_and(|e| e.eq_ignore_ascii_case(b".bib"))
+    let Some(path) = tab.path.get() else { return false };
+    if code_lang_from_name(&path) != LANG_LATEX {
+        return false;
     }
+    let ext = path.iter().rposition(|&c| c == b'.').map(|d| &path[d..]);
+    !ext.is_some_and(|e| e.eq_ignore_ascii_case(b".bib"))
 }
 
 fn view_of(tab: &Tab) -> LV {
@@ -190,139 +187,133 @@ fn insert(b: &TextBuffer, it: &mut TextIter, text: &[u8]) {
 
 /// \name{selection}, or \name{} with the cursor between the braces
 fn wrap_command(tab: &Tab, name: &[u8]) {
-    {
-        let b = buffer_of(tab);
-        b.begin_user_action();
-        if let Some((mut s, mut e)) = b.selection_bounds() {
-            let sel = s.slice(&e);
-            let mut text = b"\\".to_vec();
-            text.extend_from_slice(name);
-            text.push(b'{');
-            text.extend_from_slice(sel.as_bytes());
-            text.push(b'}');
-            b.delete(&mut s, &mut e);
-            insert(&b, &mut s, &text);
-            place_cursor(tab, &s);
-        } else {
-            let mut s = cursor_iter(&b);
-            let mut text = b"\\".to_vec();
-            text.extend_from_slice(name);
-            text.extend_from_slice(b"{}");
-            insert(&b, &mut s, &text);
-            s.backward_char();
-            place_cursor(tab, &s);
-        }
-        b.end_user_action();
+    let b = buffer_of(tab);
+    b.begin_user_action();
+    if let Some((mut s, mut e)) = b.selection_bounds() {
+        let sel = s.slice(&e);
+        let mut text = b"\\".to_vec();
+        text.extend_from_slice(name);
+        text.push(b'{');
+        text.extend_from_slice(sel.as_bytes());
+        text.push(b'}');
+        b.delete(&mut s, &mut e);
+        insert(&b, &mut s, &text);
+        place_cursor(tab, &s);
+    } else {
+        let mut s = cursor_iter(&b);
+        let mut text = b"\\".to_vec();
+        text.extend_from_slice(name);
+        text.extend_from_slice(b"{}");
+        insert(&b, &mut s, &text);
+        s.backward_char();
+        place_cursor(tab, &s);
     }
+    b.end_user_action();
 }
 
 /// The lines of the selection inside \begin{name} ... \end{name}, indented;
 /// without a selection, an empty environment at the cursor
 fn insert_env(tab: &Tab, name: &[u8]) {
-    {
-        let b = buffer_of(tab);
-        b.begin_user_action();
-        if let Some((mut s, mut e)) = b.selection_bounds() {
-            s.set_line_offset(0);
-            if e.starts_line() && e > s {
-                e.backward_char();
+    let b = buffer_of(tab);
+    b.begin_user_action();
+    if let Some((mut s, mut e)) = b.selection_bounds() {
+        s.set_line_offset(0);
+        if e.starts_line() && e > s {
+            e.backward_char();
+        }
+        if !e.ends_line() {
+            e.forward_to_line_end();
+        }
+        let indent = line_indent(&s);
+        let ind = indent.as_bytes();
+        let body = s.slice(&e);
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(ind);
+        out.extend_from_slice(b"\\begin{");
+        out.extend_from_slice(name);
+        out.extend_from_slice(b"}\n");
+        for l in body.as_bytes().split(|&c| c == b'\n') {
+            if !l.is_empty() {
+                out.extend_from_slice(INDENT_UNIT.as_bytes());
             }
-            if !e.ends_line() {
-                e.forward_to_line_end();
-            }
-            let indent = line_indent(&s);
-            let ind = indent.as_bytes();
-            let body = s.slice(&e);
-            let mut out: Vec<u8> = Vec::new();
-            out.extend_from_slice(ind);
-            out.extend_from_slice(b"\\begin{");
-            out.extend_from_slice(name);
-            out.extend_from_slice(b"}\n");
-            for l in body.as_bytes().split(|&c| c == b'\n') {
-                if !l.is_empty() {
-                    out.extend_from_slice(INDENT_UNIT.as_bytes());
-                }
-                out.extend_from_slice(l);
-                out.push(b'\n');
-            }
-            out.extend_from_slice(ind);
-            out.extend_from_slice(b"\\end{");
-            out.extend_from_slice(name);
-            out.push(b'}');
-            b.delete(&mut s, &mut e);
-            let at = b.create_mark(None, &s, true);
-            insert(&b, &mut s, &out);
-            let mut s = b.iter_at_mark(&at);
-            b.delete_mark(&at);
-            if !s.ends_line() {
-                s.forward_to_line_end();
-            }
-            place_cursor(tab, &s);
-        } else {
-            let mut s = cursor_iter(&b);
-            let indent = line_indent(&s);
-            let ind = indent.as_bytes();
-            let break_before = !blank_before(&s);
-            let break_after = !blank_after(&s);
-            let mut out: Vec<u8> = Vec::new();
-            if break_before {
-                out.push(b'\n');
-                out.extend_from_slice(ind);
-            }
-            out.extend_from_slice(b"\\begin{");
-            out.extend_from_slice(name);
-            out.extend_from_slice(b"}\n");
-            out.extend_from_slice(ind);
-            out.extend_from_slice(INDENT_UNIT.as_bytes());
-            let inner = out.len();
+            out.extend_from_slice(l);
+            out.push(b'\n');
+        }
+        out.extend_from_slice(ind);
+        out.extend_from_slice(b"\\end{");
+        out.extend_from_slice(name);
+        out.push(b'}');
+        b.delete(&mut s, &mut e);
+        let at = b.create_mark(None, &s, true);
+        insert(&b, &mut s, &out);
+        let mut s = b.iter_at_mark(&at);
+        b.delete_mark(&at);
+        if !s.ends_line() {
+            s.forward_to_line_end();
+        }
+        place_cursor(tab, &s);
+    } else {
+        let mut s = cursor_iter(&b);
+        let indent = line_indent(&s);
+        let ind = indent.as_bytes();
+        let break_before = !blank_before(&s);
+        let break_after = !blank_after(&s);
+        let mut out: Vec<u8> = Vec::new();
+        if break_before {
             out.push(b'\n');
             out.extend_from_slice(ind);
-            out.extend_from_slice(b"\\end{");
-            out.extend_from_slice(name);
-            out.push(b'}');
-            if break_after {
-                out.push(b'\n');
-                out.extend_from_slice(ind);
-            }
-            let chars = String::from_utf8_lossy(&out[..inner]).chars().count() as i32;
-            let offset = s.offset() + chars;
-            insert(&b, &mut s, &out);
-            place_cursor(tab, &b.iter_at_offset(offset));
         }
-        b.end_user_action();
+        out.extend_from_slice(b"\\begin{");
+        out.extend_from_slice(name);
+        out.extend_from_slice(b"}\n");
+        out.extend_from_slice(ind);
+        out.extend_from_slice(INDENT_UNIT.as_bytes());
+        let inner = out.len();
+        out.push(b'\n');
+        out.extend_from_slice(ind);
+        out.extend_from_slice(b"\\end{");
+        out.extend_from_slice(name);
+        out.push(b'}');
+        if break_after {
+            out.push(b'\n');
+            out.extend_from_slice(ind);
+        }
+        let chars = String::from_utf8_lossy(&out[..inner]).chars().count() as i32;
+        let offset = s.offset() + chars;
+        insert(&b, &mut s, &out);
+        place_cursor(tab, &b.iter_at_offset(offset));
     }
+    b.end_user_action();
 }
 
 /// Enter after an open \begin{name}: the new line, then \end{name}
 fn close_on_enter(tab: &Tab) -> bool {
-    {
-        let b = buffer_of(tab);
-        if b.has_selection() {
-            return false;
-        }
-        let mut cur = cursor_iter(&b);
-        let text = buffer_text(&b);
-        let Some(name) = latex_edit::env_to_close(text.as_bytes(), byte_of(&text, &cur)) else { return false };
-        let indent = line_indent(&cur);
-        let ind = indent.as_bytes();
-        let mut inner = b"\n".to_vec();
-        inner.extend_from_slice(ind);
-        inner.extend_from_slice(if ind.contains(&b'\t') { b"\t" } else { INDENT_UNIT.as_bytes() });
-        let mut end = b"\n".to_vec();
-        end.extend_from_slice(ind);
-        end.extend_from_slice(b"\\end{");
-        end.extend_from_slice(&name);
-        end.push(b'}');
-        b.begin_user_action();
-        insert(&b, &mut cur, &inner);
-        let at = b.create_mark(None, &cur, true);
-        insert(&b, &mut cur, &end);
-        let cur = b.iter_at_mark(&at);
-        b.delete_mark(&at);
-        place_cursor(tab, &cur);
-        b.end_user_action();
-        true
+    let b = buffer_of(tab);
+    if b.has_selection() {
+        return false;
     }
+    let mut cur = cursor_iter(&b);
+    let text = buffer_text(&b);
+    let Some(name) = latex_edit::env_to_close(text.as_bytes(), byte_of(&text, &cur)) else { return false };
+    let indent = line_indent(&cur);
+    let ind = indent.as_bytes();
+    let mut inner = b"\n".to_vec();
+    inner.extend_from_slice(ind);
+    inner.extend_from_slice(if ind.contains(&b'\t') { b"\t" } else { INDENT_UNIT.as_bytes() });
+    let mut end = b"\n".to_vec();
+    end.extend_from_slice(ind);
+    end.extend_from_slice(b"\\end{");
+    end.extend_from_slice(&name);
+    end.push(b'}');
+    b.begin_user_action();
+    insert(&b, &mut cur, &inner);
+    let at = b.create_mark(None, &cur, true);
+    insert(&b, &mut cur, &end);
+    let cur = b.iter_at_mark(&at);
+    b.delete_mark(&at);
+    place_cursor(tab, &cur);
+    b.end_user_action();
+    true
 }
 
 /// Emacs C-c ]: \end{name} of the environment left open around the cursor
@@ -334,7 +325,7 @@ fn close_env(tab: &Tab) {
         let text = buffer_text(&b);
         let all = text.as_bytes();
         let Some((begin, None)) = latex_edit::enclosing_env(all, byte_of(&text, &cur)) else {
-            editor_mode_message(EditorTab::as_raw(tab), c"No open environment here".as_ptr());
+            editor_mode_message(tab, c"No open environment here".as_ptr());
             return;
         };
         let indent = line_indent(&iter_at_byte(&b, &text, begin.start));
@@ -390,7 +381,7 @@ fn go_to(tab: &Tab, wher: GoTo) {
             Some(dest) => place_cursor(tab, &iter_at_byte(&b, &text, dest)),
             None => {
                 let msg = if wher == GoTo::End { c"No closed environment here" } else { c"No environment here" };
-                editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
+                editor_mode_message(tab, msg.as_ptr());
             }
         }
     }
@@ -421,7 +412,7 @@ fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
         }
         if !latex_edit::valid_name(&name) {
             let msg = if env { c"Not an environment name" } else { c"Not a command name" };
-            editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
+            editor_mode_message(tab, msg.as_ptr());
             return false;
         }
         if env {
@@ -435,19 +426,16 @@ fn take_answer(tab: &Tab, answer: &[u8], env: bool) -> bool {
     }
 }
 
-fn on_emacs_answer(tab: *mut EditorTab, text: Option<&str>, data: Option<&str>) {
-    let Some(tab) = tab_share(tab) else { return };
+fn on_emacs_answer(tab: &Tab, text: Option<&str>, data: Option<&str>) {
     take_answer(&tab, text.unwrap_or_default().as_bytes(), data == Some("env"));
 }
 
 fn emacs_ask(tab: &Tab, env: bool) {
-    {
-        let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
-        text.extend_from_slice(&default_name(env));
-        text.extend_from_slice(b"): ");
-        emacs_prompt(EditorTab::as_raw(tab), &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
-                     Some(if env { "env" } else { "command" }.to_string()));
-    }
+    let mut text: Vec<u8> = if env { b"Environment type (default ".to_vec() } else { b"Macro (default ".to_vec() };
+    text.extend_from_slice(&default_name(env));
+    text.extend_from_slice(b"): ");
+    emacs_prompt(tab, &String::from_utf8_lossy(&text), "", Some(std::rc::Rc::new(on_emacs_answer)),
+                 Some(if env { "env" } else { "command" }.to_string()));
 }
 
 /// tr() as a Rust string
@@ -559,15 +547,15 @@ unsafe fn emacs_key(tab: &Tab, st: *mut EditorModeState, lv: LV, keyval: c_uint,
             emacs_ask(tab, false);
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_f) {
             (*lv).prefix = PREFIX_C_C_C_F;
-            editor_mode_message(EditorTab::as_raw(tab), c"C-c C-f-".as_ptr());
+            editor_mode_message(tab, c"C-c C-f-".as_ptr());
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_bracketright as c_uint {
             close_env(tab);
         } else if !ctrl && !alt && keyval == gdk::GDK_KEY_at as c_uint {
-            editor_fold_emacs_prefix(EditorTab::as_raw(tab)); // C-c @: hideshow
+            editor_fold_emacs_prefix(tab); // C-c @: hideshow
         } else if ctrl && is_letter(keyval, gdk::GDK_KEY_g) {
-            editor_mode_message(EditorTab::as_raw(tab), c"Quit".as_ptr());
+            editor_mode_message(tab, c"Quit".as_ptr());
         } else {
-            editor_mode_message(EditorTab::as_raw(tab), c"C-c: this key is not a LaTeX command".as_ptr());
+            editor_mode_message(tab, c"C-c: this key is not a LaTeX command".as_ptr());
         }
         return true;
     }
@@ -593,7 +581,7 @@ unsafe fn emacs_key(tab: &Tab, st: *mut EditorModeState, lv: LV, keyval: c_uint,
                 } else {
                     c"C-c C-f: C-b, C-i, C-e or C-t"
                 };
-                editor_mode_message(EditorTab::as_raw(tab), msg.as_ptr());
+                editor_mode_message(tab, msg.as_ptr());
             }
         }
         return true;
@@ -603,7 +591,7 @@ unsafe fn emacs_key(tab: &Tab, st: *mut EditorModeState, lv: LV, keyval: c_uint,
     }
     if ctrl && !alt && is_letter(keyval, gdk::GDK_KEY_c) && !lv.is_null() {
         (*lv).prefix = PREFIX_C_C;
-        editor_mode_message(EditorTab::as_raw(tab), c"C-c-".as_ptr());
+        editor_mode_message(tab, c"C-c-".as_ptr());
         return true;
     }
     if ctrl && alt && (is_letter(keyval, gdk::GDK_KEY_a) || is_letter(keyval, gdk::GDK_KEY_e)) {
@@ -624,34 +612,30 @@ fn is_modifier(keyval: c_uint) -> bool {
 }
 
 /// LaTeX keys of the tab (FALSE: not one, left to the mode)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_latex_handle_key(tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let Some(tab) = tab_share(tab) else { return FALSE };
-    let tab = &tab;
-    if is_modifier(keyval) || !is_latex(tab) || mode_state(EditorTab::as_raw(tab)).is_null()
-        || tab.buffer.ptr().is_null() {
-        return FALSE;
+pub fn editor_latex_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if is_modifier(keyval) || !is_latex(tab) || mode_state(tab).is_null()
+            || tab.buffer.ptr().is_null() {
+            return FALSE;
+        }
+        let st = mode_state(tab);
+        let done = match tab.mode.get() {
+            EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state),
+            EDITOR_MODE_EMACS => emacs_key(tab, st, view_of(tab), keyval, state),
+            EDITOR_MODE_VIM => vim_is_inserting(tab) != FALSE && is_enter(keyval, state)
+                && close_on_enter(tab),
+            _ => false,
+        };
+        done as Gboolean
     }
-    let st = mode_state(EditorTab::as_raw(tab));
-    let done = match tab.mode.get() {
-        EDITOR_MODE_NOTEPAD => notepad_key(tab, st, keyval, state),
-        EDITOR_MODE_EMACS => emacs_key(tab, st, view_of(tab), keyval, state),
-        EDITOR_MODE_VIM => vim_is_inserting(EditorTab::as_raw(tab)) != FALSE && is_enter(keyval, state)
-            && close_on_enter(tab),
-        _ => false,
-    };
-    done as Gboolean
 }
 
 /// Vim %: the partner of the \begin / \end at pos, moved there (TRUE)
 ///
 /// # Safety
 /// `tab` is NULL or an editor tab, `pos` NULL or an iterator of its buffer.
-pub unsafe fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut GtkTextIter) -> Gboolean {
-    let Some(tab) = tab_share(tab) else { return FALSE };
-    let tab = &tab;
+pub unsafe fn editor_latex_match_pair(tab: &Tab, pos: *mut GtkTextIter) -> Gboolean {
     if !is_latex(tab) || pos.is_null() {
         return FALSE;
     }
@@ -672,15 +656,13 @@ pub unsafe fn editor_latex_match_pair(tab: *mut EditorTab, pos: *mut GtkTextIter
 /// # Safety
 /// `tab` is NULL or an editor tab, `args` NULL or a C string, `error` NULL
 /// or a place for an error.
-pub unsafe fn editor_latex_env_command(tab: *mut EditorTab, args: *const c_char, error: *mut *mut c_char) -> Gboolean {
+pub unsafe fn editor_latex_env_command(tab: &Tab, args: *const c_char, error: *mut *mut c_char) -> Gboolean {
     let fail = |msg: &[u8]| {
         if !error.is_null() {
             *error = crate::glib::strdup(msg);
         }
         FALSE
     };
-    let Some(tab) = tab_share(tab) else { return fail(b":Env works in LaTeX files only") };
-    let tab = &tab;
     if !is_latex(tab) {
         return fail(b":Env works in LaTeX files only");
     }
@@ -728,7 +710,6 @@ fn on_cursor_moved(b: &TextBuffer, lv: &mut LatexView) {
         lv.linked = false;
     }
     let Some(tab) = lv.tab.upgrade() else { return };
-    // SAFETY: a tab and its widgets
     if !{ is_latex(&tab) } {
         return;
     }
@@ -765,7 +746,7 @@ unsafe fn mirror(b: &TextBuffer, view: *mut GtkWidget, at: &mut TextIter) {
     }
     let lv = &mut *lv;
     let Some(tab) = lv.tab.upgrade() else { return };
-    let st = mode_state(EditorTab::as_raw(&tab));
+    let st = mode_state(&tab);
     if REPLAYING.load(Ordering::Relaxed) > 0 || (!st.is_null() && (*st).vim.as_ref().is_some_and(|e| e.undoing.get())) {
         lv.linked = false;
         return;
@@ -824,10 +805,10 @@ thread_local! {
 
 /// The tab goes away: its view (which may stay alive a while) forgets the
 /// LaTeX state, which points to the tab
-pub fn editor_latex_detach(tab: *mut EditorTab) {
+pub fn editor_latex_detach(tab: &Tab) {
     let views: Vec<_> = VIEWS.with(|v| {
         let mut v = v.borrow_mut();
-        let (gone, kept) = v.drain(..).partition(|(t, _)| *t == tab as usize);
+        let (gone, kept) = v.drain(..).partition(|(t, _)| *t == Rc::as_ptr(tab) as usize);
         *v = kept;
         gone
     });
@@ -839,58 +820,55 @@ pub fn editor_latex_detach(tab: *mut EditorTab) {
 }
 
 /// The LaTeX state of the tab's view (once per view)
-///
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn editor_latex_attach(tab: *mut EditorTab) {
-    let Some(tab) = tab_share(tab) else { return };
-    let tab = &tab;
-    if tab.view.ptr().is_null() || tab.buffer.ptr().is_null() || !view_of(tab).is_null() {
-        return;
-    }
-    let buffer = buffer_of(tab);
-    let lv = Box::into_raw(Box::new(LatexView {
-        tab: Rc::downgrade(tab),
-        buffer: buffer.clone(),
-        own_start: None,
-        own_end: None,
-        other_start: None,
-        other_end: None,
-        linked: false,
-        prefix: PREFIX_NONE,
-    }));
-    let view = borrow_c(tab.view.ptr()).clone();
-    crate::gtk_glue::set_data_full(&view, VIEW_KEY, lv.cast(), Some(latex_view_free));
-    VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(tab) as usize, view.downgrade())));
-    // Disconnected once the view is disposed
-    let weak = view.downgrade();
-    let on_cursor = gtk4::glib::RustClosure::new_local(move |values| {
-        let lv = weak.upgrade().map_or(null_mut(), |view| get_data_ptr(&view, VIEW_KEY) as LV);
-        if let (Some(b), false) = (values.first().and_then(|v| v.get::<TextBuffer>().ok()), lv.is_null()) {
-            // SAFETY: the view's state, freed with its view or by editor_latex_detach()
-            on_cursor_moved(&b, unsafe { &mut *lv });
+pub fn editor_latex_attach(tab: &Tab) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if tab.view.ptr().is_null() || tab.buffer.ptr().is_null() || !view_of(tab).is_null() {
+            return;
         }
-        None
-    });
-    view.watch_closure(&on_cursor);
-    buffer.connect_closure("notify::cursor-position", false, on_cursor);
-    // After the edit (the caller's iterators are made valid again), inside
-    // its user action: one undo step for both names
-    let handlers: [(&CStr, *const ()); 2] = [(c"insert-text", on_inserted as *const ()), (c"delete-range", on_deleted as *const ())];
-    for (signal, handler) in handlers {
-        let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-        gobject::g_signal_connect_object(buffer.as_ptr().cast(), signal.as_ptr(), Some(handler), view.as_ptr().cast(),
-                                         gobject::G_CONNECT_AFTER);
-    }
-    if get_data_ptr(&buffer, VIEW_KEY).is_null() {
-        // Once per buffer: around GTK's undo and redo (Notepad, Emacs)
-        set_data_ptr(&buffer, VIEW_KEY, 1 as *mut c_void);
-        for signal in ["undo", "redo"] {
-            for (after, step) in [(false, 1), (true, -1)] {
-                buffer.connect_local(signal, after, move |_| {
-                    REPLAYING.fetch_add(step, Ordering::Relaxed);
-                    None
-                });
+        let buffer = buffer_of(tab);
+        let lv = Box::into_raw(Box::new(LatexView {
+            tab: Rc::downgrade(tab),
+            buffer: buffer.clone(),
+            own_start: None,
+            own_end: None,
+            other_start: None,
+            other_end: None,
+            linked: false,
+            prefix: PREFIX_NONE,
+        }));
+        let view = borrow_c(tab.view.ptr()).clone();
+        crate::gtk_glue::set_data_full(&view, VIEW_KEY, lv.cast(), Some(latex_view_free));
+        VIEWS.with(|v| v.borrow_mut().push((Rc::as_ptr(tab) as usize, view.downgrade())));
+        // Disconnected once the view is disposed
+        let weak = view.downgrade();
+        let on_cursor = gtk4::glib::RustClosure::new_local(move |values| {
+            let lv = weak.upgrade().map_or(null_mut(), |view| get_data_ptr(&view, VIEW_KEY) as LV);
+            if let (Some(b), false) = (values.first().and_then(|v| v.get::<TextBuffer>().ok()), lv.is_null()) {
+                on_cursor_moved(&b, &mut *lv);
+            }
+            None
+        });
+        view.watch_closure(&on_cursor);
+        buffer.connect_closure("notify::cursor-position", false, on_cursor);
+        // After the edit (the caller's iterators are made valid again), inside
+        // its user action: one undo step for both names
+        let handlers: [(&CStr, *const ()); 2] = [(c"insert-text", on_inserted as *const ()), (c"delete-range", on_deleted as *const ())];
+        for (signal, handler) in handlers {
+            let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
+            gobject::g_signal_connect_object(buffer.as_ptr().cast(), signal.as_ptr(), Some(handler), view.as_ptr().cast(),
+                                             gobject::G_CONNECT_AFTER);
+        }
+        if get_data_ptr(&buffer, VIEW_KEY).is_null() {
+            // Once per buffer: around GTK's undo and redo (Notepad, Emacs)
+            set_data_ptr(&buffer, VIEW_KEY, 1 as *mut c_void);
+            for signal in ["undo", "redo"] {
+                for (after, step) in [(false, 1), (true, -1)] {
+                    buffer.connect_local(signal, after, move |_| {
+                        REPLAYING.fetch_add(step, Ordering::Relaxed);
+                        None
+                    });
+                }
             }
         }
     }

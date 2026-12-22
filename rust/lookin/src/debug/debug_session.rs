@@ -12,13 +12,13 @@
 //! toggle a breakpoint on the cursor's line, F10 step over, F11 step into,
 //! Shift+F11 step out.
 
-use crate::core::app_types::tab_ptrs;
+use crate::core::app_types::Tab;
 use crate::editor::editor::{editor_current_tab, editor_open_at, editor_save_current};
 use crate::formats::json_view::JsonValue;
 use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
-use crate::core::app_types::{App, EditorTab};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::dap_client::{dap_client_new, dap_client_request, DapClient};
 use crate::debug::dap_protocol::{dap_args_disconnect, dap_args_evaluate, dap_args_initialize, dap_args_scopes,
@@ -200,21 +200,18 @@ fn tr_cstr(msgid: &'static str) -> &'static CStr {
 }
 
 /// The path and the buffer of an editor tab (NULL: none)
-fn tab_info(tab: *mut EditorTab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) {
-    if tab.is_null() {
-        return (None, None);
-    }
+fn tab_info(tab: &Tab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) {
     // SAFETY: tab is one of the application's tabs (every caller's
     // contract); its buffer NULL or a live GtkTextBuffer
     unsafe {
-        let path = (*tab).path.get();
-        let buffer = (*tab).buffer.ptr();
+        let path = tab.path.get();
+        let buffer = tab.buffer.ptr();
         (path, (!buffer.is_null()).then(|| from_glib_none(buffer)))
     }
 }
 
 /// The current editor tab
-fn current_tab(app: App) -> *mut EditorTab {
+fn current_tab(app: App) -> Option<Tab> {
     editor_current_tab(app)
 }
 
@@ -249,12 +246,9 @@ fn on_buffer_changed(app: App, buffer: &gtk4::TextBuffer) {
 
 fn buffer_path(s: &DebugSession, buffer: &gtk4::TextBuffer) -> Option<Vec<u8>> {
     let want: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
-    // SAFETY: the application's list of editor tabs
-    unsafe {
-        for t in tab_ptrs(&(*s.app).editors) {
-            if !t.is_null() && (*t).buffer.ptr() == want {
-                return (*t).path.get();
-            }
+    for t in (*s.app).editors.borrow().clone() {
+        if t.buffer.ptr() == want {
+            return (*t).path.get();
         }
     }
     None
@@ -339,11 +333,11 @@ fn on_gutter_click(s: &S, view: &gtk4::TextView, line: c_int) {
     }
 }
 
-/// Toggle a breakpoint on the cursor's line of tab (`app` and `tab` NULL or
-/// the application's data and one of its tabs)
-pub fn debug_toggle_breakpoint(app: App, tab: *mut EditorTab) {
+/// Toggle a breakpoint on the cursor's line of tab (`tab`: the current one,
+/// if any)
+pub fn debug_toggle_breakpoint(app: App, tab: Option<&Tab>) {
     let Some(s) = session_of(app) else { return };
-    let (Some(path), Some(buffer)) = tab_info(tab) else { return };
+    let (Some(path), Some(buffer)) = tab.map_or((None, None), tab_info) else { return };
     let line = buffer.iter_at_mark(&buffer.get_insert()).line() + 1;
     toggle_at(&s, &path, Some(&buffer), line);
 }
@@ -360,7 +354,7 @@ fn clear_current(s: &DebugSession) {
     diff_gutter::queue_draw_all();
 }
 
-fn show_current(s: &DebugSession, tab: *mut EditorTab, line: c_int) {
+fn show_current(s: &DebugSession, tab: &Tab, line: c_int) {
     clear_current(s);
     let (_, Some(buf)) = tab_info(tab) else { return };
     if line <= 0 {
@@ -552,7 +546,9 @@ fn show_frame(s: &S, index: c_uint) {
             let path = cstring(path.as_bytes());
             // SAFETY: the session's application; a C string
             let tab = unsafe { editor_open_at(s.app, path.as_ptr(), f.line - 1, 0) };
-            show_current(s, tab, f.line);
+            if let Some(tab) = tab {
+                show_current(s, &tab, f.line);
+            }
         }
         None => clear_current(s),
     }
@@ -689,7 +685,7 @@ fn evaluate(expression: &str) {
 }
 
 /// Start debugging the program of tab's file; ask: choose its program again
-fn start(app: App, tab: *mut EditorTab, ask: bool) {
+fn start(app: App, tab: Option<&Tab>, ask: bool) {
     let Some(s) = session_of(app) else { return };
     if s.running() {
         debug_tab_show(app, true); // reopened when it was closed
@@ -702,7 +698,7 @@ fn start(app: App, tab: *mut EditorTab, ask: bool) {
         msg_tab(app, tr_cstr("Building before debugging…"));
         return;
     }
-    let (Some(path), _) = tab_info(tab) else {
+    let Some((tab, path)) = tab.and_then(|t| Some((t, tab_info(t).0?))) else {
         msg_tab(app, tr_cstr("Open a file of the program to debug, then F5"));
         return;
     };
@@ -740,12 +736,12 @@ fn start(app: App, tab: *mut EditorTab, ask: bool) {
 
 /// Start debugging the program of tab's file, or continue when paused
 /// (`tab` NULL or one of the application's tabs)
-pub fn debug_start_or_continue(app: App, tab: *mut EditorTab) {
+pub fn debug_start_or_continue(app: App, tab: Option<&Tab>) {
     start(app, tab, false);
 }
 
 /// The same, the program of a compiled project asked again (Ctrl+F5)
-pub fn debug_choose_and_start(app: App, tab: *mut EditorTab) {
+pub fn debug_choose_and_start(app: App, tab: Option<&Tab>) {
     start(app, tab, true);
 }
 
@@ -753,7 +749,7 @@ fn act(action: c_int) {
     let Some(s) = current() else { return };
     let app = s.app;
     match action {
-        DEBUG_ACT_CONTINUE => debug_start_or_continue(app, current_tab(app)),
+        DEBUG_ACT_CONTINUE => debug_start_or_continue(app, current_tab(app).as_ref()),
         DEBUG_ACT_PAUSE => pause_program(&s),
         DEBUG_ACT_STEP_OVER => resume(&s, "next"),
         DEBUG_ACT_STEP_INTO => resume(&s, "stepIn"),
@@ -783,9 +779,9 @@ use gtk4::gdk::ffi::GDK_SHIFT_MASK as SHIFT_MASK;
 use gtk4::gdk::ffi::GDK_CONTROL_MASK as CONTROL_MASK;
 use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 
-/// The keys of debug_session.rs; true when taken (`app` and `tab` NULL or
-/// the application's data and one of its tabs)
-pub fn debug_handle_key(app: App, tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> bool {
+/// The keys of debug_session.rs; true when taken (`tab`: the current one,
+/// if any)
+pub fn debug_handle_key(app: App, tab: Option<&Tab>, keyval: c_uint, state: c_uint) -> bool {
     let Some(s) = session_of(app) else { return false };
     let mods = state & (CONTROL_MASK | SHIFT_MASK | ALT_MASK);
     match keyval {
@@ -811,7 +807,7 @@ pub fn debug_handle_key(app: App, tab: *mut EditorTab, keyval: c_uint, state: c_
             true
         }
         KEY_F9 => {
-            if mods != 0 || tab.is_null() {
+            if mods != 0 || tab.is_none() {
                 return false;
             }
             debug_toggle_breakpoint(app, tab);

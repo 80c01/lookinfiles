@@ -12,6 +12,7 @@
 //! data of the page widget. The lookups (the server's references, the
 //! index in a worker, code_refs_find()) are in code_refs_find.rs.
 
+use crate::core::app_types::Tab;
 use crate::code::code_nav::{code_nav_remember, CodeNavMessageFunc};
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
@@ -19,7 +20,7 @@ use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
 use crate::core::remote_path;
 use crate::code::code_index::CodeReference;
-use crate::core::app_types::{App, EditorTab, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib as g;
@@ -309,7 +310,7 @@ impl RefsPage {
             }
         }
         // The jump starts where the lookup did: back (Ctrl-O...) returns there
-        if !editor_goto(self.app, path.to_bytes(), line, column).is_null() {
+        if editor_goto(self.app, path.to_bytes(), line, column).is_some() {
             if let Some(origin) = self.origin.borrow().as_ref() {
                 code_nav_remember(self.app, origin.to_bytes(), self.origin_line.get(), self.origin_column.get());
             }
@@ -473,7 +474,6 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
     keys.connect_key_pressed(glib::clone!(#[strong] weak, move |_, keyval, _, state| {
         let Some(rp) = weak.upgrade() else { return glib::Propagation::Proceed };
         let origin = rp.origin.borrow().clone();
-        // SAFETY: the application's data
         let back = app_nav_style(rp.app);
         let Some(origin) = origin.filter(|_| is_back_key(back, keyval, state)) else {
             return glib::Propagation::Proceed;
@@ -580,15 +580,15 @@ fn present_page(app: App, rp: &RefsPage, any: bool) {
 
 /// Show the references of name (app: the application's data)
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show_references(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
+pub(crate) fn show_references(app: App, tab: Option<&Tab>, message: CodeNavMessageFunc, name: &CStr,
                               refs: &[CodeReference], root: Option<&CStr>, source: &CStr, truncated: bool,
                               implementations: bool) {
     let app_raw = app;
     let Some(rp) = ensure_page(app, Slot::Refs, &tr("References")) else { return };
     let (name, source) = (name.to_bytes(), source.to_bytes());
     rp.origin.replace(None);
-    let listed = tab_alive(app_raw, tab);
-    if let (true, Some(path), Some(buffer)) = (listed, tab_path(tab), tab_buffer(tab)) {
+    let listed = tab.filter(|t| tab_alive(app_raw, t));
+    if let (Some(path), Some(buffer)) = (listed.and_then(|t| tab_path(t)), listed.and_then(|t| tab_buffer(t))) {
         let it = buffer.iter_at_mark(&buffer.get_insert());
         rp.origin.replace(Some(g::cstring(&path)));
         rp.origin_line.set(it.line());
@@ -616,7 +616,7 @@ pub(crate) fn show_references(app: App, tab: *mut EditorTab, message: CodeNavMes
     set_markup(&rp.header, &sentence);
     present_page(app, &rp, n > 0);
     if let Some(message) = message {
-        if tab_alive(app_raw, tab) {
+        if let Some(tab) = tab.filter(|t| tab_alive(app_raw, t)) {
             let format = if implementations {
                 ntr("%1$u implementation of %2$s (References tab)", "%1$u implementations of %2$s (References tab)",
                     n as u64)

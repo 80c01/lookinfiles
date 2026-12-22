@@ -182,7 +182,7 @@ fn log_opened() {
     let app = app();
     // SAFETY: the world's app and its focused tab
     unsafe {
-        let t = (*app).last_focused();
+        let t = crate::support::editor::raw((*app).last_focused());
         if t.is_null() {
             return;
         }
@@ -191,7 +191,7 @@ fn log_opened() {
         log_push("open ");
         log_rooted(crate::support::text(&(*t).path).as_deref().unwrap());
         log_push(&format!(":{}:{};", g::gtk_text_iter_get_line(&it), g::gtk_text_iter_get_line_index(&it)));
-        (*app).set_last_focused(null_mut());
+        (*app).set_last_focused(None);
     }
 }
 
@@ -201,7 +201,8 @@ fn logged() -> String {
     log_str()
 }
 
-fn on_message(t: *mut EditorTab, message: &CStr) {
+fn on_message(t: &lookin::core::app_types::Tab, message: &CStr) {
+    let t = crate::support::editor::raw(t);
     // SAFETY: a live tab; a C string
     unsafe { on_message_c(t, message.as_ptr()) }
 }
@@ -316,15 +317,15 @@ fn buffer_text(text: &str) {
 }
 
 fn is_code_of(t: *mut EditorTab) -> bool {
-    code_nav_is_code(t)
+    code_nav_is_code(&crate::support::editor::tab_rc(t))
 }
 
 fn goto_definition(declaration: bool) -> bool {
-    code_nav_goto_definition(app_static(app()), tab(), declaration, Some(on_message))
+    code_nav_goto_definition(app_static(app()), &crate::support::editor::tab_rc(tab()), declaration, Some(on_message))
 }
 
 fn goto_symbol(name: &str) -> bool {
-    code_nav_goto_symbol(app_static(app()), tab(), name.as_bytes(), false, Some(on_message))
+    code_nav_goto_symbol(app_static(app()), &crate::support::editor::tab_rc(tab()), name.as_bytes(), false, Some(on_message))
 }
 
 fn is_code() {
@@ -337,10 +338,10 @@ fn is_code() {
     let ctags = !unsafe { glib::ffi::g_find_program_in_path(c"ctags".as_ptr()) }.is_null();
     // SAFETY: the world's tab
     unsafe {
-        assert_eq!(code_nav_backend_label(tab()).as_deref(), Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] }));
+        assert_eq!(code_nav_backend_label(&crate::support::editor::tab_rc(tab())).as_deref(), Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] }));
         (*tab()).mode.set(EDITOR_MODE_ORGMODE);
         assert!(!is_code_of(tab()));
-        assert!(code_nav_backend_label(tab()).is_none());
+        assert!(code_nav_backend_label(&crate::support::editor::tab_rc(tab())).is_none());
         (*tab()).mode.set(EDITOR_MODE_NOTEPAD);
     }
     set_path(Some("run")); // no extension: the #! line
@@ -353,7 +354,6 @@ fn is_code() {
     assert!(!is_code_of(tab()));
     set_path(None);
     assert!(!is_code_of(tab()));
-    assert!(!is_code_of(null_mut()));
     // Not code: said
     assert!(!goto_definition(false));
     assert_eq!(logged(), "message No code navigation for this file type;");
@@ -408,7 +408,7 @@ fn index() {
     let list_path = cstr(&format!("{}/src/list.c", project()));
     // SAFETY: the world's app; the tab found removed from its list, freed
     unsafe {
-        let list_tab = editor_find_tab(app_static(app()), list_path.as_ptr());
+        let list_tab = crate::support::editor::raw(editor_find_tab(app_static(app()), list_path.as_ptr()));
         assert!(!list_tab.is_null());
         crate::support::editor::list_remove(&(*app()).editors, list_tab);
         free_tab(list_tab);
@@ -481,9 +481,9 @@ fn server() {
 
 fn nav_find(name: &str, with_found: bool, data: usize) -> bool {
     let func: Option<CodeNavFoundFunc> = with_found.then(|| -> CodeNavFoundFunc {
-        Box::new(move |_a, t, m, doc, root| on_found(t, m, doc, root, data))
+        Box::new(move |_a, t, m, doc, root| on_found(crate::support::editor::raw(t), m, doc, root, data))
     });
-    code_nav_find(app_static(app()), tab(), name.as_bytes(), func)
+    code_nav_find(app_static(app()), &crate::support::editor::tab_rc(tab()), name.as_bytes(), func)
 }
 
 fn find() {
@@ -514,11 +514,11 @@ fn find() {
 }
 
 fn back() -> bool {
-    code_nav_back(app_static(app()), tab(), Some(on_message))
+    code_nav_back(app_static(app()), &crate::support::editor::tab_rc(tab()), Some(on_message))
 }
 
 fn forward() -> bool {
-    code_nav_forward(app_static(app()), tab(), Some(on_message))
+    code_nav_forward(app_static(app()), &crate::support::editor::tab_rc(tab()), Some(on_message))
 }
 
 fn remember(path: &str, line: i32, index: i32) {
@@ -538,12 +538,12 @@ fn history() {
     let list = format!("{}/src/list.c", project());
     // SAFETY: the world's app and tab, a C string
     unsafe {
-        let list_tab = code_nav_jump(app_static(app()), tab(), list.as_bytes(), 3, 4);
+        let list_tab = crate::support::editor::raw(code_nav_jump(app_static(app()), Some(&crate::support::editor::tab_rc(tab())), list.as_bytes(), 3, 4));
         assert!(!list_tab.is_null());
         assert_eq!(crate::support::text(&(*list_tab).path).as_deref(), Some(list.as_str()));
         remember("/nonexistent/gone.c", 5, 0);
         cursor_at(4, 2);
-        assert!(code_nav_jump(app_static(app()), tab(), b"", 3, 4).is_null());
+        assert!(crate::support::editor::raw(code_nav_jump(app_static(app()), Some(&crate::support::editor::tab_rc(tab())), b"", 3, 4)).is_null());
     }
     assert_eq!(logged(), "open <p>/src/list.c:3:4;");
     // Back: gone.c cannot be opened, forgotten; then main.c; then nothing

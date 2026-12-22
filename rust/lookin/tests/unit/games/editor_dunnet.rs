@@ -114,7 +114,7 @@ fn insert(tab: *mut EditorTab, text: &str) {
 }
 
 fn key(tab: *mut EditorTab, keyval: c_int, state: u32) -> bool {
-    editor_dunnet_handle_key(tab, keyval as u32, state) != 0
+    editor_dunnet_handle_key(&crate::support::editor::tab_rc(tab), keyval as u32, state) != 0
 }
 
 fn run_command(tab: *mut EditorTab, cmd: &str) {
@@ -152,10 +152,9 @@ fn open() {
     let w = world_init();
     // SAFETY (the calls of the case): the world's AppData, the tabs
     unsafe {
-        assert!(editor_dunnet_is_dungeon(null_mut()) == 0);
-        let tab = editor_dunnet_open(app_static(w.app));
+        let tab = crate::support::editor::raw(editor_dunnet_open(app_static(w.app)));
         assert!(!tab.is_null());
-        assert!(editor_dunnet_is_dungeon(tab) != 0);
+        assert!(editor_dunnet_is_dungeon(&crate::support::editor::tab_rc(tab)) != 0);
         assert_eq!(crate::support::text(&(*tab).name).as_deref(), Some("*dungeon*"));
         assert_eq!((*tab).mode.get(), EDITOR_MODE_EMACS);
         assert_eq!(g::gtk_text_view_get_wrap_mode((*tab).view.ptr().cast()), g::GTK_WRAP_WORD_CHAR);
@@ -168,13 +167,13 @@ fn open() {
         // Again: the same tab, the game going on
         run_command(tab, "get shovel");
         let before = all_text(tab);
-        assert!(editor_dunnet_open(app_static(w.app)) == tab);
+        assert!(crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) == tab);
         let after = all_text(tab);
         assert_eq!(before, after);
         // Another buffer is not the dungeon
         let other = EditorTab::new_tab();
         other.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        assert!(editor_dunnet_is_dungeon(EditorTab::as_raw(&other)) == 0);
+        assert!(editor_dunnet_is_dungeon(&other) == 0);
         assert!(!key(EditorTab::as_raw(&other), gdk::GDK_KEY_Return, 0));
         glib::gobject_ffi::g_object_unref(other.buffer.ptr().cast());
     }
@@ -187,7 +186,7 @@ fn command() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(app_static(w.app)) };
+    let tab = unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) };
     let prompt = prompt_at(tab);
     run_command(tab, "get shovel");
     let text = all_text(tab);
@@ -246,7 +245,7 @@ fn history() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(app_static(w.app)) };
+    let tab = unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) };
     run_command(tab, "look");
     run_command(tab, "look");
     run_command(tab, "get shovel");
@@ -273,14 +272,14 @@ fn restart() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(app_static(w.app)) };
+    let tab = unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) };
     run_command(tab, "get shovel");
     run_command(tab, "quit");
     let text = all_text(tab);
     assert!(text.contains(">quit\n"));
     // Over: opening again starts a new game
     // SAFETY: the world's AppData
-    assert!(unsafe { editor_dunnet_open(app_static(w.app)) } == tab);
+    assert!(unsafe { crate::support::editor::raw(editor_dunnet_open(app_static(w.app))) } == tab);
     let text = all_text(tab);
     assert!(!text.contains("quit"));
     assert!(text.starts_with("Dead end\n"));

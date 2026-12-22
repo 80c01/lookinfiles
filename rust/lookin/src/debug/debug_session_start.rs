@@ -2,6 +2,7 @@
 //! the adapter launched and configured, its events, the configurations,
 //! the program asked, the build first, Python.
 
+use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use super::*;
 use crate::widgets::dialog::{window_of, AppDialog};
@@ -426,9 +427,9 @@ pub(super) fn built(app: App, result: c_int) {
 
 /// A Python program: the configuration's script or module, else the file of
 /// the tab, run by the configuration's Python (else the one found)
-pub(super) fn start_python(s: &S, tab: *mut EditorTab, path: &[u8], root: Option<Vec<u8>>) {
+pub(super) fn start_python(s: &S, tab: &Tab, path: &[u8], root: Option<Vec<u8>>) {
     let (_, buffer) = tab_info(tab);
-    if buffer.is_some_and(|b| b.is_modified()) && tab == current_tab(s.app) {
+    if buffer.is_some_and(|b| b.is_modified()) && current_tab(s.app).is_some_and(|c| Rc::ptr_eq(&c, tab)) {
         editor_save_current(s.app);
     }
     let cfg = s.configs.borrow_mut().get(&root_text(root.as_deref())).clone();

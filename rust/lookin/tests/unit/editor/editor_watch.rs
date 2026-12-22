@@ -76,11 +76,12 @@ fn calls_clear() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-fn hook_auto(_tab: *mut EditorTab) -> bool {
+fn hook_auto(_tab: &lookin::core::app_types::Tab) -> bool {
     AUTO_ANSWER.get() != 0
 }
 
-fn hook_notify(tab: *mut EditorTab, msg: &str, is_error: bool) {
+fn hook_notify(tab: &lookin::core::app_types::Tab, msg: &str, is_error: bool) {
+    let tab = crate::support::editor::raw(tab);
     // SAFETY: the tab of the world, its name NULL or a C string
     let name = unsafe { crate::support::text(&(*tab).name) };
     calls_push(&format!("[{}: {msg} {}]", name.as_deref().unwrap_or("(null)"), is_error as c_int));
@@ -272,7 +273,7 @@ fn place(t: *mut EditorTab, line: i32, col: i32) {
 }
 
 fn changed(t: *mut EditorTab, removed: Option<&mut bool>) -> bool {
-    editor_watch_disk_changed(t, removed)
+    editor_watch_disk_changed(&crate::support::editor::tab_rc(t), removed)
 }
 
 fn set_text(t: *mut EditorTab, text: &str) {
@@ -303,7 +304,7 @@ fn disk_changed() {
     assert!(!removed);
     // SAFETY: the tabs of the world; the big tab's strings outlive it
     unsafe {
-        editor_watch_record(t);
+        editor_watch_record(&crate::support::editor::tab_rc(t));
         assert!(!changed(t, Some(&mut removed)));
         put("a.txt", b"one\nTWO\n");
         assert!(changed(t, Some(&mut removed)));
@@ -320,13 +321,12 @@ fn disk_changed() {
         // Retargeted: the new file is the one watched
         put("b.txt", b"bee\n");
         (*t).path.set(lookin::glib::take(gstr(&path_of("b.txt"))).as_deref());
-        editor_watch_retarget(t);
+        editor_watch_retarget(&crate::support::editor::tab_rc(t));
         assert!(!changed(t, Some(&mut removed)));
         put("a.txt", b"again\n");
         assert!(!changed(t, Some(&mut removed)));
         put("b.txt", b"bee2\n");
         assert!(changed(t, Some(&mut removed)));
-        assert!(!changed(null_mut(), Some(&mut removed)));
         // Over 2 MiB: never compared with the buffer (a tab without a view)
         let n = 2 * 1024 * 1024 + 1;
         let big = vec![b'x'; n];
@@ -337,12 +337,12 @@ fn disk_changed() {
         bt.path.set(lookin::glib::take(gstr(&path_of("big.txt"))).as_deref());
         bt.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         g::gtk_text_buffer_set_text(bt.buffer.ptr(), big.as_ptr().cast(), n as c_int);
-        editor_watch_record(EditorTab::as_raw(&bt));
+        editor_watch_record(&bt);
         put("big.txt", &big);
         assert!(changed(EditorTab::as_raw(&bt), Some(&mut removed)));
         put("big.txt", b"x");
         g::gtk_text_buffer_set_text(bt.buffer.ptr(), c"x".as_ptr(), -1);
-        editor_watch_record(EditorTab::as_raw(&bt));
+        editor_watch_record(&bt);
         put("big.txt", b"x");
         assert!(!changed(EditorTab::as_raw(&bt), Some(&mut removed))); // small: compared
         glib::gobject_ffi::g_object_unref(bt.buffer.ptr().cast());
@@ -364,14 +364,14 @@ unsafe extern "C" fn on_changed(b: *mut GtkTextBuffer, _data: *mut c_void) {
 
 /// editor_watch_reload_tab(): its result and its error (owned)
 fn reload_err(app: *mut AppData, t: *mut EditorTab, notice: bool) -> (bool, Option<String>) {
-    match editor_watch_reload_tab(app_static(app), t, notice) {
+    match editor_watch_reload_tab(app_static(app), &crate::support::editor::tab_rc(t), notice) {
         Ok(()) => (true, None),
         Err(e) => (false, Some(e)),
     }
 }
 
 fn reload_tab(app: *mut AppData, t: *mut EditorTab, notice: bool) -> bool {
-    editor_watch_reload_tab(app_static(app), t, notice).is_ok()
+    editor_watch_reload_tab(app_static(app), &crate::support::editor::tab_rc(t), notice).is_ok()
 }
 
 fn reload() {
@@ -387,11 +387,8 @@ fn reload() {
     // SAFETY: the tabs of the world
     unsafe {
         (*t).mode.set(EDITOR_MODE_VIM);
-        editor_watch_record(t);
+        editor_watch_record(&crate::support::editor::tab_rc(t));
         // Errors
-        let (ok, err) = reload_err(w.app, null_mut(), true);
-        assert!(!ok);
-        assert_eq!(err.as_deref(), Some("No file to reload"));
         put("r.txt", b"\x01\x02\x00\x03\xff\xfe");
         let (ok, err) = reload_err(w.app, t, true);
         assert!(!ok);
@@ -479,7 +476,7 @@ fn notice_default() {
     let w = world();
     put("d.txt", b"d\n");
     let t = tab_new(&w, "d.txt", null_mut(), Some("d"));
-    editor_watch_record(t);
+    editor_watch_record(&crate::support::editor::tab_rc(t));
     put("d.txt", b"dd\n");
     assert!(reload_tab(w.app, t, true)); // no hooks: app_notice()
     assert_eq!(notice(w.app).as_deref(), Some("Reloaded d.txt (changed on disk)"));
@@ -487,7 +484,7 @@ fn notice_default() {
 }
 
 fn check_tab(app: *mut AppData, t: *mut EditorTab, force: bool) {
-    editor_watch_check_tab(app_static(app), t, force);
+    editor_watch_check_tab(app_static(app), &crate::support::editor::tab_rc(t), force);
 }
 
 fn check() {
@@ -529,7 +526,7 @@ fn check() {
     // SAFETY: the tab of the world
     unsafe {
         (*t).mode.set(EDITOR_MODE_VIM);
-        editor_watch_sync_view(t);
+        editor_watch_sync_view(&crate::support::editor::tab_rc(t));
     }
     assert!(banner_text(t, &mut shown).is_none());
     check_tab(w.app, t, false); // this stamp reported already (in Notepad: no message)
@@ -567,7 +564,6 @@ fn check() {
     check_tab(w.app, t, false);
     check_calls("[c.txt: c.txt is now a binary file: not reloaded 1]");
     assert_eq!(banner_text(t, &mut shown).as_deref(), Some("This file changed on disk."));
-    check_tab(w.app, null_mut(), false);
     world_free(&w);
 }
 
@@ -587,7 +583,7 @@ fn banner_buttons() {
     }
     put("b.txt", b"disk\n");
     let t = tab_new(&w, "b.txt", null_mut(), Some("mine"));
-    editor_watch_record(t);
+    editor_watch_record(&crate::support::editor::tab_rc(t));
     set_modified(t, true);
     put("b.txt", b"disk \xe9\n");
     check_tab(w.app, t, false);
@@ -749,7 +745,7 @@ fn answer_source(w: &World) -> u32 {
 }
 
 fn before(app: *mut AppData, t: *mut EditorTab) -> c_int {
-    editor_watch_before_save(app_static(app), t)
+    editor_watch_before_save(app_static(app), &crate::support::editor::tab_rc(t))
 }
 
 fn before_save() {
@@ -761,7 +757,7 @@ fn before_save() {
     put("v.txt", b"v\n");
     let t = tab_new(&w, "v.txt", null_mut(), Some("mine"));
     assert_eq!(before(w.app, t), EDITOR_WATCH_SAVE_OK); // no stamp
-    editor_watch_record(t);
+    editor_watch_record(&crate::support::editor::tab_rc(t));
     assert_eq!(before(w.app, t), EDITOR_WATCH_SAVE_OK);
     check_calls("");
     put("v.txt", b"v2\n");
@@ -804,22 +800,22 @@ fn reload_interactive() {
     // SAFETY: the app and the tab of the world
     unsafe {
         ANSWER.set(0);
-        editor_watch_reload_interactive(app_static(w.app), t);
+        editor_watch_reload_interactive(app_static(w.app), &crate::support::editor::tab_rc(t));
         check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>");
         check_text(t, "mine");
         ANSWER.set(1);
-        editor_watch_reload_interactive(app_static(w.app), t);
+        editor_watch_reload_interactive(app_static(w.app), &crate::support::editor::tab_rc(t));
         check_text(t, "disk");
         check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
                      [i.txt: Reloaded i.txt (changed on disk) 0]");
         // A buffer tab (*scratch*): no question
         set_text(t, "mine");
         (*t).is_buffer.set(true);
-        editor_watch_reload_interactive(app_static(w.app), t);
+        editor_watch_reload_interactive(app_static(w.app), &crate::support::editor::tab_rc(t));
         check_text(t, "disk");
         check_calls("[i.txt: Reloaded i.txt (changed on disk) 0]");
         drop_file("i.txt");
-        editor_watch_reload_interactive(app_static(w.app), t);
+        editor_watch_reload_interactive(app_static(w.app), &crate::support::editor::tab_rc(t));
         check_calls("[i.txt: Cannot read i.txt: file does not exist 1]");
         glib::ffi::g_source_remove(src);
     }

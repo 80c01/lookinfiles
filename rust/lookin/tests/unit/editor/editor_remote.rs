@@ -193,7 +193,7 @@ fn open() {
         remote_open(app, c"open.txt", c"/virtual/er/open.txt");
         spin_until(buf, "before", app, 1);
         assert_eq!((*app).editors.borrow().len() as u32, 2);
-        let tab = editor_find_tab(app_static(app), c"/virtual/er/open.txt".as_ptr());
+        let tab = crate::support::editor::raw(editor_find_tab(app_static(app), c"/virtual/er/open.txt".as_ptr()));
         assert!(!tab.is_null());
         assert_eq!(CStr::from_ptr((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).to_str().unwrap(), "open.txt");
         assert_eq!(buffer_text((*tab).buffer.ptr()), "line one\nline two"); // the final newline kept aside

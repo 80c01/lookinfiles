@@ -228,14 +228,14 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         g::gtk_scrolled_window_set_child(sw.cast(), (*t).view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 200);
         (*w).win = window(sw);
-        emacs_build_ui(t, &mut (*w).st);
+        emacs_build_ui(&crate::support::editor::tab_rc(t), &mut (*w).st);
         (*w).st.vim_cl_echo = Some(gtk4::Label::new(None));
         mark((*w).st.np_status_label.p(), c"test-message");
         mark((*w).st.np_status_label.p(), c"test-chord");
         mark((*w).st.emacs_mb_echo.p(), c"test-message");
         mark((*w).st.vim_cl_echo.p(), c"test-message");
         CUR.set(w);
-        editor_latex_attach(t);
+        editor_latex_attach(&crate::support::editor::tab_rc(t));
         set_text((*w).buffer, text);
         events_clear();
         w
@@ -265,8 +265,7 @@ fn tabp(w: *mut World) -> *mut EditorTab {
 }
 
 fn key(w: *mut World, keyval: i32, state: gdk::GdkModifierType) -> bool {
-    // SAFETY: a world's tab
-    unsafe { editor_latex_handle_key(tabp(w), keyval as c_uint, state as c_uint) != 0 }
+    editor_latex_handle_key(&crate::support::editor::tab_rc(tabp(w)), keyval as c_uint, state as c_uint) != 0
 }
 
 /// The prompt opened since the last look, as an event: emacs_prompt() sets
@@ -304,8 +303,8 @@ fn answer_prompt(text: Option<&str>) {
             let cb = (*st).emacs_prompt_cb.take().expect("a callback");
             let data = (*st).emacs_prompt_data.take();
             (*st).emacs_prompt_cb = None;
-            emacs_close_minibuffer(EditorTab::as_raw(&(*cur).tab));
-            cb(EditorTab::as_raw(&(*cur).tab), None, data.as_deref());
+            emacs_close_minibuffer(&(*cur).tab);
+            cb(&(*cur).tab, None, data.as_deref());
             return;
         };
         let c = cstr(text);
@@ -338,7 +337,7 @@ fn env(w: *mut World, args: Option<&str>, error: Option<&mut Option<String>>) ->
     let want = error.is_some();
     // SAFETY: a world's tab; the error is g_malloc'd or NULL
     let ok = unsafe {
-        editor_latex_env_command(tabp(w), a.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
+        editor_latex_env_command(&crate::support::editor::tab_rc(tabp(w)), a.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
                                  if want { &mut err } else { null_mut() }) != 0
     };
     if let Some(e) = error {
@@ -350,7 +349,7 @@ fn env(w: *mut World, args: Option<&str>, error: Option<&mut Option<String>>) ->
 
 fn match_pair(t: *mut EditorTab, it: Option<&mut g::GtkTextIter>) -> bool {
     // SAFETY: NULL or a tab, NULL or an iterator of its buffer
-    unsafe { editor_latex_match_pair(t, it.map_or(null_mut(), |i| i as *mut g::GtkTextIter)) != 0 }
+    unsafe { editor_latex_match_pair(&crate::support::editor::tab_rc(t), it.map_or(null_mut(), |i| i as *mut g::GtkTextIter)) != 0 }
 }
 
 fn offset(it: &g::GtkTextIter) -> i32 {
@@ -412,13 +411,6 @@ fn files() {
         assert_eq!(env(w, Some("x"), Some(&mut error)), latex);
         assert_eq!(error.as_deref(), if latex { None } else { Some(":Env works in LaTeX files only") });
         world_free(w);
-    }
-    // SAFETY: NULL
-    unsafe {
-        assert_eq!(editor_latex_handle_key(null_mut(), gdk::GDK_KEY_b as c_uint, CTL as c_uint), 0);
-        assert!(!match_pair(null_mut(), None));
-        assert_eq!(editor_latex_env_command(null_mut(), c"x".as_ptr(), null_mut()), 0);
-        editor_latex_attach(null_mut());
     }
     // No mode state, no buffer: nothing
     let w = world_new("x|", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
@@ -1166,8 +1158,8 @@ fn linked_vim_and_views() {
         // Its own view
         tab2.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         glib::gobject_ffi::g_object_ref_sink(tab2.view.ptr().cast());
-        editor_latex_attach(EditorTab::as_raw(&tab2));
-        editor_latex_attach(EditorTab::as_raw(&tab2));
+        editor_latex_attach(&tab2);
+        editor_latex_attach(&tab2);
         cursor_at(w, 8);
         type_text(w, "b");
         assert_text(w, "\\begin{ab|}\n\\end{ab}");

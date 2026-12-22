@@ -347,15 +347,15 @@ fn watch() {
     unsafe {
         (*tab).app = app.as_ref();
         (*tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        editor_watch_record(tab);
+        editor_watch_record(&crate::support::editor::tab_rc(tab));
     }
     std::fs::write(&w1, "longer text").unwrap();
     // SAFETY: a live tab
-    assert!(editor_watch_disk_changed(tab, None));
+    assert!(editor_watch_disk_changed(&crate::support::editor::tab_rc(tab), None));
     assert!(rename_p(app, &w1, &w2, &mut Err::new()));
     assert_eq!(path(tab).as_deref(), Some(w2.as_str()));
     // SAFETY: a live tab
-    assert!(!editor_watch_disk_changed(tab, None)); // read again at the rename
+    assert!(!editor_watch_disk_changed(&crate::support::editor::tab_rc(tab), None)); // read again at the rename
     let _ = std::fs::remove_file(&w2);
 }
 

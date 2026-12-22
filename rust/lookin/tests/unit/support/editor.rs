@@ -37,6 +37,7 @@ pub unsafe fn tab_free(tab: RawTab) {
 }
 
 /// The Tab of a tab_new() pointer, to put it in a list
+#[track_caller]
 pub fn tab_rc(tab: RawTab) -> Tab {
     // SAFETY: a tab of tab_new(), not released yet
     unsafe { EditorTab::from_raw(tab) }.expect("a tab")
@@ -59,5 +60,33 @@ pub fn list_remove(list: &RefCell<Vec<Tab>>, tab: RawTab) {
 
 /// The tabs of the list, in order
 pub fn list_ptrs(list: &RefCell<Vec<Tab>>) -> Vec<RawTab> {
-    lookin::core::app_types::tab_ptrs(list)
+    list.borrow().iter().map(EditorTab::as_raw).collect()
+}
+
+/// What raw() takes: a tab or none, as the functions return it
+pub trait Raw {
+    fn raw_tab(&self) -> RawTab;
+}
+
+impl Raw for Tab {
+    fn raw_tab(&self) -> RawTab {
+        EditorTab::as_raw(self)
+    }
+}
+
+impl Raw for Option<Tab> {
+    fn raw_tab(&self) -> RawTab {
+        self.as_ref().map_or(std::ptr::null_mut(), EditorTab::as_raw)
+    }
+}
+
+impl<T: Raw> Raw for &T {
+    fn raw_tab(&self) -> RawTab {
+        (**self).raw_tab()
+    }
+}
+
+/// The pointer the suites keep for a tab returned (NULL: none)
+pub fn raw(tab: impl Raw) -> RawTab {
+    tab.raw_tab()
 }

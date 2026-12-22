@@ -6,6 +6,7 @@
 //! The rows are BoxedAnyObjects of Item; the state is an Rc in the data of
 //! the tab's view.
 
+use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::code::code_intel::{code_intel_cancel, code_intel_completion, code_intel_completion_triggers};
 use crate::code::code_nav::code_nav_is_code;
@@ -13,7 +14,7 @@ use crate::code::code_symbol::{code_is_word_char, code_lang_from_name};
 use crate::code::lsp_edit::lsp_edit_buffer_identifiers;
 use crate::code::lsp_protocol::LspCompletionList;
 use crate::core::app_types::EditorTab;
-use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_ref, tab_view};
+use crate::editor::editor_defs::{tab_buffer, tab_container, tab_path, tab_view};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::glib as g;
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -43,7 +44,7 @@ const SYM_VARIABLE: c_int = 5;
 const MODE_ORGMODE: c_int = 3;
 
 /// CodeCompleteCanAutoFunc
-pub type CodeCompleteCanAutoFunc = Option<fn(tab: *mut EditorTab) -> bool>;
+pub type CodeCompleteCanAutoFunc = Option<fn(tab: &Tab) -> bool>;
 
 // --- One item ---
 
@@ -92,7 +93,7 @@ struct Ui {
 
 struct CodeComplete {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     can_auto: CodeCompleteCanAutoFunc,
     ui: RefCell<Option<Ui>>,
     all_items: RefCell<Vec<glib::BoxedAnyObject>>, // raw unfiltered set
@@ -113,7 +114,7 @@ struct CodeComplete {
 type C = Rc<CodeComplete>;
 
 /// The view of a tab
-fn view_of(tab: *mut EditorTab) -> Option<gtk4::TextView> {
+fn view_of(tab: &Tab) -> Option<gtk4::TextView> {
     tab_view(tab)
 }
 
@@ -122,7 +123,7 @@ fn comp_of_view(view: &gtk4::TextView) -> Option<C> {
 }
 
 /// The completion state of a tab
-fn comp_of(tab: *mut EditorTab) -> Option<C> {
+fn comp_of(tab: &Tab) -> Option<C> {
     view_of(tab).and_then(|v| comp_of_view(&v))
 }
 
@@ -172,7 +173,6 @@ fn ensure_css() {
   padding: 4px 6px;
 }
 ";
-    // SAFETY: a C string
     theme_add_css_str(CSS);
 }
 
@@ -186,13 +186,18 @@ struct Prefix {
 }
 
 impl CodeComplete {
+    /// The tab served (None: closed)
+    fn tab(&self) -> Option<Tab> {
+        self.tab.upgrade()
+    }
+
     /// The tab's buffer
     fn buffer(&self) -> Option<gtk4::TextBuffer> {
-        tab_buffer(self.tab)
+        tab_buffer(&*self.tab()?)
     }
 
     fn view(&self) -> Option<gtk4::TextView> {
-        view_of(self.tab)
+        view_of(&self.tab()?)
     }
 
     fn has_focus(&self) -> bool {
@@ -200,7 +205,7 @@ impl CodeComplete {
     }
 
     fn lang(&self) -> c_int {
-        let lang = tab_path(self.tab).map_or(LANG_C, |p| code_lang_from_name(&p));
+        let lang = self.tab().and_then(|t| tab_path(&t)).map_or(LANG_C, |p| code_lang_from_name(&p));
         if lang == LANG_NONE {
             LANG_C
         } else {
@@ -210,7 +215,7 @@ impl CodeComplete {
 
     /// Whether can_auto lets it complete as typed
     fn auto_allowed(&self) -> bool {
-        self.can_auto.is_none_or(|f| f(self.tab))
+        self.can_auto.is_none_or(|f| self.tab().is_some_and(|t| f(&t)))
     }
 
     fn current_prefix(&self, buf: &gtk4::TextBuffer) -> Prefix {
@@ -235,8 +240,8 @@ impl CodeComplete {
         }
         self.pending_trigger.take();
         let id = self.lsp_req_id.replace(0);
-        if id > 0 {
-            code_intel_cancel(self.app, self.tab, id);
+        if let Some(tab) = self.tab().filter(|_| id > 0) {
+            code_intel_cancel(self.app, &tab, id);
         }
     }
 
@@ -375,7 +380,7 @@ fn ensure_popover(cc: &C) -> Option<Ui> {
     if let Some(ui) = cc.ui() {
         return Some(ui);
     }
-    let container = tab_container(cc.tab)?;
+    let container = tab_container(&*cc.tab()?)?;
     ensure_css();
 
     let popover = gtk4::Popover::new();
@@ -433,7 +438,7 @@ fn ensure_popover(cc: &C) -> Option<Ui> {
 
 fn position_and_show(cc: &C, ui: &Ui) {
     let (Some(view), Some(buf)) = (cc.view(), cc.buffer()) else { return };
-    let Some(container) = tab_container(cc.tab) else { return };
+    let Some(container) = cc.tab().and_then(|t| tab_container(&t)) else { return };
     let it = buf.iter_at_mark(&buf.get_insert());
     let r = view.iter_location(&it);
     let (wx, wy) = view.buffer_to_window_coords(gtk4::TextWindowType::Widget, r.x(), r.y());
@@ -557,12 +562,12 @@ fn start_completion(cc: &C, trigger_char: Option<&CStr>, manual: bool) {
     cc.prefix_start_col.set(p.start_col);
 
     let (weak, serial) = (Rc::downgrade(cc), cc.serial.get());
-    let func = Box::new(move |_app, _tab, list: Option<&LspCompletionList>| {
+    let func = Box::new(move |_app, _tab: &Tab, list: Option<&LspCompletionList>| {
         if let Some(cc) = weak.upgrade().filter(|c| c.serial.get() == serial) {
             on_lsp_completions(&cc, list, manual);
         }
     });
-    let id = code_intel_completion(cc.app, cc.tab, p.line, p.cur_col, trigger_char, func);
+    let id = cc.tab().map_or(0, |t| code_intel_completion(cc.app, &t, p.line, p.cur_col, trigger_char, func));
     if id > 0 {
         cc.lsp_req_id.set(id);
     } else if trigger_char.is_none() && (manual || p.text.len() >= 2) {
@@ -584,16 +589,16 @@ fn schedule(cc: &C, delay: u64) {
 }
 
 /// Dismiss the completion popover if visible
-pub fn code_complete_hide(tab: *mut EditorTab) {
+pub fn code_complete_hide(tab: &Tab) {
     if let Some(cc) = comp_of(tab) {
         cc.hide();
     }
 }
 
 /// Manually trigger completion at the cursor (Ctrl+Space, C-M-i / M-/)
-pub fn code_complete_trigger(_app: App, tab: *mut EditorTab) {
+pub fn code_complete_trigger(_app: App, tab: &Tab) {
     let Some(cc) = comp_of(tab) else { return };
-    if tab_buffer(tab).is_none() || tab_ref(tab).is_some_and(|t| t.mode.get() == MODE_ORGMODE) {
+    if tab_buffer(tab).is_none() || tab.mode.get() == MODE_ORGMODE {
         return;
     }
     start_completion(&cc, None, true);
@@ -601,7 +606,7 @@ pub fn code_complete_trigger(_app: App, tab: *mut EditorTab) {
 
 /// Handle navigation / accept / dismiss keys while the popover is
 /// visible: true if the key was consumed
-pub fn code_complete_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdkffi::GdkModifierType) -> bool {
+pub fn code_complete_handle_key(tab: &Tab, keyval: c_uint, state: gdkffi::GdkModifierType) -> bool {
     let Some(cc) = comp_of(tab).filter(|c| c.visible.get()) else { return false };
     let Some(ui) = cc.ui() else { return false };
     let n = ui.store.n_items();
@@ -649,17 +654,18 @@ fn is_trigger_char(cc: &CodeComplete, text: &[u8]) -> bool {
     if text.len() != 1 {
         return false;
     }
-    let Some(srv) = code_intel_completion_triggers(cc.app, cc.tab) else { return false };
+    let Some(srv) = cc.tab().and_then(|t| code_intel_completion_triggers(cc.app, &t)) else { return false };
     // strchr() finds the terminating NUL too
     text[0] == 0 || srv.contains(&text[0])
 }
 
 fn on_insert_text_after(cc: &C, text: &[u8]) {
-    let Some((passive, mode)) = tab_ref(cc.tab).map(|t| (t.view_passive.get(), t.mode.get())) else { return };
+    let Some(tab) = cc.tab() else { return };
+    let (passive, mode) = (tab.view_passive.get(), tab.mode.get());
     if cc.applying.get() || passive || !cc.has_focus() {
         return;
     }
-    if mode == MODE_ORGMODE || !code_nav_is_code(cc.tab) {
+    if mode == MODE_ORGMODE || !code_nav_is_code(&tab) {
         return;
     }
     if !cc.auto_allowed() {
@@ -741,7 +747,7 @@ impl Drop for CodeComplete {
 }
 
 /// Stop completing in tab (its view is going)
-pub fn code_complete_detach(tab: *mut EditorTab) {
+pub fn code_complete_detach(tab: &Tab) {
     let Some(view) = view_of(tab) else { return };
     let Some(cc) = comp_of_view(&view) else { return };
     if let Some(id) = cc.destroy_handler.take() {
@@ -752,14 +758,14 @@ pub fn code_complete_detach(tab: *mut EditorTab) {
 
 /// Complete in tab: as it is typed (when can_auto says so, may be NULL)
 /// and on demand
-pub fn code_complete_attach(app: App, tab: *mut EditorTab, can_auto: CodeCompleteCanAutoFunc) {
+pub fn code_complete_attach(app: App, tab: &Tab, can_auto: CodeCompleteCanAutoFunc) {
     let Some(view) = view_of(tab) else { return };
     let Some(buffer) = tab_buffer(tab) else { return };
     if comp_of_view(&view).is_some() {
         return;
     }
     let cc: C = Rc::new(CodeComplete { app: app,
-                                       tab,
+                                       tab: Rc::downgrade(tab),
                                        can_auto,
                                        ui: RefCell::new(None),
                                        all_items: RefCell::new(Vec::new()),

@@ -10,7 +10,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{App};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stash_tags::{git_read_stashes, git_read_tags, git_show_stash, git_show_tag, GitStashInfo,

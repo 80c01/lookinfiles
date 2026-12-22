@@ -10,7 +10,7 @@
 //! the dialog was answered (its main loop runs the interface meanwhile):
 //! here it is found again by its id, and a copy is used while it runs.
 
-use crate::core::app_events::{APP_EVENT_CHROME_CHANGED};
+use crate::core::app_events::APP_EVENT_CHROME_CHANGED;
 use crate::core::app_types::App;
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::file_list_nav::reload_directory;

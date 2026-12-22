@@ -3,6 +3,7 @@
 //! the current editor tab with their keys, filtered as you type
 //! (fuzzy_match), the last ones run first; Enter runs the one selected.
 
+use crate::core::app_types::Tab;
 use crate::chrome::preferences::preferences_show;
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_goto::code_goto_implementation;
@@ -62,8 +63,12 @@ use crate::editor::editor_fold::{EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_EVERYTHING
 use crate::editor::editor_modes::{CASE_LOWER, CASE_UPPER};
 
 /// A command: run on the app, and on the current editor tab when it needs
-/// one (tab: NULL otherwise)
-type CommandFunc = unsafe fn(app: App, tab: *mut EditorTab);
+/// one
+#[derive(Clone, Copy)]
+enum CommandFunc {
+    App(fn(App)),
+    Tab(fn(App, &Tab)),
+}
 
 struct Command {
     id: &'static str,      // kept in the recent list
@@ -73,197 +78,215 @@ struct Command {
     run: CommandFunc,
 }
 
-fn msg(tab: *mut EditorTab, text: &CStr) {
+fn msg(tab: &Tab, text: &CStr) {
     crate::editor::editor_modes::mode_message(tab, text);
 }
 
 const MSG: CodeNavMessageFunc = Some(msg);
 
-unsafe fn c_format(a: App, t: *mut EditorTab) {
+fn c_format(a: App, t: &Tab) {
     code_actions_format(a, t, true, MSG);
 }
-unsafe fn c_format_sel(a: App, t: *mut EditorTab) {
+fn c_format_sel(a: App, t: &Tab) {
     code_actions_format(a, t, false, MSG);
 }
-unsafe fn c_actions(a: App, t: *mut EditorTab) {
+fn c_actions(a: App, t: &Tab) {
     code_actions_show(a, t, MSG);
 }
-unsafe fn c_rename(a: App, t: *mut EditorTab) {
+fn c_rename(a: App, t: &Tab) {
     code_rename_start(a, t, MSG);
 }
-unsafe fn c_definition(a: App, t: *mut EditorTab) {
+fn c_definition(a: App, t: &Tab) {
     code_nav_goto_definition(a, t, false, MSG);
 }
-unsafe fn c_declaration(a: App, t: *mut EditorTab) {
+fn c_declaration(a: App, t: &Tab) {
     code_nav_goto_definition(a, t, true, MSG);
 }
-unsafe fn c_references(a: App, t: *mut EditorTab) {
+fn c_references(a: App, t: &Tab) {
     code_refs_find(a, t, MSG);
 }
-unsafe fn c_expand(_a: App, t: *mut EditorTab) {
+fn c_expand(_a: App, t: &Tab) {
     if editor_expand_run(t, TRUE, 1) == FALSE {
         msg(t, &tr("No larger selection"));
     }
 }
-unsafe fn c_shrink(_a: App, t: *mut EditorTab) {
+fn c_shrink(_a: App, t: &Tab) {
     if editor_expand_run(t, FALSE, 1) == FALSE {
         msg(t, &tr("No smaller selection"));
     }
 }
-unsafe fn c_implementation(a: App, t: *mut EditorTab) {
+fn c_implementation(a: App, t: &Tab) {
     code_goto_implementation(a, t, false, MSG);
 }
-unsafe fn c_type_definition(a: App, t: *mut EditorTab) {
+fn c_type_definition(a: App, t: &Tab) {
     code_goto_implementation(a, t, true, MSG);
 }
-unsafe fn fold(t: *mut EditorTab, action: c_int) {
+fn fold(t: &Tab, action: c_int) {
     if editor_fold_run(t, action) == FALSE {
         msg(t, &tr("No fold here"));
     }
 }
-unsafe fn c_fold(_a: App, t: *mut EditorTab) {
+fn c_fold(_a: App, t: &Tab) {
     fold(t, EDITOR_FOLD_CLOSE);
 }
-unsafe fn c_unfold(_a: App, t: *mut EditorTab) {
+fn c_unfold(_a: App, t: &Tab) {
     fold(t, EDITOR_FOLD_OPEN);
 }
-unsafe fn c_fold_all(_a: App, t: *mut EditorTab) {
+fn c_fold_all(_a: App, t: &Tab) {
     fold(t, EDITOR_FOLD_CLOSE_EVERYTHING);
 }
-unsafe fn c_unfold_all(_a: App, t: *mut EditorTab) {
+fn c_unfold_all(_a: App, t: &Tab) {
     fold(t, EDITOR_FOLD_OPEN_EVERYTHING);
 }
-unsafe fn c_back(a: App, t: *mut EditorTab) {
+fn c_back(a: App, t: &Tab) {
     code_nav_back(a, t, MSG);
 }
-unsafe fn c_forward(a: App, t: *mut EditorTab) {
+fn c_forward(a: App, t: &Tab) {
     code_nav_forward(a, t, MSG);
 }
-unsafe fn c_symbols(a: App, t: *mut EditorTab) {
+fn c_symbols(a: App, t: &Tab) {
     code_symbols_show(a, t, MSG);
 }
-unsafe fn c_ws_symbols(a: App, t: *mut EditorTab) {
-    code_workspace_symbols_show(a, t, MSG);
+fn c_ws_symbols(a: App, t: &Tab) {
+    code_workspace_symbols_show(a, Some(t), MSG);
 }
-unsafe fn c_problems(a: App, t: *mut EditorTab) {
+fn c_problems(a: App, t: &Tab) {
     code_problems_show(a, t);
 }
-unsafe fn c_next_problem(a: App, t: *mut EditorTab) {
+fn c_next_problem(a: App, t: &Tab) {
     code_problems_step(a, t, true, MSG);
 }
-unsafe fn c_prev_problem(a: App, t: *mut EditorTab) {
+fn c_prev_problem(a: App, t: &Tab) {
     code_problems_step(a, t, false, MSG);
 }
-unsafe fn c_help(a: App, t: *mut EditorTab) {
+fn c_help(a: App, t: &Tab) {
     code_help_show(a, t);
 }
-unsafe fn c_signature(a: App, t: *mut EditorTab) {
+fn c_signature(a: App, t: &Tab) {
     code_help_signature(a, t);
 }
-unsafe fn c_tagbar(a: App, t: *mut EditorTab) {
+fn c_tagbar(a: App, t: &Tab) {
     editor_tagbar_toggle(a, t, MSG);
 }
-unsafe fn c_comment(_a: App, t: *mut EditorTab) {
+fn c_comment(_a: App, t: &Tab) {
     if editor_lines_toggle_comment(t) == FALSE {
         msg(t, &tr("No comments known for this file type"));
     }
 }
-unsafe fn c_move_up(_a: App, t: *mut EditorTab) {
+fn c_move_up(_a: App, t: &Tab) {
     editor_lines_move(t, -1);
 }
-unsafe fn c_move_down(_a: App, t: *mut EditorTab) {
+fn c_move_down(_a: App, t: &Tab) {
     editor_lines_move(t, 1);
 }
-unsafe fn c_copy_up(_a: App, t: *mut EditorTab) {
+fn c_copy_up(_a: App, t: &Tab) {
     editor_lines_duplicate(t, -1);
 }
-unsafe fn c_copy_down(_a: App, t: *mut EditorTab) {
+fn c_copy_down(_a: App, t: &Tab) {
     editor_lines_duplicate(t, 1);
 }
-unsafe fn c_delete_line(_a: App, t: *mut EditorTab) {
+fn c_delete_line(_a: App, t: &Tab) {
     editor_lines_delete(t);
 }
-unsafe fn c_indent(_a: App, t: *mut EditorTab) {
+fn c_indent(_a: App, t: &Tab) {
     editor_mode_indent_selection(t, FALSE);
 }
-unsafe fn c_unindent(_a: App, t: *mut EditorTab) {
+fn c_unindent(_a: App, t: &Tab) {
     editor_mode_indent_selection(t, TRUE);
 }
-unsafe fn c_upper(_a: App, t: *mut EditorTab) {
+fn c_upper(_a: App, t: &Tab) {
     editor_mode_change_case(t, CASE_UPPER);
 }
-unsafe fn c_lower(_a: App, t: *mut EditorTab) {
+fn c_lower(_a: App, t: &Tab) {
     editor_mode_change_case(t, CASE_LOWER);
 }
-unsafe fn c_wrap(_a: App, t: *mut EditorTab) {
+fn c_wrap(_a: App, t: &Tab) {
     editor_mode_toggle_wrap(t);
 }
-unsafe fn c_numbers(a: App, t: *mut EditorTab) {
-    editor_toggle_line_numbers(a, t);
+fn c_numbers(a: App, t: &Tab) {
+    editor_toggle_line_numbers(a, Some(t));
 }
-unsafe fn c_save(a: App, _t: *mut EditorTab) {
+fn c_save(a: App, _t: &Tab) {
     editor_save_current(a);
 }
-unsafe fn c_save_all(a: App, _t: *mut EditorTab) {
+fn c_save_all(a: App, _t: &Tab) {
     editor_save_all_buffers(a);
 }
-unsafe fn c_close(a: App, _t: *mut EditorTab) {
+fn c_close(a: App, _t: &Tab) {
     editor_close_current(a);
 }
-unsafe fn c_debug(a: App, t: *mut EditorTab) {
-    debug_start_or_continue(a, t);
+fn c_debug(a: App, t: &Tab) {
+    debug_start_or_continue(a, Some(t));
 }
-unsafe fn c_debug_stop(a: App, _t: *mut EditorTab) {
+fn c_debug_stop(a: App) {
     debug_stop(a);
 }
-unsafe fn c_debug_choose(a: App, t: *mut EditorTab) {
-    debug_choose_and_start(a, t);
+fn c_debug_choose(a: App, t: &Tab) {
+    debug_choose_and_start(a, Some(t));
 }
-unsafe fn c_breakpoint(a: App, t: *mut EditorTab) {
-    debug_toggle_breakpoint(a, t);
+fn c_breakpoint(a: App, t: &Tab) {
+    debug_toggle_breakpoint(a, Some(t));
 }
-unsafe fn c_quick_open(a: App, _t: *mut EditorTab) {
+fn c_quick_open(a: App) {
     quick_open_show(a);
 }
-unsafe fn c_recent(a: App, _t: *mut EditorTab) {
+fn c_recent(a: App) {
     quick_open_show_recent(a);
 }
-unsafe fn c_search(a: App, _t: *mut EditorTab) {
+fn c_search(a: App) {
     project_search_show(a);
 }
-unsafe fn c_task(a: App, _t: *mut EditorTab) {
+fn c_task(a: App) {
     task_run_again(a);
 }
-unsafe fn c_task_choose(a: App, _t: *mut EditorTab) {
+fn c_task_choose(a: App) {
     task_run_choose(a);
 }
-unsafe fn c_task_stop(a: App, _t: *mut EditorTab) {
-    if task_run_stop(a) == FALSE {
-        app_notice(a, tr_static("No task is running"), FALSE);
+fn c_task_stop(a: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if task_run_stop(a) == FALSE {
+            app_notice(a, tr_static("No task is running"), FALSE);
+        }
     }
 }
-unsafe fn c_terminal(a: App, _t: *mut EditorTab) {
+fn c_terminal(a: App) {
     terminal_open(a, false, None);
 }
-unsafe fn c_terminal_below(a: App, _t: *mut EditorTab) {
+fn c_terminal_below(a: App) {
     terminal_open(a, true, None);
 }
-unsafe fn c_preferences(a: App, _t: *mut EditorTab) {
-    preferences_show(a, null());
+fn c_preferences(a: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        preferences_show(a, null());
+    }
 }
-unsafe fn c_themes(a: App, _t: *mut EditorTab) {
-    preferences_show(a, c"appearance".as_ptr());
+fn c_themes(a: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        preferences_show(a, c"appearance".as_ptr());
+    }
 }
-unsafe fn c_quit(a: App, _t: *mut EditorTab) {
+fn c_quit(a: App) {
     app_emit(a, APP_EVENT_QUIT);
 }
 
-macro_rules! cmd {
-    ($id:literal, $label:expr, None, $tab:literal, $run:ident) => {
-        Command { id: $id, label: $label, keys: None, needs_tab: $tab, run: $run }
+macro_rules! func {
+    (true, $run:ident) => {
+        CommandFunc::Tab($run)
     };
-    ($id:literal, $label:expr, $keys:literal, $tab:literal, $run:ident) => {
-        Command { id: $id, label: $label, keys: Some($keys), needs_tab: $tab, run: $run }
+    (false, $run:ident) => {
+        CommandFunc::App($run)
+    };
+}
+
+macro_rules! cmd {
+    ($id:literal, $label:expr, None, $tab:tt, $run:ident) => {
+        Command { id: $id, label: $label, keys: None, needs_tab: $tab, run: func!($tab, $run) }
+    };
+    ($id:literal, $label:expr, $keys:literal, $tab:tt, $run:ident) => {
+        Command { id: $id, label: $label, keys: Some($keys), needs_tab: $tab, run: func!($tab, $run) }
     };
 }
 
@@ -405,8 +428,8 @@ fn refilter(p: &Palette) {
 }
 
 /// True when tab is still one of the application's editor tabs
-fn tab_alive(app: App, tab: *mut EditorTab) -> bool {
-    !tab.is_null() && app.editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab.cast_const()))
+fn tab_alive(app: App, tab: &Tab) -> bool {
+    app.editors.borrow().iter().any(|t| Rc::ptr_eq(t, tab))
 }
 
 fn run_selected(p: &Palette) {
@@ -415,17 +438,18 @@ fn run_selected(p: &Palette) {
     let c = &COMMANDS[index];
     let app = p.app;
     let held = p.tab.upgrade();
-    let tab = held.as_ref().map_or(std::ptr::null_mut(), EditorTab::as_raw);
     if let Some(d) = p.dialog.upgrade() {
         d.destroy(); // the focus goes back
     }
-    if c.needs_tab && !tab_alive(app, tab) {
+    if c.needs_tab && !held.as_ref().is_some_and(|t| tab_alive(app, t)) {
         return;
     }
     remember(c.id);
-    // SAFETY: the application and, for the commands that need one, its
-    // current editor tab (still open)
-    unsafe { (c.run)(app, if c.needs_tab { tab } else { std::ptr::null_mut() }) };
+    match (c.run, held.as_ref()) {
+        (CommandFunc::App(run), _) => run(app),
+        (CommandFunc::Tab(run), Some(tab)) => run(app, tab),
+        (CommandFunc::Tab(_), None) => {}
+    }
 }
 
 fn move_selection(p: &Palette, delta: c_int) {
@@ -513,7 +537,6 @@ fn on_bind(p: &Palette, item: &gtk::ListItem) {
     }
     // Keys: those of Notepad mode, and of the window (an editor command in
     // Vim or Emacs mode has keys of its own: see the help)
-    // SAFETY: NULL or the current editor tab when the palette opened
     let notepad = p.tab.upgrade().is_none_or(|t| t.mode.get() == EDITOR_MODE_NOTEPAD);
     let keys = match c.keys {
         Some(k) if notepad || !c.needs_tab => k.to_str().unwrap_or(""),
@@ -572,7 +595,7 @@ pub fn show(app: App) {
 
     let p = Rc::new(Palette {
         app: app,
-        tab: crate::editor::editor_defs::tab_share(tab).as_ref().map_or_else(Weak::new, Rc::downgrade),
+        tab: tab.as_ref().map_or_else(Weak::new, Rc::downgrade),
         dialog: dialog.downgrade(),
         list: list.clone(),
         shown,

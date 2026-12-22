@@ -3,7 +3,7 @@
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).
 
-use crate::editor::editor_defs::tab_share;
+use crate::core::app_types::Tab;
 use std::rc::{Rc, Weak};
 use crate::editor::editor::editor_save;
 use crate::editor::editor_modes::editor_mode_message;
@@ -65,21 +65,21 @@ fn tr_text(msgid: &str) -> String {
 /// The Notepad side of a tab: the tab and its mode state (both alive
 /// while the bars built for them are, which hold copies of this)
 #[derive(Clone, Copy)]
-struct Np {
-    tab: *mut EditorTab,
+struct Np<'a> {
+    tab: &'a Tab,
     st: *mut EditorModeState,
 }
 
-impl Np {
+impl<'a> Np<'a> {
     /// The Notepad side of tab (None: no tab or no mode state)
-    ///
-    /// # Safety
-    /// `tab` is NULL or an editor tab.
-    unsafe fn of(tab: *mut EditorTab) -> Option<Np> {
-        if tab.is_null() || mode_state(tab).is_null() {
-            return None;
+    fn of(tab: &'a Tab) -> Option<Np<'a>> {
+        // SAFETY: the application's widgets and open tabs, used on the GTK thread
+        unsafe {
+            if mode_state(tab).is_null() {
+                return None;
+            }
+            Some(Np { tab, st: mode_state(tab) })
         }
-        Some(Np { tab, st: mode_state(tab) })
     }
 
     /// A value of the mode state
@@ -101,12 +101,12 @@ impl Np {
 
     fn buffer(&self) -> TextBuffer {
         // SAFETY: the tab is alive (Np::of()) and has its buffer
-        unsafe { TextBuffer::from_glib_none((*self.tab).buffer.ptr()) }
+        unsafe { TextBuffer::from_glib_none(self.tab.buffer.ptr()) }
     }
 
     fn view(&self) -> Option<TextView> {
         // SAFETY: the tab is alive (Np::of()); its view NULL or a text view
-        let v = unsafe { (*self.tab).view.ptr() };
+        let v = self.tab.view.ptr();
         (!v.is_null()).then(|| unsafe { Widget::from_glib_none(v) }).and_then(|w| w.downcast().ok())
     }
 
@@ -272,8 +272,8 @@ fn on_find_changed(np: Np) {
 /// SAFETY: connected for the tab (notepad_build_ui()), and disconnected
 /// when the tab is released (editor_view_release()): the tab is alive
 /// while the handler is connected.
-fn on_np_buffer_changed(tab: *mut EditorTab) {
-    let Some(np) = (unsafe { Np::of(tab) }) else { return };
+fn on_np_buffer_changed(tab: &Tab) {
+    let Some(np) = Np::of(tab) else { return };
     if np.get(|s| s.np_replacing) != FALSE || !np.find_open() {
         return;
     }
@@ -343,9 +343,7 @@ fn on_replace_all(np: Np) {
     }
 }
 
-/// # Safety
-/// `tab` is NULL or an editor tab whose Notepad bars are built.
-pub unsafe fn notepad_show_find(tab: *mut EditorTab, is_replace: Gboolean) {
+pub fn notepad_show_find(tab: &Tab, is_replace: Gboolean) {
     if let Some(np) = Np::of(tab) {
         show_find(np, is_replace != FALSE);
     }
@@ -399,9 +397,7 @@ fn close_find(np: Np) {
     np.set_match(-1, -1);
 }
 
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn notepad_hide_find(tab: *mut EditorTab) {
+pub fn notepad_hide_find(tab: &Tab) {
     if let Some(np) = Np::of(tab) {
         hide_find(np);
     }
@@ -492,7 +488,7 @@ fn on_save_as_confirm(np: Np) {
         let path = cstring(path.as_bytes());
         // SAFETY: the tab is alive (Np::of()); its app is the application
         unsafe {
-            if let Some(app) = (*np.tab).app {
+            if let Some(app) = np.tab.app {
                 editor_save_tab_as(app, np.tab, path.as_ptr());
             }
         }
@@ -500,11 +496,9 @@ fn on_save_as_confirm(np: Np) {
     hide_save_as(np);
 }
 
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn notepad_show_save_as(tab: *mut EditorTab) {
+pub fn notepad_show_save_as(tab: &Tab) {
     let Some(np) = Np::of(tab) else { return };
-    let name = (*tab).name.get().map_or("untitled.txt".into(), |n| String::from_utf8_lossy(&n).into_owned());
+    let name = tab.name.get().map_or("untitled.txt".into(), |n| String::from_utf8_lossy(&n).into_owned());
     let Some(entry) = np.widget::<Entry>(|s| s.np_save_entry.clone().map(Cast::upcast)) else { return };
     entry.set_text(&name);
     if let Some(bar) = np.widget::<Widget>(|s| s.np_save_bar.clone().map(Cast::upcast)) {
@@ -513,9 +507,7 @@ pub unsafe fn notepad_show_save_as(tab: *mut EditorTab) {
     entry.grab_focus();
 }
 
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn notepad_hide_save_as(tab: *mut EditorTab) {
+pub fn notepad_hide_save_as(tab: &Tab) {
     if let Some(np) = Np::of(tab) {
         hide_save_as(np);
     }
@@ -528,9 +520,7 @@ fn hide_save_as(np: Np) {
     np.grab_view();
 }
 
-/// # Safety
-/// `tab` is NULL or an editor tab.
-pub unsafe fn notepad_reset(tab: *mut EditorTab) {
+pub fn notepad_reset(tab: &Tab) {
     let Some(np) = Np::of(tab) else { return };
     if np.get(|s| s.np_find_bar.is_none()) {
         return;
@@ -551,14 +541,13 @@ struct NpRef(Weak<EditorTab>);
 
 impl NpRef {
     fn of(np: Np) -> NpRef {
-        NpRef(tab_share(np.tab).as_ref().map_or_else(Weak::new, Rc::downgrade))
+        NpRef(Rc::downgrade(np.tab))
     }
 
     /// f with the Notepad side of the tab (the default without it)
     fn with<R: Default>(&self, f: impl FnOnce(Np) -> R) -> R {
         let Some(tab) = self.0.upgrade() else { return R::default() };
-        // SAFETY: a tab, held while f runs
-        unsafe { Np::of(EditorTab::as_raw(&tab)) }.map(f).unwrap_or_default()
+        Np::of(&tab).map(f).unwrap_or_default()
     }
 }
 
@@ -636,7 +625,7 @@ fn bar(css: bool, orientation: gtk4::Orientation, spacing: c_int) -> gtk4::Box {
 ///
 /// # Safety
 /// `tab` is an editor tab with its buffer, `st` its mode state.
-pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
+pub unsafe fn notepad_build_ui(tab: &Tab, st: *mut EditorModeState) {
     crate::gtk_glue::adopt();
     let np = Np { tab, st };
     np.set_match(-1, -1);
@@ -685,7 +674,7 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
         s.np_find_bar = Some(find_bar.clone());
     });
     // Disconnected with the tab (on_np_buffer_changed())
-    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>((*tab).buffer.ptr().cast()) {
+    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>(tab.buffer.ptr().cast()) {
         let held = NpRef::of(np);
         let id = buffer.connect_changed(move |_| held.with(|np| on_np_buffer_changed(np.tab)));
         tab_keep_handler(tab, &buffer, id);
@@ -746,8 +735,7 @@ pub unsafe fn notepad_build_ui(tab: *mut EditorTab, st: *mut EditorModeState) {
     let held = NpRef::of(np);
     info_click.connect_released(move |_, _, _, _| {
         held.with(|np| {
-            // SAFETY: the tab is held by with()
-            if let Some(app) = unsafe { (*np.tab).app } {
+            if let Some(app) = np.tab.app {
                 code_problems_show(app, np.tab);
             }
         })
@@ -784,12 +772,12 @@ fn letter(keyval: c_uint, lower: c_int, upper: c_int) -> bool {
 
 /// # Safety
 /// `tab` is an editor tab with its Notepad bars, `st` its mode state.
-pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
+pub unsafe fn notepad_handle_key(tab: &Tab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
                                  -> Gboolean {
     let np = Np { tab, st };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let Some(app) = (*tab).app else { return FALSE };
+    let Some(app) = tab.app else { return FALSE };
 
     if np.get(|s| s.np_chord_k) != FALSE && !is_modifier_keyval(keyval) {
         // Ctrl+K Ctrl+I: help card; Ctrl+K Ctrl+O: tagbar
@@ -831,7 +819,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
-        if (*tab).path.with(|p| p.is_some_and(|p| !p.is_empty())) {
+        if tab.path.with(|p| p.is_some_and(|p| !p.is_empty())) {
             editor_save(app);
         } else {
             notepad_show_save_as(tab);
@@ -880,7 +868,7 @@ pub unsafe fn notepad_handle_key(tab: *mut EditorTab, st: *mut EditorModeState, 
         return TRUE;
     }
     if ctrl && alt && !shift && letter(keyval, gdk::GDK_KEY_o, gdk::GDK_KEY_O) {
-        code_workspace_symbols_show(app, tab, message_fn());
+        code_workspace_symbols_show(app, Some(tab), message_fn());
         return TRUE;
     }
     if ctrl && shift && !alt && letter(keyval, gdk::GDK_KEY_m, gdk::GDK_KEY_M) {

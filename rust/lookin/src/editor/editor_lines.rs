@@ -5,7 +5,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::EditorTab;
+use crate::core::app_types::Tab;
 use crate::editor::line_comment::{syntax as comment_syntax, toggle_text};
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_defs::tab_path_or_name;
@@ -97,7 +97,7 @@ fn line_chars(b: &TextBuffer, line: c_int) -> c_int {
     span_iters(b, line, line).1.line_offset()
 }
 
-fn scroll_to_cursor(tab: *mut EditorTab, b: &TextBuffer) {
+fn scroll_to_cursor(tab: &Tab, b: &TextBuffer) {
     if let Some(view) = tab_view(tab) {
         view.scroll_mark_onscreen(&b.get_insert());
     }
@@ -106,7 +106,7 @@ fn scroll_to_cursor(tab: *mut EditorTab, b: &TextBuffer) {
 /// Comment the lines, or uncomment them when all are commented
 /// (line_comment); FALSE when the file's comments are not known
 /// (tab NULL or an editor tab)
-pub fn editor_lines_toggle_comment(tab: *mut EditorTab) -> Gboolean {
+pub fn editor_lines_toggle_comment(tab: &Tab) -> Gboolean {
     let Some(b) = tab_buffer(tab) else { return FALSE };
     let Some(syntax) = tab_path_or_name(tab).as_deref().and_then(comment_syntax) else { return FALSE };
     let (first, last) = line_span(&b);
@@ -131,7 +131,7 @@ pub fn editor_lines_toggle_comment(tab: *mut EditorTab) -> Gboolean {
 
 /// Move the lines one line up (dir < 0) or down; FALSE at the top / bottom
 /// (tab NULL or an editor tab)
-pub fn editor_lines_move(tab: *mut EditorTab, dir: c_int) -> Gboolean {
+pub fn editor_lines_move(tab: &Tab, dir: c_int) -> Gboolean {
     if dir == 0 {
         return FALSE;
     }
@@ -175,7 +175,7 @@ pub fn editor_lines_move(tab: *mut EditorTab, dir: c_int) -> Gboolean {
 /// Copy the lines above (dir < 0: the cursor stays on the upper copy) or
 /// below them (the cursor goes to the lower copy)
 /// (tab NULL or an editor tab)
-pub fn editor_lines_duplicate(tab: *mut EditorTab, dir: c_int) {
+pub fn editor_lines_duplicate(tab: &Tab, dir: c_int) {
     let Some(b) = tab_buffer(tab) else { return };
     let (first, last) = line_span(&b);
     let m = marks_save(&b);
@@ -191,7 +191,7 @@ pub fn editor_lines_duplicate(tab: *mut EditorTab, dir: c_int) {
 
 /// Delete the lines; the cursor stays in its column on the next line
 /// (tab NULL or an editor tab)
-pub fn editor_lines_delete(tab: *mut EditorTab) {
+pub fn editor_lines_delete(tab: &Tab) {
     let Some(b) = tab_buffer(tab) else { return };
     let lines = b.line_count();
     let (first, last) = line_span(&b);

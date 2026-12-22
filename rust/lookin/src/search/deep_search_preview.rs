@@ -9,7 +9,7 @@
 
 use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{App};
+use crate::core::app_types::App;
 use crate::editor::editor_defs::{app_ref, widget_of};
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};

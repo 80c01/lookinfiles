@@ -11,11 +11,12 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::Tab;
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{App, EditorTab};
+use crate::core::app_types::App;
 use crate::editor::editor::editor_tab_of_path;
-use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path, tab_ref};
+use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_minimap, tab_path};
 use crate::glib::{canonicalize_filename, cstring};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
@@ -138,8 +139,8 @@ pub fn code_diag_file(app: App, path: &[u8]) -> Vec<LspDiagnostic> {
 pub fn code_diag_apply_buffer(app: App, buf: &TextBuffer, path: &[u8]) {
     apply_buffer(buf, &code_diag_file(app, path));
     for t in app_tabs(app) {
-        if tab_ref(t).is_some_and(|t| t.buffer.ptr() == buf.as_ptr()) {
-            if let Some(minimap) = tab_minimap(t) {
+        if t.buffer.ptr() == buf.as_ptr() {
+            if let Some(minimap) = tab_minimap(&t) {
                 minimap.queue_draw();
             }
         }
@@ -195,7 +196,7 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
 
 /// Highlight and underline the diagnostics of path in its open tab
 fn apply_diagnostics(app: App, path: &[u8]) {
-    if let Some(buffer) = tab_buffer(editor_tab_of_path(app, path)) {
+    if let Some(buffer) = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t)) {
         code_diag_apply_buffer(app, &buffer, path);
     }
 }
@@ -230,7 +231,7 @@ pub fn code_diag_all(app: App) -> Vec<CodeDiagEntry> {
 }
 
 /// The diagnostics of the file of tab
-fn tab_diags(app: App, tab: *mut EditorTab) -> Vec<LspDiagnostic> {
+fn tab_diags(app: App, tab: &Tab) -> Vec<LspDiagnostic> {
     match (tables(app, false), tab_path(tab)) {
         (Some(cd), Some(path)) => file_of(&cd.borrow(), &canonicalize_filename(&path, None)),
         _ => Vec::new(),
@@ -249,7 +250,7 @@ fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
 
 /// Next (forward) or previous diagnostic in tab, wrapping around: its line,
 /// byte index and a copy; None when tab has no diagnostics
-pub fn code_diag_step(app: App, tab: *mut EditorTab, line: c_int, index: c_int, forward: bool)
+pub fn code_diag_step(app: App, tab: &Tab, line: c_int, index: c_int, forward: bool)
                       -> Option<(c_int, c_int, LspDiagnostic)> {
     let mut list = tab_diags(app, tab);
     if list.is_empty() {
@@ -272,7 +273,7 @@ const SEVERITY_NAMES: [&str; 5] = ["(null)", "error", "warning", "info", "hint"]
 
 /// Diagnostics at the position (line, byte index) of tab as Markdown, or
 /// None when there is none
-pub fn code_diag_at(app: App, tab: *mut EditorTab, line: c_int, index: c_int) -> Option<Vec<u8>> {
+pub fn code_diag_at(app: App, tab: &Tab, line: c_int, index: c_int) -> Option<Vec<u8>> {
     let diags = tab_diags(app, tab);
     let mut out: Option<Vec<u8>> = None;
     for d in &diags {
@@ -311,7 +312,7 @@ pub fn code_diag_at(app: App, tab: *mut EditorTab, line: c_int, index: c_int) ->
 /// Most severe diagnostic covering 0-based line of tab as a single plain
 /// line (for the editor status bar / echo area) and its severity, or None
 /// when the line has none
-pub fn code_diag_line(app: App, tab: *mut EditorTab, line: c_int) -> Option<(Vec<u8>, c_int)> {
+pub fn code_diag_line(app: App, tab: &Tab, line: c_int) -> Option<(Vec<u8>, c_int)> {
     if line < 0 {
         return None;
     }
@@ -348,7 +349,7 @@ pub fn code_diag_line(app: App, tab: *mut EditorTab, line: c_int) -> Option<(Vec
 }
 
 /// The errors and warnings of tab's file
-pub fn code_diag_count(app: App, tab: *mut EditorTab) -> (c_uint, c_uint) {
+pub fn code_diag_count(app: App, tab: &Tab) -> (c_uint, c_uint) {
     let (mut errors, mut warnings) = (0, 0);
     for d in tab_diags(app, tab) {
         if d.severity == SEVERITY_ERROR {
@@ -363,7 +364,7 @@ pub fn code_diag_count(app: App, tab: *mut EditorTab) -> (c_uint, c_uint) {
 /// The byte index of the 0-based character column in line of path, from
 /// its open tab (a closed file is not read: the column is taken as bytes)
 fn task_column_to_byte(app: App, path: &[u8], line: c_int, column: c_int) -> c_int {
-    let buf = tab_buffer(editor_tab_of_path(app, path));
+    let buf = editor_tab_of_path(app, path).and_then(|t| tab_buffer(&t));
     let Some(buf) = buf.filter(|_| column > 0) else { return column.max(0) };
     if line < 0 || line >= buf.line_count() {
         return column;

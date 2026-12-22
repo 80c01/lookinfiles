@@ -35,11 +35,11 @@ fn mx_is_code(cmd: Option<&str>) -> bool {
 }
 
 fn run_ex(tab: *mut EditorTab, name: Option<&str>) -> bool {
-    editor_mx_run_ex(tab, name.unwrap_or_default().as_bytes())
+    editor_mx_run_ex(&crate::support::editor::tab_rc(tab), name.unwrap_or_default().as_bytes())
 }
 
 fn run_code(tab: *mut EditorTab, cmd: Option<&str>) {
-    editor_mx_run_code(tab, cmd.unwrap_or_default().as_bytes());
+    editor_mx_run_code(&crate::support::editor::tab_rc(tab), cmd.unwrap_or_default().as_bytes());
 }
 
 fn is_code() {
@@ -95,7 +95,7 @@ impl World {
         let tab = unsafe {
             editor_open_file(app_static(self.app), n.as_ptr(), p.as_ptr());
             spin(50);
-            editor_find_tab(app_static(self.app), p.as_ptr())
+            crate::support::editor::raw(editor_find_tab(app_static(self.app), p.as_ptr()))
         };
         assert!(!tab.is_null());
         tab
@@ -111,7 +111,7 @@ impl World {
 
 fn status_label(tab: *mut EditorTab) -> *mut GtkWidget {
     // SAFETY: a live tab; its mode state is an EditorModeState
-    unsafe { (*mode_state(tab)).np_status_label.p() }
+    unsafe { (*mode_state(&crate::support::editor::tab_rc(tab))).np_status_label.p() }
 }
 
 fn status(tab: *mut EditorTab) -> String {
@@ -142,10 +142,8 @@ fn text_file() {
     assert!(!run_ex(tab, Some("Symbol")));
     assert!(!run_ex(tab, Some("")));
     assert!(!run_ex(tab, None));
-    assert!(!run_ex(null_mut(), Some("Symbols")));
     run_code(tab, Some("save-buffer"));
     run_code(tab, None);
-    run_code(null_mut(), Some("lsp-rename"));
     assert_eq!(status(tab), "");
     // The Problems page
     // SAFETY: the world's AppData
@@ -159,8 +157,7 @@ fn text_file() {
 }
 
 fn shown(tab: *mut EditorTab) -> i32 {
-    // SAFETY: a live tab
-    unsafe { editor_tagbar_shown(tab) }
+    editor_tagbar_shown(&crate::support::editor::tab_rc(tab))
 }
 
 fn tagbar() {

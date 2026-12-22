@@ -251,7 +251,7 @@ fn watched() -> String {
     let mut s = String::new();
     TABS.with(|v| {
         for &t in v.borrow().iter() {
-            if let Some(w) = editor_view_scroll_watch(t) {
+            if let Some(w) = editor_view_scroll_watch(&crate::support::editor::tab_rc(t)) {
                 // SAFETY: a tab of the case, its name NULL or a C string
                 let name = unsafe { crate::support::text(&(*t).name) }.unwrap_or_default();
                 s.push_str(&format!("{}{}:{}", if s.is_empty() { "" } else { " " }, name, w.follow_cursor.get() as i32));
@@ -397,7 +397,7 @@ fn pages(app: *mut AppData, nb: *mut GtkWidget) -> String {
                     }
                     assert!((*t).nb.ptr() == nb);
                     s.push_str(&format!("tab:{}{}", rel(crate::support::text(&(*t).path).as_deref()),
-                                        if t == (*app).last_focused() { "!" } else { "" }));
+                                        if t == crate::support::editor::raw((*app).last_focused()) { "!" } else { "" }));
                     found = true;
                 }
                 if !found {
@@ -538,7 +538,7 @@ fn capture_shown() {
         open_tab(app, "a.c", nb1);
         open_tab(app, "c.txt", nb1);
         set_current(nb1, 0);
-        (*app).set_last_focused(open_tab(app, "c.txt", nb2));
+        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(open_tab(app, "c.txt", nb2))));
         g::gtk_paned_set_position(paned.cast(), 150);
         wait_ms(100);
         assert!(g::gtk_widget_get_width(paned) > 40);
@@ -671,7 +671,7 @@ fn capture_hidden() {
         (*z).path.set(lookin::glib::take(gstr(&file_of("z.md"))).as_deref());
         crate::support::editor::list_push(&(*ws).editors, z);
         append(nb3, page_new(Some("file"), &ipynb));
-        (*app).set_last_focused(y); // of the shown workspace: not marked
+        (*app).set_last_focused(Some(&crate::support::editor::tab_rc(y))); // of the shown workspace: not marked
         if cfg!(have_webkit) {
             capture(app, 1, "$D/x.c $D/g.canvas https://example.org/y $D/f.mp4 $D/e.ipynb $D/y.c $D/z.md",
                     Some(&format!("[0,1,2,3,4{T}{T}]")), Some("V:0.250([5*],H:0.500([6*],[4*]))"));
@@ -767,7 +767,7 @@ fn restore_preview() {
         assert_pages(app, (*app).notebook.ptr(),
                      &format!("[preview,tab:$D/a.c,{}canvas:$D/g.canvas,file:$D/f.mp4,file:$D/e.ipynb,term,tab:$D/b.md!*]",
                               web("web:https://example.org/ok,web:https://example.org/fail,")));
-        assert_eq!(crate::support::text(&(*(*app).last_focused()).name).as_deref(), Some("b.md"));
+        assert_eq!(crate::support::text(&(*crate::support::editor::raw((*app).last_focused())).name).as_deref(), Some("b.md"));
         assert_eq!(g::gtk_widget_get_visible((*app).editor_box.ptr()), 0);
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
         // The Canvas page is the real one, titled from its folder (the editor
@@ -843,9 +843,9 @@ fn restore_panel() {
             assert_pages(app, g::gtk_paned_get_end_child(v.cast()), "[tab:$D/a.c*]");
         }
         assert_pages(app, (*app).notebook.ptr(), "[preview*,file:$D/e.ipynb]");
-        assert!((*app).last_focused() == crate::support::editor::list_ptrs(&(*app).editors)[0]);
+        assert!(crate::support::editor::raw((*app).last_focused()) == crate::support::editor::list_ptrs(&(*app).editors)[0]);
         for t in crate::support::editor::list_ptrs(&(*app).editors) {
-            let first = editor_find_tab(app_static(app), (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+            let first = crate::support::editor::raw(editor_find_tab(app_static(app), (*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
             assert!(!first.is_null());
             assert!((*t).buffer.ptr() == (*first).buffer.ptr());
         }
@@ -937,7 +937,7 @@ fn restore_old() {
                    "[open $D/a.c][name a.c][open $D/b.md][name b.md][open $D/c.txt][name c.txt]\
                     [open $D/f.mp4][name f.mp4][open $D/e.ipynb][name e.ipynb][open $D/d.bin][name d.bin]");
         assert!(g::gtk_widget_get_first_child((*app).editor_box.ptr()).is_null());
-        assert!((*app).last_focused().is_null());
+        assert!(crate::support::editor::raw((*app).last_focused()).is_null());
     }
     world_clear(&w);
 }

@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::rc::Weak;
+use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::code::code_edits::{code_edits_apply, code_edits_apply_buffer};
 use crate::code::code_intel::{code_intel_code_actions, code_intel_execute_command, code_intel_format,
@@ -30,32 +32,36 @@ use std::rc::Rc;
 const ACTIONS_MAX: c_uint = 9; // listed: 1-9 apply them
 
 /// Where a request came from: the tab told how it went
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Job {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     message: CodeNavMessageFunc,
     range: bool,
 }
 
 impl Job {
+    /// The tab, while it is open
+    fn open_tab(&self) -> Option<Tab> {
+        self.tab.upgrade().filter(|t| tab_alive(self.app, t))
+    }
+
     /// Whether the tab is still open
     fn alive(&self) -> bool {
-        tab_alive(self.app, self.tab)
+        self.open_tab().is_some()
     }
 
     /// Tell text to the tab while it is open
     fn say(&self, text: &CStr) {
-        if let Some(message) = self.message {
-            if self.alive() {
-                message(self.tab, &text);
-            }
+        if let (Some(message), Some(tab)) = (self.message, self.open_tab()) {
+            message(&tab, text);
         }
     }
 
     /// The buffer and view of the tab (open)
     fn widgets(&self) -> Option<(gtk4::TextBuffer, Option<gtk4::TextView>, Option<gtk4::Widget>)> {
-        Some((tab_buffer(self.tab)?, tab_view(self.tab), tab_container(self.tab)))
+        let tab = self.tab.upgrade()?;
+        Some((tab_buffer(&tab)?, tab_view(&tab), tab_container(&tab)))
     }
 }
 
@@ -107,8 +113,8 @@ fn on_formatted(j: Job, answered: bool, edits: Option<&[LspTextEdit]>, utf8: boo
 
 /// Format the selection of tab when there is one (and the server formats
 /// ranges), else the whole file (whole: always)
-pub fn code_actions_format(app: App, tab: *mut EditorTab, whole: bool, message: CodeNavMessageFunc) {
-    let mut j = Job { app: app, tab, message, range: false };
+pub fn code_actions_format(app: App, tab: &Tab, whole: bool, message: CodeNavMessageFunc) {
+    let mut j = Job { app, tab: Rc::downgrade(tab), message, range: false };
     let Some((buffer, _, _)) = j.widgets() else { return };
     let bounds = if !whole { buffer.selection_bounds() } else { None };
     let selection = bounds.is_some();
@@ -127,7 +133,7 @@ pub fn code_actions_format(app: App, tab: *mut EditorTab, whole: bool, message: 
     }
     let (spaces, size) = code_actions_indent_spaces(Some(&buffer));
     j.range = range;
-    let answer = Box::new(move |_app, _tab, answered, edits: Option<&[LspTextEdit]>, utf8| {
+    let answer = Box::new(move |_app, _tab: &Tab, answered, edits: Option<&[LspTextEdit]>, utf8| {
         on_formatted(j, answered, edits, utf8)
     });
     let sent = match bounds.filter(|_| range) {
@@ -159,17 +165,18 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
     }
     from.say(&cstring(&printf(&tr("Applied: %s"), &[Arg::S(action.title.as_bytes())])));
     if let Some(edit) = &action.edit {
+        let told = from.clone();
         let done = Box::new(move |_app, _edits, _files, failed: c_uint| {
             if failed > 0 {
                 let format = ntr("%u file could not be changed", "%u files could not be changed", failed as u64);
-                from.say(&cstring(&printf(&format, &[Arg::U(failed)])));
+                told.say(&cstring(&printf(&format, &[Arg::U(failed)])));
             }
         });
         code_edits_apply(from.app, edit, utf8, Some(done));
     }
     if let Some(command) = &action.command {
         let arguments = action.arguments.as_ref().map(|a| a.to_bytes());
-        if !code_intel_execute_command(from.app, from.tab, command.to_bytes(), arguments) {
+        if !from.tab.upgrade().is_some_and(|t| code_intel_execute_command(from.app, &t, command.to_bytes(), arguments)) {
             from.say(&tr("The language server does not run the commands of its actions"));
         }
     }
@@ -177,7 +184,7 @@ fn apply_action(from: Job, action: &LspCodeAction, utf8: bool) {
 
 fn choose(m: &Menu, index: c_uint) {
     let Some(a) = m.actions.get(index as usize) else { return };
-    let j = m.job;
+    let j = m.job.clone();
     if let Some(disabled) = &a.disabled {
         let text = if !disabled.is_empty() {
             cstring(&printf(&tr("Not available: %s"), &[Arg::S(disabled.as_bytes())]))
@@ -186,11 +193,12 @@ fn choose(m: &Menu, index: c_uint) {
         };
         j.say(&text);
     } else if a.edit.is_none() && a.command.is_none() {
-        let answer = Box::new(move |_app, _tab, action: Option<&LspCodeAction>, utf8| match action {
-            Some(action) if action.edit.is_some() || action.command.is_some() => apply_action(j, action, utf8),
-            _ => j.say(&tr("The language server gave no change for this action")),
+        let from = j.clone();
+        let answer = Box::new(move |_app, _tab: &Tab, action: Option<&LspCodeAction>, utf8| match action {
+            Some(action) if action.edit.is_some() || action.command.is_some() => apply_action(from, action, utf8),
+            _ => from.say(&tr("The language server gave no change for this action")),
         });
-        if !code_intel_resolve_action(j.app, j.tab, Some(a), answer) {
+        if !j.tab.upgrade().is_some_and(|t| code_intel_resolve_action(j.app, &t, Some(a), answer)) {
             j.say(&tr("The language server gave no change for this action"));
         }
     } else {
@@ -305,8 +313,8 @@ fn show_menu(job: Job, utf8: bool, actions: Vec<LspCodeAction>) {
 }
 
 /// The code actions at the cursor (or the selection) of tab
-pub fn code_actions_show(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
-    let job = Job { app: app, tab, message, range: false };
+pub fn code_actions_show(app: App, tab: &Tab, message: CodeNavMessageFunc) {
+    let job = Job { app, tab: Rc::downgrade(tab), message, range: false };
     let Some((buf, Some(_), Some(_))) = job.widgets() else { return };
     let cannot = || tr("Code actions require a running language server");
     if !code_intel_supports(app, tab, CODE_INTEL_CODE_ACTIONS) {
@@ -320,7 +328,7 @@ pub fn code_actions_show(app: App, tab: *mut EditorTab, message: CodeNavMessageF
         let s = buf.iter_at_mark(&buf.get_insert());
         (s, s)
     });
-    let answer = Box::new(move |_app, _tab, actions: Option<&[LspCodeAction]>, utf8| {
+    let answer = Box::new(move |_app, _tab: &Tab, actions: Option<&[LspCodeAction]>, utf8| {
         match actions.filter(|a| !a.is_empty()) {
             None => job.say(&tr("No code actions here")),
             Some(actions) => show_menu(job, utf8, actions.to_vec()),

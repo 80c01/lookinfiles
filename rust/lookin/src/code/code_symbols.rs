@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::Tab;
 use crate::code::code_kind_drop::{code_kind_drop_hint_new, code_kind_drop_new, CodeKindDrop};
 use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_outline::{code_outline_collect, code_outline_supported};
@@ -67,7 +68,7 @@ fn items(model: &impl IsA<gio::ListModel>) -> impl Iterator<Item = glib::Object>
 
 struct Picker {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
     list: gtk4::ListView,
     store: gio::ListStore,
@@ -125,12 +126,14 @@ impl Picker {
             let it = item_of(&obj);
             (it.line, it.column)
         };
-        let (app, tab) = (self.app, self.tab);
+        let (app, tab) = (self.app, self.tab.upgrade());
         // The picker's tab is open while its dialog is; the dialog is
         // destroyed (the picker with it), then the jump made
-        let path = tab_path(tab).unwrap_or_default();
+        let path = tab.as_ref().and_then(|t| tab_path(t)).unwrap_or_default();
         self.destroy_dialog();
-        code_nav_jump(app, tab, &path, line, col);
+        if let Some(tab) = tab {
+            code_nav_jump(app, Some(&tab), &path, line, col);
+        }
     }
 }
 
@@ -201,7 +204,7 @@ fn factory() -> gtk4::SignalListItemFactory {
 }
 
 /// The dialog over the symbols of store
-fn show_picker(app: App, tab: *mut EditorTab, store: gio::ListStore, source: &CStr) {
+fn show_picker(app: App, tab: &Tab, store: gio::ListStore, source: &CStr) {
     let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab_name(tab).unwrap_or_else(|| b"(null)".to_vec()))]);
     let window = app_window(app);
     let dialog = AppDialog::new(Some(&String::from_utf8_lossy(crate::glib::until_nul(&title))), window.as_ref());
@@ -243,7 +246,7 @@ fn show_picker(app: App, tab: *mut EditorTab, store: gio::ListStore, source: &CS
         let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
         let selection = gtk4::SingleSelection::new(Some(filtered.clone()));
         let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-        Picker { app: app, tab, dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
+        Picker { app, tab: Rc::downgrade(tab), dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
     });
     if let Some(kinds) = &p.kinds {
         row.append(kinds.widget());
@@ -324,7 +327,7 @@ fn show_picker(app: App, tab: *mut EditorTab, store: gio::ListStore, source: &CS
 }
 
 /// The outline collected: the picker, or a message when there is none
-fn on_outline(app: App, tab: *mut EditorTab, entries: &[CodeOutlineEntry], source: &CStr,
+fn on_outline(app: App, tab: &Tab, entries: &[CodeOutlineEntry], source: &CStr,
                      message: CodeNavMessageFunc) {
     if app_window(app).is_some_and(|w| is_open(&w)) {
         return;
@@ -366,7 +369,7 @@ fn on_outline(app: App, tab: *mut EditorTab, entries: &[CodeOutlineEntry], sourc
     show_picker(app, tab, store, source);
 }
 
-pub fn code_symbols_show(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub fn code_symbols_show(app: App, tab: &Tab, message: CodeNavMessageFunc) {
     if tab_buffer(tab).is_none() || app_window(app).is_none() {
         return;
     }
@@ -377,5 +380,10 @@ pub fn code_symbols_show(app: App, tab: *mut EditorTab, message: CodeNavMessageF
         return;
     }
     // The outline answers while app and tab live
-    code_outline_collect(app, tab, None, Box::new(move |entries, source| on_outline(app, tab, entries, source, message)));
+    let weak = Rc::downgrade(tab);
+    code_outline_collect(app, tab, None, Box::new(move |entries, source| {
+        if let Some(tab) = weak.upgrade() {
+            on_outline(app, &tab, entries, source, message);
+        }
+    }));
 }

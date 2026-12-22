@@ -267,7 +267,7 @@ fn check_sel(w: &World, want: &str) {
 }
 
 fn run(w: &mut World, grow: bool, count: i32) -> bool {
-    editor_expand_run(EditorTab::as_raw(&w.tab), grow as c_int, count) != 0
+    editor_expand_run(&w.tab, grow as c_int, count) != 0
 }
 
 fn insert_end(w: &World, text: &std::ffi::CStr) {
@@ -288,7 +288,6 @@ fn builtin() {
     }
     let mut w = world_init(EDITOR_MODE_NOTEPAD, "/p/main.c", CODE);
     // NULL refused
-    assert_eq!(editor_expand_run(null_mut(), 1, 1), 0);
     // Nothing to shrink back to
     place(&w, 11, 11);
     assert!(!run(&mut w, false, 1));
@@ -457,11 +456,11 @@ fn server() {
 }
 
 fn claims(w: &mut World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    editor_expand_claims_key(EditorTab::as_raw(&w.tab), keyval, state) != 0
+    editor_expand_claims_key(&w.tab, keyval, state) != 0
 }
 
 fn handle(w: &mut World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    editor_expand_handle_key(EditorTab::as_raw(&w.tab), keyval, state) != 0
+    editor_expand_handle_key(&w.tab, keyval, state) != 0
 }
 
 fn keys() {
@@ -479,7 +478,6 @@ fn keys() {
     assert!(!claims(&mut w, up, as_));
     assert!(!claims(&mut w, equal, gdk::GDK_CONTROL_MASK));
     // NULL refused
-    assert_eq!(editor_expand_claims_key(null_mut(), right, as_), 0);
     mode_state_take(&w.tab);
     assert!(!claims(&mut w, right, as_));
     assert!(!handle(&mut w, right, as_));

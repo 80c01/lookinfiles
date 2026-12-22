@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::Tab;
 use crate::code::code_index::{code_index_all_files, code_index_project_files, code_index_project_root,
                               code_index_search_symbols, CodeMatch, CodeTexts};
 use crate::code::code_intel::{code_intel_cancel, code_intel_server_label, code_intel_workspace_symbols};
@@ -16,7 +17,7 @@ use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbo
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
 use crate::core::app_types::{App, EditorTab};
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path, tab_ref};
+use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, canonicalize_filename, cstring, path_bytes, printf, Arg};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
@@ -63,7 +64,7 @@ fn sym_of(obj: &glib::Object) -> Ref<'_, Sym> {
 
 struct WsPicker {
     app: App,
-    tab: *mut EditorTab,
+    tab: Weak<EditorTab>,
     root: Vec<u8>,
     lang: c_int,
     dialog: glib::WeakRef<AppDialog>, // owns the picker (its response handler)
@@ -92,9 +93,9 @@ fn rel_of<'a>(root: &[u8], path: &'a [u8]) -> &'a [u8] {
 }
 
 impl WsPicker {
-    /// Whether the picker's tab is still open
-    fn tab_open(&self) -> bool {
-        tab_alive(self.app, self.tab)
+    /// The picker's tab, while it is still open
+    fn open_tab(&self) -> Option<Tab> {
+        self.tab.upgrade().filter(|t| tab_alive(self.app, t))
     }
 
     /// The search waiting or running dropped
@@ -103,8 +104,8 @@ impl WsPicker {
             id.remove();
         }
         let id = self.lsp_req_id.replace(0);
-        if id > 0 && self.tab_open() {
-            code_intel_cancel(self.app, self.tab, id);
+        if let Some(tab) = self.open_tab().filter(|_| id > 0) {
+            code_intel_cancel(self.app, &tab, id);
         }
         if let Some(c) = self.cancellable.take() {
             c.cancel();
@@ -157,13 +158,13 @@ impl WsPicker {
             }
             (cstring(&it.path), it.line, it.column)
         };
-        let (app, tab) = (self.app, self.tab);
+        let (app, tab) = (self.app, self.tab.upgrade());
         // The picker's dialog destroyed (the picker with it), then the jump
         // made from the tab
         if let Some(d) = self.dialog.upgrade() {
             d.destroy();
         }
-        code_nav_jump(app, tab, path.to_bytes(), line, col);
+        code_nav_jump(app, tab.as_ref(), path.to_bytes(), line, col);
     }
 }
 
@@ -215,10 +216,10 @@ fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
 fn snapshot_open_buffers(app: App) -> CodeTexts {
     let mut texts = CodeTexts::new();
     for t in app_tabs(app) {
-        if tab_ref(t).is_none_or(|t| t.is_buffer.get()) {
+        if t.is_buffer.get() {
             continue;
         }
-        let (Some(path), Some(buffer)) = (tab_path(t), tab_buffer(t)) else { continue };
+        let (Some(path), Some(buffer)) = (tab_path(&t), tab_buffer(&t)) else { continue };
         let (s, e) = buffer.bounds();
         texts.insert(canonicalize_filename(&path, None), buffer.text(&s, &e, true).as_bytes().to_vec());
     }
@@ -257,7 +258,7 @@ fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
     });
 }
 
-fn on_lsp_symbols(p: &Rc<WsPicker>, tab: *mut EditorTab, symbols: Option<&[LspSymbol]>, query: &[u8]) {
+fn on_lsp_symbols(p: &Rc<WsPicker>, tab: &Tab, symbols: Option<&[LspSymbol]>, query: &[u8]) {
     p.lsp_req_id.set(0);
     let Some(syms) = symbols else {
         // Server failed or gave no answer: fall back to index
@@ -304,14 +305,14 @@ fn run_search(pp: &Rc<WsPicker>) {
     let query = pp.entry.text().as_bytes().to_vec();
     pp.note.set_text(&tr("Searching…").to_string_lossy());
 
-    if pp.tab_open() {
+    if let Some(tab) = pp.open_tab() {
         let (weak, serial, q) = (Rc::downgrade(pp), pp.serial.get(), query.clone());
-        let func = Box::new(move |_app, tab, symbols: Option<&[LspSymbol]>| {
+        let func = Box::new(move |_app, tab: &Tab, symbols: Option<&[LspSymbol]>| {
             if let Some(p) = weak.upgrade().filter(|p| p.serial.get() == serial) {
                 on_lsp_symbols(&p, tab, symbols, &q);
             }
         });
-        let id = code_intel_workspace_symbols(pp.app, pp.tab, &query, func);
+        let id = code_intel_workspace_symbols(pp.app, &tab, &query, func);
         if id > 0 {
             pp.lsp_req_id.set(id);
             return;
@@ -389,13 +390,13 @@ fn factory() -> gtk4::SignalListItemFactory {
 /// Open the Workspace Symbols picker for the project (git root, else the
 /// folder) of tab's file, or of app->base_dir when tab is NULL or has no
 /// file. message may be NULL.
-pub fn code_workspace_symbols_show(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+pub fn code_workspace_symbols_show(app: App, tab: Option<&Tab>, message: CodeNavMessageFunc) {
     let Some(window) = app_window(app) else { return };
     if is_open(&window) {
         return;
     }
-    let Some(root) = code_index_project_root(&tab_path(tab).or_else(|| app_base_dir(app)).unwrap_or_default()) else {
-        if let (Some(message), false) = (message, tab.is_null()) {
+    let Some(root) = code_index_project_root(&tab.and_then(|t| tab_path(t)).or_else(|| app_base_dir(app)).unwrap_or_default()) else {
+        if let (Some(message), Some(tab)) = (message, tab) {
             message(tab, &tr("No project folder open"));
         }
         return;
@@ -433,9 +434,9 @@ pub fn code_workspace_symbols_show(app: App, tab: *mut EditorTab, message: CodeN
             }
         })));
         WsPicker { app: app,
-                   tab,
+                   tab: tab.map_or_else(Weak::new, Rc::downgrade),
                    root,
-                   lang: tab_path(tab).map_or(LANG_NONE, |p| code_lang_from_name(&p)),
+                   lang: tab.and_then(|t| tab_path(t)).map_or(LANG_NONE, |p| code_lang_from_name(&p)),
                    dialog: dialog.downgrade(),
                    entry: entry.clone(),
                    kinds,

@@ -5,11 +5,12 @@
 //! entry, build first, just my code (the fields of the file's kind only).
 //! A change is kept at once (the next F5 takes it) and written to debug.ini
 //! shortly after.
+#![forbid(unsafe_code)]
 
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
-use crate::core::app_types::{App};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
 use crate::debug::debug_launch::{debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python};
@@ -320,12 +321,7 @@ fn show_empty(v: &View, why: &CStr) {
 }
 
 fn refresh(v: &View) {
-    // SAFETY: the section's application, alive as long as it; its current
-    // tab NULL or an editor tab
-    let path = unsafe {
-        let tab = editor_current_tab(v.app);
-        if tab.is_null() { None } else { (*tab).path.get() }
-    };
+    let path = editor_current_tab(v.app).and_then(|t| t.path.get());
     let Some(path) = path else {
         show_empty(v, &tr("Open a file of the program to debug: its project's configuration shows here."));
         return;

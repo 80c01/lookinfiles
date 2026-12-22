@@ -567,26 +567,21 @@ impl EditorTab {
 /// The raw view of a tab (Rc::as_ptr(): valid while a list owns the tab)
 pub type RawTab = *mut EditorTab;
 
-/// The raw views of a list of tabs, in order
-pub fn tab_ptrs(tabs: &RefCell<Vec<Tab>>) -> Vec<RawTab> {
-    tabs.borrow().iter().map(EditorTab::as_raw).collect()
-}
-
 impl AppData {
-    /// The tab focused last, NULL when none or closed
-    pub fn last_focused(&self) -> RawTab {
-        self.last_focused_editor.borrow().upgrade().map_or(null_mut(), |t| EditorTab::as_raw(&t))
+    /// The tab focused last, None when none or closed
+    pub fn last_focused(&self) -> Option<Tab> {
+        self.last_focused_editor.borrow().upgrade()
     }
 
-    /// The Tab of a raw view, when a list of the application owns it
-    pub fn tab_of(&self, tab: RawTab) -> Option<Tab> {
-        let open = |l: &RefCell<Vec<Tab>>| l.borrow().iter().find(|t| std::ptr::eq(Rc::as_ptr(t), tab.cast_const())).cloned();
-        open(&self.editors).or_else(|| self.workspaces.iter().find_map(|w| open(&w.editors)))
+    /// Whether a list of the application owns tab
+    fn owns(&self, tab: &Tab) -> bool {
+        let open = |l: &RefCell<Vec<Tab>>| l.borrow().iter().any(|t| Rc::ptr_eq(t, tab));
+        open(&self.editors) || self.workspaces.iter().any(|w| open(&w.editors))
     }
 
-    /// The tab focused last (NULL, or a tab no list owns: none)
-    pub fn set_last_focused(&self, tab: RawTab) {
-        *self.last_focused_editor.borrow_mut() = self.tab_of(tab).as_ref().map_or_else(Weak::new, Rc::downgrade);
+    /// The tab focused last (None, or a tab no list owns: none)
+    pub fn set_last_focused(&self, tab: Option<&Tab>) {
+        *self.last_focused_editor.borrow_mut() = tab.filter(|t| self.owns(t)).map_or_else(Weak::new, Rc::downgrade);
     }
 }
 

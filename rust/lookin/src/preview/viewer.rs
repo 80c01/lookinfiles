@@ -4,7 +4,7 @@
 //!
 //! Written on the C API of GTK, as the C was (src/preview/viewer.c).
 
-use crate::core::app_types::{app_static, App, EditorTab};
+use crate::core::app_types::{app_static, App};
 use crate::canvas::canvas_preview::canvas_preview_show;
 use crate::chrome::help::toggle_help_panel;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
@@ -471,7 +471,6 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
         show_selected_row(app_static(app));
         return;
     }
-    // SAFETY: the selected row, a GObject
     let row_obj: gtk4::glib::Object = from_glib_none(row.cast::<gtk4::glib::gobject_ffi::GObject>());
     let waiting = PENDING.with(|p| {
         let mut p = p.borrow_mut();
@@ -708,9 +707,9 @@ fn show_selected_row(app: App) {
                     if !t.buffer.ptr().is_null()
                         && (t.is_buffer.get() || gtk::gtk_text_buffer_get_modified(t.buffer.ptr()) != FALSE)
                     {
-                        editor_tab_write(EditorTab::as_raw(t), t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
+                        editor_tab_write(t, t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
                         gtk::gtk_text_buffer_set_modified(t.buffer.ptr(), FALSE);
-                        editor_tab_label_update(EditorTab::as_raw(t));
+                        editor_tab_label_update(t);
                         app.file_dirty.set(true);
                     }
                     break;

@@ -87,19 +87,19 @@ fn buf(tab: *mut EditorTab) -> *mut GtkTextBuffer {
 }
 
 fn toggle(tab: *mut EditorTab) -> bool {
-    editor_lines_toggle_comment(tab) != 0
+    editor_lines_toggle_comment(&crate::support::editor::tab_rc(tab)) != 0
 }
 
 fn mv(tab: *mut EditorTab, dir: i32) -> bool {
-    editor_lines_move(tab, dir) != 0
+    editor_lines_move(&crate::support::editor::tab_rc(tab), dir) != 0
 }
 
 fn dup(tab: *mut EditorTab, dir: i32) {
-    editor_lines_duplicate(tab, dir);
+    editor_lines_duplicate(&crate::support::editor::tab_rc(tab), dir);
 }
 
 fn del(tab: *mut EditorTab) {
-    editor_lines_delete(tab);
+    editor_lines_delete(&crate::support::editor::tab_rc(tab));
 }
 
 fn comment() {
@@ -136,7 +136,6 @@ fn comment() {
     check_text(buf(tab), "words\n");
     assert!(!can_undo(buf(tab)));
     tab_free(tab);
-    assert!(!toggle(null_mut()));
     // The path decides over the name
     let tab = tab_new(Some("/p/tool.py"), "main.c", "a = 1\n");
     place(buf(tab), 0, 0);
@@ -206,7 +205,6 @@ fn duplicate() {
     check_text(b, "ab\nab\nab\ncd\nab\ncd\n");
     assert_eq!(cursor(b), 12);
     assert_eq!(bound(b), 17);
-    dup(null_mut(), 1);
     tab_free(tab);
 }
 
@@ -228,6 +226,5 @@ fn delete() {
     check_text(b, "");
     undo(b);
     check_text(b, "alpha");
-    del(null_mut());
     tab_free(tab);
 }

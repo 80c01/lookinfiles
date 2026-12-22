@@ -372,7 +372,7 @@ fn search() {
     // SAFETY: the app; the tab outlives its use
     unsafe {
         crate::support::editor::list_set(&(*w.app).editors, &[EditorTab::as_raw(&tab)]);
-        (*w.app).set_last_focused(EditorTab::as_raw(&tab));
+        (*w.app).set_last_focused(Some(&tab));
     }
     show(w.app);
     let d = dialog_of(&w);
@@ -388,7 +388,7 @@ fn search() {
     spin(30);
     // SAFETY: the app; the tab's buffer
     unsafe {
-        (*w.app).set_last_focused(null_mut());
+        (*w.app).set_last_focused(None);
         (*w.app).editors.borrow_mut().clear();
         (*w.app).editors.borrow_mut().clear();
         gobject::g_object_unref(tab.buffer.ptr().cast());

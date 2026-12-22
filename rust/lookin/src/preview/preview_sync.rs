@@ -237,47 +237,43 @@ fn scroll_to_sync_mark(view: &gtk4::TextView, mark: &gtk4::TextMark, align: f64,
 /// bottom), or delta pixels of its line above the top of the view when
 /// delta >= 0
 fn scroll_to(app: App, offset: c_int, align: f64, delta: c_int) {
-    {
-        if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
-            return;
-        }
-        let buffer = buffer(app);
-        let iter = iter_at_offset(&buffer, offset);
-        let mark = match buffer.mark(SYNC_MARK) {
-            Some(mark) => {
-                buffer.move_mark(&mark, &iter);
-                mark
-            }
-            None => buffer.create_mark(Some(SYNC_MARK), &iter, true),
-        };
-        scroll_to_sync_mark(&text_view(app), &mark, align, delta);
+    if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
+        return;
     }
+    let buffer = buffer(app);
+    let iter = iter_at_offset(&buffer, offset);
+    let mark = match buffer.mark(SYNC_MARK) {
+        Some(mark) => {
+            buffer.move_mark(&mark, &iter);
+            mark
+        }
+        None => buffer.create_mark(Some(SYNC_MARK), &iter, true),
+    };
+    scroll_to_sync_mark(&text_view(app), &mark, align, delta);
 }
 
 /// The lines of a new preview get their real height over a few frames (the
 /// view estimates the lines not laid out yet): scroll to the line again at
 /// each frame until the height of the document stops changing
 fn settle_tick(app: App, view: &gtk4::TextView) -> glib::ControlFlow {
-    {
-        let Some(s) = sync_of(app) else { return glib::ControlFlow::Break };
-        let s = &*s;
-        let upper = view.vadjustment().map_or(0.0, |v| v.upper());
-        s.settle_stable.set(if upper == s.settle_upper.get() { s.settle_stable.get() + 1 } else { 0 });
-        s.settle_upper.set(upper);
-        let mark = buffer(app).mark(SYNC_MARK);
-        if let Some(mark) = &mark {
-            scroll_to_sync_mark(view, mark, s.settle_align.get(), s.settle_delta.get());
-        }
-        if mark.is_none() || s.settle_stable.get() >= 3 || {
-            s.settle_frames.set(s.settle_frames.get() - 1);
-            s.settle_frames.get() <= 0
-        } {
-            s.settle_tick.take(); // removed by returning
-            settle_stop(s);
-            return glib::ControlFlow::Break;
-        }
-        glib::ControlFlow::Continue
+    let Some(s) = sync_of(app) else { return glib::ControlFlow::Break };
+    let s = &*s;
+    let upper = view.vadjustment().map_or(0.0, |v| v.upper());
+    s.settle_stable.set(if upper == s.settle_upper.get() { s.settle_stable.get() + 1 } else { 0 });
+    s.settle_upper.set(upper);
+    let mark = buffer(app).mark(SYNC_MARK);
+    if let Some(mark) = &mark {
+        scroll_to_sync_mark(view, mark, s.settle_align.get(), s.settle_delta.get());
     }
+    if mark.is_none() || s.settle_stable.get() >= 3 || {
+        s.settle_frames.set(s.settle_frames.get() - 1);
+        s.settle_frames.get() <= 0
+    } {
+        s.settle_tick.take(); // removed by returning
+        settle_stop(s);
+        return glib::ControlFlow::Break;
+    }
+    glib::ControlFlow::Continue
 }
 
 /// Owned by a handler's closure: clears the flag when GLib drops the
@@ -305,44 +301,42 @@ fn settle_stop(s: &PreviewSync) {
 
 /// scroll_to() on a preview just put in the buffer
 fn scroll_settled(app: App, s: &PreviewSync, offset: c_int, align: f64, delta: c_int) {
-    {
-        if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
-            return;
-        }
-        scroll_to(app, offset, align, delta);
-        s.settle_align.set(align);
-        s.settle_delta.set(delta);
-        s.settle_upper.set(-1.0);
-        s.settle_stable.set(0);
-        s.settle_frames.set(SETTLE_FRAMES);
-        let view = text_view(app);
-        if s.settle_tick.borrow().is_none() {
-            let id = view.add_tick_callback(move |view, _| {
-                settle_tick(app, view.downcast_ref().expect("a text view"))
-            });
-            s.settle_tick.replace(Some(id));
-        }
-        if s.settle_clock.borrow().is_none() {
-            if let Some(clock) = view.frame_clock() {
-                // After the view laid out the lines on screen, before the frame
-                // is painted: the scroll of the tick was made with heights still
-                // estimated
-                let connected = Rc::new(Cell::new(true));
-                let guard = Connected(connected.clone());
-                // Run after the default handlers, as g_signal_connect_after did
-                let handler = clock.connect_local("layout", true, move |_| {
-                    let _ = &guard; // dropped with the closure
-                    {
-                        let Some(s) = sync_of(app) else { return None };
-                        let s = &*s;
-                        if let Some(mark) = buffer(app).mark(SYNC_MARK) {
-                            place_view(&text_view(app), &mark, s.settle_align.get(), s.settle_delta.get());
-                        }
+    if app.buffer.ptr().is_null() || app.text_view.ptr().is_null() {
+        return;
+    }
+    scroll_to(app, offset, align, delta);
+    s.settle_align.set(align);
+    s.settle_delta.set(delta);
+    s.settle_upper.set(-1.0);
+    s.settle_stable.set(0);
+    s.settle_frames.set(SETTLE_FRAMES);
+    let view = text_view(app);
+    if s.settle_tick.borrow().is_none() {
+        let id = view.add_tick_callback(move |view, _| {
+            settle_tick(app, view.downcast_ref().expect("a text view"))
+        });
+        s.settle_tick.replace(Some(id));
+    }
+    if s.settle_clock.borrow().is_none() {
+        if let Some(clock) = view.frame_clock() {
+            // After the view laid out the lines on screen, before the frame
+            // is painted: the scroll of the tick was made with heights still
+            // estimated
+            let connected = Rc::new(Cell::new(true));
+            let guard = Connected(connected.clone());
+            // Run after the default handlers, as g_signal_connect_after did
+            let handler = clock.connect_local("layout", true, move |_| {
+                let _ = &guard; // dropped with the closure
+                {
+                    let Some(s) = sync_of(app) else { return None };
+                    let s = &*s;
+                    if let Some(mark) = buffer(app).mark(SYNC_MARK) {
+                        place_view(&text_view(app), &mark, s.settle_align.get(), s.settle_delta.get());
                     }
-                    None
-                });
-                s.settle_clock.replace(Some((clock, handler, connected)));
-            }
+                }
+                None
+            });
+            s.settle_clock.replace(Some((clock, handler, connected)));
         }
     }
 }
@@ -389,31 +383,29 @@ fn cursor_tab(app: App, buffer: Option<&gtk4::TextBuffer>) -> Option<CursorTab> 
 /// Bring the line of the editor's cursor into the preview, at the height of
 /// the cursor in the editor; false if the preview has no lines
 fn scroll_to_cursor(app: App, s: &PreviewSync, tab: &CursorTab, settle: bool) -> bool {
-    {
-        let cursor = tab.buffer.iter_at_mark(&tab.buffer.get_insert());
-        let offset = line_offset(app, s, cursor.line());
-        if offset < 0 {
-            return false;
-        }
-        if offset == s.synced_offset.get() {
-            return true; // same block (a paragraph is one point)
-        }
-        s.synced_offset.set(offset);
-        let visible = tab.view.visible_rect();
-        let line = tab.view.iter_location(&cursor);
-        let align = if visible.height() > 0 {
-            (f64::from(line.y() - visible.y()) / f64::from(visible.height())).clamp(0.0, 1.0)
-        } else {
-            0.3
-        };
-        if settle {
-            scroll_settled(app, s, offset, align, -1);
-        } else {
-            settle_stop(s);
-            scroll_to(app, offset, align, -1);
-        }
-        true
+    let cursor = tab.buffer.iter_at_mark(&tab.buffer.get_insert());
+    let offset = line_offset(app, s, cursor.line());
+    if offset < 0 {
+        return false;
     }
+    if offset == s.synced_offset.get() {
+        return true; // same block (a paragraph is one point)
+    }
+    s.synced_offset.set(offset);
+    let visible = tab.view.visible_rect();
+    let line = tab.view.iter_location(&cursor);
+    let align = if visible.height() > 0 {
+        (f64::from(line.y() - visible.y()) / f64::from(visible.height())).clamp(0.0, 1.0)
+    } else {
+        0.3
+    };
+    if settle {
+        scroll_settled(app, s, offset, align, -1);
+    } else {
+        settle_stop(s);
+        scroll_to(app, offset, align, -1);
+    }
+    true
 }
 
 fn on_editor_cursor_moved(app: App, buffer: &gtk4::TextBuffer) {
@@ -476,41 +468,39 @@ fn track_editor(app: App, s: &PreviewSync) {
 /// was shown again (saved: the view does not move), else to the editor's
 /// cursor when the file is being edited
 fn scroll_when_shown(app: App) {
-    {
-        let Some(s) = sync_of(app) else { return };
-        let s = &*s;
-        if let Some(id) = s.idle.take() {
-            id.remove();
-        }
-        if let Some(id) = s.shown_tick.take() {
-            id.remove();
-        }
-        track_editor(app, s);
-        if s.goto_scroll.get() {
-            s.goto_scroll.set(false);
-            s.restore.set(false);
-            let offset = line_offset(app, s, s.goto_line.get());
-            if offset >= 0 {
-                scroll_settled(app, s, offset, GOTO_ALIGN, -1);
-            }
-            return;
-        }
-        let tab = cursor_tab(app, s.tracked_buffer().as_ref());
-        let editing = tab.as_ref().is_some_and(|tab| {
-            !text_view_opt(app).is_some_and(|v| v.has_focus())
-                && (tab.view.has_focus() || EditorTab::as_raw(&tab.tab) == app.last_focused())
-                && tab.view.is_mapped()
-        });
-        if s.restore.get() {
-            let offset = if s.restore_line.get() >= 0 { line_offset(app, s, s.restore_line.get()) } else { -1 };
-            scroll_settled(app, s, if offset >= 0 { offset } else { s.restore_offset.get() }, 0.0, s.restore_delta.get());
-        } else if editing {
-            if let Some(tab) = &tab {
-                scroll_to_cursor(app, s, tab, true);
-            }
-        }
-        s.restore.set(false);
+    let Some(s) = sync_of(app) else { return };
+    let s = &*s;
+    if let Some(id) = s.idle.take() {
+        id.remove();
     }
+    if let Some(id) = s.shown_tick.take() {
+        id.remove();
+    }
+    track_editor(app, s);
+    if s.goto_scroll.get() {
+        s.goto_scroll.set(false);
+        s.restore.set(false);
+        let offset = line_offset(app, s, s.goto_line.get());
+        if offset >= 0 {
+            scroll_settled(app, s, offset, GOTO_ALIGN, -1);
+        }
+        return;
+    }
+    let tab = cursor_tab(app, s.tracked_buffer().as_ref());
+    let editing = tab.as_ref().is_some_and(|tab| {
+        !text_view_opt(app).is_some_and(|v| v.has_focus())
+            && (tab.view.has_focus() || app.last_focused().is_some_and(|t| Rc::ptr_eq(&t, &tab.tab)))
+            && tab.view.is_mapped()
+    });
+    if s.restore.get() {
+        let offset = if s.restore_line.get() >= 0 { line_offset(app, s, s.restore_line.get()) } else { -1 };
+        scroll_settled(app, s, if offset >= 0 { offset } else { s.restore_offset.get() }, 0.0, s.restore_delta.get());
+    } else if editing {
+        if let Some(tab) = &tab {
+            scroll_to_cursor(app, s, tab, true);
+        }
+    }
+    s.restore.set(false);
 }
 
 /// The next preview of path (the load that follows) opens on its source

@@ -5,9 +5,7 @@
 
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::tab_share;
 use crate::core::app_types::EDITOR_MODE_EMACS;
-use crate::core::app_types::EditorTab;
 use crate::editor::editor::{editor_open_buffer, editor_set_tab_mode};
 use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
 use crate::games::dunnet::DunnetState;
@@ -19,7 +17,6 @@ use gtk4::glib::translate::{from_glib, from_glib_none};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_uint, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 type Gboolean = gtk4::glib::ffi::gboolean;
@@ -80,11 +77,10 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 }
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
-pub unsafe fn editor_dunnet_open(app: App) -> *mut EditorTab {
+pub unsafe fn editor_dunnet_open(app: App) -> Option<Tab> {
     let raw = editor_open_buffer(app, DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
-    let Some(tab) = tab_share(raw) else { return null_mut() };
-    let tab = &tab;
-    let Some(buf) = buffer_of(tab) else { return null_mut() };
+    let tab = raw.as_ref()?;
+    let buf = buffer_of(tab)?;
 
     if let Some(view) = view_of(tab) {
         diff_gutter::set_line_numbers(&view, -1);
@@ -92,7 +88,7 @@ pub unsafe fn editor_dunnet_open(app: App) -> *mut EditorTab {
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
     if tab.mode.get() != EDITOR_MODE_EMACS {
-        editor_set_tab_mode(app, raw, EDITOR_MODE_EMACS);
+        editor_set_tab_mode(app, tab, EDITOR_MODE_EMACS);
     }
 
     match dunnet_buffer_get(tab) {
@@ -110,8 +106,8 @@ pub unsafe fn editor_dunnet_open(app: App) -> *mut EditorTab {
         }
     }
 
-    editor_modes_update_status(raw);
-    editor_mode_message(raw, c"Dunnet by Ron Schnell (type 'help' for commands)".as_ptr());
+    editor_modes_update_status(tab);
+    editor_mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)".as_ptr());
     if let Some(view) = view_of(tab) {
         view.grab_focus();
     }
@@ -119,8 +115,8 @@ pub unsafe fn editor_dunnet_open(app: App) -> *mut EditorTab {
 }
 
 /// TRUE when tab is a *dungeon* buffer with an active Dunnet session.
-pub extern "C" fn editor_dunnet_is_dungeon(tab: *const EditorTab) -> Gboolean {
-    tab_share(tab.cast_mut()).is_some_and(|tab| dunnet_buffer_get(&tab).is_some()) as Gboolean
+pub fn editor_dunnet_is_dungeon(tab: &Tab) -> Gboolean {
+    dunnet_buffer_get(tab).is_some() as Gboolean
 }
 
 /// The text from the prompt to the end replaced by text
@@ -170,9 +166,7 @@ fn key(k: gdk::Key) -> c_uint {
 }
 
 /// Handle a key pressed in a *dungeon* buffer tab; TRUE when consumed.
-pub extern "C" fn editor_dunnet_handle_key(tab: *mut EditorTab, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> Gboolean {
-    let Some(tab) = tab_share(tab) else { return FALSE };
-    let tab = &tab;
+pub fn editor_dunnet_handle_key(tab: &Tab, keyval: c_uint, state: gdk::ffi::GdkModifierType) -> Gboolean {
     let (Some(db), Some(buf)) = (dunnet_buffer_get(tab), buffer_of(tab)) else { return FALSE };
     let mut db = db.borrow_mut();
     let Some(mark) = db.prompt_mark.clone() else { return FALSE };

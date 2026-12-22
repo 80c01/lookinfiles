@@ -51,7 +51,7 @@ fn fini() {
 
 const COMPLETION: &str = "textDocument/completion";
 
-fn can_auto(_tab: *mut EditorTab) -> bool {
+fn can_auto(_tab: &lookin::core::app_types::Tab) -> bool {
     AUTO_OK.get()
 }
 
@@ -91,7 +91,7 @@ fn world_new(content: &str) -> World {
         fake_lsp::reset();
         fake_lsp::caps("{\"positionEncoding\":\"utf-8\",\"completionProvider\":{\"triggerCharacters\":[\".\"]}}");
         AUTO_OK.set(true);
-        code_complete_attach(app_static(app), tab, Some(can_auto));
+        code_complete_attach(app_static(app), &crate::support::editor::tab_rc(tab), Some(can_auto));
         World { app, tab, win }
     }
 }
@@ -99,7 +99,7 @@ fn world_new(content: &str) -> World {
 fn world_free(w: World) {
     // SAFETY: the world's objects, freed once
     unsafe {
-        code_complete_detach(w.tab);
+        code_complete_detach(&crate::support::editor::tab_rc(w.tab));
         code_intel_shutdown(app_static(w.app));
         g::gtk_window_destroy(w.win.cast());
         (*w.app).editors.borrow_mut().clear();
@@ -201,11 +201,11 @@ fn text_of(w: &World) -> String {
 }
 
 fn key(w: &World, keyval: u32, state: gdk::GdkModifierType) -> bool {
-    code_complete_handle_key(w.tab, keyval as c_uint, state)
+    code_complete_handle_key(&crate::support::editor::tab_rc(w.tab), keyval as c_uint, state)
 }
 
 fn trigger(w: &World) {
-    code_complete_trigger(app_static(w.app), w.tab);
+    code_complete_trigger(app_static(w.app), &crate::support::editor::tab_rc(w.tab));
 }
 
 fn insert(w: &World, s: &str) {

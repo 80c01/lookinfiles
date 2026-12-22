@@ -4,7 +4,6 @@
 //! configuration (notes_store.rs). The actions are in notes_actions.rs, the
 //! dialogs in notes_dialogs.rs.
 
-use crate::core::app_types::EditorTab;
 use crate::canvas::canvas_view::canvas_view_path_moved;
 use crate::editor::editor::editor_apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
@@ -439,7 +438,7 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
                     if !new_name.is_null() {
                         tab.name.set(crate::glib::cstr(new_name));
                     }
-                    editor_tab_label_update(EditorTab::as_raw(tab));
+                    editor_tab_label_update(tab);
                     if !new_name.is_null() {
                         editor_apply_language(tab.buffer.ptr(), new_name);
                     }
@@ -461,62 +460,60 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
 /* ------------------------------------------------------------------------- */
 
 pub fn notes_handle_key(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    {
-        if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-            return 0;
-        }
-        let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-        if state & gdk::GDK_ALT_MASK != 0 {
-            return 0;
-        }
-
-        match keyval as c_int {
-            gdk::GDK_KEY_a => {
-                if ctrl {
-                    return 0; // Ctrl+A: toggle bookmarks
-                }
-                notes_new_note(app);
-            }
-            gdk::GDK_KEY_A => {
-                if ctrl {
-                    return 0;
-                }
-                notes_new_notebook(app);
-            }
-            gdk::GDK_KEY_r | gdk::GDK_KEY_R => {
-                if !ctrl && keyval as c_int == gdk::GDK_KEY_R {
-                    notes_restore_selected(app);
-                } else {
-                    notes_edit_selected(app);
-                }
-            }
-            gdk::GDK_KEY_F2 => notes_edit_selected(app),
-            gdk::GDK_KEY_m => notes_move_selected(app),
-            gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
-                if ctrl {
-                    return 0;
-                }
-                notes_delete_selected(app);
-            }
-            gdk::GDK_KEY_Delete | gdk::GDK_KEY_KP_Delete => notes_delete_selected(app),
-            gdk::GDK_KEY_J => {
-                if ctrl {
-                    return 0;
-                }
-                notes_move_reorder(app, 1);
-            }
-            gdk::GDK_KEY_K => {
-                if ctrl {
-                    return 0;
-                }
-                notes_move_reorder(app, -1);
-            }
-            _ => return 0,
-        }
-
-        app.nav_prefix.set(0); // NAV_PREFIX_NONE
-        1
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return 0;
     }
+    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
+    if state & gdk::GDK_ALT_MASK != 0 {
+        return 0;
+    }
+
+    match keyval as c_int {
+        gdk::GDK_KEY_a => {
+            if ctrl {
+                return 0; // Ctrl+A: toggle bookmarks
+            }
+            notes_new_note(app);
+        }
+        gdk::GDK_KEY_A => {
+            if ctrl {
+                return 0;
+            }
+            notes_new_notebook(app);
+        }
+        gdk::GDK_KEY_r | gdk::GDK_KEY_R => {
+            if !ctrl && keyval as c_int == gdk::GDK_KEY_R {
+                notes_restore_selected(app);
+            } else {
+                notes_edit_selected(app);
+            }
+        }
+        gdk::GDK_KEY_F2 => notes_edit_selected(app),
+        gdk::GDK_KEY_m => notes_move_selected(app),
+        gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
+            if ctrl {
+                return 0;
+            }
+            notes_delete_selected(app);
+        }
+        gdk::GDK_KEY_Delete | gdk::GDK_KEY_KP_Delete => notes_delete_selected(app),
+        gdk::GDK_KEY_J => {
+            if ctrl {
+                return 0;
+            }
+            notes_move_reorder(app, 1);
+        }
+        gdk::GDK_KEY_K => {
+            if ctrl {
+                return 0;
+            }
+            notes_move_reorder(app, -1);
+        }
+        _ => return 0,
+    }
+
+    app.nav_prefix.set(0); // NAV_PREFIX_NONE
+    1
 }
 
 /* ------------------------------------------------------------------------- */
@@ -567,7 +564,6 @@ fn note_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &CStr
         if let Some(p) = popover.upgrade() {
             p.popdown();
         }
-        // SAFETY: the application's data lives as long as the window
         gtk4::glib::idle_add_local_once(move || notes_run_menu_action(app, action));
     });
     bx.append(&btn);
@@ -682,7 +678,6 @@ pub fn notes_attach_context_menu(app: App) {
         }
         let click = gtk4::GestureClick::new();
         click.set_button(gtk4::gdk::BUTTON_SECONDARY);
-        // SAFETY: the application's data lives as long as its tree view
         click.connect_pressed(move |gesture, _, x, y| notes_on_right_click(app, gesture, x, y));
         borrow_c(app.tree_view.ptr()).add_controller(click);
     }
