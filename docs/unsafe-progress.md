@@ -7,7 +7,7 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8098 | -12243 |
+| unsafe | 20341 | 8097 | -12244 |
 | raw_ptr | 38798 | 10973 | -27825 |
 | extern_fn | 6957 | 1288 | -5669 |
 | static_mut | 0 | 0 | +0 |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 74.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7196 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7195 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -281,7 +281,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | core/ | 24 | 1 | 2028 | 1693 |
 | debug/ | 8 | 4 | 1160 | 77 |
 | diskuse/ | 7 | 0 | 761 | 237 |
-| editor/ | 25 | 1 | 2646 | 1186 |
+| editor/ | 25 | 1 | 2646 | 1185 |
 | explorer/ | 24 | 0 | 1914 | 660 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 11 | 2 | 468 | 69 |
@@ -303,17 +303,17 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | widgets/ | 19 | 10 | 1493 | 238 |
 | workspace/ | 11 | 0 | 636 | 258 |
 
-## Step 6: AppData and tabs owned by Rust: 13.1 %
+## Step 6: AppData and tabs owned by Rust: 12.7 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3484 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3499 now).
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 1719 |
+| `*mut AppData` | 1968 | 1720 |
 | `(*app).` dereferences | 1041 | 804 |
-| `*mut EditorTab` | 673 | 649 |
+| `*mut EditorTab` | 673 | 648 |
 | `*mut VirtualLayout` | 73 | 73 |
-| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 239 |
+| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 254 |
 
 Phases (the percentage moves mostly with 6.3 and 6.4):
 

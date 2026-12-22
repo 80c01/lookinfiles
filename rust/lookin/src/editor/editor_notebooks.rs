@@ -6,8 +6,7 @@ use crate::editor::editor::{editor_current, editor_switch_page};
 use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{app_static, App, AppData, EditorTab};
-use crate::editor::editor_defs::{app_mut, app_ref, app_tabs, tab_container, tab_minimap, tab_mut, tab_ref, tab_view, widget_of,
-                                 EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use crate::editor::editor_defs::{app_mut, app_ref, app_tabs, tab_container, tab_minimap, tab_ref, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use crate::editor::editor_swap::editor_swap_preview_side;
 use crate::git::git_tab::git_tab_page;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -516,7 +515,7 @@ fn sync_editors_order_from_notebook(app: App, nb: &Notebook) {
     let tabs = editors(app);
     for p in 0..nb.n_pages() {
         let Some(child) = nb.nth_page(Some(p)) else { continue };
-        if let Some(t) = tabs.iter().find(|&&t| tab_ref(t).is_some_and(|t| t.container.ptr() == ptr(&child))).and_then(|&t| tab_mut(t)) {
+        if let Some(t) = tabs.iter().find(|&&t| tab_ref(t).is_some_and(|t| t.container.ptr() == ptr(&child))).and_then(|&t| tab_ref(t)) {
             // SAFETY: a live widget
         unsafe { t.nb.set_ptr(ptr(nb)) };
         }
@@ -587,7 +586,7 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
     page_set_draggable(new_nb, &container);
     new_nb.set_current_page(Some(new_page));
 
-    if let Some(t) = tab_mut(tab) {
+    if let Some(t) = tab_ref(tab) {
         // SAFETY: a live widget
         unsafe { t.nb.set_ptr(ptr(new_nb)) };
     }

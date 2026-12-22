@@ -155,13 +155,6 @@ pub fn app_base_dir(app: *const AppData) -> Option<Vec<u8>> {
     app_ref(app)?.base_dir.get()
 }
 
-/// A tab's fields, to change (None for NULL)
-pub fn tab_mut<'a>(tab: *mut EditorTab) -> Option<&'a mut EditorTab> {
-    // SAFETY: NULL or a live editor tab, changed on the GTK thread only
-    // (AppData and EditorTab stay raw until step 6)
-    unsafe { tab.as_mut() }
-}
-
 /// The scrolled window of a tab's view (None without one)
 pub fn tab_scroll(tab: *const EditorTab) -> Option<gtk4::ScrolledWindow> {
     widget_of(tab_ref(tab)?.scroll.ptr())

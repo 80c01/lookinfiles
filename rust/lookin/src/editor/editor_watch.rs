@@ -13,9 +13,7 @@ use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
-use crate::editor::editor_defs::{app_ref, app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_mut,
-                                 tab_name, tab_path, tab_ref, tab_scroll, tab_view, EDITOR_MODE_EMACS,
-                                 EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
+use crate::editor::editor_defs::{app_ref, app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_ref, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
 use crate::gettext::tr;
@@ -504,12 +502,12 @@ pub fn editor_watch_reload_tab(app: *mut AppData, tab: *mut EditorTab, show_noti
     let mut views: Vec<(*mut EditorTab, f64)> = Vec::new();
     if !app.is_null() {
         for t in app_tabs(app) {
-            let Some(tm) = tab_mut(t).filter(|tm| tm.buffer.ptr() == buf.as_ptr()) else { continue };
+            let Some(tm) = tab_ref(t).filter(|tm| tm.buffer.ptr() == buf.as_ptr()) else { continue };
             tm.line_ending.set(Some(line_ending));
             tm.final_break.set(Some(final_break));
             views.push((t, tab_scroll(t).map_or(0.0, |s| s.vadjustment().value())));
         }
-    } else if let Some(tm) = tab_mut(tab) {
+    } else if let Some(tm) = tab_ref(tab) {
         tm.line_ending.set(Some(line_ending));
         tm.final_break.set(Some(final_break));
     }

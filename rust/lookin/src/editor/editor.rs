@@ -12,9 +12,7 @@ use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_ki
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{app_mut, app_ref, app_window, tab_app, tab_buffer, tab_container, tab_minimap,
-                                 tab_mut, tab_name, tab_path, tab_ref, tab_view, widget_of, EditorMoveDirection,
-                                 EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{app_mut, app_ref, app_window, tab_app, tab_buffer, tab_container, tab_minimap, tab_ref, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
 use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, nbk,
@@ -47,15 +45,7 @@ use std::rc::Rc;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 
-pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP,
-                                     TAB_ACTION_CLOSE, TAB_ACTION_COMPARE_HEAD, TAB_ACTION_COMPARE_SAVED,
-                                     TAB_ACTION_COMPARE_SELECT, TAB_ACTION_COMPARE_WITH, TAB_ACTION_COPY_NAME,
-                                     TAB_ACTION_COPY_PATH, TAB_ACTION_COPY_RELATIVE, TAB_ACTION_LINE_NUMBERS,
-                                     TAB_ACTION_MINIMAP, TAB_ACTION_MODE_EMACS, TAB_ACTION_MODE_NOTEPAD,
-                                     TAB_ACTION_MODE_VIM, TAB_ACTION_MOVE_DOWN, TAB_ACTION_MOVE_LEFT,
-                                     TAB_ACTION_MOVE_RIGHT, TAB_ACTION_MOVE_UP, TAB_ACTION_PAGE_EXTRA,
-                                     TAB_ACTION_PREVIEW_UPDATES, TAB_ACTION_RELOAD, TAB_ACTION_SPLIT_DOWN,
-                                     TAB_ACTION_SPLIT_RIGHT, TAB_ACTION_TAGBAR, TAB_ACTION_WRAP};
+pub use crate::editor::editor_defs::{EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP, TAB_ACTION_CLOSE, TAB_ACTION_COMPARE_HEAD, TAB_ACTION_COMPARE_SAVED, TAB_ACTION_COMPARE_SELECT, TAB_ACTION_COMPARE_WITH, TAB_ACTION_COPY_NAME, TAB_ACTION_COPY_PATH, TAB_ACTION_COPY_RELATIVE, TAB_ACTION_LINE_NUMBERS, TAB_ACTION_MINIMAP, TAB_ACTION_MODE_EMACS, TAB_ACTION_MODE_NOTEPAD, TAB_ACTION_MODE_VIM, TAB_ACTION_MOVE_DOWN, TAB_ACTION_MOVE_LEFT, TAB_ACTION_MOVE_RIGHT, TAB_ACTION_MOVE_UP, TAB_ACTION_PAGE_EXTRA, TAB_ACTION_PREVIEW_UPDATES, TAB_ACTION_RELOAD, TAB_ACTION_SPLIT_DOWN, TAB_ACTION_SPLIT_RIGHT, TAB_ACTION_TAGBAR, TAB_ACTION_WRAP};
 
 pub use crate::editor::editor_defs::EDIT_MAX_BYTES;
 use crate::core::file_types::FILE_SNIFF_BYTES;
@@ -153,8 +143,11 @@ fn status_update(tab: *mut EditorTab) {
 
 /// A new tab, every field NULL or 0, owned by nobody until editors_update()
 /// lists it (the returned Tab keeps it alive meanwhile)
-fn tab_alloc() -> (Tab, *mut EditorTab) {
-    let tab = EditorTab::new_tab();
+fn tab_alloc(app: *mut AppData) -> (Tab, *mut EditorTab) {
+    let mut tab = EditorTab::new_tab();
+    if let Some(t) = std::rc::Rc::get_mut(&mut tab) {
+        t.app = app; // before any pointer to the tab is taken
+    }
     let raw = EditorTab::as_raw(&tab);
     (tab, raw)
 }
@@ -488,7 +481,7 @@ fn show_tab_in_preview(app: App, tab: *mut EditorTab) {
 fn build_view(app: App, tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
     view_build(app, tab, buffer);
     let paused = app_ref(app).is_some_and(|a| a.settings.get().update_preview == FALSE); // Preferences → Editor
-    if let Some(t) = tab_mut(tab) {
+    if let Some(t) = tab_ref(tab) {
         t.preview_paused.set(paused);
     }
     let focus = gtk4::EventControllerFocus::new();
@@ -504,7 +497,7 @@ fn build_view(app: App, tab: *mut EditorTab, buffer: &gtk4::TextBuffer) {
 fn editor_tab_add_page(app: App, tab: *mut EditorTab, target_nb: &gtk4::Notebook) {
     let name = cstring(&tab_name(tab).unwrap_or_default());
     let label = file_type_label(&name, Some(c""));
-    if let Some(t) = tab_mut(tab) {
+    if let Some(t) = tab_ref(tab) {
         // SAFETY: a live object
         unsafe { t.tab_label.set_ptr(label.upcast_ref::<gtk4::Widget>().as_ptr()) };
     }
@@ -672,7 +665,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
 
     show_target_panel(app);
 
-    let (_keep, tab) = tab_alloc();
+    let (_keep, tab) = tab_alloc(app.as_raw());
     let line_ending = text_encoding::line_ending_detect(text);
     // The buffer holds the lines without the final break: a text view would
     // show it as one more, empty, line
@@ -684,10 +677,9 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
     } else {
         app_ref(app).map_or(0, |a| a.default_editor_mode.get())
     };
-    if let Some(t) = tab_mut(tab) {
+    if let Some(t) = tab_ref(tab) {
         t.path.set(Some(full));
         t.name.set(name);
-        t.app = app.as_raw();
         // SAFETY: a live widget
         unsafe { t.nb.set_ptr(target_nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         t.line_ending.set(Some(line_ending));
@@ -724,11 +716,10 @@ pub fn open_buffer(app: *mut AppData, name: &[u8], mode: EditorMode) -> *mut Edi
 
     show_target_panel(app_static(app));
 
-    let (_keep, tab) = tab_alloc();
-    if let Some(t) = tab_mut(tab) {
+    let (_keep, tab) = tab_alloc(app);
+    if let Some(t) = tab_ref(tab) {
         t.name.set(Some(name));
         t.is_buffer.set(true);
-        t.app = app;
         // SAFETY: a live widget
         unsafe { t.nb.set_ptr(target_nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         t.line_ending.set(Some(c"Unix (LF)"));
@@ -774,10 +765,9 @@ pub fn open_untitled(app: *mut AppData, nb: Option<&gtk4::Notebook>, mode: Edito
         }
         n += 1;
     };
-    let (_keep, tab) = tab_alloc();
-    if let Some(t) = tab_mut(tab) {
+    let (_keep, tab) = tab_alloc(app);
+    if let Some(t) = tab_ref(tab) {
         t.name.set(Some(&name));
-        t.app = app;
         // SAFETY: a live widget
         unsafe { t.nb.set_ptr(nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         t.line_ending.set(Some(c"Unix (LF)"));
@@ -837,11 +827,10 @@ pub fn add_view(app: *mut AppData, tab: *mut EditorTab, nb: &gtk4::Notebook) -> 
         return std::ptr::null_mut();
     }
     let (Some(t), Some(buffer)) = (tab_ref(tab), tab_buffer(tab)) else { return null_mut() };
-    let (_keep, twin) = tab_alloc();
-    if let Some(w) = tab_mut(twin) {
+    let (_keep, twin) = tab_alloc(app);
+    if let Some(w) = tab_ref(twin) {
         w.path.set(tab_path(tab).as_deref());
         w.name.set(tab_name(tab).as_deref());
-        w.app = app;
         // SAFETY: a live widget
         unsafe { w.nb.set_ptr(nb.upcast_ref::<gtk4::Widget>().as_ptr()) };
         w.is_buffer.set(t.is_buffer.get());
@@ -851,7 +840,7 @@ pub fn add_view(app: *mut AppData, tab: *mut EditorTab, nb: &gtk4::Notebook) -> 
         w.text_mode.set(t.text_mode.get());
     }
     build_view(app_static(app), twin, &buffer);
-    if let Some(w) = tab_mut(twin) {
+    if let Some(w) = tab_ref(twin) {
         w.preview_paused.set(t.preview_paused.get()); // the views of one file share it
     }
     // The view looks like the one it was split from
@@ -1360,7 +1349,7 @@ pub unsafe fn editor_free_tabs(app: *mut AppData, editors: Vec<Tab>, detach_firs
             set_last_focused(app_static(app), null_mut());
         }
         editor_view_release(tab);
-        if let Some(t) = tab_mut(tab) {
+        if let Some(t) = tab_ref(tab) {
             drop_kept(t.container.ptr());
             t.container.clear();
             drop_kept(t.tab_label.ptr());
@@ -1611,7 +1600,7 @@ pub fn editor_set_preview_paused(app: *mut AppData, tab: *mut EditorTab, paused:
     // The views of one file share the choice
     for t in tabs(app_static(app)) {
         if tab_path(t).as_deref() == Some(&path) {
-            if let Some(t) = tab_mut(t) {
+            if let Some(t) = tab_ref(t) {
                 t.preview_paused.set(paused);
             }
         }
@@ -1628,7 +1617,7 @@ pub extern "C" fn editor_set_all_preview_paused(app: *mut AppData, paused: Gbool
         return;
     }
     for t in tabs(app_static(app)) {
-        if let Some(t) = tab_mut(t) {
+        if let Some(t) = tab_ref(t) {
             t.preview_paused.set(paused != 0);
         }
     }
