@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 6640 | -13701 |
-| raw_ptr | 38798 | 7463 | -31335 |
+| unsafe | 20341 | 6639 | -13702 |
+| raw_ptr | 38798 | 7460 | -31338 |
 | extern_fn | 6957 | 747 | -6210 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -269,7 +269,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 86.1 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 3840 now). 144 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 3836 now). 144 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -278,7 +278,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | chrome/ | 13 | 0 | 1817 | 93 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 26 | 2978 | 63 |
-| core/ | 24 | 1 | 2028 | 1648 |
+| core/ | 24 | 1 | 2028 | 1644 |
 | debug/ | 8 | 5 | 1160 | 14 |
 | diskuse/ | 7 | 0 | 761 | 207 |
 | editor/ | 25 | 6 | 2646 | 421 |
@@ -303,13 +303,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | widgets/ | 19 | 10 | 1493 | 106 |
 | workspace/ | 11 | 6 | 636 | 52 |
 
-## Step 6: AppData and tabs owned by Rust: 99.2 %
+## Step 6: AppData and tabs owned by Rust: 99.3 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 32 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 29 now).
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 3 |
+| `*mut AppData` | 1968 | 0 |
 | `(*app).` dereferences | 1041 | 29 |
 | `*mut EditorTab` | 673 | 0 |
 | `*mut VirtualLayout` | 73 | 0 |

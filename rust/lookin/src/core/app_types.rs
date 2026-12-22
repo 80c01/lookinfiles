@@ -452,28 +452,6 @@ impl AppData {
     pub fn new() -> App {
         Box::leak(Box::default())
     }
-
-    /// As new(), as the raw pointer the modules still take (step 6
-    /// transition): writes through it are sound, unlike through a pointer
-    /// cast from an App
-    pub fn new_raw() -> *mut AppData {
-        Box::into_raw(Box::default())
-    }
-
-    /// The raw pointer of the application's data, for the modules that
-    /// still take one (step 6 transition: deleted in 6.5)
-    pub fn as_raw(&self) -> *mut AppData {
-        std::ptr::from_ref(self).cast_mut()
-    }
-}
-
-/// The App of the raw pointer the modules still take (step 6 transition:
-/// deleted in 6.5, the only bridge from `*mut AppData`); panics on NULL
-#[track_caller]
-pub fn app_static(app: *mut AppData) -> App {
-    // SAFETY: every AppData comes from AppData::new() / new_raw() (leaked,
-    // never freed: 'static) and is used on the GTK thread only
-    unsafe { app.as_ref() }.expect("app_static: a NULL AppData")
 }
 
 impl<T: gtk4::glib::object::ObjectType> Slot<T> {
