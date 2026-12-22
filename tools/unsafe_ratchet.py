@@ -67,8 +67,8 @@ STEP6_PHASES = [
     ("6.2b", "string fields to Bytes", "done"),
     ("6.2c", "widget and GObject fields to Slot / Held", "done"),
     ("6.2e", "page lists to PageList, expanded paths to a set", "done"),
-    ("6.2d", "tabs owned by Rc, Weak links", "running"),
-    ("6.3", "safe module bodies (3 agents in parallel)", "to do"),
+    ("6.2d", "tabs owned by Rc, Weak links", "done"),
+    ("6.3", "safe module bodies (3 agents in parallel)", "running"),
     ("6.4", "public signatures take references", "to do"),
     ("6.5", "cleanup of the bridges, docs", "not approved yet"),
 ]
