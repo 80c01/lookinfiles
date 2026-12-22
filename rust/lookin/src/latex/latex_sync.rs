@@ -3,21 +3,19 @@
 //! The state is an Rc held by the AppData (latex_sync, step 6: still a raw
 //! pointer); the signal handlers, timeouts and synctex runs hold it weakly.
 
-use crate::core::app_types::tab_ptrs;
-use crate::core::app_types::{app_static, App, AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, Tab};
 use crate::editor::editor::editor_open_at;
 use crate::glib::path_from_bytes;
 use crate::latex::latex_synctex;
 use crate::preview::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
 use crate::preview::preview_state::{preview_state_path, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::glib::{self, ControlFlow, SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
 use gtk4::{gio, TextBuffer, TextView};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, OsStr, OsString};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -31,7 +29,7 @@ const SETTLE_TIMES: c_int = 3;
 const BUILD_FOLLOW_US: i64 = 4 * 1_000_000;
 
 struct LatexSync {
-    app: *mut AppData,
+    app: App,
     me: RefCell<Weak<LatexSync>>,
     /// window whose focus is watched, and its handler
     window: WeakRef<gtk4::Window>,
@@ -67,48 +65,32 @@ fn is_tex(path: Option<&[u8]>) -> bool {
 }
 
 /// The path of an editor tab
-///
-/// # Safety
-/// `tab` is a live editor tab.
-unsafe fn tab_path(tab: *mut EditorTab) -> Option<Vec<u8>> {
-    (*tab).path.get()
+fn tab_path(tab: &Tab) -> Option<Vec<u8>> {
+    tab.path.get()
 }
 
 /// The path of the file previewed
-fn preview_path(app: *mut AppData) -> Option<Vec<u8>> {
+fn preview_path(app: App) -> Option<Vec<u8>> {
     // SAFETY: the AppData of the state (alive while it is)
-    unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
+    unsafe { crate::glib::cstr(preview_state_path(app.as_raw())).map(<[u8]>::to_vec) }
 }
 
 /// The editor tabs of the application
-fn editor_tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
-    let mut tabs = Vec::new();
-    // SAFETY: the AppData of the state; its editors a GList of live tabs
-    unsafe {
-        for t in tab_ptrs(&(*app).editors) {
-            if !t.is_null() {
-                tabs.push(t);
-            }
-        }
-    }
-    tabs
+fn editor_tabs(app: App) -> Vec<Tab> {
+    app.editors.borrow().clone()
 }
 
 /// The editor tab of buffer that has its cursor (a split view shares it)
-fn buffer_tab(app: *mut AppData, buffer: Option<&TextBuffer>) -> *mut EditorTab {
-    let Some(buffer) = buffer else { return null_mut() };
-    let ptr: *mut gtk4::ffi::GtkTextBuffer = buffer.to_glib_none().0;
-    let mut found: *mut EditorTab = null_mut();
+fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
+    let buffer = buffer?;
+    let mut found: Option<Tab> = None;
     for t in editor_tabs(app) {
-        // SAFETY: a live tab of the list
-        unsafe {
-            if (*t).buffer.ptr() == ptr && !(*t).view.ptr().is_null() && is_tex(tab_path(t).as_deref()) {
-                if !(*t).view_passive.get() {
-                    return t;
-                }
-                if found.is_null() {
-                    found = t;
-                }
+        if t.buffer.get().as_ref() == Some(buffer) && t.view.is_set() && is_tex(tab_path(&t).as_deref()) {
+            if !t.view_passive.get() {
+                return Some(t);
+            }
+            if found.is_none() {
+                found = Some(t);
             }
         }
     }
@@ -116,33 +98,21 @@ fn buffer_tab(app: *mut AppData, buffer: Option<&TextBuffer>) -> *mut EditorTab 
 }
 
 /// The PDF shown in the preview when it has SyncTeX data
-fn synced_pdf(app: *mut AppData) -> Option<Vec<u8>> {
+fn synced_pdf(app: App) -> Option<Vec<u8>> {
     let pdf = preview_path(app)?;
     // SAFETY: the AppData of the state
-    if !pdf.ends_with(b".pdf") || unsafe { preview_state_raw(app) } != 0 {
+    if !pdf.ends_with(b".pdf") || unsafe { preview_state_raw(app.as_raw()) } != 0 {
         return None;
     }
     latex_synctex::synctex_file(&pdf)?;
     Some(pdf)
 }
 
-/// The buffer of an editor tab
-///
-/// # Safety
-/// `tab` is a live editor tab with a buffer.
-unsafe fn tab_buffer(tab: *mut EditorTab) -> TextBuffer {
-    from_glib_none((*tab).buffer.ptr())
-}
-
 /// Height of the cursor in its editor view (0: top, 1: bottom)
-fn cursor_align(tab: *mut EditorTab) -> f64 {
-    // SAFETY: NULL or a live tab
-    if tab.is_null() || unsafe { (*tab).view.ptr().is_null() } {
+fn cursor_align(tab: Option<&Tab>) -> f64 {
+    let Some((view, buffer)) = tab.and_then(|t| Some((t.view.get()?.downcast::<TextView>().ok()?, t.buffer.get()?))) else {
         return 0.3;
-    }
-    // SAFETY: a live tab with a text view and a buffer
-    let (view, buffer): (TextView, TextBuffer) =
-        unsafe { (from_glib_none((*tab).view.ptr().cast::<gtk4::ffi::GtkTextView>()), tab_buffer(tab)) };
+    };
     let cursor = buffer.iter_at_mark(&buffer.get_insert());
     let visible = view.visible_rect();
     let line = view.iter_location(&cursor);
@@ -154,10 +124,8 @@ fn cursor_align(tab: *mut EditorTab) -> f64 {
 }
 
 /// The line of the cursor of an editor tab (1-based)
-fn cursor_line(tab: *mut EditorTab) -> c_int {
-    // SAFETY: a live tab with a buffer
-    let buffer = unsafe { tab_buffer(tab) };
-    buffer.iter_at_mark(&buffer.get_insert()).line() + 1
+fn cursor_line(tab: &Tab) -> c_int {
+    tab.buffer.get().map_or(1, |b| b.iter_at_mark(&b.get_insert()).line() + 1)
 }
 
 /// A launcher whose runs start in the PDF's folder
@@ -198,9 +166,9 @@ impl LatexSync {
             return false;
         }
         let keep = self.keep_align.get();
-        let align = if keep >= 0.0 { keep } else { cursor_align(buffer_tab(self.app, self.tracked_buffer().as_ref())) };
+        let align = if keep >= 0.0 { keep } else { cursor_align(buffer_tab(self.app, self.tracked_buffer().as_ref()).as_ref()) };
         // SAFETY: the AppData of the state
-        unsafe { pdf_preview_show_point(self.app, self.place_page.get(), self.place_y.get(), align) }
+        unsafe { pdf_preview_show_point(self.app.as_raw(), self.place_page.get(), self.place_y.get(), align) }
     }
 
     /// Show the place now, then again a few times while the pages are laid out
@@ -258,14 +226,10 @@ impl LatexSync {
     /// Ask SyncTeX where the cursor's line is in the PDF shown (force: even
     /// when it is the line asked for last)
     fn query(&self, force: bool) {
-        let tab = buffer_tab(self.app, self.tracked_buffer().as_ref());
-        if tab.is_null() {
-            return;
-        }
+        let Some(tab) = buffer_tab(self.app, self.tracked_buffer().as_ref()) else { return };
         let Some(pdf) = synced_pdf(self.app) else { return };
-        let line = cursor_line(tab);
-        // SAFETY: a live tab
-        let path = unsafe { tab_path(tab) }.unwrap_or_default().to_vec();
+        let line = cursor_line(&tab);
+        let path = tab_path(&tab).unwrap_or_default();
         let key = [&pdf[..], b"\n", &path, b"\n", line.to_string().as_bytes()].concat();
         if !force && self.last_key.borrow().as_deref() == Some(&key[..]) {
             self.show_place(); // same line: the view may have moved
@@ -296,10 +260,9 @@ impl LatexSync {
 
     /// The cursor of the followed buffer moved
     fn on_cursor_moved(&self, buffer: &TextBuffer) {
-        let tab = buffer_tab(self.app, Some(buffer));
         // The user moves in the editor (not a reload of the tab)
-        // SAFETY: a live tab with a view
-        if tab.is_null() || unsafe { gtk4::ffi::gtk_widget_has_focus((*tab).view.ptr()) } == 0 || synced_pdf(self.app).is_none() {
+        let focused = buffer_tab(self.app, Some(buffer)).is_some_and(|t| t.view.get().is_some_and(|v| v.has_focus()));
+        if !focused || synced_pdf(self.app).is_none() {
             return;
         }
         self.keep_align.set(-1.0);
@@ -340,23 +303,18 @@ impl LatexSync {
     }
 
     /// The tab's buffer followed (a tab without a buffer: nothing)
-    fn track_tab(&self, tab: *mut EditorTab) {
-        // SAFETY: a live tab
-        if unsafe { (*tab).buffer.ptr().is_null() } {
-            return;
+    fn track_tab(&self, tab: &Tab) {
+        if let Some(buffer) = tab.buffer.get() {
+            self.track(&buffer);
         }
-        // SAFETY: a live tab with a buffer
-        self.track(&unsafe { tab_buffer(tab) });
     }
 
     /// The focus went into a .tex editor tab: follow its cursor
     fn on_focus_changed(&self, window: &gtk4::Window) {
         let Some(focus) = gtk4::prelude::GtkWindowExt::focus(window) else { return };
-        let focus_ptr: *mut gtk4::ffi::GtkWidget = focus.to_glib_none().0;
         for t in editor_tabs(self.app) {
-            // SAFETY: a live tab of the list
-            if unsafe { (*t).view.ptr() == focus_ptr && is_tex(tab_path(t).as_deref()) } {
-                self.track_tab(t);
+            if t.view.get().as_ref() == Some(&focus) && is_tex(tab_path(&t).as_deref()) {
+                self.track_tab(&t);
                 return;
             }
         }
@@ -384,9 +342,9 @@ impl LatexSync {
         self.keep_align.set(click.align);
         let cinput = crate::glib::cstring(&input);
         // SAFETY: the AppData of the state; a C string
-        let tab = unsafe { editor_open_at(self.app, cinput.as_ptr(), line, 0) };
-        if !tab.is_null() {
-            self.track_tab(tab);
+        let tab = unsafe { editor_open_at(self.app.as_raw(), cinput.as_ptr(), line, 0) };
+        if let Some(tab) = self.app.tab_of(tab) {
+            self.track_tab(&tab);
         }
     }
 
@@ -402,7 +360,7 @@ impl LatexSync {
         let Some(view) = gesture.widget().and_downcast::<TextView>() else { return };
         let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
         // SAFETY: the AppData of the state
-        let Some((page, px, py)) = (unsafe { pdf_preview_page_at(app, bx, by) }) else {
+        let Some((page, px, py)) = (unsafe { pdf_preview_page_at(app.as_raw(), bx, by) }) else {
             return;
         };
         gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -412,7 +370,7 @@ impl LatexSync {
             return; // synctex is not installed
         };
         // SAFETY: the AppData of the state
-        let align = unsafe { pdf_preview_point_align(app, page, py) };
+        let align = unsafe { pdf_preview_point_align(app.as_raw(), page, py) };
         let click = EditClick { pdf, page, y: py, align };
         if let Some(old) = self.editing.take() {
             old.cancel(); // the newer click wins
@@ -464,10 +422,11 @@ pub fn latex_sync_exists(app: App) -> bool {
 /// # Safety
 /// `app` is the AppData.
 pub unsafe fn latex_sync_init(app: *mut AppData) {
-    if state(app).is_some() || (*app).window.ptr().is_null() {
+    if state(app).is_some() {
         return;
     }
-    let window: gtk4::Window = from_glib_none((*app).window.ptr());
+    let app = app_static(app);
+    let Some(window) = app.window.get().and_downcast::<gtk4::Window>() else { return };
     let st = Rc::new(LatexSync {
         app,
         me: RefCell::new(Weak::new()),
@@ -496,7 +455,7 @@ pub unsafe fn latex_sync_init(app: *mut AppData) {
         }
     });
     *st.focus_handler.borrow_mut() = Some(id);
-    drop(app_static(app).ext.get_or_init::<SyncSlot>().0.replace(Some(st)));
+    drop(app.ext.get_or_init::<SyncSlot>().0.replace(Some(st)));
 }
 
 /// Follow the Ctrl+Clicks on the preview (app->text_view, once set)
@@ -505,10 +464,7 @@ pub unsafe fn latex_sync_init(app: *mut AppData) {
 /// `app` is NULL or the AppData.
 pub unsafe fn latex_sync_attach_preview(app: *mut AppData) {
     let Some(st) = state(app) else { return };
-    if (*app).text_view.ptr().is_null() {
-        return;
-    }
-    let view: gtk4::Widget = from_glib_none((*app).text_view.ptr());
+    let Some(view) = app_static(app).text_view.get() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gdk::GDK_BUTTON_PRIMARY as u32);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -528,22 +484,22 @@ pub unsafe fn latex_sync_attach_preview(app: *mut AppData) {
 /// `app` is the AppData.
 pub unsafe fn latex_sync_after_build(app: *mut AppData) {
     let Some(st) = state(app) else { return };
-    let last = (*app).last_focused();
-    if buffer_tab(app, st.tracked_buffer().as_ref()).is_null() && !last.is_null() && is_tex(tab_path(last).as_deref()) {
-        st.track_tab(last);
+    let app = app_static(app);
+    let last = app.last_focused_editor.borrow().upgrade();
+    if let Some(last) = last.filter(|l| buffer_tab(app, st.tracked_buffer().as_ref()).is_none() && is_tex(tab_path(l).as_deref())) {
+        st.track_tab(&last);
     }
     // The place of the cursor stays where it is in the preview (the old PDF
     // is still shown): saving does not scroll it
     st.keep_align.set(-1.0);
     let place = st.place_pdf.borrow().clone();
     if place.is_some() && preview_path(app) == place {
-        st.keep_align.set(pdf_preview_point_align(app, st.place_page.get(), st.place_y.get()));
+        st.keep_align.set(pdf_preview_point_align(app.as_raw(), st.place_page.get(), st.place_y.get()));
     }
     // The new PDF and its pages come in over the next moments
     st.follow_until.set(glib::monotonic_time() + BUILD_FOLLOW_US);
     let following = st.buffer_handler.borrow().is_some();
-    if !following && !(*app).buffer.ptr().is_null() {
-        let buffer: TextBuffer = from_glib_none((*app).buffer.ptr());
+    if let Some(buffer) = app.buffer.get().filter(|_| !following) {
         let weak = Rc::downgrade(&st);
         let id = buffer.connect_changed(move |_| {
             if let Some(st) = weak.upgrade() {

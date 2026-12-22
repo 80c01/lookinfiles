@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8160	11261	1289	0	0	48
+# total	8140	11229	1289	0	0	48
 rust/lookin/src/app/main_app.rs	4	5	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	18	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -33,7 +33,7 @@ rust/lookin/src/code/code_intel.rs	1	110	0	0	0	0
 rust/lookin/src/code/code_nav.rs	4	40	0	0	0	0
 rust/lookin/src/code/code_outline.rs	0	6	0	0	0	0
 rust/lookin/src/code/code_problems.rs	7	33	10	0	0	0
-rust/lookin/src/code/code_refs.rs	33	57	12	0	0	0
+rust/lookin/src/code/code_refs.rs	25	40	12	0	0	0
 rust/lookin/src/code/code_refs_find.rs	0	12	0	0	0	0
 rust/lookin/src/code/code_rename.rs	1	8	0	0	0	0
 rust/lookin/src/code/code_symbols.rs	0	8	0	0	0	0
@@ -171,7 +171,7 @@ rust/lookin/src/jupyter/ipynb_tab_cells.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tab_private.rs	4	12	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tagbar.rs	2	1	0	0	0	0
 rust/lookin/src/latex/latex_build.rs	4	7	4	0	0	0
-rust/lookin/src/latex/latex_sync.rs	23	21	0	0	0	0
+rust/lookin/src/latex/latex_sync.rs	11	6	0	0	0	0
 rust/lookin/src/mainloop.rs	10	19	6	0	0	0
 rust/lookin/src/media/audio.rs	5	17	0	0	0	0
 rust/lookin/src/media/image_decode.rs	1	0	0	0	0	0
