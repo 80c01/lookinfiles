@@ -6,7 +6,7 @@
 //! running terminals.
 
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_types::{app_static, AppData, VirtualLayout};
+use crate::core::app_types::{app_static, App, AppData, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
 use crate::editor::editor_tagbar::{editor_tagbar_states_free, editor_tagbar_states_restore, editor_tagbar_states_same,
                                    editor_tagbar_states_take, EditorTagbarStates};
@@ -69,37 +69,27 @@ impl Drop for LayoutEntry {
     }
 }
 
-/// The state, made on first use (None for a NULL app)
-fn state_get(app: *mut AppData) -> Option<Rc<LayoutHistoryState>> {
-    if app.is_null() {
-        return None;
-    }
-    Some(app_static(app).ext.get_or_init::<LayoutHistoryState>())
+/// The state, made on first use
+fn state_get(app: App) -> Rc<LayoutHistoryState> {
+    app.ext.get_or_init::<LayoutHistoryState>()
 }
 
 /// The state when there is one (not made)
-fn state_of(app: *mut AppData) -> Option<Rc<LayoutHistoryState>> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.get::<LayoutHistoryState>()
+fn state_of(app: App) -> Option<Rc<LayoutHistoryState>> {
+    app.ext.get::<LayoutHistoryState>()
 }
 
 /// The history of the current workspace, made on first use (None: no
-/// application or no current workspace)
-fn current_history(app: *mut AppData) -> Option<Rc<LayoutHistory>> {
-    if app.is_null() {
+/// current workspace)
+fn current_history(app: App) -> Option<Rc<LayoutHistory>> {
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return None;
     }
-    let a = app_static(app);
-    if a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() {
-        return None;
-    }
-    Some(a.workspaces[a.current_ws.get() as usize].ext.get_or_init::<LayoutHistory>())
+    Some(app.workspaces[app.current_ws.get() as usize].ext.get_or_init::<LayoutHistory>())
 }
 
 /// The current workspace's history is empty (None: no current workspace)
-fn current_is_empty(app: *mut AppData) -> Option<bool> {
+fn current_is_empty(app: App) -> Option<bool> {
     current_history(app).map(|h| h.stack.borrow().is_empty())
 }
 
@@ -112,7 +102,7 @@ pub fn layout_history_is_made(ws: &VirtualLayout) -> bool {
 /// The recording state is made (for the tests: gone after
 /// layout_history_free())
 pub fn layout_history_has_state(app: *mut AppData) -> bool {
-    state_of(app).is_some()
+    !app.is_null() && state_of(app_static(app)).is_some()
 }
 
 /// The entries of a workspace's history, and the index of the current one
@@ -126,38 +116,40 @@ pub fn layout_history_length(ws: &VirtualLayout) -> (usize, usize) {
     }
 }
 
-fn cancel_settle(app: *mut AppData) {
+fn cancel_settle(app: App) {
     if let Some(id) = state_of(app).and_then(|st| st.settle_id.take()) {
         id.remove();
     }
 }
 
 /// (Re)start the settle timeout: a change is recorded once it settled
-fn settle_later(app: *mut AppData, st: &LayoutHistoryState) {
+fn settle_later(app: App, st: &LayoutHistoryState) {
     if let Some(id) = st.settle_id.take() {
         id.remove();
     }
     st.settle_id.set(Some(glib::timeout_add_local_once(SETTLE_DELAY, move || on_settle_timeout(app))));
 }
 
-unsafe fn notify_chrome(app: *mut AppData) {
-    let Some(st) = state_get(app) else {
-        return;
-    };
+fn notify_chrome(app: App) {
+    let st = state_get(app);
     let prev = st.busy.replace(true);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
     }
 }
 
-unsafe fn capture_entry(app: *mut AppData) -> Rc<LayoutEntry> {
-    let st = state_get(app).unwrap();
+fn capture_entry(app: App) -> Rc<LayoutEntry> {
+    let st = state_get(app);
+    let raw = app.as_raw();
     let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
-    let e = Rc::new(LayoutEntry { panels: Box::new(layouts_capture(app, b"")), editor: editor_layout_snapshot(app),
-                                   tagbars: editor_tagbar_states_take(app),
-                                   #[cfg(have_vte)]
-                                   terms: term_snapshot_take(app) });
+    // SAFETY: the application; the snapshots are owned by the entry
+    let e = unsafe {
+        Rc::new(LayoutEntry { panels: Box::new(layouts_capture(raw, b"")), editor: editor_layout_snapshot(raw),
+                              tagbars: editor_tagbar_states_take(raw),
+                              #[cfg(have_vte)]
+                              terms: term_snapshot_take(raw) })
+    };
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
     }
@@ -184,7 +176,7 @@ unsafe fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
     true
 }
 
-unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
+fn record_now(app: App, notify: bool) -> bool {
     if current_history(app).is_none() {
         return false;
     }
@@ -192,7 +184,8 @@ unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
     let Some(history) = current_history(app) else { return false };
     // Compared with no borrow held
     let cur = history.stack.borrow().current().cloned();
-    if cur.is_some_and(|cur| entries_same(&cur, &next)) {
+    // SAFETY: the snapshots of both entries are live (owned by them)
+    if cur.is_some_and(|cur| unsafe { entries_same(&cur, &next) }) {
         return false;
     }
     history.stack.borrow_mut().push(next);
@@ -203,26 +196,23 @@ unsafe fn record_now(app: *mut AppData, notify: bool) -> bool {
 }
 
 /// Not now: disabled, busy, switching, resizing or previewing
-unsafe fn quiet(app: *mut AppData, st: &LayoutHistoryState) -> bool {
-    !st.enabled.get() || st.busy.get() || (*app).switching_ws.get() || panels_resizing(app)
+fn quiet(app: App, st: &LayoutHistoryState) -> bool {
+    !st.enabled.get() || st.busy.get() || app.switching_ws.get() || panels_resizing(app.as_raw())
     || layouts_preview_active()
 }
 
 /// The settle timeout (`app` the application's data)
-fn on_settle_timeout(app: *mut AppData) {
-    // SAFETY: the application (step 6)
-    unsafe {
-        let Some(st) = state_of(app) else { return };
-        drop(st.settle_id.take()); // this source is done
-        if quiet(app, &st) {
-            return;
-        }
-        if app_layout_held(app) != FALSE {
-            settle_later(app, &st);
-            return;
-        }
-        record_now(app, true);
+fn on_settle_timeout(app: App) {
+    let Some(st) = state_of(app) else { return };
+    drop(st.settle_id.take()); // this source is done
+    if quiet(app, &st) {
+        return;
     }
+    if app_layout_held(app.as_raw()) != FALSE {
+        settle_later(app, &st);
+        return;
+    }
+    record_now(app, true);
 }
 
 /// Enable recording after startup finishes and seed the current workspace
@@ -230,9 +220,11 @@ fn on_settle_timeout(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_init(app: *mut AppData) {
-    let Some(st) = state_get(app) else {
+    if app.is_null() {
         return;
-    };
+    }
+    let app = app_static(app);
+    let st = state_get(app);
     cancel_settle(app);
     st.enabled.set(true);
     if current_is_empty(app) == Some(true) {
@@ -249,11 +241,12 @@ pub unsafe extern "C" fn layout_history_free(app: *mut AppData) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     cancel_settle(app);
-    for i in 0..(*app).num_workspaces.get().max(0) as usize {
-        layout_history_workspace_removed(&mut (&mut (*app).workspaces)[i]);
+    for i in 0..app.num_workspaces.get().max(0) as usize {
+        layout_history_workspace_removed(std::ptr::from_ref(&app.workspaces[i]).cast_mut());
     }
-    drop(app_static(app).ext.take::<LayoutHistoryState>());
+    drop(app.ext.take::<LayoutHistoryState>());
 }
 
 /// APP_EVENT_LAYOUT_CHANGED / APP_EVENT_LAYOUT_REBUILT subscriber
@@ -261,6 +254,10 @@ pub unsafe extern "C" fn layout_history_free(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_on_change(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(st) = state_of(app) else {
         return;
     };
@@ -275,6 +272,10 @@ pub unsafe extern "C" fn layout_history_on_change(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_flush(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(st) = state_of(app) else {
         cancel_settle(app);
         return;
@@ -294,6 +295,10 @@ pub unsafe extern "C" fn layout_history_flush(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_workspace_changed(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     match state_of(app) {
         Some(st) if st.enabled.get() => {}
         _ => return,
@@ -310,6 +315,10 @@ pub unsafe extern "C" fn layout_history_workspace_changed(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_reset_current(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     match state_of(app) {
         Some(st) if st.enabled.get() => {}
         _ => return,
@@ -333,14 +342,15 @@ pub unsafe extern "C" fn layout_history_workspace_removed(ws: *mut VirtualLayout
     }
 }
 
-unsafe fn step(app: *mut AppData, back: bool) {
+fn step(app: App, back: bool) {
     let Some(st) = state_of(app) else {
         return;
     };
-    if !st.enabled.get() || st.busy.get() || (*app).switching_ws.get() || layouts_preview_active() {
+    if !st.enabled.get() || st.busy.get() || app.switching_ws.get() || layouts_preview_active() {
         return;
     }
-    layout_history_flush(app);
+    // SAFETY: the application
+    unsafe { layout_history_flush(app.as_raw()) };
     let Some(history) = current_history(app) else { return };
     let target = {
         let mut stack = history.stack.borrow_mut();
@@ -353,13 +363,17 @@ unsafe fn step(app: *mut AppData, back: bool) {
     if let Some(st) = state_of(app) {
         st.busy.set(true);
     }
-    editor_layout_restore(app, &target.editor, None);
-    #[cfg(have_vte)]
-    term_snapshot_restore(app, target.terms, null_mut());
-    editor_remove_empty_notebooks(app);
-    layouts_apply_panels(app, Some(&target.panels));
-    editor_tagbar_states_restore(app, target.tagbars);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    let raw = app.as_raw();
+    editor_layout_restore(raw, &target.editor, None);
+    // SAFETY: the snapshots the entry owns
+    unsafe {
+        #[cfg(have_vte)]
+        term_snapshot_restore(raw, target.terms, null_mut());
+        editor_remove_empty_notebooks(raw);
+        layouts_apply_panels(raw, Some(&target.panels));
+        editor_tagbar_states_restore(raw, target.tagbars);
+    }
+    app_emit(raw, APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
         st.busy.set(false);
     }
@@ -370,7 +384,9 @@ unsafe fn step(app: *mut AppData, back: bool) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_back(app: *mut AppData) {
-    step(app, true);
+    if !app.is_null() {
+        step(app_static(app), true);
+    }
 }
 
 /// Step forward in the current workspace's layout history
@@ -378,7 +394,9 @@ pub unsafe extern "C" fn layout_history_back(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_forward(app: *mut AppData) {
-    step(app, false);
+    if !app.is_null() {
+        step(app_static(app), false);
+    }
 }
 
 /// Whether the current workspace can step back (back == TRUE) or forward
@@ -386,10 +404,14 @@ pub unsafe extern "C" fn layout_history_forward(app: *mut AppData) {
 /// # Safety
 /// `app` NULL or the application's data.
 pub unsafe extern "C" fn layout_history_can_go(app: *mut AppData, back: Gboolean) -> Gboolean {
-    if app.is_null() || (*app).current_ws.get() < 0 || (*app).current_ws.get() >= (*app).num_workspaces.get() {
+    if app.is_null() {
         return FALSE;
     }
-    let Some(h) = (*app).workspaces[(*app).current_ws.get() as usize].ext.get::<LayoutHistory>() else { return FALSE };
+    let app = app_static(app);
+    if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
+        return FALSE;
+    }
+    let Some(h) = app.workspaces[app.current_ws.get() as usize].ext.get::<LayoutHistory>() else { return FALSE };
     let stack = h.stack.borrow();
     (if back != FALSE { stack.can_back() } else { stack.can_forward() }) as Gboolean
 }

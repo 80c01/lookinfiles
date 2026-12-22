@@ -4,7 +4,7 @@
 //! themselves; and the exact arrangement of the editor tabs, put back after
 //! a layout preview or a history step.
 
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App as AppRef, AppData, EditorTab, Tab as CoreTab};
 use crate::editor::editor::editor_close_tab;
 use crate::editor::editor_notebooks::{editor_notebooks, editor_page_layout_key, editor_remove_empty_notebooks,
                                       move_page_to, move_tab_to, notebook_new, page_is_movable,
@@ -22,45 +22,34 @@ use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
 use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new,
                                  tab_tree_terminal_count, tab_tree_to_string, TabTreeNode};
 use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
-use gtk4::ffi::GtkWidget;
 use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 
 // ---------------------------------------------------------------------------
-// The application (AppData stays a raw pointer until step 6) and its tabs
+// The application and its tabs
 // ---------------------------------------------------------------------------
 
 /// The application's data, read and changed through these accessors only
 #[derive(Clone, Copy)]
-struct App(*mut AppData);
-
-/// The widget of a raw pointer, None for NULL; a plain reference (a
-/// floating widget stays floating)
-fn widget_of(p: *mut GtkWidget) -> Option<Widget> {
-    // SAFETY: NULL or a live widget of the application's data or of an
-    // editor tab (the callers' contract)
-    (!p.is_null()).then(|| unsafe { from_glib_full(gtk4::glib::gobject_ffi::g_object_ref(p.cast()) as *mut GtkWidget) })
-}
+struct App(AppRef);
 
 impl App {
     fn new(app: *mut AppData) -> Option<App> {
-        (!app.is_null()).then_some(App(app))
+        (!app.is_null()).then(|| App(app_static(app)))
     }
 
     /// The editor tabs, in the order of the application's list
     fn editors(self) -> Vec<Tab> {
-        // SAFETY: the application's data
-        crate::core::app_types::tab_ptrs(unsafe { &(*self.0).editors }).into_iter().map(Tab).collect()
+        self.0.editors.borrow().iter().cloned().map(Tab).collect()
     }
 
     /// The widgets of AppData: (editor_box, notebook) and editor_dedicated
     fn fields(self) -> (Option<gtk4::Box>, Option<Notebook>, bool) {
-        // SAFETY: the application's data, its fields NULL or live widgets
-        let (b, nb, dedicated) = unsafe { ((*self.0).editor_box.ptr(), (*self.0).notebook.ptr(), (*self.0).editor_dedicated.get()) };
-        (widget_of(b).and_then(|w| w.downcast().ok()), widget_of(nb).and_then(|w| w.downcast().ok()), dedicated)
+        let (b, nb) = (self.0.editor_box.get(), self.0.notebook.get());
+        (b.and_then(|w| w.downcast().ok()), nb.and_then(|w| w.downcast().ok()), self.0.editor_dedicated.get())
     }
 
     fn editor_box(self) -> Option<gtk4::Box> {
@@ -74,59 +63,56 @@ impl App {
 
     /// The editor tab focused last, when still open
     fn focused(self) -> Option<Tab> {
-        // SAFETY: the application's data
-        let last = Tab(unsafe { (*self.0).last_focused() });
+        let last = Tab(self.0.last_focused_editor.borrow().upgrade()?);
         self.editors().contains(&last).then_some(last)
     }
 
     fn set_focused(self, tab: Tab) {
-        // SAFETY: the application's data; tab one of its editor tabs
-        unsafe { (*self.0).set_last_focused(tab.0) }
+        self.0.set_last_focused(EditorTab::as_raw(&tab.0));
     }
 
     fn set_editor_notebook(self, nb: &Notebook) {
-        // SAFETY: the application's data); nb lives in the editor panel
-        unsafe { (*self.0).editor_notebook.set_ptr(nb.upcast_ref::<Widget>().as_ptr()) }
+        self.0.editor_notebook.set(Some(nb.upcast_ref::<Widget>()));
     }
 
     fn notebooks(self) -> Vec<Notebook> {
         // SAFETY: the application's data
-        unsafe { editor_notebooks(self.0) }
+        unsafe { editor_notebooks(self.0.as_raw()) }
     }
 
-    fn move_tab(self, tab: Tab, nb: &Notebook) {
+    fn move_tab(self, tab: &Tab, nb: &Notebook) {
         // SAFETY: the application's data, one of its editor tabs
-        unsafe { move_tab_to(self.0, tab.0, nb, -1, false) }
+        unsafe { move_tab_to(self.0.as_raw(), EditorTab::as_raw(&tab.0), nb, -1, false) }
     }
 
     fn move_page(self, page: &Widget, nb: &Notebook) {
         // SAFETY: the application's data
-        unsafe { move_page_to(self.0, page, nb, -1) }
+        unsafe { move_page_to(self.0.as_raw(), page, nb, -1) }
     }
 
     fn remove_empty_notebooks(self) {
         // SAFETY: the application's data
-        unsafe { editor_remove_empty_notebooks(self.0) }
+        unsafe { editor_remove_empty_notebooks(self.0.as_raw()) }
     }
 
     fn split(self, nb: &Notebook, vertical: bool) -> Option<Notebook> {
         // SAFETY: the application's data
-        unsafe { split_notebook(self.0, nb, if vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT }) }
+        unsafe { split_notebook(self.0.as_raw(), nb, if vertical { PANE_ZONE_BOTTOM } else { PANE_ZONE_RIGHT }) }
     }
 
     fn new_notebook(self) -> Notebook {
         // SAFETY: the application's data
-        unsafe { notebook_new(self.0) }
+        unsafe { notebook_new(self.0.as_raw()) }
     }
 
-    fn close_tab(self, tab: Tab) {
-        // SAFETY: the application's data, one of its editor tabs (freed)
-        unsafe { editor_close_tab(self.0, tab.0) }
+    fn close_tab(self, tab: &Tab) {
+        // SAFETY: the application's data, one of its editor tabs (closed)
+        unsafe { editor_close_tab(self.0.as_raw(), EditorTab::as_raw(&tab.0)) }
     }
 
     #[cfg(have_vte)]
     fn add_terminal(self, nb: &Notebook) {
-        terminal_add_tab_to(self.0, nb);
+        terminal_add_tab_to(self.0.as_raw(), nb);
     }
 
     fn tab_of_page(self, page: &Widget) -> Option<Tab> {
@@ -145,30 +131,35 @@ impl App {
 }
 
 /// An editor tab of the application
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Tab(*mut EditorTab);
+#[derive(Clone)]
+struct Tab(CoreTab);
+
+impl PartialEq for Tab {
+    fn eq(&self, other: &Tab) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 impl Tab {
     /// (container, notebook, buffer)
-    fn fields(self) -> (*mut GtkWidget, *mut GtkWidget, *mut c_void) {
-        // SAFETY: a tab of the application's list, alive until closed
-        unsafe { ((*self.0).container.ptr(), (*self.0).nb.ptr(), (*self.0).buffer.ptr().cast()) }
+    fn fields(&self) -> (Option<Widget>, Option<Widget>, Option<gtk4::TextBuffer>) {
+        (self.0.container.get(), self.0.nb.get(), self.0.buffer.get())
     }
 
-    fn is_page(self, page: &Widget) -> bool {
-        self.fields().0 == page.as_ptr()
+    fn is_page(&self, page: &Widget) -> bool {
+        self.fields().0.as_ref() == Some(page)
     }
 
-    fn container(self) -> Option<Widget> {
-        widget_of(self.fields().0)
+    fn container(&self) -> Option<Widget> {
+        self.fields().0
     }
 
-    fn in_notebook(self, nb: &Notebook) -> bool {
-        self.fields().1 == nb.upcast_ref::<Widget>().as_ptr()
+    fn in_notebook(&self, nb: &Notebook) -> bool {
+        self.fields().1.as_ref() == Some(nb.upcast_ref::<Widget>())
     }
 
-    fn notebook(self) -> Option<Notebook> {
-        widget_of(self.fields().1).and_then(|w| w.downcast().ok())
+    fn notebook(&self) -> Option<Notebook> {
+        self.fields().1.and_then(|w| w.downcast().ok())
     }
 }
 
@@ -507,7 +498,7 @@ fn rebuild(app: App, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare:
     }
 
     // Every tab into the first pane, the other panes removed, then split it
-    for &tab in &files {
+    for tab in &files {
         if !tab.in_notebook(root) {
             app.move_tab(tab, root);
         }
@@ -532,7 +523,7 @@ fn rebuild(app: App, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare:
         file_panes.push(0);
     }
     let target = assign_files(&files, &ranks, file_panes.len(), &currents);
-    for (k, &tab) in files.iter().enumerate() {
+    for (k, tab) in files.iter().enumerate() {
         let nb = &leaves[file_panes[target[k]]];
         if !tab.in_notebook(nb) {
             app.move_tab(tab, nb);
@@ -552,20 +543,20 @@ fn rebuild(app: App, tree: &TabTreeNode, root: &Notebook, held: Held, mut spare:
     // Two views of a file brought into one pane: the first stays (both in
     // a preview, which closes nothing)
     if spare.is_none() {
-        let mut open: Vec<Option<Tab>> = files.iter().map(|&t| Some(t)).collect();
+        let mut open: Vec<Option<Tab>> = files.iter().map(|t| Some(t.clone())).collect();
         for k in 0..open.len() {
-            let Some(tab) = open[k] else { continue };
+            let Some(tab) = open[k].clone() else { continue };
             let (_, tab_nb, tab_buffer) = tab.fields();
             let same = |o: &Tab| {
                 let (_, nb, buffer) = o.fields();
                 nb == tab_nb && buffer == tab_buffer
             };
-            let Some(other) = open[..k].iter().flatten().copied().find(same) else { continue };
+            let Some(other) = open[..k].iter().flatten().find(|o| same(o)).cloned() else { continue };
             currents.retain(|c| !tab.is_page(c));
-            if focused == Some(tab) {
+            if focused.as_ref() == Some(&tab) {
                 focused = Some(other);
             }
-            app.close_tab(tab); // no question: the other view keeps the changes
+            app.close_tab(&tab); // no question: the other view keeps the changes
             open[k] = None;
         }
     }

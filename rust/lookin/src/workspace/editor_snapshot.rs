@@ -75,7 +75,7 @@ pub fn editor_layout_snapshot(app: *mut AppData) -> EditorSnapshot {
         }
         snap.preview_current = current_of(&nb).map(|p| p.downgrade());
     }
-    snap.focused = app.focused().and_then(Tab::container).map(|c| c.downgrade());
+    snap.focused = app.focused().and_then(|t| t.container()).map(|c| c.downgrade());
     snap
 }
 
@@ -134,7 +134,7 @@ fn set_aside(_page: &Widget, _spare: Option<&mut Vec<Widget>>) {}
 fn place_page(app: App, page: &Widget, nb: &Notebook, spare: Option<&mut Vec<Widget>>) {
     if let Some(tab) = app.tab_of_page(page) {
         if !tab.in_notebook(nb) {
-            app.move_tab(tab, nb);
+            app.move_tab(&tab, nb);
         }
         return;
     }
@@ -222,7 +222,7 @@ pub fn editor_layout_restore(app: *mut AppData, snap: &EditorSnapshot, mut spare
                 }
             } else if let Some(tab) = app.tab_of_page(&page) {
                 if let Some(to) = &to {
-                    app.move_tab(tab, to);
+                    app.move_tab(&tab, to);
                 }
             } else if app.is_other(&page) {
                 if let Some(to) = &to {
