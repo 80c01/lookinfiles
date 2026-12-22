@@ -1,7 +1,7 @@
 //! The Welcome tab: first steps for new users (chrome/welcome_tab.rs).
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::gettext::{tr, tr_found, N_};
 use crate::git::git_tab::git_tab_page;
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -65,7 +65,7 @@ const KEYS: [WelcomeKey; 11] = [
 
 /// The state of the page (held by it)
 struct WelcomeTab {
-    app: *mut AppData,
+    app: App,
     page: glib::WeakRef<gtk::Widget>, // the notebook page (app->welcome_page)
     label: gtk::Widget,                // tab label (kept while the page is detached)
     mode_pill: gtk::Button,            // picture of the top-bar mode pill
@@ -97,26 +97,24 @@ fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
     (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
-fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    // SAFETY: app is the application
-    widget_of(unsafe { (*app).notebook.ptr() }).and_downcast::<gtk::Notebook>()
+fn notebook(app: App) -> Option<gtk::Notebook> {
+    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
 }
 
-fn welcome_page(app: *mut AppData) -> Option<gtk::Widget> {
-    // SAFETY: app is the application
-    widget_of(unsafe { (*app).welcome_page.ptr() })
+fn welcome_page(app: App) -> Option<gtk::Widget> {
+    widget_of(app.welcome_page.ptr())
 }
 
-fn set_welcome_page(app: *mut AppData, page: Option<&gtk::Widget>) {
+fn set_welcome_page(app: App, page: Option<&gtk::Widget>) {
     // SAFETY: app is the application; the page is held by the notebook
-    unsafe { (*app).welcome_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    unsafe { app.welcome_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
-fn tab_state(app: *mut AppData) -> Option<Rc<WelcomeTab>> {
+fn tab_state(app: App) -> Option<Rc<WelcomeTab>> {
     welcome_page(app).and_then(|p| rust_data::<_, WelcomeTab>(&p, PAGE_KEY))
 }
 
@@ -176,8 +174,7 @@ fn fill_keys(st: &WelcomeTab, mode: usize) {
 
 /// The page shows the global mode of now (also when changed since)
 fn sync_values(st: &WelcomeTab) {
-    // SAFETY: the application outlives its pages
-    let mode = keys_index(unsafe { (*st.app).default_editor_mode.get() });
+    let mode = keys_index(st.app.default_editor_mode.get());
     icon_button_content(&st.mode_pill, c"input-keyboard", Some(&crate::glib::cstring(MODE_NAMES[mode].as_bytes())));
     let title = tr("Essential shortcuts (%s)").to_string_lossy().replacen("%s", MODE_NAMES[mode], 1);
     st.keys_title.set_text(&title);
@@ -187,22 +184,22 @@ fn sync_values(st: &WelcomeTab) {
 
 // --- The page ---
 
-fn close_page(app: *mut AppData) {
+fn close_page(app: App) {
     let (Some(closed), Some(nb)) = (welcome_page(app), notebook(app)) else { return };
-    let focus_back = focus_route::return_target(app, &closed);
+    let focus_back = focus_route::return_target(app.as_raw(), &closed);
     let num = nb.page_num(&closed);
     set_welcome_page(app, None);
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route::return_focus(app, focus_back, &closed);
+    focus_route::return_focus(app.as_raw(), focus_back, &closed);
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Put the page in the notebook, right after the Git tab
-fn insert_page(app: *mut AppData, st: &WelcomeTab) {
+fn insert_page(app: App, st: &WelcomeTab) {
     let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
-    let git_page = widget_of(git_tab_page(app));
+    let git_page = widget_of(git_tab_page(app.as_raw()));
     let after = match git_page {
         Some(g) => nb.page_num(&g).map_or(-1, |n| n as i32),
         None => 0,
@@ -213,7 +210,7 @@ fn insert_page(app: *mut AppData, st: &WelcomeTab) {
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
-fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
+fn detach_page(app: App) -> Option<gtk::Widget> {
     let page = welcome_page(app)?;
     let nb = notebook(app)?;
     if let Some(root) = page.root() {
@@ -312,7 +309,7 @@ fn build_body(body: &gtk::Box) -> (gtk::Button, gtk::Label, gtk::Label, gtk::Gri
     (mode_pill, keys_title, mode_hint, keys)
 }
 
-fn ensure_page(app: *mut AppData) -> Option<Rc<WelcomeTab>> {
+fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
     let st = tab_state(app);
     if st.is_some() {
         return st;
@@ -390,18 +387,19 @@ pub unsafe extern "C" fn welcome_tab_show(app: *mut AppData) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     crate::gtk_glue::adopt();
     let Some(st) = ensure_page(app) else { return };
     // The preview panel holds the tab: show it when hidden
-    if let Some(viewer) = widget_of((*app).viewer_box.ptr()).filter(|v| !v.get_visible()) {
-        app_layout_begin(app);
+    if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
+        app_layout_begin(app.as_raw());
         viewer.set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
     }
     let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
     nb.set_current_page(nb.page_num(&page));
-    focus_route::focus_page(app, &page);
+    focus_route::focus_page(app.as_raw(), &page);
 }
 
 /// # Safety
@@ -410,6 +408,7 @@ pub unsafe extern "C" fn welcome_tab_close_shown(app: *mut AppData) -> Gboolean 
     if app.is_null() {
         return FALSE;
     }
+    let app = app_static(app);
     let (Some(page), Some(nb)) = (welcome_page(app), notebook(app)) else { return FALSE };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return FALSE;
@@ -424,6 +423,7 @@ pub unsafe extern "C" fn welcome_tab_workspace_hidden(app: *mut AppData, ws: *mu
     if app.is_null() || ws.is_null() {
         return;
     }
+    let app = app_static(app);
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
     (*ws).welcome_page.set(Some(page));
@@ -435,10 +435,11 @@ pub unsafe extern "C" fn welcome_tab_workspace_shown(app: *mut AppData, ws: *mut
     if app.is_null() || ws.is_null() || (*ws).welcome_page.ptr().is_null() {
         return;
     }
+    let app = app_static(app);
     // The workspace's reference, taken over
     let page: gtk::Widget = (*ws).welcome_page.take().expect("a page held");
     if let Some(st) = rust_data::<_, WelcomeTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && (*app).welcome_page.ptr().is_null() {
+        if notebook(app).is_some() && app.welcome_page.ptr().is_null() {
             insert_page(app, &st);
         }
     }
@@ -450,9 +451,10 @@ pub unsafe extern "C" fn welcome_tab_workspace_removed(app: *mut AppData, ws: *m
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws.get() >= 0
-        && (*app).current_ws.get() < (*app).num_workspaces.get()
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
+    let app = app_static(app);
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
         drop(detach_page(app));
     }

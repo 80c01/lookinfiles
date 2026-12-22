@@ -4,7 +4,7 @@
 use crate::chrome::user_guide_search::user_guide_matches_all;
 use crate::core::app_events::{app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::explorer::nav_keys::{nav_keys_lookup, nav_style_name, SEARCH, SEARCH_BACKWARD};
 use crate::games::games::games_check_help_key;
 use crate::gettext::{ctr, nc, tr, tr_found, N_};
@@ -493,22 +493,16 @@ fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
     (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
-/// The application's state, read (None for NULL)
-fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
-    // SAFETY: NULL or the application, alive as long as its widgets
-    unsafe { app.as_ref() }
-}
-
 /// The help panel and its widgets, once made
-fn help_panel(app: *mut AppData) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
-    let panel = widget_of(app_ref(app)?.help_window.ptr())?;
+fn help_panel(app: App) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
+    let panel = widget_of(app.help_window.ptr())?;
     let st = rust_data::<_, HelpPanel>(&panel, PANEL_KEY)?;
     Some((panel, st))
 }
 
 /// Fill the cheat sheet with the keys of the global mode that match the
 /// filter field (every word in the section, key or description)
-fn fill_help_panel(app: *mut AppData, st: &HelpPanel) {
+fn fill_help_panel(app: App, st: &HelpPanel) {
     let query = st.filter.text();
     let style = nav_style(app);
     // TRANSLATORS: %s is Notepad, Vim or Emacs
@@ -584,19 +578,23 @@ fn fill_help_panel(app: *mut AppData, st: &HelpPanel) {
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some((panel, st)) = help_panel(app) else { return };
-    let a = &mut *app;
+    let a = app;
     if let Some(paned) = widget_of(a.main_paned.ptr()).and_downcast::<gtk::Paned>() {
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
             let cur_pos = paned.position();
-            let total_w = workspace_width(app);
+            let total_w = workspace_width(app.as_raw());
             if total_w > 60 && cur_pos > 0 && cur_pos < total_w {
-                let ws = &mut (&mut (*app).workspaces)[(*app).current_ws.get() as usize];
+                let ws = &app.workspaces[app.current_ws.get() as usize];
                 ws.main_frac.set((cur_pos as f64 / total_w as f64).clamp(0.05, 0.95));
             }
         }
     }
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+    app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
     let vis = panel.get_visible();
     if !vis {
         let handler = st.filter_changed.borrow();
@@ -610,11 +608,11 @@ pub unsafe extern "C" fn toggle_help_panel(app: *mut AppData) {
         drop(handler);
         fill_help_panel(app, &st); // the global mode may have changed
     }
-    app_layout_hold(app);
+    app_layout_hold(app.as_raw());
     panel.set_visible(!vis);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-    let a = &*app;
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+    app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
+    let a = app;
     if vis {
         if widget_of(a.left_vbox.ptr()).is_none_or(|l| l.get_visible()) {
             if let Some(tree) = widget_of(a.tree_view.ptr()) {
@@ -639,7 +637,7 @@ fn filter_focused(panel: &gtk::Widget, st: &HelpPanel) -> bool {
 /// In the help panel, ? or Escape closes it and gives keyboard focus back to
 /// the explorer panel; the search key of the global mode goes to the filter
 /// field, where Escape or Enter goes back to the panel
-fn on_help_key_press(app: *mut AppData, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
+fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     let Some((panel, st)) = help_panel(app) else { return false };
     if filter_focused(&panel, &st) {
         if keyval == gdk::Key::Escape || keyval == gdk::Key::Return || keyval == gdk::Key::KP_Enter {
@@ -656,10 +654,10 @@ fn on_help_key_press(app: *mut AppData, keyval: gdk::Key, state: gdk::ModifierTy
     }
     if keyval == gdk::Key::question || keyval == gdk::Key::Escape {
         // SAFETY: the application
-        unsafe { toggle_help_panel(app) };
+        unsafe { toggle_help_panel(app.as_raw()) };
         return true;
     }
-    games_check_help_key(app, keyval, state)
+    games_check_help_key(app.as_raw(), keyval, state)
 }
 
 /// Build internal help panel toggled by '?' or the '? Help' top bar button
@@ -667,6 +665,7 @@ fn on_help_key_press(app: *mut AppData, keyval: gdk::Key, state: gdk::ModifierTy
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, app: *mut AppData) {
+    let app = app_static(app);
     crate::gtk_glue::adopt();
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
     panel.set_widget_name("help-panel");
@@ -688,7 +687,7 @@ pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, ap
     close_btn.add_css_class("help-close-btn");
     close_btn.set_tooltip_text(Some(&tr("Close Help Panel (?)").to_string_lossy()));
     // SAFETY: the application outlives its widgets
-    close_btn.connect_clicked(move |_| unsafe { toggle_help_panel(app) });
+    close_btn.connect_clicked(move |_| unsafe { toggle_help_panel(app.as_raw()) });
 
     let title_icon = icon_label(c"input-keyboard", None);
     title_icon.set_margin_end(6);
@@ -736,5 +735,5 @@ pub unsafe extern "C" fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, ap
     panel.add_controller(key_ctrl);
 
     // The window holds the panel once it is packed (main_window.rs)
-    (*app).help_window.set_ptr(crate::gtk_glue::to_c(panel));
+    app.help_window.set_ptr(crate::gtk_glue::to_c(panel));
 }

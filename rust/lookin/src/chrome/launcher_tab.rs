@@ -1,7 +1,7 @@
 //! The Applications tab: the applications a new tab can hold
 //! (chrome/launcher_tab.rs).
 
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::editor::editor::{editor_open_untitled, editor_open_untitled_as};
 use crate::editor::editor_notebooks::{editor_move_page_to, editor_remove_page};
 use crate::gettext::{tr, tr_found, N_};
@@ -83,7 +83,7 @@ static APPS: [LauncherApp; 8] = [
 
 /// The state of a tab (held by its page)
 struct LauncherTab {
-    app: *mut AppData,
+    app: App,
     page: glib::WeakRef<gtk::Widget>,
     label: gtk::Widget,  // the tab header, kept while its workspace is hidden
     hidden_at: Cell<c_int>, // its position in the preview notebook when hidden
@@ -120,14 +120,8 @@ fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
     (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
-/// The application's state, read (None for NULL)
-fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
-    // SAFETY: NULL or the application, alive as long as its widgets
-    unsafe { app.as_ref() }
-}
-
-fn preview_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    widget_of(app_ref(app)?.notebook.ptr()).and_downcast::<gtk::Notebook>()
+fn preview_notebook(app: App) -> Option<gtk::Notebook> {
+    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
 }
 
 fn ensure_css() {
@@ -159,14 +153,14 @@ fn close_page(lt: &LauncherTab, give_back: bool) {
     }
     let root = page.root();
     let focus = root.as_ref().and_then(|r| r.focus());
-    let back = if give_back { focus_route::return_target(app, &page) } else { None };
+    let back = if give_back { focus_route::return_target(app.as_raw(), &page) } else { None };
     if let (Some(root), Some(_)) = (&root, focus.filter(|f| f.is_ancestor(&page))) {
         root.set_focus(None::<&gtk::Widget>);
     }
     // SAFETY: the application, a page of one of its notebooks
-    unsafe { editor_remove_page(app, page.as_ptr()) }; // an editor notebook left empty goes
+    unsafe { editor_remove_page(app.as_raw(), page.as_ptr()) }; // an editor notebook left empty goes
     if give_back {
-        focus_route::return_focus(app, back, &page);
+        focus_route::return_focus(app.as_raw(), back, &page);
     }
 }
 
@@ -182,28 +176,28 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
     // SAFETY: the application and a live notebook of it (held here)
     unsafe {
         match a.kind {
-            LaunchKind::Web => browser_new_tab_in(app, nb_ptr),
-            LaunchKind::Jupyter => ipynb_tab_new_untitled(app, nb_ptr),
+            LaunchKind::Web => browser_new_tab_in(app.as_raw(), nb_ptr),
+            LaunchKind::Jupyter => ipynb_tab_new_untitled(app.as_raw(), nb_ptr),
             LaunchKind::Canvas => {
-                let canvas = notes_new_canvas(app);
+                let canvas = notes_new_canvas(app.as_raw());
                 if !canvas.is_null() {
-                    editor_move_page_to(app, canvas, nb_ptr, -1);
+                    editor_move_page_to(app.as_raw(), canvas, nb_ptr, -1);
                 }
             }
             LaunchKind::Org => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_ORGMODE);
+                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_ORGMODE);
             }
             LaunchKind::Markdown => {
-                editor_open_untitled_as(app, nb_ptr, (*app).default_editor_mode.get(), c".md".as_ptr());
+                editor_open_untitled_as(app.as_raw(), nb_ptr, (*app).default_editor_mode.get(), c".md".as_ptr());
             }
             LaunchKind::Vim => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_VIM);
+                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_VIM);
             }
             LaunchKind::Emacs => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_EMACS);
+                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_EMACS);
             }
             LaunchKind::Notepad => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_NOTEPAD);
+                editor_open_untitled(app.as_raw(), nb_ptr, EDITOR_MODE_NOTEPAD);
             }
         }
     }
@@ -338,6 +332,7 @@ pub fn launcher_tab_open_in(app: *mut AppData, nb: &gtk::Notebook) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     ensure_css();
 
     let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -458,14 +453,18 @@ pub unsafe extern "C" fn launcher_tab_open(app: *mut AppData, nb: *mut gtk::ffi:
     if app.is_null() || nb.is_null() {
         return;
     }
+    let app = app_static(app);
     crate::gtk_glue::adopt();
-    launcher_tab_open_in(app, &from_glib_borrow(nb));
+    launcher_tab_open_in(app.as_raw(), &from_glib_borrow(nb));
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn launcher_tab_close_shown(app: *mut AppData) -> Gboolean {
-    let Some(a) = app_ref(app) else { return FALSE };
+    if app.is_null() {
+        return FALSE;
+    }
+    let a = app_static(app);
     let window = widget_of(a.window.ptr().cast()).and_downcast::<gtk::Window>();
     let mut w = window.and_then(|w| gtk::prelude::GtkWindowExt::focus(&w));
     let mut lt = None;
@@ -474,7 +473,7 @@ pub unsafe extern "C" fn launcher_tab_close_shown(app: *mut AppData) -> Gboolean
         w = cur.parent();
     }
     if lt.is_none() {
-        if let Some(nb) = preview_notebook(app) {
+        if let Some(nb) = preview_notebook(app_static(app)) {
             if let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) {
                 lt = tab_of(&page).filter(|_| page.is_mapped());
             }
@@ -486,7 +485,7 @@ pub unsafe extern "C" fn launcher_tab_close_shown(app: *mut AppData) -> Gboolean
 }
 
 /// The Applications tabs of the preview notebook, in their order
-fn preview_pages(app: *mut AppData) -> Vec<gtk::Widget> {
+fn preview_pages(app: App) -> Vec<gtk::Widget> {
     let Some(nb) = preview_notebook(app) else { return Vec::new() };
     (0..nb.n_pages()).filter_map(|i| nb.nth_page(Some(i))).filter(|p| tab_of(p).is_some()).collect()
 }
@@ -513,6 +512,7 @@ pub unsafe extern "C" fn launcher_tab_workspace_hidden(app: *mut AppData, ws: *m
     if app.is_null() || ws.is_null() {
         return;
     }
+    let app = app_static(app);
     let pages = preview_pages(app);
     for page in pages {
         // The list holds the page (a reference of its own)
@@ -526,6 +526,7 @@ pub unsafe extern "C" fn launcher_tab_workspace_shown(app: *mut AppData, ws: *mu
     if app.is_null() || ws.is_null() {
         return;
     }
+    let app = app_static(app);
     let pages = (*ws).launcher_pages.take();
     if let Some(nb) = preview_notebook(app) {
         for page in pages {
@@ -544,9 +545,10 @@ pub unsafe extern "C" fn launcher_tab_workspace_removed(app: *mut AppData, ws: *
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws.get() >= 0
-        && (*app).current_ws.get() < (*app).num_workspaces.get()
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
+    let app = app_static(app);
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
         for page in preview_pages(app) {
             drop(detach_page(page));

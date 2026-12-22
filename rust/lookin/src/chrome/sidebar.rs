@@ -3,7 +3,7 @@
 
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_slots::Held;
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{app_static, AppData, App};
 use crate::core::remote_path;
 use crate::explorer::bookmarks::{
     bookmarks_add, bookmarks_any_expanded, bookmarks_delete_selected, bookmarks_edit_selected, bookmarks_new_folder,
@@ -66,9 +66,8 @@ struct SidebarHeader {
 type HeaderSlot = Held<Rc<SidebarHeader>>;
 
 /// The application's state, read (None for NULL)
-fn app_ref<'a>(app: *mut AppData) -> Option<&'a AppData> {
-    // SAFETY: NULL or the application, alive as long as its widgets
-    unsafe { app.as_ref() }
+fn app_ref(app: *mut AppData) -> Option<App> {
+    (!app.is_null()).then(|| app_static(app))
 }
 
 /// An explorer action of the application as a closure

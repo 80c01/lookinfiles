@@ -7,7 +7,7 @@ use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_lang_
 use crate::code::code_symbol::{CODE_LANG_C, CODE_LANG_LAST, CODE_LANG_NONE};
 use crate::code::lsp_config::{lsp_config_command_lines, lsp_config_key};
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::core::diagnostics::{
     diagnostics_add_info, diagnostics_add_lang_server, diagnostics_build_tool_of, diagnostics_check_local,
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
@@ -139,7 +139,7 @@ struct TabState {
 }
 
 struct DiagTab {
-    app: *mut AppData,
+    app: App,
     page: glib::WeakRef<gtk::Widget>, // the notebook page (app->diagnostics_page)
     label: gtk::Widget,               // tab label (kept while the page is detached)
     info: gtk::Label,                 // header: the system and its package manager
@@ -198,35 +198,30 @@ fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
     (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
-fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    // SAFETY: app is the application
-    widget_of(unsafe { (*app).notebook.ptr() }).and_downcast::<gtk::Notebook>()
+fn notebook(app: App) -> Option<gtk::Notebook> {
+    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
 }
 
-fn diag_page(app: *mut AppData) -> Option<gtk::Widget> {
-    // SAFETY: app is the application
-    widget_of(unsafe { (*app).diagnostics_page.ptr() })
+fn diag_page(app: App) -> Option<gtk::Widget> {
+    widget_of(app.diagnostics_page.ptr())
 }
 
-fn set_diag_page(app: *mut AppData, page: Option<&gtk::Widget>) {
+fn set_diag_page(app: App, page: Option<&gtk::Widget>) {
     // SAFETY: app is the application; the page is held by the notebook
-    unsafe { (*app).diagnostics_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    unsafe { app.diagnostics_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
-fn tab_state(app: *mut AppData) -> Option<Rc<DiagTab>> {
-    if app.is_null() {
-        return None;
-    }
+fn tab_state(app: App) -> Option<Rc<DiagTab>> {
     diag_page(app).and_then(|p| rust_data::<_, DiagTab>(&p, PAGE_KEY))
 }
 
 /// The id of the machine of the workspace's terminals, None: this computer
-fn active_machine_id(app: *mut AppData) -> Option<Vec<u8>> {
-    active_machine(app).and_then(|rm| rm.borrow().id_bytes())
+fn active_machine_id(app: App) -> Option<Vec<u8>> {
+    active_machine(app.as_raw()).and_then(|rm| rm.borrow().id_bytes())
 }
 
 /// Its name, else its host
@@ -275,7 +270,7 @@ fn bound_command(rw: &RowWidgets) -> Option<Vec<u8>> {
 fn on_copy_clicked(tab: &DiagTab, rw: &RowWidgets) {
     let Some(command) = bound_command(rw) else { return };
     rw.copy.clipboard().set_text(&text(&command));
-    notice(tab.app, Some(&printf_s(&tr("Copied: %s"), &command)), false);
+    notice(tab.app.as_raw(), Some(&printf_s(&tr("Copied: %s"), &command)), false);
 }
 
 /// What to type in a new terminal of the workspace to run command on the
@@ -290,7 +285,7 @@ fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
     if active.is_some() {
         return None;
     }
-    let rm = machine_copy(tab.app, machine_id.as_deref()?)?;
+    let rm = machine_copy(tab.app.as_raw(), machine_id.as_deref()?)?;
     let mut s: Vec<u8> = b"ssh -t".to_vec();
     if rm.port > 0 && rm.port != 22 {
         s.extend_from_slice(format!(" -p {}", rm.port).as_bytes());
@@ -317,7 +312,7 @@ fn on_terminal_clicked(tab: &DiagTab, rw: &RowWidgets) {
     let typed = typed_command(tab, &command);
     #[cfg(have_vte)]
     if let Some(typed) = typed {
-        terminal_open_typed(tab.app, Some(&typed));
+        terminal_open_typed(tab.app.as_raw(), Some(&typed));
     }
     #[cfg(not(have_vte))]
     let _ = typed;
@@ -820,13 +815,12 @@ fn run_checks(tab: &Rc<DiagTab>) {
         (st.generation, st.machine_id.clone())
     };
     tab.info.set_text(&text(tr("Checking…").to_bytes()));
-    if let Some(rm) = machine_id.and_then(|id| machine_copy(tab.app, &id)) {
+    if let Some(rm) = machine_id.and_then(|id| machine_copy(tab.app.as_raw(), &id)) {
         run_remote_checks(tab, &rm);
         return;
     }
     let config_ini = config_ini();
-    // SAFETY: the application
-    let base = unsafe { (*tab.app).base_dir.get() };
+    let base = tab.app.base_dir.get();
     let folder = base.filter(|b| crate::glib::path_is_absolute(b) && !vfs_is_remote(b));
     let weak = Rc::downgrade(tab);
     let handle = gio::spawn_blocking(move || check_local(&config_ini, folder.as_deref()));
@@ -873,7 +867,7 @@ fn fill_machines(tab: &DiagTab) {
         let mut st = tab.st.borrow_mut();
         st.machine_ids.clear();
         let mut selected: u32 = 0;
-        for rm in remote_machines(tab.app) {
+        for rm in remote_machines(tab.app.as_raw()) {
             let rm = rm.borrow();
             names.append(&text(&machine_name(&rm)));
             let id = rm.id_bytes();
@@ -901,27 +895,26 @@ fn fill_machines(tab: &DiagTab) {
 
 // --- The page ---
 
-fn close_page(app: *mut AppData) {
+fn close_page(app: App) {
     let (Some(closed), Some(nb)) = (diag_page(app), notebook(app)) else { return };
-    let focus_back = focus_route::return_target(app, &closed);
+    let focus_back = focus_route::return_target(app.as_raw(), &closed);
     let num = nb.page_num(&closed);
     set_diag_page(app, None);
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route::return_focus(app, focus_back, &closed);
+    focus_route::return_focus(app.as_raw(), focus_back, &closed);
     drop(closed); // frees the state, once a check still running is done
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
-fn insert_page(app: *mut AppData, tab: &DiagTab) {
+fn insert_page(app: App, tab: &DiagTab) {
     let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
-    let git_page = widget_of(git_tab_page(app));
+    let git_page = widget_of(git_tab_page(app.as_raw()));
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
-    // SAFETY: the application
-    let pages = unsafe { [(*app).refs_page.ptr(), (*app).search_page.ptr(), (*app).help_page.ptr(), (*app).sysmon_page.ptr()] };
+    let pages = [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr(), app.sysmon_page.ptr()];
     for p in pages.into_iter().filter_map(widget_of) {
         after = after.max(num(Some(p)));
     }
@@ -931,7 +924,7 @@ fn insert_page(app: *mut AppData, tab: &DiagTab) {
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
-fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
+fn detach_page(app: App) -> Option<gtk::Widget> {
     let page = diag_page(app)?;
     let nb = notebook(app)?;
     if let Some(root) = page.root() {
@@ -948,7 +941,7 @@ fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
     Some(page)
 }
 
-fn ensure_page(app: *mut AppData) -> Option<Rc<DiagTab>> {
+fn ensure_page(app: App) -> Option<Rc<DiagTab>> {
     let tab = tab_state(app);
     if tab.is_some() {
         return tab;
@@ -1054,6 +1047,7 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     let Some(tab) = ensure_page(app) else { return };
     if let Some(id) = id {
         let busy = {
@@ -1066,9 +1060,8 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
         }
     }
     // The preview panel holds the tab: show it when hidden
-    // SAFETY: the application
-    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box.ptr() }).filter(|v| !v.get_visible()) {
-        app_layout_begin(app);
+    if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
+        app_layout_begin(app.as_raw());
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
@@ -1081,7 +1074,7 @@ pub fn diagnostics_tab_show(app: *mut AppData, id: Option<&[u8]>) {
 
 /// Whether the Diagnostics tab is open
 pub fn diagnostics_tab_is_open(app: *mut AppData) -> bool {
-    tab_state(app).is_some()
+    !app.is_null() && tab_state(app_static(app)).is_some()
 }
 
 /// Close the Diagnostics tab when it is the page shown
@@ -1089,6 +1082,7 @@ pub fn diagnostics_tab_close_shown(app: *mut AppData) -> bool {
     if app.is_null() {
         return false;
     }
+    let app = app_static(app);
     let (Some(page), Some(nb)) = (diag_page(app), notebook(app)) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
@@ -1103,6 +1097,7 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_hidden(app: *mut AppData, ws:
     if app.is_null() || ws.is_null() {
         return;
     }
+    let app = app_static(app);
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
     (*ws).diagnostics_page.set(Some(page));
@@ -1114,10 +1109,11 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_shown(app: *mut AppData, ws: 
     if app.is_null() || ws.is_null() || (*ws).diagnostics_page.ptr().is_null() {
         return;
     }
+    let app = app_static(app);
     // The workspace's reference, taken over
     let page: gtk::Widget = (*ws).diagnostics_page.take().expect("a page held");
     if let Some(tab) = rust_data::<_, DiagTab>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && (*app).diagnostics_page.ptr().is_null() {
+        if notebook(app).is_some() && app.diagnostics_page.ptr().is_null() {
             insert_page(app, &tab);
         }
     }
@@ -1129,9 +1125,10 @@ pub unsafe extern "C" fn diagnostics_tab_workspace_removed(app: *mut AppData, ws
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws.get() >= 0
-        && (*app).current_ws.get() < (*app).num_workspaces.get()
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
+    let app = app_static(app);
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
         drop(detach_page(app));
     }

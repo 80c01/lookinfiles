@@ -9,7 +9,7 @@ use crate::chrome::user_guide_search::{user_guide_match_ranges, user_guide_searc
 use crate::core::app_events::APP_EVENT_SHOW_WELCOME;
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB,
                               APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::explorer::nav_keys as nav;
 use crate::games::games::games_check_help_key;
 use crate::gettext::{tr, tr_static_cstr};
@@ -63,7 +63,7 @@ struct GuideState {
 }
 
 struct HelpGuide {
-    app: *mut AppData,
+    app: App,
     page: glib::WeakRef<gtk::Widget>, // the notebook page (app->help_page)
     title: gtk::Label,                // header label: the title of the page shown
     back_btn: gtk::Button,
@@ -99,29 +99,24 @@ fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
     (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
-fn notebook(app: *mut AppData) -> Option<gtk::Notebook> {
-    // SAFETY: app is the application
-    widget_of(unsafe { (*app).notebook.ptr() }).and_downcast::<gtk::Notebook>()
+fn notebook(app: App) -> Option<gtk::Notebook> {
+    widget_of(app.notebook.ptr()).and_downcast::<gtk::Notebook>()
 }
 
-fn help_page(app: *mut AppData) -> Option<gtk::Widget> {
-    // SAFETY: app is the application
-    widget_of(unsafe { (*app).help_page.ptr() })
+fn help_page(app: App) -> Option<gtk::Widget> {
+    widget_of(app.help_page.ptr())
 }
 
-fn set_help_page(app: *mut AppData, page: Option<&gtk::Widget>) {
+fn set_help_page(app: App, page: Option<&gtk::Widget>) {
     // SAFETY: app is the application; the page is held by the notebook
-    unsafe { (*app).help_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
+    unsafe { app.help_page.set_ptr(page.map_or(null_mut(), |p| p.as_ptr())) };
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
-fn guide_state(app: *mut AppData) -> Option<Rc<HelpGuide>> {
-    if app.is_null() {
-        return None;
-    }
+fn guide_state(app: App) -> Option<Rc<HelpGuide>> {
     help_page(app).and_then(|p| rust_data::<_, HelpGuide>(&p, PAGE_KEY))
 }
 
@@ -265,7 +260,7 @@ fn step_match(hg: &HelpGuide, step: i32) {
         } else {
             s(tr_static_cstr("Search the guide first (the search key of your mode)"))
         };
-        notice(hg.app, Some(msg.as_bytes()), false);
+        notice(hg.app.as_raw(), Some(msg.as_bytes()), false);
         return;
     }
     let n = matches.len() as i32;
@@ -372,18 +367,18 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
         USER_GUIDE_LINK_WEB => {
             let u = crate::glib::cstring(url);
             // SAFETY: the application, a C string
-            unsafe { browser_open(hg.app, u.as_ptr()) }; // a browser tab, or the default browser
+            unsafe { browser_open(hg.app.as_raw(), u.as_ptr()) }; // a browser tab, or the default browser
         }
         USER_GUIDE_LINK_APP => {
             if page.as_deref() == Some(ACTION_WELCOME) {
                 emit(hg.app, APP_EVENT_SHOW_WELCOME); // welcome_tab.rs uses help_guide.rs: the guide cannot call it back
             } else {
-                diagnostics_tab_show(hg.app, anchor.as_deref().map(crate::glib::until_nul));
+                diagnostics_tab_show(hg.app.as_raw(), anchor.as_deref().map(crate::glib::until_nul));
             }
         }
         _ => {
             let msg = printf_s(&tr("Not in the built-in guide: %s"), page.as_deref().unwrap_or(url));
-            notice(hg.app, Some(&msg), false);
+            notice(hg.app.as_raw(), Some(&msg), false);
         }
     }
 }
@@ -431,15 +426,15 @@ fn scroll_end(hg: &HelpGuide, top: bool) {
     adj.set_value(if top { adj.lower() } else { adj.upper() });
 }
 
-fn close_page(app: *mut AppData) {
+fn close_page(app: App) {
     let (Some(closed), Some(nb)) = (help_page(app), notebook(app)) else { return };
-    let focus_back = focus_route::return_target(app, &closed);
+    let focus_back = focus_route::return_target(app.as_raw(), &closed);
     let num = nb.page_num(&closed);
     set_help_page(app, None);
     if num.is_some() {
         nb.remove_page(num); // frees the state
     }
-    focus_route::return_focus(app, focus_back, &closed);
+    focus_route::return_focus(app.as_raw(), focus_back, &closed);
     emit(app, APP_EVENT_CHROME_CHANGED); // the Help button
 }
 
@@ -450,13 +445,13 @@ fn close_page(app: *mut AppData) {
 fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     use glib::Propagation::{Proceed, Stop};
     let app = hg.app;
-    if games_check_help_key(app, keyval, state) {
+    if games_check_help_key(app.as_raw(), keyval, state) {
         return Stop;
     }
     let mut next = nav::PREFIX_NONE;
     // SAFETY: the application (read and written)
     let action = unsafe {
-        let action = nav::nav_keys_lookup(app_nav_style(app), (*app).nav_prefix.get(), keyval.into_glib(), state.bits(),
+        let action = nav::nav_keys_lookup(app_nav_style(app.as_raw()), (*app).nav_prefix.get(), keyval.into_glib(), state.bits(),
                                           Some(&mut next));
         (*app).nav_prefix.set(next);
         action
@@ -475,7 +470,7 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         nav::TAB_CLOSE => emit(app, APP_EVENT_CLOSE_TAB),
         nav::TAB_NEXT | nav::TAB_PREV => {
             if let Some(nb) = notebook(app) {
-                focus_route::step_tab(app, &nb, if action == nav::TAB_NEXT { 1 } else { -1 }, true);
+                focus_route::step_tab(app.as_raw(), &nb, if action == nav::TAB_NEXT { 1 } else { -1 }, true);
             }
         }
         nav::SEARCH | nav::SEARCH_BACKWARD => {
@@ -507,12 +502,11 @@ fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::P
         gdk::Key::H => step_history(hg, -1),
         gdk::Key::L => step_history(hg, 1),
         // SAFETY: the application
-        gdk::Key::question => unsafe { toggle_help_panel(app) },
+        gdk::Key::question => unsafe { toggle_help_panel(app.as_raw()) },
         gdk::Key::Escape => {
-            // SAFETY: the application
-            if widget_of(unsafe { (*app).help_window.ptr() }).is_some_and(|w| w.get_visible()) {
+            if widget_of((*app).help_window.ptr()).is_some_and(|w| w.get_visible()) {
                 // SAFETY: the application
-                unsafe { toggle_help_panel(app) };
+                unsafe { toggle_help_panel(app.as_raw()) };
                 return Stop;
             }
             return Proceed;
@@ -538,13 +532,12 @@ fn header_button(bar: &gtk::Box, icon: &CStr, tooltip: &'static CStr, weak: &Wea
 
 /// Put the page in the notebook: after the Git tab and the result pages,
 /// before the editor tabs
-fn insert_page(app: *mut AppData, hg: &HelpGuide) {
+fn insert_page(app: App, hg: &HelpGuide) {
     let (Some(nb), Some(page)) = (notebook(app), hg.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
-    let git_page = widget_of(git_tab_page(app));
+    let git_page = widget_of(git_tab_page(app.as_raw()));
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
-    // SAFETY: the application
-    let (refs, search) = unsafe { (widget_of((*app).refs_page.ptr()), widget_of((*app).search_page.ptr())) };
+    let (refs, search) = (widget_of(app.refs_page.ptr()), widget_of(app.search_page.ptr()));
     if refs.is_some() {
         after = after.max(num(refs));
     }
@@ -557,7 +550,7 @@ fn insert_page(app: *mut AppData, hg: &HelpGuide) {
 }
 
 /// Take the page out of the notebook with its tab (held by the value)
-fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
+fn detach_page(app: App) -> Option<gtk::Widget> {
     let page = help_page(app)?;
     let nb = notebook(app)?;
     if let Some(root) = page.root() {
@@ -576,7 +569,7 @@ fn detach_page(app: *mut AppData) -> Option<gtk::Widget> {
 
 /// The Help page, made when missing: after the Git tab, the result pages and
 /// the Canvas page, before the editor tabs
-fn ensure_page(app: *mut AppData) -> Option<Rc<HelpGuide>> {
+fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     let hg = guide_state(app);
     if hg.is_some() {
         return hg;
@@ -642,7 +635,7 @@ fn ensure_page(app: *mut AppData) -> Option<Rc<HelpGuide>> {
     bar.append(&entry);
     // SAFETY: the application (both buttons)
     header_button(&bar, c"dialog-question", tr_static_cstr("Show Keyboard Shortcuts (?)"), &weak,
-                  |hg| unsafe { toggle_help_panel(hg.app) });
+                  |hg| unsafe { toggle_help_panel(hg.app.as_raw()) });
     header_button(&bar, c"window-close", tr_static_cstr("Close Help"), &weak, |hg| close_page(hg.app));
     page.append(&bar);
 
@@ -715,6 +708,7 @@ pub fn help_guide_show(app: *mut AppData, page: Option<&[u8]>) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     crate::gtk_glue::adopt();
     let opened = guide_state(app).is_some();
     let Some(hg) = ensure_page(app) else { return };
@@ -726,9 +720,8 @@ pub fn help_guide_show(app: *mut AppData, page: Option<&[u8]>) {
         }
     }
     // The preview panel holds the tab: show it when hidden
-    // SAFETY: the application
-    if let Some(viewer) = widget_of(unsafe { (*app).viewer_box.ptr() }).filter(|v| !v.get_visible()) {
-        app_layout_begin(app);
+    if let Some(viewer) = widget_of(app.viewer_box.ptr()).filter(|v| !v.get_visible()) {
+        app_layout_begin(app.as_raw());
         viewer.set_visible(true);
         emit(app, APP_EVENT_CHROME_CHANGED);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
@@ -741,7 +734,7 @@ pub fn help_guide_show(app: *mut AppData, page: Option<&[u8]>) {
 
 /// Whether the Help tab is open; `app` NULL or the application
 pub fn help_guide_is_open(app: *mut AppData) -> bool {
-    guide_state(app).is_some()
+    !app.is_null() && guide_state(app_static(app)).is_some()
 }
 
 /// Close the Help tab when it is the page shown: whether it was; `app` NULL
@@ -750,6 +743,7 @@ pub fn help_guide_close_shown(app: *mut AppData) -> bool {
     if app.is_null() {
         return false;
     }
+    let app = app_static(app);
     let (Some(page), Some(nb)) = (help_page(app), notebook(app)) else { return false };
     if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
         return false;
@@ -764,6 +758,7 @@ pub unsafe extern "C" fn help_guide_workspace_hidden(app: *mut AppData, ws: *mut
     if app.is_null() || ws.is_null() {
         return;
     }
+    let app = app_static(app);
     let Some(page) = detach_page(app) else { return };
     // The workspace holds the page (an owned reference)
     (*ws).help_page.set(Some(page));
@@ -775,10 +770,11 @@ pub unsafe extern "C" fn help_guide_workspace_shown(app: *mut AppData, ws: *mut 
     if app.is_null() || ws.is_null() || (*ws).help_page.ptr().is_null() {
         return;
     }
+    let app = app_static(app);
     // The workspace's reference, taken over
     let page: gtk::Widget = (*ws).help_page.take().expect("a page held");
     if let Some(hg) = rust_data::<_, HelpGuide>(&page, PAGE_KEY) {
-        if notebook(app).is_some() && (*app).help_page.ptr().is_null() {
+        if notebook(app).is_some() && app.help_page.ptr().is_null() {
             insert_page(app, &hg);
         }
     }
@@ -790,9 +786,10 @@ pub unsafe extern "C" fn help_guide_workspace_removed(app: *mut AppData, ws: *mu
     if app.is_null() || ws.is_null() {
         return;
     }
-    if (*app).current_ws.get() >= 0
-        && (*app).current_ws.get() < (*app).num_workspaces.get()
-        && ws == std::ptr::addr_of_mut!((&mut (*app).workspaces)[(*app).current_ws.get() as usize])
+    let app = app_static(app);
+    if app.current_ws.get() >= 0
+        && app.current_ws.get() < app.num_workspaces.get()
+        && std::ptr::eq(ws, &app.workspaces[app.current_ws.get() as usize])
     {
         drop(detach_page(app));
     }

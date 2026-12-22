@@ -7,7 +7,7 @@ use crate::workspace::workspace::{workspace_set_preview_minimap, workspace_set_p
 use crate::chrome::themes::ThemesPage;
 use crate::chrome::topbar::{topbar_set_clock, topbar_set_timer, topbar_set_timer_expiry};
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
 use crate::editor::editor::{editor_open_file, editor_set_all_preview_paused};
@@ -66,7 +66,7 @@ thread_local! {
 
 /// The widgets of the dialog read when it is applied
 struct Preferences {
-    app: *mut AppData,
+    app: App,
     dialog: AppDialog,
     stack: gtk::Stack,
     themes: ThemesPage,
@@ -147,7 +147,8 @@ pub extern "C" fn preferences_apply_ssh(ssh: c_int) {
 /// # Safety
 /// `app` is an AppData, `settings` Settings.
 pub unsafe extern "C" fn preferences_apply_startup(app: *mut AppData, settings: *const Settings) {
-    (*app).settings.set(*settings);
+    let app = app_static(app);
+    app.settings.set(*settings);
     minimap_set_enabled((*settings).minimap);
 }
 
@@ -263,10 +264,10 @@ fn editor_page(app: &AppData) -> (gtk::Box, gtk::DropDown, [gtk::CheckButton; 8]
 
 /// The column line of the code preview and of every editor tab, in every
 /// workspace (the preview shows line numbers for code only)
-unsafe fn apply_color_column(app: *mut AppData) {
-    let column = (*app).settings.get().color_column;
-    if !(*app).text_view.ptr().is_null() {
-        let view = crate::gtk_glue::borrow_c((*app).text_view.ptr());
+unsafe fn apply_color_column(app: App) {
+    let column = app.settings.get().color_column;
+    if !app.text_view.ptr().is_null() {
+        let view = crate::gtk_glue::borrow_c(app.text_view.ptr());
         if diff_gutter::line_numbers(&*view) {
             color_column::set(&*view, column);
         }
@@ -278,12 +279,12 @@ unsafe fn apply_color_column(app: *mut AppData) {
             }
         }
     };
-    set_all(&(*app).editors);
-    for i in 0..(*app).num_workspaces.get() {
-        if i == (*app).current_ws.get() {
+    set_all(&app.editors);
+    for i in 0..app.num_workspaces.get() {
+        if i == app.current_ws.get() {
             continue;
         }
-        set_all(&(*app).workspaces[i as usize].editors);
+        set_all(&app.workspaces[i as usize].editors);
     }
 }
 
@@ -498,16 +499,16 @@ fn ensure_lsp_ini() -> std::path::PathBuf {
 }
 
 /// The global mode and the mode of new editor tabs become mode
-unsafe fn apply_editor_mode(app: *mut AppData, mode: c_int) {
-    if mode == (*app).default_editor_mode.get() {
+fn apply_editor_mode(app: App, mode: c_int) {
+    if mode == app.default_editor_mode.get() {
         return;
     }
     // Same as picking the global mode in the top bar
-    (*app).default_editor_mode.set(mode);
-    (*app).nav_prefix.set(NAV_PREFIX_NONE);
-    (*app).nav_recenter_step.set(0);
-    search_mode_changed(app);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app.default_editor_mode.set(mode);
+    app.nav_prefix.set(NAV_PREFIX_NONE);
+    app.nav_recenter_step.set(0);
+    search_mode_changed(app.as_raw());
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
 }
 
 /// Save the choices and apply those that apply at once
@@ -548,29 +549,29 @@ fn save_settings(p: &Preferences) {
     unsafe {
         let old = &(*app).settings.get();
         if s.tagbar != old.tagbar {
-            editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
-            ipynb_tab_set_tagbar_shown(app, s.tagbar);
+            editor_tagbar_set_shown(app.as_raw(), s.tagbar); // every tab: only when changed
+            ipynb_tab_set_tagbar_shown(app.as_raw(), s.tagbar);
         }
         if s.update_preview != old.update_preview {
-            editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean); // every tab: only when changed
+            editor_set_all_preview_paused(app.as_raw(), (s.update_preview == FALSE) as Gboolean); // every tab: only when changed
         }
         if s.preview_tagbar != old.preview_tagbar {
-            workspace_set_preview_tagbar(app, s.preview_tagbar); // every workspace: only when changed
+            workspace_set_preview_tagbar(app.as_raw(), s.preview_tagbar); // every workspace: only when changed
         }
         if s.minimap != old.minimap {
             minimap_set_enabled(s.minimap); // every tab: only when changed
-            workspace_set_preview_minimap(app, s.minimap);
+            workspace_set_preview_minimap(app.as_raw(), s.minimap);
         }
         if s.timer_expiry != old.timer_expiry {
-            topbar_set_timer_expiry(app, s.timer_expiry); // before a restart, which keeps it
+            topbar_set_timer_expiry(app.as_raw(), s.timer_expiry); // before a restart, which keeps it
         }
         if s.timer_minutes != old.timer_minutes {
-            topbar_set_timer(app, s.timer_minutes); // restarts it: only when changed
+            topbar_set_timer(app.as_raw(), s.timer_minutes); // restarts it: only when changed
         }
         if s.clock_shown != old.clock_shown || s.clock_12h != old.clock_12h || s.clock_seconds != old.clock_seconds
             || s.timers_shown != old.timers_shown
         {
-            topbar_set_clock(app, &s);
+            topbar_set_clock(app.as_raw(), &s);
         }
         let column_changed = s.color_column != old.color_column;
         let editor = s.editor;
@@ -656,7 +657,7 @@ pub fn show(app: *mut AppData, section: Option<&str>) {
 
     let [line_numbers, wrap, update_preview, task_save_first, latex_on_save, tagbar, preview_tagbar, minimap] = checks;
     let p = Preferences {
-        app, dialog, stack, themes, mode, line_numbers, wrap, update_preview, task_save_first, latex_on_save,
+        app: app_static(app), dialog, stack, themes, mode, line_numbers, wrap, update_preview, task_save_first, latex_on_save,
         tagbar, preview_tagbar, minimap, ruler, ruler_column, width, height, welcome, clock_shown, clock_format,
         clock_seconds, timers, timer, timer_expiry, auto_terminal, auto_preview, auto_tagbar, auto_place, ssh,
     };

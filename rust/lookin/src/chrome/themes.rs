@@ -2,7 +2,7 @@
 //! zoom, the theme file edited in a tab, and the Appearance page of the
 //! Preferences dialog. Theme files: theme_store.
 
-use crate::core::app_types::tab_ptrs;
+use crate::core::app_types::{tab_ptrs, app_static, App};
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::app_types::{AppData, EditorTab};
@@ -102,9 +102,8 @@ fn lossy(b: &[u8]) -> String {
 }
 
 /// The application's window (None without one)
-fn app_window(app: *mut AppData) -> Option<gtk::Window> {
-    // SAFETY: NULL or the application
-    let a = unsafe { app.as_ref() }?;
+fn app_window(app: App) -> Option<gtk::Window> {
+    let a = app;
     if a.window.ptr().is_null() {
         return None;
     }
@@ -112,8 +111,8 @@ fn app_window(app: *mut AppData) -> Option<gtk::Window> {
     Some((*unsafe { from_glib_borrow::<_, gtk::Window>(a.window.ptr().cast()) }).clone())
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
 /// g_printerr() of a text
@@ -187,14 +186,14 @@ fn queue_draw_tree(widget: &gtk::Widget) {
 }
 
 /// Editor tabs of every workspace: minimap caches cleared, status (zoom) updated
-fn refresh_editor_tabs(app: *mut AppData) {
+fn refresh_editor_tabs(app: App) {
     let mut seen: HashSet<*mut EditorTab> = HashSet::new();
     // SAFETY: the application; its editor lists hold EditorTabs alive
     // while it runs, their minimaps are widgets or NULL
     unsafe {
-        minimap_viewer_cache_clear(app);
-        for w in -1..(*app).num_workspaces.get() {
-            let editors = if w < 0 { tab_ptrs(&(*app).editors) } else { tab_ptrs(&(*app).workspaces[w as usize].editors) };
+        minimap_viewer_cache_clear(app.as_raw());
+        for w in -1..app.num_workspaces.get() {
+            let editors = if w < 0 { tab_ptrs(&app.editors) } else { tab_ptrs(&app.workspaces[w as usize].editors) };
             for tab in editors {
                 if !tab.is_null() && seen.insert(tab) {
                     if !(*tab).minimap.ptr().is_null() {
@@ -224,6 +223,7 @@ pub fn themes_refresh(app: *mut AppData, dark: bool) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     refresh_editor_tabs(app);
     if let Some(window) = app_window(app) {
         queue_draw_tree(window.upcast_ref());
@@ -298,7 +298,7 @@ fn message_label(message: &str) -> gtk::Label {
 }
 
 /// An AppDialog with the title and the buttons (label, response)
-fn dialog_new(title: &str, app: *mut AppData, buttons: &[(&str, c_int)]) -> AppDialog {
+fn dialog_new(title: &str, app: App, buttons: &[(&str, c_int)]) -> AppDialog {
     let window = app_window(app);
     let dlg = AppDialog::new(Some(title), window.as_ref());
     for &(label, response) in buttons {
@@ -307,7 +307,7 @@ fn dialog_new(title: &str, app: *mut AppData, buttons: &[(&str, c_int)]) -> AppD
     dlg
 }
 
-fn notice(app: *mut AppData, title: &str, message: &str) {
+fn notice(app: App, title: &str, message: &str) {
     let dlg = dialog_new(title, app, &[(s(tr_static_cstr("_Close")), APP_RESPONSE_CLOSE)]);
     let b = padded_box(0);
     b.append(&message_label(message));
@@ -317,7 +317,7 @@ fn notice(app: *mut AppData, title: &str, message: &str) {
     dlg.destroy();
 }
 
-fn confirm(app: *mut AppData, title: &str, message: &str, ok_label: &str) -> bool {
+fn confirm(app: App, title: &str, message: &str, ok_label: &str) -> bool {
     let dlg = dialog_new(title, app, &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL)]);
     let ok = dlg.add_button(ok_label, APP_RESPONSE_OK);
     ok.add_css_class("destructive-action");
@@ -343,7 +343,7 @@ fn entry_text(entry: &impl IsA<gtk::Editable>) -> String {
 }
 
 /// A name typed by the user, None if cancelled or empty
-fn prompt_name(app: *mut AppData, initial: &str) -> Option<String> {
+fn prompt_name(app: App, initial: &str) -> Option<String> {
     let dlg = dialog_new(s(tr_static_cstr("Save Theme As")), app,
                          &[(s(tr_static_cstr("_Cancel")), APP_RESPONSE_CANCEL), (s(tr_static_cstr("_Save")), APP_RESPONSE_OK)]);
     dlg.set_default_response(APP_RESPONSE_OK);
@@ -364,7 +364,7 @@ fn prompt_name(app: *mut AppData, initial: &str) -> Option<String> {
 // Theme file edited in a tab
 // ---------------------------------------------------------------------------
 
-fn show_theme_error(app: *mut AppData) {
+fn show_theme_error(app: App) {
     let message = THEME_ERROR.take();
     let Some(window) = app_window(app) else { return };
     if let Some(message) = message {
@@ -398,7 +398,11 @@ pub extern "C" fn themes_on_files_changed(app: *mut AppData) {
     // Shown once the save is over (the path read again: a failed apply keeps it)
     let path = current_path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     THEME_ERROR.replace(Some(format!("{path}\n\n{}", error.message())));
-    glib::idle_add_local_once(move || show_theme_error(app));
+    glib::idle_add_local_once(move || {
+        if !app.is_null() {
+            show_theme_error(app_static(app));
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -415,7 +419,7 @@ struct PageState {
 }
 
 struct Page {
-    app: *mut AppData,
+    app: App,
     widget: gtk::Box,
     list: gtk::ListBox,
     edit_btn: gtk::Button,
@@ -556,7 +560,7 @@ fn on_row_selected(p: &Page, row: Option<&gtk::ListBoxRow>) {
     }
     if let Some(name) = row_name(p, row) {
         if name != current_name() && set_theme(name.to_bytes(), &user_fonts(p)).is_ok() {
-            themes_refresh(p.app, current_dark());
+            themes_refresh(p.app.as_raw(), current_dark());
         }
     }
     update_font_fields(p);
@@ -565,7 +569,7 @@ fn on_row_selected(p: &Page, row: Option<&gtk::ListBoxRow>) {
 
 fn apply_fonts_live(p: &Page) {
     if set_theme(current_name().to_bytes(), &user_fonts(p)).is_ok() {
-        themes_refresh(p.app, current_dark());
+        themes_refresh(p.app.as_raw(), current_dark());
     }
 }
 
@@ -712,7 +716,7 @@ impl ThemesPage {
         b.append(&grid);
 
         let page = Rc::new(Page {
-            app,
+            app: app_static(app),
             widget: b,
             list: list.clone(),
             edit_btn,
@@ -803,7 +807,7 @@ impl ThemesPage {
             };
             if set_theme(name.to_bytes(), &fonts).is_ok() {
                 // Back to what was shown before
-                themes_refresh(p.app, current_dark());
+                themes_refresh(p.app.as_raw(), current_dark());
             }
         }
         if let Some(id) = p.row_selected.take() {
@@ -824,7 +828,7 @@ impl ThemesPage {
         if let Some(path) = to_edit {
             let base = crate::glib::cstring(crate::glib::basename(path.to_bytes()));
             // SAFETY: the application; C strings
-            unsafe { editor_open_file(p.app, base.as_ptr(), path.as_ptr()) };
+            unsafe { editor_open_file(p.app.as_raw(), base.as_ptr(), path.as_ptr()) };
         }
     }
 }
@@ -860,8 +864,8 @@ fn save_as(p: &Page) {
 
 /// An image path and a theme name typed by the user; None if cancelled
 /// or one is empty
-fn prompt_image(app: *mut AppData) -> Option<(String, String)> {
-    let selected = tree_nav_selected_row(app)
+fn prompt_image(app: App) -> Option<(String, String)> {
+    let selected = tree_nav_selected_row(app.as_raw())
         .map(|r| r.path_bytes())
         .filter(|p| !p.is_empty() && is_image_file(p))
         .unwrap_or_default();
@@ -920,7 +924,7 @@ fn save_from_image(p: &Page) {
             }
             Ok(_) => show_new_theme(p, name.as_bytes()),
         }
-        themes_refresh(app, current_dark());
+        themes_refresh(app.as_raw(), current_dark());
     } else {
         let msg = printf_s(&tr("%s cannot be read as an image (or has no opaque pixel)."), path.as_bytes());
         notice(app, s(tr_static_cstr("Theme Not Created")), &lossy(&msg));
