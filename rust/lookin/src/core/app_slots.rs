@@ -72,6 +72,11 @@ impl<T> Default for Held<T> {
 }
 
 impl<T> Held<T> {
+    /// Exchange the contents with other's (not self)
+    pub fn swap(&self, other: &Self) {
+        self.0.swap(&other.0);
+    }
+
     /// Hold value (None: unset); the value held before is dropped after
     /// the borrow ends
     pub fn set(&self, value: Option<T>) {
@@ -119,6 +124,11 @@ impl<T: ObjectType> Held<T> {
 pub struct Bytes(RefCell<Option<Vec<u8>>>);
 
 impl Bytes {
+    /// Exchange the contents with other's (not self)
+    pub fn swap(&self, other: &Self) {
+        self.0.swap(&other.0);
+    }
+
     /// A copy of the bytes (None: unset)
     pub fn get(&self) -> Option<Vec<u8>> {
         self.0.borrow().clone()
@@ -187,6 +197,11 @@ impl<T: ObjectType> Default for PageList<T> {
 }
 
 impl<T: ObjectType> PageList<T> {
+    /// Exchange the contents with other's (not self)
+    pub fn swap(&self, other: &Self) {
+        self.0.swap(&other.0);
+    }
+
     /// Append obj, kept alive by the list
     pub fn push_held(&self, obj: &T) {
         self.0.borrow_mut().push(Page::Held(obj.clone()));
@@ -255,6 +270,11 @@ impl<T: ObjectType> PageList<T> {
 pub struct Ext(RefCell<HashMap<TypeId, Rc<dyn Any>>>);
 
 impl Ext {
+    /// Exchange the contents with other's (not self)
+    pub fn swap(&self, other: &Self) {
+        self.0.swap(&other.0);
+    }
+
     /// The value of type T (None: none yet)
     pub fn get<T: Any>(&self) -> Option<Rc<T>> {
         let any = self.0.borrow().get(&TypeId::of::<T>()).cloned();

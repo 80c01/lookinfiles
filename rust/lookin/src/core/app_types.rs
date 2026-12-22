@@ -93,7 +93,7 @@ pub struct VirtualLayout {
     pub right_frac: Cell<f64>,
     pub editor_frac: Cell<f64>,
     pub base_dir: Bytes,
-    pub expanded_paths: ExpandedPaths,
+    pub expanded_paths: RefCell<HashSet<Vec<u8>>>,
     pub selected_path: Bytes,
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<c_int>,
@@ -244,6 +244,71 @@ impl Default for EditorTab {
             preview_paused: Cell::new(false),
             ext: Ext::default(),
         }
+    }
+}
+
+impl VirtualLayout {
+    /// Exchange the contents of two workspaces, field by field (none may be
+    /// borrowed, and other must not be self)
+    pub fn swap(&self, other: &VirtualLayout) {
+        // Destructured whole: a new field cannot be forgotten
+        let VirtualLayout {
+            files_vis, preview_vis, term_vis, editor_dedicated, editor_first, right_orient, main_frac,
+            right_frac, editor_frac, base_dir, expanded_paths, selected_path, show_hidden, sidebar_view,
+            sort_mode, notebook_page, editors, editor_panel, render_raw, preview_tagbar, preview_minimap,
+            remote_id, help_page, sysmon_page, diagnostics_page, welcome_page, disk_usage_page, refs_page,
+            build_page, problems_page, deep_search_page, debug_page, browser_pages, launcher_pages,
+            canvas_pages, video_pages, ipynb_pages, diff_pages, game_pages, games_unlocked, ext,
+        } = self;
+        files_vis.swap(&other.files_vis);
+        preview_vis.swap(&other.preview_vis);
+        term_vis.swap(&other.term_vis);
+        editor_dedicated.swap(&other.editor_dedicated);
+        editor_first.swap(&other.editor_first);
+        right_orient.swap(&other.right_orient);
+        main_frac.swap(&other.main_frac);
+        right_frac.swap(&other.right_frac);
+        editor_frac.swap(&other.editor_frac);
+        base_dir.swap(&other.base_dir);
+        expanded_paths.swap(&other.expanded_paths);
+        selected_path.swap(&other.selected_path);
+        show_hidden.swap(&other.show_hidden);
+        sidebar_view.swap(&other.sidebar_view);
+        sort_mode.swap(&other.sort_mode);
+        notebook_page.swap(&other.notebook_page);
+        editors.swap(&other.editors);
+        editor_panel.swap(&other.editor_panel);
+        render_raw.swap(&other.render_raw);
+        preview_tagbar.swap(&other.preview_tagbar);
+        preview_minimap.swap(&other.preview_minimap);
+        remote_id.swap(&other.remote_id);
+        help_page.swap(&other.help_page);
+        sysmon_page.swap(&other.sysmon_page);
+        diagnostics_page.swap(&other.diagnostics_page);
+        welcome_page.swap(&other.welcome_page);
+        disk_usage_page.swap(&other.disk_usage_page);
+        refs_page.swap(&other.refs_page);
+        build_page.swap(&other.build_page);
+        problems_page.swap(&other.problems_page);
+        deep_search_page.swap(&other.deep_search_page);
+        debug_page.swap(&other.debug_page);
+        browser_pages.swap(&other.browser_pages);
+        launcher_pages.swap(&other.launcher_pages);
+        canvas_pages.swap(&other.canvas_pages);
+        video_pages.swap(&other.video_pages);
+        ipynb_pages.swap(&other.ipynb_pages);
+        diff_pages.swap(&other.diff_pages);
+        game_pages.swap(&other.game_pages);
+        games_unlocked.swap(&other.games_unlocked);
+        ext.swap(&other.ext);
+    }
+
+    /// Back to the default, through a shared reference. The old values are
+    /// dropped once every field has its default, in the fields' order
+    pub fn reset(&self) {
+        let old = VirtualLayout::default();
+        self.swap(&old);
+        drop(old);
     }
 }
 

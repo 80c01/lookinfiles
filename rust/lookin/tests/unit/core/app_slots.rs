@@ -8,7 +8,7 @@ use gtk4::glib;
 use gtk4::glib::prelude::*;
 use gtk4::glib::translate::ToGlibPtr;
 use lookin::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
-use lookin::core::app_types::{app_static, AppData, EditorTab, MAX_VIRTUAL_LAYOUTS};
+use lookin::core::app_types::{app_static, AppData, EditorTab, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -26,6 +26,8 @@ pub const SUITE: Suite = Suite {
         ("ext_reentrant_default", ext_reentrant_default),
         ("app_data", app_data),
         ("editor_tab", editor_tab),
+        ("layout_reset", layout_reset),
+        ("layout_swap", layout_swap),
     ],
     ..Suite::BASE
 };
@@ -288,4 +290,58 @@ fn editor_tab() {
     let weak = Rc::downgrade(&tab.ext.get::<Counter>().unwrap());
     drop(t);
     assert!(weak.upgrade().is_none()); // its states freed with it
+}
+
+/// A module state that says when it is dropped
+#[derive(Default)]
+struct Dropped(Cell<Option<Rc<Cell<u32>>>>);
+
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        if let Some(count) = self.0.take() {
+            count.set(count.get() + 1);
+        }
+    }
+}
+
+fn filled_layout() -> (VirtualLayout, Rc<Cell<u32>>) {
+    let ws = VirtualLayout::default();
+    let count = Rc::new(Cell::new(0));
+    ws.files_vis.set(true);
+    ws.main_frac.set(0.25);
+    ws.base_dir.set(Some(b"/base"));
+    ws.expanded_paths.borrow_mut().insert(b"/base/a".to_vec());
+    ws.sort_mode.set(2);
+    ws.games_unlocked.set(true);
+    ws.ext.get_or_init::<Dropped>().0.set(Some(count.clone()));
+    (ws, count)
+}
+
+/// reset(): every field back to its default through a shared reference, the
+/// module states dropped
+fn layout_reset() {
+    let (ws, count) = filled_layout();
+    ws.reset();
+    assert!(!ws.files_vis.get());
+    assert_eq!(ws.main_frac.get(), 0.0);
+    assert!(!ws.base_dir.is_set());
+    assert!(ws.expanded_paths.borrow().is_empty());
+    assert_eq!(ws.sort_mode.get(), 0);
+    assert!(!ws.games_unlocked.get());
+    assert!(!ws.ext.has::<Dropped>());
+    assert_eq!(count.get(), 1);
+}
+
+/// swap(): the contents change places, nothing is dropped
+fn layout_swap() {
+    let (a, count) = filled_layout();
+    let b = VirtualLayout::default();
+    a.swap(&b);
+    assert!(!a.files_vis.get() && !a.base_dir.is_set() && !a.ext.has::<Dropped>());
+    assert!(b.files_vis.get() && b.ext.has::<Dropped>());
+    assert_eq!(b.base_dir.get().as_deref(), Some(&b"/base"[..]));
+    assert!(b.expanded_paths.borrow().contains(&b"/base/a"[..]));
+    assert_eq!(count.get(), 0);
+    drop(b);
+    assert_eq!(count.get(), 1);
 }

@@ -59,7 +59,6 @@ use gtk4::prelude::*;
 use gtk4::{glib, Notebook, Orientation, Paned};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 type Widget = gtk::GtkWidget;
@@ -141,18 +140,16 @@ fn orientation(o: gtk::GtkOrientation) -> Orientation {
     if o == gtk::GTK_ORIENTATION_VERTICAL { Orientation::Vertical } else { Orientation::Horizontal }
 }
 
-unsafe fn ws_at(app: App, idx: c_int) -> *mut VirtualLayout {
-    (&raw mut (*app.as_raw()).workspaces).cast::<VirtualLayout>().add(idx as usize)
+fn ws_at(app: App, idx: c_int) -> &'static VirtualLayout {
+    &app.workspaces[idx as usize]
 }
 
 /// Default view of a workspace: files view of `dir` (hidden files off, sorted
 /// by name), explorer and preview shown, no terminal, no editor
 fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let ws = ws_at(app, idx);
-        *ws = VirtualLayout::default();
-        let w = &mut *ws;
+    {
+        let w = ws_at(app, idx);
+        w.reset();
         w.files_vis.set(true);
         w.preview_vis.set(true);
         w.term_vis.set(false);
@@ -160,7 +157,6 @@ fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
         w.main_frac.set(0.0); // the explorer's default width
         w.right_frac.set(0.70);
         w.base_dir.set(dir.or_else(|| app.base_dir.get()).as_deref());
-        w.expanded_paths = Default::default();
         w.selected_path.clear();
         w.show_hidden.set(false);
         w.sidebar_view.set(SIDEBAR_VIEW_FILES);
@@ -174,7 +170,7 @@ fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
         w.preview_tagbar.set(app.settings.get().preview_tagbar != 0); // the preferences
         w.preview_minimap.set(app.settings.get().minimap != 0);
         #[cfg(have_vte)]
-        crate::terminal::terminal::terminal_workspace_init(app, &*ws);
+        crate::terminal::terminal::terminal_workspace_init(app, w);
     }
 }
 
@@ -203,7 +199,7 @@ pub fn workspace_save_current(app: App) {
             return;
         }
         let v = view_get(app);
-        let ws = &mut *ws_at(app, app.current_ws.get());
+        let ws = ws_at(app, app.current_ws.get());
         ws.files_vis.set(is_visible(app.left_vbox.ptr()) != 0);
         ws.preview_vis.set(is_visible(app.viewer_box.ptr()) != 0);
         ws.term_vis.set(is_visible(app.term_scroll.ptr()) != 0);
@@ -283,12 +279,11 @@ fn paned_handle_size(paned: &Paned) -> c_int {
 }
 
 fn apply_ws_positions_now(app: App) -> bool {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
+    {
         if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
             return true;
         }
-        let ws = &mut *ws_at(app, app.current_ws.get());
+        let ws = ws_at(app, app.current_ws.get());
         let main_paned = paned_of(app.main_paned.ptr());
         let mut ready = true;
         let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
@@ -453,28 +448,24 @@ struct ParkedRows(RefCell<Option<ExplorerTreeState>>);
 /// Put the explorer rows (and git badges) of the current workspace aside and
 /// show those of workspace idx. FALSE when idx had none: the tree is left empty.
 fn swap_explorer_rows(app: App, idx: c_int) -> bool {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
+    {
         let to = ws_at(app, idx);
-        let from = if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-            ws_at(app, app.current_ws.get())
-        } else {
-            null_mut()
-        };
+        let from = (app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get())
+            .then(|| ws_at(app, app.current_ws.get()));
         // Rows still waiting for their listing are not worth keeping
-        let keep = !from.is_null() && !app.dir_scan_pending.get();
+        let keep = from.filter(|_| !app.dir_scan_pending.get());
         cancel_listing_scans(app);
 
-        let parked = (*to).ext.take::<ParkedRows>().and_then(|p| p.0.take());
+        let parked = to.ext.take::<ParkedRows>().and_then(|p| p.0.take());
         let had_rows = parked.is_some();
         let old = tree_nav_tree(app).map(|tree| tree.swap_state(parked));
         let old_git = git_state_take(&app.ext);
-        git_state_put(&app.ext, git_state_take(&(*to).ext));
+        git_state_put(&app.ext, git_state_take(&to.ext));
 
-        if keep {
-            let replaced = (*from).ext.get_or_init::<ParkedRows>().0.replace(old);
+        if let Some(from) = keep {
+            let replaced = from.ext.get_or_init::<ParkedRows>().0.replace(old);
             drop(replaced);
-            git_state_put(&(*from).ext, old_git);
+            git_state_put(&from.ext, old_git);
         } else {
             drop(old);
             drop(old_git);
@@ -486,7 +477,6 @@ fn swap_explorer_rows(app: App, idx: c_int) -> bool {
 /// Show the panels of workspace ws as it records them: visibility and the
 /// preview/terminal orientation (a shown terminal panel gets a terminal)
 fn show_ws_panels(app: App, ws: &VirtualLayout) {
-    let ws = ws;
     set_visible(app.left_vbox.ptr(), i32::from(ws.files_vis.get()));
     set_visible(app.viewer_box.ptr(), i32::from(ws.preview_vis.get()));
     set_visible(app.editor_box.ptr(), i32::from(ws.editor_dedicated.get()));
@@ -574,8 +564,8 @@ pub fn workspace_switch(app: App, idx: c_int) {
             let panel = editor_detach_tabs(app);
             if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
                 let cur = ws_at(app, app.current_ws.get());
-                (*cur).editor_panel.set_ptr_full(panel);
-                tabs_workspace_hidden(app, &*cur);
+                cur.editor_panel.set_ptr_full(panel);
+                tabs_workspace_hidden(app, cur);
             } else if !panel.is_null() {
                 gobject::g_object_unref(panel.cast());
             }
@@ -585,53 +575,53 @@ pub fn workspace_switch(app: App, idx: c_int) {
         app.current_ws.set(idx);
 
         let ws = ws_at(app, idx);
-        let target_c = (*ws).selected_path.cstring();
+        let target_c = ws.selected_path.cstring();
         let target_path = target_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
-        app.editor_dedicated.set((*ws).editor_dedicated.get());
+        app.editor_dedicated.set(ws.editor_dedicated.get());
 
         if ws_changed {
-            let panel = (*ws).editor_panel.take_ptr();
-            let tabs = std::mem::take(&mut *(*ws).editors.borrow_mut());
+            let panel = ws.editor_panel.take_ptr();
+            let tabs = std::mem::take(&mut *ws.editors.borrow_mut());
             editor_attach_tabs(app, tabs, panel);
             editor_watch_check_all(app);
-            tabs_workspace_shown(app, &*ws);
+            tabs_workspace_shown(app, ws);
         }
 
-        show_ws_panels(app, &*ws);
+        show_ws_panels(app, ws);
 
         let need_rescan = app.dir_scan_pending.get()
-                          || app.base_dir.get() != (*ws).base_dir.get()
-                          || app.show_hidden.get() != ((*ws).show_hidden.get())
-                          || app.sidebar_view.get() != (*ws).sidebar_view.get()
-                          || app.sort_mode.get() != (*ws).sort_mode.get()
-                          || *app.expanded_paths.borrow() != *(*ws).expanded_paths.borrow();
+                          || app.base_dir.get() != ws.base_dir.get()
+                          || app.show_hidden.get() != (ws.show_hidden.get())
+                          || app.sidebar_view.get() != ws.sidebar_view.get()
+                          || app.sort_mode.get() != ws.sort_mode.get()
+                          || *app.expanded_paths.borrow() != *ws.expanded_paths.borrow();
 
-        app.show_hidden.set((*ws).show_hidden.get());
-        app.sidebar_view.set((*ws).sidebar_view.get());
-        app.game_mode_unlocked.set((*ws).games_unlocked.get());
+        app.show_hidden.set(ws.show_hidden.get());
+        app.sidebar_view.set(ws.sidebar_view.get());
+        app.game_mode_unlocked.set(ws.games_unlocked.get());
         app.game_mode_just_unlocked.set(false);
-        app.sort_mode.set((*ws).sort_mode.get());
-        app.current_remote_id.set((*ws).remote_id.get().as_deref());
-        if (*ws).base_dir.is_set() && app.base_dir.get() != (*ws).base_dir.get() {
-            app.base_dir.set((*ws).base_dir.get().as_deref());
+        app.sort_mode.set(ws.sort_mode.get());
+        app.current_remote_id.set(ws.remote_id.get().as_deref());
+        if ws.base_dir.is_set() && app.base_dir.get() != ws.base_dir.get() {
+            app.base_dir.set(ws.base_dir.get().as_deref());
         }
-        let paths = (*ws).expanded_paths.borrow().clone();
+        let paths = ws.expanded_paths.borrow().clone();
         *app.expanded_paths.borrow_mut() = paths;
         sync_directory_monitors(app);
 
-        if preview_state_raw(app) != i32::from((*ws).render_raw.get()) {
-            preview_state_set_raw(app, i32::from((*ws).render_raw.get()));
+        if preview_state_raw(app) != i32::from(ws.render_raw.get()) {
+            preview_state_set_raw(app, i32::from(ws.render_raw.get()));
             app.file_dirty.set(true);
         }
-        preview_tagbar_set_wanted(app, i32::from((*ws).preview_tagbar.get()));
-        minimap_viewer_set_enabled(app, i32::from((*ws).preview_minimap.get()));
+        preview_tagbar_set_wanted(app, i32::from(ws.preview_tagbar.get()));
+        minimap_viewer_set_enabled(app, i32::from(ws.preview_minimap.get()));
         if let Some(notebook) = notebook_of(app.notebook.ptr()) {
             if app.editor_dedicated.get() {
                 // The dedicated panel's notebooks kept their own current tab
                 notebook.set_current_page(Some(0));
             } else {
                 let n_pages = notebook.n_pages() as c_int;
-                let target_page = if (*ws).notebook_page.get() >= 0 && (*ws).notebook_page.get() < n_pages { (*ws).notebook_page.get() } else { 0 };
+                let target_page = if ws.notebook_page.get() >= 0 && ws.notebook_page.get() < n_pages { ws.notebook_page.get() } else { 0 };
                 notebook.set_current_page(Some(target_page as u32));
             }
         }
@@ -684,10 +674,10 @@ pub fn workspace_switch(app: App, idx: c_int) {
             layout_history_workspace_changed(app);
         }
 
-        let text_view = widget_of(app.text_view.ptr()).filter(|_| (*ws).preview_vis.get());
-        let focus = if (*ws).files_vis.get() && !app.tree_view.ptr().is_null() {
+        let text_view = widget_of(app.text_view.ptr()).filter(|_| ws.preview_vis.get());
+        let focus = if ws.files_vis.get() && !app.tree_view.ptr().is_null() {
             widget_of(app.tree_view.ptr())
-        } else if (*ws).notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
+        } else if ws.notebook_page.get() > 0 && !app.editors.borrow().is_empty() {
             let cur_tab = editor_current_tab(app);
             if !cur_tab.is_null() && !(*cur_tab).view.ptr().is_null() { widget_of((*cur_tab).view.ptr()) } else { text_view }
         } else {
@@ -702,14 +692,13 @@ pub fn workspace_switch(app: App, idx: c_int) {
 /// Show the panels the current workspace records (visibility, orientation,
 /// split sizes) without switching it: no rescan, no focus change
 pub fn workspace_show_panels(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
+    {
         if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
             return;
         }
         let ws = ws_at(app, app.current_ws.get());
         app.switching_ws.set(true);
-        show_ws_panels(app, &*ws);
+        show_ws_panels(app, ws);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         minimap_update_visibility(app);
         workspace_apply_positions(app);
@@ -758,8 +747,7 @@ fn apply_default_terminals(app: App, def: &SavedLayout) {
 }
 
 pub fn workspace_add(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
+    {
         if app.num_workspaces.get() >= MAX_VIRTUAL_LAYOUTS as c_int {
             return;
         }
@@ -772,7 +760,7 @@ pub fn workspace_add(app: App) {
         let new_idx = app.num_workspaces.get();
         init_workspace_slot(app, new_idx, app.start_dir.get());
         let def = load_default_layout();
-        set_default_panels(&*ws_at(app, new_idx), &def);
+        set_default_panels(ws_at(app, new_idx), &def);
         app.num_workspaces.set(app.num_workspaces.get() + 1);
         ws_minimap_update_size(app);
         workspace_switch(app, new_idx); // opens one terminal if term_vis
@@ -795,7 +783,7 @@ pub unsafe fn workspace_restore_state(app: App, idx: c_int, dir: *const c_char,
     if idx == app.current_ws.get() {
         workspace_save_current(app); // keep its panels
     }
-    let ws = &mut *ws_at(app, idx);
+    let ws = ws_at(app, idx);
     ws.base_dir.set(crate::glib::cstr(dir));
     ws.expanded_paths.borrow_mut().clear();
     let mut p = expanded;
@@ -817,14 +805,13 @@ pub unsafe fn workspace_restore_state(app: App, idx: c_int, dir: *const c_char,
 /// Startup: give the current workspace the panels of the default layout
 /// (layouts.ini) when it has been customized
 pub fn workspace_apply_default_layout(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
+    {
         if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
             return;
         }
         let def = load_default_layout();
         if def.is_customized() {
-            set_default_panels(&*ws_at(app, app.current_ws.get()), &def);
+            set_default_panels(ws_at(app, app.current_ws.get()), &def);
             workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
             apply_default_terminals(app, &def);
         }
@@ -838,15 +825,15 @@ pub fn workspace_remove(app: App, idx: c_int) {
             return;
         }
         let rm = ws_at(app, idx);
-        if !(*rm).editors.borrow().is_empty() && editor_confirm_discard_workspace(app, &(*rm).editors) == FALSE {
+        if !rm.editors.borrow().is_empty() && editor_confirm_discard_workspace(app, &rm.editors) == FALSE {
             return;
         }
 
-        canvas_view_workspace_removed(app, &*rm); // saved before the panel goes
-        video_tab_workspace_removed(app, &*rm);
-        ipynb_tab_workspace_removed(app, &*rm); // saved before the panel goes
-        diff_tab_workspace_removed(app, &*rm);
-        games_workspace_removed(app, &*rm);
+        canvas_view_workspace_removed(app, rm); // saved before the panel goes
+        video_tab_workspace_removed(app, rm);
+        ipynb_tab_workspace_removed(app, rm); // saved before the panel goes
+        diff_tab_workspace_removed(app, rm);
+        games_workspace_removed(app, rm);
         if idx == app.current_ws.get() {
             let panel = editor_detach_tabs(app);
             if !panel.is_null() {
@@ -859,7 +846,7 @@ pub fn workspace_remove(app: App, idx: c_int) {
         // The teardown below emits events whose handlers save the current
         // workspace (maybe this one, half freed): no saving until the switch
         app.switching_ws.set(true);
-        let r = &mut *rm;
+        let r = rm;
         r.base_dir.clear();
         r.base_dir.clear();
         r.expanded_paths.borrow_mut().clear();
@@ -869,35 +856,34 @@ pub fn workspace_remove(app: App, idx: c_int) {
         drop(git_state_take(&r.ext));
         r.remote_id.clear();
         r.remote_id.clear();
-        nav_history_workspace_removed(rm.as_ref());
-        layout_history_workspace_removed(&*rm);
-        project_search_workspace_removed(app, &*rm);
-        help_guide_workspace_removed(app, &*rm);
-        sysmon_tab_workspace_removed(app, &*rm);
-        diagnostics_tab_workspace_removed(app, &*rm);
-        welcome_tab_workspace_removed(app, &*rm);
-        disk_usage_tab_workspace_removed(app, &*rm);
-        deep_search_tab_workspace_removed(app, &*rm);
-        code_problems_workspace_removed(app, &*rm);
-        code_refs_workspace_removed(app, &*rm);
-        task_page_workspace_removed(app, &*rm);
-        debug_tab_workspace_removed(app, &*rm);
-        browser_workspace_removed(app, &*rm);
-        launcher_tab_workspace_removed(app, &*rm);
+        nav_history_workspace_removed(Some(rm));
+        layout_history_workspace_removed(rm);
+        project_search_workspace_removed(app, rm);
+        help_guide_workspace_removed(app, rm);
+        sysmon_tab_workspace_removed(app, rm);
+        diagnostics_tab_workspace_removed(app, rm);
+        welcome_tab_workspace_removed(app, rm);
+        disk_usage_tab_workspace_removed(app, rm);
+        deep_search_tab_workspace_removed(app, rm);
+        code_problems_workspace_removed(app, rm);
+        code_refs_workspace_removed(app, rm);
+        task_page_workspace_removed(app, rm);
+        debug_tab_workspace_removed(app, rm);
+        browser_workspace_removed(app, rm);
+        launcher_tab_workspace_removed(app, rm);
         #[cfg(have_vte)]
-        crate::terminal::terminal::terminal_workspace_removed(app, &*rm);
+        crate::terminal::terminal::terminal_workspace_removed(app, rm);
 
-        let tabs = std::mem::take(&mut *(*rm).editors.borrow_mut());
+        let tabs = std::mem::take(&mut *rm.editors.borrow_mut());
         editor_free_tabs(app, tabs, FALSE);
-        (*rm).editor_panel.clear();
+        rm.editor_panel.clear();
 
         let n = app.num_workspaces.get();
         // The layouts after idx move down one; the last one is reset
-        // An explicit reference: newer rustc denies the implicit autoref of a
-        // raw pointer's place (dangerous_implicit_autorefs)
-        let layouts = &mut (*app.as_raw()).workspaces;
-        layouts[idx as usize..n as usize].rotate_left(1);
-        layouts[n as usize - 1] = VirtualLayout::default();
+        for i in idx..n - 1 {
+            ws_at(app, i).swap(ws_at(app, i + 1));
+        }
+        ws_at(app, n - 1).reset();
         app.num_workspaces.set(app.num_workspaces.get() - 1);
 
         let mut target = app.current_ws.get();
@@ -916,23 +902,17 @@ pub fn workspace_remove(app: App, idx: c_int) {
 /// Show or hide the preview's tagbar in every workspace (a preference
 /// changed); otherwise each workspace keeps its own
 pub fn workspace_set_preview_tagbar(app: App, shown: gffi::gboolean) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        for i in 0..app.num_workspaces.get() {
-            (*ws_at(app, i)).preview_tagbar.set(shown != 0);
-        }
-        preview_tagbar_set_wanted(app, shown);
+    for i in 0..app.num_workspaces.get() {
+        ws_at(app, i).preview_tagbar.set(shown != 0);
     }
+    preview_tagbar_set_wanted(app, shown);
 }
 
 pub fn workspace_set_preview_minimap(app: App, enabled: gffi::gboolean) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        for i in 0..app.num_workspaces.get() {
-            (*ws_at(app, i)).preview_minimap.set(enabled != 0);
-        }
-        minimap_viewer_set_enabled(app, enabled);
+    for i in 0..app.num_workspaces.get() {
+        ws_at(app, i).preview_minimap.set(enabled != 0);
     }
+    minimap_viewer_set_enabled(app, enabled);
 }
 
 /// Redraw the minimap (a workspace's layout changed)

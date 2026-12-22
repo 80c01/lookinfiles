@@ -11,7 +11,9 @@ use crate::workspace::workspace::{workspace_add, workspace_restore_state, worksp
 #[cfg(have_vte)]
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{App, ExpandedPaths, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{App, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use std::cell::RefCell;
+use std::collections::HashSet;
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
@@ -39,7 +41,7 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The keys of a set of strings (NULL: none), sorted
-fn set_keys(set: &ExpandedPaths) -> Vec<Vec<u8>> {
+fn set_keys(set: &RefCell<HashSet<Vec<u8>>>) -> Vec<Vec<u8>> {
     let mut keys: Vec<Vec<u8>> = set.borrow().iter().cloned().collect();
     keys.sort();
     keys
