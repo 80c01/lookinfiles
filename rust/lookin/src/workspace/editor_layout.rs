@@ -22,7 +22,9 @@ use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
 use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new,
                                  tab_tree_terminal_count, tab_tree_to_string, TabTreeNode};
 use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
-use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+#[cfg(have_vte)]
+use gtk4::glib::translate::from_glib_full;
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
 use std::collections::HashMap;
