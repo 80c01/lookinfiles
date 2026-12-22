@@ -6,6 +6,7 @@
 //! activation, the selection kept by a refresh, the game tabs kept with
 //! their workspace. Needs a display: skipped without one.
 
+use gtk4::glib::object::ObjectType as _;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, owned, setenv, Suite};
 use glib::ffi as gffi;
@@ -104,10 +105,7 @@ fn world_free(w: &World) {
     unsafe {
         for i in 0..(*app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*app).workspaces)[i];
-            if !ws.game_pages.is_null() {
-                gffi::g_ptr_array_unref(ws.game_pages.cast());
-                ws.game_pages = null_mut();
-            }
+            ws.game_pages.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -490,14 +488,13 @@ fn workspaces() {
         // Hidden: the game tabs kept with the workspace, in order
         games_workspace_hidden(app, ws(app, 0));
         assert_eq!(n_pages(nb), 2);
-        let kept = (*ws(app, 0)).game_pages;
-        assert!(!kept.is_null());
-        assert_eq!((*kept).len, 2);
-        assert_eq!(id_of((*(*kept).pdata).cast()).as_deref(), Some("game:chess"));
-        assert_eq!(id_of((*(*kept).pdata.add(1)).cast()).as_deref(), Some("game:zork"));
+        let kept = (*ws(app, 0)).game_pages.snapshot();
+        assert_eq!(kept.len(), 2);
+        assert_eq!(id_of(kept[0].as_ptr().cast()).as_deref(), Some("game:chess"));
+        assert_eq!(id_of(kept[1].as_ptr().cast()).as_deref(), Some("game:zork"));
         // Shown: back, with their headers
         games_workspace_shown(app, ws(app, 0));
-        assert!((*ws(app, 0)).game_pages.is_null());
+        assert!((*ws(app, 0)).game_pages.is_empty());
         assert_eq!(n_pages(nb), 4);
         assert_eq!(page_id(&w, 2).as_deref(), Some("game:chess"));
         assert_eq!(page_id(&w, 3).as_deref(), Some("game:zork"));
@@ -510,7 +507,7 @@ fn workspaces() {
         // The current one removed: its game tabs go
         games_workspace_removed(app, ws(app, 0));
         assert_eq!(n_pages(nb), 2);
-        assert!((*ws(app, 0)).game_pages.is_null());
+        assert!((*ws(app, 0)).game_pages.is_empty());
     }
     world_free(&w);
 }

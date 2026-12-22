@@ -192,6 +192,13 @@ impl<T: ObjectType> PageList<T> {
         self.0.borrow_mut().push(Page::Held(obj.clone()));
     }
 
+    /// Insert obj at index (the end when past it), kept alive by the list
+    pub fn insert_held(&self, index: usize, obj: &T) {
+        let mut v = self.0.borrow_mut();
+        let at = index.min(v.len());
+        v.insert(at, Page::Held(obj.clone()));
+    }
+
     /// Append obj, not kept alive
     pub fn push_weak(&self, obj: &T) {
         self.0.borrow_mut().push(Page::Weak(obj.downgrade()));
@@ -226,6 +233,13 @@ impl<T: ObjectType> PageList<T> {
     /// No page alive
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Empty the list, giving back the pages alive (the references of the
+    /// held ones move to the result)
+    pub fn take(&self) -> Vec<T> {
+        let pages = self.0.take();
+        pages.iter().filter_map(Page::get).collect()
     }
 
     /// Empty the list (the references dropped after the borrow ends)

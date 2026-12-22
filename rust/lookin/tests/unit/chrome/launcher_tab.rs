@@ -117,10 +117,7 @@ fn world_free(w: &World) {
     unsafe {
         for k in 0..(*w.app).num_workspaces.get() as usize {
             let ws = &mut (&mut (*w.app).workspaces)[k];
-            if !ws.launcher_pages.is_null() {
-                gffi::g_ptr_array_unref(ws.launcher_pages.cast());
-                ws.launcher_pages = null_mut();
-            }
+            ws.launcher_pages.clear();
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -344,8 +341,7 @@ fn ws(app: *mut AppData, i: usize) -> *mut VirtualLayout {
 fn no_pages(app: *mut AppData) -> bool {
     // SAFETY: the world's AppData
     unsafe {
-        let p = (*ws(app, 0)).launcher_pages;
-        p.is_null() || (*p).len == 0
+        (*ws(app, 0)).launcher_pages.is_empty()
     }
 }
 
@@ -382,7 +378,7 @@ fn workspaces() {
         launcher_tab_workspace_hidden(app, ws(app, 0));
         settle();
         assert_eq!(n_pages(nb), 2);
-        assert_eq!((*(*ws(app, 0)).launcher_pages).len, 2);
+        assert_eq!((*ws(app, 0)).launcher_pages.len(), 2);
         launcher_tab_workspace_shown(app, ws(app, 0));
         settle();
         assert_eq!(n_pages(nb), 4);

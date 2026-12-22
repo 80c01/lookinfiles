@@ -15,11 +15,10 @@ use crate::widgets::focus_route;
 use gtk4 as gtk;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlibPtr};
+use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 type Gboolean = glib::ffi::gboolean;
@@ -508,10 +507,6 @@ fn detach_page(page: gtk::Widget) -> gtk::Widget {
     page
 }
 
-unsafe extern "C" fn unref(p: glib::ffi::gpointer) {
-    glib::gobject_ffi::g_object_unref(p.cast());
-}
-
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn launcher_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
@@ -519,26 +514,21 @@ pub unsafe extern "C" fn launcher_tab_workspace_hidden(app: *mut AppData, ws: *m
         return;
     }
     let pages = preview_pages(app);
-    if !pages.is_empty() && (*ws).launcher_pages.is_null() {
-        (*ws).launcher_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref));
-    }
     for page in pages {
-        // The array holds the page (an owned reference)
-        let page: *mut GtkWidget = detach_page(page).into_glib_ptr();
-        glib::ffi::g_ptr_array_add((*ws).launcher_pages, page.cast());
+        // The list holds the page (a reference of its own)
+        (*ws).launcher_pages.push_held(&detach_page(page));
     }
 }
 
 /// # Safety
 /// `app` NULL or the application, `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn launcher_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).launcher_pages.is_null() {
+    if app.is_null() || ws.is_null() {
         return;
     }
-    let pages = std::mem::replace(&mut (*ws).launcher_pages, null_mut());
+    let pages = (*ws).launcher_pages.take();
     if let Some(nb) = preview_notebook(app) {
-        for &p in crate::glib::ptr_array_items::<GtkWidget>(pages.cast()) {
-            let Some(page) = widget_of(p) else { continue };
+        for page in pages {
             let Some(lt) = tab_of(&page) else { continue };
             let at = lt.hidden_at.get().min(nb.n_pages() as c_int);
             nb.insert_page(&page, Some(&lt.label), u32::try_from(at).ok());
@@ -546,7 +536,6 @@ pub unsafe extern "C" fn launcher_tab_workspace_shown(app: *mut AppData, ws: *mu
             nb.set_tab_detachable(&page, true);
         }
     }
-    glib::ffi::g_ptr_array_unref(pages);
 }
 
 /// # Safety
@@ -563,8 +552,5 @@ pub unsafe extern "C" fn launcher_tab_workspace_removed(app: *mut AppData, ws: *
             drop(detach_page(page));
         }
     }
-    if !(*ws).launcher_pages.is_null() {
-        let p = std::mem::replace(&mut (*ws).launcher_pages, null_mut());
-        glib::ffi::g_ptr_array_unref(p);
-    }
+    (*ws).launcher_pages.clear();
 }

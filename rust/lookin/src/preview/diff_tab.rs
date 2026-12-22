@@ -242,8 +242,8 @@ fn on_root_destroy(root: &gtk::Widget, app: *mut AppData, dt: &Weak<DiffTab>) {
     }
     // SAFETY: the application's array of Diff page roots
     unsafe {
-        if !app.is_null() && !(*app).diff_pages.is_null() {
-            glib::ffi::g_ptr_array_remove((*app).diff_pages, raw(root).cast());
+        if !app.is_null() {
+            (*app).diff_pages.remove(root);
         }
     }
 }
@@ -970,10 +970,7 @@ fn diff_tab_create(app: *mut AppData, title: &str, src: DiffSource) {
 
     // SAFETY: the application and its array of Diff page roots (unowned)
     unsafe {
-        if (*app).diff_pages.is_null() {
-            (*app).diff_pages = glib::ffi::g_ptr_array_new();
-        }
-        glib::ffi::g_ptr_array_add((*app).diff_pages, raw(&root_w).cast());
+        (*app).diff_pages.push_weak(&root_w);
         add_page_like_file(app, &root_w, Some(&dt.tab_label));
     }
     if let Some(nb) = notebook_of(&root_w) {
@@ -1140,10 +1137,6 @@ pub unsafe extern "C" fn diff_tab_close_shown(app: *mut AppData) -> Gboolean {
     }
 }
 
-unsafe extern "C" fn unref_page(data: *mut c_void) {
-    glib::gobject_ffi::g_object_unref(data.cast());
-}
-
 /// # Safety
 /// `app` NULL or the application; `ws` NULL or one of its workspaces.
 pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
@@ -1158,11 +1151,7 @@ pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut V
             continue;
         };
         if tab_of(&page).is_some() {
-            if (*ws).diff_pages.is_null() {
-                (*ws).diff_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_page));
-            }
-            let ptr: *mut GtkWidget = page.to_glib_full();
-            glib::ffi::g_ptr_array_insert((*ws).diff_pages, 0, ptr.cast());
+            (*ws).diff_pages.insert_held(0, &page);
             nb.remove_page(Some(i));
         }
     }
@@ -1171,26 +1160,20 @@ pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut V
 /// # Safety
 /// As diff_tab_workspace_hidden().
 pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).diff_pages.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).diff_pages.is_empty() {
         return;
     }
     let Some(nb) = app_notebook(app) else {
         return;
     };
-    let pages = (*ws).diff_pages;
-    for i in 0..(*pages).len as usize {
-        let Some(root) = borrowed((*(*pages).pdata.add(i)).cast()) else {
-            continue;
-        };
+    for root in (*ws).diff_pages.take() {
         let Some(dt) = tab_of(&root) else {
             continue;
         };
-        nb.append_page(&*root, Some(&dt.tab_label));
-        nb.set_tab_reorderable(&*root, true);
-        nb.set_tab_detachable(&*root, true);
+        nb.append_page(&root, Some(&dt.tab_label));
+        nb.set_tab_reorderable(&root, true);
+        nb.set_tab_detachable(&root, true);
     }
-    (*ws).diff_pages = null_mut();
-    glib::ffi::g_ptr_array_unref(pages);
 }
 
 /// # Safety
@@ -1205,9 +1188,5 @@ pub unsafe extern "C" fn diff_tab_workspace_removed(app: *mut AppData, ws: *mut 
     {
         diff_tab_workspace_hidden(app, ws);
     }
-    if !(*ws).diff_pages.is_null() {
-        let pages = (*ws).diff_pages;
-        (*ws).diff_pages = null_mut();
-        glib::ffi::g_ptr_array_unref(pages);
-    }
+    (*ws).diff_pages.clear();
 }

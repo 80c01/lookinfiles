@@ -23,7 +23,7 @@ use crate::widgets::focus_route::mark_focus;
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_none, IntoGlibPtr};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr};
@@ -493,10 +493,6 @@ pub fn games_tab_close_shown(app: *mut AppData) -> bool {
     false
 }
 
-unsafe extern "C" fn unref_object(object: glib::ffi::gpointer) {
-    glib::gobject_ffi::g_object_unref(object.cast());
-}
-
 /// The game tabs of a workspace hidden: kept aside with it
 ///
 /// # Safety
@@ -509,12 +505,8 @@ pub unsafe fn games_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) 
         if !is_game_tab(&page) {
             continue;
         }
-        if ws.game_pages.is_null() {
-            ws.game_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_object));
-        }
-        // The array's reference
-        let raw: *mut gtk::ffi::GtkWidget = page.to_glib_full();
-        glib::ffi::g_ptr_array_insert(ws.game_pages, 0, raw.cast());
+        // The list's reference
+        ws.game_pages.insert_held(0, &page);
         nb.remove_page(Some(i));
     }
 }
@@ -526,17 +518,10 @@ pub unsafe fn games_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) 
 pub unsafe fn games_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     let Some(nb) = notebook_of(app) else { return };
     let Some(ws) = ws.as_mut() else { return };
-    let pages = ws.game_pages;
-    if pages.is_null() {
-        return;
-    }
-    for i in 0..(*pages).len as usize {
-        let page: gtk::Widget = from_glib_none((*(*pages).pdata.add(i)).cast::<gtk::ffi::GtkWidget>());
+    for page in ws.game_pages.take() {
         let label = rust_data::<_, gtk::Widget>(&page, "game-tab-label");
         nb.append_page(&page, label.as_deref());
     }
-    glib::ffi::g_ptr_array_unref(pages);
-    ws.game_pages = std::ptr::null_mut();
 }
 
 /// A workspace removed: its game tabs too
@@ -551,10 +536,7 @@ pub unsafe fn games_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout)
     if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && ws == &mut a.workspaces[a.current_ws.get() as usize] as *mut _ {
         games_workspace_hidden(app, ws);
     }
-    if !(*ws).game_pages.is_null() {
-        glib::ffi::g_ptr_array_unref((*ws).game_pages);
-        (*ws).game_pages = std::ptr::null_mut();
-    }
+    (*ws).game_pages.clear();
 }
 
 /// The widget of a game tab that takes the focus

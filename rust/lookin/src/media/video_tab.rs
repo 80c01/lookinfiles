@@ -64,7 +64,7 @@ fn ptr(w: &impl IsA<gtk4::Widget>) -> *mut gtk::GtkWidget {
 
 /// The video pages open (app->video_pages), in order
 fn app_pages(app: *mut AppData) -> Vec<gtk4::Widget> {
-    app_ref(app).map_or_else(Vec::new, |a| widget_array(a.video_pages))
+    app_ref(app).map_or_else(Vec::new, |a| widget_array(&a.video_pages))
 }
 
 /// A workspace's fields (None for NULL)
@@ -136,7 +136,7 @@ impl VideoTab {
         self.stop_stream();
         let Some(root) = self.root() else { return }; // a reference while it goes
         let Some(a) = app_ref(app) else { return };
-        widget_array_remove(a.video_pages, &root);
+        widget_array_remove(&a.video_pages, &root);
         let nb = notebook_of(&root);
         let n_ws = a.num_workspaces.get().max(0) as usize;
         if nb.is_some() && self.shown() {
@@ -149,7 +149,7 @@ impl VideoTab {
         } else {
             for i in 0..n_ws {
                 if let Some(a) = app_ref(app) {
-                    widget_array_remove(a.workspaces[i].video_pages, &root);
+                    widget_array_remove(&a.workspaces[i].video_pages, &root);
                 }
             }
         }
@@ -383,7 +383,7 @@ fn tab_new(app: *mut AppData, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::
         vt.closed.set(true);
         vt.stop_stream();
         if let Some(a) = app_ref(vt.app) {
-            widget_array_remove(a.video_pages, widget);
+            widget_array_remove(&a.video_pages, widget);
         }
     }));
     // Out of sight (another tab, another workspace): pause
@@ -393,7 +393,7 @@ fn tab_new(app: *mut AppData, name: &[u8], path: &[u8]) -> (Rc<VideoTab>, gtk4::
         }
     }));
     if let Some(a) = app_mut(app) {
-        widget_array_add(&mut a.video_pages, &root);
+        widget_array_add(&a.video_pages, &root);
     }
     (vt, root)
 }
@@ -497,7 +497,7 @@ pub fn video_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     for i in (0..nb.n_pages()).rev() {
         let Some(page) = nb.nth_page(Some(i)) else { continue };
         if tab_of(&page).is_some() {
-            widget_array_insert_held(&mut w.video_pages, 0, page); // a reference of the list's
+            widget_array_insert_held(&w.video_pages, 0, &page); // a reference of the list's
             nb.remove_page(Some(i));
         }
     }
@@ -506,15 +506,15 @@ pub fn video_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
 /// Video tabs come back with their workspace (as
 /// video_tab_workspace_hidden())
 pub fn video_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    let Some(w) = ws_mut(ws).filter(|w| !w.video_pages.is_null()) else { return };
+    let Some(w) = ws_mut(ws).filter(|w| !w.video_pages.is_empty()) else { return };
     let Some(nb) = app_notebook(app) else { return };
-    for root in widget_array(w.video_pages) {
+    for root in widget_array(&w.video_pages) {
         let Some(vt) = tab_of(&root) else { continue };
         nb.append_page(&root, Some(&vt.tab_label));
         nb.set_tab_reorderable(&root, true);
         nb.set_tab_detachable(&root, true);
     }
-    widget_array_free(&mut w.video_pages);
+    widget_array_free(&w.video_pages);
 }
 
 /// Video tabs close with their workspace (as video_tab_workspace_hidden())
@@ -528,6 +528,6 @@ pub fn video_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
         video_tab_workspace_hidden(app, ws);
     }
     if let Some(w) = ws_mut(ws) {
-        widget_array_free(&mut w.video_pages);
+        widget_array_free(&w.video_pages);
     }
 }

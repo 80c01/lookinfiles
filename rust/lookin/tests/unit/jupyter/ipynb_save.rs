@@ -182,9 +182,9 @@ unsafe fn save_tab() -> (*mut IpynbTab, *mut g::GtkWidget, PathBuf) {
         let open = cstr(dir.join("Open.ipynb").to_str().unwrap());
         (*other).path.set_c(open.as_ptr());
         set_watched(t);
-        (*(*t).app.get()).ipynb_pages = gl::g_ptr_array_new().cast();
-        gl::g_ptr_array_add((*(*t).app.get()).ipynb_pages.cast(), (*t).root.get().cast());
-        gl::g_ptr_array_add((*(*t).app.get()).ipynb_pages.cast(), (*other).root.get().cast());
+        for root in [(*t).root.get(), (*other).root.get()] {
+            (*(*t).app.get()).ipynb_pages.push_weak(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root.cast::<gtk4::ffi::GtkWidget>()));
+        }
         take_calls();
         (t, win, dir)
     }

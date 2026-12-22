@@ -356,7 +356,7 @@ fn page_shown(p: &CanvasPage) -> bool {
 
 /// The page roots of the application
 fn pages(app: *mut AppData) -> Vec<gtk::Widget> {
-    app_ref(app).map_or_else(Vec::new, |a| widget_array(a.canvas_pages))
+    app_ref(app).map_or_else(Vec::new, |a| widget_array(&a.canvas_pages))
 }
 
 /// The open pages
@@ -398,7 +398,7 @@ fn close_page(p: &CanvasPage) {
         return;
     };
     let Some(a) = app_ref(app) else { return };
-    widget_array_remove(a.canvas_pages, &root);
+    widget_array_remove(&a.canvas_pages, &root);
     let n_ws = a.num_workspaces.get().max(0) as usize;
     let nb = notebook_of(&root);
     if nb.is_some() && page_shown(p) {
@@ -411,7 +411,7 @@ fn close_page(p: &CanvasPage) {
     } else {
         for i in 0..n_ws {
             if let Some(a) = app_ref(app) {
-                widget_array_remove(a.workspaces[i].canvas_pages, &root);
+                widget_array_remove(&a.workspaces[i].canvas_pages, &root);
             }
         }
     }
@@ -441,7 +441,7 @@ fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {
         id.remove();
     }
     if let Some(a) = app_ref(p.app) {
-        widget_array_remove(a.canvas_pages, root);
+        widget_array_remove(&a.canvas_pages, root);
     }
 }
 
@@ -598,7 +598,7 @@ fn page_new(app: *mut AppData) -> (Rc<CanvasPage>, gtk::Widget) {
     let a = w.clone();
     root.connect_map(move |r| with(&a, |p| on_root_map(r.upcast_ref(), p)));
     if let Some(a) = app_mut(app) {
-        widget_array_add(&mut a.canvas_pages, &root_widget); // it holds no reference
+        widget_array_add(&a.canvas_pages, &root_widget); // it holds no reference
     }
     (p, root_widget)
 }
@@ -773,7 +773,7 @@ pub fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
             continue;
         };
         if canvas_page_of(&page).is_some() {
-            widget_array_insert_held(&mut w.canvas_pages, 0, page); // a reference of the list's
+            widget_array_insert_held(&w.canvas_pages, 0, &page); // a reference of the list's
             nb.remove_page(Some(i));
         }
     }
@@ -781,11 +781,11 @@ pub fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
 
 /// ... and come back with it (as canvas_view_workspace_hidden())
 pub fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    let Some(w) = ws_mut(ws).filter(|w| !w.canvas_pages.is_null()) else { return };
+    let Some(w) = ws_mut(ws).filter(|w| !w.canvas_pages.is_empty()) else { return };
     let Some(nb) = app_notebook(app) else {
         return;
     };
-    for root in widget_array(w.canvas_pages) {
+    for root in widget_array(&w.canvas_pages) {
         let Some(p) = canvas_page_of(&root) else {
             continue;
         };
@@ -793,7 +793,7 @@ pub fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
         nb.set_tab_reorderable(&root, true);
         nb.set_tab_detachable(&root, true);
     }
-    widget_array_free(&mut w.canvas_pages);
+    widget_array_free(&w.canvas_pages);
 }
 
 /// ... and close with it, saved first (as canvas_view_workspace_hidden())
@@ -811,6 +811,6 @@ pub fn canvas_view_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) 
         canvas_view_workspace_hidden(app, ws);
     }
     if let Some(w) = ws_mut(ws) {
-        widget_array_free(&mut w.canvas_pages);
+        widget_array_free(&w.canvas_pages);
     }
 }

@@ -330,10 +330,8 @@ fn world_clear(w: &World) {
             let ws = &mut (&mut (*w.app).workspaces)[i];
             glib::ffi::g_list_free(ws.editors.cast());
             ws.editor_panel.clear();
-            for a in [ws.canvas_pages, ws.browser_pages, ws.video_pages, ws.ipynb_pages] {
-                if !a.is_null() {
-                    glib::ffi::g_ptr_array_unref(a.cast());
-                }
+            for a in [&ws.canvas_pages, &ws.browser_pages, &ws.video_pages, &ws.ipynb_pages] {
+                a.clear();
             }
         }
         glib::ffi::g_list_free((*w.app).editors.cast());
@@ -606,16 +604,12 @@ fn capture_shown() {
     world_clear(&w);
 }
 
-fn page_array() -> *mut glib::ffi::GPtrArray {
-    // SAFETY: an array of object references
+fn add_ref(a: &lookin::core::app_slots::PageList<gtk4::Widget>, page: *mut GtkWidget) {
+    // SAFETY: a page sunk, then held by the list alone
     unsafe {
-        glib::ffi::g_ptr_array_new_with_free_func(Some(std::mem::transmute::<unsafe extern "C" fn(*mut glib::gobject_ffi::GObject), unsafe extern "C" fn(glib::ffi::gpointer)>(glib::gobject_ffi::g_object_unref)))
+        let w: gtk4::Widget = gtk4::glib::translate::from_glib_full(glib::gobject_ffi::g_object_ref_sink(page.cast()).cast::<GtkWidget>());
+        a.push_held(&w);
     }
-}
-
-fn add_ref(a: *mut glib::ffi::GPtrArray, page: *mut GtkWidget) {
-    // SAFETY: an array of object references, a page sunk into it
-    unsafe { glib::ffi::g_ptr_array_add(a, glib::gobject_ffi::g_object_ref_sink(page.cast()).cast()) };
 }
 
 fn capture_hidden() {
@@ -639,17 +633,13 @@ fn capture_hidden() {
         let canvas = file_of("g.canvas");
         let mp4 = file_of("f.mp4");
         let ipynb = file_of("e.ipynb");
-        (*ws).canvas_pages = page_array();
-        add_ref((*ws).canvas_pages, page_new(Some("dir"), &canvas));
-        (*ws).browser_pages = page_array();
+        add_ref(&(*ws).canvas_pages, page_new(Some("dir"), &canvas));
         let web = web_page(app, "https://example.org/y");
         if !web.is_null() {
-            glib::ffi::g_ptr_array_add((*ws).browser_pages.cast(), web.cast());
+            (*ws).browser_pages.push_weak(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(web.cast::<gtk4::ffi::GtkWidget>()));
         }
-        (*ws).video_pages = page_array();
-        add_ref((*ws).video_pages, page_new(Some("file"), &mp4));
-        (*ws).ipynb_pages = page_array();
-        add_ref((*ws).ipynb_pages, page_new(Some("file"), &ipynb));
+        add_ref(&(*ws).video_pages, page_new(Some("file"), &mp4));
+        add_ref(&(*ws).ipynb_pages, page_new(Some("file"), &ipynb));
         #[cfg(have_vte)]
         {
             // Two terminal tabs set aside with it (the real terminal_workspace_hidden())

@@ -21,6 +21,7 @@ pub const SUITE: Suite = Suite {
         ("held_drop_outside_borrow", held_drop_outside_borrow),
         ("bytes", bytes),
         ("page_list", page_list),
+        ("page_list_insert_take", page_list_insert_take),
         ("ext", ext),
         ("ext_reentrant_default", ext_reentrant_default),
         ("app_data", app_data),
@@ -176,6 +177,23 @@ fn page_list() {
     l.clear();
     assert!(l.is_empty());
     assert_eq!(c.ref_count(), 1);
+}
+
+/// A page list: insertion at an index, and taking every page out
+fn page_list_insert_take() {
+    let l: PageList<glib::Object> = PageList::default();
+    let (a, b, c) = (object(), object(), object());
+    l.insert_held(0, &a);
+    l.insert_held(0, &b);
+    l.insert_held(9, &c); // past the end: at the end
+    assert_eq!(l.snapshot(), vec![b.clone(), a.clone(), c.clone()]);
+    assert_eq!(a.ref_count(), 2);
+    let all = l.take();
+    assert!(l.is_empty());
+    assert_eq!(all, vec![b.clone(), a.clone(), c.clone()]);
+    assert_eq!(a.ref_count(), 2); // the result holds the reference
+    drop(all);
+    assert_eq!(a.ref_count(), 1);
 }
 
 #[derive(Default)]

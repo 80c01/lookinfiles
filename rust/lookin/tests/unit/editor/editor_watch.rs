@@ -165,10 +165,7 @@ fn world_free(w: &World) {
     unsafe {
         editor_watch_free(w.app);
         g::gtk_window_destroy(w.win.cast());
-        if !(*w.app).diff_pages.is_null() {
-            glib::ffi::g_ptr_array_unref((*w.app).diff_pages.cast());
-            (*w.app).diff_pages = null_mut();
-        }
+        (*w.app).diff_pages.clear();
         let mut l = (*w.app).editors as *mut glib::ffi::GList;
         while !l.is_null() {
             let t = (*l).data as *mut EditorTab;

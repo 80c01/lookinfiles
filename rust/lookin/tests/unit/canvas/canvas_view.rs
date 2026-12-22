@@ -5,6 +5,7 @@
 //! panel, format bar and table bar actions, the zoom button, the tab's
 //! middle click.
 
+use gtk4::glib::object::ObjectType as _;
 use crate::support::canvas_page_test::{item_frame, page_test_close, page_test_doc, page_test_items, page_test_open, page_test_run, PageTest};
 use crate::support::display::no_display;
 use crate::support::widget_tree::{emit, is_type};
@@ -19,7 +20,6 @@ use lookin::canvas::canvas_item::{canvas_item_centered, canvas_item_edit, canvas
 use lookin::canvas::canvas_page::*;
 use lookin::canvas::canvas_page_private::*;
 use lookin::canvas::canvas_view::*;
-use lookin::glib::ptr_array_items;
 use std::ffi::c_uint;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
@@ -89,11 +89,6 @@ fn page_of_raw(root: *mut GtkWidget) -> Option<std::rc::Rc<CanvasPage>> {
     canvas_page_of(&*w)
 }
 
-fn pages_len(p: *mut lookin::glib::GPtrArray) -> u32 {
-    // SAFETY: a live array
-    unsafe { (*p).len }
-}
-
 fn note(t: &PageTest, name: &str, x: i32) -> PathBuf {
     let dir = t.base.join(name);
     std::fs::create_dir_all(&dir).unwrap();
@@ -125,7 +120,7 @@ fn open() {
     let dir = cstr(t.dir.to_str().unwrap());
     // SAFETY: the test's AppData and window
     unsafe {
-        assert_eq!(pages_len((*app).canvas_pages.cast()), 1);
+        assert_eq!((*app).canvas_pages.len() as u32, 1);
         assert_eq!(label_text(&ui.title), "Note");
         assert_eq!(label_text(&ui.tab_text), "Note");
         assert_eq!(ui.tab_text.width_chars(), 4);
@@ -140,7 +135,7 @@ fn open() {
         let lt = cstr(long_title);
         let again = canvas_view_open(app, dir.as_ptr(), lt.as_ptr());
         assert_eq!(again, raw(&root(p)));
-        assert_eq!(pages_len((*app).canvas_pages.cast()), 1);
+        assert_eq!((*app).canvas_pages.len() as u32, 1);
         assert_eq!(label_text(&ui.title), long_title);
         assert_eq!(ui.tab_text.width_chars(), 24);
         assert_eq!(tooltip(&ui.tab_label).as_deref(), Some(long_title));
@@ -158,7 +153,7 @@ fn open() {
         let other = cstr(note(&t, "other", 5).to_str().unwrap());
         let r2 = canvas_view_open(app, other.as_ptr(), c"Other".as_ptr());
         assert_ne!(r2, raw(&root(p)));
-        assert_eq!(pages_len((*app).canvas_pages.cast()), 2);
+        assert_eq!((*app).canvas_pages.len() as u32, 2);
         // The empty page grabs the focus on its surface
         assert!(page_of_raw(r2).is_some());
     }
@@ -225,7 +220,7 @@ fn save_close() {
         // close_path of the folder holding it: saved and closed
         canvas_page_move_selected(p, 8, 0);
         assert_ne!(canvas_view_close_path(app, b.as_ptr()), 0);
-        assert_eq!(pages_len((*app).canvas_pages.cast()), 0);
+        assert_eq!((*app).canvas_pages.len() as u32, 0);
         assert_eq!(g::gtk_notebook_get_n_pages((*app).notebook.ptr().cast()), 0);
         assert_eq!(canvas_view_close_path(app, b.as_ptr()), 0);
         assert_eq!(canvas_view_close_path(app, null()), 0);
@@ -244,7 +239,7 @@ fn close_shown() {
         // The focus nowhere: the notebook's current page
         g::gtk_root_set_focus(t.win.cast(), null_mut());
         assert_ne!(canvas_view_close_shown(app), 0);
-        assert_eq!(pages_len((*app).canvas_pages.cast()), 0);
+        assert_eq!((*app).canvas_pages.len() as u32, 0);
         assert_eq!(canvas_view_close_shown(app), 0);
         assert_eq!(canvas_view_close_shown(null_mut()), 0);
     }
@@ -277,18 +272,18 @@ fn workspaces() {
         page_test_run(30);
         canvas_view_workspace_hidden(app, ws);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
-        assert!(!(*ws).canvas_pages.is_null());
-        let pages = ptr_array_items::<GtkWidget>((*ws).canvas_pages.cast());
+        assert!(!(*ws).canvas_pages.is_empty());
+        let pages: Vec<*mut GtkWidget> = (*ws).canvas_pages.snapshot().iter().map(|w| w.as_ptr().cast()).collect();
         assert_eq!(pages.len(), 2);
         assert_eq!(pages[0], raw(&root(&p)));
         assert_eq!(pages[1], root2);
         assert_eq!(canvas_view_page_dir_of(&root(&p)), Some(t.dir.clone()));
         // (the second one closed again)
         assert_ne!(canvas_view_close_path(app, second.as_ptr()), 0);
-        assert_eq!(pages_len((*ws).canvas_pages.cast()), 1);
+        assert_eq!((*ws).canvas_pages.len() as u32, 1);
         // Shown: back, with its tab
         canvas_view_workspace_shown(app, ws);
-        assert!((*ws).canvas_pages.is_null());
+        assert!((*ws).canvas_pages.is_empty());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 1);
         let r = raw(&root(&p));
         assert_eq!(g::gtk_notebook_get_tab_label(nb, r), raw(&p.ui().tab_label));
@@ -302,7 +297,7 @@ fn workspaces() {
         p.dirty.set(true);
         let root_new = canvas_view_open(app, dir.as_ptr(), c"Here".as_ptr());
         assert_ne!(root_new, r);
-        assert_eq!(pages_len((*ws).canvas_pages.cast()), 0);
+        assert_eq!((*ws).canvas_pages.len() as u32, 0);
         let p2 = page_of_raw(root_new).expect("a page");
         // (saved on the way)
         let doc = CanvasDoc::load(&lookin::glib::path_from_bytes(dir.as_bytes())).unwrap();
@@ -315,7 +310,7 @@ fn workspaces() {
         p2.dirty.set(true);
         canvas_view_workspace_removed(app, ws);
         assert!(!p2.dirty.get());
-        assert!((*ws).canvas_pages.is_null());
+        assert!((*ws).canvas_pages.is_empty());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
         canvas_view_workspace_hidden(null_mut(), ws);
         canvas_view_workspace_shown(app, null_mut());
@@ -429,7 +424,7 @@ fn actions() {
         g::gtk_notebook_append_page((*t.app).notebook.ptr().cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
         glib::gobject_ffi::g_signal_emit_by_name(middle.cast(), c"released".as_ptr(), 1i32, 1.0f64, 1.0f64);
         page_test_run(30);
-        assert_eq!(pages_len((*t.app).canvas_pages.cast()), 0);
+        assert_eq!((*t.app).canvas_pages.len() as u32, 0);
         assert_eq!(g::gtk_notebook_get_n_pages((*t.app).notebook.ptr().cast()), 1);
     }
     page_test_close(t);

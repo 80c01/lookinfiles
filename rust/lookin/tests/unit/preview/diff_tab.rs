@@ -18,6 +18,7 @@ use crate::support::{borrowed, cstr, iterate, owned, setenv, skip, tmp_dir, Suit
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
+use gtk4::glib::object::ObjectType as _;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
@@ -221,15 +222,13 @@ fn world() -> World {
     w
 }
 
-fn diff_pages(w: &World) -> *mut glib::GPtrArray {
+fn diff_pages(w: &World) -> Vec<gtk4::Widget> {
     // SAFETY: the app
-    unsafe { (*w.app).diff_pages.cast() }
+    unsafe { (*w.app).diff_pages.snapshot() }
 }
 
 fn diff_pages_len(w: &World) -> c_uint {
-    let p = diff_pages(w);
-    // SAFETY: a live array
-    unsafe { (*p).len }
+    diff_pages(w).len() as c_uint
 }
 
 fn ws(w: &World, k: usize) -> *mut VirtualLayout {
@@ -237,9 +236,9 @@ fn ws(w: &World, k: usize) -> *mut VirtualLayout {
     unsafe { &mut (&mut (*w.app).workspaces)[k] }
 }
 
-fn ws_pages(w: &World, k: usize) -> *mut glib::GPtrArray {
+fn ws_pages(w: &World, k: usize) -> Vec<gtk4::Widget> {
     // SAFETY: a workspace of the app
-    unsafe { (*ws(w, k)).diff_pages.cast() }
+    unsafe { (*ws(w, k)).diff_pages.snapshot() }
 }
 
 fn world_free(w: World) {
@@ -247,22 +246,14 @@ fn world_free(w: World) {
     // freed once
     unsafe {
         for k in 0..2 {
-            let p = ws_pages(&w, k);
-            if !p.is_null() {
-                glib::g_ptr_array_unref(p);
-                (*ws(&w, k)).diff_pages = null_mut();
-            }
+            (*ws(&w, k)).diff_pages.clear();
         }
         g::gtk_window_destroy(w.win.cast());
         spin(20);
-        let p = diff_pages(&w);
-        if !p.is_null() {
-            for i in 0..(*p).len as usize {
-                assert!(g::gtk_widget_get_parent(*(*p).pdata.add(i) as W).is_null()); // closed
-            }
-            glib::g_ptr_array_unref(p);
-            (*w.app).diff_pages = null_mut();
+        for page in diff_pages(&w) {
+            assert!(g::gtk_widget_get_parent(page.as_ptr().cast()).is_null()); // closed
         }
+        (*w.app).diff_pages.clear();
         for t in editor_tabs(&w) {
             gobject::g_object_unref((*t).buffer.ptr().cast());
             (*t).name.clear();
@@ -566,8 +557,7 @@ fn texts() {
     assert_eq!(unsafe { g::gtk_notebook_get_current_page(nb.cast()) }, 1);
     let page = last_tab(&w);
     assert_eq!(diff_pages_len(&w), 1);
-    // SAFETY: a live array of one page
-    assert!(unsafe { *(*diff_pages(&w)).pdata } as W == page);
+    assert!(diff_pages(&w)[0].as_ptr() as W == page);
     assert_eq!(title(&w, page).as_deref(), Some("Saved ↔ Buffer of a long name"));
     let tab = tab_label(&w, page);
     // SAFETY: the tab's last child, its label; a page of the notebook
@@ -1098,8 +1088,7 @@ fn close() {
 }
 
 fn ws_page(w: &World, k: usize, i: usize) -> W {
-    // SAFETY: a live array of pages
-    unsafe { *(*ws_pages(w, k)).pdata.add(i) as W }
+    ws_pages(w, k)[i].as_ptr() as W
 }
 
 fn workspaces() {
@@ -1121,7 +1110,7 @@ fn workspaces() {
     unsafe { diff_tab_workspace_hidden(w.app, ws(&w, 0)) };
     assert_eq!(n_pages(&w), 1);
     // SAFETY: a live array
-    assert_eq!(unsafe { (*ws_pages(&w, 0)).len }, 2);
+    assert_eq!(ws_pages(&w, 0).len(), 2);
     assert!(ws_page(&w, 0, 0) == one);
     assert!(ws_page(&w, 0, 1) == two);
     assert_eq!(diff_pages_len(&w), 2); // still alive
@@ -1130,7 +1119,7 @@ fn workspaces() {
         diff_tab_workspace_shown(w.app, ws(&w, 1)); // nothing kept there
         diff_tab_workspace_shown(w.app, ws(&w, 0));
     }
-    assert!(ws_pages(&w, 0).is_null());
+    assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(n_pages(&w), 3);
     let nb = notebook(&w);
     assert!(nth_page(&w, 1) == one);
@@ -1155,7 +1144,7 @@ fn workspaces() {
     // SAFETY: as above
     unsafe { diff_tab_workspace_removed(w.app, ws(&w, 0)) };
     assert_eq!(n_pages(&w), 1);
-    assert!(ws_pages(&w, 0).is_null());
+    assert!(ws_pages(&w, 0).is_empty());
     spin(20);
     assert_eq!(diff_pages_len(&w), 0);
     // Hidden tabs removed with their workspace
@@ -1167,7 +1156,7 @@ fn workspaces() {
         (*w.app).current_ws.set(1);
         diff_tab_workspace_removed(w.app, ws(&w, 0));
     }
-    assert!(ws_pages(&w, 0).is_null());
+    assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(diff_pages_len(&w), 0);
     world_free(w);
 }

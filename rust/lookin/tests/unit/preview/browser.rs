@@ -18,6 +18,7 @@
 // Without WebKitGTK, the helpers of its cases are left unused
 #![cfg_attr(not(have_webkit), allow(unused_imports, dead_code))]
 
+use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
 use crate::support::{borrowed, iterate, Suite};
 use gtk4::ffi as g;
@@ -165,11 +166,7 @@ fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and window, freed once
     unsafe {
         for i in 0..2 {
-            let p = &mut (*f.app).workspaces[i].browser_pages;
-            if !p.is_null() {
-                glib::g_ptr_array_unref(*p);
-                *p = null_mut();
-            }
+            (*f.app).workspaces[i].browser_pages.clear();
         }
         g::gtk_window_destroy(f.win.cast());
         spin();
@@ -775,17 +772,17 @@ fn workspaces() {
         browser_workspace_hidden(app, ws);
         assert_eq!(n_pages(nb), 1);
         assert_eq!(n_pages(f.nb2), 2);
-        assert_eq!((*(*ws).browser_pages).len, 2);
-        assert!(*(*(*ws).browser_pages).pdata == a.cast());
+        assert_eq!((*ws).browser_pages.len(), 2);
+        assert!((*ws).browser_pages.snapshot()[0].as_ptr() == a.cast());
         // Closed while aside (window.close())
         load(a, "fake:close");
-        wait_for(|| (*(*ws).browser_pages).len == 1);
+        wait_for(|| (*ws).browser_pages.len() == 1);
         browser_workspace_hidden(app, ws1); // none: no array
-        assert!((*ws1).browser_pages.is_null());
+        assert!((*ws1).browser_pages.is_empty());
         // Shown: back, last
         CALLS.with_borrow_mut(String::clear);
         browser_workspace_shown(app, ws);
-        assert!((*ws).browser_pages.is_null());
+        assert!((*ws).browser_pages.is_empty());
         assert_eq!(n_pages(nb), 2);
         assert_eq!(page_uri(nth(nb, 1)).as_deref(), Some("https://example.org/b"));
         expect("[chrome]");
@@ -799,10 +796,10 @@ fn workspaces() {
         open_uri(app, Some("https://example.org/c"));
         browser_workspace_hidden(app, ws);
         browser_workspace_removed(app, ws1);
-        assert!(!(*ws).browser_pages.is_null());
+        assert!(!(*ws).browser_pages.is_empty());
         (*app).current_ws.set(1);
         browser_workspace_removed(app, ws);
-        assert!((*ws).browser_pages.is_null());
+        assert!((*ws).browser_pages.is_empty());
         browser_workspace_removed(null_mut(), ws);
     }
     teardown(f);

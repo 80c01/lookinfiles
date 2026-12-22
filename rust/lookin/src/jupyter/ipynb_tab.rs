@@ -23,7 +23,6 @@ use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gl;
-use gtk4::glib::gobject_ffi as gobject;
 use gtk4::glib::translate::{from_glib_none, IntoGlib, ToGlibPtr};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint, c_void};
@@ -88,15 +87,9 @@ fn page_list(app: *mut AppData) -> Vec<gtk4::Widget> {
     if app.is_null() {
         return Vec::new();
     }
-    // SAFETY: the application (step 6: still raw); its array, when made,
-    // holds the live pages of the tabs (removed when they are destroyed)
-    unsafe {
-        let array = (*app).ipynb_pages;
-        if array.is_null() {
-            return Vec::new();
-        }
-        crate::glib::ptr_array_items::<Widget>(array.cast()).iter().map(|&w| from_glib_none(w)).collect()
-    }
+    // SAFETY: the application (step 6: still raw); its list holds the live
+    // pages of the tabs (removed when they are destroyed)
+    unsafe { (*app).ipynb_pages.snapshot() }
 }
 
 /// The tabs of the application, closed ones too
@@ -106,20 +99,15 @@ fn tabs(app: *mut AppData) -> Vec<Rc<IpynbTab>> {
 
 /// page (a tab's) added to app->ipynb_pages, not held
 fn pages_add(app: *mut AppData, page: &gtk4::Widget) {
-    // SAFETY: the application (step 6: still raw); the array made once
-    unsafe {
-        if (*app).ipynb_pages.is_null() {
-            (*app).ipynb_pages = gl::g_ptr_array_new().cast();
-        }
-        gl::g_ptr_array_add((*app).ipynb_pages.cast(), page.as_ptr().cast());
-    }
+    // SAFETY: the application (step 6: still raw)
+    unsafe { (*app).ipynb_pages.push_weak(page) };
 }
 
 fn pages_remove(app: *mut AppData, page: &gtk4::Widget) {
-    // SAFETY: the application (step 6: still raw); its array
+    // SAFETY: the application (step 6: still raw)
     unsafe {
-        if !app.is_null() && !(*app).ipynb_pages.is_null() {
-            gl::g_ptr_array_remove((*app).ipynb_pages.cast(), page.as_ptr().cast());
+        if !app.is_null() {
+            (*app).ipynb_pages.remove(page);
         }
     }
 }
@@ -312,10 +300,7 @@ fn close_tab(t: &IpynbTab) {
         // workspaces hold references on their pages
         unsafe {
             for i in 0..(*app).num_workspaces.get().max(0) as usize {
-                let kept = (*app).workspaces[i].ipynb_pages as *mut gl::GPtrArray;
-                if !kept.is_null() {
-                    gl::g_ptr_array_remove(kept, root.as_ptr().cast());
-                }
+                (*app).workspaces[i].ipynb_pages.remove(&root);
             }
         }
     }
@@ -653,10 +638,6 @@ pub unsafe extern "C" fn ipynb_tab_close_shown(app: *mut AppData) -> Gboolean {
     1
 }
 
-unsafe extern "C" fn object_unref(data: *mut c_void) {
-    gobject::g_object_unref(data.cast());
-}
-
 /// # Safety
 /// `app` is NULL or the application, `ws` NULL or a workspace.
 pub unsafe extern "C" fn ipynb_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
@@ -667,11 +648,8 @@ pub unsafe extern "C" fn ipynb_tab_workspace_hidden(app: *mut AppData, ws: *mut 
     let mut i = nb.n_pages() as c_int - 1;
     while i >= 0 {
         if let Some(page) = nb.nth_page(Some(i as u32)).filter(|p| tab_of_widget(p).is_some()) {
-            if (*ws).ipynb_pages.is_null() {
-                (*ws).ipynb_pages = gl::g_ptr_array_new_with_free_func(Some(object_unref)).cast();
-            }
             // The workspace keeps a reference on the page
-            gl::g_ptr_array_insert((*ws).ipynb_pages.cast(), 0, gobject::g_object_ref(page.as_ptr().cast()).cast());
+            (*ws).ipynb_pages.insert_held(0, &page);
             nb.remove_page(Some(i as u32));
         }
         i -= 1;
@@ -681,20 +659,16 @@ pub unsafe extern "C" fn ipynb_tab_workspace_hidden(app: *mut AppData, ws: *mut 
 /// # Safety
 /// `app` is NULL or the application, `ws` NULL or a workspace.
 pub unsafe extern "C" fn ipynb_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).ipynb_pages.is_null() {
+    if app.is_null() || ws.is_null() || (*ws).ipynb_pages.is_empty() {
         return;
     }
     let Some(nb) = app_notebook(app) else { return };
-    let kept = (*ws).ipynb_pages;
-    for &root in crate::glib::ptr_array_items::<Widget>(kept.cast()) {
-        let root: gtk4::Widget = from_glib_none(root);
+    for root in (*ws).ipynb_pages.take() {
         let Some(t) = tab_of_widget(&root) else { continue };
         nb.append_page(&root, t.tab_label.opt().as_ref());
         nb.set_tab_reorderable(&root, true);
         nb.set_tab_detachable(&root, true);
     }
-    gl::g_ptr_array_unref(kept.cast());
-    (*ws).ipynb_pages = null_mut();
 }
 
 /// # Safety
@@ -709,10 +683,7 @@ pub unsafe extern "C" fn ipynb_tab_workspace_removed(app: *mut AppData, ws: *mut
     if cur >= 0 && cur < (*app).num_workspaces.get() && ws == std::ptr::addr_of_mut!((*app).workspaces[cur as usize]) {
         ipynb_tab_workspace_hidden(app, ws);
     }
-    if !(*ws).ipynb_pages.is_null() {
-        gl::g_ptr_array_unref((*ws).ipynb_pages.cast());
-        (*ws).ipynb_pages = null_mut();
-    }
+    (*ws).ipynb_pages.clear();
 }
 
 /// # Safety

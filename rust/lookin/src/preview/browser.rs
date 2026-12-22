@@ -393,10 +393,7 @@ fn close_tab(bt: &BrowserTab) {
         } else {
             let n = (*app).num_workspaces.get().clamp(0, (&(*app).workspaces).len() as c_int);
             for i in 0..n as usize {
-                let kept = (&(*app).workspaces)[i].browser_pages;
-                if !kept.is_null() {
-                    glib::ffi::g_ptr_array_remove(kept.cast(), raw.cast());
-                }
+                (&(*app).workspaces)[i].browser_pages.remove(&closed);
             }
         }
     }
@@ -852,10 +849,6 @@ pub unsafe extern "C" fn browser_close_shown(app: *mut AppData) -> Gboolean {
     glib::ffi::GTRUE
 }
 
-unsafe extern "C" fn unref_page(data: *mut c_void) {
-    glib::gobject_ffi::g_object_unref(data.cast());
-}
-
 /// The browser tabs of the workspace left are put aside
 ///
 /// # Safety
@@ -865,13 +858,9 @@ pub unsafe extern "C" fn browser_workspace_hidden(app: *mut AppData, ws: *mut Vi
         return;
     }
     let pages = notebook_pages(app);
-    if !pages.is_empty() && (*ws).browser_pages.is_null() {
-        (*ws).browser_pages = glib::ffi::g_ptr_array_new_with_free_func(Some(unref_page)).cast();
-    }
     for page in pages {
         detach_page(&page);
-        let owned: *mut GtkWidget = page.to_glib_full();
-        glib::ffi::g_ptr_array_add((*ws).browser_pages.cast(), owned.cast());
+        (*ws).browser_pages.push_held(&page);
     }
 }
 
@@ -880,19 +869,16 @@ pub unsafe extern "C" fn browser_workspace_hidden(app: *mut AppData, ws: *mut Vi
 /// # Safety
 /// As browser_workspace_hidden().
 pub unsafe extern "C" fn browser_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).browser_pages.is_null() {
+    if app.is_null() || ws.is_null() {
         return;
     }
-    let pages: *mut glib::ffi::GPtrArray = (*ws).browser_pages.cast();
-    (*ws).browser_pages = null_mut();
-    for &page in crate::glib::ptr_array_items::<GtkWidget>(pages.cast()) {
-        if let Some(bt) = tab_of_raw(page) {
+    for page in (*ws).browser_pages.take() {
+        if let Some(bt) = tab_of(&page) {
             if !(*app).notebook.ptr().is_null() {
                 insert_page(app, &bt, None, None);
             }
         }
     }
-    glib::ffi::g_ptr_array_unref(pages);
 }
 
 /// A workspace is removed: its browser tabs go
@@ -911,8 +897,5 @@ pub unsafe extern "C" fn browser_workspace_removed(app: *mut AppData, ws: *mut V
             detach_page(&page);
         }
     }
-    if !(*ws).browser_pages.is_null() {
-        glib::ffi::g_ptr_array_unref((*ws).browser_pages.cast());
-        (*ws).browser_pages = null_mut();
-    }
+    (*ws).browser_pages.clear();
 }

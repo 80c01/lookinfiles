@@ -14,14 +14,12 @@ use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
 use crate::widgets::dialog::{window_of, AppDialog};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::time::Duration;
 
-type RawWidget = gtk4::ffi::GtkWidget;
 
 const SAVE_DELAY_MS: u64 = 1000;
 
@@ -323,15 +321,15 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
 /// # Safety
 /// `app` is NULL or the AppData.
 pub unsafe extern "C" fn ipynb_tab_confirm_quit(app: *mut AppData) -> Gboolean {
-    let mut i = 0;
-    while !app.is_null() && !(*app).ipynb_pages.is_null() && i < (*(*app).ipynb_pages).len {
-        let page: Borrowed<gtk4::Widget> = from_glib_borrow(*(*(*app).ipynb_pages).pdata.add(i as usize) as *mut RawWidget);
+    if app.is_null() {
+        return 1;
+    }
+    for page in (*app).ipynb_pages.snapshot() {
         if let Some(t) = tab_of_widget(&page) {
             if !ipynb_save_may_close(&t) {
                 return 0;
             }
         }
-        i += 1;
     }
     1
 }

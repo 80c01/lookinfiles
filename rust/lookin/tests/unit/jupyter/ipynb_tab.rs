@@ -8,6 +8,7 @@
 //! notebooks named as Jupyter does; the workspaces; the tagbars; saving and
 //! closing. Needs a display.
 
+use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, take_calls, IPYNB_TEST_DOC};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
@@ -282,7 +283,7 @@ fn open() {
         let e2 = open_file("empty2.ipynb", None, false, true);
         assert_page_in(e2, (*app).editor_notebook.ptr().cast());
         assert_eq!(n_pages((*app).editor_notebook.ptr()), 2);
-        assert_eq!((*(*app).ipynb_pages).len, 3);
+        assert_eq!((*app).ipynb_pages.len(), 3);
     }
     teardown();
 }
@@ -444,10 +445,10 @@ fn untitled() {
         let ws = std::ptr::addr_of_mut!((*app).workspaces[0]);
         ipynb_tab_workspace_hidden(app, ws);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
-        assert_eq!((*(*ws).ipynb_pages).len, 3);
-        assert!(ipynb_tab_of(*(*(*ws).ipynb_pages).pdata as *mut g::GtkWidget) == t);
+        assert_eq!((*ws).ipynb_pages.len(), 3);
+        assert!(ipynb_tab_of((*ws).ipynb_pages.snapshot()[0].as_ptr().cast()) == t);
         ipynb_tab_workspace_shown(app, ws);
-        assert!((*ws).ipynb_pages.is_null());
+        assert!((*ws).ipynb_pages.is_empty());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         assert!(tab_at(nb, 0) == t);
         // The tagbars
@@ -465,13 +466,13 @@ fn untitled() {
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
         assert_eq!(borrowed((*tab_at(nb, 0)).name.get()), Some("Untitled.ipynb"));
         assert_eq!(borrowed((*tab_at(nb, 1)).name.get()), Some("Untitled3.ipynb"));
-        assert_eq!((*(*app).ipynb_pages).len, 2);
+        assert_eq!((*app).ipynb_pages.len(), 2);
         // A workspace removed: its tabs go
         ipynb_tab_workspace_removed(app, ws);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
-        assert!((*ws).ipynb_pages.is_null());
+        assert!((*ws).ipynb_pages.is_empty());
         spin(30);
-        assert_eq!((*(*app).ipynb_pages).len, 0);
+        assert_eq!((*app).ipynb_pages.len(), 0);
         assert_eq!(ipynb_tab_close_shown(app), 0);
     }
     teardown();

@@ -113,9 +113,7 @@ pub fn page_test_close(t: PageTest) {
     unsafe {
         g::gtk_window_destroy(t.win.cast());
         page_test_run(30);
-        if !(*t.app).canvas_pages.is_null() {
-            glib::ffi::g_ptr_array_unref((*t.app).canvas_pages.cast());
-        }
+        (*t.app).canvas_pages.clear();
     }
     let _ = std::fs::remove_dir_all(&t.base);
 }

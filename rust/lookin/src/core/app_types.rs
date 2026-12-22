@@ -2,12 +2,12 @@
 //! layouts). No C code reads these structures (Rust layout). The structures
 //! of other modules that AppData points to are opaque here (`c_void`).
 
-use crate::core::app_slots::{Bytes, Ext, Held, Slot};
+use crate::core::app_slots::{Bytes, Ext, Held, PageList, Slot};
 use crate::core::settings_store::Settings;
 use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use gtk4::gio::Cancellable;
-use gtk4::glib::ffi::{GHashTable, GList, GMainLoop, GPtrArray};
+use gtk4::glib::ffi::{GHashTable, GList, GMainLoop};
 use std::cell::Cell;
 use std::ffi::{c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
@@ -109,13 +109,13 @@ pub struct VirtualLayout {
     pub problems_page: Held<Widget>,
     pub deep_search_page: Held<Widget>,
     pub debug_page: Held<Widget>,
-    pub browser_pages: *mut GPtrArray,
-    pub launcher_pages: *mut GPtrArray,
-    pub canvas_pages: *mut GPtrArray,
-    pub video_pages: *mut GPtrArray,
-    pub ipynb_pages: *mut GPtrArray,
-    pub diff_pages: *mut GPtrArray,
-    pub game_pages: *mut GPtrArray,
+    pub browser_pages: PageList<Widget>,
+    pub launcher_pages: PageList<Widget>,
+    pub canvas_pages: PageList<Widget>,
+    pub video_pages: PageList<Widget>,
+    pub ipynb_pages: PageList<Widget>,
+    pub diff_pages: PageList<Widget>,
+    pub game_pages: PageList<Widget>,
     pub games_unlocked: Cell<bool>,
     /// The states of modules for this workspace
     pub ext: Ext,
@@ -168,10 +168,10 @@ pub struct AppData {
     pub problems_page: Slot<Widget>,
     pub latex_saved_path: Bytes,
     pub build_page: Slot<Widget>,
-    pub canvas_pages: *mut GPtrArray,
-    pub video_pages: *mut GPtrArray,
-    pub ipynb_pages: *mut GPtrArray,
-    pub diff_pages: *mut GPtrArray,
+    pub canvas_pages: PageList<Widget>,
+    pub video_pages: PageList<Widget>,
+    pub ipynb_pages: PageList<Widget>,
+    pub diff_pages: PageList<Widget>,
     pub help_page: Slot<Widget>,
     pub sysmon_page: Slot<Widget>,
     pub diagnostics_page: Slot<Widget>,
@@ -275,13 +275,13 @@ impl Default for VirtualLayout {
             problems_page: Default::default(),
             deep_search_page: Default::default(),
             debug_page: Default::default(),
-            browser_pages: null_mut(),
-            launcher_pages: null_mut(),
-            canvas_pages: null_mut(),
-            video_pages: null_mut(),
-            ipynb_pages: null_mut(),
-            diff_pages: null_mut(),
-            game_pages: null_mut(),
+            browser_pages: Default::default(),
+            launcher_pages: Default::default(),
+            canvas_pages: Default::default(),
+            video_pages: Default::default(),
+            ipynb_pages: Default::default(),
+            diff_pages: Default::default(),
+            game_pages: Default::default(),
             games_unlocked: Cell::new(false),
             ext: Ext::default(),
         }
@@ -333,10 +333,10 @@ impl Default for AppData {
             problems_page: Default::default(),
             latex_saved_path: Bytes::default(),
             build_page: Default::default(),
-            canvas_pages: null_mut(),
-            video_pages: null_mut(),
-            ipynb_pages: null_mut(),
-            diff_pages: null_mut(),
+            canvas_pages: Default::default(),
+            video_pages: Default::default(),
+            ipynb_pages: Default::default(),
+            diff_pages: Default::default(),
             help_page: Default::default(),
             sysmon_page: Default::default(),
             diagnostics_page: Default::default(),
