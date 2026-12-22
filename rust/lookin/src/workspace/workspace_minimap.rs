@@ -5,7 +5,7 @@
 //! AppData stays a raw pointer until step 6: the functions taking `app`
 //! want the application.
 
-use crate::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{app_static, App, AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::theme::palette::{self, PAL_ACCENT, PAL_ACCENT_FG, PAL_ANSI_BRIGHT_GREEN, PAL_BG_BAR, PAL_BG_HOVER, PAL_BG_SELECTED,
                             PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG, PAL_FG_SUBTLE, PAL_SYN_ESCAPE};
 use crate::widgets::add_button;
@@ -34,24 +34,22 @@ const BUTTON_SECONDARY: u32 = gtk4::gdk::BUTTON_SECONDARY;
 const MAX_WS: c_int = MAX_VIRTUAL_LAYOUTS as c_int;
 
 /// The number of workspaces and the current one
-fn counts(app: *mut AppData) -> (c_int, c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { ((*app).num_workspaces.get(), (*app).current_ws.get()) }
+fn counts(app: App) -> (c_int, c_int) {
+    (app.num_workspaces.get(), app.current_ws.get())
 }
 
 /// Workspace idx of the application
-fn ws_at<'a>(app: *mut AppData, idx: c_int) -> &'a VirtualLayout {
-    // SAFETY: the application (step 6), idx below its number of workspaces
-    unsafe { &(*app).workspaces[idx as usize] }
+fn ws_at(app: App, idx: c_int) -> &'static VirtualLayout {
+    &app.workspaces[idx as usize]
 }
 
 /// The workspace view state of the application (created on first use)
-fn view(app: *mut AppData) -> Rc<WorkspaceView> {
-    view_get(app)
+fn view(app: App) -> Rc<WorkspaceView> {
+    view_get(app.as_raw())
 }
 
 /// The minimap of the application, None before create_workspace_minimap()
-fn minimap(app: *mut AppData) -> Option<gtk4::DrawingArea> {
+fn minimap(app: App) -> Option<gtk4::DrawingArea> {
     view(app).minimap.upgrade().and_then(|w| w.downcast().ok())
 }
 
@@ -61,6 +59,7 @@ pub(crate) fn ws_minimap_update_size(app: *mut AppData) {
     if view_of(app).is_none() {
         return;
     }
+    let app = app_static(app);
     let Some(area) = minimap(app) else { return };
     let (n, _) = counts(app);
     let has_add = n < MAX_WS;
@@ -117,7 +116,7 @@ fn draw_rounded_rect(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64
     cr.close_path();
 }
 
-fn draw_minimap(app: *mut AppData, cr: &cairo::Context, height: c_int) {
+fn draw_minimap(app: App, cr: &cairo::Context, height: c_int) {
     let hover = view(app).hover.get();
     let (num, current) = counts(app);
     let start_y = (height - WS_CELL_H) as f64 * 0.5;
@@ -211,7 +210,7 @@ fn draw_minimap(app: *mut AppData, cr: &cairo::Context, height: c_int) {
 }
 
 /// Returns 0..num_workspaces-1 for a workspace cell, num_workspaces for '+', or -1
-fn ws_index_at_x(app: *mut AppData, x: f64) -> c_int {
+fn ws_index_at_x(app: App, x: f64) -> c_int {
     let (num, _) = counts(app);
     for i in 0..num {
         let bx = (WS_PAD_X + i * (WS_CELL_W + WS_CELL_GAP)) as f64;
@@ -228,7 +227,7 @@ fn ws_index_at_x(app: *mut AppData, x: f64) -> c_int {
     -1
 }
 
-fn on_pressed(app: *mut AppData, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
+fn on_pressed(app: App, area: &gtk4::DrawingArea, button: u32, x: f64, y: f64) {
     let idx = ws_index_at_x(app, x);
     if idx < 0 {
         return;
@@ -236,24 +235,26 @@ fn on_pressed(app: *mut AppData, area: &gtk4::DrawingArea, button: u32, x: f64, 
     if idx == counts(app).0 {
         if button == BUTTON_PRIMARY {
             // SAFETY: the application
-            unsafe { workspace_add(app) };
+            unsafe { workspace_add(app.as_raw()) };
         }
         return;
     }
     if button == BUTTON_SECONDARY {
-        // SAFETY: the application, an index of its workspaces
-        workspace_menu_popup(app, area, x, y, idx, |app, idx| unsafe { workspace_remove(app, idx) });
+        workspace_menu_popup(app.as_raw(), area, x, y, idx, |app, idx| {
+            // SAFETY: the application, an index of its workspaces
+            unsafe { workspace_remove(app, idx) }
+        });
     } else if button == BUTTON_MIDDLE {
         // SAFETY: the application, an index of its workspaces
-        unsafe { workspace_remove(app, idx) };
+        unsafe { workspace_remove(app.as_raw(), idx) };
     } else if button == BUTTON_PRIMARY {
         // SAFETY: the application, an index of its workspaces
-        unsafe { workspace_switch(app, idx) };
+        unsafe { workspace_switch(app.as_raw(), idx) };
     }
 }
 
 /// The workspace under the pointer becomes idx (-1: none)
-fn set_hover(app: *mut AppData, area: &gtk4::DrawingArea, idx: c_int) {
+fn set_hover(app: App, area: &gtk4::DrawingArea, idx: c_int) {
     let v = view(app);
     if idx != v.hover.get() {
         v.hover.set(idx);
@@ -261,7 +262,7 @@ fn set_hover(app: *mut AppData, area: &gtk4::DrawingArea, idx: c_int) {
     }
 }
 
-fn on_scroll(app: *mut AppData, dx: f64, dy: f64) -> glib::Propagation {
+fn on_scroll(app: App, dx: f64, dy: f64) -> glib::Propagation {
     let (num, current) = counts(app);
     if num <= 1 {
         return glib::Propagation::Proceed;
@@ -277,12 +278,13 @@ fn on_scroll(app: *mut AppData, dx: f64, dy: f64) -> glib::Propagation {
         return glib::Propagation::Proceed;
     }
     // SAFETY: the application, an index of its workspaces
-    unsafe { workspace_switch(app, (current + step + num) % num) };
+    unsafe { workspace_switch(app.as_raw(), (current + step + num) % num) };
     glib::Propagation::Stop
 }
 
 /// The minimap of the top bar (`app` the application)
 pub fn create_workspace_minimap(app: *mut AppData) -> gtk4::DrawingArea {
+    let app = app_static(app);
     let area = gtk4::DrawingArea::new();
     area.set_valign(gtk4::Align::Center);
     area.set_tooltip_text(Some("Workspaces: left-click to switch, click '+' to add new workspace (Alt++), right-click for the menu, middle-click to close (Alt+-)"));
@@ -305,6 +307,6 @@ pub fn create_workspace_minimap(app: *mut AppData) -> gtk4::DrawingArea {
     area.add_controller(scroll);
 
     view(app).minimap.set(Some(area.upcast_ref::<gtk4::Widget>()));
-    ws_minimap_update_size(app);
+    ws_minimap_update_size(app.as_raw());
     area
 }

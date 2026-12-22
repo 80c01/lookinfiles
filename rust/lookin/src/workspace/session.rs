@@ -11,7 +11,7 @@ use crate::workspace::workspace::{workspace_add, workspace_restore_state, worksp
 #[cfg(have_vte)]
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{AppData, ExpandedPaths, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{app_static, App, AppData, ExpandedPaths, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
@@ -55,23 +55,22 @@ fn opt_ptr(s: &Option<CString>) -> *const c_char {
 }
 
 /// The application's number of workspaces and current one
-fn counts(app: *mut AppData) -> (c_int, c_int) {
-    // SAFETY: the application (step 6)
-    unsafe { ((*app).num_workspaces.get(), (*app).current_ws.get()) }
+fn counts(app: App) -> (c_int, c_int) {
+    (app.num_workspaces.get(), app.current_ws.get())
 }
 
 /// app_emit() of event
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
 /// workspace_add(), or workspace_switch() to idx when Some
-fn add_or_switch(app: *mut AppData, idx: Option<c_int>) {
-    // SAFETY: the application (step 6), idx one of its workspaces
+fn add_or_switch(app: App, idx: Option<c_int>) {
+    // SAFETY: the application, idx one of its workspaces
     unsafe {
         match idx {
-            Some(idx) => workspace_switch(app, idx),
-            None => workspace_add(app),
+            Some(idx) => workspace_switch(app.as_raw(), idx),
+            None => workspace_add(app.as_raw()),
         }
     }
 }
@@ -97,11 +96,10 @@ fn capture_panels(w: &VirtualLayout, #[allow(unused_variables)] terms: Option<Ve
 }
 
 /// Give the current workspace (its editor tabs reopened) these panels
-fn restore_panels(app: *mut AppData, l: &SavedLayout) {
+fn restore_panels(app: App, l: &SavedLayout) {
     let (_, current) = counts(app);
-    // SAFETY: the application (step 6), its current workspace; a C string
-    unsafe {
-        let ws = &mut (*app).workspaces[current as usize];
+    {
+        let ws = &app.workspaces[current as usize];
         ws.files_vis.set(l.files_vis != 0);
         ws.preview_vis.set(l.preview_vis != 0);
         ws.term_vis.set(l.term_vis != 0);
@@ -113,41 +111,42 @@ fn restore_panels(app: *mut AppData, l: &SavedLayout) {
         if !ws.files_vis.get() && !ws.preview_vis.get() && !ws.term_vis.get() && !ws.editor_dedicated.get() {
             ws.preview_vis.set(true); // never leave the window empty
         }
-        workspace_switch(app, current); // re-applies the current workspace
-        #[cfg(have_vte)]
-        {
-            // New shells in the saved panes (the switch opened one)
-            let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
-            if term_layout_count(tree.as_deref()) > 1 {
-                term_layout_apply(app, l.terminals.as_ptr());
-                app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-            }
+    }
+    // SAFETY: the application, its current workspace
+    unsafe { workspace_switch(app.as_raw(), current) }; // re-applies the current workspace
+    #[cfg(have_vte)]
+    {
+        // New shells in the saved panes (the switch opened one)
+        let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
+        if term_layout_count(tree.as_deref()) > 1 {
+            // SAFETY: the application, a C string
+            unsafe { term_layout_apply(app.as_raw(), l.terminals.as_ptr()) };
+            app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
         }
     }
 }
 
 /// Add workspace i to s with everything the session keeps of it; false when
 /// it has no folder
-fn capture_workspace(app: *mut AppData, s: &mut Session, i: c_int) -> bool {
-    // SAFETY: the application (step 6), workspace i of it, its strings NULL
-    // or C strings; an array of strings and two string locations filled by
-    // editor_session_capture(), taken here
-    let (ws, base_dir, selected_path, remote_id, tab_list, preview_tabs, editor_tabs, terms) = unsafe {
-        let ws: &VirtualLayout = &(*app).workspaces[i as usize];
-        let Some(base_dir) = ws.base_dir.get() else { return false };
+fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
+    let ws: &VirtualLayout = &app.workspaces[i as usize];
+    let Some(base_dir) = ws.base_dir.get() else { return false };
+    // SAFETY: the application, workspace i of it; an array of strings and
+    // two string locations filled by editor_session_capture(), taken here
+    let (selected_path, remote_id, tab_list, preview_tabs, editor_tabs, terms) = unsafe {
         let tabs = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
         let mut preview_tabs: *mut c_char = std::ptr::null_mut();
         let mut editor_tabs: *mut c_char = std::ptr::null_mut();
-        editor_session_capture(app, i, tabs.cast(), &mut preview_tabs, &mut editor_tabs);
+        editor_session_capture(app.as_raw(), i, tabs.cast(), &mut preview_tabs, &mut editor_tabs);
         let list: Vec<Vec<u8>> =
             g::ptr_array_items::<c_char>(tabs.cast()).iter().map(|&t| g::cstr(t).unwrap_or_default().to_vec()).collect();
         glib::ffi::g_ptr_array_unref(tabs);
-        let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
+        let remote_id = ws.remote_id.get().filter(|id| find_machine(app.as_raw(), id).is_some());
         #[cfg(have_vte)]
         let terms = g::take(term_layout_capture_box(terminal_workspace_box(ws).cast()));
         #[cfg(not(have_vte))]
         let terms = None;
-        (ws, base_dir, ws.selected_path.get(), remote_id, list, g::take(preview_tabs), g::take(editor_tabs), terms)
+        (ws.selected_path.get(), remote_id, list, g::take(preview_tabs), g::take(editor_tabs), terms)
     };
     let expanded = set_keys(&ws.expanded_paths);
     // The bookmarks, notes and remote views keep no file selection
@@ -169,34 +168,34 @@ fn is_dir(path: &CStr) -> bool {
 
 /// Give the current workspace what sw describes; false when its folder is
 /// gone, or a remote machine no longer mounted (nothing is changed)
-fn apply_workspace(app: *mut AppData, sw: &SessionWorkspace) -> bool {
+fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
     let selected = match &sw.selected {
         Some(s) if path_from_bytes(s.to_bytes()).exists() => s.as_ptr(),
         _ => std::ptr::null(),
     };
     let expanded = ptrs(&sw.expanded);
     let tabs = ptrs(&sw.tabs);
-    // SAFETY: the application (step 6); C strings and NULL-terminated
-    // vectors of them; the machine NULL or its own
-    unsafe {
-        if let Some(id) = &sw.remote_id {
-            // The machine's folder is empty while it is not connected: connect first
-            if !remote_connect_machine(app, id.to_bytes()) {
-                return false;
-            }
-        }
-        if !is_dir(&sw.dir) {
+    if let Some(id) = &sw.remote_id {
+        // The machine's folder is empty while it is not connected: connect first
+        if !remote_connect_machine(app.as_raw(), id.to_bytes()) {
             return false;
         }
-        let current = (*app).current_ws.get();
-        workspace_restore_state(app, current, sw.dir.as_ptr(), expanded.as_ptr(), selected, sw.show_hidden,
-                                sw.sort_mode, sw.view);
-        if let Some(id) = &sw.remote_id {
-            let cur = &mut (*app).workspaces[(*app).current_ws.get() as usize];
-            cur.remote_id.set(Some(id.to_bytes()));
-        }
-        editor_session_restore(app, tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs));
     }
+    if !is_dir(&sw.dir) {
+        return false;
+    }
+    let current = app.current_ws.get();
+    // SAFETY: the application; C strings and NULL-terminated vectors of
+    // them; the machine NULL or its own
+    unsafe {
+        workspace_restore_state(app.as_raw(), current, sw.dir.as_ptr(), expanded.as_ptr(), selected, sw.show_hidden,
+                                sw.sort_mode, sw.view);
+    }
+    if let Some(id) = &sw.remote_id {
+        app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id.to_bytes()));
+    }
+    // SAFETY: as above
+    unsafe { editor_session_restore(app.as_raw(), tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs)) };
     if let Some(panels) = &sw.panels {
         restore_panels(app, panels);
     }
@@ -206,7 +205,11 @@ fn apply_workspace(app: *mut AppData, sw: &SessionWorkspace) -> bool {
 /// Save the workspaces (Ctrl+Q, window closed); `app` NULL or the
 /// application's data
 pub fn session_save_now(app: *mut AppData) {
-    if app.is_null() || counts(app).0 <= 0 {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if counts(app).0 <= 0 {
         return;
     }
     emit(app, APP_EVENT_LAYOUT_CHANGED); // snapshot the current workspace
@@ -230,7 +233,11 @@ pub fn session_save_now(app: *mut AppData) {
 /// index out of range or no application (`app` NULL or the application's
 /// data)
 pub fn session_save_workspace(app: *mut AppData, idx: c_int, path: &CStr) -> Result<(), Option<glib::Error>> {
-    if app.is_null() || idx < 0 || idx >= counts(app).0 {
+    if app.is_null() {
+        return Err(None);
+    }
+    let app = app_static(app);
+    if idx < 0 || idx >= counts(app).0 {
         return Err(None);
     }
     emit(app, APP_EVENT_LAYOUT_CHANGED); // snapshot the current workspace
@@ -250,6 +257,7 @@ pub fn session_open_workspace(app: *mut AppData, path: &CStr) -> Result<(), Opti
     if app.is_null() {
         return Err(None);
     }
+    let app = app_static(app);
     let Some(s) = session_load(path) else {
         let msg = tr_text("The saved workspace is missing or unreadable");
         return Err(Some(glib::Error::new(gio::IOErrorEnum::NotFound, &msg)));
@@ -274,6 +282,7 @@ pub fn session_restore(app: *mut AppData) -> bool {
     if app.is_null() {
         return false;
     }
+    let app = app_static(app);
     let Some(s) = session_load(&session_default_path()) else { return false };
     let mut shown: c_int = -1;
     let mut current: c_int = 0;
@@ -296,11 +305,7 @@ pub fn session_restore(app: *mut AppData) -> bool {
     if current != counts(app).1 {
         add_or_switch(app, Some(current));
     } else {
-        // SAFETY: the application (step 6); its widgets NULL or live
-        let (tree_view, left_vbox): (Option<gtk4::Widget>, Option<gtk4::Widget>) = unsafe {
-            (glib::translate::from_glib_none((*app).tree_view.ptr()), glib::translate::from_glib_none((*app).left_vbox.ptr()))
-        };
-        if let (Some(tree_view), Some(left_vbox)) = (tree_view, left_vbox) {
+        if let (Some(tree_view), Some(left_vbox)) = (app.tree_view.get(), app.left_vbox.get()) {
             if left_vbox.get_visible() {
                 tree_view.grab_focus(); // the tabs took it
             }
