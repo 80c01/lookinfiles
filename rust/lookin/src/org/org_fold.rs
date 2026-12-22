@@ -6,7 +6,7 @@
 
 use crate::preview::preview_state::preview_state_path;
 use crate::core::app_events::app_emit;
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{App, app_static, AppData};
 use crate::core::file_types::is_org_file;
 use crate::glib::Gboolean;
 use std::collections::HashSet;
@@ -22,15 +22,15 @@ struct OrgFold {
 }
 
 /// f on the state of app, made on first use
-fn fold_with<R>(app: *mut AppData, f: impl FnOnce(&mut OrgFold) -> R) -> R {
-    app_static(app).ext.with_mut(f)
+fn fold_with<R>(app: App, f: impl FnOnce(&mut OrgFold) -> R) -> R {
+    app.ext.with_mut(f)
 }
 
 /// # Safety
 /// `app` is the AppData.
-unsafe fn refresh_org_preview(app: *mut AppData) -> bool {
+unsafe fn refresh_org_preview(app: App) -> bool {
     if is_org_file(crate::glib::cstr(preview_state_path(app)).unwrap_or_default()) {
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
         return true;
     }
     false
@@ -44,6 +44,7 @@ pub unsafe fn orgmode_toggle_heading_fold(app: *mut AppData, file_line: c_int) -
     if app.is_null() {
         return 0;
     }
+    let app = app_static(app);
     fold_with(app, |f| {
         if !f.lines.remove(&file_line) {
             f.lines.insert(file_line);
@@ -60,6 +61,7 @@ pub unsafe fn orgmode_cycle_global_fold(app: *mut AppData) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     fold_with(app, |f| {
         f.global = (f.global + 1) % 3;
         f.lines.clear();

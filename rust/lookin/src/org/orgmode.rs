@@ -6,7 +6,7 @@
 use crate::editor::editor::editor_open_file;
 use crate::preview::preview_state::{preview_state_name, preview_state_path, preview_state_raw};
 use crate::core::app_events::app_emit;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::file_types::is_org_file;
 use crate::glib::Gboolean;
 use crate::markup::html_tags::{tag_make, TagVal, FONT_SCALE_SMALL, STYLE_ITALIC, WEIGHT_BOLD};
@@ -190,28 +190,28 @@ pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_in
 }
 
 /// The preview shows an Org file, rendered (not raw)
-unsafe fn org_preview(app: *mut AppData) -> bool {
+unsafe fn org_preview(app: App) -> bool {
     let name = preview_state_name(app);
     is_org_file(crate::glib::cstr(name).unwrap_or_default()) && preview_state_raw(app) == 0
 }
 
 /// The preview's text view and buffer, None if not built
-unsafe fn preview_view(app: *mut AppData) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
-    if (*app).text_view.ptr().is_null() {
+unsafe fn preview_view(app: App) -> Option<(gtk4::TextView, gtk4::TextBuffer)> {
+    if app.text_view.ptr().is_null() {
         return None;
     }
     // SAFETY: the preview's live text view (AppData still raw: step 6)
-    Some((from_glib_none((*app).text_view.ptr().cast::<gtk::GtkTextView>()), preview_buffer(app)?))
+    Some((from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>()), preview_buffer(app)?))
 }
 
 /// The preview's buffer, None if not built
-unsafe fn preview_buffer(app: *mut AppData) -> Option<gtk4::TextBuffer> {
+unsafe fn preview_buffer(app: App) -> Option<gtk4::TextBuffer> {
     // SAFETY: NULL or the preview's live buffer (AppData still raw: step 6)
-    (!(*app).buffer.ptr().is_null()).then(|| from_glib_none((*app).buffer.ptr()))
+    (!app.buffer.ptr().is_null()).then(|| from_glib_none(app.buffer.ptr()))
 }
 
 /// The path of the previewed file
-unsafe fn preview_path(app: *mut AppData) -> Option<Vec<u8>> {
+unsafe fn preview_path(app: App) -> Option<Vec<u8>> {
     crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec)
 }
 
@@ -230,6 +230,7 @@ pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolea
     if app.is_null() {
         return 0;
     }
+    let app = app_static(app);
     let Some((view, buffer)) = preview_view(app) else { return 0 };
     if !org_preview(app) {
         return 0;
@@ -249,12 +250,12 @@ pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolea
         if target.contains("://") {
             let launcher = gtk4::UriLauncher::new(target);
             // SAFETY: the main window, NULL or live (AppData still raw: step 6)
-            let window: Option<gtk4::Window> = (!(*app).window.ptr().is_null()).then(|| from_glib_none((*app).window.ptr()));
+            let window: Option<gtk4::Window> = (!app.window.ptr().is_null()).then(|| from_glib_none(app.window.ptr()));
             launcher.launch(window.as_ref(), gtk4::gio::Cancellable::NONE, |_| {});
             return 1;
         } else if std::path::Path::new(target).exists() {
             let t = crate::glib::cstring(target.as_bytes());
-            editor_open_file(app, t.as_ptr(), t.as_ptr());
+            editor_open_file(app.as_raw(), t.as_ptr(), t.as_ptr());
             return 1;
         }
     }
@@ -268,19 +269,19 @@ pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolea
     if on_todo {
         // Cycle TODO state
         orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
         return 1;
     }
     if info.heading_level > 0 {
         // Toggle heading folding
-        orgmode_toggle_heading_fold(app, info.file_line);
+        orgmode_toggle_heading_fold(app.as_raw(), info.file_line);
         return 1;
     }
 
     // 2. If line has checkbox, toggle it
     if info.is_checkbox {
         orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
         return 1;
     }
     0
@@ -292,7 +293,11 @@ pub unsafe fn orgmode_handle_click(app: *mut AppData, x: f64, y: f64) -> Gboolea
 /// # Safety
 /// `app` is NULL or the AppData.
 pub unsafe fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    if app.is_null() || !org_preview(app) {
+    if app.is_null() {
+        return 0;
+    }
+    let app = app_static(app);
+    if !org_preview(app) {
         return 0;
     }
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
@@ -300,18 +305,18 @@ pub unsafe fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state
 
     // Shift+Tab: Global Visibility Cycling
     if keyval == gdk::GDK_KEY_ISO_Left_Tab as c_uint || (keyval == gdk::GDK_KEY_Tab as c_uint && state & gdk::GDK_SHIFT_MASK != 0) {
-        orgmode_cycle_global_fold(app);
+        orgmode_cycle_global_fold(app.as_raw());
         return 1;
     }
 
     // Tab: Fold / Unfold heading at the cursor
     if keyval == gdk::GDK_KEY_Tab as c_uint {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
-            orgmode_toggle_heading_fold(app, info.file_line);
+            orgmode_toggle_heading_fold(app.as_raw(), info.file_line);
             return 1;
         }
         // Not on a heading: global cycle
-        orgmode_cycle_global_fold(app);
+        orgmode_cycle_global_fold(app.as_raw());
         return 1;
     }
 
@@ -319,7 +324,7 @@ pub unsafe fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state
     if keyval == gdk::GDK_KEY_t as c_uint && plain {
         if let Some(info) = cursor_info().filter(|i| i.heading_level > 0) {
             orgmode_cycle_todo_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+            app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
             return 1;
         }
     }
@@ -328,7 +333,7 @@ pub unsafe fn orgmode_handle_viewer_key(app: *mut AppData, keyval: c_uint, state
     if (keyval == gdk::GDK_KEY_space as c_uint || keyval == gdk::GDK_KEY_Return as c_uint) && plain {
         if let Some(info) = cursor_info().filter(|i| i.is_checkbox) {
             orgmode_toggle_checkbox_at_line(preview_path(app).as_deref(), info.file_line);
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
+            app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
             return 1;
         }
     }
