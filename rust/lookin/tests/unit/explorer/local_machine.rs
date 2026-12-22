@@ -117,10 +117,10 @@ fn rel(path: &str) -> String {
 fn note_reload(app: *mut AppData) {
     // SAFETY: the suite's AppData
     unsafe {
-        if preview_state_path(app).is_null() {
+        if preview_state_path(app_static(app)).is_null() {
             let base = crate::support::text(&(*app).base_dir).as_deref().map(rel).unwrap_or_else(|| "(null)".into());
             push(&format!("[reload {base}]"));
-            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
+            preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
         }
     }
 }

@@ -7,6 +7,7 @@
 //! case, expect_slow from the start costs. Waits poll, up to a few seconds.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
@@ -95,8 +96,8 @@ fn setup(shown: bool) -> Fixture {
         assert!(is_a(spinner, g::gtk_spinner_get_type()));
         assert!(is_a(label, g::gtk_label_get_type()));
         g::gtk_window_set_child(win.cast(), wrap);
-        preview_busy_attach(app, wrap);
-        assert!(preview_busy_attached(app) != 0);
+        preview_busy_attach(app_static(app), wrap);
+        assert!(preview_busy_attached(app_static(app)) != 0);
         if shown {
             g::gtk_window_present(win.cast());
             assert!(wait_for(|| g::gtk_widget_get_mapped(content) != 0));
@@ -108,7 +109,7 @@ fn setup(shown: bool) -> Fixture {
 fn teardown(f: Fixture) {
     // SAFETY: the fixture's objects
     unsafe {
-        preview_busy_stop(f.app);
+        preview_busy_stop(app_static(f.app));
         g::gtk_window_destroy(f.win.cast());
     }
     spin(20);
@@ -137,7 +138,7 @@ fn spinning(f: &Fixture) -> bool {
 fn start(app: *mut AppData, name: Option<&str>, c: *mut gio::GCancellable) {
     let n = name.map(cstr);
     // SAFETY: the app; NULL or a C string; NULL or a cancellable
-    unsafe { preview_busy_start(app, n.as_ref().map_or(null(), |n| n.as_ptr()), c) };
+    unsafe { preview_busy_start(app_static(app), n.as_ref().map_or(null(), |n| n.as_ptr()), c) };
 }
 
 fn new_cancellable() -> *mut gio::GCancellable {
@@ -174,8 +175,8 @@ fn built() {
         let none: *mut AppData = crate::support::app::app_new();
         let c = new_cancellable();
         start(none, Some("x"), c);
-        preview_busy_stop(none);
-        preview_busy_learn(none, PREVIEW_DISPLAY_TEXT, 100000, 0);
+        preview_busy_stop(app_static(none));
+        preview_busy_learn(app_static(none), PREVIEW_DISPLAY_TEXT, 100000, 0);
         unref(c);
     }
     teardown(f);
@@ -213,16 +214,14 @@ fn delay() {
     spin(50);
     assert!(visible(f.notice));
 
-    // SAFETY: the app
-    unsafe { preview_busy_stop(f.app) };
+    preview_busy_stop(app_static(f.app));
     assert!(!visible(f.notice));
     assert!((opacity(f.content) - 1.0).abs() < 0.01);
     assert!(!spinning(&f));
     // Stopped before the delay: never shown
     let c3 = new_cancellable();
     start(f.app, Some("c"), c3);
-    // SAFETY: the app
-    unsafe { preview_busy_stop(f.app) };
+    preview_busy_stop(app_static(f.app));
     spin(250);
     assert!(!visible(f.notice));
     // A NULL name
@@ -268,7 +267,7 @@ fn show(app: *mut AppData, name: &str, c: *mut gio::GCancellable, data: usize) {
         THEN_CALLS.set(THEN_CALLS.get() + 1);
     });
     // SAFETY: the app, a C string, NULL or a cancellable
-    unsafe { preview_busy_show_then(app, n.as_ptr(), c, then) };
+    unsafe { preview_busy_show_then(app_static(app), n.as_ptr(), c, then) };
 }
 
 fn calls() -> (i32, i32) {
@@ -315,8 +314,7 @@ fn show_then() {
     show(f.app, "slow.md", c, 7);
     show(f.app, "slow.md", c, 7);
     assert_eq!(DESTROY_CALLS.get(), 3);
-    // SAFETY: the app
-    unsafe { preview_busy_stop(f.app) };
+    preview_busy_stop(app_static(f.app));
     assert_eq!(DESTROY_CALLS.get(), 4);
     spin(200);
     assert_eq!(THEN_CALLS.get(), 1);
@@ -364,22 +362,21 @@ fn learn() {
     unsafe {
         g::gtk_widget_set_visible(hidden.win, 0);
         assert_eq!(g::gtk_widget_get_mapped(hidden.content), 0);
-        preview_busy_learn(hidden.app, PREVIEW_DISPLAY_RENDERED, 4096, now_us() - 10_000_000);
+        preview_busy_learn(app_static(hidden.app), PREVIEW_DISPLAY_RENDERED, 4096, now_us() - 10_000_000);
     }
     spin(2300);
     assert!(!slow(PREVIEW_DISPLAY_RENDERED, 50 * 1024));
     teardown(hidden);
     let f = setup(true);
     // Too small to say anything: nothing learnt
-    // SAFETY: the app
-    unsafe { preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4095, now_us() - 10_000_000) };
+    preview_busy_learn(app_static(f.app), PREVIEW_DISPLAY_RENDERED, 4095, now_us() - 10_000_000);
     spin(100);
     assert!(!slow(PREVIEW_DISPLAY_RENDERED, 50 * 1024));
     // A display of 4 KB that took 10 s: the cost becomes (2000 + 2.5 s) / 2 per KB
     // SAFETY: the fixture's widget and app
     unsafe {
         g::gtk_widget_queue_draw(f.content);
-        preview_busy_learn(f.app, PREVIEW_DISPLAY_RENDERED, 4096, now_us() - 10_000_000);
+        preview_busy_learn(app_static(f.app), PREVIEW_DISPLAY_RENDERED, 4096, now_us() - 10_000_000);
     }
     wait_for(|| slow(PREVIEW_DISPLAY_RENDERED, 1024));
     assert!(slow(PREVIEW_DISPLAY_RENDERED, 1024));

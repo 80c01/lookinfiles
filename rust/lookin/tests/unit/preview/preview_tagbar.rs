@@ -103,7 +103,7 @@ fn setup(pref: bool) -> Fixture {
         let view = g::gtk_text_view_new();
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), view);
-        let paned = preview_tagbar_wrap(app, sw, view);
+        let paned = preview_tagbar_wrap(app_static(app), sw, view);
         assert!(is_a(paned, g::gtk_paned_get_type()));
         g::gtk_window_set_child(win.cast(), paned);
         let buffer = g::gtk_text_view_get_buffer(view.cast());
@@ -121,7 +121,7 @@ fn teardown(f: Fixture) {
     spin(20);
     // SAFETY: the fixture's app
     unsafe {
-        assert!(!preview_tagbar_made(f.app));
+        assert!(!preview_tagbar_made(app_static(f.app)));
         (*f.app).preview_cancellable.clear();
         app_events_free(app_static(f.app));
     }
@@ -193,7 +193,7 @@ fn n_items(list: W) -> c_uint {
 
 fn rows(app: *mut AppData) -> c_uint {
     // SAFETY: the app
-    let list = unsafe { preview_tagbar_list(app) };
+    let list = preview_tagbar_list(app_static(app));
     if list.is_null() {
         0
     } else {
@@ -202,23 +202,19 @@ fn rows(app: *mut AppData) -> c_uint {
 }
 
 fn shown(app: *mut AppData) -> bool {
-    // SAFETY: the app
-    unsafe { preview_tagbar_shown(app) != 0 }
+    preview_tagbar_shown(app_static(app)) != 0
 }
 
 fn wanted(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the app
-    unsafe { preview_tagbar_wanted(app) != 0 }
+    preview_tagbar_wanted(app_static(app)) != 0
 }
 
 fn available(app: *mut AppData) -> bool {
-    // SAFETY: the app
-    unsafe { preview_tagbar_available(app) != 0 }
+    preview_tagbar_available(app_static(app)) != 0
 }
 
 fn key(app: *mut AppData, keyval: c_int, mask: c_uint) -> bool {
-    // SAFETY: NULL or the app
-    unsafe { preview_tagbar_key(app, keyval as c_uint, mask) != 0 }
+    preview_tagbar_key(app_static(app), keyval as c_uint, mask) != 0
 }
 
 fn cursor_line(f: &Fixture) -> c_int {
@@ -275,13 +271,13 @@ fn headings() {
     // SAFETY: the app; new entries handed over
     unsafe {
         let e = vec![CodeOutlineEntry::heading(b"Bookmark", 3, 20).unwrap()];
-        preview_tagbar_set_outline(app, (*app).preview_cancellable.ptr(), Some(std::rc::Rc::new(e)));
+        preview_tagbar_set_outline(app_static(app), (*app).preview_cancellable.ptr(), Some(std::rc::Rc::new(e)));
     }
     assert!(wait_for(|| rows(app) == 4));
     // In the order of the lines: Title, Bookmark, Part, Two lines
     for (i, line) in [0, 20, 41, 42].into_iter().enumerate() {
         // SAFETY: the app
-        activate(unsafe { preview_tagbar_list(app) }, i as c_uint);
+        activate(preview_tagbar_list(app_static(app)), i as c_uint);
         assert_eq!(cursor_line(&f), line);
     }
     // SAFETY: the app's cancellable
@@ -291,7 +287,7 @@ fn headings() {
     assert!(wait_for(|| rows(app) == 1));
     // SAFETY: the list's model and its first row
     unsafe {
-        let model = g::gtk_list_view_get_model(preview_tagbar_list(app).cast());
+        let model = g::gtk_list_view_get_model(preview_tagbar_list(app_static(app)).cast());
         let title = gio::g_list_model_get_item(model.cast(), 0);
         g::gtk_tree_list_row_set_expanded(title.cast(), 1);
         gobject::g_object_unref(title.cast());
@@ -300,7 +296,7 @@ fn headings() {
 
     // A row activated: the cursor on its line, the focus in the text
     // SAFETY: the app; its list
-    let list = unsafe { preview_tagbar_list(app) };
+    let list = preview_tagbar_list(app_static(app));
     // SAFETY: a live widget
     unsafe { g::gtk_widget_grab_focus(list) };
     activate(list, 1);
@@ -310,8 +306,7 @@ fn headings() {
     // Toggle: hidden, the focus in the text; not saved
     let path = settings_path();
     let _ = std::fs::remove_file(&path);
-    // SAFETY: the app
-    unsafe { preview_tagbar_toggle(app) };
+    preview_tagbar_toggle(app_static(app));
     assert!(!shown(app));
     assert!(!wanted(app));
     assert_eq!(pref(app), 1);
@@ -326,13 +321,12 @@ fn headings() {
     set_empty(&f);
     spin(200);
     assert_eq!(n_items(hidden_list), before);
-    // SAFETY: the app
-    unsafe { preview_tagbar_toggle(app) };
+    preview_tagbar_toggle(app_static(app));
     assert!(!shown(app)); // no headings
     assert!(wanted(app));
     assert!(!available(app));
     // SAFETY: the app
-    assert!(unsafe { preview_tagbar_list(app) }.is_null());
+    assert!({ preview_tagbar_list(app_static(app)) }.is_null());
     teardown(f);
 }
 
@@ -351,7 +345,7 @@ fn keys() {
     assert!(key(app, gdk::GDK_KEY_o, 0));
     assert!(shown(app));
     // SAFETY: the app
-    assert!(focus_in(&f, unsafe { preview_tagbar_list(app) }));
+    assert!(focus_in(&f, preview_tagbar_list(app_static(app))));
     assert_eq!(pref(app), 1);
     assert_eq!(saved_pref(), 1);
     assert_eq!(LAYOUTS.get(), 1);
@@ -369,7 +363,7 @@ fn keys() {
     assert!(!key(app, gdk::GDK_KEY_Control_R, gdk::GDK_CONTROL_MASK));
     assert!(!key(app, gdk::GDK_KEY_Hyper_R, gdk::GDK_CONTROL_MASK));
     // SAFETY: the app
-    assert_eq!(unsafe { preview_tagbar_key(app, gdk::GDK_KEY_O as c_uint, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK) }, 1);
+    assert_eq!(preview_tagbar_key(app_static(app), gdk::GDK_KEY_O as c_uint, gdk::GDK_CONTROL_MASK | gdk::GDK_SHIFT_MASK), 1);
     // Ctrl+Shift+O is not Ctrl+O: the chord ends without a toggle
     assert!(shown(app));
     assert!(key(app, gdk::GDK_KEY_K, gdk::GDK_CONTROL_MASK));
@@ -384,17 +378,14 @@ fn keys() {
     assert!(!shown(app));
 
     // set_shown: the preference too, not saved; set_wanted: not it
-    // SAFETY: the app throughout
-    unsafe {
-        preview_tagbar_set_shown(app, 1);
-        assert!(shown(app));
-        assert_eq!(pref(app), 1);
-        assert_eq!(saved_pref(), 0);
-        preview_tagbar_set_wanted(app, 0);
-        assert!(!shown(app));
-        assert_eq!(pref(app), 1);
-        preview_tagbar_place(app);
-    }
+    preview_tagbar_set_shown(app_static(app), 1);
+    assert!(shown(app));
+    assert_eq!(pref(app), 1);
+    assert_eq!(saved_pref(), 0);
+    preview_tagbar_set_wanted(app_static(app), 0);
+    assert!(!shown(app));
+    assert_eq!(pref(app), 1);
+    preview_tagbar_place(app_static(app));
     let _ = std::fs::remove_file(&path);
     teardown(f);
 }
@@ -407,8 +398,8 @@ fn none() {
     assert!(!key(app, gdk::GDK_KEY_o, 0));
     // SAFETY: the app; NULL owner and entries
     unsafe {
-        preview_tagbar_set_outline(app, null_mut(), None);
-        preview_tagbar_toggle(app);
+        preview_tagbar_set_outline(app_static(app), null_mut(), None);
+        preview_tagbar_toggle(app_static(app));
     }
     assert!(!available(app));
     assert!(!shown(app));
@@ -418,12 +409,10 @@ fn none() {
     assert!(wanted(app));
     // SAFETY: the app
     unsafe {
-        preview_tagbar_set_wanted(app, 0);
-        preview_tagbar_set_shown(app, 0);
+        preview_tagbar_set_wanted(app_static(app), 0);
+        preview_tagbar_set_shown(app_static(app), 0);
         assert_eq!((*app).settings.get().preview_tagbar, 0);
-        preview_tagbar_place(app);
-        assert!(preview_tagbar_list(app).is_null());
+        preview_tagbar_place(app_static(app));
+        assert!(preview_tagbar_list(app_static(app)).is_null());
     }
-    assert!(!wanted(null_mut()));
-    assert!(!key(null_mut(), gdk::GDK_KEY_o, 0));
 }

@@ -4,6 +4,7 @@
 //! it, sync lighting the pill while the tab is open. Needs a display:
 //! skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, skip, unsetenv, Suite};
 use glib::ffi::g_usleep;
@@ -76,7 +77,7 @@ fn built() {
     }
     setenv("LOOKIN_SYSMON_FROZEN", "1");
     let app = new_app();
-    let ind_w = sysmon_indicator_new(app); // ours, dropped at the end
+    let ind_w = sysmon_indicator_new(app_static(app)); // ours, dropped at the end
     let ind = ind_w.as_ptr();
     assert!(has_class(ind, c"status-pill"));
     assert!(has_class(ind, c"sysmon-indicator"));
@@ -94,7 +95,7 @@ fn built() {
     // Frozen: nothing read
     spin(2200);
     assert_eq!(label_text(value), "–");
-    sysmon_indicator_sync(None, app);
+    sysmon_indicator_sync(None, app_static(app));
     drop(ind_w);
 }
 
@@ -108,7 +109,7 @@ fn reading() {
     }
     unsetenv("LOOKIN_SYSMON_FROZEN");
     let app = new_app();
-    let ind_w = sysmon_indicator_new(app); // ours, dropped at the end
+    let ind_w = sysmon_indicator_new(app_static(app)); // ours, dropped at the end
     let ind = ind_w.as_ptr();
     let value = value_label(ind);
     assert_eq!(label_text(value), "–");
@@ -132,8 +133,7 @@ fn notebook(app: *mut AppData) -> *mut g::GtkNotebook {
 }
 
 fn tab_open(app: *mut AppData) -> bool {
-    // SAFETY: the case's AppData
-    unsafe { sysmon_tab_is_open(app) != 0 }
+    sysmon_tab_is_open(app_static(app)) != 0
 }
 
 fn click() {
@@ -146,7 +146,7 @@ fn click() {
     // window's widgets may point at it)
     unsafe {
         let outer = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        let ind_w = sysmon_indicator_new(app);
+        let ind_w = sysmon_indicator_new(app_static(app));
         let ind = ind_w.as_ptr();
         g::gtk_box_append(outer.cast(), ind);
         crate::support::app::with_notebook(app);
@@ -155,19 +155,19 @@ fn click() {
         g::gtk_box_append(outer.cast(), (*app).notebook.ptr());
         let win = window(outer);
         (*app).window.set_ptr(win.cast());
-        sysmon_indicator_sync(Some(&ind_w), app);
+        sysmon_indicator_sync(Some(&ind_w), app_static(app));
         assert!(!has_class(ind, c"pill-active"));
         emit_clicked(ind);
         spin(100);
         assert!(tab_open(app));
         assert_eq!(g::gtk_notebook_get_n_pages(notebook(app)), 2);
-        sysmon_indicator_sync(Some(&ind_w), app);
+        sysmon_indicator_sync(Some(&ind_w), app_static(app));
         assert!(has_class(ind, c"pill-active"));
         // Shown: a click closes it
         emit_clicked(ind);
         spin(100);
         assert!(!tab_open(app));
-        sysmon_indicator_sync(Some(&ind_w), app);
+        sysmon_indicator_sync(Some(&ind_w), app_static(app));
         assert!(!has_class(ind, c"pill-active"));
         // Open but not shown: a click shows it
         emit_clicked(ind);

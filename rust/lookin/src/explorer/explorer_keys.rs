@@ -113,8 +113,7 @@ fn selected_is_text_file(app: App) -> bool {
     let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file")) else { return false };
     let path = row.path_bytes();
     let kind = if previewed_path(app).as_deref() == Some(path.as_slice()) {
-        // SAFETY: the application (step 6)
-        unsafe { preview_state_kind(app) }
+        preview_state_kind(app)
     } else {
         file_kind_of_path(&path, &row.name_bytes())
     };
@@ -140,7 +139,7 @@ fn selected_folder(app: App) -> Option<std::ffi::CString> {
 fn show_disk_usage(app: App) {
     if let Some(path) = selected_folder(app) {
         // SAFETY: the application (step 6), a C string
-        unsafe { disk_usage_tab_show(app.as_raw(), path.as_ptr()) };
+        unsafe { disk_usage_tab_show(app, path.as_ptr()) };
     }
 }
 
@@ -148,7 +147,7 @@ fn show_disk_usage(app: App) {
 fn show_deep_search(app: App) {
     if let Some(path) = selected_folder(app) {
         // SAFETY: the application (step 6), a C string
-        unsafe { deep_search_tab_show(app.as_raw(), path.as_ptr()) };
+        unsafe { deep_search_tab_show(app, path.as_ptr()) };
     }
 }
 
@@ -235,21 +234,18 @@ fn run_nav(app: App, action: c_int) {
 
 /// Video or audio preview shown: play / pause it
 fn toggle_media(app: App) -> bool {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if preview_state_name(app).is_null() || preview_state_raw(app) != FALSE {
-            return false;
-        }
-        if preview_state_kind(app) == FILE_KIND_VIDEO {
-            video_preview_toggle_play(app.as_raw());
-            return true;
-        }
-        if preview_state_kind(app) == FILE_KIND_AUDIO {
-            audio_preview_toggle_play(app.as_raw());
-            return true;
-        }
-        false
+    if preview_state_name(app).is_null() || preview_state_raw(app) != FALSE {
+        return false;
     }
+    if preview_state_kind(app) == FILE_KIND_VIDEO {
+        video_preview_toggle_play(app);
+        return true;
+    }
+    if preview_state_kind(app) == FILE_KIND_AUDIO {
+        audio_preview_toggle_play(app);
+        return true;
+    }
+    false
 }
 
 /// Keys that are not navigation: view actions, the same in every mode
@@ -437,7 +433,7 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
             }
             KEY_M | KEY_M_UPPER => {
                 if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
-                    preview_state_set_raw(app.as_raw(), (preview_state_raw(app) == FALSE) as Gboolean);
+                    preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
                     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
                     if !preview_state_path(app).is_null() {
                         app_emit(app, APP_EVENT_PREVIEW_STALE);
@@ -475,7 +471,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
     if (*app).nav_prefix.get() == nav::PREFIX_NONE
         && tree_nav_selected_row(app_static(app)).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app_static(app)))
-        && video_preview_seek_key(app, keyval, state)
+        && video_preview_seek_key(app_static(app), keyval, state)
     {
         return TRUE;
     }
@@ -507,7 +503,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     }
 
     // Zoom of the previewed image, PDF or slides (+ / - / 0)
-    if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app, keyval) {
+    if state & (GDK_CONTROL_MASK | GDK_ALT_MASK) == 0 && image_preview_zoom_key(app_static(app), keyval) {
         (*app).nav_prefix.set(nav::PREFIX_NONE);
         return TRUE;
     }

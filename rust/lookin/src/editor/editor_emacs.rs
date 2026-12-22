@@ -654,7 +654,7 @@ fn run_mx(tab: &Tab, text: &str) {
     if cmd == "dunnet" {
         emacs_close_minibuffer(EditorTab::as_raw(tab));
         // SAFETY: the application of a live tab
-        unsafe { editor_dunnet_open(app) };
+        unsafe { editor_dunnet_open(app_static(app)) };
     } else if cmd == "org-mode" || cmd == "text-mode" {
         // Major modes: Org-mode, or plain Emacs editing even for a .org file
         let org = cmd.starts_with('o');

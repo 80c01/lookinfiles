@@ -15,13 +15,12 @@ use lookin::preview::preview_state::preview_state_set_file;
 use std::cell::Cell;
 use std::ffi::c_int;
 use std::collections::HashSet;
-use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 pub const SUITE: Suite = Suite {
     name: "org_fold",
     display: false,
-    cases: &[("toggle", toggle), ("not_org", not_org), ("cycle", cycle), ("copy", copy), ("null_app", null_app)],
+    cases: &[("toggle", toggle), ("not_org", not_org), ("cycle", cycle), ("copy", copy)],
     ..Suite::BASE
 };
 
@@ -44,7 +43,7 @@ fn new_app(path: Option<&str>) -> *mut AppData {
         app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         if let Some(path) = path {
             let (p, x) = (cstr(path), cstr("x"));
-            preview_state_set_file(app, p.as_ptr(), x.as_ptr());
+            preview_state_set_file(app_static(app), p.as_ptr(), x.as_ptr());
         }
         STALE.set(0);
         app
@@ -55,8 +54,7 @@ type Lines = Option<HashSet<c_int>>;
 
 /// The lines folded by hand (None: no state) and the global state
 fn state(app: *mut AppData) -> (Lines, c_int) {
-    // SAFETY: NULL or an AppData of new_app()
-    unsafe { org_fold_state(app) }
+    org_fold_state(app_static(app))
 }
 
 fn lines(app: *mut AppData) -> Lines {
@@ -68,18 +66,15 @@ fn global(app: *mut AppData) -> c_int {
 }
 
 fn toggle_fold(app: *mut AppData, line: c_int) -> bool {
-    // SAFETY: NULL or an AppData of new_app()
-    unsafe { orgmode_toggle_heading_fold(app, line) != 0 }
+    orgmode_toggle_heading_fold(app_static(app), line) != 0
 }
 
 fn cycle_global(app: *mut AppData) {
-    // SAFETY: NULL or an AppData of new_app()
-    unsafe { orgmode_cycle_global_fold(app) };
+    orgmode_cycle_global_fold(app_static(app));
 }
 
 fn fold_free(app: *mut AppData) {
-    // SAFETY: NULL or an AppData of new_app()
-    unsafe { org_fold_free(app) };
+    org_fold_free(app_static(app));
 }
 
 fn folded(app: *mut AppData, line: c_int) -> bool {
@@ -160,11 +155,3 @@ fn copy() {
     fold_free(app);
 }
 
-fn null_app() {
-    assert!(!toggle_fold(null_mut(), 1));
-    cycle_global(null_mut());
-    let (none, global) = state(null_mut());
-    assert!(none.is_none());
-    assert_eq!(global, 0);
-    fold_free(null_mut());
-}

@@ -5,6 +5,7 @@
 //! putting it aside and back, a workspace removed dropping it. Needs a
 //! display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, iterate, setenv, Suite};
 use glib::ffi::g_usleep;
@@ -17,7 +18,7 @@ use lookin::sysmon::sysmon_tab::{
     sysmon_tab_workspace_shown,
 };
 use std::ffi::CStr;
-use std::ptr::{addr_of_mut, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -58,14 +59,12 @@ fn page(app: *mut AppData) -> *mut g::GtkWidget {
 }
 
 /// Workspace k of the AppData
-fn ws(app: *mut AppData, k: usize) -> *mut VirtualLayout {
-    // SAFETY: the world's AppData; k < MAX_VIRTUAL_LAYOUTS
-    unsafe { (addr_of_mut!((*app).workspaces) as *mut VirtualLayout).add(k) }
+fn ws(app: *mut AppData, k: usize) -> &'static VirtualLayout {
+    &app_static(app).workspaces[k]
 }
 
 fn ws_page(app: *mut AppData, k: usize) -> *mut g::GtkWidget {
-    // SAFETY: a workspace of the world's AppData
-    unsafe { (*ws(app, k)).sysmon_page.ptr() }
+    (*ws(app, k)).sysmon_page.ptr()
 }
 
 fn world_new() -> World {
@@ -94,7 +93,7 @@ fn world_free(w: &World) {
     // SAFETY: the world's AppData and window
     unsafe {
         for k in 0..2 {
-            sysmon_tab_workspace_removed(w.app, ws(w.app, k));
+            sysmon_tab_workspace_removed(app_static(w.app), ws(w.app, k));
         }
         g::gtk_window_destroy(w.win.cast());
     }
@@ -153,8 +152,7 @@ fn find_tooltip(w: *mut g::GtkWidget, tip: &str) -> *mut g::GtkWidget {
 }
 
 fn is_open(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the world's AppData
-    unsafe { sysmon_tab_is_open(app) != 0 }
+    sysmon_tab_is_open(app_static(app)) != 0
 }
 
 fn close_shown(app: *mut AppData) -> bool {
@@ -163,8 +161,7 @@ fn close_shown(app: *mut AppData) -> bool {
 }
 
 fn show(app: *mut AppData) {
-    // SAFETY: NULL or the world's AppData
-    unsafe { sysmon_tab_show(app) };
+    sysmon_tab_show(app_static(app));
 }
 
 fn open() {
@@ -274,8 +271,6 @@ fn close() {
         middle_click(g::gtk_notebook_get_tab_label(n, page(app)));
         spin(30);
         assert!(!is_open(app));
-        show(null_mut());
-        assert!(!is_open(null_mut()));
         assert!(!close_shown(null_mut()));
     }
     world_free(&w);
@@ -296,25 +291,25 @@ fn workspaces() {
         show(app);
         let p = page(app);
         // Workspace 0 left: the tab put aside
-        sysmon_tab_workspace_hidden(app, ws(app, 0));
+        sysmon_tab_workspace_hidden(app_static(app), ws(app, 0));
         assert!(!is_open(app));
         assert!(ws_page(app, 0) == p);
         assert_eq!(g::gtk_notebook_get_n_pages(n), 3);
         // Workspace 1 shown: no tab; its own one opened, then put aside
-        sysmon_tab_workspace_shown(app, ws(app, 1));
+        sysmon_tab_workspace_shown(app_static(app), ws(app, 1));
         assert!(!is_open(app));
         show(app);
         let other = page(app);
         assert!(other != p);
-        sysmon_tab_workspace_hidden(app, ws(app, 1));
+        sysmon_tab_workspace_hidden(app_static(app), ws(app, 1));
         assert!(ws_page(app, 1) == other);
         // Workspace 0 back: its tab back, in its place
-        sysmon_tab_workspace_shown(app, ws(app, 0));
+        sysmon_tab_workspace_shown(app_static(app), ws(app, 0));
         assert!(page(app) == p);
         assert!(ws_page(app, 0).is_null());
         assert_eq!(g::gtk_notebook_page_num(n, p), 2);
         // Workspace 1 removed: its tab goes
-        sysmon_tab_workspace_removed(app, ws(app, 1));
+        sysmon_tab_workspace_removed(app_static(app), ws(app, 1));
         assert!(ws_page(app, 1).is_null());
         assert!(is_open(app));
     }

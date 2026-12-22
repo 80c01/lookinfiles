@@ -62,14 +62,14 @@ pub fn spin(ms: u64) {
 }
 
 /// world_init(): the tab of create (its game data under data_key)
-pub fn world_init(create: impl FnOnce(*mut AppData) -> *mut GtkWidget, data_key: &CStr) -> World {
+pub fn world_init(create: impl FnOnce(App) -> *mut GtkWidget, data_key: &CStr) -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and its timer
     unsafe {
         let app = crate::support::app::app_new();
         app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(7);
-        let tab = create(app);
+        let tab = create(app_static(app));
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()).cast::<GtkWidget>();
         let header = g::gtk_widget_get_first_child(tab);
         let score = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));

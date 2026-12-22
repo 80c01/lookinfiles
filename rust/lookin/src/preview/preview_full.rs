@@ -7,7 +7,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::App;
 use crate::gettext::{ntr, tr};
 use crate::glib::{format_size, printf, Arg};
 use crate::gtk_glue::set_rust_data;
@@ -56,8 +56,7 @@ fn bar_of(app: App) -> Option<Rc<PreviewFull>> {
 }
 
 /// TRUE if app has a bar (preview_full_wrap(), its box alive)
-pub fn preview_full_has_bar(app: *mut AppData) -> bool {
-    let app = app_static(app);
+pub fn preview_full_has_bar(app: App) -> bool {
     bar_of(app).is_some()
 }
 
@@ -123,10 +122,7 @@ fn on_load_clicked(pf: &PreviewFull) {
 
 /// Put the bar above content (the preview's text area); returns the box to
 /// put in its place
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_full_wrap(app: *mut AppData, content: &gtk4::Widget) -> gtk4::Widget {
+pub fn preview_full_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     let bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     bar.add_css_class("preview-full-bar");
     let label = gtk4::Label::new(None);
@@ -141,7 +137,7 @@ pub unsafe fn preview_full_wrap(app: *mut AppData, content: &gtk4::Widget) -> gt
     bar.set_visible(false);
 
     let pf = Rc::new(PreviewFull {
-        app: app_static(app),
+        app: app,
         bar: bar.clone(),
         label,
         button: button.clone(),
@@ -157,7 +153,7 @@ pub unsafe fn preview_full_wrap(app: *mut AppData, content: &gtk4::Widget) -> gt
         }
     });
     let bar_ref = Rc::downgrade(&pf);
-    app_static(app).ext.with_mut(|b: &mut BarRef| b.0 = bar_ref);
+    app.ext.with_mut(|b: &mut BarRef| b.0 = bar_ref);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     bx.set_hexpand(true);
@@ -170,19 +166,13 @@ pub unsafe fn preview_full_wrap(app: *mut AppData, content: &gtk4::Widget) -> gt
 
 /// The preview of path shows shown of its total bytes: the bar is shown
 /// while shown < total (shown < 0: hide it)
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_full_update(app: *mut AppData, path: Option<&Path>, shown: i64, total: i64) {
+pub fn preview_full_update(app: App, path: Option<&Path>, shown: i64, total: i64) {
     preview_full_update_count(app, path, shown, total, PREVIEW_FULL_BYTES);
 }
 
 /// The viewer's preview of path: doc (may be None) with slides only listed
 /// (PreviewDoc.parts_drawn), else text_shown bytes of total (< 0: whole)
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_full_update_shown(app: *mut AppData, path: Option<&Path>, doc: Option<&PreviewDoc>,
+pub fn preview_full_update_shown(app: App, path: Option<&Path>, doc: Option<&PreviewDoc>,
                                         text_shown: i64, total: i64) {
     match doc {
         Some(doc) if doc.parts_drawn < doc.parts => {
@@ -193,11 +183,7 @@ pub unsafe fn preview_full_update_shown(app: *mut AppData, path: Option<&Path>, 
 }
 
 /// preview_full_update(), counting unit
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_full_update_count(app: *mut AppData, path: Option<&Path>, shown: i64, total: i64, unit: c_int) {
-    let app = app_static(app);
+pub fn preview_full_update_count(app: App, path: Option<&Path>, shown: i64, total: i64, unit: c_int) {
     let Some(pf) = bar_of(app) else {
         return;
     };
@@ -228,11 +214,7 @@ pub unsafe fn preview_full_update_count(app: *mut AppData, path: Option<&Path>, 
 }
 
 /// true if the whole of path was asked for
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_full_wanted(app: *mut AppData, path: Option<&Path>) -> bool {
-    let app = app_static(app);
+pub fn preview_full_wanted(app: App, path: Option<&Path>) -> bool {
     match (bar_of(app), path) {
         (Some(pf), Some(path)) => pf.wanted_path.borrow().as_deref() == Some(path),
         _ => false,
@@ -241,11 +223,7 @@ pub unsafe fn preview_full_wanted(app: *mut AppData, path: Option<&Path>) -> boo
 
 /// Another entry is previewed: hide the bar, forget a request for another
 /// file
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_full_reset(app: *mut AppData, path: Option<&Path>) {
-    let app = app_static(app);
+pub fn preview_full_reset(app: App, path: Option<&Path>) {
     let Some(pf) = bar_of(app) else {
         return;
     };
@@ -254,7 +232,7 @@ pub unsafe fn preview_full_reset(app: *mut AppData, path: Option<&Path>) {
     }
     let other = pf.shown_path.borrow().as_deref() != path;
     if other {
-        preview_full_update(app.as_raw(), None, -1, 0);
+        preview_full_update(app, None, -1, 0);
     }
 }
 

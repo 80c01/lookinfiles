@@ -87,7 +87,7 @@ pub fn bookmarks_activate_selected(app: App) {
     // Web pages in a browser tab when there are browser tabs
     if browser_available() != FALSE && web_address_is_web(&target) {
         // SAFETY: the application (step 6), a C string
-        unsafe { browser_open(app.as_raw(), target_c.as_ptr()) };
+        unsafe { browser_open(app, target_c.as_ptr()) };
         return;
     }
     if bookmark_target_is_uri(&target) {

@@ -67,7 +67,7 @@ fn setup(minimap: bool) -> Fixture {
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), (*app).text_view.ptr());
-        let page = preview_tagbar_wrap(app, sw, (*app).text_view.ptr());
+        let page = preview_tagbar_wrap(app_static(app), sw, (*app).text_view.ptr());
         let label = g::gtk_label_new(c"Preview".as_ptr());
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
         g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
@@ -78,8 +78,7 @@ fn setup(minimap: bool) -> Fixture {
         Fixture { app, win, label }
     };
     spin();
-    // SAFETY: the app
-    unsafe { preview_menu_attach(f.app) };
+    preview_menu_attach(app_static(f.app));
     f
 }
 
@@ -246,7 +245,7 @@ fn set_headings(f: &Fixture) {
 fn set_file(app: *mut AppData, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), n.as_ptr()) };
 }
 
 fn items() {
@@ -263,7 +262,7 @@ fn items() {
     unsafe {
         let mut doc = PreviewDoc::new();
         doc.add_path(0, b"$.a");
-        preview_location_shown(f.app, Some(&doc), repo_c.as_ptr());
+        preview_location_shown(app_static(f.app), Some(&doc), repo_c.as_ptr());
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_start_iter((*f.app).buffer.ptr(), &mut it);
         g::gtk_text_buffer_place_cursor((*f.app).buffer.ptr(), &it);
@@ -293,7 +292,7 @@ fn items() {
     assert!(right_click(&f));
     click_row(&f, "Tagbar");
     // SAFETY: the app
-    assert!(unsafe { preview_tagbar_shown(f.app) } != 0);
+    assert!({ preview_tagbar_shown(app_static(f.app)) } != 0);
     assert!(right_click(&f));
     click_row(&f, "Minimap");
     // SAFETY: the app
@@ -357,7 +356,7 @@ fn no_label() {
         let page = g::gtk_label_new(c"page".as_ptr());
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, null_mut());
         assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
-        preview_menu_attach(app);
+        preview_menu_attach(app_static(app));
         assert!(g::gtk_notebook_get_tab_label((*app).notebook.ptr().cast(), page).is_null());
         gobject::g_object_unref((*app).notebook.ptr().cast()); // balances the reference above
     }

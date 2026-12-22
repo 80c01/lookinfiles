@@ -11,7 +11,7 @@
 
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{App, app_static, AppData};
+use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
@@ -120,8 +120,7 @@ fn state(app: App) -> Option<Rc<PreviewTagbar>> {
 }
 
 /// TRUE if app has a tagbar (preview_tagbar_wrap(), the preview alive)
-pub fn preview_tagbar_made(app: *mut AppData) -> bool {
-    let app = app_static(app);
+pub fn preview_tagbar_made(app: App) -> bool {
     state(app).is_some()
 }
 
@@ -406,9 +405,8 @@ fn callbacks(pt: &Weak<PreviewTagbar>, app: App) -> OutlinePaneCallbacks {
 ///
 /// # Safety
 /// `app` the application's data; widgets of GTK (text_view a GtkTextView).
-pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::GtkWidget,
+pub unsafe fn preview_tagbar_wrap(app: App, content: *mut gtk4::ffi::GtkWidget,
                                   text_view: *mut gtk4::ffi::GtkWidget) -> *mut gtk4::ffi::GtkWidget {
-    let app = app_static(app);
     let view: gtk4::TextView = from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>());
     let pt = Rc::new_cyclic(|me| PreviewTagbar {
         app,
@@ -456,14 +454,7 @@ pub unsafe fn preview_tagbar_wrap(app: *mut AppData, content: *mut gtk4::ffi::Gt
 /// o, or Ctrl+K Ctrl+O, in the preview: show / hide the tagbar in the
 /// current workspace, and save it as the preference. TRUE when the key was
 /// taken.
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: c_uint) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let app = app_static(app);
+pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> Gboolean {
     let Some(pt) = state(app) else { return FALSE };
     let mods = state_mask & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK | GDK_SHIFT_MASK);
     if pt.chord_k.get() {
@@ -493,9 +484,8 @@ pub unsafe fn preview_tagbar_key(app: *mut AppData, keyval: c_uint, state_mask: 
 ///
 /// # Safety
 /// `app` NULL or the application's data; owner NULL or a GCancellable.
-pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::ffi::GCancellable,
+pub unsafe fn preview_tagbar_set_outline(app: App, owner: *mut gio::ffi::GCancellable,
                                          entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
-    let app = app_static(app);
     let Some(pt) = state(app) else { return };
     let owner: Option<gio::Cancellable> = (!owner.is_null()).then(|| from_glib_none(owner));
     let entries = entries.filter(|_| owner.is_some());
@@ -509,22 +499,14 @@ pub unsafe fn preview_tagbar_set_outline(app: *mut AppData, owner: *mut gio::ffi
 
 /// Show the tagbar, the focus in it, or hide it, the focus back in the text,
 /// in the current workspace only (not saved)
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_toggle(app: *mut AppData) {
-    let app = app_static(app);
+pub fn preview_tagbar_toggle(app: App) {
     if let Some(pt) = state(app) {
         pt.toggle(false);
     }
 }
 
 /// Whether the preview has headings or symbols to list
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_available(app: *mut AppData) -> Gboolean {
-    let app = app_static(app);
+pub fn preview_tagbar_available(app: App) -> Gboolean {
     let Some(pt) = state(app) else { return FALSE };
     if pt.pane().shown() {
         return TRUE;
@@ -533,47 +515,25 @@ pub unsafe fn preview_tagbar_available(app: *mut AppData) -> Gboolean {
 }
 
 /// Whether the tagbar shows
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_shown(app: *mut AppData) -> Gboolean {
-    let app = app_static(app);
+pub fn preview_tagbar_shown(app: App) -> Gboolean {
     state(app).is_some_and(|pt| pt.pane().shown()) as Gboolean
 }
 
 /// Turn the tagbar on or off, the preference too (not saved, focus unchanged)
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_set_shown(app: *mut AppData, shown: Gboolean) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn preview_tagbar_set_shown(app: App, shown: Gboolean) {
     app.settings_update(|s| s.preview_tagbar = shown);
-    preview_tagbar_set_wanted(app.as_raw(), shown);
+    preview_tagbar_set_wanted(app, shown);
 }
 
 /// Turn it on or off in the current workspace only (preference unchanged)
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_set_wanted(app: *mut AppData, shown: Gboolean) {
-    let app = app_static(app);
+pub fn preview_tagbar_set_wanted(app: App, shown: Gboolean) {
     if let Some(pt) = state(app) {
         pt.set_wanted(shown != 0);
     }
 }
 
 /// Whether it is on in the current workspace
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let app = app_static(app);
+pub fn preview_tagbar_wanted(app: App) -> Gboolean {
     if let Some(pt) = state(app) {
         return pt.wanted.get() as Gboolean;
     }
@@ -581,22 +541,14 @@ pub unsafe fn preview_tagbar_wanted(app: *mut AppData) -> Gboolean {
 }
 
 /// Move the handle to the shared tagbar width (editor_tagbar_set_width())
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_place(app: *mut AppData) {
-    let app = app_static(app);
+pub fn preview_tagbar_place(app: App) {
     if let Some(pt) = state(app) {
         pt.pane().place();
     }
 }
 
 /// The list of the tagbar, to focus (Alt+Left / Alt+Right), or NULL
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe fn preview_tagbar_list(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
-    let app = app_static(app);
+pub fn preview_tagbar_list(app: App) -> *mut gtk4::ffi::GtkWidget {
     match state(app).filter(|pt| pt.pane().shown()) {
         // held by the pane
         Some(pt) => pt.pane().list().upcast_ref::<gtk4::Widget>().to_glib_none().0,

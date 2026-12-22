@@ -157,8 +157,8 @@ unsafe extern "C" fn on_open(_a: *mut AppData, name: *const c_char, full: *const
 /// The file selected for compare (the real one, no notice)
 fn select_compare(path: Option<&str>) {
     let p = path.map(cstr);
-    // SAFETY: NULL or a C string
-    unsafe { diff_tab_select_for_compare(null_mut(), p.as_ref().map_or(null(), |c| c.as_ptr())) };
+    // SAFETY: a throwaway app for the notice, NULL or a C string
+    unsafe { diff_tab_select_for_compare(app_static(crate::support::app::app_new()), p.as_ref().map_or(null(), |c| c.as_ptr())) };
 }
 
 /// In place of the launcher: the file noted, the answer of LAUNCH_ERROR
@@ -571,13 +571,13 @@ fn menus() {
     // preview_state): a text
     // SAFETY: the app; the selected row's path
     unsafe {
-        preview_state_set_file(app(), (*tree_nav_selected(app_static(app()))).path, c"data.bin".as_ptr());
-        preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null());
+        preview_state_set_file(app_static(app()), (*tree_nav_selected(app_static(app()))).path, c"data.bin".as_ptr());
+        preview_state_set_detected(app_static(app()), FILE_KIND_TEXT, null(), null());
     }
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
     assert_menu(Some("data.bin"), &shown);
     // SAFETY: the app
-    unsafe { preview_state_set_file(app(), null(), null()) };
+    unsafe { preview_state_set_file(app_static(app()), null(), null()) };
     // An HTML page: in a browser tab when there are browser tabs
     if browser_available() != 0 {
         assert_menu(Some("page.html"),
@@ -695,7 +695,7 @@ fn actions() {
     assert_eq!(calls(), "[notice Selected “a.txt” for compare]");
     let this = at("a.txt");
     // SAFETY: the app; the path borrowed
-    assert_eq!(unsafe { borrowed(diff_tab_selected_for_compare(app())) }, Some(this.as_str()));
+    assert_eq!(unsafe { borrowed(diff_tab_selected_for_compare(app_static(app()))) }, Some(this.as_str()));
     let other = at("sub/s.txt");
     select_compare(Some(&other));
     click(Some("a.txt"), "Compare with “s.txt”");

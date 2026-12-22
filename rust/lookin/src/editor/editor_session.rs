@@ -265,7 +265,7 @@ pub unsafe fn editor_session_capture(app: *mut AppData, ws: c_int, files: *mut g
 
 /// EditorSessionPageHook
 pub type EditorSessionPageHook =
-    Option<unsafe extern "C" fn(app: *mut AppData, path: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut gtk::GtkWidget>;
+    Option<unsafe fn(app: App, path: *const c_char, nb: *mut gtk::GtkNotebook) -> *mut gtk::GtkWidget>;
 
 static PAGE_HOOK: std::sync::Mutex<EditorSessionPageHook> = std::sync::Mutex::new(None);
 
@@ -274,7 +274,7 @@ static PAGE_HOOK: std::sync::Mutex<EditorSessionPageHook> = std::sync::Mutex::ne
 ///
 /// # Safety
 /// Called on the main thread.
-pub unsafe extern "C" fn editor_session_set_page_hook(hook: EditorSessionPageHook) {
+pub fn editor_session_set_page_hook(hook: EditorSessionPageHook) {
     *PAGE_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
@@ -379,7 +379,7 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         let file = r.files[index as usize].clone();
         let cfile = cstring(&file);
         if is_web_entry(&file) {
-            let page = widget(browser_open_in(r.app, cfile.as_ptr(), nb.to_glib_none().0));
+            let page = widget(browser_open_in(app_static(r.app), cfile.as_ptr(), nb.to_glib_none().0));
             if page.is_some() && is_current {
                 current = page;
             }
@@ -394,7 +394,7 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         }
         let hook = *PAGE_HOOK.lock().unwrap_or_else(|e| e.into_inner());
         let own = match hook {
-            Some(hook) => widget(hook(r.app, cfile.as_ptr(), nb.to_glib_none().0)),
+            Some(hook) => widget(hook(app_static(r.app), cfile.as_ptr(), nb.to_glib_none().0)),
             None => None,
         };
         if own.is_some() {

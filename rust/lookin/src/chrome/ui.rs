@@ -138,7 +138,7 @@ unsafe fn page_tagbar(app: App, page: *mut Widget) -> *mut Widget {
     let tab = widget_of(page).map_or(std::ptr::null_mut(), |p| focus_route::page_tab(app, &p));
     let mut list = if tab.is_null() { ipynb_tab_tagbar_list(page) } else { editor_tagbar_list(tab) };
     if list.is_null() && tab.is_null() {
-        list = preview_tagbar_list(app.as_raw());
+        list = preview_tagbar_list(app);
     }
     if list.is_null() || gtk::gtk_widget_get_mapped(list) == FALSE || gtk::gtk_widget_is_ancestor(list, page) == FALSE {
         return null_mut();
@@ -255,17 +255,17 @@ pub fn close_shown_tab(app: App) {
         if !(info.area == FOCUS_AREA_EDITOR && !info.tab.is_null()) {
             if launcher_tab_close_shown(app.as_raw()) != FALSE
                || canvas_view_close_shown(app.as_raw()) != FALSE
-               || video_tab_close_shown(app.as_raw()) != FALSE
+               || video_tab_close_shown(app) != FALSE
                || ipynb_tab_close_shown(app.as_raw()) != FALSE
-               || diff_tab_close_shown(app.as_raw()) != FALSE
+               || diff_tab_close_shown(app) != FALSE
                || help_guide_close_shown(app.as_raw())
                || sysmon_tab_close_shown(app.as_raw()) != FALSE
                || diagnostics_tab_close_shown(app.as_raw())
                || welcome_tab_close_shown(app.as_raw()) != FALSE
-               || disk_usage_tab_close_shown(app.as_raw()) != FALSE
+               || disk_usage_tab_close_shown(app) != FALSE
                || deep_search_tab_close_shown(app.as_raw())
-               || browser_close_shown(app.as_raw()) != FALSE
-               || games_tab_close_shown(app.as_raw())
+               || browser_close_shown(app) != FALSE
+               || games_tab_close_shown(app)
             {
                 return;
             }
@@ -563,7 +563,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if !is_emacs_tab && state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
        && is_key(keyval, &[GDK_KEY_b as c_uint, GDK_KEY_B as c_uint])
     {
-        browser_open(app, std::ptr::null());
+        browser_open(app_static(app), std::ptr::null());
         return TRUE;
     }
 

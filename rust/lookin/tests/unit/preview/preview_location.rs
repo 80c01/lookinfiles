@@ -77,18 +77,17 @@ fn clipboard_text(w: *mut g::GtkWidget) -> Option<String> {
 
 fn current(app: *mut AppData) -> Option<&'static str> {
     // SAFETY: NULL or the case's app; the string lives until the next change
-    unsafe { borrowed(preview_location_current(app)) }
+    unsafe { borrowed(preview_location_current(app_static(app))) }
 }
 
 fn key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
-    // SAFETY: the case's app
-    unsafe { preview_location_key(app, keyval, state) != 0 }
+    preview_location_key(app_static(app), keyval, state) != 0
 }
 
 fn set_file(app: *mut AppData, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the case's app, C strings
-    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), n.as_ptr()) };
 }
 
 fn add_path(doc: &mut PreviewDoc, start: i32, path: &str) {
@@ -99,7 +98,7 @@ fn add_path(doc: &mut PreviewDoc, start: i32, path: &str) {
 fn shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: the case's app, NULL or a C string
-    unsafe { preview_location_shown(app, doc, p.as_ref().map_or(null(), |p| p.as_ptr())) };
+    unsafe { preview_location_shown(app_static(app), doc, p.as_ref().map_or(null(), |p| p.as_ptr())) };
 }
 
 fn set_text(buffer: *mut g::GtkTextBuffer, text: &str) {
@@ -129,7 +128,7 @@ fn follow() {
     // Nothing shown yet
     assert!(current(app).is_none());
     // SAFETY: the case's app
-    assert_eq!(unsafe { preview_location_copy(app) }, 0);
+    assert_eq!(preview_location_copy(app_static(app)), 0);
     assert!(!key(app, gdk::GDK_KEY_y as c_uint, 0));
 
     let mut doc = PreviewDoc::new();
@@ -170,7 +169,7 @@ fn follow() {
     set_file(app, "/x/other.json", "other.json");
     assert!(current(app).is_none());
     // SAFETY: the case's app
-    assert_eq!(unsafe { preview_location_copy(app) }, 0);
+    assert_eq!(preview_location_copy(app_static(app)), 0);
     set_file(app, "/x/data.json", "data.json");
     assert_eq!(current(app), Some("$.a"));
 
@@ -220,19 +219,14 @@ fn follow() {
     assert!(current(app).is_none());
     drop(doc);
 
-    // SAFETY: the case's app, then NULL
-    unsafe {
-        preview_location_free(app);
-        assert!(!preview_location_made(app));
-        preview_location_free(app);
-        assert!(preview_location_current(null_mut()).is_null());
-        preview_location_free(null_mut());
-    }
+    preview_location_free(app_static(app));
+    assert!(!preview_location_made(app_static(app)));
+    preview_location_free(app_static(app));
     cursor_at(buffer(), 0); // disconnected: no call into freed state
     // SAFETY: the case's view, state and app
     unsafe {
         gobject::g_object_unref((*app).text_view.ptr().cast());
-        preview_state_free(app);
+        preview_state_free(app_static(app));
         app_events_free(app_static(app));
     }
 }

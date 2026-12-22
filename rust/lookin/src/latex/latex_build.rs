@@ -57,18 +57,18 @@ pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c
     if app.is_null() {
         return;
     }
-    if cstr(preview_state_path(app)) == Some(path) {
+    if cstr(preview_state_path(app_static(app))) == Some(path) {
         app_emit(app_static(app), APP_EVENT_PREVIEW_STALE);
     } else {
         // Shown as a selected file is, so that the reloads of the preview
         // (zoom, m, file changed) are of the PDF
         let name = cstring(crate::glib::basename(path));
-        preview_state_set_raw(app, 0);
-        preview_state_set_zoom(app, 1.0);
+        preview_state_set_raw(app_static(app), 0);
+        preview_state_set_zoom(app_static(app), 1.0);
         (*app).file_dirty.set(false);
-        load_file_content(app, name.as_ptr(), pdf);
-        preview_state_set_file(app, pdf, name.as_ptr());
-        preview_state_set_from_editor(app); // the PDF of an editor tab's document
+        load_file_content(app_static(app), name.as_ptr(), pdf);
+        preview_state_set_file(app_static(app), pdf, name.as_ptr());
+        preview_state_set_from_editor(app_static(app)); // the PDF of an editor tab's document
         monitor_file(app_static(app), pdf);
         app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
     }
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn latex_build_show_pdf(app: *mut AppData, path: *const c_
         if tab.is_null() || (*tab).path.get().as_deref() != Some(saved.as_bytes()) {
             return;
         }
-        if cstr(preview_state_path(app)) == Some(pdf.as_bytes()) {
+        if cstr(preview_state_path(app_static(app))) == Some(pdf.as_bytes()) {
             return;
         }
         latex_build_show_built(app, pdf.as_ptr());

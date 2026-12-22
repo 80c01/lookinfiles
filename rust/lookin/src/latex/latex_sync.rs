@@ -72,7 +72,7 @@ fn tab_path(tab: &Tab) -> Option<Vec<u8>> {
 /// The path of the file previewed
 fn preview_path(app: App) -> Option<Vec<u8>> {
     // SAFETY: the AppData of the state (alive while it is)
-    unsafe { crate::glib::cstr(preview_state_path(app.as_raw())).map(<[u8]>::to_vec) }
+    unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
 }
 
 /// The editor tabs of the application
@@ -101,7 +101,7 @@ fn buffer_tab(app: App, buffer: Option<&TextBuffer>) -> Option<Tab> {
 fn synced_pdf(app: App) -> Option<Vec<u8>> {
     let pdf = preview_path(app)?;
     // SAFETY: the AppData of the state
-    if !pdf.ends_with(b".pdf") || unsafe { preview_state_raw(app.as_raw()) } != 0 {
+    if !pdf.ends_with(b".pdf") || preview_state_raw(app) != 0 {
         return None;
     }
     latex_synctex::synctex_file(&pdf)?;
@@ -167,8 +167,7 @@ impl LatexSync {
         }
         let keep = self.keep_align.get();
         let align = if keep >= 0.0 { keep } else { cursor_align(buffer_tab(self.app, self.tracked_buffer().as_ref()).as_ref()) };
-        // SAFETY: the AppData of the state
-        unsafe { pdf_preview_show_point(self.app.as_raw(), self.place_page.get(), self.place_y.get(), align) }
+        pdf_preview_show_point(self.app, self.place_page.get(), self.place_y.get(), align)
     }
 
     /// Show the place now, then again a few times while the pages are laid out
@@ -360,7 +359,7 @@ impl LatexSync {
         let Some(view) = gesture.widget().and_downcast::<TextView>() else { return };
         let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
         // SAFETY: the AppData of the state
-        let Some((page, px, py)) = (unsafe { pdf_preview_page_at(app.as_raw(), bx, by) }) else {
+        let Some((page, px, py)) = pdf_preview_page_at(app, bx, by) else {
             return;
         };
         gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -370,7 +369,7 @@ impl LatexSync {
             return; // synctex is not installed
         };
         // SAFETY: the AppData of the state
-        let align = unsafe { pdf_preview_point_align(app.as_raw(), page, py) };
+        let align = pdf_preview_point_align(app, page, py);
         let click = EditClick { pdf, page, y: py, align };
         if let Some(old) = self.editing.take() {
             old.cancel(); // the newer click wins
@@ -494,7 +493,7 @@ pub unsafe fn latex_sync_after_build(app: *mut AppData) {
     st.keep_align.set(-1.0);
     let place = st.place_pdf.borrow().clone();
     if place.is_some() && preview_path(app) == place {
-        st.keep_align.set(pdf_preview_point_align(app.as_raw(), st.place_page.get(), st.place_y.get()));
+        st.keep_align.set(pdf_preview_point_align(app, st.place_page.get(), st.place_y.get()));
     }
     // The new PDF and its pages come in over the next moments
     st.follow_until.set(glib::monotonic_time() + BUILD_FOLLOW_US);

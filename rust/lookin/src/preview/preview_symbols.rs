@@ -3,10 +3,10 @@
 //! the tag bar (preview_tagbar_set_outline()) while that preview is still
 //! the one shown.
 
+use crate::core::app_types::App;
 use crate::code::code_outline_tree::{code_outline_sort, CodeOutlineEntry};
 use crate::code::code_scan::{code_scan_supported, code_scan_text};
 use crate::code::code_symbol::code_lang_detect;
-use crate::core::app_types::{AppData, app_static};
 use crate::preview::preview_tagbar::preview_tagbar_set_outline;
 use gtk4::gio;
 use gtk4::gio::prelude::*;
@@ -35,34 +35,27 @@ fn scan(text: &[u8], lang: c_int, first_line: c_int, cancel: &gio::Cancellable) 
 
 /// Scan text (the preview of name, its first line first_line) for symbols,
 /// listed by the tag bar while the preview's cancellable is the same
-///
-/// # Safety
-/// `app` NULL or the application's data, alive until the scan ends.
-pub unsafe fn preview_symbols_start(app: *mut AppData, name: &[u8], text: Option<&[u8]>, first_line: c_int) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    let Some(text) = text else { return };
-    if app.preview_cancellable.ptr().is_null() {
-        return;
-    }
-    let lang = code_lang_detect(name, Some(text));
-    if !code_scan_supported(lang) {
-        return;
-    }
-    let owner: gio::Cancellable = from_glib_none(app.preview_cancellable.ptr());
-    let text = text.to_vec();
-    let cancel = owner.clone();
-    let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));
-    glib::MainContext::default().spawn_local(async move {
-        let Ok(Some(entries)) = worker.await else { return };
-        let owner_ptr: *mut gio::ffi::GCancellable = owner.to_glib_none().0;
-        // SAFETY: the caller keeps app alive until the scan ends
-        unsafe {
-            if app.preview_cancellable.ptr() == owner_ptr && !owner.is_cancelled() {
-                preview_tagbar_set_outline(app.as_raw(), owner_ptr, Some(Rc::new(entries)));
-            }
+pub fn preview_symbols_start(app: App, name: &[u8], text: Option<&[u8]>, first_line: c_int) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let Some(text) = text else { return };
+        if app.preview_cancellable.ptr().is_null() {
+            return;
         }
-    });
+        let lang = code_lang_detect(name, Some(text));
+        if !code_scan_supported(lang) {
+            return;
+        }
+        let owner: gio::Cancellable = from_glib_none(app.preview_cancellable.ptr());
+        let text = text.to_vec();
+        let cancel = owner.clone();
+        let worker = gio::spawn_blocking(move || scan(&text, lang, first_line, &cancel));
+        glib::MainContext::default().spawn_local(async move {
+            let Ok(Some(entries)) = worker.await else { return };
+            let owner_ptr: *mut gio::ffi::GCancellable = owner.to_glib_none().0;
+            if app.preview_cancellable.ptr() == owner_ptr && !owner.is_cancelled() {
+                preview_tagbar_set_outline(app, owner_ptr, Some(Rc::new(entries)));
+            }
+        });
+    }
 }

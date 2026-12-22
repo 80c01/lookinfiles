@@ -6,6 +6,7 @@
 //! paused, toggled, the playback error of the MP3 without audio. Needs a
 //! display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, media_test_mp3, MediaTestKind};
@@ -113,7 +114,7 @@ fn fixture_init() -> Fixture {
         (*app).preview_stack.set_ptr(stack.cast());
         (*app).text_view.set_ptr(view.cast());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()).cast());
-        audio_preview_init(app);
+        audio_preview_init(app_static(app));
         let win = window(stack);
         (*app).window.set_ptr(win.cast());
         let f = Fixture { app, win, stack };
@@ -125,7 +126,7 @@ fn fixture_init() -> Fixture {
 fn fixture_free(f: &Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
-        audio_preview_free(f.app);
+        audio_preview_free(app_static(f.app));
         if !(*f.app).preview_cancellable.ptr().is_null() {
             gtk4::gio::ffi::g_cancellable_cancel((*f.app).preview_cancellable.ptr().cast());
         }
@@ -134,7 +135,7 @@ fn fixture_free(f: &Fixture) {
             (*f.app).preview_cancellable.clear();
             (*f.app).preview_cancellable.clear();
         }
-        preview_state_free(f.app);
+        preview_state_free(app_static(f.app));
         g::gtk_window_destroy(f.win.cast());
         spin(20);
     }
@@ -177,7 +178,7 @@ fn buffer_text(f: &Fixture) -> String {
 fn render(app: *mut AppData, name: Option<&str>, full: Option<&str>) {
     // (a NULL name or path: nothing, as the C)
     if let (Some(n), Some(p)) = (name, full) {
-        render_audio_preview(app, n.as_bytes(), p.as_bytes());
+        render_audio_preview(app_static(app), n.as_bytes(), p.as_bytes());
     }
 }
 
@@ -208,7 +209,7 @@ fn card() {
     let f = fixture_init();
     // SAFETY: the fixture's widgets
     unsafe {
-        assert!(audio_preview_ready(f.app));
+        assert!(audio_preview_ready(app_static(f.app)));
         let card = find_named(f.stack, "audio-card");
         assert!(!card.is_null());
         assert_eq!(label_of(&f, "audio-title"), "Audio Preview");
@@ -259,31 +260,29 @@ fn card() {
     assert!(visible(icon));
 
     // Stopped: no file
-    audio_preview_stop(f.app);
+    audio_preview_stop(app_static(f.app));
     assert!(file_of(&f).is_null());
-    audio_preview_toggle_play(f.app);
+    audio_preview_toggle_play(app_static(f.app));
     assert!(!playing(&f));
 
     // Freed: the API does nothing
     // (the app; NULL and a bare app are allowed)
     {
-        audio_preview_free(f.app);
-        assert!(!audio_preview_ready(f.app));
-        audio_preview_free(f.app);
-        audio_preview_stop(f.app);
-        audio_preview_pause(f.app);
-        audio_preview_toggle_play(f.app);
+        audio_preview_free(app_static(f.app));
+        assert!(!audio_preview_ready(app_static(f.app)));
+        audio_preview_free(app_static(f.app));
+        audio_preview_stop(app_static(f.app));
+        audio_preview_pause(app_static(f.app));
+        audio_preview_toggle_play(app_static(f.app));
     }
     render(f.app, Some("song.mp3"), Some(&song));
-    render(null_mut(), Some("song.mp3"), Some(&song));
     render(f.app, None, Some(&song));
     render(f.app, Some("song.mp3"), None);
     // (NULL and a bare app are allowed)
     {
-        audio_preview_init(null_mut());
         let bare = app_new();
-        audio_preview_init(bare);
-        assert!(!audio_preview_ready(bare));
+        audio_preview_init(app_static(bare));
+        assert!(!audio_preview_ready(app_static(bare)));
     }
     fixture_free(&f);
 }
@@ -295,8 +294,7 @@ fn raw() {
     let f = fixture_init();
     let song = path_of("song.mp3");
     render(f.app, Some("song.mp3"), Some(&song));
-    // SAFETY: the app
-    unsafe { preview_state_set_raw(f.app, 1) };
+    preview_state_set_raw(app_static(f.app), 1);
     render(f.app, Some("Song.MP3"), Some(&song));
     // The player stopped, the text page shown
     assert!(file_of(&f).is_null());
@@ -349,8 +347,7 @@ fn raw() {
     assert!(text.ends_with("[ Cannot open file for reading ]\n"));
     assert!(text.contains("\nSize:         0 bytes (0 bytes)\n"));
     // Back to the player
-    // SAFETY: the app
-    unsafe { preview_state_set_raw(f.app, 0) };
+    preview_state_set_raw(app_static(f.app), 0);
     render(f.app, Some("song.mp3"), Some(&song));
     assert_eq!(stack_page(&f).as_deref(), Some("audio"));
     assert!(!file_of(&f).is_null());
@@ -382,15 +379,15 @@ fn play() {
     poll_label(&f, "audio-title", "Lookin — Tone");
     poll_label(&f, "audio-tags", "Tests");
     assert!(label_of(&f, "audio-meta").starts_with("Vorbis"));
-    audio_preview_toggle_play(f.app);
+    audio_preview_toggle_play(app_static(f.app));
     assert!(playing(&f));
-    audio_preview_pause(f.app);
+    audio_preview_pause(app_static(f.app));
     assert!(!playing(&f));
-    audio_preview_toggle_play(f.app);
+    audio_preview_toggle_play(app_static(f.app));
     assert!(playing(&f));
-    audio_preview_toggle_play(f.app);
+    audio_preview_toggle_play(app_static(f.app));
     assert!(!playing(&f));
-    audio_preview_pause(f.app);
+    audio_preview_pause(app_static(f.app));
     assert!(!playing(&f));
 
     // No audio in it: the warning

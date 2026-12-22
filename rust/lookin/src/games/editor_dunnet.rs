@@ -3,10 +3,11 @@
 //! protected from editing keys, RET running the command line and a command
 //! history (M-p / M-n, Up / Down on the prompt line).
 
+use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::tab_share;
 use crate::core::app_types::EDITOR_MODE_EMACS;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::EditorTab;
 use crate::editor::editor::{editor_open_buffer, editor_set_tab_mode};
 use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
 use crate::games::dunnet::DunnetState;
@@ -79,14 +80,8 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 }
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab {
-    if app.is_null() {
-        return null_mut();
-    }
-    let raw = editor_open_buffer(app, DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
+pub unsafe fn editor_dunnet_open(app: App) -> *mut EditorTab {
+    let raw = editor_open_buffer(app.as_raw(), DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
     let Some(tab) = tab_share(raw) else { return null_mut() };
     let tab = &tab;
     let Some(buf) = buffer_of(tab) else { return null_mut() };
@@ -97,7 +92,7 @@ pub unsafe extern "C" fn editor_dunnet_open(app: *mut AppData) -> *mut EditorTab
         view.set_wrap_mode(gtk::WrapMode::WordChar);
     }
     if tab.mode.get() != EDITOR_MODE_EMACS {
-        editor_set_tab_mode(app, raw, EDITOR_MODE_EMACS);
+        editor_set_tab_mode(app.as_raw(), raw, EDITOR_MODE_EMACS);
     }
 
     match dunnet_buffer_get(tab) {

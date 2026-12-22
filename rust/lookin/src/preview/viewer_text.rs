@@ -5,7 +5,7 @@
 //! thread. Results are kept in a cache and shown again at once.
 
 use crate::core::app_events::{app_emit, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_from_name, file_kind_is_media,
                               file_kind_label};
 use crate::core::profile;
@@ -408,14 +408,13 @@ fn text_preview_display(td: &TextPreviewTaskData) -> (c_int, usize) {
 }
 
 /// Show td, timed for the next predictions of the display cost
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn display_text_preview(app: App, td: &TextPreviewTaskData) {
-    let (kind, bytes) = text_preview_display(td);
-    let start_us = gtk4::glib::monotonic_time();
-    show_text_preview(app, td);
-    preview_busy_learn(app.as_raw(), kind, bytes, start_us);
+fn display_text_preview(app: App, td: &TextPreviewTaskData) {
+    {
+        let (kind, bytes) = text_preview_display(td);
+        let start_us = gtk4::glib::monotonic_time();
+        show_text_preview(app, td);
+        preview_busy_learn(app, kind, bytes, start_us);
+    }
 }
 
 /// A PDF or a picture: rendered by its own worker, under a new cancellable
@@ -431,160 +430,161 @@ fn is_current(current: *mut gio::GCancellable, cancellable: &gtk4::gio::Cancella
 }
 
 /// A worker's result, shown now (still the current preview)
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gio::Cancellable) {
-    if !is_current(app.preview_cancellable.ptr(), cancellable) {
-        return;
+fn finish_text_preview(app: App, td: TextPreviewTaskData, cancellable: &gtk4::gio::Cancellable) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if !is_current(app.preview_cancellable.ptr(), cancellable) {
+            return;
+        }
+        let ready_us = gtk4::glib::monotonic_time();
+        display_text_preview(app, &td);
+        if !is_current(app.preview_cancellable.ptr(), cancellable) && has_own_worker(td.kind) {
+            // The notice lasts until its own worker is done
+            preview_busy_start(app, td.name.as_ptr(), app.preview_cancellable.ptr());
+        } else {
+            preview_busy_stop(app);
+        }
+        if debug_preview_timings() {
+            let end_us = gtk4::glib::monotonic_time();
+            let label = file_kind_label(td.kind).unwrap_or(c"Text").to_string_lossy();
+            preview_timing(&format!("preview {} [{label}]: {} ms (worker {} ms, display {} ms)", td.name.to_string_lossy(),
+                                    profile::ms(end_us - td.start_us, 1), profile::ms(ready_us - td.start_us, 1),
+                                    profile::ms(end_us - ready_us, 1)));
+        }
+        cache_text_preview(td);
     }
-    let ready_us = gtk4::glib::monotonic_time();
-    display_text_preview(app, &td);
-    if !is_current(app.preview_cancellable.ptr(), cancellable) && has_own_worker(td.kind) {
-        // The notice lasts until its own worker is done
-        preview_busy_start(app.as_raw(), td.name.as_ptr(), app.preview_cancellable.ptr());
-    } else {
-        preview_busy_stop(app.as_raw());
-    }
-    if debug_preview_timings() {
-        let end_us = gtk4::glib::monotonic_time();
-        let label = file_kind_label(td.kind).unwrap_or(c"Text").to_string_lossy();
-        preview_timing(&format!("preview {} [{label}]: {} ms (worker {} ms, display {} ms)", td.name.to_string_lossy(),
-                                profile::ms(end_us - td.start_us, 1), profile::ms(ready_us - td.start_us, 1),
-                                profile::ms(end_us - ready_us, 1)));
-    }
-    cache_text_preview(td);
 }
 
 /// The text of a file put in the preview, with its header when it is cut
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn show_plain_text(app: App, td: &TextPreviewTaskData, code: bool) {
-    let mut text: Vec<u8> = Vec::new();
-    if td.preview {
-        // TRANSLATORS: %1$s is the file name, %2$s its size in bytes, %3$u the bytes shown
-        let format = tr("[ PREVIEW ] %1$s (%2$s bytes total)\nLarge file: %3$u bytes shown, the rest loads as you scroll down.\n\n");
-        let total = td.fsize.to_string();
-        text.extend_from_slice(&crate::glib::printf(&format, &[Arg::S(td.name.to_bytes()), Arg::S(total.as_bytes()),
-                                                              Arg::U(td.raw_len as c_uint)]));
-    }
-    // Line numbers start after the truncation header
-    let first_line = text.iter().filter(|&&c| c == b'\n').count() as c_int;
-    let utf8 = td.utf8_text.as_deref().unwrap_or_default();
-    text.extend_from_slice(utf8.to_bytes());
-    // The final line break ends the last line, as in the editor: a text
-    // view would show it as one more, empty, line. A cut preview ends at a
-    // break that more text follows.
-    if !td.preview {
-        let brk = text_encoding::final_break(&text).to_bytes().len();
-        text.truncate(text.len() - brk);
-    }
-    let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
-    buffer.set_text(&String::from_utf8_lossy(&text));
-    preview_sync_text_lines(app.as_raw(), first_line);
-    if code {
-        diff_gutter_set_line_numbers(app.text_view.ptr(), first_line);
-        color_column_set(app.text_view.ptr(), app.settings.get().color_column);
-        preview_symbols_start(app.as_raw(), td.name.to_bytes(), Some(utf8.to_bytes()), first_line);
-    }
-    // Git change bars, for whole files only (a truncated preview has a header)
-    if !td.preview {
-        diff_gutter_set_file(app.text_view.ptr(), td.full.as_ptr());
-    } else {
-        text_chunks_start(app.as_raw(), td.full.as_ptr(), td.raw_len as i64, td.fsize, first_line, code as Gboolean);
+fn show_plain_text(app: App, td: &TextPreviewTaskData, code: bool) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let mut text: Vec<u8> = Vec::new();
+        if td.preview {
+            // TRANSLATORS: %1$s is the file name, %2$s its size in bytes, %3$u the bytes shown
+            let format = tr("[ PREVIEW ] %1$s (%2$s bytes total)\nLarge file: %3$u bytes shown, the rest loads as you scroll down.\n\n");
+            let total = td.fsize.to_string();
+            text.extend_from_slice(&crate::glib::printf(&format, &[Arg::S(td.name.to_bytes()), Arg::S(total.as_bytes()),
+                                                                  Arg::U(td.raw_len as c_uint)]));
+        }
+        // Line numbers start after the truncation header
+        let first_line = text.iter().filter(|&&c| c == b'\n').count() as c_int;
+        let utf8 = td.utf8_text.as_deref().unwrap_or_default();
+        text.extend_from_slice(utf8.to_bytes());
+        // The final line break ends the last line, as in the editor: a text
+        // view would show it as one more, empty, line. A cut preview ends at a
+        // break that more text follows.
+        if !td.preview {
+            let brk = text_encoding::final_break(&text).to_bytes().len();
+            text.truncate(text.len() - brk);
+        }
+        let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
+        buffer.set_text(&String::from_utf8_lossy(&text));
+        preview_sync_text_lines(app, first_line);
+        if code {
+            diff_gutter_set_line_numbers(app.text_view.ptr(), first_line);
+            color_column_set(app.text_view.ptr(), app.settings.get().color_column);
+            preview_symbols_start(app, td.name.to_bytes(), Some(utf8.to_bytes()), first_line);
+        }
+        // Git change bars, for whole files only (a truncated preview has a header)
+        if !td.preview {
+            diff_gutter_set_file(app.text_view.ptr(), td.full.as_ptr());
+        } else {
+            text_chunks_start(app, td.full.as_ptr(), td.raw_len as i64, td.fsize, first_line, code as Gboolean);
+        }
     }
 }
 
-/// # Safety
-/// `app` the application's data.
-unsafe fn show_text_preview(app: App, td: &TextPreviewTaskData) {
-    let doc = td.doc_ref();
-    preview_state_set_page(app.as_raw(), preview_state_page(app), doc.map_or(0, |d| d.pages));
-    // Text cut at PREVIEW_BYTES, slides only listed: offer the whole file
-    let error = td.error_msg.is_some();
-    let partial = td.preview && td.utf8_text.is_some() && !error;
-    preview_full_update_shown(app.as_raw(), Some(&crate::glib::path_from_bytes(td.full.to_bytes())),
-                              if error { None } else { doc },
-                              if partial { td.raw_len as i64 } else { -1 }, td.fsize);
-    preview_state_set_slides(app.as_raw(), (doc.is_some_and(|d| d.paged) && !error) as Gboolean);
+fn show_text_preview(app: App, td: &TextPreviewTaskData) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let doc = td.doc_ref();
+        preview_state_set_page(app, preview_state_page(app), doc.map_or(0, |d| d.pages));
+        // Text cut at PREVIEW_BYTES, slides only listed: offer the whole file
+        let error = td.error_msg.is_some();
+        let partial = td.preview && td.utf8_text.is_some() && !error;
+        preview_full_update_shown(app, Some(&crate::glib::path_from_bytes(td.full.to_bytes())),
+                                  if error { None } else { doc },
+                                  if partial { td.raw_len as i64 } else { -1 }, td.fsize);
+        preview_state_set_slides(app, (doc.is_some_and(|d| d.paged) && !error) as Gboolean);
 
-    if crate::glib::cstr(preview_state_path(app)) == Some(td.full.to_bytes())
-        && preview_state_set_detected(app.as_raw(), td.kind, encoding_ptr(td.encoding), opt_ptr(&td.content_type)) != FALSE
-    {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
-    }
-
-    if file_kind_is_media(td.kind) && !error {
-        preview_media_show(app.as_raw(), td.kind, td.name.as_ptr(), td.local.as_deref().unwrap_or(&td.full).as_ptr());
-        return;
-    }
-    preview_media_leave_players(app.as_raw());
-
-    preview_sync_showing(app.as_raw(), td.full.as_ptr(), td.md.as_deref(),
-                         (!error && doc.is_none_or(|d| !d.scroll_to_end)) as Gboolean);
-    search_forget_viewer_match(app.as_raw());
-    preview_folding_shown(app.as_raw(), None, null());
-    preview_location_shown(app.as_raw(), None, null());
-    gobject::g_object_set_data(app.buffer.ptr().cast(), c"minimap_paged".as_ptr(), null_mut());
-
-    let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
-    if let Some(msg) = &td.error_msg {
-        apply_viewer_language(app.as_raw(), null(), null());
-        buffer.set_text(&msg.to_string_lossy());
-        return;
-    }
-
-    if let Some(doc) = doc {
-        apply_viewer_language(app.as_raw(), null(), null());
-        let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>());
-        preview_doc_show(&view, doc, Some(td.full.to_bytes()), Some(td.name.to_bytes()), td.fsize);
-        preview_folding_shown(app.as_raw(), Some(doc), td.full.as_ptr());
-        preview_location_shown(app.as_raw(), Some(doc), td.full.as_ptr());
-        return;
-    }
-
-    let is_md = td.kind == FILE_KIND_MARKDOWN && !td.render_raw;
-    let is_html = td.kind == FILE_KIND_HTML && !td.render_raw;
-    let is_org = td.kind == FILE_KIND_ORG && !td.render_raw;
-    let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>());
-    let mut code = false;
-    if is_md || is_html || is_org {
-        apply_viewer_language(app.as_raw(), null(), null());
-        set_view_monospace(app.text_view.ptr(), FALSE);
-        view.set_wrap_mode(gtk4::WrapMode::WordChar);
-        set_view_text_padding(app.text_view.ptr());
-    } else {
-        let has_lang = apply_viewer_language(app.as_raw(), td.name.as_ptr(), opt_ptr(&td.content_type)) != FALSE;
-        code = has_lang || is_code_file(td.name.as_ptr()) != FALSE || td.render_raw
-            || td.utf8_text.as_ref().is_some_and(|t| t.to_bytes().starts_with(b"#!"));
-        // File contents (code or plain text) in the code font, as in
-        // editors; rendered documents use the interface font
-        set_view_monospace(app.text_view.ptr(), TRUE);
-        view.set_wrap_mode(gtk4::WrapMode::None);
-        set_view_text_padding(app.text_view.ptr());
-    }
-
-    if td.utf8_text.is_none() {
-        return;
-    }
-    if is_md {
-        // Parsed by the worker (text_preview_work())
-        ensure_markdown_tags(&buffer);
-        if let Some(md) = td.md.as_deref() {
-            md_out_show(&buffer, Some(&view), md);
+        if crate::glib::cstr(preview_state_path(app)) == Some(td.full.to_bytes())
+            && preview_state_set_detected(app, td.kind, encoding_ptr(td.encoding), opt_ptr(&td.content_type)) != FALSE
+        {
+            app_emit(app, APP_EVENT_STATUS_CHANGED);
         }
-    } else if is_html {
-        ensure_html_tags(&buffer);
-        if let Some(md) = td.md.as_deref() {
-            md_out_show(&buffer, Some(&view), md);
+
+        if file_kind_is_media(td.kind) && !error {
+            preview_media_show(app, td.kind, td.name.as_ptr(), td.local.as_deref().unwrap_or(&td.full).as_ptr());
+            return;
         }
-    } else if is_org {
-        if let Some(md) = td.md.as_deref() {
-            orgmode_show(&buffer, Some(&view), md, &td.org_lines);
+        preview_media_leave_players(app);
+
+        preview_sync_showing(app, td.full.as_ptr(), td.md.as_deref(),
+                             (!error && doc.is_none_or(|d| !d.scroll_to_end)) as Gboolean);
+        search_forget_viewer_match(app.as_raw());
+        preview_folding_shown(app, None, null());
+        preview_location_shown(app, None, null());
+        gobject::g_object_set_data(app.buffer.ptr().cast(), c"minimap_paged".as_ptr(), null_mut());
+
+        let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
+        if let Some(msg) = &td.error_msg {
+            apply_viewer_language(app.as_raw(), null(), null());
+            buffer.set_text(&msg.to_string_lossy());
+            return;
         }
-    } else {
-        show_plain_text(app, td, code);
+
+        if let Some(doc) = doc {
+            apply_viewer_language(app.as_raw(), null(), null());
+            let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>());
+            preview_doc_show(&view, doc, Some(td.full.to_bytes()), Some(td.name.to_bytes()), td.fsize);
+            preview_folding_shown(app, Some(doc), td.full.as_ptr());
+            preview_location_shown(app, Some(doc), td.full.as_ptr());
+            return;
+        }
+
+        let is_md = td.kind == FILE_KIND_MARKDOWN && !td.render_raw;
+        let is_html = td.kind == FILE_KIND_HTML && !td.render_raw;
+        let is_org = td.kind == FILE_KIND_ORG && !td.render_raw;
+        let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>());
+        let mut code = false;
+        if is_md || is_html || is_org {
+            apply_viewer_language(app.as_raw(), null(), null());
+            set_view_monospace(app.text_view.ptr(), FALSE);
+            view.set_wrap_mode(gtk4::WrapMode::WordChar);
+            set_view_text_padding(app.text_view.ptr());
+        } else {
+            let has_lang = apply_viewer_language(app.as_raw(), td.name.as_ptr(), opt_ptr(&td.content_type)) != FALSE;
+            code = has_lang || is_code_file(td.name.as_ptr()) != FALSE || td.render_raw
+                || td.utf8_text.as_ref().is_some_and(|t| t.to_bytes().starts_with(b"#!"));
+            // File contents (code or plain text) in the code font, as in
+            // editors; rendered documents use the interface font
+            set_view_monospace(app.text_view.ptr(), TRUE);
+            view.set_wrap_mode(gtk4::WrapMode::None);
+            set_view_text_padding(app.text_view.ptr());
+        }
+
+        if td.utf8_text.is_none() {
+            return;
+        }
+        if is_md {
+            // Parsed by the worker (text_preview_work())
+            ensure_markdown_tags(&buffer);
+            if let Some(md) = td.md.as_deref() {
+                md_out_show(&buffer, Some(&view), md);
+            }
+        } else if is_html {
+            ensure_html_tags(&buffer);
+            if let Some(md) = td.md.as_deref() {
+                md_out_show(&buffer, Some(&view), md);
+            }
+        } else if is_org {
+            if let Some(md) = td.md.as_deref() {
+                orgmode_show(&buffer, Some(&view), md, &td.org_lines);
+            }
+        } else {
+            show_plain_text(app, td, code);
+        }
     }
 }
 
@@ -593,11 +593,10 @@ unsafe fn show_text_preview(app: App, td: &TextPreviewTaskData) {
 ///
 /// # Safety
 /// `app` the application's data; name and full C strings.
-pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    let app = app_static(app);
-    preview_sync_loading(app.as_raw(), full);
-    text_chunks_stop(app.as_raw());
-    preview_full_reset(app.as_raw(), preview_full_path(full).as_deref());
+pub unsafe fn load_file_content(app: App, name: *const c_char, full: *const c_char) {
+    preview_sync_loading(app, full);
+    text_chunks_stop(app);
+    preview_full_reset(app, preview_full_path(full).as_deref());
     if let Some(old) = app.preview_cancellable.take() {
         old.cancel();
     }
@@ -605,7 +604,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
     app.preview_cancellable.set(Some(cancellable.clone()));
 
     let render_raw = preview_state_raw(app) != FALSE;
-    let (org_folded, org_global_fold) = org_fold_state(app.as_raw()); // a copy for the worker
+    let (org_folded, org_global_fold) = org_fold_state(app); // a copy for the worker
     let name_c = crate::glib::cstring(crate::glib::cstr(name).unwrap_or_default());
     let full_c = crate::glib::cstring(crate::glib::cstr(full).unwrap_or_default());
     let mut td = Box::new(TextPreviewTaskData {
@@ -613,7 +612,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         full: full_c,
         local: None,
         render_raw,
-        whole: preview_full_wanted(app.as_raw(), preview_full_path(full).as_deref()),
+        whole: preview_full_wanted(app, preview_full_path(full).as_deref()),
         page: if render_raw { 0 } else { preview_state_page(app) },
         zoom: preview_state_zoom(app),
         kind: 0,
@@ -627,7 +626,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         org_lines: Vec::new(),
         org_folded,
         org_global_fold,
-        fold: preview_folding_state(app.as_raw(), full),
+        fold: preview_folding_state(app, full),
         encoding: None,
         error_msg: None,
         start_us: gtk4::glib::monotonic_time(),
@@ -639,9 +638,9 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
     });
     let other = crate::glib::cstr(preview_state_path(app)) != Some(td.full.to_bytes());
     if other {
-        preview_state_set_page(app.as_raw(), 0, 0);
+        preview_state_set_page(app, 0, 0);
         // Provisional kind until the content is read
-        preview_state_set_detected(app.as_raw(), file_kind_from_name(td.name.to_bytes()), preview_state_encoding(app), null());
+        preview_state_set_detected(app, file_kind_from_name(td.name.to_bytes()), preview_state_encoding(app), null());
     }
 
     // Built before: show it now; the worker only checks the file is
@@ -661,17 +660,14 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         if preview_busy_expect_slow(kind, bytes) != FALSE {
             // A newer preview drops the display first
             let shown = cached.clone();
-            preview_busy_show_then(app.as_raw(), name, app.preview_cancellable.ptr(), Box::new(move || {
-                // SAFETY: the application's data, alive while it runs
-                unsafe {
-                    display_text_preview(app, &shown);
-                    preview_busy_stop(app.as_raw());
-                }
+            preview_busy_show_then(app, name, app.preview_cancellable.ptr(), Box::new(move || {
+                display_text_preview(app, &shown);
+                preview_busy_stop(app);
             }));
         } else {
             display_text_preview(app, cached);
         }
-        preview_state_set_detected(app.as_raw(), cached.kind, encoding_ptr(cached.encoding), opt_ptr(&cached.content_type));
+        preview_state_set_detected(app, cached.kind, encoding_ptr(cached.encoding), opt_ptr(&cached.content_type));
         if debug_preview_timings() {
             preview_timing(&format!("preview {} [cached]: {} ms", td.name.to_string_lossy(),
                                     profile::ms(gtk4::glib::monotonic_time() - td.start_us, 1)));
@@ -680,7 +676,7 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
 
     // A cached PDF or picture: its own worker is rendering it now
     if cached.as_ref().is_none_or(|c| has_own_worker(c.kind)) {
-        preview_busy_start(app.as_raw(), name, app.preview_cancellable.ptr());
+        preview_busy_start(app, name, app.preview_cancellable.ptr());
     }
 
     let job = SendTd(td);
@@ -701,13 +697,12 @@ pub unsafe extern "C" fn load_file_content(app: *mut AppData, name: *const c_cha
         let raw: *mut gio::GCancellable = cancellable.to_glib_none().0;
         let name = td.name.clone();
         let display: Box<dyn FnOnce()> = Box::new(move || {
-            // SAFETY: the application's data, alive while it runs
-            unsafe { finish_text_preview(app, td, &cancellable) }
+            finish_text_preview(app, td, &cancellable)
         });
         if preview_busy_expect_slow(kind, bytes) != FALSE {
             // The display freezes the window: with the notice on screen
             // SAFETY: as above; a C string, the cancellable
-            unsafe { preview_busy_show_then(app.as_raw(), name.as_ptr(), raw, display) };
+            unsafe { preview_busy_show_then(app, name.as_ptr(), raw, display) };
         } else {
             display();
         }

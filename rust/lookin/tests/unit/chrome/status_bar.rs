@@ -476,8 +476,8 @@ fn preview_bar_case() {
     // Previewed: its detected kind and encoding
     // SAFETY: the AppData, C strings
     unsafe {
-        preview_state_set_file(app, full_c.as_ptr(), c"big.bin".as_ptr());
-        preview_state_set_detected(app, FILE_KIND_TEXT, c"UTF-8".as_ptr(), c"text/plain".as_ptr());
+        preview_state_set_file(app_static(app), full_c.as_ptr(), c"big.bin".as_ptr());
+        preview_state_set_detected(app_static(app), FILE_KIND_TEXT, c"UTF-8".as_ptr(), c"text/plain".as_ptr());
     }
     update();
     assert!(visible(pv(6)));
@@ -497,12 +497,12 @@ fn preview_bar_case() {
     // SAFETY: the AppData; the tab lives to the list's end below
     unsafe {
         crate::support::editor::list_set(&(*app).editors, &[EditorTab::as_raw(&tab)]);
-        preview_state_set_file(app, full_c.as_ptr(), null());
+        preview_state_set_file(app_static(app), full_c.as_ptr(), null());
     }
     update();
     assert_eq!(text(pv(0)), "tab-name");
     // SAFETY: the AppData, C strings
-    unsafe { preview_state_set_file(app, full_c.as_ptr(), c"shown".as_ptr()) };
+    unsafe { preview_state_set_file(app_static(app), full_c.as_ptr(), c"shown".as_ptr()) };
     update();
     assert_eq!(text(pv(0)), "shown");
     // SAFETY: the list of one tab
@@ -516,17 +516,17 @@ fn preview_bar_case() {
         let mut doc = PreviewDoc::new();
         doc.add_path(0, b"$.a");
         g::gtk_text_buffer_set_text((*app).buffer.ptr().cast(), c"{\"a\": 1}\n".as_ptr(), -1);
-        preview_location_shown(app, Some(&doc), full_c.as_ptr());
+        preview_location_shown(app_static(app), Some(&doc), full_c.as_ptr());
     }
     assert!(visible(pv(1)));
     assert_eq!(text(pv(1)), "$.a");
     // SAFETY: the AppData, a C string
     unsafe {
-        preview_location_shown(app, None, full_c.as_ptr());
+        preview_location_shown(app_static(app), None, full_c.as_ptr());
     }
     assert!(!visible(pv(1)));
     // SAFETY: the AppData
-    unsafe { preview_state_set_file(app, null(), null()) };
+    unsafe { preview_state_set_file(app_static(app), null(), null()) };
     // Another page: the bar hidden
     // SAFETY: the AppData's notebook
     unsafe { g::gtk_notebook_set_current_page((*app).notebook.ptr().cast(), 1) };

@@ -128,7 +128,7 @@ fn free_app(app: *mut AppData) {
         fs_watch_free(app_static(app));
         assert!(!fs_watch_has_state(app_static(app)));
         fs_watch_free(app_static(app)); // twice: nothing
-        preview_state_free(app);
+        preview_state_free(app_static(app));
         app_events_free(app_static(app));
         (*app).expanded_paths.borrow_mut().clear();
         (*app).base_dir.clear();
@@ -157,7 +157,7 @@ fn show(app: *mut AppData, rel: Option<&str>, name: Option<&str>) {
     let n = name.map(cstr);
     // SAFETY: the app; NULL or C strings
     unsafe {
-        preview_state_set_file(app, p.as_ref().map_or(null(), |p| p.as_ptr()), n.as_ref().map_or(null(), |n| n.as_ptr()))
+        preview_state_set_file(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr()), n.as_ref().map_or(null(), |n| n.as_ptr()))
     };
 }
 
@@ -280,7 +280,7 @@ fn preview() {
     let cfg_c = cstr(cfg.to_str().unwrap());
     // SAFETY: the app; C strings
     unsafe {
-        preview_state_set_file(app, cfg_c.as_ptr(), c"lookin-test.ini".as_ptr());
+        preview_state_set_file(app_static(app), cfg_c.as_ptr(), c"lookin-test.ini".as_ptr());
         monitor_file(app_static(app), cfg_c.as_ptr());
     }
     put(".config/lookin-test.ini", "b");

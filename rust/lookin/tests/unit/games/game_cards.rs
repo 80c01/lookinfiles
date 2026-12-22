@@ -58,7 +58,7 @@ fn world_init(game: Option<&str>) -> World {
         let app = crate::support::app::app_new();
         app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(11);
-        let tab = game_cards_create_tab(app, game);
+        let tab = game_cards_create_tab(app_static(app), game);
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
         let label = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(tab)));
         let (mut keys, mut click) = (null_mut(), null_mut());

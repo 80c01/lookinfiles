@@ -137,9 +137,9 @@ const MARK: &std::ffi::CStr = c"/fltest-mark";
 unsafe fn note_reload(app: *mut AppData) {
     // SAFETY: the app
     unsafe {
-        if preview_state_path(app).is_null() {
+        if preview_state_path(app_static(app)).is_null() {
             calls_push(&format!("[reload {}]", rel((*app).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))));
-            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
+            preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
         }
     }
 }
@@ -786,15 +786,15 @@ fn activate() {
     let f = cstr(&at("d/f.txt"));
     // SAFETY: the app, C strings
     unsafe {
-        preview_state_set_file(app(), f.as_ptr(), c"f.txt".as_ptr());
-        preview_state_set_detected(app(), FILE_KIND_VIDEO, null(), null());
+        preview_state_set_file(app_static(app()), f.as_ptr(), c"f.txt".as_ptr());
+        preview_state_set_detected(app_static(app()), FILE_KIND_VIDEO, null(), null());
     }
     select(find("d/f.txt"));
     call(activate_selected_entry);
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     assert_eq!(video_tab_shown(), "[video f.txt /d/f.txt] of 2");
     // SAFETY: the app
-    unsafe { preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null()) };
+    unsafe { preview_state_set_detected(app_static(app()), FILE_KIND_TEXT, null(), null()) };
     // An image: the viewer shown, the preview in front
     reset_calls();
     // SAFETY: the app's widgets

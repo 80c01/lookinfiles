@@ -3,7 +3,7 @@
 //! previous preview is dimmed and a spinner with the file name is shown
 //! above it, until the new preview is shown or its rendering is cancelled.
 
-use crate::core::app_types::{App, app_static, AppData};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data, to_c};
 use crate::widgets::after_frame::{after_frame, FrameWait};
@@ -121,8 +121,7 @@ fn busy_of(app: App) -> Option<Rc<PreviewBusy>> {
 }
 
 /// TRUE if a notice is attached to app (preview_busy_attach())
-pub fn preview_busy_attached(app: *mut AppData) -> Gboolean {
-    let app = app_static(app);
+pub fn preview_busy_attached(app: App) -> Gboolean {
     busy_of(app).is_some() as Gboolean
 }
 
@@ -261,10 +260,10 @@ pub unsafe fn preview_busy_wrap(content: *mut Widget) -> *mut Widget {
 /// # Safety
 /// `app` the application's data; `wrap` a widget of preview_busy_wrap(),
 /// alive as long as app uses it.
-pub unsafe fn preview_busy_attach(app: *mut AppData, wrap: *mut Widget) {
+pub unsafe fn preview_busy_attach(app: App, wrap: *mut Widget) {
     let wrap: Borrowed<gtk4::Widget> = from_glib_borrow(wrap);
     let weak = rust_data::<_, PreviewBusy>(&*wrap, BUSY_KEY).map_or_else(Weak::new, |pb| Rc::downgrade(&pb));
-    app_static(app).ext.with_mut(|a: &mut Attached| a.0 = weak);
+    app.ext.with_mut(|a: &mut Attached| a.0 = weak);
 }
 
 /// The preview of name is being rendered under cancellable: show the notice
@@ -273,8 +272,7 @@ pub unsafe fn preview_busy_attach(app: *mut AppData, wrap: *mut Widget) {
 /// # Safety
 /// `app` the application's data; `name` NULL or a C string; `cancellable`
 /// NULL or a GCancellable.
-pub unsafe fn preview_busy_start(app: *mut AppData, name: *const c_char, cancellable: *mut gio::ffi::GCancellable) {
-    let app = app_static(app);
+pub unsafe fn preview_busy_start(app: App, name: *const c_char, cancellable: *mut gio::ffi::GCancellable) {
     let Some(pb) = busy_of(app) else { return };
     if cancellable.is_null() {
         return;
@@ -287,11 +285,7 @@ pub unsafe fn preview_busy_start(app: *mut AppData, name: *const c_char, cancell
 }
 
 /// The preview is shown (or another entry is selected): hide the notice
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_busy_stop(app: *mut AppData) {
-    let app = app_static(app);
+pub fn preview_busy_stop(app: App) {
     if let Some(pb) = busy_of(app) {
         pb.hide();
     }
@@ -309,11 +303,7 @@ pub fn preview_busy_expect_slow(kind: c_int, bytes: usize) -> Gboolean {
 /// A display of bytes of this kind started at start_us (monotonic) has just
 /// filled the preview: its cost, up to its frame on screen, is learnt once
 /// that frame is painted
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn preview_busy_learn(app: *mut AppData, kind: c_int, bytes: usize, start_us: i64) {
-    let app = app_static(app);
+pub fn preview_busy_learn(app: App, kind: c_int, bytes: usize, start_us: i64) {
     let Some(pb) = busy_of(app) else { return };
     if bytes < LEARN_MIN_BYTES || !(PREVIEW_DISPLAY_TEXT..=PREVIEW_DISPLAY_RENDERED).contains(&kind) {
         return;
@@ -349,9 +339,8 @@ pub unsafe fn preview_busy_learn(app: *mut AppData, kind: c_int, bytes: usize, s
 /// # Safety
 /// `app` the application's data; `name` a C string; `cancellable` NULL or
 /// a cancellable.
-pub unsafe fn preview_busy_show_then(app: *mut AppData, name: *const c_char, cancellable: *mut gio::ffi::GCancellable,
+pub unsafe fn preview_busy_show_then(app: App, name: *const c_char, cancellable: *mut gio::ffi::GCancellable,
                                      then: Box<dyn FnOnce()>) {
-    let app = app_static(app);
     let cancel: Option<gio::Cancellable> = (!cancellable.is_null()).then(|| from_glib_none(cancellable));
     let pb = busy_of(app).filter(|pb| pb.content.is_mapped());
     let (Some(pb), Some(cancel)) = (pb, cancel.as_ref().filter(|c| !c.is_cancelled())) else {

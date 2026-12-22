@@ -259,7 +259,7 @@ fn on_banner_compare_clicked(tab: &Tab) {
     let title = s(printf_s(&tr("%s (Disk ↔ Buffer)"), &name));
     let llabel = s(printf_s(&tr("%s (On Disk)"), &name));
     let rlabel = s(printf_s(&tr("%s (Current Buffer)"), &name));
-    diff_tab_open_two_texts(t.app, &title, &llabel, &disk, &rlabel, buf_txt.as_bytes(), Some(&path), Some(&name));
+    diff_tab_open_two_texts(app_static(t.app), &title, &llabel, &disk, &rlabel, buf_txt.as_bytes(), Some(&path), Some(&name));
 }
 
 fn on_banner_reload_clicked(tab: &Tab) {

@@ -367,7 +367,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
         USER_GUIDE_LINK_WEB => {
             let u = crate::glib::cstring(url);
             // SAFETY: the application, a C string
-            unsafe { browser_open(hg.app.as_raw(), u.as_ptr()) }; // a browser tab, or the default browser
+            unsafe { browser_open(hg.app, u.as_ptr()) }; // a browser tab, or the default browser
         }
         USER_GUIDE_LINK_APP => {
             if page.as_deref() == Some(ACTION_WELCOME) {
@@ -445,7 +445,7 @@ fn close_page(app: App) {
 fn on_key(hg: &HelpGuide, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
     use glib::Propagation::{Proceed, Stop};
     let app = hg.app;
-    if games_check_help_key(app.as_raw(), keyval, state) {
+    if games_check_help_key(app, keyval, state) {
         return Stop;
     }
     let mut next = nav::PREFIX_NONE;

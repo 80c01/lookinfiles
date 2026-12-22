@@ -223,14 +223,12 @@ fn diff_pages_len(w: &World) -> c_uint {
     diff_pages(w).len() as c_uint
 }
 
-fn ws(w: &World, k: usize) -> *mut VirtualLayout {
-    // SAFETY: the app's workspaces, indexed in bounds
-    unsafe { &mut (&mut (*w.app).workspaces)[k] }
+fn ws(w: &World, k: usize) -> &'static VirtualLayout {
+    &app_static(w.app).workspaces[k]
 }
 
 fn ws_pages(w: &World, k: usize) -> Vec<gtk4::Widget> {
-    // SAFETY: a workspace of the app
-    unsafe { (*ws(w, k)).diff_pages.snapshot() }
+    (*ws(w, k)).diff_pages.snapshot()
 }
 
 fn world_free(w: World) {
@@ -472,20 +470,20 @@ fn open_texts(app: *mut AppData, title: Option<&str>, ll: Option<&str>, lp: Opti
     let (t, ll, lp, lt, rl, rp, rt, h) = (c(title), c(ll), c(lp), c(lt), c(rl), c(rp), c(rt), c(hint));
     // SAFETY: app NULL or live; strings or NULL
     unsafe {
-        diff_tab_open_texts(app, opt(&t), opt(&ll), opt(&lp), opt(&lt), opt(&rl), opt(&rp), opt(&rt), opt(&h))
+        diff_tab_open_texts(app_static(app), opt(&t), opt(&ll), opt(&lp), opt(&lt), opt(&rl), opt(&rp), opt(&rt), opt(&h))
     };
 }
 
 fn open_files(app: *mut AppData, l: Option<&str>, r: Option<&str>) {
     let (l, r) = (l.map(cstr), r.map(cstr));
     // SAFETY: app NULL or live; strings or NULL
-    unsafe { diff_tab_open_files(app, opt(&l), opt(&r)) };
+    unsafe { diff_tab_open_files(app_static(app), opt(&l), opt(&r)) };
 }
 
 fn open_head(app: *mut AppData, path: Option<&str>, text: Option<&str>) {
     let (p, t) = (path.map(cstr), text.map(cstr));
     // SAFETY: app NULL or live; strings or NULL
-    unsafe { diff_tab_open_head(app, opt(&p), opt(&t)) };
+    unsafe { diff_tab_open_head(app_static(app), opt(&p), opt(&t)) };
 }
 
 const LEFT: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
@@ -494,12 +492,12 @@ const RIGHT: &str = "a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nL\nm\n";
 fn select_for(app: *mut AppData, path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: app NULL or live; a string or NULL
-    unsafe { diff_tab_select_for_compare(app, opt(&p)) };
+    unsafe { diff_tab_select_for_compare(app_static(app), opt(&p)) };
 }
 
 fn selected(app: *mut AppData) -> Option<String> {
     // SAFETY: app NULL or live; the string kept by the module
-    unsafe { borrowed(diff_tab_selected_for_compare(app)).map(str::to_string) }
+    unsafe { borrowed(diff_tab_selected_for_compare(app_static(app))).map(str::to_string) }
 }
 
 fn select() {
@@ -507,8 +505,9 @@ fn select() {
         return;
     }
     let w = world();
-    select_for(null_mut(), Some("/x/one.txt"));
-    assert_eq!(selected(null_mut()).as_deref(), Some("/x/one.txt"));
+    let other = crate::support::app::app_new(); // the file is kept by the module, not the app
+    select_for(other, Some("/x/one.txt"));
+    assert_eq!(selected(other).as_deref(), Some("/x/one.txt"));
     assert_eq!(opened(), "");
     select_for(w.app, Some("/x/dir/two.c"));
     assert_eq!(selected(w.app).as_deref(), Some("/x/dir/two.c"));
@@ -519,10 +518,9 @@ fn select() {
     select_for(w.app, None);
     assert!(selected(w.app).is_none());
     assert_eq!(opened(), "");
-    select_for(null_mut(), Some("/x/three"));
-    // SAFETY: the app
-    unsafe { diff_tab_free(w.app) };
-    assert!(selected(null_mut()).is_none());
+    select_for(other, Some("/x/three"));
+    diff_tab_free(app_static(w.app));
+    assert!(selected(other).is_none());
     world_free(w);
 }
 
@@ -532,7 +530,6 @@ fn texts() {
     }
     let w = world();
     // No app, no notebook: nothing
-    open_texts(null_mut(), Some("t"), None, None, Some(LEFT), None, None, Some(RIGHT), None);
     // SAFETY: the app
     let nb = unsafe { (*w.app).notebook.ptr() };
     // SAFETY: the app
@@ -670,7 +667,6 @@ fn files() {
     let r = path_of("r.txt");
     open_files(w.app, Some(&l), None);
     open_files(w.app, None, Some(&r));
-    open_files(null_mut(), Some(&l), Some(&r));
     assert_eq!(n_pages(&w), 1);
     open_files(w.app, Some(&l), Some(&r));
     let page = last_tab(&w);
@@ -811,7 +807,6 @@ fn head() {
     git(&repo, "commit", "-qminit");
     put("repo/f.txt", b"one\n2\nthree\nfour\n");
     let f = path_of("repo/f.txt");
-    open_head(null_mut(), Some(&f), None);
     open_head(w.app, None, None);
     assert_eq!(n_pages(&w), 1);
     open_head(w.app, Some(&f), None);
@@ -952,8 +947,7 @@ fn button_labelled(w: W, text: &str) -> W {
 }
 
 fn close_shown(app: *mut AppData) -> bool {
-    // SAFETY: app NULL or live
-    unsafe { diff_tab_close_shown(app) != 0 }
+    diff_tab_close_shown(app_static(app)) != 0
 }
 
 fn mapped(x: W) -> bool {
@@ -966,7 +960,6 @@ fn close() {
         return;
     }
     let w = world();
-    assert!(!close_shown(null_mut()));
     assert!(!close_shown(w.app)); // no Diff tab
     open_texts(w.app, Some("one"), None, None, Some("a\n"), None, None, Some("b\n"), None);
     open_texts(w.app, Some("two"), None, None, Some("a\n"), None, None, Some("c\n"), None);
@@ -1092,25 +1085,16 @@ fn workspaces() {
     let one = last_tab(&w);
     open_texts(w.app, Some("two"), None, None, Some("a\n"), None, None, Some("c\n"), None);
     let two = last_tab(&w);
-    // SAFETY: the app (or NULL) and its workspaces (or NULL)
-    unsafe {
-        diff_tab_workspace_hidden(null_mut(), ws(&w, 0));
-        diff_tab_workspace_hidden(w.app, null_mut());
-    }
     assert_eq!(n_pages(&w), 3);
-    // SAFETY: as above
-    unsafe { diff_tab_workspace_hidden(w.app, ws(&w, 0)) };
+    diff_tab_workspace_hidden(app_static(w.app), ws(&w, 0));
     assert_eq!(n_pages(&w), 1);
     // SAFETY: a live array
     assert_eq!(ws_pages(&w, 0).len(), 2);
     assert!(ws_page(&w, 0, 0) == one);
     assert!(ws_page(&w, 0, 1) == two);
     assert_eq!(diff_pages_len(&w), 2); // still alive
-    // SAFETY: as above
-    unsafe {
-        diff_tab_workspace_shown(w.app, ws(&w, 1)); // nothing kept there
-        diff_tab_workspace_shown(w.app, ws(&w, 0));
-    }
+    diff_tab_workspace_shown(app_static(w.app), ws(&w, 1)); // nothing kept there
+    diff_tab_workspace_shown(app_static(w.app), ws(&w, 0));
     assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(n_pages(&w), 3);
     let nb = notebook(&w);
@@ -1126,15 +1110,13 @@ fn workspaces() {
     // SAFETY: the app (or NULL) and its workspaces
     unsafe {
         (*w.app).current_ws.set(0);
-        diff_tab_workspace_removed(w.app, ws(&w, 1));
+        diff_tab_workspace_removed(app_static(w.app), ws(&w, 1));
     }
     assert_eq!(n_pages(&w), 3);
     // SAFETY: as above
-    unsafe { diff_tab_workspace_removed(null_mut(), ws(&w, 0)) };
     assert_eq!(n_pages(&w), 3);
     // The current one removed: its tabs go
-    // SAFETY: as above
-    unsafe { diff_tab_workspace_removed(w.app, ws(&w, 0)) };
+    diff_tab_workspace_removed(app_static(w.app), ws(&w, 0));
     assert_eq!(n_pages(&w), 1);
     assert!(ws_pages(&w, 0).is_empty());
     spin(20);
@@ -1144,9 +1126,9 @@ fn workspaces() {
     last_tab(&w);
     // SAFETY: as above
     unsafe {
-        diff_tab_workspace_hidden(w.app, ws(&w, 0));
+        diff_tab_workspace_hidden(app_static(w.app), ws(&w, 0));
         (*w.app).current_ws.set(1);
-        diff_tab_workspace_removed(w.app, ws(&w, 0));
+        diff_tab_workspace_removed(app_static(w.app), ws(&w, 0));
     }
     assert!(ws_pages(&w, 0).is_empty());
     assert_eq!(diff_pages_len(&w), 0);

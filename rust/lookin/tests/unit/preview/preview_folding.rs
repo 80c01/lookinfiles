@@ -108,8 +108,8 @@ fn handlers_of(buffer: *mut g::GtkTextBuffer, app: *mut AppData) -> c_uint {
 fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
-        preview_folding_free(f.app);
-        assert!(!preview_folding_made(f.app));
+        preview_folding_free(app_static(f.app));
+        assert!(!preview_folding_made(app_static(f.app)));
         // The buffer's cursor no longer followed
         assert_eq!(handlers_of((*f.app).buffer.ptr(), f.app), 0);
         g::gtk_window_destroy(f.win.cast());
@@ -136,7 +136,7 @@ fn add_fold(doc: &mut PreviewDoc, start: c_int, end: c_int, id: &str) {
 fn shown(f: &Fixture, doc: Option<&PreviewDoc>, path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: the app; path NULL or a string
-    unsafe { preview_folding_shown(f.app, doc, p.as_ref().map_or(null(), |c| c.as_ptr())) };
+    unsafe { preview_folding_shown(app_static(f.app), doc, p.as_ref().map_or(null(), |c| c.as_ptr())) };
 }
 
 fn new_doc() -> PreviewDoc {
@@ -156,7 +156,7 @@ fn show(f: &Fixture, path: Option<&str>) {
 fn set_file(f: &Fixture, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the app; two strings
-    unsafe { preview_state_set_file(f.app, p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app_static(f.app), p.as_ptr(), n.as_ptr()) };
 }
 
 fn iter() -> g::GtkTextIter {
@@ -216,8 +216,7 @@ fn tag_background(f: &Fixture, tag: &str) -> String {
 }
 
 fn key(f: &Fixture, keyval: c_int, state: gdk::GdkModifierType) -> bool {
-    // SAFETY: the app
-    unsafe { preview_folding_key(f.app, keyval as c_uint, state) != 0 }
+    preview_folding_key(app_static(f.app), keyval as c_uint, state) != 0
 }
 
 /// The fold state of path (a copy), None when never changed
@@ -238,13 +237,13 @@ impl Fold {
 fn state_of(app: *mut AppData, path: Option<&str>) -> Option<Fold> {
     let p = path.map(cstr);
     // SAFETY: app NULL or live; path NULL or a string
-    unsafe { preview_folding_state(app, p.as_ref().map_or(null(), |c| c.as_ptr())) }.map(Fold)
+    unsafe { preview_folding_state(app_static(app), p.as_ref().map_or(null(), |c| c.as_ptr())) }.map(Fold)
 }
 
 fn restoring(f: &Fixture, path: &str) -> bool {
     let p = cstr(path);
     // SAFETY: the app; a string
-    unsafe { preview_folding_restoring(f.app, p.as_ptr()) != 0 }
+    unsafe { preview_folding_restoring(app_static(f.app), p.as_ptr()) != 0 }
 }
 
 fn char_count(f: &Fixture) -> c_int {
@@ -418,7 +417,6 @@ fn keys() {
     assert!(!key(&f, gdk::GDK_KEY_Tab, 0));
     assert!(state_of(f.app, Some("/b.json")).is_none());
     assert!(state_of(f.app, None).is_none());
-    assert!(state_of(null_mut(), Some("/a.json")).is_none());
     teardown(f);
 }
 
@@ -440,8 +438,7 @@ fn point_of(f: &Fixture, offset: c_int) -> (f64, f64) {
 
 fn click_at(f: &Fixture, offset: c_int) -> bool {
     let (x, y) = point_of(f, offset);
-    // SAFETY: the app
-    unsafe { preview_folding_click(f.app, x, y) != 0 }
+    preview_folding_click(app_static(f.app), x, y) != 0
 }
 
 fn click() {

@@ -5,7 +5,7 @@
 //! toggles, for the current workspace only (not saved: Preferences → Editor
 //! sets every workspace).
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::path_copy::{path_copy, path_copy_has_relative, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 use crate::gettext::tr;
 use crate::preview::preview_location::{preview_location_copy, preview_location_current};
@@ -33,19 +33,19 @@ fn trs(msgid: &str) -> String {
 }
 
 /// Does action
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn run(app: App, action: Action) {
-    match action {
-        Action::CopyValuePath => {
-            preview_location_copy(app.as_raw());
+fn run(app: App, action: Action) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        match action {
+            Action::CopyValuePath => {
+                preview_location_copy(app);
+            }
+            Action::CopyName => path_copy(app, preview_state_path(app), PATH_COPY_NAME),
+            Action::CopyRelative => path_copy(app, preview_state_path(app), PATH_COPY_RELATIVE),
+            Action::CopyPath => path_copy(app, preview_state_path(app), PATH_COPY_ABSOLUTE),
+            Action::Tagbar => preview_tagbar_toggle(app),
+            Action::Minimap => minimap_viewer_set_enabled(app, (minimap_viewer_enabled(app) == 0).into()),
         }
-        Action::CopyName => path_copy(app, preview_state_path(app), PATH_COPY_NAME),
-        Action::CopyRelative => path_copy(app, preview_state_path(app), PATH_COPY_RELATIVE),
-        Action::CopyPath => path_copy(app, preview_state_path(app), PATH_COPY_ABSOLUTE),
-        Action::Tagbar => preview_tagbar_toggle(app.as_raw()),
-        Action::Minimap => minimap_viewer_set_enabled(app, (minimap_viewer_enabled(app) == 0).into()),
     }
 }
 
@@ -80,8 +80,7 @@ impl Menu {
             if let Some(p) = popover.upgrade() {
                 p.popdown();
             }
-            // SAFETY: the application's data outlives its widgets
-            unsafe { run(app, action) };
+            run(app, action);
         });
         self.bx.append(&btn);
         row
@@ -116,70 +115,68 @@ impl Menu {
 
 /// Right click on the tab title: only the items that apply, toggles marked
 /// when enabled
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
-    let Some(label) = gesture.widget() else { return };
-    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-    bx.set_margin_start(4);
-    bx.set_margin_end(4);
-    bx.set_margin_top(4);
-    bx.set_margin_bottom(4);
-    let menu = Menu { bx, popover: gtk4::Popover::new(), app };
-    let file = preview_state_path(app);
-    if !file.is_null() {
-        menu.item(&trs("Copy Name"), None, Action::CopyName);
-        if path_copy_has_relative(file) != 0 {
-            menu.item(&trs("Copy Git Relative Path"), None, Action::CopyRelative);
+fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let Some(label) = gesture.widget() else { return };
+        let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+        bx.set_margin_start(4);
+        bx.set_margin_end(4);
+        bx.set_margin_top(4);
+        bx.set_margin_bottom(4);
+        let menu = Menu { bx, popover: gtk4::Popover::new(), app };
+        let file = preview_state_path(app);
+        if !file.is_null() {
+            menu.item(&trs("Copy Name"), None, Action::CopyName);
+            if path_copy_has_relative(file) != 0 {
+                menu.item(&trs("Copy Git Relative Path"), None, Action::CopyRelative);
+            }
+            menu.item(&trs("Copy Path"), None, Action::CopyPath);
         }
-        menu.item(&trs("Copy Path"), None, Action::CopyPath);
-    }
-    if !preview_location_current(app.as_raw()).is_null() {
-        menu.item(&trs("Copy Value Path"), Some("y"), Action::CopyValuePath);
-    }
-    let tagbar = preview_tagbar_available(app.as_raw()) != 0;
-    let minimap = !app.viewer_minimap.ptr().is_null();
-    if tagbar || minimap {
-        menu.separator();
-    }
-    if tagbar {
-        menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app.as_raw()) != 0, Action::Tagbar);
-    }
-    if minimap {
-        menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app) != 0, Action::Minimap);
-    }
-    if menu.bx.first_child().is_none() {
-        return;
-    }
-    gesture.set_state(gtk4::EventSequenceState::Claimed);
+        if !preview_location_current(app).is_null() {
+            menu.item(&trs("Copy Value Path"), Some("y"), Action::CopyValuePath);
+        }
+        let tagbar = preview_tagbar_available(app) != 0;
+        let minimap = !app.viewer_minimap.ptr().is_null();
+        if tagbar || minimap {
+            menu.separator();
+        }
+        if tagbar {
+            menu.toggle_item(&trs("Tagbar"), Some("o"), preview_tagbar_shown(app) != 0, Action::Tagbar);
+        }
+        if minimap {
+            menu.toggle_item(&trs("Minimap"), None, minimap_viewer_enabled(app) != 0, Action::Minimap);
+        }
+        if menu.bx.first_child().is_none() {
+            return;
+        }
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-    let popover = &menu.popover;
-    // The expanding menu rows must not make the tab expand to the strip width
-    popover.set_hexpand(false);
-    popover.set_vexpand(false);
-    popover.set_parent(&label);
-    popover.set_has_arrow(true);
-    popover.set_position(gtk4::PositionType::Bottom);
-    popover.set_child(Some(&menu.bx));
-    popover.connect_closed(|p| p.unparent());
-    popover.popup();
+        let popover = &menu.popover;
+        // The expanding menu rows must not make the tab expand to the strip width
+        popover.set_hexpand(false);
+        popover.set_vexpand(false);
+        popover.set_parent(&label);
+        popover.set_has_arrow(true);
+        popover.set_position(gtk4::PositionType::Bottom);
+        popover.set_child(Some(&menu.bx));
+        popover.connect_closed(|p| p.unparent());
+        popover.popup();
+    }
 }
 
 /// Connect the menu to the title of the Preview tab (page 0 of app->notebook)
-///
-/// # Safety
-/// `app` the application's data, its notebook a GtkNotebook.
-pub unsafe fn preview_menu_attach(app: *mut AppData) {
-    let app = app_static(app);
-    // SAFETY: the caller's word: a GtkNotebook
-    let nb: gtk4::Notebook = from_glib_none(app.notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
-    let Some(label) = nb.nth_page(Some(0)).and_then(|page| nb.tab_label(&page)) else { return };
-    let click = gtk4::GestureClick::new();
-    click.set_button(gtk4::gdk::BUTTON_SECONDARY);
-    click.connect_pressed(move |gesture, _, _, _| {
-        // SAFETY: the application's data outlives its widgets
-        unsafe { on_tab_right_click(app, gesture) };
-    });
-    label.add_controller(click);
+pub fn preview_menu_attach(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        // SAFETY: the caller's word: a GtkNotebook
+        let nb: gtk4::Notebook = from_glib_none(app.notebook.ptr().cast::<gtk4::ffi::GtkNotebook>());
+        let Some(label) = nb.nth_page(Some(0)).and_then(|page| nb.tab_label(&page)) else { return };
+        let click = gtk4::GestureClick::new();
+        click.set_button(gtk4::gdk::BUTTON_SECONDARY);
+        click.connect_pressed(move |gesture, _, _, _| {
+            on_tab_right_click(app, gesture);
+        });
+        label.add_controller(click);
+    }
 }

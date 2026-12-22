@@ -11,6 +11,7 @@
 //! Usage tabs opened on the folder). The worker's end is polled (5 s at
 //! most). Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -106,7 +107,7 @@ fn world_new() -> World {
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), view);
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
-        let wrapped = dir_preview_wrap(app, &gtk4::glib::translate::from_glib_none(sw));
+        let wrapped = dir_preview_wrap(app_static(app), &gtk4::glib::translate::from_glib_none(sw));
         let wrapped: &gtk4::Widget = gtk4::prelude::Cast::upcast_ref(&wrapped);
         g::gtk_box_append(bx.cast(), gtk4::glib::translate::ToGlibPtr::to_glib_none(wrapped).0);
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
@@ -185,7 +186,7 @@ fn show(w: &World, path: &str) {
     let name = Path::new(path).file_name().map_or(path.to_string(), |n| n.to_str().unwrap().to_string());
     let (n, p) = (cstr(&name), cstr(path));
     // SAFETY: the app; two strings
-    unsafe { dir_preview_show(w.app, n.as_ptr(), p.as_ptr()) };
+    unsafe { dir_preview_show(app_static(w.app), n.as_ptr(), p.as_ptr()) };
 }
 
 fn buttons(w: &World) -> *mut g::GtkWidget {

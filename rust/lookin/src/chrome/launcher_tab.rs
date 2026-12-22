@@ -176,7 +176,7 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
     // SAFETY: the application and a live notebook of it (held here)
     unsafe {
         match a.kind {
-            LaunchKind::Web => browser_new_tab_in(app.as_raw(), nb_ptr),
+            LaunchKind::Web => browser_new_tab_in(app, nb_ptr),
             LaunchKind::Jupyter => ipynb_tab_new_untitled(app.as_raw(), nb_ptr),
             LaunchKind::Canvas => {
                 let canvas = notes_new_canvas(app);

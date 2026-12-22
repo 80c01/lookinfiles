@@ -184,9 +184,9 @@ fn fini() {
 fn note_reload(app: *mut AppData) {
     // SAFETY: the suite's app
     unsafe {
-        if preview_state_path(app).is_null() {
+        if preview_state_path(app_static(app)).is_null() {
             calls_push(&format!("[reload {}]", crate::support::text(&(*app).base_dir).as_deref().unwrap_or("(null)")));
-            preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
+            preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
         }
     }
 }
@@ -368,7 +368,7 @@ fn setup() {
         (*app).workspaces[0].remote_id.clear();
         (*app).workspaces[0].remote_id.clear();
         app_notice(app_static(app), std::ptr::null(), 0);
-        preview_state_set_file(app, MARK.as_ptr(), c"mark".as_ptr());
+        preview_state_set_file(app_static(app), MARK.as_ptr(), c"mark".as_ptr());
     }
     calls_clear();
     take_log();

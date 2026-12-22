@@ -8,8 +8,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::app_static;
-use crate::core::app_types::AppData;
+use crate::core::app_types::App;
 use crate::core::proc_query::{self, ProcQuery, ProcQueryRow};
 use crate::core::sysstat::{sysstat_page_size, SysProc};
 use crate::core::sysstat_host::sysstat_host_has_proc_state;
@@ -310,7 +309,7 @@ fn procs_of(procs: &gtk::Widget) -> Option<Rc<Procs>> {
 /// The list in its scrolled window; the navigation keys of the global mode
 /// move in it (focus_route attach_list()). `app` is the application's
 /// data, alive as long as the list.
-pub fn sysmon_procs_new(app: *mut AppData) -> gtk::Widget {
+pub fn sysmon_procs_new(app: App) -> gtk::Widget {
     let view = gtk::ColumnView::new(None::<gtk::SelectionModel>);
     view.set_widget_name("sysmon-procs");
     view.add_css_class("data-table");
@@ -339,7 +338,7 @@ pub fn sysmon_procs_new(app: *mut AppData) -> gtk::Widget {
     });
     view.set_model(Some(&ps.selection));
     view.sort_by_column(Some(&cpu), gtk::SortType::Descending);
-    attach_list(app_static(app), &view, &ps.selection);
+    attach_list(app, &view, &ps.selection);
 
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);

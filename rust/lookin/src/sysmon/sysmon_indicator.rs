@@ -6,7 +6,7 @@
 //! LOOKIN_SYSMON_FROZEN set (UI tests), nothing is read, so screenshots
 //! stay the same.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::App;
 use crate::core::sysstat::{sysstat_cpu_percent, sysstat_mem_used, SysCpuTimes, SysMemInfo};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_cpu, sysstat_host_load, sysstat_host_mem};
 use crate::gettext::tr;
@@ -96,7 +96,7 @@ fn on_tick(ind: &Indicator) {
 
 /// The CPU chart of the top bar; `app` is the application's data, alive as
 /// long as the button
-pub fn sysmon_indicator_new(app: *mut AppData) -> gtk::Widget {
+pub fn sysmon_indicator_new(app: App) -> gtk::Widget {
     ensure_css();
     let chart = sparkline::new(HISTORY);
     sparkline::add_series(&chart, PAL_ACCENT_FG as i32);
@@ -121,7 +121,7 @@ pub fn sysmon_indicator_new(app: *mut AppData) -> gtk::Widget {
     btn.connect_clicked(move |_| {
         // SAFETY: the application, alive as long as the button
         unsafe {
-            if sysmon_tab_close_shown(app) == 0 {
+            if sysmon_tab_close_shown(app.as_raw()) == 0 {
                 sysmon_tab_show(app);
             }
         }
@@ -146,10 +146,10 @@ pub fn sysmon_indicator_new(app: *mut AppData) -> gtk::Widget {
 }
 
 /// Lit while the System Monitor tab is open (the top bar's pill-active)
-pub fn sysmon_indicator_sync(indicator: Option<&gtk::Widget>, app: *mut AppData) {
+pub fn sysmon_indicator_sync(indicator: Option<&gtk::Widget>, app: App) {
     let Some(indicator) = indicator else { return };
     // SAFETY: the application
-    if unsafe { sysmon_tab_is_open(app) } != 0 {
+    if sysmon_tab_is_open(app) != 0 {
         indicator.add_css_class("pill-active");
     } else {
         indicator.remove_css_class("pill-active");

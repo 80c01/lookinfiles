@@ -7,6 +7,7 @@
 //! transcript jumping to the prompt, a finished game restarted by opening
 //! again. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, owned, setenv, Suite};
 use gtk4::ffi as g;
@@ -151,9 +152,8 @@ fn open() {
     let w = world_init();
     // SAFETY (the calls of the case): the world's AppData, the tabs
     unsafe {
-        assert!(editor_dunnet_open(null_mut()).is_null());
         assert!(editor_dunnet_is_dungeon(null_mut()) == 0);
-        let tab = editor_dunnet_open(w.app);
+        let tab = editor_dunnet_open(app_static(w.app));
         assert!(!tab.is_null());
         assert!(editor_dunnet_is_dungeon(tab) != 0);
         assert_eq!(crate::support::text(&(*tab).name).as_deref(), Some("*dungeon*"));
@@ -168,7 +168,7 @@ fn open() {
         // Again: the same tab, the game going on
         run_command(tab, "get shovel");
         let before = all_text(tab);
-        assert!(editor_dunnet_open(w.app) == tab);
+        assert!(editor_dunnet_open(app_static(w.app)) == tab);
         let after = all_text(tab);
         assert_eq!(before, after);
         // Another buffer is not the dungeon
@@ -187,7 +187,7 @@ fn command() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(w.app) };
+    let tab = unsafe { editor_dunnet_open(app_static(w.app)) };
     let prompt = prompt_at(tab);
     run_command(tab, "get shovel");
     let text = all_text(tab);
@@ -246,7 +246,7 @@ fn history() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(w.app) };
+    let tab = unsafe { editor_dunnet_open(app_static(w.app)) };
     run_command(tab, "look");
     run_command(tab, "look");
     run_command(tab, "get shovel");
@@ -273,14 +273,14 @@ fn restart() {
     }
     let w = world_init();
     // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(w.app) };
+    let tab = unsafe { editor_dunnet_open(app_static(w.app)) };
     run_command(tab, "get shovel");
     run_command(tab, "quit");
     let text = all_text(tab);
     assert!(text.contains(">quit\n"));
     // Over: opening again starts a new game
     // SAFETY: the world's AppData
-    assert!(unsafe { editor_dunnet_open(w.app) } == tab);
+    assert!(unsafe { editor_dunnet_open(app_static(w.app)) } == tab);
     let text = all_text(tab);
     assert!(!text.contains("quit"));
     assert!(text.starts_with("Dead end\n"));

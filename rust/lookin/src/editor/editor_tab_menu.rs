@@ -105,27 +105,27 @@ unsafe fn on_tab_menu_action(app: App, tab: &Tab, action: c_int) {
                 let name = cstring(name);
                 let path_c = tab.path.cstring();
                 let path = path_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
-                diff_tab_open_texts(app.as_raw(), title.as_ptr(), llabel.as_ptr(), path, disk.as_ptr(), rlabel.as_ptr(),
+                diff_tab_open_texts(app, title.as_ptr(), llabel.as_ptr(), path, disk.as_ptr(), rlabel.as_ptr(),
                                     path, buf_txt.as_ptr(), name.as_ptr());
             }
         }
         TAB_ACTION_COMPARE_HEAD => {
             let Some(buffer) = tab_buffer(tab).filter(|_| tab.path.is_set()) else { return };
             let buf_txt = buffer.is_modified().then(|| buffer_text(&buffer));
-            diff_tab_open_head(app.as_raw(), tab.path.cstring().as_deref()
+            diff_tab_open_head(app, tab.path.cstring().as_deref()
                 .map_or(std::ptr::null(), std::ffi::CStr::as_ptr), buf_txt.as_ref()
                     .map_or(std::ptr::null(), |t| t.as_ptr()));
         }
         TAB_ACTION_COMPARE_SELECT => {
             if tab.path.is_set() {
-                diff_tab_select_for_compare(app.as_raw(), tab.path.cstring().as_deref()
+                diff_tab_select_for_compare(app, tab.path.cstring().as_deref()
                     .map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
         TAB_ACTION_COMPARE_WITH => {
-            let sel = diff_tab_selected_for_compare(app.as_raw());
+            let sel = diff_tab_selected_for_compare(app);
             if !sel.is_null() && tab.path.is_set() {
-                diff_tab_open_files(app.as_raw(), sel, tab.path.cstring().as_deref()
+                diff_tab_open_files(app, sel, tab.path.cstring().as_deref()
                     .map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
@@ -384,7 +384,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
             m.item(&trs("Compare with HEAD"), None, TAB_ACTION_COMPARE_HEAD);
         }
         m.item(&trs("Select for Compare"), None, TAB_ACTION_COMPARE_SELECT);
-        if let Some(sel) = cstr(diff_tab_selected_for_compare(app)).filter(|&s| s != path_b) {
+        if let Some(sel) = cstr(diff_tab_selected_for_compare(app_static(app))).filter(|&s| s != path_b) {
             let lbl = format1("Compare with “%s”", crate::glib::basename(sel));
             m.item(&lbl.to_string_lossy(), None, TAB_ACTION_COMPARE_WITH);
         }

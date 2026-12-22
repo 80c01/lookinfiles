@@ -378,7 +378,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     remote_init(app_static(app));
     remote_session_init(app_static(app), argv0); // ssh password prompts
     remote_attach_context_menu(app_static(app));
-    games_init(app);
+    games_init(app_static(app));
     files_menu_attach(app_static(app));
     orgmode_install_gtksourceview_spec();
     profile::mark("explorer views");
@@ -402,19 +402,19 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).notebook.set_ptr(raw(&notebook));
     focus_route_attach_notebook(app_static(app), raw(&notebook));
     (*app).preview_stack.set_ptr(raw(&preview_stack));
-    preview_busy_attach(app, raw(&preview_page));
+    preview_busy_attach(app_static(app), raw(&preview_page));
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
     let text_row = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&text_row);
-    let wrapped = dir_preview_wrap(app, color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
+    let wrapped = dir_preview_wrap(app_static(app), color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
     text_row.append(&wrapped);
     text_row.append(&*borrow_c(minimap_viewer_new(app_static(app))));
-    let full = crate::gtk_glue::to_c(preview_full_wrap(app, text_row.upcast_ref()));
-    text_page.append(&*borrow_c(preview_tagbar_wrap(app, full, raw(&text_view))));
+    let full = crate::gtk_glue::to_c(preview_full_wrap(app_static(app), text_row.upcast_ref()));
+    text_page.append(&*borrow_c(preview_tagbar_wrap(app_static(app), full, raw(&text_view))));
     color_column::hide_on_change(&text_view);
-    video_preview_init(app);
-    audio_preview_init(app);
+    video_preview_init(app_static(app));
+    audio_preview_init(app_static(app));
     git_tab_init(app);
     debug_init(app);
     profile::mark("media and git");
@@ -446,7 +446,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     let tree_focus_ctrl = gtk4::EventControllerFocus::new();
     // SAFETY: the application, alive as long as its widgets
-    tree_focus_ctrl.connect_enter(move |_| unsafe { viewer_explorer_focused(app) });
+    tree_focus_ctrl.connect_enter(move |_| viewer_explorer_focused(app_static(app)));
     tree_view.add_controller(tree_focus_ctrl);
 
     let tree_click_ctrl = gtk4::GestureClick::new();
@@ -479,7 +479,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
                 return;
             }
             if explorer_tree_get_selected((*app).tree.ptr().cast()) as usize == pressed {
-                viewer_show_preview_page(app);
+                viewer_show_preview_page(app_static(app));
             }
         }
     });
@@ -487,19 +487,16 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     capture_keys(&text_view, on_viewer_key_press as *const (), app_static(app));
     focus_route::mark_nav(&text_view);
-    image_preview_attach_zoom(app, text_view.upcast_ref());
-    image_preview_attach_menu(app, &text_view);
-    preview_menu_attach(app);
-    text_chunks_attach(app);
+    image_preview_attach_zoom(app_static(app), text_view.upcast_ref());
+    image_preview_attach_menu(app_static(app), &text_view);
+    preview_menu_attach(app_static(app));
+    text_chunks_attach(app_static(app));
 
     let viewer_click_ctrl = gtk4::GestureClick::new();
     viewer_click_ctrl.set_button(gtk4::gdk::BUTTON_PRIMARY);
     viewer_click_ctrl.connect_pressed(move |_, n_press, x, y| {
-        // SAFETY: the application, alive as long as its widgets
-        unsafe {
-            if !(n_press == 1 && preview_folding_click(app, x, y) != 0) {
-                orgmode_handle_click(app, x, y);
-            }
+        if !(n_press == 1 && preview_folding_click(app_static(app), x, y) != 0) {
+            orgmode_handle_click(app_static(app), x, y);
         }
     });
     text_view.add_controller(viewer_click_ctrl);

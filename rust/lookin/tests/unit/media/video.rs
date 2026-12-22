@@ -10,6 +10,7 @@
 //! key, another kind, the raw view); the playback warning of a text named
 //! .mkv (a seek key taken on it). Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
@@ -115,7 +116,7 @@ fn fixture_init() -> Fixture {
         (*app).preview_stack.set_ptr(stack.cast());
         (*app).text_view.set_ptr(view.cast());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer(view.cast()).cast());
-        video_preview_init(app);
+        video_preview_init(app_static(app));
         let win = window(stack);
         (*app).window.set_ptr(win.cast());
         let f = Fixture { app, win, stack };
@@ -127,7 +128,7 @@ fn fixture_init() -> Fixture {
 fn fixture_free(f: &Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
-        video_preview_free(f.app);
+        video_preview_free(app_static(f.app));
         if !(*f.app).preview_cancellable.ptr().is_null() {
             gtk4::gio::ffi::g_cancellable_cancel((*f.app).preview_cancellable.ptr().cast());
         }
@@ -136,7 +137,7 @@ fn fixture_free(f: &Fixture) {
             (*f.app).preview_cancellable.clear();
             (*f.app).preview_cancellable.clear();
         }
-        preview_state_free(f.app);
+        preview_state_free(app_static(f.app));
         g::gtk_window_destroy(f.win.cast());
         spin(20);
     }
@@ -169,7 +170,7 @@ fn buffer_text(f: &Fixture) -> String {
 fn render(app: *mut AppData, name: Option<&str>, full: Option<&str>) {
     // (a NULL name or path: nothing, as the C)
     if let (Some(n), Some(p)) = (name, full) {
-        render_video_preview(app, n.as_bytes(), p.as_bytes());
+        render_video_preview(app_static(app), n.as_bytes(), p.as_bytes());
     }
 }
 
@@ -206,12 +207,12 @@ use gtk4::gdk::ffi as gdk;
 
 fn detected(f: &Fixture, kind: std::ffi::c_int) {
     // SAFETY: the app
-    unsafe { preview_state_set_detected(f.app, kind, std::ptr::null(), std::ptr::null()) };
+    unsafe { preview_state_set_detected(app_static(f.app), kind, std::ptr::null(), std::ptr::null()) };
 }
 
 fn seek_key(app: *mut AppData, key: std::ffi::c_int, state: gdk::GdkModifierType) -> bool {
     // SAFETY: app is NULL or an AppData
-    video_preview_seek_key(app, key as u32, state)
+    video_preview_seek_key(app_static(app), key as u32, state)
 }
 
 fn page() {
@@ -221,7 +222,7 @@ fn page() {
     let f = fixture_init();
     // SAFETY: the fixture's widgets
     unsafe {
-        assert!(video_preview_ready(f.app));
+        assert!(video_preview_ready(app_static(f.app)));
         assert_eq!(label_of(&f, "video-title"), "Video Preview");
         assert!(!visible(find_named(f.stack, "video-status")));
         let video = find_named(f.stack, "video-player");
@@ -247,30 +248,27 @@ fn page() {
     assert_eq!(label_of(&f, "video-title"), "notes.mkv");
 
     // Stopped: no file; freed: the API does nothing
-    video_preview_stop(f.app);
+    video_preview_stop(app_static(f.app));
     assert!(media_file(&f).is_null());
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, 0));
     // (the app; NULL and a bare app are allowed)
     {
-        video_preview_free(f.app);
-        assert!(!video_preview_ready(f.app));
-        video_preview_free(f.app);
-        video_preview_stop(f.app);
-        video_preview_pause(f.app);
-        video_preview_toggle_play(f.app);
+        video_preview_free(app_static(f.app));
+        assert!(!video_preview_ready(app_static(f.app)));
+        video_preview_free(app_static(f.app));
+        video_preview_stop(app_static(f.app));
+        video_preview_pause(app_static(f.app));
+        video_preview_toggle_play(app_static(f.app));
     }
     assert!(!seek_key(f.app, gdk::GDK_KEY_Left, 0));
     render(f.app, Some("notes.mkv"), Some(&notes));
-    render(null_mut(), Some("notes.mkv"), Some(&notes));
     render(f.app, None, Some(&notes));
     render(f.app, Some("notes.mkv"), None);
     // (NULL and a bare app are allowed)
     {
-        video_preview_init(null_mut());
-        assert!(!seek_key(null_mut(), gdk::GDK_KEY_Left, 0));
         let bare = app_new();
-        video_preview_init(bare);
-        assert!(!video_preview_ready(bare));
+        video_preview_init(app_static(bare));
+        assert!(!video_preview_ready(app_static(bare)));
     }
     fixture_free(&f);
 }
@@ -282,8 +280,7 @@ fn raw() {
     let f = fixture_init();
     let notes = path_of("notes.mkv");
     render(f.app, Some("notes.mkv"), Some(&notes));
-    // SAFETY: the app
-    unsafe { preview_state_set_raw(f.app, 1) };
+    preview_state_set_raw(app_static(f.app), 1);
     render(f.app, Some("Notes.MKV"), Some(&notes));
     assert!(media_file(&f).is_null());
     assert_eq!(stack_page(&f).as_deref(), Some("text"));
@@ -309,8 +306,7 @@ fn raw() {
     // No seek in the raw view
     detected(&f, FILE_KIND_VIDEO as std::ffi::c_int);
     assert!(!seek_key(f.app, gdk::GDK_KEY_Right, 0));
-    // SAFETY: the app
-    unsafe { preview_state_set_raw(f.app, 0) };
+    preview_state_set_raw(app_static(f.app), 0);
     render(f.app, Some("notes.mkv"), Some(&notes));
     assert_eq!(stack_page(&f).as_deref(), Some("video"));
     assert!(!media_file(&f).is_null());
@@ -376,12 +372,12 @@ fn play() {
     // SAFETY: the page's stream and the app
     unsafe {
         assert_eq!(g::gtk_media_stream_get_duration(s), 4000000);
-        video_preview_toggle_play(f.app);
+        video_preview_toggle_play(app_static(f.app));
         assert!(playing(&f));
-        video_preview_pause(f.app);
+        video_preview_pause(app_static(f.app));
         assert!(!playing(&f));
-        video_preview_toggle_play(f.app);
-        video_preview_toggle_play(f.app);
+        video_preview_toggle_play(app_static(f.app));
+        video_preview_toggle_play(app_static(f.app));
         assert!(!playing(&f));
     }
     assert!(poll_until(&f, not_seeking));

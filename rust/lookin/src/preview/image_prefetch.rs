@@ -4,7 +4,7 @@
 //! ahead, so moving to them with the arrow keys shows them at once.
 //! Animated GIFs and archive entries are not.
 
-use crate::core::app_types::{AppData, app_static};
+use crate::core::app_types::App;
 use crate::core::file_types::{file_extension, file_kind_from_name};
 use crate::explorer::archive_tree::archive_tree_is_entry;
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
@@ -29,24 +29,23 @@ unsafe fn prefetchable(row: *mut ExplorerRow) -> bool {
 }
 
 /// Decode ahead the images next to the selected row
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe extern "C" fn image_prefetch_neighbours(app: *mut AppData) {
-    let app = app_static(app);
-    let tree: crate::explorer::explorer_tree::Tree = app.tree.ptr().cast();
-    let sel = if tree.is_null() { std::ptr::null_mut() } else { explorer_tree_get_selected(tree) };
-    let pos = if sel.is_null() { -1 } else { explorer_tree_position(tree, sel) };
-    let mut paths: Vec<&[u8]> = Vec::with_capacity(NEIGHBOUR_OFFSETS.len());
-    if pos >= 0 {
-        let n = explorer_tree_n_visible(tree) as c_int;
-        for offset in NEIGHBOUR_OFFSETS {
-            let p = pos + offset;
-            let row = if p >= 0 && p < n { explorer_tree_visible_row(tree, p as u32) } else { std::ptr::null_mut() };
-            if prefetchable(row) {
-                paths.push(crate::glib::cstr((*row).path).unwrap_or_default());
+pub fn image_prefetch_neighbours(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let tree: crate::explorer::explorer_tree::Tree = app.tree.ptr().cast();
+        let sel = if tree.is_null() { std::ptr::null_mut() } else { explorer_tree_get_selected(tree) };
+        let pos = if sel.is_null() { -1 } else { explorer_tree_position(tree, sel) };
+        let mut paths: Vec<&[u8]> = Vec::with_capacity(NEIGHBOUR_OFFSETS.len());
+        if pos >= 0 {
+            let n = explorer_tree_n_visible(tree) as c_int;
+            for offset in NEIGHBOUR_OFFSETS {
+                let p = pos + offset;
+                let row = if p >= 0 && p < n { explorer_tree_visible_row(tree, p as u32) } else { std::ptr::null_mut() };
+                if prefetchable(row) {
+                    paths.push(crate::glib::cstr((*row).path).unwrap_or_default());
+                }
             }
         }
+        image_preview_prefetch(app, &paths);
     }
-    image_preview_prefetch(app.as_raw(), &paths);
 }

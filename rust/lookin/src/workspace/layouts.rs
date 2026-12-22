@@ -56,34 +56,32 @@ unsafe fn take_cstring(p: *mut std::ffi::c_char) -> std::ffi::CString {
 pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
     let app = app_static(app);
     let raw = app.as_raw();
-    // SAFETY: the application; the strings returned are taken
-    unsafe {
-        app_emit(app_static(raw), APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
-        let ws = &app.workspaces[app.current_ws.get() as usize];
-        let mut l = SavedLayout::new(name);
-        let lr = &mut l;
-        lr.files_vis = i32::from(ws.files_vis.get());
-        lr.preview_vis = i32::from(ws.preview_vis.get());
-        lr.term_vis = i32::from(ws.term_vis.get());
-        lr.editor_dedicated = i32::from(ws.editor_dedicated.get());
-        lr.editor_left = i32::from(ws.editor_first.get());
-        lr.stacked = (ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL) as Gboolean;
-        lr.main_frac = ws.main_frac.get();
-        lr.right_frac = ws.right_frac.get();
-        lr.editor_frac = ws.editor_frac.get();
-        #[cfg(have_vte)]
-        {
-            lr.terminals = take_cstring(term_layout_capture(raw));
-        }
-        lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
-        lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
-        lr.tagbars = TRUE;
-        lr.editor_tagbar = app.settings.get().tagbar; // the preference
-        lr.editor_tagbar_as_is = TRUE;
-        lr.preview_tagbar = preview_tagbar_wanted(raw); // this workspace's
-        lr.tagbar_width = app.editor_tagbar_width.get().max(0);
-        l
+    app_emit(app_static(raw), APP_EVENT_LAYOUT_CHANGED); // store the live state in the workspace
+    let ws = &app.workspaces[app.current_ws.get() as usize];
+    let mut l = SavedLayout::new(name);
+    let lr = &mut l;
+    lr.files_vis = i32::from(ws.files_vis.get());
+    lr.preview_vis = i32::from(ws.preview_vis.get());
+    lr.term_vis = i32::from(ws.term_vis.get());
+    lr.editor_dedicated = i32::from(ws.editor_dedicated.get());
+    lr.editor_left = i32::from(ws.editor_first.get());
+    lr.stacked = (ws.right_orient.get() == gtk::GTK_ORIENTATION_VERTICAL) as Gboolean;
+    lr.main_frac = ws.main_frac.get();
+    lr.right_frac = ws.right_frac.get();
+    lr.editor_frac = ws.editor_frac.get();
+    #[cfg(have_vte)]
+    {
+        // SAFETY: the application; the string returned is taken
+        lr.terminals = unsafe { take_cstring(term_layout_capture(raw)) };
     }
+    lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
+    lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
+    lr.tagbars = TRUE;
+    lr.editor_tagbar = app.settings.get().tagbar; // the preference
+    lr.editor_tagbar_as_is = TRUE;
+    lr.preview_tagbar = preview_tagbar_wanted(app_static(raw)); // this workspace's
+    lr.tagbar_width = app.editor_tagbar_width.get().max(0);
+    l
 }
 
 /// Record the panels of a layout in the current workspace (shown by the caller)
@@ -111,12 +109,12 @@ unsafe fn set_tagbars(app: App, l: &SavedLayout) {
     }
     let app = app.as_raw();
     editor_tagbar_set_width(app, l.tagbar_width);
-    preview_tagbar_place(app);
+    preview_tagbar_place(app_static(app));
     if l.editor_tagbar_as_is == FALSE {
         editor_tagbar_set_shown(app, l.editor_tagbar);
         ipynb_tab_set_tagbar_shown(app, l.editor_tagbar);
     }
-    preview_tagbar_set_shown(app, l.preview_tagbar);
+    preview_tagbar_set_shown(app_static(app), l.preview_tagbar);
 }
 
 /// An applied layout's tagbars stay on or off, as with their toggle keys

@@ -7,7 +7,7 @@
 //!
 
 use super::disk_usage_map::NameHandler;
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::disk_scan::{node_path, other_files_count, other_files_size, DiskFile,
                              DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
@@ -497,21 +497,12 @@ fn state(list: &gtk4::Widget) -> Option<Rc<DuList>> {
 
 /// The list in its scrolled window; the navigation keys of the global mode
 /// move in it (attach_list())
-///
-/// # Safety
-/// `app` is the application's data; the functions of `handlers` take its
-/// data, alive as long as the list.
-pub unsafe fn disk_usage_list_new(app: *mut AppData, handlers: Option<&DiskUsageListHandlers>) -> gtk4::Widget {
-    let app = app_static(app);
-    disk_usage_list_new_with(app.as_raw(), handlers.map(|h| handlers_of(h)).unwrap_or_default())
+pub fn disk_usage_list_new(app: App, handlers: Option<&DiskUsageListHandlers>) -> gtk4::Widget {
+    disk_usage_list_new_with(app, handlers.map(|h| handlers_of(h)).unwrap_or_default())
 }
 
 /// disk_usage_list_new() with closures
-///
-/// # Safety
-/// `app` is the application's data, alive as long as the list.
-pub unsafe fn disk_usage_list_new_with(app: *mut AppData, handlers: DiskUsageListFns) -> gtk4::Widget {
-    let app = app_static(app);
+pub fn disk_usage_list_new_with(app: App, handlers: DiskUsageListFns) -> gtk4::Widget {
     let store = gio::ListStore::new::<DuRow>();
     let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
     view.set_widget_name("disk-usage-list");

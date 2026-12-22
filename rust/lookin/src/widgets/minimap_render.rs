@@ -9,6 +9,7 @@
 //! Written on gtk4-rs, cairo-rs and pango-rs; the drawing calls are those
 //! the C made, in the same order (the tests compare renders).
 
+use crate::core::app_types::app_static;
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use crate::core::app_types::{AppData};
 use crate::core::line_diff;
@@ -150,8 +151,8 @@ fn is_paged_view(view: &gtk4::TextView) -> bool {
     }
     let app = get_data_ptr(view, c"app") as *const AppData;
     // SAFETY: "app" of a view is the application's data, alive with it
-    !app.is_null() && unsafe {
-        preview_state_raw(app) == FALSE && matches!(preview_state_kind(app), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
+    !app.is_null() && {
+        preview_state_raw(app_static(app.cast_mut())) == FALSE && matches!(preview_state_kind(app_static(app.cast_mut())), FILE_KIND_PDF | FILE_KIND_PRESENTATION)
     }
 }
 

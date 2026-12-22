@@ -5,6 +5,7 @@
 //! few readings once its values no longer match, or while it is selected),
 //! the counts; the page size. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use glib::ffi::g_usleep;
@@ -173,7 +174,7 @@ fn page_size_set(procs: *mut g::GtkWidget, size: u64) {
 /// A process list in a window of the test
 fn new_procs() -> (*mut g::GtkWidget, *mut g::GtkWidget) {
     let app = crate::support::app::app_new();
-    let list = sysmon_procs_new(app);
+    let list = sysmon_procs_new(app_static(app));
     let procs = list.as_ptr();
     // SAFETY: a window holding the list (then its only owner)
     let win = unsafe { window(procs) };

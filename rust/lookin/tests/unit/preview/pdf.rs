@@ -225,12 +225,12 @@ fn world_new() -> World {
         let sw = g::gtk_scrolled_window_new();
         g::gtk_widget_set_hexpand(sw, 1);
         g::gtk_scrolled_window_set_child(sw.cast(), view);
-        let paned = preview_tagbar_wrap(app, sw, view);
-        let top = lookin::gtk_glue::to_c(preview_full_wrap(app, &lookin::gtk_glue::borrow_c(paned)));
+        let paned = preview_tagbar_wrap(app_static(app), sw, view);
+        let top = lookin::gtk_glue::to_c(preview_full_wrap(app_static(app), &lookin::gtk_glue::borrow_c(paned)));
         g::gtk_window_set_child(win.cast(), top);
         app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         g::gtk_window_present(win.cast());
-        preview_tagbar_set_shown(app, 1);
+        preview_tagbar_set_shown(app_static(app), 1);
         World { win, view, top, app, dir }
     };
     STALE.set(0);
@@ -239,13 +239,12 @@ fn world_new() -> World {
 }
 
 fn set_raw(w: &World, raw: bool) {
-    // SAFETY: the app
-    unsafe { preview_state_set_raw(w.app, raw as _) };
+    preview_state_set_raw(app_static(w.app), raw as _);
 }
 
 fn set_kind(w: &World, kind: c_int) {
     // SAFETY: the app
-    unsafe { preview_state_set_detected(w.app, kind, null(), null()) };
+    unsafe { preview_state_set_detected(app_static(w.app), kind, null(), null()) };
 }
 
 /// Show the file in the preview (a PDF, rendered unless raw), render it
@@ -254,13 +253,13 @@ fn show(w: &World, name: &str, raw: bool) {
     let n = cstr(name);
     // SAFETY: the app; strings
     unsafe {
-        preview_full_reset(w.app, Some(std::path::Path::new(&in_dir(w, name))));
-        preview_state_set_file(w.app, path.as_ptr(), n.as_ptr());
+        preview_full_reset(app_static(w.app), Some(std::path::Path::new(&in_dir(w, name))));
+        preview_state_set_file(app_static(w.app), path.as_ptr(), n.as_ptr());
     }
     set_kind(w, FILE_KIND_PDF);
     set_raw(w, raw);
     // SAFETY: the app; strings
-    unsafe { render_pdf_preview(w.app, n.as_ptr(), path.as_ptr()) };
+    unsafe { render_pdf_preview(app_static(w.app), n.as_ptr(), path.as_ptr()) };
 }
 
 fn ref_count(o: *mut c_void) -> u32 {
@@ -307,11 +306,8 @@ fn world_free(w: World) {
         g::gtk_window_destroy(w.win.cast());
     }
     spin(50);
-    // SAFETY: as above
-    unsafe {
-        preview_state_free(w.app);
-        app_events_free(app_static(w.app));
-    }
+    preview_state_free(app_static(w.app));
+    app_events_free(app_static(w.app));
     let status = std::process::Command::new("rm").args(["-rf", &w.dir]).status().unwrap();
     assert!(status.success());
 }
@@ -365,7 +361,7 @@ mod poppler_cases {
     pub fn tagbar_rows(w: &World) -> u32 {
         // SAFETY: the app; a live list view
         unsafe {
-            let list = preview_tagbar_list(w.app);
+            let list = preview_tagbar_list(app_static(w.app));
             if list.is_null() {
                 return 0;
             }
@@ -404,23 +400,20 @@ mod poppler_cases {
     }
 
     pub fn jump(w: &World, d: c_int) -> bool {
-        // SAFETY: the app
-        unsafe { pdf_preview_jump(w.app, d) }
+        pdf_preview_jump(app_static(w.app), d)
     }
 
     pub fn show_point(w: &World, page: c_int, y: f64, align: f64) -> bool {
-        // SAFETY: the app
-        unsafe { pdf_preview_show_point(w.app, page, y, align) }
+        pdf_preview_show_point(app_static(w.app), page, y, align)
     }
 
     pub fn point_align(w: &World, page: c_int, y: f64) -> f64 {
-        // SAFETY: the app
-        unsafe { pdf_preview_point_align(w.app, page, y) }
+        pdf_preview_point_align(app_static(w.app), page, y)
     }
 
     pub fn page_at(w: &World, x: c_int, y: c_int, page: &mut c_int, px: &mut f64, py: &mut f64) -> bool {
         // SAFETY: the app
-        match unsafe { pdf_preview_page_at(w.app, x, y) } {
+        match { pdf_preview_page_at(app_static(w.app), x, y) } {
             Some((pg, x, y)) => {
                 (*page, *px, *py) = (pg, x, y);
                 true
@@ -481,7 +474,7 @@ mod poppler_cases {
         wait_rows(&w, 4);
         assert_eq!(tagbar_rows(&w), 4);
         // SAFETY: the app
-        let list = unsafe { preview_tagbar_list(w.app) };
+        let list = preview_tagbar_list(app_static(w.app));
         const PAGE_OF_ROW: [usize; 4] = [0, 1, 2, 2];
         for (i, &page) in PAGE_OF_ROW.iter().enumerate() {
             let mut at: g::GtkTextIter = unsafe_zeroed();
@@ -762,8 +755,7 @@ mod poppler_cases {
     }
 
     fn refit_now(w: &World) {
-        // SAFETY: the app
-        unsafe { pdf_preview_refit(w.app) };
+        pdf_preview_refit(app_static(w.app));
     }
 
     pub fn refit() {
@@ -826,14 +818,11 @@ fn disabled() {
     }
     assert_eq!(buffer_text(&w),
                "[ PDF preview disabled for doc.pdf:\n  install libpoppler-glib-dev then rebuild (make). ]");
-    // SAFETY: the app
-    unsafe {
-        assert!(!pdf_preview_jump(w.app, 1));
-        assert!(!pdf_preview_show_point(w.app, 0, 0.0, 0.0));
-        assert_eq!(pdf_preview_point_align(w.app, 0, 0.0), -1.0);
-        assert_eq!(pdf_preview_page_at(w.app, 0, 0), None);
-        pdf_preview_refit(w.app);
-    }
+    assert!(!pdf_preview_jump(app_static(w.app), 1));
+    assert!(!pdf_preview_show_point(app_static(w.app), 0, 0.0, 0.0));
+    assert_eq!(pdf_preview_point_align(app_static(w.app), 0, 0.0), -1.0);
+    assert_eq!(pdf_preview_page_at(app_static(w.app), 0, 0), None);
+    pdf_preview_refit(app_static(w.app));
     assert_eq!(STALE.get(), 0);
     world_free(w);
 }

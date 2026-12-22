@@ -827,7 +827,7 @@ pub fn update_path_label(app: App) {
         set_class(b, "pill-active", help_vis);
     }
 
-    sysmon_indicator_sync(t.sysmon_btn.as_ref(), app.as_raw());
+    sysmon_indicator_sync(t.sysmon_btn.as_ref(), app);
 
     // Explorer panel header (VS Code style): view title + current folder section
     // SAFETY: the application; base_dir NULL or a C string of it
@@ -875,7 +875,7 @@ pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk
     });
     help_btn.add_controller(help_right);
 
-    let sysmon_btn = Some(sysmon_indicator_new(app.as_raw()));
+    let sysmon_btn = Some(sysmon_indicator_new(app));
     let clock = Some(clock_pill_new(&app.settings.get()));
 
     // Pushes the rest of the row to the right

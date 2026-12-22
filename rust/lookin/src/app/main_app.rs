@@ -450,8 +450,8 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     gffi::g_main_loop_run(main_loop);
     profile::report(); // LOOKIN_PROFILE: frames, CPU time, memory at exit
 
-    audio_preview_free(app.as_raw());
-    video_preview_free(app.as_raw());
+    audio_preview_free(app);
+    video_preview_free(app);
     editor_save_all_buffers(app.as_raw());
     code_intel_shutdown(app.as_raw()); // language servers: shutdown, exit
     code_diag_shutdown(app.as_raw());
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     latex_sync_free(app.as_raw());
     fs_watch_free(app);
     editor_watch_free(app.as_raw());
-    diff_tab_free(app.as_raw());
+    diff_tab_free(app);
     git_tab_cleanup(app.as_raw());
     panels_free(app);
     drop(git_state_take(&(*app).ext));
@@ -471,11 +471,11 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     notes_free(app);
     remote_free(app);
     remote_session_shutdown(); // after remote_free(): its SFTP sessions go through the masters
-    org_fold_free(app.as_raw());
-    preview_folding_free(app.as_raw());
-    preview_location_free(app.as_raw());
-    preview_sync_free(app.as_raw());
-    preview_state_free(app.as_raw());
+    org_fold_free(app);
+    preview_folding_free(app);
+    preview_location_free(app);
+    preview_sync_free(app);
+    preview_state_free(app);
     sidebar_free(app);
     topbar::topbar_free(app.as_raw());
     layout_history::layout_history_free(app.as_raw());

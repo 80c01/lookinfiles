@@ -223,7 +223,7 @@ fn selected_name(list: *mut GtkWidget) -> Option<String> {
 /// A list of the handlers (floating, as from C)
 fn list_new(app: *mut AppData, h: &DiskUsageListHandlers) -> *mut GtkWidget {
     // SAFETY: the AppData, the handlers (copied), alive as long as the list
-    to_c(unsafe { disk_usage_list_new(app, Some(h)) })
+    to_c(disk_usage_list_new(app_static(app), Some(h)))
 }
 
 /// The column view of a list (held by the list)

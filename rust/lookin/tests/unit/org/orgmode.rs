@@ -209,8 +209,7 @@ fn cursor_at(app: *mut AppData, line: c_int) {
 }
 
 fn fold_state(app: *mut AppData) -> (Option<std::collections::HashSet<c_int>>, c_int) {
-    // SAFETY: an AppData of ours
-    unsafe { org_fold_state(app) }
+    org_fold_state(app_static(app))
 }
 
 fn show(app: *mut AppData, path: &PathBuf) {
@@ -220,8 +219,7 @@ fn show(app: *mut AppData, path: &PathBuf) {
 }
 
 fn key(app: *mut AppData, keyval: c_int, state: c_uint) -> bool {
-    // SAFETY: NULL or an AppData of ours
-    unsafe { orgmode_handle_viewer_key(app, keyval as c_uint, state) != 0 }
+    orgmode_handle_viewer_key(app_static(app), keyval as c_uint, state) != 0
 }
 
 fn keys() {
@@ -236,7 +234,7 @@ fn keys() {
         let app = crate::support::app::app_new();
         app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
         (*app).buffer.set_ptr(gtk_text_buffer_new(null_mut()).cast());
-        preview_state_set_file(app, pc.as_ptr(), c"doc.org".as_ptr());
+        preview_state_set_file(app_static(app), pc.as_ptr(), c"doc.org".as_ptr());
         app
     };
     show(app, &path);
@@ -285,18 +283,16 @@ fn keys() {
     // A raw preview, another file, no app: not handled
     // SAFETY: the AppData of ours; C strings
     unsafe {
-        preview_state_set_raw(app, 1);
+        preview_state_set_raw(app_static(app), 1);
         assert!(!key(app, GDK_KEY_Tab, 0));
-        preview_state_set_raw(app, 0);
-        preview_state_set_file(app, pc.as_ptr(), c"doc.md".as_ptr());
+        preview_state_set_raw(app_static(app), 0);
+        preview_state_set_file(app_static(app), pc.as_ptr(), c"doc.md".as_ptr());
     }
     assert!(!key(app, GDK_KEY_Tab, 0));
-    assert!(!key(null_mut(), GDK_KEY_Tab, 0));
     // SAFETY: NULL or the AppData of ours
     unsafe {
-        assert!(orgmode_handle_click(null_mut(), 0.0, 0.0) == 0);
-        assert!(orgmode_handle_click(app, 0.0, 0.0) == 0); // no text view
-        org_fold_free(app);
+        assert!(orgmode_handle_click(app_static(app), 0.0, 0.0) == 0); // no text view
+        org_fold_free(app_static(app));
         glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
     }
     std::fs::remove_file(&path).unwrap();

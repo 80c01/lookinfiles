@@ -83,7 +83,7 @@ fn or_null(s: Option<&[u8]>) -> &[u8] {
 /// The path the preview shows
 fn preview_path(app: App) -> Option<Vec<u8>> {
     // SAFETY: the application
-    bytes_of(unsafe { preview_state_path(app) })
+    bytes_of(preview_state_path(app))
 }
 
 /// The preview shows path (named name)
@@ -91,7 +91,7 @@ fn preview_set_file(app: App, path: &[u8], name: Option<&[u8]>) {
     let path = cstring(path);
     let name = name.map(cstring);
     // SAFETY: the application, C strings
-    unsafe { preview_state_set_file(app.as_raw(), path.as_ptr(), name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr())) };
+    unsafe { preview_state_set_file(app, path.as_ptr(), name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr())) };
 }
 
 /// The path of the row selected in the explorer
@@ -589,8 +589,7 @@ pub fn open_text_file(app: *mut AppData, name: Option<&[u8]>, full: Option<&[u8]
         return;
     }
     let kind = if full.map(<[u8]>::to_vec) == preview_path(app_static(app)) {
-        // SAFETY: the application
-        unsafe { preview_state_kind(app) }
+        preview_state_kind(app_static(app))
     } else {
         file_kind_of_path(full.unwrap_or_default(), name.unwrap_or_default())
     };
@@ -1519,10 +1518,10 @@ fn update_preview_after_save(app: App, tab: *mut EditorTab) {
         let name = tab_name(tab).map(|n| cstring(&n));
         // SAFETY: the application, NULL or C strings
         unsafe {
-            preview_state_set_raw(app.as_raw(), FALSE);
-            preview_state_set_zoom(app.as_raw(), 1.0);
-            preview_state_set_file(app.as_raw(), cpath, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()));
-            preview_state_set_from_editor(app.as_raw());
+            preview_state_set_raw(app, FALSE);
+            preview_state_set_zoom(app, 1.0);
+            preview_state_set_file(app, cpath, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()));
+            preview_state_set_from_editor(app);
             monitor_file(app, cpath);
         }
     }

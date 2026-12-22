@@ -3,7 +3,7 @@
 //! over the session's media_player stream; in the raw view, the file's
 //! details and a hex dump of its header.
 
-use crate::core::app_types::{App, app_data, app_data_mut, app_static, AppData};
+use crate::core::app_types::{App, app_data, app_data_mut};
 use crate::core::file_types::file_extension;
 use crate::gettext::tr;
 use crate::glib::{path_from_bytes, printf, Arg};
@@ -45,13 +45,12 @@ fn audio_of(app: App) -> Option<Rc<AudioPreview>> {
 
 /// true if app has its audio player (from audio_preview_init() to
 /// audio_preview_free())
-pub fn audio_preview_ready(app: *mut AppData) -> bool {
-    let app = app_static(app);
+pub fn audio_preview_ready(app: App) -> bool {
     audio_of(app).is_some()
 }
 
 /// The preview pane's stack (borrowed: it may still be floating, a test's)
-pub(crate) fn preview_stack(app: *mut AppData) -> Option<Borrowed<gtk4::Stack>> {
+pub(crate) fn preview_stack(app: App) -> Option<Borrowed<gtk4::Stack>> {
     let stack = app_data(app)?.preview_stack.ptr();
     // SAFETY: the application's stack, NULL or a live GtkStack
     unsafe { (!stack.is_null()).then(|| from_glib_borrow(stack.cast::<gtk4::ffi::GtkStack>())) }
@@ -167,12 +166,8 @@ fn label_new(text: &str, name: &str) -> gtk4::Label {
 
 /// Initialize audio preview widgets inside app->preview_stack (`app` NULL
 /// or an AppData)
-pub fn audio_preview_init(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    let Some(stack) = preview_stack(app.as_raw()) else { return };
+pub fn audio_preview_init(app: App) {
+    let Some(stack) = preview_stack(app) else { return };
     crate::gtk_glue::adopt();
 
     let audio_scroll = gtk4::ScrolledWindow::new();
@@ -275,16 +270,14 @@ pub fn audio_preview_init(app: *mut AppData) {
 }
 
 /// Stop playback and clear the active audio stream (`app` NULL or an AppData)
-pub fn audio_preview_stop(app: *mut AppData) {
-    let app = app_static(app);
+pub fn audio_preview_stop(app: App) {
     if let Some(a) = audio_of(app) {
         a.stop();
     }
 }
 
 /// Stop playback and free the player state (at exit)
-pub fn audio_preview_free(app: *mut AppData) {
-    let app = app_static(app);
+pub fn audio_preview_free(app: App) {
     let Some(a) = audio_of(app) else { return };
     a.stop();
     drop(app.ext.take::<RefCell<Option<Rc<AudioPreview>>>>());
@@ -292,8 +285,7 @@ pub fn audio_preview_free(app: *mut AppData) {
 }
 
 /// Pause audio playback if currently playing
-pub fn audio_preview_pause(app: *mut AppData) {
-    let app = app_static(app);
+pub fn audio_preview_pause(app: App) {
     let Some(a) = audio_of(app) else { return };
     if a.current_path.borrow().is_none() {
         return;
@@ -304,8 +296,7 @@ pub fn audio_preview_pause(app: *mut AppData) {
 }
 
 /// Toggle play/pause state of the active audio stream
-pub fn audio_preview_toggle_play(app: *mut AppData) {
-    let app = app_static(app);
+pub fn audio_preview_toggle_play(app: App) {
     let Some(a) = audio_of(app) else { return };
     if a.current_path.borrow().is_none() {
         return;
@@ -398,10 +389,9 @@ fn detect_audio(buf: &[u8]) -> Option<&'static str> {
 /// (format_line: the translated "Format:" or "Container:" line, modified:
 /// the "Modified:" line's format, player_hint: the line naming the player;
 /// `app` an AppData with its preview widgets)
-pub(crate) fn raw_header(app: *mut AppData, name: &[u8], full: &[u8], out: &mut Vec<u8>, format_line: &CStr,
+pub(crate) fn raw_header(app: App, name: &[u8], full: &[u8], out: &mut Vec<u8>, format_line: &CStr,
                                 modified_line: &CStr, player_hint: &CStr) {
-    let app = app_static(app);
-    if let Some(stack) = preview_stack(app.as_raw()) {
+    if let Some(stack) = preview_stack(app) {
         stack.set_visible_child_name("text");
     }
 
@@ -440,21 +430,20 @@ pub(crate) fn raw_header(app: *mut AppData, name: &[u8], full: &[u8], out: &mut 
 
 /// The text of out into the viewer, the search's match forgotten (`app` an
 /// AppData with its buffer)
-pub(crate) fn raw_show(app: *mut AppData, out: &[u8]) {
-    let app = app_static(app);
+pub(crate) fn raw_show(app: App, out: &[u8]) {
     let (_, buffer) = viewer_text(app);
     buffer.set_text(&String::from_utf8_lossy(out));
     search_forget_viewer_match(app.as_raw());
 }
 
 fn render_audio_raw(app: App, name: &[u8], full: &[u8]) {
-    audio_preview_stop(app.as_raw());
+    audio_preview_stop(app);
     let mut out = Vec::new();
-    raw_header(app.as_raw(), name, full, &mut out, &tr("Format:       %s\n"), c"Modified:     %s\n",
+    raw_header(app, name, full, &mut out, &tr("Format:       %s\n"), c"Modified:     %s\n",
                &tr("              Press 'm' to switch to interactive audio player\n"));
     // Read first 512 bytes for hex dump and inspection
     header_dump(&mut out, full, Some(detect_audio));
-    raw_show(app.as_raw(), &out);
+    raw_show(app, &out);
 }
 
 // --- Tags, read in a worker thread ---
@@ -516,8 +505,8 @@ fn on_audio_tags_ready(app: App, path: &[u8], cancellable: &gtk4::gio::Cancellab
 }
 
 /// app->preview_cancellable cancelled and dropped (`app` an AppData)
-pub(crate) fn cancel_preview(app: *mut AppData) {
-    let Some(d) = app_data_mut(app) else { return };
+pub(crate) fn cancel_preview(app: App) {
+    let Some(d) = app_data_mut(app.as_raw()) else { return };
     let c = d.preview_cancellable.take_ptr();
     // SAFETY: NULL or the app's reference, taken back once
     let c: Option<gtk4::gio::Cancellable> = unsafe { (!c.is_null()).then(|| from_glib_full(c)) };
@@ -527,17 +516,17 @@ pub(crate) fn cancel_preview(app: *mut AppData) {
 }
 
 /// A new app->preview_cancellable (the previous one cancelled)
-pub(crate) fn new_preview_cancellable(app: *mut AppData) -> gtk4::gio::Cancellable {
+pub(crate) fn new_preview_cancellable(app: App) -> gtk4::gio::Cancellable {
     cancel_preview(app);
     let cancellable = gtk4::gio::Cancellable::new();
-    if let Some(d) = app_data_mut(app) {
+    if let Some(d) = app_data_mut(app.as_raw()) {
         d.preview_cancellable.set(Some(cancellable.clone())); // it keeps the reference
     }
     cancellable
 }
 
 fn read_audio_tags(app: App, path: &[u8]) {
-    let cancellable = new_preview_cancellable(app.as_raw());
+    let cancellable = new_preview_cancellable(app);
     let path = path.to_vec();
     let worker_path = path.clone();
     let work = gtk4::gio::spawn_blocking(move || audio_tags_read(&worker_path));
@@ -550,23 +539,19 @@ fn read_audio_tags(app: App, path: &[u8]) {
 
 /// Render audio preview (or raw info / hex dump in the raw view; `app`
 /// NULL or an AppData)
-pub fn render_audio_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn render_audio_preview(app: App, name: &[u8], full: &[u8]) {
     crate::gtk_glue::adopt();
 
-    cancel_preview(app.as_raw());
+    cancel_preview(app);
 
     // SAFETY: app is an AppData
-    if unsafe { preview_state_raw(app) } != 0 {
+    if preview_state_raw(app) != 0 {
         render_audio_raw(app, name, full);
         return;
     }
 
     let Some(a) = audio_of(app) else { return };
-    if let Some(stack) = preview_stack(app.as_raw()) {
+    if let Some(stack) = preview_stack(app) {
         stack.set_visible_child_name("audio");
     }
 

@@ -128,7 +128,7 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
             Action::OpenDefaultApp => open_default_app(app, path),
             Action::OpenBrowser => {
                 if let Some(uri) = file_uri(path_c) {
-                    browser_open(app.as_raw(), uri.as_ptr());
+                    browser_open(app, uri.as_ptr());
                 }
             }
             Action::Rename => rename_selected_in_tree(app),
@@ -138,19 +138,19 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
             Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
             Action::Bookmark => bookmarks_add_from_context(app),
             Action::Terminal => terminal_open(app.as_raw(), false, crate::glib::cstr(path)),
-            Action::DiskUsage => disk_usage_tab_show(app.as_raw(), path),
-            Action::DeepSearch => deep_search_tab_show(app.as_raw(), path),
+            Action::DiskUsage => disk_usage_tab_show(app, path),
+            Action::DeepSearch => deep_search_tab_show(app, path),
             Action::NewFile => create_new_file_in_tree(app),
             Action::NewFolder => create_new_folder_in_tree(app),
             Action::Undo => undo_last_file_move(app),
-            Action::CompareSelect => diff_tab_select_for_compare(app.as_raw(), path),
+            Action::CompareSelect => diff_tab_select_for_compare(app, path),
             Action::CompareWith => {
-                let sel = diff_tab_selected_for_compare(app.as_raw());
+                let sel = diff_tab_selected_for_compare(app);
                 if !sel.is_null() {
-                    diff_tab_open_files(app.as_raw(), sel, path);
+                    diff_tab_open_files(app, sel, path);
                 }
             }
-            Action::CompareHead => diff_tab_open_head(app.as_raw(), path, null()),
+            Action::CompareHead => diff_tab_open_head(app, path, null()),
             Action::GitHistory => git_tab_show_history(app.as_raw(), path),
         }
     }
@@ -275,7 +275,7 @@ unsafe fn fill_entry_menu(m: &Menu, row: &RowObj) {
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(m);
         menu_item(m, &tr_text("Select for Compare"), None, Action::CompareSelect);
-        let sel = diff_tab_selected_for_compare(app.as_raw());
+        let sel = diff_tab_selected_for_compare(app);
         if !sel.is_null() && crate::glib::cstr(sel) != Some(path.to_bytes()) {
             let base = crate::glib::basename(crate::glib::cstr(sel).unwrap_or_default());
             let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), &base);

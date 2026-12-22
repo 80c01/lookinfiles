@@ -11,7 +11,7 @@
 
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_FG_BRIGHT, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK};
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
 use gtk4 as gtk;
@@ -721,8 +721,7 @@ fn header_button(label: &str, tab: &Weak<FighterTab>, f: fn(&mut FighterGame)) -
 
 /// The Street Fighter tab (a floating widget); `app` is the application's
 /// data (or NULL), alive as long as the tab
-pub fn game_fighter_create_tab(app: *mut AppData) -> *mut Widget {
-    let app = app_static(app);
+pub fn game_fighter_create_tab(app: App) -> *mut Widget {
     let mut game = FighterGame { paused: false, match_over: false, round_num: 0, match_timer: 0, round_state_timer: 0,
                                  announcement: c"", p1: Fighter::default(), cpu: Fighter::default(),
                                  fireballs: [Fireball::default(); 2], in_left: false, in_right: false, in_down: false };

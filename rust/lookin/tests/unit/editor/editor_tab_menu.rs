@@ -11,6 +11,8 @@
 //! are the real ones, their effects checked; a remote machine is a mount
 //! never reached; no language server (support/fake_lsp.rs turns them off).
 
+use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
+use lookin::core::app_types::app_static;
 use crate::support::app::{gstr, notice};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, fake_lsp, owned, set_contents, setenv, tmp_dir, Suite};
@@ -25,7 +27,6 @@ use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_set_mova
 use lookin::editor::editor_tab_menu::{editor_page_show_context_menu, editor_page_show_context_menu_extra,
                                       editor_tab_label_connect, editor_tab_show_context_menu};
 use lookin::git::git_state::{git_state_new, git_state_put};
-use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use lookin::widgets::minimap::{minimap_new_for_view, minimap_view_enabled, minimap_view_set_enabled};
 use std::cell::RefCell;
@@ -72,8 +73,8 @@ fn fini() {
 /// The file selected for compare (the real one, no notice)
 fn select_compare(path: Option<&str>) {
     let c = path.map(cstr);
-    // SAFETY: NULL app, a path or NULL
-    unsafe { diff_tab_select_for_compare(null_mut(), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
+    // SAFETY: a throwaway app for the notice, NULL or a C string
+    unsafe { diff_tab_select_for_compare(app_static(crate::support::app::app_new()), c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())) };
 }
 
 // ---------------------------------------------------------------------------
@@ -598,7 +599,7 @@ fn tab_menu_actions() {
             events_are(ev);
             if i == 7 {
                 // Select for Compare: the file selected, noticed
-                assert_eq!(borrowed(diff_tab_selected_for_compare(null_mut())), crate::support::text(&(*w.tab).path).as_deref());
+                assert_eq!(borrowed(diff_tab_selected_for_compare(app_static(w.app))), crate::support::text(&(*w.tab).path).as_deref());
                 assert_eq!(notice(w.app).as_deref(), Some("Selected “main.c” for compare"));
             }
             if i <= 1 {

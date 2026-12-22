@@ -345,7 +345,7 @@ fn has_focus(w: &World, target: W) -> bool {
 fn show(app: *mut AppData, path: Option<&str>) {
     let p = path.map(cstr);
     // SAFETY: NULL or the app; NULL or a C string
-    unsafe { deep_search_tab_show(app, p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr())) };
+    unsafe { deep_search_tab_show(app_static(app), p.as_ref().map_or(std::ptr::null(), |p| p.as_ptr())) };
 }
 
 fn set_base_dir(app: *mut AppData, dir: &str) {
@@ -366,7 +366,6 @@ fn show_and_search() {
     let app = w.app;
     // SAFETY: the app
     unsafe { g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0) };
-    show(null_mut(), Some(&w.dir));
     show(app, None);
     assert!(page(&w).is_null());
     show(app, Some(&w.dir));

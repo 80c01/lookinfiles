@@ -357,7 +357,7 @@ fn reload_preview(app: App, note: &NoteItem) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         if !preview_state_path(app).is_null() {
-            load_file_content(app.as_raw(), note.filename.as_ptr(), note.path.as_ptr());
+            load_file_content(app, note.filename.as_ptr(), note.path.as_ptr());
         }
     }
 }

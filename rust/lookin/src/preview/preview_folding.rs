@@ -9,7 +9,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
-use crate::core::app_types::{App, app_static, AppData};
+use crate::core::app_types::App;
 use crate::glib::cstr;
 use crate::markup::html_tags::{tag_make, TagVal::S};
 use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
@@ -99,23 +99,23 @@ fn folding_of(app: App) -> Option<Folding> {
 
 /// TRUE if app has the state of the folding (made by preview_folding_shown(),
 /// until preview_folding_free())
-pub fn preview_folding_made(app: *mut AppData) -> bool {
-    let app = app_static(app);
+pub fn preview_folding_made(app: App) -> bool {
     folding_of(app).is_some()
 }
 
 /// The buffer and view of the preview
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn buffer_of(app: App) -> gtk4::TextBuffer {
-    from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
+fn buffer_of(app: App) -> gtk4::TextBuffer {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
+    }
 }
 
-/// # Safety
-/// `app` the application's data.
-unsafe fn view_of(app: App) -> gtk4::TextView {
-    from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
+fn view_of(app: App) -> gtk4::TextView {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
+    }
 }
 
 /// A copy of the fold state of a file for the preview worker, None if it
@@ -123,11 +123,7 @@ unsafe fn view_of(app: App) -> gtk4::TextView {
 ///
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
-pub unsafe fn preview_folding_state(app: *mut AppData, path: *const c_char) -> Option<PreviewFold> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub unsafe fn preview_folding_state(app: App, path: *const c_char) -> Option<PreviewFold> {
     let (Some(f), Some(path)) = (folding_of(app), cstr(path)) else { return None };
     let f = f.borrow();
     f.files.get(path).map(|fold| fold.get().clone())
@@ -152,44 +148,43 @@ fn restore_focus(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, start: c_int,
 }
 
 /// Highlight the line of the cursor and the block Tab acts on from it
-///
-/// # Safety
-/// `app` NULL or the application's data.
-unsafe fn update_marks(app: App) {
-    let Some(cell) = folding_of(app) else { return };
+fn update_marks(app: App) {
     {
-        let f = cell.borrow();
-        if f.shown.is_none() && !f.marked {
+        let Some(cell) = folding_of(app) else { return };
+        {
+            let f = cell.borrow();
+            if f.shown.is_none() && !f.marked {
+                return;
+            }
+        }
+        let buffer = buffer_of(app);
+        let scope = tag_make(&buffer, c"fold_scope", true, &[(c"paragraph-background", S(c"@bg_block"))]);
+        let line = tag_make(&buffer, c"fold_cursor_line", true, &[(c"paragraph-background", S(c"@bg_hover"))]);
+        let (start, end) = buffer.bounds();
+        buffer.remove_tag(&scope, &start, &end);
+        buffer.remove_tag(&line, &start, &end);
+        let shown = {
+            let mut f = cell.borrow_mut();
+            f.marked = false;
+            f.shown.is_some()
+        };
+        if !shown {
             return;
         }
+        let mut start = buffer.iter_at_mark(&buffer.get_insert());
+        start.set_line_offset(0);
+        let point = cell.borrow().fold_at(start.offset()).map(|p| (p.start, p.end));
+        if let Some((first, last)) = point {
+            let first = buffer.iter_at_offset(first);
+            let last = buffer.iter_at_offset(last);
+            buffer.apply_tag(&scope, &first, &last);
+        }
+        let mut end = start;
+        end.forward_to_line_end();
+        line.set_priority(buffer.tag_table().size() - 1);
+        buffer.apply_tag(&line, &start, &end);
+        cell.borrow_mut().marked = true;
     }
-    let buffer = buffer_of(app);
-    let scope = tag_make(&buffer, c"fold_scope", true, &[(c"paragraph-background", S(c"@bg_block"))]);
-    let line = tag_make(&buffer, c"fold_cursor_line", true, &[(c"paragraph-background", S(c"@bg_hover"))]);
-    let (start, end) = buffer.bounds();
-    buffer.remove_tag(&scope, &start, &end);
-    buffer.remove_tag(&line, &start, &end);
-    let shown = {
-        let mut f = cell.borrow_mut();
-        f.marked = false;
-        f.shown.is_some()
-    };
-    if !shown {
-        return;
-    }
-    let mut start = buffer.iter_at_mark(&buffer.get_insert());
-    start.set_line_offset(0);
-    let point = cell.borrow().fold_at(start.offset()).map(|p| (p.start, p.end));
-    if let Some((first, last)) = point {
-        let first = buffer.iter_at_offset(first);
-        let last = buffer.iter_at_offset(last);
-        buffer.apply_tag(&scope, &first, &last);
-    }
-    let mut end = start;
-    end.forward_to_line_end();
-    line.set_priority(buffer.tag_table().size() - 1);
-    buffer.apply_tag(&line, &start, &end);
-    cell.borrow_mut().marked = true;
 }
 
 /// The fold points of a document
@@ -203,8 +198,7 @@ fn doc_folds(doc: &PreviewDoc) -> Vec<Point> {
 ///
 /// # Safety
 /// `app` the application's data; path NULL or a string.
-pub unsafe fn preview_folding_shown(app: *mut AppData, doc: Option<&PreviewDoc>, path: *const c_char) {
-    let app = app_static(app);
+pub unsafe fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: *const c_char) {
     let cell = folding_get(app);
     {
         let mut f = cell.borrow_mut();
@@ -238,8 +232,7 @@ pub unsafe fn preview_folding_shown(app: *mut AppData, doc: Option<&PreviewDoc>,
         // (the application outlives its buffers)
         let app = app;
         let handler = buffer.connect_cursor_position_notify(move |_| {
-            // SAFETY: the application's data, alive while its buffer is
-            unsafe { update_marks(app) }
+            update_marks(app)
         });
         cell.borrow_mut().tracked = Some((buffer.downgrade(), handler));
     }
@@ -251,8 +244,7 @@ pub unsafe fn preview_folding_shown(app: *mut AppData, doc: Option<&PreviewDoc>,
 ///
 /// # Safety
 /// `app` NULL or the application's data; path NULL or a string.
-pub unsafe extern "C" fn preview_folding_restoring(app: *mut AppData, path: *const c_char) -> Gboolean {
-    let app = app_static(app);
+pub unsafe fn preview_folding_restoring(app: App, path: *const c_char) -> Gboolean {
     folding_of(app).is_some_and(|f| {
         let f = f.borrow();
         f.focus.is_some() && f.focus_path.as_deref() == cstr(path)
@@ -298,40 +290,35 @@ fn next_level(level: c_int) -> c_int {
 }
 
 /// The fold points of the preview on screen, if it is the file previewed
-///
-/// # Safety
-/// `app` NULL or the application's data.
-unsafe fn shown_folding(app: App) -> Option<Folding> {
-    let cell = folding_of(app)?;
-    let previewed = cstr(preview_state_path(app)).map(<[u8]>::to_vec);
-    let shown = {
-        let f = cell.borrow();
-        f.shown.is_some() && f.shown_path == previewed
-    };
-    shown.then_some(cell)
+fn shown_folding(app: App) -> Option<Folding> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let cell = folding_of(app)?;
+        let previewed = cstr(preview_state_path(app)).map(<[u8]>::to_vec);
+        let shown = {
+            let f = cell.borrow();
+            f.shown.is_some() && f.shown_path == previewed
+        };
+        shown.then_some(cell)
+    }
 }
 
 /// Fold or open the block starting at start (id), keeping the cursor on it
-///
-/// # Safety
-/// `app` the application's data, its state f.
-unsafe fn toggle_point(app: App, cell: &Folding, start: c_int, id: &[u8]) {
-    let (buffer, view) = (buffer_of(app), view_of(app));
+fn toggle_point(app: App, cell: &Folding, start: c_int, id: &[u8]) {
     {
-        let mut f = cell.borrow_mut();
-        f.shown_fold().toggle(id);
-        keep_focus(&buffer, &view, &mut f, start);
+        let (buffer, view) = (buffer_of(app), view_of(app));
+        {
+            let mut f = cell.borrow_mut();
+            f.shown_fold().toggle(id);
+            keep_focus(&buffer, &view, &mut f, start);
+        }
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
     }
-    app_emit(app, APP_EVENT_PREVIEW_STALE);
 }
 
 /// Click at (x, y) in the preview (widget coordinates): on the twisty of a
 /// block (PREVIEW_FOLD_MARK_*), folds or opens it; TRUE when handled
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_folding_click(app: *mut AppData, x: f64, y: f64) -> Gboolean {
-    let app = app_static(app);
+pub fn preview_folding_click(app: App, x: f64, y: f64) -> Gboolean {
     let Some(f) = shown_folding(app) else { return 0 };
     let view = view_of(app);
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
@@ -352,12 +339,8 @@ pub unsafe extern "C" fn preview_folding_click(app: *mut AppData, x: f64, y: f64
 
 /// Tab / Shift+Tab in the preview; TRUE when handled (the preview shows fold
 /// points)
-///
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, state: gdk::ffi::GdkModifierType)
+pub fn preview_folding_key(app: App, keyval: c_uint, state: gdk::ffi::GdkModifierType)
                                              -> Gboolean {
-    let app = app_static(app);
     let Some(f) = shown_folding(app) else { return 0 };
     let state = gdk::ModifierType::from_bits_truncate(state);
     if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK) {
@@ -392,12 +375,7 @@ pub unsafe extern "C" fn preview_folding_key(app: *mut AppData, keyval: c_uint, 
     1
 }
 
-/// # Safety
-/// `app` NULL or the application's data.
-pub unsafe extern "C" fn preview_folding_free(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let Some(f) = app_static(app).ext.take::<RefCell<PreviewFolding>>() else { return };
+pub fn preview_folding_free(app: App) {
+    let Some(f) = app.ext.take::<RefCell<PreviewFolding>>() else { return };
     f.borrow_mut().untrack();
 }

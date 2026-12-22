@@ -19,6 +19,7 @@
 //! page captured is a label carrying a CanvasPage of its folder; a
 //! restored one is a real page).
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::app_static;
 use crate::support::app::gstr;
 use crate::support::display::{no_display, window};
@@ -270,7 +271,7 @@ fn web_page(app: *mut AppData, uri: &str) -> *mut GtkWidget {
     // SAFETY: GTK started, an app
     unsafe {
         let nb = glib::gobject_ffi::g_object_ref_sink(g::gtk_notebook_new().cast()) as *mut GtkWidget;
-        let page = browser_open_in(app, u.as_ptr(), nb.cast());
+        let page = browser_open_in(app_static(app), u.as_ptr(), nb.cast());
         if !page.is_null() {
             glib::gobject_ffi::g_object_ref(page.cast());
             g::gtk_notebook_remove_page(nb.cast(), 0);
@@ -281,7 +282,7 @@ fn web_page(app: *mut AppData, uri: &str) -> *mut GtkWidget {
 }
 
 /// Takes .mp4 files
-unsafe extern "C" fn video_hook(_app: *mut AppData, path: *const c_char, nb: *mut GtkNotebook) -> *mut GtkWidget {
+unsafe fn video_hook(_app: App, path: *const c_char, nb: *mut GtkNotebook) -> *mut GtkWidget {
     let p = borrowed(path).unwrap_or("").to_string();
     log_path("hook", Some(&p));
     if !p.ends_with(".mp4") {

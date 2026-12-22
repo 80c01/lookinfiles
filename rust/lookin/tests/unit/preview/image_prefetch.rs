@@ -6,6 +6,7 @@
 //! (opened for writing while a reader waits, closed at once: an empty
 //! file). Waits poll. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -137,8 +138,7 @@ fn renew(root: Row) {
 /// The names the prefetch opens; expected: those it should (waited for)
 fn prefetch(app: *mut AppData, root: Row, expected: &str) -> String {
     renew(root);
-    // SAFETY: the case's app
-    unsafe { image_prefetch_neighbours(app) };
+    image_prefetch_neighbours(app_static(app));
     serve_until_quiet(expected);
     take_opened()
 }
@@ -166,8 +166,7 @@ fn neighbours() {
     };
 
     // No tree: nothing
-    // SAFETY: the case's app
-    unsafe { image_prefetch_neighbours(app) };
+    image_prefetch_neighbours(app_static(app));
 
     // SAFETY: a new tree held by the case
     let tree = unsafe { explorer_tree_new() };
@@ -214,7 +213,7 @@ fn neighbours() {
     unsafe {
         gobject::g_object_unref(tree.cast());
         (*app).tree.clear();
-        image_prefetch_neighbours(app);
+        image_prefetch_neighbours(app_static(app));
     }
     serve_until_quiet("");
     // SAFETY: as above

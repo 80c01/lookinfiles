@@ -172,8 +172,8 @@ fn setup() -> Fixture {
         let buffer = gobject::g_object_ref(g::gtk_text_view_get_buffer(view.cast()).cast()) as *mut g::GtkTextBuffer;
         (*app).buffer.set_ptr(buffer);
         (*app).preview_stack.set_ptr(stack);
-        audio_preview_init(app);
-        video_preview_init(app);
+        audio_preview_init(app_static(app));
+        video_preview_init(app_static(app));
         app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
         Fixture { app, buffer, stack }
@@ -192,11 +192,11 @@ fn teardown(f: Fixture) {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }
-        preview_sync_free(app);
+        preview_sync_free(app_static(app));
         monitor_file(app_static(app), null());
-        audio_preview_free(app);
-        video_preview_free(app);
-        preview_state_free(app);
+        audio_preview_free(app_static(app));
+        video_preview_free(app_static(app));
+        preview_state_free(app_static(app));
         gobject::g_object_unref(f.stack.cast());
         gobject::g_object_unref(f.buffer.cast());
         app_events_free(app_static(app));
@@ -279,26 +279,26 @@ fn watched(f: &Fixture, path: &str) -> bool {
 fn show_path(app: *mut AppData, path: Option<&str>, line: c_int) {
     let p = path.map(cstr);
     // SAFETY: NULL or the app; NULL or a C string
-    unsafe { preview_show_path(app, p.as_ref().map_or(null(), |p| p.as_ptr()), line) };
+    unsafe { preview_show_path(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr()), line) };
 }
 
 fn set_file(app: *mut AppData, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), n.as_ptr()) };
 }
 
 fn render(app: *mut AppData, video: bool, name: &str, full: &str) {
     if video {
-        render_video_preview(app, name.as_bytes(), full.as_bytes());
+        render_video_preview(app_static(app), name.as_bytes(), full.as_bytes());
     } else {
-        render_audio_preview(app, name.as_bytes(), full.as_bytes());
+        render_audio_preview(app_static(app), name.as_bytes(), full.as_bytes());
     }
 }
 
 fn state_path(app: *mut AppData) -> Option<String> {
     // SAFETY: the app
-    unsafe { borrowed(preview_state_path(app)).map(str::to_owned) }
+    unsafe { borrowed(preview_state_path(app_static(app))).map(str::to_owned) }
 }
 
 fn file() {
@@ -313,18 +313,15 @@ fn file() {
     std::fs::write(&song, "not audio").unwrap();
     render(app, false, "song.ogg", &song);
     set_file(app, "/x/b.txt", "b.txt");
-    // SAFETY: the app
-    unsafe {
-        preview_state_set_page(app, 3, 9);
-        preview_state_set_raw(app, 1);
-        preview_state_set_zoom(app, 2.0);
-    }
+    preview_state_set_page(app_static(app), 3, 9);
+    preview_state_set_raw(app_static(app), 1);
+    preview_state_set_zoom(app_static(app), 2.0);
     set_dirty(&f, true);
     clear();
     show_path(app, Some(&path), 7);
     // Loaded before the state names the new file: the other file's page dropped
     // SAFETY: the app
-    assert_eq!(unsafe { preview_state_page(app) }, 0);
+    assert_eq!(preview_state_page(app_static(app)), 0);
     // The page left as it was, the players untouched, until the text is in
     assert_eq!(page(app), "audio");
     assert_players(app, "song.ogg", "-");
@@ -332,31 +329,25 @@ fn file() {
     assert_eq!(state_path(app).as_deref(), Some(path.as_str()));
     // SAFETY: the app
     unsafe {
-        assert_eq!(borrowed(preview_state_name(app)), Some("a.txt"));
-        assert_eq!(preview_state_raw(app), 0);
-        assert_eq!(preview_state_zoom(app), 1.0);
-        assert!(preview_state_from_editor(app) != 0);
+        assert_eq!(borrowed(preview_state_name(app_static(app))), Some("a.txt"));
+        assert_eq!(preview_state_raw(app_static(app)), 0);
+        assert_eq!(preview_state_zoom(app_static(app)), 1.0);
+        assert!(preview_state_from_editor(app_static(app)) != 0);
     }
     assert!(!dirty(&f));
     assert!(loaded(&f, "line 0\nline 1\n"));
     assert_eq!(goto_seen(app), 7);
     assert!(watched(&f, &path));
     // The same name again: raw and zoom kept
-    // SAFETY: the app
-    unsafe {
-        preview_state_set_raw(app, 1);
-        preview_state_set_zoom(app, 2.0);
-    }
+    preview_state_set_raw(app_static(app), 1);
+    preview_state_set_zoom(app_static(app), 2.0);
     write_lines(&path, "again", 20);
     clear();
     show_path(app, Some(&path), -1);
     assert!(loaded(&f, "again 0\n"));
     assert!(goto_seen(app) <= 0); // at the top
-    // SAFETY: the app
-    unsafe {
-        assert!(preview_state_raw(app) != 0);
-        assert_eq!(preview_state_zoom(app), 2.0);
-    }
+    assert!(preview_state_raw(app_static(app)) != 0);
+    assert_eq!(preview_state_zoom(app_static(app)), 2.0);
     // Nothing: no buffer, no path, no app (no new job)
     clear();
     // SAFETY: the app throughout
@@ -366,7 +357,6 @@ fn file() {
         show_path(app, Some(&path), 1);
         (*app).buffer.set_ptr(f.buffer);
         show_path(app, None, 1);
-        show_path(null_mut(), Some(&path), 1);
         preview_show_requested(app_static(app));
         assert!((*app).preview_cancellable.ptr() == job);
     }
@@ -400,7 +390,7 @@ fn folder() {
     assert_eq!(events(), "layout;status;");
     assert_eq!(state_path(app), None);
     // SAFETY: the app
-    assert!(unsafe { preview_state_from_editor(app) } != 0);
+    assert!({ preview_state_from_editor(app_static(app)) } != 0);
     // The file is no longer watched (even shown again by another way)
     set_file(app, &path, "a.txt");
     set_dirty(&f, false);

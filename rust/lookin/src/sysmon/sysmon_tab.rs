@@ -851,7 +851,7 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
     let procs_title = section_title(tr_static_cstr("Processes"));
     procs_title.set_hexpand(true);
     procs_head.append(&procs_title);
-    let procs = sysmon_procs_new(app.as_raw());
+    let procs = sysmon_procs_new(app);
     let filter = gtk::SearchEntry::new();
     filter.set_search_delay(150);
     filter.set_placeholder_text(Some(&tr_static_cstr("Filter the processes").to_string_lossy()));
@@ -957,40 +957,29 @@ fn ensure_page(app: App) -> Option<Rc<Tab>> {
 }
 
 /// Open the tab when needed and show it; the focus goes into it
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn sysmon_tab_show(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    let Some(tab) = ensure_page(app) else { return };
-    // The preview panel holds the tab: show it when hidden
-    let viewer = app.viewer_box.ptr();
-    if !viewer.is_null() && gtk::ffi::gtk_widget_get_visible(viewer) == FALSE {
-        app_layout_begin(app);
-        gtk::ffi::gtk_widget_set_visible(viewer, TRUE);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-    }
-    if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
-        nb.set_current_page(nb.page_num(&page));
-    }
-    if let Some(view) = sysmon_procs_view(&tab.procs) {
-        view.grab_focus();
+pub fn sysmon_tab_show(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let Some(tab) = ensure_page(app) else { return };
+        // The preview panel holds the tab: show it when hidden
+        let viewer = app.viewer_box.ptr();
+        if !viewer.is_null() && gtk::ffi::gtk_widget_get_visible(viewer) == FALSE {
+            app_layout_begin(app);
+            gtk::ffi::gtk_widget_set_visible(viewer, TRUE);
+            app_emit(app, APP_EVENT_CHROME_CHANGED);
+            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        }
+        if let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) {
+            nb.set_current_page(nb.page_num(&page));
+        }
+        if let Some(view) = sysmon_procs_view(&tab.procs) {
+            view.grab_focus();
+        }
     }
 }
 
 /// TRUE when the tab is open in the shown workspace
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn sysmon_tab_is_open(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let app = app_static(app);
+pub fn sysmon_tab_is_open(app: App) -> Gboolean {
     tab_state(app).is_some() as Gboolean
 }
 
@@ -1013,34 +1002,17 @@ pub unsafe extern "C" fn sysmon_tab_close_shown(app: *mut AppData) -> Gboolean {
 }
 
 /// Workspace switch: the tab of the workspace left is put aside
-///
-/// # Safety
-/// `app` and `ws` are NULL or valid.
-pub unsafe extern "C" fn sysmon_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if ws.is_null() {
-        return;
-    }
+pub fn sysmon_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let Some(page) = detach_page(app) else { return };
-    (*ws).sysmon_page.set(Some(page)); // an owned reference
+    ws.sysmon_page.set(Some(page)); // an owned reference
 }
 
 /// Workspace switch: the tab of the workspace shown comes back
-///
-/// # Safety
-/// `app` and `ws` are NULL or valid.
-pub unsafe extern "C" fn sysmon_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
+pub fn sysmon_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+    if ws.sysmon_page.ptr().is_null() {
         return;
     }
-    let app = app_static(app);
-    if ws.is_null() || (*ws).sysmon_page.ptr().is_null() {
-        return;
-    }
-    let page = (*ws).sysmon_page.take().expect("a page held");
+    let page = ws.sysmon_page.take().expect("a page held");
     if let Some(tab) = tab_of(&page) {
         if notebook(app).is_some() && app.sysmon_page.ptr().is_null() {
             insert_page(app, &tab);
@@ -1049,17 +1021,7 @@ pub unsafe extern "C" fn sysmon_tab_workspace_shown(app: *mut AppData, ws: *mut 
 }
 
 /// A workspace is removed: its tab goes
-///
-/// # Safety
-/// `app` and `ws` are NULL or valid.
-pub unsafe extern "C" fn sysmon_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if ws.is_null() {
-        return;
-    }
+pub fn sysmon_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let a = app;
     if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()
        && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
@@ -1068,8 +1030,8 @@ pub unsafe extern "C" fn sysmon_tab_workspace_removed(app: *mut AppData, ws: *mu
             stop(&tab);
         }
     }
-    if !(*ws).sysmon_page.ptr().is_null() {
-        let page = (*ws).sysmon_page.take().expect("a page held");
+    if !ws.sysmon_page.ptr().is_null() {
+        let page = ws.sysmon_page.take().expect("a page held");
         if let Some(tab) = tab_of(&page) {
             stop(&tab);
         }

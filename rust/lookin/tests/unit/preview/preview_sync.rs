@@ -6,6 +6,7 @@
 //! without lines opens at its top. Waits poll. Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{cstr, iterate, Suite};
 use gtk4::gdk::ffi as gdk;
@@ -92,9 +93,9 @@ fn setup(editor: bool) -> Fixture {
 fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and widgets
     unsafe {
-        preview_sync_free(f.app);
-        assert!(!preview_sync_made(f.app));
-        preview_state_free(f.app);
+        preview_sync_free(app_static(f.app));
+        assert!(!preview_sync_made(app_static(f.app)));
+        preview_state_free(app_static(f.app));
         g::gtk_window_destroy(f.win.cast());
         (*f.app).editors.borrow_mut().clear();
         if !f.ebuf.is_null() {
@@ -107,7 +108,7 @@ fn teardown(f: Fixture) {
 fn set_file(app: *mut AppData, path: &str, name: &str) {
     let (p, n) = (cstr(path), cstr(name));
     // SAFETY: the app; C strings
-    unsafe { preview_state_set_file(app, p.as_ptr(), n.as_ptr()) };
+    unsafe { preview_state_set_file(app_static(app), p.as_ptr(), n.as_ptr()) };
 }
 
 fn vvalue(f: &Fixture) -> f64 {
@@ -173,13 +174,13 @@ fn set_text(f: &Fixture, text: &str) {
 fn show(f: &Fixture, path: &str, text: &str, first_line: c_int, keep: bool) {
     let p = cstr(path);
     // SAFETY: the app; a C string
-    unsafe { preview_sync_loading(f.app, p.as_ptr()) };
+    unsafe { preview_sync_loading(app_static(f.app), p.as_ptr()) };
     set_text(f, text);
     // SAFETY: as above
     unsafe {
-        preview_sync_showing(f.app, p.as_ptr(), None, keep as c_int);
+        preview_sync_showing(app_static(f.app), p.as_ptr(), None, keep as c_int);
         if first_line >= 0 {
-            preview_sync_text_lines(f.app, first_line);
+            preview_sync_text_lines(app_static(f.app), first_line);
         }
     }
     settle(f);
@@ -200,7 +201,7 @@ fn scroll_to_line(f: &Fixture, line: c_int) {
 fn goto_line(app: *mut AppData, path: Option<&str>, line: c_int) {
     let p = path.map(cstr);
     // SAFETY: the app; NULL or a C string
-    unsafe { preview_sync_goto_line(app, p.as_ref().map_or(null(), |p| p.as_ptr()), line) };
+    unsafe { preview_sync_goto_line(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr()), line) };
 }
 
 fn kept() {
@@ -239,8 +240,7 @@ fn kept() {
     // The state naming another file, or another page: at the top
     show(&f, PATH, &text, 0, true);
     scroll_to_line(&f, 60);
-    // SAFETY: the app
-    unsafe { preview_state_set_page(f.app, 1, 2) };
+    preview_state_set_page(app_static(f.app), 1, 2);
     show(&f, PATH, &text, 0, true);
     assert_eq!(top_line(&f), 0);
     scroll_to_line(&f, 60);
@@ -261,9 +261,9 @@ fn kept() {
     unsafe {
         let parent = g::gtk_widget_get_parent(f.view);
         g::gtk_widget_set_visible(parent, 0);
-        preview_sync_loading(f.app, p.as_ptr());
+        preview_sync_loading(app_static(f.app), p.as_ptr());
         g::gtk_widget_set_visible(parent, 1);
-        preview_sync_showing(f.app, p.as_ptr(), None, 1);
+        preview_sync_showing(app_static(f.app), p.as_ptr(), None, 1);
     }
     settle(&f);
     assert_eq!(top_line(&f), 0);
@@ -310,9 +310,9 @@ fn goto() {
             md_out_append(&mut md, b"para\n");
         }
         goto_line(f.app, Some(PATH), 160);
-        preview_sync_loading(f.app, p.as_ptr());
+        preview_sync_loading(app_static(f.app), p.as_ptr());
         g::gtk_text_buffer_set_text((*f.app).buffer.ptr(), md.text.as_ptr().cast(), md.text.len() as i32);
-        preview_sync_showing(f.app, p.as_ptr(), Some(&md), 1);
+        preview_sync_showing(app_static(f.app), p.as_ptr(), Some(&md), 1);
     }
     settle(&f);
     let at = line_at(&f, 0.3);
@@ -387,12 +387,12 @@ fn editor() {
     assert_eq!(top_line(&f), 0);
     let (p, elsewhere) = (cstr(PATH), cstr("/tmp/elsewhere"));
     // SAFETY: the app; C strings
-    unsafe { preview_sync_loading(f.app, elsewhere.as_ptr()) };
+    unsafe { preview_sync_loading(app_static(f.app), elsewhere.as_ptr()) };
     set_text(&f, &text);
     // SAFETY: as above
     unsafe {
-        preview_sync_showing(f.app, p.as_ptr(), None, 1);
-        preview_sync_text_lines(f.app, 0);
+        preview_sync_showing(app_static(f.app), p.as_ptr(), None, 1);
+        preview_sync_text_lines(app_static(f.app), 0);
     }
     settle(&f);
     assert!((line_at(&f, 0.5) - 150).abs() <= 2);
@@ -417,9 +417,9 @@ fn editor() {
     show(&f, "/tmp/elsewhere2", &text, 0, false);
     // SAFETY: the app; C strings
     unsafe {
-        preview_sync_loading(f.app, elsewhere.as_ptr());
-        preview_sync_showing(f.app, p.as_ptr(), None, 1);
-        preview_sync_text_lines(f.app, 0);
+        preview_sync_loading(app_static(f.app), elsewhere.as_ptr());
+        preview_sync_showing(app_static(f.app), p.as_ptr(), None, 1);
+        preview_sync_text_lines(app_static(f.app), 0);
     }
     settle(&f);
     assert!((top_line(&f) - 20).abs() <= 1);

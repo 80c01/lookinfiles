@@ -5,7 +5,7 @@
 //! text (m). The document outline goes to the tagbar. Without poppler
 //! (HAVE_POPPLER), a message says how to get it.
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 #[cfg(have_poppler)]
 use gtk4::gio;
@@ -14,11 +14,11 @@ use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
 
 /// The preview's buffer (borrowed: no reference taken), None without one (tests)
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn buffer_of(app: App) -> Option<Borrowed<gtk4::TextBuffer>> {
-    (!app.buffer.ptr().is_null()).then(|| from_glib_borrow(app.buffer.ptr()))
+fn buffer_of(app: App) -> Option<Borrowed<gtk4::TextBuffer>> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        (!app.buffer.ptr().is_null()).then(|| from_glib_borrow(app.buffer.ptr()))
+    }
 }
 
 /// Cancel the preview's task, if any, and forget its cancellable
@@ -97,11 +97,11 @@ mod with_poppler {
 
     /// The preview's text view (borrowed: it may be floating in a test),
     /// None without one (tests)
-    ///
-    /// # Safety
-    /// `app` the application's data.
-    unsafe fn view_of(app: App) -> Option<Borrowed<gtk4::TextView>> {
-        (!app.text_view.ptr().is_null()).then(|| from_glib_borrow(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>()))
+    fn view_of(app: App) -> Option<Borrowed<gtk4::TextView>> {
+        // SAFETY: the application's widgets and open tabs, used on the GTK thread
+        unsafe {
+            (!app.text_view.ptr().is_null()).then(|| from_glib_borrow(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>()))
+        }
     }
 
     /// c is the preview's cancellable now
@@ -200,44 +200,44 @@ mod with_poppler {
 
     /// Hand the bookmarks of the pages shown to the tagbar; a group without a
     /// page of its own goes to the page of the next bookmark
-    ///
-    /// # Safety
-    /// `app` the application's data.
-    unsafe fn outline_publish(app: App) {
-        let current = app.preview_cancellable.ptr();
-        let found = with_ui(|ui| {
-            let owner = ui.owner.clone().filter(|o| o.as_ptr() == current.cast())?;
-            let marks = ui.marks.as_ref()?;
-            let lines: &[c_int] = ui.page_lines.as_deref().unwrap_or(&[]);
-            let mut entries = Vec::new();
-            let mut next_page = -1;
-            let mut pages = vec![0; marks.len()];
-            for k in (1..=marks.len()).rev() {
-                let m = &marks[k - 1];
-                if m.page >= 0 {
-                    next_page = m.page;
+    fn outline_publish(app: App) {
+        // SAFETY: the application's widgets and open tabs, used on the GTK thread
+        unsafe {
+            let current = app.preview_cancellable.ptr();
+            let found = with_ui(|ui| {
+                let owner = ui.owner.clone().filter(|o| o.as_ptr() == current.cast())?;
+                let marks = ui.marks.as_ref()?;
+                let lines: &[c_int] = ui.page_lines.as_deref().unwrap_or(&[]);
+                let mut entries = Vec::new();
+                let mut next_page = -1;
+                let mut pages = vec![0; marks.len()];
+                for k in (1..=marks.len()).rev() {
+                    let m = &marks[k - 1];
+                    if m.page >= 0 {
+                        next_page = m.page;
+                    }
+                    pages[k - 1] = if m.page >= 0 { m.page } else { next_page };
                 }
-                pages[k - 1] = if m.page >= 0 { m.page } else { next_page };
+                for (i, m) in marks.iter().enumerate() {
+                    let page = pages[i];
+                    if page < 0 || page as usize >= lines.len() {
+                        continue;
+                    }
+                    let line = lines[page as usize];
+                    if line < 0 {
+                        continue;
+                    }
+                    let Some(mut e) = CodeOutlineEntry::heading(&m.title, m.level, line) else {
+                        continue;
+                    };
+                    e.column = i as c_int; // keeps the outline order on a page
+                    entries.push(e);
+                }
+                Some((owner, entries))
+            });
+            if let Some((owner, entries)) = found {
+                preview_tagbar_set_outline(app, owner.as_ptr(), Some(Rc::new(entries)));
             }
-            for (i, m) in marks.iter().enumerate() {
-                let page = pages[i];
-                if page < 0 || page as usize >= lines.len() {
-                    continue;
-                }
-                let line = lines[page as usize];
-                if line < 0 {
-                    continue;
-                }
-                let Some(mut e) = CodeOutlineEntry::heading(&m.title, m.level, line) else {
-                    continue;
-                };
-                e.column = i as c_int; // keeps the outline order on a page
-                entries.push(e);
-            }
-            Some((owner, entries))
-        });
-        if let Some((owner, entries)) = found {
-            preview_tagbar_set_outline(app.as_raw(), owner.as_ptr(), Some(Rc::new(entries)));
         }
     }
 
@@ -251,189 +251,186 @@ mod with_poppler {
         });
         glib::MainContext::default().spawn_local(async move {
             if let Ok(mut task) = worker.await {
-                // SAFETY: the application's data, alive while its preview runs
-                unsafe { on_ready(app, &mut task, &cancellable) };
+                on_ready(app, &mut task, &cancellable);
             }
         });
     }
 
     /// Append the rendered pages of a task at the end of the preview, then start
     /// the task of the next pages (or say how many pages are not shown)
-    ///
-    /// # Safety
-    /// `app` the application's data with its buffer.
-    unsafe fn append_pdf_pages(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
-        if task.error_msg.is_some() || task.page_textures.is_none() {
-            return;
-        }
-        outline_take_marks(app, task);
-        let Some(buffer) = buffer_of(app) else { return };
-        let mut iter = buffer.end_iter();
-        let textures = task.page_textures.as_deref().unwrap_or(&[]);
-        let render_count = textures.len();
-        for (i, tex) in textures.iter().enumerate() {
-            outline_note_page(cancellable, task.first_page + i as c_int, &iter);
-            let page = printf(&tr("Page %1$d of %2$d"), &[Arg::D(task.first_page + i as c_int + 1),
-                                                           Arg::D(task.total_pages)]);
-            let badge = format!("{PAGE_BADGE_PREFIX}{} ───\n\n", text(&page));
-            insert_tagged(&buffer, &mut iter, badge.as_bytes(), "pdf_page_badge");
+    fn append_pdf_pages(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
+        {
+            if task.error_msg.is_some() || task.page_textures.is_none() {
+                return;
+            }
+            outline_take_marks(app, task);
+            let Some(buffer) = buffer_of(app) else { return };
+            let mut iter = buffer.end_iter();
+            let textures = task.page_textures.as_deref().unwrap_or(&[]);
+            let render_count = textures.len();
+            for (i, tex) in textures.iter().enumerate() {
+                outline_note_page(cancellable, task.first_page + i as c_int, &iter);
+                let page = printf(&tr("Page %1$d of %2$d"), &[Arg::D(task.first_page + i as c_int + 1),
+                                                               Arg::D(task.total_pages)]);
+                let badge = format!("{PAGE_BADGE_PREFIX}{} ───\n\n", text(&page));
+                insert_tagged(&buffer, &mut iter, badge.as_bytes(), "pdf_page_badge");
 
-            buffer.insert_paintable(&mut iter, tex);
-            let mut start_img = iter;
-            start_img.backward_char();
-            buffer.apply_tag_by_name("pdf_center", &start_img, &iter);
-            insert_tagged(&buffer, &mut iter, b"\n\n", "pdf_center");
-        }
-        outline_publish(app);
-        let shown = task.first_page + render_count as c_int;
-        let limit = task.page_limit();
-        if shown < limit && render_count > 0 {
-            // The next pages, in the background (same cancellable: a new selection drops them)
-            let next = Task {
-                name: task.name.clone(),
-                full: task.full.clone(),
-                render_raw: false,
-                max_w: task.max_w,
-                first_page: shown,
-                page_count: NEXT_RENDER_PAGES,
-                converted: task.converted,
-                is_dvi: task.is_dvi,
-                whole: task.whole,
-                session: task.session.take(),
-                total_pages: task.total_pages,
-                read_marks: task.first_page == 0 && !task.read_marks,
-                ..Task::default()
-            };
-            start_task(app, next, cancellable.clone());
-            return;
-        }
-        if task.total_pages > limit {
-            let notice = printf(&tr("[ Showing first %1$d of %2$d pages • press m for the extracted text ]\n\n"),
-                                &[Arg::D(limit), Arg::D(task.total_pages)]);
-            insert_tagged(&buffer, &mut iter, &notice, "pdf_meta");
+                buffer.insert_paintable(&mut iter, tex);
+                let mut start_img = iter;
+                start_img.backward_char();
+                buffer.apply_tag_by_name("pdf_center", &start_img, &iter);
+                insert_tagged(&buffer, &mut iter, b"\n\n", "pdf_center");
+            }
+            outline_publish(app);
+            let shown = task.first_page + render_count as c_int;
+            let limit = task.page_limit();
+            if shown < limit && render_count > 0 {
+                // The next pages, in the background (same cancellable: a new selection drops them)
+                let next = Task {
+                    name: task.name.clone(),
+                    full: task.full.clone(),
+                    render_raw: false,
+                    max_w: task.max_w,
+                    first_page: shown,
+                    page_count: NEXT_RENDER_PAGES,
+                    converted: task.converted,
+                    is_dvi: task.is_dvi,
+                    whole: task.whole,
+                    session: task.session.take(),
+                    total_pages: task.total_pages,
+                    read_marks: task.first_page == 0 && !task.read_marks,
+                    ..Task::default()
+                };
+                start_task(app, next, cancellable.clone());
+                return;
+            }
+            if task.total_pages > limit {
+                let notice = printf(&tr("[ Showing first %1$d of %2$d pages • press m for the extracted text ]\n\n"),
+                                    &[Arg::D(limit), Arg::D(task.total_pages)]);
+                insert_tagged(&buffer, &mut iter, &notice, "pdf_meta");
+            }
         }
     }
 
     /// A task is done: show its result if its preview is still the current one
-    ///
-    /// # Safety
-    /// `app` the application's data with its preview view and buffer, unless
-    /// cancellable is cancelled.
-    unsafe fn on_ready(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
-        if cancellable.is_cancelled() || !is_current(app, cancellable) {
-            return;
-        }
-        preview_busy_stop(app.as_raw()); // the first pages are ready
-
-        if task.first_page > 0 {
-            append_pdf_pages(app, task, cancellable);
-            return;
-        }
-        let Some(buffer) = buffer_of(app) else { return };
-
-        apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
-        if let Some(view) = view_of(app) {
-            view_monospace(&*view, false);
-            view.set_wrap_mode(gtk4::WrapMode::WordChar);
-            view_text_padding(&*view);
-
-            if let Some(hadj) = view.hadjustment() {
-                hadj.set_value(hadj.lower());
+    fn on_ready(app: App, task: &mut Task, cancellable: &gio::Cancellable) {
+        // SAFETY: the application's widgets and open tabs, used on the GTK thread
+        unsafe {
+            if cancellable.is_cancelled() || !is_current(app, cancellable) {
+                return;
             }
-            if let Some(vadj) = view.vadjustment() {
-                vadj.set_value(vadj.lower());
+            preview_busy_stop(app); // the first pages are ready
+
+            if task.first_page > 0 {
+                append_pdf_pages(app, task, cancellable);
+                return;
             }
-        }
+            let Some(buffer) = buffer_of(app) else { return };
 
-        buffer.set_text("");
-        search_forget_viewer_match(app.as_raw());
-        outline_reset(app, task, cancellable);
+            apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
+            if let Some(view) = view_of(app) {
+                view_monospace(&*view, false);
+                view.set_wrap_mode(gtk4::WrapMode::WordChar);
+                view_text_padding(&*view);
 
-        if let Some(msg) = &task.error_msg {
-            buffer.set_text(&text(msg));
-            return;
-        }
+                if let Some(hadj) = view.hadjustment() {
+                    hadj.set_value(hadj.lower());
+                }
+                if let Some(vadj) = view.vadjustment() {
+                    vadj.set_value(vadj.lower());
+                }
+            }
 
-        ensure_pdf_tags(&buffer);
-        // Pages not shown (a PDF only, a conversion has no more): offer them all
-        if !task.converted {
-            let shown = if task.render_raw {
-                if task.text_cut { task.page_texts.as_ref().map_or(0, |t| t.len()) as c_int } else { task.total_pages }
-            } else {
-                task.page_limit()
+            buffer.set_text("");
+            search_forget_viewer_match(app.as_raw());
+            outline_reset(app, task, cancellable);
+
+            if let Some(msg) = &task.error_msg {
+                buffer.set_text(&text(msg));
+                return;
+            }
+
+            ensure_pdf_tags(&buffer);
+            // Pages not shown (a PDF only, a conversion has no more): offer them all
+            if !task.converted {
+                let shown = if task.render_raw {
+                    if task.text_cut { task.page_texts.as_ref().map_or(0, |t| t.len()) as c_int } else { task.total_pages }
+                } else {
+                    task.page_limit()
+                };
+                preview_full_update_count(app, Some(crate::glib::path_from_bytes(&task.full).as_path()), shown as i64,
+                                          task.total_pages as i64, PREVIEW_FULL_PAGES);
+            }
+
+            let mut iter = buffer.end_iter();
+
+            // Top spacing
+            insert_tagged(&buffer, &mut iter, b"\n", "pdf_center");
+
+            // Header title (document title or file name)
+            let header_text = match task.doc_title.as_deref().filter(|t| !t.is_empty()) {
+                Some(title) => [title, &b" ("[..], &task.name, &b")\n"[..]].concat(),
+                None => [&task.name[..], &b"\n"[..]].concat(),
             };
-            preview_full_update_count(app.as_raw(), Some(crate::glib::path_from_bytes(&task.full).as_path()), shown as i64,
-                                      task.total_pages as i64, PREVIEW_FULL_PAGES);
-        }
+            text_insert_file_icon_at(&buffer, &mut iter, &task.name, false, Some("pdf_header"));
+            insert_tagged(&buffer, &mut iter, &header_text, "pdf_header");
 
-        let mut iter = buffer.end_iter();
+            // Metadata subtitle: pages, version, size, mode toggle hint
+            let mode_hint = if task.render_raw {
+                tr("  [text mode, press m for rendered pages]")
+            } else {
+                tr("  [rendered pages, press m for text]")
+            };
+            let type_text: Vec<u8> = if task.converted {
+                if task.is_dvi { b"DVI".to_vec() } else { b"PostScript".to_vec() }
+            } else {
+                // poppler's version string already starts with "PDF-"
+                let ver = task.doc_ver.as_deref().unwrap_or(b"1.x");
+                let ver = ver.strip_prefix(b"PDF-").unwrap_or(ver);
+                [&b"PDF "[..], ver].concat()
+            };
+            let pages_text = if task.converted && task.total_pages >= MAX_RENDER_PAGES {
+                printf(&tr("first %d pages"), &[Arg::D(MAX_RENDER_PAGES)])
+            } else {
+                printf(&ntr("%d page", "%d pages", task.total_pages as u64), &[Arg::D(task.total_pages)])
+            };
+            let meta_text = match task.doc_author.as_deref().filter(|a| !a.is_empty()) {
+                Some(author) => printf_strs(&tr("By %1$s  •  %2$s  •  %3$s  •  %4$s%5$s\n\n"),
+                                            &[author, &type_text, &pages_text, &task.size_str, mode_hint.to_bytes()]),
+                None => printf_strs(c"%s  •  %s  •  %s%s\n\n",
+                                    &[&type_text, &pages_text, &task.size_str, mode_hint.to_bytes()]),
+            };
+            insert_tagged(&buffer, &mut iter, &meta_text, "pdf_meta");
 
-        // Top spacing
-        insert_tagged(&buffer, &mut iter, b"\n", "pdf_center");
+            if !task.render_raw && task.page_textures.is_some() {
+                set_data_ptr(&*buffer, c"minimap_paged", 1 as *mut c_void);
+                append_pdf_pages(app, task, cancellable);
+            } else {
+                set_data_ptr(&*buffer, c"minimap_paged", std::ptr::null_mut());
+            }
+            if task.render_raw {
+                if let Some(texts) = task.page_texts.as_deref() {
+                    for (i, page_text) in texts.iter().enumerate() {
+                        outline_note_page(cancellable, i as c_int, &iter);
+                        let page_hdr = printf(&tr("--- Page %1$u of %2$d ---\n\n"),
+                                              &[Arg::U((i + 1) as u32), Arg::D(task.total_pages)]);
+                        insert_tagged(&buffer, &mut iter, &page_hdr, "pdf_text_header");
 
-        // Header title (document title or file name)
-        let header_text = match task.doc_title.as_deref().filter(|t| !t.is_empty()) {
-            Some(title) => [title, &b" ("[..], &task.name, &b")\n"[..]].concat(),
-            None => [&task.name[..], &b"\n"[..]].concat(),
-        };
-        text_insert_file_icon_at(&buffer, &mut iter, &task.name, false, Some("pdf_header"));
-        insert_tagged(&buffer, &mut iter, &header_text, "pdf_header");
-
-        // Metadata subtitle: pages, version, size, mode toggle hint
-        let mode_hint = if task.render_raw {
-            tr("  [text mode, press m for rendered pages]")
-        } else {
-            tr("  [rendered pages, press m for text]")
-        };
-        let type_text: Vec<u8> = if task.converted {
-            if task.is_dvi { b"DVI".to_vec() } else { b"PostScript".to_vec() }
-        } else {
-            // poppler's version string already starts with "PDF-"
-            let ver = task.doc_ver.as_deref().unwrap_or(b"1.x");
-            let ver = ver.strip_prefix(b"PDF-").unwrap_or(ver);
-            [&b"PDF "[..], ver].concat()
-        };
-        let pages_text = if task.converted && task.total_pages >= MAX_RENDER_PAGES {
-            printf(&tr("first %d pages"), &[Arg::D(MAX_RENDER_PAGES)])
-        } else {
-            printf(&ntr("%d page", "%d pages", task.total_pages as u64), &[Arg::D(task.total_pages)])
-        };
-        let meta_text = match task.doc_author.as_deref().filter(|a| !a.is_empty()) {
-            Some(author) => printf_strs(&tr("By %1$s  •  %2$s  •  %3$s  •  %4$s%5$s\n\n"),
-                                        &[author, &type_text, &pages_text, &task.size_str, mode_hint.to_bytes()]),
-            None => printf_strs(c"%s  •  %s  •  %s%s\n\n",
-                                &[&type_text, &pages_text, &task.size_str, mode_hint.to_bytes()]),
-        };
-        insert_tagged(&buffer, &mut iter, &meta_text, "pdf_meta");
-
-        if !task.render_raw && task.page_textures.is_some() {
-            set_data_ptr(&*buffer, c"minimap_paged", 1 as *mut c_void);
-            append_pdf_pages(app, task, cancellable);
-        } else {
-            set_data_ptr(&*buffer, c"minimap_paged", std::ptr::null_mut());
-        }
-        if task.render_raw {
-            if let Some(texts) = task.page_texts.as_deref() {
-                for (i, page_text) in texts.iter().enumerate() {
-                    outline_note_page(cancellable, i as c_int, &iter);
-                    let page_hdr = printf(&tr("--- Page %1$u of %2$d ---\n\n"),
-                                          &[Arg::U((i + 1) as u32), Arg::D(task.total_pages)]);
-                    insert_tagged(&buffer, &mut iter, &page_hdr, "pdf_text_header");
-
-                    if !page_text.is_empty() {
-                        buffer.insert(&mut iter, &text(page_text));
-                    } else {
-                        buffer.insert(&mut iter, &text(tr("(no text on this page)\n").to_bytes()));
+                        if !page_text.is_empty() {
+                            buffer.insert(&mut iter, &text(page_text));
+                        } else {
+                            buffer.insert(&mut iter, &text(tr("(no text on this page)\n").to_bytes()));
+                        }
+                        buffer.insert(&mut iter, "\n\n");
                     }
-                    buffer.insert(&mut iter, "\n\n");
+                    if task.text_cut {
+                        let notice = printf(&tr("[ Text shown up to page %1$u of %2$d (first %3$d KB) ]\n\n"),
+                                            &[Arg::U(texts.len() as u32), Arg::D(task.total_pages),
+                                              Arg::D((PREVIEW_BYTES / 1024) as c_int)]);
+                        insert_tagged(&buffer, &mut iter, &notice, "pdf_meta");
+                    }
+                    outline_publish(app);
                 }
-                if task.text_cut {
-                    let notice = printf(&tr("[ Text shown up to page %1$u of %2$d (first %3$d KB) ]\n\n"),
-                                        &[Arg::U(texts.len() as u32), Arg::D(task.total_pages),
-                                          Arg::D((PREVIEW_BYTES / 1024) as c_int)]);
-                    insert_tagged(&buffer, &mut iter, &notice, "pdf_meta");
-                }
-                outline_publish(app);
             }
         }
     }
@@ -444,10 +441,7 @@ mod with_poppler {
     }
 
     /// The preview shows rendered PDF pages
-    ///
-    /// # Safety
-    /// `app` the application's data.
-    unsafe fn shows_pages(app: App) -> bool {
+    fn shows_pages(app: App) -> bool {
         preview_state_kind(app) == FILE_KIND_PDF && preview_state_raw(app) == FALSE
     }
 
@@ -459,11 +453,7 @@ mod with_poppler {
 
     /// PDF preview: scroll to the next (direction > 0) or previous page. False
     /// if the preview does not show rendered PDF pages.
-    ///
-    /// # Safety
-    /// `app` is a valid AppData with its preview view and buffer
-    pub unsafe fn pdf_preview_jump(app: *mut AppData, direction: c_int) -> bool {
-        let app = app_static(app);
+    pub fn pdf_preview_jump(app: App, direction: c_int) -> bool {
         if !shows_pages(app) {
             return false;
         }
@@ -498,50 +488,45 @@ mod with_poppler {
 
     /// Height in the buffer of the point y (PDF points from the top) of page; None
     /// if the preview does not show that page rendered (yet)
-    ///
-    /// # Safety
-    /// `app` the application's data.
-    unsafe fn point_top(app: App, page: c_int, y: f64) -> Option<f64> {
-        if !shows_pages(app) || page < 0 {
-            return None;
-        }
-        // The picture of the page follows its badge
-        let (view, buffer) = (view_of(app)?, buffer_of(app)?);
-        let mut from = buffer.start_iter();
-        let mut n = 0;
-        while let Some((_, match_end)) = next_badge(&from, None) {
-            from = match_end;
-            let before = n < page;
-            n += 1;
-            if before {
-                continue;
+    fn point_top(app: App, page: c_int, y: f64) -> Option<f64> {
+        {
+            if !shows_pages(app) || page < 0 {
+                return None;
             }
-            let mut it = match_end;
-            let mut i = 0;
-            while i < 256 && it.paintable().is_none() {
-                if !it.forward_char() {
-                    return None;
+            // The picture of the page follows its badge
+            let (view, buffer) = (view_of(app)?, buffer_of(app)?);
+            let mut from = buffer.start_iter();
+            let mut n = 0;
+            while let Some((_, match_end)) = next_badge(&from, None) {
+                from = match_end;
+                let before = n < page;
+                n += 1;
+                if before {
+                    continue;
                 }
-                i += 1;
+                let mut it = match_end;
+                let mut i = 0;
+                while i < 256 && it.paintable().is_none() {
+                    if !it.forward_char() {
+                        return None;
+                    }
+                    i += 1;
+                }
+                let picture = it.paintable()?;
+                let scale = page_scale(&picture)?;
+                let rect = view.iter_location(&it);
+                // The picture stands on the line's baseline: its top is its height above the line's bottom
+                let bottom = rect.y().wrapping_add(rect.height());
+                return Some(bottom.wrapping_sub(picture.intrinsic_height()) as f64 + y * scale);
             }
-            let picture = it.paintable()?;
-            let scale = page_scale(&picture)?;
-            let rect = view.iter_location(&it);
-            // The picture stands on the line's baseline: its top is its height above the line's bottom
-            let bottom = rect.y().wrapping_add(rect.height());
-            return Some(bottom.wrapping_sub(picture.intrinsic_height()) as f64 + y * scale);
+            None
         }
-        None
     }
 
     /// PDF preview: scroll to the point y (PDF points from the top) of page
     /// (0-based), at height align of the view (0: top, 1: bottom). False if the
     /// preview does not show that page rendered (yet).
-    ///
-    /// # Safety
-    /// `app` is a valid AppData with its preview buffer
-    pub unsafe fn pdf_preview_show_point(app: *mut AppData, page: c_int, y: f64, align: f64) -> bool {
-        let app = app_static(app);
+    pub fn pdf_preview_show_point(app: App, page: c_int, y: f64, align: f64) -> bool {
         let Some(top) = point_top(app, page, y) else {
             return false;
         };
@@ -554,11 +539,7 @@ mod with_poppler {
 
     /// Height in the view (0: top, 1: bottom) of the point y of page, -1 if it is
     /// not on screen
-    ///
-    /// # Safety
-    /// `app` is a valid AppData with its preview buffer
-    pub unsafe fn pdf_preview_point_align(app: *mut AppData, page: c_int, y: f64) -> f64 {
-        let app = app_static(app);
+    pub fn pdf_preview_point_align(app: App, page: c_int, y: f64) -> f64 {
         let Some(top) = point_top(app, page, y) else {
             return -1.0;
         };
@@ -575,11 +556,7 @@ mod with_poppler {
     /// The rendered page under the point (x, y) of the preview's buffer
     /// (gtk_text_view_window_to_buffer_coords()): its index (0-based) and the
     /// point in PDF points from its top left. None when no page is there.
-    ///
-    /// # Safety
-    /// `app` is a valid AppData with its preview buffer
-    pub unsafe fn pdf_preview_page_at(app: *mut AppData, x: c_int, y: c_int) -> Option<(c_int, f64, f64)> {
-        let app = app_static(app);
+    pub fn pdf_preview_page_at(app: App, x: c_int, y: c_int) -> Option<(c_int, f64, f64)> {
         if !shows_pages(app) {
             return None;
         }
@@ -613,23 +590,23 @@ mod with_poppler {
     /// Width the pages are fitted to. Measure the viewport, not the text view: the
     /// view can be wider than the scrolled window when the previous file had long
     /// unwrapped lines.
-    ///
-    /// # Safety
-    /// `app` the application's data with its text view.
-    unsafe fn pdf_fit_width(app: App) -> c_int {
-        let mut alloc_w = match view_of(app) {
-            Some(view) => match view.ancestor(gtk4::ScrolledWindow::static_type()) {
-                Some(scroller) => scroller.width(),
-                None => view.width(),
-            },
-            None => 0,
-        };
-        // The minimap appears once the tall content is loaded and then takes its
-        // width from the viewport: reserve it up front.
-        if minimap_viewer_is_hidden(app) != FALSE {
-            alloc_w -= MINIMAP_WIDTH;
+    fn pdf_fit_width(app: App) -> c_int {
+        // SAFETY: the application's widgets and open tabs, used on the GTK thread
+        unsafe {
+            let mut alloc_w = match view_of(app) {
+                Some(view) => match view.ancestor(gtk4::ScrolledWindow::static_type()) {
+                    Some(scroller) => scroller.width(),
+                    None => view.width(),
+                },
+                None => 0,
+            };
+            // The minimap appears once the tall content is loaded and then takes its
+            // width from the viewport: reserve it up front.
+            if minimap_viewer_is_hidden(app) != FALSE {
+                alloc_w -= MINIMAP_WIDTH;
+            }
+            if alloc_w > 120 { alloc_w - 60 } else { 700 }
         }
-        if alloc_w > 120 { alloc_w - 60 } else { 700 }
     }
 
     /// The viewport was resized (editor pane opened, pane dragged...): refit once
@@ -642,45 +619,39 @@ mod with_poppler {
         let id = glib::timeout_add_local_once(Duration::from_millis(150), move || {
             // Done: forget the source (removed by GLib)
             drop(with_ui(|ui| ui.refit_timeout.take()));
-            // SAFETY: the application's data, alive with its scroller (the
-            // timeout goes with it)
-            unsafe { pdf_preview_refit(app.as_raw()) };
+            pdf_preview_refit(app);
         });
         with_ui(|ui| ui.refit_timeout = Some(id));
     }
 
-    /// # Safety
-    /// `app` the application's data with its text view.
-    unsafe fn watch_viewport(app: App) {
-        let Some(scroller) = view_of(app)
-            .and_then(|v| v.ancestor(gtk4::ScrolledWindow::static_type()))
-            .and_then(|w| w.downcast::<gtk4::ScrolledWindow>().ok())
-        else {
-            return;
-        };
-        if with_ui(|ui| std::mem::replace(&mut ui.watched, true)) {
-            return;
-        }
-        scroller.hadjustment().connect_notify_local(Some("page-size"), move |_, _| on_viewport_resized(app));
-        // Gone with its window (tests build one per case): a pending refit
-        // would reach the freed view, and the next scroller gets watched
-        scroller.connect_destroy(|_| {
-            let pending = with_ui(|ui| {
-                ui.watched = false;
-                ui.refit_timeout.take()
-            });
-            if let Some(id) = pending {
-                id.remove();
+    fn watch_viewport(app: App) {
+        {
+            let Some(scroller) = view_of(app)
+                .and_then(|v| v.ancestor(gtk4::ScrolledWindow::static_type()))
+                .and_then(|w| w.downcast::<gtk4::ScrolledWindow>().ok())
+            else {
+                return;
+            };
+            if with_ui(|ui| std::mem::replace(&mut ui.watched, true)) {
+                return;
             }
-        });
+            scroller.hadjustment().connect_notify_local(Some("page-size"), move |_, _| on_viewport_resized(app));
+            // Gone with its window (tests build one per case): a pending refit
+            // would reach the freed view, and the next scroller gets watched
+            scroller.connect_destroy(|_| {
+                let pending = with_ui(|ui| {
+                    ui.watched = false;
+                    ui.refit_timeout.take()
+                });
+                if let Some(id) = pending {
+                    id.remove();
+                }
+            });
+        }
     }
 
     /// Re-render the shown PDF if the viewport width changed since it was fitted.
-    ///
-    /// # Safety
-    /// `app` is a valid AppData
-    pub unsafe fn pdf_preview_refit(app: *mut AppData) {
-        let app = app_static(app);
+    pub fn pdf_preview_refit(app: App) {
         if !shows_pages(app) || app.text_view.ptr().is_null() {
             return;
         }
@@ -693,8 +664,7 @@ mod with_poppler {
     /// # Safety
     /// `app` is a valid AppData with its preview view and buffer; name and
     /// full are C strings
-    pub unsafe fn render_pdf_preview(app: *mut AppData, name: *const c_char, full: *const c_char) {
-        let app = app_static(app);
+    pub unsafe fn render_pdf_preview(app: App, name: *const c_char, full: *const c_char) {
         cancel_preview(app);
         let cancellable = gio::Cancellable::new();
         app.preview_cancellable.set(Some(cancellable.clone()));
@@ -710,7 +680,7 @@ mod with_poppler {
             name: crate::glib::cstr(name).unwrap_or_default().to_vec(),
             full: crate::glib::cstr(full).unwrap_or_default().to_vec(),
             render_raw: preview_state_raw(app) != FALSE,
-            whole: preview_full_wanted(app.as_raw(), full_path.as_deref()),
+            whole: preview_full_wanted(app, full_path.as_deref()),
             max_w: ((max_w as f64 * if zoom > 0.0 { zoom } else { 1.0 }) as c_int).min(4096),
             first_page: 0,
             page_count: FIRST_RENDER_PAGES,
@@ -728,38 +698,27 @@ pub use without_poppler::*;
 mod without_poppler {
     use super::*;
 
-    /// # Safety
-    /// Nothing is read
-    pub unsafe fn pdf_preview_refit(_app: *mut AppData) {}
+    pub fn pdf_preview_refit(_app: App) {}
 
-    /// # Safety
-    /// Nothing is read
-    pub unsafe fn pdf_preview_show_point(_app: *mut AppData, _page: c_int, _y: f64, _align: f64) -> bool {
+    pub fn pdf_preview_show_point(_app: App, _page: c_int, _y: f64, _align: f64) -> bool {
         false
     }
 
-    /// # Safety
-    /// Nothing is read
-    pub unsafe fn pdf_preview_point_align(_app: *mut AppData, _page: c_int, _y: f64) -> f64 {
+    pub fn pdf_preview_point_align(_app: App, _page: c_int, _y: f64) -> f64 {
         -1.0
     }
 
-    /// # Safety
-    /// Nothing is read
-    pub unsafe fn pdf_preview_jump(_app: *mut AppData, _direction: c_int) -> bool {
+    pub fn pdf_preview_jump(_app: App, _direction: c_int) -> bool {
         false
     }
 
-    /// # Safety
-    /// Nothing is read
-    pub unsafe fn pdf_preview_page_at(_app: *mut AppData, _x: c_int, _y: c_int) -> Option<(c_int, f64, f64)> {
+    pub fn pdf_preview_page_at(_app: App, _x: c_int, _y: c_int) -> Option<(c_int, f64, f64)> {
         None
     }
 
     /// # Safety
     /// `app` is a valid AppData with its preview buffer; name a C string
-    pub unsafe fn render_pdf_preview(app: *mut AppData, name: *const c_char, _full: *const c_char) {
-        let app = app_static(app);
+    pub unsafe fn render_pdf_preview(app: App, name: *const c_char, _full: *const c_char) {
         cancel_preview(app);
         let msg = crate::glib::printf_s(
             &tr("[ PDF preview disabled for %s:\n  install libpoppler-glib-dev then rebuild (make). ]"),

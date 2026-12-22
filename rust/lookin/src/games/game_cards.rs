@@ -12,7 +12,7 @@
 
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
 use crate::theme::fonts::{fonts_family, FONT_UI};
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
@@ -823,8 +823,7 @@ fn on_subgame_btn_clicked(tab: &CardsTab) {
 /// The card games tab (a floating widget), on `subgame` ("blackjack",
 /// "solitaire" or "memory"; Blackjack for any other); `app` is the
 /// application's data (or NULL), alive as long as the tab
-pub fn game_cards_create_tab(app: *mut AppData, subgame: Option<&str>) -> *mut Widget {
-    let app = app_static(app);
+pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
     let kind = match subgame {
         Some("solitaire") => Subgame::Solitaire,
         Some("memory") => Subgame::Memory,

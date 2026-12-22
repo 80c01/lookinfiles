@@ -96,8 +96,8 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         app_emit(app, APP_EVENT_CHROME_CHANGED);
 
         // Clear right pane
-        audio_preview_stop(app.as_raw());
-        video_preview_stop(app.as_raw());
+        audio_preview_stop(app);
+        video_preview_stop(app);
         if !app.preview_stack.ptr().is_null() {
             gtk::gtk_stack_set_visible_child_name(app.preview_stack.ptr().cast(), c"text".as_ptr());
         }
@@ -108,7 +108,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         search_forget_viewer_match(app.as_raw());
 
         // Stop monitoring previous viewed file
-        preview_state_set_file(app.as_raw(), null(), null());
+        preview_state_set_file(app, null(), null());
         app.file_dirty.set(false);
         fs_watch_forget_dir_changes(app);
         monitor_file(app, null());
@@ -156,7 +156,7 @@ pub unsafe fn refresh_listing_with_path(app: App, select_path: *const c_char) {
         SIDEBAR_VIEW_NOTES => notes_refresh(app),
         // Remote machines live in memory & config: rebuild synchronously
         SIDEBAR_VIEW_REMOTE => remote_refresh(app),
-        SIDEBAR_VIEW_GAMES => games_refresh(app.as_raw()),
+        SIDEBAR_VIEW_GAMES => games_refresh(app),
         _ => {
             start_async_dir_scan(app, app.base_dir.get().as_deref().unwrap_or_default(), crate::glib::cstr(select_path), None, false, false, false);
             app_emit(app, APP_EVENT_CHROME_CHANGED);
@@ -278,7 +278,7 @@ pub fn activate_selected_entry(app: App) {
             if type_is(row, &[c"game_folder"]) {
                 explorer_tree_toggle_expanded(app.tree.ptr().cast(), row);
             } else {
-                games_activate_selected(app.as_raw());
+                games_activate_selected(app);
             }
         } else if type_is(row, &[c"dir"]) || RowObj::from_raw(row).is_some_and(|r| archive_tree_is_archive(&r))
             || type_is(row, &[c"arc_dir"])
@@ -298,7 +298,7 @@ pub fn activate_selected_entry(app: App) {
             if kind == FILE_KIND_VIDEO {
                 // A tab of its own, moved like an editor tab (Space plays it in the preview)
                 let (name, full) = (row_text((*row).name), row_text((*row).path));
-                video_tab_open(app.as_raw(), name.to_bytes(), full.to_bytes());
+                video_tab_open(app, name.to_bytes(), full.to_bytes());
             } else if file_kind_is_media(kind) {
                 if !app.viewer_box.ptr().is_null() && gtk::gtk_widget_get_visible(app.viewer_box.ptr()) == FALSE {
                     app_layout_begin(app);

@@ -7,7 +7,7 @@
 //! data) and held weakly by the closures of its widgets.
 
 use crate::core::app_events::app_notice;
-use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
+use crate::core::app_types::{VirtualLayout, App};
 use crate::core::file_types::file_content_is_text;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
@@ -163,29 +163,28 @@ static COMPARE_SELECTED: AtomicPtr<c_char> = AtomicPtr::new(null_mut());
 
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-pub unsafe extern "C" fn diff_tab_select_for_compare(app: *mut AppData, path: *const c_char) {
+pub unsafe fn diff_tab_select_for_compare(app: App, path: *const c_char) {
     let new = if !path.is_null() && *path != 0 { glib::ffi::g_strdup(path) } else { null_mut() };
     let old = COMPARE_SELECTED.swap(new, Ordering::Relaxed);
     glib::ffi::g_free(old.cast());
-    if !app.is_null() && !new.is_null() {
+    if !new.is_null() {
         let msg = printf_s(&tr("Selected “%s” for compare"), basename(cstr(new).unwrap_or_default()));
         let msg = strdup(&msg);
-        app_notice(app_static(app), msg, glib::ffi::GFALSE);
+        app_notice(app, msg, glib::ffi::GFALSE);
         glib::ffi::g_free(msg.cast());
     }
 }
 
-/// # Safety
-/// Any app pointer (unused).
-pub unsafe extern "C" fn diff_tab_selected_for_compare(_app: *mut AppData) -> *const c_char {
+pub fn diff_tab_selected_for_compare(_app: App) -> *const c_char {
     COMPARE_SELECTED.load(Ordering::Relaxed)
 }
 
-/// # Safety
-/// Any app pointer (unused).
-pub unsafe extern "C" fn diff_tab_free(_app: *mut AppData) {
-    let old = COMPARE_SELECTED.swap(null_mut(), Ordering::Relaxed);
-    glib::ffi::g_free(old.cast());
+pub fn diff_tab_free(_app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let old = COMPARE_SELECTED.swap(null_mut(), Ordering::Relaxed);
+        glib::ffi::g_free(old.cast());
+    }
 }
 
 fn tab_of(page: &gtk::Widget) -> Option<Rc<DiffTab>> {
@@ -996,11 +995,7 @@ fn has_notebook(app: App) -> bool {
 
 /// # Safety
 /// `app` NULL or the application; paths NULL or C strings.
-pub unsafe extern "C" fn diff_tab_open_files(app: *mut AppData, left_path: *const c_char, right_path: *const c_char) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub unsafe fn diff_tab_open_files(app: App, left_path: *const c_char, right_path: *const c_char) {
     let (Some(lpath), Some(rpath)) = (own(left_path), own(right_path)) else {
         return;
     };
@@ -1026,11 +1021,7 @@ pub unsafe extern "C" fn diff_tab_open_files(app: *mut AppData, left_path: *cons
 
 /// # Safety
 /// `app` NULL or the application; `path`, `right_text` NULL or C strings.
-pub unsafe extern "C" fn diff_tab_open_head(app: *mut AppData, path: *const c_char, right_text: *const c_char) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub unsafe fn diff_tab_open_head(app: App, path: *const c_char, right_text: *const c_char) {
     let Some(path) = own(path) else {
         return;
     };
@@ -1063,14 +1054,10 @@ pub unsafe extern "C" fn diff_tab_open_head(app: *mut AppData, path: *const c_ch
 /// # Safety
 /// `app` NULL or the application; the strings NULL or C strings.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn diff_tab_open_texts(app: *mut AppData, title: *const c_char, left_label: *const c_char,
+pub unsafe fn diff_tab_open_texts(app: App, title: *const c_char, left_label: *const c_char,
                                              left_path: *const c_char, left_text: *const c_char,
                                              right_label: *const c_char, right_path: *const c_char,
                                              right_text: *const c_char, lang_hint: *const c_char) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
     if !has_notebook(app) {
         return;
     }
@@ -1089,9 +1076,8 @@ pub unsafe extern "C" fn diff_tab_open_texts(app: *mut AppData, title: *const c_
 
 /// A Diff tab of two texts of the file path (the safe twin of
 /// diff_tab_open_texts(), its labels given)
-pub fn diff_tab_open_two_texts(app: *mut AppData, title: &str, left_label: &str, left_text: &[u8],
+pub fn diff_tab_open_two_texts(app: App, title: &str, left_label: &str, left_text: &[u8],
                                right_label: &str, right_text: &[u8], path: Option<&[u8]>, lang_hint: Option<&[u8]>) {
-    let app = app_static(app);
     if !has_notebook(app) {
         return;
     }
@@ -1119,13 +1105,7 @@ fn focused_diff_tab(app: App) -> Option<Rc<DiffTab>> {
     None
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn diff_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return glib::ffi::GFALSE;
-    }
-    let app = app_static(app);
+pub fn diff_tab_close_shown(app: App) -> Gboolean {
     let dt = focused_diff_tab(app).or_else(|| {
         let nb = app_notebook(app)?;
         let dt = tab_of(&nb.nth_page(nb.current_page())?)?;
@@ -1140,16 +1120,7 @@ pub unsafe extern "C" fn diff_tab_close_shown(app: *mut AppData) -> Gboolean {
     }
 }
 
-/// # Safety
-/// `app` NULL or the application; `ws` NULL or one of its workspaces.
-pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if ws.is_null() {
-        return;
-    }
+pub fn diff_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
     let Some(nb) = app_notebook(app) else {
         return;
     };
@@ -1158,26 +1129,20 @@ pub unsafe extern "C" fn diff_tab_workspace_hidden(app: *mut AppData, ws: *mut V
             continue;
         };
         if tab_of(&page).is_some() {
-            (*ws).diff_pages.insert_held(0, &page);
+            ws.diff_pages.insert_held(0, &page);
             nb.remove_page(Some(i));
         }
     }
 }
 
-/// # Safety
-/// As diff_tab_workspace_hidden().
-pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if ws.is_null() || (*ws).diff_pages.is_empty() {
+pub fn diff_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+    if ws.diff_pages.is_empty() {
         return;
     }
     let Some(nb) = app_notebook(app) else {
         return;
     };
-    for root in (*ws).diff_pages.take() {
+    for root in ws.diff_pages.take() {
         let Some(dt) = tab_of(&root) else {
             continue;
         };
@@ -1187,21 +1152,12 @@ pub unsafe extern "C" fn diff_tab_workspace_shown(app: *mut AppData, ws: *mut Vi
     }
 }
 
-/// # Safety
-/// As diff_tab_workspace_hidden().
-pub unsafe extern "C" fn diff_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if ws.is_null() {
-        return;
-    }
+pub fn diff_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     let cur = app.current_ws.get();
     if cur >= 0 && cur < app.num_workspaces.get() && (cur as usize) < (&app.workspaces).len()
         && std::ptr::eq(ws, &(&app.workspaces)[cur as usize])
     {
-        diff_tab_workspace_hidden(app.as_raw(), ws);
+        diff_tab_workspace_hidden(app, ws);
     }
-    (*ws).diff_pages.clear();
+    ws.diff_pages.clear();
 }

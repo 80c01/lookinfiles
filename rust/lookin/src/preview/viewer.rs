@@ -85,19 +85,15 @@ extern "C" {
 }
 
 /// The preview's text view
-///
-/// # Safety
-/// `app` the application's data, its text view set.
-unsafe fn text_view_of(app: App) -> gtk4::TextView {
-    from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>())
+fn text_view_of(app: App) -> gtk4::TextView {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        from_glib_none(app.text_view.ptr().cast::<gtk::GtkTextView>())
+    }
 }
 
 /// Scroll the viewer by lines (of the height of its first line)
-///
-/// # Safety
-/// `app` the application's data, its text view set.
-pub unsafe fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
-    let app = app_static(app);
+pub fn viewer_scroll_lines(app: App, lines: c_int) {
     let view = text_view_of(app);
     let Some(adj) = view.vadjustment() else { return };
     let rect = view.iter_location(&view.buffer().start_iter());
@@ -106,21 +102,13 @@ pub unsafe fn viewer_scroll_lines(app: *mut AppData, lines: c_int) {
 }
 
 /// Scroll the viewer a page down (direction 1) or up (-1)
-///
-/// # Safety
-/// `app` the application's data, its text view set.
-pub unsafe fn viewer_scroll_page(app: *mut AppData, direction: c_int) {
-    let app = app_static(app);
+pub fn viewer_scroll_page(app: App, direction: c_int) {
     let Some(adj) = text_view_of(app).vadjustment() else { return };
     adj.set_value(adj.value() + direction as f64 * adj.page_size());
 }
 
 /// Scroll the viewer to its top or its end
-///
-/// # Safety
-/// `app` the application's data, its text view set.
-pub unsafe fn viewer_goto(app: *mut AppData, top: Gboolean) {
-    let app = app_static(app);
+pub fn viewer_goto(app: App, top: Gboolean) {
     let view = text_view_of(app);
     let buffer = view.buffer();
     let mut it = if top != FALSE { buffer.start_iter() } else { buffer.end_iter() };
@@ -128,39 +116,42 @@ pub unsafe fn viewer_goto(app: *mut AppData, top: Gboolean) {
 }
 
 /// Navigation keys of the global mode (nav_keys.rs) in the viewer
-unsafe fn run_viewer_nav(app: App, action: c_int) {
-    match action {
-        nav_keys::DOWN => viewer_scroll_lines(app.as_raw(), 1),
-        nav_keys::UP => viewer_scroll_lines(app.as_raw(), -1),
-        nav_keys::FIRST => viewer_goto(app.as_raw(), TRUE),
-        nav_keys::LAST => viewer_goto(app.as_raw(), FALSE),
-        nav_keys::PAGE_DOWN => viewer_scroll_page(app.as_raw(), 1),
-        nav_keys::PAGE_UP => viewer_scroll_page(app.as_raw(), -1),
-        nav_keys::SEARCH => show_search(app.as_raw(), true, false),
-        nav_keys::SEARCH_BACKWARD => show_search(app.as_raw(), true, true),
-        nav_keys::SEARCH_NEXT => do_viewer_search(app.as_raw(), 1),
-        nav_keys::SEARCH_PREV => do_viewer_search(app.as_raw(), -1),
-        nav_keys::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav_keys::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav_keys::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
-        nav_keys::OPEN_DEDICATED | nav_keys::DISPLAY_DEDICATED => {
-            // The previewed file, in the dedicated editor panel
-            if !preview_state_path(app).is_null() && !preview_state_name(app).is_null() {
-                let name = glib::g_strdup(preview_state_name(app));
-                let full = glib::g_strdup(preview_state_path(app));
-                let keep = if action == nav_keys::DISPLAY_DEDICATED { app.text_view.ptr() } else { null_mut() };
-                editor_open_dedicated(app.as_raw(), name, full, keep);
-                glib::g_free(name.cast());
-                glib::g_free(full.cast());
+fn run_viewer_nav(app: App, action: c_int) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        match action {
+            nav_keys::DOWN => viewer_scroll_lines(app, 1),
+            nav_keys::UP => viewer_scroll_lines(app, -1),
+            nav_keys::FIRST => viewer_goto(app, TRUE),
+            nav_keys::LAST => viewer_goto(app, FALSE),
+            nav_keys::PAGE_DOWN => viewer_scroll_page(app, 1),
+            nav_keys::PAGE_UP => viewer_scroll_page(app, -1),
+            nav_keys::SEARCH => show_search(app.as_raw(), true, false),
+            nav_keys::SEARCH_BACKWARD => show_search(app.as_raw(), true, true),
+            nav_keys::SEARCH_NEXT => do_viewer_search(app.as_raw(), 1),
+            nav_keys::SEARCH_PREV => do_viewer_search(app.as_raw(), -1),
+            nav_keys::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
+            nav_keys::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
+            nav_keys::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
+            nav_keys::OPEN_DEDICATED | nav_keys::DISPLAY_DEDICATED => {
+                // The previewed file, in the dedicated editor panel
+                if !preview_state_path(app).is_null() && !preview_state_name(app).is_null() {
+                    let name = glib::g_strdup(preview_state_name(app));
+                    let full = glib::g_strdup(preview_state_path(app));
+                    let keep = if action == nav_keys::DISPLAY_DEDICATED { app.text_view.ptr() } else { null_mut() };
+                    editor_open_dedicated(app.as_raw(), name, full, keep);
+                    glib::g_free(name.cast());
+                    glib::g_free(full.cast());
+                }
             }
+            nav_keys::TAB_NEXT => {
+                focus_route_step_tab(app, app.notebook.ptr().cast(), 1, TRUE);
+            }
+            nav_keys::TAB_PREV => {
+                focus_route_step_tab(app, app.notebook.ptr().cast(), -1, TRUE);
+            }
+            _ => {} // prefixes, cancel, row scrolling (explorer only)
         }
-        nav_keys::TAB_NEXT => {
-            focus_route_step_tab(app, app.notebook.ptr().cast(), 1, TRUE);
-        }
-        nav_keys::TAB_PREV => {
-            focus_route_step_tab(app, app.notebook.ptr().cast(), -1, TRUE);
-        }
-        _ => {} // prefixes, cancel, row scrolling (explorer only)
     }
 }
 
@@ -183,46 +174,46 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
         return TRUE;
     }
 
-    if preview_tagbar_key(app, keyval, state) != FALSE {
+    if preview_tagbar_key(app_static(app), keyval, state) != FALSE {
         return TRUE;
     }
 
-    if orgmode_handle_viewer_key(app, keyval, state) != FALSE || preview_folding_key(app, keyval, state) != FALSE
-        || preview_location_key(app, keyval, state) != FALSE
+    if orgmode_handle_viewer_key(app_static(app), keyval, state) != FALSE || preview_folding_key(app_static(app), keyval, state) != FALSE
+        || preview_location_key(app_static(app), keyval, state) != FALSE
     {
         return TRUE;
     }
 
     let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
-    if plain && image_preview_zoom_key(app, keyval) {
+    if plain && image_preview_zoom_key(app_static(app), keyval) {
         return TRUE;
     }
 
     let paging = keyval == gdk::GDK_KEY_Page_Down as c_uint || keyval == gdk::GDK_KEY_Page_Up as c_uint;
     // PgDn / PgUp step through PDF pages (Ctrl+PgDn / Ctrl+PgUp switch tabs)
     if paging && plain
-        && pdf_preview_jump(app, if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
+        && pdf_preview_jump(app_static(app), if keyval == gdk::GDK_KEY_Page_Down as c_uint { 1 } else { -1 })
     {
         return TRUE;
     }
     // Paged previews (mailbox messages): PgDn / PgUp step through the pages
-    let pages = preview_state_pages(app);
-    if paging && pages > 0 && preview_state_raw(app) == FALSE && plain {
-        let mut page = preview_state_page(app);
+    let pages = preview_state_pages(app_static(app));
+    if paging && pages > 0 && preview_state_raw(app_static(app)) == FALSE && plain {
+        let mut page = preview_state_page(app_static(app));
         if keyval == gdk::GDK_KEY_Page_Down as c_uint && page < pages {
             page += 1;
         } else if keyval == gdk::GDK_KEY_Page_Up as c_uint && page > 0 {
             page -= 1;
         }
-        if page != preview_state_page(app) {
-            preview_state_set_page(app, page, pages);
+        if page != preview_state_page(app_static(app)) {
+            preview_state_set_page(app_static(app), page, pages);
             viewer_reload_preview(app_static(app));
         }
         return TRUE;
     }
 
     // Video preview: Left / Right seek 5 s
-    if (*app).nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app, keyval, state) {
+    if (*app).nav_prefix.get() == nav_keys::PREFIX_NONE && video_preview_seek_key(app_static(app), keyval, state) {
         return TRUE;
     }
 
@@ -269,37 +260,37 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
             TRUE
         }
         gdk::GDK_KEY_p | gdk::GDK_KEY_P | gdk::GDK_KEY_space => {
-            if !preview_state_name(app).is_null() && preview_state_raw(app) == FALSE {
-                if preview_state_kind(app) == FILE_KIND_VIDEO {
-                    video_preview_toggle_play(app);
+            if !preview_state_name(app_static(app)).is_null() && preview_state_raw(app_static(app)) == FALSE {
+                if preview_state_kind(app_static(app)) == FILE_KIND_VIDEO {
+                    video_preview_toggle_play(app_static(app));
                     return TRUE;
-                } else if preview_state_kind(app) == FILE_KIND_AUDIO {
-                    audio_preview_toggle_play(app);
+                } else if preview_state_kind(app_static(app)) == FILE_KIND_AUDIO {
+                    audio_preview_toggle_play(app_static(app));
                     return TRUE;
                 }
             }
             FALSE
         }
         gdk::GDK_KEY_m | gdk::GDK_KEY_M => {
-            if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
-                preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
+            if !preview_state_name(app_static(app)).is_null() && file_kind_is_renderable(preview_state_kind(app_static(app))) {
+                preview_state_set_raw(app_static(app), (preview_state_raw(app_static(app)) == FALSE) as Gboolean);
                 app_emit(app_static(app), APP_EVENT_LAYOUT_CHANGED);
-                if !preview_state_path(app).is_null() {
-                    load_file_content(app, preview_state_name(app), preview_state_path(app));
+                if !preview_state_path(app_static(app)).is_null() {
+                    load_file_content(app_static(app), preview_state_name(app_static(app)), preview_state_path(app_static(app)));
                 }
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_e | gdk::GDK_KEY_E => {
-            if !preview_state_path(app).is_null() && !preview_state_name(app).is_null() {
-                if vfs_file_test(crate::glib::cstr(preview_state_path(app)).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
+            if !preview_state_path(app_static(app)).is_null() && !preview_state_name(app_static(app)).is_null() {
+                if vfs_file_test(crate::glib::cstr(preview_state_path(app_static(app))).unwrap_or_default(), G_FILE_TEST_IS_DIR) {
                     return FALSE;
                 }
-                if file_kind_is_media(preview_state_kind(app)) {
+                if file_kind_is_media(preview_state_kind(app_static(app))) {
                     return FALSE;
                 }
-                editor_open_file(app, preview_state_name(app), preview_state_path(app));
+                editor_open_file(app, preview_state_name(app_static(app)), preview_state_path(app_static(app)));
                 return TRUE;
             }
             FALSE
@@ -332,7 +323,7 @@ thread_local! {
 const SELECTION_FRAME_WAIT_MS: c_uint = 50;
 
 /// Show the selected row with the current page left in front
-unsafe fn reload_selected_row(app: App) {
+fn reload_selected_row(app: App) {
     RELOADING_SELECTION.with(|r| r.set(true));
     show_selected_row(app);
     RELOADING_SELECTION.with(|r| r.set(false));
@@ -350,7 +341,7 @@ pub fn viewer_reload_preview(app: App) {
             let row = tree_nav_selected(app);
             if !row.is_null() && *(*row).path != 0 {
                 if explorer_row_is(row, c"dir".as_ptr()) != FALSE {
-                    dir_preview_show(app.as_raw(), (*row).name, (*row).path);
+                    dir_preview_show(app, (*row).name, (*row).path);
                 } else {
                     reload_selected_row(app);
                 }
@@ -359,7 +350,7 @@ pub fn viewer_reload_preview(app: App) {
         }
         let name = preview_state_name(app);
         let fallback = if name.is_null() { glib::g_path_get_basename(path) } else { null_mut() };
-        load_file_content(app.as_raw(), if name.is_null() { fallback } else { name }, path);
+        load_file_content(app, if name.is_null() { fallback } else { name }, path);
         glib::g_free(fallback.cast());
     }
 }
@@ -507,11 +498,7 @@ pub unsafe extern "C" fn on_selection_changed(tree: *mut c_void, user_data: *mut
 
 /// The explorer got the focus back: the preview follows its row again if
 /// the editor had taken it
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe extern "C" fn viewer_explorer_focused(app: *mut AppData) {
-    let app = app_static(app);
+pub fn viewer_explorer_focused(app: App) {
     if preview_state_from_editor(app) == FALSE {
         return;
     }
@@ -524,20 +511,18 @@ pub unsafe extern "C" fn viewer_explorer_focused(app: *mut AppData) {
 /// tab back in front of any page of its notebook (editor tab, Disk Usage,
 /// System Monitor, Git...); a refresh (reloading_selection, blocked handler,
 /// reveal_row_quietly) leaves the current page alone
-unsafe fn bring_preview_forward(app: App) {
-    if !RELOADING_SELECTION.with(|r| r.get()) && !app.notebook.ptr().is_null() {
-        gtk::gtk_notebook_set_current_page(app.notebook.ptr().cast(), 0);
+fn bring_preview_forward(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if !RELOADING_SELECTION.with(|r| r.get()) && !app.notebook.ptr().is_null() {
+            gtk::gtk_notebook_set_current_page(app.notebook.ptr().cast(), 0);
+        }
     }
 }
 
 /// Bring the Preview page in front (unless the selected row is re-rendered)
-///
-/// # Safety
-/// `app` the application's data, or NULL.
-pub unsafe extern "C" fn viewer_show_preview_page(app: *mut AppData) {
-    if !app.is_null() {
-        bring_preview_forward(app_static(app));
-    }
+pub fn viewer_show_preview_page(app: App) {
+    bring_preview_forward(app);
 }
 
 unsafe fn is(s: *const c_char, what: &CStr) -> bool {
@@ -545,10 +530,13 @@ unsafe fn is(s: *const c_char, what: &CStr) -> bool {
 }
 
 /// Cancel the preview's work in progress
-unsafe fn cancel_preview(app: App) {
-    if !app.preview_cancellable.ptr().is_null() {
-        gtk4::gio::ffi::g_cancellable_cancel(app.preview_cancellable.ptr());
-        app.preview_cancellable.clear();
+fn cancel_preview(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if !app.preview_cancellable.ptr().is_null() {
+            gtk4::gio::ffi::g_cancellable_cancel(app.preview_cancellable.ptr());
+            app.preview_cancellable.clear();
+        }
     }
 }
 
@@ -556,7 +544,7 @@ unsafe fn cancel_preview(app: App) {
 /// text summary in the preview
 unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewSummaryLines>, canvas: bool,
                        full: *const c_char) {
-    preview_media_leave_players(app.as_raw());
+    preview_media_leave_players(app);
     cancel_preview(app);
     if let Some(lines) = lines.filter(|_| !app.buffer.ptr().is_null()) {
         apply_viewer_language(app.as_raw(), null(), null());
@@ -583,7 +571,7 @@ unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewS
             gtk::gtk_text_buffer_set_text(app.buffer.ptr(), summary, -1);
         }
     }
-    preview_state_set_file(app.as_raw(), null(), null());
+    preview_state_set_file(app, null(), null());
     monitor_file(app, null());
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
@@ -634,128 +622,131 @@ unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, nam
 }
 
 /// Preview the selected row now
-unsafe fn show_selected_row(app: App) {
-    let row = explorer_tree_get_selected(app.tree.ptr().cast());
-    if row.is_null() {
-        return;
-    }
-    bring_preview_forward(app);
-    if glib::g_strcmp0((*row).path, preview_state_path(app)) != 0 {
-        text_chunks_stop(app.as_raw()); // another entry: no more chunks of the previous file
-        preview_full_reset(app.as_raw(), preview_full_path((*row).path).as_deref());
-    }
+fn show_selected_row(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let row = explorer_tree_get_selected(app.tree.ptr().cast());
+        if row.is_null() {
+            return;
+        }
+        bring_preview_forward(app);
+        if glib::g_strcmp0((*row).path, preview_state_path(app)) != 0 {
+            text_chunks_stop(app); // another entry: no more chunks of the previous file
+            preview_full_reset(app, preview_full_path((*row).path).as_deref());
+        }
 
-    let mut name = glib::g_strdup((*row).name);
-    let type_ = glib::g_strdup((*row).type_);
-    let mut full = glib::g_strdup((*row).path);
-    let free_all = |name: *mut c_char, type_: *mut c_char, full: *mut c_char| {
-        glib::g_free(name.cast());
-        glib::g_free(type_.cast());
-        glib::g_free(full.cast());
-    };
+        let mut name = glib::g_strdup((*row).name);
+        let type_ = glib::g_strdup((*row).type_);
+        let mut full = glib::g_strdup((*row).path);
+        let free_all = |name: *mut c_char, type_: *mut c_char, full: *mut c_char| {
+            glib::g_free(name.cast());
+            glib::g_free(type_.cast());
+            glib::g_free(full.cast());
+        };
 
-    // Inside an archive: folders have no preview, files are previewed from
-    // their extracted copy (extracted in the background on first selection)
-    if let Some(entry) = RowObj::from_raw(row).filter(archive_tree_is_entry) {
-        let Some(cached) = archive_tree_resolve(app, &entry) else {
+        // Inside an archive: folders have no preview, files are previewed from
+        // their extracted copy (extracted in the background on first selection)
+        if let Some(entry) = RowObj::from_raw(row).filter(archive_tree_is_entry) {
+            let Some(cached) = archive_tree_resolve(app, &entry) else {
+                free_all(name, type_, full);
+                app_emit(app, APP_EVENT_STATUS_CHANGED);
+                return;
+            };
+            glib::g_free(full.cast());
+            full = crate::glib::strdup(&cached);
+        }
+
+        // Rows without file content (games, remote machine, notebook, bookmark
+        // folder, notes trash): show a text summary instead of keeping the
+        // previous preview
+        let no_content = ["remote", "remote_hint", "remote_disk", "wsl_distro", "container", "container_hint",
+                          "local_machine", "disk"]
+            .iter()
+            .any(|t| !type_.is_null() && CStr::from_ptr(type_).to_bytes() == t.as_bytes());
+        let canvas = !full.is_null() && note_type_from_filename(crate::glib::cstr(full).unwrap_or_default()) == NOTE_TYPE_CANVAS;
+        let (mut summary, lines) = row_summary(app, row, type_, name, full, canvas);
+        // A bookmark's target is never read here (a slow mount would freeze the
+        // window): its kind comes from bookmark_icon_check(), which selects the
+        // row again once known
+        let bookmark = is(type_, c"bookmark");
+        let bm_kind = if bookmark { path_kind_lookup(crate::glib::cstr(full).unwrap_or_default()) } else { PATH_KIND_UNKNOWN };
+        if bookmark && bm_kind == PATH_KIND_UNKNOWN && !bookmark_target_is_uri(crate::glib::cstr(full).unwrap_or_default()) {
+            glib::g_free(summary.cast());
+            summary = glib::g_strdup_printf(tr("%s\n%s\n\n(waiting for the file system…)\n").as_ptr(), name, full);
+        }
+        if no_content || !summary.is_null() || lines.is_some() {
+            show_summary(app, summary, lines.as_ref(), canvas, full);
+            glib::g_free(summary.cast());
+            free_all(name, type_, full);
+            return;
+        }
+
+        // Placeholders, URL bookmarks and bookmarks to missing locations have no preview
+        if name.is_null() || type_.is_null() || is(type_, c"-") || is(type_, c"buffer_create") || full.is_null()
+            || (bookmark && bm_kind != PATH_KIND_DIR && bm_kind != PATH_KIND_FILE)
+        {
             free_all(name, type_, full);
             app_emit(app, APP_EVENT_STATUS_CHANGED);
             return;
-        };
-        glib::g_free(full.cast());
-        full = crate::glib::strdup(&cached);
-    }
+        }
+        let as_dir = is(type_, c"dir") || (bookmark && bm_kind == PATH_KIND_DIR);
+        if (bookmark || is(type_, c"note") || is(type_, c"trash_note")) && !as_dir {
+            // Detect the file type from its real name
+            glib::g_free(name.cast());
+            name = glib::g_path_get_basename(full);
+        }
 
-    // Rows without file content (games, remote machine, notebook, bookmark
-    // folder, notes trash): show a text summary instead of keeping the
-    // previous preview
-    let no_content = ["remote", "remote_hint", "remote_disk", "wsl_distro", "container", "container_hint",
-                      "local_machine", "disk"]
-        .iter()
-        .any(|t| !type_.is_null() && CStr::from_ptr(type_).to_bytes() == t.as_bytes());
-    let canvas = !full.is_null() && note_type_from_filename(crate::glib::cstr(full).unwrap_or_default()) == NOTE_TYPE_CANVAS;
-    let (mut summary, lines) = row_summary(app, row, type_, name, full, canvas);
-    // A bookmark's target is never read here (a slow mount would freeze the
-    // window): its kind comes from bookmark_icon_check(), which selects the
-    // row again once known
-    let bookmark = is(type_, c"bookmark");
-    let bm_kind = if bookmark { path_kind_lookup(crate::glib::cstr(full).unwrap_or_default()) } else { PATH_KIND_UNKNOWN };
-    if bookmark && bm_kind == PATH_KIND_UNKNOWN && !bookmark_target_is_uri(crate::glib::cstr(full).unwrap_or_default()) {
-        glib::g_free(summary.cast());
-        summary = glib::g_strdup_printf(tr("%s\n%s\n\n(waiting for the file system…)\n").as_ptr(), name, full);
-    }
-    if no_content || !summary.is_null() || lines.is_some() {
-        show_summary(app, summary, lines.as_ref(), canvas, full);
-        glib::g_free(summary.cast());
-        free_all(name, type_, full);
-        return;
-    }
-
-    // Placeholders, URL bookmarks and bookmarks to missing locations have no preview
-    if name.is_null() || type_.is_null() || is(type_, c"-") || is(type_, c"buffer_create") || full.is_null()
-        || (bookmark && bm_kind != PATH_KIND_DIR && bm_kind != PATH_KIND_FILE)
-    {
-        free_all(name, type_, full);
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
-        return;
-    }
-    let as_dir = is(type_, c"dir") || (bookmark && bm_kind == PATH_KIND_DIR);
-    if (bookmark || is(type_, c"note") || is(type_, c"trash_note")) && !as_dir {
-        // Detect the file type from its real name
-        glib::g_free(name.cast());
-        name = glib::g_path_get_basename(full);
-    }
-
-    if as_dir {
-        preview_media_leave_players(app.as_raw());
-        dir_preview_show(app.as_raw(), name, full);
-    } else {
-        // If there's an open editor tab for this file with modified/buffered
-        // content, flush it
-        let tabs = app.editors.borrow().clone();
-        for t in &tabs {
-            if glib::g_strcmp0(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
-                if !t.buffer.ptr().is_null()
-                    && (t.is_buffer.get() || gtk::gtk_text_buffer_get_modified(t.buffer.ptr()) != FALSE)
-                {
-                    editor_tab_write(EditorTab::as_raw(t), t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
-                    gtk::gtk_text_buffer_set_modified(t.buffer.ptr(), FALSE);
-                    editor_tab_label_update(EditorTab::as_raw(t));
-                    app.file_dirty.set(true);
+        if as_dir {
+            preview_media_leave_players(app);
+            dir_preview_show(app, name, full);
+        } else {
+            // If there's an open editor tab for this file with modified/buffered
+            // content, flush it
+            let tabs = app.editors.borrow().clone();
+            for t in &tabs {
+                if glib::g_strcmp0(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
+                    if !t.buffer.ptr().is_null()
+                        && (t.is_buffer.get() || gtk::gtk_text_buffer_get_modified(t.buffer.ptr()) != FALSE)
+                    {
+                        editor_tab_write(EditorTab::as_raw(t), t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
+                        gtk::gtk_text_buffer_set_modified(t.buffer.ptr(), FALSE);
+                        editor_tab_label_update(EditorTab::as_raw(t));
+                        app.file_dirty.set(true);
+                    }
+                    break;
                 }
-                break;
             }
-        }
 
-        if glib::g_strcmp0(full, preview_state_path(app)) == 0 && !app.file_dirty.get()
-            && (preview_state_kind(app) == FILE_KIND_VIDEO || preview_state_kind(app) == FILE_KIND_AUDIO
-                || gtk::gtk_text_buffer_get_char_count(app.buffer.ptr()) > 0)
-        {
-            if !app.switching_ws.get() {
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+            if glib::g_strcmp0(full, preview_state_path(app)) == 0 && !app.file_dirty.get()
+                && (preview_state_kind(app) == FILE_KIND_VIDEO || preview_state_kind(app) == FILE_KIND_AUDIO
+                    || gtk::gtk_text_buffer_get_char_count(app.buffer.ptr()) > 0)
+            {
+                if !app.switching_ws.get() {
+                    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                }
+                free_all(name, type_, full);
+                return;
             }
-            free_all(name, type_, full);
-            return;
+            if !app.switching_ws.get() && glib::g_strcmp0(name, preview_state_name(app)) != 0 {
+                preview_state_set_raw(app, FALSE);
+                preview_state_set_zoom(app, 1.0);
+            }
+            app.file_dirty.set(false);
+            load_file_content(app, name, full);
         }
-        if !app.switching_ws.get() && glib::g_strcmp0(name, preview_state_name(app)) != 0 {
-            preview_state_set_raw(app.as_raw(), FALSE);
-            preview_state_set_zoom(app.as_raw(), 1.0);
+
+        if as_dir {
+            preview_state_set_file(app, null(), null());
+            monitor_file(app, null());
+        } else {
+            preview_state_set_file(app, full, name);
+            monitor_file(app, full);
         }
-        app.file_dirty.set(false);
-        load_file_content(app.as_raw(), name, full);
-    }
 
-    if as_dir {
-        preview_state_set_file(app.as_raw(), null(), null());
-        monitor_file(app, null());
-    } else {
-        preview_state_set_file(app.as_raw(), full, name);
-        monitor_file(app, full);
+        if !app.switching_ws.get() {
+            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+        }
+        app_emit(app, APP_EVENT_STATUS_CHANGED);
+        free_all(name, type_, full);
     }
-
-    if !app.switching_ws.get() {
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    }
-    app_emit(app, APP_EVENT_STATUS_CHANGED);
-    free_all(name, type_, full);
 }

@@ -9,6 +9,7 @@
 //! hold), the neighbours decoded ahead on the named pipes they open. Waits
 //! poll. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::media_test_files::media_test_init;
 use crate::support::{borrowed, cstr, iterate, owned, tmp_dir, Suite};
@@ -115,8 +116,8 @@ fn setup() -> Fixture {
         g::gtk_window_set_child(win.cast(), stack);
         (*app).preview_stack.set_ptr(stack);
         (*app).window.set_ptr(win.cast());
-        audio_preview_init(app);
-        video_preview_init(app);
+        audio_preview_init(app_static(app));
+        video_preview_init(app_static(app));
         g::gtk_window_present(win.cast());
         Fixture { app, win }
     }
@@ -126,9 +127,9 @@ fn teardown(f: Fixture) {
     // SAFETY: the fixture's app and window
     unsafe {
         let app = f.app;
-        audio_preview_free(app);
-        video_preview_free(app);
-        preview_state_free(app);
+        audio_preview_free(app_static(app));
+        video_preview_free(app_static(app));
+        preview_state_free(app_static(app));
         if !(*app).preview_cancellable.ptr().is_null() {
             gio::g_cancellable_cancel((*app).preview_cancellable.ptr());
             (*app).preview_cancellable.clear();
@@ -184,12 +185,11 @@ fn no_pdf_message(app: *mut AppData, name: &str) {
 fn show(f: &Fixture, kind: c_int, name: &str, full: &str) {
     let (n, p) = (cstr(name), cstr(full));
     // SAFETY: the app; C strings
-    unsafe { preview_media_show(f.app, kind, n.as_ptr(), p.as_ptr()) };
+    unsafe { preview_media_show(app_static(f.app), kind, n.as_ptr(), p.as_ptr()) };
 }
 
 fn leave(f: &Fixture) {
-    // SAFETY: the app
-    unsafe { preview_media_leave_players(f.app) };
+    preview_media_leave_players(app_static(f.app));
 }
 
 fn players() {
@@ -239,7 +239,7 @@ fn players() {
     unsafe {
         let stack = (*f.app).preview_stack.ptr();
         (*f.app).preview_stack.clear();
-        preview_media_leave_players(f.app);
+        preview_media_leave_players(app_static(f.app));
         (*f.app).preview_stack.set_ptr(stack);
     }
     assert_files(&f, "-", "-");

@@ -198,9 +198,9 @@ fn shows(path: Option<&str>, name: Option<&str>, kind: c_int) {
     let n = name.map(cstr);
     // SAFETY: the app; NULL or C strings
     unsafe {
-        preview_state_set_file(app(), p.as_ref().map_or(null(), |c| c.as_ptr()),
+        preview_state_set_file(app_static(app()), p.as_ref().map_or(null(), |c| c.as_ptr()),
                                n.as_ref().map_or(null(), |c| c.as_ptr()));
-        preview_state_set_detected(app(), kind, null(), null());
+        preview_state_set_detected(app_static(app()), kind, null(), null());
     }
 }
 
@@ -366,7 +366,7 @@ fn setup() {
         (*app).nav_prefix.set(0);
         (*app).nav_recenter_step.set(0);
         (*app).default_editor_mode.set(EDITOR_MODE_NOTEPAD);
-        preview_state_free(app); // nothing shown, rendered, zoom 1
+        preview_state_free(app_static(app)); // nothing shown, rendered, zoom 1
         g::gtk_widget_set_visible((*app).help_window.ptr(), 0);
     }
     show("");
@@ -433,8 +433,8 @@ fn media_begin() {
         MEDIA_STACK.set(stack);
         g::gtk_stack_add_named(stack.cast(), g::gtk_label_new(c"text".as_ptr()), c"text".as_ptr());
         (*app()).preview_stack.set_ptr(stack);
-        audio_preview_init(app());
-        video_preview_init(app());
+        audio_preview_init(app_static(app()));
+        video_preview_init(app_static(app()));
         g::gtk_media_stream_set_muted(audio_stream(), 1);
         g::gtk_media_stream_set_muted(video_stream(), 1);
     }
@@ -454,9 +454,9 @@ fn media_end() {
     let app = app();
     // SAFETY: the app, its players and the stack
     unsafe {
-        audio_preview_free(app);
+        audio_preview_free(app_static(app));
         let v = video_stream();
-        video_preview_free(app);
+        video_preview_free(app_static(app));
         g::gtk_media_file_clear(v.cast());
         if !(*app).preview_cancellable.ptr().is_null() {
             gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr().cast());
@@ -975,7 +975,7 @@ fn preview_keys() {
     // not raw, not without a name
     let shown = cstr(&at("movie.mp4"));
     shows(Some(&at("movie.mp4")), Some("movie.mp4"), FILE_KIND_VIDEO);
-    render_video_preview(app, b"movie.mp4", shown.as_bytes());
+    render_video_preview(app_static(app), b"movie.mp4", shown.as_bytes());
     assert!(press(gdk::GDK_KEY_space as c_uint, 0));
     assert_plays(video_stream());
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
@@ -986,7 +986,7 @@ fn preview_keys() {
     unsafe { g::gtk_media_stream_pause(video_stream()) };
     assert_eq!(calls(), "");
     // SAFETY: the app
-    unsafe { preview_state_set_detected(app, FILE_KIND_AUDIO, null(), null()) };
+    unsafe { preview_state_set_detected(app_static(app), FILE_KIND_AUDIO, null(), null()) };
     // The audio player: no file loaded, nothing to play
     let stream = audio_stream();
     assert!(key(gdk::GDK_KEY_p as c_uint, 0));
@@ -996,7 +996,7 @@ fn preview_keys() {
     let song = at("song.ogg");
     // (the C ignored the result)
     let _ = std::fs::write(&song, "not a song");
-    render_audio_preview(app, b"song.ogg", song.as_bytes());
+    render_audio_preview(app_static(app), b"song.ogg", song.as_bytes());
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
     assert_plays(stream);
     assert!(press(gdk::GDK_KEY_p as c_uint, 0));
@@ -1005,11 +1005,9 @@ fn preview_keys() {
     assert_eq!(calls(), "");
     media_end();
     let _ = std::fs::remove_file(&song);
-    // SAFETY: the app
-    unsafe { preview_state_set_raw(app, 1) };
+    preview_state_set_raw(app_static(app), 1);
     assert!(!key(gdk::GDK_KEY_p as c_uint, 0));
-    // SAFETY: the app
-    unsafe { preview_state_set_raw(app, 0) };
+    preview_state_set_raw(app_static(app), 0);
     shows(Some("/x/song.ogg"), None, FILE_KIND_AUDIO); // no name
     assert!(!key(gdk::GDK_KEY_p as c_uint, 0));
     assert!(key(gdk::GDK_KEY_space as c_uint, 0)); // taken all the same
@@ -1019,27 +1017,27 @@ fn preview_keys() {
     assert!(key(gdk::GDK_KEY_m as c_uint, 0));
     assert_eq!(calls(), "[layout][stale]");
     // SAFETY: the app
-    assert!(unsafe { preview_state_raw(app) } != 0);
+    assert!({ preview_state_raw(app_static(app)) } != 0);
     calls_clear();
     assert!(key(gdk::GDK_KEY_M as c_uint, SHIFT));
     assert_eq!(calls(), "[layout][stale]");
     // SAFETY: the app
-    assert_eq!(unsafe { preview_state_raw(app) }, 0);
+    assert_eq!(preview_state_raw(app_static(app)), 0);
     shows(Some("/x/b.md"), None, FILE_KIND_MARKDOWN); // no name
     assert!(!key(gdk::GDK_KEY_m as c_uint, 0));
     shows(Some("/x/b.bin"), Some("b.bin"), FILE_KIND_BINARY);
     assert!(!key(gdk::GDK_KEY_m as c_uint, 0));
     // SAFETY: the app
-    assert_eq!(unsafe { preview_state_raw(app) }, 0);
+    assert_eq!(preview_state_raw(app_static(app)), 0);
     // + on a picture: its zoom
     // SAFETY: the app
-    unsafe { preview_state_set_detected(app, FILE_KIND_IMAGE, null(), null()) };
+    unsafe { preview_state_set_detected(app_static(app), FILE_KIND_IMAGE, null(), null()) };
     calls_clear();
     set_nav_prefix(1);
     assert!(key(gdk::GDK_KEY_plus as c_uint, 0));
     assert_eq!(calls(), "[stale]");
     // SAFETY: the app
-    assert_eq!(unsafe { preview_state_zoom(app) }, 1.25);
+    assert_eq!(preview_state_zoom(app_static(app)), 1.25);
     assert_eq!(nav_prefix(), 0);
     assert!(!key(gdk::GDK_KEY_plus as c_uint, CTRL));
     // After Vim's Ctrl+W, + is the prefix's: no zoom
@@ -1049,7 +1047,7 @@ fn preview_keys() {
     assert!(key(gdk::GDK_KEY_plus as c_uint, 0));
     assert_eq!(calls(), "");
     // SAFETY: the app
-    assert_eq!(unsafe { preview_state_zoom(app) }, 1.25);
+    assert_eq!(preview_state_zoom(app_static(app)), 1.25);
     set_mode(EDITOR_MODE_NOTEPAD);
     // Left on the video shown, the selected row's (sub/s.txt, a video for
     // the preview): a seek, taken by the real player with the file loaded
@@ -1065,11 +1063,11 @@ fn preview_keys() {
     let nested = at("sub/s.txt");
     shows(Some(&nested), Some("s.txt"), FILE_KIND_VIDEO);
     media_begin();
-    render_video_preview(app, b"s.txt", nested.as_bytes());
+    render_video_preview(app_static(app), b"s.txt", nested.as_bytes());
     calls_clear();
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
     assert_eq!(selected(), "s.txt");
-    video_preview_stop(app); // no file: not taken
+    video_preview_stop(app_static(app)); // no file: not taken
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
     assert_eq!(selected(), "sub");
     assert_eq!(calls(), "");

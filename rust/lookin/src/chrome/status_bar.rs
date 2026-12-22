@@ -501,7 +501,7 @@ pub fn create_preview_bar(app: *mut AppData) -> gtk::Widget {
 fn show_location(app: App, b: &Bars) {
     let Some(location) = &b.location else { return };
     // SAFETY: the application; the path is copied at once
-    let path = unsafe { bytes_of(preview_location_current(app.as_raw())) };
+    let path = unsafe { bytes_of(preview_location_current(app)) };
     location.set_text(&path.as_deref().map(lossy).unwrap_or_default());
     location.set_visible(path.is_some());
 }
@@ -687,7 +687,7 @@ pub fn update_status_bar(app: App) {
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
     // SAFETY: the application (the preview state's strings are copied at once)
-    let shown = unsafe { bytes_of(preview_state_path(app)) };
+    let shown = bytes_of(preview_state_path(app));
     if let Some(shown) = &shown {
         if entry.as_ref().map(|e| &e.2) != Some(shown) {
             // SAFETY: the application's editor list holds EditorTabs, their
@@ -719,7 +719,7 @@ pub fn update_status_bar(app: App) {
         // The previewed file's kind comes from its content; others from their name
         let previewed = shown.as_ref() == Some(&full);
         // SAFETY: the application; strings copied at once
-        let (kind, content_type, encoding) = unsafe {
+        let (kind, content_type, encoding) = {
             if previewed {
                 (preview_state_kind(app), bytes_of(preview_state_content_type(app)), bytes_of(preview_state_encoding(app)))
             } else {

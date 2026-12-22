@@ -788,15 +788,15 @@ fn show_page(app: App, dt: &DeepSearchTab) -> bool {
 ///
 /// # Safety
 /// `app` NULL or the application, `path` NULL or a C string.
-pub unsafe extern "C" fn deep_search_tab_show(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || path.is_null() {
+pub unsafe fn deep_search_tab_show(app: App, path: *const c_char) {
+    if path.is_null() {
         return;
     }
-    let Some(dt) = ensure_page(app_static(app)) else { return };
+    let Some(dt) = ensure_page(app) else { return };
     // machine:path, not the local folder it is seen at
-    let shown = crate::glib::take(remote_path_display(app_static(app), path)).unwrap_or_default();
+    let shown = crate::glib::take(remote_path_display(app, path)).unwrap_or_default();
     set_entry(&dt.form.folder, &shown);
-    if show_page(app_static(app), &dt) {
+    if show_page(app, &dt) {
         dt.form.name.grab_focus();
     }
 }

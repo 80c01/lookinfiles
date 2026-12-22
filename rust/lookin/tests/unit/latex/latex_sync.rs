@@ -118,8 +118,7 @@ fn runs() -> String {
 
 /// The place's height in the preview's view (-1: not on screen)
 fn height_of(page: c_int, y: f64) -> f64 {
-    // SAFETY: the suite's AppData
-    unsafe { pdf_preview_point_align(app(), page, y) }
+    pdf_preview_point_align(app_static(app()), page, y)
 }
 
 fn vadj() -> *mut g::GtkAdjustment {
@@ -290,9 +289,9 @@ fn setup() {
         (*app).window.set_ptr(win.cast());
         // The PDF previewed, its ten pages shown
         let pdf = cstr(&in_dir("doc.pdf"));
-        preview_state_set_file(app, pdf.as_ptr(), c"doc.pdf".as_ptr());
-        preview_state_set_detected(app, FILE_KIND_PDF, null(), null());
-        render_pdf_preview(app, c"doc.pdf".as_ptr(), pdf.as_ptr());
+        preview_state_set_file(app_static(app), pdf.as_ptr(), c"doc.pdf".as_ptr());
+        preview_state_set_detected(app_static(app), FILE_KIND_PDF, null(), null());
+        render_pdf_preview(app_static(app), c"doc.pdf".as_ptr(), pdf.as_ptr());
     }
     #[cfg(have_poppler)]
     {
@@ -335,8 +334,8 @@ fn teardown() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
         }
-        preview_state_set_file(app, null(), null());
-        preview_state_free(app);
+        preview_state_set_file(app_static(app), null(), null());
+        preview_state_free(app_static(app));
         (*app).editors.borrow_mut().clear();
         for t in TABS.get() {
             crate::support::editor::tab_free(t);
@@ -433,7 +432,7 @@ fn cursor_followed() {
 fn set_file(name: &str, shown: &std::ffi::CStr) {
     let p = cstr(&in_dir(name));
     // SAFETY: the suite's AppData, C strings
-    unsafe { preview_state_set_file(app(), p.as_ptr(), shown.as_ptr()) };
+    unsafe { preview_state_set_file(app_static(app()), p.as_ptr(), shown.as_ptr()) };
 }
 
 fn not_followed() {
@@ -451,12 +450,10 @@ fn not_followed() {
     still_at_top(300);
     // Raw
     set_file("doc.pdf", c"doc.pdf");
-    // SAFETY: the suite's AppData
-    unsafe { preview_state_set_raw(app(), 1) };
+    preview_state_set_raw(app_static(app()), 1);
     move_to(0, 6);
     still_at_top(300);
-    // SAFETY: the suite's AppData
-    unsafe { preview_state_set_raw(app(), 0) };
+    preview_state_set_raw(app_static(app()), 0);
     // Not a .tex file
     let p = cstr(&in_dir("notes.txt"));
     // SAFETY: the tab's path replaced
@@ -497,7 +494,7 @@ fn after_build() {
         // Again on the same line: forced, the place kept at its height (the
         // preview scrolled meanwhile: shown there again)
         // SAFETY: the suite's AppData
-        assert!(unsafe { pdf_preview_show_point(app(), 2, 20.5, 0.6) });
+        assert!(pdf_preview_show_point(app_static(app()), 2, 20.5, 0.6));
         let keep = height_of(2, 20.5);
         assert!(keep > 0.5);
         // SAFETY: the suite's AppData
@@ -582,7 +579,7 @@ fn ctrl_click_poppler() {
     // SAFETY: the suite's AppData, its buffer and view; the picture's
     // scale a gdouble kept on it
     let (x, y, py, want_edit) = unsafe {
-        assert!(pdf_preview_show_point(app, 1, 0.0, 0.1));
+        assert!(pdf_preview_show_point(app_static(app), 1, 0.0, 0.1));
         let mut it: g::GtkTextIter = std::mem::zeroed();
         g::gtk_text_buffer_get_start_iter((*app).buffer.ptr(), &mut it);
         let mut n = 0;
@@ -641,7 +638,7 @@ fn ctrl_click_poppler() {
     // for its cursor's line (7, where the click opened it), at the height
     // of the place clicked
     // SAFETY: the suite's AppData
-    assert!(unsafe { pdf_preview_show_point(app, 1, py, 0.4) });
+    assert!(pdf_preview_show_point(app_static(app), 1, py, 0.4));
     let keep = height_of(1, py);
     assert!(keep > 0.3);
     // SAFETY: the suite's AppData

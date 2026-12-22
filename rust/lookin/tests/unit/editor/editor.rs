@@ -263,11 +263,11 @@ fn shows(app: *mut AppData, path: Option<&str>, kind: c_int) {
     let cn = path.map(|p| cstr(&base_of(p)));
     // SAFETY: the app; paths or NULL
     unsafe {
-        preview_state_set_file(app, cp.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
+        preview_state_set_file(app_static(app), cp.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
                                cn.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()));
-        preview_state_set_detected(app, kind, std::ptr::null(), std::ptr::null());
-        preview_state_set_raw(app, 1);
-        preview_state_set_zoom(app, 3.0);
+        preview_state_set_detected(app_static(app), kind, std::ptr::null(), std::ptr::null());
+        preview_state_set_raw(app_static(app), 1);
+        preview_state_set_zoom(app_static(app), 3.0);
     }
     SEEN_PATH.with(|s| *s.borrow_mut() = path.map(str::to_string));
 }
@@ -318,7 +318,7 @@ fn world_new() -> *mut AppData {
         app_events_subscribe(app_static(app), APP_EVENT_LATEX_SAVED, Some(on_latex_saved));
         (*app).settings_update(|s| s.latex_on_save = 1);
         THE_DIR.with(|d| *d.borrow_mut() = tmp_dir("test_editor-XXXXXX"));
-        preview_state_free(app);
+        preview_state_free(app_static(app));
         SEEN_PATH.with(|s| *s.borrow_mut() = None);
         ANSWER.set(-1);
         spin(20);
@@ -344,7 +344,7 @@ fn world_free() {
         editor_watch_free(app);
         let _ = std::fs::remove_dir_all(dir());
         glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
-        preview_state_free(app);
+        preview_state_free(app_static(app));
     }
     THE_APP.set(null_mut());
     events_clear();
@@ -557,7 +557,7 @@ fn open() {
         open_file(app, "shown.txt", &txt);
         assert!(find_tab(app, Some(&txt)).is_null());
         assert_eq!(cur_page((*app).notebook.ptr()), 0);
-        preview_state_set_detected(app, FILE_KIND_TEXT, std::ptr::null(), std::ptr::null());
+        preview_state_set_detected(app_static(app), FILE_KIND_TEXT, std::ptr::null(), std::ptr::null());
         open_file(app, "shown.txt", &txt);
         assert!(!find_tab(app, Some(&txt)).is_null());
         shows(app, None, FILE_KIND_TEXT);

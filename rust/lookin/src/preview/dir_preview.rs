@@ -5,7 +5,7 @@
 //! directory. Two buttons over its top right corner open the Deep Search
 //! and Disk Usage tabs on the folder.
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::app_types::PREVIEW_BYTES;
 use crate::core::app_types::{SORT_DATE, SORT_EXT, SORT_SIZE};
 use crate::core::file_types::file_kind_from_name;
@@ -373,135 +373,135 @@ fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
 }
 
 /// The badges of the explorer's git scan, path -> status
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn git_badges(app: App) -> Vec<(Vec<u8>, Vec<u8>)> {
-    let table = git_state_badges(git_state_in(&app.ext)).cast::<crate::glib::GHashTable>();
-    if table.is_null() {
-        return Vec::new();
+fn git_badges(app: App) -> Vec<(Vec<u8>, Vec<u8>)> {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let table = git_state_badges(git_state_in(&app.ext)).cast::<crate::glib::GHashTable>();
+        if table.is_null() {
+            return Vec::new();
+        }
+        crate::glib::hash_table_pairs(table)
+            .into_iter()
+            .map(|(k, v)| (CStr::from_ptr(k.cast()).to_bytes().to_vec(), CStr::from_ptr(v.cast()).to_bytes().to_vec()))
+            .collect()
     }
-    crate::glib::hash_table_pairs(table)
-        .into_iter()
-        .map(|(k, v)| (CStr::from_ptr(k.cast()).to_bytes().to_vec(), CStr::from_ptr(v.cast()).to_bytes().to_vec()))
-        .collect()
 }
 
 /// "⎇ main · 2 untracked · 1 modified" (changes known from the explorer's git scan)
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn git_line(app: App, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
-    let badges = git_badges(app);
-    let pairs: Vec<(&[u8], &[u8])> = badges.iter().map(|(k, v)| (&k[..], &v[..])).collect();
-    let c = dir_summary_count_git(&pairs, &job.full);
-    let mut out: Vec<u8> = "⎇ ".as_bytes().to_vec();
-    out.extend_from_slice(branch);
-    // TRANSLATORS: counts of git changes: "2 untracked"
-    let parts = [
-        (c.conflicts, ntr("%u conflict", "%u conflicts", c.conflicts as u64)),
-        (c.modified, ntr("%u modified", "%u modified", c.modified as u64)),
-        (c.added, ntr("%u added", "%u added", c.added as u64)),
-        (c.untracked, ntr("%u untracked", "%u untracked", c.untracked as u64)),
-        (c.deleted, ntr("%u deleted", "%u deleted", c.deleted as u64)),
-        (c.renamed, ntr("%u renamed", "%u renamed", c.renamed as u64)),
-    ];
-    for (n, format) in parts.iter() {
-        if *n > 0 {
-            out.extend_from_slice(" · ".as_bytes());
-            out.extend_from_slice(&printf_u(format, &[*n]));
-        }
-    }
-    out
-}
-
-/// # Safety
-/// `app` the application's data.
-unsafe fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, job: &DirPreviewJob,
-                       now: i64) {
-    let Some(s) = job.summary.as_ref() else { return };
-    let all = &s.entries[..];
-    let shown = all.len().min(DIR_PREVIEW_ROWS as usize);
-    let mut name_width = DIR_PREVIEW_NAME_MIN;
-    let mut age_width: c_long = 0;
-    for e in &all[..shown] {
-        name_width = name_width.max(dir_summary_strlen(e.name.to_bytes()) + if e.is_dir { 1 } else { 0 });
-        age_width = age_width.max(dir_summary_strlen(&dir_summary_format_age(e.mtime, now)));
-    }
-    name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
-
-    let git = git_state_in(&app.ext);
-    for e in &all[..shown] {
-        let mut label = e.name.to_bytes().to_vec();
-        if e.is_dir {
-            label.push(b'/');
-        }
-        let name = dir_summary_pad(&label, name_width, false);
-        let size = dir_summary_pad(&if e.is_dir { Vec::new() } else { crate::glib::format_size(e.size) }, 10, true);
-        let age = dir_summary_pad(&dir_summary_format_age(e.mtime, now), age_width, false);
-
-        insert_icon(buffer, it, &e.name, e.is_dir);
-        insert_tagged(buffer, it, &name, "dir_table", e.is_dir.then_some("dir_folder"));
-        insert_tagged(buffer, it, &[b"  ", &size[..], b"  "].concat(), "dir_table", None);
-        insert_tagged(buffer, it, &age, "dir_table", Some("dir_dim"));
-        if !git_state_badges(git).is_null() {
-            let path = cstring(&build_filename(&job.full, e.name.to_bytes()));
-            if let Some(tag) = git_tag(dir_summary_git_letter(cstr(git_state_badge(git, path.as_ptr())))) {
-                let letter = [b' ', tag.as_bytes()[8]]; // "dir_git_X" -> " X"
-                insert_tagged(buffer, it, &letter, "dir_table", Some(tag));
+fn git_line(app: App, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
+    {
+        let badges = git_badges(app);
+        let pairs: Vec<(&[u8], &[u8])> = badges.iter().map(|(k, v)| (&k[..], &v[..])).collect();
+        let c = dir_summary_count_git(&pairs, &job.full);
+        let mut out: Vec<u8> = "⎇ ".as_bytes().to_vec();
+        out.extend_from_slice(branch);
+        // TRANSLATORS: counts of git changes: "2 untracked"
+        let parts = [
+            (c.conflicts, ntr("%u conflict", "%u conflicts", c.conflicts as u64)),
+            (c.modified, ntr("%u modified", "%u modified", c.modified as u64)),
+            (c.added, ntr("%u added", "%u added", c.added as u64)),
+            (c.untracked, ntr("%u untracked", "%u untracked", c.untracked as u64)),
+            (c.deleted, ntr("%u deleted", "%u deleted", c.deleted as u64)),
+            (c.renamed, ntr("%u renamed", "%u renamed", c.renamed as u64)),
+        ];
+        for (n, format) in parts.iter() {
+            if *n > 0 {
+                out.extend_from_slice(" · ".as_bytes());
+                out.extend_from_slice(&printf_u(format, &[*n]));
             }
         }
-        insert_tagged(buffer, it, b"\n", "dir_table", None);
+        out
     }
-    if all.len() > shown {
-        let more = printf_u(&tr("  … and %1$u more (showing %2$u)\n"), &[(all.len() - shown) as u32, shown as u32]);
-        insert_tagged(buffer, it, &more, "dir_dim", None);
+}
+
+fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, job: &DirPreviewJob,
+                       now: i64) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let Some(s) = job.summary.as_ref() else { return };
+        let all = &s.entries[..];
+        let shown = all.len().min(DIR_PREVIEW_ROWS as usize);
+        let mut name_width = DIR_PREVIEW_NAME_MIN;
+        let mut age_width: c_long = 0;
+        for e in &all[..shown] {
+            name_width = name_width.max(dir_summary_strlen(e.name.to_bytes()) + if e.is_dir { 1 } else { 0 });
+            age_width = age_width.max(dir_summary_strlen(&dir_summary_format_age(e.mtime, now)));
+        }
+        name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
+
+        let git = git_state_in(&app.ext);
+        for e in &all[..shown] {
+            let mut label = e.name.to_bytes().to_vec();
+            if e.is_dir {
+                label.push(b'/');
+            }
+            let name = dir_summary_pad(&label, name_width, false);
+            let size = dir_summary_pad(&if e.is_dir { Vec::new() } else { crate::glib::format_size(e.size) }, 10, true);
+            let age = dir_summary_pad(&dir_summary_format_age(e.mtime, now), age_width, false);
+
+            insert_icon(buffer, it, &e.name, e.is_dir);
+            insert_tagged(buffer, it, &name, "dir_table", e.is_dir.then_some("dir_folder"));
+            insert_tagged(buffer, it, &[b"  ", &size[..], b"  "].concat(), "dir_table", None);
+            insert_tagged(buffer, it, &age, "dir_table", Some("dir_dim"));
+            if !git_state_badges(git).is_null() {
+                let path = cstring(&build_filename(&job.full, e.name.to_bytes()));
+                if let Some(tag) = git_tag(dir_summary_git_letter(cstr(git_state_badge(git, path.as_ptr())))) {
+                    let letter = [b' ', tag.as_bytes()[8]]; // "dir_git_X" -> " X"
+                    insert_tagged(buffer, it, &letter, "dir_table", Some(tag));
+                }
+            }
+            insert_tagged(buffer, it, b"\n", "dir_table", None);
+        }
+        if all.len() > shown {
+            let more = printf_u(&tr("  … and %1$u more (showing %2$u)\n"), &[(all.len() - shown) as u32, shown as u32]);
+            insert_tagged(buffer, it, &more, "dir_dim", None);
+        }
     }
 }
 
 /// The buffer and view of the preview
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn buffer_of(app: App) -> gtk4::TextBuffer {
-    from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
+fn buffer_of(app: App) -> gtk4::TextBuffer {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
+    }
 }
 
-/// # Safety
-/// `app` the application's data.
-unsafe fn view_of(app: App) -> gtk4::TextView {
-    from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
+fn view_of(app: App) -> gtk4::TextView {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
+    }
 }
 
 /// Fill the buffer with the README alone (Markdown and Org rendered, other
 /// names as plain text); the overview is inserted above it afterwards.
-///
-/// # Safety
-/// `app` the application's data.
-unsafe fn render_readme(app: App, job: &DirPreviewJob) {
-    let buffer = buffer_of(app);
-    let Some(text) = &job.readme_text else {
-        buffer.set_text("");
-        return;
-    };
-    let truncated = job.readme_size > PREVIEW_BYTES as i64;
-    // Not parsed: shown as plain text
-    let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.to_bytes());
-    let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FILE_KIND_TEXT };
-    match (kind, job.readme_md.as_deref()) {
-        (FILE_KIND_MARKDOWN, Some(md)) => {
-            ensure_markdown_tags(&buffer);
-            md_out_show(&buffer, Some(&view_of(app)), md);
-        }
-        (FILE_KIND_ORG, Some(md)) => {
-            orgmode_show(&buffer, Some(&view_of(app)), md, &job.readme_lines);
-        }
-        _ => {
+fn render_readme(app: App, job: &DirPreviewJob) {
+    {
+        let buffer = buffer_of(app);
+        let Some(text) = &job.readme_text else {
             buffer.set_text("");
-            let mut end = buffer.end_iter();
-            insert_tagged(&buffer, &mut end, text, "dir_plain", None);
-            if truncated {
-                insert_tagged(&buffer, &mut end, "\n…\n".as_bytes(), "dir_dim", None);
+            return;
+        };
+        let truncated = job.readme_size > PREVIEW_BYTES as i64;
+        // Not parsed: shown as plain text
+        let readme = job.summary.as_ref().and_then(|s| s.readme.as_ref()).map_or(&b""[..], |r| r.to_bytes());
+        let kind = if job.readme_md.is_some() { file_kind_from_name(readme) } else { FILE_KIND_TEXT };
+        match (kind, job.readme_md.as_deref()) {
+            (FILE_KIND_MARKDOWN, Some(md)) => {
+                ensure_markdown_tags(&buffer);
+                md_out_show(&buffer, Some(&view_of(app)), md);
+            }
+            (FILE_KIND_ORG, Some(md)) => {
+                orgmode_show(&buffer, Some(&view_of(app)), md, &job.readme_lines);
+            }
+            _ => {
+                buffer.set_text("");
+                let mut end = buffer.end_iter();
+                insert_tagged(&buffer, &mut end, text, "dir_plain", None);
+                if truncated {
+                    insert_tagged(&buffer, &mut end, "\n…\n".as_bytes(), "dir_dim", None);
+                }
             }
         }
     }
@@ -569,7 +569,7 @@ fn folder_buttons(view: &gtk4::TextView) -> Option<(gtk4::Box, Rc<RefCell<Option
 }
 
 fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<Option<Vec<u8>>>>,
-                 open: unsafe extern "C" fn(*mut AppData, *const c_char), app: App) -> gtk4::Button {
+                 open: unsafe fn(App, *const c_char), app: App) -> gtk4::Button {
     let button = gtk4::Button::new();
     icon_button_content(&button, icon, Some(text));
     button.set_tooltip_text(tooltip.to_str().ok());
@@ -580,7 +580,7 @@ fn folder_button(icon: &CStr, text: &CStr, tooltip: &CStr, folder: &Rc<RefCell<O
         let Some(path) = folder.borrow().clone() else { return };
         let path = cstring(&path);
         // SAFETY: the application's data (it outlives its widgets), a C string
-        unsafe { open(app.as_raw(), path.as_ptr()) }
+        unsafe { open(app, path.as_ptr()) }
     });
     button
 }
@@ -594,11 +594,7 @@ fn hide_on_change(buffer: &gtk4::TextBuffer, bx: &gtk4::Box) {
 /// area, after app->text_view is set): framed buttons in the top right
 /// corner, shown while a folder overview is the text shown; returns the
 /// overlay to put in place of content
-///
-/// # Safety
-/// `app` the application's data.
-pub unsafe fn dir_preview_wrap(app: *mut AppData, content: &gtk4::Widget) -> gtk4::Overlay {
-    let app = app_static(app);
+pub fn dir_preview_wrap(app: App, content: &gtk4::Widget) -> gtk4::Overlay {
     theme_add_css_str(c".dir-tool { background-color: @bg_raised; border: 1px solid @border; }.dir-tool:hover { background-color: @bg_hover; }");
     let folder = Rc::new(RefCell::new(None));
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
@@ -651,99 +647,100 @@ fn current_cancellable(app: App) -> *mut gio::ffi::GCancellable {
     app.preview_cancellable.ptr().cast()
 }
 
-/// # Safety
-/// `app` the application's data.
-unsafe fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
-    let ours: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
-    if cancellable.is_cancelled() || ours != current_cancellable(app) || job.summary.is_none() {
-        return;
-    }
-    let ready_us = profile::start();
-    let label = String::from_utf8_lossy(&job.full).into_owned();
-    let start_us = job.start_us;
-    if job.mail.is_some() {
-        render_job(app, &job);
-    } else {
-        let cached = dir_cache_lookup(&dir_cache_key(&job));
-        // Nothing changed since the cached overview shown: leave it (and its scroll)
-        if !(job.cached_shown && cached.is_some_and(|c| jobs_equal(&c, &job))) {
-            render_job(app, &job);
+fn job_ready(app: App, job: DirPreviewJob, cancellable: &gio::Cancellable) {
+    {
+        let ours: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
+        if cancellable.is_cancelled() || ours != current_cancellable(app) || job.summary.is_none() {
+            return;
         }
-        cache_job(job);
-    }
-    if start_us != 0 && profile::enabled() {
-        let end_us = glib::monotonic_time();
-        let text = format!("preview {label} [Folder]: {} ms (worker {} ms, display {} ms)", profile::ms(end_us - start_us, 1),
-                           profile::ms(ready_us - start_us, 1), profile::ms(end_us - ready_us, 1));
-        profile::log(text.as_bytes());
+        let ready_us = profile::start();
+        let label = String::from_utf8_lossy(&job.full).into_owned();
+        let start_us = job.start_us;
+        if job.mail.is_some() {
+            render_job(app, &job);
+        } else {
+            let cached = dir_cache_lookup(&dir_cache_key(&job));
+            // Nothing changed since the cached overview shown: leave it (and its scroll)
+            if !(job.cached_shown && cached.is_some_and(|c| jobs_equal(&c, &job))) {
+                render_job(app, &job);
+            }
+            cache_job(job);
+        }
+        if start_us != 0 && profile::enabled() {
+            let end_us = glib::monotonic_time();
+            let text = format!("preview {label} [Folder]: {} ms (worker {} ms, display {} ms)", profile::ms(end_us - start_us, 1),
+                               profile::ms(ready_us - start_us, 1), profile::ms(end_us - ready_us, 1));
+            profile::log(text.as_bytes());
+        }
     }
 }
 
-/// # Safety
-/// `app` the application's data.
-unsafe fn render_job(app: App, job: &DirPreviewJob) {
-    let (buffer, view) = (buffer_of(app), view_of(app));
-    let (full, name) = (cstring(&job.full), cstring(&job.name));
-    apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
-    if let Some(mail) = &job.mail {
+fn render_job(app: App, job: &DirPreviewJob) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let (buffer, view) = (buffer_of(app), view_of(app));
+        let (full, name) = (cstring(&job.full), cstring(&job.name));
+        apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
+        if let Some(mail) = &job.mail {
+            search_forget_viewer_match(app.as_raw());
+            preview_doc_show(&view, mail, Some(full.to_bytes()), Some(name.to_bytes()), -1);
+            return;
+        }
+        set_view_monospace(app.text_view.ptr(), FALSE);
+        view.set_wrap_mode(gtk4::WrapMode::WordChar);
+        set_view_text_padding(app.text_view.ptr());
         search_forget_viewer_match(app.as_raw());
-        preview_doc_show(&view, mail, Some(full.to_bytes()), Some(name.to_bytes()), -1);
-        return;
-    }
-    set_view_monospace(app.text_view.ptr(), FALSE);
-    view.set_wrap_mode(gtk4::WrapMode::WordChar);
-    set_view_text_padding(app.text_view.ptr());
-    search_forget_viewer_match(app.as_raw());
-    ensure_tags(&buffer);
-    render_readme(app, job);
+        ensure_tags(&buffer);
+        render_readme(app, job);
 
-    let now = glib::real_time() / 1_000_000;
-    let Some(s) = job.summary.as_ref() else { return };
-    let mut it = buffer.start_iter();
+        let now = glib::real_time() / 1_000_000;
+        let Some(s) = job.summary.as_ref() else { return };
+        let mut it = buffer.start_iter();
 
-    text_insert_glyph_at(&buffer, &mut it, b"folder", Some("dir_title"));
-    let where_ = remote_path::display_parent(app, full.as_bytes());
-    let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
-    let title = if machine_root { remote_path::display_name(app, full.as_bytes()).unwrap_or_default() } else { job.name.clone() };
-    insert_tagged(&buffer, &mut it, &[&title[..], b"\n"].concat(), "dir_title", None);
-    let shown = remote_path::display(app, full.as_bytes()); // machine:path, not the mount
-    let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
-    insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
-    if !job.unreadable {
-        insert_tagged(&buffer, &mut it, &[&totals_line(s, now)[..], b"\n"].concat(), "dir_dim", None);
-    }
-    let kinds = if job.unreadable { None } else { s.kinds_line() };
-    if let Some(kinds) = kinds {
-        insert_tagged(&buffer, &mut it, &[&kinds[..], b"\n"].concat(), "dir_dim", None);
-    }
-    if let Some(branch) = &job.branch {
-        insert_tagged(&buffer, &mut it, &[&git_line(app, job, branch)[..], b"\n"].concat(), "dir_dim", None);
-    }
-    buffer.insert(&mut it, "\n");
+        text_insert_glyph_at(&buffer, &mut it, b"folder", Some("dir_title"));
+        let where_ = remote_path::display_parent(app, full.as_bytes());
+        let machine_root = where_.is_some_and(|w| w.is_empty()); // titled with the machine's name
+        let title = if machine_root { remote_path::display_name(app, full.as_bytes()).unwrap_or_default() } else { job.name.clone() };
+        insert_tagged(&buffer, &mut it, &[&title[..], b"\n"].concat(), "dir_title", None);
+        let shown = remote_path::display(app, full.as_bytes()); // machine:path, not the mount
+        let path = glib::filename_display_name(crate::glib::path_from_bytes(&shown));
+        insert_tagged(&buffer, &mut it, &[path.as_bytes(), b"\n"].concat(), "dir_dim", None);
+        if !job.unreadable {
+            insert_tagged(&buffer, &mut it, &[&totals_line(s, now)[..], b"\n"].concat(), "dir_dim", None);
+        }
+        let kinds = if job.unreadable { None } else { s.kinds_line() };
+        if let Some(kinds) = kinds {
+            insert_tagged(&buffer, &mut it, &[&kinds[..], b"\n"].concat(), "dir_dim", None);
+        }
+        if let Some(branch) = &job.branch {
+            insert_tagged(&buffer, &mut it, &[&git_line(app, job, branch)[..], b"\n"].concat(), "dir_dim", None);
+        }
+        buffer.insert(&mut it, "\n");
 
-    if job.unreadable {
-        insert_tagged(&buffer, &mut it, tr("  (cannot read directory)\n").as_bytes(), "dir_dim", None);
-    } else if s.entries.is_empty() {
-        insert_tagged(&buffer, &mut it, tr("  (empty)\n").as_bytes(), "dir_dim", None);
-    } else {
-        insert_table(&buffer, &mut it, app, job, now);
-    }
-    if job.readme_text.is_some() {
-        insert_tagged(&buffer, &mut it, b"\n", "dir_section", None);
-        let readme = s.readme.clone().unwrap_or_default();
-        insert_file_icon(&buffer, &mut it, &readme, false, c"dir_section");
-        insert_tagged(&buffer, &mut it, &[readme.to_bytes(), b"\n"].concat(), "dir_section", None);
-    }
+        if job.unreadable {
+            insert_tagged(&buffer, &mut it, tr("  (cannot read directory)\n").as_bytes(), "dir_dim", None);
+        } else if s.entries.is_empty() {
+            insert_tagged(&buffer, &mut it, tr("  (empty)\n").as_bytes(), "dir_dim", None);
+        } else {
+            insert_table(&buffer, &mut it, app, job, now);
+        }
+        if job.readme_text.is_some() {
+            insert_tagged(&buffer, &mut it, b"\n", "dir_section", None);
+            let readme = s.readme.clone().unwrap_or_default();
+            insert_file_icon(&buffer, &mut it, &readme, false, c"dir_section");
+            insert_tagged(&buffer, &mut it, &[readme.to_bytes(), b"\n"].concat(), "dir_section", None);
+        }
 
-    if !job.unreadable {
-        show_folder_buttons(&view, &job.full);
-    }
+        if !job.unreadable {
+            show_folder_buttons(&view, &job.full);
+        }
 
-    if let Some(hadj) = view.hadjustment() {
-        hadj.set_value(hadj.lower());
-    }
-    if let Some(vadj) = view.vadjustment() {
-        vadj.set_value(vadj.lower());
+        if let Some(hadj) = view.hadjustment() {
+            hadj.set_value(hadj.lower());
+        }
+        if let Some(vadj) = view.vadjustment() {
+            vadj.set_value(vadj.lower());
+        }
     }
 }
 
@@ -762,8 +759,7 @@ fn job_start(app: App, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
     });
     glib::MainContext::default().spawn_local(async move {
         if let Ok(job) = worker.await {
-            // SAFETY: the application's data, alive while it runs
-            unsafe { job_ready(app, *job.0, &cancellable) };
+            job_ready(app, *job.0, &cancellable);
         }
     });
 }
@@ -773,8 +769,7 @@ fn job_start(app: App, job: Box<DirPreviewJob>, cancellable: gio::Cancellable) {
 ///
 /// # Safety
 /// `app` the application's data; name and full C strings.
-pub unsafe extern "C" fn dir_preview_show(app: *mut AppData, name: *const c_char, full: *const c_char) {
-    let app = app_static(app);
+pub unsafe fn dir_preview_show(app: App, name: *const c_char, full: *const c_char) {
     if let Some(old) = app.preview_cancellable.take() {
         old.cancel();
     }

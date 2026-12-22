@@ -80,7 +80,7 @@ unsafe fn note_load(a: *mut AppData) {
         if !old.is_null() {
             gobject::g_object_unref(old.cast());
         }
-        push(&format!("[load {} {}]", borrowed(preview_state_name(a)).unwrap(), base(preview_state_path(a))));
+        push(&format!("[load {} {}]", borrowed(preview_state_name(app_static(a))).unwrap(), base(preview_state_path(app_static(a)))));
         gio::g_cancellable_cancel(job);
     }
 }
@@ -174,7 +174,7 @@ fn teardown() {
         assert!(!(*app).latex_saved_path.is_set());
         spin(50);
         monitor_file(app_static(app), null());
-        preview_state_free(app);
+        preview_state_free(app_static(app));
         if !(*app).preview_cancellable.ptr().is_null() {
             (*app).preview_cancellable.clear();
             (*app).preview_cancellable.clear();
@@ -228,22 +228,22 @@ fn show_built() {
     let pdf = cstr(pdf_path.to_str().unwrap());
     // SAFETY (the calls of the case): the AppData of setup(), C strings
     unsafe {
-        preview_state_set_raw(app, 1);
-        preview_state_set_zoom(app, 3.0);
+        preview_state_set_raw(app_static(app), 1);
+        preview_state_set_zoom(app_static(app), 3.0);
         (*app).file_dirty.set(true);
         latex_build_show_built(app, pdf.as_ptr());
         check_calls("[load main.pdf main.pdf][status]");
-        assert_eq!(borrowed(preview_state_path(app)), pdf_path.to_str());
-        assert_eq!(borrowed(preview_state_name(app)), Some("main.pdf"));
-        assert!(preview_state_raw(app) == 0);
-        assert!(preview_state_zoom(app) == 1.0);
-        assert!(preview_state_from_editor(app) != 0);
+        assert_eq!(borrowed(preview_state_path(app_static(app))), pdf_path.to_str());
+        assert_eq!(borrowed(preview_state_name(app_static(app))), Some("main.pdf"));
+        assert!(preview_state_raw(app_static(app)) == 0);
+        assert!(preview_state_zoom(app_static(app)) == 1.0);
+        assert!(preview_state_from_editor(app_static(app)) != 0);
         assert!(!(*app).file_dirty.get());
         // Shown already: reloaded where it is
-        preview_state_set_zoom(app, 2.0);
+        preview_state_set_zoom(app_static(app), 2.0);
         latex_build_show_built(app, pdf.as_ptr());
         check_calls("[stale]");
-        assert!(preview_state_zoom(app) == 2.0);
+        assert!(preview_state_zoom(app_static(app)) == 2.0);
         latex_build_show_built(app, null());
         latex_build_show_built(null_mut(), pdf.as_ptr());
         check_calls("");
@@ -289,7 +289,7 @@ fn show_pdf() {
         spin(300);
         check_calls("");
         // Another tab selected meanwhile
-        preview_state_set_file(app, null(), null());
+        preview_state_set_file(app_static(app), null(), null());
         (*app).set_last_focused(tab(1));
         latex_build_show_pdf(app, tab_path(0).as_ptr());
         spin(300);
@@ -305,7 +305,7 @@ fn show_pdf() {
         latex_build_show_pdf(app, tab_path(1).as_ptr());
         wait_calls("[load main.pdf main.pdf][status]");
         // Another tab's search at once: the first one's answer is dropped
-        preview_state_set_file(app, null(), null());
+        preview_state_set_file(app_static(app), null(), null());
         let main_tex = cstr(in_dir("main.tex").to_str().unwrap());
         latex_build_show_pdf(app, tab_path(0).as_ptr());
         latex_build_show_pdf(app, main_tex.as_ptr());

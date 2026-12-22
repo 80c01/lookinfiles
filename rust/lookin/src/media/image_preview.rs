@@ -7,7 +7,7 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_path, prev
                                  preview_state_slides, preview_state_zoom};
 use crate::search::search::search_forget_viewer_match;
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::glib::{printf, Arg};
 use crate::media::animation::lookin_animation_new;
@@ -153,7 +153,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
     }
     // SAFETY: the request's AppData
     unsafe {
-        preview_busy_stop(app.as_raw()); // the picture is ready
+        preview_busy_stop(app); // the picture is ready
         apply_viewer_language(app.as_raw(), null(), null());
     }
     let view = text_view(app);
@@ -220,12 +220,11 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 
 /// Render the image preview of a file (cancels the previous preview;
 /// `app` the AppData with its text view)
-pub fn render_image_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
-    let app = app_static(app);
-    let cancellable = new_preview_cancellable(app.as_raw());
+pub fn render_image_preview(app: App, name: &[u8], full: &[u8]) {
+    let cancellable = new_preview_cancellable(app);
 
     // SAFETY: the AppData
-    let raw = unsafe { preview_state_raw(app) } != FALSE;
+    let raw = preview_state_raw(app) != FALSE;
     let rq = ImageRequest { app, name: name.to_vec(), cancellable: cancellable.clone(),
                             size: preview_size(app, raw, state_zoom(app)) };
     let size = rq.size;
@@ -234,8 +233,7 @@ pub fn render_image_preview(app: *mut AppData, name: &[u8], full: &[u8]) {
 
 /// Decode these images ahead, at the size another file is first shown
 /// (`app` the AppData)
-pub fn image_preview_prefetch(app: *mut AppData, paths: &[&[u8]]) {
-    let app = app_static(app);
+pub fn image_preview_prefetch(app: App, paths: &[&[u8]]) {
     // Another file is shown fitted, at the zoom of 1 (show_selected_row())
     let size = preview_size(app, false, 1.0);
     image_decode_prefetch(paths, &size);
@@ -261,17 +259,13 @@ fn set_zoom(app: App, zoom: f64) {
     if state(app).slides && crate::core::app_types::app_data(app).is_some_and(|a| !a.text_view.ptr().is_null()) {
         preview_doc_keep_top(&text_view(app), state(app).path.as_deref());
     }
-    // SAFETY: the AppData
-    unsafe {
-        preview_state_set_zoom(app.as_raw(), zoom);
-        app_emit(app, APP_EVENT_PREVIEW_STALE);
-    }
+    preview_state_set_zoom(app, zoom);
+    app_emit(app, APP_EVENT_PREVIEW_STALE);
 }
 
 /// Zoom keys for images and PDFs: + / = zoom in, - zoom out, 0 back to the
 /// fitted size. True if the key was used (`app` the AppData).
-pub fn image_preview_zoom_key(app: *mut AppData, keyval: c_uint) -> bool {
-    let app = app_static(app);
+pub fn image_preview_zoom_key(app: App, keyval: c_uint) -> bool {
     use gtk4::gdk::Key;
     if !zoomable(app) {
         return false;
@@ -328,8 +322,7 @@ fn image_shown(app: App) -> bool {
 /// "Copy Image" in the preview context menu (shown while an image is
 /// previewed): copies the whole image, upright, to the clipboard (`app`
 /// the AppData)
-pub fn image_preview_attach_menu(app: *mut AppData, view: &gtk4::TextView) {
-    let app = app_static(app);
+pub fn image_preview_attach_menu(app: App, view: &gtk4::TextView) {
     let group = gtk4::gio::SimpleActionGroup::new();
     let action = gtk4::gio::SimpleAction::new("copy-image", None);
     action.set_enabled(false);
@@ -352,8 +345,7 @@ pub fn image_preview_attach_menu(app: *mut AppData, view: &gtk4::TextView) {
 }
 
 /// Ctrl+wheel over the preview zooms images and PDFs (`app` the AppData)
-pub fn image_preview_attach_zoom(app: *mut AppData, view: &gtk4::Widget) {
-    let app = app_static(app);
+pub fn image_preview_attach_zoom(app: App, view: &gtk4::Widget) {
     let scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL |
                                                   gtk4::EventControllerScrollFlags::DISCRETE);
     scroll.set_propagation_phase(gtk4::PropagationPhase::Capture);
