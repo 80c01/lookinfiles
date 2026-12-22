@@ -3,7 +3,7 @@
 //! Bookmark… (session_bookmark.rs) and Close Workspace.
 
 use crate::core::app_events::{app_emit, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::tr;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -16,24 +16,20 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The number of workspaces (`app` the application)
-fn num_workspaces(app: *mut AppData) -> c_int {
-    // SAFETY: the application (step 6)
-    unsafe { (*app).num_workspaces.get() }
+fn num_workspaces(app: App) -> c_int {
+    app.num_workspaces.get()
 }
 
 /// Run an item's action: Save as Bookmark (save) or Close Workspace
-fn run_action(app: *mut AppData, idx: c_int, save: bool, close: &dyn Fn(*mut AppData, c_int)) {
+fn run_action(app: App, idx: c_int, save: bool, close: &dyn Fn(*mut AppData, c_int)) {
     if idx >= num_workspaces(app) {
         return;
     }
     if save {
-        // SAFETY: the application (step 6)
-        unsafe {
-            (*app).session_save_ws.set(idx);
-            app_emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
-        }
+        app.session_save_ws.set(idx);
+        app_emit(app.as_raw(), APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
     } else {
-        close(app, idx);
+        close(app.as_raw(), idx);
     }
 }
 
@@ -68,11 +64,14 @@ fn add_item(bx: &gtk4::Box, popover: &gtk4::Popover, text: &str, hint: Option<&s
 /// data
 pub fn workspace_menu_popup(app: *mut AppData, map: &impl IsA<gtk4::Widget>, x: f64, y: f64, idx: c_int,
                             close: impl Fn(*mut AppData, c_int) + 'static) {
-    if app.is_null() || idx < 0 || idx >= num_workspaces(app) {
+    if app.is_null() {
         return;
     }
-    // SAFETY: the application (step 6)
-    let current = unsafe { (*app).current_ws.get() };
+    let app = app_static(app);
+    if idx < 0 || idx >= num_workspaces(app) {
+        return;
+    }
+    let current = app.current_ws.get();
     let popover = gtk4::Popover::new();
     popover.set_parent(map);
     popover.set_has_arrow(false);

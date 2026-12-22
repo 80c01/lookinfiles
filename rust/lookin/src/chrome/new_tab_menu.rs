@@ -3,7 +3,7 @@
 
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::launcher_tab::launcher_tab_open;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::editor::editor::editor_open_untitled;
 use crate::editor::editor_notebooks::editor_set_notebook_hook;
 use crate::gettext::tr;
@@ -20,28 +20,28 @@ const NEW_TAB_EDITOR: usize = 1;
 const NEW_TAB_TERMINAL: usize = 2;
 const NEW_TAB_DIAGNOSTICS: usize = 3;
 
-fn open_new_tab(app: *mut AppData, nb: &gtk::Notebook, kind: usize) {
+fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
     let nb_ptr: *mut gtk::ffi::GtkNotebook = nb.as_ptr();
-    // SAFETY: app is the application (alive while its widgets are), nb a
-    // live notebook held by the caller
+    let raw = app.as_raw();
+    // SAFETY: raw is the application, nb_ptr a live notebook held by the caller
     unsafe {
         match kind {
-            NEW_TAB_APPLICATION => launcher_tab_open(app, nb_ptr),
+            NEW_TAB_APPLICATION => launcher_tab_open(raw, nb_ptr),
             NEW_TAB_EDITOR => {
                 // In the mode of the Preferences; the other modes are in Applications
-                editor_open_untitled(app, nb_ptr, (*app).default_editor_mode.get());
+                editor_open_untitled(raw, nb_ptr, app.default_editor_mode.get());
             }
             NEW_TAB_TERMINAL => {
                 #[cfg(have_vte)]
-                terminal_add_tab_to(app, nb).grab_focus();
+                terminal_add_tab_to(raw, nb).grab_focus();
             }
-            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
+            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(raw, None),
             _ => {}
         }
     }
 }
 
-fn menu_item(b: &gtk::Box, app: *mut AppData, nb: &glib::WeakRef<gtk::Notebook>, label: &str, kind: usize,
+fn menu_item(b: &gtk::Box, app: App, nb: &glib::WeakRef<gtk::Notebook>, label: &str, kind: usize,
              available: bool, missing: Option<&str>) {
     let item = gtk::Button::new();
     item.set_widget_name("tab-context-btn");
@@ -67,7 +67,7 @@ fn menu_item(b: &gtk::Box, app: *mut AppData, nb: &glib::WeakRef<gtk::Notebook>,
     b.append(&item);
 }
 
-fn on_plus_clicked(button: &gtk::Button, app: *mut AppData, nb: &glib::WeakRef<gtk::Notebook>) {
+fn on_plus_clicked(button: &gtk::Button, app: App, nb: &glib::WeakRef<gtk::Notebook>) {
     let has_terminal = cfg!(have_vte);
     let popover = gtk::Popover::new();
     popover.set_parent(button);
@@ -100,6 +100,7 @@ pub fn attach(app: *mut AppData, nb: &gtk::Notebook) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     // The + of the workspace switcher
     let button = add_button::new(Some(&tr("New Tab").to_string_lossy()));
     button.set_widget_name("tab-new-btn");

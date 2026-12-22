@@ -2,7 +2,7 @@
 //! workspace saved under a name in the bookmarks, opened again in a new
 //! workspace with a click.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmarks::{bookmarks_add_session, bookmarks_loaded};
 use crate::gettext::tr;
@@ -11,7 +11,6 @@ use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::workspace::session::{session_open_workspace, session_save_workspace};
 use crate::workspace::session_store::{session_snapshot_new_id, session_snapshot_path, session_target_id,
                                       session_target_make};
-use gtk4::glib;
 use gtk4::prelude::*;
 
 fn tr_text(msgid: &str) -> String {
@@ -19,14 +18,12 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The main window of the application
-fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
-    // SAFETY: the application (step 6); its window NULL or a live window
-    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none((*app).window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
-    w.and_then(|w| w.downcast().ok())
+fn app_window(app: App) -> Option<gtk4::Window> {
+    app.window.get()
 }
 
 /// Name of the bookmark to create; None when cancelled
-fn ask_name(app: *mut AppData, initial: &str) -> Option<String> {
+fn ask_name(app: App, initial: &str) -> Option<String> {
     let dlg = AppDialog::new(Some(&tr_text("Save Workspace as Bookmark")), app_window(app).as_ref());
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     let ok = dlg.add_button(&tr_text("_Save"), APP_RESPONSE_OK);
@@ -75,7 +72,7 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
     if !bookmarks_loaded(app) {
         return;
     }
-    let a = &*app;
+    let a = app_static(app);
     let ws = a.session_save_ws.get().clamp(0, (a.num_workspaces.get() - 1).max(0));
     // The current workspace keeps its folder in app->base_dir until it is left
     let dir = if ws == a.current_ws.get() { a.base_dir.get() } else { a.workspaces[ws as usize].base_dir.get() }.unwrap_or_default();
@@ -85,7 +82,7 @@ pub unsafe extern "C" fn session_bookmark_save(app: *mut AppData) {
         return;
     }
     let initial = String::from_utf8_lossy(basename(&dir)).into_owned();
-    let Some(name) = ask_name(app, &initial) else { return };
+    let Some(name) = ask_name(a, &initial) else { return };
 
     let id = session_snapshot_new_id();
     let result = match (session_snapshot_path(&id), session_target_make(&id)) {
@@ -111,7 +108,7 @@ pub unsafe extern "C" fn session_bookmark_open(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let target = (*app).session_open_target.take();
+    let target = app_static(app).session_open_target.take();
     let path = target.as_deref().and_then(session_target_id).and_then(session_snapshot_path);
     let result = path.map_or(Err(None), |p| session_open_workspace(app, &p));
     if let Err(e) = result {
