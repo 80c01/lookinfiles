@@ -167,9 +167,13 @@ fn schedule_check(app: App) {
     });
 }
 
-/// The application a buffer watch belongs to (NULL when gone or detached)
-fn watch_app(weak: &Weak<RefCell<BufferWatch>>) -> *mut AppData {
-    weak.upgrade().map_or(std::ptr::null_mut(), |bw| bw.borrow().app)
+/// A watched file changed: check soon, unless the watch is gone or detached
+/// (a late event while the application closes)
+fn watch_event(weak: &Weak<RefCell<BufferWatch>>) {
+    let app = weak.upgrade().map_or(std::ptr::null_mut(), |bw| bw.borrow().app);
+    if !app.is_null() {
+        schedule_check(app_static(app));
+    }
 }
 
 fn rearm_monitor(bw: &Bw, path: Option<&[u8]>) {
@@ -178,7 +182,7 @@ fn rearm_monitor(bw: &Bw, path: Option<&[u8]>) {
     let weak = Rc::downgrade(bw);
     if vfs_is_remote(path) {
         // no file monitor sees a remote change
-        let remote = vfs_watch_new(path, Box::new(move || schedule_check(app_static(watch_app(&weak)))));
+        let remote = vfs_watch_new(path, Box::new(move || watch_event(&weak)));
         let mut b = bw.borrow_mut();
         b.remote = Some(remote);
         b.monitored_path = Some(path.to_vec());
@@ -190,7 +194,7 @@ fn rearm_monitor(bw: &Bw, path: Option<&[u8]>) {
         mon.connect_changed(move |_, _, _, event| {
             if matches!(event, E::Changed | E::ChangesDoneHint | E::Created | E::Deleted | E::MovedIn | E::MovedOut
                                | E::Renamed | E::Moved) {
-                schedule_check(app_static(watch_app(&weak)));
+                watch_event(&weak);
             }
         });
         let mut b = bw.borrow_mut();
