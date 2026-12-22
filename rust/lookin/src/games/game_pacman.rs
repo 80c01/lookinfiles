@@ -6,7 +6,7 @@
 
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_FG_BRIGHT, PAL_ICON_ORANGE, PAL_ICON_PINK, PAL_ICON_RED,
                             PAL_ICON_YELLOW, PAL_LINK};
 use gtk4 as gtk;
@@ -54,7 +54,7 @@ struct PacGhost {
 }
 
 struct PacGame {
-    app: *mut AppData,
+    app: App,
     drawing_area: gtk::DrawingArea,
     score_label: gtk::Label,
     status_label: gtk::Label,
@@ -562,7 +562,7 @@ fn on_pac_key_press(game: &RefCell<PacGame>, keyval: gdk::Key, state: gdk::Modif
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
         let app = g.app;
         drop(g);
-        app_emit(app, APP_EVENT_CLOSE_TAB);
+        app_emit(app.as_raw(), APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 
@@ -605,6 +605,7 @@ fn header_button(label: &str, game: &Weak<RefCell<PacGame>>, f: fn(&mut PacGame)
 /// The Pac-Man tab (a floating widget); `app` is the application's data
 /// (or NULL), alive as long as the tab
 pub fn game_pacman_create_tab(app: *mut AppData) -> *mut Widget {
+    let app = app_static(app);
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
     bx.set_vexpand(true);
     bx.set_hexpand(true);

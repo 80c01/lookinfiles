@@ -6,7 +6,7 @@
 
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_MUTED,
                             PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK,
                             PAL_RULE};
@@ -225,7 +225,7 @@ impl TetrisGame {
 
 /// The tab: its widgets, its timer and the game
 struct TetrisTab {
-    app: *mut AppData,
+    app: App,
     area: gtk::DrawingArea,
     score_label: gtk::Label,
     status_label: gtk::Label,
@@ -430,7 +430,7 @@ fn on_tet_key_press(tab: &TetrisTab, keyval: gdk::Key, state: gdk::ModifierType)
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app.as_raw(), APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 
@@ -521,6 +521,7 @@ fn header_button(label: &str, tab: &Weak<TetrisTab>, f: fn(&mut TetrisGame)) -> 
 /// The Tetris tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
 pub fn game_tetris_create_tab(app: *mut AppData) -> *mut Widget {
+    let app = app_static(app);
     let mut game = TetrisGame { paused: false, game_over: false, score: 0, high_score: 5000, lines: 0, level: 0,
                                 board: [[0; TET_COLS]; TET_ROWS], piece_type: 0, piece_rot: 0, piece_x: 0, piece_y: 0,
                                 next_piece: 0, hold_piece: 0, can_hold: false };

@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
 use gtk4 as gtk;
 use gtk4::gdk;
@@ -49,7 +49,7 @@ struct Item {
 
 struct ZorkGame {
     #[allow(dead_code)]
-    app: *mut AppData,
+    app: App,
     text_view: gtk::TextView,
     text_buf: gtk::TextBuffer,
     entry: gtk::Entry,
@@ -520,6 +520,7 @@ fn on_entry_key_press(game: &RefCell<ZorkGame>, keyval: gdk::Key) -> glib::Propa
 /// The Zork tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
 pub fn game_zork_create_tab(app: *mut AppData) -> *mut Widget {
+    let app = app_static(app);
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 0);
     bx.set_vexpand(true);
     bx.set_hexpand(true);

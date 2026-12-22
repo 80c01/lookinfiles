@@ -4,7 +4,7 @@
 //! workspace while another one is shown).
 
 use crate::core::app_events::{app_emit, notice};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::tree_nav::{block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row,
                                 tree_nav_set_view, tree_nav_tree};
@@ -50,15 +50,8 @@ fn history_reset() {
     HISTORY.with(|h| h.borrow_mut().clear());
 }
 
-/// The application's state (AppData stays a raw pointer until step 6)
-fn app_mut<'a>(app: *mut AppData) -> Option<&'a mut AppData> {
-    // SAFETY: the callers pass NULL or the application, alive while its
-    // widgets are; no other reference to it is held across the uses
-    unsafe { app.as_mut() }
-}
-
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
 /// A widget of the application (NULL: None)
@@ -68,13 +61,16 @@ fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
 }
 
 /// The application's preview notebook
-fn notebook_of(app: *mut AppData) -> Option<gtk::Notebook> {
-    widget_of(app_mut(app)?.notebook.ptr()).and_then(|w| w.downcast().ok())
+fn notebook_of(app: App) -> Option<gtk::Notebook> {
+    widget_of(app.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
 /// `app` NULL or the application's data
 pub fn games_init(app: *mut AppData) {
-    let Some(a) = app_mut(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let a = app_static(app);
     a.game_mode_unlocked.set(false);
     a.game_mode_just_unlocked.set(false);
 }
@@ -108,10 +104,11 @@ fn token_of(keyval: gdk::Key) -> u8 {
 /// SEQUENCE_KEY_TIMEOUT_US after the previous one, and must be typed within
 /// SEQUENCE_TOTAL_TIMEOUT_US. `app` NULL or the application's data.
 pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::ModifierType) -> bool {
-    use gdk::Key;
     if app.is_null() {
         return false;
     }
+    let app = app_static(app);
+    use gdk::Key;
 
     // Ignored when Ctrl, Alt or Super are held
     if state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK | gdk::ModifierType::SUPER_MASK) {
@@ -157,7 +154,7 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
     }
 
     let (help_window, left_vbox) = {
-        let Some(a) = app_mut(app) else { return false };
+        let a = app;
         a.game_mode_unlocked.set(true);
         a.game_mode_just_unlocked.set(true);
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
@@ -184,15 +181,15 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
     }
 
     // The sidebar on the Games view
-    tree_nav_set_view(app, SIDEBAR_VIEW_GAMES);
+    tree_nav_set_view(app.as_raw(), SIDEBAR_VIEW_GAMES);
     emit(app, APP_EVENT_CHROME_CHANGED);
-    games_refresh(app);
+    games_refresh(app.as_raw());
 
-    if let Some(tree_view) = app_mut(app).and_then(|a| widget_of(a.tree_view.ptr())) {
+    if let Some(tree_view) = widget_of(app.tree_view.ptr()) {
         tree_view.grab_focus();
     }
 
-    notice(app, Some(tr("★ Game Mode Unlocked! Select a game to play ★").as_bytes()), false);
+    notice(app.as_raw(), Some(tr("★ Game Mode Unlocked! Select a game to play ★").as_bytes()), false);
     true
 }
 const SUMMARIES: [(&str, &str); 10] = [
@@ -411,22 +408,26 @@ pub fn games_append_rows(root: &RowObj) {
 /// The Games view filled again, the selection kept when it still is there
 /// (`app` NULL or the application's data)
 pub fn games_refresh(app: *mut AppData) {
-    let Some(a) = app_mut(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    let a = app;
     if a.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
         return;
     }
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
 
-    let sel_path = tree_nav_selected_row(app).map(|r| r.path_bytes()).filter(|p| !p.is_empty());
+    let sel_path = tree_nav_selected_row(app.as_raw()).map(|r| r.path_bytes()).filter(|p| !p.is_empty());
 
-    block_selection_handler(app, true);
+    block_selection_handler(app.as_raw(), true);
     tree.clear();
     games_append_rows(&tree.root());
-    block_selection_handler(app, false);
+    block_selection_handler(app.as_raw(), false);
 
     let row = sel_path.and_then(|p| tree.root().find_by_path(p));
-    if !row.is_some_and(|row| tree_nav_reveal(app, &row)) {
-        tree_nav_select_first(app);
+    if !row.is_some_and(|row| tree_nav_reveal(app.as_raw(), &row)) {
+        tree_nav_select_first(app.as_raw());
     }
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
@@ -466,6 +467,10 @@ pub fn games_activate_selected(app: *mut AppData) {
 
 /// A game tab closed (`app` NULL or the application's data)
 pub fn games_close_tab(app: *mut AppData, page: &gtk::Widget) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(nb) = notebook_of(app) else { return };
     if let Some(i) = nb.page_num(page) {
         nb.remove_page(Some(i));
@@ -484,10 +489,14 @@ pub fn games_tab_id(page: &gtk::Widget) -> Option<String> {
 /// The tab shown closed when it is a game's: whether it was (`app` NULL or
 /// the application's data)
 pub fn games_tab_close_shown(app: *mut AppData) -> bool {
+    if app.is_null() {
+        return false;
+    }
+    let app = app_static(app);
     let Some(nb) = notebook_of(app) else { return false };
     let Some(page) = nb.current_page().and_then(|cur| nb.nth_page(Some(cur))) else { return false };
     if is_game_tab(&page) {
-        games_close_tab(app, &page);
+        games_close_tab(app.as_raw(), &page);
         return true;
     }
     false
@@ -498,6 +507,10 @@ pub fn games_tab_close_shown(app: *mut AppData) -> bool {
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
 pub unsafe fn games_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(nb) = notebook_of(app) else { return };
     let Some(ws) = ws.as_mut() else { return };
     for i in (0..nb.n_pages()).rev() {
@@ -516,6 +529,10 @@ pub unsafe fn games_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) 
 /// # Safety
 /// `app` is NULL or the application's data; `ws` NULL or one of its workspaces.
 pub unsafe fn games_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(nb) = notebook_of(app) else { return };
     let Some(ws) = ws.as_mut() else { return };
     for page in ws.game_pages.take() {
@@ -547,6 +564,10 @@ fn focus_widget_of(page: &gtk::Widget) -> Option<gtk::Widget> {
 /// A game launched in a tab, or its tab shown when it is open (`app` NULL
 /// or the application's data)
 pub fn games_launch(app: *mut AppData, game_id: &[u8]) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(nb) = notebook_of(app) else { return };
     let id = String::from_utf8_lossy(game_id).into_owned();
 
@@ -563,15 +584,15 @@ pub fn games_launch(app: *mut AppData, game_id: &[u8]) {
     }
 
     let (tab_content, tab_title): (*mut gtk::ffi::GtkWidget, String) = match id.as_str() {
-        "game:pacman" => (game_pacman_create_tab(app), "Pac-Man".into()),
-        "game:tetris" => (game_tetris_create_tab(app), "Tetris".into()),
-        "game:space_commander" => (game_space_create_tab(app), "Space Commander".into()),
-        "game:street_fighter" => (game_fighter_create_tab(app), "Street Fighter".into()),
-        "game:chess" => (game_chess_create_tab(app), tr("Chess").to_string_lossy().into_owned()),
-        "game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), "Blackjack".into()),
-        "game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned()),
-        "game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned()),
-        "game:zork" => (game_zork_create_tab(app), "Zork".into()),
+        "game:pacman" => (game_pacman_create_tab(app.as_raw()), "Pac-Man".into()),
+        "game:tetris" => (game_tetris_create_tab(app.as_raw()), "Tetris".into()),
+        "game:space_commander" => (game_space_create_tab(app.as_raw()), "Space Commander".into()),
+        "game:street_fighter" => (game_fighter_create_tab(app.as_raw()), "Street Fighter".into()),
+        "game:chess" => (game_chess_create_tab(app.as_raw()), tr("Chess").to_string_lossy().into_owned()),
+        "game:cards_blackjack" => (game_cards_create_tab(app.as_raw(), Some("blackjack")), "Blackjack".into()),
+        "game:cards_solitaire" => (game_cards_create_tab(app.as_raw(), Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned()),
+        "game:cards_memory" => (game_cards_create_tab(app.as_raw(), Some("memory")), tr("Memory Match").to_string_lossy().into_owned()),
+        "game:zork" => (game_zork_create_tab(app.as_raw()), "Zork".into()),
         _ => return,
     };
     if tab_content.is_null() {
@@ -582,7 +603,7 @@ pub fn games_launch(app: *mut AppData, game_id: &[u8]) {
 
     set_data_ptr(&content, c"is-game-tab", 1usize as *mut c_void);
     set_rust_data(&content, "game-id", Rc::new(id));
-    set_data_ptr(&content, c"app-data", app.cast());
+    set_data_ptr(&content, c"app-data", app.as_raw().cast());
 
     // Tab header: icon and title; closed with Ctrl+W or a middle click
     let tab_header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -594,7 +615,7 @@ pub fn games_launch(app: *mut AppData, game_id: &[u8]) {
     mclick.connect_released(move |gesture, _, _, _| {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         if let Some(page) = page.upgrade() {
-            games_close_tab(app, &page);
+            games_close_tab(app.as_raw(), &page);
         }
     });
     tab_header.add_controller(mclick);

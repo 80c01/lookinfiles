@@ -7,7 +7,7 @@
 //! C's gfloat.
 
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::theme::fonts::fonts_family;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN,
                             PAL_BG_RAISED, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_ERROR, PAL_FG_MUTED, PAL_FOCUS_RING};
@@ -679,7 +679,7 @@ fn chess_draw_func(g: &ChessGame, cr: &cairo::Context, width: c_int, height: c_i
 
 /// The tab: its widgets and the game
 struct ChessTab {
-    app: *mut AppData,
+    app: App,
     area: gtk::DrawingArea,
     status_label: gtk::Label,
     game: RefCell<ChessGame>,
@@ -719,7 +719,7 @@ fn on_chess_key_press(tab: &ChessTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app.as_raw(), APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 
@@ -785,6 +785,7 @@ fn on_chess_mode_clicked(tab: &ChessTab, btn: &gtk::Button) {
 /// The Chess tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
 pub fn game_chess_create_tab(app: *mut AppData) -> *mut Widget {
+    let app = app_static(app);
     let mut game = ChessGame { board: [[0; 8]; 8], turn: 0, vs_ai: true, game_over: false, w_castle_k: false,
                                w_castle_q: false, b_castle_k: false, b_castle_q: false, ep_c: 0, sel_r: 0, sel_c: 0,
                                cur_r: 0, cur_c: 0, in_check: false, message: c"" };

@@ -8,7 +8,7 @@
 
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED,
                             PAL_ICON_YELLOW, PAL_LINK, PAL_SUCCESS};
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
@@ -345,7 +345,7 @@ impl SpaceGame {
 
 /// The tab: its widgets, its timer and the game
 struct SpaceTab {
-    app: *mut AppData,
+    app: App,
     area: gtk::DrawingArea,
     score_label: gtk::Label,
     status_label: gtk::Label,
@@ -508,7 +508,7 @@ fn on_space_key_press(tab: &SpaceTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app.as_raw(), APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 
@@ -564,6 +564,7 @@ fn header_button(label: &str, tab: &Weak<SpaceTab>, f: fn(&mut SpaceGame)) -> gt
 /// The Space Commander tab (a floating widget); `app` is the application's
 /// data (or NULL), alive as long as the tab
 pub fn game_space_create_tab(app: *mut AppData) -> *mut Widget {
+    let app = app_static(app);
     let mut game = SpaceGame { high_score: 3000, ..Default::default() };
     game.init_game();
 

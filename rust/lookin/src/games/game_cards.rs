@@ -10,7 +10,7 @@
 
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
 use crate::theme::fonts::{fonts_family, FONT_UI};
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
@@ -704,7 +704,7 @@ impl CardsGame {
 
 /// The tab: its widgets and the game
 struct CardsTab {
-    app: *mut AppData,
+    app: App,
     area: gtk::DrawingArea,
     subgame_label: gtk::Label,
     game: RefCell<CardsGame>,
@@ -748,7 +748,7 @@ fn on_cards_key_press(tab: &CardsTab, keyval: gdk::Key, state: gdk::ModifierType
     }
 
     if ctrl && (keyval == gdk::Key::w || keyval == gdk::Key::W) {
-        app_emit(tab.app, APP_EVENT_CLOSE_TAB);
+        app_emit(tab.app.as_raw(), APP_EVENT_CLOSE_TAB);
         return Stop;
     }
 
@@ -822,6 +822,7 @@ fn on_subgame_btn_clicked(tab: &CardsTab) {
 /// "solitaire" or "memory"; Blackjack for any other); `app` is the
 /// application's data (or NULL), alive as long as the tab
 pub fn game_cards_create_tab(app: *mut AppData, subgame: Option<&str>) -> *mut Widget {
+    let app = app_static(app);
     let kind = match subgame {
         Some("solitaire") => Subgame::Solitaire,
         Some("memory") => Subgame::Memory,
