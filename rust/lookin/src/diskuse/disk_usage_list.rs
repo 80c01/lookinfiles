@@ -7,7 +7,7 @@
 //!
 
 use super::disk_usage_map::NameHandler;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::disk_scan::{node_path, other_files_count, other_files_size, DiskFile,
                              DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
@@ -144,7 +144,7 @@ fn opt_ptr(s: Option<&CStr>) -> *const c_char {
 ///
 /// # Safety
 /// The functions take data, alive as long as the list.
-unsafe fn handlers_of(h: &DiskUsageListHandlers) -> Handlers {
+fn handlers_of(h: &DiskUsageListHandlers) -> Handlers {
     let data = h.data;
     type Path = Box<dyn Fn(Option<&CStr>)>;
     // SAFETY: the caller's functions take data (the closures inside call them)
@@ -166,7 +166,7 @@ unsafe fn handlers_of(h: &DiskUsageListHandlers) -> Handlers {
 }
 
 struct DuList {
-    app: *mut AppData,
+    app: App,
     handlers: Handlers,
     store: gio::ListStore,
     selection: gtk4::SingleSelection,
@@ -375,7 +375,7 @@ fn on_key(dl: &DuList, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Prop
     }
     let mut next = NAV_PREFIX_NONE;
     // SAFETY: the application's data, alive as long as the list
-    let style = unsafe { app_nav_style(dl.app) };
+    let style = unsafe { app_nav_style(dl.app.as_raw()) };
     match nav_keys_lookup(style, NAV_PREFIX_NONE, keyval.into_glib(), state.bits(), Some(&mut next)) {
         NAV_FORWARD => {
             if let Some(r) = selected_row(dl).filter(|r| r.data().kind == RowKind::Dir) {
@@ -410,7 +410,7 @@ fn run_menu_action(dl: &DuList, row: &DuRow, action: MenuAction) {
                 reveal(path.as_deref());
             }
         }
-        MenuAction::CopyPath => copy_path(dl.app, path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE),
+        MenuAction::CopyPath => copy_path(dl.app.as_raw(), path.as_deref().map_or(&[][..], |p| p.to_bytes()), PATH_COPY_ABSOLUTE),
         MenuAction::Exclude => {
             if let Some(exclude) = &dl.handlers.exclude {
                 exclude(path.as_deref());
@@ -502,7 +502,8 @@ fn state(list: &gtk4::Widget) -> Option<Rc<DuList>> {
 /// `app` is the application's data; the functions of `handlers` take its
 /// data, alive as long as the list.
 pub unsafe fn disk_usage_list_new(app: *mut AppData, handlers: Option<&DiskUsageListHandlers>) -> gtk4::Widget {
-    disk_usage_list_new_with(app, handlers.map(|h| handlers_of(h)).unwrap_or_default())
+    let app = app_static(app);
+    disk_usage_list_new_with(app.as_raw(), handlers.map(|h| handlers_of(h)).unwrap_or_default())
 }
 
 /// disk_usage_list_new() with closures
@@ -510,6 +511,7 @@ pub unsafe fn disk_usage_list_new(app: *mut AppData, handlers: Option<&DiskUsage
 /// # Safety
 /// `app` is the application's data, alive as long as the list.
 pub unsafe fn disk_usage_list_new_with(app: *mut AppData, handlers: DiskUsageListFns) -> gtk4::Widget {
+    let app = app_static(app);
     let store = gio::ListStore::new::<DuRow>();
     let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
     view.set_widget_name("disk-usage-list");
@@ -544,7 +546,7 @@ pub unsafe fn disk_usage_list_new_with(app: *mut AppData, handlers: DiskUsageLis
         selected(name.as_deref());
     });
     set_rust_data(&view, LIST_KEY, dl.clone());
-    attach_list(app, &view, &selection);
+    attach_list(app.as_raw(), &view, &selection);
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     let w = weak.clone();

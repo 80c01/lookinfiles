@@ -15,7 +15,7 @@ use super::disk_usage_views::{disk_usage_views_new_with, disk_usage_views_next, 
 use super::disk_usage_wheel::DiskUsageWheelHandlers;
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice};
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{AppData, VirtualLayout, app_static, App};
 use crate::core::disk_scan::{disk_scan_find, disk_scan_remove};
 use crate::core::disk_scan::{disk_scan_cancelled, disk_scan_exclude, disk_scan_free, disk_scan_new, disk_scan_root,
                              disk_scan_root_path, disk_scan_run, disk_scan_snapshot, disk_scan_snapshot_clear,
@@ -111,7 +111,7 @@ struct Widgets {
 }
 
 struct DiskUsageTab {
-    app: *mut AppData,
+    app: App,
     w: Widgets,
     split_set: Cell<bool>,
     stats_set: Cell<bool>,
@@ -245,10 +245,10 @@ fn set_label(label: &gtk4::Label, text: &str) {
 }
 
 /// path as shown: machine:path for a remote machine
-fn display(app: *mut AppData, path: *const c_char) -> String {
+fn display(app: App, path: *const c_char) -> String {
     // SAFETY: NULL or a C string
     let p = unsafe { crate::glib::cstr(path) };
-    p.map_or_else(String::new, |p| String::from_utf8_lossy(&remote_path::display(app, p)).into_owned())
+    p.map_or_else(String::new, |p| String::from_utf8_lossy(&remote_path::display(app.as_raw(), p)).into_owned())
 }
 
 /// The full path of a node of the tree read
@@ -552,9 +552,9 @@ fn start_scan(dt: &Tab, quiet: bool) {
 fn reveal(dt: &DiskUsageTab, path: &CStr) {
     // SAFETY: the application's data, alive as long as the tab; a C string
     unsafe {
-        reveal_path_in_tree(dt.app, path.as_ptr());
-        if !(*dt.app).tree_view.ptr().is_null() {
-            borrow_c((*dt.app).tree_view.ptr()).grab_focus();
+        reveal_path_in_tree(dt.app.as_raw(), path.as_ptr());
+        if !dt.app.tree_view.ptr().is_null() {
+            borrow_c(dt.app.tree_view.ptr()).grab_focus();
         }
     }
 }
@@ -565,7 +565,7 @@ fn on_row_activate(dt: &DiskUsageTab, folder: *mut DiskNode, path: Option<&CStr>
     } else if let Some(path) = path {
         if crate::glib::path_from_bytes(path.to_bytes()).is_dir() {
             // SAFETY: the application's data, a C string
-            unsafe { app_notice(dt.app, tr("The folders open once the whole tree is read").as_ptr(), 0) };
+            unsafe { app_notice(dt.app.as_raw(), tr("The folders open once the whole tree is read").as_ptr(), 0) };
         } else {
             reveal(dt, path);
         }
@@ -656,9 +656,10 @@ fn on_group_search(dt: &DiskUsageTab, request: &mut DeepSearchRequest) {
     request.exclude = exclude.as_ref().map_or(null(), |e| e.as_ptr());
     // SAFETY: the application's data; the request lives during the event
     unsafe {
-        (*dt.app).deep_search_request = (request as *const DeepSearchRequest).cast();
-        app_emit(dt.app, APP_EVENT_RUN_DEEP_SEARCH);
-        (*dt.app).deep_search_request = null();
+        // Cell-less field of AppData (core/app_types.rs): written through its raw pointer
+        (*dt.app.as_raw()).deep_search_request = (request as *const DeepSearchRequest).cast();
+        app_emit(dt.app.as_raw(), APP_EVENT_RUN_DEEP_SEARCH);
+        (*dt.app.as_raw()).deep_search_request = null();
     }
     request.exclude = null();
 }
@@ -715,8 +716,8 @@ fn page_state(page: &gtk4::Widget) -> Option<Tab> {
 ///
 /// # Safety
 /// `app` is NULL or the application's data.
-unsafe fn tab_state(app: *mut AppData) -> Option<Tab> {
-    let page = app.as_ref()?.disk_usage_page.ptr();
+unsafe fn tab_state(app: App) -> Option<Tab> {
+    let page = app.disk_usage_page.ptr();
     if page.is_null() {
         return None;
     }
@@ -727,56 +728,56 @@ unsafe fn tab_state(app: *mut AppData) -> Option<Tab> {
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn notebook(app: *mut AppData) -> Option<gtk4::Notebook> {
-    let nb = (*app).notebook.ptr();
+unsafe fn notebook(app: App) -> Option<gtk4::Notebook> {
+    let nb = app.notebook.ptr();
     (!nb.is_null()).then(|| from_glib_none(nb.cast::<gtk4::ffi::GtkNotebook>()))
 }
 
 /// # Safety
 /// `app` is the application's data.
-unsafe fn close_page(app: *mut AppData) {
-    if (*app).disk_usage_page.ptr().is_null() {
+unsafe fn close_page(app: App) {
+    if app.disk_usage_page.ptr().is_null() {
         return;
     }
     let Some(nb) = notebook(app) else { return };
-    let closed: gtk4::Widget = from_glib_none((*app).disk_usage_page.ptr());
+    let closed: gtk4::Widget = from_glib_none(app.disk_usage_page.ptr());
     if let Some(dt) = page_state(&closed) {
         stop_scan(&dt);
     }
-    let focus_back = focus_route_return_target(app, closed.as_ptr());
+    let focus_back = focus_route_return_target(app.as_raw(), closed.as_ptr());
     let num = nb.page_num(&closed);
-    (*app).disk_usage_page.clear();
+    app.disk_usage_page.clear();
     if num.is_some() {
         nb.remove_page(num);
     }
-    focus_route_return(app, focus_back, closed.as_ptr());
+    focus_route_return(app.as_raw(), focus_back, closed.as_ptr());
     drop(closed); // frees the state
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
 ///
 /// # Safety
 /// `app` is the application's data, with its notebook.
-unsafe fn insert_page(app: *mut AppData, page: &gtk4::Widget, label: &gtk4::Widget) {
+unsafe fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
     let Some(nb) = notebook(app) else { return };
     let num = |p: *mut gtk4::ffi::GtkWidget| if p.is_null() { None } else { nb.page_num(&*borrow_c(p)) };
-    let git_page = git_tab_page(app);
+    let git_page = git_tab_page(app.as_raw());
     let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
-    for page in [(*app).refs_page.ptr(), (*app).search_page.ptr(), (*app).help_page.ptr(), (*app).sysmon_page.ptr()] {
+    for page in [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr(), app.sysmon_page.ptr()] {
         after = after.max(num(page).map_or(-1, |n| n as c_int));
     }
     nb.insert_page(page, Some(label), Some((after + 1) as u32));
-    (*app).disk_usage_page.set_ptr(page.as_ptr());
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app.disk_usage_page.set_ptr(page.as_ptr());
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
 }
 
 /// Take the page out of the notebook with its tab
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn detach_page(app: *mut AppData) -> Option<gtk4::Widget> {
-    let page = (*app).disk_usage_page.ptr();
+unsafe fn detach_page(app: App) -> Option<gtk4::Widget> {
+    let page = app.disk_usage_page.ptr();
     if page.is_null() {
         return None;
     }
@@ -788,11 +789,11 @@ unsafe fn detach_page(app: *mut AppData) -> Option<gtk4::Widget> {
         }
     }
     let n = nb.page_num(&page);
-    (*app).disk_usage_page.clear();
+    app.disk_usage_page.clear();
     if n.is_some() {
         nb.remove_page(n);
     }
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
     Some(page)
 }
 
@@ -833,7 +834,7 @@ macro_rules! weak_fn {
 
 /// # Safety
 /// `app` is the application's data.
-unsafe fn ensure_page(app: *mut AppData) -> Option<Tab> {
+unsafe fn ensure_page(app: App) -> Option<Tab> {
     if let Some(dt) = tab_state(app) {
         return Some(dt);
     }
@@ -891,7 +892,7 @@ unsafe fn ensure_page(app: *mut AppData) -> Option<Tab> {
         let current = small_label("du-current");
         page.append(&current);
 
-        let list = disk_usage_list_new_with(app, DiskUsageListFns {
+        let list = disk_usage_list_new_with(app.as_raw(), DiskUsageListFns {
             activate: Some(Box::new(weak_fn!(me, |dt, folder: *mut DiskNode, path: Option<&CStr>| {
                 on_row_activate(dt, folder, path)
             }))),
@@ -998,7 +999,11 @@ unsafe fn ensure_page(app: *mut AppData) -> Option<Tab> {
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
 pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_char) {
-    if app.is_null() || path.is_null() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if path.is_null() {
         return;
     }
     let Some(dt) = ensure_page(app) else { return };
@@ -1011,11 +1016,11 @@ pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_c
     dt.root.replace(path.to_owned());
     start_scan(&dt, false);
     // The preview panel holds the tab: show it when hidden
-    if !(*app).viewer_box.ptr().is_null() && !borrow_c((*app).viewer_box.ptr()).get_visible() {
-        app_layout_begin(app);
-        borrow_c((*app).viewer_box.ptr()).set_visible(true);
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    if !app.viewer_box.ptr().is_null() && !borrow_c(app.viewer_box.ptr()).get_visible() {
+        app_layout_begin(app.as_raw());
+        borrow_c(app.viewer_box.ptr()).set_visible(true);
+        app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
+        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
     }
     if let (Some(nb), Some(page)) = (notebook(app), dt.w.page.upgrade()) {
         nb.set_current_page(nb.page_num(&page));
@@ -1031,11 +1036,15 @@ pub unsafe extern "C" fn disk_usage_tab_show(app: *mut AppData, path: *const c_c
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe fn disk_usage_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() || (*app).disk_usage_page.ptr().is_null() {
+    if app.is_null() {
+        return 0;
+    }
+    let app = app_static(app);
+    if app.disk_usage_page.ptr().is_null() {
         return 0;
     }
     let Some(nb) = notebook(app) else { return 0 };
-    let page = borrow_c((*app).disk_usage_page.ptr());
+    let page = borrow_c(app.disk_usage_page.ptr());
     if nb.current_page() != nb.page_num(&*page) || !page.is_mapped() {
         return 0;
     }
@@ -1048,7 +1057,11 @@ pub unsafe fn disk_usage_tab_close_shown(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` and `ws` are NULL or valid.
 pub unsafe fn disk_usage_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if ws.is_null() {
         return;
     }
     let Some(page) = detach_page(app) else { return };
@@ -1061,12 +1074,16 @@ pub unsafe fn disk_usage_tab_workspace_hidden(app: *mut AppData, ws: *mut Virtua
 /// # Safety
 /// `app` and `ws` are NULL or valid.
 pub unsafe fn disk_usage_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).disk_usage_page.ptr().is_null() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if ws.is_null() || (*ws).disk_usage_page.ptr().is_null() {
         return;
     }
     let page: gtk4::Widget = (*ws).disk_usage_page.take().expect("a page held");
     if let Some(dt) = page_state(&page) {
-        if !(*app).notebook.ptr().is_null() && (*app).disk_usage_page.ptr().is_null() {
+        if !app.notebook.ptr().is_null() && app.disk_usage_page.ptr().is_null() {
             insert_page(app, &page, &dt.w.label);
         }
     }
@@ -1077,10 +1094,14 @@ pub unsafe fn disk_usage_tab_workspace_shown(app: *mut AppData, ws: *mut Virtual
 /// # Safety
 /// `app` and `ws` are NULL or valid.
 pub unsafe fn disk_usage_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
         return;
     }
-    let a = &mut *app;
+    let app = app_static(app);
+    if ws.is_null() {
+        return;
+    }
+    let a = app;
     if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get()
        && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
         if let Some(page) = detach_page(app) {
