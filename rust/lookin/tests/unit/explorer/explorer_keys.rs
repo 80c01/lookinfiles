@@ -307,8 +307,6 @@ fn setup() {
         unsafe {
             let app: *mut AppData = crate::support::app::app_new();
             APP.set(app);
-            (*app).expanded_paths =
-                glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);
             (*app).num_workspaces.set(1);
             crate::support::app::with_tree(app);
             let handler = std::mem::transmute::<unsafe extern "C" fn(*mut c_void, Row, glib::gboolean, *mut c_void),

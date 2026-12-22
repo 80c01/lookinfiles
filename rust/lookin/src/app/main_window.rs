@@ -363,8 +363,6 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app, std::ptr::null()) });
     (*app).tree.set_ptr(explorer.cast());
     (*app).tree_view.set_ptr(raw(&tree_view));
-    (*app).expanded_paths = glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal),
-                                                             Some(glib::ffi::g_free), None);
     window.connect_is_active_notify(move |w| {
         if w.is_active() {
             // SAFETY: the application, alive as long as its window

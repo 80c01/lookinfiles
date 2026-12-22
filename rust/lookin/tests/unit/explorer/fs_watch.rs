@@ -129,9 +129,7 @@ fn free_app(app: *mut AppData) {
         fs_watch_free(null_mut());
         preview_state_free(app);
         app_events_free(app);
-        if !(*app).expanded_paths.is_null() {
-            glib::g_hash_table_destroy((*app).expanded_paths);
-        }
+        (*app).expanded_paths.borrow_mut().clear();
         (*app).base_dir.clear();
     }
 }
@@ -144,13 +142,13 @@ fn set_base(app: *mut AppData, rel: Option<&str>) {
 }
 
 fn expand(app: *mut AppData, rel: &str) {
-    // SAFETY: the app's set of g_strdup'ed paths
-    unsafe { glib::g_hash_table_add((*app).expanded_paths, at_dup(rel).cast()) };
+    // SAFETY: the app's set of paths
+    unsafe { (*app).expanded_paths.borrow_mut().insert(at(rel).to_str().unwrap().as_bytes().to_vec()) };
 }
 
 fn remove_all_expanded(app: *mut AppData) {
     // SAFETY: the app's set
-    unsafe { glib::g_hash_table_remove_all((*app).expanded_paths) };
+    unsafe { (*app).expanded_paths.borrow_mut().clear() };
 }
 
 fn show(app: *mut AppData, rel: Option<&str>, name: Option<&str>) {
@@ -176,13 +174,11 @@ fn folders() {
     set_base(app, Some("w"));
     // SAFETY: the app throughout
     unsafe {
-        (*app).expanded_paths =
-            glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);
         expand(app, "w/a");
         expand(app, "w/gone"); // missing: pruned
         sync_directory_monitors(app);
         sync_directory_monitors(null_mut());
-        assert_eq!(glib::g_hash_table_size((*app).expanded_paths), 1);
+        assert_eq!((*app).expanded_paths.borrow().len() as u32, 1);
     }
     assert_events("");
     // An entry made: the files changed, once for several

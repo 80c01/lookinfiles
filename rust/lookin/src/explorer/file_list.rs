@@ -31,14 +31,12 @@ use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
 use crate::glib::{self as g, Gboolean, FALSE};
 use crate::notes::notes::{notes_append_rows, notes_handle_row_toggled, notes_reexpand};
-use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
 
 pub(crate) use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                                         SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
@@ -83,54 +81,22 @@ fn set_dir_scan_pending(app: *mut AppData, pending: bool) {
     unsafe { (*app).dir_scan_pending.set(pending) };
 }
 
-/// The paths of app->expanded_paths, None without the table
+/// The paths of app->expanded_paths
 fn expanded_paths(app: *mut AppData) -> Option<PathSet> {
-    let table = app_ref(app).expanded_paths;
-    if table.is_null() {
-        return None;
-    }
-    // SAFETY: the application's set of C strings
-    let paths = unsafe { g::hash_table_pairs(table.cast()) }
-        .into_iter()
-        .filter_map(|(k, _)| unsafe { g::cstr(k.cast()) }.map(<[u8]>::to_vec))
-        .collect();
-    Some(paths)
+    Some(app_ref(app).expanded_paths.borrow().clone())
 }
 
 fn expanded_contains(app: *mut AppData, path: &[u8]) -> bool {
-    let table = app_ref(app).expanded_paths;
-    let c = g::cstring(path);
-    // SAFETY: NULL or the application's set of C strings; a C string
-    !table.is_null() && unsafe { gffi::g_hash_table_contains(table, c.as_ptr().cast()) } != FALSE
+    app_ref(app).expanded_paths.borrow().contains(path)
 }
 
 fn expanded_add(app: *mut AppData, path: &[u8]) {
-    let table = app_ref(app).expanded_paths;
-    if !table.is_null() {
-        // SAFETY: the application's set, which takes the new string
-        unsafe { gffi::g_hash_table_add(table, g::strdup(path).cast()) };
-    }
+    app_ref(app).expanded_paths.borrow_mut().insert(path.to_vec());
 }
 
 /// Forget path and the paths below it
 fn expanded_remove_under(app: *mut AppData, path: &[u8]) {
-    let table = app_ref(app).expanded_paths;
-    if table.is_null() {
-        return;
-    }
-    // SAFETY: the application's set of C strings, iterated by GLib's
-    // iterator (which removes the current key)
-    unsafe {
-        let mut iter: gffi::GHashTableIter = std::mem::zeroed();
-        let mut key: gffi::gpointer = null_mut();
-        gffi::g_hash_table_iter_init(&mut iter, table);
-        while gffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
-            let p = g::cstr(key as *const c_char).unwrap_or_default();
-            if p == path || (p.starts_with(path) && p.get(path.len()) == Some(&b'/')) {
-                gffi::g_hash_table_iter_remove(&mut iter);
-            }
-        }
-    }
+    app_ref(app).expanded_paths.borrow_mut().retain(|p| !(p == path || (p.starts_with(path) && p.get(path.len()) == Some(&b'/'))));
 }
 
 /// The badge markup of path in the application's git state ("" if none)
@@ -363,10 +329,7 @@ pub unsafe extern "C" fn toggle_collapse_expand_files(app: *mut AppData) {
     let Some(tree) = tree_nav_tree(app) else { return };
     if any_expanded(app) {
         tree.collapse_all();
-        let table = app_ref(app).expanded_paths;
-        if !table.is_null() {
-            gffi::g_hash_table_remove_all(table);
-        }
+        app_ref(app).expanded_paths.borrow_mut().clear();
     } else if let Some(dir) = base_dir(app) {
         start_async_dir_scan(app, &dir, None, None, true, false, true);
     }
@@ -689,11 +652,9 @@ fn on_level_read(app: *mut AppData, row: RowObj, start_us: i64, node: Option<Dir
 /// contents on a worker thread (the "..." placeholder stays meanwhile)
 fn on_dir_expanded(app: *mut AppData, row: &RowObj) {
     let path = row.path_bytes();
-    if !app_ref(app).expanded_paths.is_null() {
-        expanded_add(app, &path);
-        if !batch_expanding() {
-            sync_monitors(app);
-        }
+    expanded_add(app, &path);
+    if !batch_expanding() {
+        sync_monitors(app);
     }
     if !row.loaded() && !path.is_empty() {
         let (row, start_us) = (row.clone(), profile::start());
@@ -706,10 +667,8 @@ fn on_dir_expanded(app: *mut AppData, row: &RowObj) {
 /// Directory row collapsed: forget it (and its subdirectories) and drop the
 /// children so the next expansion reads the directory again
 fn on_dir_collapsed(app: *mut AppData, row: &RowObj) {
-    if !app_ref(app).expanded_paths.is_null() {
-        expanded_remove_under(app, &row.path_bytes());
-        sync_monitors(app);
-    }
+    expanded_remove_under(app, &row.path_bytes());
+    sync_monitors(app);
     row.remove_children();
     append_dots(row);
     row.set_loaded(false);
@@ -850,7 +809,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     set_dir_scan_pending(app, false);
     let Some((root_node, expanded)) = result else { return };
     let Some(tree) = tree_nav_tree(app) else { return };
-    if scan.expand_all && !app_ref(app).expanded_paths.is_null() {
+    if scan.expand_all {
         for path in &expanded {
             expanded_add(app, path);
         }

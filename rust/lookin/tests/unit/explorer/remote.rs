@@ -481,8 +481,6 @@ fn setup(sample: bool) {
         // SAFETY: GTK started; the suite's app; handlers of the signals'
         // and events' signatures
         unsafe {
-            (*app).expanded_paths =
-                gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
             (*app).num_workspaces.set(2);
             (*app).current_ws.set(1);
             let tree = explorer_tree_new();

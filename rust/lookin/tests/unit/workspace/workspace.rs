@@ -11,7 +11,6 @@
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, CStrv, Suite};
-use glib::ffi::{g_hash_table_contains, g_hash_table_destroy, g_hash_table_size};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -85,16 +84,10 @@ fn free_app(app: *mut AppData, minimap: *mut GtkWidget) {
         let ws = &mut (*app).workspaces[0];
         ws.base_dir.clear();
         ws.base_dir.clear();
-        if !ws.expanded_paths.is_null() {
-            g_hash_table_destroy(ws.expanded_paths.cast());
-            ws.expanded_paths = null_mut();
-        }
+        ws.expanded_paths.borrow_mut().clear();
         ws.selected_path.clear();
         ws.selected_path.clear();
-        if !(*app).expanded_paths.is_null() {
-            g_hash_table_destroy((*app).expanded_paths.cast());
-            (*app).expanded_paths = null_mut();
-        }
+        (*app).expanded_paths.borrow_mut().clear();
         go::g_object_unref((*app).tree_view.ptr().cast());
         go::g_object_unref((*app).left_vbox.ptr().cast());
         go::g_object_unref((*app).viewer_box.ptr().cast());
@@ -135,7 +128,7 @@ fn init_case() {
         assert_eq!(ws.editor_frac.get(), 0.50);
         assert_eq!(ws.main_frac.get(), 0.0);
         assert_eq!(crate::support::text(&ws.base_dir).as_deref(), Some(r()));
-        assert!(!ws.expanded_paths.is_null());
+        assert!(ws.expanded_paths.borrow().is_empty());
         let m = minimap_of(app);
         // 2 + 32 + 5 + 22 (the '+') + 2
         assert_eq!(width_of(m), 63);
@@ -189,9 +182,8 @@ fn add_switch_remove() {
         assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), other.to_str());
         assert_eq!((*app).workspaces[1].sort_mode.get(), 0); // out of range: by name
         assert_eq!((*app).workspaces[1].sidebar_view.get(), 0); // the games: the files
-        assert_eq!(g_hash_table_size((*app).workspaces[1].expanded_paths.cast()), 1);
-        let i = cstr(inside.to_str().unwrap());
-        assert!(g_hash_table_contains((*app).expanded_paths.cast(), i.as_ptr().cast()) != 0);
+        assert_eq!((*app).workspaces[1].expanded_paths.borrow().len(), 1);
+        assert!((*app).expanded_paths.borrow().contains(inside.to_str().unwrap().as_bytes()));
         workspace_restore_state(app, 1, o.as_ptr(), std::ptr::null(), std::ptr::null(), 0, 3, 2);
         assert_eq!((*app).workspaces[1].sort_mode.get(), 3);
         assert_eq!((*app).workspaces[1].sidebar_view.get(), 2); // the notes

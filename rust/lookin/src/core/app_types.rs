@@ -7,10 +7,16 @@ use crate::core::settings_store::Settings;
 use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use gtk4::gio::Cancellable;
-use gtk4::glib::ffi::{GHashTable, GList, GMainLoop};
-use std::cell::Cell;
+use gtk4::glib::ffi::{GList, GMainLoop};
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
+use std::rc::Rc;
 use std::ffi::{c_int, c_void, CStr};
 use std::ptr::{null, null_mut};
+
+/// The expanded directories of the explorer (a workspace keeps its own;
+/// switching swaps them)
+pub type ExpandedPaths = Rc<RefCell<HashSet<Vec<u8>>>>;
 
 /// Above 512 KB: preview only
 pub const PREVIEW_THRESHOLD: i64 = 512 * 1024;
@@ -87,7 +93,7 @@ pub struct VirtualLayout {
     pub right_frac: Cell<f64>,
     pub editor_frac: Cell<f64>,
     pub base_dir: Bytes,
-    pub expanded_paths: *mut GHashTable,
+    pub expanded_paths: ExpandedPaths,
     pub selected_path: Bytes,
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<c_int>,
@@ -145,7 +151,7 @@ pub struct AppData {
     pub sort_mode: Cell<c_int>,
     pub nav_prefix: Cell<c_int>,
     pub nav_recenter_step: Cell<c_int>,
-    pub expanded_paths: *mut GHashTable,
+    pub expanded_paths: ExpandedPaths,
 
     pub dir_cancellable: Held<Cancellable>,
     pub preview_cancellable: Held<Cancellable>,
@@ -253,7 +259,7 @@ impl Default for VirtualLayout {
             right_frac: Cell::new(0.0),
             editor_frac: Cell::new(0.0),
             base_dir: Bytes::default(),
-            expanded_paths: null_mut(),
+            expanded_paths: Default::default(),
             selected_path: Bytes::default(),
             show_hidden: Cell::new(false),
             sidebar_view: Cell::new(0),
@@ -313,7 +319,7 @@ impl Default for AppData {
             sort_mode: Cell::new(0),
             nav_prefix: Cell::new(0),
             nav_recenter_step: Cell::new(0),
-            expanded_paths: null_mut(),
+            expanded_paths: Default::default(),
             dir_cancellable: Default::default(),
             preview_cancellable: Default::default(),
             file_dirty: Cell::new(false),

@@ -54,22 +54,14 @@ fn remember(app: *mut AppData, kind: UndoKind, from: &[u8], to: &[u8]) {
 /// Add a copy of path to the expanded folders (when the table exists;
 /// `app` the application)
 pub fn expand_folder(app: *mut AppData, path: &[u8]) {
-    // SAFETY: the application (step 6); expanded_paths NULL or a table of
-    // g_malloc'd strings that owns its keys
-    unsafe {
-        if !(*app).expanded_paths.is_null() {
-            glib::ffi::g_hash_table_add((*app).expanded_paths, g::strdup(path).cast());
-        }
-    }
+    // SAFETY: the application (step 6)
+    unsafe { (*app).expanded_paths.borrow_mut().insert(path.to_vec()) };
 }
 
 /// path is an expanded folder
 fn is_expanded(app: *mut AppData, path: &[u8]) -> bool {
-    let c = g::cstring(path);
-    // SAFETY: the application (step 6); expanded_paths NULL or a string table
-    unsafe {
-        !(*app).expanded_paths.is_null() && glib::ffi::g_hash_table_contains((*app).expanded_paths, c.as_ptr().cast()) != 0
-    }
+    // SAFETY: the application (step 6)
+    unsafe { (*app).expanded_paths.borrow().contains(path) }
 }
 
 /// The folder files are listed from

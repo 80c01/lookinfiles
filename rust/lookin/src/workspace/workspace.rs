@@ -148,29 +148,6 @@ unsafe fn ws_at(app: *mut AppData, idx: c_int) -> *mut VirtualLayout {
     (&raw mut (*app).workspaces).cast::<VirtualLayout>().add(idx as usize)
 }
 
-unsafe fn new_path_set() -> *mut gffi::GHashTable {
-    gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None)
-}
-
-unsafe fn clone_ws_paths(src: *mut gffi::GHashTable) -> *mut gffi::GHashTable {
-    let copy = new_path_set();
-    for (key, _) in crate::glib::hash_table_pairs(src.cast()) {
-        gffi::g_hash_table_add(copy, gffi::g_strdup(key as *const c_char).cast());
-    }
-    copy
-}
-
-unsafe fn ws_paths_equal(a: *mut gffi::GHashTable, b: *mut gffi::GHashTable) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_null() || b.is_null() {
-        return false;
-    }
-    gffi::g_hash_table_size(a) == gffi::g_hash_table_size(b)
-        && crate::glib::hash_table_pairs(a.cast()).into_iter().all(|(key, _)| gffi::g_hash_table_contains(b, key) != FALSE)
-}
-
 /// Default view of a workspace: files view of `dir` (hidden files off, sorted
 /// by name), explorer and preview shown, no terminal, no editor
 unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: Option<Vec<u8>>) {
@@ -184,7 +161,7 @@ unsafe fn init_workspace_slot(app: *mut AppData, idx: c_int, dir: Option<Vec<u8>
     w.main_frac.set(0.0); // the explorer's default width
     w.right_frac.set(0.70);
     w.base_dir.set(dir.or_else(|| (*app).base_dir.get()).as_deref());
-    w.expanded_paths = new_path_set();
+    w.expanded_paths = Default::default();
     w.selected_path.clear();
     w.show_hidden.set(false);
     w.sidebar_view.set(SIDEBAR_VIEW_FILES);
@@ -257,10 +234,8 @@ pub unsafe extern "C" fn workspace_save_current(app: *mut AppData) {
 
     ws.base_dir.set((*app).base_dir.get().as_deref());
 
-    if !ws.expanded_paths.is_null() {
-        gffi::g_hash_table_destroy(ws.expanded_paths);
-    }
-    ws.expanded_paths = clone_ws_paths((*app).expanded_paths);
+    let paths = (*app).expanded_paths.borrow().clone();
+    *ws.expanded_paths.borrow_mut() = paths;
 
     if !(*app).tree.ptr().is_null() && !(*app).dir_scan_pending.get() {
         let row = explorer_tree_get_selected((*app).tree.ptr().cast());
@@ -626,7 +601,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
                       || (*app).show_hidden.get() != ((*ws).show_hidden.get())
                       || (*app).sidebar_view.get() != (*ws).sidebar_view.get()
                       || (*app).sort_mode.get() != (*ws).sort_mode.get()
-                      || !ws_paths_equal((*app).expanded_paths, (*ws).expanded_paths);
+                      || *(*app).expanded_paths.borrow() != *(*ws).expanded_paths.borrow();
 
     (*app).show_hidden.set((*ws).show_hidden.get());
     (*app).sidebar_view.set((*ws).sidebar_view.get());
@@ -637,10 +612,8 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     if (*ws).base_dir.is_set() && (*app).base_dir.get() != (*ws).base_dir.get() {
         (*app).base_dir.set((*ws).base_dir.get().as_deref());
     }
-    if !(*app).expanded_paths.is_null() {
-        gffi::g_hash_table_destroy((*app).expanded_paths);
-    }
-    (*app).expanded_paths = clone_ws_paths((*ws).expanded_paths);
+    let paths = (*ws).expanded_paths.borrow().clone();
+    *(*app).expanded_paths.borrow_mut() = paths;
     sync_directory_monitors(app);
 
     if preview_state_raw(app) != i32::from((*ws).render_raw.get()) {
@@ -817,11 +790,11 @@ pub unsafe extern "C" fn workspace_restore_state(app: *mut AppData, idx: c_int, 
     }
     let ws = &mut *ws_at(app, idx);
     ws.base_dir.set(crate::glib::cstr(dir));
-    gffi::g_hash_table_remove_all(ws.expanded_paths);
+    ws.expanded_paths.borrow_mut().clear();
     let mut p = expanded;
     while !p.is_null() && !(*p).is_null() {
         if gffi::g_str_has_prefix(*p, dir) != FALSE {
-            gffi::g_hash_table_add(ws.expanded_paths, gffi::g_strdup(*p).cast());
+            ws.expanded_paths.borrow_mut().insert(crate::glib::cstr(*p).unwrap_or_default().to_vec());
         }
         p = p.add(1);
     }
@@ -882,10 +855,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     let r = &mut *rm;
     r.base_dir.clear();
     r.base_dir.clear();
-    if !r.expanded_paths.is_null() {
-        gffi::g_hash_table_destroy(r.expanded_paths);
-        r.expanded_paths = null_mut();
-    }
+    r.expanded_paths.borrow_mut().clear();
     r.selected_path.clear();
     r.selected_path.clear();
     drop(r.ext.take::<ParkedRows>());

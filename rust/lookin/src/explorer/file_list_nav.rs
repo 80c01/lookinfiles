@@ -41,7 +41,6 @@ use crate::notes::notes_actions::notes_activate_selected;
 use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
-use gtk4::glib::ffi as gffi;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::ptr::null;
 
@@ -89,9 +88,7 @@ unsafe fn reload_directory_with_selection(app: *mut AppData, new_dir: &[u8], sel
     search_clear_explorer(app);
 
     // Reset expanded paths when changing root directory
-    if !(*app).expanded_paths.is_null() {
-        gffi::g_hash_table_remove_all((*app).expanded_paths);
-    }
+    (*app).expanded_paths.borrow_mut().clear();
 
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 
@@ -189,8 +186,8 @@ pub unsafe extern "C" fn reveal_path_in_tree(app: *mut AppData, path: *const c_c
     }
     // Expand every folder between the root and the entry
     let mut dir = g::dirname(p);
-    while !(*app).expanded_paths.is_null() && dir.len() > n && dir.starts_with(base) {
-        gffi::g_hash_table_add((*app).expanded_paths, g::strdup(&dir).cast());
+    while dir.len() > n && dir.starts_with(base) {
+        (*app).expanded_paths.borrow_mut().insert(dir.clone());
         dir = g::dirname(&dir);
     }
     // Unlike a plain refresh, the revealed entry is previewed

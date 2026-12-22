@@ -202,8 +202,6 @@ fn setup() {
             (*app).tree.set_ptr(tree.cast());
             (*app).text_view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new().cast()).cast());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast());
-            (*app).expanded_paths =
-                glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal), Some(glib::ffi::g_free), None);
             (*app).num_workspaces.set(1);
             terminal_spy::setup(app);
         }

@@ -209,7 +209,6 @@ fn setup() {
     unsafe {
         let app = crate::support::app::app_new();
         APP.set(app);
-        (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(

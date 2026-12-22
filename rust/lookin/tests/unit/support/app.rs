@@ -84,8 +84,6 @@ pub fn with_workspaces(app: *mut AppData) {
         (*app).tree.set_ptr(tree.cast());
         (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
         gobject::g_object_ref_sink((*app).tree_view.ptr().cast());
-        (*app).expanded_paths = glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal),
-                                                                 Some(glib::ffi::g_free), None);
         (*app).left_vbox.set_ptr(sunk_box());
         (*app).viewer_box.set_ptr(sunk_box());
         (*app).term_scroll.set_ptr(sunk_box());

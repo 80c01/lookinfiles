@@ -200,9 +200,6 @@ mod vte {
             // The explorer the real workspace lists into (outside the window)
             (*app).tree.set_ptr(explorer_tree_new().cast());
             (*app).tree_view.set_ptr(glib::gobject_ffi::g_object_ref_sink(explorer_tree_get_widget((*app).tree.ptr().cast()).cast()).cast());
-            (*app).expanded_paths =
-                glib::ffi::g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal), Some(glib::ffi::g_free), None)
-                    .cast();
             terminal_init(app, (*app).term_scroll.ptr().cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];

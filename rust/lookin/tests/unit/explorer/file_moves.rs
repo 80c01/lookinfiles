@@ -191,14 +191,13 @@ fn can_undo(app: *mut AppData) -> bool {
 }
 
 fn expanded_has(app: *mut AppData, p: &str) -> bool {
-    let c = cstr(p);
     // SAFETY: the app's table
-    unsafe { gffi::g_hash_table_contains((*app).expanded_paths.cast(), c.as_ptr().cast()) != 0 }
+    unsafe { (*app).expanded_paths.borrow().contains(p.as_bytes()) }
 }
 
 fn expanded_size(app: *mut AppData) -> u32 {
     // SAFETY: the app's table
-    unsafe { gffi::g_hash_table_size((*app).expanded_paths.cast()) }
+    unsafe { (*app).expanded_paths.borrow().len() as u32 }
 }
 
 fn free_app(app: *mut AppData) {
@@ -220,9 +219,7 @@ fn free_app(app: *mut AppData) {
             crate::support::editor::tab_free(tab);
         }
         gffi::g_list_free((*app).editors);
-        if !(*app).expanded_paths.is_null() {
-            gffi::g_hash_table_unref((*app).expanded_paths.cast());
-        }
+        (*app).expanded_paths.borrow_mut().clear();
         (*app).base_dir.clear();
     }
 }
@@ -235,7 +232,6 @@ fn rename() {
     // SAFETY: a fresh AppData
     unsafe {
         (*app).base_dir.set(lookin::glib::take(gstr(root().to_str().unwrap())).as_deref());
-        (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
     }
     let dir = at("dir");
     let moved = at("moved");
@@ -245,8 +241,8 @@ fn rename() {
     std::fs::create_dir(&dir).unwrap();
     let sub = at("dir/sub");
     std::fs::create_dir(&sub).unwrap();
-    // SAFETY: the app's table owns the copy
-    unsafe { gffi::g_hash_table_add((*app).expanded_paths.cast(), gstr(&dir).cast()) };
+    // SAFETY: the app's table
+    unsafe { (*app).expanded_paths.borrow_mut().insert(dir.clone().into_bytes()) };
     let on_dir = tab_on(app, &dir);
     let below = tab_on(app, &inner);
     let other = tab_on(app, &longer);
@@ -307,7 +303,7 @@ fn rename() {
 
     // Undo: back, the tabs too, the top folder not added to the expanded
     // SAFETY: the app's table
-    unsafe { gffi::g_hash_table_remove_all((*app).expanded_paths.cast()) };
+    unsafe { (*app).expanded_paths.borrow_mut().clear() };
     assert_eq!(undo(app).as_deref(), Some(dir.as_str()));
     assert!(there("dir/sub"));
     assert_eq!(path(on_dir).as_deref(), Some(dir.as_str()));

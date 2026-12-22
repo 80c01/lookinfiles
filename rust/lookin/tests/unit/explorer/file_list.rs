@@ -323,16 +323,9 @@ fn selected() -> String {
 }
 
 fn expanded_text() -> String {
-    let mut keys = Vec::new();
-    // SAFETY: the app's set of paths
-    unsafe {
-        let mut it: glib::GHashTableIter = std::mem::zeroed();
-        glib::g_hash_table_iter_init(&mut it, (*app()).expanded_paths);
-        let mut k: glib::gpointer = null_mut();
-        while glib::g_hash_table_iter_next(&mut it, &mut k, null_mut()) != 0 {
-            keys.push(rel(k as *const c_char));
-        }
-    }
+    // SAFETY: the app
+    let set = unsafe { (*app()).expanded_paths.borrow().clone() };
+    let mut keys: Vec<String> = set.iter().map(|k| rel(cstr(&String::from_utf8_lossy(k)).as_ptr())).collect();
     keys.sort();
     keys.iter().map(|k| format!(" {k}")).collect()
 }
@@ -402,8 +395,6 @@ fn setup(dir: &str) {
             editor_set_open_hook(Some(on_open));
             let app = crate::support::app::app_new();
             APP.set(app);
-            (*app).expanded_paths = glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal),
-                                                                Some(glib::g_free), None);
             (*app).num_workspaces.set(1);
             let t = explorer_tree_new();
             TREE.set(t);
@@ -442,7 +433,7 @@ fn setup(dir: &str) {
     settle();
     // SAFETY: the app
     unsafe {
-        glib::g_hash_table_remove_all((*app).expanded_paths);
+        (*app).expanded_paths.borrow_mut().clear();
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).show_hidden.set(false);
         (*app).sort_mode.set(0);
@@ -527,8 +518,8 @@ fn listing() {
     // every folder forgotten, one not shown too (no row collapsed then)
     set_expanded(find("d/b"), false);
     set_expanded(find("d/locked"), false);
-    // SAFETY: the app's set of paths takes the string
-    unsafe { glib::g_hash_table_add((*app()).expanded_paths, crate::support::app::gstr(&at("d/gone")).cast()) };
+    // SAFETY: the app
+    unsafe { (*app()).expanded_paths.borrow_mut().insert(at("d/gone").into_bytes()) };
     assert!(any_expanded());
     call(toggle_collapse_expand_files);
     settle();

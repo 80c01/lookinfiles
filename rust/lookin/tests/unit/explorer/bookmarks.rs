@@ -346,8 +346,6 @@ fn setup(xml: Option<&str>) {
         unsafe {
             let app: *mut AppData = crate::support::app::app_new();
             APP.set(app);
-            (*app).expanded_paths =
-                glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free), None);
             (*app).num_workspaces.set(1);
             let tree = explorer_tree_new();
             TREE.set(tree);

@@ -466,10 +466,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     git_tab_cleanup(app);
     panels_free(app);
     drop(git_state_take(&(*app).ext));
-    if !(*app).expanded_paths.is_null() {
-        gffi::g_hash_table_destroy((*app).expanded_paths);
-        (*app).expanded_paths = null_mut();
-    }
+    (*app).expanded_paths.borrow_mut().clear();
     search_free(app);
     bookmarks_free(app);
     notes_free(app);

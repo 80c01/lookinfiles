@@ -13,7 +13,6 @@
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
-use glib::ffi::{g_hash_table_add, g_hash_table_new_full, g_hash_table_size, GHashTable};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED};
@@ -82,13 +81,6 @@ fn app() -> *mut AppData {
     APP.get()
 }
 
-fn str_set() -> *mut GHashTable {
-    // SAFETY: a new table of g_malloc'd strings
-    unsafe {
-        g_hash_table_new_full(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal), Some(glib::ffi::g_free), None)
-    }
-}
-
 fn init_workspace(ws: *mut VirtualLayout) {
     // SAFETY: a workspace of the live AppData
     unsafe {
@@ -96,7 +88,6 @@ fn init_workspace(ws: *mut VirtualLayout) {
         (*ws).preview_vis.set(true);
         (*ws).right_frac.set(0.7);
         (*ws).editor_frac.set(0.5);
-        (*ws).expanded_paths = str_set().cast();
     }
 }
 
@@ -117,7 +108,7 @@ fn ws_state(i: usize) -> String {
         format!(
             "{} {} {} {} {} {}",
             base_name(ws.base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)),
-            g_hash_table_size(ws.expanded_paths.cast()),
+            ws.expanded_paths.borrow().len() as u32,
             base_name(ws.selected_path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)),
             i32::from(ws.show_hidden.get()),
             ws.sort_mode.get(),
@@ -158,7 +149,6 @@ fn setup(n: c_int) {
         (*app).left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         (*app).base_dir.set(lookin::glib::take(gstr(&d())).as_deref());
         (*app).start_dir.set(lookin::glib::take(gstr(&d())).as_deref());
-        (*app).expanded_paths = str_set().cast();
         crate::support::app::with_tree(app);
         g::gtk_box_append((*app).left_vbox.ptr().cast(), (*app).tree_view.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
@@ -220,8 +210,9 @@ fn save_now() {
     unsafe {
         let a = &mut (*app).workspaces[0];
         a.base_dir.set(lookin::glib::take(gpath("a")).as_deref());
-        g_hash_table_add(a.expanded_paths.cast(), gpath("a/z").cast());
-        g_hash_table_add(a.expanded_paths.cast(), gpath("a/b").cast());
+        for rel in ["a/z", "a/b"] {
+            a.expanded_paths.borrow_mut().insert(path_in(rel).to_str().unwrap().as_bytes().to_vec());
+        }
         a.selected_path.set(lookin::glib::take(gpath("a/one.txt")).as_deref());
         a.show_hidden.set(true);
         a.sort_mode.set(2);

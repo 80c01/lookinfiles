@@ -13,14 +13,13 @@ use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
 use crate::git::git_utils::{find_git_root, git_resolve_dir};
-use crate::glib::{path_bytes, path_from_bytes, FALSE};
+use crate::glib::{path_bytes, path_from_bytes};
 use crate::preview::preview_state::preview_state_path;
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_char;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 /// Private to this file (in the application's Ext)
@@ -388,26 +387,14 @@ fn is_dir_or_remote(p: &[u8]) -> bool {
 /// The expanded directories (app->expanded_paths) still there; the others
 /// are pruned from it
 fn expanded_dirs(app: *mut AppData) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    // SAFETY: the application's data (step 6): expanded_paths NULL or a
-    // GHashTable of C strings, changed only by this iteration
-    unsafe {
-        let table = (*app).expanded_paths;
-        if table.is_null() {
-            return out;
-        }
-        let mut iter: glib::ffi::GHashTableIter = std::mem::zeroed();
-        glib::ffi::g_hash_table_iter_init(&mut iter, table.cast());
-        let mut key: glib::ffi::gpointer = null_mut();
-        while glib::ffi::g_hash_table_iter_next(&mut iter, &mut key, null_mut()) != FALSE {
-            let p = crate::glib::cstr(key as *const c_char).unwrap_or_default();
-            if is_dir_or_remote(p) {
-                out.push(p.to_vec());
-            } else {
-                // Prune non-existent directory path from expanded_paths
-                glib::ffi::g_hash_table_iter_remove(&mut iter);
-            }
-        }
+    // SAFETY: the application's data (step 6)
+    let set = unsafe { (*app).expanded_paths.clone() };
+    // Prune non-existent directory paths from expanded_paths; the paths
+    // are tested outside the borrow
+    let all: Vec<Vec<u8>> = set.borrow().iter().cloned().collect();
+    let (out, gone): (Vec<_>, Vec<_>) = all.into_iter().partition(|p| is_dir_or_remote(p));
+    if !gone.is_empty() {
+        set.borrow_mut().retain(|p| !gone.contains(p));
     }
     out
 }

@@ -91,8 +91,6 @@ fn setup() -> *mut AppData {
         ws.files_vis.set(true);
         ws.preview_vis.set(true);
         ws.base_dir.set(lookin::glib::cstr(dir.as_ptr()));
-        ws.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
-        a.expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         a.tree_view.set_ptr(g::gtk_entry_new());
         a.left_vbox.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         g::gtk_box_append(a.left_vbox.ptr().cast(), a.tree_view.ptr());

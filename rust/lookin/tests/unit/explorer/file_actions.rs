@@ -305,7 +305,6 @@ fn world_new() -> World {
         (*app).tree.set_ptr(tree.cast());
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir.set(lookin::glib::take(gstr(&at("w"))).as_deref());
-        (*app).expanded_paths = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         settle();
         World { app, tree }
     }
@@ -317,7 +316,7 @@ fn world_free(w: &World) {
         g::gtk_window_destroy(WIN.get().cast());
         WIN.set(null_mut());
         gobject::g_object_unref(w.tree.cast());
-        gffi::g_hash_table_destroy((*w.app).expanded_paths.cast());
+        (*w.app).expanded_paths.borrow_mut().clear();
         (*w.app).base_dir.clear();
         app_events_free(w.app);
     }
@@ -354,14 +353,13 @@ fn make(rel: &str, dir: bool) {
 }
 
 fn expanded(w: &World, rel: &str) -> bool {
-    let p = cstr(&at(rel));
     // SAFETY: the world's table
-    unsafe { gffi::g_hash_table_contains((*w.app).expanded_paths.cast(), p.as_ptr().cast()) != 0 }
+    unsafe { (*w.app).expanded_paths.borrow().contains(at(rel).as_bytes()) }
 }
 
 fn expanded_size(w: &World) -> u32 {
     // SAFETY: the world's table
-    unsafe { gffi::g_hash_table_size((*w.app).expanded_paths.cast()) }
+    unsafe { (*w.app).expanded_paths.borrow().len() as u32 }
 }
 
 fn create() {
@@ -408,7 +406,7 @@ fn create() {
     assert!(expanded(&w, "w/d/sub"));
     // A file selected: in its folder; "~" alone for HOME
     // SAFETY: the world's table
-    unsafe { gffi::g_hash_table_remove_all((*w.app).expanded_paths.cast()) };
+    unsafe { (*w.app).expanded_paths.borrow_mut().clear() };
     select(&w, row(&w, "file", "w/d/sub"));
     let (got, dialogs) = act(w.app, file_action_new_file, &[(Some("top.md"), Some("~"), 0)]);
     assert_eq!(got.as_deref(), Some("/top.md"));

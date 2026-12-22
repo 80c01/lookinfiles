@@ -11,7 +11,7 @@ use crate::workspace::workspace::{workspace_add, workspace_restore_state, worksp
 #[cfg(have_vte)]
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::{AppData, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
+use crate::core::app_types::{AppData, ExpandedPaths, VirtualLayout, MAX_VIRTUAL_LAYOUTS};
 use crate::editor::editor_session::{editor_session_capture, editor_session_restore};
 use crate::explorer::remote::remote_connect_machine;
 use crate::explorer::remote_store::find_machine;
@@ -39,14 +39,8 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The keys of a set of strings (NULL: none), sorted
-fn set_keys(set: *mut glib::ffi::GHashTable) -> Vec<Vec<u8>> {
-    // SAFETY: NULL or a table of a workspace whose keys are C strings
-    let mut keys: Vec<Vec<u8>> = unsafe {
-        g::hash_table_pairs(set.cast())
-            .into_iter()
-            .map(|(k, _)| g::cstr(k as *const c_char).unwrap_or_default().to_vec())
-            .collect()
-    };
+fn set_keys(set: &ExpandedPaths) -> Vec<Vec<u8>> {
+    let mut keys: Vec<Vec<u8>> = set.borrow().iter().cloned().collect();
     keys.sort();
     keys
 }
@@ -155,7 +149,7 @@ fn capture_workspace(app: *mut AppData, s: &mut Session, i: c_int) -> bool {
         let terms = None;
         (ws, base_dir, ws.selected_path.get(), remote_id, list, g::take(preview_tabs), g::take(editor_tabs), terms)
     };
-    let expanded = set_keys(ws.expanded_paths);
+    let expanded = set_keys(&ws.expanded_paths);
     // The bookmarks, notes and remote views keep no file selection
     let selected = if ws.sidebar_view.get() == SIDEBAR_VIEW_FILES { selected_path } else { None };
     let tab_list: Vec<&[u8]> = tab_list.iter().map(Vec::as_slice).collect();

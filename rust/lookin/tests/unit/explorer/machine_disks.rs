@@ -20,7 +20,6 @@ use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
 use crate::support::{borrowed, cstr, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use lookin::core::app_types::AppData;
@@ -346,8 +345,6 @@ fn setup() {
             TREE.set(tree);
             (*app).text_view.set_ptr(gobject::g_object_ref_sink(g::gtk_text_view_new().cast()).cast());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
-            (*app).expanded_paths =
-                gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), None).cast();
         }
     }
     answer(&format!("{PREFIX}a"), &findmnt());
