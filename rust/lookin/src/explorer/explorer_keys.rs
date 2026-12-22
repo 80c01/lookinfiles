@@ -12,7 +12,7 @@ use crate::preview::preview_state::{preview_state_kind, preview_state_name, prev
 use crate::search::search::{do_search, show_search};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
                               APP_EVENT_LAYOUT_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::file_types::{file_kind_is_renderable, file_kind_is_text, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
@@ -98,19 +98,19 @@ fn is_container_row(row: &RowObj) -> bool {
 }
 
 /// Files view (not bookmarks / notes / remote)
-fn is_files_view(app: *mut AppData) -> bool {
-    explorer_view(app) == Some(SIDEBAR_VIEW_FILES)
+fn is_files_view(app: App) -> bool {
+    explorer_view(app.as_raw()) == Some(SIDEBAR_VIEW_FILES)
 }
 
 /// The path of the file shown in the preview
-fn previewed_path(app: *mut AppData) -> Option<Vec<u8>> {
+fn previewed_path(app: App) -> Option<Vec<u8>> {
     // SAFETY: the application (step 6); the path a C string or NULL
     unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
 }
 
 /// The selected row is a file the editor takes (text, not media or binary)
-fn selected_is_text_file(app: *mut AppData) -> bool {
-    let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file")) else { return false };
+fn selected_is_text_file(app: App) -> bool {
+    let Some(row) = tree_nav_selected_row(app.as_raw()).filter(|r| r.is("file")) else { return false };
     let path = row.path_bytes();
     let kind = if previewed_path(app).as_deref() == Some(path.as_slice()) {
         // SAFETY: the application (step 6)
@@ -123,137 +123,136 @@ fn selected_is_text_file(app: *mut AppData) -> bool {
 
 /// The selected folder, the selected file's folder, else the folder shown;
 /// None when it is no folder
-fn selected_folder(app: *mut AppData) -> Option<std::ffi::CString> {
-    let row = tree_nav_selected_row(app);
+fn selected_folder(app: App) -> Option<std::ffi::CString> {
+    let row = tree_nav_selected_row(app.as_raw());
     let path = row.as_ref().map(|r| r.path_bytes()).unwrap_or_default();
     let path = if selected_is(&row, "dir") && !path.is_empty() {
         path
     } else if selected_is(&row, "file") && !path.is_empty() {
         crate::glib::dirname(&path)
     } else {
-        // SAFETY: the application (step 6); its folder NULL or a C string
-        unsafe { (*app).base_dir.get() }?
+        app.base_dir.get()?
     };
     vfs_file_test(&path, FILE_TEST_IS_DIR).then(|| crate::glib::cstring(&path))
 }
 
 /// Shift+S: the disk usage of the selected folder
-fn show_disk_usage(app: *mut AppData) {
+fn show_disk_usage(app: App) {
     if let Some(path) = selected_folder(app) {
         // SAFETY: the application (step 6), a C string
-        unsafe { disk_usage_tab_show(app, path.as_ptr()) };
+        unsafe { disk_usage_tab_show(app.as_raw(), path.as_ptr()) };
     }
 }
 
 /// Shift+F: a deep search in the selected folder
-fn show_deep_search(app: *mut AppData) {
+fn show_deep_search(app: App) {
     if let Some(path) = selected_folder(app) {
         // SAFETY: the application (step 6), a C string
-        unsafe { deep_search_tab_show(app, path.as_ptr()) };
+        unsafe { deep_search_tab_show(app.as_raw(), path.as_ptr()) };
     }
 }
 
 /// Right / l / C-f: open a bookmark, expand a folder or step into its first child
-fn step_forward(app: *mut AppData) {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
+fn step_forward(app: App) {
+    let (Some(tree), Some(row)) = (tree_nav_tree(app.as_raw()), tree_nav_selected_row(app.as_raw())) else { return };
     if row.is("bookmark") {
-        bookmarks_activate_selected(app);
+        bookmarks_activate_selected(app.as_raw());
     } else if is_container_row(&row) {
         if !tree.is_expanded(&row) {
             tree.set_expanded(&row, true);
         } else if let Some(first) = row.child(0) {
-            tree_nav_select(app, &first);
+            tree_nav_select(app.as_raw(), &first);
         }
     }
 }
 
 /// Left / h / C-b: collapse a folder or jump to the parent row
-fn step_backward(app: *mut AppData) {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return };
+fn step_backward(app: App) {
+    let (Some(tree), Some(row)) = (tree_nav_tree(app.as_raw()), tree_nav_selected_row(app.as_raw())) else { return };
     if is_container_row(&row) && tree.is_expanded(&row) {
         tree.set_expanded(&row, false);
     } else if let Some(parent) = row.parent() {
-        tree_nav_select(app, &parent);
+        tree_nav_select(app.as_raw(), &parent);
     }
 }
 
 /// Vim t / Emacs C-o: edit the selected file in the dedicated editor panel
-fn open_selected_dedicated(app: *mut AppData, focus_editor: bool) {
-    let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
+fn open_selected_dedicated(app: App, focus_editor: bool) {
+    let Some(row) = tree_nav_selected_row(app.as_raw()).filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
     // copies: the row may go away while opening
     let (name, full) = (crate::glib::cstring(&row.name_bytes()), crate::glib::cstring(&row.path_bytes()));
     // SAFETY: the application (step 6), C strings
-    unsafe { editor_open_dedicated(app, name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { (*app).tree_view.ptr() }) };
+    unsafe { editor_open_dedicated(app.as_raw(), name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { app.tree_view.ptr() }) };
 }
 
-unsafe fn run_nav(app: *mut AppData, action: c_int) {
+unsafe fn run_nav(app: App, action: c_int) {
     match action {
-        nav::DOWN => select_next_row(app),
-        nav::UP => select_prev_row(app),
+        nav::DOWN => select_next_row(app.as_raw()),
+        nav::UP => select_prev_row(app.as_raw()),
         nav::FORWARD => step_forward(app),
         nav::BACKWARD => step_backward(app),
-        nav::FIRST => select_first_row(app),
-        nav::LAST => select_last_row(app),
-        nav::PAGE_DOWN => page_down_rows(app),
-        nav::PAGE_UP => page_up_rows(app),
-        nav::CENTER => center_selected_row(app),
-        nav::TOP => top_selected_row(app),
-        nav::BOTTOM => bottom_selected_row(app),
+        nav::FIRST => select_first_row(app.as_raw()),
+        nav::LAST => select_last_row(app.as_raw()),
+        nav::PAGE_DOWN => page_down_rows(app.as_raw()),
+        nav::PAGE_UP => page_up_rows(app.as_raw()),
+        nav::CENTER => center_selected_row(app.as_raw()),
+        nav::TOP => top_selected_row(app.as_raw()),
+        nav::BOTTOM => bottom_selected_row(app.as_raw()),
         nav::RECENTER => {
             // Emacs C-l: center, top, bottom in turn
-            match (*app).nav_recenter_step.get() {
-                1 => top_selected_row(app),
-                2 => bottom_selected_row(app),
-                _ => center_selected_row(app),
+            match app.nav_recenter_step.get() {
+                1 => top_selected_row(app.as_raw()),
+                2 => bottom_selected_row(app.as_raw()),
+                _ => center_selected_row(app.as_raw()),
             }
-            (*app).nav_recenter_step.set(((*app).nav_recenter_step.get() + 1) % 3);
+            app.nav_recenter_step.set((app.nav_recenter_step.get() + 1) % 3);
         }
-        nav::SEARCH => show_search(app, false, false),
-        nav::SEARCH_BACKWARD => show_search(app, false, true),
-        nav::SEARCH_NEXT => do_search(app, 1),
-        nav::SEARCH_PREV => do_search(app, -1),
-        nav::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
-        nav::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
-        nav::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
+        nav::SEARCH => show_search(app.as_raw(), false, false),
+        nav::SEARCH_BACKWARD => show_search(app.as_raw(), false, true),
+        nav::SEARCH_NEXT => do_search(app.as_raw(), 1),
+        nav::SEARCH_PREV => do_search(app.as_raw(), -1),
+        nav::PANEL_NEXT => app_emit(app.as_raw(), APP_EVENT_FOCUS_NEXT_PANEL),
+        nav::PANEL_PREV => app_emit(app.as_raw(), APP_EVENT_FOCUS_PREV_PANEL),
+        nav::TAB_CLOSE => app_emit(app.as_raw(), APP_EVENT_CLOSE_TAB),
         nav::OPEN_DEDICATED => open_selected_dedicated(app, true),
         nav::DISPLAY_DEDICATED => open_selected_dedicated(app, false),
         // The tabs of the preview notebook; the explorer keeps the focus
         nav::TAB_NEXT => {
-            focus_route_step_tab(app, (*app).notebook.ptr().cast(), 1, FALSE);
+            focus_route_step_tab(app.as_raw(), app.notebook.ptr().cast(), 1, FALSE);
         }
         nav::TAB_PREV => {
-            focus_route_step_tab(app, (*app).notebook.ptr().cast(), -1, FALSE);
+            focus_route_step_tab(app.as_raw(), app.notebook.ptr().cast(), -1, FALSE);
         }
         _ => {} // NAV_PENDING, NAV_CANCEL
     }
     if action != nav::RECENTER {
-        (*app).nav_recenter_step.set(0);
+        app.nav_recenter_step.set(0);
     }
 }
 
 /// Video or audio preview shown: play / pause it
-unsafe fn toggle_media(app: *mut AppData) -> bool {
+unsafe fn toggle_media(app: App) -> bool {
     if preview_state_name(app).is_null() || preview_state_raw(app) != FALSE {
         return false;
     }
     if preview_state_kind(app) == FILE_KIND_VIDEO {
-        video_preview_toggle_play(app);
+        video_preview_toggle_play(app.as_raw());
         return true;
     }
     if preview_state_kind(app) == FILE_KIND_AUDIO {
-        audio_preview_toggle_play(app);
+        audio_preview_toggle_play(app.as_raw());
         return true;
     }
     false
 }
 
 /// Keys that are not navigation: view actions, the same in every mode
-unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
+unsafe fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
     let ctrl = state & GDK_CONTROL_MASK != 0;
     let alt = state & GDK_ALT_MASK != 0;
     match keyval {
         KEY_SPACE => {
-            match (tree_nav_tree(app), tree_nav_selected_row(app)) {
+            match (tree_nav_tree(app.as_raw()), tree_nav_selected_row(app.as_raw())) {
                 (Some(tree), Some(row)) if is_container_row(&row) => tree.toggle_expanded(&row),
                 (_, Some(_)) => {
                     toggle_media(app);
@@ -267,23 +266,23 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         KEY_RETURN | KEY_KP_ENTER | KEY_ISO_ENTER => {
             if ctrl {
                 // Ctrl+Enter: enter directory as root
-                if let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("dir")) {
+                if let Some(row) = tree_nav_selected_row(app.as_raw()).filter(|r| r.is("dir")) {
                     let full = crate::glib::cstring(&row.path_bytes()); // the reload clears the tree
-                    reload_directory(app, full.as_ptr());
+                    reload_directory(app.as_raw(), full.as_ptr());
                 }
             } else {
-                activate_selected_entry(app);
+                activate_selected_entry(app.as_raw());
             }
             true
         }
         KEY_BACKSPACE => {
-            go_to_parent_directory(app);
+            go_to_parent_directory(app.as_raw());
             true
         }
         // Alt+Up: parent directory (plain Up is a navigation key)
         KEY_UP | KEY_KP_UP => {
             if alt && !ctrl {
-                go_to_parent_directory(app);
+                go_to_parent_directory(app.as_raw());
                 return true;
             }
             false
@@ -292,9 +291,9 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         KEY_H_UPPER | KEY_L_UPPER => {
             if is_files_view(app) && !ctrl && !alt {
                 if keyval == KEY_H_UPPER {
-                    go_back_directory(app);
+                    go_back_directory(app.as_raw());
                 } else {
-                    go_forward_directory(app);
+                    go_forward_directory(app.as_raw());
                 }
                 return true;
             }
@@ -305,35 +304,35 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
             if ctrl {
                 return false;
             }
-            toggle_help_panel(app);
+            toggle_help_panel(app.as_raw());
             true
         }
         // Toggle hidden files (files view only)
         KEY_I_UPPER | KEY_I => {
             if is_files_view(app) {
-                toggle_hidden_files(app);
+                toggle_hidden_files(app.as_raw());
             }
             true
         }
         // Cycle the sort of the current view
         KEY_O => {
-            if (*app).sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS {
-                bookmarks_toggle_sort(app);
-            } else if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
-                notes_toggle_sort(app);
+            if app.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS {
+                bookmarks_toggle_sort(app.as_raw());
+            } else if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+                notes_toggle_sort(app.as_raw());
             } else if is_files_view(app) {
-                cycle_sort_mode(app); // name -> date -> size -> ext
+                cycle_sort_mode(app.as_raw()); // name -> date -> size -> ext
             }
             true
         }
         // Ctrl+D: bookmark selected entry; d: move selected file to trash
         KEY_D | KEY_D_UPPER => {
             if ctrl {
-                bookmarks_add_from_context(app);
+                bookmarks_add_from_context(app.as_raw());
                 return true;
             }
             if keyval == KEY_D && is_files_view(app) {
-                trash_selected_in_tree(app);
+                trash_selected_in_tree(app.as_raw());
                 return true;
             }
             false
@@ -341,7 +340,7 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         // Delete: move selected file or folder to trash
         KEY_DELETE | KEY_KP_DELETE => {
             if is_files_view(app) {
-                trash_selected_in_tree(app);
+                trash_selected_in_tree(app.as_raw());
                 return true;
             }
             false
@@ -349,14 +348,14 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         // Ctrl+A: switch files / bookmarks views; a / Shift+A: new file / folder
         KEY_A | KEY_A_UPPER => {
             if ctrl {
-                toggle_bookmarks_view(app);
+                toggle_bookmarks_view(app.as_raw());
                 return true;
             }
             if is_files_view(app) {
                 if keyval == KEY_A_UPPER {
-                    create_new_folder_in_tree(app);
+                    create_new_folder_in_tree(app.as_raw());
                 } else {
-                    create_new_file_in_tree(app);
+                    create_new_file_in_tree(app.as_raw());
                 }
                 return true;
             }
@@ -365,7 +364,7 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         // e: open the selected text file in the editor (like the preview's e)
         KEY_E => {
             if is_files_view(app) && !ctrl && selected_is_text_file(app) {
-                activate_selected_entry(app);
+                activate_selected_entry(app.as_raw());
                 return true;
             }
             false
@@ -373,34 +372,34 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
         // Ctrl+U: toggle notes view in explorer panel; u: undo trash / rename
         KEY_U | KEY_U_UPPER => {
             if ctrl {
-                toggle_notes_view(app);
+                toggle_notes_view(app.as_raw());
                 return true;
             }
             if keyval == KEY_U && is_files_view(app) {
-                undo_last_file_move(app);
+                undo_last_file_move(app.as_raw());
                 return true;
             }
             false
         }
         // r / F2: rename the selected file (Ctrl+R / r: edit the note)
         KEY_R | KEY_R_UPPER => {
-            if ctrl || (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
-                if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
-                    notes_edit_selected(app);
+            if ctrl || app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+                if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+                    notes_edit_selected(app.as_raw());
                 }
                 return true;
             }
             if keyval == KEY_R && is_files_view(app) {
-                rename_selected_in_tree(app);
+                rename_selected_in_tree(app.as_raw());
                 return true;
             }
             false
         }
         KEY_F2 => {
-            if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
-                notes_edit_selected(app);
+            if app.sidebar_view.get() == SIDEBAR_VIEW_NOTES {
+                notes_edit_selected(app.as_raw());
             } else if is_files_view(app) {
-                rename_selected_in_tree(app);
+                rename_selected_in_tree(app.as_raw());
             }
             true
         }
@@ -425,23 +424,23 @@ unsafe fn handle_action_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
             if ctrl {
                 return false;
             }
-            toggle_fullscreen((*app).window.ptr());
+            toggle_fullscreen(app.window.ptr());
             true
         }
         KEY_M | KEY_M_UPPER => {
             if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
-                preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
-                app_emit(app, APP_EVENT_LAYOUT_CHANGED);
+                preview_state_set_raw(app.as_raw(), (preview_state_raw(app) == FALSE) as Gboolean);
+                app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
                 if !preview_state_path(app).is_null() {
-                    app_emit(app, APP_EVENT_PREVIEW_STALE);
+                    app_emit(app.as_raw(), APP_EVENT_PREVIEW_STALE);
                 }
                 return true;
             }
             false
         }
         KEY_ESCAPE => {
-            if !(*app).help_window.ptr().is_null() && gtk::gtk_widget_get_visible((*app).help_window.ptr()) != FALSE {
-                toggle_help_panel(app);
+            if !app.help_window.ptr().is_null() && gtk::gtk_widget_get_visible(app.help_window.ptr()) != FALSE {
+                toggle_help_panel(app.as_raw());
                 return true;
             }
             false
@@ -466,7 +465,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
 
     // Left / Right on a video shown in the preview: seek (h / l still navigate)
     if (*app).nav_prefix.get() == nav::PREFIX_NONE
-        && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app))
+        && tree_nav_selected_row(app).is_some_and(|r| r.is("file") && Some(r.path_bytes()) == previewed_path(app_static(app)))
         && video_preview_seek_key(app, keyval, state)
     {
         return TRUE;
@@ -479,7 +478,7 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav::PREFIX_CTRL_X || prefix == nav::PREFIX_CTRL_W || prefix == nav::PREFIX_META_G {
         (*app).nav_prefix.set(next);
-        run_nav(app, action);
+        run_nav(app_static(app), action);
         return TRUE;
     }
 
@@ -506,9 +505,9 @@ pub unsafe extern "C" fn on_tree_key_press(_controller: *mut gtk::GtkEventContro
 
     (*app).nav_prefix.set(next);
     if action != nav::NONE {
-        run_nav(app, action);
+        run_nav(app_static(app), action);
         return TRUE;
     }
     (*app).nav_recenter_step.set(0);
-    handle_action_key(app, keyval, state) as Gboolean
+    handle_action_key(app_static(app), keyval, state) as Gboolean
 }

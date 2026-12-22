@@ -6,7 +6,7 @@
 //! AppData stays a raw pointer until step 6: the functions taking `app`
 //! want NULL or the application.
 
-use crate::core::app_types::{AppData, SIDEBAR_VIEW_FILES};
+use crate::core::app_types::{AppData, SIDEBAR_VIEW_FILES, app_static, App};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write};
 use crate::editor::editor::editor_open_file;
@@ -36,16 +36,15 @@ fn text(b: &[u8]) -> String {
 }
 
 /// The main window of the application
-fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
+fn app_window(app: App) -> Option<gtk4::Window> {
     // SAFETY: the application (step 6); its window NULL or a live window
-    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none((*app).window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
+    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
     w.and_then(|w| w.downcast().ok())
 }
 
 /// The folder files are listed from
-fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: the application (step 6); base_dir NULL or a C string
-    unsafe { (*app).base_dir.get() }
+fn base_dir(app: App) -> Option<Vec<u8>> {
+    app.base_dir.get()
 }
 
 fn home_dir() -> Vec<u8> {
@@ -156,18 +155,18 @@ fn is_valid_name(name: &[u8]) -> bool {
 
 /// Selected file or directory row of the files view (not the base
 /// directory); returns its path
-fn selected_entry_path(app: *mut AppData) -> Option<Vec<u8>> {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_FILES) {
+fn selected_entry_path(app: App) -> Option<Vec<u8>> {
+    if explorer_view(app.as_raw()) != Some(SIDEBAR_VIEW_FILES) {
         return None;
     }
-    let row = tree_nav_selected_row(app)?;
+    let row = tree_nav_selected_row(app.as_raw())?;
     let path = row.path_bytes();
     let ok = (row.is("dir") || row.is("file")) && !path.is_empty() && base_dir(app).as_deref() != Some(&path[..]);
     ok.then_some(path)
 }
 
-fn get_target_files_dir(app: *mut AppData) -> Vec<u8> {
-    let Some(row) = tree_nav_selected_row(app).filter(|r| !r.path_bytes().is_empty()) else {
+fn get_target_files_dir(app: App) -> Vec<u8> {
+    let Some(row) = tree_nav_selected_row(app.as_raw()).filter(|r| !r.path_bytes().is_empty()) else {
         return base_dir(app).unwrap_or_else(home_dir);
     };
     let path = row.path_bytes();
@@ -201,13 +200,13 @@ fn parse_dir(text: &[u8], base_dir: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// remote_path_parse() of text: Some(local) for a connected machine's path
 /// (local None outside its mounted folders), None when it names none
-fn parse_remote(app: *mut AppData, text: &[u8]) -> Option<Option<Vec<u8>>> {
-    remote_path::parse(app, text)
+fn parse_remote(app: App, text: &[u8]) -> Option<Option<Vec<u8>>> {
+    remote_path::parse(app.as_raw(), text)
 }
 
 /// remote_path_display() of path
-fn remote_display(app: *mut AppData, path: &[u8]) -> Vec<u8> {
-    remote_path::display(app, path)
+fn remote_display(app: App, path: &[u8]) -> Vec<u8> {
+    remote_path::display(app.as_raw(), path)
 }
 
 fn field_label(text: &str) -> gtk4::Label {
@@ -233,7 +232,7 @@ fn mark_invalid(entry: &gtk4::Entry) {
 
 /// New file / folder dialog: name and parent folder (both editable, like
 /// the new bookmark folder dialog). Some((name, dir)) on OK.
-fn run_create_dialog(app: *mut AppData, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+fn run_create_dialog(app: App, is_folder: bool, init_dir: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     let title = if is_folder { tr_text("New Folder") } else { tr_text("New File") };
     let dlg = AppDialog::new(Some(&title), app_window(app).as_ref());
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
@@ -297,10 +296,10 @@ fn run_create_dialog(app: *mut AppData, is_folder: bool, init_dir: &[u8]) -> Opt
 }
 
 /// editor_open_file() of name at full
-fn open_in_editor(app: *mut AppData, name: &[u8], full: &[u8]) {
+fn open_in_editor(app: App, name: &[u8], full: &[u8]) {
     let (n, f) = (g::cstring(name), g::cstring(full));
     // SAFETY: the application (step 6), C strings
-    unsafe { editor_open_file(app, n.as_ptr(), f.as_ptr()) };
+    unsafe { editor_open_file(app.as_raw(), n.as_ptr(), f.as_ptr()) };
 }
 
 /// New file (opened in the editor) in the selected directory
@@ -309,6 +308,7 @@ pub fn file_action_new_file(app: *mut AppData) -> Option<Vec<u8>> {
     if app.is_null() {
         return None;
     }
+    let app = app_static(app);
     let init_dir = get_target_files_dir(app);
     let (filename, target_dir) = run_create_dialog(app, false, &init_dir)?;
     let full_path = build_filename(&target_dir, &filename);
@@ -322,7 +322,7 @@ pub fn file_action_new_file(app: *mut AppData) -> Option<Vec<u8>> {
         }
     }
     if base_dir(app).as_deref() != Some(&target_dir[..]) {
-        expand_folder(app, &target_dir);
+        expand_folder(app.as_raw(), &target_dir);
     }
     open_in_editor(app, &filename, &full_path);
     Some(full_path)
@@ -342,6 +342,7 @@ pub fn file_action_new_folder(app: *mut AppData) -> Option<Vec<u8>> {
     if app.is_null() {
         return None;
     }
+    let app = app_static(app);
     let init_dir = get_target_files_dir(app);
     let (folder_name, target_dir) = run_create_dialog(app, true, &init_dir)?;
     let new_path = build_filename(&target_dir, &folder_name);
@@ -353,9 +354,9 @@ pub fn file_action_new_folder(app: *mut AppData) -> Option<Vec<u8>> {
         mkdir_local(&new_path);
     }
     if base_dir(app).as_deref() != Some(&target_dir[..]) {
-        expand_folder(app, &target_dir);
+        expand_folder(app.as_raw(), &target_dir);
     }
-    expand_folder(app, &new_path);
+    expand_folder(app.as_raw(), &new_path);
     Some(new_path)
 }
 
@@ -365,6 +366,7 @@ pub fn file_action_rename_selected(app: *mut AppData) -> Option<Vec<u8>> {
     if app.is_null() {
         return None;
     }
+    let app = app_static(app);
     let path = selected_entry_path(app)?;
     let window = app_window(app);
     let old_name = basename(&path).to_vec();
@@ -385,7 +387,7 @@ pub fn file_action_rename_selected(app: *mut AppData) -> Option<Vec<u8>> {
         show_error(window.as_ref(), &cannot, &text(&msg));
         return None;
     }
-    match file_moves_rename(app, &path, &new_path) {
+    match file_moves_rename(app.as_raw(), &path, &new_path) {
         Ok(()) => Some(new_path),
         Err(e) => {
             let msg = g::printf_strs(&tr("Could not rename “%s”: %s"), &[&old_name, e.message().as_bytes()]);
@@ -401,6 +403,7 @@ pub fn file_action_trash_selected(app: *mut AppData) -> Option<Vec<u8>> {
     if app.is_null() {
         return None;
     }
+    let app = app_static(app);
     let path = selected_entry_path(app)?;
     let window = app_window(app);
     let name = basename(&path).to_vec();
@@ -425,9 +428,9 @@ pub fn file_action_trash_selected(app: *mut AppData) -> Option<Vec<u8>> {
         return None;
     }
     let (result, format) = if remote {
-        (file_moves_delete_remote(app, &path), tr("Could not delete “%s”: %s"))
+        (file_moves_delete_remote(app.as_raw(), &path), tr("Could not delete “%s”: %s"))
     } else {
-        (file_moves_trash(app, &path), tr("Could not move “%s” to the trash: %s"))
+        (file_moves_trash(app.as_raw(), &path), tr("Could not move “%s” to the trash: %s"))
     };
     match result {
         Ok(()) => Some(dirname(&path)),

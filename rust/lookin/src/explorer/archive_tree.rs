@@ -5,7 +5,7 @@
 //! Selecting an "arc_file" row extracts the entry to the cache in a worker
 //! thread and previews that copy. Read-only.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::formats::archive_extract::{archive_extract_cache_path, archive_extract_clean_path, archive_extract_entry};
@@ -234,9 +234,9 @@ fn apply_node(parent: &RowObj, archive: &[u8], node: &ArcNode) {
     }
 }
 
-fn on_listed(app: *mut AppData, row: &RowObj, d: ListData) {
+fn on_listed(app: App, row: &RowObj, d: ListData) {
     set_loading(row, false);
-    let expanded = tree_nav_tree(app).is_some_and(|t| t.is_expanded(row));
+    let expanded = tree_nav_tree(app.as_raw()).is_some_and(|t| t.is_expanded(row));
     if row.parent_or_root().is_none() || !expanded {
         return;
     }
@@ -269,7 +269,7 @@ fn on_listed(app: *mut AppData, row: &RowObj, d: ListData) {
     row.set_loaded(true);
 }
 
-fn start_listing(app: *mut AppData, row: &RowObj) {
+fn start_listing(app: App, row: &RowObj) {
     if is_loading(row) {
         return;
     }
@@ -297,6 +297,7 @@ fn start_listing(app: *mut AppData, row: &RowObj) {
 /// Row expanded or collapsed: lists the archive on first expansion. True
 /// when the row is an archive or an entry (nothing else to do).
 pub fn archive_tree_handle_row_toggled(app: *mut AppData, row: &RowObj, expanded: bool) -> bool {
+    let app = app_static(app);
     if row.is("arc_dir") {
         return true;
     }
@@ -323,9 +324,9 @@ thread_local! {
     static IN_FLIGHT: std::cell::RefCell<HashSet<Vec<u8>>> = std::cell::RefCell::new(HashSet::new());
 }
 
-fn on_extracted(app: *mut AppData, row: &RowObj, dest: &[u8], result: Result<(), CString>) {
+fn on_extracted(app: App, row: &RowObj, dest: &[u8], result: Result<(), CString>) {
     IN_FLIGHT.with_borrow_mut(|set| set.remove(dest));
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
     if tree.selected().as_ref() != Some(row) {
         return;
     }
@@ -333,7 +334,7 @@ fn on_extracted(app: *mut AppData, row: &RowObj, dest: &[u8], result: Result<(),
         Ok(()) => tree.emit_by_name::<()>("selection-changed", &[]),
         Err(reason) => {
             // SAFETY: the application's data (step 6): its buffer NULL or live
-            let buffer: Option<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_none((*app).buffer.ptr()) };
+            let buffer: Option<gtk4::TextBuffer> = unsafe { glib::translate::from_glib_none(app.buffer.ptr()) };
             if let Some(buffer) = buffer {
                 let text = g::printf_strs(&tr("%1$s\n\nCannot show this entry: %2$s\n"),
                                           &[&row.name_bytes(), reason.to_bytes()]);
@@ -347,6 +348,7 @@ fn on_extracted(app: *mut AppData, row: &RowObj, dest: &[u8], result: Result<(),
 /// extracted in the background (the selection is signalled again, or an
 /// error shown, once done), and for another row.
 pub fn archive_tree_resolve(app: *mut AppData, row: &RowObj) -> Option<Vec<u8>> {
+    let app = app_static(app);
     if !row.is("arc_file") {
         return None;
     }

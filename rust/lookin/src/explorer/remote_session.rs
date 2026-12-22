@@ -3,7 +3,7 @@
 //! (vfs) and its remote commands; the password and passphrase prompts of
 //! ssh shown as dialogs (ssh_askpass).
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, AskFunc, Request};
 #[cfg(have_libssh)]
 use crate::core::ssh_link::{ssh_link_close, ssh_link_connect, ssh_link_enabled, ssh_link_is_up, ssh_link_reply,
@@ -106,18 +106,18 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The main window of the application
-fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
-    // SAFETY: NULL or the application (step 6); NULL or its window
-    let w: Option<gtk4::Widget> = unsafe { app.as_ref().and_then(|a| from_glib_none(a.window.ptr().cast::<gtk4::ffi::GtkWidget>())) };
+fn app_window(app: App) -> Option<gtk4::Window> {
+    // SAFETY: NULL or the window of the application
+    let w: Option<gtk4::Widget> = unsafe { from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
     w.and_then(|w| w.downcast().ok())
 }
 
-fn notice(app: *mut AppData, msg: Option<&[u8]>) {
-    crate::core::app_events::notice(app, msg, false);
+fn notice(app: App, msg: Option<&[u8]>) {
+    crate::core::app_events::notice(app.as_raw(), msg, false);
 }
 
 /// Shared prompt dialog for ssh_askpass (ask) and ssh_link (on_link_ask)
-fn show_prompt_dialog(app: *mut AppData, notice_only: bool, confirm: bool, prompt: &[u8], reply: Reply) {
+fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8], reply: Reply) {
     let text = crate::glib::strip(&crate::glib::make_valid(prompt)).to_vec();
     if notice_only {
         notice(app, Some(&text));
@@ -180,7 +180,7 @@ fn show_prompt_dialog(app: *mut AppData, notice_only: bool, confirm: bool, promp
 
 #[cfg(have_libssh)]
 unsafe extern "C" fn on_link_ask(ask: *mut SshLinkAsk, kind: c_int, prompt: *const c_char, data: *mut c_void) {
-    show_prompt_dialog(data.cast(), kind == ASK_NOTICE, kind == ASK_CONFIRM, bytes(prompt), Reply::Link(ask));
+    show_prompt_dialog(app_static(data.cast()), kind == ASK_NOTICE, kind == ASK_CONFIRM, bytes(prompt), Reply::Link(ask));
 }
 
 /// This program's path for SSH_ASKPASS and the SSH channel relay, None
@@ -207,14 +207,15 @@ fn program_path(argv0: Option<&[u8]>) -> Option<Vec<u8>> {
 /// Listen for ssh prompts (argv0: how this program was started) and remove
 /// the sockets of crashed sessions. Once, at start-up.
 pub fn remote_session_init(app: *mut AppData, argv0: Option<&[u8]>) {
-    APP.set(app);
+    let app = app_static(app);
+    APP.set(app.as_raw());
     let exe = program_path(argv0);
     let exe_c = exe.as_deref().map(crate::glib::cstring);
     // SAFETY: main thread; the application lives as long as the program; a
     // C string or NULL (copied)
     unsafe {
         ssh_session_cleanup_stale();
-        ssh_session_on_master_missing(Some(on_master_missing), app.cast());
+        ssh_session_on_master_missing(Some(on_master_missing), app.as_raw().cast());
         #[cfg(have_libssh)]
         ssh_relay_set_program(exe_c.as_ref().map_or(null(), |c| c.as_ptr()));
     }
@@ -296,7 +297,7 @@ fn entry_finish_ready(e: &mut MasterEntry, ok: bool, text: &[u8]) {
             // opened in the background
             let error = e.error.as_deref().unwrap_or_default();
             let msg = crate::glib::printf_strs(&tr("Cannot open the SSH connection to %s: %s"), &[&e.label, error]);
-            notice(app, Some(&msg));
+            notice(app_static(app), Some(&msg));
         }
     }
     wake_waiters(e);
@@ -484,6 +485,7 @@ fn connect_files(rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Vec<u8>> {
 /// instead. Ok when connected; else the error text, or None when rm is
 /// already being connected.
 pub fn remote_session_connect(app: *mut AppData, rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Option<Vec<u8>>> {
+    let app = app_static(app);
     let Some(id) = rm.id_bytes() else { return Err(None) }; // rm may be edited while waiting
     if !CONNECTING.with_borrow_mut(|c| c.insert(id.clone())) {
         return Err(None); // Enter pressed again meanwhile
@@ -514,7 +516,7 @@ pub fn remote_session_connect(app: *mut AppData, rm: &RemoteMachine, mount_dir: 
         // a login (vfs.rs), so the files' session is the connection
         result = connect_files(rm, mount_dir).map_err(Some);
     }
-    if result.is_ok() && find_machine(app, &id).is_none() {
+    if result.is_ok() && find_machine(app.as_raw(), &id).is_none() {
         result = Err(None); // deleted while waiting
     }
     notice(app, None);

@@ -8,7 +8,7 @@
 
 use crate::core::app_types::tab_ptrs;
 use crate::core::app_events::notice;
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{App, app_static, AppData};
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_watch::editor_watch_retarget;
@@ -39,44 +39,39 @@ struct FileUndo {
 struct UndoSlot(RefCell<Option<FileUndo>>);
 
 /// The undo step of the application, taken out of it
-fn take_undo(app: *mut AppData) -> Option<FileUndo> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.get::<UndoSlot>().and_then(|slot| slot.0.take())
+fn take_undo(app: App) -> Option<FileUndo> {
+    app.ext.get::<UndoSlot>().and_then(|slot| slot.0.take())
 }
 
-fn remember(app: *mut AppData, kind: UndoKind, from: &[u8], to: &[u8]) {
+fn remember(app: App, kind: UndoKind, from: &[u8], to: &[u8]) {
     let u = FileUndo { kind, from: from.to_vec(), to: to.to_vec() };
-    let old = app_static(app).ext.get_or_init::<UndoSlot>().0.replace(Some(u));
+    let old = app.ext.get_or_init::<UndoSlot>().0.replace(Some(u));
     drop(old);
 }
 
 /// Add a copy of path to the expanded folders (when the table exists;
 /// `app` the application)
 pub fn expand_folder(app: *mut AppData, path: &[u8]) {
-    // SAFETY: the application (step 6)
-    unsafe { (*app).expanded_paths.borrow_mut().insert(path.to_vec()) };
+    let app = app_static(app);
+    app.expanded_paths.borrow_mut().insert(path.to_vec());
 }
 
 /// path is an expanded folder
-fn is_expanded(app: *mut AppData, path: &[u8]) -> bool {
-    // SAFETY: the application (step 6)
-    unsafe { (*app).expanded_paths.borrow().contains(path) }
+fn is_expanded(app: App, path: &[u8]) -> bool {
+    app.expanded_paths.borrow().contains(path)
 }
 
 /// The folder files are listed from
-fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: the application (step 6); base_dir NULL or a C string
-    unsafe { (*app).base_dir.get() }
+fn base_dir(app: App) -> Option<Vec<u8>> {
+    app.base_dir.get()
 }
 
 /// old_path became new_path: retarget the editor tabs on it (or inside it)
-fn retarget_editor_tabs(app: *mut AppData, old: &[u8], new_path: &[u8]) {
+fn retarget_editor_tabs(app: App, old: &[u8], new_path: &[u8]) {
     // SAFETY: the application (step 6); its editors a list of NULL or live
     // tabs whose path and name are NULL or g_malloc'd strings they own
     unsafe {
-        for tab in tab_ptrs(&(*app).editors) {
+        for tab in tab_ptrs(&app.editors) {
             let Some(path) = tab.as_ref().and_then(|t| t.path.get()) else { continue };
             let same = path == old;
             let inside = path.starts_with(old) && matches!(path.get(old.len()), Some(b'/') | Some(b'\\'));
@@ -138,7 +133,7 @@ fn rename_local(from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
 }
 
 /// Plain move, the tabs and the expansion following
-fn move_path(app: *mut AppData, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
+fn move_path(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
     if file_moves_exists(to) {
         let message = format!("“{}” already exists", String::from_utf8_lossy(basename(to)));
         return Err(glib::Error::new(gio::IOErrorEnum::Exists, &message));
@@ -152,7 +147,7 @@ fn move_path(app: *mut AppData, from: &[u8], to: &[u8]) -> Result<(), glib::Erro
     }
     retarget_editor_tabs(app, from, to);
     if is_expanded(app, from) {
-        expand_folder(app, to);
+        expand_folder(app.as_raw(), to);
     }
     Ok(())
 }
@@ -160,20 +155,22 @@ fn move_path(app: *mut AppData, from: &[u8], to: &[u8]) -> Result<(), glib::Erro
 /// Rename or move from to to (same filesystem); remembered for undo
 /// (`app` the application)
 pub fn file_moves_rename(app: *mut AppData, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
+    let app = app_static(app);
     move_path(app, from, to)?;
     remember(app, UndoKind::Move, from, to);
     let msg = g::printf_strs(&tr("Renamed “%1$s” to “%2$s”"), &[basename(from), basename(to)]);
-    notice(app, Some(&msg), true);
+    notice(app.as_raw(), Some(&msg), true);
     Ok(())
 }
 
 /// Move path to the trash; remembered for undo, with a status bar message
 /// (`app` the application)
 pub fn file_moves_trash(app: *mut AppData, path: &[u8]) -> Result<(), glib::Error> {
+    let app = app_static(app);
     gio::File::for_path(path_from_bytes(path)).trash(None::<&gio::Cancellable>)?;
     remember(app, UndoKind::Trash, path, b"");
     let msg = g::printf_strs(&tr("Moved “%s” to the trash"), &[basename(path)]);
-    notice(app, Some(&msg), true);
+    notice(app.as_raw(), Some(&msg), true);
     Ok(())
 }
 
@@ -198,9 +195,13 @@ pub fn file_moves_can_undo(app: *mut AppData) -> bool {
 /// nothing was done; the outcome is told in the status bar (`app` NULL or
 /// the application).
 pub fn file_moves_undo(app: *mut AppData) -> Option<Vec<u8>> {
+    if app.is_null() {
+        return None;
+    }
+    let app = app_static(app);
     // One step only: a failed undo is not retried either
     let Some(u) = take_undo(app) else {
-        notice(app, Some(tr("Nothing to undo").to_bytes()), false);
+        notice(app.as_raw(), Some(tr("Nothing to undo").to_bytes()), false);
         return None;
     };
     let result = if u.kind == UndoKind::Trash {
@@ -223,9 +224,9 @@ pub fn file_moves_undo(app: *mut AppData) -> Option<Vec<u8>> {
         // Show the restored entry even if its folder was collapsed
         let parent = dirname(&u.from);
         if base_dir(app).as_deref() != Some(&parent[..]) {
-            expand_folder(app, &parent);
+            expand_folder(app.as_raw(), &parent);
         }
     }
-    notice(app, Some(&msg), false);
+    notice(app.as_raw(), Some(&msg), false);
     result.ok().map(|()| u.from)
 }

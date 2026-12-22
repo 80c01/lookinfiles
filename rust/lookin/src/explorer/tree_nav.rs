@@ -2,7 +2,7 @@
 //! (j/k, gg/G, Ctrl+F/B, zz/zt/zb), lookup by name or path, the selection
 //! handler blocked while the tree is rebuilt.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::explorer::explorer_row::{ExplorerRow, RowObj};
 use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::glib::{Gboolean, FALSE};
@@ -16,13 +16,10 @@ type Row = *mut ExplorerRow;
 /// The explorer tree of the application (AppData stays a raw pointer until
 /// step 6: `app` NULL or the application)
 pub fn tree_nav_tree(app: *mut AppData) -> Option<ExplorerTreeObj> {
-    // SAFETY: app NULL or the application; its tree NULL or live
-    unsafe {
-        if app.is_null() {
-            None
-        } else {
-            (*app).tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
-        }
+    if app.is_null() {
+        None
+    } else {
+        app_static(app).tree.get().and_then(|t| t.downcast::<ExplorerTreeObj>().ok())
     }
 }
 
@@ -66,8 +63,8 @@ pub unsafe extern "C" fn select_row(app: *mut AppData, row: Row) {
     }
 }
 
-fn select_position(app: *mut AppData, pos: c_int) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+fn select_position(app: App, pos: c_int) {
+    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
     let n = tree.n_visible() as c_int;
     if n > 0 {
         if let Some(row) = tree.visible_row(pos.clamp(0, n - 1) as u32) {
@@ -77,22 +74,23 @@ fn select_position(app: *mut AppData, pos: c_int) {
 }
 
 /// Position of the selected row, None if none
-fn selected_position(app: *mut AppData) -> Option<c_int> {
-    let tree = tree_nav_tree(app)?;
+fn selected_position(app: App) -> Option<c_int> {
+    let tree = tree_nav_tree(app.as_raw())?;
     let row = tree.selected()?;
     Some(tree.position(&row).map_or(-1, |p| p as c_int))
 }
 
-fn n_visible(app: *mut AppData) -> c_int {
-    tree_nav_tree(app).map_or(0, |t| t.n_visible() as c_int)
+fn n_visible(app: App) -> c_int {
+    tree_nav_tree(app.as_raw()).map_or(0, |t| t.n_visible() as c_int)
 }
 
-fn page_rows(app: *mut AppData) -> c_int {
-    tree_nav_tree(app).map_or(0, |t| t.page_rows())
+fn page_rows(app: App) -> c_int {
+    tree_nav_tree(app.as_raw()).map_or(0, |t| t.page_rows())
 }
 
 /// Select the first visible row (`app` NULL or the application)
 pub fn tree_nav_select_first(app: *mut AppData) {
+    let app = app_static(app);
     select_position(app, 0);
 }
 
@@ -105,11 +103,12 @@ pub unsafe extern "C" fn select_first_row(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn select_last_row(app: *mut AppData) {
+    let app = app_static(app);
     select_position(app, n_visible(app) - 1);
 }
 
 /// Move the selection by delta visible rows (from the first row if none)
-fn move_selection(app: *mut AppData, delta: c_int) {
+fn move_selection(app: App, delta: c_int) {
     match selected_position(app) {
         Some(pos) if pos >= 0 => select_position(app, pos + delta),
         _ => select_position(app, 0),
@@ -119,12 +118,14 @@ fn move_selection(app: *mut AppData, delta: c_int) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn select_next_row(app: *mut AppData) {
+    let app = app_static(app);
     move_selection(app, 1);
 }
 
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn select_prev_row(app: *mut AppData) {
+    let app = app_static(app);
     move_selection(app, -1);
 }
 
@@ -133,17 +134,19 @@ pub unsafe extern "C" fn select_prev_row(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn page_down_rows(app: *mut AppData) {
+    let app = app_static(app);
     move_selection(app, page_rows(app));
 }
 
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn page_up_rows(app: *mut AppData) {
+    let app = app_static(app);
     move_selection(app, -page_rows(app));
 }
 
-fn scroll_selected(app: *mut AppData, align: f64) {
-    if let Some(tree) = tree_nav_tree(app) {
+fn scroll_selected(app: App, align: f64) {
+    if let Some(tree) = tree_nav_tree(app.as_raw()) {
         tree.scroll_to(tree.selected().as_ref(), align);
     }
 }
@@ -153,6 +156,7 @@ fn scroll_selected(app: *mut AppData, align: f64) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn center_selected_row(app: *mut AppData) {
+    let app = app_static(app);
     scroll_selected(app, 0.5);
 }
 
@@ -161,6 +165,7 @@ pub unsafe extern "C" fn center_selected_row(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn top_selected_row(app: *mut AppData) {
+    let app = app_static(app);
     scroll_selected(app, 0.0);
 }
 
@@ -169,6 +174,7 @@ pub unsafe extern "C" fn top_selected_row(app: *mut AppData) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn bottom_selected_row(app: *mut AppData) {
+    let app = app_static(app);
     scroll_selected(app, 1.0);
 }
 
@@ -265,15 +271,19 @@ pub unsafe extern "C" fn select_by_path(app: *mut AppData, full_path: *const c_c
 /// Block (or unblock) the preview update on selection changes (while the
 /// tree is rebuilt). No-op until main.c has connected the handler.
 pub fn block_selection_handler(app: *mut AppData, block: bool) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     // SAFETY: app NULL or the application (step 6); its tree NULL or live
     unsafe {
-        if app.is_null() || (*app).tree.ptr().is_null() || (*app).selection_changed_id.get() == 0 {
+        if app.tree.ptr().is_null() || app.selection_changed_id.get() == 0 {
             return;
         }
         if block {
-            gobject::g_signal_handler_block((*app).tree.ptr().cast(), (*app).selection_changed_id.get());
+            gobject::g_signal_handler_block(app.tree.ptr().cast(), app.selection_changed_id.get());
         } else {
-            gobject::g_signal_handler_unblock((*app).tree.ptr().cast(), (*app).selection_changed_id.get());
+            gobject::g_signal_handler_unblock(app.tree.ptr().cast(), app.selection_changed_id.get());
         }
     }
 }
@@ -293,8 +303,7 @@ pub unsafe extern "C" fn tree_nav_unblock_selection_handler(app: *mut AppData) {
 /// The view of the explorer panel (SIDEBAR_VIEW_...), None without the
 /// application (`app` NULL or the application)
 pub fn explorer_view(app: *mut AppData) -> Option<c_int> {
-    // SAFETY: app NULL or the application (step 6)
-    (!app.is_null()).then(|| unsafe { (*app).sidebar_view.get() })
+    (!app.is_null()).then(|| app_static(app).sidebar_view.get())
 }
 
 /// Switch the explorer panel to view (SIDEBAR_VIEW_...); TRUE when it changed
@@ -308,20 +317,22 @@ pub unsafe extern "C" fn explorer_set_view(app: *mut AppData, view: c_int) -> Gb
 /// Switch the explorer panel to view (SIDEBAR_VIEW_...); true when it
 /// changed (`app` NULL or the application)
 pub fn tree_nav_set_view(app: *mut AppData, view: c_int) -> bool {
-    if explorer_view(app).is_none_or(|v| v == view) {
+    if app.is_null() {
         return false;
     }
-    // SAFETY: app is the application (step 6)
-    unsafe { (*app).sidebar_view.set(view) };
+    let app = app_static(app);
+    if explorer_view(app.as_raw()).is_none_or(|v| v == view) {
+        return false;
+    }
+    app.sidebar_view.set(view);
     true
 }
 
 /// app->dir_cancellable cancelled and dropped: the running directory scan's
 /// result is ignored
 pub fn cancel_dir_scan(app: *mut AppData) {
-    // SAFETY: the application's cancellable, NULL or a reference it owns
-    // (handed over here)
-    let c: Option<gtk4::gio::Cancellable> = unsafe { (*app).dir_cancellable.take() };
+    let app = app_static(app);
+    let c: Option<gtk4::gio::Cancellable> = app.dir_cancellable.take();
     if let Some(c) = c {
         gtk4::gio::prelude::CancellableExt::cancel(&c);
     }

@@ -3,7 +3,7 @@
 //! files of every session (recent.ini, Alt+R, quick open).
 
 use crate::code::jump_list::JumpList;
-use crate::core::app_types::{app_static, AppData, VirtualLayout};
+use crate::core::app_types::{App, app_static, AppData, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
 use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, recent_list_save,
                                       RecentList};
@@ -50,11 +50,8 @@ fn recent_save() {
 
 /// The history of the current workspace (made on first use), None without
 /// one; borrowed briefly, never across a call out of this file
-fn history_of(app: *mut AppData) -> Option<Rc<HistoryCell>> {
-    if app.is_null() {
-        return None;
-    }
-    let a = app_static(app);
+fn history_of(app: App) -> Option<Rc<HistoryCell>> {
+    let a = app;
     if a.current_ws.get() < 0 || a.current_ws.get() >= a.num_workspaces.get() {
         return None;
     }
@@ -62,9 +59,8 @@ fn history_of(app: *mut AppData) -> Option<Rc<HistoryCell>> {
 }
 
 /// The folder the explorer shows (app->base_dir)
-fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: the application's data (step 6): NULL or a C string
-    unsafe { (*app).base_dir.get() }
+fn base_dir(app: App) -> Option<Vec<u8>> {
+    app.base_dir.get()
 }
 
 /// The entry of dir holding path (dir/a/b -> "a"), or None
@@ -91,8 +87,12 @@ fn entry_name(dir: Option<&[u8]>, path: Option<&[u8]>) -> Option<Vec<u8>> {
 /// The explorer's folder changed (file_list.c): history and recent folders
 pub fn nav_history_folder_changed(app: *mut AppData, old_dir: Option<&[u8]>, new_dir: Option<&[u8]>,
                                   selected: Option<&[u8]>) {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
     let Some(new_dir) = new_dir else { return };
-    if app.is_null() || old_dir == Some(new_dir) {
+    if old_dir == Some(new_dir) {
         return;
     }
     if let (Some(h), Some(old_dir)) = (history_of(app), old_dir) {
@@ -134,7 +134,7 @@ fn current_index(h: &FolderHistory) -> u32 {
 }
 
 /// Step until an existing folder (deleted ones are skipped)
-fn walk(app: *mut AppData, back: bool) -> Option<Vec<u8>> {
+fn walk(app: App, back: bool) -> Option<Vec<u8>> {
     let h = history_of(app)?;
     let base = base_dir(app)?;
     loop {
@@ -152,16 +152,19 @@ fn walk(app: *mut AppData, back: bool) -> Option<Vec<u8>> {
 
 /// Folder before the current one in this workspace's history
 pub fn nav_history_back(app: *mut AppData) -> Option<Vec<u8>> {
+    let app = app_static(app);
     walk(app, true)
 }
 
 /// Folder after the current one in this workspace's history
 pub fn nav_history_forward(app: *mut AppData) -> Option<Vec<u8>> {
+    let app = app_static(app);
     walk(app, false)
 }
 
 /// Several folders back / forward at once: the folder to show
 pub fn nav_history_go(app: *mut AppData, back: bool, steps: u32) -> Option<Vec<u8>> {
+    let app = app_static(app);
     let h = history_of(app)?;
     let base = base_dir(app)?;
     if steps == 0 {
@@ -188,6 +191,10 @@ pub fn nav_history_go(app: *mut AppData, back: bool, steps: u32) -> Option<Vec<u
 
 /// Whether there is a folder before / after the current one
 pub fn nav_history_can_go(app: *mut AppData, back: bool) -> bool {
+    if app.is_null() {
+        return false;
+    }
+    let app = app_static(app);
     let Some(h) = history_of(app) else { return false };
     let h = h.borrow();
     let cur = current_index(&h);
@@ -200,6 +207,7 @@ pub fn nav_history_can_go(app: *mut AppData, back: bool) -> bool {
 
 /// The folders before / after the current one, nearest first
 pub fn nav_history_folders(app: *mut AppData, back: bool) -> Vec<Vec<u8>> {
+    let app = app_static(app);
     let Some(h) = history_of(app) else { return Vec::new() };
     let h = h.borrow();
     let cur = current_index(&h);
@@ -210,6 +218,10 @@ pub fn nav_history_folders(app: *mut AppData, back: bool) -> Vec<Vec<u8>> {
 
 /// Name of the entry of dir selected when the explorer left it
 pub fn nav_history_selection(app: *mut AppData, dir: Option<&[u8]>) -> Option<Vec<u8>> {
+    if app.is_null() {
+        return None;
+    }
+    let app = app_static(app);
     let h = history_of(app)?;
     let found = h.borrow().selection.get(dir?).cloned();
     found

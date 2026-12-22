@@ -2,7 +2,7 @@
 //! (explorer/bookmarks.rs); the tree and its actions are in bookmarks.rs.
 
 use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::explorer::bookmark_dialog::bookmark_message;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::{bm_delete_node, bm_find_row_by_id, bm_selected_node, bm_with, bookmarks_add,
@@ -52,17 +52,18 @@ const BM_ACTION_SAVE_WORKSPACE: c_int = 10;
 /// search opened, a web page in a browser tab, a URI with the default
 /// application, a path in the files view (a missing one offered for removal)
 pub fn bookmarks_activate_selected(app: *mut AppData) {
-    let Some(at) = bm_selected_node(app) else {
+    let app = app_static(app);
+    let Some(at) = bm_selected_node(app.as_raw()) else {
         return;
     };
-    let Some((folder, id, name, target)) = bm_with(app, |b| {
+    let Some((folder, id, name, target)) = bm_with(app.as_raw(), |b| {
         let it = b.item(&at);
         (it.folder, it.id, it.name.clone(), it.target.clone())
     }) else {
         return;
     };
     if folder {
-        if let (Some(tree), Some(row)) = (tree_nav_tree(app), bm_find_row_by_id(app, id)) {
+        if let (Some(tree), Some(row)) = (tree_nav_tree(app.as_raw()), bm_find_row_by_id(app.as_raw(), id)) {
             tree.toggle_expanded(&row);
         }
         return;
@@ -70,8 +71,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
 
     // A saved workspace opens in a new workspace (session_bookmark.rs)
     if session_target_id(&target).is_some() {
-        // SAFETY: the application (step 6)
-        unsafe { (*app).session_open_target.set(Some(&target)) };
+        app.session_open_target.set(Some(&target));
         emit(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK);
         return;
     }
@@ -79,8 +79,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
     // A saved deep search opens the Deep Search tab and runs it
     // (deep_search_bookmark.rs)
     if deep_search_target_id(&target).is_some() {
-        // SAFETY: the application (step 6)
-        unsafe { (*app).deep_search_open_target.set(Some(&target)) };
+        app.deep_search_open_target.set(Some(&target));
         emit(app, APP_EVENT_OPEN_SEARCH_BOOKMARK);
         return;
     }
@@ -89,7 +88,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
     // Web pages in a browser tab when there are browser tabs
     if browser_available() != FALSE && web_address_is_web(&target) {
         // SAFETY: the application (step 6), a C string
-        unsafe { browser_open(app, target_c.as_ptr()) };
+        unsafe { browser_open(app.as_raw(), target_c.as_ptr()) };
         return;
     }
     if bookmark_target_is_uri(&target) {
@@ -104,7 +103,7 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
         if !launched {
             let reason = err.as_ref().map_or_else(|| tr_text("unknown error"), |e| e.message().to_owned());
             let msg = crate::glib::printf_strs(tr_static_cstr("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
-            bookmark_message(app, &tr_text("Open Bookmark"), &text(&msg), &tr_text("_Close"), None);
+            bookmark_message(app.as_raw(), &tr_text("Open Bookmark"), &text(&msg), &tr_text("_Close"), None);
         }
         return;
     }
@@ -113,24 +112,25 @@ pub fn bookmarks_activate_selected(app: *mut AppData) {
     if !crate::glib::path_from_bytes(&target).exists() {
         let msg = crate::glib::printf_strs(
             tr_static_cstr("The location of “%s” no longer exists:\n%s\n\nRemove this bookmark?"), &[&name, &target]);
-        if bookmark_message(app, &tr_text("Missing Location"), &text(&msg), &tr_text("_Remove"), Some(&tr_text("_Keep"))) {
+        if bookmark_message(app.as_raw(), &tr_text("Missing Location"), &text(&msg), &tr_text("_Remove"), Some(&tr_text("_Keep"))) {
             // The item where it is now (the dialog's main loop may have
             // changed the tree)
-            if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
-                bm_delete_node(app, &at, false);
+            if let Some(at) = bm_with(app.as_raw(), |b| b.find_by_id(id)).flatten() {
+                bm_delete_node(app.as_raw(), &at, false);
             }
         }
         return;
     }
 
-    tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+    tree_nav_set_view(app.as_raw(), SIDEBAR_VIEW_FILES);
     // SAFETY: the application (step 6), a C string
-    unsafe { navigate_to_path(app, target_c.as_ptr()) };
+    unsafe { navigate_to_path(app.as_raw(), target_c.as_ptr()) };
 }
 
 /// Keys specific to the bookmarks view; returns true when consumed
 pub fn bookmarks_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) {
+    let app = app_static(app);
+    if explorer_view(app.as_raw()) != Some(SIDEBAR_VIEW_BOOKMARKS) {
         return false;
     }
     let ctrl = state & GDK_CONTROL_MASK != 0;
@@ -142,39 +142,38 @@ pub fn bookmarks_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
             if ctrl {
                 return false; // Ctrl+A: switch view
             }
-            bookmarks_add(app);
+            bookmarks_add(app.as_raw());
         }
         KEY_A_UPPER => {
             if ctrl {
                 return false;
             }
-            bookmarks_new_folder(app);
+            bookmarks_new_folder(app.as_raw());
         }
-        KEY_R | KEY_F2 => bookmarks_edit_selected(app),
+        KEY_R | KEY_F2 => bookmarks_edit_selected(app.as_raw()),
         KEY_D | KEY_D_UPPER => {
             if ctrl {
-                bookmarks_add(app);
+                bookmarks_add(app.as_raw());
             } else {
-                bookmarks_delete_selected(app);
+                bookmarks_delete_selected(app.as_raw());
             }
         }
-        KEY_DELETE | KEY_KP_DELETE => bookmarks_delete_selected(app),
+        KEY_DELETE | KEY_KP_DELETE => bookmarks_delete_selected(app.as_raw()),
         KEY_J_UPPER => {
             if ctrl {
                 return false;
             }
-            bookmarks_move_selected(app, 1);
+            bookmarks_move_selected(app.as_raw(), 1);
         }
         KEY_K_UPPER => {
             if ctrl {
                 return false;
             }
-            bookmarks_move_selected(app, -1);
+            bookmarks_move_selected(app.as_raw(), -1);
         }
         _ => return false,
     }
-    // SAFETY: the application (step 6)
-    unsafe { (*app).nav_prefix.set(0) }; // NAV_PREFIX_NONE
+    app.nav_prefix.set(0); // NAV_PREFIX_NONE
     true
 }
 
@@ -182,28 +181,27 @@ pub fn bookmarks_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) ->
 
 /// Run a menu action (after the popover is gone: actions may open modal
 /// dialogs)
-fn run_menu_action(app: *mut AppData, action: c_int) {
+fn run_menu_action(app: App, action: c_int) {
     match action {
-        BM_ACTION_OPEN => bookmarks_activate_selected(app),
-        BM_ACTION_ADD => bookmarks_add(app),
-        BM_ACTION_ADD_FOLDER => bookmarks_new_folder(app),
-        BM_ACTION_EDIT => bookmarks_edit_selected(app),
-        BM_ACTION_DELETE => bookmarks_delete_selected(app),
-        BM_ACTION_MOVE_UP => bookmarks_move_selected(app, -1),
-        BM_ACTION_MOVE_DOWN => bookmarks_move_selected(app, 1),
-        BM_ACTION_SORT => bookmarks_toggle_sort(app),
-        BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app),
+        BM_ACTION_OPEN => bookmarks_activate_selected(app.as_raw()),
+        BM_ACTION_ADD => bookmarks_add(app.as_raw()),
+        BM_ACTION_ADD_FOLDER => bookmarks_new_folder(app.as_raw()),
+        BM_ACTION_EDIT => bookmarks_edit_selected(app.as_raw()),
+        BM_ACTION_DELETE => bookmarks_delete_selected(app.as_raw()),
+        BM_ACTION_MOVE_UP => bookmarks_move_selected(app.as_raw(), -1),
+        BM_ACTION_MOVE_DOWN => bookmarks_move_selected(app.as_raw(), 1),
+        BM_ACTION_SORT => bookmarks_toggle_sort(app.as_raw()),
+        BM_ACTION_COLLAPSE => bookmarks_toggle_collapse_expand(app.as_raw()),
         BM_ACTION_SAVE_WORKSPACE => {
-            // SAFETY: the application's data (step 6), alive while its window is
-            unsafe { (*app).session_save_ws.set((*app).current_ws.get()) };
+            app.session_save_ws.set(app.current_ws.get());
             emit(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK);
         }
         _ => {}
     }
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    crate::core::app_events::emit(app, event);
+fn emit(app: App, event: c_int) {
+    crate::core::app_events::emit(app.as_raw(), event);
 }
 
 fn text(b: &[u8]) -> String {
@@ -215,7 +213,7 @@ fn tr_text(msgid: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn bm_menu_item(container: &gtk4::Box, popover: &gtk4::Popover, app: *mut AppData, text: &str, hint: Option<&str>,
+fn bm_menu_item(container: &gtk4::Box, popover: &gtk4::Popover, app: App, text: &str, hint: Option<&str>,
                 action: c_int, sensitive: bool) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
@@ -249,18 +247,18 @@ fn bm_menu_separator(container: &gtk4::Box) {
     container.append(&sep);
 }
 
-fn bm_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y: f64) {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) || !bookmarks_loaded(app) {
+fn bm_on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
+    if explorer_view(app.as_raw()) != Some(SIDEBAR_VIEW_BOOKMARKS) || !bookmarks_loaded(app.as_raw()) {
         return;
     }
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     match tree.row_at(x, y) {
-        Some(row) => tree_nav_select(app, &row),
+        Some(row) => tree_nav_select(app.as_raw(), &row),
         None => tree.unselect_all(),
     }
     let tree_view = tree.widget();
-    let node = bm_selected_node(app);
+    let node = bm_selected_node(app.as_raw());
     let popover = gtk4::Popover::new();
     popover.set_parent(&tree_view);
     popover.set_has_arrow(false);
@@ -273,7 +271,7 @@ fn bm_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y:
         bm_menu_item(&vbox, &popover, app, text, hint, action, sensitive)
     };
     let delete = tr_text("Delete");
-    let Some((state, any)) = bm_with(app, |b| {
+    let Some((state, any)) = bm_with(app.as_raw(), |b| {
         let state = node.map(|at| {
             let folder = b.is_folder(&at);
             let (last, up) = at.split_last().unwrap();
@@ -322,7 +320,8 @@ fn bm_on_right_click(app: *mut AppData, gesture: &gtk4::GestureClick, x: f64, y:
 
 /// The right-click menu of the bookmarks view, on the explorer tree
 pub fn bookmarks_attach_context_menu(app: *mut AppData) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let app = app_static(app);
+    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(3); // GDK_BUTTON_SECONDARY
     click.connect_pressed(move |gesture, _n_press, x, y| bm_on_right_click(app, gesture, x, y));

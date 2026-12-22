@@ -7,7 +7,7 @@
 //! terminal in it (`docker exec -it`, through ssh on a remote machine).
 
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::containers::{self, engine_from_program, engine_name, engine_program, Container};
 use crate::core::ssh_session::ssh_session_argv;
 use crate::core::vfs::vfs_exec_bytes;
@@ -77,8 +77,8 @@ fn with_state<R>(machine: &[u8], engine: c_int, f: impl FnOnce(&mut EngineState)
     STATES.with_borrow_mut(|states| f(states.entry(key).or_default()))
 }
 
-fn notice(app: *mut AppData, msg: &[u8]) {
-    crate::core::app_events::notice(app, Some(msg), false);
+fn notice(app: App, msg: &[u8]) {
+    crate::core::app_events::notice(app.as_raw(), Some(msg), false);
 }
 
 /// List the containers of the machine id again ("" the local machine, None
@@ -309,8 +309,8 @@ fn group_key(machine_row: &RowObj, group: &RowObj) -> Vec<u8> {
     k
 }
 
-fn restore_machine(app: *mut AppData, machine: &RowObj) {
-    let Some(tree) = tree_nav_tree(app).filter(|t| t.is_expanded(machine)) else { return };
+fn restore_machine(app: App, machine: &RowObj) {
+    let Some(tree) = tree_nav_tree(app.as_raw()).filter(|t| t.is_expanded(machine)) else { return };
     let mut j = 0;
     while let Some(group) = machine.child(j) {
         j += 1;
@@ -327,7 +327,11 @@ fn restore_machine(app: *mut AppData, machine: &RowObj) {
 /// Expand the Docker and Podman rows of the expanded machines below root,
 /// unless they were collapsed
 pub fn machine_containers_restore_expanded(app: *mut AppData, root: &RowObj) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
     let mut i = 0;
     while let Some(row) = root.child(i) {
         i += 1;
@@ -392,8 +396,8 @@ pub fn machine_containers_owns_selected(app: *mut AppData) -> bool {
 }
 
 /// The Docker / Podman row of the selected row, None for another row
-fn selected_group(app: *mut AppData) -> Option<RowObj> {
-    let row = tree_nav_selected_row(app)?;
+fn selected_group(app: App) -> Option<RowObj> {
+    let row = tree_nav_selected_row(app.as_raw())?;
     if row.is(GROUP) {
         return Some(row);
     }
@@ -405,6 +409,7 @@ fn selected_group(app: *mut AppData) -> Option<RowObj> {
 
 /// The machine row of the selected row of machine_containers_owns_selected()
 pub fn machine_containers_selected_machine_row(app: *mut AppData) -> Option<RowObj> {
+    let app = app_static(app);
     selected_group(app)?.parent_or_root()
 }
 
@@ -416,8 +421,8 @@ struct Selected {
     machine: Vec<u8>,
 }
 
-fn selected_full(app: *mut AppData) -> Option<Selected> {
-    let row = tree_nav_selected_row(app)?;
+fn selected_full(app: App) -> Option<Selected> {
+    let row = tree_nav_selected_row(app.as_raw())?;
     let group = selected_group(app)?;
     let mrow = group.parent_or_root()?;
     if !row.is(CONTAINER) {
@@ -437,17 +442,19 @@ fn selected_full(app: *mut AppData) -> Option<Selected> {
 /// ("Docker" or "Podman") and the name of its remote machine (None for the
 /// local one)
 pub fn machine_containers_selected(app: *mut AppData) -> Option<(Container, &'static CStr, Option<Vec<u8>>)> {
+    let app = app_static(app);
     let sel = selected_full(app)?;
     let machine = if sel.machine.is_empty() {
         None
     } else {
-        machine_copy(app, &sel.machine).map(|m| m.display_name())
+        machine_copy(app.as_raw(), &sel.machine).map(|m| m.display_name())
     };
     Some((sel.c, engine_name(sel.engine), machine))
 }
 
 /// t: a terminal in the container
 pub fn machine_containers_terminal_selected(app: *mut AppData) {
+    let app = app_static(app);
     let Some(sel) = selected_full(app) else { return };
     let c = &sel.c;
     if !c.running {
@@ -455,15 +462,15 @@ pub fn machine_containers_terminal_selected(app: *mut AppData) {
         return;
     }
     if sel.machine.is_empty() {
-        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
+        terminal_open_command(app.as_raw(), &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
         return;
     }
-    let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
+    let Some(rm) = machine_copy(app.as_raw(), &sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
     let mut argv = ssh_argv(&rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
     argv.push(containers::shell_command(sel.engine, c.id.to_bytes()));
-    terminal_open_command(app, &argv, None);
+    terminal_open_command(app.as_raw(), &argv, None);
 }
 
 /// ssh_session_argv() of the machine
@@ -487,7 +494,7 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
     if !app.is_null() {
         if !a.ran || a.status != 0 {
             let why = if a.ran { containers::error_text(&a.output) } else { a.error.unwrap_or_default() };
-            notice(app, &g::printf_strs(&tr("%1$s: %2$s"), &[&name, &why]));
+            notice(app_static(app), &g::printf_strs(&tr("%1$s: %2$s"), &[&name, &why]));
         } else {
             let format = if action == CONTAINER_STOP {
                 ctr("container", "%s stopped")
@@ -496,7 +503,7 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
             } else {
                 tr("%s started")
             };
-            notice(app, &g::printf_s(&format, &name));
+            notice(app_static(app), &g::printf_s(&format, &name));
         }
     }
     // List again, the machine's rows as they are until the answer
@@ -509,9 +516,10 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
 
 /// Start, stop or restart the selected container (menu)
 pub fn machine_containers_action_selected(app: *mut AppData, action: c_int) {
+    let app = app_static(app);
     let Some(sel) = selected_full(app) else { return };
     let local = sel.machine.is_empty();
-    let rm = if local { None } else { machine_copy(app, &sel.machine) };
+    let rm = if local { None } else { machine_copy(app.as_raw(), &sel.machine) };
     if !local && !rm.as_ref().is_some_and(|m| m.is_connected) {
         return;
     }
@@ -535,10 +543,11 @@ pub fn machine_containers_action_selected(app: *mut AppData, action: c_int) {
 /// c: start the container, or stop it when it runs (expand / collapse a
 /// Docker or Podman row)
 pub fn machine_containers_toggle_selected(app: *mut AppData) {
+    let app = app_static(app);
     if let Some(sel) = selected_full(app) {
-        machine_containers_action_selected(app, if sel.c.running { CONTAINER_STOP } else { CONTAINER_START });
-    } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP))) {
-        if let Some(tree) = tree_nav_tree(app) {
+        machine_containers_action_selected(app.as_raw(), if sel.c.running { CONTAINER_STOP } else { CONTAINER_START });
+    } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app.as_raw()).is_some_and(|r| r.is(GROUP))) {
+        if let Some(tree) = tree_nav_tree(app.as_raw()) {
             tree.toggle_expanded(&group);
         }
     }

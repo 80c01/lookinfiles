@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::explorer::local_machine::{
     local_machine_activate_selected, local_machine_owns_selected, local_machine_selected, local_machine_selected_disk,
     local_machine_terminal_selected, local_machine_toggle_selected,
@@ -52,8 +52,8 @@ const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
 const KEY_DELETE: c_uint = 0xffff;
 const KEY_KP_DELETE: c_uint = 0xff9f;
 
-fn selected_is(app: *mut AppData, type_: &CStr) -> bool {
-    tree_nav_selected_row(app).is_some_and(|r| r.is(type_.to_str().unwrap_or_default()))
+fn selected_is(app: App, type_: &CStr) -> bool {
+    tree_nav_selected_row(app.as_raw()).is_some_and(|r| r.is(type_.to_str().unwrap_or_default()))
 }
 
 /// (`app` NULL or the application)
@@ -139,24 +139,28 @@ pub fn remote_activate_selected(app: *mut AppData) {
 
 /// (`app` NULL or the application)
 pub fn remote_open_terminal_selected(app: *mut AppData) {
-    if machine_containers_owns_selected(app) {
-        machine_containers_terminal_selected(app);
+    if app.is_null() {
         return;
     }
-    if machine_wsl_owns_selected(app) {
-        machine_wsl_terminal_selected(app);
+    let app = app_static(app);
+    if machine_containers_owns_selected(app.as_raw()) {
+        machine_containers_terminal_selected(app.as_raw());
         return;
     }
-    if local_machine_owns_selected(app) {
-        local_machine_terminal_selected(app);
+    if machine_wsl_owns_selected(app.as_raw()) {
+        machine_wsl_terminal_selected(app.as_raw());
         return;
     }
-    if !app.is_null() && selected_is(app, MACHINE_DISK_ROW) {
-        machine_disks_terminal_selected(app);
+    if local_machine_owns_selected(app.as_raw()) {
+        local_machine_terminal_selected(app.as_raw());
         return;
     }
-    if let Some(id) = remote_selected_id(app) {
-        remote_open_terminal(app, &id);
+    if selected_is(app, MACHINE_DISK_ROW) {
+        machine_disks_terminal_selected(app.as_raw());
+        return;
+    }
+    if let Some(id) = remote_selected_id(app.as_raw()) {
+        remote_open_terminal(app.as_raw(), &id);
     }
 }
 
@@ -198,26 +202,26 @@ const ACT_TOGGLE_CONNECT: c_int = 11;
 const ACT_WSL_STOP: c_int = 12;
 const ACT_CONTAINER_RESTART: c_int = 13;
 
-fn run_ctx_action(app: *mut AppData, action: c_int) {
+fn run_ctx_action(app: App, action: c_int) {
     match action {
-        ACT_CONNECT => remote_connect_selected(app),
-        ACT_DISCONNECT => remote_disconnect_selected(app),
-        ACT_TERMINAL => remote_open_terminal_selected(app),
-        ACT_EDIT => remote_edit_dialog(app),
-        ACT_DELETE => remote_delete_selected(app),
-        ACT_ADD => remote_add_dialog(app),
-        ACT_RESCAN => remote_rescan(app),
-        ACT_NEW_FOLDER => remote_new_folder_dialog(app),
-        ACT_ACTIVATE => remote_activate_selected(app),
-        ACT_COLLAPSE => remote_toggle_collapse_expand(app),
-        ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
-        ACT_WSL_STOP => machine_wsl_stop_selected(app),
-        ACT_CONTAINER_RESTART => machine_containers_action_selected(app, CONTAINER_RESTART),
+        ACT_CONNECT => remote_connect_selected(app.as_raw()),
+        ACT_DISCONNECT => remote_disconnect_selected(app.as_raw()),
+        ACT_TERMINAL => remote_open_terminal_selected(app.as_raw()),
+        ACT_EDIT => remote_edit_dialog(app.as_raw()),
+        ACT_DELETE => remote_delete_selected(app.as_raw()),
+        ACT_ADD => remote_add_dialog(app.as_raw()),
+        ACT_RESCAN => remote_rescan(app.as_raw()),
+        ACT_NEW_FOLDER => remote_new_folder_dialog(app.as_raw()),
+        ACT_ACTIVATE => remote_activate_selected(app.as_raw()),
+        ACT_COLLAPSE => remote_toggle_collapse_expand(app.as_raw()),
+        ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app.as_raw()),
+        ACT_WSL_STOP => machine_wsl_stop_selected(app.as_raw()),
+        ACT_CONTAINER_RESTART => machine_containers_action_selected(app.as_raw(), CONTAINER_RESTART),
         _ => {}
     }
 }
 
-fn add_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: *mut AppData, label: &str, shortcut: Option<&str>,
+fn add_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: App, label: &str, shortcut: Option<&str>,
                  action: c_int) {
     let btn = gtk4::Button::new();
     btn.set_has_frame(false);
@@ -238,9 +242,7 @@ fn add_menu_item(bx: &gtk4::Box, popover: &gtk4::Popover, app: *mut AppData, lab
         popover,
         move |_| {
             popover.popdown();
-            if !app.is_null() {
-                run_ctx_action(app, action);
-            }
+            run_ctx_action(app, action);
         }
     ));
     bx.append(&btn);
@@ -257,12 +259,12 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The entries of the menu for the row selected
-fn menu_entries(app: *mut AppData) -> Vec<Entry> {
+fn menu_entries(app: App) -> Vec<Entry> {
     let mut out = Vec::new();
-    let rm = remote_get_selected(app).map(|m| m.borrow().is_connected);
-    let folder = remote_get_selected_folder(app);
-    let local = local_machine_selected(app);
-    let disk = local_machine_selected_disk(app);
+    let rm = remote_get_selected(app.as_raw()).map(|m| m.borrow().is_connected);
+    let folder = remote_get_selected_folder(app.as_raw());
+    let local = local_machine_selected(app.as_raw());
+    let disk = local_machine_selected_disk(app.as_raw());
     let disks = selected_is(app, LOCAL_DISKS_ROW);
     let (enter, t, c) = (Some("Enter"), Some("t"), Some("c"));
     macro_rules! sep {
@@ -313,7 +315,7 @@ fn menu_entries(app: *mut AppData) -> Vec<Entry> {
         it!(tr_text("Open SSH Terminal Here"), t, ACT_TERMINAL);
         sep!();
     }
-    if let Some((ctr, _, _)) = machine_containers_selected(app) {
+    if let Some((ctr, _, _)) = machine_containers_selected(app.as_raw()) {
         it!(tr_text("Open Terminal"), Some("Enter / t"), ACT_TERMINAL);
         it!(if ctr.running { tr_text("Stop") } else { tr_text("Start") }, c, ACT_TOGGLE_CONNECT);
         if ctr.running {
@@ -321,7 +323,7 @@ fn menu_entries(app: *mut AppData) -> Vec<Entry> {
         }
         sep!();
     }
-    if let Some(distro) = machine_wsl_selected(app) {
+    if let Some(distro) = machine_wsl_selected(app.as_raw()) {
         it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
         it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
         if distro.running {
@@ -346,14 +348,14 @@ fn menu_entries(app: *mut AppData) -> Vec<Entry> {
     out
 }
 
-fn on_remote_right_click(app: *mut AppData, x: f64, y: f64) {
-    if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
+fn on_remote_right_click(app: App, x: f64, y: f64) {
+    if explorer_view(app.as_raw()) != Some(SIDEBAR_VIEW_REMOTE) {
         return;
     }
-    if let Some(row) = tree_nav_tree(app).and_then(|t| t.row_at(x, y)) {
-        tree_nav_select(app, &row);
+    if let Some(row) = tree_nav_tree(app.as_raw()).and_then(|t| t.row_at(x, y)) {
+        tree_nav_select(app.as_raw(), &row);
     }
-    let Some(tree_view) = tree_nav_view(app) else { return };
+    let Some(tree_view) = tree_nav_view(app.as_raw()) else { return };
     let entries = menu_entries(app);
     let popover = gtk4::Popover::new();
     popover.set_parent(&tree_view);
@@ -379,7 +381,8 @@ fn on_remote_right_click(app: *mut AppData, x: f64, y: f64) {
 
 /// (`app` NULL or the application)
 pub fn remote_attach_context_menu(app: *mut AppData) {
-    let Some(tree_view) = tree_nav_view(app) else { return };
+    let app = app_static(app);
+    let Some(tree_view) = tree_nav_view(app.as_raw()) else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(3); // GDK_BUTTON_SECONDARY
     click.connect_pressed(move |_, _n_press, x, y| on_remote_right_click(app, x, y));

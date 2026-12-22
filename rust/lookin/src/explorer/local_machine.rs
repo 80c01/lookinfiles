@@ -5,7 +5,7 @@
 //! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
 
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
 use crate::core::remote_path;
 use crate::explorer::explorer_row::RowObj;
@@ -44,12 +44,12 @@ thread_local! {
     static CHANGED_IDLE: RefCell<Option<glib::SourceId>> = const { RefCell::new(None) };
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    crate::core::app_events::emit(app, event);
+fn emit(app: App, event: c_int) {
+    crate::core::app_events::emit(app.as_raw(), event);
 }
 
-fn notice(app: *mut AppData, msg: &[u8]) {
-    crate::core::app_events::notice(app, Some(msg), false);
+fn notice(app: App, msg: &[u8]) {
+    crate::core::app_events::notice(app.as_raw(), Some(msg), false);
 }
 
 /// A disk came, went or changed: redraw once the burst of signals is over
@@ -61,14 +61,14 @@ fn on_monitor_changed() {
         CHANGED_IDLE.set(None);
         let app = APP.get();
         if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
-            emit(app, APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
+            emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
         }
     });
     CHANGED_IDLE.set(Some(id));
 }
 
-fn ensure_monitor(app: *mut AppData) -> gio::VolumeMonitor {
-    APP.set(app);
+fn ensure_monitor(app: App) -> gio::VolumeMonitor {
+    APP.set(app.as_raw());
     if let Some(m) = MONITOR.with_borrow(Clone::clone) {
         return m;
     }
@@ -107,6 +107,7 @@ fn append_disk_row(parent: &RowObj, v: &DiskVolume) {
 
 /// Append the local machine row, its disks below, to parent; returns it
 pub fn local_machine_append_row(parent: &RowObj, app: *mut AppData) -> Option<RowObj> {
+    let app = app_static(app);
     let monitor = ensure_monitor(app);
     let disks = Rc::new(disk_volumes_list(Some(&monitor)));
     // the old list dropped here, out of the borrow
@@ -118,7 +119,7 @@ pub fn local_machine_append_row(parent: &RowObj, app: *mut AppData) -> Option<Ro
     let this = glib::markup_escape_text(&tr("This computer").to_string_lossy());
     let user = glib::markup_escape_text(&glib::user_name().to_string_lossy());
     let subtle = palette_color(PAL_FG_SUBTLE as c_int);
-    let badge = if local_machine_is_current(app) {
+    let badge = if local_machine_is_current(app.as_raw()) {
         format!("<span foreground=\"{}\" weight=\"bold\">\u{25cf} {this}</span>  <span foreground=\"{}\">({user})</span>",
                 palette_color(PAL_SUCCESS as c_int).as_str(), subtle.as_str())
     } else {
@@ -218,10 +219,9 @@ pub fn local_machine_make_current(app: *mut AppData) {
 }
 
 /// The folder shown when it is local, else the home folder
-fn local_folder(app: *mut AppData) -> Vec<u8> {
-    // SAFETY: the application (step 6), its base_dir NULL or a C string
-    if let Some(base) = unsafe { (*app).base_dir.get().as_deref() } {
-        if remote_path::locate(app, base).is_none() {
+fn local_folder(app: App) -> Vec<u8> {
+    if let Some(base) = app.base_dir.get().as_deref() {
+        if remote_path::locate(app.as_raw(), base).is_none() {
             return base.to_vec();
         }
     }
@@ -233,11 +233,12 @@ pub fn local_machine_open_dir(app: *mut AppData, dir: &[u8]) {
     if app.is_null() {
         return;
     }
-    local_machine_make_current(app);
-    tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+    let app = app_static(app);
+    local_machine_make_current(app.as_raw());
+    tree_nav_set_view(app.as_raw(), SIDEBAR_VIEW_FILES);
     let c = g::cstring(dir);
     // SAFETY: the application (step 6), a C string
-    unsafe { reload_directory(app, c.as_ptr()) };
+    unsafe { reload_directory(app.as_raw(), c.as_ptr()) };
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
@@ -245,19 +246,21 @@ pub fn local_machine_open_dir(app: *mut AppData, dir: &[u8]) {
 /// shown when it is local, else the home folder
 pub fn local_machine_open(app: *mut AppData) {
     if !app.is_null() {
-        local_machine_open_dir(app, &local_folder(app));
+        let app = app_static(app);
+        local_machine_open_dir(app.as_raw(), &local_folder(app));
     }
 }
 
-fn open_terminal_in(app: *mut AppData, dir: &[u8]) {
-    local_machine_make_current(app);
+fn open_terminal_in(app: App, dir: &[u8]) {
+    local_machine_make_current(app.as_raw());
     emit(app, APP_EVENT_CHROME_CHANGED);
-    terminal_open(app, false, Some(dir));
+    terminal_open(app.as_raw(), false, Some(dir));
 }
 
 /// Make the current workspace local and open a terminal there
 pub fn local_machine_open_terminal(app: *mut AppData) {
     if !app.is_null() {
+        let app = app_static(app);
         open_terminal_in(app, &local_folder(app));
     }
 }
@@ -269,7 +272,7 @@ fn notice_error(format: &CStr, name: &[u8], error: &glib::Error) {
     if app.is_null() || error.matches(gio::IOErrorEnum::FailedHandled) {
         return;
     }
-    notice(app, &g::printf_strs(format, &[name, error.message().as_bytes()]));
+    notice(app_static(app), &g::printf_strs(format, &[name, error.message().as_bytes()]));
 }
 
 fn mount_disk(v: &DiskVolume) {
@@ -297,7 +300,7 @@ fn path_under(path: Option<&[u8]>, dir: &[u8]) -> bool {
     p.starts_with(dir) && (p.len() == dir.len() || sep(p[dir.len()]) || (!dir.is_empty() && sep(dir[dir.len() - 1])))
 }
 
-fn unmount_disk(app: *mut AppData, v: &DiskVolume) {
+fn unmount_disk(app: App, v: &DiskVolume) {
     let Some(mount) = v.mount.as_ref().filter(|_| v.can_eject || v.can_unmount) else {
         if v.path.is_some() {
             notice(app, &g::printf_s(&tr("%s cannot be unmounted"), v.name.to_bytes()));
@@ -305,13 +308,12 @@ fn unmount_disk(app: *mut AppData, v: &DiskVolume) {
         return;
     };
     // The explorer would keep the disk busy: leave it first
-    // SAFETY: the application (step 6), its base_dir NULL or a C string
-    let base = unsafe { (*app).base_dir.get() };
+    let base = app.base_dir.get();
     let base = base.as_deref();
     if path_under(base, v.path.as_deref().map(CStr::to_bytes).unwrap_or_default()) {
         let home = g::cstring(&g::path_bytes(&glib::home_dir()));
         // SAFETY: the application (step 6), a C string
-        unsafe { reload_directory(app, home.as_ptr()) };
+        unsafe { reload_directory(app.as_raw(), home.as_ptr()) };
     }
     let op = gio::MountOperation::new();
     let name = v.name.to_bytes().to_vec();
@@ -322,7 +324,7 @@ fn unmount_disk(app: *mut AppData, v: &DiskVolume) {
                 Ok(()) => {
                     let app = APP.get();
                     if !app.is_null() {
-                        notice(app, &g::printf_s(&tr("%s can be removed safely"), &name));
+                        notice(app_static(app), &g::printf_s(&tr("%s can be removed safely"), &name));
                     }
                 }
             }
@@ -336,31 +338,33 @@ fn unmount_disk(app: *mut AppData, v: &DiskVolume) {
     }
 }
 
-fn open_disk(app: *mut AppData, v: &DiskVolume) {
+fn open_disk(app: App, v: &DiskVolume) {
     match &v.path {
-        Some(path) => local_machine_open_dir(app, path.to_bytes()),
+        Some(path) => local_machine_open_dir(app.as_raw(), path.to_bytes()),
         None => mount_disk(v),
     }
 }
 
 /// Enter: open the files, the disk (mounted first); expand the Disks row
 pub fn local_machine_activate_selected(app: *mut AppData) {
-    let Some(row) = tree_nav_selected_row(app) else { return };
+    let app = app_static(app);
+    let Some(row) = tree_nav_selected_row(app.as_raw()) else { return };
     if row.is(MACHINE) {
-        local_machine_open(app);
+        local_machine_open(app.as_raw());
     } else if row.is(DISKS_ROW) {
-        if let Some(tree) = tree_nav_tree(app) {
+        if let Some(tree) = tree_nav_tree(app.as_raw()) {
             tree.toggle_expanded(&row);
         }
-    } else if let Some(v) = local_machine_selected_disk(app) {
+    } else if let Some(v) = local_machine_selected_disk(app.as_raw()) {
         open_disk(app, &v);
     }
 }
 
 /// c: also mount, unmount or eject a disk
 pub fn local_machine_toggle_selected(app: *mut AppData) {
-    match local_machine_selected_disk(app) {
-        None => local_machine_activate_selected(app),
+    let app = app_static(app);
+    match local_machine_selected_disk(app.as_raw()) {
+        None => local_machine_activate_selected(app.as_raw()),
         Some(v) if v.path.is_some() => unmount_disk(app, &v),
         Some(v) => mount_disk(&v),
     }
@@ -368,12 +372,13 @@ pub fn local_machine_toggle_selected(app: *mut AppData) {
 
 /// t: a terminal, in the disk for a disk
 pub fn local_machine_terminal_selected(app: *mut AppData) {
-    match local_machine_selected_disk(app) {
+    let app = app_static(app);
+    match local_machine_selected_disk(app.as_raw()) {
         Some(v) => {
             if let Some(path) = &v.path {
                 open_terminal_in(app, path.to_bytes());
             }
         }
-        None => local_machine_open_terminal(app),
+        None => local_machine_open_terminal(app.as_raw()),
     }
 }

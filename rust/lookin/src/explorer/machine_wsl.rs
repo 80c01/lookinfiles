@@ -5,7 +5,7 @@
 //! opening a distribution's files, a terminal in it, stopping it.
 
 use crate::core::app_events::{emit, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::wsl_distros;
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::local_machine::{local_machine_make_current, local_machine_open_dir};
@@ -242,14 +242,18 @@ pub fn machine_wsl_terminal_selected(app: *mut AppData) {
     terminal_open_command(app, &argv, None);
 }
 
-fn stop_failed(app: *mut AppData, name: &[u8], e: &glib::Error) {
+fn stop_failed(app: App, name: &[u8], e: &glib::Error) {
     let msg = g::printf_strs(&tr("Could not stop %1$s: %2$s"), &[name, e.message().as_bytes()]);
-    notice(app, Some(&msg), false);
+    notice(app.as_raw(), Some(&msg), false);
 }
 
 /// Stop (menu): wsl --terminate
 pub fn machine_wsl_stop_selected(app: *mut AppData) {
-    let Some(d) = machine_wsl_selected(app).filter(|d| d.running) else { return };
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    let Some(d) = machine_wsl_selected(app.as_raw()).filter(|d| d.running) else { return };
     let name = g::path_from_bytes(&d.name);
     let args = [std::ffi::OsStr::new("wsl.exe"), std::ffi::OsStr::new("--terminate"), name.as_os_str()];
     let flags = gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE;
@@ -264,7 +268,7 @@ pub fn machine_wsl_stop_selected(app: *mut AppData) {
         let app = APP.get();
         match res {
             Ok(()) => notice(app, Some(&g::printf_s(&tr("%s stopped"), &d.name)), false),
-            Err(e) => stop_failed(app, &d.name, &e),
+            Err(e) => stop_failed(app_static(app), &d.name, &e),
         }
         machine_wsl_forget();
         redraw();

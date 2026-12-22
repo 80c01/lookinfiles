@@ -5,7 +5,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::folder_complete;
 use crate::explorer::nav_history::nav_history_recent;
 use crate::glib as g;
@@ -58,8 +58,8 @@ fn add_recent_matching(folders: &[&[u8]], text: &[u8], out: &mut Vec<Vec<u8>>) {
     }
 }
 
-fn add_recent(app: *mut AppData, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
-    let recent = nav_history_recent(app);
+fn add_recent(app: App, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
+    let recent = nav_history_recent(app.as_raw());
     let folders: Vec<&[u8]> = recent.folders.iter().map(|f| f.to_bytes()).collect();
     let mut out = Vec::new();
     if is_path {
@@ -73,6 +73,7 @@ fn add_recent(app: *mut AppData, text: &[u8], is_path: bool) -> Vec<Vec<u8>> {
 /// Folder suggestions under `entry` (a GtkEntry); `app` the application,
 /// alive as long as it
 pub fn folder_suggest_attach(entry: &gtk4::Widget, app: *mut AppData) {
+    let app = app_static(app);
     path_suggest::attach(entry, PATH_SUGGEST_FOLDERS);
     path_suggest::set_extra(entry, Some(Rc::new(move |text, is_path| add_recent(app, text, is_path))));
 }

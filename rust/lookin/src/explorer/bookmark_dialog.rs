@@ -1,7 +1,7 @@
 //! Dialogs of the bookmarks view (explorer/bookmark_dialog.rs) and the
 //! target helpers they share with it.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::core::remote_path;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::folder_suggest::folder_suggest_attach;
@@ -140,21 +140,20 @@ pub fn bookmark_default_name(target: Option<&[u8]>) -> Vec<u8> {
 }
 
 /// The main window of the application
-fn app_window(app: *mut AppData) -> Option<gtk4::Window> {
+fn app_window(app: App) -> Option<gtk4::Window> {
     // SAFETY: the application (step 6); NULL or its window
-    let w: Option<gtk4::Widget> = unsafe { from_glib_none((*app).window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
+    let w: Option<gtk4::Widget> = unsafe { from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
     w.and_then(|w| w.downcast().ok())
 }
 
 /// The folder files are listed from
-fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: the application (step 6); its base_dir NULL or a C string
-    unsafe { (*app).base_dir.get() }
+fn base_dir(app: App) -> Option<Vec<u8>> {
+    app.base_dir.get()
 }
 
 /// remote_path_display() of base_dir
-fn base_dir_shown(app: *mut AppData) -> Option<String> {
-    base_dir(app).map(|b| text(&remote_path::display(app, &b)))
+fn base_dir_shown(app: App) -> Option<String> {
+    base_dir(app).map(|b| text(&remote_path::display(app.as_raw(), &b)))
 }
 
 /// Present the dialog, focus `focus` and wait for a response; OK is refused
@@ -198,6 +197,7 @@ fn dialog_body(dlg: &AppDialog) -> gtk4::Box {
 /// Message / confirmation dialog (no cancel button when cancel_label is
 /// None); true when ok_label was chosen
 pub fn bookmark_message(app: *mut AppData, title: &str, message: &str, ok_label: &str, cancel_label: Option<&str>) -> bool {
+    let app = app_static(app);
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
     if let Some(cancel) = cancel_label {
         dlg.add_button(cancel, APP_RESPONSE_CANCEL);
@@ -230,6 +230,7 @@ fn clear_error_on_change(entry: &gtk4::Entry) {
 /// with the outputs, APP_RESPONSE_REJECT (remove requested) or another
 /// response for cancel, without outputs.
 pub fn bookmark_item_dialog(app: *mut AppData, spec: &BookmarkDialogSpec) -> (c_int, Option<BookmarkDialogOut>) {
+    let app = app_static(app);
     let is_folder = spec.is_folder;
     let dlg = AppDialog::new(Some(spec.title), app_window(app).as_ref());
     if spec.allow_remove {
@@ -280,7 +281,7 @@ pub fn bookmark_item_dialog(app: *mut AppData, spec: &BookmarkDialogSpec) -> (c_
             entry.set_text(&text(&bookmark_display_location(Some(t))));
         }
         entry.set_activates_default(true);
-        folder_suggest_attach(entry.upcast_ref(), app);
+        folder_suggest_attach(entry.upcast_ref(), app.as_raw());
         clear_error_on_change(&entry);
         row.append(&entry);
 

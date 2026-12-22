@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8008	10590	1288	0	0	48
+# total	7975	10417	1288	0	0	48
 rust/lookin/src/app/main_app.rs	4	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	15	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -113,31 +113,31 @@ rust/lookin/src/editor/editor_tagbar.rs	15	25	0	0	0	0
 rust/lookin/src/editor/editor_view.rs	18	31	6	0	0	0
 rust/lookin/src/editor/editor_vim.rs	23	95	2	0	0	0
 rust/lookin/src/editor/editor_watch.rs	0	39	1	0	0	0
-rust/lookin/src/explorer/archive_tree.rs	1	5	0	0	0	0
-rust/lookin/src/explorer/bookmark_dialog.rs	2	5	0	0	0	0
-rust/lookin/src/explorer/bookmark_icons.rs	0	2	0	0	0	0
-rust/lookin/src/explorer/bookmarks.rs	3	43	1	0	0	0
-rust/lookin/src/explorer/bookmarks_menu.rs	8	10	0	0	0	0
-rust/lookin/src/explorer/explorer_keys.rs	10	14	1	0	0	0
+rust/lookin/src/explorer/archive_tree.rs	1	2	0	0	0	0
+rust/lookin/src/explorer/bookmark_dialog.rs	1	2	0	0	0	0
+rust/lookin/src/explorer/bookmark_icons.rs	0	1	0	0	0	0
+rust/lookin/src/explorer/bookmarks.rs	1	25	1	0	0	0
+rust/lookin/src/explorer/bookmarks_menu.rs	4	6	0	0	0	0
+rust/lookin/src/explorer/explorer_keys.rs	9	2	1	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	62	59	30	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	25	8	22	0	0	0
-rust/lookin/src/explorer/file_actions.rs	5	12	0	0	0	0
-rust/lookin/src/explorer/file_list.rs	19	49	6	0	0	0
-rust/lookin/src/explorer/file_list_nav.rs	28	36	24	0	0	0
-rust/lookin/src/explorer/file_moves.rs	8	15	0	0	0	0
-rust/lookin/src/explorer/files_menu.rs	10	17	2	0	0	0
-rust/lookin/src/explorer/folder_suggest.rs	0	2	0	0	0	0
-rust/lookin/src/explorer/fs_watch.rs	14	26	7	0	0	0
-rust/lookin/src/explorer/local_machine.rs	6	21	0	0	0	0
-rust/lookin/src/explorer/machine_containers.rs	1	16	0	0	0	0
-rust/lookin/src/explorer/machine_disks.rs	1	12	0	0	0	0
-rust/lookin/src/explorer/machine_wsl.rs	0	9	0	0	0	0
-rust/lookin/src/explorer/nav_history.rs	1	12	0	0	0	0
-rust/lookin/src/explorer/remote.rs	8	39	2	0	0	0
-rust/lookin/src/explorer/remote_menu.rs	0	12	0	0	0	0
-rust/lookin/src/explorer/remote_session.rs	19	34	4	0	0	0
-rust/lookin/src/explorer/remote_store.rs	4	24	0	0	0	0
-rust/lookin/src/explorer/tree_nav.rs	24	40	18	0	0	0
+rust/lookin/src/explorer/file_actions.rs	4	4	0	0	0	0
+rust/lookin/src/explorer/file_list.rs	16	16	6	0	0	0
+rust/lookin/src/explorer/file_list_nav.rs	28	33	24	0	0	0
+rust/lookin/src/explorer/file_moves.rs	5	9	0	0	0	0
+rust/lookin/src/explorer/files_menu.rs	10	9	2	0	0	0
+rust/lookin/src/explorer/folder_suggest.rs	0	1	0	0	0	0
+rust/lookin/src/explorer/fs_watch.rs	10	9	7	0	0	0
+rust/lookin/src/explorer/local_machine.rs	4	14	0	0	0	0
+rust/lookin/src/explorer/machine_containers.rs	1	12	0	0	0	0
+rust/lookin/src/explorer/machine_disks.rs	1	9	0	0	0	0
+rust/lookin/src/explorer/machine_wsl.rs	0	8	0	0	0	0
+rust/lookin/src/explorer/nav_history.rs	0	9	0	0	0	0
+rust/lookin/src/explorer/remote.rs	5	21	2	0	0	0
+rust/lookin/src/explorer/remote_menu.rs	0	7	0	0	0	0
+rust/lookin/src/explorer/remote_session.rs	19	31	4	0	0	0
+rust/lookin/src/explorer/remote_store.rs	0	18	0	0	0	0
+rust/lookin/src/explorer/tree_nav.rs	20	34	18	0	0	0
 rust/lookin/src/formats/archive_extract.rs	5	23	0	0	0	0
 rust/lookin/src/formats/archive_listing_libarchive.rs	6	33	0	0	0	0
 rust/lookin/src/formats/parquet_codec.rs	1	2	0	0	0	0
