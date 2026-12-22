@@ -314,3 +314,19 @@ Progress = the share gone of the raw application data in rust/lookin/src: pointe
 | `*mut EditorTab` | 673 | 675 |
 | `*mut VirtualLayout` | 73 | 73 |
 | unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 245 |
+
+Phases (the percentage moves mostly with 6.3 and 6.4):
+
+| phase | what | status |
+|---|---|---|
+| 6.0 | foundations: constructors, app_slots, test builders | done |
+| 6.1 | module state moved from AppData fields into Ext | done |
+| 6.1z | fields emptied by 6.1 removed | done |
+| 6.2a | scalar fields to Cell | done |
+| 6.2b | string fields to Bytes | done |
+| 6.2c | widget and GObject fields to Slot / Held | running |
+| 6.2e | page lists to PageList, expanded paths to a set | to do |
+| 6.2d | tabs owned by Rc, Weak links | to do |
+| 6.3 | safe module bodies (3 agents in parallel) | to do |
+| 6.4 | public signatures take references | to do |
+| 6.5 | cleanup of the bridges, docs | not approved yet |

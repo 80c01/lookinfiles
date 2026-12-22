@@ -57,6 +57,22 @@ STEP6_PATTERNS = {
     "unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`)":
         r"\b(?:app_ref|app_mut|tab_ref|app_data|app_data_mut)\(",
 }
+# The phases of step 6 and their status, shown in the progress file (set
+# by hand when a phase starts or ends)
+STEP6_PHASES = [
+    ("6.0", "foundations: constructors, app_slots, test builders", "done"),
+    ("6.1", "module state moved from AppData fields into Ext", "done"),
+    ("6.1z", "fields emptied by 6.1 removed", "done"),
+    ("6.2a", "scalar fields to Cell", "done"),
+    ("6.2b", "string fields to Bytes", "done"),
+    ("6.2c", "widget and GObject fields to Slot / Held", "running"),
+    ("6.2e", "page lists to PageList, expanded paths to a set", "to do"),
+    ("6.2d", "tabs owned by Rc, Weak links", "to do"),
+    ("6.3", "safe module bodies (3 agents in parallel)", "to do"),
+    ("6.4", "public signatures take references", "to do"),
+    ("6.5", "cleanup of the bridges, docs", "not approved yet"),
+]
+
 STEP6_START = {"`*mut AppData`": 1968, "`(*app).` dereferences": 1041, "`*mut EditorTab`": 673,
                "`*mut VirtualLayout`": 73,
                "unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`)": 252}
@@ -353,6 +369,10 @@ def progress():
               "| what | start | now |", "|---|---:|---:|"]
     for k in STEP6_PATTERNS:
         lines.append(f"| {k} | {STEP6_START[k]} | {now6[k]} |")
+    lines += ["", "Phases (the percentage moves mostly with 6.3 and 6.4):", "",
+              "| phase | what | status |", "|---|---|---|"]
+    for phase, what, status in STEP6_PHASES:
+        lines.append(f"| {phase} | {what} | {status} |")
     with open(PROGRESS, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 0
