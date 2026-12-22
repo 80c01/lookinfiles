@@ -13,7 +13,7 @@ use crate::clock::clock_pill::{clock_pill_new, clock_pill_set_display, clock_pil
 use crate::core::app_events::{
     app_emit, app_layout_begin, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED,
 };
-use crate::core::app_types::{app_static, AppData};
+use crate::core::app_types::{app_static, AppData, App};
 use crate::core::app_types::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM, SIDEBAR_VIEW_BOOKMARKS,
                              SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::remote_path;
@@ -83,17 +83,18 @@ fn bar_cell(app: *mut AppData) -> Option<Rc<BarCell>> {
     if app.is_null() {
         return None;
     }
-    app_static(app).ext.get::<BarCell>()
+    let app = app_static(app);
+    app.ext.get::<BarCell>()
 }
 
 /// A copy of the bar's widgets (no borrow held while they are changed)
-fn bar_of(app: *mut AppData) -> Bar {
-    bar_cell(app).map(|c| c.borrow().clone()).unwrap_or_default()
+fn bar_of(app: App) -> Bar {
+    bar_cell(app.as_raw()).map(|c| c.borrow().clone()).unwrap_or_default()
 }
 
 /// Change the bar, made on first use
-fn bar_edit(app: *mut AppData, f: impl FnOnce(&mut Bar)) {
-    let cell = app_static(app).ext.get_or_init::<BarCell>();
+fn bar_edit(app: App, f: impl FnOnce(&mut Bar)) {
+    let cell = app.ext.get_or_init::<BarCell>();
     f(&mut cell.borrow_mut());
 }
 
@@ -114,21 +115,16 @@ fn widget_of(w: *mut gtk::ffi::GtkWidget) -> Option<gtk::Widget> {
     (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
 }
 
-fn app_ref<'a>(app: *mut AppData) -> &'a AppData {
-    // SAFETY: the callers pass the application, alive while the bar is
-    unsafe { &*app }
+fn base_dir(app: App) -> Option<Vec<u8>> {
+    app.base_dir.get()
 }
 
-fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    app_ref(app).base_dir.get()
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
-}
-
-fn layout_begin(app: *mut AppData) {
-    app_layout_begin(app);
+fn layout_begin(app: App) {
+    app_layout_begin(app.as_raw());
 }
 
 fn visible(w: *mut gtk::ffi::GtkWidget) -> bool {
@@ -152,19 +148,19 @@ fn grab(w: *mut gtk::ffi::GtkWidget) {
     }
 }
 
-fn editor_shown(app: *mut AppData) -> bool {
-    let a = app_ref(app);
+fn editor_shown(app: App) -> bool {
+    let a = app;
     a.editor_dedicated.get() && visible(a.editor_box.ptr())
 }
 
-fn has_dockable_tabs(app: *mut AppData) -> bool {
+fn has_dockable_tabs(app: App) -> bool {
     // SAFETY: the application
-    unsafe { editor_has_dockable_tabs(app) != 0 }
+    unsafe { editor_has_dockable_tabs(app.as_raw()) != 0 }
 }
 
 /// remote_path_display() of path (machine:path, not the mount)
-fn path_display(app: *mut AppData, path: &[u8]) -> Option<String> {
-    Some(lossy(&remote_path::display(app, path)))
+fn path_display(app: App, path: &[u8]) -> Option<String> {
+    Some(lossy(&remote_path::display(app.as_raw(), path)))
 }
 
 fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
@@ -205,7 +201,7 @@ fn is_drive_root(b: &[u8]) -> bool {
         && (b.len() == 2 || (b.len() == 3 && (b[2] == b'\\' || b[2] == b'/')))
 }
 
-fn on_breadcrumb_clicked(app: *mut AppData, btn: &gtk::Button, target: &[u8]) {
+fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
     let current = base_dir(app);
     #[cfg(windows)]
     if current.as_deref() == Some(target) && is_drive_root(target) {
@@ -214,22 +210,23 @@ fn on_breadcrumb_clicked(app: *mut AppData, btn: &gtk::Button, target: &[u8]) {
     }
     #[cfg(not(windows))]
     let _ = btn;
-    let bookmarks = app_ref(app).sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS;
+    let bookmarks = app.sidebar_view.get() == SIDEBAR_VIEW_BOOKMARKS;
     if bookmarks || current.as_deref() != Some(target) {
         let t = crate::glib::cstring(target);
         // SAFETY: the application, a C string
         unsafe {
             if bookmarks {
-                explorer_set_view(app, SIDEBAR_VIEW_FILES);
+                explorer_set_view(app.as_raw(), SIDEBAR_VIEW_FILES);
             }
-            reload_directory(app, t.as_ptr());
+            reload_directory(app.as_raw(), t.as_ptr());
         }
     }
 }
 
 /// The Explorer pill: show or hide the explorer panel (`app` the application)
 pub fn toggle_files_pill(app: *mut AppData) {
-    let a = app_ref(app);
+    let app = app_static(app);
+    let a = app;
     if a.left_vbox.ptr().is_null() {
         return;
     }
@@ -241,24 +238,25 @@ pub fn toggle_files_pill(app: *mut AppData) {
         return; // keep at least one panel visible
     }
     layout_begin(app);
-    set_visible(app_ref(app).left_vbox.ptr(), !cur);
-    update_path_label(app);
+    set_visible(app.left_vbox.ptr(), !cur);
+    update_path_label(app.as_raw());
     emit(app, APP_EVENT_LAYOUT_REBUILT);
-    let a = app_ref(app);
+    let a = app;
     if !cur {
         grab(a.tree_view.ptr().cast());
     } else if preview_vis {
         grab(a.text_view.ptr());
     } else if editor_vis {
         // SAFETY: the application; its current tab NULL or alive
-        let view = unsafe { editor_current_tab(app).as_ref() }.map_or(null_mut(), |t| t.view.ptr());
+        let view = unsafe { editor_current_tab(app.as_raw()).as_ref() }.map_or(null_mut(), |t| t.view.ptr());
         grab(view);
     }
 }
 
 /// The Preview pill: show or hide the preview panel (`app` the application)
 pub fn toggle_preview_pill(app: *mut AppData) {
-    let a = app_ref(app);
+    let app = app_static(app);
+    let a = app;
     if a.viewer_box.ptr().is_null() {
         return;
     }
@@ -270,20 +268,20 @@ pub fn toggle_preview_pill(app: *mut AppData) {
         return; // keep at least one panel visible
     }
     layout_begin(app);
-    set_visible(app_ref(app).viewer_box.ptr(), !cur);
-    update_path_label(app);
+    set_visible(app.viewer_box.ptr(), !cur);
+    update_path_label(app.as_raw());
     emit(app, APP_EVENT_LAYOUT_REBUILT);
     if !cur {
         // SAFETY: the application
-        unsafe { minimap_update_visibility(app) };
-        grab(app_ref(app).text_view.ptr());
+        unsafe { minimap_update_visibility(app.as_raw()) };
+        grab(app.text_view.ptr());
     } else if files_vis {
-        grab(app_ref(app).tree_view.ptr().cast());
+        grab(app.tree_view.ptr().cast());
     }
 }
 
-fn on_term_pill_clicked(app: *mut AppData) {
-    let a = app_ref(app);
+fn on_term_pill_clicked(app: App) {
+    let a = app;
     if a.term_scroll.ptr().is_null() {
         return;
     }
@@ -296,31 +294,31 @@ fn on_term_pill_clicked(app: *mut AppData) {
             return; // keep at least one panel visible
         }
         layout_begin(app);
-        set_visible(app_ref(app).term_scroll.ptr(), false);
-        update_path_label(app);
+        set_visible(app.term_scroll.ptr(), false);
+        update_path_label(app.as_raw());
         emit(app, APP_EVENT_LAYOUT_REBUILT);
         if files_vis {
-            grab(app_ref(app).tree_view.ptr().cast());
+            grab(app.tree_view.ptr().cast());
         } else if preview_vis {
-            grab(app_ref(app).text_view.ptr());
+            grab(app.text_view.ptr());
         }
     } else {
         layout_begin(app);
-        set_visible(app_ref(app).right_paned.ptr(), true);
-        set_visible(app_ref(app).term_scroll.ptr(), true);
+        set_visible(app.right_paned.ptr(), true);
+        set_visible(app.term_scroll.ptr(), true);
         #[cfg(have_vte)]
         {
-            let panes = visible_panes(app);
+            let panes = visible_panes(app.as_raw());
             if panes.is_empty() {
-                term_spawn_pane(app, 0);
+                term_spawn_pane(app.as_raw(), 0);
             } else {
-                match last_focused(app) {
+                match last_focused(app.as_raw()) {
                     Some(w) => w.grab_focus(),
                     None => panes[0].grab_focus(),
                 };
             }
         }
-        update_path_label(app);
+        update_path_label(app.as_raw());
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
 }
@@ -349,7 +347,7 @@ extern "system" {
 }
 
 #[cfg(windows)]
-fn show_drive_switcher(parent: &gtk::Widget, app: *mut AppData) {
+fn show_drive_switcher(parent: &gtk::Widget, app: App) {
     // SAFETY: a Win32 call without arguments
     let drives = unsafe { GetLogicalDrives() };
     if drives == 0 {
@@ -380,9 +378,9 @@ fn show_drive_switcher(parent: &gtk::Widget, app: *mut AppData) {
 }
 
 /// The folder as shown in the menu: its name, then where it is (~ for home)
-fn history_item_new(app: *mut AppData, path: &[u8]) -> gtk::Button {
+fn history_item_new(app: App, path: &[u8]) -> gtk::Button {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
-    let name = remote_path::display_name(app, path).unwrap_or_default();
+    let name = remote_path::display_name(app.as_raw(), path).unwrap_or_default();
     let label = gtk::Label::new(Some(&lossy(&name)));
     label.set_xalign(0.0);
     label.set_hexpand(true);
@@ -390,7 +388,7 @@ fn history_item_new(app: *mut AppData, path: &[u8]) -> gtk::Button {
 
     let parent = crate::glib::dirname(path);
     let home_len = home_prefix(&parent, &home_dir());
-    let remote_where = remote_path::display_parent(app, path); // machine:folder
+    let remote_where = remote_path::display_parent(app.as_raw(), path); // machine:folder
     let where_ = match remote_where {
         Some(w) => w,
         None if home_len > 0 => [&b"~"[..], &parent[home_len..]].concat(),
@@ -409,8 +407,8 @@ fn history_item_new(app: *mut AppData, path: &[u8]) -> gtk::Button {
     btn
 }
 
-fn on_history_right_clicked(app: *mut AppData, button: &gtk::Widget, back: bool) {
-    let folders = nav_history_folders(app, back);
+fn on_history_right_clicked(app: App, button: &gtk::Widget, back: bool) {
+    let folders = nav_history_folders(app.as_raw(), back);
     if folders.is_empty() {
         return;
     }
@@ -426,22 +424,22 @@ fn on_history_right_clicked(app: *mut AppData, button: &gtk::Widget, back: bool)
         item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
             popover.popdown();
             // SAFETY: the application
-            unsafe { go_history_directory(app, back as c_int, steps) };
+            unsafe { go_history_directory(app.as_raw(), back as c_int, steps) };
         }));
         b.append(&item);
     }
     popover_show(&popover, &b);
 }
 
-fn history_button_new(app: *mut AppData, icon: &CStr, tooltip: &'static CStr, back: bool) -> gtk::Button {
+fn history_button_new(app: App, icon: &CStr, tooltip: &'static CStr, back: bool) -> gtk::Button {
     let btn = icon_button(icon, Some(tooltip));
     btn.add_css_class("breadcrumb-item");
     // SAFETY: the application
     btn.connect_clicked(move |_| unsafe {
         if back {
-            go_back_directory(app);
+            go_back_directory(app.as_raw());
         } else {
-            go_forward_directory(app);
+            go_forward_directory(app.as_raw());
         }
     });
     let right = gtk::GestureClick::new();
@@ -456,7 +454,7 @@ fn history_button_new(app: *mut AppData, icon: &CStr, tooltip: &'static CStr, ba
     btn
 }
 
-fn history_buttons_new(app: *mut AppData) -> gtk::Box {
+fn history_buttons_new(app: App) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.set_valign(gtk::Align::Center);
     let back = history_button_new(app, c"go-previous", tr_static_cstr("Back (Shift+H) — Right-Click: Folders Before"), true);
@@ -470,7 +468,7 @@ fn history_buttons_new(app: *mut AppData) -> gtk::Box {
     b
 }
 
-fn layout_history_button_new(icon: &CStr, tooltip: &'static CStr, app: *mut AppData, back: bool) -> gtk::Button {
+fn layout_history_button_new(icon: &CStr, tooltip: &'static CStr, app: App, back: bool) -> gtk::Button {
     let btn = icon_button(icon, Some(tooltip));
     btn.add_css_class("status-pill");
     btn.add_css_class("layout-history-btn");
@@ -478,15 +476,15 @@ fn layout_history_button_new(icon: &CStr, tooltip: &'static CStr, app: *mut AppD
     // SAFETY: the application
     btn.connect_clicked(move |_| unsafe {
         if back {
-            layout_history_back(app);
+            layout_history_back(app.as_raw());
         } else {
-            layout_history_forward(app);
+            layout_history_forward(app.as_raw());
         }
     });
     btn
 }
 
-fn layout_controls_new(app: *mut AppData, layouts_btn: &gtk::Widget) -> gtk::Box {
+fn layout_controls_new(app: App, layouts_btn: &gtk::Widget) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.set_valign(gtk::Align::Center);
     b.add_css_class("layout-history-group");
@@ -512,20 +510,24 @@ fn mode_name(mode: c_int) -> &'static CStr {
 
 /// The global mode only: an editor tab's own mode is set from its tab menu
 fn set_global_mode(app: *mut AppData, mode: c_int) {
-    if app.is_null() || mode == app_ref(app).default_editor_mode.get() {
+    if app.is_null() {
+        return;
+    }
+    let app = app_static(app);
+    if mode == app.default_editor_mode.get() {
         return;
     }
     // SAFETY: the application (written)
-    unsafe {
-        (*app).default_editor_mode.set(mode);
-        (*app).nav_prefix.set(NAV_PREFIX_NONE); // a prefix of the old mode (g, C-x)
-        (*app).nav_recenter_step.set(0);
-        search_mode_changed(app);
+    {
+        app.default_editor_mode.set(mode);
+        app.nav_prefix.set(NAV_PREFIX_NONE); // a prefix of the old mode (g, C-x)
+        app.nav_recenter_step.set(0);
+        search_mode_changed(app.as_raw());
     }
-    update_path_label(app);
+    update_path_label(app.as_raw());
 }
 
-fn on_mode_pill_clicked(app: *mut AppData, btn: &gtk::Button) {
+fn on_mode_pill_clicked(app: App, btn: &gtk::Button) {
     let popover = popover_new(btn.upcast_ref());
     let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
     margins(&b, 6);
@@ -536,26 +538,26 @@ fn on_mode_pill_clicked(app: *mut AppData, btn: &gtk::Button) {
     for mode in [EDITOR_MODE_NOTEPAD, EDITOR_MODE_EMACS, EDITOR_MODE_VIM] {
         let item = gtk::Button::with_label(s(mode_name(mode)));
         item.set_has_frame(false);
-        if mode == app_ref(app).default_editor_mode.get() {
+        if mode == app.default_editor_mode.get() {
             item.add_css_class("menu-item-current");
         }
         item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
             popover.popdown();
-            set_global_mode(app, mode);
+            set_global_mode(app.as_raw(), mode);
         }));
         b.append(&item);
     }
     popover_show(&popover, &b);
 }
 
-fn mode_button_new(app: *mut AppData) -> gtk::Button {
+fn mode_button_new(app: App) -> gtk::Button {
     let btn = gtk::Button::new();
     btn.set_has_frame(false);
     btn.set_focusable(false);
     btn.add_css_class("status-pill");
     btn.set_tooltip_text(Some(s(tr_static_cstr("Global Mode: Keys of the Explorer and Preview, Mode of New Editor Tabs"))));
     btn.connect_clicked(move |btn| on_mode_pill_clicked(app, btn));
-    let mode = app_ref(app).default_editor_mode.get();
+    let mode = app.default_editor_mode.get();
     icon_button_content(&btn, c"input-keyboard", Some(mode_name(mode)));
     let b2 = btn.clone();
     bar_edit(app, |t| {
@@ -599,8 +601,8 @@ fn breadcrumb_sep(text: &str) -> gtk::Label {
 
 /// The mount of the active machine the folder base is in (its own folder,
 /// index 0, or one of its disks): (mount, remote root, index, machine label)
-fn active_mount(app: *mut AppData, base: &[u8]) -> Option<(Vec<u8>, Vec<u8>, c_uint, Vec<u8>)> {
-    let (label, mounts) = active_machine(app).map(|m| {
+fn active_mount(app: App, base: &[u8]) -> Option<(Vec<u8>, Vec<u8>, c_uint, Vec<u8>)> {
+    let (label, mounts) = active_machine(app.as_raw()).map(|m| {
         let m = m.borrow();
         (m.display_name(), m.mounts())
     })?;
@@ -626,7 +628,7 @@ fn build_filename(dir: &[u8], part: &[u8]) -> Vec<u8> {
 
 /// The segments of base_dir: its root (a machine's mount, a UNC share, ~,
 /// a drive, /) then each folder
-fn segments(app: *mut AppData, base: &[u8]) -> Vec<Seg> {
+fn segments(app: App, base: &[u8]) -> Vec<Seg> {
     let mut segs = Vec::new();
     let home = home_dir();
     let home_len = home_prefix(base, &home);
@@ -679,7 +681,7 @@ fn segments(app: *mut AppData, base: &[u8]) -> Vec<Seg> {
     segs
 }
 
-fn build_breadcrumbs(app: *mut AppData, crumbs: &gtk::Box, base: &[u8]) {
+fn build_breadcrumbs(app: App, crumbs: &gtk::Box, base: &[u8]) {
     while let Some(child) = crumbs.first_child() {
         crumbs.remove(&child);
     }
@@ -721,10 +723,11 @@ fn build_breadcrumbs(app: *mut AppData, crumbs: &gtk::Box, base: &[u8]) {
 /// arrows, the pills (APP_EVENT_CHROME_CHANGED); the event handler's C
 /// signature, `app` the application
 pub extern "C" fn update_path_label(app: *mut AppData) {
+    let app = app_static(app);
     const SORT_NAMES: [&str; SORT_COUNT as usize] = ["name", "date", "size", "ext"];
     let t = bar_of(app);
     let base = base_dir(app);
-    let a = app_ref(app);
+    let a = app;
 
     if let Some(label) = &t.path_label {
         let text = format!("Directory: {}   [sort: {}] [hidden: {}] [view: {}]",
@@ -743,27 +746,27 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     }
 
     if let (Some(back), Some(fwd)) = (&t.history_back_btn, &t.history_fwd_btn) {
-        back.set_sensitive(nav_history_can_go(app, true));
-        fwd.set_sensitive(nav_history_can_go(app, false));
+        back.set_sensitive(nav_history_can_go(app.as_raw(), true));
+        fwd.set_sensitive(nav_history_can_go(app.as_raw(), false));
     }
     if let (Some(back), Some(fwd)) = (&t.layout_back_btn, &t.layout_fwd_btn) {
         // SAFETY: the application
         unsafe {
-            back.set_sensitive(layout_history_can_go(app, 1) != 0);
-            fwd.set_sensitive(layout_history_can_go(app, 0) != 0);
+            back.set_sensitive(layout_history_can_go(app.as_raw(), 1) != 0);
+            fwd.set_sensitive(layout_history_can_go(app.as_raw(), 0) != 0);
         }
     }
 
     if let Some(mode_btn) = &t.mode_btn {
         // Rebuilt only when the mode changes (stored as mode + 1)
-        let mode = app_ref(app).default_editor_mode.get();
+        let mode = app.default_editor_mode.get();
         if t.mode_state != mode + 1 {
             icon_button_content(mode_btn, c"input-keyboard", Some(mode_name(mode)));
             bar_edit(app, |t| t.mode_state = mode + 1);
         }
     }
 
-    let a = app_ref(app);
+    let a = app;
     let files_vis = visible_or_none(a.left_vbox.ptr());
     let preview_vis = visible_or_none(a.viewer_box.ptr());
     let editor_vis = editor_shown(app);
@@ -777,7 +780,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     }
     if let Some(b) = &t.preview_btn {
         // Editor tabs sharing the panel make it more than a preview
-        if !app_ref(app).editor_dedicated.get() && has_dockable_tabs(app) {
+        if !app.editor_dedicated.get() && has_dockable_tabs(app) {
             icon_button_content(b, c"document-print-preview", Some(tr_static_cstr("Main")));
             b.set_tooltip_text(Some(s(tr_static_cstr("Show / Hide Main Panel (Preview and Editor Tabs)"))));
         } else {
@@ -789,7 +792,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     if let Some(b) = &t.split_btn {
         // Nothing to move or dock without a tab
         b.set_visible(has_dockable_tabs(app));
-        if app_ref(app).editor_dedicated.get() {
+        if app.editor_dedicated.get() {
             b.add_css_class("tab-action-active");
             icon_button_content(b, c"view-paged", None);
             b.set_tooltip_text(Some(s(tr_static_cstr("Merge Tabs into Main Panel"))));
@@ -804,7 +807,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
         b.set_visible(preview_vis && editor_vis && has_dockable_tabs(app));
     }
     if let Some(b) = &t.term_btn {
-        let machine = active_machine(app).map(|m| {
+        let machine = active_machine(app.as_raw()).map(|m| {
             let m = m.borrow();
             (m.display_name(), m.host_bytes().unwrap_or_default())
         });
@@ -822,17 +825,17 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
     }
     if let Some(b) = &t.help_btn {
         // Lit while the cheat sheet or the Help tab is open
-        let help_vis = visible(app_ref(app).help_window.ptr()) || help_guide_is_open(app);
+        let help_vis = visible(app.help_window.ptr()) || help_guide_is_open(app.as_raw());
         set_class(b, "pill-active", help_vis);
     }
 
-    sysmon_indicator_sync(t.sysmon_btn.as_ref(), app);
+    sysmon_indicator_sync(t.sysmon_btn.as_ref(), app.as_raw());
 
     // Explorer panel header (VS Code style): view title + current folder section
     // SAFETY: the application; base_dir NULL or a C string of it
     unsafe {
-        if sidebar_header_update(app) != 0 {
-            git_tab_update(app, (*app).base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr));
+        if sidebar_header_update(app.as_raw()) != 0 {
+            git_tab_update(app.as_raw(), app.base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr));
         }
     }
 
@@ -843,6 +846,7 @@ pub extern "C" fn update_path_label(app: *mut AppData) {
 /// The top bar's row (`app` the application); the three widgets are put in it
 pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk::Widget, prefs_btn: &gtk::Widget)
                   -> gtk::Widget {
+    let app = app_static(app);
     let path_label = gtk::Label::new(None);
     path_label.set_visible(false);
 
@@ -850,18 +854,18 @@ pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk
     breadcrumb_box.set_valign(gtk::Align::Center);
 
     let files_btn = pill_new(c"folder", tr_static_cstr("Explorer"), s(tr_static_cstr("Show / Hide Explorer Panel")));
-    files_btn.connect_clicked(move |_| toggle_files_pill(app));
+    files_btn.connect_clicked(move |_| toggle_files_pill(app.as_raw()));
     let preview_btn = pill_new(c"document-print-preview", tr_static_cstr("Preview"),
                                s(tr_static_cstr("Show / Hide Preview Panel")));
-    preview_btn.connect_clicked(move |_| toggle_preview_pill(app));
+    preview_btn.connect_clicked(move |_| toggle_preview_pill(app.as_raw()));
     let term_btn = pill_new(c"utilities-terminal", tr_static_cstr("Terminal"), s(tr_static_cstr("Show / Hide Terminal Panel")));
     term_btn.connect_clicked(move |_| on_term_pill_clicked(app));
     let help_btn = pill_new(c"dialog-question", tr_static_cstr("Help"),
                             s(tr_static_cstr("User Guide (F1) — Right-Click: Keyboard Shortcuts (?)")));
     help_btn.connect_clicked(move |_| {
         // Toggle: a click on the shown Help tab closes it
-        if !help_guide_close_shown(app) {
-            help_guide_show(app, None);
+        if !help_guide_close_shown(app.as_raw()) {
+            help_guide_show(app.as_raw(), None);
         }
     });
     let help_right = gtk::GestureClick::new();
@@ -869,13 +873,12 @@ pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk
     help_right.connect_pressed(move |gesture, _, _, _| {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         // SAFETY: the application
-        unsafe { toggle_help_panel(app) };
+        unsafe { toggle_help_panel(app.as_raw()) };
     });
     help_btn.add_controller(help_right);
 
-    let sysmon_btn = Some(sysmon_indicator_new(app));
-    // SAFETY: the application and its settings
-    let clock = Some(clock_pill_new(unsafe { &(*app).settings.get() }));
+    let sysmon_btn = Some(sysmon_indicator_new(app.as_raw()));
+    let clock = Some(clock_pill_new(&app.settings.get()));
 
     // Pushes the rest of the row to the right
     let spacer = gtk::Label::new(Some(" "));
@@ -896,7 +899,7 @@ pub fn topbar_new(app: *mut AppData, ws_minimap: &gtk::Widget, layouts_btn: &gtk
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     row.set_widget_name("statusbar");
     let history = history_buttons_new(app);
-    let notice = create_topbar_notice(app);
+    let notice = create_topbar_notice(app.as_raw());
     let mode = mode_button_new(app);
     let layouts = layout_controls_new(app, layouts_btn);
     let mut widgets: Vec<gtk::Widget> = vec![path_label.upcast(), history.upcast(), breadcrumb_box.upcast(),
@@ -934,34 +937,34 @@ pub fn topbar_split_button_new(app: *mut AppData) -> gtk::Widget {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     b.append(&split_btn);
     b.append(&swap_btn);
-    bar_edit(app, |t| {
+    bar_edit(app_static(app), |t| {
         t.split_btn = Some(split_btn);
         t.swap_btn = Some(swap_btn);
     });
     b.upcast()
 }
 
-fn clock_of(app: *mut AppData) -> Option<gtk::Widget> {
+fn clock_of(app: App) -> Option<gtk::Widget> {
     bar_of(app).clock
 }
 
 /// The timer of the clock (`app` the application)
 pub fn topbar_set_timer(app: *mut AppData, minutes: c_int) {
-    if let Some(clock) = clock_of(app) {
+    if let Some(clock) = clock_of(app_static(app)) {
         clock_pill_set_timer(&clock, minutes);
     }
 }
 
 /// What the timer does when it ends (`app` the application)
 pub fn topbar_set_timer_expiry(app: *mut AppData, expiry: c_int) {
-    if let Some(clock) = clock_of(app) {
+    if let Some(clock) = clock_of(app_static(app)) {
         clock_pill_set_expiry(&clock, expiry);
     }
 }
 
 /// The clock as the settings show it (`app` the application)
 pub fn topbar_set_clock(app: *mut AppData, settings: &Settings) {
-    if let Some(clock) = clock_of(app) {
+    if let Some(clock) = clock_of(app_static(app)) {
         clock_pill_set_display(&clock, settings);
     }
 }

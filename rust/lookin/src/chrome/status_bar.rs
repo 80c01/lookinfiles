@@ -4,7 +4,7 @@
 //! date, type and encoding of the previewed entry). Editor tabs have their
 //! own bar (editor_modes).
 
-use crate::core::app_types::tab_ptrs;
+use crate::core::app_types::{tab_ptrs, App};
 use crate::core::app_events::{app_emit, notice, notice_get, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
 use crate::core::app_types::{app_static, AppData};
@@ -64,17 +64,18 @@ fn bars_cell(app: *mut AppData) -> Option<Rc<BarsCell>> {
     if app.is_null() {
         return None;
     }
-    app_static(app).ext.get::<BarsCell>()
+    let app = app_static(app);
+    app.ext.get::<BarsCell>()
 }
 
 /// A copy of the bars' widgets (no borrow held while they are changed)
-fn bars_of(app: *mut AppData) -> Option<Bars> {
-    bars_cell(app).map(|c| c.borrow().clone())
+fn bars_of(app: App) -> Option<Bars> {
+    bars_cell(app.as_raw()).map(|c| c.borrow().clone())
 }
 
 /// Change the bars, made on first use
-fn bars_edit(app: *mut AppData, f: impl FnOnce(&mut Bars)) {
-    let cell = app_static(app).ext.get_or_init::<BarsCell>();
+fn bars_edit(app: App, f: impl FnOnce(&mut Bars)) {
+    let cell = app.ext.get_or_init::<BarsCell>();
     f(&mut cell.borrow_mut());
 }
 
@@ -112,13 +113,12 @@ fn bytes_of(p: *const c_char) -> Option<Vec<u8>> {
     unsafe { crate::glib::cstr(p) }.map(<[u8]>::to_vec)
 }
 
-fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    // SAFETY: the application
-    unsafe { (*app).base_dir.get() }
+fn base_dir(app: App) -> Option<Vec<u8>> {
+    app.base_dir.get()
 }
 
-fn emit(app: *mut AppData, event: c_int) {
-    app_emit(app, event);
+fn emit(app: App, event: c_int) {
+    app_emit(app.as_raw(), event);
 }
 
 fn set_notice(label: Option<&gtk::Label>, undo: Option<&gtk::Button>, text: Option<&str>, with_undo: bool) {
@@ -133,12 +133,11 @@ fn set_notice(label: Option<&gtk::Label>, undo: Option<&gtk::Button>, text: Opti
 /// The app_notice() message and its Undo button, in the explorer bar or,
 /// while the explorer is hidden, in the top bar; a new message restarts the
 /// timeout
-fn update_notice(app: *mut AppData, b: &Bars) {
-    let (message, undo, serial) = notice_get(app);
+fn update_notice(app: App, b: &Bars) {
+    let (message, undo, serial) = notice_get(app.as_raw());
     let message = message.map(|m| lossy(&m));
     let shown = message.is_some();
-    // SAFETY: the application; left_vbox NULL or a widget
-    let left = unsafe { (*app).left_vbox.ptr() };
+    let left = app.left_vbox.ptr();
     let in_explorer = left.is_null() || {
         // SAFETY: a live widget (borrowed)
         unsafe { from_glib_borrow::<_, gtk::Widget>(left) }.get_visible()
@@ -158,48 +157,48 @@ fn update_notice(app: *mut AppData, b: &Bars) {
             let id = glib::timeout_add_seconds_local_once(NOTICE_SECONDS, move || {
                 // Fired: the source is gone
                 drop(NOTICE_TIMEOUT.take());
-                notice(app, None, false);
+                notice(app.as_raw(), None, false);
             });
             NOTICE_TIMEOUT.replace(Some(id));
         }
     }
 }
 
-fn undo_button_new(app: *mut AppData) -> gtk::Button {
+fn undo_button_new(app: App) -> gtk::Button {
     let undo = gtk::Button::with_mnemonic(s(tr_static_cstr("_Undo")));
     undo.set_has_frame(false);
     undo.set_focusable(false);
     undo.set_tooltip_text(Some(s(tr_static_cstr("Undo the Last Trash or Rename (u)"))));
     undo.set_visible(false);
     // SAFETY: the application, alive as long as its bars
-    undo.connect_clicked(move |_| unsafe { undo_last_file_move(app) });
+    undo.connect_clicked(move |_| unsafe { undo_last_file_move(app.as_raw()) });
     undo
 }
 
 /// The checkout's end, on the main thread
-fn on_branch_switched(app: *mut AppData, dir: &[u8], branch: &[u8], result: Result<(), Vec<u8>>) {
+fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Vec<u8>>) {
     match result {
         Ok(()) => {
-            notice(app, Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
+            notice(app.as_raw(), Some(&printf_s(&tr("Switched to branch “%s”"), branch)), false);
             // The explorer may have moved elsewhere meanwhile: only reload the
             // listing that showed the repository
             if base_dir(app).as_deref() == Some(dir) {
                 let d = crate::glib::cstring(dir);
                 // SAFETY: the application, a C string
-                unsafe { reload_directory(app, d.as_ptr()) };
+                unsafe { reload_directory(app.as_raw(), d.as_ptr()) };
             }
             emit(app, APP_EVENT_GIT_STATUS_CHANGED);
             emit(app, APP_EVENT_STATUS_CHANGED);
         }
         Err(err) => {
             let msg = printf_strs(&tr("Could not switch to branch “%s”: %s"), &[branch, &err]);
-            notice(app, Some(&msg), false);
+            notice(app.as_raw(), Some(&msg), false);
         }
     }
 }
 
 /// A branch checkout, run in a worker thread (libgit2 rewrites the work tree)
-fn start_branch_switch(app: *mut AppData, dir: Vec<u8>, branch: Vec<u8>) {
+fn start_branch_switch(app: App, dir: Vec<u8>, branch: Vec<u8>) {
     glib::spawn_future_local(async move {
         let (d, b) = (dir.clone(), branch.clone());
         let result = gio::spawn_blocking(move || {
@@ -221,7 +220,7 @@ fn dim_label(text: &str) -> gtk::Label {
     label
 }
 
-fn branch_button(app: *mut AppData, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk::Button {
+fn branch_button(app: App, popover: &gtk::Popover, info: &GitBranchInfo) -> gtk::Button {
     let btn = gtk::Button::new();
     btn.set_has_frame(false);
     btn.add_css_class("flat");
@@ -261,7 +260,7 @@ fn branch_button(app: *mut AppData, popover: &gtk::Popover, info: &GitBranchInfo
     let is_head = info.is_head;
     btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
         popover.popdown();
-        if is_head || app.is_null() {
+        if is_head {
             return;
         }
         if let Some(dir) = base_dir(app) {
@@ -272,7 +271,7 @@ fn branch_button(app: *mut AppData, popover: &gtk::Popover, info: &GitBranchInfo
 }
 
 /// The branches popover, over the branch of the status bar
-fn popup_branches(app: *mut AppData, branches: Vec<GitBranchInfo>) {
+fn popup_branches(app: App, branches: Vec<GitBranchInfo>) {
     let Some(anchor) = bars_of(app).and_then(|b| b.branch) else { return };
     let popover = gtk::Popover::new();
     GIT_BRANCHES_POPOVER.replace(Some(popover.clone()));
@@ -291,10 +290,8 @@ fn popup_branches(app: *mut AppData, branches: Vec<GitBranchInfo>) {
            && (keyval == gtk::gdk::Key::q || keyval == gtk::gdk::Key::Q)
         {
             popover.popdown();
-            if !app.is_null() {
-                emit(app, APP_EVENT_QUIT);
-                return glib::Propagation::Stop;
-            }
+            emit(app, APP_EVENT_QUIT);
+            return glib::Propagation::Stop;
         }
         glib::Propagation::Proceed
     }));
@@ -350,8 +347,8 @@ fn popup_branches(app: *mut AppData, branches: Vec<GitBranchInfo>) {
     popover.popup();
 }
 
-fn show_git_branches_popover(app: *mut AppData) {
-    let Some(dir) = (!app.is_null()).then(|| base_dir(app)).flatten() else { return };
+fn show_git_branches_popover(app: App) {
+    let Some(dir) = base_dir(app) else { return };
     if bars_of(app).and_then(|b| b.branch).is_none() {
         return;
     }
@@ -406,7 +403,7 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
     status_branch.add_css_class("status-branch");
     status_branch.set_tooltip_text(Some(s(tr_static_cstr("Git Branch of the Current Directory — Click to View Branches"))));
     status_branch.set_cursor_from_name(Some("pointer"));
-    add_click(&status_branch, move || show_git_branches_popover(app));
+    add_click(&status_branch, move || show_git_branches_popover(app_static(app)));
     bar.append(&status_branch);
 
     let status_notice = status_item_new();
@@ -414,7 +411,7 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
     status_notice.set_halign(gtk::Align::Start);
     bar.append(&status_notice);
 
-    let status_undo = undo_button_new(app);
+    let status_undo = undo_button_new(app_static(app));
     status_undo.add_css_class("status-item");
     bar.append(&status_undo);
 
@@ -426,7 +423,7 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
     add_click(&status_sort, move || unsafe { cycle_sort_mode(app) });
     bar.append(&status_sort);
 
-    bars_edit(app, |b| {
+    bars_edit(app_static(app), |b| {
         b.branch = Some(status_branch);
         b.notice_label = Some(status_notice);
         b.undo_btn = Some(status_undo);
@@ -448,12 +445,12 @@ pub fn create_topbar_notice(app: *mut AppData) -> gtk::Widget {
     label.add_css_class("topbar-notice");
     bx.append(&label);
 
-    let undo = undo_button_new(app);
+    let undo = undo_button_new(app_static(app));
     undo.add_css_class("status-pill");
     bx.append(&undo);
 
     let b2 = bx.clone();
-    bars_edit(app, |b| {
+    bars_edit(app_static(app), |b| {
         b.topbar_notice = Some(b2);
         b.topbar_notice_label = Some(label);
         b.topbar_undo_btn = Some(undo);
@@ -489,7 +486,7 @@ pub fn create_preview_bar(app: *mut AppData) -> gtk::Widget {
     bar.append(&status_encoding);
 
     let b2 = bar.clone();
-    bars_edit(app, |b| {
+    bars_edit(app_static(app), |b| {
         b.preview_bar = Some(b2);
         b.selection = Some(status_selection);
         b.size = Some(status_size);
@@ -501,10 +498,10 @@ pub fn create_preview_bar(app: *mut AppData) -> gtk::Widget {
     bar.upcast()
 }
 
-fn show_location(app: *mut AppData, b: &Bars) {
+fn show_location(app: App, b: &Bars) {
     let Some(location) = &b.location else { return };
     // SAFETY: the application; the path is copied at once
-    let path = unsafe { bytes_of(preview_location_current(app)) };
+    let path = unsafe { bytes_of(preview_location_current(app.as_raw())) };
     location.set_text(&path.as_deref().map(lossy).unwrap_or_default());
     location.set_visible(path.is_some());
 }
@@ -513,8 +510,8 @@ fn show_location(app: *mut AppData, b: &Bars) {
 /// (APP_EVENT_PREVIEW_LOCATION); the event handler's C signature, `app`
 /// the application
 pub extern "C" fn status_bar_show_location(app: *mut AppData) {
-    if let Some(b) = bars_of(app) {
-        show_location(app, &b);
+    if let Some(b) = bars_of(app_static(app)) {
+        show_location(app_static(app), &b);
     }
 }
 
@@ -582,10 +579,10 @@ fn sort_tip(mode: c_int) -> &'static CStr {
 }
 
 /// The branch of the explorer bar (files view only, like the Git tab)
-fn update_branch(app: *mut AppData, label: &gtk::Label, files_view: bool) {
+fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
     let dir = base_dir(app);
     let remote = files_view && dir.as_deref().is_some_and(vfs_is_remote);
-    let git = git_state_in(&app_static(app).ext);
+    let git = git_state_in(&app.ext);
     // A remote machine's branch comes with its scan (git ran there)
     let branch: Option<Vec<u8>> = if !files_view {
         None
@@ -671,12 +668,12 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
     if app.is_null() {
         return;
     }
+    let app = app_static(app);
     let Some(b) = bars_of(app) else { return };
     let Some(selection) = &b.selection else { return };
 
     // The branch only makes sense for the files view (like the Git tab)
-    // SAFETY: the application (read below too)
-    let (sidebar_view, sort_mode) = unsafe { ((*app).sidebar_view.get(), (*app).sort_mode.get()) };
+    let (sidebar_view, sort_mode) = (app.sidebar_view.get(), app.sort_mode.get());
     let files_view = sidebar_view == SIDEBAR_VIEW_FILES;
     if let Some(branch) = &b.branch {
         update_branch(app, branch, files_view);
@@ -690,7 +687,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
     }
 
     let mut entry: Option<(Vec<u8>, Vec<u8>, Vec<u8>)> =
-        tree_nav_selected_row(app).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
+        tree_nav_selected_row(app.as_raw()).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
     // SAFETY: the application (the preview state's strings are copied at once)
@@ -700,7 +697,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
             // SAFETY: the application's editor list holds EditorTabs, their
             // path and name NULL or C strings
             unsafe {
-                for t in tab_ptrs(&(*app).editors) {
+                for t in tab_ptrs(&app.editors) {
                     if t.is_null() || bytes_of((*t).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
                         continue;
                     }
@@ -720,7 +717,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
         has_sel = true;
         selection.set_text(&lossy(&name));
         let c_full = crate::glib::cstring(&full);
-        let tip = remote_path::display(app, &full); // machine:path, not the mount
+        let tip = remote_path::display(app.as_raw(), &full); // machine:path, not the mount
         selection.set_tooltip_text(Some(&lossy(&tip)));
 
         // The previewed file's kind comes from its content; others from their name
@@ -782,8 +779,7 @@ pub extern "C" fn update_status_bar(app: *mut AppData) {
     }
     show_location(app, &b);
     // Only under the preview page: editor, Git and Help tabs have their own bars
-    // SAFETY: the application; notebook NULL or a notebook (borrowed)
-    let nb = unsafe { (*app).notebook.ptr() };
+    let nb = app.notebook.ptr();
     if let (Some(bar), false) = (&b.preview_bar, nb.is_null()) {
         // SAFETY: as above
         let nb = unsafe { from_glib_borrow::<_, gtk::Notebook>(nb.cast()) };

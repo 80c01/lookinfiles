@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 8053 | -12288 |
-| raw_ptr | 38798 | 10860 | -27938 |
+| unsafe | 20341 | 8035 | -12306 |
+| raw_ptr | 38798 | 10760 | -28038 |
 | extern_fn | 6957 | 1288 | -5669 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -267,15 +267,15 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 74.6 %
+## Step 5: widgets and features (layers 2 to 5): 75.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 7038 now). 104 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 6920 now). 104 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
-| app/ | 2 | 0 | 109 | 39 |
+| app/ | 2 | 0 | 109 | 34 |
 | canvas/ | 26 | 21 | 1874 | 40 |
-| chrome/ | 13 | 0 | 1817 | 474 |
+| chrome/ | 13 | 0 | 1817 | 422 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 16 | 2978 | 330 |
 | core/ | 24 | 1 | 2028 | 1693 |
@@ -300,20 +300,20 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | theme/ | 5 | 3 | 244 | 41 |
 | tools/ | 2 | 1 | 14 | 11 |
 | vim/ | 14 | 12 | 405 | 19 |
-| widgets/ | 19 | 10 | 1493 | 238 |
-| workspace/ | 11 | 0 | 636 | 174 |
+| widgets/ | 19 | 10 | 1493 | 185 |
+| workspace/ | 11 | 0 | 636 | 166 |
 
-## Step 6: AppData and tabs owned by Rust: 18.3 %
+## Step 6: AppData and tabs owned by Rust: 25.9 %
 
-Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 3273 now).
+Progress = the share gone of the raw application data in rust/lookin/src: pointers to AppData, VirtualLayout and EditorTab, their dereferences and the unchecked accessors (4007 when step 6 started, 2970 now).
 
 | what | start | now |
 |---|---:|---:|
-| `*mut AppData` | 1968 | 1615 |
-| `(*app).` dereferences | 1041 | 686 |
+| `*mut AppData` | 1968 | 1515 |
+| `(*app).` dereferences | 1041 | 508 |
 | `*mut EditorTab` | 673 | 647 |
 | `*mut VirtualLayout` | 73 | 73 |
-| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 252 |
+| unchecked accessors (`app_ref`, `app_mut`, `tab_ref`, `app_data*`) | 252 | 227 |
 
 Phases (the percentage moves mostly with 6.3 and 6.4):
 

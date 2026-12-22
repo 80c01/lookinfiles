@@ -3,7 +3,7 @@
 //!
 //! Written on the C API of GTK, as the C was.
 
-use crate::core::app_types::tab_ptrs;
+use crate::core::app_types::{tab_ptrs, app_static, App};
 use crate::canvas::canvas_view::{canvas_view_claims_key, canvas_view_close_shown, canvas_view_save};
 use crate::chrome::help_guide::{help_guide_close_shown, help_guide_show};
 use crate::chrome::command_palette::command_palette_show;
@@ -85,9 +85,8 @@ fn widget_of(w: *mut Widget) -> Option<gtk4::Widget> {
 }
 
 /// The focused widget of the window, NULL if none
-fn window_focus(app: *mut AppData) -> *mut Widget {
-    // SAFETY: app is the application
-    let window = widget_of(unsafe { (*app).window.ptr().cast() }).and_downcast::<gtk4::Window>();
+fn window_focus(app: App) -> *mut Widget {
+    let window = widget_of(app.window.ptr().cast()).and_downcast::<gtk4::Window>();
     // The window holds the focus widget: the pointer stays valid after the
     // value goes
     window.and_then(|w| GtkWindowExt::focus(&w)).map_or(null_mut(), |f| f.as_ptr())
@@ -101,41 +100,45 @@ unsafe fn ptr_array_items<'a>(arr: *mut gffi::GPtrArray) -> &'a [*mut c_void] {
     }
 }
 
-unsafe fn on_window_notify_focus_widget(app: *mut AppData) {
+unsafe fn on_window_notify_focus_widget(app: App) {
     // A key sequence started elsewhere does not carry over (g, C-x, Ctrl+W)
-    focus_route::focus_changed(app);
+    focus_route::focus_changed(app.as_raw());
     let focus = window_focus(app);
-    for t in tab_ptrs(&(*app).editors) {
+    for t in tab_ptrs(&app.editors) {
         if !t.is_null() && !(*t).container.ptr().is_null() && (focus.is_null() || gtk::gtk_widget_is_ancestor(focus, (*t).container.ptr()) == FALSE) {
             editor_modes_cancel_pending(t);
         }
     }
     // The editor mode shown in the status bar follows the focused panel
-    if update_active_panel_highlight(app) != FALSE {
-        app_emit(app, APP_EVENT_STATUS_CHANGED);
+    if update_active_panel_highlight(app.as_raw()) != FALSE {
+        app_emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
     }
 }
 
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn wire_focus_tracking(app: *mut AppData) {
-    if app.is_null() || (*app).window.ptr().is_null() {
+    if app.is_null() {
         return;
     }
-    if let Some(window) = widget_of((*app).window.ptr().cast()) {
+    let app = app_static(app);
+    if app.window.ptr().is_null() {
+        return;
+    }
+    if let Some(window) = widget_of(app.window.ptr().cast()) {
         // SAFETY: the application outlives its window
         window.connect_notify_local(Some("focus-widget"), move |_, _| unsafe { on_window_notify_focus_widget(app) });
     }
-    update_active_panel_highlight(app);
+    update_active_panel_highlight(app.as_raw());
 }
 
 /// The tagbar list on screen in page (editor tab, notebook tab or preview),
 /// or NULL
-unsafe fn page_tagbar(app: *mut AppData, page: *mut Widget) -> *mut Widget {
-    let tab = widget_of(page).map_or(std::ptr::null_mut(), |p| focus_route::page_tab(app, &p));
+unsafe fn page_tagbar(app: App, page: *mut Widget) -> *mut Widget {
+    let tab = widget_of(page).map_or(std::ptr::null_mut(), |p| focus_route::page_tab(app.as_raw(), &p));
     let mut list = if tab.is_null() { ipynb_tab_tagbar_list(page) } else { editor_tagbar_list(tab) };
     if list.is_null() && tab.is_null() {
-        list = preview_tagbar_list(app);
+        list = preview_tagbar_list(app.as_raw());
     }
     if list.is_null() || gtk::gtk_widget_get_mapped(list) == FALSE || gtk::gtk_widget_is_ancestor(list, page) == FALSE {
         return null_mut();
@@ -152,26 +155,27 @@ unsafe fn page_tagbar(app: *mut AppData, page: *mut Widget) -> *mut Widget {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
+    let app = app_static(app);
     let mut panels: Vec<*mut Widget> = Vec::new();
     let mut pages: Vec<*mut Widget> = Vec::new(); // the panels that are notebook pages
     let mut current: c_int = -1;
 
-    if (*app).left_vbox.ptr().is_null() || gtk::gtk_widget_get_visible((*app).left_vbox.ptr()) != FALSE {
-        panels.push((*app).tree_view.ptr());
+    if app.left_vbox.ptr().is_null() || gtk::gtk_widget_get_visible(app.left_vbox.ptr()) != FALSE {
+        panels.push(app.tree_view.ptr());
     }
     let mut nbs: Vec<*mut Widget> = Vec::new();
-    if !(*app).editor_box.ptr().is_null() && gtk::gtk_widget_get_visible((*app).editor_box.ptr()) != FALSE {
-        let arr = editor_get_all_notebooks(app).cast::<gffi::GPtrArray>();
+    if !app.editor_box.ptr().is_null() && gtk::gtk_widget_get_visible(app.editor_box.ptr()) != FALSE {
+        let arr = editor_get_all_notebooks(app.as_raw()).cast::<gffi::GPtrArray>();
         for &nb in ptr_array_items(arr) {
             nbs.push(nb.cast());
         }
         gffi::g_ptr_array_unref(arr);
     }
-    if (*app).viewer_box.ptr().is_null() || gtk::gtk_widget_get_visible((*app).viewer_box.ptr()) != FALSE {
-        if editor_swap_active(app) != FALSE {
-            nbs.push((*app).notebook.ptr());
+    if app.viewer_box.ptr().is_null() || gtk::gtk_widget_get_visible(app.viewer_box.ptr()) != FALSE {
+        if editor_swap_active(app.as_raw()) != FALSE {
+            nbs.push(app.notebook.ptr());
         } else {
-            nbs.insert(0, (*app).notebook.ptr());
+            nbs.insert(0, app.notebook.ptr());
         }
     }
     for &nb in &nbs {
@@ -187,8 +191,8 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
         }
     }
     #[cfg(have_vte)]
-    if gtk::gtk_widget_get_visible((*app).term_scroll.ptr()) != FALSE {
-        for p in crate::terminal::terminal::visible_panes(app) {
+    if gtk::gtk_widget_get_visible(app.term_scroll.ptr()) != FALSE {
+        for p in crate::terminal::terminal::visible_panes(app.as_raw()) {
             panels.push(gtk4::prelude::ObjectType::as_ptr(&p).cast());
         }
     }
@@ -200,7 +204,7 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
     // Which panel owns the focus? The tagbar inside a page first; a focused
     // tab bar counts as its page
     let mut info: FocusInfo = std::mem::zeroed();
-    focus_route_get(app, &mut info);
+    focus_route_get(app.as_raw(), &mut info);
     let mut pass = 0;
     while pass < 2 && current < 0 {
         let mut w = if pass == 0 { info.focus } else { info.page };
@@ -219,7 +223,7 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
 
     let target = panels[((current + step + count) % count) as usize];
     if pages.contains(&target) {
-        focus_route_focus_page(app, target);
+        focus_route_focus_page(app.as_raw(), target);
     } else {
         gtk::gtk_widget_grab_focus(target);
     }
@@ -281,7 +285,7 @@ pub unsafe extern "C" fn close_shown_tab(app: *mut AppData) {
 }
 
 /// The keyboard focus is in a terminal (its pane or a tab of the editor area)
-fn focus_in_terminal(app: *mut AppData) -> bool {
+fn focus_in_terminal(app: App) -> bool {
     #[cfg(have_vte)]
     {
         // No VteTerminal type registered: no terminal was made
@@ -302,17 +306,18 @@ fn focus_in_terminal(app: *mut AppData) -> bool {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
-    for i in 0..(*app).num_workspaces.get() as usize {
-        if editor_confirm_discard_workspace(app, &(&(*app).workspaces)[i].editors) == FALSE {
+    let app = app_static(app);
+    for i in 0..app.num_workspaces.get() as usize {
+        if editor_confirm_discard_workspace(app.as_raw(), &(&app.workspaces)[i].editors) == FALSE {
             return FALSE;
         }
     }
-    if ipynb_tab_confirm_quit(app) == FALSE {
+    if ipynb_tab_confirm_quit(app.as_raw()) == FALSE {
         return FALSE;
     }
-    canvas_view_save(app);
-    ipynb_tab_save_all(app);
-    session_save_now(app);
+    canvas_view_save(app.as_raw());
+    ipynb_tab_save_all(app.as_raw());
+    session_save_now(app.as_raw());
     TRUE
 }
 
@@ -321,8 +326,9 @@ pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn ui_quit(app: *mut AppData) {
-    if ui_confirm_quit(app) != FALSE && !(*app).main_loop.is_null() && gffi::g_main_loop_is_running((*app).main_loop) != FALSE {
-        gffi::g_main_loop_quit((*app).main_loop);
+    let app = app_static(app);
+    if ui_confirm_quit(app.as_raw()) != FALSE && !app.main_loop.is_null() && gffi::g_main_loop_is_running(app.main_loop) != FALSE {
+        gffi::g_main_loop_quit(app.main_loop);
     }
 }
 
@@ -403,7 +409,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // stop it; F8 / Shift+F8: next / previous message of the Build tab (an
     // editor tab steps through its diagnostics when the tab is closed).
     // Terminals keep their function keys.
-    if is_key(keyval, &[GDK_KEY_F7 as c_uint, GDK_KEY_F8 as c_uint]) && state & ALT == 0 && !focus_in_terminal(app) {
+    if is_key(keyval, &[GDK_KEY_F7 as c_uint, GDK_KEY_F8 as c_uint]) && state & ALT == 0 && !focus_in_terminal(app_static(app)) {
         let ctrl = state & CONTROL != 0;
         let shift = state & SHIFT != 0;
         if keyval == GDK_KEY_F7 as c_uint {
@@ -564,7 +570,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
 
     // The debugger's keys in the Debug and Build tabs (editor tabs take them
     // themselves)
-    let focused = window_focus(app);
+    let focused = window_focus(app_static(app));
     let in_build = !(*app).build_page.ptr().is_null() && !focused.is_null() && gtk::gtk_widget_is_ancestor(focused, (*app).build_page.ptr()) != FALSE;
     if (debug_tab_has_focus(app) || in_build) && debug_handle_key(app, editor_current_tab(app), keyval, state) {
         return TRUE;
@@ -572,7 +578,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
 
     // Ctrl+Shift+P: the command palette (a terminal keeps it)
     if state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
-       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app)
+       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app_static(app))
     {
         command_palette_show(app);
         return TRUE;
@@ -582,7 +588,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // explorer is a navigation key, handled above)
     // A terminal keeps Ctrl+P (the shell's previous command)
     if !is_modal_tab && state & CONTROL != 0 && state & (SHIFT | ALT) == 0
-       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app)
+       && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app_static(app))
     {
         quick_open_show(app);
         return TRUE;
@@ -592,7 +598,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // tabs have their own key, for the project of their file; a terminal
     // keeps it)
     if info.area != FOCUS_AREA_EDITOR && state & CONTROL != 0 && state & ALT != 0 && state & SHIFT == 0
-       && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint]) && !focus_in_terminal(app)
+       && is_key(keyval, &[GDK_KEY_o as c_uint, GDK_KEY_O as c_uint]) && !focus_in_terminal(app_static(app))
     {
         code_workspace_symbols_show(app, null_mut(), None);
         return TRUE;
@@ -602,7 +608,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         // Ctrl+S: save current editor tab; Ctrl+W: close current editor tab
         // A terminal keeps Ctrl+S (the shell's forward history search)
         if state & CONTROL != 0 && state & SHIFT == 0 && is_key(keyval, &[GDK_KEY_s as c_uint, GDK_KEY_S as c_uint])
-           && !focus_in_terminal(app)
+           && !focus_in_terminal(app_static(app))
         {
             if ipynb_tab_save_focused(app) != FALSE {
                 return TRUE;
@@ -610,7 +616,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
             return editor_save_current(app);
         }
         // A terminal keeps Ctrl+W (the shell erases the word before)
-        if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]) && !focus_in_terminal(app) {
+        if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]) && !focus_in_terminal(app_static(app)) {
             close_shown_tab(app);
             return TRUE;
         }
@@ -634,7 +640,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         } else {
             -1
         };
-        if dir >= 0 && !focus_in_terminal(app) {
+        if dir >= 0 && !focus_in_terminal(app_static(app)) {
             let mut info: FocusInfo = std::mem::zeroed();
             focus_route_get(app, &mut info);
             if info.tab.is_null() && !info.page.is_null() && editor_move_page_direction(app, info.page, dir) != FALSE {
@@ -712,21 +718,22 @@ fn sync_viewer_shrink(right_paned: &gtk4::Paned) {
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn layout_build(app: *mut AppData, orientation: gtk::GtkOrientation) {
-    if !(*app).right_paned.ptr().is_null() {
-        gtk::gtk_orientable_set_orientation((*app).right_paned.ptr().cast(), orientation);
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    let app = app_static(app);
+    if !app.right_paned.ptr().is_null() {
+        gtk::gtk_orientable_set_orientation(app.right_paned.ptr().cast(), orientation);
+        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
         return;
     }
 
     let paned = gtk4::Paned::new(from_glib(orientation));
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    let center_child = widget_of(if (*app).editor_paned.ptr().is_null() { (*app).viewer_box.ptr() } else { (*app).editor_paned.ptr() });
+    let center_child = widget_of(if app.editor_paned.ptr().is_null() { app.viewer_box.ptr() } else { app.editor_paned.ptr() });
     paned.set_start_child(center_child.as_ref());
     paned.set_resize_start_child(false);
     sync_viewer_shrink(&paned);
     paned.connect_orientation_notify(sync_viewer_shrink);
-    let term_scroll = widget_of((*app).term_scroll.ptr());
+    let term_scroll = widget_of(app.term_scroll.ptr());
     paned.set_end_child(term_scroll.as_ref());
     paned.set_resize_end_child(true);
     paned.set_shrink_end_child(true);
@@ -737,16 +744,16 @@ pub unsafe extern "C" fn layout_build(app: *mut AppData, orientation: gtk::GtkOr
     }
 
     let right_paned: *mut Widget = paned.upcast_ref::<gtk4::Widget>().as_ptr(); // held by main_paned below
-    (*app).right_paned.set_ptr(right_paned);
+    app.right_paned.set_ptr(right_paned);
 
-    wire_paned_controllers(&paned, app);
+    wire_paned_controllers(&paned, app.as_raw());
 
-    gtk::gtk_paned_set_end_child((*app).main_paned.ptr().cast(), right_paned);
-    gtk::gtk_paned_set_resize_end_child((*app).main_paned.ptr().cast(), TRUE);
-    gtk::gtk_paned_set_shrink_end_child((*app).main_paned.ptr().cast(), TRUE);
+    gtk::gtk_paned_set_end_child(app.main_paned.ptr().cast(), right_paned);
+    gtk::gtk_paned_set_resize_end_child(app.main_paned.ptr().cast(), TRUE);
+    gtk::gtk_paned_set_shrink_end_child(app.main_paned.ptr().cast(), TRUE);
 
     // Restore saved split proportions
-    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+    app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
 }
 
 /// Ctrl+Shift+L: stack terminal pane under viewer or place it beside it
@@ -754,15 +761,16 @@ pub unsafe extern "C" fn layout_build(app: *mut AppData, orientation: gtk::GtkOr
 /// # Safety
 /// `app` the application.
 pub unsafe extern "C" fn layout_toggle(app: *mut AppData) {
-    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    let next_orient = if gtk::gtk_orientable_get_orientation((*app).right_paned.ptr().cast()) == gtk::GTK_ORIENTATION_HORIZONTAL {
+    let app = app_static(app);
+    app_emit(app.as_raw(), APP_EVENT_LAYOUT_CHANGED);
+    let next_orient = if gtk::gtk_orientable_get_orientation(app.right_paned.ptr().cast()) == gtk::GTK_ORIENTATION_HORIZONTAL {
         gtk::GTK_ORIENTATION_VERTICAL
     } else {
         gtk::GTK_ORIENTATION_HORIZONTAL
     };
-    if (*app).current_ws.get() >= 0 && (*app).current_ws.get() < (*app).num_workspaces.get() {
-        (&mut (*app).workspaces)[(*app).current_ws.get() as usize].right_orient.set(next_orient);
+    if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
+        app.workspaces[app.current_ws.get() as usize].right_orient.set(next_orient);
     }
-    layout_build(app, next_orient);
-    workspace_minimap_redraw(app);
+    layout_build(app.as_raw(), next_orient);
+    workspace_minimap_redraw(app.as_raw());
 }

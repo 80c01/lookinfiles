@@ -21,7 +21,7 @@ use crate::code::code_diag::code_diag_shutdown;
 use crate::code::code_intel::code_intel_shutdown;
 use crate::core::app_events::app_events_free;
 use crate::core::app_paths::APP_DIR_NAME;
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{VirtualLayout, App};
 use crate::core::i18n::i18n_init;
 use crate::core::profile;
 use crate::core::settings_store::{settings_store_load, settings_store_path};
@@ -82,13 +82,13 @@ extern "C" {
 /// The window is closed: ask about unsaved changes like Ctrl+Q, then remember
 /// the workspaces for the next launch. With a dialog open, close the dialog
 /// only: its nested main loop must return before the window goes away.
-fn on_window_close_request(window: &gtk4::Window, app: *mut AppData) -> glib::Propagation {
+fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation {
     if dialog::is_open(window) {
         dialog::dismiss_top(window);
         return glib::Propagation::Stop;
     }
     // SAFETY: the application, alive as long as its window
-    if unsafe { ui::ui_confirm_quit(app) } == 0 {
+    if unsafe { ui::ui_confirm_quit(app.as_raw()) } == 0 {
         glib::Propagation::Stop
     } else {
         glib::Propagation::Proceed
@@ -100,24 +100,24 @@ fn on_window_close_request(window: &gtk4::Window, app: *mut AppData) -> glib::Pr
 ///
 /// # Safety
 /// `app` is the application.
-unsafe fn open_start_file(app: *mut AppData, path: &[u8]) {
+unsafe fn open_start_file(app: App, path: &[u8]) {
     let c_path = crate::glib::cstring(path);
-    select_by_path(app, c_path.as_ptr());
+    select_by_path(app.as_raw(), c_path.as_ptr());
     let name = crate::glib::cstring(crate::glib::basename(path));
-    editor_open_file(app, name.as_ptr(), c_path.as_ptr());
-    let tab = editor_current_tab(app);
+    editor_open_file(app.as_raw(), name.as_ptr(), c_path.as_ptr());
+    let tab = editor_current_tab(app.as_raw());
     if tab.is_null() || (*tab).path.get().as_deref() != Some(path) {
         return; // not editable (media, too large...): keep the preview
     }
-    if !(*app).editor_dedicated.get() {
-        editor_set_dedicated(app, TRUE);
+    if !app.editor_dedicated.get() {
+        editor_set_dedicated(app.as_raw(), TRUE);
     }
     let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
-    if visible((*app).left_vbox.ptr()) {
-        topbar::toggle_files_pill(app);
+    if visible(app.left_vbox.ptr()) {
+        topbar::toggle_files_pill(app.as_raw());
     }
-    if visible((*app).viewer_box.ptr()) {
-        topbar::toggle_preview_pill(app);
+    if visible(app.viewer_box.ptr()) {
+        topbar::toggle_preview_pill(app.as_raw());
     }
     if !(*tab).view.ptr().is_null() {
         crate::gtk_glue::borrow_c((*tab).view.ptr()).grab_focus();
@@ -400,33 +400,33 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         window.fullscreen();
     }
 
-    select_first_row(app);
+    select_first_row(app.as_raw());
     built.tree_view.grab_focus();
     drop(built.tree_view); // held by its window only, as the window is
-    workspace::workspace_apply_default_layout(app); // saved default layout (Alt+L), if any
+    workspace::workspace_apply_default_layout(app.as_raw()); // saved default layout (Alt+L), if any
     window.connect_close_request(move |w| on_window_close_request(w, app));
     // GTK alone holds the window now: closed, it is disposed, its "destroy"
     // quits the main loop
     drop(window);
     if target.is_none() {
-        session::session_restore(app); // the workspaces of the last session, if any
+        session::session_restore(app.as_raw()); // the workspaces of the last session, if any
     }
     if let Some(target) = target.filter(|_| target_is_note) {
         let spec = crate::glib::cstring(target);
-        match crate::glib::take(notes_find_or_create(app, spec.as_ptr())) {
+        match crate::glib::take(notes_find_or_create(app.as_raw(), spec.as_ptr())) {
             Some(note_path) => {
                 if (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-                    toggle_notes_view(app);
+                    toggle_notes_view(app.as_raw());
                 }
                 if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
                     let c_note = crate::glib::cstring(&note_path);
-                    select_by_path(app, c_note.as_ptr());
+                    select_by_path(app.as_raw(), c_note.as_ptr());
                     let mut title = crate::glib::basename(&note_path).to_vec();
                     // ".canvas"
                     if let Some(dot) = title.iter().rposition(|&c| c == b'.') {
                         title.truncate(dot);
                     }
-                    canvas_view_open_dir(app, &crate::glib::path_from_bytes(&note_path),
+                    canvas_view_open_dir(app.as_raw(), &crate::glib::path_from_bytes(&note_path),
                                          Some(&String::from_utf8_lossy(&title)));
                 } else {
                     open_start_file(app, &note_path);
@@ -437,9 +437,9 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     } else if let Some(file) = &start_file {
         open_start_file(app, file);
     }
-    layout_history::layout_history_init(app);
+    layout_history::layout_history_init(app.as_raw());
     if first_launch || prefs.welcome != 0 {
-        welcome_tab_show(app);
+        welcome_tab_show(app.as_raw());
     }
     if first_launch {
         // the next launch is not a first one
@@ -450,55 +450,55 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     gffi::g_main_loop_run(main_loop);
     profile::report(); // LOOKIN_PROFILE: frames, CPU time, memory at exit
 
-    audio_preview_free(app);
-    video_preview_free(app);
-    editor_save_all_buffers(app);
-    code_intel_shutdown(app); // language servers: shutdown, exit
-    code_diag_shutdown(app);
-    debug_free(app); // a debug session ended
-    latex_build_free(app); // a running compilation stopped
-    task_run_free(app); // a running task stopped
-    latex_sync_free(app);
-    fs_watch_free(app);
-    editor_watch_free(app);
-    diff_tab_free(app);
-    git_tab_cleanup(app);
-    panels_free(app);
+    audio_preview_free(app.as_raw());
+    video_preview_free(app.as_raw());
+    editor_save_all_buffers(app.as_raw());
+    code_intel_shutdown(app.as_raw()); // language servers: shutdown, exit
+    code_diag_shutdown(app.as_raw());
+    debug_free(app.as_raw()); // a debug session ended
+    latex_build_free(app.as_raw()); // a running compilation stopped
+    task_run_free(app.as_raw()); // a running task stopped
+    latex_sync_free(app.as_raw());
+    fs_watch_free(app.as_raw());
+    editor_watch_free(app.as_raw());
+    diff_tab_free(app.as_raw());
+    git_tab_cleanup(app.as_raw());
+    panels_free(app.as_raw());
     drop(git_state_take(&(*app).ext));
     (*app).expanded_paths.borrow_mut().clear();
-    search_free(app);
-    bookmarks_free(app);
-    notes_free(app);
-    remote_free(app);
+    search_free(app.as_raw());
+    bookmarks_free(app.as_raw());
+    notes_free(app.as_raw());
+    remote_free(app.as_raw());
     remote_session_shutdown(); // after remote_free(): its SFTP sessions go through the masters
-    org_fold_free(app);
-    preview_folding_free(app);
-    preview_location_free(app);
-    preview_sync_free(app);
-    preview_state_free(app);
-    sidebar_free(app);
-    topbar::topbar_free(app);
-    layout_history::layout_history_free(app);
-    workspace::workspace_view_free(app);
-    status_bar_free(app);
+    org_fold_free(app.as_raw());
+    preview_folding_free(app.as_raw());
+    preview_location_free(app.as_raw());
+    preview_sync_free(app.as_raw());
+    preview_state_free(app.as_raw());
+    sidebar_free(app.as_raw());
+    topbar::topbar_free(app.as_raw());
+    layout_history::layout_history_free(app.as_raw());
+    workspace::workspace_view_free(app.as_raw());
+    status_bar_free(app.as_raw());
     if !(*app).dir_cancellable.ptr().is_null() {
         gtk4::gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr());
         (*app).dir_cancellable.clear();
     }
-    cancel_git_status_scan(app);
+    cancel_git_status_scan(app.as_raw());
     if !(*app).preview_cancellable.ptr().is_null() {
         gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr());
         (*app).preview_cancellable.clear();
     }
     for i in 0..(*app).num_workspaces.get() {
-        let ws = (&raw mut (*app).workspaces).cast::<VirtualLayout>().add(i as usize);
+        let ws = (&raw mut (*app.as_raw()).workspaces).cast::<VirtualLayout>().add(i as usize);
         // Not detached first: the window is destroyed (its "destroy" ended
         // the main loop), the notebooks AppData points to are freed
         let mut tabs = std::mem::take(&mut *(*ws).editors.borrow_mut());
         if i == (*app).current_ws.get() {
             tabs.extend((*app).editors.borrow().iter().cloned()); // the shown workspace's
         }
-        editor_free_tabs(app, tabs, glib::ffi::GFALSE);
+        editor_free_tabs(app.as_raw(), tabs, glib::ffi::GFALSE);
         if !(*ws).editor_panel.ptr().is_null() {
             (*ws).editor_panel.clear();
         }
@@ -506,8 +506,8 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         (*ws).remote_id.clear();
     }
     #[cfg(have_vte)]
-    terminal_free(app);
-    app_events_free(app);
+    terminal_free(app.as_raw());
+    app_events_free(app.as_raw());
 
     gffi::g_main_loop_unref(main_loop);
 

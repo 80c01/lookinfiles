@@ -10,7 +10,7 @@
 //! the C made, in the same order (the tests compare renders).
 
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData};
 use crate::core::line_diff;
 use crate::theme::palette::{self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
                             PAL_GUTTER_MODIFIED, PAL_RULE, PAL_SCROLLBAR};

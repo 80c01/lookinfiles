@@ -9,7 +9,7 @@
 
 use super::minimap_render::{cache_clear, cache_mark_resized, cache_mark_stale, draw_content, geometry, MinimapCache,
                             MINIMAP_WIDTH, SETTLE_MS};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, app_static, App};
 use crate::gtk_glue::{rust_data, set_rust_data, to_c};
 use crate::widgets::diff_gutter::add_companion;
 use crate::widgets::minimap_geometry::{minimap_geometry_value_centered, minimap_geometry_value_for_slider};
@@ -544,8 +544,8 @@ pub unsafe fn minimap_view_enabled(minimap: *mut Widget) -> Gboolean {
 ///
 /// # Safety
 /// `app` is the application's data.
-unsafe fn viewer_minimap(app: *mut AppData) -> Option<gtk4::Widget> {
-    widget((*app).viewer_minimap.ptr())
+unsafe fn viewer_minimap(app: App) -> Option<gtk4::Widget> {
+    widget(app.viewer_minimap.ptr())
 }
 
 /// The preview's minimap: a new_for_view() of app->text_view (already in
@@ -555,20 +555,20 @@ unsafe fn viewer_minimap(app: *mut AppData) -> Option<gtk4::Widget> {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
+    let app = app_static(app);
     crate::gtk_glue::adopt();
-    let text_view = from_glib_borrow::<_, gtk4::Widget>((*app).text_view.ptr()).clone();
+    let text_view = from_glib_borrow::<_, gtk4::Widget>(app.text_view.ptr()).clone();
     let minimap = new_for_view(text_view.unsafe_cast_ref::<gtk4::TextView>(), "preview");
     // Only on the Preview page: Git, References or an editor tab may share
     // the notebook, even while editors live in the dedicated panel
     set_shown_if(&minimap, Some(Rc::new(move || {
-        // SAFETY: the application outlives its minimap
-        let notebook = unsafe { (*app).notebook.ptr() };
+        let notebook = app.notebook.ptr();
         // SAFETY: the application's notebook, alive with it
         notebook.is_null() || unsafe { gtk4::ffi::gtk_notebook_get_current_page(notebook.cast()) } == 0
     })));
     add_companion(&text_view, Some(minimap.upcast_ref()));
     let minimap = to_c(minimap);
-    (*app).viewer_minimap.set_ptr(minimap);
+    app.viewer_minimap.set_ptr(minimap);
     minimap
 }
 
@@ -578,7 +578,7 @@ pub unsafe fn minimap_viewer_new(app: *mut AppData) -> *mut Widget {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn minimap_viewer_is_hidden(app: *mut AppData) -> Gboolean {
-    viewer_minimap(app).is_some_and(|m| view_enabled(&m) && !m.get_visible()) as Gboolean
+    viewer_minimap(app_static(app)).is_some_and(|m| view_enabled(&m) && !m.get_visible()) as Gboolean
 }
 
 /// Show or hide the preview's minimap (its workspace's choice)
@@ -586,7 +586,7 @@ pub unsafe fn minimap_viewer_is_hidden(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn minimap_viewer_set_enabled(app: *mut AppData, enabled: Gboolean) {
-    if let Some(m) = viewer_minimap(app) {
+    if let Some(m) = viewer_minimap(app_static(app)) {
         set_view_enabled(&m, enabled != FALSE);
     }
 }
@@ -594,7 +594,7 @@ pub unsafe fn minimap_viewer_set_enabled(app: *mut AppData, enabled: Gboolean) {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn minimap_viewer_enabled(app: *mut AppData) -> Gboolean {
-    viewer_minimap(app).is_some_and(|m| view_enabled(&m)) as Gboolean
+    viewer_minimap(app_static(app)).is_some_and(|m| view_enabled(&m)) as Gboolean
 }
 
 /// Drop the preview minimap's render (theme changed)
@@ -602,7 +602,7 @@ pub unsafe fn minimap_viewer_enabled(app: *mut AppData) -> Gboolean {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn minimap_viewer_cache_clear(app: *mut AppData) {
-    if let Some(m) = viewer_minimap(app) {
+    if let Some(m) = viewer_minimap(app_static(app)) {
         view_cache_clear(&m);
     }
 }
@@ -612,7 +612,7 @@ pub unsafe fn minimap_viewer_cache_clear(app: *mut AppData) {
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn minimap_update_visibility(app: *mut AppData) {
-    if let Some(m) = viewer_minimap(app) {
+    if let Some(m) = viewer_minimap(app_static(app)) {
         update_visibility(&m);
     }
 }

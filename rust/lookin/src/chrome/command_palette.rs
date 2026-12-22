@@ -14,7 +14,7 @@ use crate::code::code_rename::code_rename_start;
 use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, app_notice};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{AppData, EditorTab, App, app_static};
 use crate::debug::debug_session::{debug_choose_and_start, debug_start_or_continue, debug_stop, debug_toggle_breakpoint};
 use crate::editor::editor::{
     editor_close_current, editor_current_tab, editor_save_all_buffers, editor_save_current, editor_toggle_line_numbers,
@@ -353,7 +353,7 @@ fn remember(id: &'static str) {
 // --- The dialog ---
 
 struct Palette {
-    app: *mut AppData,
+    app: App,
     tab: *mut EditorTab, // current editor tab when opened, or NULL
     dialog: glib::WeakRef<AppDialog>,
     list: gtk::ListView,
@@ -405,9 +405,8 @@ fn refilter(p: &Palette) {
 }
 
 /// True when tab is still one of the application's editor tabs
-fn tab_alive(app: *mut AppData, tab: *mut EditorTab) -> bool {
-    // SAFETY: the application; its list of editor tabs
-    !tab.is_null() && unsafe { (*app).editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab.cast_const())) }
+fn tab_alive(app: App, tab: *mut EditorTab) -> bool {
+    !tab.is_null() && app.editors.borrow().iter().any(|t| std::ptr::eq(std::rc::Rc::as_ptr(t), tab.cast_const()))
 }
 
 fn run_selected(p: &Palette) {
@@ -424,7 +423,7 @@ fn run_selected(p: &Palette) {
     remember(c.id);
     // SAFETY: the application and, for the commands that need one, its
     // current editor tab (still open)
-    unsafe { (c.run)(app, if c.needs_tab { tab } else { std::ptr::null_mut() }) };
+    unsafe { (c.run)(app.as_raw(), if c.needs_tab { tab } else { std::ptr::null_mut() }) };
 }
 
 fn move_selection(p: &Palette, delta: c_int) {
@@ -572,7 +571,7 @@ pub fn show(app: *mut AppData) {
     area.append(&scroll);
 
     let p = Rc::new(Palette {
-        app,
+        app: app_static(app),
         tab,
         dialog: dialog.downgrade(),
         list: list.clone(),

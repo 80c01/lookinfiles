@@ -20,7 +20,7 @@ use crate::chrome::welcome_tab::welcome_tab_show;
 use crate::code::code_nav::code_nav_attach_preview;
 use crate::code::code_problems::{code_problems_folder_changed, code_problems_refresh};
 use crate::core::app_events::{app_emit, app_events_subscribe, AppEventHandler};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{AppData, App, app_static};
 use crate::core::profile;
 use crate::core::settings_store::Settings;
 use crate::debug::debug_session::debug_init;
@@ -125,8 +125,8 @@ fn raw<W: IsA<gtk4::Widget>>(w: &W) -> *mut Widget {
     w.upcast_ref::<gtk4::Widget>().as_ptr()
 }
 
-fn subscribe(app: *mut AppData, event: c_int, handler: AppEventHandler) {
-    app_events_subscribe(app, event, Some(handler));
+fn subscribe(app: App, event: c_int, handler: AppEventHandler) {
+    app_events_subscribe(app.as_raw(), event, Some(handler));
 }
 
 /// HEAD or files changed: re-read the committed versions behind the change bars
@@ -160,16 +160,16 @@ fn editor_tabs_notebook() -> gtk4::Notebook {
 ///
 /// # Safety
 /// `handler` is a key-pressed handler taking the application last.
-unsafe fn capture_keys(widget: &impl IsA<gtk4::Widget>, handler: *const (), app: *mut AppData) {
+unsafe fn capture_keys(widget: &impl IsA<gtk4::Widget>, handler: *const (), app: App) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    connect(keys.as_ptr().cast(), c"key-pressed", handler, app.cast());
+    connect(keys.as_ptr().cast(), c"key-pressed", handler, app.as_raw().cast());
     widget.add_controller(keys);
 }
 
 /// What lookin_main goes on with once the window is presented
 pub(crate) struct MainWindow {
-    pub app: *mut AppData,
+    pub app: App,
     pub window: gtk4::Window,
     pub tree_view: gtk4::Widget,
 }
@@ -298,41 +298,41 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let app = AppData::new_raw();
 
     // Event subscriptions: before any code can emit (see app_events.rs)
-    subscribe(app, APP_EVENT_CHROME_CHANGED, topbar::update_path_label);
-    subscribe(app, APP_EVENT_CHROME_CHANGED, deep_search_tab_sync_folder);
-    subscribe(app, APP_EVENT_STATUS_CHANGED, update_status_bar);
-    subscribe(app, APP_EVENT_PREVIEW_LOCATION, status_bar_show_location);
-    subscribe(app, APP_EVENT_PREVIEW_PATH, preview_show_requested);
-    subscribe(app, APP_EVENT_EDIT_PATH, editor_edit_requested);
-    subscribe(app, APP_EVENT_STATUS_CHANGED, editor_modes_refresh_bars);
-    subscribe(app, APP_EVENT_DIAGNOSTICS_CHANGED, code_problems_refresh);
-    subscribe(app, APP_EVENT_CHROME_CHANGED, code_problems_folder_changed);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, editor_modes_refresh_git);
-    subscribe(app, APP_EVENT_LAYOUT_CHANGED, workspace::workspace_save_current);
-    subscribe(app, APP_EVENT_LAYOUT_CHANGED, layout_history::layout_history_on_change);
-    subscribe(app, APP_EVENT_LAYOUT_REBUILT, workspace::workspace_apply_positions);
-    subscribe(app, APP_EVENT_LAYOUT_REBUILT, layout_history::layout_history_on_change);
-    subscribe(app, APP_EVENT_FILES_CHANGED, refresh_listing);
-    subscribe(app, APP_EVENT_PREVIEW_STALE, viewer_reload_preview);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, refresh_git_status_in_place);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, refresh_diff_gutters);
-    subscribe(app, APP_EVENT_FILES_CHANGED, refresh_diff_gutters);
-    subscribe(app, APP_EVENT_FILES_CHANGED, themes_on_files_changed);
-    subscribe(app, APP_EVENT_FILES_CHANGED, editor_watch_check_all);
-    subscribe(app, APP_EVENT_GIT_STATUS_CHANGED, editor_watch_check_all);
+    subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, topbar::update_path_label);
+    subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, deep_search_tab_sync_folder);
+    subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, update_status_bar);
+    subscribe(app_static(app), APP_EVENT_PREVIEW_LOCATION, status_bar_show_location);
+    subscribe(app_static(app), APP_EVENT_PREVIEW_PATH, preview_show_requested);
+    subscribe(app_static(app), APP_EVENT_EDIT_PATH, editor_edit_requested);
+    subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, editor_modes_refresh_bars);
+    subscribe(app_static(app), APP_EVENT_DIAGNOSTICS_CHANGED, code_problems_refresh);
+    subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, code_problems_folder_changed);
+    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, editor_modes_refresh_git);
+    subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, workspace::workspace_save_current);
+    subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, layout_history::layout_history_on_change);
+    subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, workspace::workspace_apply_positions);
+    subscribe(app_static(app), APP_EVENT_LAYOUT_REBUILT, layout_history::layout_history_on_change);
+    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, refresh_listing);
+    subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, viewer_reload_preview);
+    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, refresh_git_status_in_place);
+    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, refresh_diff_gutters);
+    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, refresh_diff_gutters);
+    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, themes_on_files_changed);
+    subscribe(app_static(app), APP_EVENT_FILES_CHANGED, editor_watch_check_all);
+    subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, editor_watch_check_all);
     editor_modes_init_watch_hooks();
-    subscribe(app, APP_EVENT_FOCUS_NEXT_PANEL, ui::focus_next_panel);
-    subscribe(app, APP_EVENT_FOCUS_PREV_PANEL, ui::focus_prev_panel);
-    subscribe(app, APP_EVENT_CLOSE_TAB, ui::close_shown_tab);
-    subscribe(app, APP_EVENT_QUIT, ui::ui_quit);
-    subscribe(app, APP_EVENT_LATEX_SAVED, task_run_latex_saved);
-    subscribe(app, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_save);
-    subscribe(app, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_open);
-    subscribe(app, APP_EVENT_SAVE_SEARCH_BOOKMARK, deep_search_bookmark_save);
-    subscribe(app, APP_EVENT_OPEN_SEARCH_BOOKMARK, deep_search_bookmark_open);
-    subscribe(app, APP_EVENT_SHOW_WELCOME, welcome_tab_show);
-    subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
-    subscribe(app, APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
+    subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, ui::focus_next_panel);
+    subscribe(app_static(app), APP_EVENT_FOCUS_PREV_PANEL, ui::focus_prev_panel);
+    subscribe(app_static(app), APP_EVENT_CLOSE_TAB, ui::close_shown_tab);
+    subscribe(app_static(app), APP_EVENT_QUIT, ui::ui_quit);
+    subscribe(app_static(app), APP_EVENT_LATEX_SAVED, task_run_latex_saved);
+    subscribe(app_static(app), APP_EVENT_SAVE_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_save);
+    subscribe(app_static(app), APP_EVENT_OPEN_WORKSPACE_BOOKMARK, session_bookmark::session_bookmark_open);
+    subscribe(app_static(app), APP_EVENT_SAVE_SEARCH_BOOKMARK, deep_search_bookmark_save);
+    subscribe(app_static(app), APP_EVENT_OPEN_SEARCH_BOOKMARK, deep_search_bookmark_open);
+    subscribe(app_static(app), APP_EVENT_SHOW_WELCOME, welcome_tab_show);
+    subscribe(app_static(app), APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
+    subscribe(app_static(app), APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
     (*app).window.set_ptr(window.as_ptr());
     (*app).main_loop = main_loop.into_glib_ptr(); // unreferenced by lookin_main
     (*app).buffer.set_ptr(text_view.buffer().as_ptr()); // held by the text view
@@ -434,7 +434,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     create_help_panel(window.as_ptr(), app);
 
     // Ctrl+Q and the other window keys (ui.rs)
-    capture_keys(&window, ui::on_window_key_press as *const (), app);
+    capture_keys(&window, ui::on_window_key_press as *const (), app_static(app));
 
     monitor_directory(app);
 
@@ -442,7 +442,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     connect((*app).tree.ptr().cast(), c"row-toggled", on_tree_row_toggled as *const (), app.cast());
     connect((*app).tree.ptr().cast(), c"row-activated", on_row_activated as *const (), app.cast());
 
-    capture_keys(&tree_view, on_tree_key_press as *const (), app);
+    capture_keys(&tree_view, on_tree_key_press as *const (), app_static(app));
     focus_route::mark_nav(&tree_view);
 
     let tree_focus_ctrl = gtk4::EventControllerFocus::new();
@@ -486,7 +486,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     });
     tree_view.add_controller(tree_click_ctrl);
 
-    capture_keys(&text_view, on_viewer_key_press as *const (), app);
+    capture_keys(&text_view, on_viewer_key_press as *const (), app_static(app));
     focus_route::mark_nav(&text_view);
     image_preview_attach_zoom(app, text_view.upcast_ref());
     image_preview_attach_menu(app, &text_view);
@@ -566,5 +566,5 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     window.present();
     profile::mark("window presented");
 
-    MainWindow { app, window, tree_view }
+    MainWindow { app: app_static(app), window, tree_view }
 }

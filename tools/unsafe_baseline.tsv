@@ -1,15 +1,15 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	8053	10860	1288	0	0	48
-rust/lookin/src/app/main_app.rs	4	5	1	0	0	0
-rust/lookin/src/app/main_window.rs	12	18	2	0	0	1
+# total	8035	10760	1288	0	0	48
+rust/lookin/src/app/main_app.rs	4	3	1	0	0	0
+rust/lookin/src/app/main_window.rs	12	15	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
 rust/lookin/src/canvas/canvas_page.rs	0	1	0	0	0	0
 rust/lookin/src/canvas/canvas_page_private.rs	0	1	0	0	0	0
 rust/lookin/src/canvas/canvas_preview.rs	0	1	0	0	0	0
 rust/lookin/src/canvas/canvas_view.rs	9	26	5	0	0	0
 rust/lookin/src/capi.rs	0	21	0	0	0	0
-rust/lookin/src/chrome/command_palette.rs	64	120	1	0	0	0
+rust/lookin/src/chrome/command_palette.rs	63	118	1	0	0	0
 rust/lookin/src/chrome/diagnostics_tab.rs	8	16	4	0	0	0
 rust/lookin/src/chrome/help.rs	5	4	2	0	0	0
 rust/lookin/src/chrome/help_guide.rs	10	10	3	0	0	0
@@ -17,10 +17,10 @@ rust/lookin/src/chrome/launcher_tab.rs	8	12	5	0	0	0
 rust/lookin/src/chrome/new_tab_menu.rs	3	4	1	0	0	0
 rust/lookin/src/chrome/preferences.rs	7	5	4	0	0	0
 rust/lookin/src/chrome/sidebar.rs	9	23	5	0	0	0
-rust/lookin/src/chrome/status_bar.rs	18	22	2	0	0	0
+rust/lookin/src/chrome/status_bar.rs	14	9	2	0	0	0
 rust/lookin/src/chrome/themes.rs	3	6	1	0	0	0
-rust/lookin/src/chrome/topbar.rs	18	41	1	0	0	0
-rust/lookin/src/chrome/ui.rs	17	25	11	0	0	0
+rust/lookin/src/chrome/topbar.rs	15	17	1	0	0	0
+rust/lookin/src/chrome/ui.rs	16	21	11	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	7	9	5	0	0	0
 rust/lookin/src/code/code_actions.rs	0	6	0	0	0	0
 rust/lookin/src/code/code_complete.rs	1	12	0	0	0	0
@@ -249,10 +249,10 @@ rust/lookin/src/widgets/color_column.rs	3	5	3	0	0	0
 rust/lookin/src/widgets/dialog.rs	2	2	2	0	0	0
 rust/lookin/src/widgets/diff_gutter.rs	14	21	4	0	0	0
 rust/lookin/src/widgets/filler_lines.rs	2	4	2	0	0	0
-rust/lookin/src/widgets/focus_route.rs	21	68	0	0	0	0
-rust/lookin/src/widgets/minimap.rs	14	15	0	0	0	0
+rust/lookin/src/widgets/focus_route.rs	14	41	0	0	0	0
+rust/lookin/src/widgets/minimap.rs	13	14	0	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	2	1	0	0	0	0
-rust/lookin/src/widgets/panels.rs	20	40	0	0	0	0
+rust/lookin/src/widgets/panels.rs	19	24	0	0	0	0
 rust/lookin/src/widgets/tab_drop.rs	2	2	0	0	0	0
 rust/lookin/src/workspace/editor_layout.rs	10	8	0	0	0	0
 rust/lookin/src/workspace/editor_snapshot.rs	0	2	0	0	0	0
@@ -262,7 +262,7 @@ rust/lookin/src/workspace/layouts.rs	16	11	1	0	0	0
 rust/lookin/src/workspace/layouts_dialog.rs	0	1	0	0	0	0
 rust/lookin/src/workspace/session.rs	6	8	0	0	0	0
 rust/lookin/src/workspace/session_bookmark.rs	2	2	2	0	0	0
-rust/lookin/src/workspace/workspace.rs	25	40	13	0	0	0
+rust/lookin/src/workspace/workspace.rs	25	32	13	0	0	0
 rust/lookin/src/workspace/workspace_menu.rs	0	4	0	0	0	0
 rust/lookin/src/workspace/workspace_minimap.rs	5	2	0	0	0	0
 rust/lookin/tests/unit/app/main_app.rs	17	14	1	0	0	1
