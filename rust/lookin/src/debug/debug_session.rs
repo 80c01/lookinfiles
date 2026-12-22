@@ -189,8 +189,8 @@ fn file_test(path: &[u8], test: c_int) -> bool {
 
 /// A message of the debugger (the window's notice: the editor modes call
 /// the debugger, it does not call them back)
-fn msg_tab(app: *mut AppData, text: &CStr) {
-    notice(app, Some(text.to_bytes()), false);
+fn msg_tab(app: App, text: &CStr) {
+    notice(app.as_raw(), Some(text.to_bytes()), false);
 }
 
 /// debug_tab_append() of the session
@@ -217,9 +217,9 @@ fn tab_info(tab: *mut EditorTab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) 
 }
 
 /// The current editor tab
-fn current_tab(app: *mut AppData) -> *mut EditorTab {
+fn current_tab(app: App) -> *mut EditorTab {
     // SAFETY: app is NULL or the application's data
-    unsafe { editor_current_tab(app) }
+    unsafe { editor_current_tab(app.as_raw()) }
 }
 
 fn clamp(v: c_int, low: c_int, high: c_int) -> c_int {
@@ -244,8 +244,8 @@ fn line_mark(buffer: &gtk4::TextBuffer, line: c_int) -> gtk4::TextMark {
 }
 
 /// The edits move the lines: keep the last known ones (for a closed tab)
-fn on_buffer_changed(app: *mut AppData, buffer: &gtk4::TextBuffer) {
-    let Some(s) = session_of(app) else { return }; // the session may be gone (exit)
+fn on_buffer_changed(app: App, buffer: &gtk4::TextBuffer) {
+    let Some(s) = session_of(app.as_raw()) else { return }; // the session may be gone (exit)
     for bp in s.breakpoints.borrow_mut().iter_mut().filter(|bp| bp.in_buffer(buffer)) {
         bp.line = bp.line_now();
     }
@@ -277,7 +277,7 @@ fn attach_buffer(s: &DebugSession, buffer: &gtk4::TextBuffer) {
     let Some(path) = buffer_path(s, buffer) else { return };
     ATTACHED.with(|a| a.borrow_mut().push(buffer.downgrade()));
     let app = s.app;
-    buffer.connect_changed(move |b| on_buffer_changed(app, b));
+    buffer.connect_changed(move |b| on_buffer_changed(app_static(app), b));
     let canon = crate::glib::canonicalize_filename(&path, None);
     let lines: Vec<(usize, c_int)> = s.breakpoints.borrow().iter().enumerate()
         .filter(|(_, bp)| bp.buffer.upgrade().is_none() && bp.path == canon).map(|(i, bp)| (i, bp.line)).collect();
@@ -693,10 +693,10 @@ fn evaluate(expression: &str) {
 }
 
 /// Start debugging the program of tab's file; ask: choose its program again
-fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
-    let Some(s) = session_of(app) else { return };
+fn start(app: App, tab: *mut EditorTab, ask: bool) {
+    let Some(s) = session_of(app.as_raw()) else { return };
     if s.running() {
-        debug_tab_show(app, true); // reopened when it was closed
+        debug_tab_show(app.as_raw(), true); // reopened when it was closed
         if s.state.get() == DEBUG_STATE_STOPPED && !ask {
             resume(&s, "continue");
         }
@@ -734,30 +734,36 @@ fn start(app: *mut AppData, tab: *mut EditorTab, ask: bool) {
     let build_first = s.configs.borrow_mut().get(&root_text(root.as_deref())).build_first;
     s.pending.replace(root.map(|root| Pending { argv: found.argv, name: found.name, root, adapter: found.adapter, ask }));
     if !build_first {
-        built(app, TASK_RUN_NO_TASK);
+        built(app.as_raw(), TASK_RUN_NO_TASK);
         return;
     }
     msg_tab(app, tr_cstr("Building before debugging…"));
     // SAFETY: the session's application; no data
-    unsafe { task_run_build_then(app, Some(on_built), null_mut()) };
+    unsafe { task_run_build_then(app.as_raw(), Some(on_built), null_mut()) };
 }
 
 /// Start debugging the program of tab's file, or continue when paused
 /// (`app` and `tab` NULL or the application's data and one of its tabs)
 pub fn debug_start_or_continue(app: *mut AppData, tab: *mut EditorTab) {
-    start(app, tab, false);
+    if app.is_null() {
+        return;
+    }
+    start(app_static(app), tab, false);
 }
 
 /// The same, the program of a compiled project asked again (Ctrl+F5)
 pub fn debug_choose_and_start(app: *mut AppData, tab: *mut EditorTab) {
-    start(app, tab, true);
+    if app.is_null() {
+        return;
+    }
+    start(app_static(app), tab, true);
 }
 
 fn act(action: c_int) {
     let Some(s) = current() else { return };
     let app = s.app;
     match action {
-        DEBUG_ACT_CONTINUE => debug_start_or_continue(app, current_tab(app)),
+        DEBUG_ACT_CONTINUE => debug_start_or_continue(app, current_tab(app_static(app))),
         DEBUG_ACT_PAUSE => pause_program(&s),
         DEBUG_ACT_STEP_OVER => resume(&s, "next"),
         DEBUG_ACT_STEP_INTO => resume(&s, "stepIn"),
@@ -895,6 +901,9 @@ pub fn debug_init(app: *mut AppData) {
 /// End the session, free the breakpoints (application exit; `app` NULL or
 /// the application's data)
 pub fn debug_free(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
     let Some(s) = session_of(app) else { return };
     diff_gutter::set_mark_funcs(None, None);
     let client = s.client.borrow_mut().take();

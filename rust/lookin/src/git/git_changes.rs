@@ -14,7 +14,7 @@
 
 use crate::core::app_events::app_emit;
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::{ntr, tr};
 use crate::git::git_commit_box::{git_commit_box_focus, git_commit_box_new, git_commit_box_set_root,
@@ -80,8 +80,8 @@ fn group_title(group: i32) -> String {
     git_change_group_title(group).to_string_lossy().into_owned()
 }
 
-fn emit(app: *mut AppData, event: i32) {
-    app_emit(app, event);
+fn emit(app: App, event: i32) {
+    app_emit(app.as_raw(), event);
 }
 
 
@@ -678,8 +678,8 @@ fn after_write(inner: &Rc<Inner>) {
     if inner.state.borrow().root.is_some() {
         start_read(inner);
     }
-    emit(inner.app, APP_EVENT_GIT_STATUS_CHANGED);
-    emit(inner.app, APP_EVENT_PREVIEW_STALE);
+    emit(app_static(inner.app), APP_EVENT_GIT_STATUS_CHANGED);
+    emit(app_static(inner.app), APP_EVENT_PREVIEW_STALE);
     let written = inner.written.borrow().clone();
     if let Some(written) = written {
         written();

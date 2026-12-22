@@ -201,9 +201,9 @@ fn apply_buffer(buf: &TextBuffer, diags: &[LspDiagnostic]) {
 }
 
 /// Highlight and underline the diagnostics of path in its open tab
-fn apply_diagnostics(app: *mut AppData, path: &[u8]) {
-    if let Some(buffer) = tab_buffer(editor_tab_of_path(app, path)) {
-        code_diag_apply_buffer(app, &buffer, path);
+fn apply_diagnostics(app: App, path: &[u8]) {
+    if let Some(buffer) = tab_buffer(editor_tab_of_path(app.as_raw(), path)) {
+        code_diag_apply_buffer(app.as_raw(), &buffer, path);
     }
 }
 
@@ -237,8 +237,8 @@ pub fn code_diag_all(app: *mut AppData) -> Vec<CodeDiagEntry> {
 }
 
 /// The diagnostics of the file of tab
-fn tab_diags(app: *mut AppData, tab: *mut EditorTab) -> Vec<LspDiagnostic> {
-    match (tables(app, false), tab_path(tab)) {
+fn tab_diags(app: App, tab: *mut EditorTab) -> Vec<LspDiagnostic> {
+    match (tables(app.as_raw(), false), tab_path(tab)) {
         (Some(cd), Some(path)) => file_of(&cd.borrow(), &canonicalize_filename(&path, None)),
         _ => Vec::new(),
     }
@@ -258,7 +258,10 @@ fn cmp_diag_pos(da: &LspDiagnostic, db: &LspDiagnostic) -> c_int {
 /// byte index and a copy; None when tab has no diagnostics
 pub fn code_diag_step(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int, forward: bool)
                       -> Option<(c_int, c_int, LspDiagnostic)> {
-    let mut list = tab_diags(app, tab);
+    if app.is_null() {
+        return None;
+    }
+    let mut list = tab_diags(app_static(app), tab);
     if list.is_empty() {
         return None;
     }
@@ -280,7 +283,10 @@ const SEVERITY_NAMES: [&str; 5] = ["(null)", "error", "warning", "info", "hint"]
 /// Diagnostics at the position (line, byte index) of tab as Markdown, or
 /// None when there is none
 pub fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: c_int) -> Option<Vec<u8>> {
-    let diags = tab_diags(app, tab);
+    if app.is_null() {
+        return None;
+    }
+    let diags = tab_diags(app_static(app), tab);
     let mut out: Option<Vec<u8>> = None;
     for d in &diags {
         let after_start = line > d.line || (line == d.line && index >= d.column);
@@ -319,10 +325,13 @@ pub fn code_diag_at(app: *mut AppData, tab: *mut EditorTab, line: c_int, index: 
 /// line (for the editor status bar / echo area) and its severity, or None
 /// when the line has none
 pub fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, line: c_int) -> Option<(Vec<u8>, c_int)> {
+    if app.is_null() {
+        return None;
+    }
     if line < 0 {
         return None;
     }
-    let diags = tab_diags(app, tab);
+    let diags = tab_diags(app_static(app), tab);
     let mut best: Option<&LspDiagnostic> = None;
     for d in &diags {
         if line < d.line || line > d.end_line {
@@ -356,8 +365,11 @@ pub fn code_diag_line(app: *mut AppData, tab: *mut EditorTab, line: c_int) -> Op
 
 /// The errors and warnings of tab's file
 pub fn code_diag_count(app: *mut AppData, tab: *mut EditorTab) -> (c_uint, c_uint) {
+    if app.is_null() {
+        return (0, 0);
+    }
     let (mut errors, mut warnings) = (0, 0);
-    for d in tab_diags(app, tab) {
+    for d in tab_diags(app_static(app), tab) {
         if d.severity == SEVERITY_ERROR {
             errors += 1;
         } else if d.severity == SEVERITY_WARNING {
@@ -369,8 +381,8 @@ pub fn code_diag_count(app: *mut AppData, tab: *mut EditorTab) -> (c_uint, c_uin
 
 /// The byte index of the 0-based character column in line of path, from
 /// its open tab (a closed file is not read: the column is taken as bytes)
-fn task_column_to_byte(app: *mut AppData, path: &[u8], line: c_int, column: c_int) -> c_int {
-    let buf = tab_buffer(editor_tab_of_path(app, path));
+fn task_column_to_byte(app: App, path: &[u8], line: c_int, column: c_int) -> c_int {
+    let buf = tab_buffer(editor_tab_of_path(app.as_raw(), path));
     let Some(buf) = buf.filter(|_| column > 0) else { return column.max(0) };
     if line < 0 || line >= buf.line_count() {
         return column;
@@ -384,6 +396,9 @@ fn task_column_to_byte(app: *mut AppData, path: &[u8], line: c_int, column: c_in
 /// The messages of the last build or test task, replacing the previous
 /// task's (empty: none)
 pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
+    if app.is_null() {
+        return;
+    }
     let Some(cd) = tables(app, true) else { return };
     if cd.borrow().task_diagnostics.is_empty() && entries.is_empty() {
         return;
@@ -393,7 +408,7 @@ pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
     let mut touched: BTreeSet<Vec<u8>> = old.into_keys().collect();
     for e in entries {
         let canon = canonicalize_filename(e.path.to_bytes(), None);
-        let column = task_column_to_byte(app, &canon, e.diag.line, e.diag.column);
+        let column = task_column_to_byte(app_static(app), &canon, e.diag.line, e.diag.column);
         cd.borrow_mut().task_diagnostics.entry(canon.clone()).or_default().push(LspDiagnostic {
             line: e.diag.line,
             column,
@@ -406,7 +421,7 @@ pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
         touched.insert(canon);
     }
     for path in &touched {
-        apply_diagnostics(app, path);
+        apply_diagnostics(app_static(app), path);
     }
     emit(app, APP_EVENT_STATUS_CHANGED);
     emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);
@@ -416,11 +431,14 @@ pub fn code_diag_set_task(app: *mut AppData, entries: &[CodeDiagEntry]) {
 /// replacing the previous ones, underlined in buffer (None: the open tab of
 /// path)
 pub fn code_diag_store(app: *mut AppData, path: &[u8], buffer: Option<&TextBuffer>, diags: Vec<LspDiagnostic>) {
+    if app.is_null() {
+        return;
+    }
     let Some(cd) = tables(app, true) else { return };
     cd.borrow_mut().diagnostics.insert(path.to_vec(), diags);
     match buffer {
         Some(buffer) => code_diag_apply_buffer(app, buffer, path),
-        None => apply_diagnostics(app, path),
+        None => apply_diagnostics(app_static(app), path),
     }
     emit(app, APP_EVENT_STATUS_CHANGED);
     emit(app, APP_EVENT_DIAGNOSTICS_CHANGED);

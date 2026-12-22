@@ -3,7 +3,7 @@
 //! at the connected machines of app.
 
 use crate::core::app_events::notice;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::core::ssh_session::SshTarget;
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{active_machine, remote_machines, MachineRef, RemoteMachine};
@@ -126,14 +126,17 @@ pub fn map_from_display(text: &[u8], mount: &[u8], name: &[u8], root: Option<&[u
 }
 
 /// The connected machines of app
-fn connected(app: *mut AppData) -> Vec<MachineRef> {
-    remote_machines(app).into_iter().filter(|m| m.borrow().is_connected).collect()
+fn connected(app: App) -> Vec<MachineRef> {
+    remote_machines(app.as_raw()).into_iter().filter(|m| m.borrow().is_connected).collect()
 }
 
 /// path written "<machine>:<remote path>" when it is under the mount of a
 /// connected machine, else path itself
 pub fn display(app: *mut AppData, path: &[u8]) -> Vec<u8> {
-    for rm in connected(app) {
+    if app.is_null() {
+        return path.to_vec();
+    }
+    for rm in connected(app_static(app)) {
         let m = rm.borrow();
         let Some(label) = m.label() else { continue };
         for (local, root) in m.mounts() {
@@ -155,7 +158,7 @@ pub unsafe extern "C" fn remote_path_display(app: *mut AppData, path: *const c_c
 
 /// The connected machine path is on, at one of its mounts or below: the
 /// machine, whether path is the mount, the mount's index
-fn machine_of(app: *mut AppData, path: &[u8]) -> Option<(MachineRef, bool, usize)> {
+fn machine_of(app: App, path: &[u8]) -> Option<(MachineRef, bool, usize)> {
     let p = sep_key(path);
     for rm in connected(app) {
         let ms = rm.borrow().mounts();
@@ -178,7 +181,10 @@ fn machine_of(app: *mut AppData, path: &[u8]) -> Option<(MachineRef, bool, usize
 /// name for the folder a machine is mounted at (None: a machine without
 /// name nor host)
 pub fn display_name(app: *mut AppData, path: &[u8]) -> Option<Vec<u8>> {
-    match machine_of(app, path) {
+    if app.is_null() {
+        return None;
+    }
+    match machine_of(app_static(app), path) {
         Some((rm, true, 0)) => rm.borrow().label(),
         Some((rm, true, index)) => {
             // a disk: "data" for /mnt/data
@@ -200,7 +206,10 @@ pub unsafe extern "C" fn remote_path_display_name(app: *mut AppData, path: *cons
 /// Where path is, as display() writes it, "" for the folder of a machine
 /// itself, None when path is not on a connected machine
 pub fn display_parent(app: *mut AppData, path: &[u8]) -> Option<Vec<u8>> {
-    let (_, root, index) = machine_of(app, path)?;
+    if app.is_null() {
+        return None;
+    }
+    let (_, root, index) = machine_of(app_static(app), path)?;
     if root && index == 0 {
         return Some(Vec::new());
     }
@@ -230,7 +239,7 @@ pub struct RemoteLocation {
 
 /// The connected machine with a host path is under, the path on it and
 /// the machine's name
-fn locate_ref(app: *mut AppData, path: &[u8]) -> Option<(MachineRef, Vec<u8>, Vec<u8>)> {
+fn locate_ref(app: App, path: &[u8]) -> Option<(MachineRef, Vec<u8>, Vec<u8>)> {
     for rm in connected(app) {
         let found = {
             let m = rm.borrow();
@@ -250,7 +259,10 @@ fn locate_ref(app: *mut AppData, path: &[u8]) -> Option<(MachineRef, Vec<u8>, Ve
 /// Where path is when it is under the mount of a connected machine with a
 /// host; None for a local path
 pub fn locate(app: *mut AppData, path: &[u8]) -> Option<RemoteLocation> {
-    locate_ref(app, path).map(|(rm, remote, name)| RemoteLocation { machine: rm.borrow().clone(), remote, name })
+    if app.is_null() {
+        return None;
+    }
+    locate_ref(app_static(app), path).map(|(rm, remote, name)| RemoteLocation { machine: rm.borrow().clone(), remote, name })
 }
 
 /// locate() with C outputs: the ssh target, the path on the machine and
@@ -262,13 +274,16 @@ pub fn locate(app: *mut AppData, path: &[u8]) -> Option<RemoteLocation> {
 /// store: valid until it changes.
 pub unsafe extern "C" fn remote_path_locate(app: *mut AppData, path: *const c_char, target: *mut SshTarget,
                                             remote: *mut *mut c_char, machine: *mut *mut c_char) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
     if !remote.is_null() {
         *remote = null_mut();
     }
     if !machine.is_null() {
         *machine = null_mut();
     }
-    let Some((rm, remote_path, name)) = cstr(path).and_then(|p| locate_ref(app, p)) else { return FALSE };
+    let Some((rm, remote_path, name)) = cstr(path).and_then(|p| locate_ref(app_static(app), p)) else { return FALSE };
     if !target.is_null() {
         // the machine's strings, owned by the store
         *target = rm.borrow().target();
@@ -297,7 +312,10 @@ pub fn active(app: *mut AppData) -> Option<(RemoteMachine, Option<Vec<u8>>)> {
 /// machine: None when text names no connected machine, Some(None) when it
 /// names one but is outside every mounted folder
 pub fn parse(app: *mut AppData, text: &[u8]) -> Option<Option<Vec<u8>>> {
-    for rm in connected(app) {
+    if app.is_null() {
+        return None;
+    }
+    for rm in connected(app_static(app)) {
         // The machine is named: the first mount whose folder holds the path,
         // else Some(None) (outside every mounted folder)
         let mut named = false;

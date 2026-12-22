@@ -12,7 +12,7 @@ use crate::code::code_nav::code_nav_is_code;
 use crate::code::code_symbol::{code_is_word_char, code_lang_from_name, code_word_at};
 use crate::code::lsp_highlight::lsp_highlight_parse;
 use crate::code::lsp_protocol::lsp_params_position;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::formats::json_view::JsonValue;
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::editor::editor_defs::{tab_buffer, tab_path, tab_ref, tab_view};
@@ -122,7 +122,7 @@ fn lang_of(tab: *mut EditorTab) -> c_int {
     code_lang_from_name(&tab_path(tab).unwrap_or_default())
 }
 
-fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool,
+fn on_server_highlights(app: App, tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool,
                         weak: &Weak<RefCell<Highlight>>, serial: c_uint, word: &str) {
     let Some(h) = weak.upgrade() else { return };
     let buf = {
@@ -142,7 +142,7 @@ fn on_server_highlights(app: *mut AppData, tab: *mut EditorTab, result: Option<&
     ensure_tag(&buf);
     for p in &places {
         let path = tab_path(tab).unwrap_or_default();
-        let byte = |line, column| code_intel_byte_index(app, &path, line, column, utf8);
+        let byte = |line, column| code_intel_byte_index(app.as_raw(), &path, line, column, utf8);
         let (Some(s), Some(e)) = (iter_at(&buf, p.line, byte(p.line, p.column)),
                                   iter_at(&buf, p.end_line, byte(p.end_line, p.end_column)))
         else {
@@ -207,7 +207,7 @@ fn on_timer(h: &H) {
         let looked_up = word.clone();
         // code_intel answers with the app and an open tab
         let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| {
-            on_server_highlights(app, tab, result, utf8, &weak, serial, &looked_up)
+            on_server_highlights(app_static(app), tab, result, utf8, &weak, serial, &looked_up)
         });
         request = code_intel_request_with(app, tab, CODE_INTEL_READY, Some(PROVIDER),
                                           c"textDocument/documentHighlight", params, func);

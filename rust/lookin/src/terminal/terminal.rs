@@ -9,6 +9,8 @@
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::AppData;
+#[cfg(have_vte)]
+use crate::core::app_types::{app_static, App};
 use crate::gtk_glue::borrow_c;
 use gtk4::prelude::*;
 
@@ -30,23 +32,23 @@ fn app_widget(app: *mut AppData, f: impl FnOnce(&AppData) -> *mut gtk4::ffi::Gtk
 
 /// The panel shown with a new terminal (its shell in cwd); returns it
 #[cfg(have_vte)]
-fn open_terminal(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
-    let was_term_vis = app_widget(app, |a| a.term_scroll.ptr()).is_some_and(|w| w.get_visible());
+fn open_terminal(app: App, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
+    let was_term_vis = app_widget(app.as_raw(), |a| a.term_scroll.ptr()).is_some_and(|w| w.get_visible());
     if !was_term_vis {
-        app_layout_begin(app);
+        app_layout_begin(app.as_raw());
     }
-    if let Some(rp) = app_widget(app, |a| a.right_paned.ptr()) {
+    if let Some(rp) = app_widget(app.as_raw(), |a| a.right_paned.ptr()) {
         rp.set_visible(true);
     }
     if !was_term_vis {
-        if let Some(ts) = app_widget(app, |a| a.term_scroll.ptr()) {
+        if let Some(ts) = app_widget(app.as_raw(), |a| a.term_scroll.ptr()) {
             ts.set_visible(true);
         }
     }
-    let vte = vte_panel::term_spawn_pane_in(app, new_row, cwd);
-    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    let vte = vte_panel::term_spawn_pane_in(app.as_raw(), new_row, cwd);
+    app_emit(app.as_raw(), APP_EVENT_CHROME_CHANGED);
     if !was_term_vis {
-        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app.as_raw(), APP_EVENT_LAYOUT_REBUILT);
     }
     vte
 }
@@ -56,9 +58,12 @@ fn open_terminal(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) -> Option
 /// VTE.
 /// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open_typed(app: *mut AppData, text: Option<&[u8]>) {
+    if app.is_null() {
+        return;
+    }
     #[cfg(have_vte)]
     {
-        let Some(vte) = open_terminal(app, false, None) else { return };
+        let Some(vte) = open_terminal(app_static(app), false, None) else { return };
         if let Some(text) = text {
             vte_panel::type_text(&vte, text);
         }
@@ -74,13 +79,16 @@ pub fn terminal_open_typed(app: *mut AppData, text: Option<&[u8]>) {
 /// shell. Nothing for an empty argv. Without VTE, as terminal_open().
 /// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open_command(app: *mut AppData, argv: &[Vec<u8>], cwd: Option<&[u8]>) {
+    if app.is_null() {
+        return;
+    }
     #[cfg(have_vte)]
     {
         if argv.is_empty() {
             return;
         }
         vte_panel::set_pending_argv(Some(argv.to_vec()));
-        open_terminal(app, false, cwd);
+        open_terminal(app_static(app), false, cwd);
         vte_panel::set_pending_argv(None); // used, unless no terminal was made
     }
     #[cfg(not(have_vte))]
@@ -95,11 +103,14 @@ pub fn terminal_open_command(app: *mut AppData, argv: &[Vec<u8>], cwd: Option<&[
 /// VTE, as terminal_open().
 /// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open_remote(app: *mut AppData, machine_id: Option<&[u8]>) {
+    if app.is_null() {
+        return;
+    }
     #[cfg(have_vte)]
     {
         let Some(id) = machine_id else { return };
         vte_panel::set_pending_remote(Some(id));
-        open_terminal(app, false, None);
+        open_terminal(app_static(app), false, None);
         vte_panel::set_pending_remote(None); // used, unless no terminal was made
     }
     #[cfg(not(have_vte))]
@@ -114,9 +125,12 @@ pub fn terminal_open_remote(app: *mut AppData, machine_id: Option<&[u8]>) {
 /// directory). Without VTE, toggles the panel's notice.
 /// (app: the application's data; AppData stays raw until step 6)
 pub fn terminal_open(app: *mut AppData, new_row: bool, cwd: Option<&[u8]>) {
+    if app.is_null() {
+        return;
+    }
     #[cfg(have_vte)]
     {
-        open_terminal(app, new_row, cwd);
+        open_terminal(app_static(app), new_row, cwd);
     }
     #[cfg(not(have_vte))]
     {

@@ -8,7 +8,7 @@
 //!
 //! Written with gtk4-rs; the rows are `glib::BoxedAnyObject`s of `Item`.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::tr;
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_stash_tags::{git_read_stashes, git_read_tags, git_show_stash, git_show_tag, GitStashInfo,
@@ -405,7 +405,7 @@ enum Copy {
 }
 
 /// Copy a field of item to the clipboard, with a notice
-fn copy_item(app: *mut AppData, on: &gtk4::Widget, item: &Item, kind: Copy) {
+fn copy_item(app: App, on: &gtk4::Widget, item: &Item, kind: Copy) {
     let (hash, message) = match item {
         Item::Stash(s) => (Some(text(&s.hash)), text(&s.message)),
         Item::Tag(t) => (t.hash.as_deref().map(text), text(&t.message)),
@@ -427,11 +427,11 @@ fn copy_item(app: *mut AppData, on: &gtk4::Widget, item: &Item, kind: Copy) {
         let format = tr("Copied “%s”");
         printf_strs(&format, &[copied.as_bytes()])
     };
-    crate::core::app_events::notice(app, Some(&msg), false);
+    crate::core::app_events::notice(app.as_raw(), Some(&msg), false);
 }
 
 /// The key that copies the name in the current mode (shown in the menu)
-fn copy_key(app: *mut AppData) -> &'static str {
+fn copy_key(app: App) -> &'static str {
     match nav_style(app) {
         NAV_STYLE_VIM => "y",
         NAV_STYLE_EMACS => "M-w",
@@ -486,7 +486,7 @@ fn on_list_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state: gdk:
     }
     if copy {
         if let Some(b) = selected_entry(inner) {
-            copy_item(inner.app, list, &item_ref(&b), Copy::Name);
+            copy_item(app_static(inner.app), list, &item_ref(&b), Copy::Name);
         }
         return glib::Propagation::Stop;
     }
@@ -552,11 +552,11 @@ fn on_row_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem,
 
     let menu = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
-    let entries = [(tr_text("Copy Name"), Some(copy_key(app)), Copy::Name), (tr_text("Copy Hash"), None, Copy::Hash),
+    let entries = [(tr_text("Copy Name"), Some(copy_key(app_static(app))), Copy::Name), (tr_text("Copy Hash"), None, Copy::Hash),
                    (tr_text("Copy Message"), None, Copy::Message)];
     for (label, hint, kind) in entries {
         let (b, list) = (b.clone(), list.clone());
-        menu_item(&menu, &popover, &label, hint, move || copy_item(app, &list, &item_ref(&b), kind));
+        menu_item(&menu, &popover, &label, hint, move || copy_item(app_static(app), &list, &item_ref(&b), kind));
     }
     popover.set_child(Some(&menu));
     popover.connect_closed(|popover| {

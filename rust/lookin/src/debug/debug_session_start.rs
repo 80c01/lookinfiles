@@ -2,6 +2,7 @@
 //! the adapter launched and configured, its events, the configurations,
 //! the program asked, the build first, Python.
 
+use crate::core::app_types::app_static;
 use super::*;
 use crate::widgets::dialog::{window_of, AppDialog};
 
@@ -413,7 +414,7 @@ pub(super) fn built(app: *mut AppData, result: c_int) {
     let Some(s) = session_of(app) else { return }; // gone at exit
     let Some(p) = s.pending.take() else { return };
     if result == TASK_RUN_FAILED {
-        msg_tab(app, tr_cstr("The build failed or was stopped: not debugging (Build tab)"));
+        msg_tab(app_static(app), tr_cstr("The build failed or was stopped: not debugging (Build tab)"));
         return;
     }
     let chosen = if p.ask { None } else { remembered_program(&s, &p.root) };
@@ -427,7 +428,7 @@ pub(super) fn built(app: *mut AppData, result: c_int) {
 /// the tab, run by the configuration's Python (else the one found)
 pub(super) fn start_python(s: &S, tab: *mut EditorTab, path: &[u8], root: Option<Vec<u8>>) {
     let (_, buffer) = tab_info(tab);
-    if buffer.is_some_and(|b| b.is_modified()) && tab == current_tab(s.app) {
+    if buffer.is_some_and(|b| b.is_modified()) && tab == current_tab(app_static(s.app)) {
         // SAFETY: the session's application
         unsafe { editor_save_current(s.app) };
     }
@@ -454,7 +455,7 @@ pub(super) fn start_python(s: &S, tab: *mut EditorTab, path: &[u8], root: Option
         None
     };
     if let Some(problem) = problem {
-        msg_tab(s.app, problem);
+        msg_tab(app_static(s.app), problem);
         return;
     }
     let runs = debuggee.as_deref().or(python.as_deref());

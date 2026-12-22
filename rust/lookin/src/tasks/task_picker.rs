@@ -3,7 +3,7 @@
 //! Down from the field, Enter runs the selected one, Escape closes. Its
 //! items are a GObject type of glib-rs (TaskChoice).
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::tr;
 use crate::glib as g;
 use crate::tasks::task_def::{task_def_equal, TaskDef};
@@ -76,11 +76,11 @@ fn holds(text: &CStr, needle: &str) -> bool {
 }
 
 /// The task of the selected row, the dialog destroyed, then run
-fn run_selected(app: *mut AppData, dlg: &AppDialog, selection: &gtk4::SingleSelection, project: &CStr, run: &Run) {
+fn run_selected(app: App, dlg: &AppDialog, selection: &gtk4::SingleSelection, project: &CStr, run: &Run) {
     let Some(item) = selection.selected_item().and_then(|i| i.downcast::<TaskChoice>().ok()) else { return };
     let def = item.def();
     dlg.destroy();
-    run(app, &def, project);
+    run(app.as_raw(), &def, project);
 }
 
 /// Move the selection by delta rows from the field (Up / Down / Page Up /
@@ -131,6 +131,9 @@ fn factory(project: CString) -> gtk4::SignalListItemFactory {
 /// run is called with the one chosen (`app` the application's data)
 pub fn task_picker_show(app: *mut AppData, project: &CStr, tasks: &[TaskDef], chosen: Option<&TaskDef>,
                         run: impl Fn(*mut AppData, &TaskDef, &CStr) + 'static) {
+    if app.is_null() {
+        return;
+    }
     // SAFETY: the application (step 6); its window NULL or live
     let Some(window) = (unsafe { dialog::window_of((*app).window.ptr()) }).map(|w| (*w).clone()) else { return };
     if dialog::is_open(&window) {
@@ -185,7 +188,7 @@ pub fn task_picker_show(app: *mut AppData, project: &CStr, tasks: &[TaskDef], ch
         }
     }));
     entry.connect_activate(glib::clone!(#[weak] dlg, #[weak] selection, #[strong] project, #[strong] run, move |_| {
-        run_selected(app, &dlg, &selection, &project, &run);
+        run_selected(app_static(app), &dlg, &selection, &project, &run);
     }));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -212,7 +215,7 @@ pub fn task_picker_show(app: *mut AppData, project: &CStr, tasks: &[TaskDef], ch
     list.connect_activate(glib::clone!(#[weak] dlg, #[weak] selection, #[strong] project, #[strong] run,
                                        move |_, position| {
         selection.set_selected(position);
-        run_selected(app, &dlg, &selection, &project, &run);
+        run_selected(app_static(app), &dlg, &selection, &project, &run);
     }));
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
@@ -233,7 +236,7 @@ pub fn task_picker_show(app: *mut AppData, project: &CStr, tasks: &[TaskDef], ch
     selection.set_selected(selected);
     dlg.connect_response(glib::clone!(#[weak] selection, move |dlg, response| {
         if response == RESPONSE_RUN {
-            run_selected(app, dlg, &selection, &project, &run);
+            run_selected(app_static(app), dlg, &selection, &project, &run);
             return;
         }
         dlg.destroy();

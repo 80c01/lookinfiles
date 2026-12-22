@@ -12,7 +12,7 @@ use crate::editor::editor_modes::mode_message;
 use crate::code::code_symbol::code_lang_from_name;
 use crate::code::lsp_selection::{lsp_selection_params, lsp_selection_parse};
 use crate::code::selection_ranges::{selection_ranges_compute, SelectionRange};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, EditorTab};
 use crate::editor::editor_defs::{tab_app, tab_buffer, tab_path, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD,
                                  EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes_private::{mode_state_mut, tab_vim};
@@ -184,7 +184,7 @@ fn builtin_ranges(t: &Tab, at: c_int) -> Vec<Span> {
 }
 
 /// A position of the server in the buffer, as a character offset
-fn offset_at(app: *mut AppData, t: &Tab, line: c_int, column: c_int, utf8: bool) -> c_int {
+fn offset_at(app: App, t: &Tab, line: c_int, column: c_int, utf8: bool) -> c_int {
     if line >= t.buffer.line_count() {
         return t.buffer.end_iter().offset();
     }
@@ -193,7 +193,7 @@ fn offset_at(app: *mut AppData, t: &Tab, line: c_int, column: c_int, utf8: bool)
     if !end.ends_line() {
         end.forward_to_line_end();
     }
-    let index = code_intel_byte_index(app, &tab_path(t.tab).unwrap_or_default(), line, column, utf8);
+    let index = code_intel_byte_index(app.as_raw(), &tab_path(t.tab).unwrap_or_default(), line, column, utf8);
     let index = index.clamp(0, end.line_index().max(0));
     t.buffer.iter_at_line_index(line, index).map_or(it.offset(), |i| i.offset())
 }
@@ -206,7 +206,7 @@ struct Lookup {
     index: c_int,
 }
 
-fn on_server_ranges(app: *mut AppData, tab: *mut EditorTab, result: Option<&crate::formats::json_view::JsonValue>,
+fn on_server_ranges(app: App, tab: *mut EditorTab, result: Option<&crate::formats::json_view::JsonValue>,
                     utf8: bool, l: Lookup) {
     let Some(view) = l.view.upgrade() else { return };
     let Some(x) = rust_data::<_, X>(&view, EXPAND_KEY) else { return };
@@ -307,7 +307,7 @@ fn expand_run(t: &Tab, x: &X, grow_it: bool, count: c_int) -> bool {
                                            let column = code_intel_server_column(app, path.to_bytes(), line, index, utf8);
                                            Some(lsp_selection_params(path.to_bytes(), line, column))
                                        },
-                                       Box::new(move |app, tab, result, utf8| on_server_ranges(app, tab, result, utf8, lookup)));
+                                       Box::new(move |app, tab, result, utf8| on_server_ranges(app_static(app), tab, result, utf8, lookup)));
     if sent != 0 {
         return true;
     }

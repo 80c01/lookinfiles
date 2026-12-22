@@ -403,6 +403,7 @@ impl AppData {
 
 /// The App of the raw pointer the modules still take (step 6 transition:
 /// deleted in 6.5, the only bridge from `*mut AppData`); panics on NULL
+#[track_caller]
 pub fn app_static(app: *mut AppData) -> App {
     // SAFETY: every AppData comes from AppData::new() / new_raw() (leaked,
     // never freed: 'static) and is used on the GTK thread only

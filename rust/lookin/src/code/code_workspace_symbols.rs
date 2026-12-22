@@ -15,7 +15,7 @@ use crate::code::code_scan::code_scan_preferred;
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
 use crate::code::code_tags::{code_tags_program, CodeTagsIndex};
 use crate::code::lsp_protocol::LspSymbol;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_alive, tab_buffer, tab_path, tab_ref};
 use crate::gettext::{ntr, tr};
 use crate::glib::{build_filename, canonicalize_filename, cstring, path_bytes, printf, Arg};
@@ -212,7 +212,7 @@ fn search_worker(j: SearchJob, cancel: &gio::Cancellable) -> Option<Found> {
 }
 
 /// The texts of the open files
-fn snapshot_open_buffers(app: *mut AppData) -> CodeTexts {
+fn snapshot_open_buffers(app: App) -> CodeTexts {
     let mut texts = CodeTexts::new();
     for t in app_tabs(app) {
         if tab_ref(t).is_none_or(|t| t.is_buffer.get()) {
@@ -236,7 +236,7 @@ fn start_worker_search(pp: &Rc<WsPicker>, query: &[u8]) {
                           query: query.to_vec(),
                           kinds: pp.kinds.kinds(),
                           lang: pp.lang,
-                          texts: snapshot_open_buffers(pp.app),
+                          texts: snapshot_open_buffers(app_static(pp.app)),
                           cache_path };
     let cancel = gio::Cancellable::new();
     pp.cancellable.replace(Some(cancel.clone()));

@@ -26,7 +26,7 @@ use crate::canvas::canvas_text::{canvas_text_apply_preset, canvas_text_indent, c
                                  canvas_text_toggle_checkbox, canvas_text_toggle_style};
 use crate::canvas::canvas_toolbar::canvas_tool_draws;
 use crate::canvas::canvas_viewport::CanvasViewport;
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{app_static, App, AppData, VirtualLayout};
 use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
@@ -278,8 +278,8 @@ fn on_props_align(p: &CanvasPage, op: c_int) {
 }
 
 /// A notice of the application
-fn notice(app: *mut AppData, text: &str) {
-    crate::core::app_events::notice(app, Some(text.as_bytes()), false);
+fn notice(app: App, text: &str) {
+    crate::core::app_events::notice(app.as_raw(), Some(text.as_bytes()), false);
 }
 
 /// An export, once the page is drawn without the selection: the page root
@@ -301,7 +301,7 @@ fn export_now(root: &gtk::Widget, generation: c_uint, svg: bool) {
         Ok(()) => tr("Canvas exported to %s").to_string_lossy().replacen("%s", &name, 1),
         Err(error) => tr("Canvas export failed: %s").to_string_lossy().replacen("%s", error.message(), 1),
     };
-    notice(p.app, &text);
+    notice(app_static(p.app), &text);
 }
 
 /// Export to the home folder, once the page is drawn again unselected (the
@@ -338,7 +338,7 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
 }
 
 /// The preview notebook of the application
-fn app_notebook(app: *mut AppData) -> Option<gtk::Notebook> {
+fn app_notebook(app: App) -> Option<gtk::Notebook> {
     widget_of::<gtk::Widget>(app_ref(app)?.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
@@ -355,22 +355,22 @@ fn page_shown(p: &CanvasPage) -> bool {
 }
 
 /// The page roots of the application
-fn pages(app: *mut AppData) -> Vec<gtk::Widget> {
+fn pages(app: App) -> Vec<gtk::Widget> {
     app_ref(app).map_or_else(Vec::new, |a| widget_array(&a.canvas_pages))
 }
 
 /// The open pages
-fn open_pages(app: *mut AppData) -> Vec<Rc<CanvasPage>> {
+fn open_pages(app: App) -> Vec<Rc<CanvasPage>> {
     pages(app).iter().filter_map(canvas_page_of).filter(|p| !p.closed.get()).collect()
 }
 
 /// The open page of the note in dir (any workspace)
-fn find_page(app: *mut AppData, dir: &Path) -> Option<Rc<CanvasPage>> {
+fn find_page(app: App, dir: &Path) -> Option<Rc<CanvasPage>> {
     open_pages(app).into_iter().find(|p| p.dir.borrow().as_deref() == Some(dir))
 }
 
 /// The page holding the keyboard focus
-fn focused_page(app: *mut AppData) -> Option<Rc<CanvasPage>> {
+fn focused_page(app: App) -> Option<Rc<CanvasPage>> {
     let f = gtk::prelude::GtkWindowExt::focus(&app_window(app)?)?;
     pages(app).iter().find(|root| f == **root || f.is_ancestor(*root)).and_then(canvas_page_of)
 }
@@ -455,9 +455,9 @@ fn tab_label_new() -> (gtk::Widget, gtk::Label) {
 }
 
 /// A new page, in no notebook yet, and its root (the page holds it weakly)
-fn page_new(app: *mut AppData) -> (Rc<CanvasPage>, gtk::Widget) {
+fn page_new(app: App) -> (Rc<CanvasPage>, gtk::Widget) {
     canvas_view_ensure_css();
-    let p = canvas_page_new(app);
+    let p = canvas_page_new(app.as_raw());
     let w = &p.this;
 
     // The root stays floating until a notebook takes it
@@ -597,7 +597,7 @@ fn page_new(app: *mut AppData) -> (Rc<CanvasPage>, gtk::Widget) {
     root.connect_destroy(move |r| with(&a, |p| on_root_destroy(r.upcast_ref(), p)));
     let a = w.clone();
     root.connect_map(move |r| with(&a, |p| on_root_map(r.upcast_ref(), p)));
-    if let Some(a) = app_mut(app) {
+    if let Some(a) = app_mut(app.as_raw()) {
         widget_array_add(&a.canvas_pages, &root_widget); // it holds no reference
     }
     (p, root_widget)
@@ -607,10 +607,10 @@ fn page_new(app: *mut AppData) -> (Rc<CanvasPage>, gtk::Widget) {
 /// notebook when the application has no editor panel: the caller puts it in one)
 pub fn canvas_view_open_dir(app: *mut AppData, dir: &Path, title: Option<&str>) -> Option<gtk::Widget> {
     adopt();
-    if app.is_null() || app_notebook(app).is_none() {
+    if app.is_null() || app_notebook(app_static(app)).is_none() {
         return None;
     }
-    let mut p = find_page(app, dir);
+    let mut p = find_page(app_static(app), dir);
     if let Some(found) = p.as_ref().filter(|p| !page_shown(p)) {
         // Open in another workspace: it moves to this one
         close_page(found);
@@ -622,7 +622,7 @@ pub fn canvas_view_open_dir(app: *mut AppData, dir: &Path, title: Option<&str>) 
             (p, root)
         }
         None => {
-            let (p, root) = page_new(app);
+            let (p, root) = page_new(app_static(app));
             // SAFETY: the application
             unsafe { add_page_like_file(app, &root, Some(&p.ui().tab_label)) };
             canvas_page_load(&p, dir, title);
@@ -671,7 +671,7 @@ pub fn canvas_view_save(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    for p in open_pages(app) {
+    for p in open_pages(app_static(app)) {
         canvas_page_save_now(&p);
     }
 }
@@ -695,7 +695,7 @@ pub unsafe extern "C" fn canvas_view_close_path(app: *mut AppData, path: *const 
         return 0;
     }
     let mut closed = false;
-    for p in open_pages(app).into_iter().rev() {
+    for p in open_pages(app_static(app)).into_iter().rev() {
         if !p.closed.get() && dir_within(p.dir().as_deref(), path) {
             close_page(&p);
             closed = true;
@@ -715,7 +715,7 @@ pub unsafe extern "C" fn canvas_view_path_moved(app: *mut AppData, old_path: *co
         return;
     }
     let title = crate::glib::cstr(title).map(String::from_utf8_lossy);
-    for p in open_pages(app) {
+    for p in open_pages(app_static(app)) {
         let Some(old) = p.dir().filter(|d| dir_within(Some(d), old_b)) else {
             continue;
         };
@@ -738,10 +738,10 @@ pub fn canvas_view_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return 0;
     }
-    let mut p = focused_page(app);
+    let mut p = focused_page(app_static(app));
     if p.is_none() {
         // Else the current page of the preview notebook
-        p = app_notebook(app)
+        p = app_notebook(app_static(app))
             .and_then(|nb| nb.nth_page(nb.current_page()))
             .and_then(|page| canvas_page_of(&page))
             .filter(|p| p.root().is_some_and(|r| r.is_mapped()));
@@ -757,15 +757,18 @@ pub fn canvas_view_close_shown(app: *mut AppData) -> Gboolean {
 
 /// A zoom key of the Canvas tab with the focus (app NULL or the application)
 pub fn canvas_view_claims_key(app: *mut AppData, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
-    let p = if app.is_null() { None } else { focused_page(app) };
+    let p = if app.is_null() { None } else { focused_page(app_static(app)) };
     (p.is_some_and(|p| p.has_dir()) && canvas_keys_zoom_step(keyval, state) != c_int::MIN) as Gboolean
 }
 
 /// Canvas tabs of the preview notebook leave it with their workspace (app
 /// NULL or the application, ws NULL or one of its workspaces)
 pub fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
+    if app.is_null() {
+        return;
+    }
     let Some(w) = ws_mut(ws) else { return };
-    let Some(nb) = app_notebook(app) else {
+    let Some(nb) = app_notebook(app_static(app)) else {
         return;
     };
     for i in (0..nb.n_pages()).rev() {
@@ -781,8 +784,11 @@ pub fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
 
 /// ... and come back with it (as canvas_view_workspace_hidden())
 pub fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
+    if app.is_null() {
+        return;
+    }
     let Some(w) = ws_mut(ws).filter(|w| !w.canvas_pages.is_empty()) else { return };
-    let Some(nb) = app_notebook(app) else {
+    let Some(nb) = app_notebook(app_static(app)) else {
         return;
     };
     for root in widget_array(&w.canvas_pages) {

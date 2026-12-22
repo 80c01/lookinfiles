@@ -1,6 +1,7 @@
 //! task_run: finding the project's tasks (on a worker thread), then F7,
 //! Shift+F7, Ctrl+F7, Run Again and the other entry points of tasks/task_run.rs
 
+use crate::core::app_types::app_static;
 use super::*;
 
 /// What a search for the project's tasks found
@@ -84,22 +85,22 @@ fn find_thread(job: &FindJob) -> Found {
 }
 
 fn found(app: *mut AppData, job: &FindJob, f: Found) {
-    run_state(app).borrow_mut().finding = None;
+    run_state(app_static(app)).borrow_mut().finding = None;
     let tasks: &[TaskDef] = &f.tasks;
     if let Some(start_file) = job.start_file.as_deref().filter(|_| f.n_latex == 0 && (job.quiet || tasks.is_empty())) {
         if f.tex_root.is_none() {
-            notice(app, &printf_s(&tr("%s: no main document found (add a “%% !TEX root = main.tex” line)"),
+            notice(app_static(app), &printf_s(&tr("%s: no main document found (add a “%% !TEX root = main.tex” line)"),
                                   basename(start_file)));
         } else {
             let tell = {
-                let rs = run_state(app);
+                let rs = run_state(app_static(app));
                 let mut st = rs.borrow_mut();
                 let tell = !st.told_no_tex || !job.quiet;
                 st.told_no_tex |= tell;
                 tell
             };
             if tell {
-                notice(app, tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").to_bytes());
+                notice(app_static(app), tr("No LaTeX compiler found: install latexmk (TeX Live) or Tectonic (the Diagnostics tab of the + menu gives the command)").to_bytes());
             }
         }
         return;
@@ -108,13 +109,13 @@ fn found(app: *mut AppData, job: &FindJob, f: Found) {
     if job.quiet {
         // A save compiles the document: the LaTeX task chosen in the project,
         // else its first; never in place of another task running
-        let running = run_state(app).borrow().current.as_ref().filter(|c| c.def.tex_root.is_none())
+        let running = run_state(app_static(app)).borrow().current.as_ref().filter(|c| c.def.tex_root.is_none())
             .map(|c| c.def.label.to_bytes().to_vec());
         if let Some(label) = running {
-            notice(app, &printf_s(&tr("%s is running: the document is compiled with F7 once it ends"), &label));
+            notice(app_static(app), &printf_s(&tr("%s is running: the document is compiled with F7 once it ends"), &label));
             return;
         }
-        let chosen = run_state(app).borrow().chosen.get(&project).cloned();
+        let chosen = run_state(app_static(app)).borrow().chosen.get(&project).cloned();
         let mut def = &tasks[0];
         if chosen.is_some() {
             for t in &tasks[..f.n_latex] {
@@ -123,24 +124,24 @@ fn found(app: *mut AppData, job: &FindJob, f: Found) {
                 }
             }
         }
-        start_run(app, def, &project, true);
+        start_run(app_static(app), def, &project, true);
         return;
     }
     if let Some(problem) = &f.problem {
         // Said, and the other tasks still offered
-        notice(app, &printf_s(&tr("Tasks file left out: %s"), problem));
+        notice(app_static(app), &printf_s(&tr("Tasks file left out: %s"), problem));
         if tasks.is_empty() {
             return;
         }
     }
     if f.project.is_none() || tasks.is_empty() {
-        notice(app, &printf_s(&tr("No build file in %s or above (Makefile, Cargo.toml, package.json, go.mod…)"),
+        notice(app_static(app), &printf_s(&tr("No build file in %s or above (Makefile, Cargo.toml, package.json, go.mod…)"),
                               &job.start));
         return;
     }
-    let chosen = run_state(app).borrow().chosen.get(&project).cloned();
+    let chosen = run_state(app_static(app)).borrow().chosen.get(&project).cloned();
     if job.choose {
-        let run = |app: *mut AppData, def: &TaskDef, project: &CStr| run_chosen(app, def, project.to_bytes());
+        let run = |app: *mut AppData, def: &TaskDef, project: &CStr| run_chosen(app_static(app), def, project.to_bytes());
         task_picker_show(app, &cstring(&project), tasks, chosen.as_ref(), run);
         return;
     }
@@ -155,29 +156,29 @@ fn found(app: *mut AppData, job: &FindJob, f: Found) {
             }
         }
     }
-    start_run(app, def, &project, false);
+    start_run(app_static(app), def, &project, false);
 }
 
 /// The folder whose project F7 builds: the focused editor tab's file's, else
 /// the explorer's; and the tab's file when it is a .tex file
-fn start_dir(app: *mut AppData) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+fn start_dir(app: App) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     // SAFETY: the application's data; the focused tab one of its tabs
     unsafe {
         let mut info: FocusInfo = std::mem::zeroed();
-        focus_route_get(app, &mut info);
+        focus_route_get(app.as_raw(), &mut info);
         if info.area == FOCUS_AREA_EDITOR && !info.tab.is_null() && !(*info.tab).is_buffer.get() {
             if let Some(path) = (*info.tab).path.get().as_deref() {
                 let tex = path.ends_with(b".tex").then(|| path.to_vec());
                 return (Some(dirname(path)), tex);
             }
         }
-        ((*app).base_dir.get(), None)
+        (app.base_dir.get(), None)
     }
 }
 
 /// Find the tasks from the folder start and the .tex file tex (may be
 /// None), then run one or (choose) ask which
-fn find_tasks_from(app: *mut AppData, start: Option<Vec<u8>>, tex: Option<Vec<u8>>, choose: bool, quiet: bool) {
+fn find_tasks_from(app: App, start: Option<Vec<u8>>, tex: Option<Vec<u8>>, choose: bool, quiet: bool) {
     let Some(start) = start else { return };
     let older = run_state(app).borrow_mut().finding.take();
     if let Some(older) = older {
@@ -194,7 +195,7 @@ fn find_tasks_from(app: *mut AppData, start: Option<Vec<u8>>, tex: Option<Vec<u8
             return; // another search, or at exit
         }
         if let Ok(f) = result {
-            found(app, &job, f);
+            found(app.as_raw(), &job, f);
         }
         // No run started for the one waiting (task_run_build_then()): no task
         if !job.choose && !job.quiet {
@@ -203,13 +204,13 @@ fn find_tasks_from(app: *mut AppData, start: Option<Vec<u8>>, tex: Option<Vec<u8
     });
 }
 
-fn find_tasks(app: *mut AppData, choose: bool) {
+fn find_tasks(app: App, choose: bool) {
     let (start, tex) = start_dir(app);
     find_tasks_from(app, start, tex, choose, false);
 }
 
 /// The header's Run Again button: the task run last, wherever it was
-fn run_last(app: *mut AppData) {
+fn run_last(app: App) {
     let (last, project) = {
         let rs = run_state(app);
         let st = rs.borrow();
@@ -221,19 +222,19 @@ fn run_last(app: *mut AppData) {
     }
 }
 
-fn stop_action(app: *mut AppData) {
+fn stop_action(app: App) {
     // SAFETY: the application's data
-    unsafe { task_run_stop(app) };
+    unsafe { task_run_stop(app.as_raw()) };
 }
 
 fn ensure_actions() {
-    task_page_set_actions(Some(run_last), Some(stop_action));
+    task_page_set_actions(Some(|app| run_last(app_static(app))), Some(|app| stop_action(app_static(app))));
 }
 
 /// The focus is in the Build page
-fn in_build_page(app: *mut AppData) -> bool {
+fn in_build_page(app: App) -> bool {
     // SAFETY: the application's data, its widgets NULL or live
-    let (window, page) = unsafe { ((*app).window.ptr(), (*app).build_page.ptr()) };
+    let (window, page) = { (app.window.ptr(), app.build_page.ptr()) };
     if window.is_null() || page.is_null() {
         return false;
     }
@@ -255,11 +256,11 @@ pub unsafe extern "C" fn task_run_again(app: *mut AppData) {
     }
     ensure_actions();
     // From the Build page: the task it shows
-    if in_build_page(app) {
-        run_last(app);
+    if in_build_page(app_static(app)) {
+        run_last(app_static(app));
         return;
     }
-    find_tasks(app, false);
+    find_tasks(app_static(app), false);
 }
 
 /// F7, then done once the task ends; done is always called once, in the
@@ -272,19 +273,19 @@ pub unsafe extern "C" fn task_run_build_then(app: *mut AppData, done: TaskRunDon
         return;
     }
     ensure_actions();
-    tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
+    tell_pending(app_static(app), TASK_RUN_FAILED); // an older wait, replaced
     let has_last = {
-        let rs = run_state(app);
+        let rs = run_state(app_static(app));
         let mut st = rs.borrow_mut();
         st.then = done;
         st.then_data = data;
         st.last.is_some()
     };
-    if in_build_page(app) && has_last {
-        run_last(app);
+    if in_build_page(app_static(app)) && has_last {
+        run_last(app_static(app));
         return;
     }
-    find_tasks(app, false);
+    find_tasks(app_static(app), false);
 }
 
 /// A .tex file was saved while compiling on save is on: compile its document
@@ -297,7 +298,7 @@ pub unsafe extern "C" fn task_run_latex_saved(app: *mut AppData) {
     }
     ensure_actions();
     let Some(path) = (*app).latex_saved_path.take() else { return };
-    find_tasks_from(app, Some(dirname(&path)), Some(path), false, true);
+    find_tasks_from(app_static(app), Some(dirname(&path)), Some(path), false, true);
 }
 
 /// Shift+F7: choose the task to run among the project's
@@ -309,7 +310,7 @@ pub unsafe extern "C" fn task_run_choose(app: *mut AppData) {
         return;
     }
     ensure_actions();
-    find_tasks(app, true);
+    find_tasks(app_static(app), true);
 }
 
 /// Stop the running task without a word (at exit)
@@ -317,11 +318,14 @@ pub unsafe extern "C" fn task_run_choose(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn task_run_free(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
     if !has_state(app) {
         return;
     }
     let finding = {
-        let rs = run_state(app);
+        let rs = run_state(app_static(app));
         let mut st = rs.borrow_mut();
         st.then = None; // at exit: nobody waits any more
         st.finding.take()
@@ -329,6 +333,6 @@ pub unsafe extern "C" fn task_run_free(app: *mut AppData) {
     if let Some(finding) = finding {
         finding.cancel();
     }
-    drop_current(app, true);
+    drop_current(app_static(app), true);
     drop(app_static(app).ext.take::<RefCell<TaskRun>>());
 }

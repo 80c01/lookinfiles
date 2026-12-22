@@ -8,7 +8,7 @@
 //! Written with gtk4-rs; its state is reached through app->git (step 6).
 
 use crate::core::app_types::AppData;
-use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
+use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::tr;
 use crate::git::git_changes::{git_changes_cancel, git_changes_new, git_changes_set_root, git_changes_set_written,
@@ -92,12 +92,12 @@ pub fn git_tab_made(app: *mut AppData) -> bool {
     tab_of(app).is_some()
 }
 
-fn notice(app: *mut AppData, text: &[u8]) {
-    crate::core::app_events::notice(app, Some(text), false);
+fn notice(app: App, text: &[u8]) {
+    crate::core::app_events::notice(app.as_raw(), Some(text), false);
 }
 
-fn focus_page(app: *mut AppData, page: &gtk4::Box) {
-    focus_route::focus_page(app, page.upcast_ref());
+fn focus_page(app: App, page: &gtk4::Box) {
+    focus_route::focus_page(app.as_raw(), page.upcast_ref());
 }
 
 /// What the sync of a remote machine's repository found off the interface
@@ -121,8 +121,8 @@ fn remote_sync(dir: &[u8]) -> RemoteSync {
 }
 
 /// The sync of the serial-th folder asked is done
-fn on_remote_synced(app: *mut AppData, serial: u32, r: RemoteSync) {
-    let Some(g) = tab_of(app) else { return };
+fn on_remote_synced(app: App, serial: u32, r: RemoteSync) {
+    let Some(g) = tab_of(app.as_raw()) else { return };
     if serial != g.state.borrow().remote_serial {
         return; // another folder since
     }
@@ -158,7 +158,7 @@ fn update_remote(g: &GitTab, dir: &[u8], reload: bool) {
     let job = gio::spawn_blocking(move || remote_sync(&dir));
     glib::MainContext::default().spawn_local(async move {
         if let Ok(r) = job.await {
-            on_remote_synced(app, serial, r);
+            on_remote_synced(app_static(app), serial, r);
         }
     });
 }
@@ -188,8 +188,8 @@ fn set_views(g: &GitTab, root: Option<&[u8]>, reload: bool) {
 
 /// Show the repository holding dir; reload: read it again even when the
 /// repository is the same
-fn update_root(app: *mut AppData, dir: Option<&[u8]>, reload: bool) {
-    let Some(g) = tab_of(app) else { return };
+fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
+    let Some(g) = tab_of(app.as_raw()) else { return };
 
     // No Git tab in the Bookmarks, Notes or Remote view
     let Some(view) = app_data(app).map(|a| a.sidebar_view.get()) else { return };
@@ -219,7 +219,7 @@ pub fn git_tab_reload(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), true);
+    update_root(app_static(app), app_data(app).and_then(AppData::base_dir_bytes).as_deref(), true);
 }
 
 /// Show the Git tab for dir's repository; reloads the history only when the
@@ -228,11 +228,14 @@ pub fn git_tab_reload(app: *mut AppData) {
 /// # Safety
 /// `app` is NULL or the application's data; `dir` NULL or a C string.
 pub unsafe extern "C" fn git_tab_update(app: *mut AppData, dir: *const c_char) {
-    update_root(app, crate::glib::cstr(dir), false);
+    if app.is_null() {
+        return;
+    }
+    update_root(app_static(app), crate::glib::cstr(dir), false);
 }
 
 /// v in the tab (not in a text field): the next view, with the focus in it
-fn on_page_key(app: *mut AppData, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType)
+fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::ModifierType)
                -> glib::Propagation {
     use gdk::ModifierType as M;
     if state.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SHIFT_MASK) || keyval != gdk::Key::v {
@@ -242,7 +245,7 @@ fn on_page_key(app: *mut AppData, page: &gtk4::Widget, keyval: gdk::Key, state: 
     if focus.is_some_and(|f| f.is::<gtk4::Editable>() || f.is::<gtk4::TextView>()) {
         return glib::Propagation::Proceed;
     }
-    let Some(g) = tab_of(app) else { return glib::Propagation::Proceed };
+    let Some(g) = tab_of(app.as_raw()) else { return glib::Propagation::Proceed };
     let shown = g.stack.visible_child_name();
     let mut next = 0;
     for (i, name) in VIEW_NAMES.iter().enumerate() {
@@ -341,7 +344,7 @@ pub fn git_tab_init(app: *mut AppData) {
 
     let keys = gtk4::EventControllerKey::new();
     keys.connect_key_pressed(move |ctrl, keyval, _, state| match ctrl.widget() {
-        Some(page) => on_page_key(app, &page, keyval, state),
+        Some(page) => on_page_key(app_static(app), &page, keyval, state),
         None => glib::Propagation::Proceed,
     });
     tab_box.add_controller(keys);
@@ -349,7 +352,7 @@ pub fn git_tab_init(app: *mut AppData) {
     let tab_label = icon_label(c"document-open-recent", Some(&tr("Git")));
     notebook.append_page(&tab_box, Some(&tab_label));
 
-    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), false);
+    update_root(app_static(app), app_data(app).and_then(AppData::base_dir_bytes).as_deref(), false);
 }
 
 /// The Git tab in front of its notebook, on the History view, with the
@@ -361,7 +364,7 @@ fn show_history_view(g: &GitTab) {
             nb.set_current_page(Some(num));
         }
     }
-    focus_page(g.app, &g.page);
+    focus_page(app_static(g.app), &g.page);
 }
 
 /// The History view of the Git tab in front, with only the commits that
@@ -370,6 +373,9 @@ fn show_history_view(g: &GitTab) {
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
 pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_char) {
+    if app.is_null() {
+        return;
+    }
     let Some(g) = tab_of(app) else { return };
     let Some(path) = crate::glib::cstr(path) else { return };
     let not_here = tr("Not in the repository of the current folder");
@@ -384,7 +390,7 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
         let n = top.len();
         let after = full.get(n).copied().unwrap_or(0);
         if n == 0 || !g.page.get_visible() || !full.starts_with(&top) || (after != 0 && after != b'/') {
-            notice(app, not_here.to_bytes());
+            notice(app_static(app), not_here.to_bytes());
         } else {
             git_history_set_path(&g.history, if after == b'/' { Some(&full[n + 1..]) } else { None });
             show_history_view(&g);
@@ -398,7 +404,7 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
             show_history_view(&g);
         }
         // The Git tab shows the repository of the current folder only
-        _ => notice(app, not_here.to_bytes()),
+        _ => notice(app_static(app), not_here.to_bytes()),
     }
 }
 
@@ -414,6 +420,9 @@ pub fn git_tab_page(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
 /// Cancel the pending tasks and free the Git tab state (at exit; app NULL
 /// or the application's data)
 pub fn git_tab_cleanup(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
     let Some(g) = tab_of(app) else { return };
     // The views stay with their widgets until the window goes; their reads
     // stop now

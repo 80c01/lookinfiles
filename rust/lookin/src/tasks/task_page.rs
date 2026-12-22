@@ -5,7 +5,7 @@
 //! took, with Run Again, Stop and Close buttons. One page per workspace; it
 //! moves like an editor tab (drag, tab menu).
 
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{app_static, App, AppData, VirtualLayout};
 use crate::editor::editor::editor_open_at;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, notebook_of_page, page_set_movable};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
@@ -65,20 +65,20 @@ fn widget_of(p: *mut GtkWidget) -> Option<Widget> {
 }
 
 /// (app->build_page, app->notebook, app->window)
-fn app_widgets(app: *mut AppData) -> (*mut GtkWidget, Option<Notebook>, Option<gtk4::Window>) {
+fn app_widgets(app: App) -> (*mut GtkWidget, Option<Notebook>, Option<gtk4::Window>) {
     // SAFETY: the application's data, its widgets NULL or live
-    let (page, nb, window) = unsafe { ((*app).build_page.ptr(), (*app).notebook.ptr(), (*app).window.ptr()) };
+    let (page, nb, window) = { (app.build_page.ptr(), app.notebook.ptr(), app.window.ptr()) };
     (page, widget_of(nb).and_then(|w| w.downcast().ok()), widget_of(window.cast()).and_then(|w| w.downcast().ok()))
 }
 
-fn set_build_page(app: *mut AppData, page: *mut GtkWidget) {
+fn set_build_page(app: App, page: *mut GtkWidget) {
     // SAFETY: the application's data
-    unsafe { (*app).build_page.set_ptr(page) };
+    unsafe { app.build_page.set_ptr(page) };
 }
 
-fn is_preview(app: *mut AppData, nb: &Notebook) -> bool {
+fn is_preview(app: App, nb: &Notebook) -> bool {
     // SAFETY: the application's data
-    unsafe { (*app).notebook.ptr() == nb.upcast_ref::<Widget>().as_ptr() }
+    app.notebook.ptr() == nb.upcast_ref::<Widget>().as_ptr()
 }
 
 // ---------------------------------------------------------------------------
@@ -117,7 +117,7 @@ impl Drop for BuildPage {
     fn drop(&mut self) {
         // SAFETY: NULL or the application's data
         if !self.app.is_null() && unsafe { (*self.app).build_page.ptr() } == self.page_ptr.get() {
-            set_build_page(self.app, null_mut());
+            set_build_page(app_static(self.app), null_mut());
         }
         if let Some(id) = self.flush_id.take() {
             id.remove();
@@ -142,7 +142,7 @@ fn page_state(page: &Widget) -> Option<Rc<BuildPage>> {
 }
 
 /// The page of app->build_page
-fn app_page(app: *mut AppData) -> Option<(Widget, Rc<BuildPage>)> {
+fn app_page(app: App) -> Option<(Widget, Rc<BuildPage>)> {
     let page = widget_of(app_widgets(app).0)?;
     let bp = page_state(&page)?;
     Some((page, bp))
@@ -257,27 +257,27 @@ fn open_item(bp: &BuildPage, position: u32) {
 }
 
 /// Take page out of the notebook holding it (an editor notebook left empty goes)
-fn remove_page(app: *mut AppData, page: &Widget) {
+fn remove_page(app: App, page: &Widget) {
     let Some(nb) = notebook_of_page(page) else { return };
     if is_preview(app, &nb) {
         nb.remove_page(nb.page_num(page));
     } else {
         // SAFETY: the application's data
-        unsafe { crate::editor::editor_notebooks::remove_page(app, page) };
+        unsafe { crate::editor::editor_notebooks::remove_page(app.as_raw(), page) };
     }
 }
 
 fn close(bp: &BuildPage) {
     let app = bp.app;
-    let (build_page, nb, _) = app_widgets(app);
+    let (build_page, nb, _) = app_widgets(app_static(app));
     if build_page != bp.page_ptr.get() || nb.is_none() {
         return;
     }
     let Some(closed) = widget_of(build_page) else { return };
     // SAFETY: the application's data, its Build page
     let focus_back = unsafe { focus_route_return_target(app, build_page) };
-    set_build_page(app, null_mut());
-    remove_page(app, &closed);
+    set_build_page(app_static(app), null_mut());
+    remove_page(app_static(app), &closed);
     // SAFETY: the application's data, the target given above, the page held
     unsafe { focus_route_return(app, focus_back, closed.as_ptr()) };
     drop(closed); // frees bp unless a run still writes to it
@@ -292,11 +292,11 @@ unsafe extern "C" fn on_menu_close(child: *mut GtkWidget, _data: *mut c_void) {
 
 /// Put the page in the preview notebook, after the Git tab and the result
 /// pages; it moves from there like an editor tab
-fn insert_page(app: *mut AppData, bp: &BuildPage, page: &Widget) {
+fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
     let Some(nb) = app_widgets(app).1 else { return };
     let num = |p: *mut GtkWidget| widget_of(p).and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as c_int);
     // SAFETY: the application's data, its pages NULL or live
-    let (git_page, refs_page, search_page) = unsafe { (git_tab_page(app), (*app).refs_page.ptr(), (*app).search_page.ptr()) };
+    let (git_page, refs_page, search_page) = { (git_tab_page(app.as_raw()), app.refs_page.ptr(), app.search_page.ptr()) };
     let mut after = if git_page.is_null() { 0 } else { num(git_page) };
     if !refs_page.is_null() {
         after = after.max(num(refs_page));
@@ -319,12 +319,12 @@ fn scrolled(child: &impl IsA<Widget>) -> gtk4::ScrolledWindow {
 }
 
 /// A header button calling an action of task_run
-fn action_button(app: *mut AppData, icon: &CStr, tooltip: &CStr, second: bool) -> gtk4::Button {
+fn action_button(app: App, icon: &CStr, tooltip: &CStr, second: bool) -> gtk4::Button {
     let button = icon_button(icon, Some(tooltip));
     button.connect_clicked(move |_| {
         let (run_again, stop) = ACTIONS.with(Cell::get);
         if let Some(action) = if second { stop } else { run_again } {
-            action(app);
+            action(app.as_raw());
         }
     });
     button
@@ -332,7 +332,7 @@ fn action_button(app: *mut AppData, icon: &CStr, tooltip: &CStr, second: bool) -
 
 /// The page, made when missing (create); None when it is not open and create
 /// is false
-fn ensure_page(app: *mut AppData, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
+fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     let found = app_page(app);
     if found.is_some() || !create || app_widgets(app).1.is_none() {
         return found;
@@ -366,7 +366,7 @@ fn ensure_page(app: *mut AppData, create: bool) -> Option<(Widget, Rc<BuildPage>
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
     selection.set_autoselect(false);
     let list = gtk4::ListView::new(Some(selection.clone()), Some(factory));
-    focus_route::attach_list(app, &list, &selection);
+    focus_route::attach_list(app.as_raw(), &list, &selection);
 
     let output = gtk4::TextView::new();
     output.add_css_class("task-output");
@@ -389,7 +389,7 @@ fn ensure_page(app: *mut AppData, create: bool) -> Option<(Widget, Rc<BuildPage>
     let label = icon_label(c"applications-engineering", Some(&tr("Build")));
     let page: Widget = page.upcast();
     let bp = Rc::new(BuildPage {
-        app,
+        app: app.as_raw(),
         page_ptr: Cell::new(page.as_ptr()),
         label,
         header,
@@ -515,7 +515,10 @@ fn flush_output(bp: &BuildPage) {
 /// in front of its notebook, emptied for the task label running in dir;
 /// returns the page
 pub fn task_page_begin(app: *mut AppData, label: Option<&[u8]>, dir: &[u8], front: bool) -> Option<Widget> {
-    let (page, bp) = ensure_page(app, true)?;
+    if app.is_null() {
+        return None;
+    }
+    let (page, bp) = ensure_page(app_static(app), true)?;
     bp.store.remove_all();
     if let Some(id) = bp.flush_id.take() {
         id.remove();
@@ -634,7 +637,10 @@ pub fn task_page_finish(page: &Widget, success: bool, status: c_int, stopped: bo
 /// # Safety
 /// `app` is the application's data.
 pub unsafe fn task_page_step(app: *mut AppData, forward: Gboolean) -> Gboolean {
-    let Some((_, bp)) = app_page(app) else { return 0 };
+    if app.is_null() {
+        return 0;
+    }
+    let Some((_, bp)) = app_page(app_static(app)) else { return 0 };
     let n = bp.store.n_items();
     if n == 0 {
         return 0;
@@ -666,7 +672,7 @@ pub unsafe fn task_page_step(app: *mut AppData, forward: Gboolean) -> Gboolean {
 /// The page of the workspace left (or None): taken out of the preview
 /// notebook with its tab; in the editor panel or a terminal pane, it
 /// already left with them (editor_detach_tabs())
-fn detach_page(app: *mut AppData) -> Option<Widget> {
+fn detach_page(app: App) -> Option<Widget> {
     let (page, _) = app_page(app)?;
     let nb = app_widgets(app).1?;
     if let Some(root) = page.root() {
@@ -689,7 +695,7 @@ pub unsafe fn task_page_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayo
     if app.is_null() || ws.is_null() {
         return;
     }
-    let Some(page) = detach_page(app) else { return };
+    let Some(page) = detach_page(app_static(app)) else { return };
     (*ws).build_page.set(Some(page));
 }
 
@@ -702,12 +708,12 @@ pub unsafe fn task_page_workspace_shown(app: *mut AppData, ws: *mut VirtualLayou
         return;
     }
     let page: Widget = (*ws).build_page.take().expect("a page held");
-    let (build_page, nb, _) = app_widgets(app);
+    let (build_page, nb, _) = app_widgets(app_static(app));
     if let Some(bp) = page_state(&page).filter(|_| nb.is_some() && build_page.is_null()) {
         if notebook_of_page(&page).is_some() {
-            set_build_page(app, page.as_ptr()); // back with the editor panel or the terminal panes
+            set_build_page(app_static(app), page.as_ptr()); // back with the editor panel or the terminal panes
         } else {
-            insert_page(app, &bp, &page);
+            insert_page(app_static(app), &bp, &page);
         }
     }
 }
@@ -722,8 +728,8 @@ pub unsafe fn task_page_workspace_removed(app: *mut AppData, ws: *mut VirtualLay
     }
     let a = &mut *app;
     if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
-        if let Some(page) = detach_page(app) {
-            remove_page(app, &page); // still in the editor panel shown
+        if let Some(page) = detach_page(app_static(app)) {
+            remove_page(app_static(app), &page); // still in the editor panel shown
         }
     }
     if !(*ws).build_page.ptr().is_null() {
@@ -732,7 +738,7 @@ pub unsafe fn task_page_workspace_removed(app: *mut AppData, ws: *mut VirtualLay
 }
 
 /// page has the focus, or is the current page of the preview notebook, and shows
-fn page_shown(app: *mut AppData, page: &Widget) -> bool {
+fn page_shown(app: App, page: &Widget) -> bool {
     let (_, Some(nb), window) = app_widgets(app) else { return false };
     let focus = window.and_then(|w| GtkWindowExt::focus(&w));
     let focused = focus.is_some_and(|f| &f == page || f.is_ancestor(page));
@@ -751,8 +757,8 @@ pub unsafe fn task_page_close_shown(app: *mut AppData) -> Gboolean {
     if app.is_null() {
         return 0;
     }
-    let Some((page, bp)) = app_page(app) else { return 0 };
-    if !page_shown(app, &page) {
+    let Some((page, bp)) = app_page(app_static(app)) else { return 0 };
+    if !page_shown(app_static(app), &page) {
         return 0;
     }
     close(&bp);
@@ -765,8 +771,8 @@ pub fn task_page_open(app: *mut AppData) -> Option<Widget> {
     if app.is_null() {
         return None;
     }
-    let fresh = app_widgets(app).0.is_null();
-    let (page, bp) = ensure_page(app, true)?;
+    let fresh = app_widgets(app_static(app)).0.is_null();
+    let (page, bp) = ensure_page(app_static(app), true)?;
     if fresh {
         let empty = tr("No task run yet — press F7 to build the project");
         bp.header.set_markup(&format!("<span foreground=\"{}\">{}</span>", subtle(), escape(empty.to_bytes())));
@@ -779,7 +785,7 @@ pub fn task_page_close(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    if let Some((_, bp)) = app_page(app) {
+    if let Some((_, bp)) = app_page(app_static(app)) {
         close(&bp);
     }
 }

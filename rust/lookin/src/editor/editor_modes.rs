@@ -11,7 +11,7 @@ use crate::code::code_complete::{code_complete_attach, code_complete_handle_key}
 use crate::code::code_help::{code_help_attach, code_help_on_key};
 use crate::code::code_nav::{code_nav_goto_definition, code_nav_is_code};
 use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorMode, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorMode, EditorTab};
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::text_encoding;
 use crate::debug::debug_session::debug_handle_key;
@@ -1238,7 +1238,7 @@ fn is_key(keyval: c_uint, a: c_int, b: c_int) -> bool {
     keyval == a as c_uint || keyval == b as c_uint
 }
 
-unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint,
+unsafe fn dispatch_key(app: App, tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint,
                        state: gdk::GdkModifierType) -> Gboolean {
     let ctrl = (state & gdk::GDK_CONTROL_MASK) != 0;
     // Any other command restarts the C-l cycle (modifier presses do not count)
@@ -1264,7 +1264,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
     }
 
     // The debugger's keys (F5, F9, F10, F11...), the same in every mode
-    if debug_handle_key(app, tab, keyval, state) {
+    if debug_handle_key(app.as_raw(), tab, keyval, state) {
         return TRUE;
     }
 
@@ -1281,7 +1281,7 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
     }
 
     if orgmode_editor_is_org(tab) != FALSE {
-        if orgmode_editor_handle_key(app, tab, keyval, state) != FALSE {
+        if orgmode_editor_handle_key(app.as_raw(), tab, keyval, state) != FALSE {
             return TRUE;
         }
         if (*tab).mode.get() == EDITOR_MODE_VIM {
@@ -1303,6 +1303,9 @@ unsafe fn dispatch_key(app: *mut AppData, tab: *mut EditorTab, st: *mut EditorMo
 /// `app` NULL or the application, `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint,
                                                  _keycode: c_uint, state: gdk::GdkModifierType) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
     if tab.is_null() || mode_state(tab).is_null() {
         return FALSE;
     }
@@ -1316,7 +1319,7 @@ pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut Ed
     }
     code_help_on_key(tab, keyval);
     let was_c_u = (*st).emacs_universal_arg != FALSE;
-    let handled = dispatch_key(app, tab, st, keyval, state);
+    let handled = dispatch_key(app_static(app), tab, st, keyval, state);
     // The prefix argument lasts until a complete command (C-c . is two keys)
     if was_c_u
        && !is_modifier_key(keyval)

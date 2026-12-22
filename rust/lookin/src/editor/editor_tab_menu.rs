@@ -8,7 +8,7 @@ use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab
 use crate::editor::editor::{editor_close, editor_preview_paused, editor_set_preview_paused, editor_set_mode, editor_split_tab, editor_tab_updates_preview, editor_toggle_line_numbers, EditorPageCloseFunc};
 use crate::editor::editor_notebooks::{editor_move_page_direction, editor_move_tab_direction, nbk, neighbor_notebook, notebook_of_page, tab_notebook, wid};
 use crate::editor::editor_modes::{editor_mode_get_wrap, editor_mode_toggle_wrap};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::core::path_copy::{path_copy, path_copy_has_relative};
 use crate::core::vfs::vfs_is_remote;
 use crate::editor::editor_defs::*;
@@ -59,31 +59,31 @@ unsafe fn tab_buffer(tab: *mut EditorTab) -> Option<gtk4::TextBuffer> {
     (!(*tab).buffer.ptr().is_null()).then(|| gtk4::TextBuffer::from_glib_none((*tab).buffer.ptr()))
 }
 
-unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_int) {
+unsafe fn on_tab_menu_action(app: App, tab: *mut EditorTab, action: c_int) {
     match action {
-        TAB_ACTION_MOVE_RIGHT => editor_move_tab_direction(app, tab, EDITOR_MOVE_RIGHT),
-        TAB_ACTION_MOVE_LEFT => editor_move_tab_direction(app, tab, EDITOR_MOVE_LEFT),
-        TAB_ACTION_MOVE_UP => editor_move_tab_direction(app, tab, EDITOR_MOVE_UP),
-        TAB_ACTION_MOVE_DOWN => editor_move_tab_direction(app, tab, EDITOR_MOVE_DOWN),
-        TAB_ACTION_SPLIT_RIGHT => editor_split_tab(app, tab, EDITOR_MOVE_RIGHT),
-        TAB_ACTION_SPLIT_DOWN => editor_split_tab(app, tab, EDITOR_MOVE_DOWN),
-        TAB_ACTION_LINE_NUMBERS => editor_toggle_line_numbers(app, tab),
+        TAB_ACTION_MOVE_RIGHT => editor_move_tab_direction(app.as_raw(), tab, EDITOR_MOVE_RIGHT),
+        TAB_ACTION_MOVE_LEFT => editor_move_tab_direction(app.as_raw(), tab, EDITOR_MOVE_LEFT),
+        TAB_ACTION_MOVE_UP => editor_move_tab_direction(app.as_raw(), tab, EDITOR_MOVE_UP),
+        TAB_ACTION_MOVE_DOWN => editor_move_tab_direction(app.as_raw(), tab, EDITOR_MOVE_DOWN),
+        TAB_ACTION_SPLIT_RIGHT => editor_split_tab(app.as_raw(), tab, EDITOR_MOVE_RIGHT),
+        TAB_ACTION_SPLIT_DOWN => editor_split_tab(app.as_raw(), tab, EDITOR_MOVE_DOWN),
+        TAB_ACTION_LINE_NUMBERS => editor_toggle_line_numbers(app.as_raw(), tab),
         TAB_ACTION_WRAP => {
             editor_mode_toggle_wrap(tab);
         }
-        TAB_ACTION_TAGBAR => editor_tagbar_toggle(app, tab, None),
+        TAB_ACTION_TAGBAR => editor_tagbar_toggle(app.as_raw(), tab, None),
         TAB_ACTION_MINIMAP => {
             // This tab only; Preferences → Editor sets every tab
             minimap_view_set_enabled((*tab).minimap.ptr(), (minimap_view_enabled((*tab).minimap.ptr()) == FALSE) as Gboolean);
         }
-        TAB_ACTION_CLOSE => editor_close(app, tab),
-        TAB_ACTION_COPY_NAME => path_copy(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_NAME),
-        TAB_ACTION_COPY_RELATIVE => path_copy(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_RELATIVE),
-        TAB_ACTION_COPY_PATH => path_copy(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_ABSOLUTE),
+        TAB_ACTION_CLOSE => editor_close(app.as_raw(), tab),
+        TAB_ACTION_COPY_NAME => path_copy(app.as_raw(), (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_NAME),
+        TAB_ACTION_COPY_RELATIVE => path_copy(app.as_raw(), (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_RELATIVE),
+        TAB_ACTION_COPY_PATH => path_copy(app.as_raw(), (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), PATH_COPY_ABSOLUTE),
         TAB_ACTION_PREVIEW_UPDATES => {
-            editor_set_preview_paused(app, tab, !editor_preview_paused(app, tab_path(tab).as_deref()));
+            editor_set_preview_paused(app.as_raw(), tab, !editor_preview_paused(app.as_raw(), tab_path(tab).as_deref()));
         }
-        TAB_ACTION_RELOAD => editor_watch_reload_interactive(app, tab),
+        TAB_ACTION_RELOAD => editor_watch_reload_interactive(app.as_raw(), tab),
         TAB_ACTION_COMPARE_SAVED => {
             let (Some(path), Some(buffer)) = ((*tab).path.get(), tab_buffer(tab)) else { return };
     let path = path.as_slice();
@@ -99,29 +99,29 @@ unsafe fn on_tab_menu_action(app: *mut AppData, tab: *mut EditorTab, action: c_i
                 let name = cstring(name);
                 let path_c = (*tab).path.cstring();
                 let path = path_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
-                diff_tab_open_texts(app, title.as_ptr(), llabel.as_ptr(), path, disk.as_ptr(), rlabel.as_ptr(),
+                diff_tab_open_texts(app.as_raw(), title.as_ptr(), llabel.as_ptr(), path, disk.as_ptr(), rlabel.as_ptr(),
                                     path, buf_txt.as_ptr(), name.as_ptr());
             }
         }
         TAB_ACTION_COMPARE_HEAD => {
             let Some(buffer) = tab_buffer(tab).filter(|_| (*tab).path.is_set()) else { return };
             let buf_txt = buffer.is_modified().then(|| buffer_text(&buffer));
-            diff_tab_open_head(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), buf_txt.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
+            diff_tab_open_head(app.as_raw(), (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), buf_txt.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
         }
         TAB_ACTION_COMPARE_SELECT => {
             if (*tab).path.is_set() {
-                diff_tab_select_for_compare(app, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+                diff_tab_select_for_compare(app.as_raw(), (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
         TAB_ACTION_COMPARE_WITH => {
-            let sel = diff_tab_selected_for_compare(app);
+            let sel = diff_tab_selected_for_compare(app.as_raw());
             if !sel.is_null() && (*tab).path.is_set() {
-                diff_tab_open_files(app, sel, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
+                diff_tab_open_files(app.as_raw(), sel, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
             }
         }
-        TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app, tab, EDITOR_MODE_NOTEPAD),
-        TAB_ACTION_MODE_EMACS => editor_set_mode(app, tab, EDITOR_MODE_EMACS),
-        TAB_ACTION_MODE_VIM => editor_set_mode(app, tab, EDITOR_MODE_VIM),
+        TAB_ACTION_MODE_NOTEPAD => editor_set_mode(app.as_raw(), tab, EDITOR_MODE_NOTEPAD),
+        TAB_ACTION_MODE_EMACS => editor_set_mode(app.as_raw(), tab, EDITOR_MODE_EMACS),
+        TAB_ACTION_MODE_VIM => editor_set_mode(app.as_raw(), tab, EDITOR_MODE_VIM),
         _ => {}
     }
 }
@@ -170,7 +170,7 @@ impl TabMenu {
             }
             if !app.is_null() && !tab.is_null() {
                 // SAFETY: the menu lives while its tab is open (the tab's label holds it)
-                unsafe { on_tab_menu_action(app, tab, action) };
+                unsafe { on_tab_menu_action(app_static(app), tab, action) };
             }
         });
         self.bx.append(&btn);
@@ -208,15 +208,15 @@ impl TabMenu {
 
 /// Whether moving a tab of cur_nb in direction dir does something: the same
 /// rules as editor_move_tab_direction() and editor_move_page_direction()
-unsafe fn notebook_can_move_tab(app: *mut AppData, cur_nb: *mut GtkNotebook, dir: EditorMoveDirection) -> bool {
+unsafe fn notebook_can_move_tab(app: App, cur_nb: *mut GtkNotebook, dir: EditorMoveDirection) -> bool {
     if cur_nb.is_null() {
         return false;
     }
-    let to_preview = editor_swap_preview_side(app);
-    if cur_nb.cast::<GtkWidget>() == (*app).notebook.ptr() {
+    let to_preview = editor_swap_preview_side(app.as_raw());
+    if cur_nb.cast::<GtkWidget>() == app.notebook.ptr() {
         return dir != to_preview;
     }
-    if dir == to_preview || nbk(cur_nb).and_then(|nb| neighbor_notebook(app, &nb, dir)).is_some() {
+    if dir == to_preview || nbk(cur_nb).and_then(|nb| neighbor_notebook(app.as_raw(), &nb, dir)).is_some() {
         return true;
     }
     // Otherwise the move splits the notebook, which needs another tab to stay
@@ -293,7 +293,7 @@ pub unsafe fn editor_tab_show_context_menu(app: *mut AppData, tab: *mut EditorTa
     let cur_nb = tab_notebook(app, tab).map_or(null_mut(), |n| n.as_ptr());
     let mut any_move = false;
     for (i, &(_, key, dir, action)) in TAB_MOVES.iter().enumerate() {
-        if !notebook_can_move_tab(app, cur_nb, dir) {
+        if !notebook_can_move_tab(app_static(app), cur_nb, dir) {
             continue;
         }
         m.item(&move_name(i), Some(key), action);
@@ -522,7 +522,7 @@ pub unsafe fn editor_page_show_context_menu_extra(app: *mut AppData, child: *mut
         if !movable {
             break;
         }
-        if !notebook_can_move_tab(app, cur_nb, dir) {
+        if !notebook_can_move_tab(app_static(app), cur_nb, dir) {
             continue;
         }
         if extra.is_some() && !any_move {

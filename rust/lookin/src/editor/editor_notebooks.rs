@@ -5,7 +5,7 @@
 use crate::editor::editor::{editor_current, editor_switch_page};
 use crate::core::app_events::{app_emit, app_layout_begin, app_layout_hold, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor_defs::{app_mut, app_ref, app_tabs, tab_container, tab_minimap, tab_mut, tab_ref, tab_view, widget_of,
                                  EditorMoveDirection, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use crate::editor::editor_swap::editor_swap_preview_side;
@@ -65,7 +65,7 @@ fn nb_ptr(nb: &Notebook) -> *mut GtkNotebook {
 }
 
 /// The editor tabs of the application
-fn editors(app: *mut AppData) -> Vec<*mut EditorTab> {
+fn editors(app: App) -> Vec<*mut EditorTab> {
     app_tabs(app)
 }
 
@@ -75,29 +75,29 @@ fn is_preview<W: IsA<Widget>>(app: *mut AppData, w: &W) -> bool {
 }
 
 /// The preview notebook
-fn preview_nb(app: *mut AppData) -> Option<Notebook> {
+fn preview_nb(app: App) -> Option<Notebook> {
     nbk(app_ref(app).map_or(null_mut(), |a| a.notebook.ptr()))
 }
 
 /// The editor panel (app->editor_box)
-fn editor_box(app: *mut AppData) -> Option<Widget> {
+fn editor_box(app: App) -> Option<Widget> {
     wid(app_ref(app).map_or(null_mut(), |a| a.editor_box.ptr()))
 }
 
 /// app->editor_notebook
-fn editor_nb(app: *mut AppData) -> Option<Notebook> {
+fn editor_nb(app: App) -> Option<Notebook> {
     nbk(app_ref(app)?.editor_notebook.ptr())
 }
 
-fn set_editor_nb(app: *mut AppData, nb: Option<&Notebook>) {
-    if let Some(a) = app_mut(app) {
+fn set_editor_nb(app: App, nb: Option<&Notebook>) {
+    if let Some(a) = app_mut(app.as_raw()) {
         // SAFETY: a live object
         unsafe { a.editor_notebook.set_ptr(nb.map_or(null_mut(), ptr)) };
     }
 }
 
-fn set_last_focused(app: *mut AppData, tab: *mut EditorTab) {
-    if let Some(a) = app_mut(app) {
+fn set_last_focused(app: App, tab: *mut EditorTab) {
+    if let Some(a) = app_mut(app.as_raw()) {
         a.set_last_focused(tab);
     }
 }
@@ -140,8 +140,11 @@ fn collect_editor_notebooks_recursive(widget: &Widget, out: &mut Vec<Notebook>) 
 
 /// Every notebook of the editor panel
 pub fn panel_notebooks(app: *mut AppData) -> Vec<Notebook> {
+    if app.is_null() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
-    if let Some(b) = editor_box(app) {
+    if let Some(b) = editor_box(app_static(app)) {
         collect_editor_notebooks_recursive(&b, &mut out);
     }
     out
@@ -166,8 +169,8 @@ pub unsafe extern "C" fn editor_get_all_notebooks(app: *mut AppData) -> *mut gli
 }
 
 /// The first notebook of the editor panel
-fn first_notebook(app: *mut AppData) -> Option<Notebook> {
-    panel_notebooks(app).into_iter().next()
+fn first_notebook(app: App) -> Option<Notebook> {
+    panel_notebooks(app.as_raw()).into_iter().next()
 }
 
 /// Editor tabs can be reordered and dragged to another notebook
@@ -251,7 +254,7 @@ fn editor_accepts_tab(target: &Notebook, source: &Notebook, child: &Widget) -> b
 
 /// Shift+drop: the dragged editor tab and the one shown in target exchange
 /// notebooks, each taking the other's position
-fn editor_swap_tabs(app: *mut AppData, target: &Notebook, child: &Widget, do_it: bool) -> bool {
+fn editor_swap_tabs(app: App, target: &Notebook, child: &Widget, do_it: bool) -> bool {
     let (target, child) = (target.clone(), child.clone());
     let a = editor_tab_of_page(app, &child);
     let other = target.current_page().and_then(|cur| target.nth_page(Some(cur)));
@@ -259,7 +262,7 @@ fn editor_swap_tabs(app: *mut AppData, target: &Notebook, child: &Widget, do_it:
     if a.is_null() || b.is_null() || a == b {
         return false;
     }
-    let Some(source) = tab_notebook(app, a) else { return false };
+    let Some(source) = tab_notebook(app.as_raw(), a) else { return false };
     if source == target {
         return false;
     }
@@ -269,8 +272,8 @@ fn editor_swap_tabs(app: *mut AppData, target: &Notebook, child: &Widget, do_it:
 
     let pos_a = tab_container(a).map_or(-1, |c| num(source.page_num(&c)));
     let pos_b = tab_container(b).map_or(-1, |c| num(target.page_num(&c)));
-    move_tab(app, a, &target, pos_b, false);
-    move_tab(app, b, &source, pos_a, false);
+    move_tab(app.as_raw(), a, &target, pos_b, false);
+    move_tab(app.as_raw(), b, &source, pos_a, false);
     set_last_focused(app, a);
     if let Some(v) = tab_view(a) {
         v.grab_focus();
@@ -287,9 +290,9 @@ pub fn enable_tab_drop(app: *mut AppData, notebook: &Notebook) {
     let split = !is_preview(app, notebook);
     // The application outlives its notebooks
     let (on_drop, on_done, swap): (tab_drop::DropFn, tab_drop::DoneFn, tab_drop::SwapFn) =
-        (Rc::new(move |target, child, zone, index| on_tab_dropped(app, target, child, zone, index)),
-         Rc::new(move |source| editor_cleanup_after_drop(app, source)),
-         Rc::new(move |target, child, do_it| editor_swap_tabs(app, target, child, do_it)));
+        (Rc::new(move |target, child, zone, index| on_tab_dropped(app_static(app), target, child, zone, index)),
+         Rc::new(move |source| editor_cleanup_after_drop(app_static(app), source)),
+         Rc::new(move |target, child, do_it| editor_swap_tabs(app_static(app), target, child, do_it)));
     tab_drop::attach(notebook, split, on_drop, Some(on_done));
     tab_drop::set_accept(notebook, Some(Rc::new(editor_accepts_tab)));
     tab_drop::set_swap(notebook, Some(swap));
@@ -321,7 +324,7 @@ pub fn new_notebook(app: *mut AppData) -> Notebook {
 
     // The application outlives its widgets
     nb.connect_switch_page(move |nb, _, num| editor_switch_page(app, nb, num));
-    nb.connect_page_reordered(move |nb, _, _| sync_editors_order_from_notebook(app, nb));
+    nb.connect_page_reordered(move |nb, _, _| sync_editors_order_from_notebook(app_static(app), nb));
     enable_tab_drop(app, &nb);
     let hook = *NOTEBOOK_HOOK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(hook) = hook {
@@ -347,23 +350,26 @@ pub unsafe extern "C" fn editor_notebook_new(app: *mut AppData) -> *mut GtkWidge
 
 /// The notebook new editor tabs go to
 pub fn target_notebook(app: *mut AppData) -> Option<Notebook> {
+    if app.is_null() {
+        return None;
+    }
     let a = app_ref(app)?;
     let last = a.last_focused();
     if let Some(nb) = tab_nb(last) {
-        if editors(app).contains(&last) {
+        if editors(app_static(app)).contains(&last) {
             return Some(nb);
         }
-        set_last_focused(app, null_mut());
+        set_last_focused(app_static(app), null_mut());
     }
-    if editor_box(app).is_some_and(|b| b.get_visible()) {
-        if let Some(nb) = editor_nb(app) {
+    if editor_box(app_static(app)).is_some_and(|b| b.get_visible()) {
+        if let Some(nb) = editor_nb(app_static(app)) {
             return Some(nb);
         }
-        if let Some(first) = first_notebook(app) {
+        if let Some(first) = first_notebook(app_static(app)) {
             return Some(first);
         }
     }
-    preview_nb(app)
+    preview_nb(app_static(app))
 }
 
 /// The notebook of tab, else the one new tabs go to
@@ -391,7 +397,7 @@ pub fn cleanup_notebook(app: *mut AppData, nb: &Widget) {
             r.set_focus(None::<&Widget>);
         }
     }
-    editor_cleanup_notebook_tree(app, nb, &parent);
+    editor_cleanup_notebook_tree(app_static(app), nb, &parent);
     if let (Some(r), Some(f)) = (&root, &focus) {
         if f.root().as_ref() == Some(r) {
             r.set_focus(Some(f));
@@ -399,7 +405,7 @@ pub fn cleanup_notebook(app: *mut AppData, nb: &Widget) {
     }
 }
 
-fn editor_cleanup_notebook_tree(app: *mut AppData, nb: &Widget, parent: &Widget) {
+fn editor_cleanup_notebook_tree(app: App, nb: &Widget, parent: &Widget) {
     if let Some(b) = parent.downcast_ref::<gtk4::Box>() {
         b.remove(nb);
         if editor_nb(app).is_some_and(|e| e.upcast_ref::<Widget>() == nb) {
@@ -433,10 +439,13 @@ fn editor_cleanup_notebook_tree(app: *mut AppData, nb: &Widget, parent: &Widget)
 
 /// Show the editor panel while it has pages, hide it when empty
 pub fn update_panel_visibilities(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
     let Some(a) = app_ref(app) else { return };
     let preview = a.notebook.ptr();
     let mut dedicated_count: u32 = 0;
-    for t in editors(app) {
+    for t in editors(app_static(app)) {
         if tab_nb(t).is_some_and(|nb| ptr(&nb) != preview) {
             dedicated_count += 1;
         }
@@ -462,7 +471,7 @@ pub fn update_panel_visibilities(app: *mut AppData) {
         a.editor_dedicated.set(dedicated);
     }
     with_ws(&mut |ws| ws.editor_dedicated.set(dedicated));
-    if let Some(b) = editor_box(app) {
+    if let Some(b) = editor_box(app_static(app)) {
         b.set_visible(dedicated);
     }
     let Some(a) = app_ref(app) else { return };
@@ -500,7 +509,7 @@ pub unsafe extern "C" fn editor_update_panel_visibilities(app: *mut AppData) {
     update_panel_visibilities(app);
 }
 
-fn sync_editors_order_from_notebook(app: *mut AppData, nb: &Notebook) {
+fn sync_editors_order_from_notebook(app: App, nb: &Notebook) {
     if app_ref(app).is_none_or(|a| a.editors.borrow().is_empty()) {
         return;
     }
@@ -518,8 +527,11 @@ fn sync_editors_order_from_notebook(app: *mut AppData, nb: &Notebook) {
 /// `notebook` a notebook, `data` the application.
 pub unsafe extern "C" fn on_notebook_page_reordered(notebook: *mut GtkNotebook, _child: *mut GtkWidget,
                                                     _page_num: c_uint, data: *mut c_void) {
+    if data.is_null() {
+        return;
+    }
     if let Some(nb) = nbk(notebook) {
-        sync_editors_order_from_notebook(data.cast(), &nb);
+        sync_editors_order_from_notebook(app_static(data.cast()), &nb);
     }
 }
 
@@ -556,7 +568,7 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
 
     let mut old_page = old_nb.page_num(&container);
     if old_page.is_none() && !is_preview(app, &old_nb) {
-        if let Some(preview) = preview_nb(app) {
+        if let Some(preview) = preview_nb(app_static(app)) {
             old_page = preview.page_num(&container);
             old_nb = preview;
         }
@@ -579,7 +591,7 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
         // SAFETY: a live widget
         unsafe { t.nb.set_ptr(ptr(new_nb)) };
     }
-    set_last_focused(app, tab);
+    set_last_focused(app_static(app), tab);
 
     if cleanup && !is_preview(app, &old_nb) && old_nb.n_pages() == 0 {
         cleanup_notebook(app, old_nb.upcast_ref());
@@ -593,7 +605,7 @@ pub fn move_tab(app: *mut AppData, tab: *mut EditorTab, new_nb: &Notebook, targe
     if let Some(m) = tab_minimap(tab) {
         minimap::update_visibility(&m);
     }
-    viewer_minimap_update(app);
+    viewer_minimap_update(app_static(app));
 }
 
 /// move_tab()
@@ -615,21 +627,21 @@ pub unsafe extern "C" fn editor_move_tab_to(app: *mut AppData, tab: *mut EditorT
 }
 
 /// The preview's minimap follows the layout
-fn viewer_minimap_update(app: *mut AppData) {
+fn viewer_minimap_update(app: App) {
     // SAFETY: NULL or the application
-    unsafe { minimap_update_visibility(app) };
+    unsafe { minimap_update_visibility(app.as_raw()) };
 }
 
 /// The editor panel's notebook of a dedicated tab: the remembered one, the
 /// first one, or a new one
-fn dedicated_notebook(app: *mut AppData) -> Notebook {
+fn dedicated_notebook(app: App) -> Notebook {
     if let Some(nb) = editor_nb(app) {
         return nb;
     }
     if let Some(nb) = first_notebook(app) {
         return nb;
     }
-    let nb = new_notebook(app);
+    let nb = new_notebook(app.as_raw());
     if let Some(b) = editor_box(app).and_then(|b| b.downcast::<gtk4::Box>().ok()) {
         b.append(&nb);
     }
@@ -650,10 +662,10 @@ pub fn move_tab_dedicated(app: *mut AppData, tab: *mut EditorTab) {
     let Some(cur_nb) = tab_notebook(app, tab) else { return };
 
     if is_preview(app, &cur_nb) {
-        let target_nb = dedicated_notebook(app);
+        let target_nb = dedicated_notebook(app_static(app));
         move_tab(app, tab, &target_nb, -1, true);
         cur_nb.set_current_page(Some(0));
-    } else if let Some(preview) = preview_nb(app) {
+    } else if let Some(preview) = preview_nb(app_static(app)) {
         move_tab(app, tab, &preview, -1, true);
     }
 }
@@ -796,7 +808,10 @@ fn bounds(w: &Widget, target: &Widget) -> Option<PaneRect> {
 
 /// The editor notebook next to cur_nb in direction dir
 pub fn neighbor_notebook(app: *mut AppData, cur_nb: &Notebook, dir: EditorMoveDirection) -> Option<Notebook> {
-    let editor_box = editor_box(app)?;
+    if app.is_null() {
+        return None;
+    }
+    let editor_box = editor_box(app_static(app))?;
     let cur = bounds(cur_nb.upcast_ref(), &editor_box)?;
     let mut rects: Vec<PaneRect> = Vec::new();
     let mut widgets: Vec<Notebook> = Vec::new();
@@ -821,7 +836,7 @@ pub fn neighbor_notebook(app: *mut AppData, cur_nb: &Notebook, dir: EditorMoveDi
     (idx >= 0).then(|| widgets[idx as usize].clone())
 }
 
-fn editor_tab_of_page(app: *mut AppData, child: &Widget) -> *mut EditorTab {
+fn editor_tab_of_page(app: App, child: &Widget) -> *mut EditorTab {
     editors(app).into_iter().find(|&t| tab_ref(t).is_some_and(|t| t.container.ptr() == ptr(child))).unwrap_or(null_mut())
 }
 
@@ -834,9 +849,9 @@ pub fn notebook_of_page(child: &Widget) -> Option<Notebook> {
 /// source, an editor notebook, lost its last tab to a drop: remove it once
 /// the drop is over, not when the tab drag ends (GTK may report that late
 /// or not at all)
-fn editor_cleanup_after_drop(app: *mut AppData, source: &Notebook) {
+fn editor_cleanup_after_drop(app: App, source: &Notebook) {
     let Some(editor_box) = editor_box(app) else { return };
-    if is_preview(app, source) || !source.is_ancestor(&editor_box) || source.n_pages() > 0 {
+    if is_preview(app.as_raw(), source) || !source.is_ancestor(&editor_box) || source.n_pages() > 0 {
         return;
     }
     let source = source.clone();
@@ -844,8 +859,8 @@ fn editor_cleanup_after_drop(app: *mut AppData, source: &Notebook) {
     glib::idle_add_local_once(move || {
         if let Some(editor_box) = self::editor_box(app) {
             if source.is_ancestor(&editor_box) && source.n_pages() == 0 {
-                cleanup_notebook(app, source.upcast_ref());
-                update_panel_visibilities(app);
+                cleanup_notebook(app.as_raw(), source.upcast_ref());
+                update_panel_visibilities(app.as_raw());
             }
         }
     });
@@ -853,21 +868,21 @@ fn editor_cleanup_after_drop(app: *mut AppData, source: &Notebook) {
 
 /// Move child, a page that is not an editor tab (a terminal, a canvas),
 /// into to at index (-1: append), with its tab label
-fn editor_move_page(app: *mut AppData, from: &Notebook, to: &Notebook, child: &Widget, index: c_int) {
+fn editor_move_page(app: App, from: &Notebook, to: &Notebook, child: &Widget, index: c_int) {
     let label = from.tab_label(child);
-    focus_route::hold_history(app, true);
+    focus_route::hold_history(app.as_raw(), true);
     let page = from.page_num(child);
     let was_current = from.current_page() == page;
     take_page(from, child, page);
-    after_current_removed(app, from, was_current);
+    after_current_removed(app.as_raw(), from, was_current);
     let page = to.insert_page(child, label.as_ref(), pos(index));
     page_set_draggable(to, child);
     to.set_current_page(Some(page));
-    focus_route::hold_history(app, false);
+    focus_route::hold_history(app.as_raw(), false);
 }
 
 /// A tab other than an editor tab (a terminal, a canvas) dropped on target
-fn editor_page_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+fn editor_page_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
     let Some(source) = notebook_of_page(child) else { return };
     if zone == PANE_ZONE_CENTER {
         if &source == target {
@@ -880,11 +895,11 @@ fn editor_page_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zon
         if &source == target && target.n_pages() <= 1 {
             return;
         }
-        let Some(new_nb) = split(app, target, zone) else { return };
+        let Some(new_nb) = split(app.as_raw(), target, zone) else { return };
         editor_move_page(app, &source, &new_nb, child, -1);
     }
     editor_cleanup_after_drop(app, &source);
-    update_panel_visibilities(app);
+    update_panel_visibilities(app.as_raw());
     child.grab_focus();
     viewer_minimap_update(app);
 }
@@ -899,7 +914,7 @@ pub fn move_page(app: *mut AppData, child: &Widget, to: &Notebook, index: c_int)
     if &from == to {
         return;
     }
-    editor_move_page(app, &from, to, child, index);
+    editor_move_page(app_static(app), &from, to, child, index);
 }
 
 /// move_page()
@@ -922,10 +937,10 @@ pub unsafe extern "C" fn editor_move_page_to(app: *mut AppData, child: *mut GtkW
 
 /// The notebook of the editor panel new pages go to: the one of the editor
 /// tab used last, else the first one (made when there is none)
-fn editor_panel_notebook(app: *mut AppData) -> Notebook {
+fn editor_panel_notebook(app: App) -> Notebook {
     let last = app_ref(app).map_or(null_mut(), |a| a.last_focused());
     if !last.is_null() && editors(app).contains(&last) {
-        if let Some(nb) = tab_nb(last).filter(|nb| !is_preview(app, nb)) {
+        if let Some(nb) = tab_nb(last).filter(|nb| !is_preview(app.as_raw(), nb)) {
             return nb;
         }
     }
@@ -935,12 +950,12 @@ fn editor_panel_notebook(app: *mut AppData) -> Notebook {
 }
 
 /// Append child to nb as its current, movable page
-fn add_movable_page(app: *mut AppData, nb: &Notebook, child: &Widget, label: Option<&Widget>) {
+fn add_movable_page(app: App, nb: &Notebook, child: &Widget, label: Option<&Widget>) {
     page_set_movable(child);
     let page = nb.append_page(child, label);
     page_set_draggable(nb, child);
     nb.set_current_page(Some(page));
-    update_panel_visibilities(app);
+    update_panel_visibilities(app.as_raw());
     viewer_minimap_update(app);
 }
 
@@ -952,7 +967,7 @@ pub fn add_page_to(app: *mut AppData, nb: &Notebook, child: &Widget, label: Opti
     if !is_preview(app, nb) {
         app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
-    add_movable_page(app, nb, child, label);
+    add_movable_page(app_static(app), nb, child, label);
 }
 
 /// # Safety
@@ -967,11 +982,14 @@ pub unsafe extern "C" fn editor_add_page_to(app: *mut AppData, nb: *mut GtkNoteb
 
 /// Add child, a movable page, to the editor panel
 pub fn panel_add_page(app: *mut AppData, child: &Widget, label: Option<&Widget>) {
-    if editor_box(app).is_none() {
+    if app.is_null() {
+        return;
+    }
+    if editor_box(app_static(app)).is_none() {
         return;
     }
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    add_movable_page(app, &editor_panel_notebook(app), child, label);
+    add_movable_page(app_static(app), &editor_panel_notebook(app_static(app)), child, label);
 }
 
 /// panel_add_page()
@@ -993,7 +1011,10 @@ pub unsafe extern "C" fn editor_add_page(app: *mut AppData, child: *mut GtkWidge
 
 /// Add child, a movable page, where a file would open
 pub fn add_like_file(app: *mut AppData, child: &Widget, label: Option<&Widget>) {
-    if editor_box(app).is_none() {
+    if app.is_null() {
+        return;
+    }
+    if editor_box(app_static(app)).is_none() {
         return;
     }
     let nb = target_notebook(app);
@@ -1001,7 +1022,7 @@ pub fn add_like_file(app: *mut AppData, child: &Widget, label: Option<&Widget>) 
         panel_add_page(app, child, label);
         return;
     };
-    add_movable_page(app, &nb, child, label);
+    add_movable_page(app_static(app), &nb, child, label);
     if let Some(v) = wid(app_ref(app).map_or(null_mut(), |a| a.viewer_box.ptr())).filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         v.set_visible(true);
@@ -1028,7 +1049,7 @@ pub unsafe extern "C" fn editor_add_page_like_file(app: *mut AppData, child: *mu
 }
 
 /// Add to pages the movable pages of nb that are not editor tabs
-fn collect_other_pages(app: *mut AppData, nb: &Notebook, pages: &mut Vec<Widget>) {
+fn collect_other_pages(app: App, nb: &Notebook, pages: &mut Vec<Widget>) {
     for i in 0..nb.n_pages() {
         let Some(child) = nb.nth_page(Some(i)) else { continue };
         if page_is_movable(&child) && editor_tab_of_page(app, &child).is_null() {
@@ -1039,7 +1060,7 @@ fn collect_other_pages(app: *mut AppData, nb: &Notebook, pages: &mut Vec<Widget>
 
 /// The movable pages that are not editor tabs, in the preview notebook
 /// (preview true) or in the editor panel
-fn other_pages(app: *mut AppData, preview: bool) -> Vec<Widget> {
+fn other_pages(app: App, preview: bool) -> Vec<Widget> {
     let mut pages = Vec::new();
     if preview {
         if let Some(nb) = preview_nb(app) {
@@ -1047,7 +1068,7 @@ fn other_pages(app: *mut AppData, preview: bool) -> Vec<Widget> {
         }
         return pages;
     }
-    for nb in panel_notebooks(app) {
+    for nb in panel_notebooks(app.as_raw()) {
         collect_other_pages(app, &nb, &mut pages);
     }
     pages
@@ -1056,15 +1077,18 @@ fn other_pages(app: *mut AppData, preview: bool) -> Vec<Widget> {
 /// Move the pages that are not editor tabs (canvas, terminals, videos) to
 /// the editor panel (dedicated) or back to the preview notebook
 pub fn move_other_pages(app: *mut AppData, dedicated: bool) {
-    if editor_box(app).is_none() {
+    if app.is_null() {
         return;
     }
-    let Some(preview) = preview_nb(app) else { return };
-    let pages = other_pages(app, dedicated);
+    if editor_box(app_static(app)).is_none() {
+        return;
+    }
+    let Some(preview) = preview_nb(app_static(app)) else { return };
+    let pages = other_pages(app_static(app), dedicated);
     for child in &pages {
         let Some(from) = notebook_of_page(child) else { continue };
-        let to = if dedicated { editor_panel_notebook(app) } else { preview.clone() };
-        editor_move_page(app, &from, &to, child, -1);
+        let to = if dedicated { editor_panel_notebook(app_static(app)) } else { preview.clone() };
+        editor_move_page(app_static(app), &from, &to, child, -1);
         if !dedicated && from.n_pages() == 0 {
             cleanup_notebook(app, from.upcast_ref());
         }
@@ -1083,11 +1107,14 @@ pub unsafe extern "C" fn editor_move_other_pages(app: *mut AppData, dedicated: G
 /// # Safety
 /// `app` NULL or the application.
 pub unsafe extern "C" fn editor_has_dockable_tabs(app: *mut AppData) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
     let Some(a) = app_ref(app) else { return FALSE };
     if !a.editors.borrow().is_empty() {
         return TRUE;
     }
-    (!other_pages(app, true).is_empty() || !other_pages(app, false).is_empty()) as Gboolean
+    (!other_pages(app_static(app), true).is_empty() || !other_pages(app_static(app), false).is_empty()) as Gboolean
 }
 
 /// Move child, a page that is not an editor tab, in direction dir; false
@@ -1097,11 +1124,11 @@ pub fn move_page_direction(app: *mut AppData, child: &Widget, dir: EditorMoveDir
         return false;
     }
     let Some(cur_nb) = notebook_of_page(child) else { return false };
-    if !page_is_movable(child) || !editor_tab_of_page(app, child).is_null() {
+    if !page_is_movable(child) || !editor_tab_of_page(app_static(app), child).is_null() {
         return false;
     }
     let in_preview = is_preview(app, &cur_nb);
-    if !in_preview && !editor_box(app).is_some_and(|b| cur_nb.is_ancestor(&b)) {
+    if !in_preview && !editor_box(app_static(app)).is_some_and(|b| cur_nb.is_ancestor(&b)) {
         return false; // a terminal of the terminal panel
     }
     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
@@ -1109,17 +1136,17 @@ pub fn move_page_direction(app: *mut AppData, child: &Widget, dir: EditorMoveDir
     if in_preview {
         // As for an editor tab: to the editor panel, except towards the preview's side
         if dir != to_preview {
-            editor_move_page(app, &cur_nb, &editor_panel_notebook(app), child, -1);
+            editor_move_page(app_static(app), &cur_nb, &editor_panel_notebook(app_static(app)), child, -1);
             cur_nb.set_current_page(Some(0));
         }
     } else {
         if let Some(target) = neighbor_notebook(app, &cur_nb, dir) {
-            editor_move_page(app, &cur_nb, &target, child, -1);
-        } else if let Some(preview) = preview_nb(app).filter(|_| dir == to_preview) {
-            editor_move_page(app, &cur_nb, &preview, child, -1);
+            editor_move_page(app_static(app), &cur_nb, &target, child, -1);
+        } else if let Some(preview) = preview_nb(app_static(app)).filter(|_| dir == to_preview) {
+            editor_move_page(app_static(app), &cur_nb, &preview, child, -1);
         } else if dir != to_preview && cur_nb.n_pages() > 1 {
             if let Some(new_nb) = split(app, &cur_nb, side_of(dir)) {
-                editor_move_page(app, &cur_nb, &new_nb, child, -1);
+                editor_move_page(app_static(app), &cur_nb, &new_nb, child, -1);
             }
         }
         if cur_nb.n_pages() == 0 {
@@ -1127,7 +1154,7 @@ pub fn move_page_direction(app: *mut AppData, child: &Widget, dir: EditorMoveDir
         }
     }
     update_panel_visibilities(app);
-    viewer_minimap_update(app);
+    viewer_minimap_update(app_static(app));
     child.grab_focus();
     true
 }
@@ -1153,7 +1180,7 @@ pub fn take_out_page(app: *mut AppData, child: &Widget) {
         cleanup_notebook(app, nb.upcast_ref());
     }
     update_panel_visibilities(app);
-    viewer_minimap_update(app);
+    viewer_minimap_update(app_static(app));
 }
 
 /// take_out_page()
@@ -1173,7 +1200,7 @@ pub unsafe extern "C" fn editor_remove_page(app: *mut AppData, child: *mut GtkWi
 }
 
 /// A tab dragged with the mouse was dropped on target (see tab_drop.rs)
-fn on_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
+fn on_tab_dropped(app: App, target: &Notebook, child: &Widget, zone: c_int, index: c_int) {
     let (target, child) = (target.clone(), child.clone());
     let tab = editor_tab_of_page(app, &child);
     if tab.is_null() {
@@ -1183,7 +1210,7 @@ fn on_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_
         }
         return;
     }
-    let Some(source) = tab_notebook(app, tab) else { return };
+    let Some(source) = tab_notebook(app.as_raw(), tab) else { return };
 
     if zone == PANE_ZONE_CENTER {
         if source == target {
@@ -1191,14 +1218,14 @@ fn on_tab_dropped(app: *mut AppData, target: &Notebook, child: &Widget, zone: c_
             target.set_current_page(target.page_num(&child));
             return;
         }
-        move_tab(app, tab, &target, index, false);
+        move_tab(app.as_raw(), tab, &target, index, false);
         editor_cleanup_after_drop(app, &source);
         return;
     }
     if source == target && target.n_pages() <= 1 {
         return;
     }
-    let Some(new_nb) = split(app, &target, zone) else { return };
-    move_tab(app, tab, &new_nb, -1, false);
+    let Some(new_nb) = split(app.as_raw(), &target, zone) else { return };
+    move_tab(app.as_raw(), tab, &new_nb, -1, false);
     editor_cleanup_after_drop(app, &source);
 }

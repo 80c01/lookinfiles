@@ -153,8 +153,8 @@ impl Default for TaskRun {
 }
 
 /// The state of the application (in its Ext, made at the first call)
-fn run_state(app: *mut AppData) -> Rc<RefCell<TaskRun>> {
-    app_static(app).ext.get_or_init()
+fn run_state(app: App) -> Rc<RefCell<TaskRun>> {
+    app_static(app.as_raw()).ext.get_or_init()
 }
 
 /// The state exists (task_run_free() not called since)
@@ -167,28 +167,28 @@ pub fn task_run_exists(app: App) -> bool {
     app.ext.has::<RefCell<TaskRun>>()
 }
 
-fn notice(app: *mut AppData, text: &[u8]) {
+fn notice(app: App, text: &[u8]) {
     let text = cstring(text);
     // SAFETY: the application's data, a C string
-    unsafe { app_notice(app, text.as_ptr(), 0) };
+    unsafe { app_notice(app.as_raw(), text.as_ptr(), 0) };
 }
 
 /// Call the one waiting for a build
-fn call_then(app: *mut AppData, then: TaskRunDoneFunc, data: *mut c_void, result: c_int) {
+fn call_then(app: App, then: TaskRunDoneFunc, data: *mut c_void, result: c_int) {
     if let Some(then) = then {
         // SAFETY: the function and data task_run_build_then() was given
-        unsafe { then(app, result, data) };
+        unsafe { then(app.as_raw(), result, data) };
     }
 }
 
 /// Tell the one waiting for r (task_run_build_then()), once
 fn tell_then(r: &Run, result: c_int) {
-    call_then(r.app, r.then.take(), r.then_data.get(), result);
+    call_then(app_static(r.app), r.then.take(), r.then_data.get(), result);
 }
 
 /// Tell the one waiting for a run that did not start
-fn tell_pending(app: *mut AppData, result: c_int) {
-    if !has_state(app) {
+fn tell_pending(app: App, result: c_int) {
+    if !has_state(app.as_raw()) {
         return;
     }
     let (then, data) = {
@@ -230,8 +230,8 @@ fn page_present(page: Option<&Widget>) {
 }
 
 /// The Build page emptied for def, shown in front when front
-fn page_begin(app: *mut AppData, def: &TaskDef, front: bool) -> Option<Widget> {
-    task_page_begin(app, Some(def.label.to_bytes()), def.dir.to_bytes(), front)
+fn page_begin(app: App, def: &TaskDef, front: bool) -> Option<Widget> {
+    task_page_begin(app.as_raw(), Some(def.label.to_bytes()), def.dir.to_bytes(), front)
 }
 
 // ---------------------------------------------------------------------------
@@ -428,10 +428,10 @@ fn finish_run(r: &Rc<Run>) {
     } else {
         printf_s(&tr("%s done"), label)
     };
-    notice(app, &msg);
+    notice(app_static(app), &msg);
     let result = if success { TASK_RUN_OK } else { TASK_RUN_FAILED };
     let current = {
-        let rs = run_state(app);
+        let rs = run_state(app_static(app));
         let mut st = rs.borrow_mut();
         if st.current.as_ref().is_some_and(|c| Rc::ptr_eq(c, r)) { st.current.take() } else { None }
     };
@@ -594,9 +594,9 @@ fn on_exited(r: Rc<Run>) {
 }
 
 /// The editor tabs of the application
-fn editor_tabs(app: *mut AppData) -> Vec<*mut EditorTab> {
+fn editor_tabs(app: App) -> Vec<*mut EditorTab> {
     // SAFETY: the application's data
-    crate::core::app_types::tab_ptrs(unsafe { &(*app).editors })
+    crate::core::app_types::tab_ptrs(&app.editors)
 }
 
 /// tab edits a file under dir and is not saved
@@ -616,14 +616,14 @@ fn unsaved_tab_under(tab: *const EditorTab, dir: &[u8]) -> bool {
 }
 
 /// Unsaved editor tabs of files under dir
-fn unsaved_under(app: *mut AppData, dir: &[u8]) -> c_uint {
+fn unsaved_under(app: App, dir: &[u8]) -> c_uint {
     editor_tabs(app).into_iter().filter(|&t| unsaved_tab_under(t, dir)).count() as c_uint
 }
 
 /// Save the edited tabs of files under dir, as Ctrl+S does (a file changed
 /// on disk meanwhile asks first) without moving the focus; returns how many
 /// were saved
-fn save_under(app: *mut AppData, dir: &[u8]) -> c_uint {
+fn save_under(app: App, dir: &[u8]) -> c_uint {
     let mut saved = 0;
     // a reload may change the list
     for tab in editor_tabs(app) {
@@ -634,7 +634,7 @@ fn save_under(app: *mut AppData, dir: &[u8]) -> c_uint {
         // SAFETY: the application's data, one of its tabs (checked above);
         // the error set on failure, freed here
         unsafe {
-            if editor_watch_before_save(app, tab) != EDITOR_WATCH_SAVE_OK {
+            if editor_watch_before_save(app.as_raw(), tab) != EDITOR_WATCH_SAVE_OK {
                 continue;
             }
             let mut error: *mut glib::ffi::GError = null_mut();
@@ -650,13 +650,13 @@ fn save_under(app: *mut AppData, dir: &[u8]) -> c_uint {
         }
     }
     if saved > 0 {
-        app_emit(app, APP_EVENT_FILES_CHANGED);
+        app_emit(app.as_raw(), APP_EVENT_FILES_CHANGED);
     }
     saved
 }
 
 /// Stop the running task and leave it: its page says it was stopped
-fn drop_current(app: *mut AppData, quiet: bool) {
+fn drop_current(app: App, quiet: bool) {
     let Some(r) = run_state(app).borrow_mut().current.take() else { return };
     r.dead.set(true);
     tell_then(&r, TASK_RUN_FAILED);
@@ -690,9 +690,9 @@ fn not_started(page: Option<Widget>, why: &[u8]) {
     page_finish(page.as_ref(), false, -1, false, 0, 1, 0);
 }
 
-fn new_run(app: *mut AppData, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
+fn new_run(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
     Rc::new(Run {
-        app,
+        app: app.as_raw(),
         def: def.clone(),
         proc_: RefCell::new(None),
         input: RefCell::new(None),
@@ -721,7 +721,7 @@ fn new_run(app: *mut AppData, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
 }
 
 /// def run here (page: its Build page), or None when it did not start
-fn start_local(app: *mut AppData, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>> {
+fn start_local(app: App, def: &TaskDef, page: Option<Widget>) -> Option<Rc<Run>> {
     let argv0 = def.argv.first().map_or(&b""[..], |a| a.to_bytes());
     let Some(program) = (!argv0.is_empty()).then(|| glib::find_program_in_path(path_from_bytes(argv0))).flatten() else {
         let msg = printf_s(&tr("%s: program not found (install it or add it to PATH)"), argv0);
@@ -811,7 +811,7 @@ static REMOTE_FUNCS: TaskRemoteFuncs =
     TaskRemoteFuncs { ready: Some(on_remote_ready), output: Some(on_remote_output), done: Some(on_remote_done) };
 
 /// def run on the remote machine its folder is on
-fn start_remote(app: *mut AppData, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
+fn start_remote(app: App, def: &TaskDef, page: Option<Widget>) -> Rc<Run> {
     let r = new_run(app, def, page);
     *r.remote_hold.borrow_mut() = Some(r.clone());
     // SAFETY: the run lives while remote_hold holds it, until done or
@@ -823,7 +823,7 @@ fn start_remote(app: *mut AppData, def: &TaskDef, page: Option<Widget>) -> Rc<Ru
 
 /// Run def, a task of the project in folder project; quiet: a LaTeX
 /// document saved (nothing else saved first, the Build tab stays behind)
-fn start_run(app: *mut AppData, def: &TaskDef, project: &[u8], quiet: bool) {
+fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
     drop_current(app, false);
     {
         let rs = run_state(app);
@@ -832,9 +832,9 @@ fn start_run(app: *mut AppData, def: &TaskDef, project: &[u8], quiet: bool) {
         st.last_project = Some(project.to_vec());
     }
     // SAFETY: the application's data
-    let save_first = unsafe { (*app).settings.get().task_save_first != 0 };
+    let save_first = { app.settings.get().task_save_first != 0 };
     let saved = if !quiet && save_first { save_under(app, project) } else { 0 };
-    code_diag_set_task(app, &[]); // the last task's messages are old now
+    code_diag_set_task(app.as_raw(), &[]); // the last task's messages are old now
 
     // A LaTeX document: its PDF in the preview comes first
     let page = page_begin(app, def, !quiet && def.tex_root.is_none());
@@ -873,10 +873,13 @@ fn start_run(app: *mut AppData, def: &TaskDef, project: &[u8], quiet: bool) {
 /// # Safety
 /// `app` is NULL or the application's data.
 pub unsafe extern "C" fn task_run_stop(app: *mut AppData) -> Gboolean {
+    if app.is_null() {
+        return 0;
+    }
     if !has_state(app) {
         return 0;
     }
-    let Some(r) = run_state(app).borrow().current.clone() else { return 0 };
+    let Some(r) = run_state(app_static(app)).borrow().current.clone() else { return 0 };
     if r.stopped.get() {
         signal_run(&r, true);
         return 1;
@@ -898,7 +901,7 @@ pub unsafe extern "C" fn task_run_stop(app: *mut AppData) -> Gboolean {
 
 /// Shift+F7 chose def among the tasks of project: kept as its choice (also
 /// for the next sessions), then run
-fn run_chosen(app: *mut AppData, def: &TaskDef, project: &[u8]) {
+fn run_chosen(app: App, def: &TaskDef, project: &[u8]) {
     let saved = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();

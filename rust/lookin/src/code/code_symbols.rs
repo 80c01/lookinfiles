@@ -12,7 +12,7 @@ use crate::code::code_outline::{code_outline_collect, code_outline_supported};
 use crate::code::code_outline_tree::CodeOutlineEntry;
 use crate::code::code_scan::code_scan_supported;
 use crate::code::code_symbol::{code_lang_from_name, code_symbol_kind_in, code_symbol_kind_name};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_buffer, tab_name, tab_path};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib::{printf, utf8_strdown, Arg};
@@ -201,7 +201,7 @@ fn factory() -> gtk4::SignalListItemFactory {
 }
 
 /// The dialog over the symbols of store
-fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: gio::ListStore, source: &CStr) {
+fn show_picker(app: App, tab: *mut EditorTab, store: gio::ListStore, source: &CStr) {
     let title = printf(&tr("Symbols of %s"), &[Arg::S(&tab_name(tab).unwrap_or_else(|| b"(null)".to_vec()))]);
     let window = app_window(app);
     let dialog = AppDialog::new(Some(&String::from_utf8_lossy(crate::glib::until_nul(&title))), window.as_ref());
@@ -243,7 +243,7 @@ fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: gio::ListStore, so
         let filtered = gtk4::FilterListModel::new(Some(store.clone()), Some(filter.clone()));
         let selection = gtk4::SingleSelection::new(Some(filtered.clone()));
         let list = gtk4::ListView::new(Some(selection.clone()), Some(factory()));
-        Picker { app, tab, dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
+        Picker { app: app.as_raw(), tab, dialog: dialog.downgrade(), list, store: store.clone(), kinds, filter, filtered, selection, needle: RefCell::default() }
     });
     if let Some(kinds) = &p.kinds {
         row.append(kinds.widget());
@@ -324,7 +324,7 @@ fn show_picker(app: *mut AppData, tab: *mut EditorTab, store: gio::ListStore, so
 }
 
 /// The outline collected: the picker, or a message when there is none
-fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: &[CodeOutlineEntry], source: &CStr,
+fn on_outline(app: App, tab: *mut EditorTab, entries: &[CodeOutlineEntry], source: &CStr,
                      message: CodeNavMessageFunc) {
     if app_window(app).is_some_and(|w| is_open(&w)) {
         return;
@@ -367,6 +367,9 @@ fn on_outline(app: *mut AppData, tab: *mut EditorTab, entries: &[CodeOutlineEntr
 }
 
 pub fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc) {
+    if app.is_null() {
+        return;
+    }
     if tab_buffer(tab).is_none() || app_window(app).is_none() {
         return;
     }
@@ -377,5 +380,5 @@ pub fn code_symbols_show(app: *mut AppData, tab: *mut EditorTab, message: CodeNa
         return;
     }
     // The outline answers while app and tab live
-    code_outline_collect(app, tab, None, Box::new(move |entries, source| on_outline(app, tab, entries, source, message)));
+    code_outline_collect(app, tab, None, Box::new(move |entries, source| on_outline(app_static(app), tab, entries, source, message)));
 }

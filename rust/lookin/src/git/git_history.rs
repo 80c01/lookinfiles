@@ -9,7 +9,7 @@
 //! Written with gtk4-rs; the rows are `glib::BoxedAnyObject`s of
 //! `CommitRow`.
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::{ntr, tr};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};
 use crate::git::git_graph::{GitGraph, GitGraphRow};
@@ -557,7 +557,7 @@ enum Copy {
 }
 
 /// Copy a field of commit to the clipboard, with a notice
-fn copy_commit(app: *mut AppData, on: &gtk4::Widget, commit: &CommitRow, kind: Copy) {
+fn copy_commit(app: App, on: &gtk4::Widget, commit: &CommitRow, kind: Copy) {
     let ci = &commit.info;
     let copied = match kind {
         Copy::Hash => &ci.hash,
@@ -574,11 +574,11 @@ fn copy_commit(app: *mut AppData, on: &gtk4::Widget, commit: &CommitRow, kind: C
     } else {
         printf(&tr("Copied “%s”"), &[Arg::S(copied.to_bytes())])
     };
-    crate::core::app_events::notice(app, Some(&msg), false);
+    crate::core::app_events::notice(app.as_raw(), Some(&msg), false);
 }
 
 /// The key that copies the hash in the current mode (shown in the menu)
-fn copy_hash_key(app: *mut AppData) -> &'static str {
+fn copy_hash_key(app: App) -> &'static str {
     match nav_style(app) {
         NAV_STYLE_VIM => "y",
         NAV_STYLE_EMACS => "M-w",
@@ -602,7 +602,7 @@ fn on_list_copy_key(inner: &Inner, list: &gtk4::Widget, keyval: gdk::Key, state:
         return glib::Propagation::Proceed;
     }
     if let Some(b) = commit_of(inner.selection.selected_item()) {
-        copy_commit(inner.app, list, &row_ref(&b), Copy::Hash);
+        copy_commit(app_static(inner.app), list, &row_ref(&b), Copy::Hash);
     }
     glib::Propagation::Stop
 }
@@ -649,11 +649,11 @@ fn on_cell_menu(inner: &Inner, gesture: &gtk4::GestureClick, li: &gtk4::ListItem
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     let app = inner.app;
-    let entries = [(tr_text("Copy Hash"), Some(copy_hash_key(app)), Copy::Hash),
+    let entries = [(tr_text("Copy Hash"), Some(copy_hash_key(app_static(app))), Copy::Hash),
                    (tr_text("Copy Short Hash"), None, Copy::ShortHash), (tr_text("Copy Message"), None, Copy::Message)];
     for (label, hint, kind) in entries {
         let (commit, view) = (commit.clone(), view.clone());
-        menu_item(&bx, &popover, &label, hint, move || copy_commit(app, &view, &row_ref(&commit), kind));
+        menu_item(&bx, &popover, &label, hint, move || copy_commit(app_static(app), &view, &row_ref(&commit), kind));
     }
     popover.set_child(Some(&bx));
     popover.connect_closed(|popover| {

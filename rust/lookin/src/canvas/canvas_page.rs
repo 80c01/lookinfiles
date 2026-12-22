@@ -20,7 +20,7 @@ use crate::canvas::canvas_rotate::{canvas_rotate_hide, canvas_rotate_update};
 use crate::canvas::canvas_text::canvas_text_active_styles;
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
 use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4 as gtk;
@@ -497,9 +497,9 @@ pub fn canvas_page_remember(p: &CanvasPage) {
 }
 
 /// The selected row of the explorer is dir
-fn row_is(app: *mut AppData, dir: &Path) -> bool {
+fn row_is(app: App, dir: &Path) -> bool {
     let dir = crate::glib::path_bytes(dir);
-    tree_nav_selected_row(app).is_some_and(|row| !dir.is_empty() && row.path_bytes() == *dir)
+    tree_nav_selected_row(app.as_raw()).is_some_and(|row| !dir.is_empty() && row.path_bytes() == *dir)
 }
 
 /// false when the page cannot be saved
@@ -522,7 +522,7 @@ pub fn canvas_page_save_now(p: &CanvasPage) -> bool {
     canvas_page_update_extent(p);
     // The preview of this note shows the saved page (the file watcher only
     // sees the note's folder, not page.xml in it)
-    if row_is(p.app, &dir) {
+    if row_is(app_static(p.app), &dir) {
         app_emit(p.app, APP_EVENT_PREVIEW_STALE);
     }
     true

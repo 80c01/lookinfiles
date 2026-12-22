@@ -11,7 +11,7 @@ use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, c
 use crate::editor::editor::editor_current;
 use crate::editor::editor_defs::{app_base_dir, app_mut, app_window, tab_buffer};
 use crate::code::code_index::{code_index_project_root, code_index_some_files, CodeReference};
-use crate::core::app_types::{AppData, SearchArea, VirtualLayout};
+use crate::core::app_types::{app_static, App, AppData, SearchArea, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::xml_text::text_line;
@@ -93,8 +93,8 @@ pub fn project_search_workspace_has_state(ws: &VirtualLayout) -> bool {
 }
 
 /// The workspace shown (NULL: none; app NULL or the application)
-fn current_ws(app: *mut AppData) -> *mut VirtualLayout {
-    let Some(a) = app_mut(app) else { return null_mut() };
+fn current_ws(app: App) -> *mut VirtualLayout {
+    let Some(a) = app_mut(app.as_raw()) else { return null_mut() };
     if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
         &mut a.workspaces[a.current_ws.get() as usize]
     } else {
@@ -268,7 +268,7 @@ fn c_ptr(c: &Option<CString>) -> *const c_char {
 }
 
 /// The search's end: its results to the Search tab of its workspace
-fn search_done(app: *mut AppData, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, area: Option<SearchArea>,
+fn search_done(app: App, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, area: Option<SearchArea>,
                found: Found) {
     let page = {
         let mut st = st.borrow_mut();
@@ -283,7 +283,7 @@ fn search_done(app: *mut AppData, st: &WsSearchRef, cancel: &gio::Cancellable, j
     let root = j.root.as_deref().map(cstring);
     if ws_search_get(current_ws(app)).is_some_and(|cur| Rc::ptr_eq(&cur, st)) {
         // SAFETY: the application's data; C strings (root and note NULL or not)
-        unsafe { code_refs_show_search(app, query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area) };
+        unsafe { code_refs_show_search(app.as_raw(), query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area) };
     } else if let Some(page) = &page {
         // seen on return
         // SAFETY: a Search page; C strings as above
@@ -296,7 +296,7 @@ fn search_done(app: *mut AppData, st: &WsSearchRef, cancel: &gio::Cancellable, j
 
 /// A search of the files under root; the scope is kept for the next project
 /// search, not the fixed one of an area (the notes)
-fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
+fn start_search(app: App, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
                 area: Option<SearchArea>) {
     let Some(st) = ws_search(current_ws(app)) else { return };
     let running = st.borrow_mut().running.take();
@@ -317,7 +317,7 @@ fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], opts: &T
     }
     let (q, r) = (cstring(&j.query), j.root.as_deref().map(cstring));
     // SAFETY: the application's data; C strings (root NULL or not)
-    unsafe { code_refs_show_searching(app, q.as_ptr(), c_ptr(&r)) };
+    unsafe { code_refs_show_searching(app.as_raw(), q.as_ptr(), c_ptr(&r)) };
     let st = Rc::downgrade(&st);
 
     glib::MainContext::default().spawn_local(async move {
@@ -334,8 +334,8 @@ fn start_search(app: *mut AppData, root: Option<Vec<u8>>, query: &[u8], opts: &T
 }
 
 /// The selection of the current editor tab when it is on one line
-fn selected_text(app: *mut AppData) -> Option<Vec<u8>> {
-    let buffer = tab_buffer(editor_current(app))?;
+fn selected_text(app: App) -> Option<Vec<u8>> {
+    let buffer = tab_buffer(editor_current(app.as_raw()))?;
     let (a, b) = buffer.selection_bounds()?;
     let text = buffer.text(&a, &b, false).as_bytes().to_vec();
     if text.is_empty() || text.contains(&b'\n') {
@@ -452,7 +452,7 @@ fn on_response(p: &Prompt, response: c_int) {
         d.destroy(); // drops the prompt once its handlers return
     }
     if let Some(q) = query.filter(|q| !q.is_empty()) {
-        start_search(app, root, &q, &opts, &scope, area);
+        start_search(app_static(app), root, &q, &opts, &scope, area);
     }
 }
 
@@ -486,7 +486,7 @@ fn globs_tooltip() -> &'static CStr {
 
 /// The prompt for a search of the files under root: the project's, or the
 /// notes' (area)
-fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<SearchArea>) {
+fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     let notes = area.is_some();
     let Some(last) = ws_search(current_ws(app)) else { return };
     let last = last.borrow();
@@ -568,7 +568,7 @@ fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<SearchArea
     bx.append(&note);
     drop(last);
 
-    let p = Rc::new(Prompt { app, dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
+    let p = Rc::new(Prompt { app: app.as_raw(), dialog: dialog.downgrade(), entry: entry.clone(), options: options.clone(), error, include, exclude,
                              ignored, search, root, area });
     let weak: Weak<Prompt> = Rc::downgrade(&p);
     for b in &options {
@@ -598,35 +598,41 @@ fn show_prompt(app: *mut AppData, root: Option<Vec<u8>>, area: Option<SearchArea
     entry.select_region(0, -1);
 }
 
-fn can_prompt(app: *mut AppData) -> bool {
+fn can_prompt(app: App) -> bool {
     app_window(app).is_some_and(|w| !is_open(&w)) && !current_ws(app).is_null()
 }
 
 /// Ctrl+Shift+F: the prompt of a search in the project's files (app NULL or
 /// the application's data, raw until step 6)
 pub fn project_search_show(app: *mut AppData) {
-    if !can_prompt(app) {
+    if app.is_null() {
+        return;
+    }
+    if !can_prompt(app_static(app)) {
         return;
     }
     let Some(base) = app_base_dir(app) else { return };
-    show_prompt(app, code_index_project_root(&base), None);
+    show_prompt(app_static(app), code_index_project_root(&base), None);
 }
 
 /// The prompt of a search in the notes under notes_root (None: nothing)
 pub fn project_search_show_notes(app: *mut AppData, notes_root: Option<&[u8]>, area: SearchArea) {
-    if !can_prompt(app) {
+    if app.is_null() {
+        return;
+    }
+    if !can_prompt(app_static(app)) {
         return;
     }
     let Some(root) = notes_root else { return };
-    show_prompt(app, Some(root.to_vec()), Some(area));
+    show_prompt(app_static(app), Some(root.to_vec()), Some(area));
 }
 
 /// The Search page taken out of the notebook (an owned ref), if open
-fn detach_search(app: *mut AppData) -> Option<gtk4::Widget> {
+fn detach_search(app: App) -> Option<gtk4::Widget> {
     // SAFETY: app is NULL or the application's data; the result NULL or a
     // widget whose reference is given
     unsafe {
-        let page = code_refs_detach_search(app);
+        let page = code_refs_detach_search(app.as_raw());
         (!page.is_null()).then(|| from_glib_full(page))
     }
 }
@@ -634,7 +640,10 @@ fn detach_search(app: *mut AppData) -> Option<gtk4::Widget> {
 /// Workspace switch: its Search page kept with its search (app and ws the
 /// application's data and one of its workspaces)
 pub fn project_search_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    let Some(page) = detach_search(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(page) = detach_search(app_static(app)) else { return };
     if let Some(st) = ws_search(ws) {
         st.borrow_mut().page = Some(page);
     }
@@ -653,8 +662,11 @@ pub fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout)
 /// The workspace is removed: its search cancelled, its page dropped (as
 /// project_search_workspace_hidden())
 pub fn project_search_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if ws == current_ws(app) {
-        drop(detach_search(app));
+    if app.is_null() {
+        return;
+    }
+    if ws == current_ws(app_static(app)) {
+        drop(detach_search(app_static(app)));
     }
     let Some(st) = ws_search_take(ws) else { return };
     let running = st.borrow_mut().running.take();

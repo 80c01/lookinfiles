@@ -14,7 +14,7 @@
 
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor_notebooks::{editor_page_set_layout_key, page_set_movable, remove_page};
-use crate::core::app_types::{AppData, VirtualLayout};
+use crate::core::app_types::{app_static, App, AppData, VirtualLayout};
 use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_refresh};
 use crate::gettext::tr;
 use crate::theme::icons::{icon_button, icon_label};
@@ -240,10 +240,10 @@ fn take_parked(app: *mut AppData) -> Option<gtk4::Widget> {
 }
 
 /// Park a page (the one parked before dropped)
-fn park(app: *mut AppData, page: gtk4::Widget) {
-    drop(take_parked(app));
+fn park(app: App, page: gtk4::Widget) {
+    drop(take_parked(app.as_raw()));
     // SAFETY: as slot(); AppData keeps the reference
-    unsafe { (*app).debug_parked_page.set(Some(page)) };
+    { app.debug_parked_page.set(Some(page)) };
 }
 
 /// A workspace's parked page taken out (its reference with it)
@@ -272,8 +272,8 @@ fn page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> {
 }
 
 /// Whether nb is app's preview notebook
-fn is_preview(app: *mut AppData, nb: &gtk4::Notebook) -> bool {
-    app_notebook(app).as_ref() == Some(nb)
+fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
+    app_notebook(app.as_raw()).as_ref() == Some(nb)
 }
 
 /// The state of a Debug page
@@ -283,14 +283,14 @@ fn page_tab(page: Option<&gtk4::Widget>) -> Option<Rc<DebugTab>> {
 }
 
 /// The Debug tab of the current workspace
-fn tab_of(app: *mut AppData) -> Option<Rc<DebugTab>> {
-    page_tab(slot(app, Slot::Page).as_ref())
+fn tab_of(app: App) -> Option<Rc<DebugTab>> {
+    page_tab(slot(app.as_raw(), Slot::Page).as_ref())
 }
 
 /// The Debug tab the session writes to: the one of the workspace it was
 /// started from, set aside with it while another workspace is shown
-fn session_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
-    page_tab(slot(app, Slot::Session).as_ref())
+fn session_tab(app: App) -> Option<Rc<DebugTab>> {
+    page_tab(slot(app.as_raw(), Slot::Session).as_ref())
 }
 
 fn ensure_css() {
@@ -427,26 +427,26 @@ fn ensure_tags(buf: &gtk4::TextBuffer) {
 
 /// Put the page at the end of the preview notebook; it moves from there like
 /// an editor tab
-fn insert_page(app: *mut AppData, t: &DebugTab) {
-    let (Some(nb), Some(page)) = (app_notebook(app), t.page()) else { return };
+fn insert_page(app: App, t: &DebugTab) {
+    let (Some(nb), Some(page)) = (app_notebook(app.as_raw()), t.page()) else { return };
     nb.append_page(&page, Some(&t.label));
     nb.set_tab_reorderable(&page, true);
     nb.set_tab_detachable(&page, true);
-    set_slot(app, Slot::Page, Some(&page));
+    set_slot(app.as_raw(), Slot::Page, Some(&page));
 }
 
 unsafe extern "C" fn on_menu_close(_child: *mut Widget, data: *mut c_void) {
     debug_tab_close(data.cast());
 }
 
-fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
+fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
     let t = tab_of(app);
-    if t.is_some() || app_notebook(app).is_none() {
+    if t.is_some() || app_notebook(app.as_raw()).is_none() {
         return t;
     }
-    if has_parked(app) {
+    if has_parked(app.as_raw()) {
         // The session's tab closed: back as it was (console, call stack)
-        let page = take_parked(app);
+        let page = take_parked(app.as_raw());
         let t = page_tab(page.as_ref());
         if let Some(t) = &t {
             insert_page(app, t);
@@ -489,10 +489,10 @@ fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
         buttons.push(b.upcast::<gtk4::Widget>());
     }
     let close = icon_button(c"window-close", Some(tr_static_cstr("Close Debug")));
-    close.connect_clicked(move |_| debug_tab_close(app));
+    close.connect_clicked(move |_| debug_tab_close(app.as_raw()));
     bar.append(&close);
     page.append(&bar);
-    let config = debug_config_view_new(app);
+    let config = debug_config_view_new(app.as_raw());
     page.append(&config);
 
     // Left: call stack over variables; right: the console
@@ -508,8 +508,8 @@ fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
     vsel.set_can_unselect(true);
     let var_list = gtk4::ListView::new(Some(vsel.clone()), Some(var_factory()));
     // The global mode's keys (j / k, gt / gT, Ctrl+W w...) in both lists
-    focus_route::attach_list(app, &frame_list, &frame_sel);
-    focus_route::attach_list(app, &var_list, &vsel);
+    focus_route::attach_list(app.as_raw(), &frame_list, &frame_sel);
+    focus_route::attach_list(app.as_raw(), &var_list, &vsel);
 
     let left = gtk4::Paned::new(gtk4::Orientation::Vertical);
     use_thin_handle(&left);
@@ -565,18 +565,18 @@ fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
         if text.is_empty() {
             return;
         }
-        debug_tab_append(app, format!("> {text}\n").as_bytes(), DEBUG_OUT_INFO);
+        debug_tab_append(app.as_raw(), format!("> {text}\n").as_bytes(), DEBUG_OUT_INFO);
         evaluate(&text);
         entry.set_text("");
     });
     // SAFETY: as page_tab(); the page owns its state and drops it with itself
     unsafe { page.set_data(TAB_KEY, t.clone()) };
     // AppData's pointers to the page cleared when it goes
-    page.connect_destroy(move |page| forget_page(app, page.upcast_ref()));
+    page.connect_destroy(move |page| forget_page(app.as_raw(), page.upcast_ref()));
 
     let mclick = gtk4::GestureClick::new();
     mclick.set_button(gdk::BUTTON_MIDDLE);
-    mclick.connect_released(move |_, _, _, _| debug_tab_close(app));
+    mclick.connect_released(move |_, _, _, _| debug_tab_close(app.as_raw()));
     label.add_controller(mclick);
     let rclick = gtk4::GestureClick::new();
     rclick.set_button(gdk::BUTTON_SECONDARY);
@@ -586,8 +586,8 @@ fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
         // The tab menu, as for an editor tab: move, close
         // SAFETY: the page and its label, alive while the label's gesture is
         unsafe {
-            editor_page_show_context_menu(app, page.upcast_ref::<gtk4::Widget>().as_ptr(), label.as_ptr(),
-                                          Some(on_menu_close), app.cast())
+            editor_page_show_context_menu(app.as_raw(), page.upcast_ref::<gtk4::Widget>().as_ptr(), label.as_ptr(),
+                                          Some(on_menu_close), app.as_raw().cast())
         };
     }));
     label.add_controller(rclick);
@@ -603,8 +603,11 @@ fn ensure_tab(app: *mut AppData) -> Option<Rc<DebugTab>> {
 /// front; the session writes to it from then on (`app` NULL or the
 /// application's data)
 pub fn debug_tab_show(app: *mut AppData, front: bool) {
-    let Some(t) = ensure_tab(app) else { return };
-    let old = session_tab(app);
+    if app.is_null() {
+        return;
+    }
+    let Some(t) = ensure_tab(app_static(app)) else { return };
+    let old = session_tab(app_static(app));
     if !old.as_ref().is_some_and(|o| Rc::ptr_eq(o, &t)) {
         // The session moves to this workspace's tab: the other one rests
         if let Some(old) = &old {
@@ -632,7 +635,10 @@ pub fn debug_tab_show(app: *mut AppData, front: bool) {
 
 /// The state, and the text after it ("main.c:12, breakpoint")
 pub fn debug_tab_set_state(app: *mut AppData, state: c_int, text: Option<&[u8]>) {
-    if let Some(t) = session_tab(app) {
+    if app.is_null() {
+        return;
+    }
+    if let Some(t) = session_tab(app_static(app)) {
         tab_set_state(&t, state, text);
     }
 }
@@ -665,7 +671,10 @@ fn tab_set_state(t: &DebugTab, state: c_int, text: Option<&[u8]>) {
 
 /// Empty the console, the frames and the variables (a new session)
 pub fn debug_tab_clear(app: *mut AppData) {
-    let Some(t) = session_tab(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(t) = session_tab(app_static(app)) else { return };
     t.console.set_text("");
     debug_tab_set_frames(app, &[], 0);
     debug_tab_set_scopes(app, None);
@@ -673,7 +682,10 @@ pub fn debug_tab_clear(app: *mut AppData) {
 
 /// Text at the end of the console (made valid UTF-8), coloured by kind
 pub fn debug_tab_append(app: *mut AppData, text: &[u8], kind: c_int) {
-    let Some(t) = session_tab(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(t) = session_tab(app_static(app)) else { return };
     let text = valid(text);
     let console = &t.console;
     if console.char_count() > MAX_CONSOLE_CHARS {
@@ -697,7 +709,10 @@ pub fn debug_tab_append(app: *mut AppData, text: &[u8], kind: c_int) {
 
 /// The call stack ("name  file:line" each; empty: none), selected
 pub fn debug_tab_set_frames(app: *mut AppData, frames: &[&str], selected: c_uint) {
-    let Some(t) = session_tab(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(t) = session_tab(app_static(app)) else { return };
     t.selecting.set(true);
     t.frames.splice(0, t.frames.n_items(), frames);
     if !frames.is_empty() {
@@ -708,7 +723,10 @@ pub fn debug_tab_set_frames(app: *mut AppData, frames: &[&str], selected: c_uint
 
 /// The scopes of the selected frame (DebugVar items; None: none)
 pub fn debug_tab_set_scopes(app: *mut AppData, scopes: Option<&gio::ListStore>) {
-    let Some(t) = session_tab(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(t) = session_tab(app_static(app)) else { return };
     let Some(store) = t.vars.model().downcast::<gio::ListStore>().ok() else { return };
     store.remove_all();
     let n = scopes.map_or(0, |s| s.n_items());
@@ -729,7 +747,10 @@ pub fn debug_tab_set_scopes(app: *mut AppData, scopes: Option<&gio::ListStore>) 
 
 /// Whether the tab holds the keyboard focus
 pub fn debug_tab_has_focus(app: *mut AppData) -> bool {
-    let Some(page) = tab_of(app).and_then(|t| t.page()) else { return false };
+    if app.is_null() {
+        return false;
+    }
+    let Some(page) = tab_of(app_static(app)).and_then(|t| t.page()) else { return false };
     let Some(window) = page.root() else { return false };
     window.focus().is_some_and(|f| f == page || f.is_ancestor(&page))
 }
@@ -737,14 +758,17 @@ pub fn debug_tab_has_focus(app: *mut AppData) -> bool {
 /// Close the tab (Ctrl+W or its cross); the session's tab is kept aside,
 /// still written to, and debug_tab_show() brings it back as it was
 pub fn debug_tab_close(app: *mut AppData) {
-    let Some(page) = tab_of(app).and_then(|t| t.page()) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(page) = tab_of(app_static(app)).and_then(|t| t.page()) else { return };
     let Some(nb) = page_notebook(&page) else { return };
     // The session's tab is kept aside, still written to, until reopened
     if slot(app, Slot::Session).as_ref() == Some(&page) {
-        park(app, page.clone());
+        park(app_static(app), page.clone());
     }
     set_slot(app, Slot::Page, None);
-    if is_preview(app, &nb) {
+    if is_preview(app_static(app), &nb) {
         nb.remove_page(nb.page_num(&page)); // frees the tab unless kept aside
     } else {
         // SAFETY: app is the application's data
@@ -754,7 +778,10 @@ pub fn debug_tab_close(app: *mut AppData) {
 
 /// Close the tab when it is the one shown (Ctrl+W); false otherwise
 pub fn debug_tab_close_shown(app: *mut AppData) -> bool {
-    let Some(page) = tab_of(app).and_then(|t| t.page()) else { return false };
+    if app.is_null() {
+        return false;
+    }
+    let Some(page) = tab_of(app_static(app)).and_then(|t| t.page()) else { return false };
     let Some(nb) = page_notebook(&page) else { return false };
     let n = nb.page_num(&page);
     if n.is_none() || nb.current_page() != n || !page.is_mapped() {
@@ -767,30 +794,36 @@ pub fn debug_tab_close_shown(app: *mut AppData) -> bool {
 /// The session's tab back in the current workspace when it was closed (not
 /// in front); nothing otherwise
 pub fn debug_tab_reopen_closed(app: *mut AppData) {
-    if has_parked(app) && tab_of(app).is_none() {
-        ensure_tab(app);
+    if app.is_null() {
+        return;
+    }
+    if has_parked(app) && tab_of(app_static(app)).is_none() {
+        ensure_tab(app_static(app));
     }
 }
 
 /// The tab, opened empty where it goes when closed, not shown nor focused
 /// (saved layouts open it); None without a preview
 pub fn debug_tab_open(app: *mut AppData) -> Option<gtk4::Widget> {
-    ensure_tab(app).and_then(|t| t.page())
+    if app.is_null() {
+        return None;
+    }
+    ensure_tab(app_static(app)).and_then(|t| t.page())
 }
 
 /// The page of the workspace left, an owned ref (or None): taken out of the
 /// preview notebook with its tab; in the editor panel or a terminal pane, it
 /// already left with them (editor_detach_tabs())
-fn detach_page(app: *mut AppData) -> Option<gtk4::Widget> {
-    let w = slot(app, Slot::Page)?;
+fn detach_page(app: App) -> Option<gtk4::Widget> {
+    let w = slot(app.as_raw(), Slot::Page)?;
     page_tab(Some(&w))?;
-    app_notebook(app)?;
+    app_notebook(app.as_raw())?;
     if let Some(root) = w.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&w)) {
             root.set_focus(None::<&gtk4::Widget>);
         }
     }
-    set_slot(app, Slot::Page, None);
+    set_slot(app.as_raw(), Slot::Page, None);
     if let Some(nb) = page_notebook(&w).filter(|nb| is_preview(app, nb)) {
         nb.remove_page(nb.page_num(&w));
     }
@@ -803,7 +836,7 @@ pub fn debug_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() || ws.is_null() {
         return;
     }
-    let Some(page) = detach_page(app) else { return };
+    let Some(page) = detach_page(app_static(app)) else { return };
     drop(ws_take(ws));
     // SAFETY: ws is one of the application's workspaces; it keeps the reference
     unsafe { (*ws).debug_page.set(Some(page)) };
@@ -820,7 +853,7 @@ pub fn debug_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
         if page_notebook(&w).is_some() {
             set_slot(app, Slot::Page, Some(&w)); // back with the editor panel or the terminal panes
         } else {
-            insert_page(app, &t);
+            insert_page(app_static(app), &t);
         }
     }
 }
@@ -836,7 +869,7 @@ pub fn debug_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
         a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     };
     if current {
-        if let Some(w) = detach_page(app) {
+        if let Some(w) = detach_page(app_static(app)) {
             if page_notebook(&w).is_some() {
                 // SAFETY: app is the application's data
                 unsafe { remove_page(app, &w) }; // still in the editor panel shown

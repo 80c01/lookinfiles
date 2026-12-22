@@ -6,7 +6,7 @@
 use crate::code::code_intel::code_intel_server_status;
 use crate::code::code_diag::code_diag_line;
 use crate::code::code_nav::code_nav_backend_label;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::core::file_types::file_extension;
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::gettext::tr;
@@ -61,7 +61,7 @@ fn path_below(path: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
     Some(path[len + 1..].to_vec())
 }
 
-fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
+fn file_place_new(app: App, tab: *mut EditorTab) -> FilePlace {
     let path = tab_path(tab);
     let Some(p) = path.clone().filter(|_| tab_ref(tab).is_some_and(|t| !t.is_buffer.get())) else {
         return FilePlace { path, branch: None, relpath: Some(tab_name(tab).unwrap_or_default()) };
@@ -84,7 +84,7 @@ fn file_place_new(app: *mut AppData, tab: *mut EditorTab) -> FilePlace {
     FilePlace { path, branch, relpath }
 }
 
-fn file_place(app: *mut AppData, tab: *mut EditorTab, view: &gtk4::TextView) -> Rc<FilePlace> {
+fn file_place(app: App, tab: *mut EditorTab, view: &gtk4::TextView) -> Rc<FilePlace> {
     let cell = rust_data::<_, PlaceCell>(view, PLACE_KEY).unwrap_or_else(|| {
         let cell = Rc::new(RefCell::new(None));
         set_rust_data(view, PLACE_KEY, cell.clone());
@@ -143,7 +143,7 @@ fn fill_language(tab: *mut EditorTab, info: &mut EditorInfo) {
 pub fn editor_info_get(app: *mut AppData, tab: *mut EditorTab) -> EditorInfo {
     let mut info = EditorInfo::default();
     let Some(view) = tab_view(tab).filter(|_| !app.is_null()) else { return info };
-    let place = file_place(app, tab, &view);
+    let place = file_place(app_static(app), tab, &view);
     info.branch = place.branch.clone();
     info.relpath = place.relpath.clone();
     fill_language(tab, &mut info);

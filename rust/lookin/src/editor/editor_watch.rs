@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_events::{emit, notice, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
@@ -610,13 +610,13 @@ fn report_external_conflict(tab: *mut EditorTab, bw: &Bw, cur: &EditorStamp, for
 }
 
 /// Mark the buffer of bw in conflict with the disk (removed or changed)
-fn set_conflict(app: *mut AppData, bw: &Bw, buffer: &gtk4::TextBuffer, removed: bool) {
+fn set_conflict(app: App, bw: &Bw, buffer: &gtk4::TextBuffer, removed: bool) {
     {
         let mut b = bw.borrow_mut();
         b.conflict = true;
         b.removed = removed;
     }
-    sync_banners_for_buffer(app, buffer);
+    sync_banners_for_buffer(app.as_raw(), buffer);
 }
 
 /// Compare tab's file with its stamp: reload a clean buffer when the mode
@@ -654,7 +654,7 @@ pub fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_noti
     }
 
     if !cur.exists {
-        set_conflict(app, &bw, &buffer, true);
+        set_conflict(app_static(app), &bw, &buffer, true);
         report_external_conflict(tab, &bw, &cur, force_notify);
         return;
     }
@@ -673,13 +673,13 @@ pub fn editor_watch_check_tab(app: *mut AppData, tab: *mut EditorTab, force_noti
     // Clean buffer + auto-reload enabled for this mode: reload silently in place
     if !buffer.is_modified() && mode_auto_reload(tab) {
         if let Err(err) = editor_watch_reload_tab(app, tab, true) {
-            set_conflict(app, &bw, &buffer, false);
+            set_conflict(app_static(app), &bw, &buffer, false);
             mode_notify(tab, &err, true);
         }
         return;
     }
 
-    set_conflict(app, &bw, &buffer, false);
+    set_conflict(app_static(app), &bw, &buffer, false);
     report_external_conflict(tab, &bw, &cur, force_notify);
 }
 
@@ -741,7 +741,7 @@ fn message_label(dlg: &AppDialog, msg: &str) {
 }
 
 /// A new dialog for the application's window with a Cancel button
-fn new_dialog(app: *mut AppData, title: std::ffi::CString) -> AppDialog {
+fn new_dialog(app: App, title: std::ffi::CString) -> AppDialog {
     let window = app_window(app);
     let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
     dlg.add_button(&trs("_Cancel"), APP_RESPONSE_CANCEL);
@@ -775,11 +775,11 @@ pub fn editor_watch_before_save(app: *mut AppData, tab: *mut EditorTab) -> c_int
     let name = name_of(tab);
     let dlg;
     if removed {
-        dlg = new_dialog(app, tr("File Removed on Disk"));
+        dlg = new_dialog(app_static(app), tr("File Removed on Disk"));
         dlg.add_button(&trs("_Save"), RESP_OVERWRITE);
         message_label(&dlg, &named(tr("“%s” was removed from disk. Save the current buffer anyway?"), &name));
     } else {
-        dlg = new_dialog(app, tr("File Changed on Disk"));
+        dlg = new_dialog(app_static(app), tr("File Changed on Disk"));
         dlg.add_button(&trs("_Reload"), RESP_RELOAD);
         dlg.add_button(&trs("_Overwrite"), RESP_OVERWRITE);
         message_label(&dlg, &named(tr("“%s” has changed on disk since it was opened. Overwrite it with your changes, or reload from disk?"), &name));
@@ -807,7 +807,7 @@ pub fn editor_watch_reload_interactive(app: *mut AppData, tab: *mut EditorTab) {
     }
     let Some(buffer) = tab_buffer(tab) else { return };
     if buffer.is_modified() && tab_ref(tab).is_some_and(|t| !t.is_buffer.get()) {
-        let dlg = new_dialog(app, tr("Reload from Disk"));
+        let dlg = new_dialog(app_static(app), tr("Reload from Disk"));
         dlg.add_button(&trs("_Reload"), APP_RESPONSE_OK);
         message_label(&dlg, &named(tr("Discard unsaved changes in “%s” and reload from disk?"), &name_of(tab)));
         if run_dialog(dlg) != APP_RESPONSE_OK {

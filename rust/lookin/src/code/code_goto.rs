@@ -14,7 +14,7 @@ use crate::code::code_nav::{code_nav_is_code, code_nav_jump, CodeNavMessageFunc}
 use crate::code::code_refs_find::code_refs_show_implementations;
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::{lsp_params_position, lsp_parse_locations, LspLocation};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::formats::json_view::JsonValue;
 use crate::gettext::tr;
@@ -56,7 +56,7 @@ fn shown_path<'a>(path: &'a [u8], root: Option<&[u8]>) -> &'a [u8] {
     }
 }
 
-fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool, g: Goto) {
+fn on_locations(app: App, mut tab: *mut EditorTab, result: Option<&JsonValue>, utf8: bool, g: Goto) {
     if g.serial != GOTO_SERIAL.with(Cell::get) {
         return;
     }
@@ -66,7 +66,7 @@ fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Option<&Json
     };
     // Byte columns; the word under the cursor is not a destination
     locs.retain_mut(|loc: &mut LspLocation| {
-        loc.column = code_intel_byte_index(app, loc.path.to_bytes(), loc.line, loc.column, utf8);
+        loc.column = code_intel_byte_index(app.as_raw(), loc.path.to_bytes(), loc.line, loc.column, utf8);
         !(crate::glib::canonicalize_filename(loc.path.to_bytes(), None) == g.origin && loc.line == g.line && loc.column >= g.start && loc.column <= g.end)
     });
     let name = g.name.to_bytes();
@@ -74,13 +74,13 @@ fn on_locations(app: *mut AppData, mut tab: *mut EditorTab, result: Option<&Json
         let format = if g.type_ { tr("No type definition found for %s") } else { tr("No implementation of %s found") };
         Some(printf(&format, &[Arg::S(name)]))
     } else if locs.len() > 1 && !g.type_ {
-        code_refs_show_implementations(app, tab, g.message, &g.name, &locs);
+        code_refs_show_implementations(app.as_raw(), tab, g.message, &g.name, &locs);
         None
     } else {
         let loc = &locs[0];
-        let dest = code_nav_jump(app, tab, loc.path.to_bytes(), loc.line, loc.column);
+        let dest = code_nav_jump(app.as_raw(), tab, loc.path.to_bytes(), loc.line, loc.column);
         let root = code_index_project_root(&g.origin);
-        let server = code_intel_server_label(app, tab).map(|s| cstring(s.as_bytes()));
+        let server = code_intel_server_label(app.as_raw(), tab).map(|s| cstring(s.as_bytes()));
         let path = shown_path(loc.path.to_bytes(), root.as_deref()).to_vec();
         let text = if dest.is_null() {
             printf(&tr("%1$s:%2$d cannot be opened in an editor tab"), &[Arg::S(&path), Arg::D(loc.line + 1)])
@@ -157,7 +157,7 @@ pub fn code_goto_implementation(app: *mut AppData, tab: *mut EditorTab, type_def
         let column = code_intel_server_column(app, path.to_bytes(), word_line, word_start, utf8);
         Some(lsp_params_position(path.to_bytes(), word_line, column, -1))
     };
-    let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| on_locations(app, tab, result, utf8, g));
+    let func = Box::new(move |app, tab, result: Option<&JsonValue>, utf8| on_locations(app_static(app), tab, result, utf8, g));
     let id = code_intel_request_with(app, tab, CODE_INTEL_START, Some(provider), method, params, func);
     if id == 0 {
         tell(message, tab, &tr("The language server did not answer"));

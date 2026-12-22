@@ -9,7 +9,7 @@
 use crate::editor::editor::editor_current_tab;
 use crate::code::code_index::code_index_project_root;
 use crate::core::app_events::notice;
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::core::vfs::vfs_is_remote;
 use crate::debug::debug_config::{debug_config_split_args, debug_config_split_env, DebugConfig, DebugConfigShared};
 use crate::debug::debug_launch::{debug_find_in_path, debug_launch_kind, debug_launch_programs, debug_launch_python};
@@ -102,8 +102,8 @@ fn save_now() {
     }
 }
 
-fn save_soon(app: *mut AppData) {
-    SAVE_APP.with(|c| c.set(app));
+fn save_soon(app: App) {
+    SAVE_APP.with(|c| c.set(app.as_raw()));
     if let Some(id) = SAVE_SOURCE.with(|c| c.take()) {
         id.remove();
     }
@@ -171,7 +171,7 @@ fn on_entry_changed(v: &View, f: Field, entry: &gtk4::Entry) {
         // A module is run instead of the script
         v.entries[Field::Program as usize].set_sensitive(value.is_empty());
     }
-    save_soon(v.app);
+    save_soon(app_static(v.app));
 }
 
 fn on_check_toggled(v: &View, check: &gtk4::CheckButton) {
@@ -189,7 +189,7 @@ fn on_check_toggled(v: &View, check: &gtk4::CheckButton) {
         }
     });
     if known {
-        save_soon(v.app);
+        save_soon(app_static(v.app));
     }
 }
 

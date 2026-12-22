@@ -9,7 +9,7 @@
 
 use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::editor::editor_defs::{app_ref, widget_of};
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
@@ -42,14 +42,17 @@ pub fn deep_search_page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> 
     nb.page_num(page).is_some().then_some(nb)
 }
 
-fn viewer_box_of(app: *mut AppData) -> Option<gtk4::Widget> {
+fn viewer_box_of(app: App) -> Option<gtk4::Widget> {
     widget_of(app_ref(app)?.viewer_box.ptr())
 }
 
 /// Show the preview panel when hidden; app is the application's data
 /// (AppData stays raw until step 6)
 pub fn deep_search_show_preview_panel(app: *mut AppData) {
-    let viewer = viewer_box_of(app);
+    if app.is_null() {
+        return;
+    }
+    let viewer = viewer_box_of(app_static(app));
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
         app_layout_begin(app);
         viewer.set_visible(true);
@@ -64,7 +67,7 @@ impl Inner {
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {
-        viewer_box_of(self.app)
+        viewer_box_of(app_static(self.app))
     }
 
     /// Out of the preview notebook: a preview does not hide the results

@@ -4,7 +4,7 @@
 
 use crate::core::app_events::{emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{app_static, AppData, VirtualLayout};
+use crate::core::app_types::{App, app_static, AppData, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::editor_remove_page;
@@ -154,23 +154,26 @@ fn ws_term(ws: *const VirtualLayout) -> Option<TermWs> {
 }
 
 /// The workspaces of the application in use
-fn workspaces<'a>(app: *mut AppData) -> &'a [VirtualLayout] {
-    app_ref(app).map_or(&[], |a| &a.workspaces[..(a.num_workspaces.get().max(0) as usize).min(a.workspaces.len())])
+fn workspaces<'a>(app: App) -> &'a [VirtualLayout] {
+    app_ref(app.as_raw()).map_or(&[], |a| &a.workspaces[..(a.num_workspaces.get().max(0) as usize).min(a.workspaces.len())])
 }
 
 /// The shown workspace
-fn cur_ws<'a>(app: *mut AppData) -> Option<&'a VirtualLayout> {
-    let a = app_ref(app)?;
+fn cur_ws<'a>(app: App) -> Option<&'a VirtualLayout> {
+    let a = app_ref(app.as_raw())?;
     usize::try_from(a.current_ws.get()).ok().and_then(|i| workspaces(app).get(i))
 }
 
-fn cur_term(app: *mut AppData) -> Option<TermWs> {
+fn cur_term(app: App) -> Option<TermWs> {
     ws_term(cur_ws(app)?)
 }
 
 /// Box of the shown workspace's panes, None before its first workspace
 pub(crate) fn cur_box(app: *mut AppData) -> Option<gtk4::Box> {
-    cur_term(app).and_then(|t| t.borrow().box_.clone())
+    if app.is_null() {
+        return None;
+    }
+    cur_term(app_static(app)).and_then(|t| t.borrow().box_.clone())
 }
 
 /// Box of the shown workspace's panes, NULL before its first workspace (app
@@ -179,11 +182,11 @@ pub fn term_current_box(app: *mut AppData) -> *mut CWidget {
     cur_box(app).map_or(null_mut(), |b| raw(&b))
 }
 
-fn cur_focus(app: *mut AppData) -> Option<Widget> {
+fn cur_focus(app: App) -> Option<Widget> {
     cur_term(app).and_then(|t| t.borrow().last_focused.upgrade())
 }
 
-fn set_focus(app: *mut AppData, vte: &Widget) {
+fn set_focus(app: App, vte: &Widget) {
     if let Some(t) = cur_term(app) {
         t.borrow().last_focused.set(Some(vte));
     }
@@ -308,7 +311,7 @@ fn on_spawn_result(app: *mut AppData, term: Option<&Term>, error: Option<&glib::
 
 /// Run argv in term (in cwd, None: VTE's default), reported to
 /// on_spawn_result() (app NULL or the application's data)
-fn spawn_in(app: *mut AppData, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]) {
+fn spawn_in(app: App, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]) {
     let cwd = cwd.map(|c| String::from_utf8_lossy(c).into_owned());
     let argv: Vec<String> = argv.iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -316,7 +319,7 @@ fn spawn_in(app: *mut AppData, term: &Term, cwd: Option<&[u8]>, argv: &[Vec<u8>]
     adopt();
     term.spawn_async(PtyFlags::DEFAULT, cwd.as_deref(), &argv, &[], glib::SpawnFlags::SEARCH_PATH, || {}, -1,
                      gtk4::gio::Cancellable::NONE, move |result| {
-                         on_spawn_result(app, weak.upgrade().as_ref(), result.err().as_ref())
+                         on_spawn_result(app.as_raw(), weak.upgrade().as_ref(), result.err().as_ref())
                      });
 }
 
@@ -384,7 +387,7 @@ fn ssh_argv(rm: &crate::explorer::remote_store::RemoteMachine) -> Vec<Vec<u8>> {
 
 /// Shell in cwd (None: the explorer's directory), or ssh to the active
 /// remote (app the application's data)
-fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
+fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
     if let Some(argv) = PENDING_ARGV.take() {
         let home = crate::glib::path_bytes(&glib::home_dir()).into_owned();
         spawn_in(app, term, Some(cwd.unwrap_or(&home)), &argv);
@@ -393,8 +396,8 @@ fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
     let pending = PENDING_REMOTE_ID.take();
     // A copy: its target is used while the terminal starts
     let rm = match &pending {
-        Some(id) => machine_copy(app, id.to_bytes()),
-        None => active_machine(app).map(|m| m.borrow().clone()),
+        Some(id) => machine_copy(app.as_raw(), id.to_bytes()),
+        None => active_machine(app.as_raw()).map(|m| m.borrow().clone()),
     };
     PENDING_REMOTE_ID.set(pending);
     if let Some(rm) = rm.filter(|m| m.host_bytes().is_some_and(|h| !h.is_empty())) {
@@ -408,7 +411,7 @@ fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
 
         // In the folder asked for when it is on the machine (a disk of it:
         // remote_path_locate()), else in its remote directory
-        let remote_dir = cwd.and_then(|cwd| remote_path::locate(app, cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
+        let remote_dir = cwd.and_then(|cwd| remote_path::locate(app.as_raw(), cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
         if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
             argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());
         }
@@ -424,7 +427,7 @@ fn spawn_shell(app: *mut AppData, term: &Term, cwd: Option<&[u8]>) {
     let dir = match cwd {
         Some(c) => Some(c.to_vec()),
         // SAFETY: the application's base_dir, NULL or a C string, copied at once
-        None => app_ref(app).and_then(|a| a.base_dir.get()),
+        None => app_ref(app.as_raw()).and_then(|a| a.base_dir.get()),
     };
     spawn_in(app, term, dir.as_deref(), &[user_shell()]);
 }

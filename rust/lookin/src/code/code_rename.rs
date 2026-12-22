@@ -10,7 +10,7 @@ use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspWorkspaceEdit;
 use crate::core::app_events::{emit, notice, APP_EVENT_FILES_CHANGED, APP_EVENT_STATUS_CHANGED};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::editor::editor_defs::{app_window, tab_alive, tab_buffer, tab_path};
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, printf, strip, Arg};
@@ -34,7 +34,7 @@ struct RenameCtx {
 }
 
 /// Say msg to tab through message, when the tab is still open
-fn say(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, msg: &CStr) {
+fn say(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, msg: &CStr) {
     if let Some(message) = message {
         if tab_alive(app, tab) {
             message(tab, msg);
@@ -43,7 +43,7 @@ fn say(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, msg:
 }
 
 fn report_msg(ctx: &RenameCtx, msg: &CStr) {
-    say(ctx.app, ctx.tab, ctx.message, msg);
+    say(app_static(ctx.app), ctx.tab, ctx.message, msg);
 }
 
 /// After the edits: the summary
@@ -65,20 +65,20 @@ fn finish_rename_summary(ctx: &RenameCtx, new_name: &[u8], total_edits: c_uint, 
         cstring(&printf(&tr("Renamed “%1$s” to “%2$s” (%3$s in %4$s)"), &args))
     };
     notice(ctx.app, Some(summary.to_bytes()), false);
-    say(ctx.app, ctx.tab, ctx.message, &summary);
+    say(app_static(ctx.app), ctx.tab, ctx.message, &summary);
     emit(ctx.app, APP_EVENT_FILES_CHANGED);
     emit(ctx.app, APP_EVENT_STATUS_CHANGED);
 }
 
 /// The edit of the server: applied, then the summary
-fn on_rename_edits(app: *mut AppData, ctx: RenameCtx, new_name: Vec<u8>, edit: Option<&LspWorkspaceEdit>) {
+fn on_rename_edits(app: App, ctx: RenameCtx, new_name: Vec<u8>, edit: Option<&LspWorkspaceEdit>) {
     let Some(edit) = edit.filter(|e| !e.files.is_empty()) else {
         report_msg(&ctx, &tr("No rename edits returned by language server"));
         return;
     };
     let utf8 = ctx.utf8;
     let done = Box::new(move |_app, edits, files, failed| finish_rename_summary(&ctx, &new_name, edits, files, failed));
-    code_edits_apply(app, edit, utf8, Some(done));
+    code_edits_apply(app.as_raw(), edit, utf8, Some(done));
 }
 
 /// The name of the entry, sent to the server; the dialog closed
@@ -100,7 +100,7 @@ fn submit_rename(dialog: &AppDialog, entry: &gtk4::Entry, slot: &RefCell<Option<
     let answered = ctx.clone();
     let answer = Box::new(move |app, _tab, edit: Option<&LspWorkspaceEdit>| {
         if let Some(ctx) = answered.take() {
-            on_rename_edits(app, ctx, next, edit);
+            on_rename_edits(app_static(app), ctx, next, edit);
         }
     });
     if !code_intel_rename(app, tab, ctx.borrow().as_ref().map_or(0, |c| c.line), ctx.borrow().as_ref().map_or(0, |c| c.col),

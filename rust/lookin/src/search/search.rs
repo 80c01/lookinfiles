@@ -79,22 +79,22 @@ pub fn search_exists(app: App) -> bool {
 }
 
 /// The search state of the application (search_init() done)
-fn search(app: *mut AppData) -> Rc<Search> {
-    search_of(app).expect("search_init() done")
+fn search(app: App) -> Rc<Search> {
+    search_of(app.as_raw()).expect("search_init() done")
 }
 
 /// The visible rows of the explorer: their number, the row at a position
-fn n_visible(app: *mut AppData) -> c_uint {
-    tree_nav_tree(app).map_or(0, |t| t.n_visible())
+fn n_visible(app: App) -> c_uint {
+    tree_nav_tree(app.as_raw()).map_or(0, |t| t.n_visible())
 }
 
-fn visible_row(app: *mut AppData, position: c_uint) -> Option<RowObj> {
-    tree_nav_tree(app)?.visible_row(position)
+fn visible_row(app: App, position: c_uint) -> Option<RowObj> {
+    tree_nav_tree(app.as_raw())?.visible_row(position)
 }
 
 /// The position of the selected row among the visible ones, -1 if none
-fn selected_position(app: *mut AppData) -> c_int {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return -1 };
+fn selected_position(app: App) -> c_int {
+    let (Some(tree), Some(row)) = (tree_nav_tree(app.as_raw()), tree_nav_selected_row(app.as_raw())) else { return -1 };
     tree.position(&row).map_or(-1, |p| p as c_int)
 }
 
@@ -105,17 +105,20 @@ fn wrap<T: IsA<gtk4::Widget>>(w: *mut Widget) -> Option<T> {
 }
 
 /// The text of the preview, or None
-fn viewer_buffer(app: *mut AppData) -> Option<gtk4::TextBuffer> {
+fn viewer_buffer(app: App) -> Option<gtk4::TextBuffer> {
     app_object(app_data(app)?.buffer.ptr())
 }
 
-fn text_view(app: *mut AppData) -> Option<gtk4::TextView> {
+fn text_view(app: App) -> Option<gtk4::TextView> {
     wrap(app_data(app)?.text_view.ptr())
 }
 
 /// Search state: created before the bars, freed at exit (`app` the
 /// application)
 pub fn search_init(app: *mut AppData) {
+    if app.is_null() {
+        return;
+    }
     let s = Rc::new(Search {
         explorer_bar: RefCell::new(None),
         viewer_bar: RefCell::new(None),
@@ -153,17 +156,17 @@ enum SearchResult {
     Failed,
 }
 
-fn active_bar(app: *mut AppData) -> Option<AppSearchBar> {
+fn active_bar(app: App) -> Option<AppSearchBar> {
     let s = search(app);
     if s.in_viewer.get() { s.viewer_bar.borrow().clone() } else { s.explorer_bar.borrow().clone() }
 }
 
 /// Vertical scroll of the preview
-fn viewer_vadj(app: *mut AppData) -> Option<gtk4::Adjustment> {
+fn viewer_vadj(app: App) -> Option<gtk4::Adjustment> {
     text_view(app).and_then(|v| v.vadjustment())
 }
 
-fn bar_open(app: *mut AppData) -> bool {
+fn bar_open(app: App) -> bool {
     active_bar(app).is_some_and(|sb| sb.bar.get_visible())
 }
 
@@ -278,7 +281,7 @@ fn set_echo(sb: &AppSearchBar, text: Option<&[u8]>, css_class: Option<&str>) {
 }
 
 /// Emacs prompt: "I-search: ", "Failing wrapped I-search backward: "...
-fn set_emacs_prompt(app: *mut AppData, sb: &AppSearchBar, failing: bool, wrapped: bool) {
+fn set_emacs_prompt(app: App, sb: &AppSearchBar, failing: bool, wrapped: bool) {
     let prompt = format!(
         "{}{}I-search{}: ",
         if failing { "Failing " } else { "" },
@@ -309,7 +312,7 @@ fn place_echo(sb: &AppSearchBar, own_row: bool) {
 }
 
 /// Give the bar the look of the global mode (it may change between searches)
-fn style_bar(app: *mut AppData, sb: &AppSearchBar) {
+fn style_bar(app: App, sb: &AppSearchBar) {
     // SAFETY: the application's data
     let style = nav_style(app);
     let notepad = style == NAV_STYLE_NOTEPAD;
@@ -347,7 +350,7 @@ fn style_bar(app: *mut AppData, sb: &AppSearchBar) {
 }
 
 /// Show the outcome of a search the way the mode's editor does
-fn report(app: *mut AppData, result: SearchResult, index: c_int, total: c_int) {
+fn report(app: App, result: SearchResult, index: c_int, total: c_int) {
     if !bar_open(app) {
         return;
     }
@@ -396,7 +399,7 @@ fn report(app: *mut AppData, result: SearchResult, index: c_int, total: c_int) {
 // Explorer search: row names
 // ---------------------------------------------------------------------------
 
-fn row_matches(app: *mut AppData, row: Option<&RowObj>) -> bool {
+fn row_matches(app: App, row: Option<&RowObj>) -> bool {
     let term = search(app).term.borrow().clone();
     let Some(row) = row.filter(|_| !term.is_empty()) else { return false };
     let hay = crate::glib::casefold(&row.name_bytes());
@@ -405,12 +408,12 @@ fn row_matches(app: *mut AppData, row: Option<&RowObj>) -> bool {
 }
 
 /// Matching visible rows, and the 1-based index of the selected one
-fn report_rows(app: *mut AppData, result: SearchResult) {
+fn report_rows(app: App, result: SearchResult) {
     if search(app).in_viewer.get() || !bar_open(app) {
         return;
     }
     let (mut total, mut index) = (0, 0);
-    let selected = tree_nav_selected_row(app);
+    let selected = tree_nav_selected_row(app.as_raw());
     let n = n_visible(app);
     let mut i: c_uint = 0;
     while i < n && total < SEARCH_MAX_COUNT {
@@ -427,7 +430,7 @@ fn report_rows(app: *mut AppData, result: SearchResult) {
 }
 
 /// `app` the application
-fn explorer_search(app: *mut AppData, direction: c_int) -> SearchResult {
+fn explorer_search(app: App, direction: c_int) -> SearchResult {
     let n = n_visible(app) as c_int;
     if n == 0 {
         return SearchResult::Failed;
@@ -441,7 +444,7 @@ fn explorer_search(app: *mut AppData, direction: c_int) -> SearchResult {
         };
         let row = visible_row(app, idx as c_uint);
         if let Some(row) = row.filter(|r| row_matches(app, Some(r))) {
-            tree_nav_select(app, &row);
+            tree_nav_select(app.as_raw(), &row);
             let wrapped = cur >= 0 && if direction > 0 { idx <= cur } else { idx >= cur };
             return if wrapped { SearchResult::Wrapped } else { SearchResult::Found };
         }
@@ -449,17 +452,20 @@ fn explorer_search(app: *mut AppData, direction: c_int) -> SearchResult {
     SearchResult::Failed
 }
 
-fn term_empty(app: *mut AppData) -> bool {
+fn term_empty(app: App) -> bool {
     search(app).term.borrow().is_empty()
 }
 
 /// Select the next (direction > 0) or previous visible row whose name matches
 pub fn do_search(app: *mut AppData, direction: c_int) {
-    if term_empty(app) {
+    if app.is_null() {
         return;
     }
-    let result = explorer_search(app, direction);
-    report_rows(app, result);
+    if term_empty(app_static(app)) {
+        return;
+    }
+    let result = explorer_search(app_static(app), direction);
+    report_rows(app_static(app), result);
 }
 
 // ---------------------------------------------------------------------------
@@ -528,15 +534,18 @@ fn viewer_tag_matches(buf: &gtk4::TextBuffer, hcv: &[u32], ncv: &[u32], match_: 
 }
 
 pub fn do_viewer_search(app: *mut AppData, direction: c_int) {
-    if term_empty(app) {
+    if app.is_null() {
         return;
     }
-    let s = search(app);
-    let Some(buf) = viewer_buffer(app) else { return };
+    if term_empty(app_static(app)) {
+        return;
+    }
+    let s = search(app_static(app));
+    let Some(buf) = viewer_buffer(app_static(app)) else { return };
     let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
     if text.is_empty() {
         if s.in_viewer.get() {
-            report(app, SearchResult::Failed, 0, 0);
+            report(app_static(app), SearchResult::Failed, 0, 0);
         }
         return;
     }
@@ -577,7 +586,7 @@ pub fn do_viewer_search(app: *mut AppData, direction: c_int) {
 
     let mut index = 0;
     let mut total = 0;
-    let tagged = s.in_viewer.get() && bar_open(app);
+    let tagged = s.in_viewer.get() && bar_open(app_static(app));
     viewer_clear_tags(&buf);
     if tagged {
         viewer_tag_matches(&buf, &hcv, &ncv, match_);
@@ -587,12 +596,12 @@ pub fn do_viewer_search(app: *mut AppData, direction: c_int) {
         let me = buf.iter_at_offset(match_ + nlen);
         buf.select_range(&ms, if tagged { &ms } else { &me });
         s.viewer_match_len.set(nlen);
-        if let Some(view) = text_view(app) {
+        if let Some(view) = text_view(app_static(app)) {
             view.scroll_to_iter(&mut ms, 0.0, true, 0.0, 0.5);
         }
         s.viewer_match.set(match_);
     }
-    if s.in_viewer.get() && bar_open(app) {
+    if s.in_viewer.get() && bar_open(app_static(app)) {
         if nav_style(app) == NAV_STYLE_EMACS {
             total = count_matches(&hcv, &ncv, match_, &mut index);
         }
@@ -603,7 +612,7 @@ pub fn do_viewer_search(app: *mut AppData, direction: c_int) {
         } else {
             SearchResult::Found
         };
-        report(app, result, index, total);
+        report(app_static(app), result, index, total);
     }
 }
 
@@ -614,8 +623,11 @@ pub fn do_viewer_search(app: *mut AppData, direction: c_int) {
 /// Open the search bar of the explorer or of the viewer; backward (Emacs
 /// C-r) searches upward as you type
 pub fn show_search(app: *mut AppData, from_viewer: bool, backward: bool) {
+    if app.is_null() {
+        return;
+    }
     // One bar at a time: the other panel's one closes
-    let s = search(app);
+    let s = search(app_static(app));
     let other = if from_viewer { s.explorer_bar.borrow().clone() } else { s.viewer_bar.borrow().clone() };
     if let Some(other) = other {
         other.bar.set_visible(false);
@@ -623,11 +635,11 @@ pub fn show_search(app: *mut AppData, from_viewer: bool, backward: bool) {
     s.in_viewer.set(from_viewer);
     s.backward.set(backward);
     // Where C-g (Emacs) goes back to
-    let origin = selected_position(app);
+    let origin = selected_position(app_static(app));
     s.origin_row.set(origin);
-    s.origin_scroll.set(viewer_vadj(app).map_or(0.0, |v| v.value()));
-    let Some(sb) = active_bar(app) else { return };
-    style_bar(app, &sb);
+    s.origin_scroll.set(viewer_vadj(app_static(app)).map_or(0.0, |v| v.value()));
+    let Some(sb) = active_bar(app_static(app)) else { return };
+    style_bar(app_static(app), &sb);
     sb.bar.set_visible(true);
     sb.entry.grab_focus();
     // The last text stays selected: typing starts a new search, Emacs C-s /
@@ -636,11 +648,14 @@ pub fn show_search(app: *mut AppData, from_viewer: bool, backward: bool) {
 }
 
 pub fn hide_search(app: *mut AppData) {
-    let s = search(app);
-    if let Some(sb) = active_bar(app) {
+    if app.is_null() {
+        return;
+    }
+    let s = search(app_static(app));
+    if let Some(sb) = active_bar(app_static(app)) {
         sb.bar.set_visible(false);
     }
-    if let Some(buf) = viewer_buffer(app).filter(|_| s.in_viewer.get()) {
+    if let Some(buf) = viewer_buffer(app_static(app)).filter(|_| s.in_viewer.get()) {
         viewer_clear_tags(&buf);
         // Select the match the bar left (cancel_search resets it)
         let (m, len) = (s.viewer_match.get(), s.viewer_match_len.get());
@@ -657,7 +672,10 @@ pub fn hide_search(app: *mut AppData) {
 
 /// Next (+1) / previous (-1) match of the open or last search
 pub fn search_again(app: *mut AppData, direction: c_int) {
-    if search(app).in_viewer.get() {
+    if app.is_null() {
+        return;
+    }
+    if search(app_static(app)).in_viewer.get() {
         do_viewer_search(app, direction);
     } else {
         do_search(app, direction);
@@ -666,7 +684,10 @@ pub fn search_again(app: *mut AppData, direction: c_int) {
 
 /// The global mode changed: close an open bar
 pub fn search_mode_changed(app: *mut AppData) {
-    if bar_open(app) {
+    if app.is_null() {
+        return;
+    }
+    if bar_open(app_static(app)) {
         hide_search(app);
     }
 }
@@ -683,7 +704,7 @@ pub fn search_clear_explorer(app: *mut AppData) {
 }
 
 /// Close the bar and go back where the search started
-fn cancel_search(app: *mut AppData) {
+fn cancel_search(app: App) {
     let s = search(app);
     if s.in_viewer.get() {
         if let Some(buf) = viewer_buffer(app) {
@@ -698,14 +719,14 @@ fn cancel_search(app: *mut AppData) {
         let origin = s.origin_row.get();
         if origin >= 0 && (origin as c_uint) < n_visible(app) {
             if let Some(row) = visible_row(app, origin as c_uint) {
-                tree_nav_select(app, &row);
+                tree_nav_select(app.as_raw(), &row);
             }
         }
     }
-    hide_search(app);
+    hide_search(app.as_raw());
 }
 
-fn on_search_changed(app: *mut AppData, entry: &gtk4::Entry) {
+fn on_search_changed(app: App, entry: &gtk4::Entry) {
     if !bar_open(app) || active_bar(app).is_none_or(|sb| &sb.entry != entry) {
         return; // text set by the program (cleared on directory change)
     }
@@ -717,22 +738,22 @@ fn on_search_changed(app: *mut AppData, entry: &gtk4::Entry) {
     if empty {
         report(app, SearchResult::Found, 0, 0);
     } else if s.in_viewer.get() {
-        do_viewer_search(app, direction);
-    } else if row_matches(app, tree_nav_selected_row(app).as_ref()) {
+        do_viewer_search(app.as_raw(), direction);
+    } else if row_matches(app, tree_nav_selected_row(app.as_raw()).as_ref()) {
         // The selected row stays while it still matches the longer text
         report_rows(app, SearchResult::Found);
     } else {
-        do_search(app, direction);
+        do_search(app.as_raw(), direction);
     }
 }
 
 /// Keys of the global mode (nav_keys.rs): Emacs C-s / C-r / C-g, Notepad
 /// Enter / F3 / Shift+F3; Escape closes the bar in every mode
-fn on_search_key_press(app: *mut AppData, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
+fn on_search_key_press(app: App, keyval: gtk4::gdk::Key, state: gtk4::gdk::ModifierType) -> Propagation {
     match nav_keys_search_lookup(nav_style(app), keyval.into_glib(), state.bits()) {
-        NAV_SEARCH_KEY_NEXT => search_again(app, 1),
-        NAV_SEARCH_KEY_PREV => search_again(app, -1),
-        NAV_SEARCH_KEY_ACCEPT => hide_search(app),
+        NAV_SEARCH_KEY_NEXT => search_again(app.as_raw(), 1),
+        NAV_SEARCH_KEY_PREV => search_again(app.as_raw(), -1),
+        NAV_SEARCH_KEY_ACCEPT => hide_search(app.as_raw()),
         NAV_SEARCH_KEY_CANCEL => cancel_search(app),
         _ => return Propagation::Proceed,
     }
@@ -750,8 +771,8 @@ fn bar_button_new(text: &CStr, tooltip: &CStr) -> gtk4::Button {
 }
 
 /// Find Next / Find Prev: the focus back in the entry
-fn find_again(app: *mut AppData, direction: c_int) {
-    search_again(app, direction);
+fn find_again(app: App, direction: c_int) {
+    search_again(app.as_raw(), direction);
     if let Some(sb) = active_bar(app) {
         sb.entry.grab_focus();
     }
@@ -762,6 +783,9 @@ fn find_again(app: *mut AppData, direction: c_int) {
 /// reference until search_free(); `app` the application, search_init()
 /// done, outliving the bar's handlers)
 pub fn search_bar_new(app: *mut AppData, in_viewer: bool) -> *mut Widget {
+    if app.is_null() {
+        return std::ptr::null_mut();
+    }
     editor_modes_load_css();
 
     let bar = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
@@ -785,8 +809,8 @@ pub fn search_bar_new(app: *mut AppData, in_viewer: bool) -> *mut Widget {
     let next = bar_button_new(&tr("Find Next"), &tr("Find Next (Enter / F3)"));
     let prev = bar_button_new(&tr("Find Prev"), &tr("Find Previous (Shift+Enter / Shift+F3)"));
     let close = icon_button(c"window-close", Some(&tr("Close Find Bar (Esc)")));
-    next.connect_clicked(move |_| find_again(app, 1));
-    prev.connect_clicked(move |_| find_again(app, -1));
+    next.connect_clicked(move |_| find_again(app_static(app), 1));
+    prev.connect_clicked(move |_| find_again(app_static(app), -1));
     close.connect_clicked(move |_| hide_search(app));
     buttons.append(&next);
     buttons.append(&prev);
@@ -799,17 +823,17 @@ pub fn search_bar_new(app: *mut AppData, in_viewer: bool) -> *mut Widget {
 
     // The bar is in place before its signals (the C wrote to it as it went)
     let sb = AppSearchBar { bar: bar.clone(), row, prompt, entry: entry.clone(), echo, buttons };
-    let s = search(app);
+    let s = search(app_static(app));
     if in_viewer {
         *s.viewer_bar.borrow_mut() = Some(sb);
     } else {
         *s.explorer_bar.borrow_mut() = Some(sb);
     }
-    entry.connect_changed(move |entry| on_search_changed(app, entry));
+    entry.connect_changed(move |entry| on_search_changed(app_static(app), entry));
     entry.connect_activate(move |_| hide_search(app));
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    keys.connect_key_pressed(move |_, keyval, _, state| on_search_key_press(app, keyval, state));
+    keys.connect_key_pressed(move |_, keyval, _, state| on_search_key_press(app_static(app), keyval, state));
     entry.add_controller(keys);
     glib::object::ObjectType::as_ptr(&bar).cast()
 }

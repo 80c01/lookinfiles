@@ -12,7 +12,7 @@ use crate::code::code_intel::{code_intel_references, code_intel_server_label};
 use crate::code::code_nav::{code_nav_is_code, CodeNavMessageFunc};
 use crate::code::code_symbol::{code_lang_family, code_lang_from_name, code_word_at};
 use crate::code::lsp_protocol::LspLocation;
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_path};
@@ -56,7 +56,7 @@ fn find_in_project(name: &[u8], origin: &[u8], lang: c_int, texts: &CodeTexts) -
 
 /// Look name up in the project files in a worker (the unsaved buffers as
 /// edited); the answer is dropped when another lookup started meanwhile
-fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, message: CodeNavMessageFunc) {
+fn start_index_lookup(app: App, tab: *mut EditorTab, name: &CStr, message: CodeNavMessageFunc) {
     let serial = next_refs_serial();
     let tab_file = tab_path(tab).unwrap_or_default();
     let origin = canonicalize_filename(&tab_file, None);
@@ -78,14 +78,14 @@ fn start_index_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, messa
             return;
         }
         // show_references() checks the tab is still open
-        show_references(app, tab, message, &name, &found.refs, found.root.as_deref(), &tr("whole words in the project"),
+        show_references(app.as_raw(), tab, message, &name, &found.refs, found.root.as_deref(), &tr("whole words in the project"),
                         found.truncated, false);
     });
 }
 
 /// Line of path, from its open tab (None: no tab, or past its end)
-fn read_line(app: *mut AppData, path: &CStr, line: c_int) -> Option<Vec<u8>> {
-    let buffer = tab_buffer(editor_tab_of_path(app, path.to_bytes()))?;
+fn read_line(app: App, path: &CStr, line: c_int) -> Option<Vec<u8>> {
+    let buffer = tab_buffer(editor_tab_of_path(app.as_raw(), path.to_bytes()))?;
     if line >= buffer.line_count() {
         return None;
     }
@@ -115,7 +115,7 @@ fn compare_refs(x: &CodeReference, y: &CodeReference, origin: &[u8]) -> std::cmp
 
 /// Show server locations as references (implementations: false), this
 /// file first, then by path and line
-fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
+fn show_locations(app: App, tab: *mut EditorTab, message: CodeNavMessageFunc, name: &CStr,
                          locations: &[LspLocation], implementations: bool) {
     let mut refs = Vec::new();
     let mut files: HashMap<Vec<u8>, Vec<Vec<u8>>> = HashMap::new();
@@ -139,8 +139,8 @@ fn show_locations(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMessag
     // Same order as the index: this file first, then by path and line
     refs.sort_by(|a, b| compare_refs(a, b, &origin));
     let root = code_index_project_root(&origin).map(|r| cstring(&r));
-    let source = code_intel_server_label(app, tab).map_or_else(|| tr("language server"), |s| cstring(s.as_bytes()));
-    show_references(app, tab, message, name, &refs, root.as_deref(), &source, false, implementations);
+    let source = code_intel_server_label(app.as_raw(), tab).map_or_else(|| tr("language server"), |s| cstring(s.as_bytes()));
+    show_references(app.as_raw(), tab, message, name, &refs, root.as_deref(), &source, false, implementations);
 }
 
 /// List the implementations of name (byte columns, from a language
@@ -151,7 +151,7 @@ pub fn code_refs_show_implementations(app: *mut AppData, tab: *mut EditorTab, me
         return;
     }
     next_refs_serial(); // a references lookup still running is dropped
-    show_locations(app, tab, message, name, locations, true);
+    show_locations(app_static(app), tab, message, name, locations, true);
 }
 
 /// References of the identifier at the cursor of tab. FALSE (and a
@@ -187,12 +187,12 @@ pub fn code_refs_find(app: *mut AppData, tab: *mut EditorTab, message: CodeNavMe
         // code_intel answers for an open tab of the application
         match locations {
             // The server could not answer: the index searches
-            None => start_index_lookup(app, tab, &server_name, message),
-            Some(locations) => show_locations(app, tab, message, &server_name, locations, false),
+            None => start_index_lookup(app_static(app), tab, &server_name, message),
+            Some(locations) => show_locations(app_static(app), tab, message, &server_name, locations, false),
         }
     });
     if !code_intel_references(app, tab, it.line(), ws, answer) {
-        start_index_lookup(app, tab, &name, message);
+        start_index_lookup(app_static(app), tab, &name, message);
     }
     true
 }

@@ -2,7 +2,7 @@
 //! a layout preview (terminal/terminal.rs; shares terminal.rs
 //! with terminal)
 
-use crate::core::app_types::AppData;
+use crate::core::app_types::{app_static, App, AppData};
 use crate::glib::{cstr, strdup, Gboolean};
 use crate::gtk_glue::borrow_c;
 use crate::terminal::terminal::{cur_box, forget, new_pane, notebook_add, notebook_new, notebook_of, term_all_panes};
@@ -98,11 +98,11 @@ pub fn term_pane_count(app: *mut AppData) -> c_uint {
 
 /// A new split of fraction frac (wired as every pane split), its children
 /// set by split_set()
-fn split_new(app: *mut AppData, vertical: bool, frac: f64) -> Paned {
+fn split_new(app: App, vertical: bool, frac: f64) -> Paned {
     let paned = Paned::new(if vertical { gtk4::Orientation::Vertical } else { gtk4::Orientation::Horizontal });
     paned.set_hexpand(true);
     paned.set_vexpand(true);
-    crate::widgets::panels::wire_paned(&paned, app);
+    crate::widgets::panels::wire_paned(&paned, app.as_raw());
     set_paned_frac_data(&paned, frac);
     paned
 }
@@ -116,16 +116,16 @@ fn split_set(paned: &Paned, first: &Widget, second: &Widget) {
     paned.set_shrink_end_child(true);
 }
 
-fn build_panes(app: *mut AppData, node: &TermLayoutNode, existing: &[Widget], next: &mut usize) -> Widget {
+fn build_panes(app: App, node: &TermLayoutNode, existing: &[Widget], next: &mut usize) -> Widget {
     if node.is_terminal {
-        let nb = notebook_new(app);
+        let nb = notebook_new(app.as_raw());
         for _ in 0..node.tabs.max(1) {
             let vte = match existing.get(*next) {
                 Some(v) => {
                     *next += 1;
                     v.clone()
                 }
-                None => new_pane(app, None).upcast(),
+                None => new_pane(app.as_raw(), None).upcast(),
             };
             notebook_add(&nb, &vte, None, -1);
         }
@@ -161,8 +161,8 @@ fn detach(vte: &Widget) -> Option<Widget> {
 
 /// Take every terminal of the panel out of its notebook (in order) and
 /// empty the panel
-fn take_all_out(app: *mut AppData, b: &gtk4::Box) -> Vec<Widget> {
-    let taken = term_all_panes(app).iter().filter_map(detach).collect();
+fn take_all_out(app: App, b: &gtk4::Box) -> Vec<Widget> {
+    let taken = term_all_panes(app.as_raw()).iter().filter_map(detach).collect();
     empty_box(b);
     taken
 }
@@ -208,23 +208,23 @@ impl Spare {
 }
 
 /// Terminals not placed again: kept in spare, else closed with their widget
-fn set_aside(app: *mut AppData, left: &[Widget], spare: Spare) {
+fn set_aside(app: App, left: &[Widget], spare: Spare) {
     for vte in left {
-        forget(app, vte);
+        forget(app.as_raw(), vte);
         spare.add(vte);
     }
 }
 
 /// Running terminals the arrangement has no place for become the last tabs
 /// of the last pane (a new pane if there is none): nothing closes
-fn stack_left(app: *mut AppData, b: &gtk4::Box, left: &[Widget]) {
+fn stack_left(app: App, b: &gtk4::Box, left: &[Widget]) {
     if left.is_empty() {
         return;
     }
-    let nb = match term_all_panes(app).last().and_then(notebook_of) {
+    let nb = match term_all_panes(app.as_raw()).last().and_then(notebook_of) {
         Some(nb) => nb,
         None => {
-            let nb = notebook_new(app);
+            let nb = notebook_new(app.as_raw());
             b.append(&nb);
             nb
         }
@@ -246,12 +246,15 @@ fn stack_left(app: *mut AppData, b: &gtk4::Box, left: &[Widget]) {
 /// `app` is the application's data, `text` NULL or a C string, `spare`
 /// NULL or an array of referenced terminals.
 pub unsafe fn term_layout_apply_spare(app: *mut AppData, text: *const c_char, spare: *mut CPtrArray) {
-    layout_apply(app, cstr(text).unwrap_or_default(), Spare(spare));
+    if app.is_null() {
+        return;
+    }
+    layout_apply(app_static(app), cstr(text).unwrap_or_default(), Spare(spare));
 }
 
-fn layout_apply(app: *mut AppData, text: &[u8], spare: Spare) {
+fn layout_apply(app: App, text: &[u8], spare: Spare) {
     let tree = term_layout_parse(text);
-    let (Some(tree), Some(b)) = (tree, cur_box(app)) else { return };
+    let (Some(tree), Some(b)) = (tree, cur_box(app.as_raw())) else { return };
     // The running terminals in order, then those set aside before
     let mut existing = take_all_out(app, &b);
     let running = existing.len();
@@ -274,7 +277,10 @@ fn layout_apply(app: *mut AppData, text: &[u8], spare: Spare) {
 /// # Safety
 /// `app` is the application's data, `text` NULL or a C string.
 pub unsafe fn term_layout_apply(app: *mut AppData, text: *const c_char) {
-    layout_apply(app, cstr(text).unwrap_or_default(), Spare(null_mut()));
+    if app.is_null() {
+        return;
+    }
+    layout_apply(app_static(app), cstr(text).unwrap_or_default(), Spare(null_mut()));
 }
 
 /// Take vte out of its notebook; returns a reference the caller owns, NULL
@@ -392,10 +398,10 @@ fn take_from(pool: &mut Vec<Widget>, vte: &Widget) -> bool {
     }
 }
 
-fn rebuild_snapshot(app: *mut AppData, snap: &TermSnapshot, taken: &mut Vec<Widget>, spare: Spare) -> Option<Widget> {
+fn rebuild_snapshot(app: App, snap: &TermSnapshot, taken: &mut Vec<Widget>, spare: Spare) -> Option<Widget> {
     match snap {
         TermSnapshot::Pane { terms, current } => {
-            let nb = notebook_new(app);
+            let nb = notebook_new(app.as_raw());
             for vte in terms.iter().filter_map(WeakRef::upgrade) {
                 if take_from(taken, &vte) || spare.take(&vte).is_some() {
                     notebook_add(&nb, &vte, None, -1);
@@ -435,15 +441,18 @@ fn rebuild_snapshot(app: *mut AppData, snap: &TermSnapshot, taken: &mut Vec<Widg
 /// `app` is the application's data, `snap` NULL or a snapshot, `spare`
 /// NULL or an array of referenced terminals.
 pub unsafe fn term_snapshot_restore(app: *mut AppData, snap: *const TermSnapshot, spare: *mut CPtrArray) {
+    if app.is_null() {
+        return;
+    }
     let spare = Spare(spare);
     let Some(b) = cur_box(app) else { return };
-    let mut taken = take_all_out(app, &b);
-    if let Some(root) = snap.as_ref().and_then(|s| rebuild_snapshot(app, s, &mut taken, spare)) {
+    let mut taken = take_all_out(app_static(app), &b);
+    if let Some(root) = snap.as_ref().and_then(|s| rebuild_snapshot(app_static(app), s, &mut taken, spare)) {
         b.append(&root);
     }
     if !spare.is_null() {
-        set_aside(app, &taken, spare);
+        set_aside(app_static(app), &taken, spare);
     } else {
-        stack_left(app, &b, &taken); // terminals opened since the snapshot
+        stack_left(app_static(app), &b, &taken); // terminals opened since the snapshot
     }
 }

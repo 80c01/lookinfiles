@@ -10,7 +10,7 @@ use crate::editor::editor::editor_open;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_emacs::{emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_vim::{vim_echo, vim_is_inserting};
-use crate::core::app_types::{AppData, EditorTab};
+use crate::core::app_types::{app_static, App, AppData, EditorTab};
 use crate::core::file_types::is_org_file;
 use crate::editor::editor_defs::{tab_buffer, tab_name, tab_ref, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_state, EditorModeState, EmacsPromptFunc, OrgPrefix, EMACS_PREFIX_NONE,
@@ -799,9 +799,9 @@ unsafe fn goto_line(tab: *mut EditorTab, line: c_int) {
     place_cursor(tab, line, 0); // the cursor handler reveals it
 }
 
-unsafe fn launch_uri(app: *mut AppData, uri: *const c_char) {
+unsafe fn launch_uri(app: App, uri: *const c_char) {
     let launcher = gtk::gtk_uri_launcher_new(uri);
-    crate::test_hooks::gtk_uri_launcher_launch(launcher.cast(), (*app).window.ptr().cast(), null_mut(), null_mut(), null_mut());
+    crate::test_hooks::gtk_uri_launcher_launch(launcher.cast(), app.window.ptr().cast(), null_mut(), null_mut(), null_mut());
     gobject::g_object_unref(launcher.cast());
 }
 
@@ -819,7 +819,7 @@ unsafe fn open_link(tab: *mut EditorTab) {
     let app = (*tab).app;
     let tb = cbytes(target);
     if !glib::g_strstr_len(target, -1, c"://".as_ptr()).is_null() || tb.starts_with(b"mailto:") {
-        launch_uri(app, target);
+        launch_uri(app_static(app), target);
         org_echo(tab, target);
         return;
     }
@@ -863,12 +863,12 @@ unsafe fn open_link(tab: *mut EditorTab) {
             editor_open(app, crate::glib::basename(path), path);
         } else {
             let uri = glib::g_filename_to_uri(path, null(), null_mut());
-            launch_uri(app, uri);
+            launch_uri(app_static(app), uri);
             glib::g_free(uri.cast());
         }
     } else if glib::g_file_test(path, glib::G_FILE_TEST_IS_DIR) != FALSE {
         let uri = glib::g_filename_to_uri(path, null(), null_mut());
-        launch_uri(app, uri);
+        launch_uri(app_static(app), uri);
         glib::g_free(uri.cast());
     } else {
         echo_bytes(tab, &[b"No match for link \"", cbytes(target), b"\""].concat());
