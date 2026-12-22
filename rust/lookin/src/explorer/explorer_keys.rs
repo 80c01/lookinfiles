@@ -208,10 +208,10 @@ fn run_nav(app: App, action: c_int) {
                 }
                 app.nav_recenter_step.set((app.nav_recenter_step.get() + 1) % 3);
             }
-            nav::SEARCH => show_search(app.as_raw(), false, false),
-            nav::SEARCH_BACKWARD => show_search(app.as_raw(), false, true),
-            nav::SEARCH_NEXT => do_search(app.as_raw(), 1),
-            nav::SEARCH_PREV => do_search(app.as_raw(), -1),
+            nav::SEARCH => show_search(app, false, false),
+            nav::SEARCH_BACKWARD => show_search(app, false, true),
+            nav::SEARCH_NEXT => do_search(app, 1),
+            nav::SEARCH_PREV => do_search(app, -1),
             nav::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
             nav::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
             nav::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),

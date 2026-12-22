@@ -99,7 +99,7 @@ fn events_are(expected: &str) {
 
 /// The editor's open hook (the real editor_open_file() of a file without a
 /// tab): the file opened
-unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: c_int)
+unsafe fn on_open(_app: App, name: *const c_char, full: *const c_char, _dedicated: c_int)
                              -> c_int {
     events_push(&format!("[open {} {}]", borrowed(name).unwrap_or("(null)"), borrowed(full).unwrap_or("(null)")));
     1

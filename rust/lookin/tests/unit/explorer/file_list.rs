@@ -145,7 +145,7 @@ unsafe fn note_reload(app: *mut AppData) {
 }
 
 /// The editor's open hook (a file without a tab): the file opened
-unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, path: *const c_char,
+unsafe fn on_open(_app: App, name: *const c_char, path: *const c_char,
                              _dedicated: glib::gboolean) -> glib::gboolean {
     // SAFETY: C strings
     calls_push(&format!("[editor {} {}]", unsafe { borrowed(name) }.unwrap_or("(null)"), rel(path)));

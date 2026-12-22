@@ -225,7 +225,7 @@ fn world_new(base: &str) -> World {
 fn world_free(w: &World) {
     // SAFETY: the world's AppData and window
     unsafe {
-        task_run_free(w.app);
+        task_run_free(app_static(w.app));
         g::gtk_window_destroy(w.win.cast());
     }
     spin(30);
@@ -253,23 +253,23 @@ fn no_task() {
     // SAFETY (the calls of the case): the world's AppData, NULL
     unsafe {
         let before = serial_of(app);
-        task_run_build_then(app, Some(on_done), data(c"a"));
+        task_run_build_then(app_static(app), Some(on_done), data(c"a"));
         wait_told(1);
         assert_eq!(told(), "[a 1 no task]");
         let want = format!("No build file in {} or above (Makefile, Cargo.toml, package.json, go.mod…)", base.display());
         assert_ne!(serial_of(app), before);
         assert_eq!(notice_of(app), Some(want.as_str()));
         assert!((*app).build_page.ptr().is_null());
-        assert!(task_run_stop(app) == 0);
+        assert!(task_run_stop(app_static(app)) == 0);
         // A broken tasks file: said
         write_text(&base, ".lookinfiles/tasks.toml", "[[task]]\nname = broken\n");
         let before = serial_of(app);
-        task_run_again(app);
+        task_run_again(app_static(app));
         wait_notice(app, before);
         assert!(notice_of(app).unwrap().starts_with("Tasks file left out: "));
         // Shift+F7 without tasks: no list
         let before = serial_of(app);
-        task_run_choose(app);
+        task_run_choose(app_static(app));
         wait_notice(app, before);
         assert!(!dialog_open(&w));
         // A document saved without a main one
@@ -282,11 +282,6 @@ fn no_task() {
         assert_eq!(notice_of(app), Some("loose.tex: no main document found (add a “% !TEX root = main.tex” line)"));
         task_run_latex_saved(app_static(app)); // nothing saved: nothing
         // Calls on NULL
-        task_run_again(null_mut());
-        task_run_choose(null_mut());
-        task_run_build_then(null_mut(), Some(on_done), data(c"x"));
-        assert!(task_run_stop(null_mut()) == 0);
-        task_run_free(null_mut());
     }
     world_free(&w);
 }
@@ -298,8 +293,7 @@ const TASKS: &str = "[[task]]\nname = \"first <b>\"\ncommand = \"echo one; echo 
 
 fn choose(w: &World, filter: &str) {
     let before = serial_of(w.app);
-    // SAFETY: the world's AppData
-    unsafe { task_run_choose(w.app) };
+    task_run_choose(app_static(w.app));
     let end = Instant::now() + Duration::from_secs(10);
     while !dialog_open(w) && Instant::now() < end {
         crate::support::iterate(false);
@@ -348,7 +342,7 @@ fn run() {
             tabs.push(tab);
         }
         let before = serial_of(app);
-        task_run_build_then(app, Some(on_done), data(c"a"));
+        task_run_build_then(app_static(app), Some(on_done), data(c"a"));
         wait_notice(app, before);
         assert_eq!(notice_of(app), Some("Running first <b>… (1 unsaved file)"));
         assert!(!(*app).build_page.ptr().is_null());
@@ -379,7 +373,7 @@ fn run() {
         assert!(saved.contains(proj.to_str().unwrap()));
         assert!(saved.contains("second"));
         // F7 now runs it
-        task_run_build_then(app, Some(on_done), data(c"b"));
+        task_run_build_then(app_static(app), Some(on_done), data(c"b"));
         wait_told(1);
         assert_eq!(told(), "[b 1 ok]");
         assert_eq!(notice_of(app), Some("second done"));
@@ -392,8 +386,8 @@ fn run() {
         assert_eq!(notice_of(app), Some("Running long…"));
         spin(200);
         assert!(header(app).contains("running…"));
-        assert!(task_run_stop(app) != 0);
-        assert!(task_run_stop(app) != 0);
+        assert!(task_run_stop(app_static(app)) != 0);
+        assert!(task_run_stop(app_static(app)) != 0);
         let end = Instant::now() + Duration::from_secs(10);
         while !header(app).contains("stopped") && Instant::now() < end {
             crate::support::iterate(false);
@@ -401,12 +395,12 @@ fn run() {
         assert!(header(app).contains("stopped · "));
         assert_eq!(notice_of(app), Some("long stopped"));
         spin(100);
-        assert!(task_run_stop(app) == 0);
+        assert!(task_run_stop(app_static(app)) == 0);
         assert_eq!(told(), "");
 
         // Run Again from the Build page: the task run last
-        task_run_build_then(app, Some(on_done), data(c"c"));
-        task_run_build_then(app, Some(on_done), data(c"d")); // c replaced
+        task_run_build_then(app_static(app), Some(on_done), data(c"c"));
+        task_run_build_then(app_static(app), Some(on_done), data(c"d")); // c replaced
         wait_told(1);
         assert_eq!(told(), "[c 1 failed]");
         let before = serial_of(app);
@@ -416,7 +410,7 @@ fn run() {
         g::gtk_widget_grab_focus(nth((*app).build_page.ptr(), g::gtk_text_view_get_type(), 0));
         assert!(g::gtk_widget_is_ancestor(g::gtk_window_get_focus((*app).window.ptr()), (*app).build_page.ptr()) != 0);
         let before = serial_of(app);
-        task_run_again(app);
+        task_run_again(app_static(app));
         assert_ne!(serial_of(app), before); // at once: no search
         assert_eq!(notice_of(app), Some("Running long…"));
         assert_eq!(told(), "[c 1 failed][d 1 failed]"); // d's run replaced
@@ -425,9 +419,9 @@ fn run() {
         assert_eq!(notice_of(app), Some("Running long…"));
         spin(100);
         // Freed while it runs
-        task_run_free(app);
+        task_run_free(app_static(app));
         assert!(!task_run_exists(app_static(app)));
-        task_run_free(app);
+        task_run_free(app_static(app));
         for tab in tabs {
             (*tab).path.clear();
             (*tab).name.clear();

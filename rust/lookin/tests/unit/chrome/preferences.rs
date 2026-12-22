@@ -148,7 +148,7 @@ fn on_chrome(_a: App) {
     EVENTS.with(|e| e.borrow_mut().push_str("[chrome]"));
 }
 
-unsafe extern "C" fn open_hook(_a: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: gffi::gboolean) -> gffi::gboolean {
+unsafe fn open_hook(_a: App, name: *const c_char, full: *const c_char, _dedicated: gffi::gboolean) -> gffi::gboolean {
     // SAFETY: C strings
     let (name, full) = unsafe { (borrowed(name).unwrap(), borrowed(full).unwrap()) };
     OPENED.with(|o| o.borrow_mut().push_str(&format!("[{name} {full}]")));
@@ -216,7 +216,7 @@ fn setup() {
         let app = crate::support::app::app_new();
         APP.with(|a| a.set(app));
         (*app).num_workspaces.set(1);
-        search_init(app);
+        search_init(app_static(app));
         (*app).settings.set(Settings::default());
         (*app).text_view.set_ptr(g::gtk_text_view_new());
         (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));

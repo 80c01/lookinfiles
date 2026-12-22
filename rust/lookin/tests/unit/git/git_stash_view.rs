@@ -81,7 +81,7 @@ fn view() {
     // until the end of the process; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        let v = git_stash_view_new(app);
+        let v = git_stash_view_new(app_static(app));
         let w: *mut GtkWidget = gtk4::prelude::ObjectType::as_ptr(&git_stash_view_widget(&v));
         g::gtk_widget_set_size_request(w, 700, 600);
         let win = display::window(w);

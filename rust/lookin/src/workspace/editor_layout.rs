@@ -109,7 +109,7 @@ impl App {
 
     #[cfg(have_vte)]
     fn add_terminal(self, nb: &Notebook) {
-        terminal_add_tab_to(self.0.as_raw(), nb);
+        terminal_add_tab_to(self.0, nb);
     }
 
     fn tab_of_page(self, page: &Widget) -> Option<Tab> {

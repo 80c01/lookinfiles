@@ -207,7 +207,7 @@ mod vte {
             // The explorer the real workspace lists into (outside the window)
             (*app).tree.set_ptr(explorer_tree_new().cast());
             (*app).tree_view.set_ptr(go::g_object_ref_sink(explorer_tree_get_widget((*app).tree.ptr().cast()).cast()).cast());
-            terminal_init(app, (*app).term_scroll.ptr().cast());
+            terminal_init(app_static(app), (*app).term_scroll.ptr().cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
                 (*ws).files_vis.set(true);
@@ -215,9 +215,9 @@ mod vte {
                 (*ws).right_frac.set(0.7);
                 (*ws).editor_frac.set(0.5);
                 (*ws).editor_dedicated.set(true);
-                terminal_workspace_init(app, ws);
+                terminal_workspace_init(app_static(app), &*ws);
             }
-            terminal_workspace_shown(app, &mut (*app).workspaces[0]);
+            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[0]);
             (*app).editor_dedicated.set(true);
             (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
@@ -256,7 +256,7 @@ mod vte {
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app);
+            terminal_free(app_static(app));
             app_events_free(app_static(app));
             go::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks may still point to it

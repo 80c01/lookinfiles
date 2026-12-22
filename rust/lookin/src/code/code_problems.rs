@@ -402,7 +402,7 @@ fn insert_page(app: App, pp: &ProblemsPage) {
     let Some(nb) = widget_of::<gtk4::Notebook>(a.notebook.ptr()) else { return };
     let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
     let num = |p: *mut Widget| widget_of::<gtk4::Widget>(p).and_then(|w| nb.page_num(&w));
-    let git_page = git_tab_page(app.as_raw());
+    let git_page = git_tab_page(app);
     let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
     for p in [a.refs_page.ptr(), a.search_page.ptr()] {
         if !p.is_null() {

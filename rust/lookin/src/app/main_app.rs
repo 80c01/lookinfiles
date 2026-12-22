@@ -426,7 +426,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                     if let Some(dot) = title.iter().rposition(|&c| c == b'.') {
                         title.truncate(dot);
                     }
-                    canvas_view_open_dir(app.as_raw(), &crate::glib::path_from_bytes(&note_path),
+                    canvas_view_open_dir(app, &crate::glib::path_from_bytes(&note_path),
                                          Some(&String::from_utf8_lossy(&title)));
                 } else {
                     open_start_file(app, &note_path);
@@ -457,16 +457,16 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     code_diag_shutdown(app);
     debug_free(app); // a debug session ended
     latex_build_free(app); // a running compilation stopped
-    task_run_free(app.as_raw()); // a running task stopped
+    task_run_free(app); // a running task stopped
     latex_sync_free(app);
     fs_watch_free(app);
     editor_watch_free(app);
     diff_tab_free(app);
-    git_tab_cleanup(app.as_raw());
+    git_tab_cleanup(app);
     panels_free(app);
     drop(git_state_take(&(*app).ext));
     (*app).expanded_paths.borrow_mut().clear();
-    search_free(app.as_raw());
+    search_free(app);
     bookmarks_free(app);
     notes_free(app);
     remote_free(app);
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         (*ws).remote_id.clear();
     }
     #[cfg(have_vte)]
-    terminal_free(app.as_raw());
+    terminal_free(app);
     app_events_free(app);
 
     gffi::g_main_loop_unref(main_loop);

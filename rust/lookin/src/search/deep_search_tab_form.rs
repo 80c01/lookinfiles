@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::app_static;
-use crate::core::app_types::AppData;
+use crate::core::app_types::App;
 use crate::core::file_types::{file_family_name, FILE_FAMILY_OTHER};
 use crate::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use crate::gettext::tr;
@@ -176,10 +176,10 @@ pub(crate) fn read_form(f: &Form, q: &mut DeepQuery) -> bool {
 }
 
 /// The folder typed, '~' expanded and canonical, None when empty
-pub(crate) fn folder_path(app: *mut AppData, f: &Form) -> Option<Vec<u8>> {
+pub(crate) fn folder_path(app: App, f: &Form) -> Option<Vec<u8>> {
     let typed = field_text(&f.folder);
     let path = crate::glib::strip(&typed);
-    if let Some(local) = crate::core::remote_path::parse(app_static(app), path) {
+    if let Some(local) = crate::core::remote_path::parse(app, path) {
         // "machine:path": where it is seen here (None: outside the
         // machine's folder)
         return local;
@@ -237,11 +237,11 @@ pub(crate) fn apply_form(f: &Form, s: &SavedDeepSearch) {
 }
 
 /// The explorer's folder, when there is one
-pub(crate) fn base_dir(app: *mut AppData) -> Option<Vec<u8>> {
-    crate::editor::editor_defs::app_base_dir(app_static(app))
+pub(crate) fn base_dir(app: App) -> Option<Vec<u8>> {
+    crate::editor::editor_defs::app_base_dir(app)
 }
 
-pub(crate) fn sync_use_current(app: *mut AppData, f: &Form) {
+pub(crate) fn sync_use_current(app: App, f: &Form) {
     let mut differs = false;
     if let Some(base) = base_dir(app).filter(|b| !b.is_empty()) {
         differs = folder_path(app, f) != Some(crate::glib::canonicalize_filename(&base, None));
@@ -374,7 +374,7 @@ fn drop_down(items: &[&str]) -> gtk4::DropDown {
 }
 
 /// The form, appended to page; its handlers reach the tab through tab
-pub(crate) fn build_form(app: *mut AppData, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) -> Form {
+pub(crate) fn build_form(app: App, page: &gtk4::Box, tab: &Weak<DeepSearchTab>) -> Form {
     let grid = gtk4::Grid::new();
     grid.add_css_class("ds-form");
     grid.set_row_spacing(6);
@@ -383,7 +383,7 @@ pub(crate) fn build_form(app: *mut AppData, page: &gtk4::Box, tab: &Weak<DeepSea
     let bx = form_row(&grid, 0, 0, &tr("Folder"), 3);
     let folder = field_new(tab, &tr("Folder to search"), &tr("The folder searched, with everything below it"), 0);
     bx.append(&folder);
-    folder_suggest_attach(widget(&folder), app_static(app));
+    folder_suggest_attach(widget(&folder), app);
     let parent = icon_button(c"pan-up", Some(&tr("Parent Folder")));
     let weak_folder = folder.downgrade();
     parent.connect_clicked(move |_| {
@@ -403,7 +403,7 @@ pub(crate) fn build_form(app: *mut AppData, page: &gtk4::Box, tab: &Weak<DeepSea
     });
     bx.append(&use_current);
     let t = tab.clone();
-    folder.connect_changed(move |_| with_tab(&t, |dt| sync_use_current(dt.app, &dt.form)));
+    folder.connect_changed(move |_| with_tab(&t, |dt| sync_use_current(app_static(dt.app), &dt.form)));
 
     let bx = form_row(&grid, 1, 0, &tr("Name"), 1);
     let name = field_new(tab, &tr("Part of the name, or *.jpg"),

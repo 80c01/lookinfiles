@@ -20,7 +20,7 @@ use crate::canvas::canvas_rotate::{canvas_rotate_hide, canvas_rotate_update};
 use crate::canvas::canvas_text::canvas_text_active_styles;
 use crate::canvas::canvas_toolbar::{canvas_tool_draws, canvas_tool_shape};
 use crate::core::app_events::{app_emit, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{app_static, App, AppData};
+use crate::core::app_types::{app_static, App};
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4 as gtk;
@@ -50,9 +50,9 @@ fn items(p: &CanvasPage) -> Vec<CanvasItemRef> {
 }
 
 /// A new page (no widgets yet: canvas_view.rs builds them)
-pub fn canvas_page_new(app: *mut AppData) -> Rc<CanvasPage> {
+pub fn canvas_page_new(app: App) -> Rc<CanvasPage> {
     Rc::new_cyclic(|this| CanvasPage {
-        app,
+        app: app.as_raw(),
         this: this.clone(),
         ui: OnceCell::new(),
         dir: RefCell::new(None),

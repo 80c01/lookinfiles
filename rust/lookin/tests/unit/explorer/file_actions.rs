@@ -132,7 +132,7 @@ fn s(p: *const c_char) -> &'static str {
 }
 
 /// The editor's open hook (a file without a tab): the file opened
-unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
+unsafe fn on_open(_app: App, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
     let full = s(full);
     seen_push(&format!("[open {} {}]", s(name), full.strip_prefix(root()).unwrap_or(full)));
     1

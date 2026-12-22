@@ -4,6 +4,7 @@
 //! notebook of the test, no editor panel: the page goes into the notebook
 //! here), shown in a window. (The old tests/canvas_page_test.h)
 
+use lookin::core::app_types::app_static;
 use super::app::app_new;
 use super::{borrowed, cstr, iterate, tmp_dir};
 use gtk4::ffi as g;
@@ -80,7 +81,7 @@ pub fn page_test_open(doc: CanvasDoc) -> PageTest {
         // (dialogs on the window's overlay, as in main.c)
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new((*app).notebook.ptr()));
         g::gtk_window_present(win.cast());
-        let root = canvas_view_open(app, d.as_ptr(), c"Note".as_ptr());
+        let root = canvas_view_open(app_static(app), d.as_ptr(), c"Note".as_ptr());
         assert!(!root.is_null());
         let page = canvas_page_of(&*gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(root)).expect("a page");
         if g::gtk_notebook_page_num((*app).notebook.ptr().cast(), root.cast()) < 0 {

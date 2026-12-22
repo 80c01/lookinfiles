@@ -55,7 +55,7 @@ use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_LEFT, PANE_ZONE_
 
 /// Opens a file in a page of its own (editor.rs)
 pub type EditorOpenHook =
-    Option<unsafe extern "C" fn(app: *mut AppData, name: *const c_char, full: *const c_char, dedicated: Gboolean) -> Gboolean>;
+    Option<unsafe fn(app: App, name: *const c_char, full: *const c_char, dedicated: Gboolean) -> Gboolean>;
 
 /// The close (or extra item) callback of a movable page's tab menu (editor.rs)
 pub type EditorPageCloseFunc = unsafe extern "C" fn(child: *mut GtkWidget, data: *mut c_void);
@@ -405,7 +405,7 @@ fn apply_language(_buffer: &gtk4::TextBuffer, _name: Option<&[u8]>) {}
 
 /// # Safety
 /// Called from the interface thread.
-pub unsafe extern "C" fn editor_set_open_hook(hook: EditorOpenHook) {
+pub unsafe fn editor_set_open_hook(hook: EditorOpenHook) {
     *OPEN_HOOK.lock().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
@@ -417,7 +417,7 @@ fn open_by_hook(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> 
     }
     let (name, full) = (name.map(cstring), cstring(full));
     // SAFETY: the hook takes the application and C strings
-    unsafe { hook(app.as_raw(), name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()), full.as_ptr(), dedicated as Gboolean) != FALSE }
+    unsafe { hook(app, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()), full.as_ptr(), dedicated as Gboolean) != FALSE }
 }
 
 /// Open full in the editor panel (keep_focus: the widget keeping the focus)

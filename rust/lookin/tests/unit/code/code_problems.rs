@@ -141,8 +141,8 @@ fn page() {
         crate::support::app::with_notebook(app);
         let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        git_tab_init(app); // the real Git tab, second
-        let _git_page = git_tab_page(app);
+        git_tab_init(app_static(app)); // the real Git tab, second
+        let _git_page = git_tab_page(app_static(app));
         g::gtk_notebook_append_page(nb, g::gtk_label_new(c"other".as_ptr()), null_mut());
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());

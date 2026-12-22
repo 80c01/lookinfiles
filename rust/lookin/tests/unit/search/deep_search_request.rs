@@ -68,7 +68,7 @@ fn world_new() -> World {
 }
 
 fn world_free(w: &mut World) {
-    deep_search_tab_close(w.app);
+    deep_search_tab_close(app_static(w.app));
     spin(100);
     // SAFETY: the test's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
@@ -83,7 +83,7 @@ fn s(p: &Option<std::ffi::CString>) -> Option<&str> {
 }
 
 fn read_saved(app: *mut AppData) -> SavedDeepSearch {
-    deep_search_tab_read_saved(app).expect("criteria")
+    deep_search_tab_read_saved(app_static(app)).expect("criteria")
 }
 
 fn run() {

@@ -452,7 +452,7 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
                 }
             }
         }
-        canvas_view_path_moved(app.as_raw(), old_path, new_path, new_name);
+        canvas_view_path_moved(app, old_path, new_path, new_name);
     }
 }
 

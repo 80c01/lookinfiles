@@ -192,7 +192,7 @@ pub unsafe extern "C" fn focus_adjacent_panel(step: c_int, app: *mut AppData) {
     }
     #[cfg(have_vte)]
     if gtk::gtk_widget_get_visible(app.term_scroll.ptr()) != FALSE {
-        for p in crate::terminal::terminal::visible_panes(app.as_raw()) {
+        for p in crate::terminal::terminal::visible_panes(app) {
             panels.push(gtk4::prelude::ObjectType::as_ptr(&p).cast());
         }
     }
@@ -254,16 +254,16 @@ pub fn close_shown_tab(app: App) {
         focus_route_get(app, &mut info);
         if !(info.area == FOCUS_AREA_EDITOR && !info.tab.is_null()) {
             if launcher_tab_close_shown(app.as_raw()) != FALSE
-               || canvas_view_close_shown(app.as_raw()) != FALSE
+               || canvas_view_close_shown(app) != FALSE
                || video_tab_close_shown(app) != FALSE
-               || ipynb_tab_close_shown(app.as_raw()) != FALSE
+               || ipynb_tab_close_shown(app) != FALSE
                || diff_tab_close_shown(app) != FALSE
                || help_guide_close_shown(app.as_raw())
                || sysmon_tab_close_shown(app.as_raw()) != FALSE
                || diagnostics_tab_close_shown(app.as_raw())
                || welcome_tab_close_shown(app.as_raw()) != FALSE
                || disk_usage_tab_close_shown(app) != FALSE
-               || deep_search_tab_close_shown(app.as_raw())
+               || deep_search_tab_close_shown(app)
                || browser_close_shown(app) != FALSE
                || games_tab_close_shown(app)
             {
@@ -271,7 +271,7 @@ pub fn close_shown_tab(app: App) {
             }
             if code_problems_close_shown(app) != FALSE
                || code_refs_close_shown(app) != FALSE
-               || task_page_close_shown(app.as_raw()) != FALSE
+               || task_page_close_shown(app) != FALSE
                || debug_tab_close_shown(app)
             {
                 return;
@@ -312,11 +312,11 @@ pub unsafe extern "C" fn ui_confirm_quit(app: *mut AppData) -> gffi::gboolean {
             return FALSE;
         }
     }
-    if ipynb_tab_confirm_quit(app.as_raw()) == FALSE {
+    if ipynb_tab_confirm_quit(app) == FALSE {
         return FALSE;
     }
-    canvas_view_save(app.as_raw());
-    ipynb_tab_save_all(app.as_raw());
+    canvas_view_save(app);
+    ipynb_tab_save_all(app);
     session_save_now(app.as_raw());
     TRUE
 }
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     }
 
     // Ctrl+= / Ctrl+- / Ctrl+0 zoom the focused Canvas page
-    if canvas_view_claims_key(app, keyval, state) != FALSE {
+    if canvas_view_claims_key(app_static(app), keyval, state) != FALSE {
         return FALSE;
     }
 
@@ -413,18 +413,18 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         let shift = state & SHIFT != 0;
         if keyval == GDK_KEY_F7 as c_uint {
             if ctrl && !shift {
-                if task_run_stop(app) == FALSE {
+                if task_run_stop(app_static(app)) == FALSE {
                     let msg = tr("No task is running");
                     app_notice(app_static(app), msg.as_ptr(), FALSE);
                 }
             } else if shift && !ctrl {
-                task_run_choose(app);
+                task_run_choose(app_static(app));
             } else if !ctrl {
-                task_run_again(app);
+                task_run_again(app_static(app));
             }
             return TRUE;
         }
-        if !ctrl && task_page_step(app, (!shift) as gffi::gboolean) != FALSE {
+        if !ctrl && task_page_step(app_static(app), (!shift) as gffi::gboolean) != FALSE {
             return TRUE;
         }
     }
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     #[cfg(have_vte)]
     if state & (CONTROL | SHIFT | ALT) == CONTROL
        && is_key(keyval, &[GDK_KEY_Page_Down as c_uint, GDK_KEY_Page_Up as c_uint])
-       && crate::terminal::terminal::terminal_step_tab(app, if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) != FALSE
+       && crate::terminal::terminal::terminal_step_tab(app_static(app), if keyval == GDK_KEY_Page_Down as c_uint { 1 } else { -1 }) != FALSE
     {
         return TRUE;
     }
@@ -446,10 +446,10 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     {
         if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             let root = notes_get_root_dir();
-            project_search_show_notes(app, crate::glib::cstr(root), notes_search_area(app_static(app)));
+            project_search_show_notes(app_static(app), crate::glib::cstr(root), notes_search_area(app_static(app)));
             gffi::g_free(root.cast());
         } else {
-            project_search_show(app);
+            project_search_show(app_static(app));
         }
         return TRUE;
     }
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     // Quick open: Emacs C-x C-f in the explorer, the viewer and the list pages
     if info.nav_keys != FALSE && nav_keys_lookup(app_nav_style(app_static(app)), (*app).nav_prefix.get(), keyval, state, None) == NAV_QUICK_OPEN {
         (*app).nav_prefix.set(NAV_PREFIX_NONE);
-        quick_open_show(app);
+        quick_open_show(app_static(app));
         return TRUE;
     }
 
@@ -540,7 +540,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         }
         // Alt+R: recent folders and files
         if is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
-            quick_open_show_recent(app);
+            quick_open_show_recent(app_static(app));
             return TRUE;
         }
         // Alt+L: workspace layout switcher (Ctrl+Alt+L moves editor tabs;
@@ -589,7 +589,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     if !is_modal_tab && state & CONTROL != 0 && state & (SHIFT | ALT) == 0
        && is_key(keyval, &[GDK_KEY_p as c_uint, GDK_KEY_P as c_uint]) && !focus_in_terminal(app_static(app))
     {
-        quick_open_show(app);
+        quick_open_show(app_static(app));
         return TRUE;
     }
 
@@ -609,7 +609,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         if state & CONTROL != 0 && state & SHIFT == 0 && is_key(keyval, &[GDK_KEY_s as c_uint, GDK_KEY_S as c_uint])
            && !focus_in_terminal(app_static(app))
         {
-            if ipynb_tab_save_focused(app) != FALSE {
+            if ipynb_tab_save_focused(app_static(app)) != FALSE {
                 return TRUE;
             }
             return editor_save_current(app_static(app));
@@ -691,7 +691,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
         return FALSE;
     }
 
-    terminal_open(app, keyval == GDK_KEY_T as c_uint /* new row below? */, None);
+    terminal_open(app_static(app), keyval == GDK_KEY_T as c_uint /* new row below? */, None);
     TRUE
 }
 

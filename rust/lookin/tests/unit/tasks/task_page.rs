@@ -8,6 +8,7 @@
 //! only when shown), the workspaces' pages put aside, back and removed;
 //! calls on NULL. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, owned, setenv, Suite};
 use glib::ffi as gffi;
@@ -229,13 +230,13 @@ fn page_of(page: *mut GtkWidget) -> Option<gtk4::Widget> {
 
 /// The page begun, a new reference (NULL: none)
 fn begin(app: *mut AppData, label: Option<&str>, dir: &str, front: bool) -> *mut GtkWidget {
-    task_page_begin(app, label.map(str::as_bytes), dir.as_bytes(), front)
+    task_page_begin(app_static(app), label.map(str::as_bytes), dir.as_bytes(), front)
         .map_or(null_mut(), glib::translate::IntoGlibPtr::into_glib_ptr)
 }
 
 /// The page opened (NULL: none), held by its notebook
 fn open(app: *mut AppData) -> *mut GtkWidget {
-    task_page_open(app).map_or(null_mut(), |p| glib::object::ObjectType::as_ptr(&p))
+    task_page_open(app_static(app)).map_or(null_mut(), |p| glib::object::ObjectType::as_ptr(&p))
 }
 
 fn present(page: *mut GtkWidget) {
@@ -269,8 +270,7 @@ fn finish(page: *mut GtkWidget, success: bool, status: c_int, stopped: bool, use
 }
 
 fn step(app: *mut AppData, forward: bool) -> bool {
-    // SAFETY: the world's AppData
-    unsafe { task_page_step(app, forward as gffi::gboolean) != 0 }
+    task_page_step(app_static(app), forward as gffi::gboolean) != 0
 }
 
 fn unref(w: *mut GtkWidget) {
@@ -288,8 +288,7 @@ fn insert_line(buf: *mut g::GtkTextBuffer) -> c_int {
 }
 
 fn close_shown(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the world's AppData
-    unsafe { task_page_close_shown(app) != 0 }
+    task_page_close_shown(app_static(app)) != 0
 }
 
 fn middle_release(label: *mut GtkWidget) {
@@ -510,7 +509,7 @@ fn run() {
         g::gtk_notebook_remove_page(other.cast(), 0);
         g::gtk_notebook_append_page(nb, page, g::gtk_label_new(c"b".as_ptr()));
         gobject::g_object_unref(page.cast());
-        task_page_close(app);
+        task_page_close(app_static(app));
         assert!((*app).build_page.ptr().is_null());
 
         // The close button; the middle click on the tab
@@ -520,16 +519,13 @@ fn run() {
         page = open(app);
         middle_release(g::gtk_notebook_get_tab_label(nb, page));
         assert!((*app).build_page.ptr().is_null());
-        task_page_close(app);
-        task_page_close(null_mut());
-        assert!(open(null_mut()).is_null());
+        task_page_close(app_static(app));
     }
     world_free(&w);
 }
 
-fn ws(app: *mut AppData, i: usize) -> *mut VirtualLayout {
-    // SAFETY: the world's AppData
-    unsafe { &mut (&mut (*app).workspaces)[i] }
+fn ws(app: *mut AppData, i: usize) -> &'static VirtualLayout {
+    &app_static(app).workspaces[i]
 }
 
 fn workspaces() {
@@ -542,34 +538,29 @@ fn workspaces() {
     unsafe {
         let nb: *mut GtkNotebook = (*app).notebook.ptr().cast();
         let mut page = open(app);
-        task_page_workspace_hidden(app, ws(app, 0));
+        task_page_workspace_hidden(app_static(app), ws(app, 0));
         assert!((*app).build_page.ptr().is_null());
         assert!((*ws(app, 0)).build_page.ptr() == page);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
-        task_page_workspace_shown(app, ws(app, 1)); // none there
+        task_page_workspace_shown(app_static(app), ws(app, 1)); // none there
         assert!((*app).build_page.ptr().is_null());
-        task_page_workspace_shown(app, ws(app, 0));
+        task_page_workspace_shown(app_static(app), ws(app, 0));
         assert!((*app).build_page.ptr() == page);
         assert!((*ws(app, 0)).build_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_page_num(nb, page), 3);
         // Removed: the one shown takes its page away
         (*app).current_ws.set(1);
-        task_page_workspace_removed(app, ws(app, 0));
+        task_page_workspace_removed(app_static(app), ws(app, 0));
         assert!((*app).build_page.ptr() == page);
-        task_page_workspace_removed(app, ws(app, 1));
+        task_page_workspace_removed(app_static(app), ws(app, 1));
         assert!((*app).build_page.ptr().is_null());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 4);
         page = open(app);
         let _ = page;
-        task_page_workspace_hidden(app, ws(app, 0));
-        task_page_workspace_removed(app, ws(app, 0));
+        task_page_workspace_hidden(app_static(app), ws(app, 0));
+        task_page_workspace_removed(app_static(app), ws(app, 0));
         assert!((*ws(app, 0)).build_page.ptr().is_null());
         // Calls on NULL; no notebook
-        task_page_workspace_hidden(null_mut(), ws(app, 0));
-        task_page_workspace_hidden(app, null_mut());
-        task_page_workspace_shown(app, null_mut());
-        task_page_workspace_removed(null_mut(), null_mut());
-        assert!(!close_shown(null_mut()));
         let notebook = (*app).notebook.ptr();
         (*app).notebook.clear();
         assert!(open(app).is_null());

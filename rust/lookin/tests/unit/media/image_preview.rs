@@ -236,21 +236,21 @@ fn render() {
     // SAFETY: the world's app, buffer and widgets throughout
     unsafe {
         // A viewer search left its match at "p" (offset 2)
-        search_init(app);
-        let bar = gobject::g_object_ref_sink(search_bar_new(app, true).cast()) as *mut g::GtkWidget;
+        search_init(app_static(app));
+        let bar = gobject::g_object_ref_sink(search_bar_new(app_static(app), true).cast()) as *mut g::GtkWidget;
         g::gtk_text_buffer_set_text((*app).buffer.ptr(), c"abp".as_ptr(), -1);
-        show_search(app, true, false);
+        show_search(app_static(app), true, false);
         let mut entry = g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(bar));
         while !entry.is_null() && gobject::g_type_check_instance_is_a(entry.cast(), g::gtk_entry_get_type()) == 0 {
             entry = g::gtk_widget_get_next_sibling(entry);
         }
         g::gtk_editable_set_text(entry.cast(), c"p".as_ptr());
-        hide_search(app);
+        hide_search(app_static(app));
         render_wait(&w, &png);
         // The render forgot it: the next "p" is the first of the text, not the
         // one after offset 2. Offsets count the text without the picture (the
         // search reads gtk_text_buffer_get_text())
-        do_viewer_search(app, 1);
+        do_viewer_search(app_static(app), 1);
         let buffer = (*app).buffer.ptr();
         let (mut ms, mut me, mut first, mut last): (g::GtkTextIter, g::GtkTextIter, g::GtkTextIter, g::GtkTextIter) =
             (std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed(), std::mem::zeroed());
@@ -260,7 +260,7 @@ fn render() {
         let p_at = plain[..plain.find('p').unwrap()].chars().count() as c_int;
         assert_eq!(g::gtk_text_iter_get_offset(&ms), p_at);
         assert_eq!(g::gtk_text_iter_get_offset(&me), p_at + 1);
-        search_free(app);
+        search_free(app_static(app));
         gobject::g_object_unref(bar.cast());
         g::gtk_text_buffer_select_range(buffer, &ms, &ms);
         let text = buffer_text(&w);

@@ -89,7 +89,7 @@ fn fini() {
 type W = *mut g::GtkWidget;
 
 /// The editor: a stand-in tab per file (300 lines, no view), the opening noted
-unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: c_int)
+unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated: c_int)
                              -> c_int {
     // SAFETY (whole function): the app and two strings of the caller
     unsafe {
@@ -99,7 +99,7 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
                 return 1;
             }
         }
-        let t = crate::support::editor::tab_new(app, None);
+        let t = crate::support::editor::tab_new(app.as_raw(), None);
         (*t).name.set(lookin::glib::take(glib::g_strdup(name)).as_deref());
         (*t).path.set(lookin::glib::take(glib::g_strdup(full)).as_deref());
         (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));

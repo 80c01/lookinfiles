@@ -285,7 +285,7 @@ fn any_label(list: W, mapped_only: bool, check: impl Fn(&str) -> bool) -> bool {
 }
 
 fn show(app: *mut AppData) {
-    quick_open_show(app);
+    quick_open_show(app_static(app));
 }
 
 fn list() {
@@ -293,7 +293,6 @@ fn list() {
         return;
     }
     let w = world_new();
-    show(null_mut());
     show(w.app);
     let d = dialog_of(&w);
     assert!(!d.is_null());
@@ -390,8 +389,7 @@ fn recent() {
     let (dc, oc) = (cstr(&w.dir), cstr(&other));
     nav_history_folder_changed(app_static(w.app), None, Some(dc.to_bytes()), None);
     nav_history_folder_changed(app_static(w.app), None, Some(oc.to_bytes()), None);
-    quick_open_show_recent(null_mut());
-    quick_open_show_recent(w.app);
+    quick_open_show_recent(app_static(w.app));
     assert!(!dialog_of(&w).is_null());
     assert_eq!(wait_row(&w, 0, &other), Some(other.clone()));
     assert_eq!(wait_row(&w, 1, &util), Some(util.clone()));

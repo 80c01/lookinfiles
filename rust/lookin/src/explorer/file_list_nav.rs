@@ -88,7 +88,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         }
 
         // Clear prior search term
-        search_clear_explorer(app.as_raw());
+        search_clear_explorer(app);
 
         // Reset expanded paths when changing root directory
         app.expanded_paths.borrow_mut().clear();
@@ -105,7 +105,7 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         set_view_text_padding(app.text_view.ptr());
         set_view_monospace(app.text_view.ptr(), FALSE);
         gtk::gtk_text_buffer_set_text(app.buffer.ptr(), c"".as_ptr(), -1);
-        search_forget_viewer_match(app.as_raw());
+        search_forget_viewer_match(app);
 
         // Stop monitoring previous viewed file
         preview_state_set_file(app, null(), null());

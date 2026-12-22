@@ -597,7 +597,7 @@ fn open() {
     world_free();
 }
 
-unsafe extern "C" fn on_hook(_app: *mut AppData, name: *const c_char, full: *const c_char, dedicated: c_int) -> c_int {
+unsafe fn on_hook(_app: App, name: *const c_char, full: *const c_char, dedicated: c_int) -> c_int {
     // SAFETY: C strings
     let (name, full) = unsafe { (borrowed(name).unwrap_or(""), borrowed(full).unwrap_or("")) };
     let base = base_of(full);

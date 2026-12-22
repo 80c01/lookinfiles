@@ -112,7 +112,7 @@ fn view() {
         let app = crate::support::app::app_new();
         app_events_subscribe(app_static(app), APP_EVENT_GIT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_PATH, Some(on_preview));
-        let c = git_changes_new(app, on_counted);
+        let c = git_changes_new(app_static(app), on_counted);
         git_changes_set_written(&c, on_written);
         let w: *mut GtkWidget = git_changes_widget(&c).as_ptr();
         g::gtk_widget_set_size_request(w, 700, 700);

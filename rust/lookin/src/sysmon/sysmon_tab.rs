@@ -735,7 +735,7 @@ fn insert_page(app: App, tab: &Tab) {
         // SAFETY: NULL or a live widget
         (!p.is_null()).then(|| nb.page_num(&*unsafe { gtk::Widget::from_glib_borrow(p) })).flatten().map_or(-1, |n| n as i32)
     };
-    let (git_page, others) = (git_tab_page(app.as_raw()), [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr()]);
+    let (git_page, others) = (git_tab_page(app), [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr()]);
     let mut after = if git_page.is_null() { 0 } else { num(git_page) };
     for p in others {
         if !p.is_null() {

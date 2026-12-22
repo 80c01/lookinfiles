@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::App;
 use crate::core::app_types::app_static;
 use crate::core::app_types::AppData;
 use crate::gettext::{ntr, tr};
@@ -344,7 +345,7 @@ fn section(bx: &gtk4::Box, title: &str, content: Option<&gtk4::Grid>) {
 }
 
 /// A new view; app is the application's data
-pub fn git_repo_view_new(app: *mut AppData) -> GitRepoView {
+pub fn git_repo_view_new(app: App) -> GitRepoView {
     ensure_css();
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     bx.add_css_class("git-repo");
@@ -386,7 +387,7 @@ pub fn git_repo_view_new(app: *mut AppData) -> GitRepoView {
     scroll.set_child(Some(&bx));
     focus_route::mark_focus(&scroll);
 
-    let v = Rc::new(Inner { app, widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
+    let v = Rc::new(Inner { app: app.as_raw(), widget: scroll, status, identity, remotes, branches, config, filter, edit_global,
                             state: RefCell::new(State::default()) });
     let weak = Rc::downgrade(&v);
     v.filter.connect_search_changed(move |_| {

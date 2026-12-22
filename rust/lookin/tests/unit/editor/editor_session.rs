@@ -158,7 +158,7 @@ fn page_new(key: Option<&str>, value: &str) -> *mut GtkWidget {
         let page = g::gtk_label_new(v.as_ptr());
         match key {
             Some("dir") => {
-                let p = canvas_page_new(null_mut());
+                let p = canvas_page_new(app_static(crate::support::app::app_new()));
                 *p.dir.borrow_mut() = Some(PathBuf::from(value));
                 canvas_page_set_on(&*widget(page), p);
             }
@@ -228,7 +228,7 @@ fn open_tab(app: *mut AppData, name: &str, nb: *mut GtkWidget) -> *mut EditorTab
 /// The editor's open hook (the real editor_open_file() of a file without a
 /// tab): a tab made by hand; a .bin file is not editable, a .ipynb file
 /// opens as a page of its own
-unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, dedicated: c_int) -> c_int {
+unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, dedicated: c_int) -> c_int {
     assert_eq!(dedicated, 0);
     let full_s = borrowed(full).unwrap_or("").to_string();
     log_path("open", Some(&full_s));
@@ -241,7 +241,7 @@ unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *cons
                                     g::gtk_label_new(c"tab".as_ptr()));
         return 1;
     }
-    append_editor(app, tab_new(app, Some(&full_s), (*app).notebook.ptr()));
+    append_editor(app.as_raw(), tab_new(app.as_raw(), Some(&full_s), (*app).notebook.ptr()));
     1
 }
 
@@ -643,11 +643,11 @@ fn capture_hidden() {
         #[cfg(have_vte)]
         {
             // Two terminal tabs set aside with it (the real terminal_workspace_hidden())
-            terminal_workspace_init(app, ws);
+            terminal_workspace_init(app_static(app), &*ws);
             for _ in 0..2 {
                 g::gtk_notebook_append_page((*app).notebook.ptr().cast(), terminal_new(), g::gtk_label_new(c"t".as_ptr()));
             }
-            terminal_workspace_hidden(app, ws);
+            terminal_workspace_hidden(app_static(app), &*ws);
         }
         // Its panel, set aside (not allocated): the share kept, or one half
         let v = g::gtk_paned_new(g::GTK_ORIENTATION_VERTICAL);

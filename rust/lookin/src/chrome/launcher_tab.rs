@@ -177,7 +177,7 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
     unsafe {
         match a.kind {
             LaunchKind::Web => browser_new_tab_in(app, nb_ptr),
-            LaunchKind::Jupyter => ipynb_tab_new_untitled(app.as_raw(), nb_ptr),
+            LaunchKind::Jupyter => ipynb_tab_new_untitled(app, nb_ptr),
             LaunchKind::Canvas => {
                 let canvas = notes_new_canvas(app);
                 if !canvas.is_null() {

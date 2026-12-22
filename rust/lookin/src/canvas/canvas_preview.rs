@@ -5,13 +5,13 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::App;
 use crate::canvas::canvas_bind::canvas_bind_follow;
 use crate::canvas::canvas_doc::CanvasDoc;
 use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
 use crate::canvas::canvas_page_private::{FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::canvas::canvas_viewport::CanvasViewport;
-use crate::core::app_types::AppData;
 use crate::editor::editor_defs::{app_ref, widget_of};
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
@@ -92,7 +92,7 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
 /// Show the note in directory dir; FALSE (nothing changed) when its page
 /// cannot be read or has no block (app NULL or the application, raw until
 /// step 6)
-pub fn canvas_preview_show(app: *mut AppData, dir: Option<&[u8]>) -> Gboolean {
+pub fn canvas_preview_show(app: App, dir: Option<&[u8]>) -> Gboolean {
     let (Some(a), Some(dir)) = (app_ref(app), dir) else { return FALSE };
     let Some(stack) = widget_of::<gtk::Widget>(a.preview_stack.ptr()) else { return FALSE };
     let Some(stack) = stack.downcast_ref::<gtk::Stack>() else {

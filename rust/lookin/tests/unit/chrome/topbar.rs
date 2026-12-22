@@ -241,7 +241,7 @@ fn setup() {
         let app = crate::support::app::app_new();
         APP.set(app);
         (*app).num_workspaces.set(1);
-        search_init(app);
+        search_init(app_static(app));
         crate::support::app::with_tree(app);
         gobject::g_signal_connect_data(
             (*app).tree.ptr().cast(),

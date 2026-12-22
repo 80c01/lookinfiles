@@ -129,12 +129,12 @@ fn world_new() -> World {
         app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_PATH, Some(on_preview_path));
         app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         let page: W = gobject::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0).cast()).cast();
-        let list = deep_search_list_new(app, handlers);
+        let list = deep_search_list_new(app_static(app), handlers);
         let list_w = list.widget();
         list_w.set_vexpand(true);
         g::gtk_box_append(page.cast(), list_w.to_glib_none().0);
         let page_w: gtk4::Widget = from_glib_none(page);
-        let dp = DeepSearchPreview::new(app, &page_w, &list);
+        let dp = DeepSearchPreview::new(app_static(app), &page_w, &list);
         *shared.borrow_mut() = Some(dp.clone());
         World { app, win, editor, page, list, dp }
     }
@@ -220,10 +220,10 @@ fn notebook() {
         g::gtk_box_remove(holder.cast(), w.page);
         // show_preview_panel
         set_visible((*app).viewer_box.ptr(), false);
-        deep_search_show_preview_panel(app);
+        deep_search_show_preview_panel(app_static(app));
         assert!(g::gtk_widget_get_visible((*app).viewer_box.ptr()) != 0);
         assert_eq!(seen(), "[chrome]");
-        deep_search_show_preview_panel(app); // already shown: nothing
+        deep_search_show_preview_panel(app_static(app)); // already shown: nothing
         assert_eq!(seen(), "[chrome]");
     }
     world_free(w);

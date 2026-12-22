@@ -402,7 +402,7 @@ fn insert_page(app: App, rp: &RefsPage) {
     let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
     let num = |p: &gtk4::Widget| nb.page_num(p).map_or(-1, |n| n as c_int);
     // SAFETY: the application's data; the Git page NULL or a live widget
-    let git_page = unsafe { widget(git_tab_page(app.as_raw())) };
+    let git_page = unsafe { widget(git_tab_page(app)) };
     let mut after = git_page.as_ref().map_or(0, num);
     let other = if rp.slot == Slot::Refs { app.search_page.get() } else { app.refs_page.get() };
     if let Some(other) = other {

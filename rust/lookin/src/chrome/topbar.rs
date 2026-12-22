@@ -307,11 +307,11 @@ fn on_term_pill_clicked(app: App) {
         set_visible(app.term_scroll.ptr(), true);
         #[cfg(have_vte)]
         {
-            let panes = visible_panes(app.as_raw());
+            let panes = visible_panes(app);
             if panes.is_empty() {
-                term_spawn_pane(app.as_raw(), 0);
+                term_spawn_pane(app, 0);
             } else {
-                match last_focused(app.as_raw()) {
+                match last_focused(app) {
                     Some(w) => w.grab_focus(),
                     None => panes[0].grab_focus(),
                 };
@@ -520,7 +520,7 @@ fn set_global_mode(app: *mut AppData, mode: c_int) {
         app.default_editor_mode.set(mode);
         app.nav_prefix.set(NAV_PREFIX_NONE); // a prefix of the old mode (g, C-x)
         app.nav_recenter_step.set(0);
-        search_mode_changed(app.as_raw());
+        search_mode_changed(app);
     }
     update_path_label(app);
 }
@@ -832,7 +832,7 @@ pub fn update_path_label(app: App) {
     // SAFETY: the application; base_dir NULL or a C string of it
     unsafe {
         if sidebar_header_update(app) != 0 {
-            git_tab_update(app.as_raw(), app.base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr));
+            git_tab_update(app, app.base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr));
         }
     }
 

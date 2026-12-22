@@ -241,7 +241,7 @@ pub fn machine_wsl_terminal_selected(app: App) {
     set_running(&d.name);
     local_machine_make_current(app);
     emit(app, APP_EVENT_CHROME_CHANGED);
-    terminal_open_command(app.as_raw(), &argv, None);
+    terminal_open_command(app, &argv, None);
 }
 
 fn stop_failed(app: App, name: &[u8], e: &glib::Error) {

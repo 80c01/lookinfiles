@@ -8,6 +8,7 @@
 //! notebooks named as Jupyter does; the workspaces; the tagbars; saving and
 //! closing. Needs a display.
 
+use lookin::core::app_types::app_static;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, spin, take_calls, IPYNB_TEST_DOC};
@@ -142,8 +143,8 @@ fn open_file(name: &str, given: Option<&str>, dedicated: bool, expect: bool) -> 
     let given = given.map(cstr);
     // SAFETY: the case's AppData; C strings
     let t = unsafe {
-        assert_eq!(ipynb_tab_open(app(), given.as_ref().map_or(std::ptr::null(), |g| g.as_ptr()), path.as_ptr(), dedicated.into()) != 0, expect);
-        ipynb_tab_find(app(), path.as_ptr())
+        assert_eq!(ipynb_tab_open(app_static(app()), given.as_ref().map_or(std::ptr::null(), |g| g.as_ptr()), path.as_ptr(), dedicated.into()) != 0, expect);
+        ipynb_tab_find(app_static(app()), path.as_ptr())
     };
     spin(50);
     t
@@ -234,7 +235,7 @@ fn open() {
         open_file("notebook.json", None, false, false);
         open_file("bad.ipynb", None, false, false);
         let missing = cstr(&file_in("missing.ipynb"));
-        assert_eq!(ipynb_tab_open(app, std::ptr::null(), missing.as_ptr(), 0), 0);
+        assert_eq!(ipynb_tab_open(app_static(app), std::ptr::null(), missing.as_ptr(), 0), 0);
         assert_calls("");
         assert_eq!(n_pages((*app).notebook.ptr()), 0);
         // A notebook: its cells, in a page like a file's
@@ -263,7 +264,7 @@ fn open() {
         assert!(!has_class(g::gtk_widget_get_parent(view_of(t, 1)), c"ipynb-current"));
         // Opened again: the same tab
         let p = cstr(&path);
-        assert!(ipynb_tab_open(app, std::ptr::null(), p.as_ptr(), 1) != 0);
+        assert!(ipynb_tab_open(app_static(app), std::ptr::null(), p.as_ptr(), 1) != 0);
         spin(20);
         assert_calls("");
         assert_eq!(n_pages((*app).notebook.ptr()), 1);
@@ -420,10 +421,10 @@ fn untitled() {
         setup();
         let app = app();
         let nb: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
-        ipynb_tab_new_untitled(app, nb);
-        ipynb_tab_new_untitled(app, nb);
+        ipynb_tab_new_untitled(app_static(app), nb);
+        ipynb_tab_new_untitled(app_static(app), nb);
         write_file("Untitled2.ipynb", "");
-        ipynb_tab_new_untitled(app, nb);
+        ipynb_tab_new_untitled(app_static(app), nb);
         spin(30);
         assert_calls("");
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
@@ -443,37 +444,37 @@ fn untitled() {
         assert_eq!((*t).views.len(), 1);
         // Workspaces: the tabs kept while another shows
         let ws = std::ptr::addr_of_mut!((*app).workspaces[0]);
-        ipynb_tab_workspace_hidden(app, ws);
+        ipynb_tab_workspace_hidden(app_static(app), &*ws);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
         assert_eq!((*ws).ipynb_pages.len(), 3);
         assert!(ipynb_tab_of((*ws).ipynb_pages.snapshot()[0].as_ptr().cast()) == t);
-        ipynb_tab_workspace_shown(app, ws);
+        ipynb_tab_workspace_shown(app_static(app), &*ws);
         assert!((*ws).ipynb_pages.is_empty());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);
         assert!(tab_at(nb, 0) == t);
         // The tagbars
-        ipynb_tab_set_tagbar_shown(app, 1);
+        ipynb_tab_set_tagbar_shown(app_static(app), 1);
         assert!(ipynb_tagbar_shown(&*t) != 0);
         assert!(!ipynb_tab_tagbar_list((*t).root.get()).is_null());
         assert!(ipynb_tab_tagbar_list((*app).notebook.ptr()).is_null());
-        ipynb_tab_set_tagbar_shown(app, 0);
+        ipynb_tab_set_tagbar_shown(app_static(app), 0);
         assert_eq!(ipynb_tagbar_shown(&*t), 0);
         // Closing the page shown (nothing to save)
         g::gtk_notebook_set_current_page(nb, 1);
         spin(30);
-        assert!(ipynb_tab_close_shown(app) != 0);
+        assert!(ipynb_tab_close_shown(app_static(app)) != 0);
         assert_calls("");
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 2);
         assert_eq!(borrowed((*tab_at(nb, 0)).name.get()), Some("Untitled.ipynb"));
         assert_eq!(borrowed((*tab_at(nb, 1)).name.get()), Some("Untitled3.ipynb"));
         assert_eq!((*app).ipynb_pages.len(), 2);
         // A workspace removed: its tabs go
-        ipynb_tab_workspace_removed(app, ws);
+        ipynb_tab_workspace_removed(app_static(app), &*ws);
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 0);
         assert!((*ws).ipynb_pages.is_empty());
         spin(30);
         assert_eq!((*app).ipynb_pages.len(), 0);
-        assert_eq!(ipynb_tab_close_shown(app), 0);
+        assert_eq!(ipynb_tab_close_shown(app_static(app)), 0);
     }
     teardown();
 }
@@ -491,27 +492,27 @@ fn save() {
         assert_page_in(t, (*app).notebook.ptr().cast());
         // No focus in a tab: not this one's Ctrl+S
         g::gtk_root_set_focus(WIN.get().cast(), null_mut());
-        assert_eq!(ipynb_tab_save_focused(app), 0);
+        assert_eq!(ipynb_tab_save_focused(app_static(app)), 0);
         let b = g::gtk_text_view_get_buffer(view_of(t, 3).cast());
         g::gtk_text_buffer_set_text(b, c"saved = 1".as_ptr(), -1);
         assert!((*t).dirty.get() != 0);
         g::gtk_widget_grab_focus(view_of(t, 3));
         spin(30);
-        assert!(ipynb_tab_save_focused(app) != 0);
+        assert!(ipynb_tab_save_focused(app_static(app)) != 0);
         assert_eq!((*t).dirty.get(), 0);
         assert_eq!(label((*t).status.get()), Some("Saved"));
         let path = file_in("doc.ipynb");
         assert!(std::fs::read_to_string(&path).unwrap().contains("saved = 1"));
         // save_all: every tab's changes
         g::gtk_text_buffer_set_text(b, c"again = 2".as_ptr(), -1);
-        ipynb_tab_save_all(app);
+        ipynb_tab_save_all(app_static(app));
         assert_eq!((*t).dirty.get(), 0);
         assert!(std::fs::read_to_string(&path).unwrap().contains("again = 2"));
         // Closed with the focus in it: gone, found no more
-        assert!(ipynb_tab_close_shown(app) != 0);
+        assert!(ipynb_tab_close_shown(app_static(app)) != 0);
         assert_calls("");
         let p = cstr(&path);
-        assert!(ipynb_tab_find(app, p.as_ptr()).is_null());
+        assert!(ipynb_tab_find(app_static(app), p.as_ptr()).is_null());
         assert_eq!(n_pages((*app).notebook.ptr()), 0);
     }
     teardown();

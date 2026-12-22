@@ -177,7 +177,7 @@ fn at(r: &str) -> String {
 
 /// The editor's open hook (a file without a tab): the file opened, as a
 /// page of its own
-unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, _full: *const c_char,
+unsafe fn on_open(_app: App, name: *const c_char, _full: *const c_char,
                              dedicated: glib::gboolean) -> glib::gboolean {
     // SAFETY: a C string
     let name = unsafe { borrowed(name) }.unwrap_or("(null)").to_string();
@@ -328,8 +328,8 @@ fn setup() {
             g::gtk_widget_set_size_request(scroll, 300, -1);
             g::gtk_scrolled_window_set_child(scroll.cast(), (*app).tree_view.ptr());
             g::gtk_widget_set_vexpand(scroll, 1);
-            search_init(app);
-            let search_bar = search_bar_new(app, false).cast::<g::GtkWidget>();
+            search_init(app_static(app));
+            let search_bar = search_bar_new(app_static(app), false).cast::<g::GtkWidget>();
             SEARCH_BAR.set(search_bar);
             let left = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
             g::gtk_box_append(left.cast(), scroll);
@@ -649,7 +649,7 @@ fn n_pages() -> c_int {
 }
 
 fn hide_search_bar() {
-    hide_search(app());
+    hide_search(app_static(app()));
 }
 
 fn navigation() {

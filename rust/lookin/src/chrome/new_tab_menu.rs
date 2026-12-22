@@ -33,7 +33,7 @@ fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
             }
             NEW_TAB_TERMINAL => {
                 #[cfg(have_vte)]
-                terminal_add_tab_to(raw, nb).grab_focus();
+                terminal_add_tab_to(app_static(raw), nb).grab_focus();
             }
             NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(raw, None),
             _ => {}

@@ -433,7 +433,7 @@ pub(crate) fn raw_header(app: App, name: &[u8], full: &[u8], out: &mut Vec<u8>, 
 pub(crate) fn raw_show(app: App, out: &[u8]) {
     let (_, buffer) = viewer_text(app);
     buffer.set_text(&String::from_utf8_lossy(out));
-    search_forget_viewer_match(app.as_raw());
+    search_forget_viewer_match(app);
 }
 
 fn render_audio_raw(app: App, name: &[u8], full: &[u8]) {

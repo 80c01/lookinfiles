@@ -336,6 +336,6 @@ pub fn machine_disks_activate_selected(app: App) -> bool {
 pub fn machine_disks_terminal_selected(app: App) {
     if let Some(local) = selected_disk_local(app) {
         emit(app, APP_EVENT_CHROME_CHANGED);
-        terminal_open(app.as_raw(), false, Some(&local));
+        terminal_open(app, false, Some(&local));
     }
 }

@@ -12,7 +12,7 @@
 //! documentation, a newer one replaces it; the history walks back and
 //! forward, a file that cannot be opened any more is forgotten.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::{app_static, App};
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter, set_text};
@@ -164,7 +164,7 @@ fn tab_on(path: &str, text: &str) -> *mut EditorTab {
 /// The editor's open hook (the real editor_open_at() opening a file
 /// without a tab): a tab made by hand on it, none when OPEN_FAILS
 /// ("refused")
-unsafe extern "C" fn on_open(_a: *mut AppData, _name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
+unsafe fn on_open(_a: App, _name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
     let full = borrowed(full).unwrap();
     if OPEN_FAILS.get() {
         log_push("refused ");

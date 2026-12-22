@@ -691,7 +691,7 @@ fn suggest_pythons(t: &IpynbTab, entry: &gtk4::Entry) {
 fn choose_python(t: &IpynbTab) {
     let file = choices_file();
     let current = chosen_in(&file, t.dir.bytes().as_deref()).map(|c| lossy(&c)).unwrap_or_default();
-    let folder = path_display(t.app(), &t.dir.string().unwrap_or_default());
+    let folder = path_display(app_static(t.app()), &t.dir.string().unwrap_or_default());
     let mut text = current.clone();
     let mut problem: Option<String> = None;
     loop {

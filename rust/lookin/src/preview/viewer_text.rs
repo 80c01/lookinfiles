@@ -522,7 +522,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
 
         preview_sync_showing(app, td.full.as_ptr(), td.md.as_deref(),
                              (!error && doc.is_none_or(|d| !d.scroll_to_end)) as Gboolean);
-        search_forget_viewer_match(app.as_raw());
+        search_forget_viewer_match(app);
         preview_folding_shown(app, None, null());
         preview_location_shown(app, None, null());
         gobject::g_object_set_data(app.buffer.ptr().cast(), c"minimap_paged".as_ptr(), null_mut());

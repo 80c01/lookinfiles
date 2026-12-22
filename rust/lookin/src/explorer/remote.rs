@@ -790,6 +790,6 @@ pub fn remote_disconnect_machine(app: App, id: &[u8]) -> bool {
 /// they were
 pub fn remote_open_terminal(app: App, id: &[u8]) {
     if let Some(id) = find_machine(app, id).and_then(|m| m.borrow().id_bytes()) {
-        terminal_open_remote(app.as_raw(), Some(&id));
+        terminal_open_remote(app, Some(&id));
     }
 }

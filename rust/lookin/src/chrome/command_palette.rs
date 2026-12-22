@@ -223,30 +223,30 @@ unsafe fn c_breakpoint(a: *mut AppData, t: *mut EditorTab) {
     debug_toggle_breakpoint(app_static(a), t);
 }
 unsafe fn c_quick_open(a: *mut AppData, _t: *mut EditorTab) {
-    quick_open_show(a);
+    quick_open_show(app_static(a));
 }
 unsafe fn c_recent(a: *mut AppData, _t: *mut EditorTab) {
-    quick_open_show_recent(a);
+    quick_open_show_recent(app_static(a));
 }
 unsafe fn c_search(a: *mut AppData, _t: *mut EditorTab) {
-    project_search_show(a);
+    project_search_show(app_static(a));
 }
 unsafe fn c_task(a: *mut AppData, _t: *mut EditorTab) {
-    task_run_again(a);
+    task_run_again(app_static(a));
 }
 unsafe fn c_task_choose(a: *mut AppData, _t: *mut EditorTab) {
-    task_run_choose(a);
+    task_run_choose(app_static(a));
 }
 unsafe fn c_task_stop(a: *mut AppData, _t: *mut EditorTab) {
-    if task_run_stop(a) == FALSE {
+    if task_run_stop(app_static(a)) == FALSE {
         app_notice(app_static(a), tr_static("No task is running"), FALSE);
     }
 }
 unsafe fn c_terminal(a: *mut AppData, _t: *mut EditorTab) {
-    terminal_open(a, false, None);
+    terminal_open(app_static(a), false, None);
 }
 unsafe fn c_terminal_below(a: *mut AppData, _t: *mut EditorTab) {
-    terminal_open(a, true, None);
+    terminal_open(app_static(a), true, None);
 }
 unsafe fn c_preferences(a: *mut AppData, _t: *mut EditorTab) {
     preferences_show(a, null());

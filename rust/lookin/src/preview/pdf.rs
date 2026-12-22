@@ -342,7 +342,7 @@ mod with_poppler {
             }
 
             buffer.set_text("");
-            search_forget_viewer_match(app.as_raw());
+            search_forget_viewer_match(app);
             outline_reset(app, task, cancellable);
 
             if let Some(msg) = &task.error_msg {

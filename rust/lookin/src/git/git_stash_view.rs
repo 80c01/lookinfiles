@@ -720,7 +720,7 @@ pub fn git_stash_view_widget(v: &GitStashView) -> gtk4::Widget {
 }
 
 /// A new view (`app` the application's data)
-pub fn git_stash_view_new(app: *mut AppData) -> GitStashView {
+pub fn git_stash_view_new(app: App) -> GitStashView {
     ensure_css();
     let groups = gio::ListStore::new::<glib::BoxedAnyObject>();
     // the entries of a group, none below an entry
@@ -791,7 +791,7 @@ pub fn git_stash_view_new(app: *mut AppData) -> GitStashView {
     paned.set_position(220);
 
     let inner = Rc::new(Inner {
-        app,
+        app: app.as_raw(),
         widget: paned.clone(),
         groups,
         tree,
@@ -854,7 +854,7 @@ pub fn git_stash_view_new(app: *mut AppData) -> GitStashView {
             fold(&row, -1);
         }
     });
-    focus_route::attach_list(app_static(app), &list, &selection);
+    focus_route::attach_list(app, &list, &selection);
 
     // The view comes on screen: a stash or a tag may have been made in a
     // terminal, read again

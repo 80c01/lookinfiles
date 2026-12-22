@@ -176,7 +176,7 @@ unsafe fn init_workspace_slot(app: App, idx: c_int, dir: Option<Vec<u8>>) {
     w.preview_tagbar.set(app.settings.get().preview_tagbar != 0); // the preferences
     w.preview_minimap.set(app.settings.get().minimap != 0);
     #[cfg(have_vte)]
-    crate::terminal::terminal::terminal_workspace_init(app.as_raw(), ws);
+    crate::terminal::terminal::terminal_workspace_init(app, &*ws);
 }
 
 /// # Safety
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn workspaces_init(app: *mut AppData) {
     v.retry_count.set(0);
     init_workspace_slot(app, 0, app.base_dir.get());
     #[cfg(have_vte)]
-    crate::terminal::terminal::terminal_workspace_shown(app.as_raw(), ws_at(app, 0));
+    crate::terminal::terminal::terminal_workspace_shown(app, &app.workspaces[0]);
 }
 
 pub fn workspace_save_current(app: App) {
@@ -500,58 +500,58 @@ unsafe fn show_ws_panels(app: App, ws: *const VirtualLayout) {
 
     #[cfg(have_vte)]
     if ws.term_vis.get() && crate::terminal::terminal::workspace_box(ws).is_some() {
-        if crate::terminal::terminal::visible_panes(app.as_raw()).is_empty() {
-            crate::terminal::terminal::term_spawn_pane(app.as_raw(), FALSE);
+        if crate::terminal::terminal::visible_panes(app).is_empty() {
+            crate::terminal::terminal::term_spawn_pane(app, FALSE);
         }
     }
 }
 
 /// The modules with pages of their own in a workspace: it is being hidden
 unsafe fn tabs_workspace_hidden(app: App, ws: *mut VirtualLayout) {
-    project_search_workspace_hidden(app.as_raw(), ws);
+    project_search_workspace_hidden(app, &*ws);
     help_guide_workspace_hidden(app.as_raw(), ws);
     launcher_tab_workspace_hidden(app.as_raw(), ws);
     sysmon_tab_workspace_hidden(app, &*ws);
     diagnostics_tab_workspace_hidden(app.as_raw(), ws);
     welcome_tab_workspace_hidden(app.as_raw(), ws);
     disk_usage_tab_workspace_hidden(app, &*ws);
-    deep_search_tab_workspace_hidden(app.as_raw(), ws);
+    deep_search_tab_workspace_hidden(app, &*ws);
     code_problems_workspace_hidden(app, &*ws);
     code_refs_workspace_hidden(app, &*ws);
-    task_page_workspace_hidden(app.as_raw(), ws);
+    task_page_workspace_hidden(app, &*ws);
     debug_tab_workspace_hidden(app, &*ws);
     browser_workspace_hidden(app, &*ws);
-    canvas_view_workspace_hidden(app.as_raw(), ws);
+    canvas_view_workspace_hidden(app, &*ws);
     video_tab_workspace_hidden(app, &*ws);
-    ipynb_tab_workspace_hidden(app.as_raw(), ws);
+    ipynb_tab_workspace_hidden(app, &*ws);
     diff_tab_workspace_hidden(app, &*ws);
     games_workspace_hidden(app, &*ws);
     #[cfg(have_vte)]
-    crate::terminal::terminal::terminal_workspace_hidden(app.as_raw(), ws);
+    crate::terminal::terminal::terminal_workspace_hidden(app, &*ws);
 }
 
 /// ... and shown again
 unsafe fn tabs_workspace_shown(app: App, ws: *mut VirtualLayout) {
-    project_search_workspace_shown(app.as_raw(), ws);
+    project_search_workspace_shown(app, &*ws);
     help_guide_workspace_shown(app.as_raw(), ws);
     sysmon_tab_workspace_shown(app, &*ws);
     diagnostics_tab_workspace_shown(app.as_raw(), ws);
     welcome_tab_workspace_shown(app.as_raw(), ws);
     disk_usage_tab_workspace_shown(app, &*ws);
-    deep_search_tab_workspace_shown(app.as_raw(), ws);
+    deep_search_tab_workspace_shown(app, &*ws);
     code_problems_workspace_shown(app, &*ws);
     code_refs_workspace_shown(app, &*ws);
-    task_page_workspace_shown(app.as_raw(), ws);
+    task_page_workspace_shown(app, &*ws);
     debug_tab_workspace_shown(app, &*ws);
     browser_workspace_shown(app, &*ws);
     launcher_tab_workspace_shown(app.as_raw(), ws);
-    canvas_view_workspace_shown(app.as_raw(), ws);
+    canvas_view_workspace_shown(app, &*ws);
     video_tab_workspace_shown(app, &*ws);
-    ipynb_tab_workspace_shown(app.as_raw(), ws);
+    ipynb_tab_workspace_shown(app, &*ws);
     diff_tab_workspace_shown(app, &*ws);
     games_workspace_shown(app, &*ws);
     #[cfg(have_vte)]
-    crate::terminal::terminal::terminal_workspace_shown(app.as_raw(), ws);
+    crate::terminal::terminal::terminal_workspace_shown(app, &*ws);
 }
 
 /// # Safety
@@ -753,7 +753,7 @@ unsafe fn apply_default_terminals(app: App, def: &SavedLayout) {
     {
         let tree = if def.term_vis != FALSE { term_layout_parse(def.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
-            crate::terminal::term_layout::term_layout_apply(app.as_raw(), def.terminals.as_ptr());
+            crate::terminal::term_layout::term_layout_apply(app, def.terminals.as_ptr());
             workspace_apply_positions(app);
         }
     }
@@ -859,9 +859,9 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
         return;
     }
 
-    canvas_view_workspace_removed(app, rm); // saved before the panel goes
+    canvas_view_workspace_removed(app_static(app), &*rm); // saved before the panel goes
     video_tab_workspace_removed(app_static(app), &*rm);
-    ipynb_tab_workspace_removed(app, rm); // saved before the panel goes
+    ipynb_tab_workspace_removed(app_static(app), &*rm); // saved before the panel goes
     diff_tab_workspace_removed(app_static(app), &*rm);
     games_workspace_removed(app_static(app), &*rm);
     if idx == (*app).current_ws.get() {
@@ -888,21 +888,21 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     r.remote_id.clear();
     nav_history_workspace_removed(rm.as_ref());
     layout_history_workspace_removed(rm);
-    project_search_workspace_removed(app, rm);
+    project_search_workspace_removed(app_static(app), &*rm);
     help_guide_workspace_removed(app, rm);
     sysmon_tab_workspace_removed(app_static(app), &*rm);
     diagnostics_tab_workspace_removed(app, rm);
     welcome_tab_workspace_removed(app, rm);
     disk_usage_tab_workspace_removed(app_static(app), &*rm);
-    deep_search_tab_workspace_removed(app, rm);
+    deep_search_tab_workspace_removed(app_static(app), &*rm);
     code_problems_workspace_removed(app_static(app), &*rm);
     code_refs_workspace_removed(app_static(app), &*rm);
-    task_page_workspace_removed(app, rm);
+    task_page_workspace_removed(app_static(app), &*rm);
     debug_tab_workspace_removed(app_static(app), &*rm);
     browser_workspace_removed(app_static(app), &*rm);
     launcher_tab_workspace_removed(app, rm);
     #[cfg(have_vte)]
-    crate::terminal::terminal::terminal_workspace_removed(app, rm);
+    crate::terminal::terminal::terminal_workspace_removed(app_static(app), &*rm);
 
     let tabs = std::mem::take(&mut *(*rm).editors.borrow_mut());
     editor_free_tabs(app_static(app), tabs, FALSE);

@@ -137,7 +137,7 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
             Action::CopyRelative => path_copy(app, path, PATH_COPY_RELATIVE),
             Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
             Action::Bookmark => bookmarks_add_from_context(app),
-            Action::Terminal => terminal_open(app.as_raw(), false, crate::glib::cstr(path)),
+            Action::Terminal => terminal_open(app, false, crate::glib::cstr(path)),
             Action::DiskUsage => disk_usage_tab_show(app, path),
             Action::DeepSearch => deep_search_tab_show(app, path),
             Action::NewFile => create_new_file_in_tree(app),
@@ -151,7 +151,7 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
                 }
             }
             Action::CompareHead => diff_tab_open_head(app, path, null()),
-            Action::GitHistory => git_tab_show_history(app.as_raw(), path),
+            Action::GitHistory => git_tab_show_history(app, path),
         }
     }
 }

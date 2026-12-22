@@ -2,7 +2,7 @@
 //! keys, opening, closing and the workspaces; its cells are in
 //! ipynb_tab_cells.rs
 
-use crate::core::app_types::{App, app_static, AppData, VirtualLayout};
+use crate::core::app_types::{App, app_static, VirtualLayout};
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_read};
 use crate::editor::editor_notebooks::{editor_add_page, editor_add_page_like_file, editor_add_page_to, editor_page_set_file,
                                       editor_remove_page};
@@ -83,16 +83,13 @@ fn ensure_css() {
 // --- The tabs of the application ---
 
 /// The pages of the notebook tabs (app->ipynb_pages), in order
-fn page_list(app: *mut AppData) -> Vec<gtk4::Widget> {
-    if app.is_null() {
-        return Vec::new();
-    }
-    app_static(app).ipynb_pages.snapshot()
+fn page_list(app: App) -> Vec<gtk4::Widget> {
+    app.ipynb_pages.snapshot()
 }
 
 /// The tabs of the application, closed ones too
 fn tabs(app: App) -> Vec<Rc<IpynbTab>> {
-    page_list(app.as_raw()).iter().filter_map(tab_of_widget).collect()
+    page_list(app).iter().filter_map(tab_of_widget).collect()
 }
 
 /// page (a tab's) added to app->ipynb_pages, not held
@@ -100,10 +97,8 @@ fn pages_add(app: App, page: &gtk4::Widget) {
     app_static(app.as_raw()).ipynb_pages.push_weak(page);
 }
 
-fn pages_remove(app: *mut AppData, page: &gtk4::Widget) {
-    if !app.is_null() {
-        app_static(app).ipynb_pages.remove(page);
-    }
+fn pages_remove(app: App, page: &gtk4::Widget) {
+    app.ipynb_pages.remove(page);
 }
 
 /// The notebook of the editor area (app->notebook)
@@ -132,18 +127,15 @@ pub(crate) fn tab_shown(t: &IpynbTab) -> bool {
 }
 
 /// The open tab of the notebook at path (any workspace)
-pub fn ipynb_tab_find_path(app: *mut AppData, path: &[u8]) -> Option<Rc<IpynbTab>> {
-    if app.is_null() {
-        return None;
-    }
-    tabs(app_static(app)).into_iter().find(|t| t.closed.get() == 0 && t.path.bytes().as_deref() == Some(path))
+pub fn ipynb_tab_find_path(app: App, path: &[u8]) -> Option<Rc<IpynbTab>> {
+    tabs(app).into_iter().find(|t| t.closed.get() == 0 && t.path.bytes().as_deref() == Some(path))
 }
 
 /// The open tab of the notebook at path (any workspace), or NULL (tests)
 ///
 /// # Safety
 /// `app` is the application, `path` NULL or a C string.
-pub unsafe extern "C" fn ipynb_tab_find(app: *mut AppData, path: *const c_char) -> *mut IpynbTab {
+pub unsafe fn ipynb_tab_find(app: App, path: *const c_char) -> *mut IpynbTab {
     match crate::glib::cstr(path).and_then(|p| ipynb_tab_find_path(app, p)) {
         // Owned by its page, alive while the page is
         Some(t) => Rc::as_ptr(&t).cast_mut(),
@@ -154,7 +146,7 @@ pub unsafe extern "C" fn ipynb_tab_find(app: *mut AppData, path: *const c_char) 
 /// The tab holding the keyboard focus
 fn focused_tab(app: App) -> Option<Rc<IpynbTab>> {
     let focus = app_window(app).and_then(|w| GtkWindowExt::focus(&w))?;
-    page_list(app.as_raw()).into_iter().find(|root| &focus == root || focus.is_ancestor(root)).and_then(|root| tab_of_widget(&root))
+    page_list(app).into_iter().find(|root| &focus == root || focus.is_ancestor(root)).and_then(|root| tab_of_widget(&root))
 }
 
 // --- The status bar ---
@@ -279,7 +271,7 @@ fn close_tab(t: &IpynbTab) {
     ipynb_tab_save_now(t);
     t.closed.set(1);
     let Some(root) = t.root.widget() else { return }; // held to the end
-    pages_remove(app, &root);
+    pages_remove(app_static(app), &root);
     let nb = notebook_of(&root);
     if nb.is_some() && tab_shown(t) {
         // SAFETY: the application (step 6: still raw), the page held
@@ -315,7 +307,7 @@ fn on_root_destroy(widget: &gtk4::Widget, t: &IpynbTab) {
     t.closed.set(1);
     ipynb_tab_save_now(t); // destroyed with its window or workspace: the last changes
     t.rebuild_source.remove();
-    pages_remove(t.app(), widget);
+    pages_remove(app_static(t.app()), widget);
 }
 
 /// The tab's resources let go (its Drop)
@@ -339,7 +331,7 @@ fn tab_label_new(t: &IpynbTab) -> gtk4::Box {
     // As wide as the name (up to IPYNB_TAB_MAX_CHARS) even when tabs are crowded
     text.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as c_int);
     bx.append(&text);
-    let shown = t.path.string().map(|p| path_display(t.app(), &p));
+    let shown = t.path.string().map(|p| path_display(app_static(t.app()), &p));
     bx.set_tooltip_text(shown.as_deref());
 
     let mclick = gtk4::GestureClick::new();
@@ -506,10 +498,10 @@ fn present(t: &IpynbTab) {
 ///
 /// # Safety
 /// `app` is NULL or the application, `name` and `full` NULL or C strings.
-pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, full: *const c_char,
+pub unsafe fn ipynb_tab_open(app: App, name: *const c_char, full: *const c_char,
                                         dedicated: Gboolean) -> Gboolean {
     let Some(full) = crate::glib::cstr(full) else { return 0 };
-    if app.is_null() || !app_static(app).notebook.is_set() {
+    if !app.notebook.is_set() {
         return 0;
     }
     if !full.to_ascii_lowercase().ends_with(b".ipynb") {
@@ -532,12 +524,12 @@ pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, 
                 Some(name) => name.to_vec(),
                 None => crate::glib::basename(full).to_vec(),
             };
-            let (t, page) = tab_new(app_static(app), &base, Some(full), b"", d);
+            let (t, page) = tab_new(app, &base, Some(full), b"", d);
             let (root, label) = (page.upcast_ref::<gtk4::Widget>().to_glib_none().0, t.tab_label.get());
             if dedicated != 0 {
-                editor_add_page(app_static(app), root, label);
+                editor_add_page(app, root, label);
             } else {
-                editor_add_page_like_file(app_static(app), root, label);
+                editor_add_page_like_file(app, root, label);
             }
             t
         }
@@ -551,16 +543,16 @@ pub unsafe extern "C" fn ipynb_tab_open(app: *mut AppData, name: *const c_char, 
 ///
 /// # Safety
 /// `app` is NULL or the application, `nb` NULL or a GtkNotebook.
-pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk4::ffi::GtkNotebook) {
-    if app.is_null() || nb.is_null() {
+pub unsafe fn ipynb_tab_new_untitled(app: App, nb: *mut gtk4::ffi::GtkNotebook) {
+    if nb.is_null() {
         return;
     }
-    let dir = match app_static(app).base_dir.get().as_deref() {
+    let dir = match app.base_dir.get().as_deref() {
         Some(d) => d.to_vec(),
         None => crate::glib::path_bytes(&gtk4::glib::home_dir()).into_owned(),
     };
     // Named as Jupyter names them: the first name no tab and no file has
-    let open = tabs(app_static(app));
+    let open = tabs(app);
     let mut n: c_uint = 0;
     let name = loop {
         let name = if n == 0 { "Untitled.ipynb".to_string() } else { format!("Untitled{n}.ipynb") };
@@ -572,17 +564,14 @@ pub unsafe extern "C" fn ipynb_tab_new_untitled(app: *mut AppData, nb: *mut gtk4
         }
         n = n.wrapping_add(1);
     };
-    let (t, page) = tab_new(app_static(app), name.as_bytes(), None, &dir, IpynbDoc::new());
-    editor_add_page_to(app_static(app), nb, page.upcast_ref::<gtk4::Widget>().to_glib_none().0, t.tab_label.get());
+    let (t, page) = tab_new(app, name.as_bytes(), None, &dir, IpynbDoc::new());
+    editor_add_page_to(app, nb, page.upcast_ref::<gtk4::Widget>().to_glib_none().0, t.tab_label.get());
     ipynb_tab_focus_cell(&t, 0);
 }
 
 /// Ctrl+S in a notebook tab: FALSE when the focus is not in one
-///
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn ipynb_tab_save_focused(app: *mut AppData) -> Gboolean {
-    let Some(t) = (if app.is_null() { None } else { focused_tab(app_static(app)) }).filter(|t| t.closed.get() == 0) else {
+pub fn ipynb_tab_save_focused(app: App) -> Gboolean {
+    let Some(t) = focused_tab(app).filter(|t| t.closed.get() == 0) else {
         return 0;
     };
     if t.path.is_none() {
@@ -597,29 +586,19 @@ pub unsafe extern "C" fn ipynb_tab_save_focused(app: *mut AppData) -> Gboolean {
     1
 }
 
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn ipynb_tab_save_all(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    for t in tabs(app_static(app)) {
+pub fn ipynb_tab_save_all(app: App) {
+    for t in tabs(app) {
         if t.closed.get() == 0 {
             ipynb_tab_save_now(&t);
         }
     }
 }
 
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn ipynb_tab_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let mut t = focused_tab(app_static(app));
+pub fn ipynb_tab_close_shown(app: App) -> Gboolean {
+    let mut t = focused_tab(app);
     if t.is_none() {
         // Else the current page of the preview notebook
-        t = app_notebook(app_static(app))
+        t = app_notebook(app)
             .and_then(|nb| nb.nth_page(nb.current_page()))
             .and_then(|page| tab_of_widget(&page))
             .filter(|t| t.root.widget().is_some_and(|r| r.is_mapped()));
@@ -631,14 +610,9 @@ pub unsafe extern "C" fn ipynb_tab_close_shown(app: *mut AppData) -> Gboolean {
     1
 }
 
-/// # Safety
-/// `app` is NULL or the application, `ws` NULL or a workspace.
-pub unsafe extern "C" fn ipynb_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let ws = &*ws;
-    let Some(nb) = app_notebook(app_static(app)) else { return };
+pub fn ipynb_tab_workspace_hidden(app: App, ws: &VirtualLayout) {
+    let ws = ws;
+    let Some(nb) = app_notebook(app) else { return };
     let mut i = nb.n_pages() as c_int - 1;
     while i >= 0 {
         if let Some(page) = nb.nth_page(Some(i as u32)).filter(|p| tab_of_widget(p).is_some()) {
@@ -650,14 +624,12 @@ pub unsafe extern "C" fn ipynb_tab_workspace_hidden(app: *mut AppData, ws: *mut 
     }
 }
 
-/// # Safety
-/// `app` is NULL or the application, `ws` NULL or a workspace.
-pub unsafe extern "C" fn ipynb_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).ipynb_pages.is_empty() {
+pub fn ipynb_tab_workspace_shown(app: App, ws: &VirtualLayout) {
+    if ws.ipynb_pages.is_empty() {
         return;
     }
-    let ws = &*ws;
-    let Some(nb) = app_notebook(app_static(app)) else { return };
+    let ws = ws;
+    let Some(nb) = app_notebook(app) else { return };
     for root in ws.ipynb_pages.take() {
         let Some(t) = tab_of_widget(&root) else { continue };
         nb.append_page(&root, t.tab_label.opt().as_ref());
@@ -666,29 +638,19 @@ pub unsafe extern "C" fn ipynb_tab_workspace_shown(app: *mut AppData, ws: *mut V
     }
 }
 
-/// # Safety
-/// `app` is NULL or the application, `ws` NULL or a workspace.
-pub unsafe extern "C" fn ipynb_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
+pub fn ipynb_tab_workspace_removed(app: App, ws: &VirtualLayout) {
     // Its tabs close with it: every change saved first
     ipynb_tab_save_all(app);
-    let a = app_static(app);
+    let a = app;
     let cur = a.current_ws.get();
     if cur >= 0 && cur < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[cur as usize]) {
         ipynb_tab_workspace_hidden(app, ws);
     }
-    (*ws).ipynb_pages.clear();
+    ws.ipynb_pages.clear();
 }
 
-/// # Safety
-/// `app` is NULL or the application.
-pub unsafe extern "C" fn ipynb_tab_set_tagbar_shown(app: *mut AppData, shown: Gboolean) {
-    if app.is_null() {
-        return;
-    }
-    for t in tabs(app_static(app)) {
+pub fn ipynb_tab_set_tagbar_shown(app: App, shown: Gboolean) {
+    for t in tabs(app) {
         if t.closed.get() == 0 {
             ipynb_tagbar_set_shown(&t, shown);
         }

@@ -148,7 +148,7 @@ fn capture_entry(app: App) -> Rc<LayoutEntry> {
         Rc::new(LayoutEntry { panels: Box::new(layouts_capture(raw, b"")), editor: editor_layout_snapshot(raw),
                               tagbars: editor_tagbar_states_take(app_static(raw)),
                               #[cfg(have_vte)]
-                              terms: term_snapshot_take(raw) })
+                              terms: term_snapshot_take(app_static(raw)) })
     };
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
@@ -361,7 +361,7 @@ fn step(app: App, back: bool) {
     // SAFETY: the snapshots the entry owns
     unsafe {
         #[cfg(have_vte)]
-        term_snapshot_restore(raw, target.terms, null_mut());
+        term_snapshot_restore(app_static(raw), target.terms, null_mut());
         editor_remove_empty_notebooks(app_static(raw));
         layouts_apply_panels(raw, Some(&target.panels));
         editor_tagbar_states_restore(app_static(raw), target.tagbars);

@@ -151,7 +151,7 @@ fn on_stale(_a: App) {
     push(&EVENTS, "[stale]");
 }
 
-unsafe extern "C" fn open_hook(_a: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: gffi::gboolean) -> gffi::gboolean {
+unsafe fn open_hook(_a: App, name: *const c_char, full: *const c_char, _dedicated: gffi::gboolean) -> gffi::gboolean {
     // SAFETY: C strings of the call
     let (n, f) = unsafe { (borrowed(name).unwrap(), borrowed(full).unwrap()) };
     push(&OPENED, &format!("[{n} {f}]"));

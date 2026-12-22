@@ -735,7 +735,7 @@ fn start(app: App, tab: *mut EditorTab, ask: bool) {
     }
     msg_tab(app, tr_cstr("Building before debugging…"));
     // SAFETY: the session's application; no data
-    unsafe { task_run_build_then(app.as_raw(), Some(on_built), null_mut()) };
+    unsafe { task_run_build_then(app, Some(on_built), null_mut()) };
 }
 
 /// Start debugging the program of tab's file, or continue when paused

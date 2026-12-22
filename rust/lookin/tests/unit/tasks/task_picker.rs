@@ -5,6 +5,7 @@
 //! without a window nor over another dialog. Needs a display: skipped
 //! without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
 use glib::gobject_ffi as gobject;
@@ -174,7 +175,7 @@ fn selected(sel: *mut g::GtkSingleSelection) -> c_uint {
 }
 
 fn picker(w: &World, project: &str, chosen: Option<&TaskDef>) {
-    task_picker_show(w.app, &cstr(project), &w.tasks, chosen, on_run);
+    task_picker_show(app_static(w.app), &cstr(project), &w.tasks, chosen, on_run);
 }
 
 fn is_open(w: &World) -> bool {

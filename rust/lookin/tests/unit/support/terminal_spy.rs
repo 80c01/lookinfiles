@@ -3,6 +3,8 @@
 //! its own when it has none) and SHELL a fake that logs its folder then
 //! waits; next() gives the folder of the next shell opened.
 
+#[cfg(have_vte)]
+use lookin::core::app_types::app_static;
 use super::{setenv, tmp_dir};
 use lookin::core::app_types::AppData;
 #[cfg(have_vte)]
@@ -48,12 +50,12 @@ pub unsafe fn setup(app: *mut AppData) {
         // The panel exists with VTE only (terminal/terminal.rs)
         #[cfg(have_vte)]
         {
-            terminal_init(app, a.term_scroll.ptr().cast());
+            terminal_init(app_static(app), a.term_scroll.ptr().cast());
             for i in 0..a.num_workspaces.get() as usize {
-                terminal_workspace_init(app, &mut a.workspaces[i]);
+                terminal_workspace_init(app_static(app), &mut a.workspaces[i]);
             }
             if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-                terminal_workspace_shown(app, &mut a.workspaces[a.current_ws.get() as usize]);
+                terminal_workspace_shown(app_static(app), &mut a.workspaces[a.current_ws.get() as usize]);
             }
         }
         SPY.with_borrow_mut(|s| *s = Spy { dir: Some(dir), log: Some(log), own_panel: own });
@@ -93,7 +95,7 @@ pub unsafe fn teardown(app: *mut AppData) {
             (*app).term_scroll.clear();
         }
         #[cfg(have_vte)]
-        terminal_free(app);
+        terminal_free(app_static(app));
     }
     if let Some(dir) = spy.dir {
         std::fs::remove_dir_all(dir).unwrap();

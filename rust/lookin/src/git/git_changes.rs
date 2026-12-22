@@ -918,7 +918,7 @@ pub fn git_changes_widget(c: &GitChanges) -> gtk4::Widget {
 /// A new view (`app` the application's data); counted is told how many
 /// files changed after each read (or count, while hidden; u32::MAX:
 /// unknown)
-pub fn git_changes_new(app: *mut AppData, counted: impl Fn(u32) + 'static) -> GitChanges {
+pub fn git_changes_new(app: App, counted: impl Fn(u32) + 'static) -> GitChanges {
     ensure_css();
     let groups = gio::ListStore::new::<glib::BoxedAnyObject>();
     // the files of a group, none below a file
@@ -935,7 +935,7 @@ pub fn git_changes_new(app: *mut AppData, counted: impl Fn(u32) + 'static) -> Gi
     list.add_controller(keys.clone());
     list.set_widget_name("git-changes");
     list.set_tooltip_text(Some(&tr_text("Enter: preview the file, fold or unfold the group; s: stage, u: unstage, d: discard changes, c: commit")));
-    focus_route::attach_list(app_static(app), &list, &selection);
+    focus_route::attach_list(app, &list, &selection);
 
     let scroll = gtk4::ScrolledWindow::new();
     scroll.set_vexpand(true);
@@ -1004,7 +1004,7 @@ pub fn git_changes_new(app: *mut AppData, counted: impl Fn(u32) + 'static) -> Gi
         });
         list_box.append(&git_commit_box_widget(&commit_box));
         Inner {
-            app,
+            app: app.as_raw(),
             widget: paned.clone(),
             groups,
             tree,

@@ -682,14 +682,14 @@ fn render_job(app: App, job: &DirPreviewJob) {
         let (full, name) = (cstring(&job.full), cstring(&job.name));
         apply_viewer_language(app.as_raw(), std::ptr::null(), std::ptr::null());
         if let Some(mail) = &job.mail {
-            search_forget_viewer_match(app.as_raw());
+            search_forget_viewer_match(app);
             preview_doc_show(&view, mail, Some(full.to_bytes()), Some(name.to_bytes()), -1);
             return;
         }
         set_view_monospace(app.text_view.ptr(), FALSE);
         view.set_wrap_mode(gtk4::WrapMode::WordChar);
         set_view_text_padding(app.text_view.ptr());
-        search_forget_viewer_match(app.as_raw());
+        search_forget_viewer_match(app);
         ensure_tags(&buffer);
         render_readme(app, job);
 

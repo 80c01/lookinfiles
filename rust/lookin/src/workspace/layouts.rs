@@ -72,7 +72,7 @@ pub fn layouts_capture(app: *mut AppData, name: &[u8]) -> SavedLayout {
     #[cfg(have_vte)]
     {
         // SAFETY: the application; the string returned is taken
-        lr.terminals = unsafe { take_cstring(term_layout_capture(raw)) };
+        lr.terminals = unsafe { take_cstring(term_layout_capture(app_static(raw))) };
     }
     lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
     lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
@@ -112,7 +112,7 @@ unsafe fn set_tagbars(app: App, l: &SavedLayout) {
     preview_tagbar_place(app_static(app));
     if l.editor_tagbar_as_is == FALSE {
         editor_tagbar_set_shown(app_static(app), l.editor_tagbar);
-        ipynb_tab_set_tagbar_shown(app, l.editor_tagbar);
+        ipynb_tab_set_tagbar_shown(app_static(app), l.editor_tagbar);
     }
     preview_tagbar_set_shown(app_static(app), l.preview_tagbar);
 }
@@ -158,8 +158,8 @@ unsafe fn tool_open(app: App, i: usize) -> *mut GtkWidget {
         0 => code_problems_open(app_static(app)),
         1 => code_refs_open(app_static(app), FALSE),
         2 => code_refs_open(app_static(app), TRUE),
-        3 => task_page_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
-        4 => deep_search_tab_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
+        3 => task_page_open(app_static(app)).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
+        4 => deep_search_tab_open(app_static(app)).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
         _ => debug_tab_open(app_static(app)).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
     }
 }
@@ -171,8 +171,8 @@ unsafe fn tool_close(app: App, i: usize) {
         0 => code_problems_close(app_static(app)),
         1 => code_refs_close(app_static(app), FALSE),
         2 => code_refs_close(app_static(app), TRUE),
-        3 => task_page_close(app),
-        4 => deep_search_tab_close(app),
+        3 => task_page_close(app_static(app)),
+        4 => deep_search_tab_close(app_static(app)),
         _ => debug_tab_close(app_static(app)),
     }
 }
@@ -221,7 +221,7 @@ unsafe fn arrange(app: App, l: &SavedLayout, term_spare: *mut gl::GPtrArray, edi
     {
         let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 0 {
-            term_layout_apply_spare(app.as_raw(), l.terminals.as_ptr(), term_spare);
+            term_layout_apply_spare(app, l.terminals.as_ptr(), term_spare);
         }
     }
     #[cfg(not(have_vte))]
@@ -298,7 +298,7 @@ pub fn layouts_preview_begin(app: *mut AppData) -> Box<LayoutsPreview> {
         let editor = editor_layout_snapshot(app.as_raw());
         let tagbars = editor_tagbar_states_take(app);
         #[cfg(have_vte)]
-        let terms = term_snapshot_take(app.as_raw());
+        let terms = term_snapshot_take(app);
         Box::new(LayoutsPreview { app, panels, editor, tagbars,
                                   #[cfg(have_vte)]
                                   terms,
@@ -313,7 +313,7 @@ unsafe fn restore_start(p: &mut LayoutsPreview) {
     close_tools(p.app, &mut p.opened);
     editor_layout_restore(p.app.as_raw(), &p.editor, Some(&mut p.editor_spare));
     #[cfg(have_vte)]
-    term_snapshot_restore(p.app.as_raw(), p.terms, p.term_spare);
+    term_snapshot_restore(p.app, p.terms, p.term_spare);
     set_panels(p.app, &p.panels);
     set_tagbars(p.app, &p.panels);
     editor_tagbar_states_restore(p.app, p.tagbars);

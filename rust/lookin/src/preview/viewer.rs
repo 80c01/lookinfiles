@@ -126,10 +126,10 @@ fn run_viewer_nav(app: App, action: c_int) {
             nav_keys::LAST => viewer_goto(app, FALSE),
             nav_keys::PAGE_DOWN => viewer_scroll_page(app, 1),
             nav_keys::PAGE_UP => viewer_scroll_page(app, -1),
-            nav_keys::SEARCH => show_search(app.as_raw(), true, false),
-            nav_keys::SEARCH_BACKWARD => show_search(app.as_raw(), true, true),
-            nav_keys::SEARCH_NEXT => do_viewer_search(app.as_raw(), 1),
-            nav_keys::SEARCH_PREV => do_viewer_search(app.as_raw(), -1),
+            nav_keys::SEARCH => show_search(app, true, false),
+            nav_keys::SEARCH_BACKWARD => show_search(app, true, true),
+            nav_keys::SEARCH_NEXT => do_viewer_search(app, 1),
+            nav_keys::SEARCH_PREV => do_viewer_search(app, -1),
             nav_keys::PANEL_NEXT => app_emit(app, APP_EVENT_FOCUS_NEXT_PANEL),
             nav_keys::PANEL_PREV => app_emit(app, APP_EVENT_FOCUS_PREV_PANEL),
             nav_keys::TAB_CLOSE => app_emit(app, APP_EVENT_CLOSE_TAB),
@@ -560,7 +560,7 @@ unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewS
         if canvas {
             // The page as the Canvas tab draws it; else the text summary
             // with its pictures
-            if canvas_preview_show(app.as_raw(), crate::glib::cstr(full)) != FALSE {
+            if canvas_preview_show(app, crate::glib::cstr(full)) != FALSE {
                 gtk::gtk_text_buffer_set_text(app.buffer.ptr(), summary, -1);
             } else {
                 let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());

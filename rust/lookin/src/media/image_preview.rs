@@ -169,7 +169,7 @@ fn on_image_preview_ready(rq: &ImageRequest, d: ImageDecoded) {
 
     let buffer = buffer_of(app);
     buffer.set_text("");
-    search_forget_viewer_match(app.as_raw());
+    search_forget_viewer_match(app);
 
     if let Some(msg) = &d.error_msg {
         buffer.set_text(msg);

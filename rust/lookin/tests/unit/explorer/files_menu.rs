@@ -141,7 +141,7 @@ fn note(what: &str, path: Option<&str>) {
 
 /// The editor's open hook (a file without a tab): the file opened, as a
 /// page of its own (nothing else done)
-unsafe extern "C" fn on_open(_a: *mut AppData, name: *const c_char, full: *const c_char,
+unsafe fn on_open(_a: App, name: *const c_char, full: *const c_char,
                              dedicated: glib::gboolean) -> glib::gboolean {
     // SAFETY: C strings
     let (name, full) = unsafe { (borrowed(name).unwrap_or("(null)").to_string(), borrowed(full)) };

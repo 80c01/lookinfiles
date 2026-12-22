@@ -1234,7 +1234,7 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
         }
         nav_keys::QUICK_OPEN => {
             // find-file: a file of the project
-            quick_open_show(app);
+            quick_open_show(app_static(app));
             return TRUE;
         }
         _ => {}

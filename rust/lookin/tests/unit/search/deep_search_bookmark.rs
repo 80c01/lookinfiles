@@ -147,7 +147,7 @@ fn world_new(with_tab: bool) -> World {
 }
 
 fn world_free(w: World) {
-    deep_search_tab_close(w.app);
+    deep_search_tab_close(app_static(w.app));
     spin(100);
     // SAFETY: the world's window
     unsafe { g::gtk_window_destroy(w.win.cast()) };
@@ -324,7 +324,7 @@ fn current_folder() {
     assert_eq!(a.seen, 1);
     assert!(a.hint_after.as_deref().unwrap().contains("current folder"));
     assert_ne!(a.hint_before, a.hint_after);
-    let cur = deep_search_tab_read_saved(w.app).expect("criteria");
+    let cur = deep_search_tab_read_saved(app_static(w.app)).expect("criteria");
     let def = String::from_utf8(saved_deep_search_default_name(Some(&cur))).unwrap();
     assert_eq!(a.initial.as_deref(), Some(def.as_str()));
     assert_eq!(notice(w.app), Some(format!("Saved search “{def}” to bookmarks")));
@@ -334,7 +334,7 @@ fn current_folder() {
     assert!(s.use_current_folder);
     assert!(s.folder.is_none());
     // Opened: the search runs in the tab, the target taken
-    deep_search_tab_close(w.app);
+    deep_search_tab_close(app_static(w.app));
     spin(50);
     let idc = cstr(&id);
     // SAFETY: the app; a C string
@@ -347,7 +347,7 @@ fn current_folder() {
     unsafe {
         assert!(!(*w.app).deep_search_open_target.is_set());
         assert!(!(*w.app).deep_search_page.ptr().is_null());
-        let back = deep_search_tab_read_saved(w.app).expect("criteria");
+        let back = deep_search_tab_read_saved(app_static(w.app)).expect("criteria");
         assert_eq!(st(&back.extensions), Some("c, h"));
         assert_eq!(st(&back.min_size), Some("1024"));
     }

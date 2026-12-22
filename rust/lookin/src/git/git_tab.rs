@@ -80,15 +80,12 @@ fn tr_text(msgid: &str) -> String {
 }
 
 /// The Git tab of app (None: app NULL, or no tab)
-fn tab_of(app: *mut AppData) -> Option<Rc<GitTab>> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.with(|g: &Option<Rc<GitTab>>| g.clone())
+fn tab_of(app: App) -> Option<Rc<GitTab>> {
+    app.ext.with(|g: &Option<Rc<GitTab>>| g.clone())
 }
 
 /// true if app has its Git tab state (git_tab_init() to git_tab_cleanup())
-pub fn git_tab_made(app: *mut AppData) -> bool {
+pub fn git_tab_made(app: App) -> bool {
     tab_of(app).is_some()
 }
 
@@ -122,7 +119,7 @@ fn remote_sync(dir: &[u8]) -> RemoteSync {
 
 /// The sync of the serial-th folder asked is done
 fn on_remote_synced(app: App, serial: u32, r: RemoteSync) {
-    let Some(g) = tab_of(app.as_raw()) else { return };
+    let Some(g) = tab_of(app) else { return };
     if serial != g.state.borrow().remote_serial {
         return; // another folder since
     }
@@ -189,7 +186,7 @@ fn set_views(g: &GitTab, root: Option<&[u8]>, reload: bool) {
 /// Show the repository holding dir; reload: read it again even when the
 /// repository is the same
 fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
-    let Some(g) = tab_of(app.as_raw()) else { return };
+    let Some(g) = tab_of(app) else { return };
 
     // No Git tab in the Bookmarks, Notes or Remote view
     let Some(view) = app_data(app).map(|a| a.sidebar_view.get()) else { return };
@@ -215,11 +212,8 @@ fn update_root(app: App, dir: Option<&[u8]>, reload: bool) {
 
 /// Reload the history of the current repository (after .git changed);
 /// app NULL or the application's data (raw until step 6)
-pub fn git_tab_reload(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    update_root(app_static(app), app_data(app).and_then(AppData::base_dir_bytes).as_deref(), true);
+pub fn git_tab_reload(app: App) {
+    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), true);
 }
 
 /// Show the Git tab for dir's repository; reloads the history only when the
@@ -227,11 +221,8 @@ pub fn git_tab_reload(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `dir` NULL or a C string.
-pub unsafe extern "C" fn git_tab_update(app: *mut AppData, dir: *const c_char) {
-    if app.is_null() {
-        return;
-    }
-    update_root(app_static(app), crate::glib::cstr(dir), false);
+pub unsafe fn git_tab_update(app: App, dir: *const c_char) {
+    update_root(app, crate::glib::cstr(dir), false);
 }
 
 /// v in the tab (not in a text field): the next view, with the focus in it
@@ -245,7 +236,7 @@ fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::Modi
     if focus.is_some_and(|f| f.is::<gtk4::Editable>() || f.is::<gtk4::TextView>()) {
         return glib::Propagation::Proceed;
     }
-    let Some(g) = tab_of(app.as_raw()) else { return glib::Propagation::Proceed };
+    let Some(g) = tab_of(app) else { return glib::Propagation::Proceed };
     let shown = g.stack.visible_child_name();
     let mut next = 0;
     for (i, name) in VIEW_NAMES.iter().enumerate() {
@@ -260,7 +251,7 @@ fn on_page_key(app: App, page: &gtk4::Widget, keyval: gdk::Key, state: gdk::Modi
 
 /// Initialize the Git tab in the preview panel notebook (app NULL or the
 /// application's data)
-pub fn git_tab_init(app: *mut AppData) {
+pub fn git_tab_init(app: App) {
     let Some(notebook) = app_data(app).and_then(|a| app_widget::<gtk4::Notebook>(a.notebook.ptr())) else { return };
     theme_add_css_str(c".git-switcher { margin: 4px 8px 2px 8px; }");
 
@@ -334,17 +325,15 @@ pub fn git_tab_init(app: *mut AppData) {
     tab_box.append(&stack);
 
     let g = Rc::new(GitTab {
-        app, page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
+        app: app.as_raw(), page: tab_box.clone(), stack, buttons: toggles, changes, history, stats, repo, stash_tags,
         state: RefCell::new(State::default()),
     });
-    if !app.is_null() {
-        let old = app_static(app).ext.with_mut(|p: &mut Option<Rc<GitTab>>| p.replace(g));
-        drop(old);
-    }
+    let old = app.ext.with_mut(|p: &mut Option<Rc<GitTab>>| p.replace(g));
+    drop(old);
 
     let keys = gtk4::EventControllerKey::new();
     keys.connect_key_pressed(move |ctrl, keyval, _, state| match ctrl.widget() {
-        Some(page) => on_page_key(app_static(app), &page, keyval, state),
+        Some(page) => on_page_key(app, &page, keyval, state),
         None => glib::Propagation::Proceed,
     });
     tab_box.add_controller(keys);
@@ -352,7 +341,7 @@ pub fn git_tab_init(app: *mut AppData) {
     let tab_label = icon_label(c"document-open-recent", Some(&tr("Git")));
     notebook.append_page(&tab_box, Some(&tab_label));
 
-    update_root(app_static(app), app_data(app).and_then(AppData::base_dir_bytes).as_deref(), false);
+    update_root(app, app_data(app).and_then(AppData::base_dir_bytes).as_deref(), false);
 }
 
 /// The Git tab in front of its notebook, on the History view, with the
@@ -372,10 +361,7 @@ fn show_history_view(g: &GitTab) {
 ///
 /// # Safety
 /// `app` is NULL or the application's data; `path` NULL or a C string.
-pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_char) {
-    if app.is_null() {
-        return;
-    }
+pub unsafe fn git_tab_show_history(app: App, path: *const c_char) {
     let Some(g) = tab_of(app) else { return };
     let Some(path) = crate::glib::cstr(path) else { return };
     let not_here = tr("Not in the repository of the current folder");
@@ -390,7 +376,7 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
         let n = top.len();
         let after = full.get(n).copied().unwrap_or(0);
         if n == 0 || !g.page.get_visible() || !full.starts_with(&top) || (after != 0 && after != b'/') {
-            notice(app_static(app), not_here.to_bytes());
+            notice(app, not_here.to_bytes());
         } else {
             git_history_set_path(&g.history, if after == b'/' { Some(&full[n + 1..]) } else { None });
             show_history_view(&g);
@@ -404,13 +390,13 @@ pub unsafe extern "C" fn git_tab_show_history(app: *mut AppData, path: *const c_
             show_history_view(&g);
         }
         // The Git tab shows the repository of the current folder only
-        _ => notice(app_static(app), not_here.to_bytes()),
+        _ => notice(app, not_here.to_bytes()),
     }
 }
 
 /// Notebook page of the Git tab, or NULL before git_tab_init() (app NULL or
 /// the application's data)
-pub fn git_tab_page(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
+pub fn git_tab_page(app: App) -> *mut gtk4::ffi::GtkWidget {
     match tab_of(app) {
         Some(g) => g.page.upcast_ref::<gtk4::Widget>().as_ptr(),
         None => null_mut(),
@@ -419,10 +405,7 @@ pub fn git_tab_page(app: *mut AppData) -> *mut gtk4::ffi::GtkWidget {
 
 /// Cancel the pending tasks and free the Git tab state (at exit; app NULL
 /// or the application's data)
-pub fn git_tab_cleanup(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
+pub fn git_tab_cleanup(app: App) {
     let Some(g) = tab_of(app) else { return };
     // The views stay with their widgets until the window goes; their reads
     // stop now
@@ -432,5 +415,5 @@ pub fn git_tab_cleanup(app: *mut AppData) {
     git_repo_view_cancel(&g.repo);
     git_stash_view_cancel(&g.stash_tags);
     drop(g);
-    drop(app_static(app).ext.take::<RefCell<Option<Rc<GitTab>>>>());
+    drop(app.ext.take::<RefCell<Option<Rc<GitTab>>>>());
 }

@@ -165,7 +165,7 @@ mod vte {
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
             (*app).window.set_ptr(win.cast());
-            terminal_init(app, (*app).term_scroll.ptr().cast());
+            terminal_init(app_static(app), (*app).term_scroll.ptr().cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
                 (*ws).files_vis.set(true);
@@ -173,9 +173,9 @@ mod vte {
                 (*ws).right_frac.set(0.7);
                 (*ws).editor_frac.set(0.5);
                 (*ws).editor_dedicated.set(true);
-                terminal_workspace_init(app, ws);
+                terminal_workspace_init(app_static(app), &*ws);
             }
-            terminal_workspace_shown(app, &mut (*app).workspaces[0]);
+            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[0]);
             (*app).editor_dedicated.set(true);
             (*app).editor_notebook.set_ptr(editor_notebook_new(app_static(app)));
             g::gtk_box_append((*app).editor_box.ptr().cast(), (*app).editor_notebook.ptr());
@@ -212,7 +212,7 @@ mod vte {
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app);
+            terminal_free(app_static(app));
             app_events_free(app_static(app));
             gtk4::glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks may still point to it
@@ -459,7 +459,7 @@ mod vte {
             assert_eq!(length(0), 2);
             // Another workspace: seeded once
             (*app).current_ws.set(1);
-            terminal_workspace_shown(app, &mut (*app).workspaces[1]);
+            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[1]);
             let c = CHROME.get();
             layout_history_workspace_changed(app);
             assert_eq!(length(1), 1);

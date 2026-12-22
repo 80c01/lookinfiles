@@ -48,16 +48,13 @@ fn viewer_box_of(app: App) -> Option<gtk4::Widget> {
 
 /// Show the preview panel when hidden; app is the application's data
 /// (AppData stays raw until step 6)
-pub fn deep_search_show_preview_panel(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let viewer = viewer_box_of(app_static(app));
+pub fn deep_search_show_preview_panel(app: App) {
+    let viewer = viewer_box_of(app);
     if let Some(viewer) = viewer.filter(|v| !v.get_visible()) {
-        app_layout_begin(app_static(app));
+        app_layout_begin(app);
         viewer.set_visible(true);
-        app_emit(app_static(app), APP_EVENT_CHROME_CHANGED);
-        app_emit(app_static(app), APP_EVENT_LAYOUT_REBUILT);
+        app_emit(app, APP_EVENT_CHROME_CHANGED);
+        app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
 }
 
@@ -141,9 +138,9 @@ fn is_focus_in(view: &gtk4::Widget) -> bool {
 impl DeepSearchPreview {
     /// The preview of the results list of page, the tab; app is the
     /// application's data, alive as long as the page (raw until step 6)
-    pub fn new(app: *mut AppData, page: &gtk4::Widget, list: &DeepSearchList) -> Self {
+    pub fn new(app: App, page: &gtk4::Widget, list: &DeepSearchList) -> Self {
         let inner = Rc::new(Inner {
-            app,
+            app: app.as_raw(),
             page: page.downgrade(),
             list: list.clone(),
             shown_in: RefCell::default(),
@@ -173,7 +170,7 @@ impl DeepSearchPreview {
         let view = dp.list.view();
         if asked {
             dp.cancel();
-            deep_search_show_preview_panel(dp.app);
+            deep_search_show_preview_panel(app_static(dp.app));
             dp.preview_now(path, line);
             if !dp.beside_preview() {
                 focus_route::preview_from(app_static(dp.app), Some(view.upcast_ref()));

@@ -56,7 +56,7 @@ pub fn deep_search_bookmark_save(app: App) {
         if !bookmarks_loaded(app) {
             return;
         }
-        let Some(mut saved) = deep_search_tab_read_saved(app.as_raw()) else {
+        let Some(mut saved) = deep_search_tab_read_saved(app) else {
             return;
         };
         let saved = &mut saved;
@@ -165,7 +165,7 @@ pub fn deep_search_bookmark_open(app: App) {
             bookmark_message(app, &tr_text("Open Search"), &tr_text("Could not open this saved search."),
                              &tr_text("_Close"), None);
         }
-        Some(saved) => deep_search_tab_run_saved(app.as_raw(), &saved),
+        Some(saved) => deep_search_tab_run_saved(app, &saved),
     }
     drop(target);
 }

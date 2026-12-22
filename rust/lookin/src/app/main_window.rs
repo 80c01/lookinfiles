@@ -346,7 +346,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).term_scroll.set_ptr(raw(&term_scroll));
     #[cfg(have_vte)]
     {
-        terminal_init_in(app, Some(&term_scroll));
+        terminal_init_in(app_static(app), Some(&term_scroll));
         profile::mark("terminal");
     }
     workspace::workspaces_init(app);
@@ -369,7 +369,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
             editor_watch_check_all(app_static(app));
         }
     });
-    search_init(app);
+    search_init(app_static(app));
     bookmarks_init(app_static(app));
     bookmarks_attach_context_menu(app_static(app));
     notes_init(app_static(app));
@@ -415,7 +415,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     color_column::hide_on_change(&text_view);
     video_preview_init(app_static(app));
     audio_preview_init(app_static(app));
-    git_tab_init(app);
+    git_tab_init(app_static(app));
     debug_init(app_static(app));
     profile::mark("media and git");
     editor_set_open_hook(Some(ipynb_tab_open)); // Jupyter notebooks: a tab of their own
@@ -502,7 +502,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     text_view.add_controller(viewer_click_ctrl);
 
     // Search bars at the bottom of the explorer and of the preview
-    viewer_box.append(&*borrow_c(search_bar_new(app, true)));
+    viewer_box.append(&*borrow_c(search_bar_new(app_static(app), true)));
     viewer_box.append(&create_preview_bar(app));
 
     let left_vbox = gtk4::Box::new(Orientation::Vertical, 0);
@@ -510,7 +510,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     expand(&left_vbox);
     left_vbox.append(&*borrow_c(create_sidebar_header(app_static(app))));
     left_vbox.append(&left_scroll);
-    left_vbox.append(&*borrow_c(search_bar_new(app, false)));
+    left_vbox.append(&*borrow_c(search_bar_new(app_static(app), false)));
     left_vbox.append(&create_explorer_bar(app));
 
     let main_paned = gtk4::Paned::new(Orientation::Horizontal);

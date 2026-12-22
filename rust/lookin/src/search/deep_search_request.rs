@@ -43,6 +43,6 @@ pub fn deep_search_request_run(app: App) {
             hidden: true, // as the Disk Usage tab counts them
             ..SavedDeepSearch::default()
         };
-        deep_search_tab_run_saved(app.as_raw(), &s);
+        deep_search_tab_run_saved(app, &s);
     }
 }

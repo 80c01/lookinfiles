@@ -295,7 +295,7 @@ fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
     let Some(nb) = app_widgets(app).1 else { return };
     let num = |p: *mut GtkWidget| widget_of(p).and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as c_int);
     // SAFETY: the application's data, its pages NULL or live
-    let (git_page, refs_page, search_page) = { (git_tab_page(app.as_raw()), app.refs_page.ptr(), app.search_page.ptr()) };
+    let (git_page, refs_page, search_page) = { (git_tab_page(app), app.refs_page.ptr(), app.search_page.ptr()) };
     let mut after = if git_page.is_null() { 0 } else { num(git_page) };
     if !refs_page.is_null() {
         after = after.max(num(refs_page));
@@ -513,11 +513,8 @@ fn flush_output(bp: &BuildPage) {
 /// The page of the current workspace, made when missing and (front) shown
 /// in front of its notebook, emptied for the task label running in dir;
 /// returns the page
-pub fn task_page_begin(app: *mut AppData, label: Option<&[u8]>, dir: &[u8], front: bool) -> Option<Widget> {
-    if app.is_null() {
-        return None;
-    }
-    let (page, bp) = ensure_page(app_static(app), true)?;
+pub fn task_page_begin(app: App, label: Option<&[u8]>, dir: &[u8], front: bool) -> Option<Widget> {
+    let (page, bp) = ensure_page(app, true)?;
     bp.store.remove_all();
     if let Some(id) = bp.flush_id.take() {
         id.remove();
@@ -632,14 +629,8 @@ pub fn task_page_finish(page: &Widget, success: bool, status: c_int, stopped: bo
 
 /// F8 / Shift+F8: the next / previous error or warning of the Build page,
 /// opened in an editor tab; FALSE when the page is closed or has none
-///
-/// # Safety
-/// `app` is the application's data.
-pub unsafe fn task_page_step(app: *mut AppData, forward: Gboolean) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let Some((_, bp)) = app_page(app_static(app)) else { return 0 };
+pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
+    let Some((_, bp)) = app_page(app) else { return 0 };
     let n = bp.store.n_items();
     if n == 0 {
         return 0;
@@ -687,52 +678,37 @@ fn detach_page(app: App) -> Option<Widget> {
 }
 
 /// The Build page of the workspace left, set aside in ws
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe fn task_page_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let Some(page) = detach_page(app_static(app)) else { return };
-    (*ws).build_page.set(Some(page));
+pub fn task_page_workspace_hidden(app: App, ws: &VirtualLayout) {
+    let Some(page) = detach_page(app) else { return };
+    ws.build_page.set(Some(page));
 }
 
 /// The Build page of ws put back
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe fn task_page_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() || (*ws).build_page.ptr().is_null() {
+pub fn task_page_workspace_shown(app: App, ws: &VirtualLayout) {
+    if ws.build_page.ptr().is_null() {
         return;
     }
-    let page: Widget = (*ws).build_page.take().expect("a page held");
-    let (build_page, nb, _) = app_widgets(app_static(app));
+    let page: Widget = ws.build_page.take().expect("a page held");
+    let (build_page, nb, _) = app_widgets(app);
     if let Some(bp) = page_state(&page).filter(|_| nb.is_some() && build_page.is_null()) {
         if notebook_of_page(&page).is_some() {
-            set_build_page(app_static(app), page.as_ptr()); // back with the editor panel or the terminal panes
+            set_build_page(app, page.as_ptr()); // back with the editor panel or the terminal panes
         } else {
-            insert_page(app_static(app), &bp, &page);
+            insert_page(app, &bp, &page);
         }
     }
 }
 
 /// The Build page of ws dropped with it
-///
-/// # Safety
-/// `app` is NULL or the application's data; `ws` NULL or a workspace.
-pub unsafe fn task_page_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
-        return;
-    }
-    let a = &mut *app;
+pub fn task_page_workspace_removed(app: App, ws: &VirtualLayout) {
+    let a = app;
     if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize]) {
-        if let Some(page) = detach_page(app_static(app)) {
-            remove_page(app_static(app), &page); // still in the editor panel shown
+        if let Some(page) = detach_page(app) {
+            remove_page(app, &page); // still in the editor panel shown
         }
     }
-    if !(*ws).build_page.ptr().is_null() {
-        drop((*ws).build_page.take().expect("a page held"));
+    if !ws.build_page.ptr().is_null() {
+        drop(ws.build_page.take().expect("a page held"));
     }
 }
 
@@ -749,15 +725,9 @@ fn page_shown(app: App, page: &Widget) -> bool {
 
 /// Close the Build tab if it has the focus or is the current page of
 /// app->notebook (Ctrl+W); TRUE when closed
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe fn task_page_close_shown(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let Some((page, bp)) = app_page(app_static(app)) else { return 0 };
-    if !page_shown(app_static(app), &page) {
+pub fn task_page_close_shown(app: App) -> Gboolean {
+    let Some((page, bp)) = app_page(app) else { return 0 };
+    if !page_shown(app, &page) {
         return 0;
     }
     close(&bp);
@@ -766,12 +736,9 @@ pub unsafe fn task_page_close_shown(app: *mut AppData) -> Gboolean {
 
 /// The Build page, opened empty where it goes when closed, not shown nor
 /// focused; None without a preview (`app` NULL or the application's data)
-pub fn task_page_open(app: *mut AppData) -> Option<Widget> {
-    if app.is_null() {
-        return None;
-    }
-    let fresh = app_widgets(app_static(app)).0.is_null();
-    let (page, bp) = ensure_page(app_static(app), true)?;
+pub fn task_page_open(app: App) -> Option<Widget> {
+    let fresh = app_widgets(app).0.is_null();
+    let (page, bp) = ensure_page(app, true)?;
     if fresh {
         let empty = tr("No task run yet — press F7 to build the project");
         bp.header.set_markup(&format!("<span foreground=\"{}\">{}</span>", subtle(), escape(empty.to_bytes())));
@@ -780,11 +747,8 @@ pub fn task_page_open(app: *mut AppData) -> Option<Widget> {
 }
 
 /// Close the Build page when open (`app` NULL or the application's data)
-pub fn task_page_close(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    if let Some((_, bp)) = app_page(app_static(app)) {
+pub fn task_page_close(app: App) {
+    if let Some((_, bp)) = app_page(app) {
         close(&bp);
     }
 }

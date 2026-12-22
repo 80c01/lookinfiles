@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::core::app_types::App;
 use crate::core::app_types::app_static;
 use crate::core::app_types::AppData;
 use crate::core::date_bins::date_bins_day_of;
@@ -418,7 +419,7 @@ fn add_column(view: &gtk4::ColumnView, title: &str, col: i32, expand: bool, dl: 
 /// The list in its scrolled window (DeepSearchList::widget()); app is the
 /// application's data, alive as long as the list (AppData stays raw until
 /// step 6)
-pub fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> DeepSearchList {
+pub fn deep_search_list_new(app: App, handlers: Handlers) -> DeepSearchList {
     let range: Rc<Cell<Option<DeepSearchRange>>> = Rc::default();
     let inner = Rc::new_cyclic(|weak: &Weak<Inner>| {
         let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
@@ -451,7 +452,7 @@ pub fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> DeepSearch
         scroll.set_hexpand(true);
         scroll.set_vexpand(true);
         scroll.set_child(Some(&view));
-        Inner { app, handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
+        Inner { app: app.as_raw(), handlers, store, filtered, filter, range, selection, view, scroll, matches, line,
                 root: RefCell::default() }
     });
     let weak = Rc::downgrade(&inner);
@@ -467,7 +468,7 @@ pub fn deep_search_list_new(app: *mut AppData, handlers: Handlers) -> DeepSearch
             dl.preview_row(&r, false);
         }
     }));
-    focus_route::attach_list(app_static(app), &inner.view, &inner.selection);
+    focus_route::attach_list(app, &inner.view, &inner.selection);
     // Ctrl+Enter: open in an editor tab (Enter is the activation); Space: preview
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);

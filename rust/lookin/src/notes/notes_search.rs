@@ -36,7 +36,7 @@ fn open_note(app: App, path: &CStr, line: c_int, column: c_int) -> bool {
     // SAFETY: the application's data; C strings
     unsafe {
         if note.type_ == NOTE_TYPE_CANVAS {
-            canvas_view_open(app.as_raw(), note.path.as_ptr(), note.title.as_ptr());
+            canvas_view_open(app, note.path.as_ptr(), note.title.as_ptr());
         } else {
             editor_open_at(app, path.as_ptr(), line, column);
         }

@@ -762,7 +762,7 @@ fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
     unsafe {
         let Some(nb) = notebook(app) else { return };
         let num = |p: *mut gtk4::ffi::GtkWidget| if p.is_null() { None } else { nb.page_num(&*borrow_c(p)) };
-        let git_page = git_tab_page(app.as_raw());
+        let git_page = git_tab_page(app);
         let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
         for page in [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr(), app.sysmon_page.ptr()] {
             after = after.max(num(page).map_or(-1, |n| n as c_int));

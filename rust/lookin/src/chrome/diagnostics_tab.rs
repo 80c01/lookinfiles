@@ -312,7 +312,7 @@ fn on_terminal_clicked(tab: &DiagTab, rw: &RowWidgets) {
     let typed = typed_command(tab, &command);
     #[cfg(have_vte)]
     if let Some(typed) = typed {
-        terminal_open_typed(tab.app.as_raw(), Some(&typed));
+        terminal_open_typed(tab.app, Some(&typed));
     }
     #[cfg(not(have_vte))]
     let _ = typed;
@@ -912,7 +912,7 @@ fn close_page(app: App) {
 fn insert_page(app: App, tab: &DiagTab) {
     let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
     let num = |w: Option<gtk::Widget>| w.and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as i32);
-    let git_page = widget_of(git_tab_page(app.as_raw()));
+    let git_page = widget_of(git_tab_page(app));
     let mut after = if git_page.is_some() { num(git_page) } else { 0 };
     let pages = [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr(), app.sysmon_page.ptr()];
     for p in pages.into_iter().filter_map(widget_of) {

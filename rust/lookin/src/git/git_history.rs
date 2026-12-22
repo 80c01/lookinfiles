@@ -814,7 +814,7 @@ pub fn git_history_widget(h: &GitHistory) -> gtk4::Widget {
 }
 
 /// A new view (`app` the application's data)
-pub fn git_history_new(app: *mut AppData) -> GitHistory {
+pub fn git_history_new(app: App) -> GitHistory {
     // Commit list: newest first, one row per commit
     let store = gio::ListStore::new::<glib::BoxedAnyObject>();
     let selection = gtk4::SingleSelection::new(Some(store.clone()));
@@ -822,7 +822,7 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     selection.set_selected(INVALID);
 
     let tree_view = gtk4::ColumnView::new(Some(selection.clone()));
-    focus_route::attach_list(app_static(app), &tree_view, &selection);
+    focus_route::attach_list(app, &tree_view, &selection);
     let copy_keys = gtk4::EventControllerKey::new();
     tree_view.add_controller(copy_keys.clone());
     tree_view.set_widget_name("git-tree");
@@ -886,7 +886,7 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     filter.set_margin_top(4);
     filter.set_margin_end(12);
     filter.set_margin_bottom(4);
-    focus_route::list_search(app_static(app), &tree_view, Some(filter.upcast_ref()));
+    focus_route::list_search(app, &tree_view, Some(filter.upcast_ref()));
     list_head.append(&filter);
 
     let list_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -941,7 +941,7 @@ pub fn git_history_new(app: *mut AppData) -> GitHistory {
     paned.set_position(220);
 
     let inner = Rc::new(Inner {
-        app,
+        app: app.as_raw(),
         widget: paned.clone(),
         store,
         selection: selection.clone(),

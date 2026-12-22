@@ -243,7 +243,7 @@ pub fn local_machine_open(app: App) {
 fn open_terminal_in(app: App, dir: &[u8]) {
     local_machine_make_current(app);
     emit(app, APP_EVENT_CHROME_CHANGED);
-    terminal_open(app.as_raw(), false, Some(dir));
+    terminal_open(app, false, Some(dir));
 }
 
 /// Make the current workspace local and open a terminal there

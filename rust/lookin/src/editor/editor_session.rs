@@ -289,7 +289,7 @@ fn place_canvas(app: App, dir: &[u8], nb: &Notebook) -> Option<Widget> {
     unsafe {
         let base = crate::glib::basename(dir);
         let title = String::from_utf8_lossy(&base[..base.len() - ".canvas".len()]);
-        let page = canvas_view_open_dir(app.as_raw(), &crate::glib::path_from_bytes(dir), Some(&title))?;
+        let page = canvas_view_open_dir(app, &crate::glib::path_from_bytes(dir), Some(&title))?;
         if notebook_of(&page).as_ref() != Some(nb) {
             editor_move_page_to(app, raw(&page), nb.to_glib_none().0, -1);
         }
@@ -375,7 +375,7 @@ unsafe fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         if index == TAB_TREE_TERMINAL {
             #[cfg(have_vte)]
             {
-                let vte = Some(terminal_add_tab_to(r.app, nb));
+                let vte = Some(terminal_add_tab_to(app_static(r.app), nb));
                 if is_current {
                     current = vte;
                 }

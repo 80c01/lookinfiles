@@ -596,27 +596,21 @@ fn can_prompt(app: App) -> bool {
 
 /// Ctrl+Shift+F: the prompt of a search in the project's files (app NULL or
 /// the application's data, raw until step 6)
-pub fn project_search_show(app: *mut AppData) {
-    if app.is_null() {
+pub fn project_search_show(app: App) {
+    if !can_prompt(app) {
         return;
     }
-    if !can_prompt(app_static(app)) {
-        return;
-    }
-    let Some(base) = app_base_dir(app_static(app)) else { return };
-    show_prompt(app_static(app), code_index_project_root(&base), None);
+    let Some(base) = app_base_dir(app) else { return };
+    show_prompt(app, code_index_project_root(&base), None);
 }
 
 /// The prompt of a search in the notes under notes_root (None: nothing)
-pub fn project_search_show_notes(app: *mut AppData, notes_root: Option<&[u8]>, area: SearchArea) {
-    if app.is_null() {
-        return;
-    }
-    if !can_prompt(app_static(app)) {
+pub fn project_search_show_notes(app: App, notes_root: Option<&[u8]>, area: SearchArea) {
+    if !can_prompt(app) {
         return;
     }
     let Some(root) = notes_root else { return };
-    show_prompt(app_static(app), Some(root.to_vec()), Some(area));
+    show_prompt(app, Some(root.to_vec()), Some(area));
 }
 
 /// The Search page taken out of the notebook (an owned ref), if open
@@ -631,39 +625,28 @@ fn detach_search(app: App) -> Option<gtk4::Widget> {
 
 /// Workspace switch: its Search page kept with its search (app and ws the
 /// application's data and one of its workspaces)
-pub fn project_search_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
-        return;
-    }
-    let Some(page) = detach_search(app_static(app)) else { return };
-    // SAFETY: NULL or a workspace of the application, on the GTK thread
-    if let Some(st) = unsafe { ws.as_ref() }.map(ws_search) {
-        st.borrow_mut().page = Some(page);
-    }
+pub fn project_search_workspace_hidden(app: App, ws: &VirtualLayout) {
+    let Some(page) = detach_search(app) else { return };
+    ws_search(ws).borrow_mut().page = Some(page);
 }
 
 /// ... and put back (as project_search_workspace_hidden())
-pub fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    // SAFETY: NULL or a workspace of the application, on the GTK thread
-    let Some(st) = unsafe { ws.as_ref() }.and_then(ws_search_get) else { return };
+pub fn project_search_workspace_shown(app: App, ws: &VirtualLayout) {
+    let Some(st) = ws_search_get(ws) else { return };
     let page = st.borrow_mut().page.take();
     if let Some(page) = page {
         // SAFETY: the application's data; a Search page, its ref given
-        unsafe { code_refs_attach_search(app_static(app), page.into_glib_ptr()) };
+        unsafe { code_refs_attach_search(app, page.into_glib_ptr()) };
     }
 }
 
 /// The workspace is removed: its search cancelled, its page dropped (as
 /// project_search_workspace_hidden())
-pub fn project_search_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() {
-        return;
+pub fn project_search_workspace_removed(app: App, ws: &VirtualLayout) {
+    if current_ws(app).is_some_and(|c| std::ptr::eq(c, ws)) {
+        drop(detach_search(app));
     }
-    if ws.cast_const() == current_ws(app_static(app)).map_or(std::ptr::null(), std::ptr::from_ref) {
-        drop(detach_search(app_static(app)));
-    }
-    // SAFETY: NULL or a workspace of the application, on the GTK thread
-    let Some(st) = unsafe { ws.as_ref() }.and_then(ws_search_take) else { return };
+    let Some(st) = ws_search_take(ws) else { return };
     let running = st.borrow_mut().running.take();
     if let Some(running) = running {
         running.cancel(); // its end finds it cancelled

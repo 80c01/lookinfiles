@@ -110,8 +110,8 @@ mod vte_cases {
             g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
             g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
             g::gtk_box_append(bx.cast(), (*app).term_scroll.ptr());
-            terminal_init(app, (*app).term_scroll.ptr());
-            terminal_workspace_init(app, &mut (&mut (*app).workspaces)[0]);
+            terminal_init(app_static(app), (*app).term_scroll.ptr());
+            terminal_workspace_init(app_static(app), &mut (&mut (*app).workspaces)[0]);
             let win = display::window(app_dialog_window_overlay_new(bx));
             WIN.set(win);
             g::gtk_window_set_default_size(win.cast(), 900, 500);
@@ -133,7 +133,7 @@ mod vte_cases {
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app);
+            terminal_free(app_static(app));
             gobject::g_object_unref((*app).buffer.ptr().cast());
             (*app).base_dir.clear();
         }
@@ -208,7 +208,7 @@ mod vte_cases {
 
     fn add_terminal(nb: *mut GtkNotebook) -> *mut GtkWidget {
         // SAFETY: the suite's AppData, a notebook
-        unsafe { terminal_add_tab(app(), nb.cast()) }
+        unsafe { terminal_add_tab(app_static(app()), nb.cast()) }
     }
 
     fn apply_text(text: &str) {

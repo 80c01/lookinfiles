@@ -3,6 +3,7 @@
 //! sized to its blocks with a margin), shown again in place of the old
 //! page; no page for an empty, broken or missing note or without a stack.
 
+use lookin::core::app_types::app_static;
 use crate::support::app::app_new;
 use crate::support::canvas_page_test::page_test_run;
 use crate::support::display::{no_display, window};
@@ -15,7 +16,6 @@ use lookin::canvas::canvas_page_private::{CANVAS_SHAPE_ELLIPSE, CANVAS_SHAPE_REC
 use lookin::canvas::canvas_preview::canvas_preview_show;
 use lookin::core::app_types::AppData;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite { name: "canvas_preview", display: true, cases: &[("show", show)], init: Some(init), ..Suite::BASE };
 
@@ -44,7 +44,7 @@ fn n_children(w: *mut GtkWidget) -> usize {
 }
 
 fn show_note(app: *mut AppData, dir: Option<&Path>) -> bool {
-    canvas_preview_show(app, dir.map(|d| d.to_str().unwrap().as_bytes())) != 0
+    canvas_preview_show(app_static(app), dir.map(|d| d.to_str().unwrap().as_bytes())) != 0
 }
 
 fn size_request(w: *mut GtkWidget) -> (i32, i32) {
@@ -83,7 +83,6 @@ fn show() {
         // No stack, no folder, no app: nothing
         assert!(!show_note(app, Some(&a)));
         (*app).preview_stack.set_ptr(stack);
-        assert!(!show_note(null_mut(), Some(&a)));
         assert!(!show_note(app, None));
         // An empty, broken or missing note: no page
         assert!(!show_note(app, Some(&empty)));

@@ -83,7 +83,7 @@ fn view() {
     // SAFETY: GTK initialized; the view lives with its widget
     unsafe {
         app_events_subscribe(app_static(app), APP_EVENT_EDIT_PATH, Some(on_edit));
-        let v = git_repo_view_new(app);
+        let v = git_repo_view_new(app_static(app));
         let w: *mut GtkWidget = glib::prelude::ObjectType::as_ptr(&git_repo_view_widget(&v)).cast();
         g::gtk_widget_set_size_request(w, 700, 600);
         let win = display::window(w);

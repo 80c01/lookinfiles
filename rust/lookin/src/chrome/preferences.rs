@@ -507,7 +507,7 @@ fn apply_editor_mode(app: App, mode: c_int) {
     app.default_editor_mode.set(mode);
     app.nav_prefix.set(NAV_PREFIX_NONE);
     app.nav_recenter_step.set(0);
-    search_mode_changed(app.as_raw());
+    search_mode_changed(app);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
@@ -550,7 +550,7 @@ fn save_settings(p: &Preferences) {
         let old = &(*app).settings.get();
         if s.tagbar != old.tagbar {
             editor_tagbar_set_shown(app, s.tagbar); // every tab: only when changed
-            ipynb_tab_set_tagbar_shown(app.as_raw(), s.tagbar);
+            ipynb_tab_set_tagbar_shown(app, s.tagbar);
         }
         if s.update_preview != old.update_preview {
             editor_set_all_preview_paused(app, (s.update_preview == FALSE) as Gboolean); // every tab: only when changed

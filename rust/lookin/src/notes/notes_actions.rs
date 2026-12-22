@@ -149,7 +149,7 @@ fn note_delete_on_disk(app: App, type_: c_int, path: &CStr) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         if type_ == NOTE_TYPE_CANVAS {
-            canvas_view_close_path(app.as_raw(), path.as_ptr());
+            canvas_view_close_path(app, path.as_ptr());
             canvas_doc_delete(&path_of(path.to_bytes()));
         } else {
             let _ = std::fs::remove_file(path_of(path.to_bytes()));
@@ -162,7 +162,7 @@ fn open_note(app: App, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         if type_ == NOTE_TYPE_CANVAS {
-            canvas_view_open(app.as_raw(), path.as_ptr(), title.as_ptr());
+            canvas_view_open(app, path.as_ptr(), title.as_ptr());
         } else {
             editor_open_file(app, name.as_ptr(), path.as_ptr());
         }
@@ -237,7 +237,7 @@ pub unsafe fn notes_new_canvas(app: App) -> *mut GtkWidget {
         return null_mut();
     };
     let file_path = create_note(app, &nb_path, title.to_bytes(), NOTE_TYPE_CANVAS);
-    let page = canvas_view_open(app.as_raw(), file_path.as_ptr(), title.as_ptr());
+    let page = canvas_view_open(app, file_path.as_ptr(), title.as_ptr());
     notes_refresh(app);
     page
 }
@@ -406,7 +406,7 @@ pub fn notes_export_selected_markdown(app: App) {
         if note.type_ != NOTE_TYPE_CANVAS {
             return;
         }
-        canvas_view_save(app.as_raw()); // the last changes too
+        canvas_view_save(app); // the last changes too
         let path = match canvas_doc_export_markdown(&path_of(note.path.as_bytes())) {
             Ok(path) => crate::glib::path_bytes(&path).into_owned(),
             Err(error) => {
@@ -598,7 +598,7 @@ fn trash_note(app: App, path: &CStr) {
         let t_filename = trash_filename(n.filename.to_bytes());
         let t_path = build2(&notes_trash_dir(), &t_filename);
 
-        canvas_view_close_path(app.as_raw(), n.path.as_ptr());
+        canvas_view_close_path(app, n.path.as_ptr());
         if rename(n.path.to_bytes(), &t_path) {
             let item = TrashNoteItem::new(&t_filename, n.title.to_bytes(), &t_path, nb.name.to_bytes(), now(), n.type_);
             notes_mgr_with(app, |mgr| {
@@ -627,7 +627,7 @@ fn trash_notebook(app: App, path: &CStr) {
             return;
         }
 
-        canvas_view_close_path(app.as_raw(), path.as_ptr());
+        canvas_view_close_path(app, path.as_ptr());
         // (again: the notes may have changed while the dialog was open)
         let Some(nb) = notebook_copy(app, path) else { return };
         let trash_dir = notes_trash_dir();

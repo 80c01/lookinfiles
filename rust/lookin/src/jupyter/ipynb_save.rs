@@ -2,9 +2,9 @@
 //! shortly after each change; a notebook made in memory (no file yet) is
 //! written once a file name is chosen (Ctrl+S, or when it is closed)
 
+use crate::core::app_types::App;
 use crate::core::app_types::app_static;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
-use crate::core::app_types::AppData;
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_notebooks::editor_page_set_file;
@@ -52,10 +52,10 @@ fn doc_json(t: &IpynbTab) -> Vec<u8> {
 }
 
 /// A path as shown to the user (a remote one as "<machine>:<path>")
-pub(crate) fn path_display(app: *mut AppData, path: &str) -> String {
+pub(crate) fn path_display(app: App, path: &str) -> String {
     let c = crate::glib::cstring(path.as_bytes());
     // SAFETY: app is the application (or NULL), c a C string; the copy freed
-    unsafe { take_string(remote_path_display(app_static(app), c.as_ptr())) }
+    unsafe { take_string(remote_path_display(app, c.as_ptr())) }
 }
 
 /// Write the changes now (a notebook without a file: only says so)
@@ -200,7 +200,7 @@ fn typed_path(t: &IpynbTab, text: &str) -> Result<Option<String>, ()> {
 fn confirm_replace(t: &IpynbTab, path: &str) -> bool {
     let dlg = Dialog::new(t, &tr_text("Replace File"),
                           &[(&tr_text("_Cancel"), APP_RESPONSE_CANCEL), (&tr_text("_Replace"), APP_RESPONSE_OK)], APP_RESPONSE_CANCEL);
-    dialog_label(&dlg.body(), &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(t.app(), path)));
+    dialog_label(&dlg.body(), &printf_s(tr_static_cstr("%s already exists. Replace it?"), &path_display(app_static(t.app()), path)));
     dlg.run(None, APP_RESPONSE_CANCEL) == APP_RESPONSE_OK
 }
 
@@ -222,7 +222,7 @@ fn set_path(t: &IpynbTab, path: &str) {
         label.set_width_chars(name.chars().count().min(IPYNB_TAB_MAX_CHARS as usize) as i32);
     }
     if let Some(tab_label) = t.tab_label.opt() {
-        tab_label.set_tooltip_text(Some(&path_display(t.app(), path)));
+        tab_label.set_tooltip_text(Some(&path_display(app_static(t.app()), path)));
     }
     let c = crate::glib::cstring(path.as_bytes());
     // SAFETY: the page (live while the tab saves), a C string
@@ -239,7 +239,7 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
         .join(t.name.string().unwrap_or_default())
         .to_string_lossy()
         .into_owned();
-    let mut text = path_display(t.app(), &local);
+    let mut text = path_display(app_static(t.app()), &local);
     let mut problem: Option<String> = None;
     loop {
         let dlg = Dialog::new(t, &tr_text("Save Notebook"),
@@ -270,8 +270,8 @@ pub fn ipynb_save_as(t: &IpynbTab) -> bool {
             problem = Some(tr_text("Type a file name."));
             continue;
         };
-        let shown = path_display(t.app(), &path);
-        let open = ipynb_tab_find_path(t.app(), path.as_bytes());
+        let shown = path_display(app_static(t.app()), &path);
+        let open = ipynb_tab_find_path(app_static(t.app()), path.as_bytes());
         if open.is_some_and(|o| !std::ptr::eq(Rc::as_ptr(&o), t)) {
             problem = Some(printf_s(tr_static_cstr("%s is open in another tab."), &shown));
         } else if vfs_file_test(path.as_bytes(), glib::ffi::G_FILE_TEST_IS_DIR as c_int) {
@@ -318,14 +318,8 @@ pub fn ipynb_save_may_close(t: &IpynbTab) -> bool {
 }
 
 /// Whether the app may quit: every notebook without a file asked first
-///
-/// # Safety
-/// `app` is NULL or the AppData.
-pub unsafe extern "C" fn ipynb_tab_confirm_quit(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 1;
-    }
-    for page in (*app).ipynb_pages.snapshot() {
+pub fn ipynb_tab_confirm_quit(app: App) -> Gboolean {
+    for page in app.ipynb_pages.snapshot() {
         if let Some(t) = tab_of_widget(&page) {
             if !ipynb_save_may_close(&t) {
                 return 0;

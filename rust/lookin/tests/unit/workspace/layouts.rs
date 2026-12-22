@@ -202,16 +202,16 @@ mod vte {
             // The explorer the real workspace lists into (outside the window)
             (*app).tree.set_ptr(explorer_tree_new().cast());
             (*app).tree_view.set_ptr(glib::gobject_ffi::g_object_ref_sink(explorer_tree_get_widget((*app).tree.ptr().cast()).cast()).cast());
-            terminal_init(app, (*app).term_scroll.ptr().cast());
+            terminal_init(app_static(app), (*app).term_scroll.ptr().cast());
             for w in 0..2 {
                 let ws: *mut VirtualLayout = &mut (*app).workspaces[w];
                 (*ws).files_vis.set(true);
                 (*ws).preview_vis.set(true);
                 (*ws).right_frac.set(0.7);
                 (*ws).editor_frac.set(0.5);
-                terminal_workspace_init(app, ws);
+                terminal_workspace_init(app_static(app), &*ws);
             }
-            terminal_workspace_shown(app, &mut (*app).workspaces[1]);
+            terminal_workspace_shown(app_static(app), &mut (*app).workspaces[1]);
             app_events_subscribe(app_static(app), APP_EVENT_LAYOUT_CHANGED, Some(on_changed));
             for e in 0..APP_EVENT_COUNT as c_int {
                 if e != APP_EVENT_CHROME_CHANGED {
@@ -243,7 +243,7 @@ mod vte {
             g::gtk_window_destroy(WIN.get().cast());
             (*app).term_scroll.clear();
             spin(30);
-            terminal_free(app);
+            terminal_free(app_static(app));
             app_events_free(app_static(app));
             glib::gobject_ffi::g_object_unref((*app).buffer.ptr().cast());
             // app kept: idle callbacks of the tool tabs may still point to it

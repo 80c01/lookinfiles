@@ -158,8 +158,8 @@ fn run_state(app: App) -> Rc<RefCell<TaskRun>> {
 }
 
 /// The state exists (task_run_free() not called since)
-fn has_state(app: *mut AppData) -> bool {
-    !app.is_null() && app_static(app).ext.has::<RefCell<TaskRun>>()
+fn has_state(app: App) -> bool {
+    app.ext.has::<RefCell<TaskRun>>()
 }
 
 /// The state of app exists (made by the first use, until task_run_free())
@@ -188,7 +188,7 @@ fn tell_then(r: &Run, result: c_int) {
 
 /// Tell the one waiting for a run that did not start
 fn tell_pending(app: App, result: c_int) {
-    if !has_state(app.as_raw()) {
+    if !has_state(app) {
         return;
     }
     let (then, data) = {
@@ -231,7 +231,7 @@ fn page_present(page: Option<&Widget>) {
 
 /// The Build page emptied for def, shown in front when front
 fn page_begin(app: App, def: &TaskDef, front: bool) -> Option<Widget> {
-    task_page_begin(app.as_raw(), Some(def.label.to_bytes()), def.dir.to_bytes(), front)
+    task_page_begin(app, Some(def.label.to_bytes()), def.dir.to_bytes(), front)
 }
 
 // ---------------------------------------------------------------------------
@@ -869,17 +869,11 @@ fn start_run(app: App, def: &TaskDef, project: &[u8], quiet: bool) {
 }
 
 /// Ctrl+F7: stop the running task (and what it started); FALSE when none runs
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub unsafe extern "C" fn task_run_stop(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
+pub fn task_run_stop(app: App) -> Gboolean {
     if !has_state(app) {
         return 0;
     }
-    let Some(r) = run_state(app_static(app)).borrow().current.clone() else { return 0 };
+    let Some(r) = run_state(app).borrow().current.clone() else { return 0 };
     if r.stopped.get() {
         signal_run(&r, true);
         return 1;

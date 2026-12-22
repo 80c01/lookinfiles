@@ -8,7 +8,7 @@
 //! itself left out; a type definition among several goes to the first; a
 //! failed answer is said; a stale answer is ignored.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::{app_static, App};
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::text::{iter_at_line, set_text};
@@ -95,16 +95,16 @@ fn log_path(path: &str) {
 /// The editor's open hook (the real editor_open_at() called by the real
 /// code_nav_jump() for a file without a tab): a tab made by hand on it, its
 /// text read from the file
-unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: glib::ffi::gboolean)
+unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated: glib::ffi::gboolean)
                              -> glib::ffi::gboolean {
-    let t = crate::support::editor::tab_new(app, None);
+    let t = crate::support::editor::tab_new(app.as_raw(), None);
     (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
     (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).expect("the file read");
     (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
     set_text((*t).buffer.ptr(), &text);
     (*t).view.set_ptr(sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr())));
-    crate::support::editor::list_push(&(*app).editors, t);
+    crate::support::editor::list_push(&app.editors, t);
     1
 }
 

@@ -78,7 +78,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
         (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         g::gtk_text_buffer_set_text((*app).buffer.ptr(), t.as_ptr(), -1);
         (*app).text_view.set_ptr(g::gtk_text_view_new_with_buffer((*app).buffer.ptr()));
-        search_init(app);
+        search_init(app_static(app));
         let hbox = g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0);
         let mut bars = [null_mut(); 2];
         for (k, bar) in bars.iter_mut().enumerate() {
@@ -87,7 +87,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
             g::gtk_widget_set_size_request(scroll, 200, 120);
             g::gtk_scrolled_window_set_child(scroll.cast(), if k == 0 { (*app).tree_view.ptr() } else { (*app).text_view.ptr() });
             g::gtk_box_append(bx.cast(), scroll);
-            *bar = search_bar_new(app, k != 0);
+            *bar = search_bar_new(app_static(app), k != 0);
             g::gtk_box_append(bx.cast(), *bar);
             g::gtk_box_append(hbox.cast(), bx);
         }
@@ -104,7 +104,7 @@ fn teardown(f: Fixture) {
     spin(20);
     // SAFETY: the app, no longer used
     unsafe {
-        search_free(f.app);
+        search_free(app_static(f.app));
         assert!(!search_exists(app_static(f.app)));
         gobject::g_object_unref((*f.app).buffer.ptr().cast());
         gobject::g_object_unref((*f.app).tree.ptr().cast());
@@ -286,7 +286,7 @@ fn has_class(w: W, class: &std::ffi::CStr) -> bool {
 }
 
 fn show(f: &Fixture, from_viewer: bool, backward: bool) {
-    show_search(f.app, from_viewer, backward);
+    show_search(app_static(f.app), from_viewer, backward);
 }
 
 fn click(w: W) {
@@ -298,7 +298,7 @@ fn set_mode(f: &Fixture, mode: c_int) {
     // SAFETY: the app
     unsafe {
         (*f.app).default_editor_mode.set(mode);
-        search_mode_changed(f.app);
+        search_mode_changed(app_static(f.app));
     }
 }
 
@@ -374,16 +374,16 @@ fn explorer_notepad() {
     // SAFETY: the app
     assert!(has_focus(&f, unsafe { (*f.app).tree_view.ptr() }));
     // n / N (do_search) after the bar closed
-    do_search(f.app, 1);
+    do_search(app_static(f.app), 1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
     select_row(app_static(f.app), f.rows[0]);
-    do_search(f.app, -1);
+    do_search(app_static(f.app), -1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
     // The listing changed: the search is forgotten
-    search_clear_explorer(f.app);
+    search_clear_explorer(app_static(f.app));
     assert_eq!(text_of(entry(&f, 0)), "");
     select_row(app_static(f.app), f.rows[0]);
-    search_again(f.app, 1);
+    search_again(app_static(f.app), 1);
     assert_eq!(selected(&f).as_deref(), Some("alpha"));
     teardown(f);
 }
@@ -462,11 +462,11 @@ fn viewer_emacs() {
     // SAFETY: the app
     assert!(has_focus(&f, unsafe { (*f.app).text_view.ptr() }));
     // n from the viewer: the next one, selected
-    do_viewer_search(f.app, 1);
+    do_viewer_search(app_static(f.app), 1);
     assert_selection(&f, 4, 7);
     // Forgotten: from the top again
-    search_forget_viewer_match(f.app);
-    do_viewer_search(f.app, -1);
+    search_forget_viewer_match(app_static(f.app));
+    do_viewer_search(app_static(f.app), -1);
     assert_selection(&f, 18, 21);
     // C-g: no selection, the bar closed
     show(&f, true, false);
@@ -480,7 +480,7 @@ fn viewer_emacs() {
     show(&f, true, false);
     set_text(entry(&f, 1), "x");
     assert_eq!(prompt(&f, 1), "Failing I-search: ");
-    hide_search(f.app);
+    hide_search(app_static(f.app));
     teardown(f);
 }
 
@@ -497,10 +497,10 @@ fn viewer_vim() {
     assert_eq!(echo(&f, 1).as_deref(), Some("E486: Pattern not found: xy"));
     set_text(entry(&f, 1), "ab");
     assert_eq!(echo(&f, 1), None);
-    search_again(f.app, 1);
-    search_again(f.app, 1);
+    search_again(app_static(f.app), 1);
+    search_again(app_static(f.app), 1);
     assert_eq!(echo(&f, 1), None);
-    search_again(f.app, 1);
+    search_again(app_static(f.app), 1);
     assert_eq!(echo(&f, 1).as_deref(), Some("search hit BOTTOM, continuing at TOP"));
     assert!(!key(&f, 1, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK)); // Emacs keys do nothing here
     assert!(key(&f, 1, gdk::GDK_KEY_Escape, 0));

@@ -455,7 +455,7 @@ pub fn machine_containers_terminal_selected(app: App) {
         return;
     }
     if sel.machine.is_empty() {
-        terminal_open_command(app.as_raw(), &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
+        terminal_open_command(app, &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
         return;
     }
     let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
@@ -463,7 +463,7 @@ pub fn machine_containers_terminal_selected(app: App) {
     // master connection, as the machine's own terminals)
     let mut argv = ssh_argv(&rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
     argv.push(containers::shell_command(sel.engine, c.id.to_bytes()));
-    terminal_open_command(app.as_raw(), &argv, None);
+    terminal_open_command(app, &argv, None);
 }
 
 /// ssh_session_argv() of the machine

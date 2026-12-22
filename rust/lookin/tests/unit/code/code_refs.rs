@@ -13,7 +13,7 @@
 //! and a page set aside gets its results; close_shown, open / close, and
 //! the workspaces hidden / shown / removed.
 
-use lookin::core::app_types::app_static;
+use lookin::core::app_types::{app_static, App};
 use crate::support::app::{app_new, gstr};
 use crate::support::display::{no_display, window};
 use crate::support::text::{iter, iter_at_line, set_text};
@@ -96,15 +96,15 @@ fn loc(name: &str, line: i32, column: i32) -> String {
 
 /// The editor's open hook (the real editor_open_at() opening a file
 /// without a tab): a tab made by hand on it, its text read from the file
-unsafe extern "C" fn on_open(app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
-    let t = crate::support::editor::tab_new(app, None);
+unsafe fn on_open(app: App, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
+    let t = crate::support::editor::tab_new(app.as_raw(), None);
     (*t).name.set(lookin::glib::take(glib::ffi::g_strdup(name)).as_deref());
     (*t).path.set(lookin::glib::take(glib::ffi::g_strdup(full)).as_deref());
     let text = std::fs::read_to_string(borrowed(full).unwrap()).unwrap();
     (*t).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
     set_text((*t).buffer.ptr(), &text);
     (*t).view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new_with_buffer((*t).buffer.ptr()).cast()).cast());
-    crate::support::editor::list_push(&(*app).editors, t);
+    crate::support::editor::list_push(&app.editors, t);
     1
 }
 
@@ -237,8 +237,8 @@ fn world_new(server: bool) -> World {
         THE_APP.set(app);
         crate::support::app::with_notebook(app);
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"preview".as_ptr()), null_mut());
-        git_tab_init(app); // the real Git tab, second
-        let _git_page = git_tab_page(app);
+        git_tab_init(app_static(app)); // the real Git tab, second
+        let _git_page = git_tab_page(app_static(app));
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"other".as_ptr()), null_mut());
         (*app).viewer_box.set_ptr(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0));
         g::gtk_widget_set_size_request((*app).viewer_box.ptr(), 600, 400);

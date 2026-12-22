@@ -120,7 +120,7 @@ fn restore_panels(app: App, l: &SavedLayout) {
         let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 1 {
             // SAFETY: the application, a C string
-            unsafe { term_layout_apply(app.as_raw(), l.terminals.as_ptr()) };
+            unsafe { term_layout_apply(app, l.terminals.as_ptr()) };
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }

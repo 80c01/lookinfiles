@@ -791,8 +791,8 @@ fn git_page() {
     unsafe {
         let nb = (*app).notebook.ptr();
         editor_after_current_removed(app, nb.cast(), 1); // no Git tab
-        git_tab_init(app);
-        let git: *mut GtkWidget = git_tab_page(app).cast();
+        git_tab_init(app_static(app));
+        let git: *mut GtkWidget = git_tab_page(app_static(app)).cast();
         assert!(!git.is_null());
         set_visible(git, true); // (hidden without a repository)
         page_new("x", (*app).notebook.ptr());

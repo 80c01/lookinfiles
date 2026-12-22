@@ -20,7 +20,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{AppData, EditorTab, Tab};
+use lookin::core::app_types::{App, AppData, EditorTab, Tab};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
@@ -75,7 +75,7 @@ fn events_clear() {
 }
 
 /// The editor's open hook (a file without a tab): the file opened
-unsafe extern "C" fn on_open(_app: *mut AppData, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
+unsafe fn on_open(_app: App, name: *const c_char, full: *const c_char, _dedicated: c_int) -> c_int {
     let full = borrowed(full).unwrap_or("");
     events_push(&format!("[open {} {}]", borrowed(name).unwrap_or("(null)"),
                          &full[full.rfind('/').map_or(0, |i| i + 1)..]));
