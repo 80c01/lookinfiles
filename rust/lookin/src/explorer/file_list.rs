@@ -62,8 +62,7 @@ fn emit(app: App, event: c_int) {
 }
 
 fn sync_monitors(app: App) {
-    // SAFETY: the application (step 6)
-    unsafe { sync_directory_monitors(app.as_raw()) };
+    sync_directory_monitors(app);
 }
 
 fn view(app: App) -> c_int {
@@ -113,20 +112,20 @@ fn app_widget(w: *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
 
 /// A new app->dir_cancellable (the previous one cancelled)
 fn new_dir_cancellable(app: App) -> gio::Cancellable {
-    cancel_dir_scan(app.as_raw());
+    cancel_dir_scan(app);
     let c = gio::Cancellable::new();
     app.dir_cancellable.set(Some(c.clone()));
     c
 }
 
 fn row_raw_handled(app: App, row: &RowObj, expanded: bool) -> bool {
-    if bookmarks_handle_row_toggled(app.as_raw(), row, expanded) {
+    if bookmarks_handle_row_toggled(app, row, expanded) {
         return true;
     }
     let (r, e) = (row.as_raw(), expanded as Gboolean);
     // SAFETY: the application, a live row (held by the caller)
-    let handled = unsafe { notes_handle_row_toggled(app.as_raw(), r, e) != FALSE || remote_handle_row_toggled(app.as_raw(), r, e) != FALSE };
-    handled || archive_tree_handle_row_toggled(app.as_raw(), row, expanded)
+    let handled = unsafe { notes_handle_row_toggled(app, r, e) != FALSE || remote_handle_row_toggled(app, r, e) != FALSE };
+    handled || archive_tree_handle_row_toggled(app, row, expanded)
 }
 
 // ---- Git badges ---------------------------------------------------------
@@ -194,7 +193,7 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
     GIT_SCAN_RUNNING.with(|r| r.set(false));
     if GIT_SCAN_WANTED.with(|w| w.replace(false)) {
         // Files changed during the scan: one more scan, after this result
-        glib::idle_add_local_once(move || start_async_git_scan(app.as_raw()));
+        glib::idle_add_local_once(move || start_async_git_scan(app));
     }
     let wanted = GIT_SCAN_CANCELLABLE.with_borrow(|c| c.as_ref() == Some(cancellable));
     if cancellable.is_cancelled()
@@ -218,11 +217,11 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
     git_state_put(&app_ref(app).ext, state);
 
     if !status_equal {
-        if let Some(tree) = tree_nav_tree(app.as_raw()) {
+        if let Some(tree) = tree_nav_tree(app) {
             update_tree_git_statuses_recursive(app, &tree.root());
         }
         emit(app, APP_EVENT_CHROME_CHANGED);
-        if tree_nav_selected_row(app.as_raw()).is_some_and(|sel| sel.is("dir")) {
+        if tree_nav_selected_row(app).is_some_and(|sel| sel.is("dir")) {
             emit(app, APP_EVENT_PREVIEW_STALE);
         }
     }
@@ -237,16 +236,12 @@ fn cancel_git_scan() {
 }
 
 /// Drop the result of the running git status scan (at exit)
-///
-/// # Safety
-/// Main thread.
-pub unsafe extern "C" fn cancel_git_status_scan(_app: *mut AppData) {
+pub fn cancel_git_status_scan(_app: App) {
     cancel_git_scan();
 }
 
 /// Read the git status badges of app->base_dir off the UI thread
-pub(crate) fn start_async_git_scan(app: *mut AppData) {
-    let app = app_static(app);
+pub(crate) fn start_async_git_scan(app: App) {
     let a = app_ref(app);
     if a.tree.ptr().is_null() || !a.base_dir.is_set() || a.sidebar_view.get() != SIDEBAR_VIEW_FILES {
         cancel_git_scan();
@@ -275,27 +270,23 @@ pub(crate) fn start_async_git_scan(app: *mut AppData) {
 
 /// Re-read the git status badges in a worker thread, then update the rows
 pub fn refresh_git_status_in_place(app: App) {
-    start_async_git_scan(app.as_raw());
+    start_async_git_scan(app);
 }
 
 // ---- Views --------------------------------------------------------------
 
 /// Show view in the explorer panel, or the files again when it is shown
-pub(crate) fn toggle_sidebar_view(app: *mut AppData, view_asked: c_int) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub(crate) fn toggle_sidebar_view(app: App, view_asked: c_int) {
     if let Some(vbox) = app_widget(app_ref(app).left_vbox.ptr()).filter(|v| !v.get_visible()) {
         vbox.set_visible(true);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
-    tree_nav_set_view(app.as_raw(), if view(app) == view_asked { SIDEBAR_VIEW_FILES } else { view_asked });
+    tree_nav_set_view(app, if view(app) == view_asked { SIDEBAR_VIEW_FILES } else { view_asked });
     emit(app, APP_EVENT_CHROME_CHANGED);
     refresh_listing(app);
     // Back to the files: the scan restores the selection
     if view(app) != SIDEBAR_VIEW_FILES || view_asked != SIDEBAR_VIEW_BOOKMARKS {
-        tree_nav_select_first(app.as_raw());
+        tree_nav_select_first(app);
     }
 }
 
@@ -304,29 +295,18 @@ fn any_expanded(app: App) -> bool {
 }
 
 /// TRUE when a directory is expanded: the collapse / expand toggle collapses
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn files_any_expanded(app: *mut AppData) -> Gboolean {
-    if app.is_null() {
-        return 0;
-    }
-    let app = app_static(app);
+pub fn files_any_expanded(app: App) -> Gboolean {
     any_expanded(app) as Gboolean
 }
 
 /// Expand all reads the folders on a worker thread (start_async_dir_scan)
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn toggle_collapse_expand_files(app: *mut AppData) {
-    let app = app_static(app);
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+pub fn toggle_collapse_expand_files(app: App) {
+    let Some(tree) = tree_nav_tree(app) else { return };
     if any_expanded(app) {
         tree.collapse_all();
         app_ref(app).expanded_paths.borrow_mut().clear();
     } else if let Some(dir) = base_dir(app) {
-        start_async_dir_scan(app.as_raw(), &dir, None, None, true, false, true);
+        start_async_dir_scan(app, &dir, None, None, true, false, true);
     }
 }
 
@@ -420,11 +400,11 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>)
     if top {
         if view(app) == SIDEBAR_VIEW_NOTES {
             // SAFETY: a live row, the application
-            unsafe { notes_append_rows(parent.as_raw(), app.as_raw()) };
+            unsafe { notes_append_rows(parent.as_raw(), app) };
             return;
         }
         if view(app) == SIDEBAR_VIEW_BOOKMARKS {
-            bookmarks_append_rows(parent, app.as_raw());
+            bookmarks_append_rows(parent, app);
             return;
         }
     }
@@ -466,13 +446,12 @@ fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, 
 ///
 /// # Safety
 /// `app` the application with its tree, `dirname` a C string.
-pub unsafe extern "C" fn populate_tree(app: *mut AppData, dirname: *const c_char, show_hidden: Gboolean, sort_mode: c_int) {
-    let app = app_static(app);
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+pub unsafe fn populate_tree(app: App, dirname: *const c_char, show_hidden: Gboolean, sort_mode: c_int) {
+    let Some(tree) = tree_nav_tree(app) else { return };
     tree.clear();
     let dirname = CStr::from_ptr(dirname).to_bytes();
     populate_level(&tree.root(), app, dirname, show_hidden != FALSE, sort_mode);
-    start_async_git_scan(app.as_raw());
+    start_async_git_scan(app);
 }
 
 /// Recursively expand directories that were previously expanded
@@ -628,7 +607,7 @@ fn on_level_read(app: App, row: RowObj, start_us: i64, node: Option<DirScanNode>
         [b"expand ", &path[..], format!(": {n} entries (scan, worker)").as_bytes()].concat()
     });
     let start = profile::start();
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+    let Some(tree) = tree_nav_tree(app) else { return };
     let Some(node) = node.as_ref().filter(|_| {
         !row.loaded() && view(app) == SIDEBAR_VIEW_FILES && tree.contains(&row) && tree.is_expanded(&row)
     }) else {
@@ -771,14 +750,14 @@ fn rows_match_node(app: App, tree: &ExplorerTreeObj, parent: &RowObj, node: Opti
 /// it is)
 fn restore_selection(app: App, tree: &ExplorerTreeObj, scan: &DirScan) {
     if let Some(path) = &scan.select_path {
-        block_selection_handler(app.as_raw(), true);
-        let found = tree_nav_select_by_path(app.as_raw(), path);
-        block_selection_handler(app.as_raw(), false);
+        block_selection_handler(app, true);
+        let found = tree_nav_select_by_path(app, path);
+        block_selection_handler(app, false);
         if !found {
-            tree_nav_select_first(app.as_raw());
+            tree_nav_select_first(app);
         }
-    } else if scan.select_name.as_ref().is_none_or(|name| !tree_nav_select_by_name(app.as_raw(), name)) {
-        tree_nav_select_first(app.as_raw());
+    } else if scan.select_name.as_ref().is_none_or(|name| !tree_nav_select_by_name(app, name)) {
+        tree_nav_select_first(app);
     }
     // After a workspace switch the preview must show this workspace's
     // selection instead of the previous one
@@ -804,7 +783,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     }
     set_dir_scan_pending(app, false);
     let Some((root_node, expanded)) = result else { return };
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+    let Some(tree) = tree_nav_tree(app) else { return };
     if scan.expand_all {
         for path in &expanded {
             expanded_add(app, path);
@@ -813,25 +792,25 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
 
     if rows_match_node(app, &tree, &tree.root(), Some(&root_node)) {
         // Nothing changed: the rows, their expansion and the scroll position stay
-        if scan.keep_view && tree_nav_selected_row(app.as_raw()).is_some() {
-            start_async_git_scan(app.as_raw());
+        if scan.keep_view && tree_nav_selected_row(app).is_some() {
+            start_async_git_scan(app);
             return;
         }
         restore_selection(app, &tree, &scan);
         emit(app, APP_EVENT_CHROME_CHANGED);
-        start_async_git_scan(app.as_raw());
+        start_async_git_scan(app);
         return;
     }
 
     if scan.keep_view {
         // The rows shown are rebuilt: keep the row selected now, not the
         // one selected when the scan started
-        if let Some(path) = tree_nav_selected_row(app.as_raw()).map(|s| s.path_bytes()).filter(|p| !p.is_empty()) {
+        if let Some(path) = tree_nav_selected_row(app).map(|s| s.path_bytes()).filter(|p| !p.is_empty()) {
             scan.select_path = Some(path);
         }
     }
 
-    block_selection_handler(app.as_raw(), true);
+    block_selection_handler(app, true);
 
     let saved_page = preview_notebook(app).and_then(|n| n.current_page());
 
@@ -846,16 +825,16 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
         let root = tree.root();
         apply_dir_node_to_rows(&root, app, Some(&root_node));
         reexpand_paths_recursive(app, &tree, &root);
-        bookmarks_reexpand(app.as_raw());
-        unsafe { notes_reexpand(app.as_raw()) };
+        bookmarks_reexpand(app);
+        notes_reexpand(app);
     }
     set_batch_expanding(false);
     sync_monitors(app);
     if scan.expand_all && !app_ref(app).switching_ws.get() {
         emit(app, APP_EVENT_LAYOUT_CHANGED); // the workspace keeps the expansion
     }
-    block_selection_handler(app.as_raw(), false);
-    let sel = if merged { tree_nav_selected_row(app.as_raw()) } else { None };
+    block_selection_handler(app, false);
+    let sel = if merged { tree_nav_selected_row(app) } else { None };
     if sel.is_none_or(|s| scan.refresh_preview || Some(s.path_bytes()) != scan.select_path) {
         restore_selection(app, &tree, &scan);
     }
@@ -872,14 +851,13 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     // Rows got the badges known so far (kept from the previous scan: they
     // are keyed by full path, so another repository's never match); git
     // runs now
-    start_async_git_scan(app.as_raw());
+    start_async_git_scan(app);
 }
 
 /// Read dirname off the UI thread, then show it (select_path or
 /// select_name selected)
-pub(crate) fn start_async_dir_scan(app: *mut AppData, dirname: &[u8], select_path: Option<&[u8]>,
+pub(crate) fn start_async_dir_scan(app: App, dirname: &[u8], select_path: Option<&[u8]>,
                                    select_name: Option<&[u8]>, keep_view: bool, preview: bool, expand_all: bool) {
-    let app = app_static(app);
     let cancellable = new_dir_cancellable(app);
     if !keep_view {
         set_dir_scan_pending(app, true); // the rows shown are not this listing's yet

@@ -5,6 +5,7 @@
 //! selected link again, only when the kind changed and the bookmarks view
 //! is shown. Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, tmp_dir, Suite};
 use gtk4::glib::gobject_ffi as gobject;
@@ -162,7 +163,7 @@ fn apply() {
 }
 
 fn icon_check(app: *mut AppData, target: &CStr) {
-    bookmark_icon_check(app, target.to_bytes());
+    bookmark_icon_check(app_static(app), target.to_bytes());
 }
 
 fn set_label(row: Row, label: &str) {
@@ -213,8 +214,7 @@ fn check() {
         );
     }
     EMITTED.set(0);
-    // No app, a URL: nothing read
-    icon_check(null_mut(), &target);
+    // A URL: nothing read
     icon_check(app, c"https://example.org");
     for _ in 0..50 {
         iterate(false);

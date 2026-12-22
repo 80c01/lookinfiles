@@ -193,7 +193,7 @@ fn teardown(f: Fixture) {
             (*app).preview_cancellable.clear();
         }
         preview_sync_free(app);
-        monitor_file(app, null());
+        monitor_file(app_static(app), null());
         audio_preview_free(app);
         video_preview_free(app);
         preview_state_free(app);

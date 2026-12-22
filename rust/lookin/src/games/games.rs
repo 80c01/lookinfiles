@@ -181,7 +181,7 @@ pub fn games_check_help_key(app: *mut AppData, keyval: gdk::Key, state: gdk::Mod
     }
 
     // The sidebar on the Games view
-    tree_nav_set_view(app.as_raw(), SIDEBAR_VIEW_GAMES);
+    tree_nav_set_view(app, SIDEBAR_VIEW_GAMES);
     emit(app, APP_EVENT_CHROME_CHANGED);
     games_refresh(app.as_raw());
 
@@ -416,18 +416,18 @@ pub fn games_refresh(app: *mut AppData) {
     if a.sidebar_view.get() != SIDEBAR_VIEW_GAMES {
         return;
     }
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+    let Some(tree) = tree_nav_tree(app) else { return };
 
-    let sel_path = tree_nav_selected_row(app.as_raw()).map(|r| r.path_bytes()).filter(|p| !p.is_empty());
+    let sel_path = tree_nav_selected_row(app).map(|r| r.path_bytes()).filter(|p| !p.is_empty());
 
-    block_selection_handler(app.as_raw(), true);
+    block_selection_handler(app, true);
     tree.clear();
     games_append_rows(&tree.root());
-    block_selection_handler(app.as_raw(), false);
+    block_selection_handler(app, false);
 
     let row = sel_path.and_then(|p| tree.root().find_by_path(p));
-    if !row.is_some_and(|row| tree_nav_reveal(app.as_raw(), &row)) {
-        tree_nav_select_first(app.as_raw());
+    if !row.is_some_and(|row| tree_nav_reveal(app, &row)) {
+        tree_nav_select_first(app);
     }
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
@@ -456,7 +456,7 @@ pub unsafe extern "C" fn games_get_preview_summary(row: *mut ExplorerRow) -> *mu
 /// The selected row run: a game launched, the card games folder opened or
 /// closed (`app` NULL or the application's data)
 pub fn games_activate_selected(app: *mut AppData) {
-    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(tree) = tree_nav_tree(app_static(app)) else { return };
     let Some(row) = tree.selected() else { return };
     if row.is("game_folder") {
         tree.toggle_expanded(&row);

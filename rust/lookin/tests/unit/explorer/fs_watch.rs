@@ -125,10 +125,9 @@ fn new_app() -> *mut AppData {
 fn free_app(app: *mut AppData) {
     // SAFETY: the app of new_app()
     unsafe {
-        fs_watch_free(app);
-        assert!(!fs_watch_has_state(app));
-        fs_watch_free(app); // twice: nothing
-        fs_watch_free(null_mut());
+        fs_watch_free(app_static(app));
+        assert!(!fs_watch_has_state(app_static(app)));
+        fs_watch_free(app_static(app)); // twice: nothing
         preview_state_free(app);
         app_events_free(app_static(app));
         (*app).expanded_paths.borrow_mut().clear();
@@ -165,7 +164,7 @@ fn show(app: *mut AppData, rel: Option<&str>, name: Option<&str>) {
 fn watch_file(app: *mut AppData, rel: Option<&str>) {
     let p = rel.map(|r| cstr(at(r).to_str().unwrap()));
     // SAFETY: the app; NULL or a C string
-    unsafe { monitor_file(app, p.as_ref().map_or(null(), |p| p.as_ptr())) };
+    unsafe { monitor_file(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr())) };
 }
 
 fn folders() {
@@ -178,8 +177,7 @@ fn folders() {
     unsafe {
         expand(app, "w/a");
         expand(app, "w/gone"); // missing: pruned
-        sync_directory_monitors(app);
-        sync_directory_monitors(null_mut());
+        sync_directory_monitors(app_static(app));
         assert_eq!((*app).expanded_paths.borrow().len() as u32, 1);
     }
     assert_events("");
@@ -209,25 +207,21 @@ fn folders() {
     // A pending folder change forgotten (the listing is read anyway)
     put("w/forgot.txt", "x");
     run_for(50_000, false);
-    // SAFETY: the app
-    unsafe { fs_watch_forget_dir_changes(app) };
+    fs_watch_forget_dir_changes(app_static(app));
     assert_events("G"); // its writing still told
     // Collapsed: no longer watched; expanded again: watched
     remove_all_expanded(app);
-    // SAFETY: the app
-    unsafe { monitor_directory(app) };
+    monitor_directory(app_static(app));
     put("w/a/in2.c", "x");
     assert_events("");
     expand(app, "w/a");
-    // SAFETY: the app
-    unsafe { monitor_directory(app) };
+    monitor_directory(app_static(app));
     put("w/a/in3.c", "x");
     assert_events("F");
     // Another folder shown: the old one no longer watched
     set_base(app, Some("w/b"));
     remove_all_expanded(app);
-    // SAFETY: the app
-    unsafe { sync_directory_monitors(app) };
+    sync_directory_monitors(app_static(app));
     put("w/other.txt", "x");
     assert_events("");
     put("w/b/i", "x");
@@ -235,8 +229,7 @@ fn folders() {
     // A refresh pending at the end: dropped
     put("w/b/j", "x");
     run_for(50_000, false);
-    // SAFETY: the app
-    unsafe { fs_watch_free(app) };
+    fs_watch_free(app_static(app));
     assert_events("");
     free_app(app);
 }
@@ -288,7 +281,7 @@ fn preview() {
     // SAFETY: the app; C strings
     unsafe {
         preview_state_set_file(app, cfg_c.as_ptr(), c"lookin-test.ini".as_ptr());
-        monitor_file(app, cfg_c.as_ptr());
+        monitor_file(app_static(app), cfg_c.as_ptr());
     }
     put(".config/lookin-test.ini", "b");
     assert_events("GP"); // no tab on it
@@ -301,8 +294,7 @@ fn preview() {
     // Another file of a watched folder written: not the preview
     watch_file(app, None);
     set_base(app, Some("p"));
-    // SAFETY: the app
-    unsafe { sync_directory_monitors(app) };
+    sync_directory_monitors(app_static(app));
     show(app, Some("p/shown.md"), Some("shown.md"));
     put("p/other.md", "o");
     assert_events("F");
@@ -312,8 +304,7 @@ fn preview() {
     // The file previewed in a watched folder: written, stale
     watch_file(app, None);
     set_base(app, Some("p"));
-    // SAFETY: the app
-    unsafe { sync_directory_monitors(app) };
+    sync_directory_monitors(app_static(app));
     show(app, Some("p/shown.md"), Some("shown.md"));
     put("p/shown.md", "z");
     assert_events("GP");
@@ -335,11 +326,8 @@ fn git() {
     put("repo/.git/HEAD", "ref: refs/heads/main\n");
     put("repo/src/main.c", "x");
     set_base(app, Some("repo/src"));
-    // SAFETY: the app
-    unsafe {
-        sync_directory_monitors(app);
-        sync_directory_monitors(app); // the same .git: kept
-    }
+    sync_directory_monitors(app_static(app));
+    sync_directory_monitors(app_static(app)); // the same .git: kept;
     // .git written: the git status, not the files
     put("repo/.git/index", "x");
     assert_events("G");
@@ -358,35 +346,30 @@ fn git() {
     // Out of the repository: .git no longer watched
     set_base(app, Some("plain")); // not "w": the first test gave it a .git
     make_dir("plain");
-    // SAFETY: the app
-    unsafe { sync_directory_monitors(app) };
+    sync_directory_monitors(app_static(app));
     put("repo/.git/index", "y");
     assert_events("");
     // Asked (window focused again)
-    // SAFETY: the app
-    unsafe {
-        fs_watch_git_changed(app);
-        fs_watch_git_changed(app);
-    }
+    fs_watch_git_changed(app_static(app));
+    fs_watch_git_changed(app_static(app));
     assert_events("G");
     // schedule_refresh() with nothing pending: no event
-    // SAFETY: the app
-    unsafe { schedule_refresh(app) };
+    schedule_refresh(app_static(app));
     assert_events("");
     // Asked twice, then freed: nothing runs later
     // SAFETY: the app throughout
     unsafe {
         (*app).file_dirty.set(true);
         show(app, Some("plain"), Some("plain"));
-        fs_watch_git_changed(app);
-        schedule_refresh(app);
-        schedule_refresh(app);
-        fs_watch_free(app);
+        fs_watch_git_changed(app_static(app));
+        schedule_refresh(app_static(app));
+        schedule_refresh(app_static(app));
+        fs_watch_free(app_static(app));
     }
     assert_events("");
     // SAFETY: the app
     unsafe {
-        assert!(!fs_watch_has_state(app));
+        assert!(!fs_watch_has_state(app_static(app)));
         assert!((*app).file_dirty.get());
     }
     free_app(app);

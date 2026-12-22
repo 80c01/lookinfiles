@@ -13,6 +13,7 @@
 //! delete for good. The files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use lookin::core::app_types::App;
 use lookin::core::app_types::app_static;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -242,7 +243,7 @@ fn settle() {
     }
 }
 
-type Action = fn(*mut AppData) -> Option<Vec<u8>>;
+type Action = fn(App) -> Option<Vec<u8>>;
 
 /// Run an action with its dialogs answered; an error dialog shown after it
 /// described and closed. The path returned, relative to root, and what was
@@ -253,7 +254,7 @@ fn act(app: *mut AppData, action: Action, list: &[Answer]) -> (Option<String>, S
     SEEN.with_borrow_mut(String::clear);
     // SAFETY: a callback of a timeout's signature
     let id = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
-    let path = action(app).map(|p| String::from_utf8(p).unwrap());
+    let path = action(app_static(app)).map(|p| String::from_utf8(p).unwrap());
     // SAFETY: the timeout added above
     unsafe { gffi::g_source_remove(id) };
     settle();
@@ -425,9 +426,6 @@ fn create() {
     assert!(!there("w/d/sub/never"));
     let (got, _) = act(w.app, file_action_new_file, &[(Some("never"), None, 2)]);
     assert_eq!(got, None);
-    // NULL app: refused
-    assert!(file_action_new_file(null_mut()).is_none());
-    assert!(file_action_new_folder(null_mut()).is_none());
     // A base_dir row selected (its path empty): base_dir
     select(&w, row(&w, "dir", "w"));
     let (got, _) = act(w.app, file_action_new_folder, &[(Some("inw"), None, 0)]);
@@ -497,8 +495,6 @@ fn rename() {
     unsafe {
         (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     }
-    assert!(file_action_rename_selected(null_mut()).is_none());
-    assert!(file_action_trash_selected(null_mut()).is_none());
     world_free(&w);
 }
 

@@ -499,7 +499,7 @@ pub fn canvas_page_remember(p: &CanvasPage) {
 /// The selected row of the explorer is dir
 fn row_is(app: App, dir: &Path) -> bool {
     let dir = crate::glib::path_bytes(dir);
-    tree_nav_selected_row(app.as_raw()).is_some_and(|row| !dir.is_empty() && row.path_bytes() == *dir)
+    tree_nav_selected_row(app).is_some_and(|row| !dir.is_empty() && row.path_bytes() == *dir)
 }
 
 /// false when the page cannot be saved

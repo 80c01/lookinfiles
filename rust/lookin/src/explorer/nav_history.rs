@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use crate::code::jump_list::JumpList;
-use crate::core::app_types::{App, app_static, AppData, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
 use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, recent_list_save,
                                       RecentList};
@@ -87,12 +87,8 @@ fn entry_name(dir: Option<&[u8]>, path: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 /// The explorer's folder changed (file_list.c): history and recent folders
-pub fn nav_history_folder_changed(app: *mut AppData, old_dir: Option<&[u8]>, new_dir: Option<&[u8]>,
+pub fn nav_history_folder_changed(app: App, old_dir: Option<&[u8]>, new_dir: Option<&[u8]>,
                                   selected: Option<&[u8]>) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
     let Some(new_dir) = new_dir else { return };
     if old_dir == Some(new_dir) {
         return;
@@ -115,9 +111,9 @@ pub fn nav_history_folder_changed(app: *mut AppData, old_dir: Option<&[u8]>, new
 }
 
 /// A file was opened in an editor tab or chosen in quick open
-pub fn nav_history_file_opened(app: *mut AppData, path: Option<&[u8]>) {
+pub fn nav_history_file_opened(_app: App, path: Option<&[u8]>) {
     let Some(path) = path else { return };
-    if app.is_null() || !crate::glib::path_is_absolute(path) {
+    if !crate::glib::path_is_absolute(path) {
         return;
     }
     with_recent(|r| recent_list_add(&mut r.files, path));
@@ -153,20 +149,17 @@ fn walk(app: App, back: bool) -> Option<Vec<u8>> {
 }
 
 /// Folder before the current one in this workspace's history
-pub fn nav_history_back(app: *mut AppData) -> Option<Vec<u8>> {
-    let app = app_static(app);
+pub fn nav_history_back(app: App) -> Option<Vec<u8>> {
     walk(app, true)
 }
 
 /// Folder after the current one in this workspace's history
-pub fn nav_history_forward(app: *mut AppData) -> Option<Vec<u8>> {
-    let app = app_static(app);
+pub fn nav_history_forward(app: App) -> Option<Vec<u8>> {
     walk(app, false)
 }
 
 /// Several folders back / forward at once: the folder to show
-pub fn nav_history_go(app: *mut AppData, back: bool, steps: u32) -> Option<Vec<u8>> {
-    let app = app_static(app);
+pub fn nav_history_go(app: App, back: bool, steps: u32) -> Option<Vec<u8>> {
     let h = history_of(app)?;
     let base = base_dir(app)?;
     if steps == 0 {
@@ -192,11 +185,7 @@ pub fn nav_history_go(app: *mut AppData, back: bool, steps: u32) -> Option<Vec<u
 }
 
 /// Whether there is a folder before / after the current one
-pub fn nav_history_can_go(app: *mut AppData, back: bool) -> bool {
-    if app.is_null() {
-        return false;
-    }
-    let app = app_static(app);
+pub fn nav_history_can_go(app: App, back: bool) -> bool {
     let Some(h) = history_of(app) else { return false };
     let h = h.borrow();
     let cur = current_index(&h);
@@ -208,8 +197,7 @@ pub fn nav_history_can_go(app: *mut AppData, back: bool) -> bool {
 }
 
 /// The folders before / after the current one, nearest first
-pub fn nav_history_folders(app: *mut AppData, back: bool) -> Vec<Vec<u8>> {
-    let app = app_static(app);
+pub fn nav_history_folders(app: App, back: bool) -> Vec<Vec<u8>> {
     let Some(h) = history_of(app) else { return Vec::new() };
     let h = h.borrow();
     let cur = current_index(&h);
@@ -219,23 +207,19 @@ pub fn nav_history_folders(app: *mut AppData, back: bool) -> Vec<Vec<u8>> {
 }
 
 /// Name of the entry of dir selected when the explorer left it
-pub fn nav_history_selection(app: *mut AppData, dir: Option<&[u8]>) -> Option<Vec<u8>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn nav_history_selection(app: App, dir: Option<&[u8]>) -> Option<Vec<u8>> {
     let h = history_of(app)?;
     let found = h.borrow().selection.get(dir?).cloned();
     found
 }
 
 /// Recent folders and files, most recent first (loaded on first use)
-pub fn nav_history_recent(_app: *mut AppData) -> RecentList {
+pub fn nav_history_recent(_app: App) -> RecentList {
     with_recent(|r| r.clone())
 }
 
 /// Free the history of a workspace being removed
-pub fn nav_history_workspace_removed(ws: Option<&mut VirtualLayout>) {
+pub fn nav_history_workspace_removed(ws: Option<&VirtualLayout>) {
     if let Some(ws) = ws {
         drop(ws.ext.take::<HistoryCell>());
     }

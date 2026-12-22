@@ -198,7 +198,7 @@ fn key(f: &Fixture, k: usize, keyval: c_int, state: c_uint) -> bool {
 fn selected(f: &Fixture) -> Option<String> {
     // SAFETY: the app; the row kept by the tree
     unsafe {
-        let row = tree_nav_selected(f.app);
+        let row = tree_nav_selected(app_static(f.app));
         if row.is_null() {
             None
         } else {
@@ -374,19 +374,16 @@ fn explorer_notepad() {
     // SAFETY: the app
     assert!(has_focus(&f, unsafe { (*f.app).tree_view.ptr() }));
     // n / N (do_search) after the bar closed
-    // SAFETY: the app and its rows throughout
-    unsafe {
-        do_search(f.app, 1);
-        assert_eq!(selected(&f).as_deref(), Some("gamma"));
-        select_row(f.app, f.rows[0]);
-        do_search(f.app, -1);
-        assert_eq!(selected(&f).as_deref(), Some("gamma"));
-        // The listing changed: the search is forgotten
-        search_clear_explorer(f.app);
-        assert_eq!(text_of(entry(&f, 0)), "");
-        select_row(f.app, f.rows[0]);
-        search_again(f.app, 1);
-    }
+    do_search(f.app, 1);
+    assert_eq!(selected(&f).as_deref(), Some("gamma"));
+    select_row(app_static(f.app), f.rows[0]);
+    do_search(f.app, -1);
+    assert_eq!(selected(&f).as_deref(), Some("gamma"));
+    // The listing changed: the search is forgotten
+    search_clear_explorer(f.app);
+    assert_eq!(text_of(entry(&f, 0)), "");
+    select_row(app_static(f.app), f.rows[0]);
+    search_again(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("alpha"));
     teardown(f);
 }
@@ -396,8 +393,7 @@ fn explorer_emacs() {
         return;
     }
     let f = setup(EDITOR_MODE_EMACS, "");
-    // SAFETY: the app and its row
-    unsafe { select_row(f.app, f.rows[1]) };
+    select_row(app_static(f.app), f.rows[1]);
     show(&f, false, false);
     assert_eq!(prompt(&f, 0), "I-search: ");
     assert!(has_class(f.bars[0], c"emacs-minibuffer"));

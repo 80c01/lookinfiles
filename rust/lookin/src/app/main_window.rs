@@ -365,26 +365,25 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     (*app).tree_view.set_ptr(raw(&tree_view));
     window.connect_is_active_notify(move |w| {
         if w.is_active() {
-            // SAFETY: the application, alive as long as its window
-            unsafe { fs_watch_git_changed(app) };
+            fs_watch_git_changed(app_static(app));
             editor_watch_check_all(app_static(app));
         }
     });
     search_init(app);
-    bookmarks_init(app);
-    bookmarks_attach_context_menu(app);
-    notes_init(app);
-    notes_attach_context_menu(app);
+    bookmarks_init(app_static(app));
+    bookmarks_attach_context_menu(app_static(app));
+    notes_init(app_static(app));
+    notes_attach_context_menu(app_static(app));
     remote_mounts_cleanup_stale(); // mounts a crashed session left
-    remote_init(app);
-    remote_session_init(app, argv0); // ssh password prompts
-    remote_attach_context_menu(app);
+    remote_init(app_static(app));
+    remote_session_init(app_static(app), argv0); // ssh password prompts
+    remote_attach_context_menu(app_static(app));
     games_init(app);
-    files_menu_attach(app);
+    files_menu_attach(app_static(app));
     orgmode_install_gtksourceview_spec();
     profile::mark("explorer views");
     let c_start = crate::glib::cstring(start_dir);
-    populate_tree(app, c_start.as_ptr(), FALSE, SORT_NAME);
+    populate_tree(app_static(app), c_start.as_ptr(), FALSE, SORT_NAME);
     profile::mark("tree");
     (*app).text_view.set_ptr(raw(&text_view));
     crate::gtk_glue::set_data_ptr(&text_view, c"app", app.cast());
@@ -436,7 +435,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // Ctrl+Q and the other window keys (ui.rs)
     capture_keys(&window, ui::on_window_key_press as *const (), app_static(app));
 
-    monitor_directory(app);
+    monitor_directory(app_static(app));
 
     (*app).selection_changed_id.set(connect((*app).tree.ptr().cast(), c"selection-changed", on_selection_changed as *const (), app.cast()));
     connect((*app).tree.ptr().cast(), c"row-toggled", on_tree_row_toggled as *const (), app.cast());
@@ -512,7 +511,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let left_vbox = gtk4::Box::new(Orientation::Vertical, 0);
     left_vbox.set_widget_name("left-sidebar");
     expand(&left_vbox);
-    left_vbox.append(&*borrow_c(create_sidebar_header(app)));
+    left_vbox.append(&*borrow_c(create_sidebar_header(app_static(app))));
     left_vbox.append(&left_scroll);
     left_vbox.append(&*borrow_c(search_bar_new(app, false)));
     left_vbox.append(&create_explorer_bar(app));

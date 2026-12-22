@@ -8,7 +8,7 @@
 //! loop (a dialog, a connection) or change the store; take a copy
 //! (`machine_copy()`) for such calls.
 
-use crate::core::app_types::{App, app_static, AppData};
+use crate::core::app_types::App;
 use crate::core::ssh_session::SshTarget;
 use crate::explorer::remote_mounts::{remote_mounts_dir, remote_mounts_unmount};
 use crate::glib as g;
@@ -77,32 +77,24 @@ fn store_make(app: App) -> Rc<RemoteStore> {
 }
 
 /// The machines of the store, in display order
-pub fn remote_machines(app: *mut AppData) -> Vec<MachineRef> {
-    if app.is_null() {
-        return Vec::new();
-    }
-    let app = app_static(app);
+pub fn remote_machines(app: App) -> Vec<MachineRef> {
     store(app).map_or_else(Vec::new, |s| s.machines.borrow().clone())
 }
 
 /// The folders of the store, in display order
-pub fn remote_folders(app: *mut AppData) -> Vec<FolderRef> {
-    let app = app_static(app);
+pub fn remote_folders(app: App) -> Vec<FolderRef> {
     store(app).map_or_else(Vec::new, |s| s.folders.borrow().clone())
 }
 
 /// Append a new machine (the store takes it); the machine shared back
-pub fn add_machine(app: *mut AppData, m: RemoteMachine) -> MachineRef {
+pub fn add_machine(app: App, m: RemoteMachine) -> MachineRef {
     let rm = Rc::new(RefCell::new(m));
-    if !app.is_null() {
-        store_make(app_static(app)).machines.borrow_mut().push(rm.clone());
-    }
+    store_make(app).machines.borrow_mut().push(rm.clone());
     rm
 }
 
 /// Remove a machine from the list (its disk folders removed)
-pub fn delete_machine(app: *mut AppData, rm: &MachineRef) {
-    let app = app_static(app);
+pub fn delete_machine(app: App, rm: &MachineRef) {
     if let Some(s) = store(app) {
         s.machines.borrow_mut().retain(|m| !Rc::ptr_eq(m, rm));
     }
@@ -110,11 +102,7 @@ pub fn delete_machine(app: *mut AppData, rm: &MachineRef) {
 }
 
 /// The machine of this id, None if none
-pub fn find_machine(app: *mut AppData, id: &[u8]) -> Option<MachineRef> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn find_machine(app: App, id: &[u8]) -> Option<MachineRef> {
     let s = store(app)?;
     let found = s.machines.borrow().iter().find(|m| m.borrow().id_is(id)).cloned();
     found
@@ -122,26 +110,20 @@ pub fn find_machine(app: *mut AppData, id: &[u8]) -> Option<MachineRef> {
 
 /// A copy of the machine of this id, None if none: for a call that may run
 /// the main loop or change the store
-pub fn machine_copy(app: *mut AppData, id: &[u8]) -> Option<RemoteMachine> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
-    find_machine(app.as_raw(), id).map(|m| m.borrow().clone())
+pub fn machine_copy(app: App, id: &[u8]) -> Option<RemoteMachine> {
+    find_machine(app, id).map(|m| m.borrow().clone())
 }
 
 /// The folder of this id, None if none
-pub fn find_folder(app: *mut AppData, id: &[u8]) -> Option<FolderRef> {
-    let app = app_static(app);
+pub fn find_folder(app: App, id: &[u8]) -> Option<FolderRef> {
     let s = store(app)?;
     let found = s.folders.borrow().iter().find(|f| f.borrow().id == id).cloned();
     found
 }
 
 /// Folder of a machine, None at the top level (or when its folder is gone)
-pub fn machine_folder(app: *mut AppData, m: &RemoteMachine) -> Option<FolderRef> {
-    let app = app_static(app);
-    find_folder(app.as_raw(), &m.folder_id_bytes()?)
+pub fn machine_folder(app: App, m: &RemoteMachine) -> Option<FolderRef> {
+    find_folder(app, &m.folder_id_bytes()?)
 }
 
 /// The name of a folder: name, or "Folder" when None or empty
@@ -151,14 +133,10 @@ fn folder_name(name: Option<&[u8]>) -> Vec<u8> {
 
 /// New folder appended to the folder list (icon None: the default); None
 /// without an application
-pub fn add_folder(app: *mut AppData, name: Option<&[u8]>, icon: Option<&[u8]>) -> Option<FolderRef> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn add_folder(app: App, name: Option<&[u8]>, icon: Option<&[u8]>) -> Option<FolderRef> {
     let id = loop {
         let id = format!("rfold_{}", glib::random_int()).into_bytes();
-        if find_folder(app.as_raw(), &id).is_none() {
+        if find_folder(app, &id).is_none() {
             break id;
         }
     };
@@ -173,11 +151,10 @@ pub fn add_folder(app: *mut AppData, name: Option<&[u8]>, icon: Option<&[u8]>) -
 }
 
 /// Remove a folder; its machines move to the top level
-pub fn remove_folder(app: *mut AppData, folder: &FolderRef) {
-    let app = app_static(app);
+pub fn remove_folder(app: App, folder: &FolderRef) {
     let Some(s) = store(app) else { return };
     let id = folder.borrow().id.clone();
-    for rm in remote_machines(app.as_raw()) {
+    for rm in remote_machines(app) {
         let mut m = rm.borrow_mut();
         if m.folder_id_bytes().as_deref() == Some(&id[..]) {
             m.set_folder_id(None);
@@ -187,24 +164,19 @@ pub fn remove_folder(app: *mut AppData, folder: &FolderRef) {
 }
 
 /// Number of machines in the folder of this id
-pub fn folder_count(app: *mut AppData, folder_id: &[u8]) -> u32 {
+pub fn folder_count(app: App, folder_id: &[u8]) -> u32 {
     remote_machines(app).iter().filter(|m| m.borrow().folder_id_bytes().as_deref() == Some(folder_id)).count() as u32
 }
 
 /// Machine of the current workspace connection (app->current_remote_id),
 /// None if local
-pub fn active_machine(app: *mut AppData) -> Option<MachineRef> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn active_machine(app: App) -> Option<MachineRef> {
     let id = app.current_remote_id.get()?;
-    find_machine(app.as_raw(), &id)
+    find_machine(app, &id)
 }
 
 /// The workspace shown and the application on machine id (None: local)
-pub fn set_current_remote(app: *mut AppData, id: Option<&[u8]>) {
-    let app = app_static(app);
+pub fn set_current_remote(app: App, id: Option<&[u8]>) {
     app.current_remote_id.set(id);
     if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
         let cur = &app.workspaces[app.current_ws.get() as usize];
@@ -397,7 +369,7 @@ impl g::MarkupHandler for RemotesXml {
         let attr = |k: &[u8]| attrs.iter().find(|(n, _)| *n == k).map(|&(_, v)| v);
         if name == b"folder" {
             // <folder id="" name="" icon="" expanded=""/>
-            let Some(id) = attr(b"id").filter(|i| !i.is_empty() && find_folder(self.app.as_raw(), i).is_none()) else {
+            let Some(id) = attr(b"id").filter(|i| !i.is_empty() && find_folder(self.app, i).is_none()) else {
                 return g::MarkupFlow::Go;
             };
             let f = RemoteFolder {
@@ -423,7 +395,7 @@ impl g::MarkupHandler for RemotesXml {
             m.from_ssh_config = false;
             m.is_connected = false;
             m.set_folder_id(attr(b"folder").filter(|f| !f.is_empty()));
-            add_machine(self.app.as_raw(), m);
+            add_machine(self.app, m);
         }
         g::MarkupFlow::Go
     }
@@ -442,12 +414,12 @@ fn parse_remotes_xml(app: App, path: &std::path::Path) {
 fn end_host(app: App, cur: Option<RemoteMachine>) {
     let Some(c) = cur.filter(|c| c.host_bytes().is_some_and(|h| !h.is_empty())) else { return };
     let (name, host) = (c.name_bytes(), c.host_bytes());
-    let exists = remote_machines(app.as_raw()).iter().any(|e| {
+    let exists = remote_machines(app).iter().any(|e| {
         let e = e.borrow();
         e.name_bytes() == name || e.host_bytes() == host
     });
     if !exists {
-        add_machine(app.as_raw(), c);
+        add_machine(app, c);
     }
 }
 
@@ -505,11 +477,7 @@ fn parse_ssh_config(app: App) {
 
 /// Drop the ~/.ssh/config machines that are not connected, then parse the file
 /// again: new hosts appear, removed ones disappear, connected ones are kept.
-pub fn remote_reload_ssh_config(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn remote_reload_ssh_config(app: App) {
     if let Some(s) = store(app) {
         let dropped: Vec<MachineRef> = {
             let mut machines = s.machines.borrow_mut();
@@ -528,23 +496,15 @@ pub fn remote_reload_ssh_config(app: *mut AppData) {
 }
 
 /// Load remotes.xml then merge ~/.ssh/config hosts into the machine list
-pub fn remote_init(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn remote_init(app: App) {
     app.current_remote_id.clear();
     parse_remotes_xml(app, &remote_config_path());
     parse_ssh_config(app);
 }
 
 /// Unmount the connected machines and free the store
-pub fn remote_free(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    for rm in remote_machines(app.as_raw()) {
+pub fn remote_free(app: App) {
+    for rm in remote_machines(app) {
         let mut m = rm.borrow_mut();
         if let Some(mp) = m.mount_point_bytes().filter(|_| m.is_connected) {
             remote_mounts_unmount(&mp);
@@ -563,13 +523,9 @@ fn escape(s: &[u8]) -> Vec<u8> {
 }
 
 /// Write manually managed machines to remotes.xml
-pub fn remote_save(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn remote_save(app: App) {
     let mut xml = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<remotes>\n".to_vec();
-    for f in remote_folders(app.as_raw()) {
+    for f in remote_folders(app) {
         let f = f.borrow();
         let expanded: &[u8] = if f.expanded { b"true" } else { b"false" };
         xml.extend_from_slice(b"  <folder id=\"");
@@ -582,12 +538,12 @@ pub fn remote_save(app: *mut AppData) {
         xml.extend_from_slice(expanded);
         xml.extend_from_slice(b"\"/>\n");
     }
-    for rm in remote_machines(app.as_raw()) {
+    for rm in remote_machines(app) {
         let m = rm.borrow();
         if m.from_ssh_config {
             continue; // Keep ~/.ssh/config hosts separate from custom saved machines
         }
-        let folder_id = machine_folder(app.as_raw(), &m).map(|f| f.borrow().id.clone());
+        let folder_id = machine_folder(app, &m).map(|f| f.borrow().id.clone());
         let e = |v: Option<Vec<u8>>| escape(&v.unwrap_or_default());
         let parts: [(&[u8], Vec<u8>); 8] = [
             (b"  <machine id=\"", m.id_bytes().unwrap_or_default()),

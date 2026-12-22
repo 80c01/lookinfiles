@@ -171,7 +171,7 @@ fn undo_button_new(app: App) -> gtk::Button {
     undo.set_tooltip_text(Some(s(tr_static_cstr("Undo the Last Trash or Rename (u)"))));
     undo.set_visible(false);
     // SAFETY: the application, alive as long as its bars
-    undo.connect_clicked(move |_| unsafe { undo_last_file_move(app.as_raw()) });
+    undo.connect_clicked(move |_| undo_last_file_move(app));
     undo
 }
 
@@ -185,7 +185,7 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ve
             if base_dir(app).as_deref() == Some(dir) {
                 let d = crate::glib::cstring(dir);
                 // SAFETY: the application, a C string
-                unsafe { reload_directory(app.as_raw(), d.as_ptr()) };
+                unsafe { reload_directory(app, d.as_ptr()) };
             }
             emit(app, APP_EVENT_GIT_STATUS_CHANGED);
             emit(app, APP_EVENT_STATUS_CHANGED);
@@ -420,7 +420,7 @@ pub fn create_explorer_bar(app: *mut AppData) -> gtk::Widget {
     status_sort.add_css_class("status-dim");
     status_sort.set_cursor_from_name(Some("pointer"));
     // SAFETY: the application, alive as long as the bar
-    add_click(&status_sort, move || unsafe { cycle_sort_mode(app) });
+    add_click(&status_sort, move || cycle_sort_mode(app_static(app)));
     bar.append(&status_sort);
 
     bars_edit(app_static(app), |b| {
@@ -683,7 +683,7 @@ pub fn update_status_bar(app: App) {
     }
 
     let mut entry: Option<(Vec<u8>, Vec<u8>, Vec<u8>)> =
-        tree_nav_selected_row(app.as_raw()).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
+        tree_nav_selected_row(app).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
     // SAFETY: the application (the preview state's strings are copied at once)

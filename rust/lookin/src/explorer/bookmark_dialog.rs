@@ -1,7 +1,7 @@
 //! Dialogs of the bookmarks view (explorer/bookmark_dialog.rs) and the
 //! target helpers they share with it.
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::remote_path;
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::folder_suggest::folder_suggest_attach;
@@ -196,8 +196,7 @@ fn dialog_body(dlg: &AppDialog) -> gtk4::Box {
 
 /// Message / confirmation dialog (no cancel button when cancel_label is
 /// None); true when ok_label was chosen
-pub fn bookmark_message(app: *mut AppData, title: &str, message: &str, ok_label: &str, cancel_label: Option<&str>) -> bool {
-    let app = app_static(app);
+pub fn bookmark_message(app: App, title: &str, message: &str, ok_label: &str, cancel_label: Option<&str>) -> bool {
     let dlg = AppDialog::new(Some(title), app_window(app).as_ref());
     if let Some(cancel) = cancel_label {
         dlg.add_button(cancel, APP_RESPONSE_CANCEL);
@@ -229,8 +228,7 @@ fn clear_error_on_change(entry: &gtk4::Entry) {
 /// Add / edit dialog for a bookmark or a folder. Returns APP_RESPONSE_OK
 /// with the outputs, APP_RESPONSE_REJECT (remove requested) or another
 /// response for cancel, without outputs.
-pub fn bookmark_item_dialog(app: *mut AppData, spec: &BookmarkDialogSpec) -> (c_int, Option<BookmarkDialogOut>) {
-    let app = app_static(app);
+pub fn bookmark_item_dialog(app: App, spec: &BookmarkDialogSpec) -> (c_int, Option<BookmarkDialogOut>) {
     let is_folder = spec.is_folder;
     let dlg = AppDialog::new(Some(spec.title), app_window(app).as_ref());
     if spec.allow_remove {
@@ -281,7 +279,7 @@ pub fn bookmark_item_dialog(app: *mut AppData, spec: &BookmarkDialogSpec) -> (c_
             entry.set_text(&text(&bookmark_display_location(Some(t))));
         }
         entry.set_activates_default(true);
-        folder_suggest_attach(entry.upcast_ref(), app.as_raw());
+        folder_suggest_attach(entry.upcast_ref(), app);
         clear_error_on_change(&entry);
         row.append(&entry);
 

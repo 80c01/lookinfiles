@@ -9,6 +9,7 @@
 //! selection signalled again, then the cached copy; an error in the buffer;
 //! not for other rows). Needs a display: skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::no_display;
 use crate::support::text::{set_text, text};
 use crate::support::zip_builder::ZipBuilder;
@@ -74,7 +75,7 @@ fn tree() -> Tree {
 unsafe extern "C" fn on_toggled(_t: Tree, row: Row, expanded: c_int, _data: *mut c_void) {
     // SAFETY: row is a live row of its tree
     if let Some(row) = unsafe { RowObj::from_raw(row) } {
-        archive_tree_handle_row_toggled(app(), &row, expanded != 0);
+        archive_tree_handle_row_toggled(app_static(app()), &row, expanded != 0);
     }
 }
 
@@ -301,7 +302,7 @@ fn is_entry(row: Row) -> bool {
 
 fn toggled(row: Row, expanded: bool) -> bool {
     // SAFETY: row NULL or a live row
-    unsafe { RowObj::from_raw(row) }.is_some_and(|row| archive_tree_handle_row_toggled(app(), &row, expanded))
+    unsafe { RowObj::from_raw(row) }.is_some_and(|row| archive_tree_handle_row_toggled(app_static(app()), &row, expanded))
 }
 
 fn expand(row: Row, expanded: bool) {
@@ -494,7 +495,7 @@ fn buffer_starts(prefix: &str) -> bool {
 fn resolve_row(row: Row) -> Option<String> {
     // SAFETY: a live row
     unsafe { RowObj::from_raw(row) }
-        .and_then(|row| archive_tree_resolve(app(), &row))
+        .and_then(|row| archive_tree_resolve(app_static(app()), &row))
         .map(|p| String::from_utf8(p).unwrap())
 }
 

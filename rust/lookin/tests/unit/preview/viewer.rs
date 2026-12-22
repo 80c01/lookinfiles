@@ -188,7 +188,7 @@ fn world_free(w: World) {
     spin(80); // a pending selection's frame wait
     // SAFETY: as above
     unsafe {
-        monitor_file(w.app, null());
+        monitor_file(app_static(w.app), null());
         g::gtk_window_destroy(w.win.cast());
     }
     spin(30);

@@ -6,7 +6,7 @@
 //! AppData stays a raw pointer until step 6: the functions taking `app`
 //! want NULL or the application.
 
-use crate::core::app_types::{AppData, SIDEBAR_VIEW_FILES, app_static, App};
+use crate::core::app_types::{SIDEBAR_VIEW_FILES, App};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write};
 use crate::editor::editor::editor_open_file;
@@ -156,17 +156,17 @@ fn is_valid_name(name: &[u8]) -> bool {
 /// Selected file or directory row of the files view (not the base
 /// directory); returns its path
 fn selected_entry_path(app: App) -> Option<Vec<u8>> {
-    if explorer_view(app.as_raw()) != Some(SIDEBAR_VIEW_FILES) {
+    if explorer_view(app) != Some(SIDEBAR_VIEW_FILES) {
         return None;
     }
-    let row = tree_nav_selected_row(app.as_raw())?;
+    let row = tree_nav_selected_row(app)?;
     let path = row.path_bytes();
     let ok = (row.is("dir") || row.is("file")) && !path.is_empty() && base_dir(app).as_deref() != Some(&path[..]);
     ok.then_some(path)
 }
 
 fn get_target_files_dir(app: App) -> Vec<u8> {
-    let Some(row) = tree_nav_selected_row(app.as_raw()).filter(|r| !r.path_bytes().is_empty()) else {
+    let Some(row) = tree_nav_selected_row(app).filter(|r| !r.path_bytes().is_empty()) else {
         return base_dir(app).unwrap_or_else(home_dir);
     };
     let path = row.path_bytes();
@@ -304,11 +304,7 @@ fn open_in_editor(app: App, name: &[u8], full: &[u8]) {
 
 /// New file (opened in the editor) in the selected directory
 /// (`app` NULL or the application)
-pub fn file_action_new_file(app: *mut AppData) -> Option<Vec<u8>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
     let init_dir = get_target_files_dir(app);
     let (filename, target_dir) = run_create_dialog(app, false, &init_dir)?;
     let full_path = build_filename(&target_dir, &filename);
@@ -322,7 +318,7 @@ pub fn file_action_new_file(app: *mut AppData) -> Option<Vec<u8>> {
         }
     }
     if base_dir(app).as_deref() != Some(&target_dir[..]) {
-        expand_folder(app.as_raw(), &target_dir);
+        expand_folder(app, &target_dir);
     }
     open_in_editor(app, &filename, &full_path);
     Some(full_path)
@@ -338,11 +334,7 @@ fn mkdir_local(path: &[u8]) {
 }
 
 /// New folder in the selected directory (`app` NULL or the application)
-pub fn file_action_new_folder(app: *mut AppData) -> Option<Vec<u8>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
     let init_dir = get_target_files_dir(app);
     let (folder_name, target_dir) = run_create_dialog(app, true, &init_dir)?;
     let new_path = build_filename(&target_dir, &folder_name);
@@ -354,19 +346,15 @@ pub fn file_action_new_folder(app: *mut AppData) -> Option<Vec<u8>> {
         mkdir_local(&new_path);
     }
     if base_dir(app).as_deref() != Some(&target_dir[..]) {
-        expand_folder(app.as_raw(), &target_dir);
+        expand_folder(app, &target_dir);
     }
-    expand_folder(app.as_raw(), &new_path);
+    expand_folder(app, &new_path);
     Some(new_path)
 }
 
 /// Rename the selected file or folder (open editor tabs follow)
 /// (`app` NULL or the application)
-pub fn file_action_rename_selected(app: *mut AppData) -> Option<Vec<u8>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn file_action_rename_selected(app: App) -> Option<Vec<u8>> {
     let path = selected_entry_path(app)?;
     let window = app_window(app);
     let old_name = basename(&path).to_vec();
@@ -387,7 +375,7 @@ pub fn file_action_rename_selected(app: *mut AppData) -> Option<Vec<u8>> {
         show_error(window.as_ref(), &cannot, &text(&msg));
         return None;
     }
-    match file_moves_rename(app.as_raw(), &path, &new_path) {
+    match file_moves_rename(app, &path, &new_path) {
         Ok(()) => Some(new_path),
         Err(e) => {
             let msg = g::printf_strs(&tr("Could not rename “%s”: %s"), &[&old_name, e.message().as_bytes()]);
@@ -399,11 +387,7 @@ pub fn file_action_rename_selected(app: *mut AppData) -> Option<Vec<u8>> {
 
 /// Move the selected file or folder to the trash, after confirmation
 /// (`app` NULL or the application)
-pub fn file_action_trash_selected(app: *mut AppData) -> Option<Vec<u8>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn file_action_trash_selected(app: App) -> Option<Vec<u8>> {
     let path = selected_entry_path(app)?;
     let window = app_window(app);
     let name = basename(&path).to_vec();
@@ -428,9 +412,9 @@ pub fn file_action_trash_selected(app: *mut AppData) -> Option<Vec<u8>> {
         return None;
     }
     let (result, format) = if remote {
-        (file_moves_delete_remote(app.as_raw(), &path), tr("Could not delete “%s”: %s"))
+        (file_moves_delete_remote(app, &path), tr("Could not delete “%s”: %s"))
     } else {
-        (file_moves_trash(app.as_raw(), &path), tr("Could not move “%s” to the trash: %s"))
+        (file_moves_trash(app, &path), tr("Could not move “%s” to the trash: %s"))
     };
     match result {
         Ok(()) => Some(dirname(&path)),

@@ -179,7 +179,7 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
             LaunchKind::Web => browser_new_tab_in(app.as_raw(), nb_ptr),
             LaunchKind::Jupyter => ipynb_tab_new_untitled(app.as_raw(), nb_ptr),
             LaunchKind::Canvas => {
-                let canvas = notes_new_canvas(app.as_raw());
+                let canvas = notes_new_canvas(app);
                 if !canvas.is_null() {
                     editor_move_page_to(app.as_raw(), canvas, nb_ptr, -1);
                 }

@@ -8,7 +8,7 @@
 
 use crate::core::app_events::{APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{App, app_static, AppData};
+use crate::core::app_types::App;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
@@ -122,11 +122,7 @@ fn deferred_refresh(app: App) {
 }
 
 /// Run the debounced refresh of pending dir/file/git changes
-///
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn schedule_refresh(app: *mut AppData) {
-    let app = app_static(app);
+pub fn schedule_refresh(app: App) {
     refresh_soon(app);
 }
 
@@ -322,19 +318,13 @@ fn add_single_dir_monitor(app: App, path: &[u8]) {
 }
 
 /// The watch state is made (for the tests: gone after fs_watch_free())
-pub fn fs_watch_has_state(app: *mut AppData) -> bool {
-    app_static(app).ext.has::<RefCell<FsWatch>>()
+pub fn fs_watch_has_state(app: App) -> bool {
+    app.ext.has::<RefCell<FsWatch>>()
 }
 
 /// Stop every monitor and the pending refresh (at exit)
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let Some(cell) = app_static(app).ext.take::<RefCell<FsWatch>>() else { return };
+pub fn fs_watch_free(app: App) {
+    let Some(cell) = app.ext.take::<RefCell<FsWatch>>() else { return };
     let mut w = cell.take();
     if let Some(id) = w.refresh_source.take() {
         id.remove();
@@ -349,21 +339,13 @@ pub unsafe extern "C" fn fs_watch_free(app: *mut AppData) {
 }
 
 /// Rescan the git status soon, as if .git had changed (window focused again)
-///
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn fs_watch_git_changed(app: *mut AppData) {
-    let app = app_static(app);
+pub fn fs_watch_git_changed(app: App) {
     watch_get(app).borrow_mut().git_dirty = true;
     refresh_soon(app);
 }
 
 /// Drop a pending directory event (the explorer reloads the listing anyway)
-///
-/// # Safety
-/// `app` the application.
-pub unsafe extern "C" fn fs_watch_forget_dir_changes(app: *mut AppData) {
-    let app = app_static(app);
+pub fn fs_watch_forget_dir_changes(app: App) {
     watch_get(app).borrow_mut().dir_dirty = false;
 }
 
@@ -386,14 +368,7 @@ fn expanded_dirs(app: App) -> Vec<Vec<u8>> {
 }
 
 /// Watch base_dir and every expanded directory (app->expanded_paths)
-///
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn sync_directory_monitors(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn sync_directory_monitors(app: App) {
     // Collect all paths that should currently be monitored:
     // base_dir and all existing expanded subdirectories
     let mut needed: Vec<Vec<u8>> = Vec::new();
@@ -437,9 +412,7 @@ pub unsafe extern "C" fn sync_directory_monitors(app: *mut AppData) {
     sync_git_monitor(app);
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn monitor_directory(app: *mut AppData) {
+pub fn monitor_directory(app: App) {
     sync_directory_monitors(app);
 }
 
@@ -447,8 +420,7 @@ pub unsafe extern "C" fn monitor_directory(app: *mut AppData) {
 ///
 /// # Safety
 /// `app` the application, `path` NULL or a C string.
-pub unsafe extern "C" fn monitor_file(app: *mut AppData, path: *const c_char) {
-    let app = app_static(app);
+pub unsafe fn monitor_file(app: App, path: *const c_char) {
     let path = crate::glib::cstr(path);
     let (old, old_remote) = {
         let cell = watch_get(app);

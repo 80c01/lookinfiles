@@ -39,7 +39,7 @@ pub unsafe fn preview_show_path(app: *mut AppData, path: *const c_char, line: c_
         preview_media_leave_players(app.as_raw());
         dir_preview_show(app.as_raw(), name.as_ptr(), path);
         preview_state_set_file(app.as_raw(), null(), null());
-        monitor_file(app.as_raw(), null());
+        monitor_file(app, null());
     } else {
         if crate::glib::cstr(preview_state_name(app)) != Some(name.to_bytes()) {
             preview_state_set_raw(app.as_raw(), FALSE);
@@ -49,7 +49,7 @@ pub unsafe fn preview_show_path(app: *mut AppData, path: *const c_char, line: c_
         preview_sync_goto_line(app.as_raw(), path, line);
         load_file_content(app.as_raw(), name.as_ptr(), path);
         preview_state_set_file(app.as_raw(), path, name.as_ptr());
-        monitor_file(app.as_raw(), path);
+        monitor_file(app, path);
     }
     // Not the explorer's selection: it comes back when the explorer has the
     // focus again (viewer_explorer_focused())

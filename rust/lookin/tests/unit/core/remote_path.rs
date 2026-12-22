@@ -63,7 +63,7 @@ fn add(app: *mut AppData, id: &str, name: Option<&str>, host: Option<&str>, remo
     rm.set_remote_path(remote_path.map(str::as_bytes));
     rm.set_mount_point(mount.map(str::as_bytes));
     rm.is_connected = connected;
-    add_machine(app, rm)
+    add_machine(app_static(app), rm)
 }
 
 fn text(v: Vec<u8>) -> String {
@@ -216,7 +216,7 @@ fn connected_machines() {
     // SAFETY: an app of ours
     unsafe { (*app).current_remote_id.set(None) };
     on.borrow_mut().is_connected = false; // remote_free() would unmount it
-    remote_free(app);
+    remote_free(app_static(app));
 }
 
 /// The empty folders of a runtime directory of the test, then itself
@@ -265,7 +265,7 @@ fn disk_mounts() {
     rm.borrow_mut().clear_disk_mounts();
     assert!(!Path::new(&disk).exists()); // its empty folder removed
     rm.borrow_mut().is_connected = false;
-    remote_free(app);
+    remote_free(app_static(app));
     remove_runtime(&runtime);
 }
 
@@ -325,11 +325,11 @@ fn edges() {
     assert_eq!(display_parent(app2, MOUNT).as_deref(), Some("s:"));
     anon.borrow_mut().is_connected = false;
     named.borrow_mut().is_connected = false;
-    remote_free(app2);
+    remote_free(app_static(app2));
     blank.borrow_mut().clear_disk_mounts();
     blank.borrow_mut().is_connected = false;
     nohost.borrow_mut().is_connected = false;
-    remote_free(app);
+    remote_free(app_static(app));
     app_events_free(app_static(app));
     remove_runtime(&runtime);
 }

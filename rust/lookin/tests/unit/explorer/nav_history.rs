@@ -4,6 +4,7 @@
 //! was left, recent folders and files saved in recent.ini. HOME and the XDG
 //! directories point to a temporary directory.
 
+use lookin::core::app_types::App;
 use crate::support::{cstr, Suite};
 use lookin::core::app_types::{AppData, MAX_VIRTUAL_LAYOUTS};
 use lookin::explorer::nav_history::*;
@@ -11,7 +12,6 @@ use lookin::workspace::session_store::{recent_default_path, recent_list_load};
 use std::cell::RefCell;
 use std::ffi::c_char;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "nav_history",
@@ -60,46 +60,46 @@ fn dup(s: &str) -> *mut c_char {
     unsafe { glib::ffi::g_strdup(c.as_ptr()) }
 }
 
-fn new_app() -> Box<AppData> {
-    let app: Box<AppData> = Box::default();
+fn new_app() -> App {
+    let app = AppData::new();
     app.num_workspaces.set(2);
     app
 }
 
-fn free_app(mut app: Box<AppData>) {
+fn free_app(app: App) {
     for i in 0..MAX_VIRTUAL_LAYOUTS {
-        nav_history_workspace_removed(Some(&mut app.workspaces[i]));
+        nav_history_workspace_removed(Some(&app.workspaces[i]));
     }
     app.base_dir.clear();
 }
 
-fn set_base(app: &mut AppData, dir: *mut c_char) {
+fn set_base(app: App, dir: *mut c_char) {
     // SAFETY: dir is g_malloc'd or NULL, taken over
     app.base_dir.set(unsafe { lookin::glib::take(dir) }.as_deref());
 }
 
-fn changed(app: *mut AppData, old: Option<&str>, new: Option<&str>, selected: Option<&str>) {
+fn changed(app: App, old: Option<&str>, new: Option<&str>, selected: Option<&str>) {
     nav_history_folder_changed(app, old.map(str::as_bytes), new.map(str::as_bytes), selected.map(str::as_bytes));
 }
 
-fn base(app: &AppData) -> Option<String> {
+fn base(app: App) -> Option<String> {
     crate::support::text(&app.base_dir)
 }
 
 /// The explorer showing dir (as file_list does): base_dir follows
-fn go_to(app: &mut AppData, name: &str, selected: Option<&str>) {
+fn go_to(app: App, name: &str, selected: Option<&str>) {
     let dir = dir_path(name);
     let old = base(app);
     changed(app, old.as_deref(), Some(&dir), selected);
     set_base(app, dup(&dir));
 }
 
-fn assert_base(app: &AppData, name: &str) {
+fn assert_base(app: App, name: &str) {
     assert_eq!(base(app), Some(dir_path(name)));
 }
 
 /// Show what back / forward / go returned
-fn show(app: &mut AppData, dir: Option<Vec<u8>>) {
+fn show(app: App, dir: Option<Vec<u8>>) {
     let d = String::from_utf8(dir.unwrap()).unwrap();
     let old = base(app);
     changed(app, old.as_deref(), Some(&d), None);
@@ -118,33 +118,33 @@ fn joined(list: Vec<Vec<u8>>) -> String {
     parts.join(" ")
 }
 
-fn folders(app: &mut AppData, back: bool) -> String {
+fn folders(app: App, back: bool) -> String {
     joined(nav_history_folders(app, back))
 }
 
-fn assert_folders(app: &mut AppData, back: bool, want: &str) {
+fn assert_folders(app: App, back: bool, want: &str) {
     assert_eq!(folders(app, back), want);
 }
 
-fn can_go(app: *mut AppData, back: bool) -> bool {
+fn can_go(app: App, back: bool) -> bool {
     nav_history_can_go(app, back)
 }
 
-fn back(app: &mut AppData) -> Option<Vec<u8>> {
+fn back(app: App) -> Option<Vec<u8>> {
     nav_history_back(app)
 }
 
-fn forward(app: &mut AppData) -> Option<Vec<u8>> {
+fn forward(app: App) -> Option<Vec<u8>> {
     nav_history_forward(app)
 }
 
-fn go(app: &mut AppData, back: bool, steps: u32) -> Option<Vec<u8>> {
+fn go(app: App, back: bool, steps: u32) -> Option<Vec<u8>> {
     nav_history_go(app, back, steps)
 }
 
 fn back_forward() {
-    let mut app = new_app();
-    let a = &mut *app;
+    let app = new_app();
+    let a = app;
     assert!(!can_go(a, true));
     assert!(back(a).is_none()); // no base_dir
     go_to(a, "a", None);
@@ -212,18 +212,17 @@ fn back_forward() {
     a.num_workspaces.set(2);
     a.current_ws.set(0);
     assert_folders(a, false, "b a/x"); // the folder skipped is kept
-    nav_history_workspace_removed(Some(&mut a.workspaces[0]));
+    nav_history_workspace_removed(Some(&a.workspaces[0]));
     assert!(!nav_history_is_made(&a.workspaces[0]));
     assert_folders(a, false, "");
     nav_history_workspace_removed(None);
-    assert!(!can_go(null_mut(), true));
     free_app(app);
 }
 
 /// The folder shown is no step: back skips it, go refuses it
 fn shown() {
-    let mut app = new_app();
-    let a = &mut *app;
+    let app = new_app();
+    let a = app;
     for d in ["a", "b", "c", "a/x", "b/deep"] {
         go_to(a, d, None);
     }
@@ -246,15 +245,15 @@ fn shown() {
     free_app(app);
 }
 
-fn sel_of(app: *mut AppData, dir: Option<&str>) -> Option<String> {
+fn sel_of(app: App, dir: Option<&str>) -> Option<String> {
     nav_history_selection(app, dir.map(str::as_bytes)).map(|s| String::from_utf8(s).unwrap())
 }
 
 fn selection() {
-    let mut app = new_app();
-    let ap: *mut AppData = &mut *app;
+    let app = new_app();
+    let ap: App = app;
     // SAFETY: the app, alive until free_app()
-    let a = unsafe { &mut *ap };
+    let a = ap;
     go_to(a, "a", None);
     let dir_a = dir_path("a");
     let sel = PathBuf::from(&dir_a).join("x").join("y");
@@ -273,7 +272,6 @@ fn selection() {
     changed(ap, Some(&with), cur.as_deref(), Some(&format!("{dir_a}/f.txt")));
     assert_eq!(sel_of(ap, Some(&with)).as_deref(), Some("f.txt"));
     assert_eq!(sel_of(ap, None), None);
-    assert_eq!(sel_of(null_mut(), Some(&dir_a)), None);
     // At most 200 folders remembered: then forgotten all at once
     for i in 0..200 {
         changed(ap, Some(&format!("/many/{i}")), Some("/elsewhere"), Some(&format!("/many/{i}/f")));
@@ -285,15 +283,14 @@ fn selection() {
 }
 
 fn recent() {
-    let mut app = new_app();
-    let a = &mut *app;
+    let app = new_app();
+    let a = app;
     go_to(a, "a", None);
     go_to(a, "b", None);
     let file = PathBuf::from(tmp_home()).join("d").join("a").join("n.md").to_str().unwrap().to_owned();
     nav_history_file_opened(a, Some(file.as_bytes()));
     nav_history_file_opened(a, Some(b"relative.txt")); // not absolute: not kept
     nav_history_file_opened(a, None);
-    nav_history_file_opened(null_mut(), Some(file.as_bytes()));
     let recent = nav_history_recent(a);
     let b = dir_path("b");
     let first = |l: &[std::ffi::CString]| l.first().map(|s| s.to_str().unwrap().to_owned());

@@ -210,7 +210,7 @@ mod t {
             (*app).term_scroll.clear(); // the panel's "close when empty" idle comes after
             spin(30);
             terminal_free(app);
-            remote_free(app);
+            remote_free(app_static(app));
             app_events_free(app_static(app));
             (*app).base_dir.clear();
             APP.set(null_mut());
@@ -503,7 +503,7 @@ mod t {
             m.set_name(Some(b"Box"));
             m.set_host(Some(b"fakehost"));
             m.set_remote_path(Some(b"~/a b"));
-            let rm = add_machine(app, m);
+            let rm = add_machine(app_static(app), m);
             terminal_open_remote(app, Some(b"m1"));
             let r = last_pane();
             assert_eq!(s(data(r, c"lookin-term-remote").cast()), Some("Box"));

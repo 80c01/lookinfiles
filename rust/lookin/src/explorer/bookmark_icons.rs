@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::core::path_kind::{path_kind_check, path_kind_lookup};
 use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::{explorer_view, tree_nav_tree};
@@ -46,10 +46,10 @@ pub fn bookmark_icon_apply(row: &RowObj) {
 /// The kind of path read: relabel its rows when it changed
 fn on_checked(path: &[u8], old_kind: i32, new_kind: i32, app: App) {
     // (the application outlives the main loop)
-    if old_kind == new_kind || explorer_view(app.as_raw()) != Some(SIDEBAR_VIEW_BOOKMARKS) {
+    if old_kind == new_kind || explorer_view(app) != Some(SIDEBAR_VIEW_BOOKMARKS) {
         return;
     }
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+    let Some(tree) = tree_nav_tree(app) else { return };
     // every row is visited
     tree.root().find(&mut |row| {
         if row.is("bookmark") && row.path_is(path) {
@@ -65,11 +65,7 @@ fn on_checked(path: &[u8], old_kind: i32, new_kind: i32, app: App) {
 /// Read the target's kind in the background; when it changes, relabel its
 /// rows and preview the selected link to it again (`app` NULL or the
 /// application)
-pub fn bookmark_icon_check(app: *mut AppData, target: &[u8]) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
+pub fn bookmark_icon_check(app: App, target: &[u8]) {
     if !bookmark_target_is_uri(target) {
         path_kind_check(target, move |path, old_kind, new_kind| on_checked(path, old_kind, new_kind, app));
     }

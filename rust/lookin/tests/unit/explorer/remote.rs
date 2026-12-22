@@ -436,13 +436,12 @@ fn row_of(label: &str) -> Row {
 }
 
 fn select_label(label: &str) {
-    // SAFETY: the suite's app, a row of its tree
-    unsafe { select_row(app(), row_of(label)) };
+    select_row(app_static(app()), row_of(label));
 }
 
 fn selected() -> String {
     // SAFETY: the suite's app
-    let row = unsafe { tree_nav_selected(app()) };
+    let row = tree_nav_selected(app_static(app()));
     // SAFETY: a live row
     if row.is_null() { "-".to_string() } else { s(unsafe { (*row).label }).unwrap_or("").to_string() }
 }
@@ -458,8 +457,7 @@ fn path(r: Row) -> Option<&'static str> {
 }
 
 unsafe extern "C" fn on_toggled(_t: Tree, row: Row, expanded: c_int, data: *mut c_void) {
-    // SAFETY: data is the suite's app, row a row of its tree
-    unsafe { remote_handle_row_toggled(data.cast(), row, expanded) };
+    remote_handle_row_toggled(app_static(data.cast()), row, expanded);
 }
 
 fn xml() -> String {
@@ -503,13 +501,13 @@ fn setup(sample: bool) {
             g::gtk_window_present(win.cast());
             (*app).window.set_ptr(win.cast());
             app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
-            remote_attach_context_menu(app);
+            remote_attach_context_menu(app_static(app));
             gffi::g_timeout_add(20, Some(answer), null_mut());
             terminal_spy::setup(app);
         }
     }
     let app = app();
-    for rm in remote_machines(app) {
+    for rm in remote_machines(app_static(app)) {
         let m = rm.borrow().clone();
         if m.is_connected {
             remote_session_close(&m);
@@ -517,7 +515,7 @@ fn setup(sample: bool) {
     }
     // SAFETY: the suite's tree
     unsafe { explorer_tree_unselect_all(tree()) };
-    remote_free(app);
+    remote_free(app_static(app));
     let p = config_file("remotes.xml");
     if sample {
         std::fs::write(&p, xml()).unwrap();
@@ -529,8 +527,8 @@ fn setup(sample: bool) {
     unsafe {
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        remote_init(app);
-        remote_refresh(app);
+        remote_init(app_static(app));
+        remote_refresh(app_static(app));
     }
     spin(50);
     calls_clear();
@@ -541,16 +539,15 @@ fn sample() -> String {
 }
 
 fn any_expanded(app: *mut AppData) -> bool {
-    remote_any_expanded(app)
+    remote_any_expanded(app_static(app))
 }
 
 fn toggled(app: *mut AppData, row: Row, expanded: bool) -> bool {
-    // SAFETY: NULL or the suite's app, a live row
-    unsafe { remote_handle_row_toggled(app, row, expanded as c_int) != 0 }
+    remote_handle_row_toggled(app_static(app), row, expanded as c_int) != 0
 }
 
 fn refresh() {
-    remote_refresh(app());
+    remote_refresh(app_static(app()));
 }
 
 fn set_view(view: c_int) {
@@ -564,7 +561,7 @@ fn view() -> c_int {
 }
 
 fn sel_machine() -> MachineRef {
-    remote_get_selected(app()).expect("a selected machine")
+    remote_get_selected(app_static(app())).expect("a selected machine")
 }
 
 fn expand(row: Row, yes: bool) {
@@ -601,7 +598,7 @@ fn rows() {
     assert_eq!(selected(), "Beta");
     assert!(calls().contains("[chrome]"));
     select_label("Prod");
-    assert!(remote_get_selected(app()).is_none());
+    assert!(remote_get_selected(app_static(app())).is_none());
     // Not the Machines view: nothing redrawn
     set_view(SIDEBAR_VIEW_FILES);
     calls_clear();
@@ -611,11 +608,10 @@ fn rows() {
     // A machine's row: its disks' module's; another row: not the view's
     assert!(toggled(app(), row_of("Beta"), true));
     assert!(!toggled(app(), row_of("  (empty)"), true));
-    assert!(!toggled(null_mut(), row_of("Prod"), true));
 }
 
 fn toggle_all(app: *mut AppData) {
-    remote_toggle_collapse_expand(app);
+    remote_toggle_collapse_expand(app_static(app));
 }
 
 fn collapse() {
@@ -642,11 +638,10 @@ fn collapse() {
     select_label("Disks");
     toggle_all(app());
     assert_eq!(selected(), host_name());
-    toggle_all(null_mut());
 }
 
-fn call(f: fn(*mut AppData)) {
-    f(app());
+fn call(f: fn(App)) {
+    f(app_static(app()));
 }
 
 
@@ -681,7 +676,7 @@ fn dialogs() {
     set_script("e1=x;c");
     call(remote_add_dialog);
     assert_eq!(calls(), "[dialog Add Remote Machine (SSH)][dialog Add Remote Machine (SSH)]");
-    assert_eq!(remote_machines(app()).len(), 4);
+    assert_eq!(remote_machines(app_static(app())).len(), 4);
     // Edited: renamed, its port, moved to the top level
     set_script("e0=Gamma;e3=2200;f0;o");
     call(remote_edit_dialog);
@@ -704,7 +699,7 @@ fn dialogs() {
     assert_eq!(glyph(row_of("Box")), Some("folder"));
     set_script("e0=   ;o");
     call(remote_new_folder_dialog);
-    assert_eq!(remote_folders(app()).len(), 3);
+    assert_eq!(remote_folders(app_static(app())).len(), 3);
     select_label("Prod");
     set_script("e0=Live;o");
     call(remote_edit_dialog);
@@ -725,7 +720,7 @@ fn dialogs() {
 }
 
 fn key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
-    remote_handle_key(app, keyval, state)
+    remote_handle_key(app_static(app), keyval, state)
 }
 
 fn connect() {
@@ -757,12 +752,12 @@ fn connect() {
         assert_eq!(crate::support::text(&(*app).workspaces[1].remote_id).as_deref(), Some("rem_a"));
         assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
         // Disconnected: back home
-        assert!(remote_disconnect_machine(app, b"rem_a"));
+        assert!(remote_disconnect_machine(app_static(app), b"rem_a"));
         assert!(!rm.borrow().is_connected);
         assert!(!(*app).current_remote_id.is_set());
         assert!(!(*app).workspaces[1].remote_id.is_set());
         assert_eq!(crate::support::text(&(*app).base_dir).as_deref(), s(gffi::g_get_home_dir()));
-        assert!(!remote_disconnect_machine(app, b"rem_none"));
+        assert!(!remote_disconnect_machine(app_static(app), b"rem_none"));
     }
     // Refused: its message
     set_view(SIDEBAR_VIEW_REMOTE);
@@ -784,15 +779,15 @@ fn connect() {
     // SAFETY: the suite's app, its machines
     unsafe {
         let id = crate::support::text(&(*app).current_remote_id).as_deref().unwrap().to_owned();
-        let rm = find_machine(app, id.as_bytes()).unwrap();
+        let rm = find_machine(app_static(app), id.as_bytes()).unwrap();
         assert_eq!(rm.borrow().name_bytes().as_deref(), Some(&b"Delta"[..]));
         assert!(rm.borrow().is_connected);
         // Already connected: opened again
         set_view(SIDEBAR_VIEW_REMOTE);
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(root())).as_deref());
-        assert!(remote_connect_machine(app, id.as_bytes()));
+        assert!(remote_connect_machine(app_static(app), id.as_bytes()));
         assert_eq!(crate::support::text(&(*app).base_dir).as_deref().map(str::as_bytes), rm.borrow().mount_point_bytes().as_deref());
-        assert!(!remote_connect_machine(app, b"rem_none"));
+        assert!(!remote_connect_machine(app_static(app), b"rem_none"));
         // c on a connected machine: disconnected
         set_view(SIDEBAR_VIEW_REMOTE);
         refresh();
@@ -872,7 +867,6 @@ fn keys_and_menu() {
     set_view(SIDEBAR_VIEW_FILES);
     assert!(!key(app, GDK_KEY_T, 0));
     set_view(SIDEBAR_VIEW_REMOTE);
-    assert!(!key(null_mut(), GDK_KEY_T, 0));
     assert!(key(app, GDK_KEY_T, 0));
     #[cfg(have_vte)]
     {

@@ -66,7 +66,7 @@ fn ask_name(app: App, initial: &str) -> Option<String> {
 
 /// Ask for a name, save the current workspace and add the bookmark
 pub fn session_bookmark_save(app: App) {
-    if !bookmarks_loaded(app.as_raw()) {
+    if !bookmarks_loaded(app) {
         return;
     }
     let a = app;
@@ -74,7 +74,7 @@ pub fn session_bookmark_save(app: App) {
     // The current workspace keeps its folder in app->base_dir until it is left
     let dir = if ws == a.current_ws.get() { a.base_dir.get() } else { a.workspaces[ws as usize].base_dir.get() }.unwrap_or_default();
     if dir.is_empty() {
-        bookmark_message(app.as_raw(), &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
+        bookmark_message(app, &tr_text("Save Workspace"), &tr_text("This workspace has no folder to save."),
                          &tr_text("_Close"), None);
         return;
     }
@@ -87,11 +87,11 @@ pub fn session_bookmark_save(app: App) {
         _ => Err(None),
     };
     match result {
-        Ok(target) => bookmarks_add_session(app.as_raw(), name.as_bytes(), &target),
+        Ok(target) => bookmarks_add_session(app, name.as_bytes(), &target),
         Err(e) => {
             let reason = e.map_or_else(|| tr_text("unknown error"), |e| e.message().to_string());
             let msg = g::printf_strs(&tr("Could not save the workspace:\n%s"), &[reason.as_bytes()]);
-            bookmark_message(app.as_raw(), &tr_text("Save Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+            bookmark_message(app, &tr_text("Save Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
         }
     }
 }
@@ -105,6 +105,6 @@ pub fn session_bookmark_open(app: App) {
     if let Err(e) = result {
         let reason = e.map_or_else(|| tr_text("unknown error"), |e| e.message().to_string());
         let msg = g::printf_strs(&tr("Could not open this workspace:\n%s"), &[reason.as_bytes()]);
-        bookmark_message(app.as_raw(), &tr_text("Open Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+        bookmark_message(app, &tr_text("Open Workspace"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
     }
 }

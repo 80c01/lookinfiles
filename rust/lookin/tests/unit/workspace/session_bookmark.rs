@@ -133,7 +133,7 @@ fn new_app(dir: &Path, load: bool) -> *mut AppData {
         (*app).workspaces[0].base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
         (*app).base_dir.set(lookin::glib::take(gstr(dir.to_str().unwrap())).as_deref());
         if load {
-            bookmarks_init(app);
+            bookmarks_init(app_static(app));
         }
     }
     SEEN.set(None);
@@ -147,7 +147,7 @@ fn free_app(app: *mut AppData) {
     unsafe {
         g::gtk_window_destroy(WIN.get().cast());
         spin(20);
-        bookmarks_free(app);
+        bookmarks_free(app_static(app));
         for i in 0..MAX_VIRTUAL_LAYOUTS {
             (*app).workspaces[i].base_dir.clear();
         }

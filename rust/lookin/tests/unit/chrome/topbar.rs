@@ -220,7 +220,7 @@ fn data_str(w: *mut GtkWidget, key: &str) -> Option<String> {
 fn go(dir: &str) {
     let d = cstr(dir);
     // SAFETY: the suite's AppData, a C string
-    unsafe { reload_directory(app(), d.as_ptr()) };
+    unsafe { reload_directory(app_static(app()), d.as_ptr()) };
     let end = Instant::now() + Duration::from_secs(10);
     while data_str(crumbs(), TOPBAR_BUILT_DIR).as_deref() != Some(dir) && Instant::now() < end {
         // SAFETY: GTK initialized

@@ -190,7 +190,7 @@ fn listing_done(p: &Picker, files: Vec<CString>, truncated: bool) {
     p.truncated.set(truncated);
     // Recent files of this project, by rank
     let mut ranks = HashMap::new();
-    let recent = nav_history_recent(p.app);
+    let recent = nav_history_recent(app_static(p.app));
     let root = p.root.borrow().clone().unwrap_or_default();
     let n = root.len();
     for (i, path) in recent.files.iter().enumerate() {
@@ -319,17 +319,17 @@ fn choose(p: &Picker, edit: bool) {
     let path_c = cstring(&path);
     if is_folder {
         // A recent folder becomes the explorer's folder
-        tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
+        tree_nav_set_view(app_static(app), SIDEBAR_VIEW_FILES);
         // SAFETY: the picker's application (raw until step 6); a C string
-        unsafe { reload_directory(app, path_c.as_ptr()) };
+        unsafe { reload_directory(app_static(app), path_c.as_ptr()) };
         if let Some(tree) = app_ref(app).and_then(|a| widget_of::<gtk4::Widget>(a.tree_view.ptr())) {
             tree.grab_focus();
         }
         return;
     }
-    nav_history_file_opened(app, Some(path_c.to_bytes()));
+    nav_history_file_opened(app_static(app), Some(path_c.to_bytes()));
     // SAFETY: as above
-    unsafe { reveal_path_in_tree(app, path_c.as_ptr()) };
+    unsafe { reveal_path_in_tree(app_static(app), path_c.as_ptr()) };
     if edit {
         editor_open(app, crate::glib::basename(&path), &path);
     } else {
@@ -545,7 +545,7 @@ pub fn quick_open_show_recent(app: *mut AppData) {
     p.recent_mode.set(true);
     let mut folders = HashSet::new();
     let mut files = Vec::new();
-    let recent: RecentList = nav_history_recent(app);
+    let recent: RecentList = nav_history_recent(app_static(app));
     let base = app_base_dir(app_static(app));
     for dir in &recent.folders {
         let dir = dir.to_bytes();

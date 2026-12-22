@@ -145,10 +145,10 @@ fn no_listing() {
     // SAFETY: a row of the tree or NULL, the fixture's app, C strings
     unsafe {
         let obj = RowObj::from_raw(row);
-        machine_wsl_append(obj.as_ref(), f.app);
-        machine_wsl_append(None, f.app);
+        machine_wsl_append(obj.as_ref(), app_static(f.app));
+        machine_wsl_append(None, app_static(f.app));
         machine_wsl_forget();
-        machine_wsl_append(obj.as_ref(), f.app);
+        machine_wsl_append(obj.as_ref(), app_static(f.app));
         assert_eq!(explorer_row_n_children(row), 0);
         assert!(machine_wsl_find(b"Ubuntu").is_none());
         assert!(machine_wsl_find(b"").is_none());
@@ -166,7 +166,7 @@ fn toggled(row: Row, expanded: bool) -> bool {
 fn restore(app: *mut AppData, root: Row) {
     // SAFETY: NULL or the tree's root
     if let Some(root) = unsafe { RowObj::from_raw(root) } {
-        machine_wsl_restore_expanded(app, &root);
+        machine_wsl_restore_expanded(app_static(app), &root);
     }
 }
 
@@ -193,13 +193,11 @@ fn expanded() {
     // Other rows are not the module's
     assert!(!toggled(f.distro, false));
     assert!(!toggled(f.local, false));
-    assert!(!toggled(null_mut(), false));
     machine_wsl_set_expanded(false);
     set_expanded(f.tree, f.wsl, false);
     restore(f.app, root);
     assert!(!is_expanded(f.tree, f.wsl));
     machine_wsl_set_expanded(true);
-    restore(null_mut(), root);
     restore(f.app, null_mut());
     assert!(!is_expanded(f.tree, f.wsl));
     fixture_free(f);
@@ -214,29 +212,24 @@ fn selection() {
     select(f.tree, f.wsl);
     // SAFETY: NULL or the fixture's app throughout
     unsafe {
-        assert!(machine_wsl_owns_selected(f.app));
-        assert!(machine_wsl_selected(f.app).is_none());
+        assert!(machine_wsl_owns_selected(app_static(f.app)));
+        assert!(machine_wsl_selected(app_static(f.app)).is_none());
         // Enter on the WSL row: collapsed, then expanded
-        machine_wsl_activate_selected(f.app);
+        machine_wsl_activate_selected(app_static(f.app));
         assert!(!is_expanded(f.tree, f.wsl));
-        machine_wsl_activate_selected(f.app);
+        machine_wsl_activate_selected(app_static(f.app));
         assert!(is_expanded(f.tree, f.wsl));
         // A distribution never listed: nothing
         select(f.tree, f.distro);
-        assert!(machine_wsl_owns_selected(f.app));
-        assert!(machine_wsl_selected(f.app).is_none());
-        machine_wsl_activate_selected(f.app);
-        machine_wsl_terminal_selected(f.app);
-        machine_wsl_stop_selected(f.app);
+        assert!(machine_wsl_owns_selected(app_static(f.app)));
+        assert!(machine_wsl_selected(app_static(f.app)).is_none());
+        machine_wsl_activate_selected(app_static(f.app));
+        machine_wsl_terminal_selected(app_static(f.app));
+        machine_wsl_stop_selected(app_static(f.app));
         assert_eq!(calls(), "");
         assert!(app_notice_get(app_static(f.app), null_mut(), null_mut()).is_null());
         select(f.tree, f.local);
-        assert!(!machine_wsl_owns_selected(f.app));
-        assert!(!machine_wsl_owns_selected(null_mut()));
-        assert!(machine_wsl_selected(null_mut()).is_none());
-        machine_wsl_activate_selected(null_mut());
-        machine_wsl_terminal_selected(null_mut());
-        machine_wsl_stop_selected(null_mut());
+        assert!(!machine_wsl_owns_selected(app_static(f.app)));
     }
     fixture_free(f);
 }

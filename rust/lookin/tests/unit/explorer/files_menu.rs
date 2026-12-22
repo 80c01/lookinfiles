@@ -264,7 +264,7 @@ fn write_file(rel: &str, text: &[u8]) {
 fn show(rel: &str) {
     let dir = cstr(&at(rel));
     // SAFETY: the app; a C string
-    unsafe { reload_directory(app(), dir.as_ptr()) };
+    unsafe { reload_directory(app_static(app()), dir.as_ptr()) };
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     // SAFETY: the app
@@ -311,13 +311,12 @@ fn setup() {
             (*app).window.set_ptr(win.cast());
             terminal_spy::setup(app);
             app_events_subscribe(app_static(app), APP_EVENT_STATUS_CHANGED, Some(on_status));
-            bookmarks_init(app); // Bookmark…: its dialog
-            files_menu_attach(null_mut());
+            bookmarks_init(app_static(app)); // Bookmark…: its dialog
             let view = (*app).tree_view.ptr();
             (*app).tree_view.clear();
-            files_menu_attach(app); // no tree: nothing
+            files_menu_attach(app_static(app)); // no tree: nothing
             (*app).tree_view.set_ptr(view);
-            files_menu_attach(app);
+            files_menu_attach(app_static(app));
             glib::g_timeout_add(20, Some(answer), null_mut());
         }
     }
@@ -534,7 +533,7 @@ fn click(name: Option<&str>, label: &str) {
 fn selected_name() -> Option<String> {
     // SAFETY: the app; a live row
     unsafe {
-        let row = tree_nav_selected(app());
+        let row = tree_nav_selected(app_static(app()));
         if row.is_null() { None } else { borrowed((*row).name).map(str::to_string) }
     }
 }
@@ -572,7 +571,7 @@ fn menus() {
     // preview_state): a text
     // SAFETY: the app; the selected row's path
     unsafe {
-        preview_state_set_file(app(), (*tree_nav_selected(app())).path, c"data.bin".as_ptr());
+        preview_state_set_file(app(), (*tree_nav_selected(app_static(app()))).path, c"data.bin".as_ptr());
         preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null());
     }
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
@@ -628,10 +627,10 @@ fn menus() {
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
+    assert!(file_moves_rename(app_static(app()), from.as_bytes(), to.as_bytes()).is_ok());
     assert!(menu_at(None).unwrap().ends_with("|Copy Path|-|Undo (u)"));
     popdown();
-    drop(file_moves_undo(app()));
+    drop(file_moves_undo(app_static(app())));
     // The popovers closed go away
     spin(50);
     assert_eq!(n_popovers(), 0);
@@ -715,7 +714,7 @@ fn actions() {
     assert_eq!(deep_folder(), "/sub");
     click(Some("sub"), "Open");
     // SAFETY: the app's tree, a live row
-    assert!(unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) } != 0);
+    assert!(unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app_static(app()))) } != 0);
     let pages = n_pages();
     click(Some("sub"), "Disk Usage");
     assert_eq!(n_pages(), pages + 1);
@@ -755,7 +754,7 @@ fn actions() {
     let (from, to) = (at("repo/m1"), at("repo/m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
+    assert!(file_moves_rename(app_static(app()), from.as_bytes(), to.as_bytes()).is_ok());
     click(None, "Undo");
     assert_eq!(calls(), "[notice Renamed back to “m1”]");
     assert!(std::path::Path::new(&from).exists());

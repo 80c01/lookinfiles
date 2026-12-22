@@ -221,7 +221,7 @@ fn tab_state(app: App) -> Option<Rc<DiagTab>> {
 
 /// The id of the machine of the workspace's terminals, None: this computer
 fn active_machine_id(app: App) -> Option<Vec<u8>> {
-    active_machine(app.as_raw()).and_then(|rm| rm.borrow().id_bytes())
+    active_machine(app).and_then(|rm| rm.borrow().id_bytes())
 }
 
 /// Its name, else its host
@@ -285,7 +285,7 @@ fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
     if active.is_some() {
         return None;
     }
-    let rm = machine_copy(tab.app.as_raw(), machine_id.as_deref()?)?;
+    let rm = machine_copy(tab.app, machine_id.as_deref()?)?;
     let mut s: Vec<u8> = b"ssh -t".to_vec();
     if rm.port > 0 && rm.port != 22 {
         s.extend_from_slice(format!(" -p {}", rm.port).as_bytes());
@@ -815,7 +815,7 @@ fn run_checks(tab: &Rc<DiagTab>) {
         (st.generation, st.machine_id.clone())
     };
     tab.info.set_text(&text(tr("Checking…").to_bytes()));
-    if let Some(rm) = machine_id.and_then(|id| machine_copy(tab.app.as_raw(), &id)) {
+    if let Some(rm) = machine_id.and_then(|id| machine_copy(tab.app, &id)) {
         run_remote_checks(tab, &rm);
         return;
     }
@@ -867,7 +867,7 @@ fn fill_machines(tab: &DiagTab) {
         let mut st = tab.st.borrow_mut();
         st.machine_ids.clear();
         let mut selected: u32 = 0;
-        for rm in remote_machines(tab.app.as_raw()) {
+        for rm in remote_machines(tab.app) {
             let rm = rm.borrow();
             names.append(&text(&machine_name(&rm)));
             let id = rm.id_bytes();

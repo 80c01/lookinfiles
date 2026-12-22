@@ -141,7 +141,7 @@ fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
         let list: Vec<Vec<u8>> =
             g::ptr_array_items::<c_char>(tabs.cast()).iter().map(|&t| g::cstr(t).unwrap_or_default().to_vec()).collect();
         glib::ffi::g_ptr_array_unref(tabs);
-        let remote_id = ws.remote_id.get().filter(|id| find_machine(app.as_raw(), id).is_some());
+        let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
         #[cfg(have_vte)]
         let terms = g::take(term_layout_capture_box(terminal_workspace_box(ws).cast()));
         #[cfg(not(have_vte))]
@@ -177,7 +177,7 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
     let tabs = ptrs(&sw.tabs);
     if let Some(id) = &sw.remote_id {
         // The machine's folder is empty while it is not connected: connect first
-        if !remote_connect_machine(app.as_raw(), id.to_bytes()) {
+        if !remote_connect_machine(app, id.to_bytes()) {
             return false;
         }
     }

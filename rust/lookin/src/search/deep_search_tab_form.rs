@@ -383,7 +383,7 @@ pub(crate) fn build_form(app: *mut AppData, page: &gtk4::Box, tab: &Weak<DeepSea
     let bx = form_row(&grid, 0, 0, &tr("Folder"), 3);
     let folder = field_new(tab, &tr("Folder to search"), &tr("The folder searched, with everything below it"), 0);
     bx.append(&folder);
-    folder_suggest_attach(widget(&folder), app);
+    folder_suggest_attach(widget(&folder), app_static(app));
     let parent = icon_button(c"pan-up", Some(&tr("Parent Folder")));
     let weak_folder = folder.downgrade();
     parent.connect_clicked(move |_| {

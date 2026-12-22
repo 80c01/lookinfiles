@@ -8,7 +8,7 @@
 
 use crate::core::app_types::EditorTab;
 use crate::core::app_events::notice;
-use crate::core::app_types::{App, app_static, AppData};
+use crate::core::app_types::App;
 use crate::core::vfs::{vfs_delete_tree, vfs_is_remote, vfs_rename, vfs_stat};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_watch::editor_watch_retarget;
@@ -51,8 +51,7 @@ fn remember(app: App, kind: UndoKind, from: &[u8], to: &[u8]) {
 
 /// Add a copy of path to the expanded folders (when the table exists;
 /// `app` the application)
-pub fn expand_folder(app: *mut AppData, path: &[u8]) {
-    let app = app_static(app);
+pub fn expand_folder(app: App, path: &[u8]) {
     app.expanded_paths.borrow_mut().insert(path.to_vec());
 }
 
@@ -148,15 +147,14 @@ fn move_path(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
     }
     retarget_editor_tabs(app, from, to);
     if is_expanded(app, from) {
-        expand_folder(app.as_raw(), to);
+        expand_folder(app, to);
     }
     Ok(())
 }
 
 /// Rename or move from to to (same filesystem); remembered for undo
 /// (`app` the application)
-pub fn file_moves_rename(app: *mut AppData, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
-    let app = app_static(app);
+pub fn file_moves_rename(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
     move_path(app, from, to)?;
     remember(app, UndoKind::Move, from, to);
     let msg = g::printf_strs(&tr("Renamed “%1$s” to “%2$s”"), &[basename(from), basename(to)]);
@@ -166,8 +164,7 @@ pub fn file_moves_rename(app: *mut AppData, from: &[u8], to: &[u8]) -> Result<()
 
 /// Move path to the trash; remembered for undo, with a status bar message
 /// (`app` the application)
-pub fn file_moves_trash(app: *mut AppData, path: &[u8]) -> Result<(), glib::Error> {
-    let app = app_static(app);
+pub fn file_moves_trash(app: App, path: &[u8]) -> Result<(), glib::Error> {
     gio::File::for_path(path_from_bytes(path)).trash(None::<&gio::Cancellable>)?;
     remember(app, UndoKind::Trash, path, b"");
     let msg = g::printf_strs(&tr("Moved “%s” to the trash"), &[basename(path)]);
@@ -178,28 +175,24 @@ pub fn file_moves_trash(app: *mut AppData, path: &[u8]) -> Result<(), glib::Erro
 /// Delete path (a folder with all it holds) on a remote machine, which has
 /// no trash: for good, not remembered for undo; a status bar message
 /// (`app` the application)
-pub fn file_moves_delete_remote(app: *mut AppData, path: &[u8]) -> Result<(), glib::Error> {
+pub fn file_moves_delete_remote(app: App, path: &[u8]) -> Result<(), glib::Error> {
     let c = g::cstring(path);
     // SAFETY: a C string
     vfs_result(|err| unsafe { vfs_delete_tree(c.as_ptr(), err) })?;
     let msg = g::printf_strs(&tr("Deleted “%s”"), &[basename(path)]);
-    notice(app_static(app), Some(&msg), false);
+    notice(app, Some(&msg), false);
     Ok(())
 }
 
-/// A trash or move can be undone (`app` NULL or the application)
-pub fn file_moves_can_undo(app: *mut AppData) -> bool {
-    !app.is_null() && app_static(app).ext.get::<UndoSlot>().is_some_and(|slot| slot.0.borrow().is_some())
+/// A trash or move can be undone
+pub fn file_moves_can_undo(app: App) -> bool {
+    app.ext.get::<UndoSlot>().is_some_and(|slot| slot.0.borrow().is_some())
 }
 
 /// Undo the last trash or move. Returns the path to select, or None when
 /// nothing was done; the outcome is told in the status bar (`app` NULL or
 /// the application).
-pub fn file_moves_undo(app: *mut AppData) -> Option<Vec<u8>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+pub fn file_moves_undo(app: App) -> Option<Vec<u8>> {
     // One step only: a failed undo is not retried either
     let Some(u) = take_undo(app) else {
         notice(app, Some(tr("Nothing to undo").to_bytes()), false);
@@ -225,7 +218,7 @@ pub fn file_moves_undo(app: *mut AppData) -> Option<Vec<u8>> {
         // Show the restored entry even if its folder was collapsed
         let parent = dirname(&u.from);
         if base_dir(app).as_deref() != Some(&parent[..]) {
-            expand_folder(app.as_raw(), &parent);
+            expand_folder(app, &parent);
         }
     }
     notice(app, Some(&msg), false);

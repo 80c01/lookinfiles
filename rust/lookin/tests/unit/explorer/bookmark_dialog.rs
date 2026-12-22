@@ -315,7 +315,7 @@ fn remove_source(id: c_uint) {
 }
 
 fn msg(app: *mut AppData, ok: &str, cancel: Option<&str>) -> bool {
-    bookmark_message(app, "Title", "Text", ok, cancel)
+    bookmark_message(app_static(app), "Title", "Text", ok, cancel)
 }
 
 fn message() {
@@ -361,7 +361,7 @@ struct Out {
 }
 
 fn item_dialog(app: *mut AppData, spec: &BookmarkDialogSpec, out: &mut Out) -> c_int {
-    let (resp, o) = bookmark_item_dialog(app, spec);
+    let (resp, o) = bookmark_item_dialog(app_static(app), spec);
     if let Some(o) = o {
         out.name = Some(String::from_utf8(o.name).unwrap());
         out.target = o.target.map(|t| String::from_utf8(t).unwrap());

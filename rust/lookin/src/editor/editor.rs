@@ -611,7 +611,7 @@ pub fn open_text_file(app: *mut AppData, name: Option<&[u8]>, full: Option<&[u8]
     if target_notebook(app).is_none() {
         return;
     }
-    nav_history_file_opened(app, full);
+    nav_history_file_opened(app_static(app), full);
 
     // Already open: switch to its existing tab
     for t in tabs(app_static(app)) {
@@ -1523,7 +1523,7 @@ fn update_preview_after_save(app: App, tab: *mut EditorTab) {
             preview_state_set_zoom(app.as_raw(), 1.0);
             preview_state_set_file(app.as_raw(), cpath, name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()));
             preview_state_set_from_editor(app.as_raw());
-            monitor_file(app.as_raw(), cpath);
+            monitor_file(app, cpath);
         }
     }
     if let Some(a) = app_mut(app.as_raw()) {

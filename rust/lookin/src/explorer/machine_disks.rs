@@ -89,7 +89,7 @@ fn list_disks(mount: &[u8]) -> Result<Vec<Disk>, Vec<u8>> {
 fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
     let app = APP.get();
     MD.with_borrow_mut(|md| md.loading.remove(&id));
-    if !find_machine(app, &id).is_some_and(|m| m.borrow().is_connected) {
+    if !find_machine(app_static(app), &id).is_some_and(|m| m.borrow().is_connected) {
         return; // gone or disconnected meanwhile: nothing to show
     }
     match result {
@@ -101,7 +101,7 @@ fn on_listed(id: Vec<u8>, result: Result<Vec<Disk>, Vec<u8>>) {
             MD.with_borrow_mut(|md| md.errors.insert(id, message));
         }
     }
-    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
+    if explorer_view(app_static(app)) == Some(SIDEBAR_VIEW_REMOTE) {
         emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
@@ -150,8 +150,8 @@ fn append_disk_row(parent: &RowObj, d: &Disk) {
 }
 
 /// Append the rows below machine_row (a container) for rm
-pub fn machine_disks_append(machine_row: &RowObj, app: *mut AppData, rm: &RemoteMachine) {
-    APP.set(app);
+pub fn machine_disks_append(machine_row: &RowObj, app: App, rm: &RemoteMachine) {
+    APP.set(app.as_raw());
     let id = rm.id_bytes().unwrap_or_default();
     if !rm.is_connected {
         append_hint(machine_row, &id, tr("Not connected — Enter to connect").as_bytes());
@@ -182,7 +182,7 @@ fn restore_machine(app: App, machine: &RowObj) {
     if !MD.with_borrow(|md| md.expanded.contains(&id)) {
         return;
     }
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+    let Some(tree) = tree_nav_tree(app) else { return };
     tree.set_expanded(machine, true);
     let mut j = 0;
     while let Some(group) = machine.child(j) {
@@ -194,12 +194,8 @@ fn restore_machine(app: App, machine: &RowObj) {
 }
 
 /// Expand the machine and Disks rows below root left expanded
-pub fn machine_disks_restore_expanded(app: *mut AppData, root: &RowObj) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+pub fn machine_disks_restore_expanded(app: App, root: &RowObj) {
+    let Some(tree) = tree_nav_tree(app) else { return };
     let mut i = 0;
     while let Some(row) = root.child(i) {
         if row.is("remote") {
@@ -219,12 +215,12 @@ pub fn machine_disks_restore_expanded(app: *mut AppData, root: &RowObj) {
 
 /// Remember that a machine or Disks row was expanded or collapsed (and list
 /// the disks of a machine expanded the first time); false for other rows
-pub fn machine_disks_row_toggled(app: *mut AppData, row: &RowObj, expanded: bool) -> bool {
+pub fn machine_disks_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
     if row.is("remote") {
         let id = row.path_bytes();
         if expanded {
             MD.with_borrow_mut(|md| md.expanded.insert(id.clone()));
-            APP.set(app);
+            APP.set(app.as_raw());
             maybe_list(machine_copy(app, &id).as_ref());
         } else {
             MD.with_borrow_mut(|md| md.expanded.remove(&id));
@@ -256,7 +252,7 @@ pub fn machine_disks_any_expanded() -> bool {
 }
 
 /// Expand or collapse them all (next redraw)
-pub fn machine_disks_set_expanded(app: *mut AppData, expanded: bool) {
+pub fn machine_disks_set_expanded(app: App, expanded: bool) {
     MD.with_borrow_mut(|md| {
         md.expanded.clear();
         md.disks_collapsed.clear();
@@ -269,7 +265,7 @@ pub fn machine_disks_set_expanded(app: *mut AppData, expanded: bool) {
         if m.is_connected {
             let id = m.id_bytes().unwrap_or_default();
             MD.with_borrow_mut(|md| md.expanded.insert(id));
-            APP.set(app);
+            APP.set(app.as_raw());
             maybe_list(Some(&m));
         }
     }
@@ -278,12 +274,12 @@ pub fn machine_disks_set_expanded(app: *mut AppData, expanded: bool) {
 // ---- Selection and keys -------------------------------------------------
 
 /// The selected row is a Disks row, a disk or a hint row
-pub fn machine_disks_owns_selected(app: *mut AppData) -> bool {
+pub fn machine_disks_owns_selected(app: App) -> bool {
     tree_nav_selected_row(app).is_some_and(|r| r.is(DISKS) || r.is(DISK) || r.is(MACHINE_HINT_ROW))
 }
 
 /// The machine (id) the selected row is of, None for another row
-pub fn machine_disks_selected_machine(app: *mut AppData) -> Option<Vec<u8>> {
+pub fn machine_disks_selected_machine(app: App) -> Option<Vec<u8>> {
     let row = tree_nav_selected_row(app)?;
     if row.is(DISKS) || row.is(MACHINE_HINT_ROW) {
         return Some(row.path_bytes());
@@ -300,8 +296,8 @@ pub fn machine_disks_find(id: &[u8], target: &[u8]) -> Option<Disk> {
 /// The selected disk's machine (connected) and local folder, None when the
 /// row is not a disk
 fn selected_disk_local(app: App) -> Option<Vec<u8>> {
-    let row = tree_nav_selected_row(app.as_raw()).filter(|r| r.is(DISK))?;
-    let rm = find_machine(app.as_raw(), &machine_disks_selected_machine(app.as_raw())?).filter(|m| m.borrow().is_connected)?;
+    let row = tree_nav_selected_row(app).filter(|r| r.is(DISK))?;
+    let rm = find_machine(app, &machine_disks_selected_machine(app)?).filter(|m| m.borrow().is_connected)?;
     let local = rm.borrow_mut().disk_local(&row.path_bytes());
     let Some(local) = local else {
         notice(app, Some(tr("Could not create a private folder for the disk").as_bytes()), false);
@@ -309,37 +305,35 @@ fn selected_disk_local(app: App) -> Option<Vec<u8>> {
     };
     let m = rm.borrow().clone();
     remote_session_files_open(&m); // the disk's own mount, when it has one
-    set_current_remote(app.as_raw(), m.id_bytes().as_deref());
+    set_current_remote(app, m.id_bytes().as_deref());
     Some(local)
 }
 
 /// Enter / c: open the disk in the explorer; expand the Disks row. False
 /// for a hint row (the machine's own keys then)
-pub fn machine_disks_activate_selected(app: *mut AppData) -> bool {
-    let app = app_static(app);
-    let Some(row) = tree_nav_selected_row(app.as_raw()) else { return true };
+pub fn machine_disks_activate_selected(app: App) -> bool {
+    let Some(row) = tree_nav_selected_row(app) else { return true };
     if row.is(MACHINE_HINT_ROW) {
         return false;
     }
     if row.is(DISKS) {
-        if let Some(tree) = tree_nav_tree(app.as_raw()) {
+        if let Some(tree) = tree_nav_tree(app) {
             tree.toggle_expanded(&row);
         }
         return true;
     }
     if let Some(local) = selected_disk_local(app) {
-        tree_nav_set_view(app.as_raw(), SIDEBAR_VIEW_FILES);
+        tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
         let c = g::cstring(&local);
         // SAFETY: the application (step 6), a C string
-        unsafe { reload_directory(app.as_raw(), c.as_ptr()) };
+        unsafe { reload_directory(app, c.as_ptr()) };
         emit(app, APP_EVENT_CHROME_CHANGED);
     }
     true
 }
 
 /// t: a terminal in the disk
-pub fn machine_disks_terminal_selected(app: *mut AppData) {
-    let app = app_static(app);
+pub fn machine_disks_terminal_selected(app: App) {
     if let Some(local) = selected_disk_local(app) {
         emit(app, APP_EVENT_CHROME_CHANGED);
         terminal_open(app.as_raw(), false, Some(&local));

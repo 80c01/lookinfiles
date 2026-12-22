@@ -89,8 +89,7 @@ fn init() {
 fn fini() {
     let app = APP.get();
     if !app.is_null() {
-        // SAFETY: the app
-        unsafe { cancel_listing_scans(app) };
+        cancel_listing_scans(app_static(app));
     }
     let locked = at("d/locked");
     // (the C ignored the result)
@@ -319,7 +318,7 @@ fn find(r: &str) -> Row {
 
 fn selected() -> String {
     // SAFETY: the app
-    let row = unsafe { tree_nav_selected(app()) };
+    let row = tree_nav_selected(app_static(app()));
     // SAFETY: a live row
     if row.is_null() { "-".to_string() } else { rel(unsafe { (*row).path }) }
 }
@@ -430,8 +429,7 @@ fn setup(dir: &str) {
         }
     }
     let app = app();
-    // SAFETY: the app
-    unsafe { cancel_listing_scans(app) };
+    cancel_listing_scans(app_static(app));
     settle();
     // SAFETY: the app
     unsafe {
@@ -441,7 +439,7 @@ fn setup(dir: &str) {
         (*app).sort_mode.set(0);
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(&at(dir))).as_deref()); // first: the git scan that follows reads it
         let d = cstr(&at(dir));
-        populate_tree(app, d.as_ptr(), 0, 0);
+        populate_tree(app_static(app), d.as_ptr(), 0, 0);
     }
     settle();
     // SAFETY: the app
@@ -459,10 +457,10 @@ fn reset_calls() {
     calls_clear();
 }
 
-fn with_path(path: &str, f: unsafe extern "C" fn(*mut AppData, *const c_char)) {
+fn with_path(path: &str, f: unsafe fn(App, *const c_char)) {
     let p = cstr(&at(path));
     // SAFETY: the app, a C string
-    unsafe { f(app(), p.as_ptr()) };
+    unsafe { f(app_static(app()), p.as_ptr()) };
 }
 
 fn refresh_with(path: &str) {
@@ -476,14 +474,12 @@ fn base_dir() -> String {
     rel(unsafe { (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr) })
 }
 
-fn call(f: unsafe extern "C" fn(*mut AppData)) {
-    // SAFETY: the app
-    unsafe { f(app()) };
+fn call(f: fn(App)) {
+    f(app_static(app()));
 }
 
 fn any_expanded() -> bool {
-    // SAFETY: the app
-    unsafe { files_any_expanded(app()) != 0 }
+    files_any_expanded(app_static(app())) != 0
 }
 
 fn listing() {
@@ -545,8 +541,6 @@ fn listing() {
     settle();
     assert!(any_expanded());
     assert!(calls().contains("[layout]"));
-    // SAFETY: NULL allowed
-    assert!(unsafe { files_any_expanded(null_mut()) } == 0);
     // An empty root folder: no "(empty)" row at the top
     with_path("d/b", reload_directory);
     settle();
@@ -580,8 +574,7 @@ fn hidden_and_sort() {
 }
 
 fn select(row: Row) {
-    // SAFETY: the app, a live row
-    unsafe { select_row(app(), row) };
+    select_row(app_static(app()), row);
 }
 
 fn unlink(r: &str) {
@@ -614,8 +607,6 @@ fn merge() {
     settle();
     assert!(find("d/a/x.txt") == kept);
     assert_eq!(selected(), "/d/f.txt");
-    // SAFETY: NULL allowed
-    unsafe { check_listing(null_mut()) };
     // Removed: their rows go
     unlink("d/a/y.txt");
     unlink("d/g.txt");
@@ -682,7 +673,7 @@ fn navigation() {
     // read again
     write_file("d/a/y.txt", "y\n");
     // SAFETY: the app; its own base_dir, as in the C
-    unsafe { reload_directory(app(), (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
+    unsafe { reload_directory(app_static(app()), (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
     settle();
     assert_eq!(base_dir(), "/d/a");
     assert_rows(" sub/ x.txt y.txt");
@@ -700,9 +691,6 @@ fn navigation() {
     settle();
     assert_eq!(base_dir(), "/d/a/sub");
     assert_eq!(selected(), "/d/a/sub/s.c");
-    let s = cstr(&at("d/a/sub/s.c"));
-    // SAFETY: NULL allowed
-    unsafe { navigate_to_path(null_mut(), s.as_ptr()) };
     // The history: back to /d, its row selected then; forward again
     call(go_back_directory);
     settle();
@@ -715,13 +703,11 @@ fn navigation() {
     unsafe { app_notice(app_static(app()), null(), 0) };
     call(go_forward_directory);
     assert_eq!(notice().as_deref(), Some("No later folder"));
-    // SAFETY: the app
-    unsafe { go_history_directory(app(), 1, 2) };
+    go_history_directory(app_static(app()), 1, 2);
     settle();
     assert_eq!(base_dir(), "/d/a");
     // back into the parent of the folder shown: the folder selected
-    // SAFETY: the app
-    unsafe { go_history_directory(app(), 1, 1) };
+    go_history_directory(app_static(app()), 1, 1);
     settle();
     assert_eq!(base_dir(), "/d");
     // A file not first in its folder: it selected
@@ -769,9 +755,6 @@ fn reveal() {
     settle();
     assert_eq!(base_dir(), "/d/ab");
     assert_eq!(selected(), "/d/ab/w.txt");
-    let w = cstr(&at("d/ab/w.txt"));
-    // SAFETY: NULL allowed
-    unsafe { reveal_path_in_tree(null_mut(), w.as_ptr()) };
     let _ = std::process::Command::new("rm").args(["-rf", &at("d/ab")]).status();
 }
 
@@ -878,8 +861,6 @@ fn views() {
     settle();
     assert_eq!(sidebar_view(), SIDEBAR_VIEW_FILES);
     assert_eq!(base_dir(), "/d");
-    // SAFETY: NULL allowed
-    unsafe { toggle_bookmarks_view(null_mut()) };
 }
 
 fn git_case() {

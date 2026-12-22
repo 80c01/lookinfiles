@@ -396,8 +396,8 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
     let pending = PENDING_REMOTE_ID.take();
     // A copy: its target is used while the terminal starts
     let rm = match &pending {
-        Some(id) => machine_copy(app.as_raw(), id.to_bytes()),
-        None => active_machine(app.as_raw()).map(|m| m.borrow().clone()),
+        Some(id) => machine_copy(app, id.to_bytes()),
+        None => active_machine(app).map(|m| m.borrow().clone()),
     };
     PENDING_REMOTE_ID.set(pending);
     if let Some(rm) = rm.filter(|m| m.host_bytes().is_some_and(|h| !h.is_empty())) {

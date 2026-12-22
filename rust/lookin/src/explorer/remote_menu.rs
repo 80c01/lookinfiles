@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::explorer::local_machine::{
     local_machine_activate_selected, local_machine_owns_selected, local_machine_selected, local_machine_selected_disk,
     local_machine_terminal_selected, local_machine_toggle_selected,
@@ -53,25 +53,25 @@ const KEY_DELETE: c_uint = 0xffff;
 const KEY_KP_DELETE: c_uint = 0xff9f;
 
 fn selected_is(app: App, type_: &CStr) -> bool {
-    tree_nav_selected_row(app.as_raw()).is_some_and(|r| r.is(type_.to_str().unwrap_or_default()))
+    tree_nav_selected_row(app).is_some_and(|r| r.is(type_.to_str().unwrap_or_default()))
 }
 
 /// (`app` NULL or the application)
-pub fn remote_connect_selected(app: *mut AppData) {
+pub fn remote_connect_selected(app: App) {
     if let Some(id) = remote_selected_id(app) {
         remote_connect_machine(app, &id);
     }
 }
 
 /// (`app` NULL or the application)
-pub fn remote_disconnect_selected(app: *mut AppData) {
+pub fn remote_disconnect_selected(app: App) {
     if let Some(id) = remote_selected_id(app) {
         remote_disconnect_machine(app, &id);
     }
 }
 
 /// (`app` NULL or the application)
-pub fn remote_toggle_connect_selected(app: *mut AppData) {
+pub fn remote_toggle_connect_selected(app: App) {
     if machine_containers_owns_selected(app) {
         machine_containers_toggle_selected(app);
         return;
@@ -103,7 +103,7 @@ pub fn remote_toggle_connect_selected(app: *mut AppData) {
 }
 
 /// (`app` NULL or the application)
-pub fn remote_activate_selected(app: *mut AppData) {
+pub fn remote_activate_selected(app: App) {
     if machine_containers_owns_selected(app) {
         machine_containers_activate_selected(app);
         return;
@@ -138,36 +138,32 @@ pub fn remote_activate_selected(app: *mut AppData) {
 }
 
 /// (`app` NULL or the application)
-pub fn remote_open_terminal_selected(app: *mut AppData) {
-    if app.is_null() {
+pub fn remote_open_terminal_selected(app: App) {
+    if machine_containers_owns_selected(app) {
+        machine_containers_terminal_selected(app);
         return;
     }
-    let app = app_static(app);
-    if machine_containers_owns_selected(app.as_raw()) {
-        machine_containers_terminal_selected(app.as_raw());
+    if machine_wsl_owns_selected(app) {
+        machine_wsl_terminal_selected(app);
         return;
     }
-    if machine_wsl_owns_selected(app.as_raw()) {
-        machine_wsl_terminal_selected(app.as_raw());
-        return;
-    }
-    if local_machine_owns_selected(app.as_raw()) {
-        local_machine_terminal_selected(app.as_raw());
+    if local_machine_owns_selected(app) {
+        local_machine_terminal_selected(app);
         return;
     }
     if selected_is(app, MACHINE_DISK_ROW) {
-        machine_disks_terminal_selected(app.as_raw());
+        machine_disks_terminal_selected(app);
         return;
     }
-    if let Some(id) = remote_selected_id(app.as_raw()) {
-        remote_open_terminal(app.as_raw(), &id);
+    if let Some(id) = remote_selected_id(app) {
+        remote_open_terminal(app, &id);
     }
 }
 
 // ---- Keys and context menu ----------------------------------------------
 
 /// (`app` NULL or the application)
-pub fn remote_handle_key(app: *mut AppData, keyval: c_uint, state: c_uint) -> bool {
+pub fn remote_handle_key(app: App, keyval: c_uint, state: c_uint) -> bool {
     if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
         return false;
     }
@@ -204,19 +200,19 @@ const ACT_CONTAINER_RESTART: c_int = 13;
 
 fn run_ctx_action(app: App, action: c_int) {
     match action {
-        ACT_CONNECT => remote_connect_selected(app.as_raw()),
-        ACT_DISCONNECT => remote_disconnect_selected(app.as_raw()),
-        ACT_TERMINAL => remote_open_terminal_selected(app.as_raw()),
-        ACT_EDIT => remote_edit_dialog(app.as_raw()),
-        ACT_DELETE => remote_delete_selected(app.as_raw()),
-        ACT_ADD => remote_add_dialog(app.as_raw()),
-        ACT_RESCAN => remote_rescan(app.as_raw()),
-        ACT_NEW_FOLDER => remote_new_folder_dialog(app.as_raw()),
-        ACT_ACTIVATE => remote_activate_selected(app.as_raw()),
-        ACT_COLLAPSE => remote_toggle_collapse_expand(app.as_raw()),
-        ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app.as_raw()),
-        ACT_WSL_STOP => machine_wsl_stop_selected(app.as_raw()),
-        ACT_CONTAINER_RESTART => machine_containers_action_selected(app.as_raw(), CONTAINER_RESTART),
+        ACT_CONNECT => remote_connect_selected(app),
+        ACT_DISCONNECT => remote_disconnect_selected(app),
+        ACT_TERMINAL => remote_open_terminal_selected(app),
+        ACT_EDIT => remote_edit_dialog(app),
+        ACT_DELETE => remote_delete_selected(app),
+        ACT_ADD => remote_add_dialog(app),
+        ACT_RESCAN => remote_rescan(app),
+        ACT_NEW_FOLDER => remote_new_folder_dialog(app),
+        ACT_ACTIVATE => remote_activate_selected(app),
+        ACT_COLLAPSE => remote_toggle_collapse_expand(app),
+        ACT_TOGGLE_CONNECT => remote_toggle_connect_selected(app),
+        ACT_WSL_STOP => machine_wsl_stop_selected(app),
+        ACT_CONTAINER_RESTART => machine_containers_action_selected(app, CONTAINER_RESTART),
         _ => {}
     }
 }
@@ -261,10 +257,10 @@ fn tr_text(msgid: &str) -> String {
 /// The entries of the menu for the row selected
 fn menu_entries(app: App) -> Vec<Entry> {
     let mut out = Vec::new();
-    let rm = remote_get_selected(app.as_raw()).map(|m| m.borrow().is_connected);
-    let folder = remote_get_selected_folder(app.as_raw());
-    let local = local_machine_selected(app.as_raw());
-    let disk = local_machine_selected_disk(app.as_raw());
+    let rm = remote_get_selected(app).map(|m| m.borrow().is_connected);
+    let folder = remote_get_selected_folder(app);
+    let local = local_machine_selected(app);
+    let disk = local_machine_selected_disk(app);
     let disks = selected_is(app, LOCAL_DISKS_ROW);
     let (enter, t, c) = (Some("Enter"), Some("t"), Some("c"));
     macro_rules! sep {
@@ -315,7 +311,7 @@ fn menu_entries(app: App) -> Vec<Entry> {
         it!(tr_text("Open SSH Terminal Here"), t, ACT_TERMINAL);
         sep!();
     }
-    if let Some((ctr, _, _)) = machine_containers_selected(app.as_raw()) {
+    if let Some((ctr, _, _)) = machine_containers_selected(app) {
         it!(tr_text("Open Terminal"), Some("Enter / t"), ACT_TERMINAL);
         it!(if ctr.running { tr_text("Stop") } else { tr_text("Start") }, c, ACT_TOGGLE_CONNECT);
         if ctr.running {
@@ -323,7 +319,7 @@ fn menu_entries(app: App) -> Vec<Entry> {
         }
         sep!();
     }
-    if let Some(distro) = machine_wsl_selected(app.as_raw()) {
+    if let Some(distro) = machine_wsl_selected(app) {
         it!(tr_text("Open in Explorer"), enter, ACT_ACTIVATE);
         it!(tr_text("Open Terminal"), t, ACT_TERMINAL);
         if distro.running {
@@ -349,13 +345,13 @@ fn menu_entries(app: App) -> Vec<Entry> {
 }
 
 fn on_remote_right_click(app: App, x: f64, y: f64) {
-    if explorer_view(app.as_raw()) != Some(SIDEBAR_VIEW_REMOTE) {
+    if explorer_view(app) != Some(SIDEBAR_VIEW_REMOTE) {
         return;
     }
-    if let Some(row) = tree_nav_tree(app.as_raw()).and_then(|t| t.row_at(x, y)) {
-        tree_nav_select(app.as_raw(), &row);
+    if let Some(row) = tree_nav_tree(app).and_then(|t| t.row_at(x, y)) {
+        tree_nav_select(app, &row);
     }
-    let Some(tree_view) = tree_nav_view(app.as_raw()) else { return };
+    let Some(tree_view) = tree_nav_view(app) else { return };
     let entries = menu_entries(app);
     let popover = gtk4::Popover::new();
     popover.set_parent(&tree_view);
@@ -380,9 +376,8 @@ fn on_remote_right_click(app: App, x: f64, y: f64) {
 }
 
 /// (`app` NULL or the application)
-pub fn remote_attach_context_menu(app: *mut AppData) {
-    let app = app_static(app);
-    let Some(tree_view) = tree_nav_view(app.as_raw()) else { return };
+pub fn remote_attach_context_menu(app: App) {
+    let Some(tree_view) = tree_nav_view(app) else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(3); // GDK_BUTTON_SECONDARY
     click.connect_pressed(move |_, _n_press, x, y| on_remote_right_click(app, x, y));

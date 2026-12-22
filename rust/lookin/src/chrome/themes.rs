@@ -863,7 +863,7 @@ fn save_as(p: &Page) {
 /// An image path and a theme name typed by the user; None if cancelled
 /// or one is empty
 fn prompt_image(app: App) -> Option<(String, String)> {
-    let selected = tree_nav_selected_row(app.as_raw())
+    let selected = tree_nav_selected_row(app)
         .map(|r| r.path_bytes())
         .filter(|p| !p.is_empty() && is_image_file(p))
         .unwrap_or_default();

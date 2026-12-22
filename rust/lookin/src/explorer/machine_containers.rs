@@ -95,7 +95,7 @@ pub fn machine_containers_forget(id: Option<&[u8]>) {
 
 fn redraw() {
     let app = APP.get();
-    if explorer_view(app) == Some(SIDEBAR_VIEW_REMOTE) {
+    if explorer_view(app_static(app)) == Some(SIDEBAR_VIEW_REMOTE) {
         app_emit(app_static(app), APP_EVENT_FILES_CHANGED); // rebuilds the Machines view
     }
 }
@@ -176,7 +176,7 @@ fn job_machine(machine: &[u8]) -> Option<RemoteMachine> {
     if machine.is_empty() {
         return None;
     }
-    machine_copy(APP.get(), machine).filter(|m| m.is_connected)
+    machine_copy(app_static(APP.get()), machine).filter(|m| m.is_connected)
 }
 
 fn on_listed(machine: Vec<u8>, engine: c_int, a: Answer) {
@@ -257,8 +257,8 @@ fn append_container_row(parent: &RowObj, c: &Container) {
 /// Append the Docker and Podman rows below machine_row: the local machine
 /// (rm None) or a connected remote machine. expanded: machine_row is shown
 /// expanded, so its containers are listed if they are not yet.
-pub fn machine_containers_append(machine_row: &RowObj, app: *mut AppData, rm: Option<&RemoteMachine>, expanded: bool) {
-    APP.set(app);
+pub fn machine_containers_append(machine_row: &RowObj, app: App, rm: Option<&RemoteMachine>, expanded: bool) {
+    APP.set(app.as_raw());
     let machine: Vec<u8> = rm.map(|m| m.id_bytes().unwrap_or_default()).unwrap_or_default();
     if rm.is_some_and(|m| !m.is_connected) {
         return;
@@ -310,7 +310,7 @@ fn group_key(machine_row: &RowObj, group: &RowObj) -> Vec<u8> {
 }
 
 fn restore_machine(app: App, machine: &RowObj) {
-    let Some(tree) = tree_nav_tree(app.as_raw()).filter(|t| t.is_expanded(machine)) else { return };
+    let Some(tree) = tree_nav_tree(app).filter(|t| t.is_expanded(machine)) else { return };
     let mut j = 0;
     while let Some(group) = machine.child(j) {
         j += 1;
@@ -326,12 +326,8 @@ fn restore_machine(app: App, machine: &RowObj) {
 
 /// Expand the Docker and Podman rows of the expanded machines below root,
 /// unless they were collapsed
-pub fn machine_containers_restore_expanded(app: *mut AppData, root: &RowObj) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    let Some(tree) = tree_nav_tree(app.as_raw()) else { return };
+pub fn machine_containers_restore_expanded(app: App, root: &RowObj) {
+    let Some(tree) = tree_nav_tree(app) else { return };
     let mut i = 0;
     while let Some(row) = root.child(i) {
         i += 1;
@@ -352,8 +348,8 @@ pub fn machine_containers_restore_expanded(app: *mut AppData, root: &RowObj) {
 /// A machine row was expanded: list its containers (false: the row is also
 /// the other modules'); a Docker or Podman row was expanded or collapsed:
 /// remembered (true)
-pub fn machine_containers_row_toggled(app: *mut AppData, row: &RowObj, expanded: bool) -> bool {
-    APP.set(app);
+pub fn machine_containers_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
+    APP.set(app.as_raw());
     if expanded && row.is(LOCAL_MACHINE) {
         maybe_list(b"", None);
         return false;
@@ -391,13 +387,13 @@ pub fn machine_containers_set_expanded(expanded: bool) {
 // ---- Selection and actions ----------------------------------------------
 
 /// The selected row is a Docker or Podman row, a container or a hint
-pub fn machine_containers_owns_selected(app: *mut AppData) -> bool {
+pub fn machine_containers_owns_selected(app: App) -> bool {
     tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP) || r.is(CONTAINER) || r.is(HINT))
 }
 
 /// The Docker / Podman row of the selected row, None for another row
 fn selected_group(app: App) -> Option<RowObj> {
-    let row = tree_nav_selected_row(app.as_raw())?;
+    let row = tree_nav_selected_row(app)?;
     if row.is(GROUP) {
         return Some(row);
     }
@@ -408,8 +404,7 @@ fn selected_group(app: App) -> Option<RowObj> {
 }
 
 /// The machine row of the selected row of machine_containers_owns_selected()
-pub fn machine_containers_selected_machine_row(app: *mut AppData) -> Option<RowObj> {
-    let app = app_static(app);
+pub fn machine_containers_selected_machine_row(app: App) -> Option<RowObj> {
     selected_group(app)?.parent_or_root()
 }
 
@@ -422,7 +417,7 @@ struct Selected {
 }
 
 fn selected_full(app: App) -> Option<Selected> {
-    let row = tree_nav_selected_row(app.as_raw())?;
+    let row = tree_nav_selected_row(app)?;
     let group = selected_group(app)?;
     let mrow = group.parent_or_root()?;
     if !row.is(CONTAINER) {
@@ -441,20 +436,18 @@ fn selected_full(app: App) -> Option<Selected> {
 /// The selected container, None for another row, with its engine
 /// ("Docker" or "Podman") and the name of its remote machine (None for the
 /// local one)
-pub fn machine_containers_selected(app: *mut AppData) -> Option<(Container, &'static CStr, Option<Vec<u8>>)> {
-    let app = app_static(app);
+pub fn machine_containers_selected(app: App) -> Option<(Container, &'static CStr, Option<Vec<u8>>)> {
     let sel = selected_full(app)?;
     let machine = if sel.machine.is_empty() {
         None
     } else {
-        machine_copy(app.as_raw(), &sel.machine).map(|m| m.display_name())
+        machine_copy(app, &sel.machine).map(|m| m.display_name())
     };
     Some((sel.c, engine_name(sel.engine), machine))
 }
 
 /// t: a terminal in the container
-pub fn machine_containers_terminal_selected(app: *mut AppData) {
-    let app = app_static(app);
+pub fn machine_containers_terminal_selected(app: App) {
     let Some(sel) = selected_full(app) else { return };
     let c = &sel.c;
     if !c.running {
@@ -465,7 +458,7 @@ pub fn machine_containers_terminal_selected(app: *mut AppData) {
         terminal_open_command(app.as_raw(), &containers::shell_argv(sel.engine, c.id.to_bytes()), None);
         return;
     }
-    let Some(rm) = machine_copy(app.as_raw(), &sel.machine).filter(|m| m.is_connected) else { return };
+    let Some(rm) = machine_copy(app, &sel.machine).filter(|m| m.is_connected) else { return };
     // ssh -t to the machine, docker exec -it there (never through the
     // master connection, as the machine's own terminals)
     let mut argv = ssh_argv(&rm, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
@@ -515,11 +508,10 @@ fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int,
 }
 
 /// Start, stop or restart the selected container (menu)
-pub fn machine_containers_action_selected(app: *mut AppData, action: c_int) {
-    let app = app_static(app);
+pub fn machine_containers_action_selected(app: App, action: c_int) {
     let Some(sel) = selected_full(app) else { return };
     let local = sel.machine.is_empty();
-    let rm = if local { None } else { machine_copy(app.as_raw(), &sel.machine) };
+    let rm = if local { None } else { machine_copy(app, &sel.machine) };
     if !local && !rm.as_ref().is_some_and(|m| m.is_connected) {
         return;
     }
@@ -542,12 +534,11 @@ pub fn machine_containers_action_selected(app: *mut AppData, action: c_int) {
 
 /// c: start the container, or stop it when it runs (expand / collapse a
 /// Docker or Podman row)
-pub fn machine_containers_toggle_selected(app: *mut AppData) {
-    let app = app_static(app);
+pub fn machine_containers_toggle_selected(app: App) {
     if let Some(sel) = selected_full(app) {
-        machine_containers_action_selected(app.as_raw(), if sel.c.running { CONTAINER_STOP } else { CONTAINER_START });
-    } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app.as_raw()).is_some_and(|r| r.is(GROUP))) {
-        if let Some(tree) = tree_nav_tree(app.as_raw()) {
+        machine_containers_action_selected(app, if sel.c.running { CONTAINER_STOP } else { CONTAINER_START });
+    } else if let Some(group) = selected_group(app).filter(|_| tree_nav_selected_row(app).is_some_and(|r| r.is(GROUP))) {
+        if let Some(tree) = tree_nav_tree(app) {
             tree.toggle_expanded(&group);
         }
     }
@@ -555,7 +546,7 @@ pub fn machine_containers_toggle_selected(app: *mut AppData) {
 
 /// Enter: a terminal in the container (expand / collapse a Docker or
 /// Podman row)
-pub fn machine_containers_activate_selected(app: *mut AppData) {
+pub fn machine_containers_activate_selected(app: App) {
     let Some(row) = tree_nav_selected_row(app) else { return };
     if row.is(GROUP) {
         if let Some(tree) = tree_nav_tree(app) {

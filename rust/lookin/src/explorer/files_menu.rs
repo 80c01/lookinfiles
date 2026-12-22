@@ -121,7 +121,7 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
     // C string
     unsafe {
         match action {
-            Action::Open => activate_selected_entry(app.as_raw()),
+            Action::Open => activate_selected_entry(app),
             Action::OpenSide => {
                 editor_open_dedicated(app.as_raw(), side_name(path_c).as_ptr(), path, null_mut());
             }
@@ -131,18 +131,18 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
                     browser_open(app.as_raw(), uri.as_ptr());
                 }
             }
-            Action::Rename => rename_selected_in_tree(app.as_raw()),
-            Action::Trash => trash_selected_in_tree(app.as_raw()),
+            Action::Rename => rename_selected_in_tree(app),
+            Action::Trash => trash_selected_in_tree(app),
             Action::CopyName => path_copy(app, path, PATH_COPY_NAME),
             Action::CopyRelative => path_copy(app, path, PATH_COPY_RELATIVE),
             Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
-            Action::Bookmark => bookmarks_add_from_context(app.as_raw()),
+            Action::Bookmark => bookmarks_add_from_context(app),
             Action::Terminal => terminal_open(app.as_raw(), false, crate::glib::cstr(path)),
             Action::DiskUsage => disk_usage_tab_show(app.as_raw(), path),
             Action::DeepSearch => deep_search_tab_show(app.as_raw(), path),
-            Action::NewFile => create_new_file_in_tree(app.as_raw()),
-            Action::NewFolder => create_new_folder_in_tree(app.as_raw()),
-            Action::Undo => undo_last_file_move(app.as_raw()),
+            Action::NewFile => create_new_file_in_tree(app),
+            Action::NewFolder => create_new_folder_in_tree(app),
+            Action::Undo => undo_last_file_move(app),
             Action::CompareSelect => diff_tab_select_for_compare(app.as_raw(), path),
             Action::CompareWith => {
                 let sel = diff_tab_selected_for_compare(app.as_raw());
@@ -229,15 +229,15 @@ unsafe fn in_remote_repository(app: App, path: *const c_char) -> bool {
 }
 
 /// The kind of the file of row: the preview's when it shows it
-///
-/// # Safety
-/// `app` the application.
-unsafe fn kind_of(app: App, row: &RowObj) -> c_int {
-    let path = row.path_bytes();
-    if crate::glib::cstr(preview_state_path(app)) == Some(&path[..]) {
-        preview_state_kind(app)
-    } else {
-        file_kind_of_path(&path, &row.name_bytes())
+fn kind_of(app: App, row: &RowObj) -> c_int {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let path = row.path_bytes();
+        if crate::glib::cstr(preview_state_path(app)) == Some(&path[..]) {
+            preview_state_kind(app)
+        } else {
+            file_kind_of_path(&path, &row.name_bytes())
+        }
     }
 }
 
@@ -315,12 +315,12 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
 
         let base_dir = app.base_dir.cstring().unwrap_or_default();
-        let tree = tree_nav_tree(app.as_raw());
+        let tree = tree_nav_tree(app);
         let row = tree.as_ref().and_then(|t| t.row_at(x, y)).filter(|r| (r.is("dir") || r.is("file")) && !r.path_bytes().is_empty());
         // The "." row is the folder shown: its menu, not an entry's
         let row = match (row, &tree) {
             (Some(row), _) => {
-                tree_nav_select(app.as_raw(), &row);
+                tree_nav_select(app, &row);
                 Some(row).filter(|r| r.path_bytes() != base_dir.to_bytes())
             }
             (None, Some(tree)) => {
@@ -343,7 +343,7 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
             Some(row) => fill_entry_menu(&m, row),
             None => fill_folder_menu(&m, &base_dir),
         }
-        if file_moves_can_undo(app.as_raw()) {
+        if file_moves_can_undo(app) {
             menu_separator(&m);
             menu_item(&m, &tr_text("Undo"), Some("u"), Action::Undo);
         }
@@ -367,31 +367,28 @@ fn on_side_button(app: App, gesture: &gtk4::GestureClick) {
         }
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         if button == 8 {
-            go_back_directory(app.as_raw());
+            go_back_directory(app);
         } else {
-            go_forward_directory(app.as_raw());
+            go_forward_directory(app);
         }
     }
 }
 
-/// # Safety
-/// `app` NULL or the application.
-pub unsafe extern "C" fn files_menu_attach(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
-    let app = app_static(app);
-    if app.tree_view.ptr().is_null() {
-        return;
-    }
-    let tree_view: gtk4::Widget = from_glib_none(app.tree_view.ptr());
-    let click = gtk4::GestureClick::new();
-    click.set_button(GDK_BUTTON_SECONDARY);
-    click.connect_pressed(move |gesture, _n_press, x, y| on_right_click(app, gesture, x, y));
-    tree_view.add_controller(click);
+pub fn files_menu_attach(app: App) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        if app.tree_view.ptr().is_null() {
+            return;
+        }
+        let tree_view: gtk4::Widget = from_glib_none(app.tree_view.ptr());
+        let click = gtk4::GestureClick::new();
+        click.set_button(GDK_BUTTON_SECONDARY);
+        click.connect_pressed(move |gesture, _n_press, x, y| on_right_click(app, gesture, x, y));
+        tree_view.add_controller(click);
 
-    let side = gtk4::GestureClick::new();
-    side.set_button(0); // any button: 8 and 9 kept
-    side.connect_pressed(move |gesture, _n_press, _x, _y| on_side_button(app, gesture));
-    tree_view.add_controller(side);
+        let side = gtk4::GestureClick::new();
+        side.set_button(0); // any button: 8 and 9 kept
+        side.connect_pressed(move |gesture, _n_press, _x, _y| on_side_button(app, gesture));
+        tree_view.add_controller(side);
+    }
 }

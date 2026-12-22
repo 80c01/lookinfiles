@@ -2,13 +2,13 @@
 //! discovery, remotes.xml persistence, folders, disk mounts. HOME and the
 //! XDG directories point to a temporary directory.
 
+use lookin::core::app_types::app_static;
 use crate::support::Suite;
 use lookin::core::app_types::AppData;
 use lookin::explorer::remote_store::*;
 use std::cell::RefCell;
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
@@ -75,12 +75,12 @@ type App = *mut AppData;
 
 fn new_app() -> App {
     let app = crate::support::app::app_new();
-    remote_init(app);
+    remote_init(app_static(app));
     app
 }
 
 fn free_app(app: App) {
-    remote_free(app);
+    remote_free(app_static(app));
     // SAFETY: an app of new_app()
     unsafe {
         (*app).current_remote_id.clear();
@@ -92,19 +92,19 @@ fn s(v: Option<Vec<u8>>) -> Option<String> {
 }
 
 fn n_machines(app: App) -> usize {
-    remote_machines(app).len()
+    remote_machines(app_static(app)).len()
 }
 
 fn n_folders(app: App) -> usize {
-    remote_folders(app).len()
+    remote_folders(app_static(app)).len()
 }
 
 fn find(app: App, id: &str) -> Option<MachineRef> {
-    find_machine(app, id.as_bytes())
+    find_machine(app_static(app), id.as_bytes())
 }
 
 fn m(app: App, id: &str) -> RemoteMachine {
-    machine_copy(app, id.as_bytes()).expect("machine")
+    machine_copy(app_static(app), id.as_bytes()).expect("machine")
 }
 
 /// A machine with these fields (None: not set)
@@ -159,14 +159,14 @@ fn save_and_reload() {
     rm.port = 2200;
     rm.set_remote_path(Some(b"/srv/data"));
     rm.set_identity_file(Some(b""));
-    add_machine(app, rm);
-    remote_save(app);
+    add_machine(app_static(app), rm);
+    remote_save(app_static(app));
     free_app(app);
 
     let app = new_app();
     // Saved machine reloaded first, ssh config host merged after it
     assert_eq!(n_machines(app), 2);
-    assert!(remote_machines(app)[0].borrow().id_bytes().as_deref() == Some(&b"rem_1"[..]));
+    assert!(remote_machines(app_static(app))[0].borrow().id_bytes().as_deref() == Some(&b"rem_1"[..]));
     let back = m(app, "rem_1");
     assert_eq!(s(back.name_bytes()).as_deref(), Some("R&D <lab> \"main\""));
     assert_eq!(s(back.host_bytes()).as_deref(), Some("10.0.0.5"));
@@ -201,15 +201,13 @@ fn active_machine() {
     reset_files();
     write_ssh_config("Host a\nHost b\n");
     let app = new_app();
-    assert!(lookin::explorer::remote_store::active_machine(app).is_none());
-    set_current_remote(app, Some(b"ssh_b"));
-    let a = lookin::explorer::remote_store::active_machine(app).expect("active");
+    assert!(lookin::explorer::remote_store::active_machine(app_static(app)).is_none());
+    set_current_remote(app_static(app), Some(b"ssh_b"));
+    let a = lookin::explorer::remote_store::active_machine(app_static(app)).expect("active");
     assert_eq!(s(a.borrow().name_bytes()).as_deref(), Some("b"));
     assert!(find(app, "missing").is_none());
-    assert!(find(null_mut(), "ssh_a").is_none());
-    assert!(machine_copy(null_mut(), b"ssh_a").is_none());
-    set_current_remote(app, None);
-    assert!(lookin::explorer::remote_store::active_machine(app).is_none());
+    set_current_remote(app_static(app), None);
+    assert!(lookin::explorer::remote_store::active_machine(app_static(app)).is_none());
     free_app(app);
 }
 
@@ -226,7 +224,7 @@ fn reload_ssh_config() {
     find(app, "ssh_busy").unwrap().borrow_mut().is_connected = true;
 
     write_ssh_config("Host new\n");
-    remote_reload_ssh_config(app);
+    remote_reload_ssh_config(app_static(app));
     assert!(find(app, "rem_1").is_some()); // manual machine untouched
     assert!(find(app, "ssh_new").is_some()); // added to config
     assert!(find(app, "ssh_old").is_none()); // removed from config
@@ -237,15 +235,15 @@ fn reload_ssh_config() {
 }
 
 fn folder_find(app: App, id: &[u8]) -> Option<FolderRef> {
-    find_folder(app, id)
+    find_folder(app_static(app), id)
 }
 
 fn folders() {
     reset_files();
     write_ssh_config("Host fromssh\n");
     let app = new_app();
-    let prod = add_folder(app, Some(b"Prod & <test>"), Some(b"starred")).unwrap();
-    let empty = add_folder(app, Some(b""), Some(b"not-an-icon")).unwrap();
+    let prod = add_folder(app_static(app), Some(b"Prod & <test>"), Some(b"starred")).unwrap();
+    let empty = add_folder(app_static(app), Some(b""), Some(b"not-an-icon")).unwrap();
     assert_eq!(empty.borrow().name, b"Folder");
     assert_eq!(empty.borrow().icon, c"folder");
     let prod_id = prod.borrow().id.clone();
@@ -258,11 +256,11 @@ fn folders() {
     rm.set_remote_path(Some(b"~"));
     rm.set_identity_file(Some(b""));
     rm.set_folder(Some(&prod.borrow()));
-    add_machine(app, rm);
+    add_machine(app_static(app), rm);
     prod.borrow_mut().expanded = false;
-    assert_eq!(folder_count(app, &prod_id), 1);
-    assert!(machine_folder(app, &m(app, "ssh_fromssh")).is_none());
-    remote_save(app);
+    assert_eq!(folder_count(app_static(app), &prod_id), 1);
+    assert!(machine_folder(app_static(app), &m(app, "ssh_fromssh")).is_none());
+    remote_save(app_static(app));
     free_app(app);
 
     let app = new_app();
@@ -271,10 +269,10 @@ fn folders() {
     assert_eq!(back.borrow().name, b"Prod & <test>");
     assert_eq!(back.borrow().icon, c"starred");
     assert!(!back.borrow().expanded);
-    assert!(machine_folder(app, &m(app, "rem_f")).is_some_and(|f| Rc::ptr_eq(&f, &back)));
+    assert!(machine_folder(app_static(app), &m(app, "rem_f")).is_some_and(|f| Rc::ptr_eq(&f, &back)));
 
     // Removing a folder moves its machines to the top level
-    remove_folder(app, &back);
+    remove_folder(app_static(app), &back);
     assert!(folder_find(app, &prod_id).is_none());
     assert!(m(app, "rem_f").folder_id_bytes().is_none());
     assert_eq!(n_folders(app), 1);
@@ -319,18 +317,17 @@ fn parse_edges() {
     assert_eq!(s(p.remote_path_bytes()).as_deref(), Some("~"));
     assert!(p.folder_id_bytes().is_none());
     assert_eq!(n_folders(app), 1);
-    let first = remote_folders(app)[0].clone();
+    let first = remote_folders(app_static(app))[0].clone();
     assert_eq!(first.borrow().name, b"Folder");
     assert!(first.borrow().expanded); // only "false" folds
     // A folder added goes last
-    let added = add_folder(app, None, None).unwrap();
-    assert!(Rc::ptr_eq(remote_folders(app).last().unwrap(), &added));
+    let added = add_folder(app_static(app), None, None).unwrap();
+    assert!(Rc::ptr_eq(remote_folders(app_static(app)).last().unwrap(), &added));
     let icon: &CStr = added.borrow().icon;
     assert_eq!(icon, c"folder");
-    assert!(add_folder(null_mut(), Some(b"x"), None).is_none());
     // A machine whose folder is gone is saved at the top level
     find(app, "rem_p").unwrap().borrow_mut().set_folder_id(Some(b"rfold_gone"));
-    remote_save(app);
+    remote_save(app_static(app));
     free_app(app);
     let app = new_app();
     assert!(m(app, "rem_p").folder_id_bytes().is_none());
@@ -406,10 +403,10 @@ fn disks() {
     assert_eq!(t.port, 2222);
     // A machine deleted from the store loses its disk folders
     rm.set_remote_path(Some(b"/home/u"));
-    let stored = add_machine(app, rm);
+    let stored = add_machine(app_static(app), rm);
     let c = s(stored.borrow_mut().disk_local(b"/data")).unwrap();
     assert!(Path::new(&c).is_dir());
-    delete_machine(app, &stored);
+    delete_machine(app_static(app), &stored);
     assert!(find(app, "rem_d").is_none());
     assert!(!Path::new(&c).exists());
     free_app(app);

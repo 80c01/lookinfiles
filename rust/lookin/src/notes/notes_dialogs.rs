@@ -1,7 +1,7 @@
 //! Notes view dialogs (notes/notes.rs): new or edited note and
 //! notebook (title, type, icon), confirmations and notices.
 
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::notes::note_types::{note_type_ext, note_type_name};
 use crate::notes::notebook_icons::{notebook_icon_normalize, NOTEBOOK_ICONS};
@@ -335,23 +335,20 @@ pub(crate) unsafe fn notes_prompt_notebook(parent_win: *mut gtk4::ffi::GtkWindow
 }
 
 /// The dialog of a message, on the window of the application
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-unsafe fn message_dialog(app: Option<App>, title: &CStr, message: &[u8]) -> (AppDialog, gtk4::Label) {
-    let window = app.map_or(std::ptr::null_mut(), |a| a.window.ptr());
-    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window_of(window).as_deref());
-    let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(message)));
-    lbl.set_wrap(true);
-    (dlg, lbl)
+fn message_dialog(app: Option<App>, title: &CStr, message: &[u8]) -> (AppDialog, gtk4::Label) {
+    // SAFETY: the application's widgets and open tabs, used on the GTK thread
+    unsafe {
+        let window = app.map_or(std::ptr::null_mut(), |a| a.window.ptr());
+        let dlg = AppDialog::new(Some(&title.to_string_lossy()), window_of(window).as_deref());
+        let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(message)));
+        lbl.set_wrap(true);
+        (dlg, lbl)
+    }
 }
 
 /// Ask before an action; true on OK (destructive: a red OK button)
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub(crate) unsafe fn notes_confirm(app: *mut AppData, title: &CStr, message: &[u8], ok_label: &CStr, destructive: bool) -> bool {
-    let app = (!app.is_null()).then(|| app_static(app));
+pub(crate) fn notes_confirm(app: App, title: &CStr, message: &[u8], ok_label: &CStr, destructive: bool) -> bool {
+    let app = Some(app);
     let (dlg, lbl) = message_dialog(app, title, message);
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     let ok_btn = dlg.add_button(&ok_label.to_string_lossy(), APP_RESPONSE_OK);
@@ -369,11 +366,8 @@ pub(crate) unsafe fn notes_confirm(app: *mut AppData, title: &CStr, message: &[u
 }
 
 /// Information message with a single Close button
-///
-/// # Safety
-/// `app` is NULL or the application's data.
-pub(crate) unsafe fn notes_notice(app: *mut AppData, title: &CStr, message: &[u8]) {
-    let app = (!app.is_null()).then(|| app_static(app));
+pub(crate) fn notes_notice(app: App, title: &CStr, message: &[u8]) {
+    let app = Some(app);
     let (dlg, lbl) = message_dialog(app, title, message);
     dlg.add_button(&tr_text("_Close"), APP_RESPONSE_CLOSE);
     let bx = notes_dialog_body(&dlg);

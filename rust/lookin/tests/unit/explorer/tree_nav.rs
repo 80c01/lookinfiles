@@ -6,6 +6,7 @@
 //! its quiet form, the handler blocked, explorer_set_view. Needs a display:
 //! skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, Suite};
 use gtk4::ffi as g;
@@ -159,8 +160,7 @@ fn tree(fx: &Fixture) -> Tree {
 }
 
 fn selected_row(fx: &Fixture) -> Row {
-    // SAFETY: the fixture's app
-    unsafe { tree_nav_selected(fx.app) }
+    tree_nav_selected(app_static(fx.app))
 }
 
 fn selected(fx: &Fixture) -> Option<&'static str> {
@@ -187,44 +187,44 @@ fn moves() {
     assert!(selected_row(&fx).is_null());
     // SAFETY: the fixture's app and tree throughout
     unsafe {
-        select_prev_row(app); // none selected: the first
+        select_prev_row(app_static(app)); // none selected: the first
         assert_eq!(selected(&fx), Some("mark"));
-        select_prev_row(app);
+        select_prev_row(app_static(app));
         assert_eq!(selected(&fx), Some("mark"));
-        select_next_row(app);
+        select_next_row(app_static(app));
         assert_eq!(selected(&fx), Some("d1"));
-        select_last_row(app);
+        select_last_row(app_static(app));
         assert_eq!(selected(&fx), Some("n39"));
-        select_next_row(app);
+        select_next_row(app_static(app));
         assert_eq!(selected(&fx), Some("n39"));
-        select_first_row(app);
+        select_first_row(app_static(app));
         let page = explorer_tree_page_rows(tree(&fx));
         assert!(page > 1);
-        page_down_rows(app);
+        page_down_rows(app_static(app));
         assert_eq!(explorer_tree_position(tree(&fx), selected_row(&fx)), page);
-        page_up_rows(app);
+        page_up_rows(app_static(app));
         assert_eq!(selected(&fx), Some("mark"));
-        page_up_rows(app);
+        page_up_rows(app_static(app));
         assert_eq!(selected(&fx), Some("mark"));
         // Less than a page above: clamped to the first row
-        select_row(app, visible_row(&fx, 2));
-        page_up_rows(app);
+        select_row(app_static(app), visible_row(&fx, 2));
+        page_up_rows(app_static(app));
         assert_eq!(selected(&fx), Some("mark"));
         // Scrolling the selected row
-        select_row(app, visible_row(&fx, 20));
+        select_row(app_static(app), visible_row(&fx, 20));
         let vadj = g::gtk_scrollable_get_vadjustment(explorer_tree_get_widget(tree(&fx)).cast());
         let h = g::gtk_adjustment_get_upper(vadj) / explorer_tree_n_visible(tree(&fx)) as f64;
-        top_selected_row(app);
+        top_selected_row(app_static(app));
         assert!((g::gtk_adjustment_get_value(vadj) - 20.0 * h).abs() < 0.01);
-        bottom_selected_row(app);
+        bottom_selected_row(app_static(app));
         assert!((g::gtk_adjustment_get_value(vadj) - (21.0 * h - g::gtk_adjustment_get_page_size(vadj))).abs() < 0.01);
-        center_selected_row(app);
+        center_selected_row(app_static(app));
         assert!((g::gtk_adjustment_get_value(vadj) - (20.0 * h - 0.5 * (g::gtk_adjustment_get_page_size(vadj) - h))).abs() < 0.01);
         // select_row(NULL): nothing; the same row again: the handler again
         let before = HANDLED.get();
-        select_row(app, null_mut());
+        select_row(app_static(app), null_mut());
         assert_eq!(HANDLED.get(), before);
-        select_row(app, selected_row(&fx));
+        select_row(app_static(app), selected_row(&fx));
         assert_eq!(HANDLED.get(), before + 1);
     }
     teardown(fx);
@@ -233,13 +233,13 @@ fn moves() {
 fn by_name(app: *mut AppData, name: Option<&str>) -> bool {
     let n = name.map(cstr);
     // SAFETY: the fixture's app, NULL or a C string
-    unsafe { select_by_name(app, n.as_ref().map_or(null(), |n| n.as_ptr())) != 0 }
+    unsafe { select_by_name(app_static(app), n.as_ref().map_or(null(), |n| n.as_ptr())) != 0 }
 }
 
 fn by_path(app: *mut AppData, path: Option<&str>) -> bool {
     let p = path.map(cstr);
     // SAFETY: the fixture's app, NULL or a C string
-    unsafe { select_by_path(app, p.as_ref().map_or(null(), |p| p.as_ptr())) != 0 }
+    unsafe { select_by_path(app_static(app), p.as_ref().map_or(null(), |p| p.as_ptr())) != 0 }
 }
 
 fn lookup() {
@@ -283,12 +283,12 @@ fn reveal() {
     let app = fx.app;
     // SAFETY: the fixture's app, tree and rows throughout
     unsafe {
-        assert_eq!(reveal_row(app, null_mut()), 0);
-        assert!(reveal_row(app, fx.inn) != 0);
+        assert_eq!(reveal_row(app_static(app), null_mut()), 0);
+        assert!(reveal_row(app_static(app), fx.inn) != 0);
         assert_eq!(selected(&fx), Some("in"));
         explorer_tree_collapse_all(tree(&fx));
         let before = HANDLED.get();
-        assert!(reveal_row_quietly(app, fx.inn) != 0);
+        assert!(reveal_row_quietly(app_static(app), fx.inn) != 0);
         assert_eq!(selected(&fx), Some("in"));
         assert_eq!(HANDLED.get(), before); // quietly
         // Rebuilt while expanding: the row is gone, nothing selected
@@ -297,16 +297,16 @@ fn reveal() {
         REBUILD.set(true);
         let x = explorer_row_child(fx.d2, 0);
         gobject::g_object_ref(x.cast());
-        assert_eq!(reveal_row(app, x), 0);
+        assert_eq!(reveal_row(app_static(app), x), 0);
         assert!(selected_row(&fx).is_null());
         gobject::g_object_unref(x.cast());
         // Blocked: no handler call
         let before = HANDLED.get();
-        tree_nav_block_selection_handler(app);
-        select_row(app, fx.f);
-        tree_nav_unblock_selection_handler(app);
+        tree_nav_block_selection_handler(app_static(app));
+        select_row(app_static(app), fx.f);
+        tree_nav_unblock_selection_handler(app_static(app));
         assert_eq!(HANDLED.get(), before);
-        select_row(app, fx.bm);
+        select_row(app_static(app), fx.bm);
         assert_eq!(HANDLED.get(), before + 1);
     }
     teardown(fx);
@@ -316,15 +316,13 @@ fn view() {
     let app: *mut AppData = crate::support::app::app_new();
     // SAFETY: the case's app, then NULL
     unsafe {
-        assert!(tree_nav_selected(app).is_null());
-        assert!(tree_nav_selected(null_mut()).is_null());
+        assert!(tree_nav_selected(app_static(app)).is_null());
         // No tree or no handler: blocking does nothing
-        tree_nav_block_selection_handler(app);
-        tree_nav_unblock_selection_handler(app);
-        assert_eq!(explorer_set_view(app, 0), 0);
-        assert!(explorer_set_view(app, 2) != 0);
+        tree_nav_block_selection_handler(app_static(app));
+        tree_nav_unblock_selection_handler(app_static(app));
+        assert_eq!(explorer_set_view(app_static(app), 0), 0);
+        assert!(explorer_set_view(app_static(app), 2) != 0);
         assert_eq!((*app).sidebar_view.get(), 2);
-        assert_eq!(explorer_set_view(app, 2), 0);
-        assert_eq!(explorer_set_view(null_mut(), 1), 0);
+        assert_eq!(explorer_set_view(app_static(app), 2), 0);
     }
 }

@@ -119,7 +119,7 @@ fn world_new(with_tab: bool) -> World {
         (*app).window.set_ptr(win.cast());
         let dir = tmp_dir("dsbm-XXXXXX").to_str().unwrap().to_owned();
         (*app).base_dir.set(lookin::glib::take(glib::g_strdup(c"/".as_ptr())).as_deref());
-        bookmarks_init(app);
+        bookmarks_init(app_static(app));
         World { app, win, dir }
     };
     if with_tab {
@@ -154,7 +154,7 @@ fn world_free(w: World) {
     spin(50);
     // SAFETY: the app
     unsafe {
-        bookmarks_free(w.app);
+        bookmarks_free(app_static(w.app));
         (*w.app).base_dir.clear();
     }
     let _ = std::fs::remove_dir(&w.dir);
@@ -386,7 +386,7 @@ fn no_dialog() {
     world_free(w);
     // No bookmarks
     let w = world_new(true);
-    bookmarks_free(w.app);
+    bookmarks_free(app_static(w.app));
     a.win = w.win;
     let id = answer_next(&mut a);
     deep_search_bookmark_save(app_static(w.app));

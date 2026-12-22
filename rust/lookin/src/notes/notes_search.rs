@@ -7,7 +7,7 @@
 
 use crate::canvas::canvas_view::canvas_view_open;
 use crate::editor::editor::editor_open_at;
-use crate::core::app_types::{AppData, app_static, App};
+use crate::core::app_types::App;
 use crate::notes::notes::notes_mgr_with;
 use crate::notes::notes_store::{notes_store_find_path, NoteItem};
 use crate::core::app_types::{AreaFile, SearchArea};
@@ -46,11 +46,11 @@ fn open_note(app: App, path: &CStr, line: c_int, column: c_int) -> bool {
 
 /// How Ctrl+Shift+F searches the notes of app (the application's data,
 /// outliving its search pages)
-pub fn notes_search_area(app: *mut AppData) -> SearchArea {
+pub fn notes_search_area(app: App) -> SearchArea {
     SearchArea {
         exclude: b".trash/, notes.xml",
         xml_name: Some(b"page.xml"),
-        describe: Some(std::rc::Rc::new(move |path| describe_note(app_static(app), path))),
-        open: Some(std::rc::Rc::new(move |path, line, column| open_note(app_static(app), path, line, column))),
+        describe: Some(std::rc::Rc::new(move |path| describe_note(app, path))),
+        open: Some(std::rc::Rc::new(move |path, line, column| open_note(app, path, line, column))),
     }
 }

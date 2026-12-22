@@ -552,7 +552,7 @@ fn start_scan(dt: &Tab, quiet: bool) {
 fn reveal(dt: &DiskUsageTab, path: &CStr) {
     // SAFETY: the application's data, alive as long as the tab; a C string
     unsafe {
-        reveal_path_in_tree(dt.app.as_raw(), path.as_ptr());
+        reveal_path_in_tree(dt.app, path.as_ptr());
         if !dt.app.tree_view.ptr().is_null() {
             borrow_c(dt.app.tree_view.ptr()).grab_focus();
         }

@@ -127,7 +127,7 @@ pub fn map_from_display(text: &[u8], mount: &[u8], name: &[u8], root: Option<&[u
 
 /// The connected machines of app
 fn connected(app: App) -> Vec<MachineRef> {
-    remote_machines(app.as_raw()).into_iter().filter(|m| m.borrow().is_connected).collect()
+    remote_machines(app).into_iter().filter(|m| m.borrow().is_connected).collect()
 }
 
 /// path written "<machine>:<remote path>" when it is under the mount of a
@@ -285,7 +285,7 @@ pub unsafe fn remote_path_locate(app: App, path: *const c_char, target: *mut Ssh
 /// The connected machine of the current workspace (a copy) and its name
 /// (None: no name nor host). None when the workspace is local.
 pub fn active(app: App) -> Option<(RemoteMachine, Option<Vec<u8>>)> {
-    let rm = active_machine(app.as_raw())?;
+    let rm = active_machine(app)?;
     let m = rm.borrow();
     if !m.is_connected || m.host_bytes().is_none_or(|h| h.is_empty()) {
         return None;

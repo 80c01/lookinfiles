@@ -242,21 +242,21 @@ pub unsafe extern "C" fn on_viewer_key_press(_controller: *mut gtk::GtkEventCont
     match keyval as i32 {
         gdk::GDK_KEY_d | gdk::GDK_KEY_D => {
             if ctrl {
-                bookmarks_add_from_context(app);
+                bookmarks_add_from_context(app_static(app));
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_a | gdk::GDK_KEY_A => {
             if ctrl {
-                toggle_bookmarks_view(app);
+                toggle_bookmarks_view(app_static(app));
                 return TRUE;
             }
             FALSE
         }
         gdk::GDK_KEY_u | gdk::GDK_KEY_U => {
             if ctrl {
-                toggle_notes_view(app);
+                toggle_notes_view(app_static(app));
                 return TRUE;
             }
             FALSE
@@ -347,7 +347,7 @@ pub fn viewer_reload_preview(app: App) {
             // A folder: its overview again (git counts, theme); other rows
             // without a file (notebook, trash, canvas note, bookmark folder):
             // their summary
-            let row = tree_nav_selected(app.as_raw());
+            let row = tree_nav_selected(app);
             if !row.is_null() && *(*row).path != 0 {
                 if explorer_row_is(row, c"dir".as_ptr()) != FALSE {
                     dir_preview_show(app.as_raw(), (*row).name, (*row).path);
@@ -584,7 +584,7 @@ unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewS
         }
     }
     preview_state_set_file(app.as_raw(), null(), null());
-    monitor_file(app.as_raw(), null());
+    monitor_file(app, null());
     app_emit(app, APP_EVENT_STATUS_CHANGED);
 }
 
@@ -598,9 +598,9 @@ unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, nam
     if is(type_, c"game") || is(type_, c"game_folder") || app.sidebar_view.get() == SIDEBAR_VIEW_GAMES {
         summary = games_get_preview_summary(row.cast());
     } else if is(type_, c"remote") || is(type_, c"remote_hint") {
-        lines = preview_summary_remote_lines(crate::glib::cstr(full).and_then(|id| machine_copy(app.as_raw(), id)).as_ref());
+        lines = preview_summary_remote_lines(crate::glib::cstr(full).and_then(|id| machine_copy(app, id)).as_ref());
     } else if is(type_, c"container") {
-        let sel = machine_containers_selected(app.as_raw());
+        let sel = machine_containers_selected(app);
         lines = sel.as_ref().and_then(|(c, engine, machine)| {
             preview_summary_container_info_lines(Some(engine.to_bytes()), machine.as_deref(), Some(c))
         });
@@ -609,8 +609,8 @@ unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, nam
     } else if is(type_, c"wsl_distro") {
         lines = preview_summary_wsl_lines(machine_wsl_find(crate::glib::cstr(full).unwrap_or_default()).as_ref());
     } else if is(type_, c"remote_disk") {
-        let id = machine_disks_selected_machine(app.as_raw()).unwrap_or_default();
-        let machine = machine_copy(app.as_raw(), &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
+        let id = machine_disks_selected_machine(app).unwrap_or_default();
+        let machine = machine_copy(app, &id).and_then(|m| m.name_bytes().or_else(|| m.host_bytes()));
         let disk = machine_disks_find(&id, crate::glib::cstr(full).unwrap_or_default());
         lines = preview_summary_remote_disk_lines(machine.as_deref(), disk.as_ref());
     } else if is(type_, c"local_machine") {
@@ -618,7 +618,7 @@ unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, nam
         lines = Some(preview_summary_local_lines(crate::glib::cstr(glib::g_get_host_name()),
                                                  crate::glib::cstr(glib::g_get_user_name()),
                                                  crate::glib::cstr(glib::g_get_home_dir()), crate::glib::cstr(system),
-                                                 local_machine_is_current(app.as_raw())));
+                                                 local_machine_is_current(app)));
         glib::g_free(system.cast());
     } else if is(type_, c"disk") {
         lines = preview_summary_disk_lines(local_machine_disk(crate::glib::cstr(full).unwrap_or_default()).as_ref());
@@ -657,7 +657,7 @@ unsafe fn show_selected_row(app: App) {
     // Inside an archive: folders have no preview, files are previewed from
     // their extracted copy (extracted in the background on first selection)
     if let Some(entry) = RowObj::from_raw(row).filter(archive_tree_is_entry) {
-        let Some(cached) = archive_tree_resolve(app.as_raw(), &entry) else {
+        let Some(cached) = archive_tree_resolve(app, &entry) else {
             free_all(name, type_, full);
             app_emit(app, APP_EVENT_STATUS_CHANGED);
             return;
@@ -747,10 +747,10 @@ unsafe fn show_selected_row(app: App) {
 
     if as_dir {
         preview_state_set_file(app.as_raw(), null(), null());
-        monitor_file(app.as_raw(), null());
+        monitor_file(app, null());
     } else {
         preview_state_set_file(app.as_raw(), full, name);
-        monitor_file(app.as_raw(), full);
+        monitor_file(app, full);
     }
 
     if !app.switching_ws.get() {

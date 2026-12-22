@@ -216,9 +216,9 @@ fn on_breadcrumb_clicked(app: App, btn: &gtk::Button, target: &[u8]) {
         // SAFETY: the application, a C string
         unsafe {
             if bookmarks {
-                explorer_set_view(app.as_raw(), SIDEBAR_VIEW_FILES);
+                explorer_set_view(app, SIDEBAR_VIEW_FILES);
             }
-            reload_directory(app.as_raw(), t.as_ptr());
+            reload_directory(app, t.as_ptr());
         }
     }
 }
@@ -408,7 +408,7 @@ fn history_item_new(app: App, path: &[u8]) -> gtk::Button {
 }
 
 fn on_history_right_clicked(app: App, button: &gtk::Widget, back: bool) {
-    let folders = nav_history_folders(app.as_raw(), back);
+    let folders = nav_history_folders(app, back);
     if folders.is_empty() {
         return;
     }
@@ -423,8 +423,7 @@ fn on_history_right_clicked(app: App, button: &gtk::Widget, back: bool) {
         let steps = (i + 1) as c_uint;
         item.connect_clicked(glib::clone!(#[weak] popover, move |_| {
             popover.popdown();
-            // SAFETY: the application
-            unsafe { go_history_directory(app.as_raw(), back as c_int, steps) };
+            go_history_directory(app, back as c_int, steps);
         }));
         b.append(&item);
     }
@@ -435,11 +434,11 @@ fn history_button_new(app: App, icon: &CStr, tooltip: &'static CStr, back: bool)
     let btn = icon_button(icon, Some(tooltip));
     btn.add_css_class("breadcrumb-item");
     // SAFETY: the application
-    btn.connect_clicked(move |_| unsafe {
+    btn.connect_clicked(move |_| {
         if back {
-            go_back_directory(app.as_raw());
+            go_back_directory(app);
         } else {
-            go_forward_directory(app.as_raw());
+            go_forward_directory(app);
         }
     });
     let right = gtk::GestureClick::new();
@@ -602,7 +601,7 @@ fn breadcrumb_sep(text: &str) -> gtk::Label {
 /// The mount of the active machine the folder base is in (its own folder,
 /// index 0, or one of its disks): (mount, remote root, index, machine label)
 fn active_mount(app: App, base: &[u8]) -> Option<(Vec<u8>, Vec<u8>, c_uint, Vec<u8>)> {
-    let (label, mounts) = active_machine(app.as_raw()).map(|m| {
+    let (label, mounts) = active_machine(app).map(|m| {
         let m = m.borrow();
         (m.display_name(), m.mounts())
     })?;
@@ -745,8 +744,8 @@ pub fn update_path_label(app: App) {
     }
 
     if let (Some(back), Some(fwd)) = (&t.history_back_btn, &t.history_fwd_btn) {
-        back.set_sensitive(nav_history_can_go(app.as_raw(), true));
-        fwd.set_sensitive(nav_history_can_go(app.as_raw(), false));
+        back.set_sensitive(nav_history_can_go(app, true));
+        fwd.set_sensitive(nav_history_can_go(app, false));
     }
     if let (Some(back), Some(fwd)) = (&t.layout_back_btn, &t.layout_fwd_btn) {
         // SAFETY: the application
@@ -806,7 +805,7 @@ pub fn update_path_label(app: App) {
         b.set_visible(preview_vis && editor_vis && has_dockable_tabs(app));
     }
     if let Some(b) = &t.term_btn {
-        let machine = active_machine(app.as_raw()).map(|m| {
+        let machine = active_machine(app).map(|m| {
             let m = m.borrow();
             (m.display_name(), m.host_bytes().unwrap_or_default())
         });
@@ -833,7 +832,7 @@ pub fn update_path_label(app: App) {
     // Explorer panel header (VS Code style): view title + current folder section
     // SAFETY: the application; base_dir NULL or a C string of it
     unsafe {
-        if sidebar_header_update(app.as_raw()) != 0 {
+        if sidebar_header_update(app) != 0 {
             git_tab_update(app.as_raw(), app.base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr));
         }
     }

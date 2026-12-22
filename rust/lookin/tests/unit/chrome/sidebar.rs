@@ -122,8 +122,7 @@ fn spin(ms: u64) {
 }
 
 fn update(app: *mut AppData) -> bool {
-    // SAFETY: NULL or the suite's AppData
-    unsafe { sidebar_header_update(app) != 0 }
+    sidebar_header_update(app_static(app)) != 0
 }
 
 fn setup() {
@@ -170,13 +169,13 @@ fn setup() {
         (*app).window.set_ptr(win.cast());
         app_events_subscribe(app_static(app), APP_EVENT_CHROME_CHANGED, Some(on_chrome));
         app_events_subscribe(app_static(app), APP_EVENT_FILES_CHANGED, Some(on_files));
-        bookmarks_init(app);
-        notes_init(app);
-        remote_init(app);
+        bookmarks_init(app_static(app));
+        notes_init(app_static(app));
+        remote_init(app_static(app));
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
-        reload_directory(app, r.as_ptr());
-        let header = create_sidebar_header(app);
+        reload_directory(app_static(app), r.as_ptr());
+        let header = create_sidebar_header(app_static(app));
         HEADER.set(header);
         g::gtk_box_prepend((*app).left_vbox.ptr().cast(), header);
     }
@@ -287,16 +286,13 @@ unsafe extern "C" fn cancel_dialog(_data: gffi::gpointer) -> gffi::gboolean {
 }
 
 fn show_view(view: c_int) {
-    // SAFETY: the suite's AppData
-    unsafe {
-        explorer_set_view(app(), view);
-        if view == SIDEBAR_VIEW_BOOKMARKS {
-            bookmarks_refresh(app());
-        } else if view == SIDEBAR_VIEW_NOTES {
-            notes_refresh(app());
-        } else if view == SIDEBAR_VIEW_REMOTE {
-            remote_refresh(app());
-        }
+    explorer_set_view(app_static(app()), view);
+    if view == SIDEBAR_VIEW_BOOKMARKS {
+        bookmarks_refresh(app_static(app()));
+    } else if view == SIDEBAR_VIEW_NOTES {
+        notes_refresh(app_static(app()));
+    } else if view == SIDEBAR_VIEW_REMOTE {
+        remote_refresh(app_static(app()));
     }
     assert!(update(app()));
 }
@@ -320,9 +316,9 @@ fn no_app() {
     if no_display() {
         return;
     }
-    // SAFETY: NULL; the header released here
+    // SAFETY: a new app; the header released here
     unsafe {
-        let lone: *mut GtkWidget = gobject::g_object_ref_sink(create_sidebar_header(null_mut()).cast()).cast();
+        let lone: *mut GtkWidget = gobject::g_object_ref_sink(create_sidebar_header(app_static(crate::support::app::app_new())).cast()).cast();
         // The files bar shown, the games switch hidden, Explorer active
         let shown = children(lone).into_iter().filter(|w| visible(*w)).count();
         assert_eq!(shown, 2);
@@ -330,7 +326,6 @@ fn no_app() {
         let files = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(row));
         assert!(active(files));
         assert!(!visible(g::gtk_widget_get_last_child(row)));
-        assert!(!update(null_mut()));
         gobject::g_object_unref(lone.cast());
     }
 }
@@ -527,7 +522,7 @@ fn wait_sub() -> *mut ExplorerRow {
 fn reload() {
     let r = cstr(&root());
     // SAFETY: the suite's AppData, a C string
-    unsafe { reload_directory(app(), r.as_ptr()) };
+    unsafe { reload_directory(app_static(app()), r.as_ptr()) };
 }
 
 fn collapse() {
@@ -575,17 +570,14 @@ fn free() {
     // SAFETY: the suite's AppData and header
     unsafe {
         g::gtk_box_remove((*app()).left_vbox.ptr().cast(), header());
-        let header = create_sidebar_header(app());
+        let header = create_sidebar_header(app_static(app()));
         HEADER.set(header);
         g::gtk_box_prepend((*app()).left_vbox.ptr().cast(), header);
     }
     show_view(SIDEBAR_VIEW_NOTES);
     assert_eq!(title_text(), "NOTES");
     show_view(SIDEBAR_VIEW_FILES);
-    // SAFETY: the suite's AppData
-    unsafe {
-        sidebar_free(app());
-        assert!(!sidebar_has_header(app()));
-    }
+    sidebar_free(app_static(app()));
+    assert!(!sidebar_has_header(app_static(app())));
     assert!(!update(app()));
 }

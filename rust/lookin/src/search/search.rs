@@ -82,16 +82,16 @@ fn search(app: App) -> Rc<Search> {
 
 /// The visible rows of the explorer: their number, the row at a position
 fn n_visible(app: App) -> c_uint {
-    tree_nav_tree(app.as_raw()).map_or(0, |t| t.n_visible())
+    tree_nav_tree(app).map_or(0, |t| t.n_visible())
 }
 
 fn visible_row(app: App, position: c_uint) -> Option<RowObj> {
-    tree_nav_tree(app.as_raw())?.visible_row(position)
+    tree_nav_tree(app)?.visible_row(position)
 }
 
 /// The position of the selected row among the visible ones, -1 if none
 fn selected_position(app: App) -> c_int {
-    let (Some(tree), Some(row)) = (tree_nav_tree(app.as_raw()), tree_nav_selected_row(app.as_raw())) else { return -1 };
+    let (Some(tree), Some(row)) = (tree_nav_tree(app), tree_nav_selected_row(app)) else { return -1 };
     tree.position(&row).map_or(-1, |p| p as c_int)
 }
 
@@ -413,7 +413,7 @@ fn report_rows(app: App, result: SearchResult) {
         return;
     }
     let (mut total, mut index) = (0, 0);
-    let selected = tree_nav_selected_row(app.as_raw());
+    let selected = tree_nav_selected_row(app);
     let n = n_visible(app);
     let mut i: c_uint = 0;
     while i < n && total < SEARCH_MAX_COUNT {
@@ -444,7 +444,7 @@ fn explorer_search(app: App, direction: c_int) -> SearchResult {
         };
         let row = visible_row(app, idx as c_uint);
         if let Some(row) = row.filter(|r| row_matches(app, Some(r))) {
-            tree_nav_select(app.as_raw(), &row);
+            tree_nav_select(app, &row);
             let wrapped = cur >= 0 && if direction > 0 { idx <= cur } else { idx >= cur };
             return if wrapped { SearchResult::Wrapped } else { SearchResult::Found };
         }
@@ -722,7 +722,7 @@ fn cancel_search(app: App) {
         let origin = s.origin_row.get();
         if origin >= 0 && (origin as c_uint) < n_visible(app) {
             if let Some(row) = visible_row(app, origin as c_uint) {
-                tree_nav_select(app.as_raw(), &row);
+                tree_nav_select(app, &row);
             }
         }
     }
@@ -742,7 +742,7 @@ fn on_search_changed(app: App, entry: &gtk4::Entry) {
         report(app, SearchResult::Found, 0, 0);
     } else if s.in_viewer.get() {
         do_viewer_search(app.as_raw(), direction);
-    } else if row_matches(app, tree_nav_selected_row(app.as_raw()).as_ref()) {
+    } else if row_matches(app, tree_nav_selected_row(app).as_ref()) {
         // The selected row stays while it still matches the longer text
         report_rows(app, SearchResult::Found);
     } else {

@@ -353,11 +353,11 @@ unsafe extern "C" fn drive(_data: *mut c_void) -> gffi::gboolean {
     if let (true, Some(waiting)) = (AGAIN.get() != 0, waiting) {
         if AGAIN.get() == 1 {
             let m = waiting.borrow().clone();
-            let r = remote_session_connect(app(), &m, b"/virtual/again");
+            let r = remote_session_connect(app_static(app()), &m, b"/virtual/again");
             AGAIN_RESULT.set(r.is_ok());
             AGAIN_ERROR.set(r.err().flatten().map_or(null_mut(), |e| lookin::glib::strdup(&e)));
         } else {
-            delete_machine(app(), &waiting);
+            delete_machine(app_static(app()), &waiting);
         }
         AGAIN.set(0);
         WAITING.set(None);
@@ -408,7 +408,7 @@ fn machine(id: &str, what: &str, name: &str) -> MachineRef {
     rm.set_identity_file(Some(b""));
     rm.set_mount_point(Some(format!("/virtual/{id}").as_bytes()));
     rm.is_connected = true;
-    add_machine(app(), rm)
+    add_machine(app_static(app()), rm)
 }
 
 fn setup(mux: bool) {
@@ -426,7 +426,7 @@ fn setup(mux: bool) {
             WIN.set(win);
             (*app).window.set_ptr(win.cast());
             let p = cstr(&dirs().program);
-            remote_session_init(app, Some(p.to_bytes()));
+            remote_session_init(app_static(app), Some(p.to_bytes()));
             assert!(ssh_askpass_address().is_some());
             // The askpass helper: this program through the script (the C
             // test's program answered as the helper without arguments of
@@ -435,10 +435,10 @@ fn setup(mux: bool) {
         }
     }
     let app = app();
-    for rm in remote_machines(app) {
+    for rm in remote_machines(app_static(app)) {
         let m = rm.borrow().clone();
         remote_session_close(&m);
-        delete_machine(app, &rm);
+        delete_machine(app_static(app), &rm);
     }
     set_mux(mux);
     // SAFETY: the suite's app
@@ -462,7 +462,7 @@ fn connect_rm(rm: Option<&MachineRef>) -> (bool, Option<String>) {
     let m = rm.borrow().clone();
     // SAFETY: a callback of a timeout's signature
     let t = unsafe { gffi::g_timeout_add(10, Some(drive), null_mut()) };
-    let r = remote_session_connect(app(), &m, &mount);
+    let r = remote_session_connect(app_static(app()), &m, &mount);
     // SAFETY: our timeout
     unsafe { gffi::g_source_remove(t) };
     (r.is_ok(), r.err().flatten().map(|e| String::from_utf8(e).unwrap()))

@@ -10,7 +10,7 @@
 //! reached again after every call that may run a main loop.
 
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
-use crate::core::app_types::{App, app_static, AppData};
+use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::{bookmark_default_name, bookmark_display_location, bookmark_item_dialog,
                                        bookmark_message, BookmarkDialogSpec};
 use crate::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check};
@@ -184,11 +184,8 @@ impl Bookmarks {
 /// f on the bookmarks (in the application's Ext), None before
 /// bookmarks_init() or for a NULL app; f only reads or changes the tree
 /// (no call out of it: no dialog, save or rebuild)
-pub(crate) fn bm_with<R>(app: *mut AppData, f: impl FnOnce(&mut Bookmarks) -> R) -> Option<R> {
-    if app.is_null() {
-        return None;
-    }
-    let cell = app_static(app).ext.get::<RefCell<Bookmarks>>()?;
+pub(crate) fn bm_with<R>(app: App, f: impl FnOnce(&mut Bookmarks) -> R) -> Option<R> {
+    let cell = app.ext.get::<RefCell<Bookmarks>>()?;
     let r = f(&mut cell.borrow_mut());
     Some(r)
 }
@@ -198,7 +195,7 @@ fn emit(app: App, event: c_int) {
 }
 
 fn view_is(app: App, view: c_int) -> bool {
-    explorer_view(app.as_raw()) == Some(view)
+    explorer_view(app) == Some(view)
 }
 
 /// The folder files are listed from, None when unset
@@ -240,7 +237,7 @@ fn bm_write_children(out: &mut Vec<u8>, list: &[Item], depth: usize) {
 }
 
 /// Write the bookmarks file (nothing before bookmarks_init())
-pub fn bookmarks_save(app: *mut AppData) {
+pub fn bookmarks_save(app: App) {
     let Some(mut out) = bm_with(app, |b| {
         let mut out = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<bookmarks version=\"2\">\n".to_vec();
         bm_write_children(&mut out, &b.top, 1);
@@ -312,10 +309,7 @@ fn bm_import_legacy(b: &mut Bookmarks) -> bool {
 }
 
 /// Read the bookmarks file (or import the legacy one)
-pub fn bookmarks_init(app: *mut AppData) {
-    if app.is_null() {
-        return;
-    }
+pub fn bookmarks_init(app: App) {
     let mut b = Box::new(Bookmarks::new());
     let path = bm_config_file("bookmarks.xml");
     let imported = match std::fs::read(&path) {
@@ -333,7 +327,7 @@ pub fn bookmarks_init(app: *mut AppData) {
         Err(_) => bm_import_legacy(&mut b),
     };
     // bookmarks_free() takes it back
-    let cell = app_static(app).ext.get_or_init::<RefCell<Bookmarks>>();
+    let cell = app.ext.get_or_init::<RefCell<Bookmarks>>();
     *cell.borrow_mut() = *b;
     if imported {
         bookmarks_save(app);
@@ -341,16 +335,16 @@ pub fn bookmarks_init(app: *mut AppData) {
 }
 
 /// True between bookmarks_init() and bookmarks_free()
-pub fn bookmarks_loaded(app: *mut AppData) -> bool {
-    !app.is_null() && app_static(app).ext.has::<RefCell<Bookmarks>>()
+pub fn bookmarks_loaded(app: App) -> bool {
+    app.ext.has::<RefCell<Bookmarks>>()
 }
 
-pub fn bookmarks_free(app: *mut AppData) {
+pub fn bookmarks_free(app: App) {
     if !bookmarks_loaded(app) {
         return;
     }
     // No borrow of them left
-    drop(app_static(app).ext.take::<RefCell<Bookmarks>>());
+    drop(app.ext.take::<RefCell<Bookmarks>>());
 }
 
 // ---- Explorer panel rendering --------------------------------------------
@@ -361,16 +355,16 @@ fn bm_append_placeholder(parent: &RowObj, label: &CStr) {
 
 /// The view shows the bookmarks (with its tree)
 fn bm_view_shown(app: App) -> bool {
-    tree_nav_tree(app.as_raw()).is_some() && view_is(app, SIDEBAR_VIEW_BOOKMARKS)
+    tree_nav_tree(app).is_some() && view_is(app, SIDEBAR_VIEW_BOOKMARKS)
 }
 
 /// The rows of the items under pos, under parent
 fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
-    let n = bm_with(app.as_raw(), |b| b.children(pos).len()).unwrap_or(0);
+    let n = bm_with(app, |b| b.children(pos).len()).unwrap_or(0);
     for i in 0..n {
         let mut at = pos.to_vec();
         at.push(i);
-        let Some((folder, id, name, target, icon, count)) = bm_with(app.as_raw(), |b| {
+        let Some((folder, id, name, target, icon, count)) = bm_with(app, |b| {
             (i < b.children(pos).len()).then(|| {
                 let it = b.item(&at);
                 (it.folder, it.id, it.name.clone(), it.target.clone(), it.icon, it.children.len())
@@ -392,7 +386,7 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
                 bm_append_placeholder(&row, tr_static_cstr("  (empty)"));
             }
         } else {
-            bookmark_icon_check(app.as_raw(), &target);
+            bookmark_icon_check(app, &target);
             let loc = bookmark_display_location(Some(&target));
             let badge = format!("<span foreground=\"{}\" size=\"small\">{}</span>", faint.as_str(),
                                 glib::markup_escape_text(&text(&loc)));
@@ -405,9 +399,8 @@ fn bm_append_children(app: App, parent: &RowObj, pos: &[usize]) {
 }
 
 /// The rows of the bookmarks view under root
-pub fn bookmarks_append_rows(root: &RowObj, app: *mut AppData) {
-    let app = app_static(app);
-    let Some(empty) = bm_with(app.as_raw(), |b| b.top.is_empty()) else { return };
+pub fn bookmarks_append_rows(root: &RowObj, app: App) {
+    let Some(empty) = bm_with(app, |b| b.top.is_empty()) else { return };
     if empty {
         bm_append_placeholder(root, tr_static_cstr("No bookmarks yet — press a or Ctrl+D to add one"));
         return;
@@ -419,7 +412,7 @@ fn bm_reexpand_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj) {
     let mut i = 0;
     while let Some(child) = parent.child(i) {
         let id = child.bm_id();
-        let expanded = bm_with(app.as_raw(), |b| {
+        let expanded = bm_with(app, |b| {
             b.find_by_id(id).is_some_and(|at| b.item(&at).folder && b.item(&at).expanded)
         }).unwrap_or(false);
         if expanded {
@@ -431,18 +424,17 @@ fn bm_reexpand_level(app: App, tree: &ExplorerTreeObj, parent: &RowObj) {
 }
 
 /// Expand again the folders saved expanded
-pub fn bookmarks_reexpand(app: *mut AppData) {
-    let app = app_static(app);
-    if !bm_view_shown(app) || !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_reexpand(app: App) {
+    if !bm_view_shown(app) || !bookmarks_loaded(app) {
         return;
     }
-    if let Some(tree) = tree_nav_tree(app.as_raw()) {
+    if let Some(tree) = tree_nav_tree(app) {
         bm_reexpand_level(app, &tree, &tree.root());
     }
 }
 
 /// The row of an item id (held by the tree)
-pub(crate) fn bm_find_row_by_id(app: *mut AppData, id: c_uint) -> Option<RowObj> {
+pub(crate) fn bm_find_row_by_id(app: App, id: c_uint) -> Option<RowObj> {
     if id == 0 {
         return None;
     }
@@ -451,13 +443,13 @@ pub(crate) fn bm_find_row_by_id(app: *mut AppData, id: c_uint) -> Option<RowObj>
 
 /// prev_path: path of the row selected before the rebuild (None if none)
 fn bm_select_id(app: App, id: c_uint, prev_path: Option<&[u8]>) -> bool {
-    let Some(row) = bm_find_row_by_id(app.as_raw(), id) else { return false };
+    let Some(row) = bm_find_row_by_id(app, id) else { return false };
     if prev_path.is_none_or(|p| !row.path_is(p)) {
-        return tree_nav_reveal(app.as_raw(), &row);
+        return tree_nav_reveal(app, &row);
     }
     // The same row again (e.g. a file saved): its preview is re-rendered
     // without bringing the preview tab in front of the editor
-    if !tree_nav_reveal_quietly(app.as_raw(), &row) {
+    if !tree_nav_reveal_quietly(app, &row) {
         return false;
     }
     emit(app, APP_EVENT_PREVIEW_STALE);
@@ -465,57 +457,55 @@ fn bm_select_id(app: App, id: c_uint, prev_path: Option<&[u8]>) -> bool {
 }
 
 /// The item of the row selected in the bookmarks view
-pub(crate) fn bm_selected_node(app: *mut AppData) -> Option<Pos> {
-    let app = app_static(app);
+pub(crate) fn bm_selected_node(app: App) -> Option<Pos> {
     if !bm_view_shown(app) {
         return None;
     }
-    let row = tree_nav_selected_row(app.as_raw())?;
+    let row = tree_nav_selected_row(app)?;
     let id = row.bm_id();
-    bm_with(app.as_raw(), |b| b.find_by_id(id)).flatten()
+    bm_with(app, |b| b.find_by_id(id)).flatten()
 }
 
 /// The id of the item selected in the bookmarks view, 0 when none
 fn bm_selected_id(app: App) -> c_uint {
-    bm_selected_node(app.as_raw()).and_then(|at| bm_with(app.as_raw(), |b| b.item(&at).id)).unwrap_or(0)
+    bm_selected_node(app).and_then(|at| bm_with(app, |b| b.item(&at).id)).unwrap_or(0)
 }
 
 /// Rebuild the bookmarks view synchronously and select the given item
 fn bm_refresh_select(app: App, select_id: c_uint) {
-    let Some(tree) = tree_nav_tree(app.as_raw()).filter(|_| bm_view_shown(app)) else {
+    let Some(tree) = tree_nav_tree(app).filter(|_| bm_view_shown(app)) else {
         emit(app, APP_EVENT_CHROME_CHANGED);
         return;
     };
     // A pending directory scan would overwrite the bookmarks listing
-    cancel_dir_scan(app.as_raw());
+    cancel_dir_scan(app);
     app.dir_scan_pending.set(false);
 
-    let prev_path = tree_nav_selected_row(app.as_raw()).filter(|p| p.bm_id() == select_id).map(|p| p.path_bytes());
-    block_selection_handler(app.as_raw(), true);
+    let prev_path = tree_nav_selected_row(app).filter(|p| p.bm_id() == select_id).map(|p| p.path_bytes());
+    block_selection_handler(app, true);
     tree.clear();
     let root = tree.root();
-    bookmarks_append_rows(&root, app.as_raw());
-    if bookmarks_loaded(app.as_raw()) {
+    bookmarks_append_rows(&root, app);
+    if bookmarks_loaded(app) {
         bm_reexpand_level(app, &tree, &root);
     }
-    block_selection_handler(app.as_raw(), false);
+    block_selection_handler(app, false);
     if !bm_select_id(app, select_id, prev_path.as_deref()) {
-        tree_nav_select_first(app.as_raw());
+        tree_nav_select_first(app);
     }
     emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Rebuild the bookmarks view, the selection kept
-pub fn bookmarks_refresh(app: *mut AppData) {
-    let app = app_static(app);
+pub fn bookmarks_refresh(app: App) {
     let id = bm_selected_id(app);
     bm_refresh_select(app, id);
 }
 
 /// A row expanded or collapsed: a bookmark folder keeps the state (saved);
 /// true when the row is a bookmark folder
-pub fn bookmarks_handle_row_toggled(app: *mut AppData, row: &RowObj, expanded: bool) -> bool {
-    if app.is_null() || !row.is("bm_folder") {
+pub fn bookmarks_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
+    if !row.is("bm_folder") {
         return false;
     }
     let id = row.bm_id();
@@ -553,7 +543,7 @@ fn bm_collect_folders(list: &[Item], depth: usize, exclude: c_uint, ids: &mut Ve
 fn bm_folder_choices(app: App, exclude: c_uint) -> (Vec<c_uint>, Vec<String>) {
     let mut ids = vec![0];
     let mut labels = vec![tr_text("Bookmarks (top level)")];
-    bm_with(app.as_raw(), |b| bm_collect_folders(&b.top, 1, exclude, &mut ids, &mut labels));
+    bm_with(app, |b| bm_collect_folders(&b.top, 1, exclude, &mut ids, &mut labels));
     (ids, labels)
 }
 
@@ -592,7 +582,7 @@ fn bm_run_item_dialog(app: App, d: &ItemDialog, icon: Option<&mut &'static CStr>
         folders: &labels,
         folder: selected,
     };
-    let (resp, out) = bookmark_item_dialog(app.as_raw(), &spec);
+    let (resp, out) = bookmark_item_dialog(app, &spec);
     let out = out.filter(|_| resp == APP_RESPONSE_OK).map(|o| {
         if let (Some(inout), Some(chosen)) = (icon, o.icon) {
             *inout = chosen;
@@ -607,10 +597,10 @@ fn bm_run_item_dialog(app: App, d: &ItemDialog, icon: Option<&mut &'static CStr>
 /// Folder where a new item should go: selected folder, parent of the
 /// selected link, or the top level
 fn bm_context_folder(app: App) -> Pos {
-    match bm_selected_node(app.as_raw()) {
+    match bm_selected_node(app) {
         None => Pos::new(),
         Some(mut at) => {
-            if !bm_with(app.as_raw(), |b| b.is_folder(&at)).unwrap_or(false) {
+            if !bm_with(app, |b| b.is_folder(&at)).unwrap_or(false) {
                 at.pop();
             }
             at
@@ -619,7 +609,7 @@ fn bm_context_folder(app: App) -> Pos {
 }
 
 fn bm_after_change(app: App, select_id: c_uint) {
-    bookmarks_save(app.as_raw());
+    bookmarks_save(app);
     bm_refresh_select(app, select_id);
 }
 
@@ -633,7 +623,7 @@ fn bm_expand(b: &mut Bookmarks, pos: &[usize]) {
 /// Add a link into the folder at parent (the top level when empty), last
 /// folder used then, and the view rebuilt on it
 fn bm_add_into(app: App, parent: &[usize], name: &[u8], target: &[u8]) {
-    let Some(id) = bm_with(app.as_raw(), |b| {
+    let Some(id) = bm_with(app, |b| {
         let item = b.new_item(false, name, target);
         let id = item.id;
         b.append(parent, item);
@@ -652,7 +642,7 @@ fn bm_add_dialog(app: App, init_target: Option<&[u8]>, name_hint: Option<&[u8]>,
         Some(n) => Some(n.to_vec()),
         None => init_target.map(|t| bookmark_default_name(Some(t))),
     };
-    let parent_id = bm_with(app.as_raw(), |b| b.folder_id(parent)).unwrap_or(0);
+    let parent_id = bm_with(app, |b| b.folder_id(parent)).unwrap_or(0);
     let d = ItemDialog {
         title: &tr_text("Add Bookmark"),
         ok_label: &tr_text("_Add"),
@@ -665,7 +655,7 @@ fn bm_add_dialog(app: App, init_target: Option<&[u8]>, name_hint: Option<&[u8]>,
     };
     if let (_, Some(out)) = bm_run_item_dialog(app, &d, None) {
         if let Some(target) = &out.target {
-            let into = bm_with(app.as_raw(), |b| b.folder_pos(out.parent)).unwrap_or_default();
+            let into = bm_with(app, |b| b.folder_pos(out.parent)).unwrap_or_default();
             bm_add_into(app, &into, &out.name, target);
         }
     }
@@ -687,12 +677,11 @@ fn bm_remove_snapshots(it: &Item) {
 }
 
 /// Delete the item at `at`, after a question when confirm
-pub(crate) fn bm_delete_node(app: *mut AppData, at: &[usize], confirm: bool) {
-    let app = app_static(app);
+pub(crate) fn bm_delete_node(app: App, at: &[usize], confirm: bool) {
     if at.is_empty() {
         return;
     }
-    let Some((id, folder, name, n)) = bm_with(app.as_raw(), |b| {
+    let Some((id, folder, name, n)) = bm_with(app, |b| {
         let it = b.item(at);
         fn count(list: &[Item]) -> c_uint {
             list.iter().map(|c| 1 + count(&c.children)).sum()
@@ -713,12 +702,12 @@ pub(crate) fn bm_delete_node(app: *mut AppData, at: &[usize], confirm: bool) {
             printf_s(tr_static_cstr("Delete the bookmark “%s”?"), &name)
         };
         let title = if folder { tr_text("Delete Folder") } else { tr_text("Delete Bookmark") };
-        if !bookmark_message(app.as_raw(), &title, &text(&msg), &tr_text("_Delete"), Some(&tr_text("_Cancel"))) {
+        if !bookmark_message(app, &title, &text(&msg), &tr_text("_Delete"), Some(&tr_text("_Cancel"))) {
             return;
         }
     }
     // The item where it is now (the dialog's main loop may have changed the tree)
-    let Some((select_id, it)) = bm_with(app.as_raw(), |b| {
+    let Some((select_id, it)) = bm_with(app, |b| {
         let at = b.find_by_id(id)?;
         let (last, up) = at.split_last().unwrap();
         let siblings = b.children(up);
@@ -748,7 +737,7 @@ fn bm_edit_node(app: App, at: &[usize], allow_remove: bool) {
     if at.is_empty() {
         return;
     }
-    let Some((folder, id, name, target, mut icon, parent)) = bm_with(app.as_raw(), |b| {
+    let Some((folder, id, name, target, mut icon, parent)) = bm_with(app, |b| {
         let it = b.item(at);
         (it.folder, it.id, it.name.clone(), it.target.clone(), it.icon, b.folder_id(&at[..at.len() - 1]))
     }) else {
@@ -767,11 +756,11 @@ fn bm_edit_node(app: App, at: &[usize], allow_remove: bool) {
     let (resp, out) = bm_run_item_dialog(app, &d, Some(&mut icon));
     if resp == APP_RESPONSE_REJECT {
         // The dialog may have changed the tree: the item where it is now
-        if let Some(at) = bm_with(app.as_raw(), |b| b.find_by_id(id)).flatten() {
-            bm_delete_node(app.as_raw(), &at, false);
+        if let Some(at) = bm_with(app, |b| b.find_by_id(id)).flatten() {
+            bm_delete_node(app, &at, false);
         }
     } else if let Some(out) = out {
-        let found = bm_with(app.as_raw(), |b| {
+        let found = bm_with(app, |b| {
             let Some(at) = b.find_by_id(id) else { return false };
             {
                 let it = b.item_mut(&at);
@@ -798,9 +787,8 @@ fn bm_edit_node(app: App, at: &[usize], allow_remove: bool) {
 }
 
 /// Add a bookmark (dialog) in the folder of the selection
-pub fn bookmarks_add(app: *mut AppData) {
-    let app = app_static(app);
-    if !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_add(app: App) {
+    if !bookmarks_loaded(app) {
         return;
     }
     let parent = bm_context_folder(app);
@@ -813,36 +801,34 @@ fn bm_default_parent(app: App) -> Option<Pos> {
     if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
         Some(bm_context_folder(app))
     } else {
-        bm_with(app.as_raw(), |b| b.find_by_id(b.last_folder_id)).flatten()
+        bm_with(app, |b| b.find_by_id(b.last_folder_id)).flatten()
     }
 }
 
 /// Add a link to a saved workspace (target from session_target_make()) in
 /// the folder of the selection, and select it
-pub fn bookmarks_add_session(app: *mut AppData, name: &[u8], target: &[u8]) {
-    let app = app_static(app);
-    if !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_add_session(app: App, name: &[u8], target: &[u8]) {
+    if !bookmarks_loaded(app) {
         return;
     }
     let parent = if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
         bm_context_folder(app)
     } else {
-        bm_with(app.as_raw(), |b| b.folder_pos(b.last_folder_id)).unwrap_or_default()
+        bm_with(app, |b| b.folder_pos(b.last_folder_id)).unwrap_or_default()
     };
     bm_add_into(app, &parent, name, target);
 }
 
 /// Indented folder names for a folder dropdown, and the index of the
 /// context or last used folder; empty before bookmarks_init()
-pub fn bookmarks_folder_names(app: *mut AppData) -> (Vec<String>, c_uint) {
-    let app = app_static(app);
-    if !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_folder_names(app: App) -> (Vec<String>, c_uint) {
+    if !bookmarks_loaded(app) {
         return (Vec::new(), 0);
     }
     let (ids, labels) = bm_folder_choices(app, 0);
     let mut default = 0;
     if let Some(def) = bm_default_parent(app) {
-        if let Some((def_id, usable)) = bm_with(app.as_raw(), |b| (b.folder_id(&def), def.is_empty() || b.is_folder(&def))) {
+        if let Some((def_id, usable)) = bm_with(app, |b| (b.folder_id(&def), def.is_empty() || b.is_folder(&def))) {
             if usable {
                 if let Some(i) = ids.iter().position(|&id| id == def_id) {
                     default = i as c_uint;
@@ -855,14 +841,13 @@ pub fn bookmarks_folder_names(app: *mut AppData) -> (Vec<String>, c_uint) {
 
 /// Add a link with an internal target (saved search or workspace) into the
 /// folder at folder_idx (same order as bookmarks_folder_names()), and select it
-pub fn bookmarks_add_fixed_at(app: *mut AppData, name: &[u8], target: &[u8], folder_idx: c_uint) {
-    let app = app_static(app);
-    if !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_add_fixed_at(app: App, name: &[u8], target: &[u8], folder_idx: c_uint) {
+    if !bookmarks_loaded(app) {
         return;
     }
     let (ids, _) = bm_folder_choices(app, 0);
     let id = ids.get(folder_idx as usize).copied().unwrap_or(0);
-    let parent = bm_with(app.as_raw(), |b| b.folder_pos(id)).unwrap_or_default();
+    let parent = bm_with(app, |b| b.folder_pos(id)).unwrap_or_default();
     bm_add_into(app, &parent, name, target);
 }
 
@@ -870,7 +855,7 @@ pub fn bookmarks_add_fixed_at(app: *mut AppData, name: &[u8], target: &[u8], fol
 /// (None: from the target), or edit the bookmark that already links there
 fn bm_add_link(app: App, target: Option<&[u8]>, name: Option<&[u8]>) {
     let Some(target) = target.filter(|t| !t.is_empty()) else { return };
-    let Some((existing, parent)) = bm_with(app.as_raw(), |b| (b.find_link_by_target(target), b.folder_pos(b.last_folder_id)))
+    let Some((existing, parent)) = bm_with(app, |b| (b.find_link_by_target(target), b.folder_pos(b.last_folder_id)))
     else {
         return;
     };
@@ -884,18 +869,17 @@ fn bm_add_link(app: App, target: Option<&[u8]>, name: Option<&[u8]>) {
 /// Ctrl+D: in the files view, bookmark the selected entry (or the current
 /// directory); an existing bookmark for it opens in the edit dialog instead,
 /// where it can also be removed. In the bookmarks view, add a new bookmark.
-pub fn bookmarks_add_from_context(app: *mut AppData) {
-    let app = app_static(app);
-    if !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_add_from_context(app: App) {
+    if !bookmarks_loaded(app) {
         return;
     }
     if view_is(app, SIDEBAR_VIEW_BOOKMARKS) {
-        bookmarks_add(app.as_raw());
+        bookmarks_add(app);
         return;
     }
     let mut target = None;
     if view_is(app, SIDEBAR_VIEW_FILES) {
-        target = tree_nav_selected_row(app.as_raw())
+        target = tree_nav_selected_row(app)
             .filter(|r| r.is("dir") || r.is("file"))
             .map(|r| r.path_bytes())
             .filter(|p| !p.is_empty());
@@ -914,9 +898,8 @@ pub fn bookmarks_add_requested(app: App) {
 }
 
 /// Create a bookmark folder (dialog) in the folder of the selection
-pub fn bookmarks_new_folder(app: *mut AppData) {
-    let app = app_static(app);
-    if !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_new_folder(app: App) {
+    if !bookmarks_loaded(app) {
         return;
     }
     let mut icon = BOOKMARK_FOLDER_ICON_DEFAULT;
@@ -928,12 +911,12 @@ pub fn bookmarks_new_folder(app: *mut AppData) {
         allow_remove: false,
         name: None,
         target: None,
-        parent: bm_with(app.as_raw(), |b| b.folder_id(&context)).unwrap_or(0),
+        parent: bm_with(app, |b| b.folder_id(&context)).unwrap_or(0),
         exclude: 0,
     };
     let (_, out) = bm_run_item_dialog(app, &d, Some(&mut icon));
     let Some(out) = out.filter(|o| !o.name.is_empty()) else { return };
-    let Some(id) = bm_with(app.as_raw(), |b| {
+    let Some(id) = bm_with(app, |b| {
         let mut item = b.new_item(true, &out.name, b"");
         item.expanded = true;
         item.icon = icon;
@@ -949,25 +932,23 @@ pub fn bookmarks_new_folder(app: *mut AppData) {
 }
 
 /// Edit the selected bookmark or folder (dialog)
-pub fn bookmarks_edit_selected(app: *mut AppData) {
-    let app = app_static(app);
-    if let Some(at) = bm_selected_node(app.as_raw()) {
+pub fn bookmarks_edit_selected(app: App) {
+    if let Some(at) = bm_selected_node(app) {
         bm_edit_node(app, &at, false);
     }
 }
 
 /// Delete the selected bookmark or folder (after a question)
-pub fn bookmarks_delete_selected(app: *mut AppData) {
+pub fn bookmarks_delete_selected(app: App) {
     if let Some(at) = bm_selected_node(app) {
         bm_delete_node(app, &at, true);
     }
 }
 
 /// Move the selected item up (delta < 0) or down among its siblings
-pub fn bookmarks_move_selected(app: *mut AppData, delta: c_int) {
-    let app = app_static(app);
-    let Some(at) = bm_selected_node(app.as_raw()) else { return };
-    let Some(Some(id)) = bm_with(app.as_raw(), |b| {
+pub fn bookmarks_move_selected(app: App, delta: c_int) {
+    let Some(at) = bm_selected_node(app) else { return };
+    let Some(Some(id)) = bm_with(app, |b| {
         let (last, up) = at.split_last().unwrap();
         let list = b.children_mut(up);
         let other = if delta < 0 && *last > 0 {
@@ -1005,13 +986,12 @@ fn bm_sort_children(list: &mut [Item], desc: bool) {
 }
 
 /// Sort every level A–Z, then Z–A on the next toggle
-pub fn bookmarks_toggle_sort(app: *mut AppData) {
-    let app = app_static(app);
-    if !bookmarks_loaded(app.as_raw()) {
+pub fn bookmarks_toggle_sort(app: App) {
+    if !bookmarks_loaded(app) {
         return;
     }
     let sel_id = bm_selected_id(app);
-    let sorted = bm_with(app.as_raw(), |b| {
+    let sorted = bm_with(app, |b| {
         b.sort_desc = !b.sort_desc;
         let desc = b.sort_desc;
         bm_sort_children(&mut b.top, desc);
@@ -1036,25 +1016,24 @@ fn bm_set_expanded_all(list: &mut [Item], expanded: bool) {
 }
 
 /// True when a folder is expanded: the collapse / expand toggle collapses
-pub fn bookmarks_any_expanded(app: *mut AppData) -> bool {
+pub fn bookmarks_any_expanded(app: App) -> bool {
     bm_with(app, |b| bm_any_expanded(&b.top)).unwrap_or(false)
 }
 
 /// Collapse every folder when one is expanded, else expand them all
-pub fn bookmarks_toggle_collapse_expand(app: *mut AppData) {
-    let app = app_static(app);
-    let Some(expand) = bm_with(app.as_raw(), |b| {
+pub fn bookmarks_toggle_collapse_expand(app: App) {
+    let Some(expand) = bm_with(app, |b| {
         let expand = !bm_any_expanded(&b.top);
         bm_set_expanded_all(&mut b.top, expand);
         expand
     }) else {
         return;
     };
-    let mut sel = bm_selected_node(app.as_raw());
+    let mut sel = bm_selected_node(app);
     // Keep a visible row selected when collapsing
     if let (false, Some(at)) = (expand, sel.as_mut()) {
         at.truncate(1);
     }
-    let id = sel.and_then(|at| bm_with(app.as_raw(), |b| b.item(&at).id)).unwrap_or(0);
+    let id = sel.and_then(|at| bm_with(app, |b| b.item(&at).id)).unwrap_or(0);
     bm_after_change(app, id);
 }

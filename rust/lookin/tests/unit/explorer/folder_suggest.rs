@@ -5,6 +5,7 @@
 //! first; for no text, all of them, most recent first. Needs a display:
 //! skipped without one.
 
+use lookin::core::app_types::app_static;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -109,7 +110,7 @@ fn type_text(entry: *mut g::GtkWidget, text: &str) {
 
 fn recent(app: *mut AppData, rel: &str) {
     let p = if rel.starts_with('/') { rel.to_string() } else { format!("{}/{}", root(), rel) };
-    nav_history_folder_changed(app, Some(b"/start"), Some(p.as_bytes()), None);
+    nav_history_folder_changed(app_static(app), Some(b"/start"), Some(p.as_bytes()), None);
 }
 
 fn is_open(entry: *mut g::GtkWidget) -> bool {
@@ -137,7 +138,7 @@ fn recent_case() {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), g::gtk_button_new_with_label(c"other".as_ptr()));
-        folder_suggest_attach(&gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry), app);
+        folder_suggest_attach(&gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry), app_static(app));
         let win = window(bx);
         g::gtk_widget_grab_focus(entry);
         (entry, win)

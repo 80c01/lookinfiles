@@ -121,7 +121,7 @@ fn spin(ms: u64) {
 fn reload() {
     let r = cstr(&root());
     // SAFETY: the AppData, a C string
-    unsafe { reload_directory(app(), r.as_ptr()) };
+    unsafe { reload_directory(app_static(app()), r.as_ptr()) };
     let end = Instant::now() + Duration::from_secs(10);
     while row_named("big.bin").is_null() && Instant::now() < end {
         // SAFETY: GTK initialized
@@ -428,7 +428,7 @@ fn notice_case() {
     let from = Path::new(&root()).join("m1.txt");
     let to = Path::new(&root()).join("m2.txt");
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app(), from.to_str().unwrap().as_bytes(), to.to_str().unwrap().as_bytes()).is_ok());
+    assert!(file_moves_rename(app_static(app()), from.to_str().unwrap().as_bytes(), to.to_str().unwrap().as_bytes()).is_ok());
     app_notice_text(Some("Renamed"), true);
     // SAFETY: the undo button
     unsafe { gobject::g_signal_emit_by_name(undo().cast(), c"clicked".as_ptr()) };
@@ -438,8 +438,7 @@ fn notice_case() {
 }
 
 fn select_named(name: &str) {
-    // SAFETY: the AppData, a row of its tree
-    unsafe { select_row(app(), row_named(name)) };
+    select_row(app_static(app()), row_named(name));
 }
 
 fn preview_bar_case() {

@@ -292,7 +292,7 @@ fn write_file(rel: &str, text: &[u8]) {
 fn show(rel: &str) {
     let dir = cstr(&at(rel));
     // SAFETY: the app; a C string
-    unsafe { reload_directory(app(), dir.as_ptr()) };
+    unsafe { reload_directory(app_static(app()), dir.as_ptr()) };
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     // SAFETY: the app
@@ -352,15 +352,15 @@ fn setup() {
             app_events_subscribe(app_static(app), APP_EVENT_PREVIEW_STALE, Some(on_stale));
             app_events_subscribe(app_static(app), APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next));
             app_events_subscribe(app_static(app), APP_EVENT_CLOSE_TAB, Some(on_close));
-            bookmarks_init(app);
-            notes_init(app);
+            bookmarks_init(app_static(app));
+            notes_init(app_static(app));
             glib::g_timeout_add(20, Some(answer), null_mut());
         }
     }
     let app = app();
     // SAFETY: the app
     unsafe {
-        explorer_set_view(app, SIDEBAR_VIEW_FILES);
+        explorer_set_view(app_static(app), SIDEBAR_VIEW_FILES);
         (*app).show_hidden.set(false);
         (*app).sort_mode.set(0);
         (*app).nav_prefix.set(0);
@@ -499,7 +499,7 @@ fn key(keyval: c_uint, state: c_uint) -> bool {
 fn selected() -> String {
     // SAFETY: the app; a live row
     unsafe {
-        let row = tree_nav_selected(app());
+        let row = tree_nav_selected(app_static(app()));
         if row.is_null() { "-".to_string() } else { borrowed((*row).name).unwrap().to_string() }
     }
 }
@@ -536,7 +536,7 @@ fn select_name(name: &str) {
         for i in 0..explorer_row_n_children(r) {
             let c = explorer_row_child(r, i);
             if borrowed((*c).name) == Some(name) {
-                select_row(app(), c);
+                select_row(app_static(app()), c);
                 return;
             }
         }
@@ -590,7 +590,7 @@ fn scroll_value() -> f64 {
 
 fn sel_expanded() -> bool {
     // SAFETY: the app's tree, a live row
-    unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) != 0 }
+    unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app_static(app()))) != 0 }
 }
 
 fn visible(w: W) -> bool {
@@ -665,7 +665,7 @@ fn navigation() {
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert!(sel_expanded());
     // SAFETY: the app
-    wait_children(unsafe { tree_nav_selected(app()) }); // its rows read
+    wait_children(tree_nav_selected(app_static(app()))); // its rows read
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert_eq!(selected(), "deep");
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
@@ -855,11 +855,10 @@ fn view_keys() {
     select_name("other");
     assert!(key(gdk::GDK_KEY_space as c_uint, 0));
     // SAFETY: the app
-    wait_children(unsafe { tree_nav_selected(app()) });
+    wait_children(tree_nav_selected(app_static(app())));
     let o = find_row(root_row(), "o.txt");
     assert!(!o.is_null());
-    // SAFETY: the app, a live row
-    unsafe { select_row(app(), o) };
+    select_row(app_static(app()), o);
     calls_clear();
     assert!(key(gdk::GDK_KEY_F as c_uint, SHIFT));
     assert_eq!(calls(), "");
@@ -901,7 +900,7 @@ fn view_keys() {
     let (from, to) = (at("m1"), at("m2"));
     // (the C ignored the result)
     let _ = std::fs::write(&from, "m");
-    assert!(file_moves_rename(app(), from.as_bytes(), to.as_bytes()).is_ok());
+    assert!(file_moves_rename(app_static(app()), from.as_bytes(), to.as_bytes()).is_ok());
     calls_clear();
     assert!(key(gdk::GDK_KEY_u as c_uint, 0));
     assert!(calls().starts_with("[notice Renamed back to “m1”]"), "{}", calls());
@@ -1059,7 +1058,7 @@ fn preview_keys() {
     select_name("sub");
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     // SAFETY: the app
-    wait_children(unsafe { tree_nav_selected(app) });
+    wait_children(tree_nav_selected(app_static(app)));
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
     assert_eq!(selected(), "s.txt");
@@ -1107,27 +1106,24 @@ fn unlock_and_views() {
     assert!(!unsafe { (*app).game_mode_just_unlocked.get() });
     assert_ne!(selected(), "sub");
     // The bookmarks view's keys go to it; o sorts it
-    // SAFETY: the app
-    unsafe { explorer_set_view(app, SIDEBAR_VIEW_BOOKMARKS) };
+    explorer_set_view(app_static(app), SIDEBAR_VIEW_BOOKMARKS);
     calls_clear();
     assert!(key(gdk::GDK_KEY_a as c_uint, 0));
     spin(60);
     assert_eq!(calls(), "[dialog Add Bookmark]");
     assert!(key(gdk::GDK_KEY_o as c_uint, 0));
     // Ctrl+Enter on a bookmark of a folder: no folder row, nothing
-    bookmarks_add_fixed_at(app, b"Sub", at("sub").as_bytes(), 0);
+    bookmarks_add_fixed_at(app_static(app), b"Sub", at("sub").as_bytes(), 0);
     assert_eq!(selected(), "Sub");
     let shown = base_dir();
     assert!(key(gdk::GDK_KEY_Return as c_uint, CTRL));
     spin(100);
     assert_eq!(base_dir(), shown);
     // The notes view: r edits the note, F2 too
-    // SAFETY: the app
-    unsafe { explorer_set_view(app, SIDEBAR_VIEW_NOTES) };
+    explorer_set_view(app_static(app), SIDEBAR_VIEW_NOTES);
     assert!(key(gdk::GDK_KEY_F2 as c_uint, 0));
     assert!(key(gdk::GDK_KEY_o as c_uint, 0));
     // The machines view: t its terminal
-    // SAFETY: the app
-    unsafe { explorer_set_view(app, SIDEBAR_VIEW_REMOTE) };
+    explorer_set_view(app_static(app), SIDEBAR_VIEW_REMOTE);
     assert!(key(gdk::GDK_KEY_F5 as c_uint, 0));
 }

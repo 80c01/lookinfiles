@@ -446,7 +446,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
     {
         if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
             let root = notes_get_root_dir();
-            project_search_show_notes(app, crate::glib::cstr(root), notes_search_area(app));
+            project_search_show_notes(app, crate::glib::cstr(root), notes_search_area(app_static(app)));
             gffi::g_free(root.cast());
         } else {
             project_search_show(app);
@@ -671,7 +671,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
 
     // Ctrl+Shift+R: toggle Remote (SSH) view
     if state & CONTROL != 0 && state & SHIFT != 0 && is_key(keyval, &[GDK_KEY_r as c_uint, GDK_KEY_R as c_uint]) {
-        toggle_remote_view(app);
+        toggle_remote_view(app_static(app));
         return TRUE;
     }
 
@@ -680,7 +680,7 @@ pub unsafe extern "C" fn on_window_key_press(_controller: *mut gtk::GtkEventCont
        || (keyval == GDK_KEY_F2 as c_uint && state & SHIFT == 0 && state & CONTROL == 0)
     {
         if (*app).sidebar_view.get() == SIDEBAR_VIEW_NOTES {
-            notes_edit_selected(app);
+            notes_edit_selected(app_static(app));
             return TRUE;
         }
     }

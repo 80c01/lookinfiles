@@ -176,7 +176,7 @@ impl Err {
 }
 
 fn rename_p(app: *mut AppData, from: &str, to: &str, err: &mut Err) -> bool {
-    err.keep(file_moves_rename(app, from.as_bytes(), to.as_bytes()))
+    err.keep(file_moves_rename(app_static(app), from.as_bytes(), to.as_bytes()))
 }
 
 fn exists(p: &str) -> bool {
@@ -184,11 +184,11 @@ fn exists(p: &str) -> bool {
 }
 
 fn undo(app: *mut AppData) -> Option<String> {
-    file_moves_undo(app).map(|p| String::from_utf8(p).unwrap())
+    file_moves_undo(app_static(app)).map(|p| String::from_utf8(p).unwrap())
 }
 
 fn can_undo(app: *mut AppData) -> bool {
-    file_moves_can_undo(app)
+    file_moves_can_undo(app_static(app))
 }
 
 fn expanded_has(app: *mut AppData, p: &str) -> bool {
@@ -248,7 +248,6 @@ fn rename() {
         (*nopath).path.clear();
     }
     assert!(!can_undo(app));
-    assert!(!can_undo(null_mut()));
 
     let mut err = Err::new();
     assert!(rename_p(app, &dir, &moved, &mut err));
@@ -306,7 +305,6 @@ fn rename() {
     assert!(!can_undo(app));
     assert_eq!(undo(app), None);
     assert_notice(app, Some("Nothing to undo"), false);
-    assert_eq!(undo(null_mut()), None);
 
     // Undo below the top: its folder expanded
     let f1 = at("dir/sub/one");
@@ -401,7 +399,7 @@ fn remote() {
     assert!(there("here.txt"));
     assert!(!there("rmt/fresh"));
     // A delete, for good: a notice without undo
-    assert!(err.keep(file_moves_delete_remote(app, r("b").as_bytes())));
+    assert!(err.keep(file_moves_delete_remote(app_static(app), r("b").as_bytes())));
     assert!(!err.is_set());
     assert!(!there("rmt/b"));
     assert_notice(app, Some("Deleted “b”"), false);
@@ -422,7 +420,7 @@ fn trash() {
     touch("bin.txt");
     let p = at("bin.txt");
     let mut err = Err::new();
-    assert!(err.keep(file_moves_trash(app, p.as_bytes())));
+    assert!(err.keep(file_moves_trash(app_static(app), p.as_bytes())));
     assert!(!err.is_set());
     assert!(!there("bin.txt"));
     assert_notice(app, Some("Moved “bin.txt” to the trash"), true);
@@ -431,14 +429,14 @@ fn trash() {
     assert!(there("bin.txt"));
     assert_notice(app, Some("Restored “bin.txt” from the trash"), false);
     // A missing file: not trashed, the undo kept as it was (none)
-    assert!(!err.keep(file_moves_trash(app, at("missing").as_bytes())));
+    assert!(!err.keep(file_moves_trash(app_static(app), at("missing").as_bytes())));
     assert!(err.is_set());
     err.clear();
     assert!(!can_undo(app));
     // A remote delete of a local path fails, with no notice
     // SAFETY: a live AppData, NULL text
     unsafe { app_notice(app_static(app), null(), 0) };
-    assert!(!err.keep(file_moves_delete_remote(app, p.as_bytes())));
+    assert!(!err.keep(file_moves_delete_remote(app_static(app), p.as_bytes())));
     assert!(err.is_set());
     err.clear();
     assert_notice_none(app);

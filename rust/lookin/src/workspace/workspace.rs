@@ -465,11 +465,11 @@ unsafe fn swap_explorer_rows(app: App, idx: c_int) -> bool {
     };
     // Rows still waiting for their listing are not worth keeping
     let keep = !from.is_null() && !app.dir_scan_pending.get();
-    cancel_listing_scans(app.as_raw());
+    cancel_listing_scans(app);
 
     let parked = (*to).ext.take::<ParkedRows>().and_then(|p| p.0.take());
     let had_rows = parked.is_some();
-    let old = tree_nav_tree(app.as_raw()).map(|tree| tree.swap_state(parked));
+    let old = tree_nav_tree(app).map(|tree| tree.swap_state(parked));
     let old_git = git_state_take(&app.ext);
     git_state_put(&app.ext, git_state_take(&(*to).ext));
 
@@ -622,7 +622,7 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     }
     let paths = (*ws).expanded_paths.borrow().clone();
     *app.expanded_paths.borrow_mut() = paths;
-    sync_directory_monitors(app.as_raw());
+    sync_directory_monitors(app);
 
     if preview_state_raw(app) != i32::from((*ws).render_raw.get()) {
         preview_state_set_raw(app.as_raw(), i32::from((*ws).render_raw.get()));
@@ -653,29 +653,29 @@ pub unsafe extern "C" fn workspace_switch(app: *mut AppData, idx: c_int) {
     if restored_rows && files_view {
         // The rows are this workspace's own, as it was left: preview its
         // selection now, then check the directory quietly in the background
-        if !tree_nav_selected(app.as_raw()).is_null() {
+        if !tree_nav_selected(app).is_null() {
             gobject::g_signal_emit_by_name(app.tree.ptr().cast(), c"selection-changed".as_ptr());
-        } else if target_path.is_null() || select_by_path(app.as_raw(), target_path) == FALSE {
-            select_first_row(app.as_raw());
+        } else if target_path.is_null() || select_by_path(app, target_path) == FALSE {
+            select_first_row(app);
         }
-        check_listing(app.as_raw());
+        check_listing(app);
     } else if need_rescan || ws_changed {
         refresh_listing_with_path(app, target_path);
         if app.sidebar_view.get() != SIDEBAR_VIEW_FILES {
             // Bookmarks, notes and remote views are rebuilt at once, keeping the
             // row selected before the switch (or none): select this workspace's
             // row instead, which also refreshes the preview
-            let found = !target_path.is_null() && *target_path != 0 && select_by_path(app.as_raw(), target_path) != FALSE;
-            if !found && tree_nav_selected(app.as_raw()).is_null() {
-                select_first_row(app.as_raw());
+            let found = !target_path.is_null() && *target_path != 0 && select_by_path(app, target_path) != FALSE;
+            if !found && tree_nav_selected(app).is_null() {
+                select_first_row(app);
             }
         }
     } else if !target_path.is_null() {
-        if select_by_path(app.as_raw(), target_path) == FALSE {
-            select_first_row(app.as_raw());
+        if select_by_path(app, target_path) == FALSE {
+            select_first_row(app);
         }
     } else {
-        select_first_row(app.as_raw());
+        select_first_row(app);
     }
     if let Some(notebook) = notebook_of(app.notebook.ptr()).filter(|nb| page > 0 && page < nb.n_pages() as c_int) {
         notebook.set_current_page(Some(page as u32));
@@ -886,7 +886,7 @@ pub unsafe extern "C" fn workspace_remove(app: *mut AppData, idx: c_int) {
     drop(git_state_take(&r.ext));
     r.remote_id.clear();
     r.remote_id.clear();
-    nav_history_workspace_removed(rm.as_mut());
+    nav_history_workspace_removed(rm.as_ref());
     layout_history_workspace_removed(rm);
     project_search_workspace_removed(app, rm);
     help_guide_workspace_removed(app, rm);

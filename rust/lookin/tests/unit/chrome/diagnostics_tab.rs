@@ -272,7 +272,7 @@ fn world_free(w: World) {
         g::gtk_window_destroy(w.win.cast());
     }
     iterate_for(50);
-    remote_free(app);
+    remote_free(app_static(app));
     // SAFETY: as above
     unsafe {
         app_events_free(app_static(app));
@@ -409,7 +409,7 @@ fn machine(app: *mut AppData, id: &str, host: &str, connected: bool) {
         assert!(path.is_some());
         let _ = std::fs::write(path.unwrap(), "");
     }
-    add_machine(app, rm);
+    add_machine(app_static(app), rm);
 }
 
 fn set_remote(app: *mut AppData, id: &str) {

@@ -69,7 +69,7 @@ pub unsafe extern "C" fn latex_build_show_built(app: *mut AppData, pdf: *const c
         load_file_content(app, name.as_ptr(), pdf);
         preview_state_set_file(app, pdf, name.as_ptr());
         preview_state_set_from_editor(app); // the PDF of an editor tab's document
-        monitor_file(app, pdf);
+        monitor_file(app_static(app), pdf);
         app_emit(app_static(app), APP_EVENT_STATUS_CHANGED);
     }
     latex_sync_after_build(app);

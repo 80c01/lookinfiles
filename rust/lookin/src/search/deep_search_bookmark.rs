@@ -53,7 +53,7 @@ fn field_label(text: &str) -> gtk4::Label {
 pub fn deep_search_bookmark_save(app: App) {
     // SAFETY: the widgets of the application's fields, used on the GTK thread
     unsafe {
-        if !bookmarks_loaded(app.as_raw()) {
+        if !bookmarks_loaded(app) {
             return;
         }
         let Some(mut saved) = deep_search_tab_read_saved(app.as_raw()) else {
@@ -62,7 +62,7 @@ pub fn deep_search_bookmark_save(app: App) {
         let saved = &mut saved;
 
         let initial = saved_deep_search_default_name(Some(saved));
-        let (folders, def_folder) = bookmarks_folder_names(app.as_raw());
+        let (folders, def_folder) = bookmarks_folder_names(app);
 
         let window = window_of(app.window.ptr());
         let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_deref());
@@ -136,7 +136,7 @@ pub fn deep_search_bookmark_save(app: App) {
                 _ => Err(None),
             };
             if let (Ok(()), Some(target)) = (&saved_ok, &target) {
-                bookmarks_add_fixed_at(app.as_raw(), &name, target.as_bytes(), folder_idx);
+                bookmarks_add_fixed_at(app, &name, target.as_bytes(), folder_idx);
                 // TRANSLATORS: %s is the bookmark name
                 let notice = cstring(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name));
                 app_notice(app, notice.as_ptr(), 0);
@@ -146,7 +146,7 @@ pub fn deep_search_bookmark_save(app: App) {
                     _ => tr_cstr("unknown error").to_bytes().to_vec(),
                 };
                 let msg = printf_s(tr_cstr("Could not save the search:\n%s"), &reason);
-                bookmark_message(app.as_raw(), &tr_text("Save Search"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
+                bookmark_message(app, &tr_text("Save Search"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
             }
         }
     }
@@ -162,7 +162,7 @@ pub fn deep_search_bookmark_open(app: App) {
         .and_then(|path| deep_search_store_load(&path));
     match saved {
         None => {
-            bookmark_message(app.as_raw(), &tr_text("Open Search"), &tr_text("Could not open this saved search."),
+            bookmark_message(app, &tr_text("Open Search"), &tr_text("Could not open this saved search."),
                              &tr_text("_Close"), None);
         }
         Some(saved) => deep_search_tab_run_saved(app.as_raw(), &saved),

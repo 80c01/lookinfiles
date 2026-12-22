@@ -206,8 +206,7 @@ fn program_path(argv0: Option<&[u8]>) -> Option<Vec<u8>> {
 
 /// Listen for ssh prompts (argv0: how this program was started) and remove
 /// the sockets of crashed sessions. Once, at start-up.
-pub fn remote_session_init(app: *mut AppData, argv0: Option<&[u8]>) {
-    let app = app_static(app);
+pub fn remote_session_init(app: App, argv0: Option<&[u8]>) {
     APP.set(app.as_raw());
     let exe = program_path(argv0);
     let exe_c = exe.as_deref().map(crate::glib::cstring);
@@ -400,7 +399,7 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> *mut MasterEntry {
 unsafe extern "C" fn on_master_missing(t: *const SshTarget, data: *mut c_void) {
     let app = data as *mut AppData;
     let t = &*t;
-    for rm in remote_machines(app) {
+    for rm in remote_machines(app_static(app)) {
         let m = rm.borrow().clone();
         if !m.is_connected
             || m.host_bytes().as_deref() != crate::glib::cstr(t.host)
@@ -484,8 +483,7 @@ fn connect_files(rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Vec<u8>> {
 /// without multiplexing, the SFTP session of its files at mount_dir
 /// instead. Ok when connected; else the error text, or None when rm is
 /// already being connected.
-pub fn remote_session_connect(app: *mut AppData, rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Option<Vec<u8>>> {
-    let app = app_static(app);
+pub fn remote_session_connect(app: App, rm: &RemoteMachine, mount_dir: &[u8]) -> Result<(), Option<Vec<u8>>> {
     let Some(id) = rm.id_bytes() else { return Err(None) }; // rm may be edited while waiting
     if !CONNECTING.with_borrow_mut(|c| c.insert(id.clone())) {
         return Err(None); // Enter pressed again meanwhile
@@ -516,7 +514,7 @@ pub fn remote_session_connect(app: *mut AppData, rm: &RemoteMachine, mount_dir: 
         // a login (vfs.rs), so the files' session is the connection
         result = connect_files(rm, mount_dir).map_err(Some);
     }
-    if result.is_ok() && find_machine(app.as_raw(), &id).is_none() {
+    if result.is_ok() && find_machine(app, &id).is_none() {
         result = Err(None); // deleted while waiting
     }
     notice(app, None);

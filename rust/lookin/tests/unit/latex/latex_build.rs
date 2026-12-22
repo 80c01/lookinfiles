@@ -173,7 +173,7 @@ fn teardown() {
         assert!(!latex_build_exists(app_static(app)));
         assert!(!(*app).latex_saved_path.is_set());
         spin(50);
-        monitor_file(app, null());
+        monitor_file(app_static(app), null());
         preview_state_free(app);
         if !(*app).preview_cancellable.ptr().is_null() {
             (*app).preview_cancellable.clear();

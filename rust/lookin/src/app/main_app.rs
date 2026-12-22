@@ -102,7 +102,7 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
 /// `app` is the application.
 unsafe fn open_start_file(app: App, path: &[u8]) {
     let c_path = crate::glib::cstring(path);
-    select_by_path(app.as_raw(), c_path.as_ptr());
+    select_by_path(app, c_path.as_ptr());
     let name = crate::glib::cstring(crate::glib::basename(path));
     editor_open_file(app.as_raw(), name.as_ptr(), c_path.as_ptr());
     let tab = editor_current_tab(app.as_raw());
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         window.fullscreen();
     }
 
-    select_first_row(app.as_raw());
+    select_first_row(app);
     built.tree_view.grab_focus();
     drop(built.tree_view); // held by its window only, as the window is
     workspace::workspace_apply_default_layout(app.as_raw()); // saved default layout (Alt+L), if any
@@ -413,14 +413,14 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
     if let Some(target) = target.filter(|_| target_is_note) {
         let spec = crate::glib::cstring(target);
-        match crate::glib::take(notes_find_or_create(app.as_raw(), spec.as_ptr())) {
+        match crate::glib::take(notes_find_or_create(app, spec.as_ptr())) {
             Some(note_path) => {
                 if (*app).sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-                    toggle_notes_view(app.as_raw());
+                    toggle_notes_view(app);
                 }
                 if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
                     let c_note = crate::glib::cstring(&note_path);
-                    select_by_path(app.as_raw(), c_note.as_ptr());
+                    select_by_path(app, c_note.as_ptr());
                     let mut title = crate::glib::basename(&note_path).to_vec();
                     // ".canvas"
                     if let Some(dot) = title.iter().rposition(|&c| c == b'.') {
@@ -459,7 +459,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     latex_build_free(app.as_raw()); // a running compilation stopped
     task_run_free(app.as_raw()); // a running task stopped
     latex_sync_free(app.as_raw());
-    fs_watch_free(app.as_raw());
+    fs_watch_free(app);
     editor_watch_free(app.as_raw());
     diff_tab_free(app.as_raw());
     git_tab_cleanup(app.as_raw());
@@ -467,16 +467,16 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     drop(git_state_take(&(*app).ext));
     (*app).expanded_paths.borrow_mut().clear();
     search_free(app.as_raw());
-    bookmarks_free(app.as_raw());
-    notes_free(app.as_raw());
-    remote_free(app.as_raw());
+    bookmarks_free(app);
+    notes_free(app);
+    remote_free(app);
     remote_session_shutdown(); // after remote_free(): its SFTP sessions go through the masters
     org_fold_free(app.as_raw());
     preview_folding_free(app.as_raw());
     preview_location_free(app.as_raw());
     preview_sync_free(app.as_raw());
     preview_state_free(app.as_raw());
-    sidebar_free(app.as_raw());
+    sidebar_free(app);
     topbar::topbar_free(app.as_raw());
     layout_history::layout_history_free(app.as_raw());
     workspace::workspace_view_free(app.as_raw());
@@ -485,7 +485,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         gtk4::gio::ffi::g_cancellable_cancel((*app).dir_cancellable.ptr());
         (*app).dir_cancellable.clear();
     }
-    cancel_git_status_scan(app.as_raw());
+    cancel_git_status_scan(app);
     if !(*app).preview_cancellable.ptr().is_null() {
         gtk4::gio::ffi::g_cancellable_cancel((*app).preview_cancellable.ptr());
         (*app).preview_cancellable.clear();
