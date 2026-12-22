@@ -16,7 +16,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData, EditorTab, Tab};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_notepad::{
@@ -67,7 +67,7 @@ unsafe extern "C" fn on_prev_panel(_app: *mut AppData) {
 #[repr(C)]
 struct World {
     app: *mut AppData,
-    tab: EditorTab,
+    tab: Tab,
     st: Planted,
     win: *mut GtkWidget,
 }
@@ -83,16 +83,16 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         // GtkText selects its text on focus by default: off, the bars select it
         glib::gobject_ffi::g_object_set(g::gtk_settings_get_default().cast(), c"gtk-entry-select-on-focus".as_ptr(),
                                         0 as c_int, std::ptr::null::<i8>());
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: Planted::new(), win: std::ptr::null_mut() }));
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
-        (*w).tab.app = (*w).app;
+        (*w).tab = crate::support::editor::tab_for((*w).app);
         (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
         (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         (*w).st.plant(&(*w).tab);
-        (*w).st.tab = &mut (*w).tab;
+        (*w).st.tab = EditorTab::as_raw(&(*w).tab);
         (*w).st.app = (*w).app;
         (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);
@@ -104,7 +104,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_label_new(null_mut()));
-        notepad_build_ui(&mut (*w).tab, (*w).st.ptr());
+        notepad_build_ui(EditorTab::as_raw(&(*w).tab), (*w).st.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (*w).tab.view.ptr());
         g::gtk_box_append(bx.cast(), (*w).st.np_box.p());
@@ -120,7 +120,7 @@ fn world_free(w: *mut World) {
         glib::gobject_ffi::g_signal_handlers_disconnect_matched((*w).tab.buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(),
-                                                                (&mut (*w).tab as *mut EditorTab).cast());
+                                                                EditorTab::as_raw(&(*w).tab).cast());
         g::gtk_window_destroy((*w).win.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.buffer.ptr().cast());
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.ptr().cast());
@@ -132,7 +132,7 @@ fn world_free(w: *mut World) {
 
 fn tabp(w: *mut World) -> *mut EditorTab {
     // SAFETY: a world
-    unsafe { &mut (*w).tab }
+    unsafe { EditorTab::as_raw(&(*w).tab) }
 }
 
 fn st(w: *mut World) -> *mut EditorModeState {
@@ -413,12 +413,12 @@ fn build() {
         notepad_show_save_as(null_mut());
         notepad_hide_save_as(null_mut());
         notepad_reset(null_mut());
-        let mut bare: EditorTab = EditorTab::default();
-        notepad_show_find(&mut bare, 1);
-        notepad_reset(&mut bare);
-        notepad_show_save_as(&mut bare);
+        let bare = EditorTab::new_tab();
+        notepad_show_find(EditorTab::as_raw(&bare), 1);
+        notepad_reset(EditorTab::as_raw(&bare));
+        notepad_show_save_as(EditorTab::as_raw(&bare));
         Planted::new().plant(&bare);
-        notepad_reset(&mut bare); // the bars not built: nothing
+        notepad_reset(EditorTab::as_raw(&bare)); // the bars not built: nothing
     }
 }
 

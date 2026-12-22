@@ -172,10 +172,10 @@ fn open() {
         let after = all_text(tab);
         assert_eq!(before, after);
         // Another buffer is not the dungeon
-        let mut other: EditorTab = EditorTab::default();
+        let other = EditorTab::new_tab();
         other.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
-        assert!(editor_dunnet_is_dungeon(&other) == 0);
-        assert!(!key(&mut other, gdk::GDK_KEY_Return, 0));
+        assert!(editor_dunnet_is_dungeon(EditorTab::as_raw(&other)) == 0);
+        assert!(!key(EditorTab::as_raw(&other), gdk::GDK_KEY_Return, 0));
         glib::gobject_ffi::g_object_unref(other.buffer.ptr().cast());
     }
     world_free(&w);

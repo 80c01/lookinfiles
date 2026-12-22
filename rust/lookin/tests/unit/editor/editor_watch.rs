@@ -330,21 +330,20 @@ fn disk_changed() {
         let n = 2 * 1024 * 1024 + 1;
         let big = vec![b'x'; n];
         put("big.txt", &big);
-        let mut bt: EditorTab = EditorTab::default();
-        bt.app = w.app;
+        let bt = crate::support::editor::tab_for(w.app);
         bt.name.set(lookin::glib::cstr(c"big.txt".as_ptr() as *mut c_char));
         bt.final_break.set(Some(c""));
         bt.path.set(lookin::glib::take(gstr(&path_of("big.txt"))).as_deref());
         bt.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         g::gtk_text_buffer_set_text(bt.buffer.ptr(), big.as_ptr().cast(), n as c_int);
-        editor_watch_record(&mut bt);
+        editor_watch_record(EditorTab::as_raw(&bt));
         put("big.txt", &big);
-        assert!(changed(&mut bt, Some(&mut removed)));
+        assert!(changed(EditorTab::as_raw(&bt), Some(&mut removed)));
         put("big.txt", b"x");
         g::gtk_text_buffer_set_text(bt.buffer.ptr(), c"x".as_ptr(), -1);
-        editor_watch_record(&mut bt);
+        editor_watch_record(EditorTab::as_raw(&bt));
         put("big.txt", b"x");
-        assert!(!changed(&mut bt, Some(&mut removed))); // small: compared
+        assert!(!changed(EditorTab::as_raw(&bt), Some(&mut removed))); // small: compared
         glib::gobject_ffi::g_object_unref(bt.buffer.ptr().cast());
         bt.path.clear();
     }

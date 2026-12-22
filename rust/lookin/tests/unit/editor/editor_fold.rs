@@ -210,15 +210,13 @@ fn wait_scans() {
     wait_until(scanned_since, SCANS_STARTED.get() - 1);
 }
 
-/// t and st reset, then the view of the world's buffer on path
+/// t (a new tab of the app) set up and st reset, a view of the world's buffer on path
 unsafe fn view_init(w: *mut World, t: *mut EditorTab, planted: &Planted, path: &str, mode: c_int) {
-    // SAFETY: the caller's tab and state (a new tab and state written over
-    // them, theirs owning nothing yet), the world
+    // SAFETY: the caller's new tab and state (a state written over it, which
+    // owns nothing yet), the world
     unsafe {
-        std::ptr::write(t, EditorTab::default());
         let st = planted.ptr();
         std::ptr::write(st, EditorModeState::default());
-        (*t).app = (*w).app;
         (*t).path.set(Some(match path.strip_prefix("/p/") {
             Some(rest) => PROJECT.with(|p| p.borrow().join(rest)).to_string_lossy().into_owned(),
             None => path.to_owned(),
@@ -255,6 +253,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
     unsafe {
         let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
+        (*w).tab = crate::support::editor::tab_for((*w).app);
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         let c = cstr(text);
         g::gtk_text_buffer_set_text((*w).buffer, c.as_ptr(), -1);
@@ -967,10 +966,10 @@ fn split() {
         return;
     }
     let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    // SAFETY: the world, a second tab and state (zeroed by view_init), freed
+    // SAFETY: the world, a second tab and state (reset by view_init), freed
     // here
     unsafe {
-        let t2 = EditorTab::new_tab();
+        let t2 = crate::support::editor::tab_for((*w).app);
         let st2 = Planted::new();
         view_init(w, EditorTab::as_raw(&t2), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());
@@ -1000,11 +999,11 @@ fn split() {
         t2.path.clear();
         t2.name.clear();
         // No app, no buffer, no view: nothing attached
-        let mut none: EditorTab = EditorTab::default();
-        editor_fold_attach((*w).app, &mut none);
+        let none = EditorTab::new_tab();
+        editor_fold_attach((*w).app, EditorTab::as_raw(&none));
         editor_fold_attach(null_mut(), tabp(w));
         editor_fold_attach((*w).app, null_mut());
-        editor_fold_release(&mut none);
+        editor_fold_release(EditorTab::as_raw(&none));
     }
     world_free(w);
 }
@@ -1026,10 +1025,10 @@ fn last_view() {
         return;
     }
     let w = world_new(CODE, "/p/main.c", EDITOR_MODE_NOTEPAD);
-    // SAFETY: the world, a second tab and state (zeroed by view_init), freed
+    // SAFETY: the world, a second tab and state (reset by view_init), freed
     // here
     unsafe {
-        let t2 = EditorTab::new_tab();
+        let t2 = crate::support::editor::tab_for((*w).app);
         let st2 = Planted::new();
         view_init(w, EditorTab::as_raw(&t2), &st2, "/p/main.c", EDITOR_MODE_NOTEPAD);
         glib::gobject_ffi::g_object_ref_sink(t2.view.ptr().cast());

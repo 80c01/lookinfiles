@@ -170,7 +170,6 @@ fn add_view(w: *mut World, window: bool) {
         (*w).n += 1;
         let t = tabp(w, i);
         let st = stp(w, i);
-        (*t).app = (*w).app;
         (*t).name.set(lookin::glib::take(gstr("a.txt")).as_deref());
         (*t).path.set(lookin::glib::take((*w).path.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(EDITOR_MODE_VIM);
@@ -218,6 +217,7 @@ fn world_new(path: Option<&'static str>, text: &str) -> *mut World {
         }));
         THE_WORLD.with(|c| c.set(w));
         (*w).app = crate::support::app::app_new();
+        (*w).tab = std::array::from_fn(|_| crate::support::editor::tab_for((*w).app));
         (*(*w).app).base_dir.set(lookin::glib::take(gstr("/base")).as_deref());
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_PREV_PANEL, Some(on_prev_panel));

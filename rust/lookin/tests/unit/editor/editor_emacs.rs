@@ -138,13 +138,13 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
                                               dir: None }));
         THE_WORLD.with(|c| c.set(w));
         (*w).app = crate::support::app::app_new();
+        (*w).tab = crate::support::editor::tab_for((*w).app);
         app_events_subscribe((*w).app, APP_EVENT_FOCUS_NEXT_PANEL, Some(on_next_panel));
         app_events_subscribe((*w).app, APP_EVENT_FILES_CHANGED, Some(on_files_changed));
         (*w).win = g::gtk_window_new();
         g::gtk_window_set_default_size((*w).win.cast(), 400, 300);
         (*(*w).app).window.set_ptr((*w).win.cast());
         let t: *mut EditorTab = EditorTab::as_raw(&(*w).tab);
-        (*t).app = (*w).app;
         (*t).name.set(lookin::glib::take(name.map_or(null_mut(), gstr)).as_deref());
         (*t).mode.set(if name.is_some_and(|n| n.ends_with(".org")) { EDITOR_MODE_ORGMODE } else { EDITOR_MODE_EMACS });
         (*w).st.plant(&*t);

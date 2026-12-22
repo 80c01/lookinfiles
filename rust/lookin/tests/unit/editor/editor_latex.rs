@@ -24,7 +24,7 @@ use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData, EditorTab, Tab};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer};
 use lookin::editor::editor_latex::{
@@ -112,7 +112,7 @@ unsafe fn label_set_text(label: *mut c_void, text: *const c_char) {
 struct World {
     app: *mut AppData,
     buffer: *mut GtkTextBuffer,
-    tab: EditorTab,
+    tab: Tab,
     st: Planted,
     win: *mut GtkWidget,
     main_win: *mut GtkWidget,
@@ -202,7 +202,7 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
     // SAFETY: a zeroed World (valid zeroed), GTK started; the Vim host lives
     // as long as the program
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::default(), st: Planted::new(),
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), buffer: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(),
                                               win: std::ptr::null_mut(), main_win: std::ptr::null_mut(), vim: None }));
         (*w).app = crate::support::app::app_new();
         (*w).main_win = g::gtk_window_new();
@@ -214,8 +214,8 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*w).buffer = g::gtk_text_buffer_new(null_mut());
         // (from_glib_none) the world's buffer, a GObject
         (*w).vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).buffer), None));
-        let t = &mut (*w).tab as *mut EditorTab;
-        (*t).app = (*w).app;
+        (*w).tab = crate::support::editor::tab_for((*w).app);
+        let t = EditorTab::as_raw(&(*w).tab);
         (*t).path.set(lookin::glib::take(path.map_or(null_mut(), crate::support::app::gstr)).as_deref());
         (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
@@ -261,7 +261,7 @@ fn world_free(w: *mut World) {
 
 fn tabp(w: *mut World) -> *mut EditorTab {
     // SAFETY: a world
-    unsafe { &mut (*w).tab }
+    unsafe { EditorTab::as_raw(&(*w).tab) }
 }
 
 fn key(w: *mut World, keyval: i32, state: gdk::GdkModifierType) -> bool {
@@ -304,8 +304,8 @@ fn answer_prompt(text: Option<&str>) {
             let cb = (*st).emacs_prompt_cb.take().expect("a callback");
             let data = (*st).emacs_prompt_data.take();
             (*st).emacs_prompt_cb = None;
-            emacs_close_minibuffer(&mut (*cur).tab);
-            cb(&mut (*cur).tab, None, data.as_deref());
+            emacs_close_minibuffer(EditorTab::as_raw(&(*cur).tab));
+            cb(EditorTab::as_raw(&(*cur).tab), None, data.as_deref());
             return;
         };
         let c = cstr(text);
@@ -1151,22 +1151,22 @@ fn linked_vim_and_views() {
 
     // Two views of the buffer: each renames once
     let w = world_new("\\begin{a}\n\\end{a}", Some("/p/a.tex"), EDITOR_MODE_NOTEPAD);
-    // SAFETY: copies of the world's tab and state (as C copies the structs),
-    // alive until the case ends
+    // SAFETY: a second tab like the world's and a copy of its state (as C
+    // copies the structs), alive until the case ends
     unsafe {
-        let mut tab2: EditorTab = std::ptr::read(&(*w).tab);
-        // Its own Ext: the bit copy would share the world tab's map
-        std::ptr::write(&mut tab2.ext, lookin::core::app_slots::Ext::default());
+        let tab2 = crate::support::editor::tab_for((*w).app);
+        tab2.path.set((*w).tab.path.get().as_deref());
+        tab2.mode.set((*w).tab.mode.get());
+        tab2.buffer.set_ptr((*w).buffer);
         let mut st2 = Planted::new();
         std::ptr::write(st2.ptr(), std::ptr::read((*w).st.ptr()));
-        st2.tab = &mut tab2;
+        st2.tab = EditorTab::as_raw(&tab2);
         st2.plant(&tab2);
-        // Its own view slot (the bit copy shares the world tab's)
-        std::ptr::write(&mut tab2.view, Default::default());
+        // Its own view
         tab2.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         glib::gobject_ffi::g_object_ref_sink(tab2.view.ptr().cast());
-        editor_latex_attach(&mut tab2);
-        editor_latex_attach(&mut tab2);
+        editor_latex_attach(EditorTab::as_raw(&tab2));
+        editor_latex_attach(EditorTab::as_raw(&tab2));
         cursor_at(w, 8);
         type_text(w, "b");
         assert_text(w, "\\begin{ab|}\n\\end{ab}");

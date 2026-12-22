@@ -16,6 +16,14 @@ pub fn tab_new(app: *mut AppData, path: Option<&str>) -> RawTab {
     std::rc::Rc::into_raw(std::rc::Rc::new(tab)).cast_mut()
 }
 
+/// A new tab of app, owned by the Tab returned: for the suites that keep
+/// their tab themselves
+pub fn tab_for(app: *mut AppData) -> Tab {
+    let mut tab = EditorTab::default();
+    tab.app = app;
+    std::rc::Rc::new(tab)
+}
+
 /// Release the reference tab_new() holds (the tab is freed with the last
 /// list that owns it)
 ///

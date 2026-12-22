@@ -955,8 +955,8 @@ fn current_and_switch() {
         set_page((*app).notebook.ptr(), 0);
         (*app).set_last_focused(null_mut());
         g::gtk_widget_grab_focus(other);
-        let mut stale: EditorTab = EditorTab::default();
-        (*app).set_last_focused(&mut stale);
+        let stale = EditorTab::new_tab();
+        (*app).set_last_focused(EditorTab::as_raw(&stale));
         assert!(editor_current_tab(app) == ta); // the first
         assert!((*app).last_focused().is_null()); // the stale one forgotten
         // The panel's current page first when shown

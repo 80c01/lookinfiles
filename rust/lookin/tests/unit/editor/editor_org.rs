@@ -19,7 +19,7 @@ use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::core::app_types::{AppData, EditorTab};
+use lookin::core::app_types::{AppData, EditorTab, Tab};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
@@ -100,7 +100,7 @@ unsafe fn now_local() -> *mut c_void {
 #[repr(C)]
 struct World {
     app: *mut AppData,
-    tab: EditorTab,
+    tab: Tab,
     st: Planted,
     win: *mut GtkWidget,
 }
@@ -194,15 +194,15 @@ fn events_now() -> String {
 fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
     // SAFETY: GTK started; a zeroed World (valid zeroed)
     unsafe {
-        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::default(), st: Planted::new(), win: std::ptr::null_mut() }));
+        let w = Box::into_raw(Box::new(World { app: std::ptr::null_mut(), tab: EditorTab::new_tab(), st: Planted::new(), win: std::ptr::null_mut() }));
         (*w).app = crate::support::app::app_new();
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
-        (*w).tab.app = (*w).app;
+        (*w).tab = crate::support::editor::tab_for((*w).app);
         (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.mode.set(mode);
         (*w).st.plant(&(*w).tab);
-        (*w).st.tab = &mut (*w).tab;
+        (*w).st.tab = EditorTab::as_raw(&(*w).tab);
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
         (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);
@@ -215,7 +215,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*w).tab.tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_label_new(c"-".as_ptr()));
-        emacs_build_ui(&mut (*w).tab, &mut (*w).st);
+        emacs_build_ui(EditorTab::as_raw(&(*w).tab), &mut (*w).st);
         CUR.set(w);
         events_clear();
         (*w).st.vim_cl_echo = Some(gtk4::Label::new(Some("")));
@@ -232,7 +232,7 @@ fn world_free(w: *mut World) {
         glib::gobject_ffi::g_signal_handlers_disconnect_matched((*w).tab.buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(),
-                                                                (&mut (*w).tab as *mut EditorTab).cast());
+                                                                EditorTab::as_raw(&(*w).tab).cast());
         g::gtk_window_destroy((*w).win.cast());
         glib::gobject_ffi::g_object_unref((*w).tab.buffer.ptr().cast());
         glib::gobject_ffi::g_object_unref((*w).tab.tab_label.ptr().cast());
@@ -248,7 +248,7 @@ fn world_free(w: *mut World) {
 
 fn tabp(w: *mut World) -> *mut EditorTab {
     // SAFETY: a world
-    unsafe { &mut (*w).tab }
+    unsafe { EditorTab::as_raw(&(*w).tab) }
 }
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
