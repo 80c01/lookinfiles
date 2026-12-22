@@ -4,6 +4,8 @@
 //!
 //! Positions in f32 as the C's gfloat.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
 use crate::core::app_types::{AppData, app_static, App};

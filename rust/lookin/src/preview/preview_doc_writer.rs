@@ -2,6 +2,8 @@
 //! formats fill a document through a DocWriter, with byte slices; texts and
 //! names stop at a NUL byte, as the C strings they were.
 
+#![forbid(unsafe_code)]
+
 use super::*;
 
 /// A document being written, borrowed for 'a

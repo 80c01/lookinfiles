@@ -2,6 +2,8 @@
 //! workspace's explorer showed (back / forward), and the recent folders and
 //! files of every session (recent.ini, Alt+R, quick open).
 
+#![forbid(unsafe_code)]
+
 use crate::code::jump_list::JumpList;
 use crate::core::app_types::{App, app_static, AppData, VirtualLayout};
 use crate::core::vfs::vfs_file_test;

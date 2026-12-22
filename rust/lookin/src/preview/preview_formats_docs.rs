@@ -3,6 +3,8 @@
 //! fonts, office documents, notebooks, manual pages, ELF files, mail and
 //! the other binary formats.
 
+#![forbid(unsafe_code)]
+
 use super::{get_contents, invalid, io_error, is_opendocument, new_mono, note_truncated_text, size_text, titled_body, Built, Input, MAX_TEXT, SOURCE_HTML, SOURCE_MARKDOWN};
 use crate::formats::elf_info::ELF_INFO_LABEL_WIDTH;
 use crate::formats::{cert_view, class_info, elf_info, font_info, gettext_view, man_view, notebook, parquet_view, pcap_info, pyc_info, sqlite_view, tfm_info, torrent_info, wasm_info};

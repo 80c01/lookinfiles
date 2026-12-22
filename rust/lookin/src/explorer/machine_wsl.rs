@@ -4,6 +4,8 @@
 //! listed with wsl.exe on a worker thread the first time and again on F5;
 //! opening a distribution's files, a terminal in it, stopping it.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{emit, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{AppData, app_static, App};
 use crate::core::wsl_distros;

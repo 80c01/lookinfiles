@@ -8,6 +8,8 @@
 //! dealt drew its next cards past the end of that deck (reading the fields
 //! after it).
 
+#![forbid(unsafe_code)]
+
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::{AppData, app_static, App};

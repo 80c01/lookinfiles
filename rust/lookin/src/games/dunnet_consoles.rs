@@ -1,6 +1,8 @@
 //! The consoles of Dunnet (games/dunnet.rs): the Unix shell, FTP and
 //! rlogin of the VAX 'pokey', and the DOS prompt of the museum PC.
 
+#![forbid(unsafe_code)]
+
 use super::world::*;
 use super::{after_space, cat, describe, lower, strip, text, DunnetState};
 

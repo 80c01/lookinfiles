@@ -1,5 +1,7 @@
 //! The text tables of preview_doc (part of preview/preview_doc.rs)
 
+#![forbid(unsafe_code)]
+
 use super::PreviewDoc;
 use crate::glib;
 use std::ffi::{c_int, c_uint};

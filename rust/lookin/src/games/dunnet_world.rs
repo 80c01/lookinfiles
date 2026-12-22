@@ -1,6 +1,8 @@
 //! Dunnet's world (games/dunnet.rs): rooms, directions, objects and
 //! their starting places.
 
+#![forbid(unsafe_code)]
+
 use std::ffi::c_int;
 
 pub(super) const MAX_SCORE: c_int = 100;

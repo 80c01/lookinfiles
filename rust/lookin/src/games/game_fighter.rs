@@ -7,6 +7,8 @@
 //! Positions in f32 as the C's gfloat, the CPU's random choices from the
 //! sequence of rand() (game_rand) as in C.
 
+#![forbid(unsafe_code)]
+
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::{AppData, app_static, App};

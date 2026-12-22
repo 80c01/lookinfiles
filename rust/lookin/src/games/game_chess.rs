@@ -6,6 +6,8 @@
 //! Written on the C API of GTK, as the C was; the geometry in f32 as the
 //! C's gfloat.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::{AppData, app_static, App};
 use crate::theme::fonts::fonts_family;
