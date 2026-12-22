@@ -9,6 +9,8 @@
 //! The order of the entries (equal ones too) stays the one of the C
 //! (stable sorts).
 
+#![forbid(unsafe_code)]
+
 use crate::code::lsp_protocol::LspDiagnostic;
 use crate::core::app_events::{emit, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{app_static, App, AppData, EditorTab};

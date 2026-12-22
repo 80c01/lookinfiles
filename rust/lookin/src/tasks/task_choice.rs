@@ -1,5 +1,7 @@
 //! The task chosen last in each project (tasks/task_choice.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::glib::{self, cstring};
 use crate::tasks::task_def::TaskDef;
 use std::collections::HashMap;

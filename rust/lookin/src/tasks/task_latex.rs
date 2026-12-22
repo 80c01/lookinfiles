@@ -1,5 +1,7 @@
 //! The LaTeX tasks of a .tex file (tasks/task_latex.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::glib::{self, cstring};
 use crate::latex::latex_root::{latex_root_choose, latex_root_engine, latex_root_engine_name, latex_root_is_main, latex_root_magic};
 use crate::tasks::task_def::TaskDef;

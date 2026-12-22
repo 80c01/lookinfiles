@@ -3,6 +3,8 @@
 //! navigation backend, diagnostics. Each mode (editor_modes) shows it in
 //! its own style.
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_intel::code_intel_server_status;
 use crate::code::code_diag::code_diag_line;
 use crate::code::code_nav::code_nav_backend_label;

@@ -1,6 +1,8 @@
 //! file_kind_detect(): the kind of a file from its name and its first bytes
 //! (see core/file_types.rs)
 
+#![forbid(unsafe_code)]
+
 use super::*;
 
 /// Magic numbers that cannot be mistaken for text

@@ -9,6 +9,8 @@
 //! Written with gtk4-rs; the rows are `glib::BoxedAnyObject`s of
 //! `CommitRow`.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{app_static, App, AppData};
 use crate::gettext::{ntr, tr};
 use crate::git::git_diff_text::{git_diff_text_cut, git_diff_text_show, GIT_DIFF_MAX_LINES};

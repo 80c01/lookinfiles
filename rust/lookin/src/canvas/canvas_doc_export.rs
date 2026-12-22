@@ -1,6 +1,8 @@
 //! Markdown export of canvas notes (canvas/canvas_doc.rs): the text
 //! boxes, shape labels, tables and pictures of a page in reading order.
 
+#![forbid(unsafe_code)]
+
 use super::{at_char, char_len, clamp, CanvasBlock, CanvasDoc, CANVAS_EXT};
 use super::{CANVAS_BLOCK_IMAGE, CANVAS_BLOCK_SHAPE, CANVAS_BLOCK_TABLE, CANVAS_BLOCK_TEXT};
 use super::{CANVAS_STYLE_BOLD as STYLE_BOLD, CANVAS_STYLE_CODE as STYLE_CODE, CANVAS_STYLE_HEADING as STYLE_HEADING,

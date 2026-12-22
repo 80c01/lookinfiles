@@ -6,6 +6,8 @@
 //! expanded from; an edit or another selection starts afresh. Notepad
 //! Shift+Alt+Right / Left, Emacs C-= / C--, Vim an / in.
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_intel::{code_intel_byte_index, code_intel_request_with, code_intel_server_column,
                               CODE_INTEL_READY};
 use crate::editor::editor_modes::mode_message;
