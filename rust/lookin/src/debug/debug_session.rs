@@ -160,11 +160,8 @@ thread_local! {
 #[derive(Default)]
 struct AppSession(RefCell<Option<S>>);
 
-fn session_of(app: *mut AppData) -> Option<S> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.get::<AppSession>().and_then(|a| a.0.borrow().clone())
+fn session_of(app: App) -> Option<S> {
+    app.ext.get::<AppSession>().and_then(|a| a.0.borrow().clone())
 }
 
 /// The identity of the session of app (0: none), for the tests
@@ -245,7 +242,7 @@ fn line_mark(buffer: &gtk4::TextBuffer, line: c_int) -> gtk4::TextMark {
 
 /// The edits move the lines: keep the last known ones (for a closed tab)
 fn on_buffer_changed(app: App, buffer: &gtk4::TextBuffer) {
-    let Some(s) = session_of(app.as_raw()) else { return }; // the session may be gone (exit)
+    let Some(s) = session_of(app) else { return }; // the session may be gone (exit)
     for bp in s.breakpoints.borrow_mut().iter_mut().filter(|bp| bp.in_buffer(buffer)) {
         bp.line = bp.line_now();
     }
@@ -346,7 +343,10 @@ fn on_gutter_click(s: &S, view: &gtk4::TextView, line: c_int) {
 /// Toggle a breakpoint on the cursor's line of tab (`app` and `tab` NULL or
 /// the application's data and one of its tabs)
 pub fn debug_toggle_breakpoint(app: *mut AppData, tab: *mut EditorTab) {
-    let Some(s) = session_of(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(s) = session_of(app_static(app)) else { return };
     let (Some(path), Some(buffer)) = tab_info(tab) else { return };
     let line = buffer.iter_at_mark(&buffer.get_insert()).line() + 1;
     toggle_at(&s, &path, Some(&buffer), line);
@@ -486,7 +486,10 @@ fn on_disconnected(_msg: Option<&DapMessage>, r: &Req) {
 
 /// Stop the session (`app` NULL or the application's data)
 pub fn debug_stop(app: *mut AppData) {
-    let Some(s) = session_of(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(s) = session_of(app_static(app)) else { return };
     if !s.running() {
         return;
     }
@@ -694,7 +697,7 @@ fn evaluate(expression: &str) {
 
 /// Start debugging the program of tab's file; ask: choose its program again
 fn start(app: App, tab: *mut EditorTab, ask: bool) {
-    let Some(s) = session_of(app.as_raw()) else { return };
+    let Some(s) = session_of(app) else { return };
     if s.running() {
         debug_tab_show(app.as_raw(), true); // reopened when it was closed
         if s.state.get() == DEBUG_STATE_STOPPED && !ask {
@@ -781,7 +784,7 @@ fn act(action: c_int) {
 
 /// Whether a session runs (`app` NULL or the application's data)
 pub fn debug_active(app: *mut AppData) -> bool {
-    session_of(app).is_some_and(|s| s.running())
+    !app.is_null() && session_of(app_static(app)).is_some_and(|s| s.running())
 }
 
 const KEY_F5: c_uint = gtk4::gdk::ffi::GDK_KEY_F5 as c_uint;
@@ -796,7 +799,10 @@ use gtk4::gdk::ffi::GDK_ALT_MASK as ALT_MASK;
 /// The keys of debug_session.rs; true when taken (`app` and `tab` NULL or
 /// the application's data and one of its tabs)
 pub fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint, state: c_uint) -> bool {
-    let Some(s) = session_of(app) else { return false };
+    if app.is_null() {
+        return false;
+    }
+    let Some(s) = session_of(app_static(app)) else { return false };
     let mods = state & (CONTROL_MASK | SHIFT_MASK | ALT_MASK);
     match keyval {
         KEY_F5 => {
@@ -854,7 +860,7 @@ pub fn debug_handle_key(app: *mut AppData, tab: *mut EditorTab, keyval: c_uint, 
 /// Set the gutter's mark functions and the Debug tab's actions (once;
 /// `app` NULL or the application's data, alive until debug_free())
 pub fn debug_init(app: *mut AppData) {
-    if app.is_null() || session_of(app).is_some() {
+    if app.is_null() || session_of(app_static(app)).is_some() {
         return;
     }
     let configs = Rc::new(RefCell::new(DebugConfigStore::new(Some(config_file("debug.ini")))));
@@ -904,7 +910,7 @@ pub fn debug_free(app: *mut AppData) {
     if app.is_null() {
         return;
     }
-    let Some(s) = session_of(app) else { return };
+    let Some(s) = session_of(app_static(app)) else { return };
     diff_gutter::set_mark_funcs(None, None);
     let client = s.client.borrow_mut().take();
     drop(client); // closes its input: the adapter ends

@@ -9,7 +9,7 @@
 use crate::code::code_refs::{code_refs_attach_search, code_refs_detach_search, code_refs_set_search,
                              code_refs_show_search, code_refs_show_searching};
 use crate::editor::editor::editor_current;
-use crate::editor::editor_defs::{app_base_dir, app_mut, app_window, tab_buffer};
+use crate::editor::editor_defs::{app_base_dir, app_window, tab_buffer};
 use crate::code::code_index::{code_index_project_root, code_index_some_files, CodeReference};
 use crate::core::app_types::{app_static, App, AppData, SearchArea, VirtualLayout};
 use crate::core::path_globs::PathGlobs;
@@ -25,7 +25,6 @@ use gtk4::glib::translate::{from_glib_full, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::ffi::{c_char, c_int, CStr, CString};
-use std::ptr::null_mut;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
@@ -70,21 +69,18 @@ impl Default for WsSearch {
 type WsSearchRef = Rc<RefCell<WsSearch>>;
 
 /// The search kept by ws, if any (ws NULL or one of the workspaces)
-fn ws_search_get(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
-    // SAFETY: NULL or a workspace of the application, on the GTK thread
-    unsafe { ws.as_ref() }?.ext.get()
+fn ws_search_get(ws: &VirtualLayout) -> Option<WsSearchRef> {
+    ws.ext.get()
 }
 
-/// The search of ws, made when it has none (ws one of the workspaces)
-fn ws_search(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
-    // SAFETY: as in ws_search_get()
-    Some(unsafe { ws.as_ref() }?.ext.get_or_init())
+/// The search of ws, made when it has none
+fn ws_search(ws: &VirtualLayout) -> WsSearchRef {
+    ws.ext.get_or_init()
 }
 
 /// The search of ws taken out of it (none after)
-fn ws_search_take(ws: *mut VirtualLayout) -> Option<WsSearchRef> {
-    // SAFETY: as in ws_search_get()
-    unsafe { ws.as_ref() }?.ext.take()
+fn ws_search_take(ws: &VirtualLayout) -> Option<WsSearchRef> {
+    ws.ext.take()
 }
 
 /// ws keeps a search (made by its first search, until its removal)
@@ -92,14 +88,10 @@ pub fn project_search_workspace_has_state(ws: &VirtualLayout) -> bool {
     ws.ext.has::<RefCell<WsSearch>>()
 }
 
-/// The workspace shown (NULL: none; app NULL or the application)
-fn current_ws(app: App) -> *mut VirtualLayout {
-    let Some(a) = app_mut(app.as_raw()) else { return null_mut() };
-    if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
-        &mut a.workspaces[a.current_ws.get() as usize]
-    } else {
-        null_mut()
-    }
+/// The workspace shown (None: none)
+fn current_ws(app: App) -> Option<&'static VirtualLayout> {
+    let i = app.current_ws.get();
+    (i >= 0 && i < app.num_workspaces.get()).then(|| &app.workspaces[i as usize])
 }
 
 /// What the worker searches
@@ -281,7 +273,7 @@ fn search_done(app: App, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, a
     let note = stop_note(&found).map(|n| cstring(&n));
     let query = cstring(&j.query);
     let root = j.root.as_deref().map(cstring);
-    if ws_search_get(current_ws(app)).is_some_and(|cur| Rc::ptr_eq(&cur, st)) {
+    if current_ws(app).and_then(ws_search_get).is_some_and(|cur| Rc::ptr_eq(&cur, st)) {
         // SAFETY: the application's data; C strings (root and note NULL or not)
         unsafe { code_refs_show_search(app.as_raw(), query.as_ptr(), &found.refs, c_ptr(&root), how.as_ptr(), c_ptr(&note), area) };
     } else if let Some(page) = &page {
@@ -298,7 +290,7 @@ fn search_done(app: App, st: &WsSearchRef, cancel: &gio::Cancellable, j: &Job, a
 /// search, not the fixed one of an area (the notes)
 fn start_search(app: App, root: Option<Vec<u8>>, query: &[u8], opts: &TextSearchOptions, scope: &Scope,
                 area: Option<SearchArea>) {
-    let Some(st) = ws_search(current_ws(app)) else { return };
+    let Some(st) = current_ws(app).map(ws_search) else { return };
     let running = st.borrow_mut().running.take();
     if let Some(running) = running {
         running.cancel();
@@ -488,7 +480,7 @@ fn globs_tooltip() -> &'static CStr {
 /// notes' (area)
 fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
     let notes = area.is_some();
-    let Some(last) = ws_search(current_ws(app)) else { return };
+    let Some(last) = current_ws(app).map(ws_search) else { return };
     let last = last.borrow();
     let window = app_window(app);
     let title = if notes { tr("Search in Notes") } else { tr("Search in Files") };
@@ -599,7 +591,7 @@ fn show_prompt(app: App, root: Option<Vec<u8>>, area: Option<SearchArea>) {
 }
 
 fn can_prompt(app: App) -> bool {
-    app_window(app).is_some_and(|w| !is_open(&w)) && !current_ws(app).is_null()
+    app_window(app).is_some_and(|w| !is_open(&w)) && current_ws(app).is_some()
 }
 
 /// Ctrl+Shift+F: the prompt of a search in the project's files (app NULL or
@@ -644,14 +636,16 @@ pub fn project_search_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout
         return;
     }
     let Some(page) = detach_search(app_static(app)) else { return };
-    if let Some(st) = ws_search(ws) {
+    // SAFETY: NULL or a workspace of the application, on the GTK thread
+    if let Some(st) = unsafe { ws.as_ref() }.map(ws_search) {
         st.borrow_mut().page = Some(page);
     }
 }
 
 /// ... and put back (as project_search_workspace_hidden())
 pub fn project_search_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    let Some(st) = ws_search_get(ws) else { return };
+    // SAFETY: NULL or a workspace of the application, on the GTK thread
+    let Some(st) = unsafe { ws.as_ref() }.and_then(ws_search_get) else { return };
     let page = st.borrow_mut().page.take();
     if let Some(page) = page {
         // SAFETY: the application's data; a Search page, its ref given
@@ -665,10 +659,11 @@ pub fn project_search_workspace_removed(app: *mut AppData, ws: *mut VirtualLayou
     if app.is_null() {
         return;
     }
-    if ws == current_ws(app_static(app)) {
+    if ws.cast_const() == current_ws(app_static(app)).map_or(std::ptr::null(), std::ptr::from_ref) {
         drop(detach_search(app_static(app)));
     }
-    let Some(st) = ws_search_take(ws) else { return };
+    // SAFETY: NULL or a workspace of the application, on the GTK thread
+    let Some(st) = unsafe { ws.as_ref() }.and_then(ws_search_take) else { return };
     let running = st.borrow_mut().running.take();
     if let Some(running) = running {
         running.cancel(); // its end finds it cancelled

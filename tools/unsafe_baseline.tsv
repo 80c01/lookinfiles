@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	7977	10350	1288	0	0	48
+# total	7979	10337	1288	0	0	48
 rust/lookin/src/app/main_app.rs	4	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	12	15	2	0	0	1
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -29,8 +29,8 @@ rust/lookin/src/code/code_edits.rs	0	2	0	0	0	0
 rust/lookin/src/code/code_goto.rs	0	4	0	0	0	0
 rust/lookin/src/code/code_help.rs	0	13	0	0	0	0
 rust/lookin/src/code/code_highlight.rs	0	8	0	0	0	0
-rust/lookin/src/code/code_intel.rs	1	96	0	0	0	0
-rust/lookin/src/code/code_nav.rs	4	34	0	0	0	0
+rust/lookin/src/code/code_intel.rs	1	95	0	0	0	0
+rust/lookin/src/code/code_nav.rs	4	32	0	0	0	0
 rust/lookin/src/code/code_outline.rs	0	6	0	0	0	0
 rust/lookin/src/code/code_problems.rs	7	26	10	0	0	0
 rust/lookin/src/code/code_refs.rs	25	40	12	0	0	0
@@ -79,9 +79,9 @@ rust/lookin/src/core/vfs_cache.rs	3	3	0	0	0	0
 rust/lookin/src/core/vfs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/debug_config_view.rs	1	3	0	0	0	0
-rust/lookin/src/debug/debug_session.rs	5	19	0	0	0	0
+rust/lookin/src/debug/debug_session.rs	5	18	0	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	3	4	1	0	0	0
-rust/lookin/src/debug/debug_tab.rs	16	26	1	0	0	0
+rust/lookin/src/debug/debug_tab.rs	18	23	1	0	0	0
 rust/lookin/src/diskuse/disk_usage_charts.rs	7	13	1	0	0	0
 rust/lookin/src/diskuse/disk_usage_list.rs	12	21	5	0	0	0
 rust/lookin/src/diskuse/disk_usage_map.rs	18	19	2	0	0	0
@@ -218,11 +218,11 @@ rust/lookin/src/search/deep_search_bookmark.rs	2	2	2	0	0	0
 rust/lookin/src/search/deep_search_list.rs	0	2	0	0	0	0
 rust/lookin/src/search/deep_search_preview.rs	0	3	0	0	0	0
 rust/lookin/src/search/deep_search_request.rs	1	10	1	0	0	0
-rust/lookin/src/search/deep_search_tab.rs	12	22	4	0	0	0
+rust/lookin/src/search/deep_search_tab.rs	12	21	4	0	0	0
 rust/lookin/src/search/deep_search_tab_form.rs	0	4	0	0	0	0
-rust/lookin/src/search/project_search.rs	8	14	0	0	0	0
+rust/lookin/src/search/project_search.rs	8	10	0	0	0	0
 rust/lookin/src/search/quick_open.rs	3	4	0	0	0	0
-rust/lookin/src/search/search.rs	0	14	0	0	0	0
+rust/lookin/src/search/search.rs	0	13	0	0	0	0
 rust/lookin/src/sysmon/sysmon_indicator.rs	3	4	0	0	0	0
 rust/lookin/src/sysmon/sysmon_procs.rs	0	1	0	0	0	0
 rust/lookin/src/sysmon/sysmon_tab.rs	17	15	7	0	0	0

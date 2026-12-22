@@ -411,7 +411,10 @@ pub(super) unsafe extern "C" fn on_built(app: *mut AppData, result: c_int, _data
 }
 
 pub(super) fn built(app: *mut AppData, result: c_int) {
-    let Some(s) = session_of(app) else { return }; // gone at exit
+    if app.is_null() {
+        return;
+    }
+    let Some(s) = session_of(app_static(app)) else { return }; // gone at exit
     let Some(p) = s.pending.take() else { return };
     if result == TASK_RUN_FAILED {
         msg_tab(app_static(app), tr_cstr("The build failed or was stopped: not debugging (Build tab)"));

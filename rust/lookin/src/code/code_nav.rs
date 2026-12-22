@@ -102,11 +102,8 @@ impl Default for CodeNav {
 /// The navigation state of app (made on first use, kept as long as the
 /// application), None for a NULL app. Never borrowed across a call out of
 /// the module.
-fn nav(app: *mut AppData) -> Option<Rc<RefCell<CodeNav>>> {
-    if app.is_null() {
-        return None;
-    }
-    Some(app_static(app).ext.get_or_init())
+fn nav(app: App) -> Rc<RefCell<CodeNav>> {
+    app.ext.get_or_init()
 }
 
 /// Say text to tab through message
@@ -189,9 +186,7 @@ fn jump(app: App, from: *mut EditorTab, path: &[u8], line: c_int, index: c_int) 
     let origin = tab_buffer(from).filter(|_| tab_path(from).is_some()).map(|b| (canonical(from), cursor_of(&b)));
     let dest = editor_goto(app.as_raw(), path, line, index);
     if let Some((origin, (l, c))) = origin.filter(|_| !dest.is_null()) {
-        if let Some(nav) = nav(app.as_raw()) {
-            nav.borrow_mut().jumps.push(&origin, l, c);
-        }
+        nav(app).borrow_mut().jumps.push(&origin, l, c);
     }
     dest
 }
@@ -322,9 +317,10 @@ pub fn code_nav_jump(app: *mut AppData, from: *mut EditorTab, path: &[u8], line:
 /// Remember path:line (byte index) in the history, as the start of a jump
 /// made elsewhere
 pub fn code_nav_remember(app: *mut AppData, path: &[u8], line: c_int, index: c_int) {
-    if let Some(nav) = nav(app) {
-        nav.borrow_mut().jumps.push(&g::canonicalize_filename(path, None), line, index);
+    if app.is_null() {
+        return;
     }
+    nav(app_static(app)).borrow_mut().jumps.push(&g::canonicalize_filename(path, None), line, index);
 }
 
 /// What a lookup's answer goes to
@@ -423,9 +419,10 @@ struct LookupInfo {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, declaration: bool, at_cursor: bool, line: c_int,
+fn run_lookup(app: App, tab: *mut EditorTab, name: &CStr, declaration: bool, at_cursor: bool, line: c_int,
               column: c_int, message: CodeNavMessageFunc, found: Option<CodeNavFoundFunc>) {
-    let (Some(nav_cell), Some(buffer)) = (nav(app), tab_buffer(tab)) else { return };
+    let Some(buffer) = tab_buffer(tab) else { return };
+    let nav_cell = nav(app);
     let (serial, cancel, tags) = {
         let mut nav = nav_cell.borrow_mut();
         let nav = &mut *nav;
@@ -461,13 +458,13 @@ fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, declaration: 
     let info = LookupInfo { origin: origin.clone(), name: name.to_owned(), declaration, at_cursor, line, column };
     let lk = Lookup { origin, name: name.to_bytes().to_vec(), lang: tab_lang(tab), declaration, at_cursor, line, column,
                       text, texts, want_doc: found.is_some(), tags };
-    let mut k = Asker { app, tab, serial, message, found };
+    let mut k = Asker { app: app.as_raw(), tab, serial, message, found };
     gtk4::glib::MainContext::default().spawn_local(async move {
         let worker_cancel = cancel.clone();
         let answer = gio::spawn_blocking(move || lookup_thread(lk, &worker_cancel)).await;
         let Ok(answer) = answer else { return };
         let app = k.app;
-        let Some(nav_cell) = nav(app) else { return };
+        let nav_cell = nav(app_static(app));
         // A newer lookup replaced this one, or the tab is gone
         let current = {
             let nav = nav_cell.borrow();
@@ -489,7 +486,7 @@ fn run_lookup(app: *mut AppData, tab: *mut EditorTab, name: &CStr, declaration: 
 #[allow(clippy::too_many_arguments)]
 fn start_lookup(app: App, tab: *mut EditorTab, name: &CStr, declaration: bool, at_cursor: bool, line: c_int,
                 column: c_int, message: CodeNavMessageFunc) {
-    run_lookup(app.as_raw(), tab, name, declaration, at_cursor, line, column, message, None);
+    run_lookup(app, tab, name, declaration, at_cursor, line, column, message, None);
 }
 
 /// Look name up with the built-in index without jumping (help cards,
@@ -501,7 +498,7 @@ pub fn code_nav_find(app: *mut AppData, tab: *mut EditorTab, name: &[u8], func: 
         return false;
     }
     let (line, col) = cursor_of(&buffer);
-    run_lookup(app, tab, &g::cstring(name), false, false, line, col, None, func);
+    run_lookup(app_static(app), tab, &g::cstring(name), false, false, line, col, None, func);
     true
 }
 
@@ -521,7 +518,7 @@ struct ServerLookup {
 /// The server's answer: the jump to its first location not under the
 /// cursor, else the index looks
 fn on_server_definition(app: App, tab: *mut EditorTab, locations: Option<&[LspLocation]>, sl: ServerLookup) {
-    if nav(app.as_raw()).is_none_or(|n| n.borrow().serial != sl.serial) {
+    if nav(app).borrow().serial != sl.serial {
         return;
     }
     // The word under the cursor is not a destination
@@ -612,7 +609,7 @@ pub fn code_nav_goto_definition(app: *mut AppData, tab: *mut EditorTab, declarat
     let name = g::cstring(&text.as_bytes()[ws as usize..we as usize]);
     let line = it.line();
     // The language server first, when one serves this file
-    let Some(nav_cell) = nav(app) else { return false };
+    let nav_cell = nav(app_static(app));
     let serial = {
         let mut nav = nav_cell.borrow_mut();
         if let Some(c) = nav.cancellable.take() {
@@ -649,7 +646,7 @@ pub fn code_nav_goto_symbol(app: *mut AppData, tab: *mut EditorTab, name: &[u8],
 }
 
 fn walk_history(app: App, tab: *mut EditorTab, back: bool, message: CodeNavMessageFunc) -> bool {
-    let Some(nav_cell) = nav(app.as_raw()) else { return false };
+    let nav_cell = nav(app);
     let mut path: Option<Vec<u8>> = None;
     let (mut line, mut col) = (0, 0);
     if let Some(buffer) = tab_buffer(tab).filter(|_| tab_path(tab).is_some()) {

@@ -157,11 +157,7 @@ enum Func {
 
 /// The state of app (made on first use when create), None for a NULL app
 /// or before any use. Never borrowed across a call out of the module.
-fn intel(app: *mut AppData, create: bool) -> Option<Rc<RefCell<CodeIntel>>> {
-    if app.is_null() {
-        return None;
-    }
-    let app = app_static(app);
+fn intel(app: App, create: bool) -> Option<Rc<RefCell<CodeIntel>>> {
     if create {
         Some(app.ext.get_or_init())
     } else {
@@ -296,7 +292,7 @@ fn start_remote(ci: &RefCell<CodeIntel>, lines: &[Vec<u8>], root: &[u8], on_stat
 
 /// The server of a tab, started when needed (start); None when none runs
 fn server_for(app: App, tab: *mut EditorTab, start: bool) -> Option<LspClient> {
-    let ci = intel(app.as_raw(), true)?;
+    let ci = intel(app, true)?;
     let Some(ServerKey { key, argv, root }) = server_key(&ci, tab) else {
         if start && vfs_is_remote(&tab_path(tab).unwrap_or_default()) {
             let lang = tab_lang(tab);
@@ -349,7 +345,7 @@ fn server_for(app: App, tab: *mut EditorTab, start: bool) -> Option<LspClient> {
         emit(app.as_raw(), APP_EVENT_STATUS_CHANGED);
     }
     // emit may have shut the servers down: look again
-    intel(app.as_raw(), false)?.borrow().servers.get(&key).and_then(|s| s.client.clone())
+    intel(app, false)?.borrow().servers.get(&key).and_then(|s| s.client.clone())
 }
 
 fn buffer_text(buffer: &gtk4::TextBuffer) -> Vec<u8> {
@@ -363,7 +359,7 @@ fn canonical(path: &[u8]) -> Vec<u8> {
 
 /// Send the open tabs served by this server; drop documents closed since
 fn sync_documents(app: App, client: &LspClient, origin: *mut EditorTab) {
-    let Some(ci) = intel(app.as_raw(), true) else { return };
+    let Some(ci) = intel(app, true) else { return };
     let origin_key = server_key(&ci, origin).map(|k| k.key);
     let mut open: HashSet<Vec<u8>> = HashSet::new();
     // origin may not be in the list yet (a tab being built)
@@ -889,7 +885,10 @@ pub fn code_intel_completion_triggers(app: *mut AppData, tab: *mut EditorTab) ->
 /// The name of tab's server ("name (starting)", "name (not running)",
 /// "built-in"; None: none) and the errors and warnings of its file
 pub fn code_intel_server_status(app: *mut AppData, tab: *mut EditorTab) -> (Option<Vec<u8>>, c_uint, c_uint) {
-    let Some(ci) = intel(app, false) else { return (None, 0, 0) };
+    if app.is_null() {
+        return (None, 0, 0);
+    }
+    let Some(ci) = intel(app_static(app), false) else { return (None, 0, 0) };
     if let Some(s) = server_for(app_static(app), tab, false) {
         match s.state() {
             CLIENT_READY => {
@@ -1039,7 +1038,7 @@ fn start_builtin_lint(ss: &Rc<SyncState>, tab: *mut EditorTab) {
 }
 
 fn lint_done(app: App, ss: &Weak<SyncState>, serial: c_uint, canon_path: &[u8], diags: Vec<LspDiagnostic>) {
-    if intel(app.as_raw(), false).is_none() {
+    if intel(app, false).is_none() {
         return;
     }
     let Some(ss) = ss.upgrade() else { return };
@@ -1096,7 +1095,10 @@ fn on_buffer_changed(ss: &Rc<SyncState>) {
 /// built-in checker; the diagnostics known for its file underlined
 pub fn code_intel_attach(app: *mut AppData, tab: *mut EditorTab) {
     let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return };
-    let Some(ci) = intel(app, true) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(ci) = intel(app_static(app), true) else { return };
     if rust_data::<_, SyncState>(&buffer, SYNC_TIMER_KEY).is_some() {
         return;
     }
@@ -1128,7 +1130,7 @@ pub fn code_intel_detach(app: *mut AppData, tab: *mut EditorTab) {
         return;
     }
     let Some(path) = tab_path(tab) else { return };
-    if intel(app, false).is_none() {
+    if intel(app_static(app), false).is_none() {
         return;
     }
     let canon = canonical(&path);

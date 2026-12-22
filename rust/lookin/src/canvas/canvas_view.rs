@@ -343,10 +343,10 @@ fn app_notebook(app: App) -> Option<gtk::Notebook> {
 }
 
 /// A workspace's fields (None for NULL)
-fn ws_mut<'a>(ws: *mut VirtualLayout) -> Option<&'a mut VirtualLayout> {
-    // SAFETY: NULL or a workspace of the application, changed on the GTK
-    // thread only (the workspaces stay raw until step 6)
-    unsafe { ws.as_mut() }
+fn ws_ref<'a>(ws: *mut VirtualLayout) -> Option<&'a VirtualLayout> {
+    // SAFETY: NULL or a workspace of the application, used on the GTK thread
+    // only
+    unsafe { ws.as_ref() }
 }
 
 /// In the window: a tab of the workspace shown
@@ -767,7 +767,7 @@ pub fn canvas_view_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() {
         return;
     }
-    let Some(w) = ws_mut(ws) else { return };
+    let Some(w) = ws_ref(ws) else { return };
     let Some(nb) = app_notebook(app_static(app)) else {
         return;
     };
@@ -787,7 +787,7 @@ pub fn canvas_view_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
     if app.is_null() {
         return;
     }
-    let Some(w) = ws_mut(ws).filter(|w| !w.canvas_pages.is_empty()) else { return };
+    let Some(w) = ws_ref(ws).filter(|w| !w.canvas_pages.is_empty()) else { return };
     let Some(nb) = app_notebook(app_static(app)) else {
         return;
     };
@@ -816,7 +816,7 @@ pub fn canvas_view_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) 
     if current {
         canvas_view_workspace_hidden(app, ws);
     }
-    if let Some(w) = ws_mut(ws) {
+    if let Some(w) = ws_ref(ws) {
         widget_array_free(&w.canvas_pages);
     }
 }

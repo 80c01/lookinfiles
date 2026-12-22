@@ -132,10 +132,10 @@ fn app_notebook(app: App) -> Option<gtk4::Notebook> {
 }
 
 /// A workspace's fields (None for NULL)
-fn ws_mut<'a>(ws: *mut VirtualLayout) -> Option<&'a mut VirtualLayout> {
-    // SAFETY: NULL or a workspace of the application, changed on the GTK
-    // thread only (the workspaces stay raw until step 6)
-    unsafe { ws.as_mut() }
+fn ws_ref<'a>(ws: *mut VirtualLayout) -> Option<&'a VirtualLayout> {
+    // SAFETY: NULL or a workspace of the application, used on the GTK thread
+    // only
+    unsafe { ws.as_ref() }
 }
 
 /// Whether nb is the preview notebook
@@ -185,11 +185,9 @@ fn set_app_page(app: App, page: Option<&gtk4::Widget>) {
 }
 
 /// The page set aside in ws (its reference, taken), or None
-fn ws_take(ws: *mut VirtualLayout) -> Option<gtk4::Widget> {
-    ws_mut(ws)?.deep_search_page.take()
+fn ws_take(ws: &VirtualLayout) -> Option<gtk4::Widget> {
+    ws.deep_search_page.take()
 }
-
-
 
 /// The label's text set to text when it differs
 pub(crate) fn set_label(label: &gtk4::Label, text: &[u8]) {
@@ -901,23 +899,23 @@ pub fn deep_search_tab_close_shown(app: *mut AppData) -> bool {
 /// Workspace switch: the tab of the workspace left is put aside (`app` NULL
 /// or the application, `ws` NULL or a workspace)
 pub fn deep_search_tab_workspace_hidden(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
         return;
     }
+    let Some(layout) = ws_ref(ws) else { return };
     let Some(page) = detach_page(app_static(app)) else { return };
-    drop(ws_take(ws)); // the ref the workspace held
-    if let Some(w) = ws_mut(ws) {
-        w.deep_search_page.set(Some(page)); // it keeps the reference
-    }
+    drop(ws_take(layout)); // the ref the workspace held
+    layout.deep_search_page.set(Some(page)); // it keeps the reference
 }
 
 /// Workspace switch: the tab of the workspace shown comes back (as
 /// deep_search_tab_workspace_hidden())
 pub fn deep_search_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
         return;
     }
-    let Some(page) = ws_take(ws) else { return }; // the ref the workspace held
+    let Some(layout) = ws_ref(ws) else { return };
+    let Some(page) = ws_take(layout) else { return }; // the ref the workspace held
     if let Some(dt) = page_state(&page) {
         if app_notebook(app_static(app)).is_some() && app_page(app_static(app)).is_none() {
             if deep_search_page_notebook(&page).is_some() {
@@ -934,9 +932,10 @@ pub fn deep_search_tab_workspace_shown(app: *mut AppData, ws: *mut VirtualLayout
 /// A workspace is removed: its tab goes (as
 /// deep_search_tab_workspace_hidden())
 pub fn deep_search_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayout) {
-    if app.is_null() || ws.is_null() {
+    if app.is_null() {
         return;
     }
+    let Some(layout) = ws_ref(ws) else { return };
     let current = app_data(app).is_some_and(|a| {
         a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() && std::ptr::eq(ws, &a.workspaces[a.current_ws.get() as usize])
     });
@@ -948,7 +947,7 @@ pub fn deep_search_tab_workspace_removed(app: *mut AppData, ws: *mut VirtualLayo
             remove_page(app_static(app), &page); // still in the editor panel shown
         }
     }
-    if let Some(page) = ws_take(ws) { // the ref the workspace held
+    if let Some(page) = ws_take(layout) { // the ref the workspace held
         if let Some(dt) = page_state(&page) {
             stop_search(&dt);
         }

@@ -66,11 +66,8 @@ struct Search {
 struct SearchSlot(RefCell<Option<Rc<Search>>>);
 
 /// The search state of the application, if search_init() was done
-fn search_of(app: *mut AppData) -> Option<Rc<Search>> {
-    if app.is_null() {
-        return None;
-    }
-    app_static(app).ext.get::<SearchSlot>().and_then(|s| s.0.borrow().clone())
+fn search_of(app: App) -> Option<Rc<Search>> {
+    app.ext.get::<SearchSlot>().and_then(|s| s.0.borrow().clone())
 }
 
 /// The search state of app is there (search_init() to search_free())
@@ -80,7 +77,7 @@ pub fn search_exists(app: App) -> bool {
 
 /// The search state of the application (search_init() done)
 fn search(app: App) -> Rc<Search> {
-    search_of(app.as_raw()).expect("search_init() done")
+    search_of(app).expect("search_init() done")
 }
 
 /// The visible rows of the explorer: their number, the row at a position
@@ -144,7 +141,10 @@ pub fn search_free(app: *mut AppData) {
 
 /// The preview shows something else: the next search starts from the top
 pub fn search_forget_viewer_match(app: *mut AppData) {
-    if let Some(s) = search_of(app) {
+    if app.is_null() {
+        return;
+    }
+    if let Some(s) = search_of(app_static(app)) {
         s.viewer_match.set(-1);
     }
 }
@@ -695,7 +695,10 @@ pub fn search_mode_changed(app: *mut AppData) {
 /// Forget the explorer search (the listing changed; nothing before
 /// search_init())
 pub fn search_clear_explorer(app: *mut AppData) {
-    let Some(s) = search_of(app) else { return };
+    if app.is_null() {
+        return;
+    }
+    let Some(s) = search_of(app_static(app)) else { return };
     s.term.borrow_mut().clear();
     let bar = s.explorer_bar.borrow().clone();
     if let Some(sb) = bar {
