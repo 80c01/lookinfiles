@@ -357,7 +357,7 @@ fn init_apply_free() {
     // SAFETY: the world's tab, state and widgets
     unsafe {
         assert!(!st.is_null());
-        assert!((*st).tab == t);
+        assert!((*st).tab.as_ptr() == t.cast_const());
         assert!((*st).app == w.app);
         // The three bars after the old status line, hidden; Notepad's shown
         assert!(!visible((*t).status_bar.ptr()));

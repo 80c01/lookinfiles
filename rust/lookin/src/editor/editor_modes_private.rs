@@ -57,7 +57,7 @@ pub struct EmacsIsearchStep {
 /// EditorModeState: mode-specific data for one EditorTab, owned by the tab
 /// (editor_modes_init_tab() boxes it, editor_modes_free_tab() drops it)
 pub struct EditorModeState {
-    pub tab: *mut EditorTab,
+    pub tab: std::rc::Weak<EditorTab>,
     pub app: *mut AppData,
 
     pub tags_initialized: Gboolean,
@@ -164,7 +164,7 @@ pub struct EditorModeState {
 impl Default for EditorModeState {
     fn default() -> Self {
         Self {
-            tab: std::ptr::null_mut(),
+            tab: Default::default(),
             app: std::ptr::null_mut(),
             tags_initialized: Default::default(),
             np_box: Default::default(),
@@ -277,6 +277,7 @@ pub type ModeState = Rc<RefCell<EditorModeState>>;
 
 /// A new mode state of tab in app (mode_state_put() gives it to the tab)
 pub fn mode_state_new(tab: *mut EditorTab, app: *mut AppData) -> ModeState {
+    let tab = crate::editor::editor_defs::tab_share(tab).as_ref().map_or_else(std::rc::Weak::new, Rc::downgrade);
     Rc::new(RefCell::new(EditorModeState { tab, app, ..Default::default() }))
 }
 

@@ -5,6 +5,9 @@
 //! line, wrap), save as, the text written to the file, the file watch's
 //! hooks and the keys dispatched to the mode of the tab.
 
+use std::rc::Rc;
+use crate::core::app_types::Tab;
+use crate::editor::editor_defs::tab_share;
 use crate::core::app_types::tab_ptrs;
 use crate::code::code_intel::{code_intel_attach, code_intel_detach};
 use crate::code::code_complete::{code_complete_attach, code_complete_handle_key};
@@ -59,8 +62,8 @@ use std::ptr::{null, null_mut};
 // Case changes (editor_modes.rs)
 pub use crate::editor::editor_defs::{CASE_CAPITALIZE, CASE_LOWER, CASE_TOGGLE, CASE_UPPER};
 
-unsafe fn state_of(tab: *mut EditorTab) -> *mut EditorModeState {
-    mode_state(tab)
+unsafe fn state_of(tab: &Tab) -> *mut EditorModeState {
+    mode_state(EditorTab::as_raw(tab))
 }
 
 fn is_emacs_like(mode: EditorMode) -> bool {
@@ -234,23 +237,23 @@ fn init_buffer_tags(buffer: &TextBuffer) {
 // Status Reporting & Helpers
 
 /// The cursor of tab (the passive view's, the Vim cursor, else the insert mark)
-unsafe fn cursor_iter(tab: *mut EditorTab, buffer: &TextBuffer) -> TextIter {
-    if (*tab).view_passive.get() && !(*tab).view_insert.ptr().is_null() {
+unsafe fn cursor_iter(tab: &Tab, buffer: &TextBuffer) -> TextIter {
+    if tab.view_passive.get() && !tab.view_insert.ptr().is_null() {
         // Another view of the split file has the buffer's cursor
-        if let Some(mark) = obj_ref::<gtk4::TextMark>((*tab).view_insert.ptr().cast()) {
+        if let Some(mark) = obj_ref::<gtk4::TextMark>(tab.view_insert.ptr().cast()) {
             return buffer.iter_at_mark(&mark);
         }
     }
     let mut it = buffer.iter_at_mark(&buffer.get_insert());
-    if (*tab).mode.get() == EDITOR_MODE_VIM && !mode_state(tab).is_null() {
-        vim_cursor_get(tab, it.to_glib_none_mut().0); // not the selection end in visual mode
+    if tab.mode.get() == EDITOR_MODE_VIM && !mode_state(EditorTab::as_raw(tab)).is_null() {
+        vim_cursor_get(EditorTab::as_raw(tab), it.to_glib_none_mut().0); // not the selection end in visual mode
     }
     it
 }
 
 /// (line, column, percent, total lines) of the cursor
-unsafe fn get_cursor_position(tab: *mut EditorTab) -> (c_int, c_int, c_int, c_int) {
-    let Some(buffer) = tab_buffer(tab) else { return (1, 1, 0, 1) };
+unsafe fn get_cursor_position(tab: &Tab) -> (c_int, c_int, c_int, c_int) {
+    let Some(buffer) = tab_buffer(EditorTab::as_raw(tab)) else { return (1, 1, 0, 1) };
     let it = cursor_iter(tab, &buffer);
     let line = it.line() + 1;
     let col = it.line_offset() + 1;
@@ -266,8 +269,8 @@ fn is_word_char(c: char) -> bool {
 }
 
 /// The identifier under the cursor
-unsafe fn cursor_word(tab: *mut EditorTab) -> Option<String> {
-    let buffer = tab_buffer(tab)?;
+unsafe fn cursor_word(tab: &Tab) -> Option<String> {
+    let buffer = tab_buffer(EditorTab::as_raw(tab))?;
     let mut start = cursor_iter(tab, &buffer);
     let mut end = start.clone();
     while !start.starts_line() {
@@ -616,9 +619,9 @@ pub fn editor_mode_indent_selection(tab: *mut EditorTab, unindent: Gboolean) {
 }
 
 /// Select the match and scroll to it
-fn show_match(tab: *mut EditorTab, buffer: &TextBuffer, ms: &TextIter, me: &TextIter) {
+fn show_match(tab: &Tab, buffer: &TextBuffer, ms: &TextIter, me: &TextIter) {
     buffer.select_range(ms, me);
-    if let Some(view) = tab_view(tab) {
+    if let Some(view) = tab_view(EditorTab::as_raw(tab)) {
         let mut at = ms.clone();
         view.scroll_to_iter(&mut at, 0.1, true, 0.0, 0.5);
     }
@@ -648,7 +651,9 @@ pub fn mode_find_next(tab: *mut EditorTab, query: &str, forward: bool, wrap: boo
     };
     match found {
         Some((ms, me)) => {
-            show_match(tab, &buffer, &ms, &me);
+            if let Some(tab) = tab_share(tab) {
+                show_match(&tab, &buffer, &ms, &me);
+            }
             true
         }
         None => false,
@@ -749,9 +754,9 @@ const EOL_EMACS: usize = 1;
 const EOL_VIM: usize = 2;
 
 /// The line ending's name in style's words (a static or translated string)
-unsafe fn eol_label(tab: *mut EditorTab, style: usize) -> std::ffi::CString {
+unsafe fn eol_label(tab: &Tab, style: usize) -> std::ffi::CString {
     const NAMES: [[&str; 3]; 3] = [["Unix (LF)", "Windows (CRLF)", "Mac (CR)"], [":", "\\", "/"], ["unix", "dos", "mac"]];
-    let le = (*tab).line_ending.get();
+    let le = tab.line_ending.get();
     let kind = if le == Some(c"Windows (CRLF)") {
         1
     } else if le == Some(c"Mac (CR)") {
@@ -777,7 +782,7 @@ unsafe fn set_text(label: *mut GtkWidget, text: &[u8]) {
 
 /// Notepad: "⎇ main   src/main.c •" on the left, "Ln 3, Col 7 | 100% | C |
 /// Unix (LF) | UTF-8 | clangd: 1 error" on the right
-unsafe fn notepad_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info: &EditorInfo, line: c_int,
+unsafe fn notepad_update_status(tab: &Tab, st: *mut EditorModeState, info: &EditorInfo, line: c_int,
                                 col: c_int, modified: bool) {
     let mut file: Vec<u8> = Vec::new();
     if let Some(branch) = &info.branch {
@@ -820,7 +825,7 @@ unsafe fn notepad_update_status(tab: *mut EditorTab, st: *mut EditorModeState, i
 }
 
 /// Emacs: "-U:**-  src/main.c   Top (0%)  L3 C7  Git-main  (C clangd Flymake[1 0])"
-unsafe fn emacs_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info: &EditorInfo, line: c_int,
+unsafe fn emacs_update_status(tab: &Tab, st: *mut EditorModeState, info: &EditorInfo, line: c_int,
                               col: c_int, percent: c_int, modified: bool) {
     let mut flag = b"-U".to_vec();
     flag.extend_from_slice(eol_label(tab, EOL_EMACS).as_bytes());
@@ -828,7 +833,7 @@ unsafe fn emacs_update_status(tab: *mut EditorTab, st: *mut EditorModeState, inf
     flag.extend_from_slice(b"- ");
     set_text((*st).emacs_ml_status.p(), &flag);
 
-    let name = (*tab).name.get().unwrap_or_else(|| b"*scratch*".to_vec());
+    let name = tab.name.get().unwrap_or_else(|| b"*scratch*".to_vec());
     let bufname = match &info.relpath {
         Some(relpath) => relpath.as_slice(),
         None => name.as_slice(),
@@ -868,7 +873,7 @@ unsafe fn emacs_update_status(tab: *mut EditorTab, st: *mut EditorModeState, inf
 
 /// Vim, as an airline statusline: "NORMAL  ᚠ main  src/main.c [+]" on the
 /// left, "word  c  utf-8[unix]    42% ☰   42/100 ㏑ :  7" on the right
-unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info: &EditorInfo, line: c_int, col: c_int,
+unsafe fn vim_update_status(tab: &Tab, st: *mut EditorModeState, info: &EditorInfo, line: c_int, col: c_int,
                             percent: c_int, total: c_int, modified: bool) {
     let mut file: Vec<u8> = Vec::new();
     if let Some(branch) = &info.branch {
@@ -878,8 +883,8 @@ unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info:
     }
     if let Some(relpath) = &info.relpath {
         file.extend_from_slice(relpath);
-    } else if (*tab).name.is_set() {
-        file.extend_from_slice(bytes((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
+    } else if tab.name.is_set() {
+        file.extend_from_slice(bytes(tab.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)));
     } else {
         file.extend_from_slice(b"[No Name]");
     }
@@ -914,25 +919,28 @@ unsafe fn vim_update_status(tab: *mut EditorTab, st: *mut EditorModeState, info:
     set_text((*st).vim_sl_ruler.p(), format!("{percent:3}% ☰ {line:4}/{total} ㏑ :{col:3}").as_bytes());
 }
 
-unsafe fn update_line_diagnostic(tab: *mut EditorTab, st: *mut EditorModeState, line_zero: c_int) {
-    if is_emacs_like((*tab).mode.get()) {
+unsafe fn update_line_diagnostic(tab: &Tab, st: *mut EditorModeState, line_zero: c_int) {
+    if is_emacs_like(tab.mode.get()) {
         if (*st).emacs_mini_mode == EMACS_MINI_NONE
            && (*st).emacs_prefix == EMACS_PREFIX_NONE
            && (*st).org_prefix == ORG_PREFIX_NONE
         {
-            editor_info_update_line_diag((*st).app, tab, borrow_label((*st).emacs_mb_echo.p()).as_deref(), "", line_zero,
+            editor_info_update_line_diag((*st).app, EditorTab::as_raw(tab),
+                borrow_label((*st).emacs_mb_echo.p()).as_deref(), "", line_zero,
                                          Some(&mut (*st).diag_shown));
         }
-    } else if (*tab).mode.get() == EDITOR_MODE_VIM {
+    } else if tab.mode.get() == EDITOR_MODE_VIM {
         if !(!(*st).vim_cl_entry.is_none() && gtk::gtk_widget_get_visible((*st).vim_cl_entry.p()) != FALSE)
            && (*st).vim_echo_sticky == FALSE
            && (*st).vim_ctrl_w == FALSE
         {
-            editor_info_update_line_diag((*st).app, tab, borrow_label((*st).vim_cl_echo.p()).as_deref(), "", line_zero,
+            editor_info_update_line_diag((*st).app, EditorTab::as_raw(tab),
+                borrow_label((*st).vim_cl_echo.p()).as_deref(), "", line_zero,
                                          Some(&mut (*st).diag_shown));
         }
     } else if (*st).np_chord_k == FALSE {
-        editor_info_update_line_diag((*st).app, tab, borrow_label((*st).np_status_label.p()).as_deref(),
+        editor_info_update_line_diag((*st).app, EditorTab::as_raw(tab),
+            borrow_label((*st).np_status_label.p()).as_deref(),
                                      &tr("Ready").to_string_lossy(), line_zero, Some(&mut (*st).diag_shown));
     }
 }
@@ -945,13 +953,15 @@ unsafe fn borrow_label(p: *mut gtk::GtkWidget) -> Option<gtk4::glib::translate::
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_update_status(tab: *mut EditorTab) {
-    if tab.is_null() || mode_state(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if mode_state(EditorTab::as_raw(tab)).is_null() {
         return;
     }
     let st = state_of(tab);
     let (line, col, percent, total) = get_cursor_position(tab);
-    let modified = gtk::gtk_text_buffer_get_modified((*tab).buffer.ptr()) != FALSE;
-    let info: EditorInfo = editor_info_get((*st).app, tab);
+    let modified = gtk::gtk_text_buffer_get_modified(tab.buffer.ptr()) != FALSE;
+    let info: EditorInfo = editor_info_get((*st).app, EditorTab::as_raw(tab));
 
     if !(*st).np_info_label.is_none() {
         notepad_update_status(tab, st, &info, line, col, modified);
@@ -986,26 +996,24 @@ pub extern "C" fn editor_modes_refresh_git(app: *mut AppData) {
 // Tab Initialization & Mode Setup
 
 /// Ctrl+Click: go to the definition of the identifier clicked (all modes)
-fn on_view_ctrl_click(tab: *mut EditorTab, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
-    // SAFETY: the tab outlives its view and the view's controllers
-    unsafe {
-        let mods = gesture.current_event_state();
-        if n_press != 1
-           || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
-           || mods.intersects(gtk4::gdk::ModifierType::SHIFT_MASK | gtk4::gdk::ModifierType::ALT_MASK)
-           || !code_nav_is_code(tab)
-        {
-            return;
-        }
-        let (Some(view), Some(buffer)) = (tab_view(tab), tab_buffer(tab)) else { return };
-        let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
-        let Some(it) = view.iter_at_location(bx, by) else { return };
-        // The text view must not start a selection
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        buffer.place_cursor(&it);
-        view.grab_focus();
-        code_nav_goto_definition((*tab).app, tab, false, Some(crate::editor::editor_modes::mode_message));
+fn on_view_ctrl_click(tab: &Tab, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
+    let mods = gesture.current_event_state();
+    if n_press != 1
+       || !mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK)
+       || mods.intersects(gtk4::gdk::ModifierType::SHIFT_MASK | gtk4::gdk::ModifierType::ALT_MASK)
+       || !code_nav_is_code(EditorTab::as_raw(tab))
+    {
+        return;
     }
+    let (Some(view), Some(buffer)) = (tab_view(EditorTab::as_raw(tab)),
+        tab_buffer(EditorTab::as_raw(tab))) else { return };
+    let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
+    let Some(it) = view.iter_at_location(bx, by) else { return };
+    // The text view must not start a selection
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
+    buffer.place_cursor(&it);
+    view.grab_focus();
+    code_nav_goto_definition(tab.app, EditorTab::as_raw(tab), false, Some(crate::editor::editor_modes::mode_message));
 }
 
 fn can_auto_complete(tab: *mut EditorTab) -> bool {
@@ -1020,118 +1028,135 @@ fn can_auto_complete(tab: *mut EditorTab) -> bool {
 /// `app` NULL or the application, `tab` NULL or a tab with its view,
 /// buffer and container.
 pub unsafe extern "C" fn editor_modes_init_tab(app: *mut AppData, tab: *mut EditorTab) {
-    if tab.is_null() {
-        return;
-    }
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
     editor_modes_load_css();
 
-    mode_state_put(&*tab, mode_state_new(tab, app));
+    mode_state_put(&*tab, mode_state_new(EditorTab::as_raw(tab), app));
     let st = state_of(tab);
 
-    if let Some(buffer) = tab_buffer(tab) {
+    if let Some(buffer) = tab_buffer(EditorTab::as_raw(tab)) {
         init_buffer_tags(&buffer);
     }
 
-    notepad_build_ui(tab, st);
-    emacs_build_ui(tab, &mut *st);
-    vim_build_ui(tab, st);
+    notepad_build_ui(EditorTab::as_raw(tab), st);
+    emacs_build_ui(EditorTab::as_raw(tab), &mut *st);
+    vim_build_ui(EditorTab::as_raw(tab), st);
     // Add all 3 boxes to tab container
-    gtk::gtk_box_append((*tab).container.ptr().cast(), (*st).np_box.p());
-    gtk::gtk_box_append((*tab).container.ptr().cast(), (*st).emacs_box.p());
-    gtk::gtk_box_append((*tab).container.ptr().cast(), (*st).vim_box.p());
+    gtk::gtk_box_append(tab.container.ptr().cast(), (*st).np_box.p());
+    gtk::gtk_box_append(tab.container.ptr().cast(), (*st).emacs_box.p());
+    gtk::gtk_box_append(tab.container.ptr().cast(), (*st).vim_box.p());
 
     // Hide the old static status line if present
-    if !(*tab).status_bar.ptr().is_null() {
-        gtk::gtk_widget_set_visible((*tab).status_bar.ptr(), FALSE);
+    if !tab.status_bar.ptr().is_null() {
+        gtk::gtk_widget_set_visible(tab.status_bar.ptr(), FALSE);
     }
 
     // Connect text buffer changes for live status update (disconnected when
     // the tab is released: editor_view_release())
-    // SAFETY (the closures): the tab outlives these handlers
-    if let Some(buffer) = tab_buffer(tab) {
-        let update = move || unsafe { editor_modes_update_status(tab) };
-        let id = buffer.connect_changed(move |_| update());
-        tab_keep_handler(tab, &buffer, id);
-        let id = buffer.connect_notify_local(Some("cursor-position"), move |_, _| update());
-        tab_keep_handler(tab, &buffer, id);
+    if let Some(buffer) = tab_buffer(EditorTab::as_raw(tab)) {
+        let held = Rc::downgrade(tab);
+        let update = move || {
+            if let Some(tab) = held.upgrade() {
+                // SAFETY: a tab and its widgets
+                unsafe { editor_modes_update_status(EditorTab::as_raw(&tab)) };
+            }
+        };
+        let changed = update.clone();
+        let id = buffer.connect_changed(move |_| changed());
+        tab_keep_handler(EditorTab::as_raw(tab), &buffer, id);
+        let moved = update.clone();
+        let id = buffer.connect_notify_local(Some("cursor-position"), move |_, _| moved());
+        tab_keep_handler(EditorTab::as_raw(tab), &buffer, id);
         let id = buffer.connect_modified_changed(move |_| update());
-        tab_keep_handler(tab, &buffer, id);
+        tab_keep_handler(EditorTab::as_raw(tab), &buffer, id);
     }
-    orgmode_editor_init(tab);
+    orgmode_editor_init(EditorTab::as_raw(tab));
 
     let ctrl_click = gtk4::GestureClick::new();
     ctrl_click.set_button(gtk4::gdk::BUTTON_PRIMARY);
     ctrl_click.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    ctrl_click.connect_pressed(move |g, n, x, y| on_view_ctrl_click(tab, g, n, x, y));
-    if let Some(view) = tab_view(tab) {
+    let held = Rc::downgrade(tab);
+    ctrl_click.connect_pressed(move |g, n, x, y| {
+        if let Some(tab) = held.upgrade() {
+            on_view_ctrl_click(&tab, g, n, x, y);
+        }
+    });
+    if let Some(view) = tab_view(EditorTab::as_raw(tab)) {
         view.add_controller(ctrl_click);
     }
-    code_help_attach(app, tab, Some(crate::editor::editor_modes::mode_message));
-    code_complete_attach(app, tab, Some(can_auto_complete));
-    editor_latex_attach(tab);
-    code_intel_attach(app, tab);
+    code_help_attach(app, EditorTab::as_raw(tab), Some(crate::editor::editor_modes::mode_message));
+    code_complete_attach(app, EditorTab::as_raw(tab), Some(can_auto_complete));
+    editor_latex_attach(EditorTab::as_raw(tab));
+    code_intel_attach(app, EditorTab::as_raw(tab));
 
     // Apply initial mode
-    editor_modes_apply_mode(app, tab, (*tab).mode.get());
+    editor_modes_apply_mode(app, EditorTab::as_raw(tab), tab.mode.get());
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_free_tab(tab: *mut EditorTab) {
-    if tab.is_null() || mode_state(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if mode_state(EditorTab::as_raw(tab)).is_null() {
         return;
     }
     let st = state_of(tab);
-    code_intel_detach((*st).app, tab);
-    editor_latex_detach(tab);
-    emacs_block_cursor_free(tab);
-    vim_free(tab);
+    code_intel_detach((*st).app, EditorTab::as_raw(tab));
+    editor_latex_detach(EditorTab::as_raw(tab));
+    emacs_block_cursor_free(EditorTab::as_raw(tab));
+    vim_free(EditorTab::as_raw(tab));
     drop(mode_state_take(&*tab));
 }
 
 /// # Safety
 /// `app` NULL or the application, `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut EditorTab, mode: EditorMode) {
-    if tab.is_null() || mode_state(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if mode_state(EditorTab::as_raw(tab)).is_null() {
         return;
     }
     let st = state_of(tab);
-    (*tab).mode.set(mode);
+    tab.mode.set(mode);
     if mode == EDITOR_MODE_ORGMODE {
-        (*tab).text_mode.set(false);
+        tab.text_mode.set(false);
     }
 
     // Hide all mode boxes initially
-    notepad_reset(tab);
+    notepad_reset(EditorTab::as_raw(tab));
     gtk::gtk_widget_set_visible((*st).np_box.p(), FALSE);
     gtk::gtk_widget_set_visible((*st).emacs_box.p(), FALSE);
     gtk::gtk_widget_set_visible((*st).vim_box.p(), FALSE);
     if mode != EDITOR_MODE_VIM {
-        vim_deactivate(tab);
+        vim_deactivate(EditorTab::as_raw(tab));
     }
 
-    emacs_block_cursor_set(tab, is_emacs_like(mode) as Gboolean);
+    emacs_block_cursor_set(EditorTab::as_raw(tab), is_emacs_like(mode) as Gboolean);
     // Org highlighting follows Org editing (M-x org-mode / text-mode)
     let lang_name =
-        if (*tab).path.is_set() { glib::g_path_get_basename((*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) } else { glib::g_strdup((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
-    apply_buffer_language((*tab).buffer.ptr(), lang_name, orgmode_editor_is_org(tab));
+        if tab.path.is_set() { glib::g_path_get_basename(tab.path.cstring().as_deref()
+            .map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) } else { glib::g_strdup(tab.name.cstring().as_deref()
+                .map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
+    apply_buffer_language(tab.buffer.ptr(), lang_name, orgmode_editor_is_org(EditorTab::as_raw(tab)));
     glib::g_free(lang_name.cast());
     if is_emacs_like(mode) {
         gtk::gtk_widget_set_visible((*st).emacs_box.p(), TRUE);
-        emacs_close_minibuffer(tab);
-        set_view_monospace((*tab).view.ptr(), TRUE);
-        gtk::gtk_text_view_set_overwrite((*tab).view.ptr().cast(), FALSE);
+        emacs_close_minibuffer(EditorTab::as_raw(tab));
+        set_view_monospace(tab.view.ptr(), TRUE);
+        gtk::gtk_text_view_set_overwrite(tab.view.ptr().cast(), FALSE);
     } else if mode == EDITOR_MODE_VIM {
         gtk::gtk_widget_set_visible((*st).vim_box.p(), TRUE);
-        set_view_monospace((*tab).view.ptr(), TRUE);
-        vim_activate(tab);
+        set_view_monospace(tab.view.ptr(), TRUE);
+        vim_activate(EditorTab::as_raw(tab));
     } else {
         gtk::gtk_widget_set_visible((*st).np_box.p(), TRUE);
-        gtk::gtk_text_view_set_overwrite((*tab).view.ptr().cast(), FALSE);
+        gtk::gtk_text_view_set_overwrite(tab.view.ptr().cast(), FALSE);
     }
 
-    editor_modes_update_status(tab);
-    editor_watch_sync_view(tab);
+    editor_modes_update_status(EditorTab::as_raw(tab));
+    editor_watch_sync_view(EditorTab::as_raw(tab));
     if !app.is_null() {
         app_emit(app, APP_EVENT_STATUS_CHANGED);
     }
@@ -1143,18 +1168,21 @@ pub unsafe extern "C" fn editor_modes_apply_mode(app: *mut AppData, tab: *mut Ed
 /// # Safety
 /// `tab` a tab.
 pub unsafe extern "C" fn editor_tab_file_text(tab: *mut EditorTab) -> *mut c_char {
-    let lines = tab_buffer(tab).map(|b| {
+    let Some(tab) = tab_share(tab) else { return crate::glib::strdup(b"") };
+    let tab = &tab;
+    let lines = tab_buffer(EditorTab::as_raw(tab)).map(|b| {
         let (start, end) = b.bounds();
         crate::glib::strdup(b.text(&start, &end, true).as_bytes())
     }).unwrap_or_else(|| crate::glib::strdup(b""));
-    let mut fb: &'static std::ffi::CStr = (*tab).final_break.get().unwrap_or(c"");
-    if fb.is_empty() && *lines != 0 && (*tab).mode.get() == EDITOR_MODE_VIM && vim_fixeol_enabled(tab) != FALSE {
+    let mut fb: &'static std::ffi::CStr = tab.final_break.get().unwrap_or(c"");
+    if fb.is_empty() && *lines != 0 && tab.mode.get() == EDITOR_MODE_VIM
+        && vim_fixeol_enabled(EditorTab::as_raw(tab)) != FALSE {
         // From now on the file ends with a break, for every view of it
-        fb = text_encoding::line_break((*tab).line_ending.get().map(std::ffi::CStr::to_bytes));
-        (*tab).final_break.set(Some(fb));
-        if !(*tab).app.is_null() {
-            for t in tab_ptrs(&(*(*tab).app).editors) {
-                if !t.is_null() && (*t).buffer.ptr() == (*tab).buffer.ptr() {
+        fb = text_encoding::line_break(tab.line_ending.get().map(std::ffi::CStr::to_bytes));
+        tab.final_break.set(Some(fb));
+        if !tab.app.is_null() {
+            for t in tab_ptrs(&(*tab.app).editors) {
+                if !t.is_null() && (*t).buffer.ptr() == tab.buffer.ptr() {
                     (*t).final_break.set(Some(fb));
                 }
             }
@@ -1175,7 +1203,7 @@ fn watch_hook_auto_reload(tab: *mut EditorTab) -> bool {
             return vim_autoread_enabled(tab) != FALSE;
         }
         if is_emacs_like((*tab).mode.get()) {
-            return !mode_state(tab).is_null() && (*state_of(tab)).emacs_auto_revert != FALSE;
+            return !mode_state(tab).is_null() && (*mode_state(tab)).emacs_auto_revert != FALSE;
         }
     }
     true
@@ -1237,7 +1265,7 @@ fn is_key(keyval: c_uint, a: c_int, b: c_int) -> bool {
     keyval == a as c_uint || keyval == b as c_uint
 }
 
-unsafe fn dispatch_key(app: App, tab: *mut EditorTab, st: *mut EditorModeState, keyval: c_uint,
+unsafe fn dispatch_key(app: App, tab: &Tab, st: *mut EditorModeState, keyval: c_uint,
                        state: gdk::GdkModifierType) -> Gboolean {
     let ctrl = (state & gdk::GDK_CONTROL_MASK) != 0;
     // Any other command restarts the C-l cycle (modifier presses do not count)
@@ -1250,7 +1278,7 @@ unsafe fn dispatch_key(app: App, tab: *mut EditorTab, st: *mut EditorModeState, 
     }
 
     // C-u (universal-argument) in Emacs-like modes; vim keeps C-u for scrolling
-    if is_emacs_like((*tab).mode.get())
+    if is_emacs_like(tab.mode.get())
        && (*st).emacs_prefix == EMACS_PREFIX_NONE
        && (*st).org_prefix == ORG_PREFIX_NONE
        && ctrl
@@ -1258,44 +1286,44 @@ unsafe fn dispatch_key(app: App, tab: *mut EditorTab, st: *mut EditorModeState, 
        && is_key(keyval, gdk::GDK_KEY_u, gdk::GDK_KEY_U)
     {
         (*st).emacs_universal_arg = TRUE;
-        emacs_echo(tab, "C-u-");
+        emacs_echo(EditorTab::as_raw(tab), "C-u-");
         return TRUE;
     }
 
     // The debugger's keys (F5, F9, F10, F11...), the same in every mode
-    if debug_handle_key(app.as_raw(), tab, keyval, state) {
+    if debug_handle_key(app.as_raw(), EditorTab::as_raw(tab), keyval, state) {
         return TRUE;
     }
 
     // Next / previous tab keys of the tab's mode that take no prefix (Vim and
     // Notepad Ctrl+PgDn / Ctrl+PgUp, Notepad Ctrl+Tab); gt and C-x <right>
     // go through the Vim engine and the Emacs C-x prefix
-    if (*tab).mode.get() == EDITOR_MODE_VIM || (*tab).mode.get() == EDITOR_MODE_NOTEPAD {
-        let style = if (*tab).mode.get() == EDITOR_MODE_VIM { VIM } else { NOTEPAD };
+    if tab.mode.get() == EDITOR_MODE_VIM || tab.mode.get() == EDITOR_MODE_NOTEPAD {
+        let style = if tab.mode.get() == EDITOR_MODE_VIM { VIM } else { NOTEPAD };
         let action = nav_keys_lookup(style, PREFIX_NONE, keyval, state, None);
         if action == TAB_NEXT || action == TAB_PREV {
-            editor_modes_step_tab(tab, if action == TAB_NEXT { 1 } else { -1 });
+            editor_modes_step_tab(EditorTab::as_raw(tab), if action == TAB_NEXT { 1 } else { -1 });
             return TRUE;
         }
     }
 
-    if orgmode_editor_is_org(tab) != FALSE {
-        if orgmode_editor_handle_key(app.as_raw(), tab, keyval, state) != FALSE {
+    if orgmode_editor_is_org(EditorTab::as_raw(tab)) != FALSE {
+        if orgmode_editor_handle_key(app.as_raw(), EditorTab::as_raw(tab), keyval, state) != FALSE {
             return TRUE;
         }
-        if (*tab).mode.get() == EDITOR_MODE_VIM {
-            return vim_handle_key(tab, keyval, state);
+        if tab.mode.get() == EDITOR_MODE_VIM {
+            return vim_handle_key(EditorTab::as_raw(tab), keyval, state);
         }
-        return emacs_handle_key(tab, keyval, state);
+        return emacs_handle_key(EditorTab::as_raw(tab), keyval, state);
     }
 
-    if (*tab).mode.get() == EDITOR_MODE_EMACS {
-        return emacs_handle_key(tab, keyval, state);
+    if tab.mode.get() == EDITOR_MODE_EMACS {
+        return emacs_handle_key(EditorTab::as_raw(tab), keyval, state);
     }
-    if (*tab).mode.get() == EDITOR_MODE_VIM {
-        return vim_handle_key(tab, keyval, state);
+    if tab.mode.get() == EDITOR_MODE_VIM {
+        return vim_handle_key(EditorTab::as_raw(tab), keyval, state);
     }
-    notepad_handle_key(tab, st, keyval, state)
+    notepad_handle_key(EditorTab::as_raw(tab), st, keyval, state)
 }
 
 /// # Safety
@@ -1305,18 +1333,20 @@ pub unsafe extern "C" fn editor_modes_handle_key(app: *mut AppData, tab: *mut Ed
     if app.is_null() {
         return 0;
     }
-    if tab.is_null() || mode_state(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return FALSE };
+    let tab = &tab;
+    if mode_state(EditorTab::as_raw(tab)).is_null() {
         return FALSE;
     }
     let st = state_of(tab);
-    if code_complete_handle_key(tab, keyval, state)
-       || editor_fold_handle_key(tab, keyval, state) != FALSE
-       || editor_expand_handle_key(tab, keyval, state) != FALSE
-       || editor_latex_handle_key(tab, keyval, state) != FALSE
+    if code_complete_handle_key(EditorTab::as_raw(tab), keyval, state)
+       || editor_fold_handle_key(EditorTab::as_raw(tab), keyval, state) != FALSE
+       || editor_expand_handle_key(EditorTab::as_raw(tab), keyval, state) != FALSE
+       || editor_latex_handle_key(EditorTab::as_raw(tab), keyval, state) != FALSE
     {
         return TRUE;
     }
-    code_help_on_key(tab, keyval);
+    code_help_on_key(EditorTab::as_raw(tab), keyval);
     let was_c_u = (*st).emacs_universal_arg != FALSE;
     let handled = dispatch_key(app_static(app), tab, st, keyval, state);
     // The prefix argument lasts until a complete command (C-c . is two keys)
@@ -1352,23 +1382,27 @@ pub unsafe extern "C" fn editor_modes_claims_key(app: *mut AppData, keyval: c_ui
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_step_tab(tab: *mut EditorTab, step: c_int) {
-    if tab.is_null() || (*tab).container.ptr().is_null() {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if tab.container.ptr().is_null() {
         return;
     }
     // The notebook holding the page now (a dragged tab changed notebook)
-    let mut nb = gtk::gtk_widget_get_ancestor((*tab).container.ptr(), gtk::gtk_notebook_get_type());
+    let mut nb = gtk::gtk_widget_get_ancestor(tab.container.ptr(), gtk::gtk_notebook_get_type());
     if nb.is_null() {
-        nb = (*tab).nb.ptr();
+        nb = tab.nb.ptr();
     }
     if !nb.is_null() {
-        focus_route_step_tab((*tab).app, nb.cast(), step, TRUE);
+        focus_route_step_tab(tab.app, nb.cast(), step, TRUE);
     }
 }
 
 /// # Safety
 /// `tab` NULL or a tab.
 pub unsafe extern "C" fn editor_modes_cancel_pending(tab: *mut EditorTab) {
-    if tab.is_null() || mode_state(tab).is_null() {
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    if mode_state(EditorTab::as_raw(tab)).is_null() {
         return;
     }
     let st = state_of(tab);
@@ -1378,11 +1412,11 @@ pub unsafe extern "C" fn editor_modes_cancel_pending(tab: *mut EditorTab) {
     (*st).emacs_prefix = EMACS_PREFIX_NONE;
     (*st).org_prefix = ORG_PREFIX_NONE;
     (*st).emacs_universal_arg = FALSE;
-    if (*tab).mode.get() == EDITOR_MODE_VIM && vim_cancel_pending(tab) != FALSE {
+    if tab.mode.get() == EDITOR_MODE_VIM && vim_cancel_pending(EditorTab::as_raw(tab)) != FALSE {
         had = false; // the Vim command line is cleared
     }
     if had {
-        editor_mode_message(tab, c"".as_ptr()); // "C-x-", "C-c-", "C-u-" go away
+        editor_mode_message(EditorTab::as_raw(tab), c"".as_ptr()); // "C-x-", "C-c-", "C-u-" go away
     }
 }
 
@@ -1423,13 +1457,16 @@ pub fn mode_message(tab: *mut EditorTab, msg: &CStr) {
 /// # Safety
 /// `tab` a tab with its tab label.
 pub unsafe extern "C" fn editor_tab_label_update(tab: *mut EditorTab) {
-    let image = gtk::gtk_widget_get_first_child((*tab).tab_label.ptr());
-    let label = gtk::gtk_widget_get_last_child((*tab).tab_label.ptr());
-    file_type_image_set(image, (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), FALSE);
-    let title = if !(*tab).is_buffer.get() && gtk::gtk_text_buffer_get_modified((*tab).buffer.ptr()) != FALSE {
-        crate::glib::g_strdup_printf(c"%s  \xe2\x80\xa2".as_ptr(), (*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
+    let Some(tab) = tab_share(tab) else { return };
+    let tab = &tab;
+    let image = gtk::gtk_widget_get_first_child(tab.tab_label.ptr());
+    let label = gtk::gtk_widget_get_last_child(tab.tab_label.ptr());
+    file_type_image_set(image, tab.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), FALSE);
+    let title = if !tab.is_buffer.get() && gtk::gtk_text_buffer_get_modified(tab.buffer.ptr()) != FALSE {
+        crate::glib::g_strdup_printf(c"%s  \xe2\x80\xa2".as_ptr(), tab.name.cstring().as_deref()
+            .map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
     } else {
-        glib::g_strdup((*tab).name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
+        glib::g_strdup(tab.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
     };
     gtk::gtk_label_set_text(label.cast(), title);
     glib::g_free(title.cast());

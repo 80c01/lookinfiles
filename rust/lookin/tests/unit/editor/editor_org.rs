@@ -202,7 +202,7 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
         (*w).tab.mode.set(mode);
         (*w).st.plant(&(*w).tab);
-        (*w).st.tab = EditorTab::as_raw(&(*w).tab);
+        (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
         (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
         (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);

@@ -92,7 +92,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).tab.path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
         (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
         (*w).st.plant(&(*w).tab);
-        (*w).st.tab = EditorTab::as_raw(&(*w).tab);
+        (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
         (*w).st.app = (*w).app;
         (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);

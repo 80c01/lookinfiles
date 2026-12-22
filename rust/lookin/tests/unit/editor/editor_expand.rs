@@ -178,7 +178,7 @@ fn world_init(mode: c_int, path: &str, text: &str) -> Box<World> {
         set_text(w.tab.buffer.ptr(), text);
         w.tab.mode.set(mode);
         w.st.plant(&w.tab);
-        w.st.tab = EditorTab::as_raw(&w.tab);
+        w.st.tab = std::rc::Rc::downgrade(&w.tab);
         if MSG_LABEL.get().is_null() {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(std::ptr::null()).cast()).cast());
         }

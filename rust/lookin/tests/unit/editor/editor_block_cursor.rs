@@ -58,7 +58,7 @@ fn world_init(text: &str) -> Box<World> {
         w.tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         set_text(w.tab.buffer.ptr(), text);
         w.st.plant(&w.tab);
-        w.st.tab = EditorTab::as_raw(&w.tab);
+        w.st.tab = std::rc::Rc::downgrade(&w.tab);
         w.tab.mode.set(EDITOR_MODE_EMACS);
         w.tab.view.set_ptr(g::gtk_text_view_new_with_buffer(w.tab.buffer.ptr()));
         let scroll = g::gtk_scrolled_window_new();

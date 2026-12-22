@@ -225,7 +225,7 @@ unsafe fn view_init(w: *mut World, t: *mut EditorTab, planted: &Planted, path: &
         (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
         planted.plant(&*t);
-        (*st).tab = t;
+        (*st).tab = std::rc::Rc::downgrade(&crate::support::editor::tab_rc(t));
         if MSG_LABEL.get().is_null() {
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast());
         }

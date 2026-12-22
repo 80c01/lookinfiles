@@ -175,7 +175,7 @@ fn add_view(w: *mut World, window: bool) {
         (*t).mode.set(EDITOR_MODE_VIM);
         (&(*w).st)[i].plant(&*t);
         (*t).buffer.set_ptr(go::g_object_ref((*w).buffer.cast()).cast());
-        (*st).tab = t;
+        (*st).tab = std::rc::Rc::downgrade(&crate::support::editor::tab_rc(t));
         (*st).app = (*w).app;
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         // the view's own cursor, as editor_view_build() keeps it (a split's
@@ -631,7 +631,7 @@ fn build() {
         (*w).tab[1].name.clear();
         (*w).tab[1].name.clear();
         let mut st2: EditorModeState = EditorModeState::default();
-        st2.tab = tabp(w, 1);
+        st2.tab = std::rc::Rc::downgrade(&crate::support::editor::tab_rc(tabp(w, 1)));
         vim_build_ui(tabp(w, 1), &mut st2);
         assert_eq!(label(st2.vim_sl_file.p()), "[No Name]");
         go::g_object_ref_sink(st2.vim_box.p().cast());
