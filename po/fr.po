@@ -2335,8 +2335,11 @@ msgstr ""
 "fenêtres gardent les modifications)"
 
 #: src/chrome/help.c:312
-msgid "Kill region (cut), kill ring save (copy), yank (paste)"
-msgstr "Kill region (couper), kill ring save (copier), yank (coller)"
+msgid ""
+"Kill region (cut), kill ring save (copy), yank (paste), then the kill before "
+"instead"
+msgstr ""
+"Couper la région, la copier, coller, puis remplacer par le texte coupé avant"
 
 #: src/chrome/help.c:313
 msgid "Delete char, kill word forward, kill line"
@@ -2345,6 +2348,11 @@ msgstr "Supprimer le caractère, tuer le mot suivant, tuer la ligne"
 #: src/chrome/help.c:314
 msgid "Set mark (select text region; twice or C-g cancels)"
 msgstr "Poser la marque (sélectionner une région ; deux fois ou C-g annule)"
+
+#: src/chrome/help.c
+msgid "Exchange point and mark / go back to the mark, then to the older ones"
+msgstr ""
+"Échanger le point et la marque / revenir à la marque, puis aux plus anciennes"
 
 #: src/chrome/help.c:315
 msgid ""

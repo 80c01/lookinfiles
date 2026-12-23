@@ -26,7 +26,8 @@ use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
 use lookin::core::app_types::EditorTab;
 use lookin::editor::editor::editor_close_tab;
-use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
+use gtk4::prelude::*;
+use lookin::editor::editor_defs::{tab_buffer, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
 use lookin::editor::editor_emacs::*;
 use lookin::editor::editor_fold::editor_fold_release;
 use lookin::editor::editor_modes_private::*;
@@ -58,6 +59,7 @@ pub const SUITE: Suite = Suite {
         ("moves_column", moves_column),
         ("kill_yank", kill_yank),
         ("pages", pages),
+        ("commands", commands),
         ("query_replace", query_replace),
         ("isearch", isearch),
         ("isearch_exit", isearch_exit),
@@ -1542,7 +1544,7 @@ fn moves() {
         assert_eq!(bound(w), 4);
         // with a modifier: GtkTextView's
         assert!(!key(w, gdk::GDK_KEY_Right, gdk::GDK_SHIFT_MASK));
-        assert!(!key(w, gdk::GDK_KEY_Page_Down, 0));
+        assert!(!key(w, gdk::GDK_KEY_F6, 0));
         // C-SPC C-SPC: the mark deactivated, activated again where it is
         (*st).emacs_last_set_mark = 1;
         assert!(key(w, gdk::GDK_KEY_space, ctrl));
@@ -1613,7 +1615,7 @@ fn kill_yank() {
         assert_eq!(clipboard_text(w).as_deref(), Some("two"));
         assert!(key(w, gdk::GDK_KEY_K, ctrl));
         assert_text(w, "one three four");
-        assert_eq!(clipboard_text(w).as_deref(), Some("\n"));
+        assert_eq!(clipboard_text(w).as_deref(), Some("two\n")); // kills in a row make one
         // C-d, M-d, M-DEL
         assert!(key(w, gdk::GDK_KEY_d, ctrl));
         assert_text(w, "one hree four");
@@ -1661,7 +1663,6 @@ fn kill_yank() {
         move_(w, gdk::GDK_KEY_b, alt, 6);
         assert!(key(w, gdk::GDK_KEY_y, ctrl));
         assert_eq!((*st).emacs_mark_active, 0);
-        assert_eq!(echo(w), "Yank");
         settle(w, 100);
         assert_text(w, "alpha alphabeta");
         // C-w
@@ -1672,7 +1673,6 @@ fn kill_yank() {
         assert!(key(w, gdk::GDK_KEY_w, ctrl));
         assert_text(w, "lpha alphabeta");
         assert_eq!((*st).emacs_mark_active, 0);
-        assert_eq!(echo(w), "Kill region");
         assert_eq!(clipboard_text(w).as_deref(), Some("a"));
         // the case and fill keys
         events_clear();
@@ -1746,12 +1746,15 @@ fn pages() {
         let adj = g::gtk_scrolled_window_get_vadjustment((&(*w).tab).scroll.ptr().cast());
         let page = g::gtk_adjustment_get_page_size(adj);
         assert!(page > 0.0);
-        assert!(key(w, gdk::GDK_KEY_v, ctrl));
-        assert_near(g::gtk_adjustment_get_value(adj), page, 0.5);
-        assert!(key(w, gdk::GDK_KEY_V, ctrl));
-        assert_near(g::gtk_adjustment_get_value(adj), 2.0 * page, 0.5);
-        assert!(key(w, gdk::GDK_KEY_v, gdk::GDK_ALT_MASK));
-        assert_near(g::gtk_adjustment_get_value(adj), page, 0.5);
+        // a page: the text scrolls and point goes with it
+        let mut at = vec![0];
+        for (k, m) in [(gdk::GDK_KEY_v, ctrl), (gdk::GDK_KEY_V, ctrl), (gdk::GDK_KEY_v, gdk::GDK_ALT_MASK)] {
+            assert!(key(w, k, m));
+            settle(w, 60);
+            at.push(cursor(w));
+        }
+        assert!(at[0] < at[1] && at[1] < at[2] && at[3] < at[2], "{at:?}");
+        assert!(g::gtk_adjustment_get_value(adj) > 0.0);
         // C-l: the cursor line middle, top, bottom
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_line(buf(w), &mut it, 100);
@@ -1788,6 +1791,134 @@ fn search(w: *mut World, forward: bool) {
 fn steps_len(w: *mut World) -> c_uint {
     // SAFETY: the world's state, its steps made
     unsafe { (*st(w)).emacs_is_steps.as_ref().unwrap().len() as c_uint }
+}
+
+/// Press keys written as in Emacs ("C-u C-SPC M-f x DEL"); a key left to
+/// GtkTextView types itself, as there, over the selection
+fn press(keys: &str) {
+    let w = the_world();
+    for name in keys.split_whitespace() {
+        let (mut mods, mut k) = (0, name);
+        while let Some((m, rest)) = k.split_once('-').filter(|(m, rest)| ["C", "M", "S"].contains(m) && !rest.is_empty()) {
+            mods |= match m {
+                "C" => gdk::GDK_CONTROL_MASK,
+                "M" => gdk::GDK_ALT_MASK,
+                _ => gdk::GDK_SHIFT_MASK,
+            };
+            k = rest;
+        }
+        let keyval = match k {
+            "SPC" => gdk::GDK_KEY_space,
+            "DEL" => gdk::GDK_KEY_BackSpace,
+            "RET" => gdk::GDK_KEY_Return,
+            "TAB" => gdk::GDK_KEY_Tab,
+            "next" => gdk::GDK_KEY_Page_Down,
+            _ => k.chars().next().unwrap() as i32,
+        };
+        let app = tabp(w).app.get().unwrap();
+        // a prompt takes the keys while it is open
+        let used = if mini_mode(w) != EMACS_MINI_NONE {
+            mb_key(w, keyval, mods)
+        } else {
+            lookin::editor::editor_modes::editor_modes_handle_key(app, &tabp(w), keyval as c_uint, 0, mods) != 0
+        };
+        if used {
+            continue;
+        }
+        let typed = match k {
+            "SPC" => " ",
+            "RET" => "\n",
+            "TAB" => "\t",
+            k => k,
+        };
+        if mini_mode(w) != EMACS_MINI_NONE {
+            if k == "RET" {
+                let t = entry(w);
+                activate(w, &t);
+            } else {
+                let t = entry(w) + typed;
+                set_entry(w, &t);
+            }
+            continue;
+        }
+        let b = tab_buffer(&tabp(w)).unwrap();
+        let had = b.delete_selection(false, true);
+        if k == "DEL" {
+            if !had {
+                b.backspace(&mut b.iter_at_mark(&b.get_insert()), false, true);
+            }
+        } else if mods == 0 && k != "next" {
+            b.insert_at_cursor(typed);
+        }
+    }
+}
+
+/// The text with "|" at point, and "^" at the other end of the region
+fn shown() -> String {
+    let w = the_world();
+    let text = text_of(w);
+    let mut out = String::new();
+    for (i, c) in text.chars().map(Some).chain([None]).enumerate() {
+        if bound(w) == i as c_int && bound(w) != cursor(w) {
+            out.push('^');
+        }
+        if cursor(w) == i as c_int {
+            out.push('|');
+        }
+        out.extend(c);
+    }
+    out
+}
+
+/// text ("|" point), keys, text after
+fn check(cases: &[(&str, &str, &str)]) {
+    for &(before, keys, after) in cases {
+        let w = world_new(Some("a.txt"), &before.replace('|', ""));
+        cursor_at(w, before.chars().position(|c| c == '|').unwrap() as c_int);
+        press(keys);
+        assert_eq!(shown(), after, "{before:?} {keys}");
+        world_free(w);
+    }
+}
+
+fn commands() {
+    if no_display() {
+        return;
+    }
+    check(&[
+        // kills in a row make one, whatever their direction
+        ("a |b\nc\nd", "C-k C-k C-k C-y", "a b\nc|\nd"),
+        ("a b|c d", "M-d M-DEL C-y", "a bc| d"),
+        ("one |two three", "M-d C-f M-d C-y", "one  three|"),
+        ("one |two three", "M-d C-f M-d C-y M-y", "one  two|"),
+        ("one |two three", "M-d C-f M-d C-y M-y M-y", "one  three|"),
+        ("one |two", "M-d M-y", "one |"), // no yank before
+        ("a|b", "C-k C-k C-y", "ab|"),    // nothing killed: nothing lost
+        ("|ab cd", "M-d C-e C-k C-y", " cdab|"),
+        // the region: copied, killed, also with the mark not active
+        ("|ab cd", "C-SPC M-f M-w C-e C-y", "ab cdab|"),
+        ("|ab cd", "C-SPC M-f C-w", "| cd"),
+        ("|ab cd", "C-SPC C-SPC M-f C-w", "| cd"),
+        ("|ab cd", "C-w", "|ab cd"),
+        // typing goes to point: the region is not replaced
+        ("|ab cd", "C-SPC M-f x", "abx| cd"),
+        ("|ab cd", "C-SPC M-f RET C-f", "ab\n |cd"),
+        ("|ab cd", "C-SPC M-f DEL C-f", " |cd"),
+        ("|ab cd", "C-SPC M-f next C-f", "^ab cd|"),
+        ("|ab cd", "C-SPC M-f C-d C-f", "abc|d"),
+        // the mark: exchanged, gone back to
+        ("|ab cd", "C-SPC M-f C-x C-x", "|ab^ cd"),
+        ("|ab cd", "C-SPC M-f C-x C-x C-x C-x", "^ab| cd"),
+        ("ab| cd", "C-x C-x", "ab| cd"),
+        ("ab| cd", "M-> C-u C-SPC", "ab| cd"),
+        ("ab| cd ef", "C-SPC C-SPC M-f C-SPC C-SPC M-< C-u C-SPC", "ab cd| ef"),
+        ("ab| cd ef", "C-SPC C-SPC M-f C-SPC C-SPC M-< C-u C-SPC C-u C-SPC C-u C-SPC", "ab| cd ef"),
+        ("ab| cd", "M-> C-x C-x", "ab| cd^"),
+        ("ab| cd", "C-x h", "|ab cd^"),
+        ("ab| cd", "C-x h C-f", "a|b cd^"),
+        // C-y leaves the mark before the text
+        ("|ab cd", "C-k C-y C-x C-x", "|ab cd^"),
+    ]);
 }
 
 /// M-%: text ("|" point, "^" the other end of a region), what and with

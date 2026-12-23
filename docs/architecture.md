@@ -1754,7 +1754,8 @@ Layers, from bottom to top
   `APP_EVENT_GIT_STATUS_CHANGED`), key dispatch.
   Mode implementations: `editor_notepad`, `editor_emacs` (its state,
   echo area and minibuffer: `editor_emacs_base`; C-s / C-r:
-  `editor_emacs_isearch`; with
+  `editor_emacs_isearch`; `M-%`: `editor_emacs_replace`; the kill ring:
+  `editor_emacs_kill`; with
   `editor_block_cursor`, its block cursor), `editor_vim` (the
   host of `vim_engine`: status line, command line, `VimHost` callbacks; its
   `:w`, `:saveas` and `:q` are in `editor_vim_files`, the `vimrc` in

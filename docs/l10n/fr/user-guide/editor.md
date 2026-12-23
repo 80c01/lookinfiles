@@ -363,9 +363,11 @@ bas de l’onglet. Ses messages restent en anglais, comme dans Emacs.
 | Action | Touches |
 |---|---|
 | Se déplacer | `C-f` `C-b` `C-n` `C-p`, `M-f` `M-b`, `C-a` `C-e`, `M-<` `M->`, `C-v` `M-v` |
-| Marquer, couper, copier, coller | `C-SPC`, `C-w`, `M-w`, `C-y` ; `C-k` coupe la ligne, `M-d` coupe le mot |
+| Marquer, couper, copier, coller | `C-SPC`, `C-w`, `M-w`, `C-y` ; `C-k` coupe la ligne, `M-d` / `M-DEL` coupent le mot ; les coupes à la suite forment un seul texte |
+| Coupes plus anciennes | `M-y` juste après `C-y` (les mêmes coupes pour tous les onglets) |
+| Revenir à la marque | `C-x C-x` l’échange avec le point, `C-u C-SPC` y va, puis aux plus anciennes |
 | Recherche incrémentale | `C-s` / `C-r` (`RET` arrête, `C-g` revient en arrière) |
-| Remplacement interactif | `M-%` |
+| Remplacement interactif | `M-%`, depuis le point ou dans la région : `y` / `n` à chaque occurrence, `!` toutes les suivantes, `^` revenir, `q` arrêter |
 | Annuler, rétablir | `C-/` ou `C-_`, `M-_` |
 | Remplir le paragraphe, casse | `M-q`, `M-u` / `M-l` / `M-c` |
 | Aller à la ligne | `M-g g` |

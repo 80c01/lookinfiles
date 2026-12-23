@@ -321,9 +321,11 @@ the tab.
 | Action | Keys |
 |---|---|
 | Move | `C-f` `C-b` `C-n` `C-p`, `M-f` `M-b`, `C-a` `C-e`, `M-<` `M->`, `C-v` `M-v` |
-| Mark, kill, copy, yank | `C-SPC`, `C-w`, `M-w`, `C-y`; `C-k` kill line, `M-d` kill word |
+| Mark, kill, copy, yank | `C-SPC`, `C-w`, `M-w`, `C-y`; `C-k` kill line, `M-d` / `M-DEL` kill word; kills in a row make one text |
+| Older kills | `M-y` right after `C-y` (one kill ring for all the tabs) |
+| Back to the mark | `C-x C-x` exchanges it with point, `C-u C-SPC` goes to it, then to the older ones |
 | Incremental search | `C-s` / `C-r` (`RET` stops, `C-g` goes back) |
-| Query replace | `M-%` |
+| Query replace | `M-%`, from point or in the region: `y` / `n` for each match, `!` all the rest, `^` back, `q` stop |
 | Undo, redo | `C-/` or `C-_`, `M-_` |
 | Fill paragraph, case | `M-q`, `M-u` / `M-l` / `M-c` |
 | Go to line | `M-g g` |

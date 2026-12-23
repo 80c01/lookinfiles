@@ -8,9 +8,10 @@ use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK,
                                           EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY,
                                           EMACS_PREFIX_NONE};
-use crate::glib::{Gboolean, FALSE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
+use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
 
 pub const ISEARCH_TAG: &CStr = c"emacs_isearch";
@@ -55,9 +56,44 @@ pub fn mb_echo(tab: &Tab) -> Option<gtk4::Label> {
     get(tab, |s| s.emacs_mb_echo.clone())
 }
 
-/// Set the mark of C-SPC at it (made on first use, left gravity)
-pub fn set_mark(tab: &Tab, it: &gtk4::TextIter) {
-    let Some(b) = tab_buffer(tab) else { return };
+/// What the command before was, for those that go on with it
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    #[default]
+    Other,
+    Kill,
+    Yank,
+}
+
+const MARKS_MAX: usize = 16;
+
+/// The mark and the commands of a tab
+#[derive(Default)]
+struct Past {
+    last: Command,
+    this: Command,
+    marks: Vec<gtk4::TextMark>, // the older marks, for C-u C-SPC; the last one last
+}
+
+fn past<R>(tab: &Tab, f: impl FnOnce(&mut Past) -> R) -> R {
+    f(&mut tab.ext.get_or_init::<RefCell<Past>>().borrow_mut())
+}
+
+/// A command starts
+pub fn next_command(tab: &Tab) {
+    past(tab, |p| p.last = std::mem::take(&mut p.this));
+}
+
+pub fn last_command(tab: &Tab) -> Command {
+    past(tab, |p| p.last)
+}
+
+/// What the running command is
+pub fn set_command(tab: &Tab, command: Command) {
+    past(tab, |p| p.this = command);
+}
+
+fn move_mark(tab: &Tab, b: &gtk4::TextBuffer, it: &gtk4::TextIter) {
     match get(tab, |s| s.emacs_mark.clone()) {
         Some(m) => b.move_mark(&m, it),
         None => {
@@ -65,6 +101,55 @@ pub fn set_mark(tab: &Tab, it: &gtk4::TextIter) {
             set(tab, |s| s.emacs_mark = Some(m));
         }
     }
+}
+
+/// Set the mark of C-SPC at it (left gravity); C-u C-SPC goes back to the
+/// one before
+pub fn set_mark(tab: &Tab, it: &gtk4::TextIter) {
+    let Some(b) = tab_buffer(tab) else { return };
+    if let Some(old) = get(tab, |s| s.emacs_mark.clone()) {
+        let old = b.create_mark(None, &b.iter_at_mark(&old), true);
+        let gone = past(tab, |p| {
+            p.marks.push(old);
+            (p.marks.len() > MARKS_MAX).then(|| p.marks.remove(0))
+        });
+        if let Some(gone) = gone {
+            b.delete_mark(&gone);
+        }
+    }
+    move_mark(tab, &b, it);
+}
+
+/// C-u C-SPC: point goes to the mark, the mark to the one before it
+pub fn pop_mark(tab: &Tab) {
+    let Some(b) = tab_buffer(tab) else { return };
+    let Some(mark) = get(tab, |s| s.emacs_mark.clone()) else {
+        emacs_echo(tab, "No mark set in this buffer");
+        return;
+    };
+    let to = b.iter_at_mark(&mark);
+    if let Some(before) = past(tab, |p| p.marks.pop()) {
+        // The mark left goes last in turn
+        let left = b.create_mark(None, &to, true);
+        past(tab, |p| p.marks.insert(0, left));
+        move_mark(tab, &b, &b.iter_at_mark(&before));
+        b.delete_mark(&before);
+    }
+    set(tab, |s| s.emacs_mark_active = FALSE);
+    move_point(tab, &to);
+}
+
+/// C-x C-x: point and the mark change places, the region active
+pub fn exchange_mark(tab: &Tab) {
+    let Some(b) = tab_buffer(tab) else { return };
+    let Some(mark) = get(tab, |s| s.emacs_mark.clone()) else {
+        emacs_echo(tab, "No mark set in this buffer");
+        return;
+    };
+    let (to, point) = (b.iter_at_mark(&mark), b.iter_at_mark(&b.get_insert()));
+    move_mark(tab, &b, &point);
+    set(tab, |s| s.emacs_mark_active = TRUE);
+    move_point(tab, &to);
 }
 
 /// Show msg in the echo area (tab NULL or an editor tab)

@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Emacs mode: kill ring shared by all the tabs (`M-y` after `C-y`), `C-x C-x`,
+  `C-u C-SPC` back to the older marks.
 - CSV and spreadsheet (`.xlsx`, `.ods`, `.xls`) previews sort and filter:
   click a column header, or use the bar above the table (`Tab`). Numbers sort
   as numbers, and all of a local file is read for it (a CSV up to 50 MB).
@@ -97,6 +99,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Emacs mode: `C-k`, `M-d` and `M-DEL` in a row keep the whole text killed
+  (each replaced the one before, `M-d` kept nothing); typing with the mark
+  active no longer deletes the region; `C-v` / `M-v` take point along.
 - Emacs mode: `M-%` asks about each match (`y` / `n` / `!` / `.` / `^` / `q`), from
   point or in the region; it replaced everything in the file unasked.
 - Emacs mode: `C-x C-w` asks before it overwrites another file, and it takes `~/`

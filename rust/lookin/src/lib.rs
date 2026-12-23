@@ -457,6 +457,7 @@ pub mod editor {
     pub mod editor_emacs;
     pub mod editor_emacs_base;
     pub mod editor_emacs_isearch;
+    pub mod editor_emacs_kill;
     pub mod editor_emacs_replace;
     pub mod editor_defs;
     pub mod editor_expand;

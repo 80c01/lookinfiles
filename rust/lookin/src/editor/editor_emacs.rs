@@ -23,6 +23,7 @@ pub use crate::editor::editor_emacs_base::{emacs_close_minibuffer, emacs_echo, e
 use crate::editor::editor_emacs_base::*;
 pub use crate::editor::editor_emacs_isearch::emacs_isearch_exit;
 use crate::editor::editor_emacs_isearch::{isearch_key, isearch_query, isearch_run_motion, isearch_start, isearch_typed, IsearchKey};
+use crate::editor::editor_emacs_kill::{copy_region, kill, kill_region, yank, yank_pop};
 use crate::editor::editor_emacs_replace::{replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed};
 use crate::editor::editor_modes_private::{EditorModeState,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
@@ -42,6 +43,7 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
+use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
 
 // Case conversion modes (editor_modes.rs)
@@ -541,10 +543,11 @@ pub fn emacs_build_ui(tab: &Tab, st: &mut EditorModeState) {
 // Keys
 // ---------------------------------------------------------------------------
 
-/// C-n / C-p (dir 1 / -1): the line below / above as the arrows go, on the
-/// column the first of the moves in a row started from (GtkTextView keeps
-/// it), the region extended while the mark is active
-fn move_line(tab: &Tab, dir: c_int) {
+/// C-n / C-p, C-v / M-v (step: lines or pages, by: how many, negative: up):
+/// as the arrows and the page keys go, on the column the first of the moves
+/// in a row started from (GtkTextView keeps it), the region extended while
+/// the mark is active
+fn move_step(tab: &Tab, step: gtk4::MovementStep, by: c_int) {
     let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
     let mark = get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE));
     if let Some(mark) = &mark {
@@ -554,7 +557,19 @@ fn move_line(tab: &Tab, dir: c_int) {
             b.move_mark(&b.selection_bound(), &at);
         }
     }
-    view.emit_by_name::<()>("move-cursor", &[&gtk4::MovementStep::DisplayLines, &dir, &mark.is_some()]);
+    view.emit_move_cursor(step, by, mark.is_some());
+}
+
+fn move_line(tab: &Tab, dir: c_int) {
+    move_step(tab, gtk4::MovementStep::DisplayLines, dir);
+}
+
+/// A long move leaves the mark where it started, unless a region is active
+fn leave_mark(tab: &Tab, from: &gtk4::TextIter) {
+    if get(tab, |s| s.emacs_mark_active == FALSE) {
+        set_mark(tab, from);
+        emacs_echo(tab, "Mark set");
+    }
 }
 
 /// C-l (recenter-top-bottom): put the cursor line in the middle of the
@@ -572,13 +587,6 @@ fn emacs_recenter(tab: &Tab) {
     // The adjustment clamps at both ends of the buffer, like Emacs at its start
     adj.set_value(adj.value() + (top - vis.y()) as f64);
     set(tab, |s| s.emacs_recenter_step = (s.emacs_recenter_step + 1) % 3);
-}
-
-/// Page down (+1) / up (-1)
-fn page(tab: &Tab, dir: f64) {
-    if let Some(adj) = tab_scroll(tab).map(|s| s.vadjustment()) {
-        adj.set_value(adj.value() + dir * adj.page_size());
-    }
 }
 
 /// The C-x keys
@@ -603,9 +611,16 @@ fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -
     if is_key(gdk::GDK_KEY_h, gdk::GDK_KEY_H) {
         if let Some(b) = tab_buffer(tab) {
             let (s, e) = b.bounds();
-            b.select_range(&s, &e);
+            set_mark(tab, &e);
+            set(tab, |s| s.emacs_mark_active = TRUE);
+            move_point(tab, &s);
         }
         emacs_echo(tab, "Mark set (buffer)");
+        return TRUE;
+    }
+    if ctrl && is_key(gdk::GDK_KEY_x, gdk::GDK_KEY_X) {
+        emacs_echo(tab, "");
+        exchange_mark(tab);
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_c, gdk::GDK_KEY_C) {
@@ -675,20 +690,53 @@ fn meta_g_key(tab: &Tab, keyval: c_uint) -> Gboolean {
 /// The Emacs keys of the view: TRUE when used (tab: an editor tab whose
 /// Emacs widgets are built)
 pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
-    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
-    let alt = state & gdk::GDK_ALT_MASK != 0;
-    let shift = state & gdk::GDK_SHIFT_MASK != 0;
-    let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let Some(app) = tab.app.get() else { return FALSE };
-    let (Some(b), Some(view)) = (tab_buffer(tab),
-        tab_view(tab)) else { return FALSE };
-    let insert = || b.iter_at_mark(&b.get_insert());
-
     // Ctrl / Alt / Shift pressed alone: a prefix (C-x, M-g) waits for the
     // real key (C-x, release Ctrl, then C-s)
     if is_modifier(keyval) {
         return FALSE;
     }
+    next_command(tab);
+    let Some(b) = tab_buffer(tab).filter(|_| get(tab, |s| s.emacs_mark_active != FALSE)) else {
+        return run_key(tab, keyval, state);
+    };
+    // The region is active: a command that changes the text ends it
+    let changed = Rc::new(Cell::new(false));
+    let handler = b.connect_changed({
+        let changed = changed.clone();
+        move |_| changed.set(true)
+    });
+    let used = run_key(tab, keyval, state);
+    b.disconnect(handler);
+    if changed.get() {
+        emacs_deactivate_mark(tab);
+    } else if used == FALSE {
+        let text = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
+        if keyval == key(gdk::GDK_KEY_BackSpace) || keyval == key(gdk::GDK_KEY_Delete) {
+            set(tab, |s| s.emacs_mark_active = FALSE); // GTK deletes the region, as Emacs
+        } else if text && !is_function_key(keyval) {
+            emacs_deactivate_mark(tab); // typed at point, not over the region
+        }
+    }
+    used
+}
+
+/// A key that inserts nothing (F1, Page Down, Escape...), Tab and Return
+/// apart
+fn is_function_key(keyval: c_uint) -> bool {
+    let insert = [gdk::GDK_KEY_Tab, gdk::GDK_KEY_ISO_Left_Tab, gdk::GDK_KEY_Return, gdk::GDK_KEY_KP_Enter];
+    (0xfe00..=0xffff).contains(&keyval) && !insert.iter().any(|&k| key(k) == keyval)
+        && !(0xfe50..=0xfe93).contains(&keyval) // dead keys
+        && !(key(gdk::GDK_KEY_KP_Multiply)..=key(gdk::GDK_KEY_KP_9)).contains(&keyval)
+}
+
+fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
+    let alt = state & gdk::GDK_ALT_MASK != 0;
+    let shift = state & gdk::GDK_SHIFT_MASK != 0;
+    let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
+    let Some(app) = tab.app.get() else { return FALSE };
+    let Some(b) = tab_buffer(tab) else { return FALSE };
+    let insert = || b.iter_at_mark(&b.get_insert());
 
     // Handle Emacs minibuffer cancel / quit
     if ctrl && is_key(gdk::GDK_KEY_g, gdk::GDK_KEY_G) {
@@ -703,7 +751,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     }
 
     // 1. Emacs Prefix C-x
-    if ctrl && is_key(gdk::GDK_KEY_x, gdk::GDK_KEY_X) {
+    if ctrl && is_key(gdk::GDK_KEY_x, gdk::GDK_KEY_X) && get(tab, |s| s.emacs_prefix) != EMACS_PREFIX_CTRL_X {
         set(tab, |s| s.emacs_prefix = EMACS_PREFIX_CTRL_X);
         emacs_echo(tab, "C-x-");
         return TRUE;
@@ -761,7 +809,8 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
        && !ctrl
        && !alt
        && !shift
-       && [gdk::GDK_KEY_Left, gdk::GDK_KEY_Right, gdk::GDK_KEY_Up, gdk::GDK_KEY_Down, gdk::GDK_KEY_Home, gdk::GDK_KEY_End]
+       && [gdk::GDK_KEY_Left, gdk::GDK_KEY_Right, gdk::GDK_KEY_Up, gdk::GDK_KEY_Down, gdk::GDK_KEY_Home, gdk::GDK_KEY_End,
+            gdk::GDK_KEY_Page_Up, gdk::GDK_KEY_Page_Down]
            .iter()
            .any(|&k| keyval == key(k))
     {
@@ -775,6 +824,10 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
             }
             gdk::GDK_KEY_Up | gdk::GDK_KEY_Down => {
                 move_line(tab, if keyval == key(gdk::GDK_KEY_Down) { 1 } else { -1 });
+                return TRUE;
+            }
+            gdk::GDK_KEY_Page_Up | gdk::GDK_KEY_Page_Down => {
+                move_step(tab, gtk4::MovementStep::Pages, if keyval == key(gdk::GDK_KEY_Page_Down) { 1 } else { -1 });
                 return TRUE;
             }
             gdk::GDK_KEY_Home => it.set_line_offset(0),
@@ -849,19 +902,21 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         return TRUE;
     }
     if alt && keyval == key(gdk::GDK_KEY_less) {
+        leave_mark(tab, &insert());
         move_point(tab, &b.start_iter());
         return TRUE;
     }
     if alt && keyval == key(gdk::GDK_KEY_greater) {
+        leave_mark(tab, &insert());
         move_point(tab, &b.end_iter());
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_v, gdk::GDK_KEY_V) {
-        page(tab, 1.0);
+        move_step(tab, gtk4::MovementStep::Pages, 1);
         return TRUE;
     }
     if alt && is_key(gdk::GDK_KEY_v, gdk::GDK_KEY_V) {
-        page(tab, -1.0);
+        move_step(tab, gtk4::MovementStep::Pages, -1);
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_l, gdk::GDK_KEY_L) {
@@ -871,6 +926,10 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
 
     // 4. Edit & Selection: Mark, Cut, Copy, Paste, Delete
     if ctrl && is_key(gdk::GDK_KEY_space, gdk::GDK_KEY_at) {
+        if get(tab, |s| s.emacs_universal_arg != FALSE) {
+            pop_mark(tab);
+            return TRUE;
+        }
         // C-SPC right after C-SPC toggles the mark without moving it
         if get(tab, |s| s.emacs_last_set_mark != FALSE && s.emacs_mark.is_some()) {
             if get(tab, |s| s.emacs_mark_active != FALSE) {
@@ -892,39 +951,31 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_w, gdk::GDK_KEY_W) {
-        // Cut (Kill-region)
-        b.cut_clipboard(&view.clipboard(), true);
-        set(tab, |s| s.emacs_mark_active = FALSE);
-        emacs_echo(tab, "Kill region");
+        kill_region(tab);
         return TRUE;
     }
     if alt && is_key(gdk::GDK_KEY_w, gdk::GDK_KEY_W) {
-        // Copy (Kill-ring-save)
-        b.copy_clipboard(&view.clipboard());
-        emacs_deactivate_mark(tab);
-        emacs_echo(tab, "Kill ring save");
+        copy_region(tab);
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_y, gdk::GDK_KEY_Y) {
-        // Paste (Yank) at point, not over the region
-        if get(tab, |s| s.emacs_mark_active != FALSE) {
-            emacs_deactivate_mark(tab);
-        }
-        b.paste_clipboard(&view.clipboard(), None, true);
-        emacs_echo(tab, "Yank");
+        yank(tab, 1);
+        return TRUE;
+    }
+    if alt && is_key(gdk::GDK_KEY_y, gdk::GDK_KEY_Y) {
+        yank_pop(tab, 1);
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_k, gdk::GDK_KEY_K) {
-        // Kill line
-        let mut start = insert();
+        // To the end of the line, the line break when there
+        let start = insert();
         let mut end = start;
         if end.ends_line() {
             end.forward_char();
         } else {
             end.forward_to_line_end();
         }
-        view.clipboard().set_text(&b.text(&start, &end, true));
-        b.delete(&mut start, &mut end);
+        kill(tab, &start, &end);
         return TRUE;
     }
     if ctrl && is_key(gdk::GDK_KEY_d, gdk::GDK_KEY_D) {
@@ -938,19 +989,15 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         return TRUE;
     }
     if alt && is_key(gdk::GDK_KEY_d, gdk::GDK_KEY_D) {
-        // Kill word forward
-        let mut start = insert();
-        let mut end = start;
+        let mut end = insert();
         end.forward_word_end();
-        b.delete(&mut start, &mut end);
+        kill(tab, &insert(), &end);
         return TRUE;
     }
     if alt && is_key(gdk::GDK_KEY_BackSpace, gdk::GDK_KEY_Delete) {
-        // Backward kill word
-        let mut end = insert();
-        let mut start = end;
+        let mut start = insert();
         start.backward_word_start();
-        b.delete(&mut start, &mut end);
+        kill(tab, &start, &insert());
         return TRUE;
     }
 
