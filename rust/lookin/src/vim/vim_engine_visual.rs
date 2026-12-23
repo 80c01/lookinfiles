@@ -11,7 +11,7 @@ use super::vim_engine_normal::{increment_at, open_cmdline_for, put_over_selectio
 use super::vim_engine_ops::{apply_operator, join_lines, range_iters};
 use super::vim_keys::{ctrl, KEY_ESC};
 use super::vim_motion::{clamp_normal, line_end, set_vcol, vcol, vcol_end};
-use super::vim_motion_textobj::textobj;
+use super::vim_motion_textobj::{paragraph_lines, textobj};
 use super::vim_parse::VimCmd;
 use super::vim_text::{at_mark, end_of, push_char, It};
 use std::ffi::c_int;
@@ -66,7 +66,13 @@ pub fn visual_bounds(e: &VimEngine) -> (It, It) {
             end = end_of(&e.buf);
         }
     } else if !end.is_end() {
+        let on_char = !end.ends_line();
         end.fwd();
+        // v$ takes the line break too, and v with j to a shorter line
+        let past = e.want_eol.get() || e.curswant.get() >= vcol(&end, e.opt.get().tabstop);
+        if on_char && end.ends_line() && past && c.cmp(&a) >= 0 {
+            end.fwd();
+        }
     }
     (start, end)
 }
@@ -181,6 +187,7 @@ pub fn visual_range(e: &VimEngine) -> VimRange {
         let (s, t) = visual_bounds(e);
         r.start = s.off();
         r.end = t.off();
+        r.cursor = r.start;
         r.ty = if e.mode.get() == MODE_VISUAL_LINE { REG_LINE } else { REG_CHAR };
         r.line1 = s.line();
         let mut last = t;
@@ -188,8 +195,8 @@ pub fn visual_range(e: &VimEngine) -> VimRange {
             last.back();
         }
         r.line2 = last.line();
-        if r.ty == REG_LINE && t.is_end() && !t.starts_line() {
-            r.line2 = t.line();
+        if r.ty == REG_LINE {
+            r.line2 = visual_anchor(e).line().max(cursor_line(e));
         }
     }
     r
@@ -270,15 +277,24 @@ fn visual_text_object(e: &VimEngine, cmd: &VimCmd) {
     let c = cursor(e);
     let (mut s, mut t) = if a.same(&c) { (c, c) } else { visual_bounds(e) };
     let mut lw = false;
-    if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) >= 0 {
+    let last = paragraph_lines(cmd.key[0] == b'a' as u32, count1(cmd), &s, &t).1;
+    if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) > 0 {
         beep(e);
         return;
     }
-    if lw && e.mode.get() == MODE_VISUAL {
+    // ip takes lines, brackets and tags characters; a block of words stays one
+    if cmd.key[1] == b'p' as u32 {
         set_mode(e, MODE_VISUAL_LINE);
+    } else if e.mode.get() != MODE_VISUAL_BLOCK || !b"wW\"'`".iter().any(|&c| cmd.key[1] == c as u32) {
+        set_mode(e, MODE_VISUAL);
     }
     set_field_mark(e, &e.vis_anchor, &s);
-    t.back();
+    if t.cmp(&s) > 0 && !(cmd.key[1] == b'p' as u32 && t.starts_line() && t.line() == last) {
+        t.back();
+        if cmd.key[1] == b's' as u32 {
+            clamp_normal(&mut t);
+        }
+    }
     place_cursor(e, &t);
     update_visual(e);
     remember_column(e);
@@ -286,21 +302,16 @@ fn visual_text_object(e: &VimEngine, cmd: &VimCmd) {
 
 fn visual_block_insert(e: &VimEngine, append: bool, to_eol: bool) {
     let r = visual_range(e);
-    let mode = e.mode.get();
     exit_visual(e);
     let ts = e.opt.get().tabstop;
     e.blk_active.set(true);
     e.blk_first.set(r.line1);
     e.blk_last.set(r.line2);
     e.blk_append.set(append);
+    e.blk_left.set(r.vcol1);
     e.blk_eol.set(to_eol || (append && r.vcol2 == VIM_MAXCOL));
     let mut it = iter_line(e, r.line1);
-    if mode == MODE_VISUAL_LINE {
-        e.blk_vcol.set(0);
-        if append {
-            line_end(&mut it);
-        }
-    } else if e.blk_eol.get() {
+    if e.blk_eol.get() {
         line_end(&mut it);
         e.blk_vcol.set(vcol(&it, ts));
     } else {
@@ -413,9 +424,15 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         return;
     }
     if kk == k(b'I') || kk == k(b'A') {
-        if mode == MODE_VISUAL {
-            // Character selection: insert at its start / append after its end
-            let (s, t) = visual_bounds(e);
+        if mode != MODE_VISUAL_BLOCK {
+            // Insert at the start / append after the end of the selection
+            let (s, mut t) = visual_bounds(e);
+            if mode == MODE_VISUAL_LINE {
+                t = iter_line(e, visual_range(e).line2);
+                line_end(&mut t);
+            } else if t.starts_line() && t.line() > s.line() {
+                t.back(); // v$A: before the line break
+            }
             let at = if kk == k(b'I') { s.off() } else { t.off() };
             exit_visual(e);
             let it = iter_at(e, at);
@@ -440,7 +457,9 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         'X' | 'D' => {
             op.op[0] = k(b'd');
             if mode == MODE_VISUAL_BLOCK {
-                r.vcol2 = VIM_MAXCOL;
+                if kk == k(b'D') {
+                    r.vcol2 = VIM_MAXCOL;
+                }
             } else {
                 r.ty = REG_LINE;
             }
@@ -480,6 +499,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         let (s, t) = range_iters(e, &r);
         r.start = s.off();
         r.end = t.off();
+        r.cursor = r.start;
     }
     if op.op[0] != 0 {
         exit_visual(e);

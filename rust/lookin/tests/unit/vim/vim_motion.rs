@@ -189,7 +189,8 @@ fn paragraphs_sentences() {
     assert_eq!(mv("|a\nb\n\nc\n\nd", Kind::Para, 3, true, 0), 9); // the end
     assert_eq!(mv("a\nb\n\nc\n\n|d", Kind::Para, 1, false, 0), 7);
     assert_eq!(mv("a\n|b", Kind::Para, 1, false, 0), 0);
-    assert_eq!(mv("|a", Kind::Para, 1, false, 0), -1);
+    assert_eq!(mv("|a", Kind::Para, 1, false, 0), 0); // the start, without a beep
+    assert_eq!(mv("a\nb|c", Kind::Para, 2, false, 0), -1);
     assert_eq!(mv("|One. Two! Three", Kind::Sent, 1, true, 0), 5);
     assert_eq!(mv("|One. Two! Three", Kind::Sent, 2, true, 0), 10);
     assert_eq!(mv("|(One.) Two", Kind::Sent, 1, true, 0), 7);

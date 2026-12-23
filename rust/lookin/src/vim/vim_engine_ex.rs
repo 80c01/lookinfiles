@@ -24,7 +24,9 @@ use std::ffi::c_int;
 // ---------------------------------------------------------------------------
 
 pub fn compile(e: &VimEngine, pattern: &[u8], quiet: bool) -> Option<Regex> {
-    let re = regex_compile(pattern, e.opt.get().ignorecase != 0, e.opt.get().smartcase != 0);
+    // smartcase is for the patterns typed, not for * and #
+    let star = e.last_star.get() && e.last_pat.borrow().as_ref().is_some_and(|z| z.b() == pattern);
+    let re = regex_compile(pattern, e.opt.get().ignorecase != 0, e.opt.get().smartcase != 0 && !star);
     if re.is_none() && !quiet {
         message(e, true, &vim_cat!(b"E486: Invalid pattern: ", pattern));
     }
@@ -221,7 +223,9 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
         return;
     }
     let last = e.last_pat.borrow().clone();
-    let pat = if text.is_empty() {
+    let again = text.is_empty();
+    let star = again && e.last_star.get();
+    let pat = if again {
         match &last {
             Some(z) => z.b().to_vec(),
             None => {
@@ -236,6 +240,7 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
     };
     history_add(e, b'/' as u32, &pat);
     *e.last_pat.borrow_mut() = Some(Z::new(&pat));
+    e.last_star.set(star);
     e.last_fwd.set(prompt == b'/' as u32);
     let from = cursor(e);
     match search(e, &pat, e.last_fwd.get(), 1, &from, false) {
@@ -383,6 +388,7 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: c_int) -> Result<c_int, Vec<u8
             let pat = match &a.pattern {
                 Some(p) => {
                     *e.last_pat.borrow_mut() = Some(Z::new(p));
+                    e.last_star.set(false);
                     e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default()
                 }
                 None => match e.last_pat.borrow().as_ref() {
@@ -725,6 +731,7 @@ pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     *e.sub_rep.borrow_mut() = Some(rep.clone());
     *e.sub_flags.borrow_mut() = Some(flags.clone());
     *e.last_pat.borrow_mut() = Some(Z::new(&pattern));
+    e.last_star.set(false);
     e.hl_active.set(true);
     do_substitute(e, l1, l2, &pattern, &rep, &flags, count);
     highlight_search(e);
@@ -757,6 +764,8 @@ pub fn ex_global(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int, invert: bool) {
     let pattern = if pattern.is_empty() { e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { pattern };
     let Some(re) = compile(e, &pattern, false) else { return };
     *e.last_pat.borrow_mut() = Some(Z::new(&pattern));
+    e.last_star.set(false);
+    push_jump(e);
     let mut marks = Vec::new();
     for l in l1..=l2 {
         let hit = is_match(&re, &line_text(e, l));

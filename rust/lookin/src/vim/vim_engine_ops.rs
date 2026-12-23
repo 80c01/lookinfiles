@@ -10,7 +10,7 @@ use super::vim_engine_motions::{do_motion, Motion};
 use super::vim_engine_visual::block_line_span;
 use super::vim_keys::ctrl;
 use super::vim_motion::{char_class, clamp_normal, first_nonblank, line_end, line_indent, line_is_blank, line_is_empty, set_vcol, vcol, word_end};
-use super::vim_motion_textobj::textobj;
+use super::vim_motion_textobj::{paragraph_lines, textobj};
 use super::vim_parse::VimCmd;
 use super::vim_text::{buf_slice, end_of, push_char, strlen, It};
 use crate::vim_cat;
@@ -205,62 +205,113 @@ fn reindent_lines(e: &VimEngine, l1: c_int, l2: c_int) {
     }
 }
 
+/// What a line starts with: its indent, and in code the mark of a comment
+/// of its own line with the blanks after it
+pub struct Lead {
+    pub indent: Vec<u8>,
+    pub mark: Vec<u8>,
+    pub code: bool,
+}
+
+impl Lead {
+    /// What the next line of the text starts with
+    pub fn next(&self, autoindent: bool) -> Vec<u8> {
+        if self.mark.is_empty() && !autoindent {
+            return Vec::new();
+        }
+        vim_cat!(self.indent, self.mark)
+    }
+}
+
+pub fn line_lead(e: &VimEngine, line: &[u8]) -> Lead {
+    let blank = |c: &u8| *c == b' ' || *c == b'\t';
+    let n = line.iter().take_while(|c| blank(c)).count();
+    let mark = host(e).comment_mark();
+    let mut lead = Lead { indent: line[..n].to_vec(), mark: Vec::new(), code: mark.is_some() };
+    if let Some(open) = mark {
+        if !open.is_empty() && line[n..].starts_with(&open) {
+            let after = n + open.len();
+            let blanks = line[after..].iter().take_while(|c| blank(c)).count();
+            lead.mark = line[n..after + blanks].to_vec();
+        }
+    }
+    lead
+}
+
+/// A line cut at the blanks before column width; the lines after the first
+/// start with lead
+pub fn wrap_line(text: &[u8], lead: &[u8], width: c_int, tabstop: c_int) -> Vec<Vec<u8>> {
+    let mut lines = Vec::new();
+    let mut rest = text.to_vec();
+    let mut skip = 0; // the lead put before the rest is not a place to cut
+    loop {
+        // The last run of blanks whose text before fits, else the first one
+        let (mut col, mut cut, mut run) = (0, None, None);
+        let mut seen = false; // a character that is not blank
+        for (i, c) in String::from_utf8_lossy(&rest).char_indices() {
+            if c == ' ' || c == '\t' {
+                if seen && i >= skip && run.is_none() {
+                    run = Some((i, col));
+                }
+                col += if c == '\t' { tabstop.max(1) - col % tabstop.max(1) } else { 1 };
+                continue;
+            }
+            seen = true;
+            if let Some((start, end_col)) = run.take() {
+                if cut.is_none() || end_col <= width {
+                    cut = Some((start, i));
+                }
+            }
+            col += if super::vim_motion::char_is_wide(c as u32) { 2 } else { 1 };
+        }
+        let Some((start, next)) = cut.filter(|_| col > width) else { break };
+        let tail = rest.split_off(next);
+        rest.truncate(start);
+        lines.push(std::mem::replace(&mut rest, vim_cat!(lead, tail)));
+        skip = lead.len();
+    }
+    lines.push(rest);
+    lines
+}
+
 /// gq : wrap the paragraphs of lines l1..l2 at textwidth; returns the last line
 fn format_lines(e: &VimEngine, l1: c_int, mut l2: c_int) -> c_int {
-    let width = if e.opt.get().textwidth > 0 { e.opt.get().textwidth } else { 79 };
+    let o = e.opt.get();
+    let width = if o.textwidth > 0 { o.textwidth } else { 79 };
     let mut l = l1;
     while l <= l2 && l <= last_line(e) {
-        if line_is_blank(&e.buf, l) {
+        let first = line_text(e, l);
+        let lead = line_lead(e, &first);
+        let body = |line: &[u8], lead: &Lead| line[lead.indent.len() + lead.mark.len()..].to_vec();
+        if body(&first, &lead).is_empty() {
             l += 1;
             continue;
         }
+        let mut joined = first;
         let mut pe = l;
-        while pe < l2 && !line_is_blank(&e.buf, pe + 1) {
+        while pe < l2 {
+            let line = line_text(e, pe + 1);
+            let next = line_lead(e, &line);
+            let text = body(&line, &next);
+            if text.is_empty() || next.mark.is_empty() != lead.mark.is_empty() {
+                break;
+            }
+            if !joined.ends_with(b" ") && !joined.ends_with(b"\t") {
+                joined.push(b' ');
+            }
+            joined.extend_from_slice(&text);
             pe += 1;
         }
-        let indent = line_indent_text(e, l);
-        let ind_w = line_indent(&e.buf, l, e.opt.get().tabstop);
-        let mut words = Vec::new();
-        for i in l..=pe {
-            let t = line_text(e, i);
-            if !words.is_empty() {
-                words.push(b' ');
-            }
-            words.extend_from_slice(&t);
-        }
-        let stripped = super::vim_text::gstring(crate::glib::strip(&words));
-        let parts = gtk4::glib::Regex::split_simple("[ \\t]+", stripped, gtk4::glib::RegexCompileFlags::DEFAULT, gtk4::glib::RegexMatchFlags::DEFAULT);
-        let parts_v: Vec<&[u8]> = parts.iter().map(|p| p.as_str().as_bytes()).collect();
-        let mut out = Vec::new();
-        let mut col = 0;
-        let mut nlines = 1;
-        for part in &parts_v {
-            if part.is_empty() {
-                continue;
-            }
-            let wl = strlen(part) as c_int;
-            if col == 0 {
-                out.extend_from_slice(&indent);
-                out.extend_from_slice(part);
-                col = ind_w + wl;
-            } else if col + 1 + wl > width {
-                out.push(b'\n');
-                out.extend_from_slice(&indent);
-                out.extend_from_slice(part);
-                col = ind_w + wl;
-                nlines += 1;
-            } else {
-                out.push(b' ');
-                out.extend_from_slice(part);
-                col += 1 + wl;
-            }
-        }
+        let lines = wrap_line(&joined, &lead.next(o.autoindent != 0), width, o.tabstop);
+        let out = lines.join(&b"\n"[..]);
         let mut s = iter_line(e, l);
         let mut t = iter_line(e, pe);
         line_end(&mut t);
-        delete(e, &mut s, &mut t);
-        insert_text(e, &mut s, &out);
-        let delta = nlines - (pe - l + 1);
+        if s.slice(&t) != out {
+            delete(e, &mut s, &mut t);
+            insert_text(e, &mut s, &out);
+        }
+        let delta = lines.len() as c_int - (pe - l + 1);
         l2 += delta;
         l = pe + delta + 1;
     }
@@ -377,19 +428,30 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
     set_mark(e, b'[' as u32, &s);
     set_mark(e, b']' as u32, &t);
     let nlines = r.line2 - r.line1 + 1;
+    let keep_off = cursor(e).off(); // gw
+    if o0 != b'y' as u32 {
+        // Undo comes back to the start of the range
+        if r.ty == REG_BLOCK {
+            cursor_to_block(e, r);
+        } else {
+            let it = iter_at(e, r.cursor);
+            place_cursor(e, &it);
+        }
+    }
 
     if o0 == b'y' as u32 {
         yank_range(e, r, reg, REG_YANK);
         if r.ty == REG_BLOCK {
             cursor_to_block(e, r);
         } else if r.ty == REG_LINE {
-            if cursor_line(e) > r.line1 {
-                let mut it = iter_line(e, r.line1);
-                set_vcol(&mut it, e.curswant.get(), e.opt.get().tabstop);
+            let it = iter_at(e, r.cursor);
+            if !it.same(&cursor(e)) {
                 set_cursor(e, &it);
+                remember_column(e);
             }
         } else {
             set_cursor(e, &s);
+            remember_column(e);
         }
         if r.ty == REG_BLOCK {
             message(e, false, &vim_cat!(b"block of ", nlines.to_string(), b" lines yanked"));
@@ -401,7 +463,10 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
     if o0 == b'd' as u32 || o0 == b'c' as u32 {
         let change = o0 == b'c' as u32;
         if r.ty == REG_BLOCK {
-            yank_range(e, r, reg, REG_DELETE);
+            let some = |l| block_line_span(e, l, r.vcol1, r.vcol2).is_some_and(|(a, b)| !a.same(&b));
+            if (r.line1..=r.line2).any(some) {
+                yank_range(e, r, reg, REG_DELETE);
+            }
             delete_block(e, r);
             cursor_to_block(e, r);
             if change {
@@ -411,6 +476,7 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
                 e.blk_vcol.set(r.vcol1);
                 e.blk_append.set(false);
                 e.blk_eol.set(false);
+                e.blk_left.set(-1);
                 start_insert(e, b'c' as u32, 1, MODE_INSERT);
             }
             return;
@@ -424,6 +490,7 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
                 line_end(&mut b);
                 delete(e, &mut a, &mut b);
                 insert_text(e, &mut a, &ind);
+                e.ins_indented.set(!ind.is_empty());
                 place_cursor(e, &a);
                 start_insert(e, b'c' as u32, 1, MODE_INSERT);
             } else {
@@ -434,7 +501,9 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
         }
         let text = slice(e, r.start, r.end);
         let multi = text.contains(&b'\n');
-        if numbered && !multi && (reg == 0 || reg == b'"' as u32) {
+        if text.is_empty() {
+            // The registers stay
+        } else if numbered && !multi && (reg == 0 || reg == b'"' as u32) {
             // %, n, `... deletes go to "1 even within a line
             reg_set(e, reg, &text, REG_CHAR, REG_DELETE);
             e.regs.borrow_mut()[b'-' as usize].text = None;
@@ -456,6 +525,14 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
     }
     if o0 == b'<' as u32 || o0 == b'>' as u32 {
         let times = if cmd.kind == CMD_VISUAL_OP { count1(cmd) } else { 1 };
+        if r.ty == REG_BLOCK {
+            for l in r.line1..=r.line2 {
+                shift_block_line(e, l, r.vcol1, if o0 == b'>' as u32 { times } else { -times });
+            }
+            cursor_to_block(e, r);
+            remember_column(e);
+            return;
+        }
         shift_lines(e, r.line1, r.line2, if o0 == b'>' as u32 { times } else { -times });
         set_cursor_line(e, r.line1, true);
         if nlines > 2 {
@@ -482,17 +559,15 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
             cursor_to_block(e, r);
         } else {
             let (a, b) = (s.off(), t.off());
-            let keep_off = cursor(e).off();
             transform_span(e, a, b, o1);
-            // g~~ keeps the cursor; g~motion goes to the start
-            let mut it = iter_at(e, if cmd.kind == CMD_OPERATOR_LINES { keep_off } else { a });
+            let mut it = iter_at(e, r.cursor);
             clamp_normal(&mut it);
             set_cursor(e, &it);
+            remember_column(e);
         }
         return;
     }
     if o0 == b'g' as u32 && (o1 == b'q' as u32 || o1 == b'w' as u32) {
-        let keep_off = cursor(e).off();
         let last = format_lines(e, r.line1, r.line2);
         if o1 == b'q' as u32 {
             set_cursor_line(e, last, true);
@@ -502,6 +577,36 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
             set_cursor(e, &it);
         }
     }
+}
+
+/// > and < of a block: the blanks at its left edge grow or shrink
+fn shift_block_line(e: &VimEngine, line: c_int, col: c_int, amount: c_int) {
+    let o = e.opt.get();
+    let sw = if o.shiftwidth > 0 { o.shiftwidth } else { o.tabstop };
+    let Some((mut s, _)) = block_line_span(e, line, col, col) else { return };
+    if s.ends_line() {
+        return;
+    }
+    let mut t = s;
+    while !t.ends_line() && is_blank_char(t.ch()) {
+        t.fwd();
+    }
+    let (from, to) = (vcol(&s, o.tabstop), vcol(&t, o.tabstop));
+    let blanks = blanks_between(e, from, (to + amount.saturating_mul(sw)).max(from));
+    delete(e, &mut s, &mut t);
+    insert_text(e, &mut s, &blanks);
+}
+
+/// Blanks from a column to another: tabs too with 'noexpandtab'
+fn blanks_between(e: &VimEngine, mut from: c_int, to: c_int) -> Vec<u8> {
+    let (ts, et) = (e.opt.get().tabstop.max(1), e.opt.get().expandtab != 0);
+    let mut out = Vec::new();
+    while !et && (from / ts + 1) * ts <= to {
+        out.push(b'\t');
+        from = (from / ts + 1) * ts;
+    }
+    out.resize(out.len() + (to - from).max(0) as usize, b' ');
+    out
 }
 
 /// Range of an operator from the cursor to a motion
@@ -522,7 +627,7 @@ pub fn motion_range(e: &VimEngine, cmd: &VimCmd, m: &Motion, cursor_it: &It) -> 
             inclusive = !inclusive;
         }
     }
-    let mut r = VimRange::default();
+    let mut r = VimRange { cursor: a.off(), ..VimRange::default() };
     if cmd.force == ctrl(b'v') {
         let ts = e.opt.get().tabstop;
         r.ty = REG_BLOCK;
@@ -544,7 +649,7 @@ pub fn motion_range(e: &VimEngine, cmd: &VimCmd, m: &Motion, cursor_it: &It) -> 
         }
         // An exclusive motion ending in column 0 stops at the previous line
         // end, and becomes linewise when it started before the text
-        if !inclusive && cmd.force == 0 && b.starts_line() && b.line() > a.line() && !b.is_end() {
+        if !inclusive && cmd.force == 0 && b.starts_line() && b.line() > a.line() {
             let mut nb = a;
             first_nonblank(&mut nb);
             b.back();
@@ -570,6 +675,13 @@ pub fn motion_range(e: &VimEngine, cmd: &VimCmd, m: &Motion, cursor_it: &It) -> 
     r
 }
 
+/// Operators that do something with an empty range too: c, and > < = gq gw,
+/// which take whole lines
+fn acts_on_lines(cmd: &VimCmd) -> bool {
+    let is = |c: u32, set: &[u8]| set.iter().any(|&x| c == x as u32);
+    is(cmd.op[0], b"c<>=") || (cmd.op[0] == b'g' as u32 && is(cmd.op[1], b"qw"))
+}
+
 pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
     let cmd = *cmd_in;
     let cur = cursor(e);
@@ -584,6 +696,7 @@ pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
         }
         r.start = s.off();
         r.end = t.off();
+        r.cursor = r.start;
         r.line1 = s.line();
         let mut last = t;
         if t.cmp(&s) > 0 {
@@ -591,10 +704,24 @@ pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
         }
         r.line2 = last.line();
         r.ty = if lw { REG_LINE } else { REG_CHAR };
-        if lw && t.is_end() && !t.starts_line() {
+        if cmd.key[1] == b's' as u32 && t.starts_line() && t.line() > s.line() {
+            // As a motion that stops at the start of a line
+            let mut nb = s;
+            first_nonblank(&mut nb);
+            if s.cmp(&nb) <= 0 {
+                r.ty = REG_LINE;
+            } else {
+                t.back();
+                r.end = t.off();
+            }
+        }
+        if cmd.key[1] == b'p' as u32 {
+            // Lines, the empty last one too
+            r.line2 = paragraph_lines(cmd.key[0] == b'a' as u32, count1(&cmd), &cur, &cur).1;
+        } else if lw && t.is_end() && !t.starts_line() {
             r.line2 = t.line();
         }
-        if r.start == r.end && cmd.op[0] != b'c' as u32 {
+        if r.start == r.end && !acts_on_lines(&cmd) {
             return;
         }
     } else if cmd.op[0] == b'c' as u32
@@ -626,23 +753,33 @@ pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
         }
         numbered = m.numbered;
         r = motion_range(e, &cmd, &m, &cur);
-        if !m.linewise && !m.inclusive && r.ty == REG_CHAR && r.start == r.end && cmd.op[0] != b'c' as u32 {
+        if !m.linewise && !m.inclusive && r.ty == REG_CHAR && r.start == r.end && !acts_on_lines(&cmd) {
+            if cmd.op[0] == b'y' as u32 {
+                reg_set(e, cmd.reg, b"", REG_CHAR, REG_YANK);
+            }
             return;
         }
     }
     apply_operator(e, &cmd, &mut r, numbered);
 }
 
-pub fn exec_operator_lines(e: &VimEngine, cmd: &VimCmd) {
-    let line = cursor_line(e);
-    let mut n = count1(cmd);
+/// dd, 3>>, gUU... false: 2dd on the last line does nothing
+pub fn exec_operator_lines(e: &VimEngine, cmd: &VimCmd) -> bool {
+    let cur = cursor(e);
+    let line = cur.line();
+    let n = count1(cmd);
     let last = last_line(e);
-    if line + n - 1 > last && cmd.op[0] != b'd' as u32 && cmd.op[0] != b'y' as u32 && cmd.op[0] != b'c' as u32 {
-        n = last - line + 1;
+    if n > 1 && line >= last {
+        beep(e);
+        return false;
     }
-    let mut r = VimRange { ty: REG_LINE, line1: line, line2: (line + n - 1).min(last), ..VimRange::default() };
+    let mut r = VimRange { ty: REG_LINE, line1: line, line2: line.saturating_add(n - 1).min(last), ..VimRange::default() };
+    let mut nb = cur;
+    first_nonblank(&mut nb);
+    r.cursor = if cmd.op[0] == b'y' as u32 { cur.off() } else { cur.off().min(nb.off()) };
     let (s, t) = range_iters(e, &r);
     r.start = s.off();
     r.end = t.off();
     apply_operator(e, cmd, &mut r, false);
+    true
 }

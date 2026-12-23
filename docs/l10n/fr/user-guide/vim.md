@@ -60,6 +60,11 @@ enregistrées, `:qa!` les abandonne), `:wqa` fait les deux.
 `softtabstop`, `textwidth`, `clipboard`, `number` et `wrap`, avec les
 formes `no` / `inv` / `!` / `?` / `+=`.
 
+`:set textwidth=80` coupe la ligne à un blanc quand la frappe dépasse la
+colonne ; dans un fichier source, seuls les commentaires sont coupés (leur
+marque est répétée). `gq` met en forme les lignes déjà écrites (à 79 colonnes
+quand l’option vaut 0, sa valeur par défaut).
+
 Comme dans Vim, le saut de ligne de fin de fichier n’est pas une ligne vide
 de plus, et `~` marque les lignes d’écran sous la dernière ligne.
 `fixendofline` (`fixeol`, actif par défaut) ajoute ce saut à l’écriture d’un

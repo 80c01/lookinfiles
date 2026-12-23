@@ -45,7 +45,13 @@ pub fn undo_record(e: &VimEngine, insert: bool, offset: c_int, text: &[u8], char
         return;
     }
     let op = UndoOp { insert, offset, chars, text: until_nul(text).to_vec() };
-    e.undo_cur.borrow_mut().get_or_insert_with(UndoStep::default).ops.push(op);
+    if e.undo_cur.borrow().is_none() {
+        let cur = cursor(e);
+        *e.undo_cur.borrow_mut() = Some(UndoStep { ops: Vec::new(), cursor: (cur.line(), cur.line_off()) });
+    }
+    if let Some(step) = e.undo_cur.borrow_mut().as_mut() {
+        step.ops.push(op);
+    }
     // A change made outside a Vim command and outside a user action is its own step
     if !e.change_open.get() && !e.ext_action.get() {
         undo_close_step(e);
@@ -118,6 +124,9 @@ pub fn get_mark(e: &VimEngine, name: u32) -> Option<It> {
         return None;
     }
     let m = e.marks.borrow()[name as usize].clone();
+    if m.is_none() && name == b'\'' as u32 {
+        return Some(iter_line(e, 0)); // no jump yet: '' goes to the start
+    }
     m.map(|m| mark_iter(e, &m))
 }
 

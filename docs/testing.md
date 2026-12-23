@@ -41,6 +41,13 @@ make clean        # remove binary, build/ and build-asan/
   assertion (a panic) ends the suite's process: `FAILED: <message and
   place>`. What the suites share is in `support/` (C string helpers, the
   main loop, `display`, the fakes and spies of the C tests' old `tests/*.h`).
+- **The Vim engine is compared with the real Vim**: the suite `vim_compare`
+  plays the keys of `tests/fixtures/vim/cases.txt` and wants the text, cursor,
+  mode and register Vim gave. Vim is only needed to write them: add a line
+  (text, keys), run `tools/vim_expected.py`. To look for new differences:
+  `tools/vim_expected.py --random 2000 --seed 7 > /tmp/r.txt`, then
+  `VIM_CASES=/tmp/r.txt make unit T=vim_compare` (about 2 % still differ, on
+  unusual sequences).
 - A library function a test replaces goes through `lookin::test_hooks`
   (a `Hook` the suite sets), never `-Wl,--wrap`: in one binary a wrap would
   change the function for every suite.

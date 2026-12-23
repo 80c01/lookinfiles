@@ -1,0 +1,306 @@
+# Keys played in the real Vim, and what they gave: tools/vim_expected.py
+# writes the fields after the keys, the suite vim_compare plays them in the
+# engine. To add a case, write its text and keys, then run the tool.
+ab\nc\cd	2dd	ab\ncd	2,2	n	v	
+ab\n  c\cd ef	<C-v>w>	ab\n  c    d ef	2,4	n	v	
+one t\cwo\nthree four	d2iw	one  four	1,5	n	v	two\nthree
+ab\n\ccd	i<C-u>x<Esc>	abxcd	1,3	n	v	
+on\ce two\nthree	v$d	onthree	1,3	n	v	e two\n
+on\ce two\nthree\n	VGd		1,1	n	V	one two\nthree\n\n
+foo Foo\nfo\co	*	foo Foo\nfoo	1,1	n	v	
+\cabc def	R12<Tab>x<BS><BS><Esc>	12c def	1,2	n	v	
+\cabc def	Rxyz uv<C-w><Esc>	xyz def	1,4	n	v	
+  one\n  t\cwo	gU_	  one\n  TWO	2,3	n	v	
+a \cb\nc	Vaw	a b\nc	1,3	v	v	
+one\n\ctwo\nthree	ddu	one\ntwo\nthree	2,1	n	V	two\n
+x\n  on\ce	xjxku	x\n  on	2,4	n	v	n
+foo(a, \cb) x	vi(d	foo() x	1,5	n	v	a, b
+f\coo(a, b)	di(	foo()	1,5	n	v	a, b
+one\n  t\cwo	o<Esc>	one\n  two\n	3,1	n	v	
+one\n  t\cwo	ox<CR><CR>y<Esc>	one\n  two\n  x\n\n  y	5,3	n	v	
+a\c b\nc	:%j<CR>	a b c	1,1	n	v	
+\cone two three four five six	:set tw=12<CR>A seven eight<Esc>	one two\nthree four\nfive six\nseven eight	4,11	n	v	
+\cone\ntwo	A<CR><Esc>	one\n\ntwo	2,1	n	v	
+one\n\ctwo	d``	two	1,1	n	V	one\n
+\ca  b	cwx<Esc>	x  b	1,1	n	v	a
+a\c  b	cwx<Esc>	axb	1,2	n	v	  
+alp\cha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	yGl	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	1,5	n	V	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta\n
+alpha\nbeta gamma\n  delta\nepsilon zeta e\cta\ntheta	>aw	alpha\nbeta gamma\n  delta\n    epsilon zeta eta\ntheta	4,5	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <\cb>gras</b> fin	<2j	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,6	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>\cgras</b> fin	wdW	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>grasfin	4,12	n	v	</b> 
+int main(void) {\n\c    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	ddP	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,5	n	V	    if (a[1] == "x") {\n
+\cx	gek	x	1,1	n	v	
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\n\ctheta	VkD	alpha\nbeta gamma\n  delta	3,3	n	V	epsilon zeta eta\ntheta\n
+alpha\nbeta gamma\n  delta\nepsilon zet\ca eta\ntheta	Vhy	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	4,1	n	V	epsilon zeta eta\n
+one two  three\nfoo(bar, baz) = qux;\n\n    ind\cented line here\nlast one	YDJ	one two  three\nfoo(bar, baz) = qux;\n\n    ind last one	4,8	n	v	ented line here
+int main(void) {\n    if (a[1] =\c= \"x\") {\n        return 0x1f;\n    }\n}\n	>is	    int main(void) {\n        if (a[1] == "x") {\n            return 0x1f;\n        }\n    }\n	1,5	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n\c    }\n}\n	V(J	int main(void) { if (a[1] == "x") { return 0x1f; }\n}\n	1,49	n	v	
+alpha\nbeta gamma\n  delta\ne\cpsilon zeta eta\ntheta	2w}	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5,5	n	v	
+int main(void) {\n   \c if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	vG>	int main(void) {\n        if (a[1] == "x") {\n            return 0x1f;\n        }\n    }\n	2,9	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented lin\ce here\nlast one	vhU	one two  three\nfoo(bar, baz) = qux;\n\n    indented liNE here\nlast one	4,16	n	v	
+one two  \cthree\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	dap	    indented line here\nlast one	1,5	n	V	one two  three\nfoo(bar, baz) = qux;\n\n
+\cx	wk;	x	1,1	n	v	
+alpha\nbeta gamma\n  delta\nepsilon zeta et\ca\ntheta	FoG	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5,1	n	v	
+int main(void) {\n    if (a[1] == \"x\")\c {\n        return 0x1f;\n    }\n}\n	<0_	int main(void) {\nif (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,1	n	v	
+\cx	yiW	x	1,1	n	v	x
+\cx	gu$	x	1,1	n	v	
+alpha\nbeta gamma\n  delta\nepsilo\cn zeta eta\ntheta	<3l	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	4,1	n	v	
+alpha\nbeta gamma\n  delta\nepsi\clon zeta eta\ntheta	<it	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	4,5	n	v	
+int main(void) {\n\c    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	y*p	int main(void) {\n        if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,5	n	v	    
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras\c</b> fin	gg0	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	v	
+\cx	*0%	x	1,1	n	v	
+\cx	yyp	x\nx	2,1	n	V	x\n
+a\clpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	>>,	    alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	1,5	n	v	
+int main(v\coid) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	<<W	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,5	n	v	
+a b c d\ne f g h\ni j k \cl	gJ,	a b c d\ne f g h\ni j k l	3,7	n	v	
+alpha\nbeta gamma\n  delta\nepsilon ze\cta eta\ntheta	faX	alpha\nbeta gamma\n  delta\nepsilon zea eta\ntheta	4,11	n	v	t
+alpha\nbeta gamma\n  delta\n\cepsilon zeta eta\ntheta	3|}	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5,5	n	v	
+a\c b c d\ne f g h\ni j k l	di{	a b c d\ne f g h\ni j k l	1,2	n	v	
+one two  three\nfoo(bar, baz) = \cqux;\n\n    indented line here\nlast one	g~$	one two  three\nfoo(bar, baz) = QUX;\n\n    indented line here\nlast one	2,17	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n  \c  }\n}\n	Ete	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	4,5	n	v	
+a b c d\ne f g h\ni j\c k l	2.e	a b c d\ne f g h\ni j k l	3,5	n	v	
+Une phrase. Deux phrases ! T\crois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	``Y	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	V	Une phrase. Deux phrases ! Trois ?\n
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\nthet\ca	kG.	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5,1	n	v	
+int main(void) {\n    if (a[1] ==\c \"x\") {\n        return 0x1f;\n    }\n}\n	gUe	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,16	n	v	
+\cx	vld		1,1	n	v	x
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras<\c/b> fin	#yE	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,6	n	v	b>gras</b>
+a b c d\ne f \cg h\ni j k l	Vn>	a b c d\n    e f g h\ni j k l	2,5	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> f\cin	y)W	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,19	n	v	in
+in\ct main(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	Y`a	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,3	n	V	int main(void) {\n
+Une phrase. Deux phrases ! Trois ?\n\cÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	V%~	Une phrase. Deux phrases ! Trois ?\néTÉ À LA MER, 42 FOIS -7.\n\nfin <b>gras</b> fin	2,1	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la\c mer, 42 fois -7.\n\nfin <b>gras</b> fin	y2e	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	2,9	n	v	 mer,
+a b c d\ne f g \ch\ni j k l	dgE	a b c d\ne f \ni j k l	2,4	n	v	g h
+int main(void) {\n    if (a[1] == \"x\") {\n   \c     return 0x1f;\n    }\n}\n	x~,	int main(void) {\n    if (a[1] == "x") {\n       return 0x1f;\n    }\n}\n	3,5	n	v	 
+a b c d\ne f g h\ni j\c k l	<as	a b c d\ne f g h\ni j k l	1,1	n	v	
+one two  three\nfoo(ba\cr, baz) = qux;\n\n    indented line here\nlast one	gqE	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	2,1	n	v	
+int main(void) {\n\c    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	-ux	nt main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	i
+Une phrase. Deux phrases ! Trois ?\nÉté à la\c mer, 42 fois -7.\n\nfin <b>gras</b> fin	V$<	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	2,1	n	v	
+a\c b c d\ne f g h\ni j k l	u*u	a b c d\ne f g h\ni j k l	1,3	n	v	
+Une phrase. Deux phr\cases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	('a	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,13	n	v	
+alpha\nbet\ca gamma\n  delta\nepsilon zeta eta\ntheta	,3x	alpha\nbetamma\n  delta\nepsilon zeta eta\ntheta	2,4	n	v	a g
+a b c d\ne f \cg h\ni j k l	{#G	a b c d\ne f g h\ni j k l	3,1	n	v	
+\cx	ByN	x	1,1	n	v	
+a b c d\ne f\c g h\ni j k l	+y}	a b c d\ne f g h\ni j k l	3,1	n	v	i j k l
+alpha\nbeta gamm\ca\n  delta\nepsilon zeta eta\ntheta	Ta(	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	1,1	n	v	
+\cx	VbD		1,1	n	V	x\n
+\cx	dEX		1,1	n	v	x
+alpha\nbeta gamma\n  \cdelta\nepsilon zeta eta\ntheta	raD	alpha\nbeta gamma\n  \nepsilon zeta eta\ntheta	3,2	n	v	aelta
+a b c d\ne f g h\n\ci j k l	&<e	a b c d\ne f g h\ni j k l	3,1	n	v	
+a b \cc d\ne f g h\ni j k l	g_%	a b c d\ne f g h\ni j k l	1,7	n	v	
+a \cb c d\ne f g h\ni j k l	V0Y	a b c d\ne f g h\ni j k l	1,1	n	V	a b c d\n
+alph\ca\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	n<*	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	1,1	n	v	
+\cx	yaW	x	1,1	n	v	x
+\cx	V*Y	x	1,1	n	V	x\n
+\cx	v0d		1,1	n	v	x
+Une phrase. Deux phr\cases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	(y+	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,13	n	V	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n
+Une phrase. Deux phrases ! Troi\cs ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	v)X	\nfin <b>gras</b> fin	1,1	n	V	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b\c>gras</b> fin	+gp	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,7	n	v	
+a b c d\n\ce f g h\ni j k l	d;P	a b c d\ne f g h\ni j k l	2,1	n	v	
+alpha\nbeta gamma\n  delta\nepsilon zeta e\cta\ntheta	J_l	alpha\nbeta gamma\n  delta\nepsilon zeta eta theta	4,2	n	v	
+\cx	v,X		1,1	n	V	x\n
+int main(void) {\n    if\c (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	uye	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,7	n	v	 (
+alpha\nbeta gamma\n  delta\nepsilon zeta e\cta\ntheta	g~ip	ALPHA\nBETA GAMMA\n  DELTA\nEPSILON ZETA ETA\nTHETA	1,1	n	v	
+\cx	gufa	x	1,1	n	v	
+a b c d\ne\c f g h\ni j k l	vawd	a b c d\ne g h\ni j k l	2,2	n	v	 f
+\ca b c d\ne f g h\ni j k l	gg<E	a b c d\ne f g h\ni j k l	1,1	n	v	
+a b c d\ne f g h\ni j k \cl	&}~x	a b c d\ne f g h\ni j k 	3,6	n	v	L
+alpha\nbeta gamma\n  del\cta\nepsilon zeta eta\ntheta	>>yy	alpha\nbeta gamma\n      delta\nepsilon zeta eta\ntheta	3,7	n	V	      delta\n
+a b c d\n\ce f g h\ni j k l	2.d,	a b c d\ne f g h\ni j k l	2,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    ind\cented line here\nlast one	yG&(	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	4,5	n	V	    indented line here\nlast one\n
+a b c d\ne f g \ch\ni j k l	P2dd	a b c d	1,1	n	V	e f g h\ni j k l\n
+one two \c three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	Vatd	foo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	V	one two  three\n
+alpha\nbeta gamma\n  delta\neps\cilon zeta eta\ntheta	Vis<	alpha\nbeta gamma\ndelta\nepsilon zeta eta\ntheta	1,1	n	v	
+a b\c c d\ne f g h\ni j k l	V2jd		1,1	n	V	a b c d\ne f g h\ni j k l\n
+\cx	<gE~	X	1,1	n	v	
+a b c d\ne f g h\ni j\c k l	yi"h	a b c d\ne f g h\ni j k l	3,3	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>\cgras</b> fin	+V_~	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nFIN <B>GRAS</B> FIN	4,1	n	v	
+alpha\nbeta gam\cma\n  delta\nepsilon zeta eta\ntheta	;v+X	alpha\nepsilon zeta eta\ntheta	2,1	n	V	beta gamma\n  delta\n
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fo\cis -7.\n\nfin <b>gras</b> fin	>{fa	    Une phrase. Deux phrases ! Trois ?\n    Été à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,12	n	v	
+\cx	v2e~	X	1,1	n	v	
+\cx	&Ndk	x	1,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    inde\cnted line here\nlast one	wgED	one two  three\nfoo(bar, baz) = qux;\n\n    indente\nlast one	4,11	n	v	d line here
+one two  three\nfoo(bar,\c baz) = qux;\n\n    indented line here\nlast one	J'aE	one two  three\nfoo(bar, baz) = qux;\n    indented line here\nlast one	3,12	n	v	
+int main(void) {\n    \cif (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	)Ved	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}	5,1	n	V	\n
+int main(void) {\n    if (a[1] == \"x\") {\n    \c    return 0x1f;\n    }\n}\n	3l``	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+one two  three\nfoo(\cbar, baz) = qux;\n\n    indented line here\nlast one	guw-	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	v	
+\cx	VjOx		1,1	n	V	x\n
+int main(void) {\n   \c if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	$,bw	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,22	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nf\cin <b>gras</b> fin	l>2j	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,3	n	v	
+\cx	`agg	x	1,1	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer,\c 42 fois -7.\n\nfin <b>gras</b> fin	VB>-	Une phrase. Deux phrases ! Trois ?\n    Été à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented\c line here\nlast one	v(X~	one two  three\nfoo(bar, baz) = qux;\n\nLast one	4,2	n	V	    indented line here\n
+a b c d\ne f g h\ni j \ck l	}yTa	a b c d\ne f g h\ni j k l	3,7	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à\c la mer, 42 fois -7.\n\nfin <b>gras</b> fin	d+2e	Une phrase. Deux phrases ! Trois ?\nfin <b>gras</b> fin	2,5	n	V	Été à la mer, 42 fois -7.\n\n
+one two  three\nf\coo(bar, baz) = qux;\n\n    indented line here\nlast one	guiw	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	2,1	n	v	
+alpha\nbeta gam\cma\n  delta\nepsilon zeta eta\ntheta	d0gp	alpha\nmbeta gama\n  delta\nepsilon zeta eta\ntheta	2,10	n	v	beta gam
+one two  three\nf\coo(bar, baz) = qux;\n\n    indented line here\nlast one	>2w&	one two  three\n    foo(bar, baz) = qux;\n\n    indented line here\nlast one	2,5	n	v	
+Une phrase. Deux phrases \c! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	0dBD	\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	v	Une phrase. Deux phrases ! Trois ?
+\cx	B2J(	x	1,1	n	v	
+a b c d\ne f g h\ni j \ck l	&#d,	a b c d\ne f g h\ni j k l	3,5	n	v	
+a b c d\ne f g h\ni j k \cl	v(D}		1,1	n	V	a b c d\ne f g h\ni j k l\n
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gr\cas</b> fin	Pk3|	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	3,1	n	v	
+a \cb c d\ne f g h\ni j k l	GV0J	a b c d\ne f g h\ni j k l	3,1	n	v	
+\cx	(+*&	x	1,1	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b\c> fin	Ydge	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</ fin	4,14	n	v	b>
+\cx	va(~	X	1,1	n	v	
+one t\cwo  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	ray#	one tao  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,5	n	v	t
+int main(void) {\n    if (a[1] == \"x\") {\n        return 0x1f\c;\n    }\n}\n	P%uu	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	3,20	n	v	
+alpha\nbeta gamma\n  delta\nepsilon zet\ca eta\ntheta	gUi(	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	4,12	n	v	
+\cx	(>*{	    x	1,1	n	v	
+\cx	Va{~	X	1,1	n	v	
+\cx	ug~e	X	1,1	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n        r\ceturn 0x1f;\n    }\n}\n	y-ge	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,16	n	V	    if (a[1] == "x") {\n        return 0x1f;\n
+\cx	V^pp	\nx	2,1	n	V	x\n
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\nthe\cta	<,wp	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5,5	n	v	
+Une phrase. Deux phrases\c ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	g~~)	uNE PHRASE. dEUX PHRASES ! tROIS ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,13	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à l\ca mer, 42 fois -7.\n\nfin <b>gras</b> fin	y{3l	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,4	n	v	Une phrase. Deux phrases ! Trois ?\nÉté à l
+Une phrase. \cDeux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	-B2.	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,5	n	v	
+Une\c phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	2Jeh	Une phrase. Deux phrases ! Trois ? Été à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,37	n	v	
+alpha\nbeta gamma\n  delt\ca\nepsilon zeta eta\ntheta	;Tan	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	3,7	n	v	
+int main(\cvoid) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	V;rz	zzzzzzzzzzzzzzzz\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+\cUne phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	yi[$	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,34	n	v	
+Une phrase. Deu\cx phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	gue}	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	3,1	n	v	
+alpha\nbeta gamma\n  delta\nepsil\con zeta eta\ntheta	gpg_	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	4,16	n	v	
+\cx	y}ra	a	1,1	n	v	x
+in\ct main(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	&gP.	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,3	n	v	
+a \cb c d\ne f g h\ni j k l	ya"X	ab c d\ne f g h\ni j k l	1,2	n	v	 
+one two  three\nfoo(bar, baz) = \cqux;\n\n    indented line here\nlast one	*gEG	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	5,1	n	v	
+int main(void) {\n    if (a[1\c] == \"x\") {\n        return 0x1f;\n    }\n}\n	~hFo	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,12	n	v	
+Une phrase.\c Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	yh2w	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,18	n	v	.
+a b c d\ne f g h\ni j\c k l	}dn-	a b c d\ne f g h\ni j k l	2,1	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>\cgras</b> fin	eygE	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,3	n	v	n <b>gras
+int main(void) {\n    if (a[1] == \"x\") {\n        ret\curn 0x1f;\n    }\n}\n	VgeJ	int main(void) {\n    if (a[1] == "x") { return 0x1f;\n    }\n}\n	2,23	n	v	
+int mai\cn(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	-VjX	        return 0x1f;\n    }\n}\n	1,9	n	V	int main(void) {\n    if (a[1] == "x") {\n
+int main(vo\cid) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	y%Fo	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,9	n	v	(voi
+Une phrase. Deux phrases ! Trois \c?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	^g~%	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	v	
+a b c d\ne \cf g h\ni j k l	Y<te	a b c d\ne f g h\ni j k l	2,3	n	V	e f g h\n
+a b c d\ne f g h\ni\c j k l	gp;D	a b c d\ne f g h\ni	3,1	n	v	 j k l
+alpha\nbeta gamm\ca\n  delta\nepsilon zeta eta\ntheta	v)ox	alpha\nbeta gamm	2,9	n	v	a\n  delta\nepsilon zeta eta\ntheta
+a b c d\ne \cf g h\ni j k l	vi{U	a b c d\ne F g h\ni j k l	2,3	n	v	
+\cx	2e>>	    x	1,5	n	v	
+a b c d\ne f\c g h\ni j k l	vjrz	a b c d\ne fzzzz\nzzzzk l	2,4	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n        return 0x1\cf;\n    }\n}\n	da[l	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	3,20	n	v	
+alpha\nbeta gamma\n  delta\nepsilo\cn zeta eta\ntheta	$y{l	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	1,2	n	v	alpha\nbeta gamma\n  delta\nepsilon zeta et
+one two  three\nfoo\c(bar, baz) = qux;\n\n    indented line here\nlast one	>iW{	one two  three\n    foo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	v	
+a b c d\ne f g\c h\ni j k l	fa<;	a b c d\ne f g h\ni j k l	2,6	n	v	
+one two  three\nfoo(bar, baz\c) = qux;\n\n    indented line here\nlast one	E3|B	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	2,1	n	v	
+alpha\nbeta gamma\n  delta\nepsilon zet\ca eta\ntheta	hgq;	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	4,11	n	v	
+\cx	d2iw	x	1,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast\c one	Dgq)	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast	5,1	n	v	 one
+alpha\nbeta g\camma\n  delta\nepsilon zeta eta\ntheta	gU$#	alpha\nbeta gAMMA\n  delta\nepsilon zeta eta\ntheta	2,6	n	v	
+a b c d\ne f g h\ni j \ck l	<hd0	a b c d\ne f g h\ni j k l	3,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast\c one	d(3x	one two  three\nfoo(bar, baz) = qux;\n\n    e	4,5	n	v	 on
+a b c d\ne f g h\ni\c j k l	d-gJ	a b c d	1,1	n	V	e f g h\ni j k l\n
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer,\c 42 fois -7.\n\nfin <b>gras</b> fin	V-yE	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,3	n	V	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n
+a b c d\ne f g h\ni \cj k l	+_yn	a b c d\ne f g h\ni j k l	3,1	n	v	
+int main(void) {\n    if (a[1\c] == \"x\") {\n        return 0x1f;\n    }\n}\n	`a{P	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+int main(voi\cd) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	yy~;	int main(voiD) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,14	n	V	int main(void) {\n
+one two  three\nfo\co(bar, baz) = qux;\n\n    indented line here\nlast one	~&P*	one two  three\nfoO(bar, baz) = qux;\n\n    indented line here\nlast one	2,5	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <\cb>gras</b> fin	N3lj	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,9	n	v	
+alpha\nbeta gamma\n \c delta\nepsilon zeta eta\ntheta	B3l(	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	1,1	n	v	
+\cx	dat{	x	1,1	n	v	
+a b c d\ne f g h\ni \cj k l	da{b	a b c d\ne f g h\ni j k l	3,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line \chere\nlast one	d#PE	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	4,22	n	v	
+int main(void\c) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	Ygul	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,14	n	V	int main(void) {\n
+a b c d\ne f g h\ni j k \cl	gP<<	a b c d\ne f g h\ni j k l	3,1	n	v	
+Une phrase. Deux phrase\cs ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	``&N	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	v	
+int main(void) {\n    if (a[\c1] == \"x\") {\n        return 0x1f;\n    }\n}\n	3|<{	int main(void) {\nif (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n  \c  indented line here\nlast one	+gU%J	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	5,1	n	v	
+one two  three\nfoo(bar\c, baz) = qux;\n\n    indented line here\nlast one	``dit	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	v	
+alpha\nbeta gamma\n  delta\nepsi\clon zeta eta\ntheta	gUlfa	alpha\nbeta gamma\n  delta\nepsiLon zeta eta\ntheta	4,12	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer\c, 42 fois -7.\n\nfin <b>gras</b> fin	v2iw~	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	2,13	n	v	
+int main(void) {\n    if (a[1] == \"\cx\") {\n        return 0x1f;\n    }\n}\n	vBY2.	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,1	n	V	    if (a[1] == "x") {\n
+int main(v\coid) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	>aty}	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,11	n	v	oid) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}
+int main(void) {\n    if (a[1] == \"x\") {\n    \c    return 0x1f;\n    }\n}\n	ld%#_	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	3,9	n	v	
+a b c d\ne f g h\ni j k \cl	g~lgp	a b c d\ne f g h\ni j k L	3,7	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42\c fois -7.\n\nfin <b>gras</b> fin	_yy`a	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	2,1	n	V	Été à la mer, 42 fois -7.\n
+o\cne two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	d2awn	three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	v	one two  
+int main(void) {\n  \c  if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	2ddw{	int main(void) {\n    }\n}\n	1,1	n	V	    if (a[1] == "x") {\n        return 0x1f;\n
+a b c d\ne f\c g h\ni j k l	gEd*l	a b c d\ne f g h\ni j k l	2,4	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line her\ce\nlast one	}egg%	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	v	
+\cx	3lra*	a	1,1	n	v	
+a b c d\ne\c f g h\ni j k l	+nda[	a b c d\ne f g h\ni j k l	3,1	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n\c        return 0x1f;\n    }\n}\n	guis^	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+\cUne phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	yat_G	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,1	n	v	
+one two  three\nfoo(bar, baz) =\c qux;\n\n    indented line here\nlast one	g_VGX	one two  three	1,1	n	V	foo(bar, baz) = qux;\n\n    indented line here\nlast one\n
+a b c d\ne f g h\ni j\c k l	ggy^p	a b c d\ne f g h\ni j k l	1,1	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer\c, 42 fois -7.\n\nfin <b>gras</b> fin	&vlOx	Une phrase. Deux phrases ! Trois ?\nÉté à la mer42 fois -7.\n\nfin <b>gras</b> fin	2,13	n	v	, 
+\cx	v,Xdl		1,1	n	V	x\n
+alpha\nbeta \cgamma\n  delta\nepsilon zeta eta\ntheta	Tadi"	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	2,5	n	v	
+int main(void) {\n    if (a\c[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	visdW	\n	2,1	n	v	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}
+int main(void\c) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	yatma	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,14	n	v	
+int main(vo\cid) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	gul^0	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+\cx	yE03|	x	1,1	n	v	x
+one two  three\nfoo(bar, ba\cz) = qux;\n\n    indented line here\nlast one	d*wge	one two  three\nfoo(bar, z) = qux;\n\n    indented line here\nlast one	2,10	n	v	ba
+a\c b c d\ne f g h\ni j k l	Gg~2j	a b c d\ne f g h\ni j k l	3,1	n	v	
+alpha\nbeta gam\cma\n  delta\nepsilon zeta eta\ntheta	gp2el	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	3,7	n	v	
+\ca b c d\ne f g h\ni j k l	vwoxX	 c d\ne f g h\ni j k l	1,1	n	v	a b
+a b c d\ne f g h\ni\c j k l	Vjy``	a b c d\ne f g h\ni j k l	1,1	n	V	i j k l\n
+\cx	yawy,	x	1,1	n	v	x
+a b c \cd\ne f g h\ni j k l	pvi[d	a b c \ne f g h\ni j k l	1,6	n	v	d
+Un\ce phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	dap<B	fin <b>gras</b> fin	1,1	n	V	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\n
+a b c d\ne f \cg h\ni j k l	J>BPk	a b c d\n    e f g h i j k l	1,5	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n   \c     return 0x1f;\n    }\n}\n	y_gEn	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,22	n	V	        return 0x1f;\n
+\cx	g_da{	x	1,1	n	v	
+alpha\nbeta gamma\n  delta\nepsilon zet\ca eta\ntheta	Ngu2j	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	4,12	n	v	
+int main(void) {\n    if (a[1] =\c= \"x\") {\n        return 0x1f;\n    }\n}\n	ditgP	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,15	n	v	
+\cx	;J``(	x	1,1	n	v	
+one two  three\nfoo(bar, baz) = qux\c;\n\n    indented line here\nlast one	ya(ge	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	2,19	n	v	
+int mai\cn(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	ddPy(	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+\cx	>GddP	    x\n	1,5	n	V	    x\n
+a b c d\ne f g h\n\ci j k l	ytefa	a b c d\ne f g h\ni j k l	3,1	n	v	
+\cx	#yis.	x	1,1	n	v	x
+one two  thre\ce\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	.guaw	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,8	n	v	
+a\c b c d\ne f g h\ni j k l	2.kma	a b c d\ne f g h\ni j k l	1,2	n	v	
+alp\cha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	X-2dd	  delta\nepsilon zeta eta\ntheta	1,3	n	V	alha\nbeta gamma\n
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fi\cn	gqa"W	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,19	n	v	
+one\c two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	3xgq$	oneo  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	v	 tw
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b>\c fin	>i"gJ	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,16	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nf\cin <b>gras</b> fin	<apy^	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	3,1	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b>\c fin	ddylY	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n	3,1	n	V	\n
+a b c d\ne f g h\n\ci j k l	ddPdj	a b c d	1,1	n	V	i j k l\ne f g h\n
+\cx	dasfa		1,1	n	v	x
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin \c<b>gras</b> fin	gU%d*	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin b> fin	4,5	n	v	<b>gras</
+alpha\nbeta gamma\n\c  delta\nepsilon zeta eta\ntheta	vndgP	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	3,2	n	v	 
+\calpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	va[rz	zlpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	1,1	n	v	
+\cx	y,diW		1,1	n	v	x
+a b c d\ne\c f g h\ni j k l	>0Ta%	a b c d\n    e f g h\ni j k l	2,5	n	v	
+alpha\nb\ceta gamma\n  delta\nepsilon zeta eta\ntheta	VFoOx	alpha\n  delta\nepsilon zeta eta\ntheta	2,3	n	V	beta gamma\n
+a b\c c d\ne f g h\ni j k l	gU2j^	A B C D\nE F G H\nI J K L	1,1	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois \c-7.\n\nfin <b>gras</b> fin	NG;fa	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	4,10	n	v	
+a b c d\ne\c f g h\ni j k l	g_,jW	a b c d\ne f g h\ni j k l	3,7	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n        retur\cn 0x1f;\n    }\n}\n	geeyy	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	3,14	n	V	        return 0x1f;\n
+one two \c three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	ddP-_	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1,1	n	V	one two  three\n
+int main(void\c) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	Nvge<	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+a b c d\ne\c f g h\ni j k l	g~i(h	a b c d\ne f g h\ni j k l	2,1	n	v	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line\c here\nlast one	$Vi(d	one two  three\nfoo(bar, baz) = qux;\n\nlast one	4,1	n	V	    indented line here\n
+\cx	*FogE	x	1,1	n	v	
+int main(void) {\n    if (a[1\c] == \"x\") {\n        return 0x1f;\n    }\n}\n	Va(dB	int main(void) {\n    if  {\n        return 0x1f;\n    }\n}\n	2,5	n	v	(a[1] == "x")
+int main(void) {\n    if (a[1] == \"\cx\") {\n        return 0x1f;\n    }\n}\n	v+dd-	    }\n}\n	1,5	n	V	int main(void) {\n    if (a[1] == "eturn 0x1f;\n
+i\cnt main(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	y}d3|	it main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,2	n	v	n
+alpha\nbeta gamma\n  delta\nepsilon zeta \ceta\ntheta	gUfae	alpha\nbeta gamma\n  delta\nepsilon zeta ETA\ntheta	4,16	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> f\cin	radkb	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.	1,34	n	V	\nfin <b>gras</b> fan\n
+a\c b c d\ne f g h\ni j k l	dWg~~	AB C D\ne f g h\ni j k l	1,1	n	v	 
+\cx	<<ya[	x	1,1	n	v	
+one two  three\nfoo(\cbar, baz) = qux;\n\n    indented line here\nlast one	,v3ld	one two  three\nfoo( baz) = qux;\n\n    indented line here\nlast one	2,5	n	v	bar,
+\cx	dh>2e	    x	1,5	n	v	
+int main(void) {\n    if (a[1] == \"x\") {\n        retu\crn 0x1f;\n    }\n}\n	VTaX;	int main(void) {\n    if (a[1] == "x") {\n    }\n}\n	3,5	n	V	        return 0x1f;\n
+on\ce two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	ddPhG	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	5,1	n	V	one two  three\n
+one two  three\nfoo(bar, baz) = qux;\n\n    \cindented line here\nlast one	Gdi"B	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	4,19	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin \c<b>gras</b> fin	dapWE	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.	2,8	n	V	\nfin <b>gras</b> fin\n
+Une phrase. Deux phrase\cs ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	degqW	Une phrase. Deux phrase Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	v	s !
+a b c d\ne f g h\ni \cj k l	,{<g_	a b c d\ne f g h\ni j k l	1,1	n	v	
+a b c d\ne f g\c h\ni j k l	yeu2w	a b c d\ne f g h\ni j k l	3,1	n	v	 h
+\ca b c d\ne f g h\ni j k l	-g~~(	A B C D\ne f g h\ni j k l	1,1	n	v	
+a b c d\ne f g h\ni j \ck l	>3lgE	a b c d\ne f g h\n    i j k l	2,7	n	v	
+\cx	<bgq*	x	1,1	n	v	
+Un\ce phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	vggdu	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	1,1	n	v	Une
+one two  three\nfoo(bar, baz) = qux;\n\n    indented lin\ce here\nlast one	ma^3|	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	4,3	n	v	
+Une phrase. Deux phrases ! Trois ?\nÉté à l\ca mer, 42 fois -7.\n\nfin <b>gras</b> fin	Fo<is	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	2,1	n	v	
+a b c d\ne f g h\ni j\c k l	vfarz	a b c d\ne f g h\ni jzk l	3,4	n	v	
+alpha\nbeta gamma\n  delta\nepsilon ze\cta eta\ntheta	gqTak	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	3,7	n	v	
+\cint main(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	Ta<+X	int main(void) {\nif (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	1,1	n	v	
+int main\c(void) {\n    if (a[1] == \"x\") {\n        return 0x1f;\n    }\n}\n	gPjFo	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2,9	n	v	
+one two  three\nfoo(bar, baz) \c= qux;\n\n    indented line here\nlast one	;gE3x	one two  three\nfoo(bar, baz qux;\n\n    indented line here\nlast one	2,13	n	v	) =
+Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 foi\cs -7.\n\nfin <b>gras</b> fin	yi{2e	Une phrase. Deux phrases ! Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	2,24	n	v	
+alpha\nbeta gamma\n  delta\nepsi\clon zeta eta\ntheta	gqit-	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	3,3	n	v	

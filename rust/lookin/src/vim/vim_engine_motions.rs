@@ -12,7 +12,7 @@ use super::vim_motion::{
 };
 use super::vim_parse::VimCmd;
 use super::vim_regex::{compile, search_at};
-use super::vim_text::{get_char, start_of, It};
+use super::vim_text::{end_of, get_char, start_of, It};
 use std::ffi::c_int;
 
 /// Motion of a command: where it goes and how operators take it
@@ -117,6 +117,7 @@ fn set_word_pattern(e: &VimEngine, ws: &It, we: &It, whole: bool, forward: bool)
     let word = ws.slice(we);
     let pat = word_pattern(&word, whole);
     *e.last_pat.borrow_mut() = Some(Z::new(&pat));
+    e.last_star.set(true);
     e.last_fwd.set(forward);
     e.hl_active.set(true);
     pat
@@ -146,7 +147,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                     i += 1;
                 }
                 m.pos = p;
-                return !p.same(from);
+                return for_op || !p.same(from);
             }
             'l' => {
                 let mut i = 0;
@@ -162,12 +163,12 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                     i += 1;
                 }
                 m.pos = p;
-                return !p.same(from);
+                return for_op || !p.same(from);
             }
             'j' => return motion_lines(e, from, n, m),
             'k' => return motion_lines(e, from, -n, m),
             'w' | 'W' => {
-                if !word_forward(&mut p, n, c == 'W', for_op) {
+                if !word_forward(&mut p, n, c == 'W', for_op) && !for_op {
                     return false;
                 }
                 m.pos = p;
@@ -182,7 +183,10 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
             }
             'e' | 'E' => {
                 if !word_end(&mut p, n, c == 'E') {
-                    return false;
+                    if !for_op {
+                        return false;
+                    }
+                    p = end_of(&e.buf); // de on the last word: the rest
                 }
                 m.pos = p;
                 m.inclusive = true;
@@ -215,6 +219,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
             }
             '|' => {
                 set_vcol(&mut p, n - 1, ts);
+                clamp_normal(&mut p);
                 m.pos = p;
                 return true;
             }
@@ -293,7 +298,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
             '(' | ')' => {
                 m.jump = true;
                 m.numbered = true;
-                if !sentence(&mut p, n, c == ')') {
+                if !sentence(&mut p, n, c == ')') && c == ')' {
                     return false;
                 }
                 m.pos = p;
@@ -332,7 +337,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 };
                 let pat = set_word_pattern(e, &ws, &we, true, c == '*');
                 history_add(e, k(b'/'), &pat);
-                let start = if c == '#' { ws } else { *from };
+                let start = ws;
                 let Some(found) = search(e, &pat, c == '*', n, &start, false) else { return false };
                 m.pos = found;
                 m.jump = true;
@@ -363,7 +368,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 return motion_line_nonblank(e, line, m);
             }
             'e' | 'E' => {
-                if !word_end_backward(&mut p, n, c == 'E') {
+                if !word_end_backward(&mut p, n, c == 'E') && (for_op || p.same(from)) {
                     return false;
                 }
                 m.pos = p;
@@ -432,7 +437,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 let Some((ws, we)) = word_under_cursor(e) else { return false };
                 let pat = set_word_pattern(e, &ws, &we, false, c == '*');
                 history_add(e, k(b'/'), &pat);
-                let start = if c == '#' { ws } else { *from };
+                let start = ws;
                 let Some(found) = search(e, &pat, c == '*', n, &start, false) else { return false };
                 m.pos = found;
                 m.jump = true;

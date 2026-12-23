@@ -112,6 +112,9 @@ fn put_register(e: &VimEngine, reg: u32, mut count: c_int, before: bool, gp: boo
         if !before && !at.ends_line() {
             at.fwd();
         }
+        if all.is_empty() {
+            return;
+        }
         let start = at.off();
         insert_text(e, &mut at, &all);
         let end = at.off();
@@ -170,6 +173,15 @@ pub fn put_over_selection(e: &VimEngine, reg: u32, count: c_int, keep_register: 
             yank_range(e, &vr, 0, REG_DELETE);
         }
         delete_block(e, &vr);
+        if ty == REG_LINE {
+            // Lines go below the block
+            let it = iter_line(e, vr.line2);
+            place_cursor(e, &it);
+            reg_store(e, 1, Some(&text), ty);
+            put_register(e, 1, count, false, false);
+            reg_store(e, 1, None, REG_CHAR);
+            return;
+        }
         let mut it = iter_line(e, vr.line1);
         set_vcol(&mut it, vr.vcol1, e.opt.get().tabstop);
         place_cursor(e, &it);
@@ -364,10 +376,12 @@ pub fn scroll_page(e: &VimEngine, kk: u32, count: c_int) {
     }
 }
 
-/// Apply one undo step backward (undo) or forward (redo); returns the
-/// offset where the cursor goes (the start of the changed text)
-fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> c_int {
+/// Apply one undo step backward (undo) or forward (redo); returns where the
+/// cursor goes: where it was before the change if that is near the text
+/// changed, else the first line changed
+fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> It {
     let mut first = c_int::MAX;
+    let mut lines = 0;
     e.undoing.set(true);
     e.self_edit.set(e.self_edit.get() + 1);
     let n = e.undo_steps.borrow()[idx].ops.len();
@@ -381,6 +395,7 @@ fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> c_int {
         let insert = if redo { op_insert } else { !op_insert };
         let mut a = iter_at(e, offset);
         if insert {
+            lines += text.matches('\n').count() as c_int;
             e.buf.insert(&mut a.0, &text);
         } else {
             let mut b = iter_at(e, offset + chars);
@@ -390,14 +405,25 @@ fn apply_undo_step(e: &VimEngine, idx: usize, redo: bool) -> c_int {
     }
     e.self_edit.set(e.self_edit.get() - 1);
     e.undoing.set(false);
-    first
+    let top = iter_at(e, first).line();
+    let (line, col) = e.undo_steps.borrow()[idx].cursor;
+    if line >= top - 1 && line <= top + lines + 1 && line <= last_line(e) {
+        let mut it = iter_line(e, line);
+        let mut end = it;
+        line_end(&mut end);
+        it.set_line_off(col.min(end.line_off()));
+        return it;
+    }
+    let mut it = iter_line(e, top);
+    first_nonblank(&mut it);
+    it
 }
 
 fn undo_redo(e: &VimEngine, count: c_int, redo: bool) {
     end_change(e);
     undo_close_step(e);
     let mut done = 0;
-    let mut cur = -1;
+    let mut cur = cursor(e);
     begin_user_action(e);
     for _ in 0..count {
         if if redo { e.undo_pos.get() >= e.undo_steps.borrow().len() as c_int } else { e.undo_pos.get() <= 0 } {
@@ -413,7 +439,7 @@ fn undo_redo(e: &VimEngine, count: c_int, redo: bool) {
         e.undoing.set(true);
         e.buf.set_modified(e.undo_pos.get() != e.saved_pos.get());
         e.undoing.set(false);
-        let mut it = iter_at(e, cur);
+        let mut it = cur;
         clamp_normal(&mut it);
         place_cursor(e, &it);
         remember_column(e);
@@ -800,7 +826,9 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                 return;
             }
             if c.kind == CMD_OPERATOR_LINES {
-                exec_operator_lines(e, &c);
+                if !exec_operator_lines(e, &c) {
+                    return;
+                }
             } else {
                 exec_operator(e, &c);
             }

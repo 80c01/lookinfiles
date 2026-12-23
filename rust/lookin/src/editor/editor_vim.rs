@@ -30,6 +30,7 @@ use crate::editor::editor_mx::editor_mx_run_ex;
 use crate::editor::editor_tagbar::editor_tagbar_set_vim;
 use crate::editor::editor_vim_files::{close_all, close_tab, defer_close, save_as, tab_is_modified, write, write_all, ExError};
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
+use crate::editor::line_comment::syntax;
 use crate::explorer::nav_keys;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
@@ -1238,6 +1239,12 @@ impl VimHost for TabHost {
     }
     fn file_name(&self) -> Option<Vec<u8>> {
         on_file_name(&self.tab()?)
+    }
+    fn comment_mark(&self) -> Option<Vec<u8>> {
+        let s = syntax(&on_file_name(&self.tab()?)?)?;
+        // LaTeX, Markdown and HTML are prose; CSS is code without line comments
+        let prose = s.line == Some("%") || s.open == Some("<!--");
+        (!prose).then(|| s.line.unwrap_or_default().as_bytes().to_vec())
     }
     fn goto_definition(&self, _word: &[u8], declaration: bool) -> bool {
         self.tab().is_some_and(|t| on_goto_definition(&t, declaration as Gboolean) != FALSE)

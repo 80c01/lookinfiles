@@ -4,11 +4,11 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
-use super::vim_engine_ops::shift_lines;
+use super::vim_engine_ops::{line_lead, shift_lines, wrap_line};
 use super::vim_keys::{ctrl, is_ctrl, is_special, KEY_BS, KEY_CR, KEY_DEL, KEY_DOWN, KEY_END, KEY_ESC, KEY_HOME, KEY_INSERT};
 use super::vim_keys::{KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_RIGHT, KEY_TAB, KEY_UP};
 use super::vim_motion::{char_class, first_nonblank, line_end, set_vcol, vcol};
-use super::vim_text::{find_prev_char, get_char, offset_to_index, strlen};
+use super::vim_text::{find_prev_char, get_char, offset_to_index, strlen, It};
 use crate::vim_cat;
 use std::collections::HashSet;
 use std::ffi::c_int;
@@ -28,6 +28,7 @@ pub fn open_line(e: &VimEngine, below: bool) {
     let mut it = cursor(e);
     let line = it.line();
     let ind = if e.opt.get().autoindent != 0 { line_indent_text(e, line) } else { Vec::new() };
+    e.ins_indented.set(!ind.is_empty());
     if below {
         line_end(&mut it);
         insert_text(e, &mut it, &vim_cat!(b"\n", ind));
@@ -149,9 +150,12 @@ fn replicate_block_insert(e: &VimEngine) {
         insert_text(e, &mut it, &text);
         l += 1;
     }
-    let mut first = iter_line(e, e.blk_first.get());
-    set_vcol(&mut first, e.blk_vcol.get(), ts);
-    place_cursor(e, &first);
+    if e.blk_left.get() >= 0 {
+        let mut first = iter_line(e, e.blk_first.get());
+        set_vcol(&mut first, e.blk_left.get(), ts);
+        first.fwd(); // leaving Insert mode goes back one
+        place_cursor(e, &first);
+    }
 }
 
 /// The repeat keys of the Insert session: the command, the keys, Esc
@@ -166,6 +170,9 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
     compl_end(e);
     e.ins_ctrl_r.set(false);
     e.ins_ctrl_v.set(false);
+    if move_left {
+        drop_auto_indent(e);
+    }
     if e.ins_count.get() > 1 && !e.ins_repeating.get() && !e.blk_active.get() {
         let keys = e.ins_keys.borrow().clone();
         e.ins_repeating.set(true);
@@ -178,6 +185,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
                 open_line(e, false);
             }
             feed_internal(e, &keys);
+            drop_auto_indent(e);
             i += 1;
         }
         e.ins_repeating.set(false);
@@ -250,6 +258,22 @@ fn insert_soft_tab(e: &VimEngine) {
     let mut cur = cursor(e);
     let v = vcol(&cur, ts);
     let target = (v / width + 1) * width;
+    if e.mode.get() == MODE_REPLACE {
+        // One character is replaced, whatever the width
+        let mut t = cur;
+        let orig = if t.ends_line() { 0x1 } else { t.ch() };
+        if orig != 0x1 {
+            t.fwd();
+            delete(e, &mut cur, &mut t);
+        }
+        let text = if e.opt.get().expandtab != 0 { vec![b' '; (target - v).max(1) as usize] } else { b"\t".to_vec() };
+        let mut stack = e.replace_stack.borrow_mut();
+        stack.extend_from_slice(&utf8(orig));
+        stack.extend(std::iter::repeat_n(0x1, text.len() - 1));
+        drop(stack);
+        insert_at_cursor(e, &text);
+        return;
+    }
     if e.opt.get().expandtab != 0 {
         insert_at_cursor(e, &vec![b' '; (target - v).max(0) as usize]);
         return;
@@ -309,6 +333,12 @@ fn delete_soft_tab(e: &VimEngine) -> bool {
         s = p;
     }
     let col = vcol(&s, ts);
+    if e.mode.get() == MODE_REPLACE {
+        for _ in s.off()..cur.off() {
+            replace_backspace(e);
+        }
+        return true;
+    }
     delete(e, &mut s, &mut cur);
     if col < target {
         insert_text(e, &mut s, &vec![b' '; (target - col) as usize]);
@@ -317,12 +347,106 @@ fn delete_soft_tab(e: &VimEngine) -> bool {
     true
 }
 
-pub fn insert_newline(e: &VimEngine, indent: bool) {
+/// The indent of autoindent does not stay on a line left empty
+fn drop_auto_indent(e: &VimEngine) {
+    if !e.ins_indented.replace(false) {
+        return;
+    }
     let mut cur = cursor(e);
-    let ind = if indent && e.opt.get().autoindent != 0 { line_indent_text(e, cur.line()) } else { Vec::new() };
-    // Leading white space before the cursor does not stay on an emptied line
+    let mut s = cur;
+    s.set_line_off(0);
+    if cur.ends_line() && s.slice(&cur).iter().all(|&c| c == b' ' || c == b'\t') {
+        delete(e, &mut s, &mut cur);
+    }
+}
+
+pub fn insert_newline(e: &VimEngine, indent: bool) {
+    let auto = indent && e.opt.get().autoindent != 0;
+    let ind = if auto { line_indent_text(e, cursor_line(e)) } else { Vec::new() };
+    drop_auto_indent(e);
+    let mut cur = cursor(e);
+    if auto {
+        // The blanks after the cursor give way to the indent
+        let mut t = cur;
+        while !t.ends_line() && is_blank_char(t.ch()) {
+            t.fwd();
+        }
+        delete(e, &mut cur, &mut t);
+    }
+    e.ins_indented.set(!ind.is_empty());
     insert_text(e, &mut cur, &vim_cat!(b"\n", ind));
     place_cursor(e, &cur);
+}
+
+/// 'textwidth': the line is broken at a blank before the character k goes
+/// past it; in code, only a comment
+fn wrap_typed(e: &VimEngine, k: u32) {
+    let o = e.opt.get();
+    let cur = cursor(e);
+    if o.textwidth <= 0 || vcol(&cur, o.tabstop) + 1 <= o.textwidth {
+        return;
+    }
+    let line = cur.line();
+    let text = line_text(e, line);
+    let lead = line_lead(e, &text);
+    if lead.code && lead.mark.is_empty() {
+        return;
+    }
+    let mut start = iter_line(e, line);
+    let before = start.slice(&cur);
+    let mut typed = before.clone();
+    typed.extend_from_slice(&utf8(k));
+    let wrapped = wrap_line(&typed, &lead.next(o.autoindent != 0), o.textwidth, o.tabstop);
+    if wrapped.len() < 2 {
+        return;
+    }
+    let mut out = wrapped.join(&b"\n"[..]);
+    out.truncate(out.len() - utf8(k).len());
+    let mut end = cur;
+    let from = e.ins_start.borrow().clone().map(|m| mark_iter(e, &m).off());
+    delete(e, &mut start, &mut end);
+    insert_text(e, &mut start, &out);
+    if let Some(from) = from {
+        let it = iter_at(e, from);
+        set_field_mark(e, &e.ins_start, &it);
+    }
+    place_cursor(e, &start);
+}
+
+/// Backspace in Replace mode: the character replaced comes back
+fn replace_backspace(e: &VimEngine) {
+    let mut cur = cursor(e);
+    if e.replace_stack.borrow().is_empty() {
+        if cur.back() {
+            place_cursor(e, &cur);
+        }
+        return;
+    }
+    let last = find_prev_char(&e.replace_stack.borrow(), e.replace_stack.borrow().len()).unwrap_or(0);
+    let orig = get_char(&e.replace_stack.borrow(), last);
+    e.replace_stack.borrow_mut().truncate(last);
+    delete_before_cursor(e, 1);
+    if orig != 0x1 {
+        cur = cursor(e);
+        insert_text(e, &mut cur, &utf8(orig));
+        cur.back();
+        place_cursor(e, &cur);
+    }
+}
+
+/// Ctrl-W and Ctrl-U: delete from s, first only what this Insert typed
+fn delete_typed(e: &VimEngine, mut s: It) {
+    let mut cur = cursor(e);
+    if let Some(start) = opt_mark_iter(e, &e.ins_start).filter(|i| i.cmp(&cur) < 0 && i.cmp(&s) > 0) {
+        s = start;
+    }
+    if e.mode.get() == MODE_REPLACE {
+        for _ in s.off()..cur.off() {
+            replace_backspace(e);
+        }
+    } else {
+        delete(e, &mut s, &mut cur);
+    }
 }
 
 /// A key typed in Insert or Replace mode; FALSE: the text view handles it
@@ -361,6 +485,12 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
         compl_end(e);
     }
 
+    if ![KEY_ESC, ctrl(b'c'), KEY_CR, KEY_NL].contains(&k) {
+        e.ins_indented.set(false);
+    }
+    if !is_special(k) && !is_blank_char(k) && e.mode.get() == MODE_INSERT {
+        wrap_typed(e, k);
+    }
     let mut cur = cursor(e);
     match k {
         KEY_ESC => {
@@ -391,22 +521,9 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
         }
         KEY_BS => {
             if e.mode.get() == MODE_REPLACE {
-                if e.replace_stack.borrow().is_empty() {
-                    let mut prev = cur;
-                    if prev.back() {
-                        place_cursor(e, &prev);
-                    }
-                } else {
-                    let last = find_prev_char(&e.replace_stack.borrow(), e.replace_stack.borrow().len()).unwrap_or(0);
-                    let orig = get_char(&e.replace_stack.borrow(), last);
-                    e.replace_stack.borrow_mut().truncate(last);
-                    delete_before_cursor(e, 1);
-                    if orig != 0x1 {
-                        cur = cursor(e);
-                        insert_text(e, &mut cur, &utf8(orig));
-                        cur.back();
-                        place_cursor(e, &cur);
-                    }
+                let typed = !e.replace_stack.borrow().is_empty();
+                if !typed || !delete_soft_tab(e) {
+                    replace_backspace(e);
                 }
                 record_insert_key(e, k);
                 return true;
@@ -463,7 +580,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
                     }
                 }
             }
-            delete(e, &mut s, &mut cur);
+            delete_typed(e, s);
             record_insert_key(e, k);
             return true;
         }
@@ -471,12 +588,14 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             let mut s = cur;
             let mut nb = cur;
             first_nonblank(&mut nb);
-            if cur.cmp(&nb) > 0 {
+            if cur.starts_line() {
+                s.back(); // joins the lines, like Backspace
+            } else if cur.cmp(&nb) > 0 {
                 s = nb;
             } else {
                 s.set_line_off(0);
             }
-            delete(e, &mut s, &mut cur);
+            delete_typed(e, s);
             record_insert_key(e, k);
             return true;
         }

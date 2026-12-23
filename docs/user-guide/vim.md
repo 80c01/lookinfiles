@@ -56,6 +56,11 @@ both.
 `softtabstop`, `textwidth`, `clipboard`, `number` and `wrap`, with the
 `no` / `inv` / `!` / `?` / `+=` forms.
 
+`:set textwidth=80` breaks the line at a blank while you type past the
+column; in a source file only the comments are broken (their mark is
+repeated). `gq` wraps lines already there (79 columns when it is 0, the
+default).
+
 As in Vim, the line break at the end of the file is not an extra empty
 line, and `~` marks the screen lines below the last line. `fixendofline`
 (`fixeol`, on by default) adds the break when writing a file that had none;

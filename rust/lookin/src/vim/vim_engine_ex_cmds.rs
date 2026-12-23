@@ -733,6 +733,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
             }
             let n = l2 - l1 + 1;
             if name[0] == b'd' {
+                push_jump(e);
                 delete_lines(e, l1, l2, reg, true);
                 if n > 2 {
                     message(e, false, &vim_cat!(n.to_string(), b" fewer lines"));
@@ -793,6 +794,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
             }
             if l2 > l1 {
                 join_lines(e, l1, l2, !c.bang);
+                set_cursor_line(e, l1, true);
             }
         }
         b">" | b"<" => {
@@ -809,6 +811,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
                 l1 = l2;
                 l2 = l1.wrapping_add(count - 1).min(last);
             }
+            push_jump(e);
             shift_lines(e, l1, l2, if name[0] == b'>' { amount } else { -amount });
             set_cursor_line(e, l2, true);
         }

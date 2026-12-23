@@ -147,6 +147,11 @@ pub trait VimHost {
     fn goto_implementation(&self, _type_definition: bool) -> bool {
         false
     }
+    /// The mark of a line comment in the file, empty when its language has
+    /// none (None: prose, not code)
+    fn comment_mark(&self) -> Option<Vec<u8>> {
+        None
+    }
     /// A fold command (z + command)
     fn fold(&self, _command: u32) -> bool {
         false
@@ -211,6 +216,7 @@ pub struct UndoOp {
 #[derive(Default)]
 pub struct UndoStep {
     pub ops: Vec<UndoOp>,
+    pub cursor: (c_int, c_int), // line and column before the first change
 }
 
 /// A match of :s and its replacement
@@ -244,6 +250,7 @@ pub struct VimRange {
     pub line2: c_int, // lines (block and linewise)
     pub vcol1: c_int,
     pub vcol2: c_int, // block columns, inclusive (vcol2 VIM_MAXCOL: to the line end)
+    pub cursor: c_int, // offset where the cursor goes (charwise and linewise)
 }
 
 pub struct VimEngine {
@@ -289,6 +296,7 @@ pub struct VimEngine {
     pub ins_ctrl_o: Cell<bool>,     // Ctrl-O: back to Insert after one command
     pub ins_ctrl_r: Cell<bool>,     // Ctrl-R: next key names a register
     pub ins_ctrl_v: Cell<bool>,     // Ctrl-V: next key is inserted literally
+    pub ins_indented: Cell<bool>,   // the line holds only the indent put by autoindent
     pub ins_repeating: Cell<bool>,  // replaying the session for a count
     pub replace_stack: RefCell<Vec<u8>>, // Replace mode: characters overwritten (0x1: appended)
     // Keyword completion (Ctrl-N / Ctrl-P)
@@ -302,6 +310,7 @@ pub struct VimEngine {
     pub blk_first: Cell<c_int>,
     pub blk_last: Cell<c_int>,
     pub blk_vcol: Cell<c_int>,
+    pub blk_left: Cell<c_int>, // column the cursor goes back to (-1: it stays)
     pub blk_append: Cell<bool>,
     pub blk_eol: Cell<bool>,
 
@@ -327,6 +336,7 @@ pub struct VimEngine {
     // Search
     pub last_pat: RefCell<Option<Z>>,
     pub last_fwd: Cell<bool>,
+    pub last_star: Cell<bool>, // last_pat comes from * or #: no smartcase
     pub hl_active: Cell<bool>,    // hlsearch shown (until :noh)
     pub buffer_dirty: Cell<bool>, // buffer changed since the highlight
     pub sub_pat: RefCell<Option<Vec<u8>>>,
@@ -714,7 +724,7 @@ impl VimEngine {
             shiftwidth: 4,
             tabstop: 8,
             softtabstop: -1,
-            textwidth: 79,
+            textwidth: 0,
         }),
         mode: Cell::new(MODE_NORMAL),
         pending: RefCell::new(Vec::new()),
@@ -745,6 +755,7 @@ impl VimEngine {
         ins_ctrl_o: Cell::new(false),
         ins_ctrl_r: Cell::new(false),
         ins_ctrl_v: Cell::new(false),
+        ins_indented: Cell::new(false),
         ins_repeating: Cell::new(false),
         replace_stack: RefCell::new(Vec::new()),
         compl_words: RefCell::new(None),
@@ -755,6 +766,7 @@ impl VimEngine {
         blk_first: Cell::new(0),
         blk_last: Cell::new(0),
         blk_vcol: Cell::new(0),
+        blk_left: Cell::new(-1),
         blk_append: Cell::new(false),
         blk_eol: Cell::new(false),
         dot: RefCell::new(Vec::new()),
@@ -774,6 +786,7 @@ impl VimEngine {
         jump_pos: Cell::new(0),
         last_pat: RefCell::new(None),
         last_fwd: Cell::new(true),
+        last_star: Cell::new(false),
         hl_active: Cell::new(false),
         buffer_dirty: Cell::new(false),
         sub_pat: RefCell::new(None),
@@ -1044,8 +1057,7 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
                 }
             }
             CMD_OPERATOR_LINES => {
-                exec_operator_lines(e, cmd);
-                if cmd.op[0] != b'y' as u32 {
+                if exec_operator_lines(e, cmd) && cmd.op[0] != b'y' as u32 {
                     start_recording_dot(e, cmd, None);
                 }
             }

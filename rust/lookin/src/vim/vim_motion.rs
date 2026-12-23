@@ -38,12 +38,17 @@ fn on_empty_line(it: &It) -> bool {
     it.starts_line() && it.ends_line()
 }
 
+/// Two columns wide (CJK...)
+pub fn char_is_wide(c: u32) -> bool {
+    // SAFETY: a plain Unicode test
+    unsafe { glib::g_unichar_iswide(c) != 0 }
+}
+
 fn char_width(c: u32, vcol: c_int, tabstop: c_int) -> c_int {
     if c == b'\t' as u32 {
         return tabstop - (vcol % tabstop);
     }
-    // SAFETY: a plain Unicode test
-    if unsafe { glib::g_unichar_iswide(c) } != 0 {
+    if char_is_wide(c) {
         2
     } else {
         1
@@ -293,6 +298,7 @@ pub fn word_end_backward(iter: &mut It, mut count: c_int, big: bool) -> bool {
             ok = false;
         }
         if !ok {
+            *iter = p; // the start of the text
             break;
         }
         loop {
@@ -449,54 +455,32 @@ pub fn unmatched(iter: &mut It, bracket: u32, mut count: c_int) -> bool {
     true
 }
 
-/// { } : previous / next empty line
-pub fn paragraph(iter: &mut It, mut count: c_int, forward: bool) -> bool {
+/// { } : previous / next empty line, or the start / end of the text; false:
+/// fewer than count of them
+pub fn paragraph(iter: &mut It, count: c_int, forward: bool) -> bool {
     let buf = iter.0.buffer();
     let empty = |line: c_int| buf.iter_at_line(line).is_some_and(|it| it.ends_line());
     let last = buf.line_count() - 1;
+    let edge = if forward { last } else { 0 };
+    let step = if forward { 1 } else { -1 };
     let mut line = iter.line();
-    if count < 1 {
-        count = 1;
-    }
-    let mut to_edge = false;
-    for _ in 0..count {
-        if forward {
-            while line < last && empty(line) {
-                line += 1;
+    let count = count.max(1);
+    for i in 0..count {
+        while line != edge && empty(line) {
+            line += step;
+        }
+        while line != edge && !empty(line) {
+            line += step;
+        }
+        if line == edge && !empty(line) {
+            if i < count - 1 {
+                return false;
             }
-            while line < last && !empty(line) {
-                line += 1;
-            }
-            if line >= last && !empty(last) {
-                to_edge = true;
-                break;
-            }
-        } else {
-            while line > 0 && empty(line) {
-                line -= 1;
-            }
-            while line > 0 && !empty(line) {
-                line -= 1;
-            }
-            if line == 0 {
-                to_edge = true;
-                break;
-            }
+            *iter = It(if forward { buf.end_iter() } else { buf.start_iter() });
+            return true;
         }
     }
-    let p = It(if to_edge {
-        if forward {
-            buf.end_iter()
-        } else {
-            buf.start_iter()
-        }
-    } else {
-        buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter())
-    });
-    if p.same(iter) {
-        return false;
-    }
-    *iter = p;
+    *iter = It(buf.iter_at_line(line).unwrap_or_else(|| buf.end_iter()));
     true
 }
 

@@ -91,6 +91,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Vim mode: `:wall`, `:qall`, `:wqall` and `:xall` act on every editor tab of
   the workspace, not only the current one; `:qall` closes none when one has
   unsaved changes.
+- Vim mode: the engine is compared with the real Vim on thousands of key
+  sequences, and some 300 differences are gone: text objects over several
+  lines and in Visual mode, `i(` before the bracket, `>` on a block, `v$`,
+  `2dd` on the last line, `VG` with an empty last line, the cursor after `u`,
+  `Ctrl+U` / `Ctrl+W` / `Tab` in Insert and Replace mode, sentences...
+- Vim mode: `textwidth` breaks the lines while typing (only the comments in
+  source files), `gq` keeps the indent and the comment mark, and the indent
+  put by `autoindent` does not stay on a line left empty.
 - Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
   the column instead of going to the start of the line.
 - Saving a file (`C-x C-s`, `Ctrl+S`, the command palette) and opening one no
