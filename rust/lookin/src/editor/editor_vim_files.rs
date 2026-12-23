@@ -163,7 +163,7 @@ fn lines_text(tab: &Tab, l1: c_int, l2: c_int, fixeol: bool) -> Vec<u8> {
 pub fn write(tab: &Tab, lines: Option<(c_int, c_int)>, name: &[u8], force: bool, fixeol: bool) -> Written {
     let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     if name.starts_with(b"!") || name.starts_with(b">>") {
-        return Err(b"E492: :w !command and :w >>file are not supported".to_vec());
+        return Err(b"E492: :wq !command and :w >>file are not supported".to_vec());
     }
     let path = if name.is_empty() { tab_path(tab) } else { Some(named_path(app, tab, name)?) };
     let own = name.is_empty() || path == tab_path(tab);

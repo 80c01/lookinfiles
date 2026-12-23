@@ -140,6 +140,7 @@ pub struct VimShared {
     pub rec_started: Cell<bool>, // the key that started recording is not recorded
     pub last_macro: Cell<u32>,
     pub last_ex: RefCell<Option<Z>>,
+    pub last_shell: RefCell<Vec<u8>>, // :! command
     pub hist_cmd: RefCell<Vec<Vec<u8>>>,
     pub hist_search: RefCell<Vec<Vec<u8>>>,
 }
@@ -191,6 +192,7 @@ impl VimShared {
             rec_started: Cell::new(false),
             last_macro: Cell::new(0),
             last_ex: RefCell::new(None),
+            last_shell: RefCell::default(),
             hist_cmd: RefCell::new(Vec::new()),
             hist_search: RefCell::new(Vec::new()),
         })

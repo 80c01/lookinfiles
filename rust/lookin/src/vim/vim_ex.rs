@@ -236,7 +236,7 @@ fn parse_address(s: &[u8], p: usize) -> (Addr, bool, usize) {
 /// of the argument). :global, :normal and shell commands keep it; for :s, it
 /// is a plain character of the pattern and of the replacement.
 fn split_bar(cmd: &mut Cmd) {
-    let shell = matches!(cmd.name.as_slice(), b"read" | b"write") && (cmd.args.first() == Some(&b'!') || (cmd.bang && cmd.name == b"read"));
+    let shell = cmd.name == b"!" || matches!(cmd.name.as_slice(), b"read" | b"write") && (cmd.args.first() == Some(&b'!') || (cmd.bang && cmd.name == b"read"));
     if shell || matches!(cmd.name.as_slice(), b"global" | b"vglobal" | b"normal") {
         return;
     }
@@ -341,7 +341,7 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
     }
     let mut typed = s[name_start..p].to_vec();
     let mut full: Option<Vec<u8>> = None;
-    if matches!(typed.first(), Some(b'&' | b'<' | b'>' | b'=' | b'~')) {
+    if matches!(typed.first(), Some(b'&' | b'<' | b'>' | b'=' | b'~' | b'!')) {
         full = Some(typed.clone());
     } else if !typed.is_empty() {
         full = expand_name(&typed).map(|n| n.as_bytes().to_vec());

@@ -147,7 +147,7 @@ fn parse_textobj(keys: &[u32], pos: usize, out: &mut VimCmd) -> Step {
 /// Operator at keys[pos]
 fn parse_operator(keys: &[u32], pos: usize, op: &mut [u32; 2]) -> Step {
     let k = keys[pos];
-    if in_set(k, "dcy<>=") {
+    if in_set(k, "dcy<>=!") {
         *op = [k, 0];
         return (1, DONE);
     }
@@ -246,7 +246,7 @@ fn parse_simple(keys: &[u32], pos: usize, visual: bool, recording: bool, out: &m
     if CTRL_KEYS.contains(&k) {
         return simple_done(out, k, 0, 0, 1);
     }
-    let set = if visual { "oOIAJ~uUpPxXdDyYcCsSR<>=:vV&" } else { "xXsSCDYpPJR~uU.iIaAoOvV:&qK" };
+    let set = if visual { "oOIAJ~uUpPxXdDyYcCsSR<>=!:vV&" } else { "xXsSCDYpPJR~uU.iIaAoOvV:&qK" };
     if in_set(k, set) {
         return simple_done(out, k, 0, 0, 1);
     }

@@ -253,7 +253,17 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
     close_cmdline(e);
     if prompt == b':' as u32 {
         history_add(e, b':' as u32, &text);
+        let filter = e.cl_filter.take();
+        let beeped = e.beeped.replace(false);
         ex_line(e, &text);
+        // !{motion}cmd: . repeats it with the same command
+        let prefill = e.cl_prefill.borrow().clone().unwrap_or_default();
+        if let Some((cmd, typed)) = filter.zip(text.strip_prefix(prefill.as_slice())).filter(|_| !e.beeped.get()) {
+            let mut typed = typed.to_vec();
+            push_char(&mut typed, KEY_CR);
+            start_recording_dot(e, &cmd, Some(&typed));
+        }
+        e.beeped.set(e.beeped.get() || beeped);
         refresh_highlight(e);
         state_changed(e);
         return;
@@ -297,6 +307,7 @@ pub fn cmdline_cancel(e: &VimEngine) {
     restore_origin(e);
     close_cmdline(e);
     e.cl_has_op.set(false);
+    e.cl_filter.set(None);
     highlight_search(e);
     if e.mode.get() != MODE_NORMAL {
         update_visual(e);

@@ -2602,6 +2602,14 @@ msgid "Sort lines (n i u !), retab, align, list registers / :marks"
 msgstr ""
 "Trier les lignes (n i u !), retab, aligner, lister les registres / :marks"
 
+#: src/chrome/help.c
+msgid ""
+"Filter lines through a shell command (!! the line, . repeats) / run a "
+"command and show its output"
+msgstr ""
+"Filtrer des lignes par une commande du shell (!! la ligne, . répète) / "
+"lancer une commande et montrer sa sortie"
+
 #: src/chrome/help.c:355
 msgid ""
 "Options (shiftwidth, softtabstop, expandtab, ignorecase, hlsearch, number, "

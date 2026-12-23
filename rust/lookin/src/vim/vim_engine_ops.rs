@@ -8,7 +8,7 @@ use super::vim_engine_goto::match_range;
 use super::vim_text::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine_insert::start_insert;
 use super::vim_engine_motions::{do_motion, Motion};
-use super::vim_engine_visual::block_line_span;
+use super::vim_engine_visual::{open_filter, block_line_span};
 use super::vim_keys::ctrl;
 use super::vim_motion::{char_class, clamp_normal, first_nonblank, line_end, line_indent, line_is_blank, line_is_empty, set_vcol, vcol, word_end};
 use super::vim_motion_textobj::{paragraph_lines, textobj};
@@ -423,6 +423,9 @@ fn cursor_to_block(e: &VimEngine, r: &VimRange) {
 
 /// Run operator op on range r
 pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: bool) {
+    if cmd.op[0] == b'!' as u32 {
+        return open_filter(e, cmd, r.line1, r.line2);
+    }
     let (o0, o1) = (cmd.op[0], cmd.op[1]);
     let reg = cmd.reg;
     let (mut s, mut t) = range_iters(e, r);
@@ -694,7 +697,7 @@ pub fn motion_range(e: &VimEngine, cmd: &VimCmd, m: &Motion, cursor_it: &It) -> 
 /// which take whole lines
 fn acts_on_lines(cmd: &VimCmd) -> bool {
     let is = |c: u32, set: &[u8]| set.iter().any(|&x| c == x as u32);
-    is(cmd.op[0], b"c<>=") || (cmd.op[0] == b'g' as u32 && is(cmd.op[1], b"qwc"))
+    is(cmd.op[0], b"c<>=!") || (cmd.op[0] == b'g' as u32 && is(cmd.op[1], b"qwc"))
 }
 
 pub fn exec_operator(e: &VimEngine, cmd: &VimCmd) {

@@ -30,6 +30,7 @@ macro, et la règle. Les messages restent en anglais, comme dans Vim.
 |---|---|
 | Opérateurs | `d` `c` `y` `>` `<` `=` `g~` `gu` `gU` `g?` `gq` `gw` `gc`, doublés pour les lignes (`dd`, `gUU`) |
 | Commentaires | `gcc`, `gc` avec un mouvement ou sur une sélection : commente, ou décommente si toutes les lignes le sont |
+| Shell | `:%!sort`, `!ip` puis une commande, `!!` pour la ligne : remplace des lignes par la sortie d’une commande ; `:!cmd` la montre. La fenêtre attend la commande, 10 secondes au plus |
 | Entourer | `ysiw"` met des guillemets autour d’un mot, `yss)` des parenthèses autour de la ligne, `cs'"` les change, `ds(` les retire, `gS` agit sur une sélection ; `t` est une balise (`ysiwtb` puis `Entrée`) |
 | Mouvements | Mots, fins de ligne, `f` `t` `F` `T` `;` `,`, `%`, paragraphes, phrases, `H` `M` `L`, `[[` `]]`… |
 | Revenir | `g;` / `g,` aux derniers endroits modifiés, `gf` / `gF` au fichier nommé sous le curseur, `Ctrl+^` au fichier édité avant |

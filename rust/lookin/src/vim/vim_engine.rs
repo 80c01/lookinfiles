@@ -13,7 +13,7 @@
 use super::vim_engine_ex::{confirm_end, confirm_key, cmdline_cancel, cmdline_submit, highlight_changes, highlight_search, word_under_cursor};
 use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
 use super::vim_engine_motions::{do_motion, move_cursor, Motion};
-use super::vim_engine_normal::{exec_simple, open_cmdline_for, start_recording_dot};
+use super::vim_engine_normal::{exec_simple, open_cmdline_for};
 use super::vim_engine_ops::{apply_operator, exec_operator, exec_operator_lines, motion_range};
 use super::vim_engine_surround::exec_surround;
 use super::vim_engine_visual::{enter_visual, exec_visual, exit_visual, update_visual};
@@ -25,6 +25,8 @@ use crate::glib::until_nul;
 pub use super::vim_engine_state::*;
 pub use super::vim_text::Z;
 use super::vim_engine_map::{cmdline_key, drop_held, map_key};
+pub use super::vim_host::VimHost;
+use super::vim_host::NoHost;
 pub use super::vim_shared::VimOptions;
 use super::vim_shared::{file_mark_elsewhere, Options, VimShared};
 use crate::theme::text_tags::{text_tag_create, TagVal};
@@ -84,108 +86,6 @@ pub const REG_BLOCK: c_int = 2;
 
 pub const REG_YANK: c_int = 0;
 pub const REG_DELETE: c_int = 1;
-
-/// What the engine asks of its host (the editor tab). Each method has a
-/// default: the host does not do it. The engine calls them while it runs,
-/// so a host may call back into the engine.
-pub trait VimHost {
-    /// A message in the command line area (error: the command failed)
-    fn message(&self, _text: &[u8], _error: bool) {}
-    /// Mode, pending keys or recording changed
-    fn state_changed(&self) {}
-    /// Open the host's command line with prompt (':' '/' '?') and text;
-    /// false: the host has none (the engine reads the keys itself)
-    fn cmdline_open(&self, _prompt: u32, _text: &[u8]) -> bool {
-        false
-    }
-    /// The cursor of that command line goes back n characters
-    fn cmdline_left(&self, _n: c_int) {}
-    /// Keys that may start a mapping wait (or no longer): call
-    /// vim_engine_map::map_timeout() after 'timeoutlen'
-    fn map_wait(&self, _on: bool) {}
-    /// An Ex command the engine does not know: None when the host has no
-    /// commands, else Some((handled, error message if want_err; empty: the
-    /// host showed it))
-    fn ex_command(&self, _name: &[u8], _bang: bool, _args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
-        None
-    }
-    /// Write the lines l1 to l2 (from 0), a part of the text, into the file
-    /// name (empty: none given); the error message
-    fn write_lines(&self, _l1: c_int, _l2: c_int, _name: &[u8], _bang: bool) -> Result<(), Vec<u8>> {
-        Err(b"E492: Not an editor command".to_vec())
-    }
-    /// Scroll the view (VIM_SCROLL_*; lines for VIM_SCROLL_LINES)
-    fn scroll(&self, _how: c_int, _lines: c_int) {}
-    /// The first and last lines on screen (None: unknown)
-    fn visible_lines(&self) -> Option<(c_int, c_int)> {
-        None
-    }
-    /// Put text on the system clipboard
-    fn clipboard_set(&self, _text: &[u8]) {}
-    /// The file name ("%" register, Ctrl-G), None when there is none
-    fn file_name(&self) -> Option<Vec<u8>> {
-        None
-    }
-    /// Look up the definition (or declaration) of word; false: no lookup
-    fn goto_definition(&self, _word: &[u8], _declaration: bool) -> bool {
-        false
-    }
-    /// Go back (older) or forward in the history across files
-    fn jump_history(&self, _older: bool) -> bool {
-        false
-    }
-    /// Show help on word (K)
-    fn keyword_help(&self, _word: &[u8]) -> bool {
-        false
-    }
-    /// Show the references of the word under the cursor (gr)
-    fn references(&self) -> bool {
-        false
-    }
-    /// Go to the next (or previous) diagnostic (]d [d)
-    fn diagnostic_step(&self, _next: bool) -> bool {
-        false
-    }
-    /// Move it to the bracket matching the one at it (%)
-    fn match_pair(&self, _it: &mut gtk4::TextIter) -> bool {
-        false
-    }
-    /// Select the syntax node around the selection (grow) or back (an / in)
-    fn select_node(&self, _grow: bool, _count: c_int) -> bool {
-        false
-    }
-    /// Go to the implementations (or the type definition) (gi gy)
-    fn goto_implementation(&self, _type_definition: bool) -> bool {
-        false
-    }
-    /// Show a file at a line (byte index), for a mark set in it
-    fn jump_file(&self, _path: &[u8], _line: c_int, _index: c_int) -> bool {
-        false
-    }
-    /// Open a file named in the text, from the folder of this one; at a line
-    /// (from 1), else where its tab is. false: not found
-    fn open_file(&self, _name: &[u8], _line: Option<c_int>) -> bool {
-        false
-    }
-    /// Lines commented, or uncommented when all are (None: the comments of the
-    /// file are not known)
-    fn toggle_comment(&self, _text: &[u8]) -> Option<Vec<u8>> {
-        None
-    }
-    /// The mark of a line comment in the file, empty when its language has
-    /// none (None: prose, not code)
-    fn comment_mark(&self) -> Option<Vec<u8>> {
-        None
-    }
-    /// A fold command (z + command)
-    fn fold(&self, _command: u32) -> bool {
-        false
-    }
-}
-
-/// The host of an engine that has none
-struct NoHost;
-impl VimHost for NoHost {}
 
 /// One buffer change, for the engine's own undo list
 pub struct UndoOp {
@@ -259,6 +159,7 @@ pub struct VimEngine {
     pub cl_return_mode: Cell<c_int>, // mode under the command line
     pub cl_has_op: Cell<bool>,      // operator waiting for a / ? motion
     pub cl_op: Cell<VimCmd>,
+    pub cl_filter: Cell<Option<VimCmd>>, // the ! operator that opened it
     pub cl_origin: Cell<c_int>, // cursor offset when the command line opened
     pub hist_pos: Cell<c_int>,
     pub cl_prefill: RefCell<Option<Vec<u8>>>, // text the command line opened with ('<,'>)
@@ -706,6 +607,7 @@ impl VimEngine {
         cl_return_mode: Cell::new(MODE_NORMAL),
         cl_has_op: Cell::new(false),
         cl_op: Cell::new(VimCmd::default()),
+        cl_filter: Cell::new(None),
         cl_origin: Cell::new(0),
         hist_pos: Cell::new(0),
         cl_prefill: RefCell::new(None),
@@ -844,7 +746,7 @@ impl Drop for VimEngine {
 
 /// The mode (Operator-pending while an operator waits for its motion)
 pub fn mode(e: &VimEngine) -> c_int {
-    if e.mode.get() == MODE_NORMAL && !e.pending.borrow().is_empty() && e.pending.borrow().iter().any(|&k| b"dcy<>=".iter().any(|&o| k == o as u32)) {
+    if e.mode.get() == MODE_NORMAL && !e.pending.borrow().is_empty() && e.pending.borrow().iter().any(|&k| b"dcy<>=!".iter().any(|&o| k == o as u32)) {
         return MODE_OPERATOR_PENDING;
     }
     e.mode.get()
@@ -984,6 +886,11 @@ pub fn host_goto_definition(e: &VimEngine, declaration: bool) -> bool {
     handled
 }
 
+/// Operators . does not repeat: y, and ! before its command is typed
+fn keeps_dot(cmd: &VimCmd) -> bool {
+    cmd.op[0] == b'y' as u32 || cmd.op[0] == b'!' as u32
+}
+
 fn exec_command(e: &VimEngine, cmd: &VimCmd) {
     begin_change(e);
     if is_visual(e.mode.get()) {
@@ -1025,13 +932,13 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
                     open_cmdline_for(e, cmd.key[0], Some(cmd));
                 } else {
                     exec_operator(e, cmd);
-                    if cmd.op[0] != b'y' as u32 && !e.beeped.get() {
+                    if !keeps_dot(cmd) && !e.beeped.get() {
                         start_recording_dot(e, cmd, None);
                     }
                 }
             }
             CMD_OPERATOR_LINES => {
-                if exec_operator_lines(e, cmd) && cmd.op[0] != b'y' as u32 {
+                if exec_operator_lines(e, cmd) && !keeps_dot(cmd) {
                     start_recording_dot(e, cmd, None);
                 }
             }

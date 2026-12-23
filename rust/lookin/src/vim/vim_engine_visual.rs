@@ -507,6 +507,10 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
             }
         }
         '<' | '>' | '=' => op.op[0] = kk,
+        '!' => {
+            op.op[0] = kk;
+            change = false;
+        }
         '~' => op.op = [k(b'g'), k(b'~')],
         'u' => op.op = [k(b'g'), k(b'u')],
         'U' => op.op = [k(b'g'), k(b'U')],
@@ -623,4 +627,17 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         return;
     }
     beep(e);
+}
+
+/// The ! operator: the command line opens with the lines as a range
+pub fn open_filter(e: &VimEngine, cmd: &VimCmd, l1: c_int, l2: c_int) {
+    if cmd.kind == CMD_VISUAL_OP {
+        cmdline_open(e, b':' as u32, Some(b"'<,'>!"));
+        return;
+    }
+    let it = iter_line(e, l1);
+    place_cursor(e, &it);
+    let range = if l2 > l1 { format!(".,.+{}!", l2 - l1) } else { ".!".to_string() };
+    cmdline_open(e, b':' as u32, Some(range.as_bytes()));
+    e.cl_filter.set(Some(*cmd)); // for . once the command is typed
 }

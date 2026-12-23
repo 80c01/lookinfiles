@@ -550,40 +550,6 @@ fn show_char_info(e: &VimEngine, as_utf8: bool) {
     }
 }
 
-pub fn start_recording_dot(e: &VimEngine, cmd: &VimCmd, extra: Option<&[u8]>) {
-    let mut s = Vec::new();
-    let add = |s: &mut Vec<u8>, c: u32| {
-        if c != 0 {
-            push_char(s, c);
-        }
-    };
-    if cmd.kind == CMD_OPERATOR || cmd.kind == CMD_OPERATOR_LINES {
-        add(&mut s, cmd.op[0]);
-        add(&mut s, cmd.op[1]);
-        add(&mut s, cmd.force);
-        if cmd.kind == CMD_OPERATOR_LINES {
-            push_char(&mut s, if cmd.op[1] != 0 { cmd.op[1] } else { cmd.op[0] });
-        }
-    }
-    if cmd.kind != CMD_OPERATOR_LINES {
-        add(&mut s, cmd.key[0]);
-        add(&mut s, cmd.key[1]);
-        add(&mut s, cmd.arg);
-    }
-    if let Some(x) = extra {
-        s.extend_from_slice(crate::glib::until_nul(x));
-    }
-    if is_insert(e.mode.get()) {
-        *e.dot_pending.borrow_mut() = Some(s);
-        e.dot_pending_visual.set(false);
-    } else {
-        *e.shared.dot.borrow_mut() = crate::glib::until_nul(&s).to_vec();
-        e.shared.dot_visual.set(false);
-    }
-    e.shared.dot_count.set(cmd.count);
-    e.shared.dot_reg.set(cmd.reg);
-}
-
 fn exec_dot(e: &VimEngine, count: c_int) {
     if e.shared.dot.borrow().is_empty() {
         beep(e);

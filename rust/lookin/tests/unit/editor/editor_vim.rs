@@ -1219,8 +1219,10 @@ fn files() {
         events_are("[save t0][save t0][save t0][save t0][save t0]");
         ex(w, "1w!");
         echo_is(w, "E140: Part of the text: name another file to write it to", true);
-        ex(w, "w !cat");
-        echo_is(w, "E492: :w !command and :w >>file are not supported", true);
+        ex(w, "w !cat"); // to a command, not a file
+        echo_is(w, "one\ntwo\nthree", false);
+        ex(w, "wq !cat");
+        echo_is(w, "E492: :wq !command and :w >>file are not supported", true);
         events_are("");
         ex(w, &format!("wq! {d}/c.txt"));
         idle_asking(w);

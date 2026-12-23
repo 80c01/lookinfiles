@@ -26,6 +26,7 @@ keys typed so far, `recording @x` while a macro records, and the ruler.
 |---|---|
 | Operators | `d` `c` `y` `>` `<` `=` `g~` `gu` `gU` `g?` `gq` `gw` `gc`, doubled for lines (`dd`, `gUU`) |
 | Comments | `gcc`, `gc` with a motion or on a selection: comment, or uncomment when all the lines are |
+| Shell | `:%!sort`, `!ip` then a command, `!!` for the line: replace lines with the output of a command; `:!cmd` shows it. The window waits for the command, 10 seconds at most |
 | Surround | `ysiw"` puts quotes around a word, `yss)` around the line, `cs'"` changes them, `ds(` removes them, `gS` acts on a selection; `t` is a tag (`ysiwtb` then `Enter`) |
 | Motions | Words, line ends, `f` `t` `F` `T` `;` `,`, `%`, paragraphs, sentences, `H` `M` `L`, `[[` `]]`... |
 | Going back | `g;` / `g,` to the last places changed, `gf` / `gF` to the file named under the cursor, `Ctrl+^` to the file edited before |

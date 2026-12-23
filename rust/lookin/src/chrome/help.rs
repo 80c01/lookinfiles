@@ -416,6 +416,7 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Vim mode"), c":[range]s/pat/rep/gic", N_(c"Substitute (c: ask first, & \\1 \\u \\U \\r); :g/pat/cmd, :v, :&& , & repeat"), 0),
     e(N_(c"Editor: Vim mode"), c":d :y :pu :r! :m :t :j :> :normal", N_(c"Line commands on ranges (%, 'a, '<,'>, /pat/, .+1, $)"), 0),
     e(N_(c"Editor: Vim mode"), c":sort :retab :center :reg", N_(c"Sort lines (n i u !), retab, align, list registers / :marks"), 0),
+    e(N_(c"Editor: Vim mode"), c"!motion / :[range]!cmd / :!cmd", N_(c"Filter lines through a shell command (!! the line, . repeats) / run a command and show its output"), 0),
     e(N_(c"Editor: Vim mode"), c":set sw=2 sts=2 et ic hls nu ar", N_(c"Options (shiftwidth, softtabstop, expandtab, ignorecase, hlsearch, number, wrap, autoread, colorcolumn...)"), 0),
     e(N_(c"Editor: Vim mode"), c": Tab / Shift+Tab", N_(c"Complete a command or :set option, list the matches and cycle through them"), 0),
     e(N_(c"Editor: Vim mode"), c":w[!] / :e[!] / :checktime / :q!", N_(c"Save (:w! overwrites external changes, :saveas), reload (:e!), check disk, close discarding changes"), 0),

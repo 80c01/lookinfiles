@@ -7,6 +7,7 @@ use super::vim_engine::*;
 use super::vim_engine_ex::{ex_global, ex_substitute, highlight_search, parse_count, resolve_range};
 use super::vim_engine_map::ex_map;
 use super::vim_engine_ops::{align_lines, delete_lines, join_lines, put_lines, shift_lines};
+use super::vim_engine_shell::{dirname, ex_filter, path_bytes, path_is_absolute, path_of, run_shell, write_to_command};
 use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
 use super::vim_motion::{clamp_normal, line_end};
@@ -460,120 +461,6 @@ fn ex_normal(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     }
 }
 
-fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
-    let fname = host_file_name(e);
-    let mut s = Vec::new();
-    let mut i = 0;
-    while i < cmd.len() {
-        let c = cmd[i];
-        if c == b'\\' && cmd.get(i + 1) == Some(&b'%') {
-            s.push(b'%');
-            i += 1;
-        } else if c == b'%' {
-            match &fname {
-                Some(f) if !f.is_empty() => s.extend_from_slice(f),
-                _ => return Err(b"E499: Empty file name for '%'".to_vec()),
-            }
-        } else {
-            s.push(c);
-        }
-        i += 1;
-    }
-    Ok(s)
-}
-
-/// A file path of bytes (as GLib takes them)
-fn path_of(p: &[u8]) -> std::path::PathBuf {
-    #[cfg(unix)]
-    return std::path::PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(until_nul(p)));
-    #[cfg(not(unix))]
-    return std::path::PathBuf::from(String::from_utf8_lossy(until_nul(p)).into_owned());
-}
-
-/// The bytes of a file path
-fn path_bytes(p: &std::path::Path) -> Vec<u8> {
-    #[cfg(unix)]
-    return std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()).to_vec();
-    #[cfg(not(unix))]
-    return p.to_string_lossy().as_bytes().to_vec();
-}
-
-fn path_is_absolute(p: &[u8]) -> bool {
-    // g_path_is_absolute(): also a leading separator on Windows
-    path_of(p).is_absolute() || p.first().is_some_and(|&c| c == b'/' || (cfg!(windows) && c == b'\\'))
-}
-
-fn dirname(p: &[u8]) -> Vec<u8> {
-    let p = path_of(p);
-    path_bytes(p.parent().unwrap_or(&p))
-}
-
-/// Output of a shell command for :r !cmd (None: an error was shown)
-fn run_shell(e: &VimEngine, arg: &[u8]) -> Option<Vec<u8>> {
-    let cmd = match expand_file_wildcards(e, arg) {
-        Ok(c) => c,
-        Err(err) => {
-            message(e, true, &err);
-            return None;
-        }
-    };
-    let dir = host_file_name(e).filter(|f| path_is_absolute(f)).map(|f| dirname(&f));
-    let (shell, flag) = if cfg!(windows) {
-        // No /bin/sh: a POSIX sh on PATH (Git for Windows, MSYS2), else cmd
-        match gtk4::glib::find_program_in_path("sh") {
-            Some(sh) => (sh.into_os_string(), "-c"),
-            None => (std::env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into()), "/c"),
-        }
-    } else {
-        ("/bin/sh".into(), "-c")
-    };
-    // g_spawn_sync() as the C: the program searched in PATH, stdin from
-    // /dev/null, both outputs read, in the file's folder
-    let cmd = crate::glib::path_from_bytes(&cmd).into_os_string();
-    let launcher = gtk4::gio::SubprocessLauncher::new(gtk4::gio::SubprocessFlags::STDOUT_PIPE | gtk4::gio::SubprocessFlags::STDERR_PIPE);
-    if let Some(dir) = &dir {
-        launcher.set_cwd(crate::glib::path_from_bytes(dir));
-    }
-    let argv: [&std::ffi::OsStr; 3] = [&shell, flag.as_ref(), &cmd];
-    let run = launcher.spawn(&argv).and_then(|child| {
-        let (out, err) = child.communicate(None, gtk4::gio::Cancellable::NONE)?;
-        Ok((child, out, err))
-    });
-    let (child, out, err_out) = match run {
-        Ok(r) => r,
-        Err(err) => {
-            message(e, true, &vim_cat!(b"Cannot execute shell: ", err.message().as_bytes()));
-            return None;
-        }
-    };
-    // The outputs as strings: up to a NUL, as g_spawn_sync() gave them
-    let text = |b: Option<gtk4::glib::Bytes>| b.map(|b| until_nul(&b).to_vec());
-    let (out, err_out) = (text(out), text(err_out));
-    // g_spawn_check_wait_status(): a failure unless it exited with 0
-    let failed = !child.has_exited() || child.exit_status() != 0;
-    if failed {
-        match &err_out {
-            Some(eo) if !eo.is_empty() => {
-                let trimmed = strip(eo);
-                if !trimmed.is_empty() {
-                    let first = trimmed.split(|&c| c == b'\n').next().unwrap_or_default();
-                    message(e, true, first);
-                }
-            }
-            _ => {
-                if child.has_exited() {
-                    message(e, true, &vim_cat!(b"shell returned ", child.exit_status().to_string()));
-                } else if child.has_signaled() {
-                    message(e, true, format!("Child process killed by signal {}", child.term_sig()).as_bytes());
-                } else {
-                    message(e, true, b"Child process exited abnormally");
-                }
-            }
-        }
-    }
-    Some(out.unwrap_or_default())
-}
-
 fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
     let mut is_cmd = c.bang;
     let mut arg: &[u8] = &c.args;
@@ -591,7 +478,7 @@ fn ex_read(e: &VimEngine, c: &Cmd, l2: c_int) {
             message(e, true, b"E471: Argument required");
             return;
         }
-        let Some(out) = run_shell(e, arg) else { return };
+        let Some(out) = run_shell(e, arg, None) else { return };
         // strlen(out): the output up to a NUL
         content = until_nul(&out).to_vec();
         raw_len = content.len();
@@ -869,6 +756,11 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         b"print" => ex_print(e, l1, l2),
         b"=" => message(e, false, (if c.naddr == 0 { last + 1 } else { l2 + 1 }).to_string().as_bytes()),
         b"file" => feed_one(e, ctrl(b'g')),
+        b"!" => ex_filter(e, &c.args, (c.naddr > 0).then_some((l1, l2))),
+        b"write" if c.args.starts_with(b"!") => {
+            let (l1, l2) = if c.naddr > 0 { (l1, l2) } else { (0, last) };
+            write_to_command(e, &c.args[1..], l1, l2);
+        }
         b"write" if part => {
             if let Err(err) = host(e).write_lines(l1, l2, &c.args, c.bang) {
                 host_error(e, &err);

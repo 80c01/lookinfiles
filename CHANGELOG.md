@@ -56,6 +56,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Vim mode: `gn` / `gN` take the next match as a text (`cgn`, then `.`), `g;` /
   `g,` go to the last places changed, `gf` / `gF` open the file named under the
   cursor, `Ctrl+^` and `:e #` go back to the file edited before.
+- Vim mode: `:[range]!cmd` and `!{motion}` filter lines through a shell
+  command, `:!cmd` shows its output, `:w !cmd` sends it the text. These and
+  `:r !cmd` stop after 10 seconds instead of blocking the window.
 - Vim mode: `gc` comments lines (`gcc`, `gcip`, `gc` on a selection), and
   `ys`, `cs`, `ds` add, change and remove the quotes, brackets or tags around
   a text (`ysiw"`, `cs'"`, `dst`; `gS` on a selection).
