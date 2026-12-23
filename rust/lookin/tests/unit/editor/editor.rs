@@ -1253,34 +1253,32 @@ fn modes_and_language() {
     }
     let app = world_new();
     let a = file_in("a.c", Some("int x;\n"));
-    // SAFETY: the app, its tabs and widgets
+    open_file(app, "a.c", &a);
+    let t = find_tab(app, Some(&a)).expect("a tab");
+    editor_set_tab_mode(app, &t, EDITOR_MODE_EMACS);
+    assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
+    editor_set_tab_mode(app, &t, EDITOR_MODE_VIM);
+    assert_eq!((*t).mode.get(), EDITOR_MODE_VIM);
+    #[cfg(have_gsv)]
+    // SAFETY: the tab's live buffer, a GtkSourceBuffer
     unsafe {
-        open_file(app, "a.c", &a);
-        let t = find_tab(app, Some(&a)).expect("a tab");
-        editor_set_tab_mode(app, &t, EDITOR_MODE_EMACS);
-        assert_eq!((*t).mode.get(), EDITOR_MODE_EMACS);
-        editor_set_tab_mode(app, &t, EDITOR_MODE_VIM);
-        assert_eq!((*t).mode.get(), EDITOR_MODE_VIM);
-        #[cfg(have_gsv)]
-        {
-            extern "C" {
-                fn gtk_source_buffer_get_language(buffer: *mut c_void) -> *mut c_void;
-                fn gtk_source_language_get_id(language: *mut c_void) -> *const c_char;
-                fn gtk_source_buffer_get_highlight_syntax(buffer: *mut c_void) -> c_int;
-            }
-            let buf: *mut c_void = (*t).buffer.ptr().cast();
-            let lang = gtk_source_buffer_get_language(buf);
-            assert!(!lang.is_null());
-            assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("c"));
-            editor_apply_language((*t).buffer.ptr(), c"notes.unknownext".as_ptr());
-            assert!(gtk_source_buffer_get_language(buf).is_null());
-            assert_eq!(gtk_source_buffer_get_highlight_syntax(buf), 0);
-            editor_apply_language((*t).buffer.ptr(), c"x.py".as_ptr());
-            assert_ne!(gtk_source_buffer_get_highlight_syntax(buf), 0);
-            assert!(borrowed(gtk_source_language_get_id(gtk_source_buffer_get_language(buf)))
-                .unwrap_or("")
-                .starts_with("python"));
+        extern "C" {
+            fn gtk_source_buffer_get_language(buffer: *mut c_void) -> *mut c_void;
+            fn gtk_source_language_get_id(language: *mut c_void) -> *const c_char;
+            fn gtk_source_buffer_get_highlight_syntax(buffer: *mut c_void) -> c_int;
         }
+        let buf: *mut c_void = (*t).buffer.ptr().cast();
+        let lang = gtk_source_buffer_get_language(buf);
+        assert!(!lang.is_null());
+        assert_eq!(borrowed(gtk_source_language_get_id(lang)), Some("c"));
+        editor_apply_language((*t).buffer.ptr(), c"notes.unknownext".as_ptr());
+        assert!(gtk_source_buffer_get_language(buf).is_null());
+        assert_eq!(gtk_source_buffer_get_highlight_syntax(buf), 0);
+        editor_apply_language((*t).buffer.ptr(), c"x.py".as_ptr());
+        assert_ne!(gtk_source_buffer_get_highlight_syntax(buf), 0);
+        assert!(borrowed(gtk_source_language_get_id(gtk_source_buffer_get_language(buf)))
+            .unwrap_or("")
+            .starts_with("python"));
     }
     world_free();
 }

@@ -3,7 +3,6 @@
 //! its own when it has none) and SHELL a fake that logs its folder then
 //! waits; next() gives the folder of the next shell opened.
 
-#[cfg(have_vte)]
 use lookin::core::app_types::App;
 use super::{setenv, tmp_dir};
 #[cfg(have_vte)]
