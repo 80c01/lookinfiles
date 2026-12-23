@@ -15872,8 +15872,11 @@ msgstr[1] "%s lignes correspondent au filtre."
 msgid "The rest of the file is neither sorted nor filtered."
 msgstr "Le reste du fichier n’est ni trié ni filtré."
 
-msgid "CSV: go to the filter and the sort order above the table (Esc: back to the table)"
-msgstr "CSV : aller au filtre et à l’ordre de tri au-dessus du tableau (Esc : retour au tableau)"
+msgid "CSV, spreadsheets: go to the filter and the sort order above the table (Esc: back to the table)"
+msgstr "CSV, tableurs : aller au filtre et à l’ordre de tri au-dessus du tableau (Esc : retour au tableau)"
 
-msgid "CSV: sort by the column (ascending, descending, order of the file)"
-msgstr "CSV : trier par la colonne (croissant, décroissant, ordre du fichier)"
+msgid "CSV, spreadsheets: sort by the column (ascending, descending, order of the file)"
+msgstr "CSV, tableurs : trier par la colonne (croissant, décroissant, ordre du fichier)"
+
+msgid "Sheet Shown"
+msgstr "Feuille affichée"

@@ -2,7 +2,8 @@
 //! the bar shown with a table only, a click on a header sorting by its
 //! column (ascending, descending, file order), the drop-down and the
 //! direction button, the filter typed, the state kept per file, Tab to the
-//! filter, the place sideways kept after a change. Needs a display: skipped
+//! filter, the place sideways kept after a change, the sheets, each with its
+//! own state. Needs a display: skipped
 //! without one.
 
 use crate::support::display::no_display;
@@ -19,7 +20,7 @@ use std::cell::Cell;
 pub const SUITE: Suite = Suite {
     name: "preview_table",
     display: true,
-    cases: &[("click", click), ("bar", bar), ("files", files), ("sideways", sideways)],
+    cases: &[("click", click), ("bar", bar), ("files", files), ("sideways", sideways), ("sheets", sheets)],
     init: Some(init),
     ..Suite::BASE
 };
@@ -41,6 +42,7 @@ struct Fixture {
     win: gtk4::Window,
     view: gtk4::TextView,
     bar: gtk4::Box,
+    sheets: gtk4::DropDown,
     filter: gtk4::SearchEntry,
     order: gtk4::DropDown,
     direction: gtk4::Button,
@@ -64,7 +66,8 @@ fn setup() -> Fixture {
     scroll.set_child(Some(&view));
     let wrap = preview_table_wrap(app, scroll.upcast_ref());
     let bar: gtk4::Box = wrap.first_child().and_downcast().expect("the bar");
-    let filter: gtk4::SearchEntry = bar.first_child().and_downcast().expect("the filter");
+    let sheets: gtk4::DropDown = bar.first_child().and_downcast().expect("the sheets");
+    let filter: gtk4::SearchEntry = sheets.next_sibling().and_downcast().expect("the filter");
     let order: gtk4::DropDown = filter.next_sibling().and_downcast().expect("the columns");
     let direction: gtk4::Button = bar.last_child().and_downcast().expect("the direction");
     let win = gtk4::Window::new();
@@ -72,7 +75,7 @@ fn setup() -> Fixture {
     win.set_child(Some(&wrap));
     win.present();
     spin();
-    Fixture { app, win, view, bar, filter, order, direction }
+    Fixture { app, win, view, bar, sheets, filter, order, direction }
 }
 
 fn teardown(f: Fixture) {
@@ -86,7 +89,7 @@ fn show(f: &Fixture, path: &str) {
     f.view.buffer().set_text(&format!("name │ qty\n{}\n", "x".repeat(400)));
     let mut doc = PreviewDoc::new();
     for (start, end, name) in [(0, 4, "name"), (7, 10, "qty")] {
-        doc.columns.push(PreviewColumn { start, end, name: name.into() });
+        doc.columns.push(PreviewColumn { start, end, name: name.into(), label: None });
     }
     preview_table_shown(f.app, Some(&doc), path.as_bytes());
     spin();
@@ -210,5 +213,46 @@ fn sideways() {
     show(&f, "/a.csv");
     assert!(!preview_table_changing(f.app, Some(b"/a.csv")));
     assert_eq!(adj.value(), 50.0);
+    teardown(f);
+}
+
+/// The preview of a sheet of a workbook of two, the second one empty
+fn show_sheet(f: &Fixture, sheet: u32) {
+    f.view.buffer().set_text("A\nname\nbob\n");
+    let mut doc = PreviewDoc::new();
+    if sheet == 0 {
+        doc.columns.push(PreviewColumn { start: 0, end: 1, name: b"name".to_vec(), label: Some((2, 6)) });
+    }
+    doc.sheets = vec![b"One".to_vec(), b"Two".to_vec()];
+    doc.sheet = sheet;
+    preview_table_shown(f.app, Some(&doc), b"/a.ods");
+    spin();
+}
+
+fn sheets() {
+    if no_display() {
+        return;
+    }
+    let f = setup();
+    show(&f, "/a.csv");
+    assert!(!f.sheets.is_visible());
+    show_sheet(&f, 0);
+    assert!(f.sheets.is_visible());
+    assert!(click_at(&f, 3)); // the name, below the letter
+    assert_eq!((sort_of(&f, "/a.ods"), STALE.get()), (Some((0, false)), 1));
+    show_sheet(&f, 0);
+    f.sheets.set_selected(1);
+    assert_eq!(STALE.get(), 2);
+    let v = preview_table_state(f.app, b"/a.ods").expect("a state");
+    assert_eq!((v.sheet, v.sort), (1, None));
+    show_sheet(&f, 1);
+    // Empty: the bar stays, to choose another sheet
+    assert!(f.bar.is_visible() && !f.order.is_sensitive());
+    assert_eq!(f.sheets.selected(), 1);
+    f.sheets.set_selected(0);
+    show_sheet(&f, 0);
+    assert_eq!((sort_of(&f, "/a.ods"), f.order.selected()), (Some((0, false)), 1));
+    f.order.set_selected(0);
+    assert!(preview_table_state(f.app, b"/a.ods").is_none());
     teardown(f);
 }

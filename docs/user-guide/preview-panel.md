@@ -44,21 +44,28 @@ script without an extension or a `.txt` that is really a ZIP gets the right
 preview. The bar at the bottom of the preview shows the name, the type, the
 size and the detected text encoding.
 
-## Sort and filter a CSV
+## Sort and filter a table
 
-A CSV or TSV file has a bar above its table:
+A CSV or TSV file and a spreadsheet (`.xlsx`, `.ods`, `.xls`) have a bar above
+their table:
 
+- A spreadsheet with several sheets shows one of them: the first list of the
+  bar chooses it. Each sheet keeps its own order and filter.
 - **Filter the rows** keeps the rows with a cell that holds the text, in any
   case. `Tab` goes there from the table, `Enter` or `Esc` comes back.
 - Click a column header to sort by it: ascending, descending, then the order
   of the file again. The list and the arrow button of the bar do the same.
   Numbers sort as numbers, and empty cells come last.
 
+In a spreadsheet, the first row stays at the top when it names every column;
+click a letter or a name to sort. Without such a row (a title comes first, a
+column has no name), all rows are sorted, titles and totals too.
+
 The numbers on the left stay those of the file. All of the file is sorted
-and filtered, up to 50 MB; on a remote machine, only the part already read
-(the preview says so). The first 1,000 rows of the result are shown. The
-order and the filter are kept for each file until you quit, and the file
-itself is never changed.
+and filtered, up to 50 MB for a CSV; for a CSV on a remote machine, only the
+part already read (the preview says so). The first 1,000 rows of the result are
+shown. The order and the filter are kept for each file until you quit, and the
+file itself is never changed.
 
 ## Rendered and raw views
 

@@ -2,10 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use crate::preview::preview_doc::{cell_is_number, TableView};
+use crate::preview::preview_doc::TableView;
+use crate::formats::table_order::{first_row_is_header, RowOrder, SortKey};
 use crate::gettext::nc;
 use crate::glib;
-use std::cmp::Ordering;
 use std::ffi::CStr;
 
 const CANDIDATES: [u8; 4] = [b',', b';', b'\t', b'|'];
@@ -187,80 +187,14 @@ pub struct CsvSelection {
     pub matched: u32,
 }
 
-/// What a row is sorted by: numbers first, then texts (in the order of the
-/// language), empty cells last whatever the direction
-enum SortKey {
-    Number(f64),
-    Text(Vec<u8>),
-    Empty,
-}
-
-impl SortKey {
-    fn new(cell: &[u8], separator: u8) -> SortKey {
-        if is_blank(cell) {
-            return SortKey::Empty;
-        }
-        match csv_number(cell, separator) {
-            Some(n) => SortKey::Number(n),
-            None => SortKey::Text(glib::utf8_collate_key(String::from_utf8_lossy(cell).to_lowercase().as_bytes())),
-        }
-    }
-
-    fn compare(&self, other: &SortKey, descending: bool) -> Ordering {
-        let order = match (self, other) {
-            (SortKey::Empty, SortKey::Empty) => return Ordering::Equal,
-            (SortKey::Empty, _) => return Ordering::Greater,
-            (_, SortKey::Empty) => return Ordering::Less,
-            (SortKey::Number(a), SortKey::Number(b)) => a.total_cmp(b),
-            (SortKey::Text(a), SortKey::Text(b)) => a.cmp(b),
-            (SortKey::Number(_), SortKey::Text(_)) => Ordering::Less,
-            (SortKey::Text(_), SortKey::Number(_)) => Ordering::Greater,
-        };
-        if descending { order.reverse() } else { order }
-    }
-}
-
-/// The value of a cell that reads as a number ("-1,234.5", "$12", "45 %").
-/// A single comma is the decimal mark in a semicolon-separated file, and
-/// elsewhere when no group of three digits follows it ("3,14").
-pub fn csv_number(cell: &[u8], separator: u8) -> Option<f64> {
-    if !cell_is_number(cell) {
-        return None;
-    }
-    let comma = cell.iter().position(|&c| c == b',');
-    let decimal = comma.filter(|&i| {
-        let after = cell[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-        !cell.contains(&b'.') && !cell[i + 1..].contains(&b',') && (separator == b';' || after != 3)
-    });
-    let digits: String = cell
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &c)| match c {
-            b',' if decimal == Some(i) => Some('.'),
-            b'0'..=b'9' | b'.' | b'-' | b'+' | b'e' | b'E' => Some(c as char),
-            _ => None, // currency, percent, digit groups
-        })
-        .collect();
-    digits.parse().ok()
-}
-
-/// Whether text holds needle (lowercase), in any case
-fn holds(text: &[u8], needle: &str) -> bool {
-    if !text.is_ascii() {
-        return String::from_utf8_lossy(text).to_lowercase().contains(needle);
-    }
-    let n = needle.as_bytes();
-    n.is_empty() || (n.is_ascii() && text.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n)))
-}
-
 /// The rows of a CSV text (after its header row) whose cells hold the
 /// filter of view, in its order, the first max_rows; None when cancelled.
 /// The whole text is read, only the sort keys are kept.
 pub fn csv_select(text: &[u8], separator: u8, header: bool, view: &TableView, max_rows: u32,
                   cancelled: &dyn Fn() -> bool) -> Option<CsvSelection> {
     const CHECK_ROWS: u32 = 1024;
-    let needle = view.filter.trim().to_lowercase();
-    let mut found: Vec<(SortKey, u32, usize, usize)> = Vec::new();
+    let order = RowOrder::new(view, separator);
+    let mut found: Vec<(SortKey, (u32, usize, usize))> = Vec::new();
     let mut seen = 0u32;
     let mut stopped = false;
     each_row(text, separator, Next::Read, |cells, start, end| {
@@ -270,50 +204,29 @@ pub fn csv_select(text: &[u8], separator: u8, header: bool, view: &TableView, ma
             return Next::Stop;
         }
         let number = seen - header as u32;
-        if number > 0 && (needle.is_empty() || cells.iter().any(|c| holds(c, &needle))) {
-            let key = match view.sort {
-                Some(s) => cells.get(s.column as usize).map_or(SortKey::Empty, |c| SortKey::new(c, separator)),
-                None => SortKey::Empty,
-            };
-            found.push((key, number, start, end));
+        if number > 0 {
+            if let Some(key) = order.key(cells, None) {
+                found.push((key, (number, start, end)));
+            }
         }
         Next::Read
     });
     if stopped || cancelled() {
         return None;
     }
-    if let Some(s) = view.sort {
-        found.sort_by(|a, b| a.0.compare(&b.0, s.descending)); // stable: equal rows in file order
-    }
+    order.sort(&mut found);
     let matched = found.len() as u32;
     let rows = found
         .iter()
         .take(max_rows as usize)
-        .map(|&(_, number, start, end)| (number, csv_parse(&text[start..end], separator, 1).rows.pop().unwrap_or_default()))
+        .map(|&(_, (number, start, end))| (number, csv_parse(&text[start..end], separator, 1).rows.pop().unwrap_or_default()))
         .collect();
     Some(CsvSelection { rows, matched })
 }
 
-fn is_blank(s: &[u8]) -> bool {
-    s.iter().all(|&c| c == b' ' || c == b'\t')
-}
-
 /// Whether the first row names the columns
 pub fn csv_has_header(data: &CsvData) -> bool {
-    let rows = &data.rows;
-    if rows.len() < 2 {
-        return false;
-    }
-    let number = |c: &[u8]| cell_is_number(c);
-    let first = &rows[0];
-    if first.is_empty() || first.iter().any(|c| is_blank(c) || number(c)) {
-        return false;
-    }
-    if rows[1..].iter().any(|r| r.iter().any(|c| number(c))) {
-        return true;
-    }
-    // Text only: a header when its names are all different
-    first.iter().enumerate().all(|(a, x)| first[a + 1..].iter().all(|y| x != y))
+    first_row_is_header(&data.rows)
 }
 
 /// The name of a separator (translated with the context "csv separator")

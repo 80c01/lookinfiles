@@ -7,7 +7,7 @@
 use crate::gettext::tr;
 use crate::glib::{self, io_error};
 use crate::office::ole_reader::OleReader;
-use crate::office::spreadsheet::{spreadsheet_format_number, Sheet, Workbook};
+use crate::office::spreadsheet::{spreadsheet_format_number, too_many_cells, Sheet, SheetRequest, Workbook};
 use ::gio::IOErrorEnum;
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint};
@@ -273,12 +273,27 @@ struct Grid {
     n_cols: u32,
     max_rows: u32,
     truncated: bool,
+    cells: usize,
+    value_column: Option<u32>,
+    values: Vec<Option<f64>>, // of value_column, by row
 }
 
 impl Grid {
+    /// A cell that is a number (or a date): its text and its value
+    fn set_number(&mut self, row: u32, col: u32, text: Vec<u8>, value: f64) {
+        self.set(row, col, Some(text));
+        if self.value_column == Some(col) && row < self.max_rows && value.is_finite() {
+            let row = row as usize;
+            if self.values.len() <= row {
+                self.values.resize(row + 1, None);
+            }
+            self.values[row] = Some(value);
+        }
+    }
+
     fn set(&mut self, row: u32, col: u32, text: Option<Vec<u8>>) {
         let Some(text) = text else { return };
-        if row >= self.max_rows {
+        if row >= self.max_rows || too_many_cells(self.cells) {
             self.truncated = true;
             return;
         }
@@ -293,6 +308,7 @@ impl Grid {
         }
         let cells = self.rows[row].get_or_insert_with(Vec::new);
         if cells.len() <= col {
+            self.cells += col + 1 - cells.len();
             cells.resize_with(col + 1, || None);
         }
         cells[col] = Some(text);
@@ -396,11 +412,17 @@ fn bool_text(v: u8) -> Vec<u8> {
     (if v != 0 { &b"TRUE"[..] } else { &b"FALSE"[..] }).to_vec()
 }
 
-fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, max_rows: u32) {
-    let mut g = Grid { rows: Vec::new(), n_cols: 0, max_rows, truncated: false };
+fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, request: &SheetRequest) {
+    const CANCEL_RECORDS: u32 = 4096;
+    let mut g = Grid { rows: Vec::new(), n_cols: 0, max_rows: request.max_rows, truncated: false, cells: 0, value_column: request.value_column, values: Vec::new() };
+    let mut records = 0u32;
     let mut string_cell: Option<(u32, u32)> = None; // a FORMULA waiting for its STRING
     let mut first = true;
     while let Some((kind, d)) = next_record(b, &mut pos) {
+        records = records.wrapping_add(1);
+        if records % CANCEL_RECORDS == 0 && request.cancelled() {
+            break;
+        }
         if first {
             first = false;
             if kind != REC_BOF {
@@ -430,19 +452,22 @@ fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, max_rows: u32) {
             REC_LABEL | REC_RSTRING => g.set(row, col, read_string(b, &d[6..], 2)),
             REC_NUMBER => {
                 if len >= 14 {
-                    g.set(row, col, Some(number_text(b, ixfe, f64_at(d, 6))));
+                    let v = f64_at(d, 6);
+                    g.set_number(row, col, number_text(b, ixfe, v), v);
                 }
             }
             REC_RK => {
                 if len >= 10 {
-                    g.set(row, col, Some(number_text(b, ixfe, rk_value(u32_at(d, 6)))));
+                    let v = rk_value(u32_at(d, 6));
+                    g.set_number(row, col, number_text(b, ixfe, v), v);
                 }
             }
             REC_MULRK => {
                 let mut k = 0;
                 while 4 + 6 * (k + 1) + 2 <= len {
                     let e = 4 + 6 * k;
-                    g.set(row, col.wrapping_add(k as u32), Some(number_text(b, u16_at(d, e), rk_value(u32_at(d, e + 2)))));
+                    let v = rk_value(u32_at(d, e + 2));
+                    g.set_number(row, col.wrapping_add(k as u32), number_text(b, u16_at(d, e), v), v);
                     k += 1;
                 }
             }
@@ -462,7 +487,8 @@ fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, max_rows: u32) {
                             _ => {}
                         }
                     } else {
-                        g.set(row, col, Some(number_text(b, ixfe, f64_at(v, 0))));
+                        let n = f64_at(v, 0);
+                        g.set_number(row, col, number_text(b, ixfe, n), n);
                     }
                 }
             }
@@ -474,12 +500,19 @@ fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, max_rows: u32) {
             _ => {}
         }
     }
-    // Rows of n_cols cells, trailing empty rows dropped
+    // Rows of n_cols cells (as they are in a sheet so large that empty cells
+    // would fill the memory), trailing empty rows dropped
     let last = g.rows.iter().rposition(|r| r.is_some()).map_or(0, |r| r + 1);
-    for cells in &g.rows[..last] {
-        let row = (0..g.n_cols as usize).map(|c| cells.as_ref().and_then(|cells| cells.get(c)).and_then(|t| t.clone()).unwrap_or_default()).collect();
+    let pad = !too_many_cells(last * g.n_cols as usize);
+    g.rows.truncate(last);
+    for cells in g.rows {
+        let mut row: Vec<Vec<u8>> = cells.unwrap_or_default().into_iter().map(Option::unwrap_or_default).collect();
+        if pad {
+            row.resize(g.n_cols as usize, Vec::new());
+        }
         s.rows.push(row);
     }
+    s.values = g.values;
     s.n_cols = g.n_cols;
     s.truncated = g.truncated;
     s.loaded = true;
@@ -494,8 +527,8 @@ pub struct XlsError {
 }
 
 /// The workbook of a compound file ("Workbook" or BIFF5 "Book" stream): its
-/// sheets, the first max_sheets worksheets read (max_rows rows each at most)
-pub fn xls_reader_read(ole: &mut OleReader, max_sheets: c_uint, max_rows: c_uint) -> Result<Workbook, XlsError> {
+/// sheets, the cells of the worksheets asked for (charts and macros skipped)
+pub fn xls_reader_read(ole: &mut OleReader, request: &SheetRequest) -> Result<Workbook, XlsError> {
     let fail = |error: ::glib::Error| XlsError { error, encrypted: false };
     let biff8 = ole.has(b"Workbook");
     let stream = ole.read(if biff8 { b"Workbook" } else { b"Book" }, BOOK_MAX_STREAM).map_err(fail)?;
@@ -557,10 +590,10 @@ pub fn xls_reader_read(ole: &mut OleReader, max_sheets: c_uint, max_rows: c_uint
     }
     let mut book = Workbook::new(if b.biff8 { tr("Excel 97-2003 workbook") } else { tr("Excel 5.0/95 workbook") });
     let mut loaded = 0;
-    for (position, kind, name) in &sheets {
+    for (i, (position, kind, name)) in sheets.iter().enumerate() {
         let sheet = book.add_sheet(Some(name));
-        if *kind == 0 && loaded < max_sheets {
-            read_sheet(&b, *position as usize, sheet, max_rows);
+        if *kind == 0 && i as u32 >= request.first && loaded < request.count {
+            read_sheet(&b, *position as usize, sheet, request);
             loaded += 1;
         }
     }

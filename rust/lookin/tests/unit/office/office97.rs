@@ -7,6 +7,7 @@ use crate::support::preview_doc::Doc;
 use crate::support::slide::{opt_text, shape_text, text, Slide, SlideDeck, SlideParagraph, SlideRun, SlideShape, SLIDE_ALIGN_CENTER, SLIDE_ANCHOR_MIDDLE, SLIDE_GEOM_ELLIPSE, SLIDE_NO_COLOR};
 use crate::support::{cstr, tmp_dir, Suite};
 use lookin::office::office97::office97_preview;
+use lookin::preview::preview_doc::TableView;
 use crate::support::utf8::utf8;
 use lookin::preview::preview_doc::OwnedDoc;
 use lookin::office::ole_props::{ole_properties_card, ole_properties_new, ole_properties_parse, ole_properties_subtitle, OleProperties};
@@ -216,7 +217,7 @@ fn build(ob: OleBuilder) -> Vec<u8> {
 
 /// The preview of a file (None: the hex dump, or an error)
 fn preview_file(path: &str, name: &str, size: i64, raw: bool) -> Result<Option<Doc>, glib::Error> {
-    let doc = office97_preview(&cstr(path), name.as_bytes(), size, 65536, 1.0, OFFICE97_MAX_DRAWN, raw)?;
+    let doc = office97_preview(&cstr(path), name.as_bytes(), size, 65536, 1.0, OFFICE97_MAX_DRAWN, raw, None, None)?;
     Ok(doc.map(|d| Doc::from(d)))
 }
 
@@ -779,8 +780,8 @@ fn biff8_workbook(encrypted: bool, date1904: bool) -> Vec<u8> {
     c[k + 2] = 0;
     c[k + 3..k + 6].copy_from_slice(b"gap");
     rec(&mut g, 0x0204, &c[..k + 6]);
-    // LABEL in row 500: beyond max_rows
-    k = cell_head(&mut c, 500, 0, 0);
+    // LABEL in row 1500: beyond max_rows
+    k = cell_head(&mut c, 1500, 0, 0);
     ob_put16(&mut c[k..], 3);
     c[k + 2] = 0;
     c[k + 3..k + 6].copy_from_slice(b"far");
@@ -813,7 +814,7 @@ fn excel_synthetic() {
     assert!(t.contains("calc"));
     assert!(t.contains("gap"));
     assert!(!t.contains("far"));
-    assert!(t.contains("Showing the first 300 rows."));
+    assert!(t.contains("Showing the first 1000 rows."));
     // The 1904 date system shifts dates only
     let wb = biff8_workbook(false, true);
     let doc = workbook_preview(&wb, "Workbook");
@@ -867,7 +868,12 @@ fn excel_fixture() {
     assert!(t.contains("1,250.00"));
     assert!(t.contains("62.5%"));
     assert!(t.contains("1,697.30"));
-    assert!(t.contains("-3.25"));
+    assert!(!t.contains("-3.25")); // on the second sheet
+    let path = fixture_path("budget.xls");
+    let size = std::fs::metadata(&path).unwrap().len() as i64;
+    let income = TableView { sheet: 1, ..TableView::default() };
+    let doc = office97_preview(&cstr(&path), b"budget.xls", size, 65536, 1.0, OFFICE97_MAX_DRAWN, false, Some(&income), None);
+    assert!(Doc::from(doc.unwrap().unwrap()).text().contains("-3.25"));
 }
 
 fn excel_truncated() {

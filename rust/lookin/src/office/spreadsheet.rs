@@ -4,22 +4,77 @@
 
 #![forbid(unsafe_code)]
 
+use crate::formats::table_order::{first_row_is_header, is_blank, RowOrder, SortKey};
 use crate::formats::zip_reader::{ZipError, ZipReader};
 use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read, zip_xml_rels};
-use crate::gettext::tr;
+use crate::gettext::{ntr, tr};
 use crate::glib::{self, io_error, MarkupFlow, MarkupHandler};
-use crate::preview::preview_doc::{DocTable, DocWriter};
+use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
+use gtk4::prelude::CancellableExt;
 use std::collections::HashMap;
 use std::ffi::{c_int, c_uint, CStr, CString};
 
 const MAX_PART: usize = 48 * 1024 * 1024;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
 
+/// Rows shown of a sheet
+const SHOWN_ROWS: usize = 1000;
+/// Rows read to sort or filter a sheet: as many as Excel has
+const ALL_ROWS: u32 = 1 << 20;
+/// Cells kept of a sheet (memory)
+const MAX_CELLS: usize = 4_000_000;
+/// Rows between two looks at the cancellable
+const CANCEL_ROWS: u32 = 1024;
+
+/// What to read of a workbook
+#[derive(Clone, Debug, Default)]
+pub struct SheetRequest {
+    /// The sheets whose cells are read, from first on
+    pub first: u32,
+    pub count: u32,
+    /// Rows read of each
+    pub max_rows: u32,
+    /// The column whose values go in Sheet.values
+    pub value_column: Option<u32>,
+    pub cancel: Option<::gio::Cancellable>,
+}
+
+impl SheetRequest {
+    /// What the preview of a sheet needs: its first rows, or all of them to
+    /// sort and filter
+    pub fn for_view(view: Option<&TableView>, cancel: Option<&::gio::Cancellable>) -> SheetRequest {
+        let max_rows = if view.is_none_or(TableView::is_plain) { SHOWN_ROWS as u32 } else { ALL_ROWS };
+        SheetRequest {
+            first: view.map_or(0, |v| v.sheet),
+            count: 1,
+            max_rows,
+            value_column: view.and_then(|v| v.sort).map(|s| s.column),
+            cancel: cancel.cloned(),
+        }
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(|c| c.is_cancelled())
+    }
+
+    fn wants(&self, sheet: u32) -> bool {
+        sheet >= self.first && sheet - self.first < self.count
+    }
+}
+
+/// Whether the cells of a sheet are over what is kept in memory
+pub fn too_many_cells(cells: usize) -> bool {
+    cells > MAX_CELLS
+}
+
 /// A sheet: its name and, when loaded, its rows of n_cols cells
 #[derive(Debug, Default)]
 pub struct Sheet {
     pub name: Vec<u8>,
     pub rows: Vec<Vec<Vec<u8>>>,
+    /// The numbers (and dates, as numbers) of SheetRequest.value_column, by
+    /// row; empty when none was asked for
+    pub values: Vec<Option<f64>>,
     pub n_cols: c_uint,
     /// More rows than max_rows
     pub truncated: bool,
@@ -253,20 +308,35 @@ pub fn spreadsheet_format_number(value: f64, builtin_id: c_uint, format_code: Op
 
 // ---- Rows ----
 
+#[derive(Default)]
 struct RowBuilder {
     max_rows: u32,
+    value_column: Option<u32>,
+    value: Option<f64>, // that of the current row
+    cells: usize,       // cells kept
+    cancel: Option<::gio::Cancellable>,
+    cancelled: bool,
     row: Vec<Vec<u8>>,      // cells of the current row
     last_filled_row: c_int, // index in sheet.rows of the last row with content
 }
 
 impl RowBuilder {
-    fn new(max_rows: u32) -> Self {
-        RowBuilder { max_rows, row: Vec::new(), last_filled_row: -1 }
+    fn new(request: &SheetRequest) -> Self {
+        RowBuilder {
+            max_rows: request.max_rows,
+            value_column: request.value_column,
+            cancel: request.cancel.clone(),
+            last_filled_row: -1,
+            ..RowBuilder::default()
+        }
     }
 
-    fn set(&mut self, col: u32, text: Vec<u8>) {
+    fn set(&mut self, col: u32, text: Vec<u8>, value: Option<f64>) {
         if col >= MAX_COLS {
             return;
+        }
+        if self.value_column == Some(col) {
+            self.value = value;
         }
         while self.row.len() as u32 <= col {
             self.row.push(Vec::new());
@@ -274,7 +344,8 @@ impl RowBuilder {
         self.row[col as usize] = text;
     }
 
-    /// End the current row; false once max_rows rows are stored
+    /// End the current row; false once max_rows rows are stored (or too many
+    /// cells, or cancelled)
     fn end(&mut self, s: &mut Sheet, mut repeat: u32) -> bool {
         let last = self.row.iter().rposition(|c| !c.is_empty()).map(|i| i as u32 + 1);
         let filled = last.is_some();
@@ -282,13 +353,21 @@ impl RowBuilder {
             repeat = 1; // long runs of empty rows (the end of an .ods sheet)
         }
         let cells: Vec<Vec<u8>> = self.row.iter().map(|c| glib::until_nul(c).to_vec()).collect();
+        let value = self.value.take();
         for _ in 0..repeat.max(1) {
-            if s.rows.len() as u32 >= self.max_rows {
+            if s.rows.len() as u32 % CANCEL_ROWS == 0 {
+                self.cancelled |= self.cancel.as_ref().is_some_and(|c| c.is_cancelled());
+            }
+            self.cells += cells.len();
+            if s.rows.len() as u32 >= self.max_rows || too_many_cells(self.cells) || self.cancelled {
                 s.truncated = true;
                 self.row.clear();
                 return false;
             }
             s.rows.push(cells.clone());
+            if self.value_column.is_some() {
+                s.values.push(value);
+            }
             if let Some(last) = last {
                 self.last_filled_row = s.rows.len() as c_int - 1;
                 s.n_cols = s.n_cols.max(last);
@@ -298,11 +377,14 @@ impl RowBuilder {
         true
     }
 
-    /// Drop trailing empty rows, pad rows to n_cols
+    /// Drop trailing empty rows, pad rows to n_cols (not those of a sheet so
+    /// large that empty cells would fill the memory)
     fn finish(&mut self, s: &mut Sheet) {
         s.rows.truncate((self.last_filled_row + 1) as usize);
-        for row in &mut s.rows {
-            row.resize(s.n_cols as usize, Vec::new());
+        if !too_many_cells(s.rows.len() * s.n_cols as usize) {
+            for row in &mut s.rows {
+                row.resize(s.n_cols as usize, Vec::new());
+            }
         }
         s.loaded = true;
     }
@@ -402,25 +484,26 @@ struct SheetParse<'a> {
     next_col: c_int,
 }
 
-fn xlsx_cell_text(p: &SheetParse) -> Vec<u8> {
+/// The text of a cell, and its value when it is a number or a date
+fn xlsx_cell(p: &SheetParse) -> (Vec<u8>, Option<f64>) {
     let v = glib::until_nul(&p.value);
     let t = p.kind.as_deref();
     match t {
         Some(b"s") => {
             let i = glib::atoi(v) as u32;
-            return p.strings.get(i as usize).map_or_else(Vec::new, |s| glib::until_nul(s).to_vec());
+            return (p.strings.get(i as usize).map_or_else(Vec::new, |s| glib::until_nul(s).to_vec()), None);
         }
-        Some(b"b") => return if v == b"1" { b"TRUE".to_vec() } else { b"FALSE".to_vec() },
-        Some(b"str" | b"inlineStr" | b"e") => return v.to_vec(),
-        _ if v.is_empty() => return Vec::new(),
+        Some(b"b") => return (if v == b"1" { b"TRUE".to_vec() } else { b"FALSE".to_vec() }, None),
+        Some(b"str" | b"inlineStr" | b"e") => return (v.to_vec(), None),
+        _ if v.is_empty() => return (Vec::new(), None),
         _ => {}
     }
     let (num, read) = glib::ascii_strtod(v);
     if read == 0 {
-        return v.to_vec();
+        return (v.to_vec(), None);
     }
     let fmt_id = if p.style >= 0 { p.styles.xf_formats.get(p.style as usize).copied().unwrap_or(0) } else { 0 };
-    format_number(num, fmt_id, p.styles.codes.get(&fmt_id).map(|c| glib::until_nul(c)))
+    (format_number(num, fmt_id, p.styles.codes.get(&fmt_id).map(|c| glib::until_nul(c))), Some(num))
 }
 
 impl MarkupHandler for SheetParse<'_> {
@@ -431,7 +514,9 @@ impl MarkupHandler for SheetParse<'_> {
                 let rows = |p: &SheetParse| p.sheet.rows.len() as u32;
                 let index = xml_attr(attrs, b"r").map_or(rows(self) + 1, |r| glib::atoi(r) as u32);
                 while index > 1 && rows(self) < index - 1 && rows(self) < self.b.max_rows {
-                    self.b.end(&mut *self.sheet, 1);
+                    if !self.b.end(&mut *self.sheet, 1) {
+                        return MarkupFlow::Stop;
+                    }
                 }
                 self.next_col = 0;
             }
@@ -452,8 +537,8 @@ impl MarkupHandler for SheetParse<'_> {
             b"v" | b"t" => self.in_value = false,
             b"c" => {
                 if self.col >= 0 {
-                    let text = xlsx_cell_text(self);
-                    self.b.set(self.col as u32, text);
+                    let (text, value) = xlsx_cell(self);
+                    self.b.set(self.col as u32, text, value);
                     self.next_col = self.col + 1;
                 }
             }
@@ -498,7 +583,7 @@ fn parse(zip: &ZipReader, part: &[u8], max: usize, optional: bool, handler: &mut
     zip_xml_read(zip, part, max, optional, handler)
 }
 
-fn read_xlsx(zip: &ZipReader, max_sheets: u32, max_rows: u32) -> Result<Workbook, ZipError> {
+fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipError> {
     let mut w = WorkbookParse::default();
     parse(zip, b"xl/workbook.xml", MAX_PART, false, &mut w)?;
     let rels = zip_xml_rels(zip, b"xl/workbook.xml");
@@ -510,12 +595,12 @@ fn read_xlsx(zip: &ZipReader, max_sheets: u32, max_rows: u32) -> Result<Workbook
     let mut book = Workbook::new(tr("Excel workbook"));
     for (i, name) in w.names.iter().enumerate() {
         let sheet = book.add_sheet(name.as_deref());
-        if i as u32 >= max_sheets {
+        if !request.wants(i as u32) {
             continue;
         }
         let fallback = format!("xl/worksheets/sheet{}.xml", i + 1).into_bytes();
         let part = w.rids[i].as_ref().and_then(|r| rels.get(r)).unwrap_or(&fallback);
-        let mut p = SheetParse { b: RowBuilder::new(max_rows), sheet, strings: &ss.strings, styles: &styles, col: 0, kind: None, style: -1, value: Vec::new(), in_value: false, next_col: 0 };
+        let mut p = SheetParse { b: RowBuilder::new(request), sheet, strings: &ss.strings, styles: &styles, col: 0, kind: None, style: -1, value: Vec::new(), in_value: false, next_col: 0 };
         if matches!(parse(zip, part, MAX_PART, true, &mut p), Ok(true)) {
             p.b.finish(p.sheet);
         }
@@ -527,7 +612,7 @@ fn read_xlsx(zip: &ZipReader, max_sheets: u32, max_rows: u32) -> Result<Workbook
 
 struct OdsParse {
     book: Workbook,
-    max_sheets: u32,
+    request: SheetRequest,
     b: RowBuilder,
     in_table: bool,   // a sheet whose cells are read
     table_depth: u32, // nested tables (subtables) are skipped
@@ -535,8 +620,34 @@ struct OdsParse {
     cell_repeat: c_int,
     col: u32,
     text: Vec<u8>,
+    value: Option<f64>,
     paragraphs: c_int,
     row_repeat: c_int,
+}
+
+/// The numbers at the start of s, each ended by a byte that is no digit nor
+/// dot ("2026-10-29T10:30:00", "PT10H30M00S")
+fn numbers_of(s: &[u8]) -> Vec<f64> {
+    s.split(|c| !c.is_ascii_digit() && *c != b'.')
+        .filter(|n| !n.is_empty())
+        .map_while(|n| std::str::from_utf8(n).ok()?.parse().ok())
+        .collect()
+}
+
+/// The value an OpenDocument cell gives beside its text: a number, or a date
+/// or a time as a number in the same order
+fn ods_value(attrs: &[(&[u8], &[u8])]) -> Option<f64> {
+    let time = |n: &[f64]| n.iter().take(3).zip([3600.0, 60.0, 1.0]).map(|(v, unit)| v * unit).sum::<f64>() / 86400.0;
+    match xml_attr(attrs, b"value-type")? {
+        b"float" | b"percentage" | b"currency" => std::str::from_utf8(xml_attr(attrs, b"value")?).ok()?.trim().parse().ok(),
+        b"date" => {
+            let n = numbers_of(xml_attr(attrs, b"date-value")?);
+            // (not a count of days, but in their order)
+            (n.len() >= 3).then(|| n[0] * 372.0 + n[1] * 31.0 + n[2] + time(&n[3..]))
+        }
+        b"time" => Some(time(&numbers_of(xml_attr(attrs, b"time-value")?))),
+        _ => None,
+    }
 }
 
 impl OdsParse {
@@ -554,9 +665,8 @@ impl MarkupHandler for OdsParse {
                 return MarkupFlow::Go;
             }
             self.book.add_sheet(xml_attr(attrs, b"name"));
-            self.in_table = self.book.sheets.len() as u32 <= self.max_sheets;
-            self.b.last_filled_row = -1;
-            self.b.row.clear();
+            self.in_table = self.request.wants(self.book.sheets.len() as u32 - 1);
+            self.b = RowBuilder::new(&self.request);
             return MarkupFlow::Go;
         }
         if !self.in_table || self.table_depth != 1 {
@@ -572,6 +682,7 @@ impl MarkupHandler for OdsParse {
                 self.in_cell = true;
                 self.paragraphs = 0;
                 self.text.clear();
+                self.value = if self.b.value_column.is_some() { ods_value(attrs) } else { None };
             }
             b"text:p" if self.in_cell => {
                 if self.paragraphs > 0 {
@@ -594,7 +705,7 @@ impl MarkupHandler for OdsParse {
     fn end(&mut self, name: &[u8]) -> MarkupFlow {
         if name == b"table:table" {
             if self.table_depth == 1 && self.in_table {
-                let mut b = std::mem::replace(&mut self.b, RowBuilder::new(0));
+                let mut b = std::mem::replace(&mut self.b, RowBuilder::default());
                 b.finish(self.sheet());
                 self.b = b;
                 self.in_table = false;
@@ -612,14 +723,14 @@ impl MarkupHandler for OdsParse {
                 for _ in 0..repeat {
                     if !empty {
                         let text = glib::until_nul(&self.text).to_vec();
-                        self.b.set(self.col, text);
+                        self.b.set(self.col, text, self.value);
                     }
                     self.col = self.col.wrapping_add(1);
                 }
                 self.in_cell = false;
             }
             b"table:table-row" => {
-                let mut b = std::mem::replace(&mut self.b, RowBuilder::new(0));
+                let mut b = std::mem::replace(&mut self.b, RowBuilder::default());
                 let repeat = self.row_repeat.max(1) as u32;
                 let more = b.end(self.sheet(), repeat);
                 if !more {
@@ -627,8 +738,9 @@ impl MarkupHandler for OdsParse {
                 }
                 self.b = b;
                 if !more {
+                    // The rest of the file: only the names of the next sheets
                     self.in_table = false;
-                    if self.book.sheets.len() as u32 >= self.max_sheets {
+                    if self.b.cancelled {
                         return MarkupFlow::Stop;
                     }
                 }
@@ -646,55 +758,98 @@ impl MarkupHandler for OdsParse {
     }
 }
 
-fn read_ods(zip: &ZipReader, max_sheets: u32, max_rows: u32) -> Result<Workbook, ZipError> {
+fn read_ods(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipError> {
     let book = Workbook::new(tr("OpenDocument spreadsheet"));
-    let mut p = OdsParse { book, max_sheets, b: RowBuilder::new(max_rows), in_table: false, table_depth: 0, in_cell: false, cell_repeat: 1, col: 0, text: Vec::new(), paragraphs: 0, row_repeat: 1 };
+    let mut p = OdsParse { book, request: request.clone(), b: RowBuilder::new(request), in_table: false, table_depth: 0, in_cell: false, cell_repeat: 1, col: 0, text: Vec::new(), value: None, paragraphs: 0, row_repeat: 1 };
     parse(zip, b"content.xml", MAX_PART * 4, false, &mut p)?;
     Ok(p.book)
 }
 
-/// The workbook of an .xlsx or .ods file: its sheets, the first max_sheets
-/// read (max_rows rows each at most)
-pub fn spreadsheet_read(path: &[u8], max_sheets: c_uint, max_rows: c_uint) -> Result<Workbook, ZipError> {
+/// The workbook of an .xlsx or .ods file: its sheets, the cells of those
+/// asked for
+pub fn spreadsheet_read(path: &[u8], request: &SheetRequest) -> Result<Workbook, ZipError> {
     let zip = ZipReader::open(path)?;
     if zip.has(b"xl/workbook.xml") {
-        read_xlsx(&zip, max_sheets, max_rows)
+        read_xlsx(&zip, request)
     } else if zip.has(b"content.xml") {
-        read_ods(&zip, max_sheets, max_rows)
+        read_ods(&zip, request)
     } else {
         Err(io_error(::gio::IOErrorEnum::InvalidData, tr("not a spreadsheet (no workbook)").as_bytes()))
     }
 }
 
-/// The loaded sheets as tables, with the notes on what is left out
-pub fn spreadsheet_append_sheets(doc: &mut DocWriter, book: &Workbook, shown: c_uint, max_rows: c_uint) {
-    let sheets = &book.sheets;
-    for (i, sheet) in sheets.iter().enumerate() {
-        if !sheet.loaded {
-            continue;
-        }
-        if sheets.len() > 1 || i > 0 {
-            doc.section(&sheet.name);
-        } else {
-            doc.append(b"\n");
-        }
-        if sheet.rows.is_empty() || sheet.n_cols == 0 {
-            doc.note(tr("(empty)").as_bytes());
-            continue;
-        }
-        let mut table = DocTable::new(sheet.n_cols);
-        table.set_row_numbers(true);
-        table.set_header(&(0..sheet.n_cols).map(column_name).collect::<Vec<_>>());
-        for cells in &sheet.rows {
+/// The row that names the columns of a sheet: the first with something in
+/// it, when it fills every column as a header does
+fn names_row(sheet: &Sheet) -> Option<usize> {
+    let first = sheet.rows.iter().position(|r| r.iter().any(|c| !is_blank(c)))?;
+    let rows = &sheet.rows[first..sheet.rows.len().min(first + SHOWN_ROWS)];
+    (rows[0].len() == sheet.n_cols as usize && first_row_is_header(rows)).then_some(first)
+}
+
+/// The sheet read as a table, in the order of view and through its filter:
+/// letters above, the row that names the columns kept first
+pub fn spreadsheet_append_sheet(doc: &mut DocWriter, book: &Workbook, view: Option<&TableView>) {
+    let shown = book.sheets.iter().position(|s| s.loaded);
+    let index = shown.map_or(view.map_or(0, |v| v.sheet), |i| i as u32);
+    doc.set_sheets(book.sheets.iter().map(|s| s.name.clone()).collect(), index);
+    let sheet = shown.map(|i| &book.sheets[i]);
+    if let (true, Some(sheet)) = (book.sheets.len() > 1, sheet) {
+        doc.section(&sheet.name);
+    } else {
+        doc.append(b"\n");
+    }
+    let Some(sheet) = sheet.filter(|s| !s.rows.is_empty() && s.n_cols > 0) else {
+        doc.note(tr("(empty)").as_bytes());
+        return;
+    };
+    let mut table = DocTable::new(sheet.n_cols);
+    table.set_row_numbers(true);
+    table.set_header(&(0..sheet.n_cols).map(column_name).collect::<Vec<_>>());
+    table.set_sortable(view.and_then(|v| v.sort));
+    let names = names_row(sheet);
+    let Some(view) = view.filter(|v| !v.is_plain()) else {
+        for cells in sheet.rows.iter().take(SHOWN_ROWS) {
             table.add_row(cells);
         }
+        table.set_names_row(names);
         doc.add_table(&table);
         if sheet.truncated {
-            doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[max_rows]));
+            doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[SHOWN_ROWS as c_uint]));
         }
+        return;
+    };
+
+    let order = RowOrder::new(view, b',');
+    let mut found: Vec<(SortKey, usize)> = sheet
+        .rows
+        .iter()
+        .enumerate()
+        .skip(names.map_or(0, |r| r + 1))
+        .filter(|(_, cells)| cells.iter().any(|c| !is_blank(c)))
+        .filter_map(|(r, cells)| Some((order.key(cells, sheet.values.get(r).copied().flatten())?, r)))
+        .collect();
+    order.sort(&mut found);
+    let mut notes = false;
+    if !view.filter.trim().is_empty() {
+        let n = found.len() as u64;
+        doc.note(&glib::printf_s(&ntr("%s row matches the filter.", "%s rows match the filter.", n), &count_text(n)));
+        notes = true;
     }
-    if sheets.len() as u32 > shown {
-        doc.note(&glib::printf_u(&tr("\nThe first %u sheets are shown."), &[shown]));
+    if sheet.truncated {
+        doc.note(tr("The rest of the file is neither sorted nor filtered.").as_bytes());
+        notes = true;
+    }
+    if notes {
+        doc.append(b"\n");
+    }
+    let rows = found.iter().map(|&(_, r)| r).take(SHOWN_ROWS);
+    for r in names.into_iter().chain(rows) {
+        table.add_numbered_row(r as c_uint + 1, &sheet.rows[r]);
+    }
+    table.set_names_row(names.map(|_| 0));
+    doc.add_table(&table);
+    if found.len() > SHOWN_ROWS {
+        doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[SHOWN_ROWS as c_uint]));
     }
 }
 

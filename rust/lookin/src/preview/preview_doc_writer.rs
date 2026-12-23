@@ -106,6 +106,12 @@ impl DocWriter<'_> {
         self.doc.parts = parts;
     }
 
+    /// The document shows one of the tables of its file: their names, its index
+    pub fn set_sheets(&mut self, names: Vec<Vec<u8>>, shown: u32) {
+        self.doc.sheets = names;
+        self.doc.sheet = shown;
+    }
+
     /// Adds a table (copied)
     pub fn add_table(&mut self, table: &DocTable) {
         self.doc.add_table(&table.0)
@@ -239,6 +245,11 @@ impl DocTable {
     /// Its columns sort, sorted by sort now
     pub fn set_sortable(&mut self, sort: Option<TableSort>) {
         self.0.set_sortable(sort)
+    }
+
+    /// Row r (among those added) names the columns
+    pub fn set_names_row(&mut self, r: Option<usize>) {
+        self.0.set_names_row(r)
     }
 
     pub fn set_row_numbers(&mut self, row_numbers: bool) {

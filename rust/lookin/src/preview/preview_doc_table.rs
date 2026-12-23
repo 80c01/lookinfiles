@@ -23,6 +23,7 @@ pub struct PreviewTable {
     numbers: Vec<c_uint>,         // the number of each row (empty: 1, 2...)
     sortable: bool,               // its columns go in PreviewDoc.columns
     sort: Option<TableSort>,
+    names_row: Option<usize>,     // the row that names the columns
     max_cell: c_uint,
     right: Vec<bool>, // n_cols: right-aligned columns
 }
@@ -42,7 +43,7 @@ fn clean_cell(cell: &[u8]) -> Vec<u8> {
 impl PreviewTable {
     pub fn new(n_cols: c_uint) -> Self {
         let n_cols = n_cols.max(1);
-        PreviewTable { n_cols, header: None, rows: Vec::new(), row_numbers: false, numbers: Vec::new(), sortable: false, sort: None, max_cell: 40, right: vec![false; n_cols as usize] }
+        PreviewTable { n_cols, header: None, rows: Vec::new(), row_numbers: false, numbers: Vec::new(), sortable: false, sort: None, names_row: None, max_cell: 40, right: vec![false; n_cols as usize] }
     }
 
     pub fn n_cols(&self) -> c_uint {
@@ -78,6 +79,11 @@ impl PreviewTable {
     pub fn set_sortable(&mut self, sort: Option<TableSort>) {
         self.sortable = true;
         self.sort = sort;
+    }
+
+    /// Row r (among those added) names the columns: they sort from it too
+    pub fn set_names_row(&mut self, r: Option<usize>) {
+        self.names_row = r;
     }
 
     /// The number of row r
@@ -212,9 +218,19 @@ fn append_spaces(doc: &mut PreviewDoc, mut n: c_uint) {
     }
 }
 
+/// What a line of a table is
+#[derive(Clone, Copy, PartialEq)]
+enum Line {
+    Header,
+    /// The row that names the columns
+    Names,
+    Row,
+}
+
 /// One table line: cells padded to their column width, joined by " │ "
 #[allow(clippy::too_many_arguments)]
-fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], number: &[u8], number_width: c_uint, widths: &[c_uint], numeric: &[bool], header: bool) {
+fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], number: &[u8], number_width: c_uint, widths: &[c_uint], numeric: &[bool], line: Line) {
+    let header = line == Line::Header;
     if t.row_numbers {
         let w = text_width(number);
         append_spaces(doc, number_width.wrapping_sub(w));
@@ -234,7 +250,7 @@ fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], 
         if right {
             append_spaces(doc, pad);
         }
-        let style = if header {
+        let style = if line != Line::Row {
             STYLE_HEADER
         } else if number {
             STYLE_NUMBER
@@ -246,7 +262,13 @@ fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], 
             append_spaces(doc, pad);
         }
         if header && t.sortable {
-            doc.columns.push(PreviewColumn { start, end: doc.n_chars, name: cells[c].clone() });
+            doc.columns.push(PreviewColumn { start, end: doc.n_chars, name: cells[c].clone(), label: None });
+        }
+        if line == Line::Names && t.sortable {
+            if let Some(column) = doc.columns.get_mut(c) {
+                column.label = Some((start, doc.n_chars));
+                column.name = cells[c].clone();
+            }
         }
         if c + 1 < n {
             doc.append_styled(STYLE_GRID, " │ ".as_bytes());
@@ -278,7 +300,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
         for (r, row) in t.rows.iter().enumerate() {
             let cell = &row[c];
             widths[c] = widths[c].max(text_width(cell).min(t.max_cell));
-            if !cell.is_empty() && cell[0] != 0 && (r > 0 || cell_is_number(cell)) {
+            if t.names_row != Some(r) && !cell.is_empty() && cell[0] != 0 && (r > 0 || cell_is_number(cell)) {
                 filled += 1;
                 numbers += cell_is_number(cell) as u32;
             }
@@ -288,7 +310,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
     let number_width = (0..t.rows.len()).map(|r| t.number(r)).max().unwrap_or(0).to_string().len() as c_uint;
 
     if let Some(h) = &t.header {
-        append_table_line(doc, t, h, b"", number_width, &widths, &numeric, true);
+        append_table_line(doc, t, h, b"", number_width, &widths, &numeric, Line::Header);
         let mut rule = String::new();
         if t.row_numbers {
             for _ in 0..number_width + 1 {
@@ -310,7 +332,8 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
     for (r, row) in t.rows.iter().enumerate() {
         let start = doc.n_chars;
         let number = t.number(r).to_string();
-        append_table_line(doc, t, row, number.as_bytes(), number_width, &widths, &numeric, false);
+        let line = if t.names_row == Some(r) { Line::Names } else { Line::Row };
+        append_table_line(doc, t, row, number.as_bytes(), number_width, &widths, &numeric, line);
         if r % 2 == 1 {
             doc.add_span(start, doc.n_chars, STYLE_ROW_ALT);
         }

@@ -421,7 +421,7 @@ Layers, from bottom to top
   fallback. `doc_reader` — Word `.doc` written by `doc_writer`
   like `docx` (piece table, PAPX / CHPX FKPs, style sheet, font table,
   header stories). `xls_reader` — BIFF8 / BIFF5 workbooks to
-  the `Workbook` of `spreadsheet` (shown by `spreadsheet_append_sheets()`,
+  the `Workbook` of `spreadsheet` (shown by `spreadsheet_append_sheet()`,
   shared with `.xlsx`). `ppt_reader` — `.ppt` records to a `SlideDeck`
   (`slide_render`): persist directory, drawings (OfficeArt shapes, groups,
   properties, Pictures stream), master text styles, colour schemes, the
@@ -504,7 +504,8 @@ Layers, from bottom to top
   value paths (`PreviewPathPoint`: the path of the value on each line).
 - Format parsers of `preview_formats` (pure GLib, unit-tested; their limits
   in previews.md):
-  - data and text: `csv` (RFC 4180, separator sniffed), `data_tree` (a data
+  - data and text: `csv` (RFC 4180, separator sniffed), `table_order` (the
+    order and filter of its rows and those of a sheet), `data_tree` (a data
     document as a foldable key / value tree, used by JSON, XML, TOML, YAML),
     `text_outline` (a text kept as written with colours, folds, value paths
     and headings: shared by `toml_view` and `yaml_view`), `xml_view`
@@ -1537,7 +1538,8 @@ Layers, from bottom to top
   back on the block toggled once the new preview is shown
   (`preview_folding_shown()`).
 - `preview_table` — order and filter of the previews whose table sorts
-  (CSV, `PreviewDoc.columns`): the state of each file for the session
+  (CSV, spreadsheets: `PreviewDoc.columns`) or that show one table of several
+  (`PreviewDoc.sheets`): the state of each file and sheet for the session
   (`TableView`), handed to the worker (`preview_table_state()`, part of the
   cache key; all of a local file is then read, up to
   `PREVIEW_TABLE_MAX_BYTES`), the bar above the text

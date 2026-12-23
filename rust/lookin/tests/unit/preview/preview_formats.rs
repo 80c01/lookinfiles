@@ -1,5 +1,6 @@
 //! preview_formats (registry, ELF, documents, hex dump).
 
+use crate::support::zip_builder::ZipBuilder;
 use crate::support::{cstr, Suite};
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_formats::*;
@@ -26,6 +27,7 @@ pub const SUITE: Suite = Suite {
         ("manpage", manpage),
         ("notebook", notebook),
         ("spreadsheets", spreadsheets),
+        ("sheet_table", sheet_table),
         ("office", office),
         ("database", database),
         ("parquet", parquet),
@@ -52,6 +54,7 @@ const FILE_KIND_YAML: c_int = 22;
 const FILE_KIND_NOTEBOOK: c_int = 23;
 const FILE_KIND_DIFF: c_int = 24;
 const FILE_KIND_LOG: c_int = 25;
+const FILE_KIND_OLE: c_int = 31;
 const FILE_KIND_CALENDAR: c_int = 26;
 const FILE_KIND_CONTACT: c_int = 27;
 const FILE_KIND_DESKTOP: c_int = 28;
@@ -61,7 +64,7 @@ const FILE_KIND_TRANSLATION: c_int = 33;
 const FILE_KIND_PARQUET: c_int = 40;
 // PreviewDocFormat (preview/preview_doc.rs)
 const PREVIEW_DOC_TEXT: c_int = 0;
-use lookin::preview::preview_doc::{TableView, PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
+use lookin::preview::preview_doc::{TableSort, TableView, PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 
 /// A built document, or none
 struct Doc(Option<PreviewDoc>);
@@ -405,7 +408,87 @@ fn spreadsheets() {
     assert!(xlsx.text().contains("$12,500.00"));
     let ods = build_fixture("stock.ods", FILE_KIND_SPREADSHEET);
     assert!(ods.text().contains("Bolt M6"));
-    assert!(ods.text().contains("(empty)"));
+    assert_eq!(ods.d().sheets, [b"Inventory".to_vec(), b"Empty".to_vec()]);
+    assert!(!ods.text().contains("(empty)")); // one sheet at a time
+}
+
+/// The preview of the spreadsheet at path in a view
+fn sheet_view(path: &Path, kind: c_int, view: &TableView) -> Doc {
+    let p = cstr(path.to_str().unwrap());
+    let mut inp = input(&p, c"book", kind);
+    inp.size = std::fs::metadata(path).unwrap().len() as i64;
+    let head = std::fs::read(path).unwrap();
+    inp.head = &head[..head.len().min(4096)];
+    inp.table = Some(view);
+    doc_of(preview_format_build(&inp, None), None)
+}
+
+/// The numbers of the rows of its table, in order
+fn row_numbers(doc: &Doc) -> Vec<u32> {
+    doc.text().lines().filter_map(|l| l.split('│').next()?.trim().parse().ok()).collect()
+}
+
+fn sort_by(sheet: u32, column: u32, descending: bool) -> TableView {
+    TableView { sheet, sort: Some(TableSort { column, descending }), filter: String::new() }
+}
+
+fn sheet_table() {
+    let fixtures = Path::new("tests").join("fixtures").join("preview");
+    let xlsx = fixtures.join("budget.xlsx");
+    let plain = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView::default());
+    // Named by the first row, clicked on the letter or on the name
+    let item = &plain.d().columns[0];
+    assert_eq!(item.name, b"Item");
+    let (start, end) = item.label.expect("its name");
+    assert_eq!(plain.text().chars().skip(start as usize).take(4).collect::<String>(), "Item");
+    assert!(item.holds(item.start) && item.holds(start) && !item.holds(end));
+    assert_eq!(row_numbers(&plain), [1, 2, 3, 4, 5]);
+    // The names stay first, the empty row goes, a cell without a value is last
+    assert_eq!(row_numbers(&sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &sort_by(0, 1, false))), [1, 3, 2, 5]);
+    assert_eq!(row_numbers(&sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &sort_by(0, 2, true))), [1, 3, 2, 5]);
+    // Another sheet
+    let notes = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { sheet: 1, ..TableView::default() });
+    assert!(notes.text().contains("Approved") && !notes.text().contains("Office rent"));
+    assert_eq!(notes.d().sheet, 1);
+    let empty = sheet_view(&fixtures.join("stock.ods"), FILE_KIND_SPREADSHEET, &TableView { sheet: 1, ..TableView::default() });
+    assert!(empty.text().contains("(empty)"));
+    assert_eq!((empty.d().columns.len(), empty.d().sheets.len()), (0, 2));
+    // .xls
+    let xls = fixtures.join("budget.xls");
+    let income = sheet_view(&xls, FILE_KIND_OLE, &TableView { sheet: 1, ..TableView::default() });
+    assert_eq!((income.d().sheet, income.d().sheets.len()), (1, 2));
+
+    // French texts: the values of the file order them; a title above, no
+    // names; more rows than shown, the last ones found too
+    let cell = |kind: &str, value: &str, text: &str| format!("<table:table-cell office:value-type=\"{kind}\" {value}><text:p>{text}</text:p></table:table-cell>");
+    let mut rows = format!("<table:table-row>{}</table:table-row>", cell("string", "", "Ventes"));
+    for (date, shown, amount) in [("2026-10-29", "29/10/2026", "1250.5"), ("2025-12-31", "31/12/2025", "9"), ("2026-02-01", "01/02/2026", "80")] {
+        rows += &format!("<table:table-row>{}{}</table:table-row>", cell("date", &format!("office:date-value=\"{date}\""), shown),
+                         cell("currency", &format!("office:value=\"{amount}\""), &format!("{} €", amount.replace('.', ","))));
+    }
+    rows += &format!("<table:table-row table:number-rows-repeated=\"2000\">{}{}</table:table-row>", cell("string", "", "x"), cell("float", "office:value=\"100\"", "100"));
+    rows += &format!("<table:table-row>{}{}</table:table-row>", cell("string", "", "dernier"), cell("float", "office:value=\"1\"", "1"));
+    let content = format!("<office:document-content xmlns:office=\"o\" xmlns:table=\"t\" xmlns:text=\"x\"><office:body><office:spreadsheet>\
+<table:table table:name=\"A\">{rows}</table:table><table:table table:name=\"B\"/></office:spreadsheet></office:body></office:document-content>");
+    let mut zip = ZipBuilder::new(false);
+    zip.add("mimetype", "application/vnd.oasis.opendocument.spreadsheet", false);
+    zip.add("content.xml", &content, true);
+    let path = tmp_dir().join("ventes.ods");
+    std::fs::write(&path, zip.finish_vec()).unwrap();
+    let dates = sheet_view(&path, FILE_KIND_SPREADSHEET, &sort_by(0, 0, false));
+    assert_eq!(dates.d().columns[0].name, b"A");
+    assert_eq!(row_numbers(&dates)[..3], [3, 4, 2]);
+    assert!(dates.text().contains("Showing the first 1000 rows."));
+    let amounts = sheet_view(&path, FILE_KIND_SPREADSHEET, &sort_by(0, 1, false));
+    assert_eq!(row_numbers(&amounts)[..4], [2005, 3, 4, 5]);
+    assert_eq!(row_numbers(&sheet_view(&path, FILE_KIND_SPREADSHEET, &sort_by(0, 1, true)))[..2], [2, 5]);
+    let one = sheet_view(&path, FILE_KIND_SPREADSHEET, &TableView { filter: "DERNIER".to_string(), ..TableView::default() });
+    assert_eq!(row_numbers(&one), [2005]);
+    assert!(one.text().contains("1 row matches the filter."));
+    // Cut at the first rows: the next sheets still named
+    let first = sheet_view(&path, FILE_KIND_SPREADSHEET, &TableView::default());
+    assert_eq!(first.d().sheets, [b"A".to_vec(), b"B".to_vec()]);
+    assert_eq!(row_numbers(&first).len(), 1000);
 }
 
 fn office() {

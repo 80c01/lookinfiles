@@ -125,6 +125,15 @@ pub struct PreviewColumn {
     pub start: c_int,
     pub end: c_int,
     pub name: Vec<u8>,
+    /// Its cell in the row that names the columns, below a header of letters
+    pub label: Option<(c_int, c_int)>,
+}
+
+impl PreviewColumn {
+    /// Whether the character at offset is in its header or its name
+    pub fn holds(&self, offset: c_int) -> bool {
+        (self.start..self.end).contains(&offset) || self.label.is_some_and(|(a, b)| (a..b).contains(&offset))
+    }
 }
 
 /// The column a table is sorted by (from 0)
@@ -134,10 +143,12 @@ pub struct TableSort {
     pub descending: bool,
 }
 
-/// How the rows of a table are shown: their order (None: the file's), the
-/// text they hold ("": every row)
+/// How the rows of a table are shown: the table (of a file with several:
+/// a sheet), their order (None: the file's), the text they hold ("": every
+/// row)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableView {
+    pub sheet: u32,
     pub sort: Option<TableSort>,
     pub filter: String,
 }
@@ -174,6 +185,10 @@ pub struct PreviewDoc {
     pub paths: Vec<PreviewPathPoint>,
     /// The columns of its table, when it sorts and filters (TableView)
     pub columns: Vec<PreviewColumn>,
+    /// The names of the tables of its file when it shows one at a time
+    /// (sheets), and the one shown
+    pub sheets: Vec<Vec<u8>>,
+    pub sheet: u32,
 }
 
 /// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
@@ -209,6 +224,8 @@ impl PreviewDoc {
             folds: Vec::new(),
             paths: Vec::new(),
             columns: Vec::new(),
+            sheets: Vec::new(),
+            sheet: 0,
         }
     }
 
@@ -529,7 +546,7 @@ impl PreviewFold {
 }
 
 impl TableView {
-    /// The file as it is: no order, no filter
+    /// The rows as the file has them: no order, no filter
     pub fn is_plain(&self) -> bool {
         self.sort.is_none() && self.filter.trim().is_empty()
     }
@@ -544,13 +561,14 @@ impl TableView {
         };
     }
 
-    /// A key of the state ("" when plain) for the preview cache
+    /// A key of the state ("" when plain, on the first table) for the
+    /// preview cache
     pub fn signature(&self) -> String {
-        if self.is_plain() {
+        if self.is_plain() && self.sheet == 0 {
             return String::new();
         }
         let sort = self.sort.map_or_else(String::new, |s| format!("{}{}", s.column, if s.descending { "d" } else { "a" }));
-        format!("{sort}/{}/{}", self.filter.trim().len(), self.filter.trim())
+        format!("{}/{sort}/{}/{}", self.sheet, self.filter.trim().len(), self.filter.trim())
     }
 }
 

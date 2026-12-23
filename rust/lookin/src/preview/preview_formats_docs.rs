@@ -207,11 +207,8 @@ pub(super) fn build_presentation(input: &Input, _cancellable: Option<&gio::Cance
 
 // --- Spreadsheets ---
 
-const SHEETS_SHOWN: c_uint = 3;
-const SHEET_ROWS: c_uint = 300;
-
-pub(super) fn build_spreadsheet(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let book = spreadsheet::spreadsheet_read(input.path_bytes(), SHEETS_SHOWN, SHEET_ROWS).map_err(Some)?;
+pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+    let book = spreadsheet::spreadsheet_read(input.path_bytes(), &spreadsheet::SheetRequest::for_view(input.table, cancellable)).map_err(Some)?;
     let mut doc = new_mono();
     let mut w = doc.writer();
     let size = size_text(input.size);
@@ -224,7 +221,7 @@ pub(super) fn build_spreadsheet(input: &Input, _cancellable: Option<&gio::Cancel
         let names: Vec<&[u8]> = sheets.iter().map(|s| glib::until_nul(&s.name)).collect();
         w.field(tr("Sheets").as_bytes(), &names.join(" · ".as_bytes()));
     }
-    spreadsheet::spreadsheet_append_sheets(&mut w, &book, SHEETS_SHOWN, SHEET_ROWS);
+    spreadsheet::spreadsheet_append_sheet(&mut w, &book, input.table);
     drop(w);
     Ok(doc)
 }
@@ -470,10 +467,10 @@ fn mork_doc(input: &Input) -> OwnedDoc {
 
 // --- Office 97-2003 and other compound files, Word and OpenDocument ---
 
-pub(super) fn build_ole(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+pub(super) fn build_ole(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     let drawn = if input.whole { c_uint::MAX } else { MAX_DRAWN };
     let path = glib::cstring(input.path_bytes());
-    match office97_preview(&path, input.name, input.size, MAX_TEXT, input.zoom, drawn, input.raw) {
+    match office97_preview(&path, input.name, input.size, MAX_TEXT, input.zoom, drawn, input.raw, input.table, cancellable) {
         Ok(doc) => doc.ok_or(None),
         Err(e) => Err(Some(e)),
     }

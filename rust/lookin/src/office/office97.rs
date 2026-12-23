@@ -13,14 +13,12 @@ use crate::office::ole_props::{ole_properties_card, ole_properties_new, ole_prop
 use crate::office::ole_reader::OleReader;
 use crate::office::ppt_reader::ppt_reader_read;
 use crate::office::slide_render::slide_deck_preview;
-use crate::office::spreadsheet::spreadsheet_append_sheets;
+use crate::office::spreadsheet::{spreadsheet_append_sheet, SheetRequest};
 use crate::office::xls_reader::xls_reader_read;
-use crate::preview::preview_doc::{DocTable, OwnedDoc};
+use crate::preview::preview_doc::{DocTable, OwnedDoc, TableView};
 use std::ffi::{c_double, c_int, c_uint, CStr};
 
 const MAX_STREAMS_LISTED: u32 = 200;
-const SHEETS_SHOWN: c_uint = 3;
-const SHEET_ROWS: c_uint = 300;
 
 // Office97Format
 const OFFICE97_UNKNOWN: c_int = 0;
@@ -182,7 +180,8 @@ fn outlook_message(ole: &mut OleReader, subtitle: &[u8]) -> Result<OwnedDoc, ::g
 /// The preview of the compound file at path (see office97.rs); None for
 /// the hex dump (raw, not a Word document)
 #[allow(clippy::too_many_arguments)]
-pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zoom: c_double, max_drawn: c_uint, raw: bool) -> Result<Option<OwnedDoc>, ::glib::Error> {
+pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zoom: c_double, max_drawn: c_uint, raw: bool,
+                        table: Option<&TableView>, cancel: Option<&::gio::Cancellable>) -> Result<Option<OwnedDoc>, ::glib::Error> {
     let mut reader = OleReader::open(path)?;
     let ole = &mut reader;
     if raw && office97_format(ole) != OFFICE97_WORD {
@@ -212,7 +211,7 @@ pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zo
             }
         }
         OFFICE97_EXCEL | OFFICE97_EXCEL5 => {
-            let book = match xls_reader_read(ole, SHEETS_SHOWN, SHEET_ROWS) {
+            let book = match xls_reader_read(ole, &SheetRequest::for_view(table, cancel)) {
                 Ok(book) => book,
                 Err(e) => {
                     let failure = Failure::of(e.error, e.encrypted);
@@ -240,7 +239,7 @@ pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zo
                 }
                 doc.field(tr("Sheets").as_bytes(), &names);
             }
-            spreadsheet_append_sheets(&mut doc, &book, SHEETS_SHOWN, SHEET_ROWS);
+            spreadsheet_append_sheet(&mut doc, &book, table);
             out
         }
         OFFICE97_POWERPOINT => {

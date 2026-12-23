@@ -45,10 +45,13 @@ sans extension ou un `.txt` qui est en fait un ZIP obtient le bon aperçu.
 La barre en bas de l’aperçu affiche le nom, le type, la taille et
 l’encodage de texte détecté.
 
-## Trier et filtrer un CSV
+## Trier et filtrer un tableau
 
-Un fichier CSV ou TSV a une barre au-dessus de son tableau :
+Un fichier CSV ou TSV et un classeur (`.xlsx`, `.ods`, `.xls`) ont une barre
+au-dessus de leur tableau :
 
+- Un classeur de plusieurs feuilles en affiche une : la première liste de la
+  barre la choisit. Chaque feuille garde son ordre et son filtre.
 - **Filtrer les lignes** garde les lignes dont une cellule contient le texte,
   sans tenir compte de la casse. `Tab` y va depuis le tableau, `Enter` ou
   `Esc` en revient.
@@ -57,10 +60,15 @@ Un fichier CSV ou TSV a une barre au-dessus de son tableau :
   font la même chose. Les nombres sont triés comme des nombres, et les
   cellules vides viennent en dernier.
 
+Dans un classeur, la première ligne reste en haut quand elle nomme toutes les
+colonnes ; cliquez sur une lettre ou sur un nom pour trier. Sans une telle ligne
+(un titre vient d’abord, une colonne n’a pas de nom), toutes les lignes sont
+triées, titres et totaux compris.
+
 Les numéros à gauche restent ceux du fichier. Tout le fichier est trié et
-filtré, jusqu’à 50 Mo ; sur une machine distante, seulement la partie déjà lue
-(l’aperçu le signale). Les 1 000 premières lignes du résultat sont affichées.
-L’ordre et le filtre sont gardés pour chaque fichier jusqu’à la fermeture, et
+filtré, jusqu’à 50 Mo pour un CSV ; pour un CSV sur une machine distante,
+seulement la partie déjà lue (l’aperçu le signale). Les 1 000 premières lignes
+du résultat sont affichées. L’ordre et le filtre sont gardés pour chaque fichier jusqu’à la fermeture, et
 le fichier lui-même n’est jamais modifié.
 
 ## Vues rendue et brute

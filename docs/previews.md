@@ -258,11 +258,14 @@ every common format to L3 and never leave one below L1.
   the same text view as everything else, not `GtkColumnView` or tree
   widgets. Search (`/`, `n`), selection, copy and the minimap keep working
   in every format, and the parsers are unit-tested on plain data.
-- **Tables that sort and filter** (`preview_table`, CSV): still styled text.
-  The builder marks its table with `DocTable::set_sortable()` (its header
-  cells go in `PreviewDoc.columns`) and applies `PreviewInput.table` (a
-  `TableView`: column, direction, filter) to every row before it keeps the
-  first 1,000; a change builds the document again in the worker.
+- **Tables that sort and filter** (`preview_table`, CSV and spreadsheets):
+  still styled text. The builder marks its table with
+  `DocTable::set_sortable()` (its header cells go in `PreviewDoc.columns`) and
+  applies `PreviewInput.table` (a `TableView`: column, direction, filter) to
+  every row before it keeps the first 1,000 (`table_order`); a change builds
+  the document again in the worker. A file with several tables shows one,
+  `TableView.sheet`, and names them all with `DocWriter::set_sheets()`: the
+  bar lists them.
 - **Own parsers where they give more**: certificates use an own DER / X.509
   parser (more details, no TLS backend needed); media details come from
   `media_tags` (ID3, FLAC, Ogg, MP4, WAV), not GStreamer.
@@ -285,7 +288,7 @@ every common format to L3 and never leave one below L1.
 | PostScript `.ps` / `.eps`, TeX `.dvi`: first 20 pages converted to PDF by Ghostscript (and `dvips`) into the user cache, then shown as a PDF; `m` shows the PostScript source. Without the tools: a message | L3 | `pdf`, `ps_convert` |
 | Video / audio: tags, cover art, codecs, duration | L3 | `video`, `audio`, `media_tags` |
 | Video: audio track and subtitle choice, subtitle files, subtitles drawn over the picture | L3 | `media_player`, `track_menu`, `media_tracks`, `subtitle_cues` |
-| CSV / TSV: sorted by a click on a header, filtered by the bar above (the first 50 MB of a local file, the part read of a remote one) | L3 | `csv`, `preview_table` |
+| CSV / TSV: sorted by a click on a header, filtered by the bar above (the first 50 MB of a local file, the part read of a remote one) | L3 | `csv`, `table_order`, `preview_table` |
 | JSON, JSONC, JSON Lines: folding, outer keys in the tagbar, path at the cursor, large files shown up to the cut | L3 | `json_view`, `preview_folding`, `preview_location` |
 | XML (`.xml`, `.xsd`, `.csproj`, `.plist`, `.rss`... or an XML declaration): the same | L3 | `xml_view`, `preview_folding`, `preview_location` |
 | TOML (`.toml`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile`): as written, tables and multi-line arrays folding, headers in the tagbar | L3 | `toml_view`, `text_outline`, `preview_folding`, `preview_location` |
@@ -293,7 +296,7 @@ every common format to L3 and never leave one below L1.
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
-| Spreadsheets `.xlsx` / `.ods` | L3 | `spreadsheet` |
+| Spreadsheets `.xlsx` / `.ods`: one sheet at a time, chosen in the bar above; sorted and filtered as a CSV, by the values of the file | L3 | `spreadsheet`, `table_order`, `preview_table` |
 | SQLite (libsqlite3, optional) | L3 | `sqlite_view` |
 | Apache Parquet: first rows, schema, row groups, metadata (ZSTD pages with libzstd, optional) | L3 | `parquet_view`, `parquet_meta`, `parquet_pages` |
 | Fonts | L3 | `font_info` |
@@ -301,7 +304,7 @@ every common format to L3 and never leave one below L1.
 | OpenDocument `.odt`: pages from the styles (fonts, colours, spacing, lists, tables, pictures, master page); `m`: text (HTML) | L3 | `odt_reader`, `odp_styles`, `doc_pages`, `odf` |
 | RTF | L2 | `rtf` |
 | Word 97-2003 `.doc`: same as `.docx` but pictures; page of the first section (SEPX) (Word 6 / 95: text, L2) | L3 | `doc_reader`, `doc_writer`, `doc_pages` |
-| Excel 97-2003 / 5.0 `.xls` | L3 | `xls_reader`, `spreadsheet` |
+| Excel 97-2003 / 5.0 `.xls` | L3 | `xls_reader`, `spreadsheet`, `table_order`, `preview_table` |
 | PowerPoint `.pptx`: slides drawn with their layout, master and theme | L3 | `pptx`, `pptx_shapes`, `pptx_build`, `slide_render` |
 | PowerPoint 97-2003 `.ppt` / `.pps`: slides drawn from their drawings | L3 | `ppt_reader`, `slide_render` |
 | OpenDocument presentations `.odp`: slides drawn with their master page and styles | L3 | `odp_reader`, `odp_styles`, `odp_geometry`, `odp_text`, `slide_render` |

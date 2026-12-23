@@ -2,7 +2,7 @@
 
 use crate::support::utf8::utf8;
 use crate::support::Suite;
-use lookin::office::spreadsheet::{spreadsheet_column_index, spreadsheet_column_name, spreadsheet_format_number, spreadsheet_read, Sheet, Workbook};
+use lookin::office::spreadsheet::{spreadsheet_column_index, spreadsheet_column_name, spreadsheet_format_number, spreadsheet_read, Sheet, SheetRequest, Workbook};
 
 pub const SUITE: Suite = Suite {
     name: "spreadsheet",
@@ -23,7 +23,7 @@ fn cell(s: &Sheet, row: usize, col: usize) -> Option<&str> {
 }
 
 fn read(path: &str, max_sheets: u32, max_rows: u32) -> Result<Workbook, glib::Error> {
-    spreadsheet_read(path.as_bytes(), max_sheets, max_rows)
+    spreadsheet_read(path.as_bytes(), &SheetRequest { count: max_sheets, max_rows, ..SheetRequest::default() })
 }
 
 fn column_name(i: u32) -> Option<String> {

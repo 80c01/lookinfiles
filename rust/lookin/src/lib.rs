@@ -539,6 +539,7 @@ pub mod formats {
     pub mod pyc_info;
     pub mod side_diff;
     pub mod sqlite_view;
+    pub mod table_order;
     pub mod text_outline;
     pub mod tfm_info;
     pub mod toml_view;

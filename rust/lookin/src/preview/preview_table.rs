@@ -1,8 +1,9 @@
 //! Order and filter of the tables of the preview (preview/preview_table.rs;
-//! PreviewDoc.columns: CSV): a click on a column's header sorts by it
+//! PreviewDoc.columns: CSV, spreadsheets): a click on a column's header sorts by it
 //! (ascending, descending, then the file's order again), and a bar above
-//! the preview holds the filter, the column sorted by and its direction.
-//! The state is kept per file for the session; each change builds the
+//! the preview holds the sheet shown (PreviewDoc.sheets), the filter, the column
+//! sorted by and its direction.
+//! The state is kept per file and sheet for the session; each change builds the
 //! preview again in its worker (APP_EVENT_PREVIEW_STALE, PreviewInput.table)
 //! and shows it from its first row, at the same place sideways.
 
@@ -29,6 +30,9 @@ const FILTER_DELAY_MS: u32 = 250;
 
 struct Bar {
     bar: gtk4::Box,
+    /// Hidden when the file has one table
+    sheets: gtk4::DropDown,
+    sheet_names: gtk4::StringList,
     filter: gtk4::SearchEntry,
     /// "File order", then the columns
     order: gtk4::DropDown,
@@ -36,13 +40,30 @@ struct Bar {
     direction: gtk4::Button,
 }
 
+/// The sheet of a file shown, and the order and filter of each one changed
+/// by hand
+#[derive(Default)]
+struct FileState {
+    sheet: u32,
+    views: HashMap<u32, TableView>,
+}
+
+impl FileState {
+    fn view(&self) -> TableView {
+        self.views.get(&self.sheet).cloned().unwrap_or(TableView { sheet: self.sheet, ..TableView::default() })
+    }
+}
+
 #[derive(Default)]
 struct PreviewTables {
     /// The states changed by hand, by path
-    files: RefCell<HashMap<Vec<u8>, TableView>>,
+    files: RefCell<HashMap<Vec<u8>, FileState>>,
     /// File whose table is on screen
     shown_path: RefCell<Option<Vec<u8>>>,
     columns: RefCell<Vec<PreviewColumn>>,
+    sheets: RefCell<Vec<Vec<u8>>>,
+    /// The sheet on screen
+    sheet: Cell<u32>,
     /// File of the change being built, and where the view was sideways
     pending: RefCell<Option<(Vec<u8>, f64)>>,
     bar: RefCell<Option<Rc<Bar>>>,
@@ -65,7 +86,7 @@ fn text_view(app: App) -> Option<gtk4::TextView> {
 impl PreviewTables {
     fn shown_view(&self) -> TableView {
         let path = self.shown_path.borrow();
-        path.as_ref().and_then(|p| self.files.borrow().get(p).cloned()).unwrap_or_default()
+        path.as_ref().and_then(|p| self.files.borrow().get(p).map(FileState::view)).unwrap_or_default()
     }
 
     fn bar(&self) -> Option<Rc<Bar>> {
@@ -80,12 +101,12 @@ impl PreviewTables {
         let names: Vec<String> = std::iter::once(tr_text("File order"))
             .chain(self.columns.borrow().iter().map(|c| String::from_utf8_lossy(&c.name).into_owned()))
             .collect();
-        let same = names.len() == b.names.n_items() as usize
-            && names.iter().enumerate().all(|(i, n)| b.names.string(i as u32).is_some_and(|s| s == n.as_str()));
-        if !same {
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            b.names.splice(0, b.names.n_items(), &names);
-        }
+        fill_names(&b.names, &names);
+        b.order.set_sensitive(names.len() > 1);
+        let sheets: Vec<String> = self.sheets.borrow().iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect();
+        fill_names(&b.sheet_names, &sheets);
+        b.sheets.set_visible(sheets.len() > 1);
+        b.sheets.set_selected(self.sheet.get());
         b.order.set_selected(view.sort.map_or(0, |s| s.column + 1));
         // (the text being typed may be ahead of the one built)
         if !b.filter.has_focus() && !b.filter.focus_child().is_some_and(|c| c.has_focus()) && b.filter.text() != view.filter {
@@ -96,6 +117,55 @@ impl PreviewTables {
         icon_button_content(&b.direction, if descending { c"pan-down" } else { c"pan-up" }, None);
         self.filling.set(false);
     }
+}
+
+/// Put names in a list, left alone when it has them (its popover may be open)
+fn fill_names(list: &gtk4::StringList, names: &[String]) {
+    let same = names.len() == list.n_items() as usize
+        && names.iter().enumerate().all(|(i, n)| list.string(i as u32).is_some_and(|s| s == n.as_str()));
+    if !same {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        list.splice(0, list.n_items(), &names);
+    }
+}
+
+/// A list of names in the bar: a long one is cut in the button (the bar must
+/// not widen the panel), whole in the popover
+fn names_drop_down(names: &gtk4::StringList, tooltip: &str) -> gtk4::DropDown {
+    let drop = gtk4::DropDown::new(Some(names.clone()), None::<gtk4::Expression>);
+    drop.set_list_factory(drop.factory().as_ref());
+    let button = gtk4::SignalListItemFactory::new();
+    button.connect_setup(|_, item| {
+        let label = gtk4::Label::new(None);
+        label.set_xalign(0.0);
+        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        label.set_max_width_chars(20);
+        if let Some(item) = item.downcast_ref::<gtk4::ListItem>() {
+            item.set_child(Some(&label));
+        }
+    });
+    button.connect_bind(|_, item| {
+        let Some(item) = item.downcast_ref::<gtk4::ListItem>() else { return };
+        let name = item.item().and_downcast::<gtk4::StringObject>();
+        if let (Some(label), Some(name)) = (item.child().and_downcast::<gtk4::Label>(), name) {
+            label.set_text(&name.string());
+        }
+    });
+    drop.set_factory(Some(&button));
+    drop.set_tooltip_text(Some(tooltip));
+    drop
+}
+
+/// Show another sheet of the file on screen, with its own order and filter
+fn change_sheet(app: App, sheet: u32) {
+    let t = tables_of(app);
+    let Some(path) = t.shown_path.borrow().clone() else { return };
+    if sheet == t.sheet.get() {
+        return;
+    }
+    t.files.borrow_mut().entry(path.clone()).or_default().sheet = sheet;
+    t.pending.replace(Some((path, 0.0)));
+    app_emit(app, APP_EVENT_PREVIEW_STALE);
 }
 
 /// Change the state of the table on screen and build it again
@@ -110,10 +180,17 @@ fn change(app: App, edit: impl FnOnce(&mut TableView)) {
     }
     let across = text_view(app).and_then(|v| v.hadjustment()).map_or(0.0, |a| a.value());
     t.pending.replace(Some((path.clone(), across)));
-    if view.is_plain() {
-        t.files.borrow_mut().remove(&path);
-    } else {
-        t.files.borrow_mut().insert(path, view);
+    {
+        let mut files = t.files.borrow_mut();
+        let file = files.entry(path.clone()).or_default();
+        if view.is_plain() {
+            file.views.remove(&view.sheet);
+        } else {
+            file.views.insert(view.sheet, view);
+        }
+        if file.sheet == 0 && file.views.is_empty() {
+            files.remove(&path);
+        }
     }
     t.fill_bar();
     app_emit(app, APP_EVENT_PREVIEW_STALE);
@@ -126,6 +203,9 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.add_css_class("notepad-bar");
     bar.set_visible(false);
 
+    let sheet_names = gtk4::StringList::new(&[]);
+    let sheets = names_drop_down(&sheet_names, &tr_text("Sheet Shown"));
+    bar.append(&sheets);
     let filter = gtk4::SearchEntry::new();
     filter.set_placeholder_text(Some(&tr_text("Filter the rows")));
     filter.set_tooltip_text(Some(&tr_text("Only the rows with a cell that holds this text (Tab from the table, Esc back to it)")));
@@ -135,8 +215,7 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.append(&filter);
 
     let names = gtk4::StringList::new(&[]);
-    let order = gtk4::DropDown::new(Some(names.clone()), None::<gtk4::Expression>);
-    order.set_tooltip_text(Some(&tr_text("Sort by a Column (or click its header)")));
+    let order = names_drop_down(&names, &tr_text("Sort by a Column (or click its header)"));
     bar.append(&order);
     let direction = icon_button(c"pan-up", Some(tr("Reverse the Order").as_c_str()));
     bar.append(&direction);
@@ -153,6 +232,11 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     };
     filter.connect_stop_search(move |_| to_table());
     filter.connect_activate(move |_| to_table());
+    sheets.connect_selected_notify(move |s| {
+        if !tables_of(app).filling.get() && s.selected() != gtk4::INVALID_LIST_POSITION {
+            change_sheet(app, s.selected());
+        }
+    });
     order.connect_selected_notify(move |o| {
         if tables_of(app).filling.get() {
             return;
@@ -183,14 +267,14 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bx.set_vexpand(true);
     bx.append(&bar);
     bx.append(content);
-    tables_of(app).bar.replace(Some(Rc::new(Bar { bar, filter, order, names, direction })));
+    tables_of(app).bar.replace(Some(Rc::new(Bar { bar, sheets, sheet_names, filter, order, names, direction })));
     bx.upcast()
 }
 
 /// A copy of the state of the file at path for the preview worker, None
 /// when its table is shown as the file has it
 pub fn preview_table_state(app: App, path: &[u8]) -> Option<TableView> {
-    tables_of(app).files.borrow().get(path).cloned()
+    tables_of(app).files.borrow().get(path).map(FileState::view)
 }
 
 /// A change of the table of the file at path is being built: the view goes
@@ -204,17 +288,22 @@ pub fn preview_table_changing(app: App, path: Option<&[u8]>) -> bool {
 pub fn preview_table_shown(app: App, doc: Option<&PreviewDoc>, path: &[u8]) {
     let t = tables_of(app);
     let columns = doc.map(|d| d.columns.clone()).unwrap_or_default();
-    let shown = !columns.is_empty();
-    let same = t.shown_path.borrow().as_deref() == Some(path);
+    let sheets = doc.map(|d| d.sheets.clone()).unwrap_or_default();
+    let sheet = doc.map_or(0, |d| d.sheet);
+    // (an empty sheet: the bar stays, to choose another one)
+    let shown = !columns.is_empty() || sheets.len() > 1;
+    let same = t.shown_path.borrow().as_deref() == Some(path) && t.sheet.get() == sheet;
     t.shown_path.replace(shown.then(|| path.to_vec()));
     t.columns.replace(columns);
+    t.sheets.replace(sheets);
+    t.sheet.set(sheet);
     let Some(b) = t.bar() else { return };
     if !shown {
         leave_bar(app, &b);
         return;
     }
     if !same {
-        // Another file: its own filter, whatever has the focus
+        // Another file or sheet: its own filter, whatever has the focus
         t.filling.set(true);
         b.filter.set_text(&t.shown_view().filter);
         t.filling.set(false);
@@ -264,7 +353,7 @@ pub fn preview_table_click(app: App, x: f64, y: f64) -> bool {
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);
     let Some(iter) = view.iter_at_location(bx, by) else { return false };
     let offset = iter.offset();
-    let column = t.columns.borrow().iter().position(|c| offset >= c.start && offset < c.end);
+    let column = t.columns.borrow().iter().position(|c| c.holds(offset));
     let Some(column) = column else { return false };
     change(app, |v| v.cycle(column as u32));
     true
