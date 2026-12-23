@@ -92,7 +92,7 @@ fn folding_get(app: App) -> Folding {
     app.ext.get_or_init()
 }
 
-/// The state of app, if made (app NULL: none)
+/// The state of app, if made
 fn folding_of(app: App) -> Option<Folding> {
     app.ext.get()
 }

@@ -323,7 +323,7 @@ fn is_key(keyval: c_uint, keys: &[c_uint]) -> bool {
 }
 
 /// # Safety
-/// `data` the application.
+/// The window is built, its widgets alive.
 pub unsafe fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> gffi::gboolean {
     use gdk::*;
     // A dialog is open: its keys only (window shortcuts would act behind it)

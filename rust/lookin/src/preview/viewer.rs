@@ -155,7 +155,7 @@ fn run_viewer_nav(app: App, action: c_int) {
 /// The viewer's keys
 ///
 /// # Safety
-/// `data` the application's data.
+/// The window is built, its widgets alive.
 pub unsafe fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModifierType) -> Gboolean {
     let prefix = app.nav_prefix.get();
 

@@ -55,7 +55,7 @@ fn location_get(app: App) -> Location {
     app.ext.get_or_init()
 }
 
-/// The state of app, if it has one (app NULL: none)
+/// The state of app, if it has one
 fn location_of(app: App) -> Option<Location> {
     app.ext.get()
 }

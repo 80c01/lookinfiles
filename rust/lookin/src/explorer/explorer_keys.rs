@@ -455,7 +455,7 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
 }
 
 /// # Safety
-/// `data` the application.
+/// The window is built, its widgets alive.
 pub unsafe fn on_tree_key_press(app: App, keyval: c_uint, state: c_uint) -> Gboolean {
     // Consume trailing Return/Space immediately following secret unlock
     if app.game_mode_just_unlocked.get() {

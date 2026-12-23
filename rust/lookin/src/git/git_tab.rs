@@ -77,7 +77,7 @@ fn tr_text(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
 }
 
-/// The Git tab of app (None: app NULL, or no tab)
+/// The Git tab of app (None: no tab)
 fn tab_of(app: App) -> Option<Rc<GitTab>> {
     app.ext.with(|g: &Option<Rc<GitTab>>| g.clone())
 }

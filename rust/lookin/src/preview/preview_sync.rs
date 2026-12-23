@@ -130,7 +130,7 @@ fn sync_get(app: App) -> Rc<PreviewSync> {
     app.ext.get_or_init()
 }
 
-/// The state of app, if made (app NULL: none)
+/// The state of app, if made
 fn sync_of(app: App) -> Option<Rc<PreviewSync>> {
     app.ext.get()
 }
