@@ -702,6 +702,7 @@ Layers, from bottom to top
   line parsing (ranges, abbreviations).
 - `vim_host`: what the Vim engine asks of its editor tab.
 - `vim_engine_shell`: `:!cmd`, filters, `:w !cmd` and `:r !cmd` of the Vim engine.
+- `vim_expr`: the expressions of `Ctrl+R =`; `vim_engine_expr` types their value.
 - `vim_engine_goto`: `gn`, `g;`, `gf` and `Ctrl+^` of the Vim engine.
 - `vim_engine_surround`: `ys` / `cs` / `ds` / `gS` of the Vim engine.
 - `vim_map`: the Vim key mappings (commands parsed, lookup); `vim_engine_map`

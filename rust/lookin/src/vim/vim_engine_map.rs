@@ -15,7 +15,7 @@ const MAX_STEPS: usize = 1000;
 /// The mode of the mappings for the next key (None: the key is an argument,
 /// as after f or Ctrl-R)
 fn map_mode(e: &VimEngine) -> Option<u8> {
-    if confirm_pending(e) || e.mode.get() == MODE_CMDLINE || e.ins_ctrl_r.get() || e.ins_ctrl_v.get() {
+    if confirm_pending(e) || e.mode.get() == MODE_CMDLINE || e.ins_ctrl_r.get() || e.ins_ctrl_x.get() || e.ins_ctrl_v.get() {
         return None;
     }
     if is_insert(e.mode.get()) {

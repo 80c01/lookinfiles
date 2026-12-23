@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
+use super::vim_engine_ex::cmdline_open;
 use super::vim_engine_ops::{line_lead, shift_lines, wrap_line};
 use super::vim_keys::{ctrl, is_ctrl, is_special, KEY_BS, KEY_CR, KEY_DEL, KEY_DOWN, KEY_END, KEY_ESC, KEY_HOME, KEY_INSERT};
 use super::vim_keys::{KEY_LEFT, KEY_NL, KEY_PAGEDOWN, KEY_PAGEUP, KEY_RIGHT, KEY_TAB, KEY_UP};
@@ -170,6 +171,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
     compl_end(e);
     e.ins_ctrl_r.set(false);
     e.ins_ctrl_v.set(false);
+    e.ins_ctrl_x.set(false);
     if move_left {
         drop_auto_indent(e);
     }
@@ -472,6 +474,10 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
     }
     if e.ins_ctrl_r.get() {
         e.ins_ctrl_r.set(false);
+        if k == b'=' as u32 {
+            cmdline_open(e, k, None); // insert_value() once it is typed
+            return true;
+        }
         match reg_get(e, k) {
             Some((text, _)) => {
                 insert_at_cursor(e, &text);
@@ -479,6 +485,28 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             }
             None => beep(e),
         }
+        return true;
+    }
+    if e.ins_ctrl_x.replace(false) {
+        if k == ctrl(b'n') || k == ctrl(b'p') {
+            complete_word(e, k == ctrl(b'n'));
+            return true;
+        }
+        if k == ctrl(b'o') {
+            // The completion of the language server (host)
+            compl_end(e);
+            if !host(e).complete() {
+                beep(e);
+            }
+            return true;
+        }
+        if is_ctrl(k) {
+            beep(e);
+            return true;
+        }
+    }
+    if k == ctrl(b'x') {
+        e.ins_ctrl_x.set(true);
         return true;
     }
     if e.compl_words.borrow().is_some() && k != ctrl(b'n') && k != ctrl(b'p') {

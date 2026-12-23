@@ -392,6 +392,7 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Vim mode"), c"i a I A o O s S C R", N_(c"Insert / Replace mode; Esc back to Normal ([count] repeats the text)"), 0),
     e(N_(c"Editor: Vim mode"), c"Insert: Ctrl+W / U / T / D", N_(c"Delete word / to line start, indent / unindent the line"), 0),
     e(N_(c"Editor: Vim mode"), c"Insert: Ctrl+R x / N / P / O", N_(c"Insert register x, complete a word, run one Normal command"), 0),
+    e(N_(c"Editor: Vim mode"), c"Insert: Ctrl+R = / Ctrl+X Ctrl+O", N_(c"Insert the value of an expression (6*7, strftime('%F'), line('.')) / completion list (LSP or buffer words)"), 0),
     e(N_(c"Editor: Vim mode"), c"x X D Y J gJ r ~ Ctrl+A/X", N_(c"Delete chars, delete / yank to line end, join, replace, case, add to number"), 0),
     e(N_(c"Editor: Vim mode"), c"p P gp gP / \"ap \"+p", N_(c"Put after / before; named registers a-z (A-Z append), 0-9, -, +, _"), 0),
     e(N_(c"Editor: Vim mode"), c"v V Ctrl+V gv o", N_(c"Visual char / line / block, reselect, other end; block I / A / c / $"), 0),

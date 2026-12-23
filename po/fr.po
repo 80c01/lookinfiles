@@ -2500,6 +2500,14 @@ msgstr ""
 msgid "Insert register x, complete a word, run one Normal command"
 msgstr "Insérer le registre x, compléter un mot, lancer une commande Normal"
 
+#: src/chrome/help.c
+msgid ""
+"Insert the value of an expression (6*7, strftime('%F'), line('.')) / "
+"completion list (LSP or buffer words)"
+msgstr ""
+"Insérer la valeur d’une expression (6*7, strftime('%F'), line('.')) / liste "
+"de complétion (LSP ou mots du tampon)"
+
 #: src/chrome/help.c:339
 msgid ""
 "Delete chars, delete / yank to line end, join, replace, case, add to number"

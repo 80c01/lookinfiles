@@ -30,6 +30,7 @@ keys typed so far, `recording @x` while a macro records, and the ruler.
 | Surround | `ysiw"` puts quotes around a word, `yss)` around the line, `cs'"` changes them, `ds(` removes them, `gS` acts on a selection; `t` is a tag (`ysiwtb` then `Enter`) |
 | Motions | Words, line ends, `f` `t` `F` `T` `;` `,`, `%`, paragraphs, sentences, `H` `M` `L`, `[[` `]]`... |
 | Going back | `g;` / `g,` to the last places changed, `gf` / `gF` to the file named under the cursor, `Ctrl+^` to the file edited before |
+| In Insert mode | `Ctrl+R =` types the value of an expression (`6*7`, `strftime('%F')`), `Ctrl+X Ctrl+O` opens the completion list |
 | Search offsets | `/pat/e` ends on the last character of the match (`d/pat/e` deletes it too), `/pat/+1` one line below; `n` keeps the offset |
 | Text objects | `iw` `aw`, `is` `as`, `ip` `ap`, brackets, quotes, tags (`it` `at`), the next match of the search (`gn`: `cgn`, then `.` for each one) |
 | Registers | `"a`–`"z` (`"A` appends), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` / `"*` (system clipboard, also the default) |

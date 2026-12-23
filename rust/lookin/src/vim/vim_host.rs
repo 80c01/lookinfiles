@@ -81,6 +81,10 @@ pub trait VimHost {
     fn jump_file(&self, _path: &[u8], _line: c_int, _index: c_int) -> bool {
         false
     }
+    /// Open the completion list of the language at the cursor (Ctrl+X Ctrl+O)
+    fn complete(&self) -> bool {
+        false
+    }
     /// Open a file named in the text, from the folder of this one; at a line
     /// (from 1), else where its tab is. false: not found
     fn open_file(&self, _name: &[u8], _line: Option<c_int>) -> bool {

@@ -1300,6 +1300,11 @@ impl VimHost for TabHost {
         });
         true
     }
+    fn complete(&self) -> bool {
+        let Some((tab, app)) = self.tab().and_then(|t| t.app.get().map(|a| (t.clone(), a))) else { return false };
+        code_complete_trigger(app, &tab);
+        true
+    }
     fn open_file(&self, name: &[u8], line: Option<c_int>) -> bool {
         self.tab().is_some_and(|t| open_named(&t, name, line))
     }

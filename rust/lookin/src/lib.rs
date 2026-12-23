@@ -598,10 +598,12 @@ pub mod vim {
     pub mod vim_engine_motions;
     pub mod vim_engine_normal;
     pub mod vim_engine_ops;
+    pub mod vim_engine_expr;
     pub mod vim_engine_goto;
     pub mod vim_engine_map;
     pub mod vim_engine_shell;
     pub mod vim_engine_state;
+    pub mod vim_expr;
     pub mod vim_host;
     pub mod vim_engine_surround;
     pub mod vim_map;

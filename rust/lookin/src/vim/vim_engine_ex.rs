@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
+use super::vim_engine_expr::insert_value;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use super::vim_engine_ex_cmds::{ex_chain, ex_line};
@@ -216,6 +217,8 @@ pub fn word_under_cursor(e: &VimEngine) -> Option<(It, It)> {
 fn history(e: &VimEngine, prompt: u32) -> &RefCell<Vec<Vec<u8>>> {
     if prompt == b':' as u32 {
         &e.shared.hist_cmd
+    } else if prompt == b'=' as u32 {
+        &e.shared.hist_expr
     } else {
         &e.shared.hist_search
     }
@@ -297,6 +300,12 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
     record_cmdline(e, &text, KEY_CR);
     restore_origin(e);
     close_cmdline(e);
+    if prompt == b'=' as u32 {
+        history_add(e, prompt, &text);
+        insert_value(e, &text);
+        state_changed(e);
+        return;
+    }
     if prompt == b':' as u32 {
         history_add(e, b':' as u32, &text);
         let filter = e.cl_filter.take();
@@ -357,7 +366,7 @@ pub fn cmdline_cancel(e: &VimEngine) {
     e.cl_has_op.set(false);
     e.cl_filter.set(None);
     highlight_search(e);
-    if e.mode.get() != MODE_NORMAL {
+    if is_visual(e.mode.get()) {
         update_visual(e);
     }
     state_changed(e);

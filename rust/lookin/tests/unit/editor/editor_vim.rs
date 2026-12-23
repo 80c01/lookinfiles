@@ -1052,16 +1052,17 @@ fn named_files() {
             assert_ne!(vim_handle_key(&t, c as c_uint, 0), 0, "{c}");
         }
     };
+    let run_idles = || while gtk4::glib::MainContext::default().iteration(false) {};
     typed("gf");
     events_are(""); // from the main loop
-    idle_asking(w);
+    run_idles();
     events_are(&format!("[open near.h {d}/src/near.h]"));
     typed("Wgf");
-    idle_asking(w);
+    run_idles();
     events_are(&format!("[open top.md {d}/top.md]"));
     typed("Wgf");
     echo_is(w, "E447: Can't find file \"inc.h\" in path", true);
-    idle_asking(w);
+    run_idles();
     events_are("");
     std::fs::remove_dir_all(&dir).unwrap();
 }

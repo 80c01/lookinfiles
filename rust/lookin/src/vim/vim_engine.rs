@@ -188,6 +188,7 @@ pub struct VimEngine {
     pub ins_start: RefCell<Option<gtk4::TextMark>>,
     pub ins_ctrl_o: Cell<bool>,     // Ctrl-O: back to Insert after one command
     pub ins_ctrl_r: Cell<bool>,     // Ctrl-R: next key names a register
+    pub ins_ctrl_x: Cell<bool>,     // Ctrl-X: next key names a completion
     pub ins_ctrl_v: Cell<bool>,     // Ctrl-V: next key is inserted literally
     pub ins_indented: Cell<bool>,   // the line holds only the indent put by autoindent
     pub ins_repeating: Cell<bool>,  // replaying the session for a count
@@ -631,6 +632,7 @@ impl VimEngine {
         ins_start: RefCell::new(None),
         ins_ctrl_o: Cell::new(false),
         ins_ctrl_r: Cell::new(false),
+        ins_ctrl_x: Cell::new(false),
         ins_ctrl_v: Cell::new(false),
         ins_indented: Cell::new(false),
         ins_repeating: Cell::new(false),

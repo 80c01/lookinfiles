@@ -145,6 +145,7 @@ pub struct VimShared {
     pub last_shell: RefCell<Vec<u8>>, // :! command
     pub hist_cmd: RefCell<Vec<Vec<u8>>>,
     pub hist_search: RefCell<Vec<Vec<u8>>>,
+    pub hist_expr: RefCell<Vec<Vec<u8>>>,
 }
 
 impl VimShared {
@@ -198,6 +199,7 @@ impl VimShared {
             last_shell: RefCell::default(),
             hist_cmd: RefCell::new(Vec::new()),
             hist_search: RefCell::new(Vec::new()),
+            hist_expr: RefCell::new(Vec::new()),
         })
     }
 
