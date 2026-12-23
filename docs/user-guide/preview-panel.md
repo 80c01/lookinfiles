@@ -44,6 +44,22 @@ script without an extension or a `.txt` that is really a ZIP gets the right
 preview. The bar at the bottom of the preview shows the name, the type, the
 size and the detected text encoding.
 
+## Sort and filter a CSV
+
+A CSV or TSV file has a bar above its table:
+
+- **Filter the rows** keeps the rows with a cell that holds the text, in any
+  case. `Tab` goes there from the table, `Enter` or `Esc` comes back.
+- Click a column header to sort by it: ascending, descending, then the order
+  of the file again. The list and the arrow button of the bar do the same.
+  Numbers sort as numbers, and empty cells come last.
+
+The numbers on the left stay those of the file. All of the file is sorted
+and filtered, up to 50 MB; on a remote machine, only the part already read
+(the preview says so). The first 1,000 rows of the result are shown. The
+order and the filter are kept for each file until you quit, and the file
+itself is never changed.
+
 ## Rendered and raw views
 
 `m` switches between the rendered view and the raw one:

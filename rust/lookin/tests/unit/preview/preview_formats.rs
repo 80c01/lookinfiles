@@ -16,6 +16,7 @@ pub const SUITE: Suite = Suite {
         ("word_document", word_document),
         ("damaged_document", damaged_document),
         ("csv", csv),
+        ("csv_table", csv_table),
         ("json", json),
         ("diff", diff),
         ("archives", archives),
@@ -60,7 +61,7 @@ const FILE_KIND_TRANSLATION: c_int = 33;
 const FILE_KIND_PARQUET: c_int = 40;
 // PreviewDocFormat (preview/preview_doc.rs)
 const PREVIEW_DOC_TEXT: c_int = 0;
-use lookin::preview::preview_doc::{PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
+use lookin::preview::preview_doc::{TableView, PREVIEW_DOC_HTML, PREVIEW_DOC_MARKDOWN};
 
 /// A built document, or none
 struct Doc(Option<PreviewDoc>);
@@ -103,6 +104,7 @@ fn input<'a>(path: &'a CStr, name: &'a CStr, kind: c_int) -> PreviewInput<'a> {
         text_truncated: false,
         page: 0,
         fold: None,
+        table: None,
         raw: false,
         zoom: 0.0,
         whole: false,
@@ -221,6 +223,54 @@ fn csv() {
     assert!(doc.text().contains("id │ product"));
     assert!(doc.text().contains("Model \"Pro\""));
     assert!(doc.d().monospace);
+}
+
+/// The preview of a CSV text in an order and with a filter
+fn csv_view(text: &str, cut: bool, view: &TableView) -> Doc {
+    let t = cstr(text);
+    let mut inp = input(c"/nonexistent", c"x.csv", FILE_KIND_CSV);
+    inp.size = text.len() as i64;
+    inp.text = Some(&t);
+    inp.text_truncated = cut;
+    inp.table = Some(view);
+    doc_of(preview_format_build(&inp, None), None)
+}
+
+fn csv_table() {
+    let text = "name,qty\nbob,10\neve,9\nann,100\n";
+    let mut view = TableView::default();
+    assert!(view.is_plain() && view.signature().is_empty());
+    let doc = csv_view(text, false, &view);
+    let names: Vec<&[u8]> = doc.d().columns.iter().map(|c| c.name.as_slice()).collect();
+    assert_eq!(names, [b"name".as_slice(), b"qty"]);
+    // Where the header cells are in the text
+    let chars: Vec<char> = doc.text().chars().collect();
+    let cell = |i: usize| chars[doc.d().columns[i].start as usize..doc.d().columns[i].end as usize].iter().collect::<String>();
+    assert_eq!((cell(0).as_str(), cell(1).as_str()), ("name", "qty"));
+
+    view.cycle(1);
+    let up = csv_view(text, false, &view);
+    assert!(up.text().contains("name │ ▲ qty\n"), "{}", up.text());
+    assert!(up.text().ends_with("2 │ eve  │     9\n1 │ bob  │    10\n3 │ ann  │   100\n"), "{}", up.text());
+    view.cycle(1);
+    let down = csv_view(text, true, &view);
+    assert!(down.text().contains("▼ qty\n"));
+    assert!(down.text().contains("The rest of the file is neither sorted nor filtered."));
+    let signature = view.signature();
+    view.filter = "e".to_string();
+    assert_ne!(view.signature(), signature);
+    let one = csv_view(text, false, &view);
+    assert!(one.text().contains("1 row matches the filter."));
+    assert!(one.text().contains("2 │ eve") && !one.text().contains("bob"));
+    view.cycle(1);
+    assert_eq!(view.sort, None);
+    view.filter = "nothing".to_string();
+    let none = csv_view(text, false, &view);
+    assert!(none.text().contains("0 rows match the filter."));
+    assert_eq!(none.d().columns.len(), 2); // the header still there to click
+    // No header row: letters
+    let letters = csv_view("1,2\n3,4\n", false, &TableView::default());
+    assert!(letters.text().contains("A │ B\n"), "{}", letters.text());
 }
 
 fn tmp_dir() -> std::path::PathBuf {

@@ -10,6 +10,7 @@ use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_
                               file_kind_label};
 use crate::core::profile;
 use crate::core::text_encoding;
+use crate::core::vfs::vfs_is_remote;
 use crate::gettext::tr;
 use crate::glib::{printf_s, printf_strs, Arg, Gboolean, FALSE, TRUE};
 use crate::markup::html::html_parse;
@@ -26,7 +27,7 @@ use crate::org::orgmode::orgmode_show;
 use crate::preview::preview_busy::{preview_busy_expect_slow, preview_busy_learn, preview_busy_show_then,
                                    preview_busy_start, preview_busy_stop};
 use crate::preview::preview_cache::{FileStamp, PreviewCache};
-use crate::preview::preview_doc::{PreviewDoc, PreviewFold};
+use crate::preview::preview_doc::{PreviewDoc, PreviewFold, TableView};
 use crate::preview::preview_doc::OwnedDoc;
 use gtk4::prelude::*;
 use crate::preview::preview_doc_view::preview_doc_show;
@@ -42,6 +43,7 @@ use crate::preview::preview_state::{preview_state_encoding, preview_state_page, 
                                     preview_state_raw, preview_state_set_detected, preview_state_set_page,
                                     preview_state_set_slides, preview_state_zoom};
 use crate::preview::preview_symbols::preview_symbols_start;
+use crate::preview::preview_table::{preview_table_reset, preview_table_shown, preview_table_state, PREVIEW_TABLE_MAX_BYTES};
 use crate::preview::preview_sync::{preview_sync_loading, preview_sync_showing, preview_sync_text_lines};
 use crate::preview::text_chunks::{text_chunks_start, text_chunks_stop};
 use crate::search::search::search_forget_viewer_match;
@@ -105,6 +107,8 @@ struct TextPreviewTaskData {
     org_global_fold: c_int,
     /// fold state of the file at the selection (copy)
     fold: Fold,
+    /// order and filter of its table at the selection (copy)
+    table: Option<TableView>,
     /// text encoding detected (none for media and binary content)
     encoding: Option<&'static CStr>,
     error_msg: Option<CString>,
@@ -169,14 +173,20 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
         td.unchanged = true;
         return;
     }
-    td.preview = td.fsize > PREVIEW_THRESHOLD && !td.whole;
+    // A table sorted or filtered: all of a local file, up to a limit
+    let (threshold, head_bytes) = if td.table.is_some() && !vfs_is_remote(full) {
+        (PREVIEW_TABLE_MAX_BYTES as i64, PREVIEW_TABLE_MAX_BYTES)
+    } else {
+        (PREVIEW_THRESHOLD, PREVIEW_BYTES)
+    };
+    td.preview = td.fsize > threshold && !td.whole;
     let fp = if td.fsize >= 0 { PreviewSource::open(full, td.preview, Some(cancel)) } else { None };
     let Some(mut fp) = fp else {
         td.error_msg = Some(crate::glib::cstring(&printf_s(&tr("[ Cannot read: %s ]"), name)));
         return;
     };
 
-    let mut cap = if td.preview { PREVIEW_BYTES } else { td.fsize as usize + 1 };
+    let mut cap = if td.preview { head_bytes } else { td.fsize as usize + 1 };
     cap = cap.max(FILE_SNIFF_BYTES);
     let mut contents = vec![0u8; cap];
     let mut len = fp.read(&mut contents[..FILE_SNIFF_BYTES]);
@@ -220,6 +230,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
                     text_truncated: false,
                     page: td.page,
                     fold: td.fold.as_ref(),
+                    table: td.table.as_ref(),
                     raw: td.render_raw,
                     zoom: td.zoom,
                     whole: td.whole,
@@ -300,6 +311,7 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
             text_truncated: td.preview,
             page: td.page,
             fold: td.fold.as_ref(),
+            table: td.table.as_ref(),
             raw: td.render_raw,
             zoom: td.zoom,
             whole: td.whole,
@@ -352,11 +364,13 @@ thread_local! {
 }
 
 /// Cache key: the file and the settings the worker built the preview with
-fn preview_cache_key(full: &CStr, render_raw: bool, page: c_uint, whole: bool, fold: &Fold, zoom: f64) -> Vec<u8> {
+fn preview_cache_key(full: &CStr, render_raw: bool, page: c_uint, whole: bool, fold: &Fold, table: &Option<TableView>, zoom: f64) -> Vec<u8> {
     let folds = fold.as_ref().map(PreviewFold::signature).unwrap_or_default().into_bytes();
     let mut key = format!("{}:{}:{}:", render_raw as c_int, page, whole as c_int).into_bytes();
     key.extend_from_slice(&folds);
     key.extend_from_slice(format!(":{zoom:.3}:").as_bytes());
+    key.extend_from_slice(table.as_ref().map(TableView::signature).unwrap_or_default().as_bytes());
+    key.push(b':');
     key.extend_from_slice(full.to_bytes());
     key
 }
@@ -368,7 +382,7 @@ fn cache_text_preview(td: TextPreviewTaskData) {
     }
     let doc_size = td.doc_ref().map_or(0, PreviewDoc::size);
     let bytes = TASK_DATA_BYTES + td.md.as_ref().map_or(0, |md| md.text.len() * 2) + td.text_len() + doc_size;
-    let key = preview_cache_key(&td.full, td.render_raw, td.page, td.whole, &td.fold, td.zoom);
+    let key = preview_cache_key(&td.full, td.render_raw, td.page, td.whole, &td.fold, &td.table, td.zoom);
     let stamp = td.stamp;
     // (the previews dropped only free memory: no call back into the cache)
     PREVIEW_CACHE.with(|c| c.borrow_mut().insert(&key, stamp, Rc::new(td), bytes));
@@ -515,6 +529,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         }
 
         if file_kind_is_media(td.kind) && !error {
+            preview_table_shown(app, None, td.full.to_bytes());
             preview_media_show(app, td.kind, td.name.as_ptr(), td.local.as_deref().unwrap_or(&td.full).as_ptr());
             return;
         }
@@ -525,6 +540,7 @@ fn show_text_preview(app: App, td: &TextPreviewTaskData) {
         search_forget_viewer_match(app);
         preview_folding_shown(app, None, null());
         preview_location_shown(app, None, null());
+        preview_table_shown(app, if error { None } else { doc }, td.full.to_bytes());
         gobject::g_object_set_data(app.buffer.ptr().cast(), c"minimap_paged".as_ptr(), null_mut());
 
         let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
@@ -597,6 +613,7 @@ pub unsafe fn load_file_content(app: App, name: *const c_char, full: *const c_ch
     preview_sync_loading(app, full);
     text_chunks_stop(app);
     preview_full_reset(app, preview_full_path(full).as_deref());
+    preview_table_reset(app, crate::glib::cstr(full));
     if let Some(old) = app.preview_cancellable.take() {
         old.cancel();
     }
@@ -627,6 +644,7 @@ pub unsafe fn load_file_content(app: App, name: *const c_char, full: *const c_ch
         org_folded,
         org_global_fold,
         fold: preview_folding_state(app, full),
+        table: if render_raw { None } else { preview_table_state(app, crate::glib::cstr(full).unwrap_or_default()) },
         encoding: None,
         error_msg: None,
         start_us: gtk4::glib::monotonic_time(),
@@ -648,7 +666,7 @@ pub unsafe fn load_file_content(app: App, name: *const c_char, full: *const c_ch
     // changed): it would only draw the old content again before the new one.
     let mut cached: Option<Rc<TextPreviewTaskData>> = None;
     if other {
-        let key = preview_cache_key(&td.full, td.render_raw, td.page, td.whole, &td.fold, td.zoom);
+        let key = preview_cache_key(&td.full, td.render_raw, td.page, td.whole, &td.fold, &td.table, td.zoom);
         if let Some((p, stamp)) = PREVIEW_CACHE.with(|c| c.borrow_mut().lookup(&key).map(|(p, s)| (p.clone(), s))) {
             td.cached_stamp = stamp;
             cached = Some(p);

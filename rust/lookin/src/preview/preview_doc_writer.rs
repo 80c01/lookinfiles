@@ -231,6 +231,16 @@ impl DocTable {
         self.0.add_row(cells)
     }
 
+    /// A row and the number shown before it
+    pub fn add_numbered_row<S: AsRef<[u8]>>(&mut self, number: c_uint, cells: &[S]) {
+        self.0.add_numbered_row(number, cells)
+    }
+
+    /// Its columns sort, sorted by sort now
+    pub fn set_sortable(&mut self, sort: Option<TableSort>) {
+        self.0.set_sortable(sort)
+    }
+
     pub fn set_row_numbers(&mut self, row_numbers: bool) {
         self.0.set_row_numbers(row_numbers)
     }

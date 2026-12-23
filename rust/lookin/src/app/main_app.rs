@@ -52,6 +52,7 @@ use crate::notes::notes_actions::notes_find_or_create;
 use crate::org::org_fold::org_fold_free;
 use crate::preview::diff_tab::diff_tab_free;
 use crate::preview::preview_folding::preview_folding_free;
+use crate::preview::preview_table::preview_table_free;
 use crate::preview::preview_location::preview_location_free;
 use crate::preview::preview_state::preview_state_free;
 use crate::preview::preview_sync::preview_sync_free;
@@ -472,6 +473,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     remote_session_shutdown(); // after remote_free(): its SFTP sessions go through the masters
     org_fold_free(app);
     preview_folding_free(app);
+    preview_table_free(app);
     preview_location_free(app);
     preview_sync_free(app);
     preview_state_free(app);

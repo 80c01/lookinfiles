@@ -405,6 +405,7 @@ pub mod preview {
     pub mod browser;
     pub mod web_engine;
     pub mod preview_symbols;
+    pub mod preview_table;
     pub mod preview_location;
     pub mod preview_source;
     pub mod preview_state;

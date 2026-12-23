@@ -374,6 +374,7 @@ fn mailbox_page(name: &str, page: u32) -> Doc {
         text_truncated: false,
         page,
         fold: None,
+        table: None,
         raw: false,
         zoom: 0.0,
         whole: false,

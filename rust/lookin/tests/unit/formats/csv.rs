@@ -2,7 +2,8 @@
 
 use crate::support::utf8::utf8;
 use crate::support::Suite;
-use lookin::formats::csv::{csv_has_header, csv_parse, csv_separator_name, csv_sniff_separator, CsvData};
+use lookin::formats::csv::{csv_has_header, csv_number, csv_parse, csv_select, csv_separator_name, csv_sniff_separator, CsvData, CsvSelection};
+use lookin::preview::preview_doc::{TableSort, TableView};
 
 pub const SUITE: Suite = Suite {
     name: "csv",
@@ -13,6 +14,10 @@ pub const SUITE: Suite = Suite {
         ("parse_edges", parse_edges),
         ("max_rows", max_rows),
         ("header", header),
+        ("number", number),
+        ("select_sort", select_sort),
+        ("select_filter", select_filter),
+        ("select_limits", select_limits),
     ],
     ..Suite::BASE
 };
@@ -100,4 +105,67 @@ fn header() {
     assert!(!PARSE("x,x\ny,z\n", b',', 10).has_header());
     assert!(!PARSE("a,b\n", b',', 10).has_header());
     assert_eq!(utf8(csv_separator_name(b'\t')), Some("tab"));
+}
+
+fn number() {
+    let n = |cell: &str, sep| csv_number(cell.as_bytes(), sep);
+    assert_eq!(n("-1,234.5", b','), Some(-1234.5));
+    assert_eq!(n("€12", b','), Some(12.0));
+    assert_eq!(n("45 %", b','), Some(45.0));
+    assert_eq!(n("3e2", b','), Some(300.0));
+    assert_eq!(n("1,234,567", b';'), Some(1234567.0));
+    // One comma: digit group or decimal mark
+    assert_eq!(n("1,250", b','), Some(1250.0));
+    assert_eq!(n("1,250", b';'), Some(1.25));
+    assert_eq!(n("3,14", b'\t'), Some(3.14));
+    assert_eq!(n("1 250,50", b';'), Some(1250.5));
+    assert_eq!(n("2026-09-14", b','), None);
+    assert_eq!(n("", b','), None);
+}
+
+fn select(text: &str, header: bool, sort: Option<(u32, bool)>, filter: &str, max: u32) -> CsvSelection {
+    let sort = sort.map(|(column, descending)| TableSort { column, descending });
+    let view = TableView { sort, filter: filter.to_string() };
+    csv_select(text.as_bytes(), b',', header, &view, max, &|| false).expect("not cancelled")
+}
+
+fn numbers(s: &CsvSelection) -> Vec<u32> {
+    s.rows.iter().map(|r| r.0).collect()
+}
+
+const PEOPLE: &str = "name,qty\nbob,10\nZoe,9\nalice,\n\n\"Dupont, J\",n/a\neve,9\n";
+
+fn select_sort() {
+    // Numbers as numbers, equal ones in file order, then texts, then empty
+    assert_eq!(numbers(&select(PEOPLE, true, Some((1, false)), "", 99)), [2, 5, 1, 4, 3]);
+    // Descending: empty cells still last, equal rows still in file order
+    assert_eq!(numbers(&select(PEOPLE, true, Some((1, true)), "", 99)), [4, 1, 2, 5, 3]);
+    // Texts whatever their case
+    assert_eq!(numbers(&select(PEOPLE, true, Some((0, false)), "", 99)), [3, 1, 4, 5, 2]);
+    // No header: the first row is one of them
+    assert_eq!(numbers(&select("3\n1\n2\n", false, Some((0, false)), "", 99)), [2, 3, 1]);
+    // A column that a row does not have
+    assert_eq!(numbers(&select("a\n1,5\n2\n3,4\n", true, Some((1, false)), "", 99)), [3, 1, 2]);
+}
+
+fn select_filter() {
+    let s = select(PEOPLE, true, None, " DUPONT ", 99);
+    assert_eq!((numbers(&s), s.matched), (vec![4], 1));
+    assert_eq!(s.rows[0].1, [b"Dupont, J".to_vec(), b"n/a".to_vec()]);
+    // Never the header
+    assert_eq!(select(PEOPLE, true, None, "name", 99).matched, 0);
+    // Not across two cells
+    assert_eq!(select(PEOPLE, true, None, "bob10", 99).matched, 0);
+    assert_eq!(numbers(&select("n\nÉté\nhiver\n", true, None, "été", 99)), [1]);
+}
+
+fn select_limits() {
+    let text: String = (0..5000).map(|i| format!("{i},\"a\nb\"\r\n")).collect();
+    let s = select(&text, false, Some((0, true)), "", 3);
+    assert_eq!((numbers(&s), s.matched), (vec![5000, 4999, 4998], 5000));
+    assert_eq!(s.rows[0].1, [b"4999".to_vec(), b"a\nb".to_vec()]);
+    let view = TableView { sort: None, filter: "1".to_string() };
+    assert!(csv_select(text.as_bytes(), b',', false, &view, 3, &|| true).is_none());
+    // The byte order mark is no part of a cell
+    assert_eq!(select("\u{feff}b\na\n", false, None, "b", 9).rows[0].1, [b"b".to_vec()]);
 }

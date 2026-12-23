@@ -10,6 +10,7 @@ use crate::core::app_types::{App, EditorTab};
 use crate::glib::cstr;
 use crate::markup::md_out::{md_source_line, md_source_offset, MdOut, MdSource};
 use crate::preview::preview_folding::preview_folding_restoring;
+use crate::preview::preview_table::preview_table_changing;
 use crate::preview::preview_state::{preview_state_page, preview_state_path};
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -529,8 +530,9 @@ pub unsafe fn preview_sync_loading(app: App, path: *const c_char) {
         || p != cstr(preview_state_path(app))
         || preview_state_page(app) != s.page.get()
         || preview_folding_restoring(app, path) != 0
+        || preview_table_changing(app, p)
     {
-        return; // another file or page, or a fold change keeping its own place
+        return; // another file or page, a fold change keeping its own place, a table in a new order
     }
     let Some(view) = text_view_opt(app).filter(|v| v.is_mapped()) else { return };
     let visible = view.visible_rect();

@@ -369,6 +369,8 @@ mode move in the list)
 | `Space` / `p` | Play / pause the video or audio |
 | `Left` / `Right` | Video: seek 5 seconds back / forward (also in the explorer, on the video shown; `h` / `l` still navigate) |
 | `Tab` / `Shift+Tab` | Org-mode: fold the heading / cycle the global visibility |
+| `Tab` | CSV: go to the filter above the table (`Tab` again: the column to sort by, its direction; `Enter` / `Esc`: back to the table) |
+| Click on a column header | CSV: sort by the column: ascending, descending, then the order of the file |
 | `y` | JSON, XML, TOML, YAML: copy the path of the value at the cursor (`$.servers[2].host`, `/feed/entry[2]/title`, `servers.alpha.ip`, `jobs.build.steps[1].run`, shown in the preview bar; also **Copy Value Path** in the right-click menu of the Preview tab) |
 | `Tab` / `Shift+Tab` | JSON, XML, TOML, YAML: fold or open the object, array, element, table, mapping or sequence at the cursor (from a line of values or text: the one around it) / cycle the level: the outer members only, two levels, everything open |
 | `t` | Org-mode: cycle the TODO keyword (the file's `#+TODO:` keywords; `TODO` → `DONE` → none by default) |

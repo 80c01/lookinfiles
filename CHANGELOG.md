@@ -8,6 +8,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- CSV previews sort and filter: click a column header, or use the bar above
+  the table (`Tab`). Numbers sort as numbers, and all of a local file is
+  read for it, up to 50 MB.
 - Animated WebP pictures play in the preview (libwebp, optional), and animated
   GIF and WebP pictures play inside Markdown, HTML and Org documents.
 - The Git tab (formerly **Git Commits**) has two views, chosen by the

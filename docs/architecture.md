@@ -1536,6 +1536,13 @@ Layers, from bottom to top
   (`preview_folding_key()` from `on_viewer_key_press()`), and the cursor put
   back on the block toggled once the new preview is shown
   (`preview_folding_shown()`).
+- `preview_table` — order and filter of the previews whose table sorts
+  (CSV, `PreviewDoc.columns`): the state of each file for the session
+  (`TableView`), handed to the worker (`preview_table_state()`, part of the
+  cache key; all of a local file is then read, up to
+  `PREVIEW_TABLE_MAX_BYTES`), the bar above the text
+  (`preview_table_wrap()`), the clicks on the headers
+  (`preview_table_click()`) and `Tab` (`preview_table_key()`).
 - `preview_location` — the path of the value at the cursor of the previews
   that record value paths (JSON, `PreviewDoc.paths`), followed on the
   buffer's cursor (`APP_EVENT_PREVIEW_LOCATION` when it changes, shown by

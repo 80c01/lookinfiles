@@ -118,6 +118,30 @@ pub struct PreviewFold {
     toggled: HashSet<Vec<u8>>,
 }
 
+/// The header cell of a column of a table that sorts: the characters
+/// start..end, its name
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreviewColumn {
+    pub start: c_int,
+    pub end: c_int,
+    pub name: Vec<u8>,
+}
+
+/// The column a table is sorted by (from 0)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TableSort {
+    pub column: u32,
+    pub descending: bool,
+}
+
+/// How the rows of a table are shown: their order (None: the file's), the
+/// text they hold ("": every row)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableView {
+    pub sort: Option<TableSort>,
+    pub filter: String,
+}
+
 /// A styled document
 #[derive(Clone, Debug)]
 pub struct PreviewDoc {
@@ -148,6 +172,8 @@ pub struct PreviewDoc {
     pub image_zoom: f64,
     pub folds: Vec<PreviewFoldPoint>,
     pub paths: Vec<PreviewPathPoint>,
+    /// The columns of its table, when it sorts and filters (TableView)
+    pub columns: Vec<PreviewColumn>,
 }
 
 /// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
@@ -182,6 +208,7 @@ impl PreviewDoc {
             image_zoom: 1.0,
             folds: Vec::new(),
             paths: Vec::new(),
+            columns: Vec::new(),
         }
     }
 
@@ -331,6 +358,7 @@ impl PreviewDoc {
             + self.spans.len() * std::mem::size_of::<PreviewSpan>()
             + self.folds.len() * std::mem::size_of::<PreviewFoldPoint>()
             + self.paths.len() * std::mem::size_of::<PreviewPathPoint>()
+            + self.columns.len() * std::mem::size_of::<PreviewColumn>()
             + self.images.iter().map(|i| i.data.len()).sum::<usize>()
     }
 
@@ -497,6 +525,32 @@ impl PreviewFold {
             sum.update(b"\n");
         }
         format!("{}:{}", self.level, sum.string().unwrap_or_default())
+    }
+}
+
+impl TableView {
+    /// The file as it is: no order, no filter
+    pub fn is_plain(&self) -> bool {
+        self.sort.is_none() && self.filter.trim().is_empty()
+    }
+
+    /// The order after a click on the header of column: ascending,
+    /// descending, then the file's again
+    pub fn cycle(&mut self, column: u32) {
+        self.sort = match self.sort {
+            Some(s) if s.column == column && s.descending => None,
+            Some(s) if s.column == column => Some(TableSort { column, descending: true }),
+            _ => Some(TableSort { column, descending: false }),
+        };
+    }
+
+    /// A key of the state ("" when plain) for the preview cache
+    pub fn signature(&self) -> String {
+        if self.is_plain() {
+            return String::new();
+        }
+        let sort = self.sort.map_or_else(String::new, |s| format!("{}{}", s.column, if s.descending { "d" } else { "a" }));
+        format!("{sort}/{}/{}", self.filter.trim().len(), self.filter.trim())
     }
 }
 

@@ -79,6 +79,9 @@ format_scenario() {
     key Down;           shot fmt_csv_table
     key m;              shot fmt_csv_raw
     key m
+    key alt+Right Tab                               # the filter above the table
+    xdotool type coffee; sleep 0.5; shot fmt_csv_filter
+    key Escape alt+Left                             # the table, then the explorer
     key Down;           shot fmt_json_tree      # keys and values in two columns
     key alt+Right                                   # focus the preview
     key shift+Tab;      shot fmt_json_outer_level   # objects and arrays folded

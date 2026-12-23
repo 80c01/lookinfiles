@@ -9,9 +9,10 @@ use crate::formats::archive_listing::{archive_list, archive_listing_format_label
 use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib;
-use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc, PreviewFold};
+use crate::office::spreadsheet::spreadsheet_column_name;
+use crate::preview::preview_doc::{self as pd, DocTable, DocWriter, OwnedDoc, PreviewFold, TableView};
 use gtk4::gio;
-use gtk4::prelude::{FileExt, InputStreamExtManual};
+use gtk4::prelude::{CancellableExt, FileExt, InputStreamExtManual};
 use std::ffi::{c_int, c_uint, CStr};
 
 #[path = "preview_formats_docs.rs"]
@@ -90,6 +91,8 @@ pub struct PreviewInput<'a> {
     pub page: c_uint,
     /// The blocks opened or folded by the user
     pub fold: Option<&'a PreviewFold>,
+    /// The order and filter of its table
+    pub table: Option<&'a TableView>,
     /// The source, not the rendered document
     pub raw: bool,
     pub zoom: f64,
@@ -110,6 +113,7 @@ impl PreviewInput<'_> {
             text_truncated: self.text_truncated,
             page: self.page,
             fold: self.fold,
+            table: self.table,
             raw: self.raw,
             zoom: self.zoom,
             whole: self.whole,
@@ -130,6 +134,7 @@ pub(crate) struct Input<'a> {
     pub(crate) text_truncated: bool,
     pub(crate) page: c_uint,
     pub(crate) fold: Option<&'a PreviewFold>,
+    pub(crate) table: Option<&'a TableView>,
     pub(crate) raw: bool,
     pub(crate) zoom: f64,
     pub(crate) whole: bool,
@@ -249,20 +254,28 @@ type DataBuild = fn(&mut DocWriter, &[u8], bool, Option<&PreviewFold>, Option<&[
 const TABLE_MAX_ROWS: c_uint = 1000;
 const TABLE_MAX_COLS: c_uint = 100;
 
-fn build_csv(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
+fn build_csv(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
     let text = input.text_bytes();
     let sep = csv::csv_sniff_separator(text, Some(input.name));
     let data = csv::csv_parse(text, sep, TABLE_MAX_ROWS + 1);
-    build_csv_table(input, &data, sep)
+    build_csv_table(input, &data, sep, cancellable)
 }
 
-fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8) -> Built {
+fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Option<&gio::Cancellable>) -> Built {
     if data.n_rows == 0 {
         return Err(invalid(tr("no rows").as_bytes()));
     }
     let header = csv::csv_has_header(data);
     let n_cols = data.n_cols.min(TABLE_MAX_COLS);
     let body_rows = data.n_rows - header as c_uint;
+    let view = input.table.filter(|v| !v.is_plain());
+    let selection = match view {
+        Some(v) => {
+            let cancelled = || cancellable.is_some_and(|c| c.is_cancelled());
+            Some(csv::csv_select(input.text_bytes(), sep, header, v, TABLE_MAX_ROWS, &cancelled).ok_or(None)?)
+        }
+        None => None,
+    };
 
     let mut out = OwnedDoc::new();
     let mut doc = out.writer();
@@ -279,23 +292,37 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8) -> Built {
     };
     doc.append_styled(pd::STYLE_DIM, &glib::printf_strs(&format, &[&rows_text, &cols_text, sep_name.to_bytes()]));
     note_truncated_text(&mut doc, input);
+    if let (Some(v), Some(s)) = (view, &selection) {
+        if !v.filter.trim().is_empty() {
+            let n = count(s.matched as u64);
+            doc.note(&glib::printf_s(&ntr("%s row matches the filter.", "%s rows match the filter.", s.matched as u64), &n));
+        }
+        if input.text_truncated {
+            doc.note(tr("The rest of the file is neither sorted nor filtered.").as_bytes());
+        }
+    }
     doc.append(b"\n");
 
     let mut table = DocTable::new(n_cols);
     table.set_row_numbers(true);
+    table.set_sortable(view.and_then(|v| v.sort));
     let all = &data.rows;
-    let first = header as usize;
     if header {
         // The table reads n_cols header cells: a shorter first row ends with
         // empty ones (C read past its end)
         let cells = &all[0][..all[0].len().min(n_cols as usize)];
         table.set_header(cells);
+    } else {
+        // Letters, as in a spreadsheet: something to click
+        let letters: Vec<Vec<u8>> = (0..n_cols).map(spreadsheet_column_name).collect();
+        table.set_header(&letters);
     }
-    for cells in all.iter().skip(first).take(TABLE_MAX_ROWS as usize) {
-        table.add_row(cells);
+    match &selection {
+        Some(s) => s.rows.iter().for_each(|(number, cells)| table.add_numbered_row(*number, cells)),
+        None => all.iter().skip(header as usize).take(TABLE_MAX_ROWS as usize).for_each(|cells| table.add_row(cells)),
     }
     doc.add_table(&table);
-    if body_rows > TABLE_MAX_ROWS {
+    if selection.as_ref().map_or(body_rows, |s| s.matched) > TABLE_MAX_ROWS {
         let shown = count(TABLE_MAX_ROWS as u64);
         doc.note(&glib::printf_s(&tr("\nShowing the first %s rows."), &shown));
     }
@@ -413,6 +440,7 @@ fn append_inner_content(doc: &mut DocWriter, content: &[u8], inner_name: Option<
             text_truncated: inner_size > len as i64,
             page: 0,
             fold: None,
+            table: None,
             raw: false,
             zoom: 0.0,
             whole: false,
@@ -750,6 +778,7 @@ pub fn preview_format_build_file(path: &[u8], name: &[u8], text_limit: usize, ra
         text_truncated: is_text && size > len as i64,
         page: 0,
         fold: None,
+        table: None,
         raw,
         zoom: 0.0,
         whole: false,

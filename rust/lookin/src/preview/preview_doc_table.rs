@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::PreviewDoc;
+use super::{PreviewColumn, PreviewDoc, TableSort};
 use crate::glib;
 use std::ffi::{c_int, c_uint};
 
@@ -20,6 +20,9 @@ pub struct PreviewTable {
     header: Option<Vec<Vec<u8>>>, // n_cols cells
     rows: Vec<Vec<Vec<u8>>>,      // n_cols cells each
     row_numbers: bool,
+    numbers: Vec<c_uint>,         // the number of each row (empty: 1, 2...)
+    sortable: bool,               // its columns go in PreviewDoc.columns
+    sort: Option<TableSort>,
     max_cell: c_uint,
     right: Vec<bool>, // n_cols: right-aligned columns
 }
@@ -39,7 +42,7 @@ fn clean_cell(cell: &[u8]) -> Vec<u8> {
 impl PreviewTable {
     pub fn new(n_cols: c_uint) -> Self {
         let n_cols = n_cols.max(1);
-        PreviewTable { n_cols, header: None, rows: Vec::new(), row_numbers: false, max_cell: 40, right: vec![false; n_cols as usize] }
+        PreviewTable { n_cols, header: None, rows: Vec::new(), row_numbers: false, numbers: Vec::new(), sortable: false, sort: None, max_cell: 40, right: vec![false; n_cols as usize] }
     }
 
     pub fn n_cols(&self) -> c_uint {
@@ -63,6 +66,31 @@ impl PreviewTable {
     pub fn add_row<S: AsRef<[u8]>>(&mut self, cells: &[S]) {
         let row = self.copy_cells(cells);
         self.rows.push(row);
+    }
+
+    /// A row and the number shown before it (every row of the table has one)
+    pub fn add_numbered_row<S: AsRef<[u8]>>(&mut self, number: c_uint, cells: &[S]) {
+        self.add_row(cells);
+        self.numbers.push(number);
+    }
+
+    /// Its columns sort (a click on their header), sorted by sort now
+    pub fn set_sortable(&mut self, sort: Option<TableSort>) {
+        self.sortable = true;
+        self.sort = sort;
+    }
+
+    /// The number of row r
+    fn number(&self, r: usize) -> c_uint {
+        self.numbers.get(r).copied().unwrap_or((r as c_uint).wrapping_add(1))
+    }
+
+    /// The arrow before the name of the column sorted by
+    fn arrow(&self, c: usize) -> &'static str {
+        match self.sort {
+            Some(s) if s.column as usize == c => if s.descending { "▼ " } else { "▲ " },
+            _ => "",
+        }
     }
 
     pub fn set_row_numbers(&mut self, row_numbers: bool) {
@@ -195,7 +223,11 @@ fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], 
     }
     let n = t.n_cols as usize;
     for c in 0..n {
-        let text = fit_cell(&cells[c], t.max_cell);
+        let start = doc.n_chars;
+        let mut text = fit_cell(&cells[c], t.max_cell);
+        if header {
+            text.splice(0..0, t.arrow(c).bytes());
+        }
         let pad = widths[c].wrapping_sub(text_width(&text));
         let number = !header && numeric[c] && cell_is_number(&cells[c]);
         let right = (number || t.right[c]) && !header;
@@ -212,6 +244,9 @@ fn append_table_line(doc: &mut PreviewDoc, t: &PreviewTable, cells: &[Vec<u8>], 
         doc.append_styled(style, &text);
         if !right && c + 1 < n {
             append_spaces(doc, pad);
+        }
+        if header && t.sortable {
+            doc.columns.push(PreviewColumn { start, end: doc.n_chars, name: cells[c].clone() });
         }
         if c + 1 < n {
             doc.append_styled(STYLE_GRID, " │ ".as_bytes());
@@ -236,7 +271,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
     for c in 0..n {
         let (mut filled, mut numbers) = (0u32, 0u32);
         if let Some(h) = &t.header {
-            widths[c] = text_width(&h[c]).min(t.max_cell);
+            widths[c] = text_width(&h[c]).min(t.max_cell) + text_width(t.arrow(c).as_bytes());
         }
         // Numeric column: every cell is a number, except maybe a title in
         // the first row (spreadsheets without a header row)
@@ -250,7 +285,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
         }
         numeric[c] = filled > 0 && numbers == filled;
     }
-    let number_width = (t.rows.len() as c_uint).to_string().len() as c_uint;
+    let number_width = (0..t.rows.len()).map(|r| t.number(r)).max().unwrap_or(0).to_string().len() as c_uint;
 
     if let Some(h) = &t.header {
         append_table_line(doc, t, h, b"", number_width, &widths, &numeric, true);
@@ -274,7 +309,7 @@ fn add_table(doc: &mut PreviewDoc, t: &PreviewTable) {
     }
     for (r, row) in t.rows.iter().enumerate() {
         let start = doc.n_chars;
-        let number = ((r as c_uint).wrapping_add(1)).to_string();
+        let number = t.number(r).to_string();
         append_table_line(doc, t, row, number.as_bytes(), number_width, &widths, &numeric, false);
         if r % 2 == 1 {
             doc.add_span(start, doc.n_chars, STYLE_ROW_ALT);

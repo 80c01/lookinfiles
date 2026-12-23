@@ -63,6 +63,7 @@ use crate::preview::preview_full::preview_full_wrap;
 use crate::preview::preview_menu::preview_menu_attach;
 use crate::preview::preview_show::preview_show_requested;
 use crate::preview::preview_source::preview_source_use_for_images;
+use crate::preview::preview_table::{preview_table_click, preview_table_wrap};
 use crate::preview::preview_tagbar::preview_tagbar_wrap;
 use crate::preview::text_chunks::text_chunks_attach;
 use crate::preview::viewer::{
@@ -398,7 +399,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let wrapped = dir_preview_wrap(app, color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
     text_row.append(&wrapped);
     text_row.append(&*borrow_c(minimap_viewer_new(app)));
-    let full = crate::gtk_glue::to_c(preview_full_wrap(app, text_row.upcast_ref()));
+    let full = crate::gtk_glue::to_c(preview_full_wrap(app, &preview_table_wrap(app, text_row.upcast_ref())));
     text_page.append(&*borrow_c(preview_tagbar_wrap(app, full, raw(&text_view))));
     color_column::hide_on_change(&text_view);
     video_preview_init(app);
@@ -489,7 +490,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let viewer_click_ctrl = gtk4::GestureClick::new();
     viewer_click_ctrl.set_button(gtk4::gdk::BUTTON_PRIMARY);
     viewer_click_ctrl.connect_pressed(move |_, n_press, x, y| {
-        if !(n_press == 1 && preview_folding_click(app, x, y) != 0) {
+        if !(n_press == 1 && (preview_folding_click(app, x, y) != 0 || preview_table_click(app, x, y))) {
             orgmode_handle_click(app, x, y);
         }
     });

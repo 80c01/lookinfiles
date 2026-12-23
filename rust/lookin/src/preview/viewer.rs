@@ -42,6 +42,7 @@ use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::pdf::{pdf_preview_jump, pdf_preview_key};
 use crate::preview::preview_folding::preview_folding_key;
+use crate::preview::preview_table::{preview_table_key, preview_table_reset};
 use crate::preview::preview_full::{preview_full_path, preview_full_reset};
 use crate::preview::preview_location::preview_location_key;
 use crate::preview::preview_media::preview_media_leave_players;
@@ -177,6 +178,7 @@ pub unsafe fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
     }
 
     if orgmode_handle_viewer_key(app, keyval, state) != FALSE || preview_folding_key(app, keyval, state) != FALSE
+        || preview_table_key(app, keyval, ::gtk4::gdk::ModifierType::from_bits_truncate(state))
         || preview_location_key(app, keyval, state) != FALSE || pdf_preview_key(app, keyval, state, false)
     {
         return TRUE;
@@ -629,6 +631,7 @@ fn show_selected_row(app: App) {
         if glib::g_strcmp0((*row).path, preview_state_path(app)) != 0 {
             text_chunks_stop(app); // another entry: no more chunks of the previous file
             preview_full_reset(app, preview_full_path((*row).path).as_deref());
+            preview_table_reset(app, crate::glib::cstr((*row).path));
         }
 
         let mut name = glib::g_strdup((*row).name);
