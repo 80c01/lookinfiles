@@ -26,6 +26,7 @@ pub use super::vim_engine_state::*;
 pub use super::vim_text::Z;
 use super::vim_engine_map::{cmdline_key, drop_held, map_key};
 pub use super::vim_host::VimHost;
+use super::vim_ex::join_search;
 use super::vim_host::NoHost;
 pub use super::vim_shared::VimOptions;
 use super::vim_shared::{file_mark_elsewhere, Options, VimShared};
@@ -160,6 +161,7 @@ pub struct VimEngine {
     pub cl_has_op: Cell<bool>,      // operator waiting for a / ? motion
     pub cl_op: Cell<VimCmd>,
     pub cl_filter: Cell<Option<VimCmd>>, // the ! operator that opened it
+    pub cl_count: Cell<c_int>, // [count]/ (0: none)
     pub cl_origin: Cell<c_int>, // cursor offset when the command line opened
     pub hist_pos: Cell<c_int>,
     pub cl_prefill: RefCell<Option<Vec<u8>>>, // text the command line opened with ('<,'>)
@@ -608,6 +610,7 @@ impl VimEngine {
         cl_has_op: Cell::new(false),
         cl_op: Cell::new(VimCmd::default()),
         cl_filter: Cell::new(None),
+        cl_count: Cell::new(0),
         cl_origin: Cell::new(0),
         hist_pos: Cell::new(0),
         cl_prefill: RefCell::new(None),
@@ -899,7 +902,7 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
         match cmd.kind {
             CMD_MOTION => 'motion: {
                 if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
-                    open_cmdline_for(e, cmd.key[0], None);
+                    open_cmdline_for(e, cmd.key[0], cmd.count, None);
                     break 'motion;
                 }
                 // gd / gD in a code file: the host's definition lookup
@@ -929,7 +932,7 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
             }
             CMD_OPERATOR => {
                 if cmd.key[0] == b'/' as u32 || cmd.key[0] == b'?' as u32 {
-                    open_cmdline_for(e, cmd.key[0], Some(cmd));
+                    open_cmdline_for(e, cmd.key[0], cmd.count, Some(cmd));
                 } else {
                     exec_operator(e, cmd);
                     if !keeps_dot(cmd) && !e.beeped.get() {
@@ -959,13 +962,15 @@ pub fn run_motion_after_search(e: &VimEngine, target: &It) {
     }
     e.cl_has_op.set(false);
     let cmd = e.cl_op.get();
-    let m = Motion { pos: *target, numbered: true, ..Motion::new(target) };
+    let offset = e.shared.last_offset.get();
+    let m = Motion { pos: *target, numbered: true, linewise: offset.line, inclusive: offset.end, ..Motion::new(target) };
     push_jump(e);
     begin_change(e);
     let mut r = motion_range(e, &cmd, &m, &cur);
     apply_operator(e, &cmd, &mut r, true);
     if cmd.op[0] != b'y' as u32 {
-        let mut extra = e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+        let pat = e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+        let mut extra = join_search(&pat, offset, cmd.key[0] as u8);
         push_char(&mut extra, KEY_CR);
         start_recording_dot(e, &cmd, Some(&extra));
     }

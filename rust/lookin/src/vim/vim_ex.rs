@@ -160,6 +160,81 @@ fn read_delimited(s: &[u8], mut p: usize, delim: u8) -> (Vec<u8>, usize) {
     (out, p)
 }
 
+/// What follows the pattern of a search: /pat/e, /pat/s+1, /pat/-2
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct SearchOffset {
+    pub line: bool, // n lines from the match
+    pub end: bool,  // from its last character, else from its first one
+    pub n: i32,
+}
+
+impl SearchOffset {
+    fn parse(s: &[u8]) -> Option<SearchOffset> {
+        let mut o = SearchOffset { line: true, ..Default::default() };
+        let mut p = 0;
+        if let Some(c @ (b'e' | b's' | b'b')) = s.first() {
+            (o.line, o.end, p) = (false, *c == b'e', 1);
+        }
+        let sign = s.get(p).copied().filter(|c| matches!(c, b'+' | b'-'));
+        p += usize::from(sign.is_some());
+        let from = p;
+        let n = digits(s, &mut p);
+        o.n = if p > from { n } else { i32::from(sign.is_some()) };
+        if sign == Some(b'-') {
+            o.n = -o.n;
+        }
+        if s.is_empty() || p < s.len() {
+            return None;
+        }
+        Some(o)
+    }
+
+    /// As typed after the pattern
+    pub fn text(&self) -> String {
+        match (self.line, self.end, self.n) {
+            (false, false, 0) => String::new(),
+            (true, _, n) => format!("{n:+}"),
+            (_, end, n) => format!("{}{n:+}", if end { "e" } else { "s" }),
+        }
+    }
+}
+
+/// The pattern and the offset of a search typed after delim (/ or ?). A text
+/// with a plain delimiter that starts no offset (/usr/bin) is all pattern.
+pub fn split_search(text: &[u8], delim: u8) -> (Vec<u8>, SearchOffset) {
+    let (pat, p) = read_delimited(text, 0, delim);
+    let closed = p > 0 && text[p - 1] == delim && !(p > 1 && text[p - 2] == b'\\' && pat.last() == Some(&delim));
+    if !closed || p == text.len() {
+        return (pat, SearchOffset::default());
+    }
+    match SearchOffset::parse(&text[p..]) {
+        Some(o) => (pat, o),
+        None => (text.to_vec(), SearchOffset::default()),
+    }
+}
+
+/// A search as typed after delim, for the dot command
+pub fn join_search(pat: &[u8], offset: SearchOffset, delim: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < pat.len() {
+        if pat[i] == b'\\' && i + 1 < pat.len() {
+            out.push(b'\\');
+            i += 1;
+        } else if pat[i] == delim {
+            out.push(b'\\');
+        }
+        out.push(pat[i]);
+        i += 1;
+    }
+    let offset = offset.text();
+    if !offset.is_empty() {
+        out.push(delim);
+        out.extend_from_slice(offset.as_bytes());
+    }
+    out
+}
+
 fn digits(s: &[u8], p: &mut usize) -> i32 {
     let mut n: i32 = 0;
     while let Some(&c) = s.get(*p).filter(|c| c.is_ascii_digit()) {

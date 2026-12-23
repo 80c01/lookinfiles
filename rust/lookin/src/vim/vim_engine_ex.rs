@@ -8,11 +8,11 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use super::vim_engine_ex_cmds::{ex_chain, ex_line};
 use super::vim_engine_visual::update_visual;
-use super::vim_ex::{split_pattern, Addr, Cmd, COMMAND_NAMES};
+use super::vim_ex::{split_search, SearchOffset, split_pattern, Addr, Cmd, COMMAND_NAMES};
 use super::vim_ex::{ADDR_CURRENT, ADDR_LAST, ADDR_MARK, ADDR_NONE, ADDR_NUMBER, ADDR_SEARCH_FWD, ADDR_SEARCH_NEXT};
 use super::vim_keys::{ctrl, is_ctrl, to_display, KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
-use super::vim_regex::{compile as regex_compile, count as regex_count, expand, is_match, search as regex_search, tag_matches};
+use super::vim_regex::{match_offsets, compile as regex_compile, count as regex_count, expand, is_match, search as regex_search, tag_matches};
 use super::vim_text::{gstring, push_char, It};
 use crate::glib::{atoi, utf8_strlen, until_nul};
 use crate::vim_cat;
@@ -62,24 +62,69 @@ pub fn search(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int, from: 
     }
     if !quiet {
         let (total, index) = regex_count(&gbuf(e), &re, Some(&pos));
-        let counts = vim_cat!(b"  [", index.to_string(), b"/", total.to_string(), b"]");
-        if any_wrap {
-            let msg = vim_cat!(
-                b"search hit ",
-                if forward { b"BOTTOM".as_slice() } else { b"TOP" },
-                b", continuing at ",
-                if forward { b"TOP".as_slice() } else { b"BOTTOM" },
-                counts
-            );
-            message(e, false, &msg);
-        } else {
-            message(e, false, &vim_cat!(if forward { b"/" } else { b"?" }, pattern, counts));
-        }
+        report_match(e, pattern, forward, any_wrap, index, total);
     }
     drop(re);
     e.hl_active.set(true);
     highlight_search(e);
     Some(pos)
+}
+
+/// "/pattern  [2/7]", or that the search went past an end of the text
+fn report_match(e: &VimEngine, pattern: &[u8], forward: bool, wrapped: bool, index: c_int, total: c_int) {
+    let counts = vim_cat!(b"  [", index.to_string(), b"/", total.to_string(), b"]");
+    if wrapped {
+        let msg = vim_cat!(
+            b"search hit ",
+            if forward { b"BOTTOM".as_slice() } else { b"TOP" },
+            b", continuing at ",
+            if forward { b"TOP".as_slice() } else { b"BOTTOM" },
+            counts
+        );
+        message(e, false, &msg);
+    } else {
+        message(e, false, &vim_cat!(if forward { b"/" } else { b"?" }, pattern, counts));
+    }
+    }
+
+/// Where the last search with its offset goes from here: at a match (again:
+/// n and N, which look from where the offset led)
+pub fn search_offset(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int, from: &It, again: bool) -> Option<It> {
+    let o = e.shared.last_offset.get();
+    if o == SearchOffset::default() {
+        return search(e, pattern, forward, count, from, false);
+    }
+    let re = compile(e, pattern, false)?;
+    let all = match_offsets(&gbuf(e), &re);
+    let len = all.len() as c_int;
+    let at = if o.line && again { from.line() } else if again { from.off() - o.n } else { from.off() };
+    let place = |m: &(c_int, c_int)| {
+        if o.line && again {
+            iter_at(e, m.0).line()
+        } else if o.end {
+            (m.1 - 1).max(m.0)
+        } else {
+            m.0
+        }
+    };
+    // The first match past the place, then count more of them
+    let first = if forward { all.iter().position(|m| place(m) > at).map_or(len, |i| i as c_int) } else { all.iter().rposition(|m| place(m) < at).map_or(-1, |i| i as c_int) };
+    let index = if forward { first + count.max(1) - 1 } else { first - count.max(1) + 1 };
+    let wrapped = index < 0 || index >= len;
+    if len == 0 || (wrapped && e.opt.get().wrapscan == 0) {
+        message(e, true, &vim_cat!(b"E486: Pattern not found: ", pattern));
+        return None;
+    }
+    let m = all[index.rem_euclid(len) as usize];
+    report_match(e, pattern, forward, wrapped, index.rem_euclid(len) + 1, len);
+    e.hl_active.set(true);
+    highlight_search(e);
+    if o.line {
+        let line = iter_at(e, m.0).line().saturating_add(o.n);
+        return Some(iter_line(e, line.clamp(0, last_line(e))));
+    }
+    let base = if o.end { (m.1 - 1).max(m.0) } else { m.0 };
+    Some(iter_at(e, base.saturating_add(o.n).clamp(0, char_count(e))))
 }
 
 /// Matches highlighted at most
@@ -195,6 +240,7 @@ pub fn cmdline_open(e: &VimEngine, prompt: u32, text: Option<&[u8]>) {
     let text = crate::glib::until_nul(text.unwrap_or_default()).to_vec();
     let cur = cursor(e);
     e.cl_prompt.set(prompt);
+    e.cl_count.set(0);
     e.cl_return_mode.set(if e.mode.get() == MODE_CMDLINE { MODE_NORMAL } else { e.mode.get() });
     e.cl_origin.set(cur.off());
     e.hist_pos.set(history(e, prompt).borrow().len() as c_int);
@@ -269,7 +315,8 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
         return;
     }
     let last = e.shared.last_pat.borrow().clone();
-    let again = text.is_empty();
+    let (typed, offset) = split_search(&text, prompt as u8);
+    let again = typed.is_empty();
     let star = again && e.shared.last_star.get();
     let pat = if again {
         match &last {
@@ -282,14 +329,15 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
             }
         }
     } else {
-        text
+        typed
     };
-    history_add(e, b'/' as u32, &pat);
+    history_add(e, b'/' as u32, if text.is_empty() { &pat } else { &text });
     *e.shared.last_pat.borrow_mut() = Some(Z::new(&pat));
+    e.shared.last_offset.set(offset);
     e.shared.last_star.set(star);
     e.shared.last_fwd.set(prompt == b'/' as u32);
     let from = cursor(e);
-    match search(e, &pat, e.shared.last_fwd.get(), 1, &from, false) {
+    match search_offset(e, &pat, e.shared.last_fwd.get(), e.cl_count.get(), &from, false) {
         Some(m) => run_motion_after_search(e, &m),
         None => e.cl_has_op.set(false),
     }
@@ -325,7 +373,8 @@ pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
     }
     clear_incsearch(e);
     restore_origin(e);
-    let text = until_nul(text);
+    let (text, _) = split_search(until_nul(text), e.cl_prompt.get() as u8);
+    let text = text.as_slice();
     if text.is_empty() {
         highlight_search(e);
         state_changed(e);

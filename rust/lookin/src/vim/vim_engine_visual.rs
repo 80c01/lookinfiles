@@ -352,7 +352,7 @@ const fn k(c: u8) -> u32 {
 pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
     if cmd.kind == CMD_MOTION {
         if cmd.key[0] == k(b'/') || cmd.key[0] == k(b'?') {
-            open_cmdline_for(e, cmd.key[0], None);
+            open_cmdline_for(e, cmd.key[0], cmd.count, None);
             return;
         }
         let cur = cursor(e);

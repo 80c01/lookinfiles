@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_ex::SearchOffset;
 use super::vim_map::Maps;
 use super::vim_text::Z;
 use crate::glib::Gboolean;
@@ -118,6 +119,7 @@ pub struct VimShared {
     // Search
     pub last_pat: RefCell<Option<Z>>,
     pub last_fwd: Cell<bool>,
+    pub last_offset: Cell<SearchOffset>, // of the last / or ?
     pub last_star: Cell<bool>, // last_pat comes from * or #: no smartcase
     pub sub_pat: RefCell<Option<Vec<u8>>>,
     pub sub_rep: RefCell<Option<Vec<u8>>>,
@@ -174,6 +176,7 @@ impl VimShared {
             files: RefCell::default(),
             last_pat: RefCell::new(None),
             last_fwd: Cell::new(true),
+            last_offset: Cell::default(),
             last_star: Cell::new(false),
             sub_pat: RefCell::new(None),
             sub_rep: RefCell::new(None),

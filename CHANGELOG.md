@@ -59,6 +59,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Vim mode: `:[range]!cmd` and `!{motion}` filter lines through a shell
   command, `:!cmd` shows its output, `:w !cmd` sends it the text. These and
   `:r !cmd` stop after 10 seconds instead of blocking the window.
+- Vim mode: search offsets (`/pat/e`, `/pat/s+1`, `/pat/-1`) and counts
+  (`2/pat`).
 - Vim mode: `gc` comments lines (`gcc`, `gcip`, `gc` on a selection), and
   `ys`, `cs`, `ds` add, change and remove the quotes, brackets or tags around
   a text (`ysiw"`, `cs'"`, `dst`; `gS` on a selection).

@@ -649,12 +649,13 @@ fn exec_macro(e: &VimEngine, mut reg: u32, count: c_int) {
     show_cmdline(e);
 }
 
-pub fn open_cmdline_for(e: &VimEngine, prompt: u32, op: Option<&VimCmd>) {
+pub fn open_cmdline_for(e: &VimEngine, prompt: u32, count: c_int, op: Option<&VimCmd>) {
     e.cl_has_op.set(op.is_some());
     if let Some(op) = op {
         e.cl_op.set(*op);
     }
     cmdline_open(e, prompt, Some(b""));
+    e.cl_count.set(count);
 }
 
 pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {

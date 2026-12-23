@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
-use super::vim_engine_ex::{highlight_search, history_add, search, word_under_cursor};
+use super::vim_engine_ex::{highlight_search, history_add, search, search_offset, word_under_cursor};
 use super::vim_engine_visual::update_visual;
 use super::vim_motion::{
     char_class, clamp_normal, find_char, first_nonblank, line_end, match_pair, paragraph, sentence, set_vcol, unmatched, vcol,
@@ -118,6 +118,7 @@ fn set_word_pattern(e: &VimEngine, ws: &It, we: &It, whole: bool, forward: bool)
     let pat = word_pattern(&word, whole);
     *e.shared.last_pat.borrow_mut() = Some(Z::new(&pat));
     e.shared.last_star.set(true);
+    e.shared.last_offset.set(Default::default());
     e.shared.last_fwd.set(forward);
     e.hl_active.set(true);
     pat
@@ -324,10 +325,11 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                     return false;
                 };
                 let fwd = if c == 'n' { e.shared.last_fwd.get() } else { !e.shared.last_fwd.get() };
-                let Some(found) = search(e, &pat, fwd, n, from, false) else { return false };
+                let Some(found) = search_offset(e, &pat, fwd, n, from, true) else { return false };
                 m.pos = found;
                 m.jump = true;
                 m.numbered = true;
+                (m.linewise, m.inclusive) = (e.shared.last_offset.get().line, e.shared.last_offset.get().end);
                 return true;
             }
             '*' | '#' => {
