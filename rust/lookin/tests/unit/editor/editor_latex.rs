@@ -220,20 +220,20 @@ fn world_new(text: &str, path: Option<&str>, mode: c_int) -> *mut World {
         (*t).buffer.set_ptr((*w).buffer);
         (*t).mode.set(mode);
         (*w).st.plant(&*t);
-        (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
-        (*w).st.vim = (*w).vim.clone();
-        (*w).st.np_status_label = Some(gtk4::Label::new(Some("Ctrl+K")));
+        (&mut (*w).st).tab = std::rc::Rc::downgrade(&(*w).tab);
+        (&mut (*w).st).vim = (*w).vim.clone();
+        (&mut (*w).st).np_status_label = Some(gtk4::Label::new(Some("Ctrl+K")));
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         let sw = g::gtk_scrolled_window_new();
         g::gtk_scrolled_window_set_child(sw.cast(), (*t).view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 200);
         (*w).win = window(sw);
         emacs_build_ui(&t, &mut (*w).st);
-        (*w).st.vim_cl_echo = Some(gtk4::Label::new(None));
-        mark((*w).st.np_status_label.p(), c"test-message");
-        mark((*w).st.np_status_label.p(), c"test-chord");
-        mark((*w).st.emacs_mb_echo.p(), c"test-message");
-        mark((*w).st.vim_cl_echo.p(), c"test-message");
+        (&mut (*w).st).vim_cl_echo = Some(gtk4::Label::new(None));
+        mark((&(*w).st).np_status_label.p(), c"test-message");
+        mark((&(*w).st).np_status_label.p(), c"test-chord");
+        mark((&(*w).st).emacs_mb_echo.p(), c"test-message");
+        mark((&(*w).st).vim_cl_echo.p(), c"test-message");
         CUR.set(w);
         editor_latex_attach(&t);
         set_text((*w).buffer, text);
@@ -247,12 +247,12 @@ fn world_free(w: *mut World) {
     unsafe {
         g::gtk_window_destroy((*w).win.cast());
         g::gtk_window_destroy((*w).main_win.cast());
-        (*w).st.vim = None;
+        (&mut (*w).st).vim = None;
         (*w).vim = None; // the engine goes
-        (*w).tab.path.clear();
+        (&(*w).tab).path.clear();
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
-        (*w).st.emacs_prompt_data = None;
-        (*w).st.emacs_completions = None;
+        (&mut (*w).st).emacs_prompt_data = None;
+        (&mut (*w).st).emacs_completions = None;
         drop(Box::from_raw(w));
     }
     CUR.set(null_mut());
@@ -419,15 +419,15 @@ fn files() {
         mode_state_take(&(*w).tab);
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
         (*w).st.plant(&(*w).tab);
-        (*w).tab.buffer.clear();
+        (&(*w).tab).buffer.clear();
         assert!(!key(w, gdk::GDK_KEY_b, CTL));
-        (*w).tab.buffer.set_ptr((*w).buffer);
+        (&(*w).tab).buffer.set_ptr((*w).buffer);
         let mut it = iter();
         g::gtk_text_buffer_get_start_iter(buf(w), &mut it);
         assert!(!match_pair(&tabp(w), None));
         assert_text(w, "x|");
         // Org-mode: nothing
-        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
+        (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
     }
     assert!(!key(w, gdk::GDK_KEY_b, CTL));
     assert!(!key(w, gdk::GDK_KEY_Return, 0));
@@ -457,12 +457,12 @@ fn commands() {
     // Modifiers alone
     // SAFETY: the world's state
     unsafe {
-        (*w).st.np_chord_k = 1;
+        (&mut (*w).st).np_chord_k = 1;
         for m in MODS {
             assert!(!key(w, m, CTL));
         }
-        assert_ne!((*w).st.np_chord_k, 0);
-        (*w).st.np_chord_k = 0;
+        assert_ne!((&(*w).st).np_chord_k, 0);
+        (&mut (*w).st).np_chord_k = 0;
     }
     world_free(w);
 }
@@ -541,11 +541,11 @@ fn enter() {
     // SAFETY: the world's tab and Vim engine
     unsafe {
         // Emacs
-        (*w).tab.mode.set(EDITOR_MODE_EMACS);
+        (&(*w).tab).mode.set(EDITOR_MODE_EMACS);
         assert!(key(w, gdk::GDK_KEY_Return, 0));
         assert_text(w, "\\begin{a}\n    |\n\\end{a}");
         // Vim: in Insert mode only
-        (*w).tab.mode.set(EDITOR_MODE_VIM);
+        (&(*w).tab).mode.set(EDITOR_MODE_VIM);
         set_text(buf(w), "\\begin{a}|");
         assert!(!key(w, gdk::GDK_KEY_Return, 0));
         vim_feed((*w).vim.as_ref().unwrap(), 'A' as u32); // Insert mode, at the line end
@@ -562,7 +562,7 @@ fn enter() {
 
 fn fold_prefix(w: *mut World) -> isize {
     // SAFETY: a world's view
-    unsafe { glib::gobject_ffi::g_object_get_data((*w).tab.view.ptr().cast(), c"editor-fold-prefix".as_ptr()) as isize }
+    unsafe { glib::gobject_ffi::g_object_get_data((&(*w).tab).view.ptr().cast(), c"editor-fold-prefix".as_ptr()) as isize }
 }
 
 fn emacs() {
@@ -606,7 +606,7 @@ fn emacs() {
     assert!(key(w, gdk::GDK_KEY_at, 0));
     assert_ne!(fold_prefix(w), 0);
     // SAFETY: the world's view
-    unsafe { glib::gobject_ffi::g_object_set_data((*w).tab.view.ptr().cast(), c"editor-fold-prefix".as_ptr(), null_mut()) };
+    unsafe { glib::gobject_ffi::g_object_set_data((&(*w).tab).view.ptr().cast(), c"editor-fold-prefix".as_ptr(), null_mut()) };
     key(w, gdk::GDK_KEY_c, CTL);
     key(w, gdk::GDK_KEY_at, CTL);
     key(w, gdk::GDK_KEY_c, CTL);
@@ -644,13 +644,13 @@ fn emacs() {
     assert!(!key(w, gdk::GDK_KEY_c, CTL | ALT));
     // SAFETY: the world's state
     unsafe {
-        (*w).st.emacs_prefix = EMACS_PREFIX_CTRL_X;
+        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_CTRL_X;
         assert!(!key(w, gdk::GDK_KEY_c, CTL));
-        (*w).st.emacs_prefix = EMACS_PREFIX_NONE;
+        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_NONE;
         key(w, gdk::GDK_KEY_c, CTL);
-        (*w).st.emacs_mini_mode = EMACS_MINI_CALLBACK;
+        (&mut (*w).st).emacs_mini_mode = EMACS_MINI_CALLBACK;
         assert!(!key(w, gdk::GDK_KEY_bracketright, 0));
-        (*w).st.emacs_mini_mode = EMACS_MINI_NONE;
+        (&mut (*w).st).emacs_mini_mode = EMACS_MINI_NONE;
     }
     for m in MODS {
         assert!(!key(w, m, 0)); // modifiers alone
@@ -668,12 +668,12 @@ fn prime(w: *mut World) {
     assert!(env(w, Some("itemize"), None));
     // SAFETY: the world's tab
     unsafe {
-        let mode = (*w).tab.mode.get();
-        (*w).tab.mode.set(EDITOR_MODE_EMACS);
+        let mode = (&(*w).tab).mode.get();
+        (&(*w).tab).mode.set(EDITOR_MODE_EMACS);
         key(w, gdk::GDK_KEY_c, CTL);
         key(w, gdk::GDK_KEY_m, CTL);
         answer_prompt(Some("emph"));
-        (*w).tab.mode.set(mode);
+        (&(*w).tab).mode.set(mode);
     }
     set_text(buf(w), "|");
     events_clear();
@@ -796,8 +796,8 @@ fn dialog_seen() -> Option<String> {
 fn chord(w: *mut World, keyval: i32, state: gdk::GdkModifierType, typed: Option<&'static str>, answer: i32) -> bool {
     // SAFETY: the world's state and label; the source runs while the world lives
     unsafe {
-        (*w).st.np_chord_k = 1;
-        g::gtk_label_set_text((*w).st.np_status_label.p().cast(), c"Ctrl+K".as_ptr());
+        (&mut (*w).st).np_chord_k = 1;
+        g::gtk_label_set_text((&(*w).st).np_status_label.p().cast(), c"Ctrl+K".as_ptr());
         DIALOG_TYPED.set(typed);
         DIALOG_ANSWER.set(answer);
         DIALOG_SEEN.with(|d| *d.borrow_mut() = None);
@@ -812,7 +812,7 @@ fn chord(w: *mut World, keyval: i32, state: gdk::GdkModifierType, typed: Option<
 
 fn status_text(w: *mut World) -> String {
     // SAFETY: the world's label
-    unsafe { borrowed(g::gtk_label_get_text((*w).st.np_status_label.p().cast())).unwrap_or("").to_string() }
+    unsafe { borrowed(g::gtk_label_get_text((&(*w).st).np_status_label.p().cast())).unwrap_or("").to_string() }
 }
 
 fn notepad_dialogs() {
@@ -823,7 +823,7 @@ fn notepad_dialogs() {
     prime(w);
     assert!(chord(w, gdk::GDK_KEY_e, CTL, None, 0));
     // SAFETY: the world's state
-    assert_eq!(unsafe { (*w).st.np_chord_k }, 0);
+    assert_eq!(unsafe { (&(*w).st).np_chord_k }, 0);
     assert_eq!(status_text(w), "");
     assert_eq!(dialog_seen().as_deref(),
                Some("[Insert Environment][Environment name (itemize, figure, align*...)][_Cancel][_Insert] entry itemize"));
@@ -862,7 +862,7 @@ fn notepad_dialogs() {
     assert!(!chord(w, gdk::GDK_KEY_Return, 0, None, 0));
     assert!(dialog_seen().is_none());
     // SAFETY: the world's state
-    assert_ne!(unsafe { (*w).st.np_chord_k }, 0);
+    assert_ne!(unsafe { (&(*w).st).np_chord_k }, 0);
     assert_eq!(status_text(w), "Ctrl+K");
     world_free(w);
     DIALOG_SEEN.with(|d| *d.borrow_mut() = None);
@@ -904,7 +904,7 @@ fn moves() {
     assert!(!key(w, gdk::GDK_KEY_e, ALT));
     // Notepad Ctrl+Shift+\ / |: the partner, else the \begin around
     // SAFETY: the world's tab
-    unsafe { (*w).tab.mode.set(EDITOR_MODE_NOTEPAD) };
+    unsafe { (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD) };
     set_text(buf(w), "\\begin{a}\nx\n\\e|nd{a}");
     assert!(key(w, gdk::GDK_KEY_bar, CTL | SHF));
     assert_text(w, "|\\begin{a}\nx\n\\end{a}");
@@ -1147,8 +1147,8 @@ fn linked_vim_and_views() {
     // copies the structs), alive until the case ends
     unsafe {
         let tab2 = crate::support::editor::tab_new((*w).app, None);
-        tab2.path.set((*w).tab.path.get().as_deref());
-        tab2.mode.set((*w).tab.mode.get());
+        tab2.path.set((&(*w).tab).path.get().as_deref());
+        tab2.mode.set((&(*w).tab).mode.get());
         tab2.buffer.set_ptr((*w).buffer);
         let mut st2 = Planted::new();
         std::ptr::write(st2.ptr(), std::ptr::read((*w).st.ptr()));

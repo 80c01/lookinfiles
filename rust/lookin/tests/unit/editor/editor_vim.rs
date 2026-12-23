@@ -267,8 +267,8 @@ fn in_panel(w: *mut World) {
         g::gtk_box_remove((*w).bx.cast(), (*w).holder[0]);
         g::gtk_notebook_append_page((*w).ed_nb.cast(), (*w).holder[0], null_mut());
         go::g_object_unref((*w).holder[0].cast());
-        (*w).tab[0].container.set_ptr((*w).holder[0]);
-        (*w).tab[0].nb.set_ptr((*w).ed_nb);
+        (&(*w).tab[0]).container.set_ptr((*w).holder[0]);
+        (&(*w).tab[0]).nb.set_ptr((*w).ed_nb);
     }
 }
 
@@ -322,8 +322,8 @@ fn saved_as(w: *mut World, dir: &std::path::Path, name: &str, text: &str) {
     assert_eq!(written, text);
     // SAFETY: the world's tab and buffer
     unsafe {
-        assert_eq!(crate::support::text(&(*w).tab[0].path).as_deref(), Some(path.as_str()));
-        assert_eq!(crate::support::text(&(*w).tab[0].name).as_deref(), Some(name));
+        assert_eq!(crate::support::text(&(&(*w).tab[0]).path).as_deref(), Some(path.as_str()));
+        assert_eq!(crate::support::text(&(&(*w).tab[0]).name).as_deref(), Some(name));
         assert_eq!(g::gtk_text_buffer_get_modified((*w).buffer), 0);
     }
     let _ = std::fs::remove_file(&path);
@@ -448,7 +448,7 @@ fn visible(w: *mut GtkWidget) -> bool {
 #[track_caller]
 fn echo_is(w: *mut World, text: &str, error: bool) {
     // SAFETY: the world's state
-    let l = unsafe { (*w).st[0].vim_cl_echo.p() };
+    let l = unsafe { (&(*w).st[0]).vim_cl_echo.p() };
     assert_eq!(label(l), text);
     assert_eq!(has_class(l, c"vim-message-error"), error);
 }
@@ -488,7 +488,7 @@ fn cursor(w: *mut World) -> c_int {
 
 fn badge(w: *mut World) -> String {
     // SAFETY: the world's state
-    label(unsafe { (*w).st[0].vim_sl_mode.p() })
+    label(unsafe { (&(*w).st[0]).vim_sl_mode.p() })
 }
 
 fn focus(w: *mut World) -> *mut GtkWidget {
@@ -510,7 +510,7 @@ fn cl_key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
     let mut r: gboolean = 0;
     // SAFETY: the entry's controllers, each a new reference dropped here
     unsafe {
-        let ctrls = g::gtk_widget_observe_controllers((*w).st[0].vim_cl_entry.p());
+        let ctrls = g::gtk_widget_observe_controllers((&(*w).st[0]).vim_cl_entry.p());
         for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(ctrls) {
             let c = gtk4::gio::ffi::g_list_model_get_item(ctrls, i) as *mut go::GObject;
             if go::g_type_check_instance_is_a(c.cast(), g::gtk_event_controller_key_get_type()) != 0 {
@@ -527,22 +527,22 @@ fn cl_key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
 fn cl_type(w: *mut World, text: &str) {
     let c = cstr(text);
     // SAFETY: the entry
-    unsafe { g::gtk_editable_set_text((*w).st[0].vim_cl_entry.p().cast(), c.as_ptr()) };
+    unsafe { g::gtk_editable_set_text((&(*w).st[0]).vim_cl_entry.p().cast(), c.as_ptr()) };
 }
 
 fn cl_text(w: *mut World) -> String {
     // SAFETY: the entry
-    unsafe { borrowed(g::gtk_editable_get_text((*w).st[0].vim_cl_entry.p().cast())).unwrap_or("").to_string() }
+    unsafe { borrowed(g::gtk_editable_get_text((&(*w).st[0]).vim_cl_entry.p().cast())).unwrap_or("").to_string() }
 }
 
 fn cl_pos(w: *mut World) -> c_int {
     // SAFETY: the entry
-    unsafe { g::gtk_editable_get_position((*w).st[0].vim_cl_entry.p().cast()) }
+    unsafe { g::gtk_editable_get_position((&(*w).st[0]).vim_cl_entry.p().cast()) }
 }
 
 fn cl_activate(w: *mut World) {
     // SAFETY: the entry
-    unsafe { go::g_signal_emit_by_name((*w).st[0].vim_cl_entry.p().cast(), c"activate".as_ptr()) };
+    unsafe { go::g_signal_emit_by_name((&(*w).st[0]).vim_cl_entry.p().cast(), c"activate".as_ptr()) };
 }
 
 /// ":" + the command + Enter
@@ -550,11 +550,11 @@ fn cl_activate(w: *mut World) {
 fn ex(w: *mut World, cmd: &str) {
     key(w, gdk::GDK_KEY_colon, gdk::GDK_SHIFT_MASK);
     // SAFETY: the world's state
-    assert!(visible(unsafe { (*w).st[0].vim_cl_entry.p() }));
+    assert!(visible(unsafe { (&(*w).st[0]).vim_cl_entry.p() }));
     cl_type(w, cmd);
     cl_activate(w);
     // SAFETY: the world's state
-    assert!(!visible(unsafe { (*w).st[0].vim_cl_entry.p() }));
+    assert!(!visible(unsafe { (&(*w).st[0]).vim_cl_entry.p() }));
 }
 
 fn vecho(t: &Tab, msg: Option<&str>) {
@@ -628,8 +628,8 @@ fn build() {
         assert!(g::gtk_widget_get_parent((*s1).vim_statusline.p()) == (*s1).vim_box.p());
         assert!(g::gtk_widget_get_first_child((*s1).vim_box.p()) == (*s1).vim_statusline.p());
         // a tab without a name
-        (*w).tab[1].name.clear();
-        (*w).tab[1].name.clear();
+        (&(*w).tab[1]).name.clear();
+        (&(*w).tab[1]).name.clear();
         let mut st2: EditorModeState = EditorModeState::default();
         st2.tab = std::rc::Rc::downgrade(&tabp(w, 1));
         vim_build_ui(&tabp(w, 1), &mut st2);
@@ -844,7 +844,7 @@ fn getters() {
         vim_cursor_get(&t, &mut it);
         assert_eq!(g::gtk_text_iter_get_offset(&it), 0);
         // the options
-        let o = &(*w).st[0].vim.as_ref().unwrap().opt;
+        let o = &(&(*w).st[0]).vim.as_ref().unwrap().opt;
         o.set(lookin::vim::vim_engine::VimOptions { autoread: 0, fixendofline: 1, ..o.get() });
         assert_eq!(vim_autoread_enabled(&t), 0);
         assert_ne!(vim_fixeol_enabled(&t), 0);
@@ -874,13 +874,13 @@ fn getters() {
         vecho(&t, Some("keep"));
         assert_ne!(vim_cancel_pending(&t), 0);
         echo_is(w, "", false);
-        assert_eq!(label((*w).st[0].vim_sl_showcmd.p()), "");
+        assert_eq!(label((&(*w).st[0]).vim_sl_showcmd.p()), "");
         keys(w, "x");
         text_is(w, "bc def"); // the d was dropped
         key(w, gdk::GDK_KEY_w, ctrl);
-        assert_ne!((*w).st[0].vim_ctrl_w, 0);
+        assert_ne!((&(*w).st[0]).vim_ctrl_w, 0);
         assert_ne!(vim_cancel_pending(&t), 0);
-        assert_eq!((*w).st[0].vim_ctrl_w, 0);
+        assert_eq!((&(*w).st[0]).vim_ctrl_w, 0);
         echo_is(w, "", false);
     }
     world_free(w);
@@ -1518,17 +1518,17 @@ fn shared() {
         let t0 = tabp(w, 0);
         let t1 = tabp(w, 1);
         vim_activate(&t0);
-        let e = eng(&(*w).st[0].vim);
+        let e = eng(&(&(*w).st[0]).vim);
         vim_activate(&t1);
-        assert!(eng(&(*w).st[1].vim) == e); // one engine for the buffer
+        assert!(eng(&(&(*w).st[1]).vim) == e); // one engine for the buffer
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t1));
         // the focused view hosts it, and shows its state
         key_on(w, 1, gdk::GDK_KEY_i, 0);
-        assert_eq!(label((*w).st[1].vim_sl_mode.p()), "INSERT");
-        assert_eq!(label((*w).st[0].vim_sl_mode.p()), "NORMAL");
+        assert_eq!(label((&(*w).st[1]).vim_sl_mode.p()), "INSERT");
+        assert_eq!(label((&(*w).st[0]).vim_sl_mode.p()), "NORMAL");
         grab(&t0);
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
-        assert_eq!(label((*w).st[0].vim_sl_mode.p()), "INSERT");
+        assert_eq!(label((&(*w).st[0]).vim_sl_mode.p()), "INSERT");
         grab(&t1);
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t1));
         key_on(w, 1, gdk::GDK_KEY_Escape, 0);
@@ -1546,28 +1546,28 @@ fn shared() {
         events_are("[close a.txt]");
         // activating a view again keeps the shared engine
         vim_activate(&t0);
-        assert!(eng(&(*w).st[0].vim) == e);
+        assert!(eng(&(&(*w).st[0]).vim) == e);
         // the host view goes: the other one hosts it
         vim_deactivate(&t1);
-        assert!((*w).st[1].vim.is_none());
-        assert!(eng(&(*w).st[0].vim) == e);
+        assert!((&(*w).st[1]).vim.is_none());
+        assert!(eng(&(&(*w).st[0]).vim) == e);
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         keys(w, "x");
         text_is(w, "ne\ntwo");
         // a view that is not the host goes: the host stays
         vim_activate(&t1);
-        assert!(eng(&(*w).st[1].vim) == e);
+        assert!(eng(&(&(*w).st[1]).vim) == e);
         grab(&t0);
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         vim_free(&t1);
-        assert!((*w).st[1].vim.is_none());
+        assert!((&(*w).st[1]).vim.is_none());
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         // three views, the host not the newest: it stays the host
         add_view(w, true);
         let t2 = tabp(w, 2);
         vim_activate(&t1);
         vim_activate(&t2);
-        assert!(eng(&(*w).st[2].vim) == e);
+        assert!(eng(&(&(*w).st[2]).vim) == e);
         grab(&t0);
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         vim_deactivate(&t2);
@@ -1583,21 +1583,21 @@ fn shared() {
         assert!(std::rc::Rc::ptr_eq(&host(&t0), &t0));
         // the last one: a new engine afterwards
         vim_deactivate(&t0);
-        assert!((*w).st[0].vim.is_none());
+        assert!((&(*w).st[0]).vim.is_none());
         assert!(go::g_object_get_data((*w).buffer.cast(), c"vim-shared-engine".as_ptr()).is_null());
         vim_activate(&t1);
-        assert!(!(*w).st[1].vim.is_none());
+        assert!(!(&(*w).st[1]).vim.is_none());
         vim_activate(&t0);
-        assert!(eng(&(*w).st[0].vim) == eng(&(*w).st[1].vim));
+        assert!(eng(&(&(*w).st[0]).vim) == eng(&(&(*w).st[1]).vim));
         // vim_free drops the wildmenu and the history prefix
         key_on(w, 0, gdk::GDK_KEY_colon, gdk::GDK_SHIFT_MASK);
         cl_type(w, "w");
         cl_key(w, gdk::GDK_KEY_Up, 0);
         cl_key(w, gdk::GDK_KEY_Tab, 0);
         vim_free(&t0);
-        assert!((*w).st[0].vim_wild.is_none());
-        assert!((*w).st[0].vim_wild_orig.is_none());
-        assert!((*w).st[0].vim_hist_prefix.is_none());
+        assert!((&(*w).st[0]).vim_wild.is_none());
+        assert!((&(*w).st[0]).vim_wild_orig.is_none());
+        assert!((&(*w).st[0]).vim_hist_prefix.is_none());
         vim_free(&t0);
     }
     world_free(w);
@@ -1607,7 +1607,7 @@ fn shared() {
 fn laid_out(w: *mut World) -> bool {
     // SAFETY: the world's scroll; the default main context
     unsafe {
-        let adj = g::gtk_scrolled_window_get_vadjustment((*w).tab[0].scroll.ptr().cast());
+        let adj = g::gtk_scrolled_window_get_vadjustment((&(*w).tab[0]).scroll.ptr().cast());
         let end = glib::ffi::g_get_monotonic_time() + 5 * glib::ffi::G_USEC_PER_SEC as i64;
         while glib::ffi::g_get_monotonic_time() < end {
             glib::ffi::g_main_context_iteration(null_mut(), 0);

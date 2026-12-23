@@ -89,26 +89,26 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
         (*w).tab = crate::support::editor::tab_new((*w).app, None);
-        (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*w).tab.path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
-        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
+        (&(*w).tab).name.set(lookin::glib::take(gstr(name)).as_deref());
+        (&(*w).tab).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
+        (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD);
         (*w).st.plant(&(*w).tab);
-        (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
-        (*w).st.app = Some((*w).app);
-        (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        (&mut (*w).st).tab = std::rc::Rc::downgrade(&(*w).tab);
+        (&mut (*w).st).app = Some((*w).app);
+        (&(*w).tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);
-        g::gtk_text_buffer_set_text((*w).tab.buffer.ptr(), c.as_ptr(), -1);
+        g::gtk_text_buffer_set_text((&(*w).tab).buffer.ptr(), c.as_ptr(), -1);
         let mut s = iter();
-        g::gtk_text_buffer_get_start_iter((*w).tab.buffer.ptr(), &mut s);
-        g::gtk_text_buffer_place_cursor((*w).tab.buffer.ptr(), &s);
-        (*w).tab.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).tab.buffer.ptr()));
-        (*w).tab.tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
-        g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_image_new());
-        g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_label_new(null_mut()));
+        g::gtk_text_buffer_get_start_iter((&(*w).tab).buffer.ptr(), &mut s);
+        g::gtk_text_buffer_place_cursor((&(*w).tab).buffer.ptr(), &s);
+        (&(*w).tab).view.set_ptr(g::gtk_text_view_new_with_buffer((&(*w).tab).buffer.ptr()));
+        (&(*w).tab).tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        g::gtk_box_append((&(*w).tab).tab_label.ptr().cast(), g::gtk_image_new());
+        g::gtk_box_append((&(*w).tab).tab_label.ptr().cast(), g::gtk_label_new(null_mut()));
         notepad_build_ui(&(*w).tab, (*w).st.ptr());
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        g::gtk_box_append(bx.cast(), (*w).tab.view.ptr());
-        g::gtk_box_append(bx.cast(), (*w).st.np_box.p());
+        g::gtk_box_append(bx.cast(), (&(*w).tab).view.ptr());
+        g::gtk_box_append(bx.cast(), (&(*w).st).np_box.p());
         g::gtk_window_set_child((*w).win.cast(), bx);
         EVENTS.with(|e| e.borrow_mut().clear());
         w
@@ -118,15 +118,15 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
 fn world_free(w: *mut World) {
     // SAFETY: a world of world_new(), freed once
     unsafe {
-        glib::gobject_ffi::g_signal_handlers_disconnect_matched((*w).tab.buffer.ptr().cast(),
+        glib::gobject_ffi::g_signal_handlers_disconnect_matched((&(*w).tab).buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(),
                                                                 std::rc::Rc::as_ptr(&(*w).tab).cast_mut().cast());
         g::gtk_window_destroy((*w).win.cast());
-        glib::gobject_ffi::g_object_unref((*w).tab.buffer.ptr().cast());
-        glib::gobject_ffi::g_object_unref((*w).tab.tab_label.ptr().cast());
-        (*w).tab.name.clear();
-        (*w).tab.path.clear();
+        glib::gobject_ffi::g_object_unref((&(*w).tab).buffer.ptr().cast());
+        glib::gobject_ffi::g_object_unref((&(*w).tab).tab_label.ptr().cast());
+        (&(*w).tab).name.clear();
+        (&(*w).tab).path.clear();
         drop(Box::from_raw(w));
     }
 }
@@ -143,7 +143,7 @@ fn st(w: *mut World) -> *mut EditorModeState {
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
     // SAFETY: a world
-    unsafe { (*w).tab.buffer.ptr() }
+    unsafe { (&(*w).tab).buffer.ptr() }
 }
 
 fn key(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
@@ -781,9 +781,9 @@ fn save() {
         events_are("");
         // Written there; the tab now that file
         assert_eq!(std::fs::read_to_string(&target).expect("written"), "x");
-        assert_eq!(crate::support::text(&(*w).tab.path).as_deref(), Some(target.as_str()));
-        assert_eq!(crate::support::text(&(*w).tab.name).as_deref(), Some("new.txt"));
-        assert_eq!(borrowed(g::gtk_label_get_text(g::gtk_widget_get_last_child((*w).tab.tab_label.ptr()).cast())),
+        assert_eq!(crate::support::text(&(&(*w).tab).path).as_deref(), Some(target.as_str()));
+        assert_eq!(crate::support::text(&(&(*w).tab).name).as_deref(), Some("new.txt"));
+        assert_eq!(borrowed(g::gtk_label_get_text(g::gtk_widget_get_last_child((&(*w).tab).tab_label.ptr()).cast())),
                    Some("new.txt"));
         let _ = std::fs::remove_file(&target);
         let _ = std::fs::remove_dir(&dir);
@@ -797,20 +797,20 @@ fn save() {
         assert!(entry_key((*st).np_save_entry.p(), gdk::GDK_KEY_Escape, 0));
         assert!(!visible((*st).np_save_bar.p()));
         // An empty path as no path; no name: untitled.txt
-        (*w).tab.path.set(lookin::glib::take(gstr("")).as_deref());
-        (*w).tab.name.clear();
-        (*w).tab.name.clear();
+        (&(*w).tab).path.set(lookin::glib::take(gstr("")).as_deref());
+        (&(*w).tab).name.clear();
+        (&(*w).tab).name.clear();
         assert!(key(w, gdk::GDK_KEY_S, gdk::GDK_CONTROL_MASK));
         assert_eq!(entry_text((*st).np_save_entry.p()), "untitled.txt");
         notepad_hide_save_as(&tabp(w));
         // A path: saved (the real editor_save_current(): the current tab
         // written over the file, unmodified); Ctrl+Shift+S asks
         let save_dir = tmp_dir("test_editor_notepad-XXXXXX");
-        (*w).tab.path.clear();
+        (&(*w).tab).path.clear();
         let path = save_dir.join("doc.txt");
-        (*w).tab.path.set(lookin::glib::take(gstr(&path.to_string_lossy())).as_deref());
-        (*w).tab.final_break.set(Some(c"\n"));
-        (*w).tab.line_ending.set(Some(c"Unix (LF)"));
+        (&(*w).tab).path.set(lookin::glib::take(gstr(&path.to_string_lossy())).as_deref());
+        (&(*w).tab).final_break.set(Some(c"\n"));
+        (&(*w).tab).line_ending.set(Some(c"Unix (LF)"));
         crate::support::editor::list_set(&(*(*w).app).editors, &[tabp(w)]);
         let p = cstr(&path.to_string_lossy());
         assert_ne!(glib::ffi::g_file_set_contents(p.as_ptr(), c"older text\n".as_ptr().cast(), -1, null_mut()), 0);
@@ -927,7 +927,7 @@ fn keys() {
         message_is(w, "No comments known for this file type");
         assert!(key(w, gdk::GDK_KEY_KP_Divide, c));
         message_is(w, "No comments known for this file type");
-        (*w).tab.name.set(lookin::glib::take(gstr("a.c")).as_deref());
+        (&(*w).tab).name.set(lookin::glib::take(gstr("a.c")).as_deref());
         assert!(key(w, gdk::GDK_KEY_slash, c));
         events_are("");
         status_is(w, "");

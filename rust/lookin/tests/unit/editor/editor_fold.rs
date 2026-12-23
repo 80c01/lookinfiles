@@ -263,7 +263,7 @@ fn world_server(text: &str, path: &str, mode: c_int, caps: Option<&str>) -> *mut
         g::gtk_text_buffer_place_cursor((*w).buffer, &start);
         view_init(w, &(*w).tab.clone(), &(*w).st, path, mode);
         let sw = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(sw.cast(), (*w).tab.view.ptr());
+        g::gtk_scrolled_window_set_child(sw.cast(), (&(*w).tab).view.ptr());
         g::gtk_widget_set_size_request(sw, 360, 400);
         (*w).win = window(sw);
         if caps.is_some() {
@@ -287,8 +287,8 @@ fn world_free(w: *mut World) {
         editor_fold_release(&(*w).tab);
         g::gtk_window_destroy((*w).win.cast());
         (*(*w).app).editors.borrow_mut().clear();
-        (*w).tab.path.clear();
-        (*w).tab.name.clear();
+        (&(*w).tab).path.clear();
+        (&(*w).tab).name.clear();
         glib::gobject_ffi::g_object_unref((*w).buffer.cast());
         drop(Box::from_raw(w));
     }
@@ -470,9 +470,9 @@ fn commands() {
     // NULL tab, Org-mode tab: nothing
     // SAFETY: NULL, the world's tab
     unsafe {
-        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
+        (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
         assert!(!run(w, EDITOR_FOLD_OPEN_EVERYTHING));
-        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
+        (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD);
     }
     assert_events("");
     world_free(w);
@@ -660,8 +660,8 @@ fn click_fold(w: *mut World, line: i32) {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
         g::gtk_text_buffer_get_iter_at_line((*w).buffer, &mut it, line);
         let (mut y, mut h, mut wy) = (0, 0, 0);
-        g::gtk_text_view_get_line_yrange((*w).tab.view.ptr().cast(), &it, &mut y, &mut h);
-        g::gtk_text_view_buffer_to_window_coords((*w).tab.view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y + h / 2,
+        g::gtk_text_view_get_line_yrange((&(*w).tab).view.ptr().cast(), &it, &mut y, &mut h);
+        g::gtk_text_view_buffer_to_window_coords((&(*w).tab).view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y + h / 2,
                                                  null_mut(), &mut wy);
         glib::gobject_ffi::g_signal_emit_by_name(click.cast(), c"pressed".as_ptr(), 1 as c_int,
                                                  (g::gtk_widget_get_width(gw) - DIFF_GUTTER_WIDTH - 2) as f64,
@@ -810,18 +810,18 @@ fn notepad_keys() {
     unsafe {
         for (keyval, hid) in chords {
             put(w, 0, 0);
-            (*w).st.np_chord_k = 1;
+            (&mut (*w).st).np_chord_k = 1;
             assert!(claims(&tabp(w), keyval as u32, gdk::GDK_CONTROL_MASK));
             assert!(key(w, keyval as u32, gdk::GDK_CONTROL_MASK));
-            assert_eq!((*w).st.np_chord_k, 0);
+            assert_eq!((&(*w).st).np_chord_k, 0);
             assert_hidden(w, hid);
             assert_events("[]");
         }
         // Another key ends nothing here; Ctrl+Q is never claimed
-        (*w).st.np_chord_k = 1;
+        (&mut (*w).st).np_chord_k = 1;
         assert!(!claims(&tabp(w), gdk::GDK_KEY_x as u32, gdk::GDK_CONTROL_MASK));
         assert!(!key(w, gdk::GDK_KEY_x as u32, gdk::GDK_CONTROL_MASK));
-        assert_ne!((*w).st.np_chord_k, 0);
+        assert_ne!((&(*w).st).np_chord_k, 0);
         assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, 0));
         assert!(!claims(&tabp(w), gdk::GDK_KEY_q as u32, gdk::GDK_CONTROL_MASK));
         assert!(!claims(&tabp(w), gdk::GDK_KEY_Q as u32, gdk::GDK_CONTROL_MASK));
@@ -829,21 +829,21 @@ fn notepad_keys() {
         put(w, 6, 0);
         assert!(key(w, gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
         assert_events("[][No fold here]");
-        (*w).st.np_chord_k = 0;
+        (&mut (*w).st).np_chord_k = 0;
         assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
         // Modifiers alone, other modes, no state, Org-mode
         assert!(!key(w, gdk::GDK_KEY_Control_L as u32, gdk::GDK_CONTROL_MASK));
         assert!(!key(w, gdk::GDK_KEY_ISO_Level3_Shift as u32, 0));
-        (*w).tab.mode.set(EDITOR_MODE_VIM);
+        (&(*w).tab).mode.set(EDITOR_MODE_VIM);
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
-        (*w).st.np_chord_k = 1;
+        (&mut (*w).st).np_chord_k = 1;
         assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        (*w).st.np_chord_k = 0;
-        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
+        (&mut (*w).st).np_chord_k = 0;
+        (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
-        (*w).st.np_chord_k = 1;
+        (&mut (*w).st).np_chord_k = 1;
         assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
-        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
+        (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD);
         mode_state_take(&(*w).tab);
         assert!(!key(w, gdk::GDK_KEY_braceleft as u32, cs));
         assert!(!claims(&tabp(w), gdk::GDK_KEY_l as u32, gdk::GDK_CONTROL_MASK));
@@ -855,7 +855,7 @@ fn notepad_keys() {
 
 fn prefix(w: *mut World) -> isize {
     // SAFETY: a world's view
-    unsafe { glib::gobject_ffi::g_object_get_data((*w).tab.view.ptr().cast(), c"editor-fold-prefix".as_ptr()) as isize }
+    unsafe { glib::gobject_ffi::g_object_get_data((&(*w).tab).view.ptr().cast(), c"editor-fold-prefix".as_ptr()) as isize }
 }
 
 fn emacs_keys() {
@@ -918,12 +918,12 @@ fn emacs_keys() {
         assert_events("[C-c-][C-c: C-c @ for folds][C-c-][Quit][C-c-][C-c: C-c @ for folds]");
         assert_eq!(prefix(w), 0);
         // Not while another prefix or the minibuffer is active, nor with Alt
-        (*w).st.emacs_prefix = EMACS_PREFIX_NONE + 1;
+        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_NONE + 1;
         assert!(!key(w, gdk::GDK_KEY_c as u32, c));
-        (*w).st.emacs_prefix = EMACS_PREFIX_NONE;
-        (*w).st.emacs_mini_mode = EMACS_MINI_NONE + 1;
+        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_NONE;
+        (&mut (*w).st).emacs_mini_mode = EMACS_MINI_NONE + 1;
         assert!(!key(w, gdk::GDK_KEY_c as u32, c));
-        (*w).st.emacs_mini_mode = EMACS_MINI_NONE;
+        (&mut (*w).st).emacs_mini_mode = EMACS_MINI_NONE;
         assert!(!key(w, gdk::GDK_KEY_c as u32, cm));
         assert!(!key(w, gdk::GDK_KEY_c as u32, 0));
         // Modifiers alone keep the prefix
@@ -1183,8 +1183,8 @@ fn fold_cell(w: *mut World, line: i32) -> Vec<u8> {
         let mut it = std::mem::zeroed::<g::GtkTextIter>();
         g::gtk_text_buffer_get_iter_at_line((*w).buffer, &mut it, line);
         let (mut y, mut h, mut wy) = (0, 0, 0);
-        g::gtk_text_view_get_line_yrange((*w).tab.view.ptr().cast(), &it, &mut y, &mut h);
-        g::gtk_text_view_buffer_to_window_coords((*w).tab.view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y, null_mut(),
+        g::gtk_text_view_get_line_yrange((&(*w).tab).view.ptr().cast(), &it, &mut y, &mut h);
+        g::gtk_text_view_buffer_to_window_coords((&(*w).tab).view.ptr().cast(), g::GTK_TEXT_WINDOW_LEFT, 0, y, null_mut(),
                                                  &mut wy);
         let mut out = Vec::new();
         let x0 = 0.max(tw - DIFF_GUTTER_WIDTH - 10);

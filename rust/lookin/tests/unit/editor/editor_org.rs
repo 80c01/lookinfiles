@@ -117,32 +117,32 @@ fn set_inserting(w: *mut World, on: bool) {
     // SAFETY: the world's tab, buffer and engine; the host lives as long as
     // the program
     unsafe {
-        if (*w).st.vim.is_none() {
+        if (&(*w).st).vim.is_none() {
             // (from_glib_none) the world's buffer, a GObject
-            (*w).st.vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((*w).tab.buffer.ptr()), None));
+            (&mut (*w).st).vim = Some(lookin::vim::vim_engine::VimEngine::new(&gtk4::glib::translate::from_glib_none((&(*w).tab).buffer.ptr()), None));
         }
-        let e = (*w).st.vim.clone().unwrap();
+        let e = (&(*w).st).vim.clone().unwrap();
         let mut it = iter();
-        g::gtk_text_buffer_get_iter_at_mark((*w).tab.buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((*w).tab.buffer.ptr()));
+        g::gtk_text_buffer_get_iter_at_mark((&(*w).tab).buffer.ptr(), &mut it, g::gtk_text_buffer_get_insert((&(*w).tab).buffer.ptr()));
         let at = g::gtk_text_iter_get_offset(&it);
         vim_reset(&e);
         if on {
             vim_feed(&e, 'i' as u32);
         }
-        g::gtk_text_buffer_get_iter_at_offset((*w).tab.buffer.ptr(), &mut it, at);
-        g::gtk_text_buffer_place_cursor((*w).tab.buffer.ptr(), &it);
+        g::gtk_text_buffer_get_iter_at_offset((&(*w).tab).buffer.ptr(), &mut it, at);
+        g::gtk_text_buffer_place_cursor((&(*w).tab).buffer.ptr(), &it);
     }
 }
 
 /// The Emacs echo area
 fn echo_now() -> String {
     // SAFETY: the current world's echo label
-    unsafe { borrowed(g::gtk_label_get_text((*CUR.get()).st.emacs_mb_echo.p().cast())).unwrap_or("").to_string() }
+    unsafe { borrowed(g::gtk_label_get_text((&(*CUR.get()).st).emacs_mb_echo.p().cast())).unwrap_or("").to_string() }
 }
 
 fn echo_clear() {
     // SAFETY: the current world's echo label
-    unsafe { g::gtk_label_set_text((*CUR.get()).st.emacs_mb_echo.p().cast(), c"".as_ptr()) };
+    unsafe { g::gtk_label_set_text((&(*CUR.get()).st).emacs_mb_echo.p().cast(), c"".as_ptr()) };
 }
 
 /// The prompt opened since the last look, as events: emacs_prompt() sets
@@ -179,9 +179,9 @@ fn flush_prompt() {
 fn label_was(w: *mut World, text: &str) {
     // SAFETY: the world's tab label
     unsafe {
-        let label = g::gtk_widget_get_last_child((*w).tab.tab_label.ptr());
+        let label = g::gtk_widget_get_last_child((&(*w).tab).tab_label.ptr());
         assert_eq!(borrowed(g::gtk_label_get_text(label.cast())), Some(text));
-        assert_ne!(g::gtk_image_get_storage_type(g::gtk_widget_get_first_child((*w).tab.tab_label.ptr()).cast()),
+        assert_ne!(g::gtk_image_get_storage_type(g::gtk_widget_get_first_child((&(*w).tab).tab_label.ptr()).cast()),
                    g::GTK_IMAGE_EMPTY);
         g::gtk_label_set_text(label.cast(), c"-".as_ptr());
     }
@@ -199,26 +199,26 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
         (*w).win = g::gtk_window_new();
         (*(*w).app).window.set_ptr((*w).win.cast());
         (*w).tab = crate::support::editor::tab_new((*w).app, None);
-        (*w).tab.name.set(lookin::glib::take(gstr(name)).as_deref());
-        (*w).tab.mode.set(mode);
+        (&(*w).tab).name.set(lookin::glib::take(gstr(name)).as_deref());
+        (&(*w).tab).mode.set(mode);
         (*w).st.plant(&(*w).tab);
-        (*w).st.tab = std::rc::Rc::downgrade(&(*w).tab);
-        (*w).st.np_status_label = Some(gtk4::Label::new(Some("")));
-        (*w).tab.buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
+        (&mut (*w).st).tab = std::rc::Rc::downgrade(&(*w).tab);
+        (&mut (*w).st).np_status_label = Some(gtk4::Label::new(Some("")));
+        (&(*w).tab).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         let c = cstr(text);
-        g::gtk_text_buffer_set_text((*w).tab.buffer.ptr(), c.as_ptr(), -1);
+        g::gtk_text_buffer_set_text((&(*w).tab).buffer.ptr(), c.as_ptr(), -1);
         let mut s = iter();
-        g::gtk_text_buffer_get_start_iter((*w).tab.buffer.ptr(), &mut s);
-        g::gtk_text_buffer_place_cursor((*w).tab.buffer.ptr(), &s);
-        (*w).tab.view.set_ptr(g::gtk_text_view_new_with_buffer((*w).tab.buffer.ptr()));
-        g::gtk_window_set_child((*w).win.cast(), (*w).tab.view.ptr());
-        (*w).tab.tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
-        g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_image_new());
-        g::gtk_box_append((*w).tab.tab_label.ptr().cast(), g::gtk_label_new(c"-".as_ptr()));
+        g::gtk_text_buffer_get_start_iter((&(*w).tab).buffer.ptr(), &mut s);
+        g::gtk_text_buffer_place_cursor((&(*w).tab).buffer.ptr(), &s);
+        (&(*w).tab).view.set_ptr(g::gtk_text_view_new_with_buffer((&(*w).tab).buffer.ptr()));
+        g::gtk_window_set_child((*w).win.cast(), (&(*w).tab).view.ptr());
+        (&(*w).tab).tab_label.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
+        g::gtk_box_append((&(*w).tab).tab_label.ptr().cast(), g::gtk_image_new());
+        g::gtk_box_append((&(*w).tab).tab_label.ptr().cast(), g::gtk_label_new(c"-".as_ptr()));
         emacs_build_ui(&(*w).tab, &mut (*w).st);
         CUR.set(w);
         events_clear();
-        (*w).st.vim_cl_echo = Some(gtk4::Label::new(Some("")));
+        (&mut (*w).st).vim_cl_echo = Some(gtk4::Label::new(Some("")));
         if mode == EDITOR_MODE_VIM {
             set_inserting(w, true);
         }
@@ -229,18 +229,18 @@ fn world_new(name: &str, mode: c_int, text: &str) -> *mut World {
 fn world_free(w: *mut World) {
     // SAFETY: a world of world_new(), freed once
     unsafe {
-        glib::gobject_ffi::g_signal_handlers_disconnect_matched((*w).tab.buffer.ptr().cast(),
+        glib::gobject_ffi::g_signal_handlers_disconnect_matched((&(*w).tab).buffer.ptr().cast(),
                                                                 glib::gobject_ffi::G_SIGNAL_MATCH_DATA, 0, 0,
                                                                 null_mut(), null_mut(),
                                                                 std::rc::Rc::as_ptr(&(*w).tab).cast_mut().cast());
         g::gtk_window_destroy((*w).win.cast());
-        glib::gobject_ffi::g_object_unref((*w).tab.buffer.ptr().cast());
-        glib::gobject_ffi::g_object_unref((*w).tab.tab_label.ptr().cast());
-        (*w).st.vim = None; // the engine goes
-        (*w).tab.name.clear();
-        (*w).tab.path.clear();
-        (*w).st.emacs_prompt_data = None;
-        (*w).st.emacs_completions = None;
+        glib::gobject_ffi::g_object_unref((&(*w).tab).buffer.ptr().cast());
+        glib::gobject_ffi::g_object_unref((&(*w).tab).tab_label.ptr().cast());
+        (&mut (*w).st).vim = None; // the engine goes
+        (&(*w).tab).name.clear();
+        (&(*w).tab).path.clear();
+        (&mut (*w).st).emacs_prompt_data = None;
+        (&mut (*w).st).emacs_completions = None;
         drop(Box::from_raw(w));
     }
     CUR.set(null_mut());
@@ -253,7 +253,7 @@ fn tabp(w: *mut World) -> Tab {
 
 fn buf(w: *mut World) -> *mut g::GtkTextBuffer {
     // SAFETY: a world
-    unsafe { (*w).tab.buffer.ptr() }
+    unsafe { (&(*w).tab).buffer.ptr() }
 }
 
 fn text_of(w: *mut World) -> String {
@@ -382,16 +382,16 @@ fn is_org() {
     // SAFETY: the world's tab, NULL
     unsafe {
         assert_ne!(orgmode_editor_is_org(&tabp(w)), 0);
-        (*w).tab.text_mode.set(true);
+        (&(*w).tab).text_mode.set(true);
         assert_eq!(orgmode_editor_is_org(&tabp(w)), 0);
-        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
+        (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
         assert_ne!(orgmode_editor_is_org(&tabp(w)), 0);
-        (*w).tab.mode.set(EDITOR_MODE_EMACS);
-        (*w).tab.text_mode.set(false);
-        (*w).tab.name.set(lookin::glib::take(gstr("a.txt")).as_deref());
+        (&(*w).tab).mode.set(EDITOR_MODE_EMACS);
+        (&(*w).tab).text_mode.set(false);
+        (&(*w).tab).name.set(lookin::glib::take(gstr("a.txt")).as_deref());
         assert_eq!(orgmode_editor_is_org(&tabp(w)), 0);
-        (*w).tab.name.clear();
-        (*w).tab.name.clear();
+        (&(*w).tab).name.clear();
+        (&(*w).tab).name.clear();
         assert_eq!(orgmode_editor_is_org(&tabp(w)), 0);
         // Not Org: keys, commands and names are not taken
         assert!(!key(w, gdk::GDK_KEY_Tab, 0));
@@ -399,7 +399,7 @@ fn is_org() {
         let mut names: Vec<String> = Vec::new();
         orgmode_editor_add_command_names(&tabp(w), &mut names);
         assert_eq!(names.len(), 0);
-        (*w).tab.mode.set(EDITOR_MODE_ORGMODE);
+        (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
         orgmode_editor_add_command_names(&tabp(w), &mut names);
         assert_eq!(names.len(), 44);
         let name = |i: usize| Some(names[i].as_str());
@@ -487,8 +487,8 @@ fn folding() {
     // Text mode: reset shows everything
     // SAFETY: the world's tab
     unsafe {
-        (*w).tab.text_mode.set(true);
-        (*w).tab.mode.set(EDITOR_MODE_EMACS);
+        (&(*w).tab).text_mode.set(true);
+        (&(*w).tab).mode.set(EDITOR_MODE_EMACS);
         orgmode_editor_reset_visibility(&tabp(w));
     }
     assert_hidden(w, "0000000000");
@@ -502,11 +502,11 @@ fn folding() {
     assert!(key(w, gdk::GDK_KEY_Tab, 0));
     // SAFETY: the world's state and tab
     unsafe {
-        assert_eq!(label_text((*w).st.vim_cl_echo.p()), "EMPTY ENTRY"); // vim_echo
-        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
+        assert_eq!(label_text((&(*w).st).vim_cl_echo.p()), "EMPTY ENTRY"); // vim_echo
+        (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD);
         cursor_at(w, 2, 0);
         assert!(key(w, gdk::GDK_KEY_Tab, 0));
-        assert_eq!(label_label((*w).st.np_status_label.p()), "CHILDREN");
+        assert_eq!(label_label((&(*w).st).np_status_label.p()), "CHILDREN");
     }
     world_free(w);
 
@@ -694,10 +694,10 @@ fn todo_priority_tags() {
     // Not Emacs: commands asking a question refuse
     // SAFETY: the world's tab and state (the old name leaks as in C)
     unsafe {
-        (*w).tab.mode.set(EDITOR_MODE_NOTEPAD);
-        (*w).tab.name.set(lookin::glib::take(gstr("b.org")).as_deref());
+        (&(*w).tab).mode.set(EDITOR_MODE_NOTEPAD);
+        (&(*w).tab).name.set(lookin::glib::take(gstr("b.org")).as_deref());
         assert!(command(w, "org-set-tags-command"));
-        assert_eq!(label_label((*w).st.np_status_label.p()),
+        assert_eq!(label_label((&(*w).st).np_status_label.p()),
                    "This Org command asks a question: use the Emacs or Org-mode editor mode");
     }
     // Not Emacs: C-c is not a prefix
@@ -732,7 +732,7 @@ fn dates() {
     answer("today");
     assert_text(w, "* Task<2026-11-04 Wed>\nAt <2026-11-02 Mon 10:00> ok");
     // SAFETY: the world's state
-    unsafe { (*w).st.emacs_universal_arg = 1 };
+    unsafe { (&mut (*w).st).emacs_universal_arg = 1 };
     cc(w, gdk::GDK_KEY_exclam, false);
     assert!(events_now().contains("'Date and time (now, +3, +2w, mon, 2026-11-02 10:00): ' '' @["));
     answer("today"); // the cursor is on the new timestamp: replaced
@@ -743,7 +743,7 @@ fn dates() {
     answer("2026-12-25");
     assert_text(w, "* Task[2026-11-04 Wed 10:07]\nAt <2026-12-25 Fri 10:07> ok");
     // SAFETY: the world's state
-    unsafe { (*w).st.emacs_universal_arg = 0 };
+    unsafe { (&mut (*w).st).emacs_universal_arg = 0 };
     // Shift+arrows on a timestamp: the day, the field under the cursor, minutes by 5
     cursor_at(w, 1, 6);
     assert!(key(w, gdk::GDK_KEY_Right, shift));
@@ -818,14 +818,14 @@ fn tables_templates() {
     assert!(!key(w, gdk::GDK_KEY_Return, 0));
     // RET in a table in Vim's normal mode: not taken
     // SAFETY: the world's tab
-    unsafe { (*w).tab.mode.set(EDITOR_MODE_VIM) };
+    unsafe { (&(*w).tab).mode.set(EDITOR_MODE_VIM) };
     set_inserting(w, false);
     cursor_at(w, 0, 2);
     assert!(!key(w, gdk::GDK_KEY_Return, 0));
     cursor_at(w, line_count(w) - 1, 2);
     // The template: TAB expands it (not in Vim's normal mode)
     // SAFETY: the world's tab
-    unsafe { (*w).tab.mode.set(EDITOR_MODE_VIM) };
+    unsafe { (&(*w).tab).mode.set(EDITOR_MODE_VIM) };
     set_inserting(w, false);
     assert!(!key(w, gdk::GDK_KEY_Tab, 0));
     set_inserting(w, true);
@@ -846,7 +846,7 @@ fn links_navigation() {
                       "* Top\n[[https://e.org][site]] [[*Sub]] [[file:other.org::x]] [[pic.png]] [[file:sub]] \
                        [[./gone.txt]] [[*None]] [[*Top]]\n** Sub\n*** Deep\n** Sub2\nend");
     // SAFETY: the world's tab
-    unsafe { (*w).tab.path.set(lookin::glib::take(gstr(&dir.join("a.org").to_string_lossy())).as_deref())};
+    unsafe { (&(*w).tab).path.set(lookin::glib::take(gstr(&dir.join("a.org").to_string_lossy())).as_deref())};
     let links: [(i32, &str, Option<&str>); 8] = [
         (3, "[launch https://e.org]", Some("https://e.org")),
         (24, "", None),
@@ -954,9 +954,9 @@ fn sparse_prefixes() {
     assert!(key(w, gdk::GDK_KEY_t, 0)); // the prefix stayed
     // SAFETY: the world's state
     unsafe {
-        (*w).st.emacs_prefix = EMACS_PREFIX_CTRL_X;
+        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_CTRL_X;
         assert!(!key(w, gdk::GDK_KEY_c, gdk::GDK_CONTROL_MASK));
-        (*w).st.emacs_prefix = EMACS_PREFIX_NONE;
+        (&mut (*w).st).emacs_prefix = EMACS_PREFIX_NONE;
     }
     // C-c C-c on #+ lines
     set_text(w, "#+TITLE: x");
