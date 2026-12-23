@@ -600,6 +600,7 @@ pub mod vim {
     pub mod vim_engine_ops;
     pub mod vim_engine_map;
     pub mod vim_engine_state;
+    pub mod vim_engine_surround;
     pub mod vim_map;
     pub mod vim_shared;
     pub mod vim_engine_visual;

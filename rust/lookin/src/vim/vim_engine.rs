@@ -15,6 +15,7 @@ use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
 use super::vim_engine_motions::{do_motion, move_cursor, Motion};
 use super::vim_engine_normal::{exec_simple, open_cmdline_for, start_recording_dot};
 use super::vim_engine_ops::{apply_operator, exec_operator, exec_operator_lines, motion_range};
+use super::vim_engine_surround::exec_surround;
 use super::vim_engine_visual::{enter_visual, exec_visual, exit_visual, update_visual};
 use super::vim_keys::{ctrl, is_ctrl, to_display, vim_key_normalize, KEY_BS, KEY_CR, KEY_ESC, KEY_NL};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, vcol};
@@ -70,6 +71,7 @@ pub const CMD_OPERATOR_LINES: c_int = 2;
 pub const CMD_VISUAL_OP: c_int = 3;
 pub const CMD_TEXTOBJ: c_int = 4;
 pub const CMD_SIMPLE: c_int = 5;
+pub const CMD_SURROUND: c_int = 6;
 
 const PARSE_INCOMPLETE: c_int = 0;
 const PARSE_INVALID: c_int = 1;
@@ -159,6 +161,11 @@ pub trait VimHost {
     /// Show a file at a line (byte index), for a mark set in it
     fn jump_file(&self, _path: &[u8], _line: c_int, _index: c_int) -> bool {
         false
+    }
+    /// Lines commented, or uncommented when all are (None: the comments of the
+    /// file are not known)
+    fn toggle_comment(&self, _text: &[u8]) -> Option<Vec<u8>> {
+        None
     }
     /// The mark of a line comment in the file, empty when its language has
     /// none (None: prose, not code)
@@ -1104,14 +1111,20 @@ fn feed_key(e: &VimEngine, key: u32) -> bool {
         state_changed(e);
         return true;
     }
-    let npending = e.pending.borrow().len();
-    e.pending.borrow_mut().clear();
+    let keys = e.pending.take();
+    let npending = keys.len();
     if st == PARSE_INVALID {
         state_changed(e);
         // A lone key Vim does not use (Ctrl+S...) goes to the application
         return !(npending == 1 && is_ctrl(key));
     }
     e.beeped.set(false);
+    if cmd.kind == CMD_SURROUND {
+        begin_change(e);
+        exec_surround(e, &cmd, &keys);
+        after_command(e);
+        return true;
+    }
     exec_command(e, &cmd);
     true
 }

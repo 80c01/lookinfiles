@@ -14,6 +14,7 @@ const CMD_OPERATOR: c_int = 1;
 const CMD_OPERATOR_LINES: c_int = 2;
 const CMD_TEXTOBJ: c_int = 4;
 const CMD_SIMPLE: c_int = 5;
+const CMD_SURROUND: c_int = 6;
 
 // vim_keys.rs
 const KEY_ESC: u32 = 0xE001;
@@ -47,6 +48,8 @@ pub struct VimCmd {
     pub key: [u32; 2],
     pub arg: u32,
     pub force: u32,
+    pub with: u32, // surround: the new pair
+    pub tag: u32,  // where its tag starts in the keys (< and t)
 }
 
 /// Keys standing for other keys in Normal / Visual mode
@@ -152,7 +155,7 @@ fn parse_operator(keys: &[u32], pos: usize, op: &mut [u32; 2]) -> Step {
         if pos + 1 >= keys.len() {
             return (0, INCOMPLETE);
         }
-        if in_set(keys[pos + 1], "~uU?qw") {
+        if in_set(keys[pos + 1], "~uU?qwc") {
             *op = ['g' as u32, keys[pos + 1]];
             return (2, DONE);
         }
@@ -212,7 +215,7 @@ fn parse_simple(keys: &[u32], pos: usize, visual: bool, recording: bool, out: &m
         }
         let set = if is('g') {
             if visual {
-                "Jv~uU?qwJ"
+                "Jv~uU?qwJc"
             } else {
                 "JpPviI&tTa8ry"
             }
@@ -247,6 +250,62 @@ fn parse_simple(keys: &[u32], pos: usize, visual: bool, recording: bool, out: &m
         return simple_done(out, k, 0, 0, 1);
     }
     (0, INVALID)
+}
+
+/// The new pair of a surround command at keys[p]; a tag goes on up to its >
+/// or Enter
+fn parse_pair(keys: &[u32], p: usize, out: &mut VimCmd) -> c_int {
+    let Some(&key) = keys.get(p) else { return INCOMPLETE };
+    out.kind = CMD_SURROUND;
+    out.with = key;
+    out.tag = p as u32 + 1;
+    if keys[p..].contains(&KEY_ESC) {
+        return INVALID;
+    }
+    let last = keys[keys.len() - 1];
+    if in_set(key, "<t") && (keys.len() == p + 1 || (last != '>' as u32 && last != KEY_CR)) {
+        return INCOMPLETE;
+    }
+    DONE
+}
+
+/// ys{motion}{pair}, yss{pair}, cs{old}{new}, ds{old}: from keys[p], after
+/// the s
+fn parse_surround(keys: &[u32], mut p: usize, out: &mut VimCmd) -> c_int {
+    let Some(&key) = keys.get(p) else { return INCOMPLETE };
+    if key == KEY_ESC {
+        return INVALID;
+    }
+    if out.op[0] != 'y' as u32 {
+        out.arg = key;
+        if out.op[0] == 'd' as u32 {
+            out.kind = CMD_SURROUND;
+            return DONE;
+        }
+        return parse_pair(keys, p + 1, out);
+    }
+    if key == 's' as u32 {
+        return parse_pair(keys, p + 1, out);
+    }
+    let mut count = 0;
+    while p < keys.len() && is_digit(keys[p], count > 0) {
+        count = add_digit(count, keys[p]);
+        p += 1;
+    }
+    if count > 0 {
+        out.count = count;
+    }
+    if p >= keys.len() {
+        return INCOMPLETE;
+    }
+    let (mut used, mut st) = parse_textobj(keys, p, out);
+    if st == INVALID {
+        (used, st) = parse_motion(keys, p, out);
+    }
+    if st != DONE || in_set(out.key[0], "/?") {
+        return if st == DONE { INVALID } else { st };
+    }
+    parse_pair(keys, p + used, out)
 }
 
 fn add_digit(count: c_int, d: u32) -> c_int {
@@ -293,6 +352,9 @@ pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> c
     let whole = |end: usize| if end == n { DONE } else { INVALID };
 
     if visual {
+        if keys[pos] == 'g' as u32 && keys.get(pos + 1) == Some(&('S' as u32)) {
+            return parse_pair(keys, pos + 2, out);
+        }
         let (used, st) = parse_textobj(keys, pos, out);
         if st == INCOMPLETE {
             return st;
@@ -347,6 +409,9 @@ pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> c
         }
         if keys[p] == KEY_ESC {
             return INVALID;
+        }
+        if op[1] == 0 && in_set(op[0], "dcy") && keys[p] == 's' as u32 && out.force == 0 {
+            return parse_surround(keys, p + 1, out);
         }
         // Doubled: dd, >>, g~~ / g~g~
         if op[1] == 0 && keys[p] == op[0] {

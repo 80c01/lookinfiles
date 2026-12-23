@@ -28,7 +28,9 @@ macro, et la règle. Les messages restent en anglais, comme dans Vim.
 
 | Domaine | Pris en charge |
 |---|---|
-| Opérateurs | `d` `c` `y` `>` `<` `=` `g~` `gu` `gU` `g?` `gq` `gw`, doublés pour les lignes (`dd`, `gUU`) |
+| Opérateurs | `d` `c` `y` `>` `<` `=` `g~` `gu` `gU` `g?` `gq` `gw` `gc`, doublés pour les lignes (`dd`, `gUU`) |
+| Commentaires | `gcc`, `gc` avec un mouvement ou sur une sélection : commente, ou décommente si toutes les lignes le sont |
+| Entourer | `ysiw"` met des guillemets autour d’un mot, `yss)` des parenthèses autour de la ligne, `cs'"` les change, `ds(` les retire, `gS` agit sur une sélection ; `t` est une balise (`ysiwtb` puis `Entrée`) |
 | Mouvements | Mots, fins de ligne, `f` `t` `F` `T` `;` `,`, `%`, paragraphes, phrases, `H` `M` `L`, `[[` `]]`… |
 | Objets texte | `iw` `aw`, `is` `as`, `ip` `ap`, parenthèses et crochets, guillemets, balises (`it` `at`) |
 | Registres | `"a`–`"z` (`"A` ajoute), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` / `"*` (presse-papiers du système, aussi celui par défaut) |

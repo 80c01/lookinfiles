@@ -2449,11 +2449,22 @@ msgstr "Éditeur : mode Vim"
 
 #: src/chrome/help.c:331
 msgid ""
-"Operators d c y > < = g~ gu gU g? gq with any motion or text object (dd, cc, "
-"yy... on lines)"
+"Operators d c y > < = g~ gu gU g? gq gc with any motion or text object (dd, "
+"cc, yy... on lines)"
 msgstr ""
-"Opérateurs d c y > < = g~ gu gU g? gq avec tout mouvement ou objet texte "
+"Opérateurs d c y > < = g~ gu gU g? gq gc avec tout mouvement ou objet texte "
 "(dd, cc, yy… sur les lignes)"
+
+#: src/chrome/help.c
+msgid "Comment / uncomment lines (also on a Visual selection)"
+msgstr "Commenter / décommenter des lignes (aussi sur une sélection visuelle)"
+
+#: src/chrome/help.c
+msgid ""
+"Surround: add, change or remove quotes, brackets or a tag around a text"
+msgstr ""
+"Entourer : ajouter, changer ou retirer guillemets, parenthèses ou balise "
+"autour d’un texte"
 
 #: src/chrome/help.c:332
 msgid "Character, line and word motions (counts everywhere)"

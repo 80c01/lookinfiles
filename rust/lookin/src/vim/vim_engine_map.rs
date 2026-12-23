@@ -47,7 +47,7 @@ fn map_mode(e: &VimEngine) -> Option<u8> {
     }
     let op = match rest {
         [o, ..] if is(*o, b"dcy<>=!") => 1,
-        [g, o, ..] if is(*g, b"g") && is(*o, b"~uUqw?") => 2,
+        [g, o, ..] if is(*g, b"g") && is(*o, b"~uUqwc?") => 2,
         _ => return None,
     };
     let rest = &rest[op..];

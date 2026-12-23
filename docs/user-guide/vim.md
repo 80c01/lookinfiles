@@ -24,7 +24,9 @@ keys typed so far, `recording @x` while a macro records, and the ruler.
 
 | Area | Supported |
 |---|---|
-| Operators | `d` `c` `y` `>` `<` `=` `g~` `gu` `gU` `g?` `gq` `gw`, doubled for lines (`dd`, `gUU`) |
+| Operators | `d` `c` `y` `>` `<` `=` `g~` `gu` `gU` `g?` `gq` `gw` `gc`, doubled for lines (`dd`, `gUU`) |
+| Comments | `gcc`, `gc` with a motion or on a selection: comment, or uncomment when all the lines are |
+| Surround | `ysiw"` puts quotes around a word, `yss)` around the line, `cs'"` changes them, `ds(` removes them, `gS` acts on a selection; `t` is a tag (`ysiwtb` then `Enter`) |
 | Motions | Words, line ends, `f` `t` `F` `T` `;` `,`, `%`, paragraphs, sentences, `H` `M` `L`, `[[` `]]`... |
 | Text objects | `iw` `aw`, `is` `as`, `ip` `ap`, brackets, quotes, tags (`it` `at`) |
 | Registers | `"a`–`"z` (`"A` appends), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` / `"*` (system clipboard, also the default) |

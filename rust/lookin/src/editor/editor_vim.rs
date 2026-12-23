@@ -31,7 +31,7 @@ use crate::editor::editor_tagbar::editor_tagbar_set_vim;
 use crate::editor::editor_vim_rc;
 use crate::editor::editor_vim_files::{close_all, close_tab, defer_close, save_as, tab_is_modified, write, write_all, ExError};
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
-use crate::editor::line_comment::syntax;
+use crate::editor::line_comment::{syntax, toggle_text};
 use crate::explorer::nav_keys;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
@@ -1293,6 +1293,9 @@ impl VimHost for TabHost {
             }
         });
         true
+    }
+    fn toggle_comment(&self, text: &[u8]) -> Option<Vec<u8>> {
+        Some(toggle_text(text, &syntax(&on_file_name(&self.tab()?)?)?))
     }
     fn comment_mark(&self) -> Option<Vec<u8>> {
         let s = syntax(&on_file_name(&self.tab()?)?)?;

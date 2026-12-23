@@ -567,6 +567,20 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
         }
         return;
     }
+    if o0 == b'g' as u32 && o1 == b'c' as u32 {
+        let (mut a, mut b) = (iter_line(e, r.line1), iter_line(e, r.line2));
+        line_end(&mut b);
+        let text = a.slice(&b);
+        let Some(new) = host(e).toggle_comment(&text) else {
+            return message(e, true, b"The comments of this file are not known");
+        };
+        if new != text {
+            delete(e, &mut a, &mut b);
+            insert_text(e, &mut a, &new);
+        }
+        set_cursor_line(e, r.line1, true);
+        return;
+    }
     if o0 == b'g' as u32 && (o1 == b'q' as u32 || o1 == b'w' as u32) {
         let last = format_lines(e, r.line1, r.line2);
         if o1 == b'q' as u32 {
@@ -675,14 +689,22 @@ pub fn motion_range(e: &VimEngine, cmd: &VimCmd, m: &Motion, cursor_it: &It) -> 
     r
 }
 
-/// Operators that do something with an empty range too: c, and > < = gq gw,
+/// Operators that do something with an empty range too: c, and > < = gq gw gc,
 /// which take whole lines
 fn acts_on_lines(cmd: &VimCmd) -> bool {
     let is = |c: u32, set: &[u8]| set.iter().any(|&x| c == x as u32);
-    is(cmd.op[0], b"c<>=") || (cmd.op[0] == b'g' as u32 && is(cmd.op[1], b"qw"))
+    is(cmd.op[0], b"c<>=") || (cmd.op[0] == b'g' as u32 && is(cmd.op[1], b"qwc"))
 }
 
-pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
+pub fn exec_operator(e: &VimEngine, cmd: &VimCmd) {
+    if let Some((mut r, numbered)) = operator_range(e, cmd) {
+        apply_operator(e, cmd, &mut r, numbered);
+    }
+}
+
+/// The text an operator takes, and whether its delete goes to "1 (None:
+/// nothing to do, or a beep)
+pub fn operator_range(e: &VimEngine, cmd_in: &VimCmd) -> Option<(VimRange, bool)> {
     let cmd = *cmd_in;
     let cur = cursor(e);
     let mut r = VimRange::default();
@@ -692,7 +714,7 @@ pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
         let mut lw = false;
         if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(&cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) > 0 {
             beep(e);
-            return;
+            return None;
         }
         r.start = s.off();
         r.end = t.off();
@@ -722,7 +744,7 @@ pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
             r.line2 = t.line();
         }
         if r.start == r.end && !acts_on_lines(&cmd) {
-            return;
+            return None;
         }
     } else if cmd.op[0] == b'c' as u32
         && (cmd.key[0] == b'w' as u32 || cmd.key[0] == b'W' as u32)
@@ -746,7 +768,7 @@ pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
     } else {
         let Some(m) = do_motion(e, &cmd, true, &cur) else {
             beep(e);
-            return;
+            return None;
         };
         if m.jump {
             push_jump(e);
@@ -757,10 +779,10 @@ pub fn exec_operator(e: &VimEngine, cmd_in: &VimCmd) {
             if cmd.op[0] == b'y' as u32 {
                 reg_set(e, cmd.reg, b"", REG_CHAR, REG_YANK);
             }
-            return;
+            return None;
         }
     }
-    apply_operator(e, &cmd, &mut r, numbered);
+    Some((r, numbered))
 }
 
 /// dd, 3>>, gUU... false: 2dd on the last line does nothing

@@ -382,7 +382,9 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Emacs mode"), c"M-x", N_(c"Execute command (e.g. flymake-show-buffer-diagnostics, lsp-rename, lsp-format-buffer, lsp-execute-code-action, revert-buffer, auto-revert-mode)"), 0),
     e(N_(c"Editor: Emacs mode"), c"Tab / C-g (minibuffer)", N_(c"Complete the command, tag or *Heading link (lists candidates) / quit the prompt"), 0),
     // Editor: Vim Mode
-    e(N_(c"Editor: Vim mode"), c"[\"x][count] op motion", N_(c"Operators d c y > < = g~ gu gU g? gq with any motion or text object (dd, cc, yy... on lines)"), 0),
+    e(N_(c"Editor: Vim mode"), c"[\"x][count] op motion", N_(c"Operators d c y > < = g~ gu gU g? gq gc with any motion or text object (dd, cc, yy... on lines)"), 0),
+    e(N_(c"Editor: Vim mode"), c"gcc / gc motion", N_(c"Comment / uncomment lines (also on a Visual selection)"), 0),
+    e(N_(c"Editor: Vim mode"), c"ysiw) / yss\" / cs'\" / ds( / gS (Visual)", N_(c"Surround: add, change or remove quotes, brackets or a tag around a text"), 0),
     e(N_(c"Editor: Vim mode"), c"h j k l w b e ge W B E", N_(c"Character, line and word motions (counts everywhere)"), 0),
     e(N_(c"Editor: Vim mode"), c"0 ^ $ g_ | f t F T ; ,", N_(c"Line positions and character finds (; , repeat)"), 0),
     e(N_(c"Editor: Vim mode"), c"gg G % { } ( ) H M L", N_(c"Document, bracket, paragraph, sentence and screen motions"), 0),

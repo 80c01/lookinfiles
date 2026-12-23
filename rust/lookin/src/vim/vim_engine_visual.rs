@@ -489,7 +489,7 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
         'u' => op.op = [k(b'g'), k(b'u')],
         'U' => op.op = [k(b'g'), k(b'U')],
         'g' => {
-            if [b'~', b'u', b'U', b'?', b'q', b'w'].iter().any(|&c| k1 == k(c)) {
+            if [b'~', b'u', b'U', b'?', b'q', b'w', b'c'].iter().any(|&c| k1 == k(c)) {
                 op.op = [k(b'g'), k1];
             }
         }
