@@ -34,7 +34,7 @@ panel.
 | Certificates and keys | Subject, issuer, validity, fingerprints |
 | Fonts | Names, details and samples |
 | Programs and libraries (ELF) | Architecture, linked libraries, exported symbols |
-| SQLite databases | Tables and views with their columns and first rows (opened read-only) |
+| SQLite databases | Tables and views with their columns and first rows, sorted and filtered (opened read-only) |
 | Apache Parquet files | The first 100 rows as a table, then the schema, row groups and metadata |
 | Anything else | A hex dump of the first 64 KB |
 | A folder | Totals, file types, git changes, every entry, and its README rendered below |
@@ -46,19 +46,18 @@ size and the detected text encoding.
 
 ## Sort and filter a table
 
-A CSV or TSV file and a spreadsheet (`.xlsx`, `.ods`, `.xls`) have a bar above
-their table:
+A CSV or TSV file, a spreadsheet (`.xlsx`, `.ods`, `.xls`) and an SQLite
+database have a bar above their table:
 
-- A spreadsheet with several sheets shows them all, one below the other. The
-  first list of the bar shows one alone, or **All Sheets** again. Each sheet
-  has its own order; the filter is for all of them, and the sheets without a
-  row found are left out of the page.
+- A file with several sheets or tables shows them all, one below the other.
+  The first list of the bar shows one alone, or **All Sheets** (**All Tables**)
+  again. Each one has its own order; the filter is for all of them, and those
+  without a row found are left out of the page.
 - **Filter the rows** keeps the rows with a cell that holds the text, in any
   case. `Tab` goes there from the table, `Enter` or `Esc` comes back.
 - Click a column header to sort by it: ascending, descending, then the order
   of the file again. The list and the arrow button of the bar do the same for
-  a table shown alone.
-  Numbers sort as numbers, and empty cells come last.
+  a table shown alone. Numbers sort as numbers, and empty cells come last.
 
 In a spreadsheet, the first row stays at the top when it names every column;
 click a letter or a name to sort. Without such a row (a title comes first, a
@@ -66,9 +65,11 @@ column has no name), all rows are sorted, titles and totals too.
 
 The numbers on the left stay those of the file. All of the file is sorted
 and filtered, up to 50 MB for a CSV; for a CSV on a remote machine, only the
-part already read (the preview says so). The first 1,000 rows of the result are
-shown (fewer of each sheet when more than ten are on the page). The order and the filter are kept for each file until you quit, and the
-file itself is never changed.
+part already read (the preview says so). A database is read for five seconds
+at most: past that, the preview says how many rows it read. The first 1,000
+rows of the result are shown (fewer of each sheet or table when more than ten
+are on the page). The order and the filter are kept for each file until you
+quit, and the file itself is never changed.
 
 ## Rendered and raw views
 

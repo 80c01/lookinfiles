@@ -32,7 +32,7 @@ use crate::preview::preview_doc::OwnedDoc;
 use gtk4::prelude::*;
 use crate::preview::preview_doc_view::preview_doc_show;
 use crate::preview::preview_folding::{preview_folding_shown, preview_folding_state};
-use crate::preview::preview_formats::{preview_format_build, preview_format_has_builder,
+use crate::preview::preview_formats::{kind, preview_format_build, preview_format_has_builder,
                                       preview_format_has_raw_builder, preview_format_hex_dump,
                                       preview_format_reads_file, PreviewInput};
 use crate::preview::preview_full::{preview_full_path, preview_full_reset, preview_full_update_shown, preview_full_wanted};
@@ -173,8 +173,10 @@ fn text_preview_work(td: &mut TextPreviewTaskData, cancel: &gtk4::gio::Cancellab
         td.unchanged = true;
         return;
     }
-    // A table sorted or filtered: all of a local file, up to a limit
-    let (threshold, head_bytes) = if td.table.is_some() && !vfs_is_remote(full) {
+    // A table sorted or filtered: all of a local file, up to a limit (the
+    // builders of these kinds read the file themselves)
+    let reads_itself = matches!(td.kind, kind::SPREADSHEET | kind::OLE | kind::DATABASE);
+    let (threshold, head_bytes) = if td.table.is_some() && !reads_itself && !vfs_is_remote(full) {
         (PREVIEW_TABLE_MAX_BYTES as i64, PREVIEW_TABLE_MAX_BYTES)
     } else {
         (PREVIEW_THRESHOLD, PREVIEW_BYTES)

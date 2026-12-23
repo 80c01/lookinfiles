@@ -7,6 +7,7 @@
 use crate::core::file_types::{file_content_is_text, file_kind_detect, file_kind_is_text, file_kind_label};
 use crate::formats::archive_listing::{archive_list, archive_listing_format_label, archive_listing_format_name, ArchiveListing, ARCHIVE_ENTRY_DIR};
 use crate::formats::{card_view, csv, diff_view, hex_dump, json_view, log_view, toml_view, xml_view, yaml_view};
+use crate::formats::table_order::matches_text;
 use crate::gettext::{ctr, ntr, tr};
 use crate::glib;
 use crate::office::spreadsheet::spreadsheet_column_name;
@@ -294,8 +295,7 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
     note_truncated_text(&mut doc, input);
     if let (Some(v), Some(s)) = (view, &selection) {
         if !v.filter.trim().is_empty() {
-            let n = count(s.matched as u64);
-            doc.note(&glib::printf_s(&ntr("%s row matches the filter.", "%s rows match the filter.", s.matched as u64), &n));
+            doc.note(&matches_text(s.matched as u64));
         }
         if input.text_truncated {
             doc.note(tr("The rest of the file is neither sorted nor filtered.").as_bytes());

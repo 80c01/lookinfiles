@@ -15872,14 +15872,23 @@ msgstr[1] "%s lignes correspondent au filtre."
 msgid "The rest of the file is neither sorted nor filtered."
 msgstr "Le reste du fichier n’est ni trié ni filtré."
 
-msgid "CSV, spreadsheets: go to the filter and the sort order above the table (Esc: back to the table)"
-msgstr "CSV, tableurs : aller au filtre et à l’ordre de tri au-dessus du tableau (Esc : retour au tableau)"
+msgid "CSV, spreadsheets, SQLite: go to the filter and the sort order above the table (Esc: back to the table)"
+msgstr "CSV, tableurs, SQLite : aller au filtre et à l’ordre de tri au-dessus du tableau (Esc : retour au tableau)"
 
-msgid "CSV, spreadsheets: sort by the column (ascending, descending, order of the file)"
-msgstr "CSV, tableurs : trier par la colonne (croissant, décroissant, ordre du fichier)"
+msgid "CSV, spreadsheets, SQLite: sort by the column (ascending, descending, order of the file)"
+msgstr "CSV, tableurs, SQLite : trier par la colonne (croissant, décroissant, ordre du fichier)"
 
-msgid "Sheet Shown"
-msgstr "Feuille affichée"
+msgid "Show All or Only One"
+msgstr "Tout afficher ou un seul"
 
 msgid "All Sheets"
 msgstr "Toutes les feuilles"
+
+msgid "All Tables"
+msgstr "Toutes les tables"
+
+msgid "Stopped after %s rows: reading them all takes too long."
+msgstr "Arrêt après %s lignes : toutes les lire prend trop de temps."
+
+msgid "The rest of the table is neither sorted nor filtered."
+msgstr "Le reste de la table n’est ni trié ni filtré."

@@ -107,8 +107,9 @@ impl DocWriter<'_> {
     }
 
     /// The names of the tables of its file, and the one the document shows
-    /// (None: all of them)
-    pub fn set_sheets(&mut self, names: Vec<Vec<u8>>, shown: Option<u32>) {
+    /// (None: all of them, called all: "All Sheets")
+    pub fn set_sheets(&mut self, names: Vec<Vec<u8>>, shown: Option<u32>, all: &[u8]) {
+        self.doc.all_sheets = all.to_vec();
         self.doc.sheets = names;
         self.doc.sheet = shown;
     }

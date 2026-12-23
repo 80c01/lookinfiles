@@ -224,6 +224,7 @@ fn show_sheet(f: &Fixture, sheet: Option<u32>) {
     }
     doc.sheets = vec![b"One".to_vec(), b"Two".to_vec()];
     doc.sheet = sheet;
+    doc.all_sheets = b"All Sheets".to_vec();
     preview_table_shown(f.app, Some(&doc), b"/a.ods");
     spin();
 }

@@ -73,11 +73,12 @@ pub(super) fn build_translation(input: &Input, _cancellable: Option<&gio::Cancel
 
 // --- SQLite databases, Apache Parquet ---
 
-pub(super) fn build_database(input: &Input, _cancellable: Option<&gio::Cancellable>) -> Built {
-    let mut body = OwnedDoc::new();
-    let result = sqlite_view::sqlite_view_append(&mut body.writer(), input.path_bytes(), input.head);
+pub(super) fn build_database(input: &Input, cancellable: Option<&gio::Cancellable>) -> Built {
+    // (written in place, not a body: its columns are at their offsets)
+    let mut doc = titled_body(input, tr("SQLite database").as_bytes(), &OwnedDoc::new());
+    let result = sqlite_view::sqlite_view_append(&mut doc.writer(), input.path_bytes(), input.head, input.table, cancellable);
     result.map_err(Some)?;
-    Ok(titled_body(input, tr("SQLite database").as_bytes(), &body))
+    Ok(doc)
 }
 
 /// Apache Parquet: only the footer and the first pages are read

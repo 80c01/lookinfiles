@@ -4,12 +4,12 @@
 
 #![forbid(unsafe_code)]
 
-use crate::formats::table_order::{first_row_is_header, is_blank, RowOrder, SortKey};
+use crate::formats::table_order::{first_row_is_header, is_blank, matches_text, shown_rows, RowOrder, SortKey, SHOWN_ROWS};
 use crate::formats::zip_reader::{ZipError, ZipReader};
 use crate::formats::zip_xml::{xml_attr, xml_local, zip_xml_read, zip_xml_rels};
-use crate::gettext::{ntr, tr};
+use crate::gettext::tr;
 use crate::glib::{self, io_error, MarkupFlow, MarkupHandler};
-use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
+use crate::preview::preview_doc::{DocTable, DocWriter, TableView};
 use gtk4::prelude::CancellableExt;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_int, c_uint, CStr, CString};
@@ -17,11 +17,6 @@ use std::ffi::{c_int, c_uint, CStr, CString};
 const MAX_PART: usize = 48 * 1024 * 1024;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
 
-/// Rows shown of a sheet, fewer when many are on the page: PAGE_ROWS in all,
-/// but no sheet under MIN_ROWS
-const SHOWN_ROWS: usize = 1000;
-const PAGE_ROWS: usize = 10_000;
-const MIN_ROWS: usize = 50;
 /// Rows read to sort or filter a sheet: as many as Excel has
 const ALL_ROWS: u32 = 1 << 20;
 /// Cells kept of a workbook (memory)
@@ -807,8 +802,8 @@ fn names_row(sheet: &Sheet) -> Option<usize> {
 pub fn spreadsheet_append_sheets(doc: &mut DocWriter, book: &Workbook, view: Option<&TableView>) {
     let n = book.sheets.len();
     let shown = if n > 1 { view.and_then(|v| v.sheet) } else { Some(0) };
-    doc.set_sheets(book.sheets.iter().map(|s| s.name.clone()).collect(), shown);
-    let limit = if shown.is_some() { SHOWN_ROWS } else { (PAGE_ROWS / n.max(1)).clamp(MIN_ROWS, SHOWN_ROWS) };
+    doc.set_sheets(book.sheets.iter().map(|s| s.name.clone()).collect(), shown, tr("All Sheets").as_bytes());
+    let limit = if shown.is_some() { SHOWN_ROWS } else { shown_rows(n) };
     let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
     let mut any = false;
     for (i, sheet) in book.sheets.iter().enumerate().filter(|(_, s)| s.loaded) {
@@ -828,15 +823,11 @@ pub fn spreadsheet_append_sheets(doc: &mut DocWriter, book: &Workbook, view: Opt
     if !any {
         doc.append(b"\n");
         if filtered && shown.is_none() {
-            note_matches(doc, 0);
+            doc.note(&matches_text(0));
         } else {
             doc.note(tr("(empty)").as_bytes());
         }
     }
-}
-
-fn note_matches(doc: &mut DocWriter, n: u64) {
-    doc.note(&glib::printf_s(&ntr("%s row matches the filter.", "%s rows match the filter.", n), &count_text(n)));
 }
 
 /// The rows of a sheet to show
@@ -890,7 +881,7 @@ fn append_sheet(doc: &mut DocWriter, sheet: &Sheet, rows: &SheetRows, index: u32
         Some(found) => {
             let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
             if filtered {
-                note_matches(doc, found.len() as u64);
+                doc.note(&matches_text(found.len() as u64));
             }
             if sheet.truncated {
                 doc.note(tr("The rest of the file is neither sorted nor filtered.").as_bytes());

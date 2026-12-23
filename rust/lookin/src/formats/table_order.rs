@@ -1,13 +1,30 @@
 //! Order and filter of the rows of a table (formats/table_order.rs), as a
 //! TableView asks: what a row is sorted by, whether it holds the text
-//! filtered on, whether the first row names the columns. Used by the CSV
-//! and spreadsheet previews.
+//! filtered on, whether the first row names the columns, how many rows are
+//! shown. Used by the CSV, spreadsheet and SQLite previews.
 
 #![forbid(unsafe_code)]
 
+use crate::gettext::ntr;
 use crate::glib;
-use crate::preview::preview_doc::{cell_is_number, TableSort, TableView};
+use crate::preview::preview_doc::{cell_is_number, count_text, TableSort, TableView};
 use std::cmp::Ordering;
+
+/// Rows shown of a table, fewer when many are on the page: PAGE_ROWS in all,
+/// but no table under MIN_ROWS
+pub const SHOWN_ROWS: usize = 1000;
+const PAGE_ROWS: usize = 10_000;
+const MIN_ROWS: usize = 50;
+
+/// Rows shown of each of the tables on a page
+pub fn shown_rows(tables: usize) -> usize {
+    (PAGE_ROWS / tables.max(1)).clamp(MIN_ROWS, SHOWN_ROWS)
+}
+
+/// "12 rows match the filter."
+pub fn matches_text(n: u64) -> Vec<u8> {
+    glib::printf_s(&ntr("%s row matches the filter.", "%s rows match the filter.", n), &count_text(n))
+}
 
 /// What a row is sorted by: numbers first, then texts (in the order of the
 /// language), empty cells last whatever the direction
@@ -103,11 +120,57 @@ impl RowOrder {
         })
     }
 
+    /// Whether a row goes before another one that came first
+    fn goes_before(&self, a: &SortKey, b: &SortKey) -> bool {
+        self.sort.is_some_and(|s| a.compare(b, s.descending) == Ordering::Less)
+    }
+
     /// Put rows in order, equal ones as they came
     pub fn sort<T>(&self, rows: &mut [(SortKey, T)]) {
         if let Some(s) = self.sort {
             rows.sort_by(|a, b| a.0.compare(&b.0, s.descending));
         }
+    }
+}
+
+/// The first rows in an order, of any number of rows seen one by one: only
+/// about twice as many as it returns are kept
+pub struct FirstRows<'a, T> {
+    order: &'a RowOrder,
+    limit: usize,
+    rows: Vec<(SortKey, T)>,
+    /// rows has the first ones in order, up to limit
+    full: bool,
+    /// The rows seen
+    pub seen: u64,
+}
+
+impl<'a, T> FirstRows<'a, T> {
+    pub fn new(order: &'a RowOrder, limit: usize) -> Self {
+        FirstRows { order, limit: limit.max(1), rows: Vec::new(), full: false, seen: 0 }
+    }
+
+    /// The next row; it is only made when it may be one of the first
+    pub fn add(&mut self, key: SortKey, row: impl FnOnce() -> T) {
+        self.seen += 1;
+        if self.full && !self.order.goes_before(&key, &self.rows[self.limit - 1].0) {
+            return;
+        }
+        self.rows.push((key, row()));
+        if self.rows.len() >= 2 * self.limit {
+            self.cut();
+            self.full = true;
+        }
+    }
+
+    fn cut(&mut self) {
+        self.order.sort(&mut self.rows);
+        self.rows.truncate(self.limit);
+    }
+
+    pub fn finish(mut self) -> Vec<T> {
+        self.cut();
+        self.rows.into_iter().map(|(_, row)| row).collect()
     }
 }
 

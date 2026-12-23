@@ -35,7 +35,7 @@ comment se servir du panneau.
 | Certificats et clés | Sujet, émetteur, validité, empreintes |
 | Polices | Noms, détails et échantillons |
 | Programmes et bibliothèques (ELF) | Architecture, bibliothèques liées, symboles exportés |
-| Bases SQLite | Tables et vues avec leurs colonnes et premières lignes (ouvertes en lecture seule) |
+| Bases SQLite | Tables et vues avec leurs colonnes et premières lignes, triées et filtrées (ouvertes en lecture seule) |
 | Fichiers Apache Parquet | Les 100 premières lignes en tableau, puis le schéma, les groupes de lignes et les métadonnées |
 | Tout le reste | Un vidage hexadécimal des 64 Ko du début |
 | Un dossier | Totaux, types de fichiers, modifications git, tous les éléments, et son README rendu en dessous |
@@ -47,13 +47,14 @@ l’encodage de texte détecté.
 
 ## Trier et filtrer un tableau
 
-Un fichier CSV ou TSV et un classeur (`.xlsx`, `.ods`, `.xls`) ont une barre
-au-dessus de leur tableau :
+Un fichier CSV ou TSV, un classeur (`.xlsx`, `.ods`, `.xls`) et une base SQLite
+ont une barre au-dessus de leur tableau :
 
-- Un classeur de plusieurs feuilles les affiche toutes, l’une sous l’autre. La
-  première liste de la barre en affiche une seule, ou de nouveau **Toutes les
-  feuilles**. Chaque feuille a son ordre ; le filtre vaut pour toutes, et les
-  feuilles sans ligne trouvée sont retirées de la page.
+- Un fichier de plusieurs feuilles ou tables les affiche toutes, l’une sous
+  l’autre. La première liste de la barre en affiche une seule, ou de nouveau
+  **Toutes les feuilles** (**Toutes les tables**). Chacune a son ordre ; le
+  filtre vaut pour toutes, et celles sans ligne trouvée sont retirées de la
+  page.
 - **Filtrer les lignes** garde les lignes dont une cellule contient le texte,
   sans tenir compte de la casse. `Tab` y va depuis le tableau, `Enter` ou
   `Esc` en revient.
@@ -69,9 +70,11 @@ triées, titres et totaux compris.
 
 Les numéros à gauche restent ceux du fichier. Tout le fichier est trié et
 filtré, jusqu’à 50 Mo pour un CSV ; pour un CSV sur une machine distante,
-seulement la partie déjà lue (l’aperçu le signale). Les 1 000 premières lignes
-du résultat sont affichées (moins par feuille quand la page en a plus de dix). L’ordre et le filtre sont gardés pour chaque fichier jusqu’à la fermeture, et
-le fichier lui-même n’est jamais modifié.
+seulement la partie déjà lue (l’aperçu le signale). Une base est lue pendant
+cinq secondes au plus : au-delà, l’aperçu dit combien de lignes il a lues. Les
+1 000 premières lignes du résultat sont affichées (moins par feuille ou table
+quand la page en a plus de dix). L’ordre et le filtre sont gardés pour chaque
+fichier jusqu’à la fermeture, et le fichier lui-même n’est jamais modifié.
 
 ## Vues rendue et brute
 

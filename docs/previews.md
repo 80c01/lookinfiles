@@ -258,13 +258,12 @@ every common format to L3 and never leave one below L1.
   the same text view as everything else, not `GtkColumnView` or tree
   widgets. Search (`/`, `n`), selection, copy and the minimap keep working
   in every format, and the parsers are unit-tested on plain data.
-- **Tables that sort and filter** (`preview_table`, CSV and spreadsheets):
+- **Tables that sort and filter** (`preview_table`; CSV, spreadsheets, SQLite):
   still styled text. The builder marks its table with
   `DocTable::set_sortable()` (its header cells go in `PreviewDoc.columns`) and
   applies `PreviewInput.table` (a `TableView`: column, direction, filter) to
   every row before it keeps the first 1,000 (`table_order`); a change builds
-  the document again in the worker.
-  A file with several tables shows them all, or the one of `TableView.sheet`,
+  the document again in the worker. A file with several tables shows them all, or the one of `TableView.sheet`,
   and names them with `DocWriter::set_sheets()`: the bar lists them. The
   filter is for all of them, `TableView.sorts` has the order of each.
 - **Own parsers where they give more**: certificates use an own DER / X.509
@@ -298,7 +297,7 @@ every common format to L3 and never leave one below L1.
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
 | Spreadsheets `.xlsx` / `.ods`: all the sheets on one page (10,000 rows in all) or one, chosen in the bar above; sorted and filtered as a CSV, by the values of the file | L3 | `spreadsheet`, `table_order`, `preview_table` |
-| SQLite (libsqlite3, optional) | L3 | `sqlite_view` |
+| SQLite (libsqlite3, optional): all the tables and views on one page or one, sorted and filtered as a spreadsheet (rows read for at most 5 seconds) | L3 | `sqlite_view`, `table_order`, `preview_table` |
 | Apache Parquet: first rows, schema, row groups, metadata (ZSTD pages with libzstd, optional) | L3 | `parquet_view`, `parquet_meta`, `parquet_pages` |
 | Fonts | L3 | `font_info` |
 | Word `.docx`: pages (size, margins, header / footer on each page); `m`: text with fonts, colours, paragraph layout, lists, tables, header / footer | L3 | `docx`, `docx_styles`, `doc_writer`, `doc_pages` |

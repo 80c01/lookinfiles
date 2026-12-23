@@ -505,7 +505,7 @@ Layers, from bottom to top
 - Format parsers of `preview_formats` (pure GLib, unit-tested; their limits
   in previews.md):
   - data and text: `csv` (RFC 4180, separator sniffed), `table_order` (the
-    order and filter of its rows and those of a sheet), `data_tree` (a data
+    order and filter of its rows, those of a sheet and of an SQLite table), `data_tree` (a data
     document as a foldable key / value tree, used by JSON, XML, TOML, YAML),
     `text_outline` (a text kept as written with colours, folds, value paths
     and headings: shared by `toml_view` and `yaml_view`), `xml_view`
@@ -517,8 +517,8 @@ Layers, from bottom to top
     `man_view` (roff man / mdoc pages), `gettext_view` (`.po`, `.pot`,
     `.mo` catalogs), `card_view` (iCalendar, vCard, `.desktop` entries),
     `cert_view` (PEM / DER certificates decoded without a TLS library;
-    private keys only named), `sqlite_view` (tables and first rows with
-    SQLite, read-only and immutable; header details without it),
+    private keys only named), `sqlite_view` (tables and their rows, sorted
+    and filtered, with SQLite, read-only and immutable; header details without it),
     `parquet_view` (Apache Parquet: first rows, schema, row groups) over
     `parquet_meta` (Thrift compact footer and page headers) and
     `parquet_pages` (decompression, levels and value encodings; ZSTD with
@@ -1538,10 +1538,10 @@ Layers, from bottom to top
   back on the block toggled once the new preview is shown
   (`preview_folding_shown()`).
 - `preview_table` — order and filter of the previews whose table sorts
-  (CSV, spreadsheets: `PreviewDoc.columns`) or that show one table of several
+  (CSV, spreadsheets, SQLite: `PreviewDoc.columns`) or that show one table of several
   (`PreviewDoc.sheets`): the state of each file for the session
   (`TableView`), handed to the worker (`preview_table_state()`, part of the
-  cache key; all of a local file is then read, up to
+  cache key; all of a local text file is then read, up to
   `PREVIEW_TABLE_MAX_BYTES`), the bar above the text
   (`preview_table_wrap()`), the clicks on the headers
   (`preview_table_click()`) and `Tab` (`preview_table_key()`).

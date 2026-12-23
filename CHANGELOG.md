@@ -11,6 +11,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - CSV and spreadsheet (`.xlsx`, `.ods`, `.xls`) previews sort and filter:
   click a column header, or use the bar above the table (`Tab`). Numbers sort
   as numbers, and all of a local file is read for it (a CSV up to 50 MB).
+- SQLite previews show all the tables and views on one page, or one alone,
+  with up to 1,000 rows of each (they stopped at three tables of 50 rows), and
+  sort and filter like the spreadsheets.
 - Spreadsheet previews show all the sheets on one page (they stopped at three),
   or one at a time, chosen in the bar above, with up to 1,000 rows of each
   instead of 300.

@@ -194,6 +194,8 @@ pub struct PreviewDoc {
     /// and the one shown (None: all of them)
     pub sheets: Vec<Vec<u8>>,
     pub sheet: Option<u32>,
+    /// How the choice of all of them is called ("All Sheets")
+    pub all_sheets: Vec<u8>,
 }
 
 /// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
@@ -231,6 +233,7 @@ impl PreviewDoc {
             columns: Vec::new(),
             sheets: Vec::new(),
             sheet: None,
+            all_sheets: Vec::new(),
         }
     }
 

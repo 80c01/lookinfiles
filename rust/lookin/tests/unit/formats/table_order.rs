@@ -2,13 +2,13 @@
 //! row that names the columns.
 
 use crate::support::Suite;
-use lookin::formats::table_order::{cell_number, first_row_is_header, RowOrder};
+use lookin::formats::table_order::{cell_number, first_row_is_header, shown_rows, FirstRows, RowOrder};
 use lookin::preview::preview_doc::{TableSort, TableView};
 
 pub const SUITE: Suite = Suite {
     name: "table_order",
     display: false,
-    cases: &[("number", number), ("order", order), ("header", header)],
+    cases: &[("number", number), ("order", order), ("header", header), ("first_rows", first_rows)],
     ..Suite::BASE
 };
 
@@ -53,4 +53,24 @@ fn header() {
     assert!(!first_row_is_header(&[row(&["name", ""]), row(&["a", "1"])]));
     assert!(!first_row_is_header(&[row(&["name", "qty"])]));
     assert!(!first_row_is_header(&[]));
+}
+
+/// The same rows as a sort of all of them, equal ones as they came
+fn first_rows() {
+    let values: Vec<u32> = (0..500u32).map(|i| i * 7919 % 83).collect();
+    for sort in [None, Some(false), Some(true)] {
+        let sorts = sort.map(|descending| (0, TableSort { column: 0, descending })).into_iter().collect();
+        let order = RowOrder::new(&TableView { sorts, ..TableView::default() }, 0, b',');
+        let mut all: Vec<_> = values.iter().enumerate().map(|(i, v)| (order.key(&row(&[&v.to_string()]), None).expect("kept"), i)).collect();
+        order.sort(&mut all);
+        for limit in [1, 3, 40, 249, 250, 600] {
+            let mut first = FirstRows::new(&order, limit);
+            for (i, v) in values.iter().enumerate() {
+                first.add(order.key(&row(&[&v.to_string()]), None).expect("kept"), || i);
+            }
+            assert_eq!(first.seen, 500);
+            assert_eq!(first.finish(), all.iter().take(limit).map(|r| r.1).collect::<Vec<_>>(), "{sort:?} {limit}");
+        }
+    }
+    assert_eq!([1, 10, 20, 5000].map(shown_rows), [1000, 1000, 500, 50]);
 }

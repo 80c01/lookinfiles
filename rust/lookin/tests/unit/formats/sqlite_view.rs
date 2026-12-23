@@ -2,9 +2,13 @@
 
 use crate::support::preview_doc::Doc;
 use crate::support::Suite;
+#[cfg(have_sqlite)]
+use crate::support::tmp_dir;
 use lookin::formats::sqlite_view::{sqlite_view_append, sqlite_view_read_header};
+#[cfg(have_sqlite)]
+use lookin::preview::preview_doc::TableView;
 
-pub const SUITE: Suite = Suite { name: "sqlite_view", display: false, cases: &[("header", header), ("tables", tables), ("real_text", real_text)], ..Suite::BASE };
+pub const SUITE: Suite = Suite { name: "sqlite_view", display: false, cases: &[("header", header), ("tables", tables), ("view", view), ("slow", slow), ("real_text", real_text)], ..Suite::BASE };
 
 fn fixture() -> Vec<u8> {
     std::fs::read("tests/fixtures/preview/library.sqlite").unwrap()
@@ -23,7 +27,7 @@ fn header() {
 fn tables() {
     let data = fixture();
     let mut doc = Doc::new();
-    let result = sqlite_view_append(&mut doc.writer(), b"tests/fixtures/preview/library.sqlite", &data);
+    let result = sqlite_view_append(&mut doc.writer(), b"tests/fixtures/preview/library.sqlite", &data, None, None);
     assert!(result.is_ok(), "{result:?}");
     let out = doc.text();
     assert!(out.contains("User version   7"));
@@ -41,10 +45,71 @@ fn tables() {
         assert!(out.contains("NULL"));
         // loans has no rows
         assert!(out.contains("loans\nCREATE TABLE loans"));
+        assert_eq!((doc.get().sheets.len(), doc.get().sheet), (3, None)); // the view too
     }
     let mut bad = Doc::new();
-    let error = sqlite_view_append(&mut bad.writer(), b"x", b"nope").unwrap_err();
+    let error = sqlite_view_append(&mut bad.writer(), b"x", b"nope", None, None).unwrap_err();
     assert_eq!(error.message(), "not an SQLite database");
+}
+
+#[cfg(have_sqlite)]
+fn shown(path: &str, view: &TableView) -> Doc {
+    let head = std::fs::read(path).unwrap();
+    let mut doc = Doc::new();
+    sqlite_view_append(&mut doc.writer(), path.as_bytes(), &head, Some(view), None).unwrap();
+    doc
+}
+
+/// Sorted and filtered, all the tables or one
+fn view() {
+    #[cfg(have_sqlite)]
+    {
+        let library = |view: &TableView| shown("tests/fixtures/preview/library.sqlite", view);
+        let titles = |doc: &Doc| {
+            let text = doc.text().to_string();
+            let mut found: Vec<(usize, &str)> = ["Dune", "Neuromancer", "The Martian", "Hyperion"].into_iter().filter_map(|t| Some((text.find(t)?, t))).collect();
+            found.sort();
+            found.into_iter().map(|f| f.1).collect::<Vec<_>>()
+        };
+        // By price: a NULL is last, whatever the direction
+        let mut v = TableView { sheet: Some(0), ..TableView::default() };
+        v.cycle(0, 4);
+        let doc = library(&v);
+        assert_eq!(titles(&doc), ["Neuromancer", "Dune", "The Martian", "Hyperion"]);
+        assert!(doc.text().contains("▲ price") && !doc.text().contains("loans"));
+        // The columns are where the headers are
+        let price = &doc.get().columns[4];
+        assert_eq!((price.name.as_slice(), price.sheet, price.column), (&b"price"[..], 0, 4));
+        let header: String = doc.text().chars().skip(price.start as usize).take((price.end - price.start) as usize).collect();
+        assert_eq!(header.trim(), "▲ price");
+        v.cycle(0, 4);
+        assert_eq!(titles(&library(&v)), ["The Martian", "Dune", "Neuromancer", "Hyperion"]);
+        // All of them: only those with a row found, no list of tables
+        let found = library(&TableView { filter: "martian".to_string(), ..TableView::default() });
+        assert_eq!(found.text().matches("1 row matches the filter.").count(), 2); // books, recent
+        assert!(!found.text().contains("CREATE TABLE loans") && !found.text().contains("Dune"));
+        let none = library(&TableView { filter: "nowhere".to_string(), ..TableView::default() });
+        assert_eq!(none.text().matches("0 rows match the filter.").count(), 1);
+        assert_eq!(none.get().sheets.len(), 3);
+        // An empty table alone
+        let loans = library(&TableView { sheet: Some(1), ..TableView::default() });
+        assert!(loans.text().contains("(empty)") && loans.get().columns.is_empty());
+    }
+}
+
+/// Rows without an end: those read before the time is up, and a word on it
+fn slow() {
+    #[cfg(have_sqlite)]
+    {
+        let path = tmp_dir("sqlite_XXXXXX").join("slow.sqlite");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch("CREATE TABLE t(a); INSERT INTO t VALUES (1);
+                          CREATE VIEW v AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT i FROM n WHERE i < 3;").unwrap();
+        drop(db);
+        let doc = shown(path.to_str().unwrap(), &TableView::default());
+        assert!(doc.text().contains("Stopped after 2 rows"), "{}", doc.text());
+        assert!(!doc.text().contains("neither sorted"));
+    }
 }
 
 /// REAL values as SQLite writes them ("%!.15g")

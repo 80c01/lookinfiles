@@ -1,6 +1,6 @@
 //! Order and filter of the tables of the preview (preview/preview_table.rs;
-//! PreviewDoc.columns: CSV, spreadsheets): a click on a column's header sorts by it
-//! (ascending, descending, then the file's order again), and a bar above
+//! PreviewDoc.columns: CSV, spreadsheets, SQLite): a click on a column's
+//! header sorts by it (ascending, descending, then the file's order again), and a bar above
 //! the preview holds the sheet shown (PreviewDoc.sheets; first "All Sheets",
 //! one below the other), the filter of all of them, and for a table shown
 //! alone the column sorted by and its direction.
@@ -59,6 +59,7 @@ struct PreviewTables {
     shown_path: RefCell<Option<Vec<u8>>>,
     columns: RefCell<Vec<PreviewColumn>>,
     sheets: RefCell<Vec<Vec<u8>>>,
+    all_sheets: RefCell<Vec<u8>>,
     /// The sheet on screen, None: all of them
     sheet: Cell<Option<u32>>,
     pending: RefCell<Option<Pending>>,
@@ -108,7 +109,7 @@ impl PreviewTables {
         b.order.set_sensitive(names.len() > 1);
         b.order.set_visible(single.is_some());
         b.direction.set_visible(single.is_some());
-        let sheets: Vec<String> = std::iter::once(tr_text("All Sheets"))
+        let sheets: Vec<String> = std::iter::once(String::from_utf8_lossy(&self.all_sheets.borrow()).into_owned())
             .chain(self.sheets.borrow().iter().map(|n| String::from_utf8_lossy(n).into_owned()))
             .collect();
         fill_names(&b.sheet_names, &sheets);
@@ -204,7 +205,7 @@ pub fn preview_table_wrap(app: App, content: &gtk4::Widget) -> gtk4::Widget {
     bar.set_visible(false);
 
     let sheet_names = gtk4::StringList::new(&[]);
-    let sheets = names_drop_down(&sheet_names, &tr_text("Sheet Shown"));
+    let sheets = names_drop_down(&sheet_names, &tr_text("Show All or Only One"));
     bar.append(&sheets);
     let filter = gtk4::SearchEntry::new();
     filter.set_placeholder_text(Some(&tr_text("Filter the rows")));
@@ -292,6 +293,7 @@ pub fn preview_table_shown(app: App, doc: Option<&PreviewDoc>, path: &[u8]) {
     t.shown_path.replace(shown.then(|| path.to_vec()));
     t.columns.replace(columns);
     t.sheets.replace(sheets);
+    t.all_sheets.replace(doc.map(|d| d.all_sheets.clone()).unwrap_or_default());
     t.sheet.set(sheet);
     let Some(b) = t.bar() else { return };
     if !shown {
