@@ -202,6 +202,8 @@ RULES = {
     "solitaire_win": "game_rand",
     "tarot": "game_rand",
     "tarot_ai": "tarot",
+    "belote": "game_rand",
+    "belote_ai": "belote,game_rand",
     "vim_keys": "vim_text",
     "nav_keys": "",
     "vim_regex": "vim_text",

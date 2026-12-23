@@ -9572,8 +9572,8 @@ msgid "Card Games"
 msgstr "Jeux de cartes"
 
 #: src/games/games.c:184
-msgid "4 games"
-msgstr "4 jeux"
+msgid "5 games"
+msgstr "5 jeux"
 
 #: src/games/games.c:188 src/games/games.c:192 src/games/games.c:196
 msgctxt "game genre"
@@ -9591,6 +9591,10 @@ msgstr "Memory"
 #: src/games/games.rs
 msgid "French Tarot"
 msgstr "Tarot"
+
+#: src/games/games.rs
+msgid "Belote"
+msgstr "Belote"
 
 #: src/games/games.c:201
 msgctxt "game genre"

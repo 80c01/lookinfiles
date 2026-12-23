@@ -586,6 +586,13 @@ Layers, from bottom to top
 - `tarot_ai` — the players held by the program (`step()`): bids on the
   strength of the hand, then the card with the best expected points, from what
   a player at the table knows. The table is `game_tarot`.
+- `belote` — belote for 4 players, two against two: deal, auction in two
+  rounds, tricks, belote and score up to 1000 points (`Belote`, a state
+  machine by `Phase`).
+- `belote_ai` — the players held by the program (`step()`): each decision is
+  the best on average over deals imagined from what a player at the table
+  knows, about a millisecond. The table is `game_belote`; it shares its drawing
+  and its tab with `game_tarot` through `card_table` (`TableGame`).
 - `line_diff` — Myers line diff of a text against its previous version,
   reduced to per-line gutter marks (`LineDiffMark`: added, modified, deleted).
 - `split_ratio` — where a split handle goes for a share of its room
