@@ -69,7 +69,7 @@ Click in the preview or press `Alt+Right` to give it the focus. Then:
 
 `o` (or `Ctrl+K Ctrl+O`, as in the editor) shows the **tagbar**: the
 headings of a Markdown, HTML, Org, Word (`.docx`, `.doc`: in their text
-view, `m`), OpenDocument or EPUB file, or the bookmarks of a PDF (for the pages shown), beside the text,
+view, `m`), OpenDocument or EPUB file, or the bookmarks of a PDF, beside the text,
 nested by level; for source code, its functions, types... found by the
 built-in scanner (no language server), grouped by kind (`s`: file order).
 It follows the scrolling; a click or `Enter` scrolls to a heading or symbol,
@@ -102,7 +102,14 @@ workspace, kept).
   `Ctrl+wheel` zooms too.
 - Right-click an image and choose **Copy Image** to put the whole image
   in the clipboard.
-- In a PDF, `Page Down` / `Page Up` go to the next and previous page.
+- In a PDF, `Page Down` / `Page Up` go to the next and previous page, and
+  `Ctrl+G` (Emacs: `M-g g`) asks for a page number, as does **Go to Page…**
+  in the right-click menu.
+- The search of the preview works on the pages of a PDF, from the page shown
+  on, and highlights the matches.
+- Drag over a PDF page to select its text, over several pages too; a double
+  click takes a word, a triple click a line. `Ctrl+C` or `y` copies it. A
+  scanned document has no text to search or select.
 
 ## Video and audio
 

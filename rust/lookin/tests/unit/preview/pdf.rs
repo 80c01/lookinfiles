@@ -5,8 +5,9 @@
 //! on the page of the next bookmark), PgUp / PgDn from badge to badge,
 //! show_point / point_align / page_at on the pictures (both halves; FALSE for a page
 //! not shown, a raw preview, another kind), the text mode (the text of each
-//! page, a blank page, the 64 KB cut), more than 20 pages (the notice, the
-//! "Load Whole File" bar, then all of them), files that do not open, a
+//! page, a blank page, the 64 KB cut), many pages (a place each, the pictures
+//! of those around the view only), the search bar on the pages and the copy of
+//! a selection, files that do not open, a
 //! PostScript file and a broken one, a broken DVI, a second preview
 //! dropping the first, a refit asked when the viewport widened. Without
 //! poppler: the message, FALSE everywhere. The workers' results are polled
@@ -44,6 +45,7 @@ pub const SUITE: Suite = Suite {
         ("navigation", navigation),
         ("text_mode", text_mode),
         ("many_pages", many_pages),
+        ("find_and_copy", find_and_copy),
         ("errors", errors),
     ],
     init: Some(init),
@@ -317,6 +319,13 @@ use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 mod poppler_cases {
     use super::*;
     use gtk4::gdk::ffi as gdk;
+    use gtk4::glib::translate::from_glib_none;
+    use gtk4::prelude::*;
+    use lookin::preview::pdf::pdf_preview_goto_page;
+    use lookin::preview::pdf_page::PdfPage;
+    use lookin::preview::pdf_select::{select_range, selection};
+    use lookin::preview::preview_state::preview_state_set_zoom;
+    use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
 
     /// The pictures of the buffer, in order, with the offset of each
     pub fn pictures(w: &World) -> (Vec<*mut gdk::GdkPaintable>, Vec<c_int>) {
@@ -328,7 +337,7 @@ mod poppler_cases {
             g::gtk_text_buffer_get_start_iter((*w.app).buffer.ptr(), &mut it);
             loop {
                 let p = g::gtk_text_iter_get_paintable(&it);
-                if !p.is_null() && !gobject::g_object_get_data(p.cast(), c"pdf-page-scale".as_ptr()).is_null() {
+                if !p.is_null() && is_page(p) {
                     list.push(p);
                     offsets.push(g::gtk_text_iter_get_offset(&it));
                 }
@@ -340,9 +349,41 @@ mod poppler_cases {
         (list, offsets)
     }
 
+    /// A page picture as the preview made it
+    pub fn page_of(p: *mut gdk::GdkPaintable) -> PdfPage {
+        // SAFETY: a live paintable (its type is checked)
+        let p: gtk4::gdk::Paintable = unsafe { from_glib_none(p) };
+        p.downcast().expect("a PDF page")
+    }
+
+    /// The pages of the preview
+    pub fn sheets(w: &World) -> Vec<PdfPage> {
+        pictures(w).0.into_iter().map(page_of).collect()
+    }
+
+    fn wait_for(what: &str, done: impl Fn() -> bool) {
+        let end = now() + 10_000_000;
+        while !done() && now() < end {
+            if !iterate(false) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+        assert!(done(), "{what}");
+    }
+
+    /// Until these pages have their picture
+    pub fn wait_loaded(w: &World, pages: &[usize]) {
+        let sheets = sheets(w);
+        wait_for("pages rendered", || pages.iter().all(|&i| sheets[i].texture().is_some()));
+    }
+
+    fn is_page(p: *mut gdk::GdkPaintable) -> bool {
+        // SAFETY: a live paintable
+        unsafe { from_glib_none::<_, gtk4::gdk::Paintable>(p) }.is::<PdfPage>()
+    }
+
     pub fn scale_of(p: *mut gdk::GdkPaintable) -> f64 {
-        // SAFETY: a page picture carrying its scale (a double)
-        unsafe { *(gobject::g_object_get_data(p.cast(), c"pdf-page-scale".as_ptr()) as *const f64) }
+        page_of(p).scale()
     }
 
     pub fn width(p: *mut gdk::GdkPaintable) -> c_int {
@@ -440,6 +481,7 @@ mod poppler_cases {
         assert!(!text.contains("Showing first"));
         let (pics, offsets) = pictures(&w);
         assert_eq!(pics.len(), 5);
+        wait_loaded(&w, &[0, 1, 2, 3, 4]);
         // Fitted: the viewport less 60 (no minimap), within the scale bounds
         // SAFETY: a live view in its scrolled window
         let fit = unsafe {
@@ -450,9 +492,10 @@ mod poppler_cases {
             assert!(close(scale, fit as f64 / 595.0, 1e-9));
             assert_eq!(width(p), (595.0 * scale) as c_int);
             assert_eq!(height(p), (842.0 * scale) as c_int);
-            // SAFETY: a live paintable; its minimap copy, an image surface
+            // SAFETY: a live texture; its minimap copy, an image surface
             unsafe {
-                let small = gobject::g_object_get_data(p.cast(), c"minimap-source".as_ptr())
+                let texture = page_of(p).texture().expect("a rendered page");
+                let small = gobject::g_object_get_data(texture.as_ptr().cast(), c"minimap-source".as_ptr())
                     as *mut cairo::cairo_surface_t;
                 assert!(!small.is_null());
                 assert_eq!(cairo::cairo_image_surface_get_width(small), 220);
@@ -641,54 +684,158 @@ mod poppler_cases {
         world_free(w);
     }
 
-    /// The bar's "Load Whole File" button
-    fn load_button(w: &World) -> *mut g::GtkWidget {
-        // SAFETY: live widgets
-        unsafe {
-            let bar = g::gtk_widget_get_first_child(w.top);
-            let mut c = g::gtk_widget_get_first_child(bar);
-            while !c.is_null() {
-                if gobject::g_type_check_instance_is_a(c.cast(), g::gtk_button_get_type()) != 0 {
-                    return c;
-                }
-                c = g::gtk_widget_get_next_sibling(c);
-            }
-        }
-        null_mut()
-    }
-
+    /// Every page has its place at once; only those around the ones shown
+    /// are rendered, and the far ones dropped
     pub fn many_pages() {
         if no_display() {
             return;
         }
         setenv("LANGUAGE", "C");
         let w = world_new();
-        make_pdf(&w, "many.pdf", 23, 5, -1, None, None, false);
+        make_pdf(&w, "many.pdf", 90, 5, -1, None, None, true);
         show(&w, "many.pdf", false);
-        wait_text(&w, "[ Showing first 20 of 23 pages • press m for the extracted text ]\n\n");
-        let text = buffer_text(&w);
-        assert!(text.contains("─── Page 20 of 23 ───"));
-        assert!(!text.contains("─── Page 21 of 23 ───"));
-        assert_eq!(pictures(&w).0.len(), 20);
-        // SAFETY: live widgets
-        let bar = unsafe { g::gtk_widget_get_first_child(w.top) };
-        // SAFETY: as above
-        unsafe {
-            assert_ne!(g::gtk_widget_get_visible(bar), 0);
-            assert_eq!(borrowed(g::gtk_label_get_text(g::gtk_widget_get_first_child(bar).cast())),
-                       Some("Partial preview: 20 of 23 pages shown"));
-        }
-        // Whole: every page, no notice, no bar
-        let stale = STALE.get();
-        // SAFETY: a live button
-        unsafe { gobject::g_signal_emit_by_name(load_button(&w).cast(), c"clicked".as_ptr()) };
-        assert_eq!(STALE.get(), stale + 1);
+        wait_text(&w, "─── Page 90 of 90 ───");
+        // SAFETY: a live widget: the bar has nothing more to offer
+        assert_eq!(unsafe { g::gtk_widget_get_visible(g::gtk_widget_get_first_child(w.top)) }, 0);
+        let sheets = sheets(&w);
+        assert_eq!(sheets.len(), 90);
+        let loaded = || sheets.iter().filter(|p| p.texture().is_some()).count();
+        let bytes = || sheets.iter().filter(|p| p.texture().is_some()).map(|p| p.bytes()).sum::<usize>();
+        wait_loaded(&w, &[0, 1, 2, 3]);
+        assert!(sheets[89].texture().is_none());
+        wait_rows(&w, 4);
+        assert_eq!(tagbar_rows(&w), 4);
+
+        assert!(pdf_preview_goto_page(w.app, 70));
+        spin(300);
+        let top = view(&w).visible_rect().y();
+        let (_, offsets) = pictures(&w);
+        let pic = picture_rect(&w, offsets[69], pictures(&w).0[69]);
+        assert!(pic.y > top && pic.y < top + 60, "page 70 at the top: {} in {}", pic.y, top);
+        wait_loaded(&w, &[69]);
+        wait_for("far pages dropped", || sheets[0].texture().is_none());
+        assert!(bytes() <= 96 * 1024 * 1024 && loaded() < 60);
+        // Past the end: the last page; back: the first ones again
+        assert!(pdf_preview_goto_page(w.app, 5000));
+        wait_loaded(&w, &[89]);
+        assert!(pdf_preview_goto_page(w.app, 0));
+        wait_loaded(&w, &[0]);
+
+        // Shown again (zoomed): the same place, the whole page within reach
+        assert!(pdf_preview_goto_page(w.app, 40));
+        spin(200);
+        preview_state_set_zoom(w.app, 1.6);
         show(&w, "many.pdf", false);
-        wait_text(&w, "─── Page 23 of 23 ───");
-        assert!(!buffer_text(&w).contains("Showing first"));
-        // SAFETY: a live widget
-        assert_eq!(unsafe { g::gtk_widget_get_visible(bar) }, 0);
+        spin(1000);
+        let top = view(&w).visible_rect().y();
+        let (pics, offsets) = pictures(&w);
+        let pic = picture_rect(&w, offsets[39], pics[39]);
+        assert!((pic.y - top).abs() < 80, "page 40 at the top: {} in {}", pic.y, top);
+        assert!(pic.x >= 0, "the left of a wide page is out of reach: {}", pic.x);
+        preview_state_set_zoom(w.app, 1.0);
         world_free(w);
+    }
+
+    /// The preview's search bar on the pages, then the copy of the match
+    pub fn find_and_copy() {
+        if no_display() {
+            return;
+        }
+        let w = world_new();
+        search_init(w.app);
+        // SAFETY: a new bar, put in the window's box
+        let bar: gtk4::Widget = unsafe { from_glib_none(search_bar_new(w.app, true)) };
+        // SAFETY: the box of the window
+        let top: gtk4::Box = unsafe { from_glib_none(w.top.cast::<g::GtkBox>()) };
+        top.append(&bar);
+        make_pdf(&w, "many.pdf", 60, 5, -1, None, None, false);
+        show(&w, "many.pdf", false);
+        wait_text(&w, "─── Page 60 of 60 ───");
+        let sheets = sheets(&w);
+        show_search(w.app, true, false);
+        let entry = first_entry(&bar).expect("the bar's entry");
+        // On a page not read yet, whatever the case
+        entry.set_text("PAGE 57.");
+        wait_for("the match of page 57", || sheets[56].marks().current.len() == 1);
+        assert!(vvalue(&w) > 0.0);
+        assert_eq!(sheets.iter().filter(|p| !p.marks().current.is_empty()).count(), 1);
+        // Another text, from that match on: page 58 has the next one, then 59,
+        // and back twice 57
+        entry.set_text("text of page");
+        wait_for("page 58", || sheets[57].marks().current.len() == 1);
+        do_viewer_search(w.app, 1);
+        wait_for("page 59", || sheets[58].marks().current.len() == 1);
+        assert_eq!(sheets[57].marks().matches.len(), 1);
+        do_viewer_search(w.app, -1);
+        do_viewer_search(w.app, -1);
+        wait_for("page 57 again", || sheets[56].marks().current.len() == 1);
+        // Around the end
+        entry.set_text("text of page 1.");
+        wait_for("page 1", || sheets[0].marks().current.len() == 1);
+        // Nothing found: no highlight, the message in the bar
+        entry.set_text("absent");
+        wait_for("the failure", || all_labels(&bar).contains("Cannot find \"absent\""));
+        assert!(sheets.iter().all(|p| p.marks().matches.is_empty()));
+
+        // The bar closed, the match is selected, and copied by Ctrl+C
+        entry.set_text("text of page 2.");
+        wait_for("page 2", || sheets[1].marks().current.len() == 1);
+        hide_search(w.app);
+        assert!(sheets[1].marks().current.is_empty());
+        assert_eq!(sheets[1].marks().selected.len(), 1);
+        assert_eq!(copied(&w), "Text of page 2.");
+        // Over pages, those between not loaded: their text is read
+        let (from, _) = selection(w.app).expect("a selection");
+        select_range(w.app, from, (49, 16));
+        let text = copied(&w);
+        assert!(text.starts_with("Text of page 2."));
+        assert!(text.contains("Text of page 30."));
+        assert!(text.ends_with("Text of page 50."));
+        assert!(!text.contains("page 51"));
+
+        // Another preview: nothing left of the pages
+        show(&w, "many.pdf", true);
+        wait_text(&w, "--- Page 2 of 60 ---");
+        assert_eq!(selection(w.app), None);
+        assert!(!pdf_preview_goto_page(w.app, 3));
+        search_free(w.app);
+        world_free(w);
+    }
+
+    fn view(w: &World) -> gtk4::TextView {
+        w.app.text_view.get().and_downcast().expect("the view")
+    }
+
+    fn first_entry(w: &gtk4::Widget) -> Option<gtk4::Entry> {
+        if let Some(e) = w.downcast_ref::<gtk4::Entry>() {
+            return Some(e.clone());
+        }
+        std::iter::successors(w.first_child(), |c| c.next_sibling()).find_map(|c| first_entry(&c))
+    }
+
+    fn all_labels(w: &gtk4::Widget) -> String {
+        let own = w.downcast_ref::<gtk4::Label>().map(|l| l.text().to_string() + "\n").unwrap_or_default();
+        std::iter::successors(w.first_child(), |c| c.next_sibling()).fold(own, |s, c| s + &all_labels(&c))
+    }
+
+    /// What Ctrl+C puts in the clipboard
+    fn copied(w: &World) -> String {
+        let view = view(w);
+        view.clipboard().set_text("(nothing)");
+        view.emit_copy_clipboard();
+        let got = std::rc::Rc::new(RefCell::new(String::from("(nothing)")));
+        let end = now() + 10_000_000;
+        while *got.borrow() == "(nothing)" && now() < end {
+            let to = got.clone();
+            view.clipboard().read_text_async(gtk4::gio::Cancellable::NONE, move |t| {
+                if let Ok(Some(t)) = t {
+                    to.replace(t.to_string());
+                }
+            });
+            spin(20);
+        }
+        let text = got.borrow().clone();
+        text
     }
 
     pub fn errors() {

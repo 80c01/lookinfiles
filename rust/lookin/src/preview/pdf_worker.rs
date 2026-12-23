@@ -10,6 +10,7 @@ use crate::core::file_types::{head_is_dvi, head_is_postscript, is_dvi_file, is_p
 use crate::gettext::tr;
 use crate::glib::{make_valid, printf_strs, take, FALSE};
 use crate::gtk_glue::set_data_full;
+use crate::preview::pdf_text::{PageText, Rect};
 use crate::preview::ps_convert::ps_convert_to_pdf;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -21,11 +22,10 @@ use std::ffi::{c_char, c_int, c_void};
 use std::io::Read;
 use std::ptr::{null, null_mut, NonNull};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-/// Pages rendered at most, unless the whole file is asked for (Load Whole File)
+/// Pages of a PostScript or DVI file converted at most
 pub(crate) const MAX_RENDER_PAGES: c_int = 20;
-/// Pixels per PDF point of a rendered page (an f64, on its texture)
-pub(crate) const PAGE_SCALE_KEY: &str = "pdf-page-scale";
 /// Bookmarks read for the tagbar at most
 const MAX_BOOKMARKS: usize = 2000;
 pub(crate) use crate::core::app_types::PREVIEW_BYTES;
@@ -49,6 +49,15 @@ struct PopplerPage {
 #[repr(C)]
 struct PopplerIndexIter {
     _private: [u8; 0],
+}
+
+/// PopplerRectangle (poppler-page.h)
+#[repr(C)]
+struct PopplerRectangle {
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
 }
 
 /// PopplerDest (poppler-action.h)
@@ -85,9 +94,11 @@ extern "C" {
     fn poppler_document_get_pdf_version_string(doc: *mut PopplerDocument) -> *mut c_char;
     fn poppler_document_find_dest(doc: *mut PopplerDocument, name: *const c_char) -> *mut PopplerDest;
     fn poppler_dest_free(dest: *mut PopplerDest);
-    fn poppler_page_get_size(page: *mut PopplerPage, width: *mut f64, height: *mut f64);
+    fn poppler_page_get_size(page: *mut PopplerPage, width: &mut f64, height: &mut f64);
     fn poppler_page_render(page: *mut PopplerPage, cr: *mut cairo::ffi::cairo_t);
     fn poppler_page_get_text(page: *mut PopplerPage) -> *mut c_char;
+    fn poppler_page_get_text_layout(page: *mut PopplerPage, rectangles: &mut *mut PopplerRectangle,
+                                    n_rectangles: &mut u32) -> glib::ffi::gboolean;
     fn poppler_index_iter_new(doc: *mut PopplerDocument) -> *mut PopplerIndexIter;
     fn poppler_index_iter_get_child(iter: *mut PopplerIndexIter) -> *mut PopplerIndexIter;
     fn poppler_index_iter_next(iter: *mut PopplerIndexIter) -> glib::ffi::gboolean;
@@ -148,6 +159,30 @@ impl Page {
     fn text(&self) -> Option<Vec<u8>> {
         // SAFETY: a live page; poppler returns a new string or NULL
         unsafe { take(poppler_page_get_text(self.0.as_ptr())) }
+    }
+
+    /// Where each character of its text is, from the top left
+    fn layout(&self) -> Vec<Rect> {
+        let mut list = null_mut();
+        let mut n = 0u32;
+        // SAFETY: a live page and writable places; an array of n rectangles
+        // of ours, or NULL
+        unsafe {
+            if poppler_page_get_text_layout(self.0.as_ptr(), &mut list, &mut n) == FALSE || list.is_null() {
+                return Vec::new();
+            }
+            let rects = std::slice::from_raw_parts(list, n as usize).iter()
+                .map(|r| [r.x1 as f32, r.y1 as f32, r.x2 as f32, r.y2 as f32]).collect();
+            glib::ffi::g_free(list.cast());
+            rects
+        }
+    }
+
+    /// Its text to search and select; the places of its characters too when
+    /// placed
+    fn page_text(&self, placed: bool) -> PageText {
+        let text = self.text().map(|t| make_valid(&t)).unwrap_or_default();
+        PageText::new(&String::from_utf8_lossy(&text), if placed { self.layout() } else { Vec::new() })
     }
 }
 
@@ -264,13 +299,12 @@ pub(crate) struct Task {
     pub(crate) full: Vec<u8>,
     pub(crate) render_raw: bool,
     pub(crate) max_w: c_int,
-    pub(crate) first_page: c_int, // first page rendered by this task
-    pub(crate) page_count: c_int, // pages rendered by this task at most
+    pub(crate) page_count: c_int, // pages rendered by this task, from the first_page
+    pub(crate) first_page: c_int,
     pub(crate) converted: bool,   // PostScript or DVI shown through a PDF conversion
     pub(crate) is_dvi: bool,
-    pub(crate) session: Option<Session>, // the open document (set by the first task, moved to the next)
-    pub(crate) read_marks: bool,  // this task reads the bookmarks (after its pages)
-    pub(crate) whole: bool,       // Load Whole File: every page, all the text
+    pub(crate) session: Option<Session>, // the open document, for the jobs that follow
+    pub(crate) whole: bool,       // Load Whole File: all the text (text mode)
 
     // Results of the worker thread
     pub(crate) error_msg: Option<Vec<u8>>,
@@ -279,52 +313,47 @@ pub(crate) struct Task {
     pub(crate) doc_title: Option<Vec<u8>>,
     pub(crate) doc_author: Option<Vec<u8>>,
     pub(crate) doc_ver: Option<Vec<u8>>,
-    pub(crate) page_textures: Option<Vec<gdk::Texture>>,
+    pub(crate) page_sizes: Vec<(f64, f64)>, // of every page, in PDF points (rendered pages)
+    pub(crate) rendered: Vec<(c_int, Rendered)>, // the pages of page_count
     pub(crate) page_texts: Option<Vec<Vec<u8>>>, // valid UTF-8 each
     pub(crate) text_cut: bool,                    // page_texts stops before the end (PREVIEW_BYTES)
-    pub(crate) marks: Option<Vec<Mark>>,          // first task only, or None
+    pub(crate) marks: Option<Vec<Mark>>,          // text mode only (else Job::Marks)
 }
 
 impl Task {
-    /// Pages rendered at most: all of a PDF read whole (a PostScript or DVI
-    /// conversion has its first MAX_RENDER_PAGES only)
-    pub(crate) fn page_limit(&self) -> c_int {
-        if self.whole && !self.converted { self.total_pages } else { self.total_pages.min(MAX_RENDER_PAGES) }
-    }
-
-    /// The task, in the worker thread: open (the first), render or extract.
-    /// Its results are not to be used once cancel is cancelled.
+    /// The task, in the worker thread: open, then size every page and render
+    /// the first ones, or extract the text. Its results are not to be used
+    /// once cancel is cancelled.
     pub(crate) fn run(&mut self, cancel: &gio::Cancellable) {
-        if cancel.is_cancelled() {
-            return;
-        }
-        // The first task opens the document, the next ones reuse it
-        if self.session.is_none() && !self.open_document(cancel) {
+        if cancel.is_cancelled() || !self.open_document(cancel) {
             return;
         }
         let Some(doc) = self.session.take() else {
             return;
         };
+        self.total_pages = doc.n_pages();
+        self.doc_title = doc.string(poppler_document_get_title);
+        self.doc_author = doc.string(poppler_document_get_author);
+        self.doc_ver = doc.string(poppler_document_get_pdf_version_string);
 
-        if self.first_page == 0 {
-            self.total_pages = doc.n_pages();
-            self.doc_title = doc.string(poppler_document_get_title);
-            self.doc_author = doc.string(poppler_document_get_author);
-            self.doc_ver = doc.string(poppler_document_get_pdf_version_string);
-            // The bookmarks wait for the next task, unless there is none
-            self.read_marks = self.render_raw || self.page_limit() <= self.page_count;
-        }
-
-        if !self.render_raw {
-            let render_end = self.page_limit().min(self.first_page + self.page_count);
-            self.render_pages(&doc, self.first_page, render_end, cancel);
-        } else {
+        if self.render_raw {
             self.extract_text(&doc, cancel);
-        }
-
-        if self.read_marks && !cancel.is_cancelled() {
-            if let Some(marks) = doc.outline() {
-                self.marks = Some(marks);
+            if !cancel.is_cancelled() {
+                self.marks = doc.outline();
+            }
+        } else {
+            for i in 0..self.total_pages {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                self.page_sizes.push(doc.page(i).map_or((595.0, 842.0), |p| p.size()));
+            }
+            let first = self.first_page.min(self.total_pages - self.page_count).max(0);
+            for i in first..self.total_pages.min(first + self.page_count) {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                self.rendered.push((i, render_page(&doc, i, self.max_w)));
             }
         }
         self.session = Some(doc);
@@ -376,20 +405,6 @@ impl Task {
         }
     }
 
-    /// Pages first..end - 1 into self.page_textures
-    fn render_pages(&mut self, doc: &Session, first: c_int, end: c_int, cancel: &gio::Cancellable) {
-        let mut textures = Vec::new();
-        for i in first..end {
-            if cancel.is_cancelled() {
-                break;
-            }
-            if let Some(tex) = render_page(doc, i, self.max_w) {
-                textures.push(tex);
-            }
-        }
-        self.page_textures = Some(textures);
-    }
-
     /// The text of the pages, PREVIEW_BYTES in all at most (all of it read whole)
     fn extract_text(&mut self, doc: &Session, cancel: &gio::Cancellable) {
         let mut texts: Vec<Vec<u8>> = Vec::new();
@@ -429,6 +444,53 @@ impl Task {
             }
         }
         self.page_texts = Some(texts);
+    }
+}
+
+/// A page as shown: its picture (None: it cannot be drawn) and its text
+#[derive(Default)]
+pub(crate) struct Rendered {
+    pub(crate) texture: Option<gdk::Texture>,
+    pub(crate) text: PageText,
+}
+
+/// What a worker does next on the open document of a preview
+pub(crate) enum Job {
+    /// Render a page, that many pixels wide
+    Page(c_int, c_int),
+    /// The text of these pages, as many as JOB_TIME allows
+    Texts(Vec<usize>),
+    /// The bookmarks
+    Marks,
+}
+
+pub(crate) enum Done {
+    Page(c_int, Rendered),
+    Texts(Vec<(usize, PageText)>),
+    Marks(Vec<Mark>),
+}
+
+/// Longest text job: the pages shown wait behind it
+const JOB_TIME: Duration = Duration::from_millis(30);
+
+impl Job {
+    /// The job, in the worker thread
+    pub(crate) fn run(self, doc: &Session, cancel: &gio::Cancellable) -> Done {
+        match self {
+            Job::Page(i, max_w) => Done::Page(i, render_page(doc, i, max_w)),
+            Job::Texts(pages) => {
+                let end = Instant::now() + JOB_TIME;
+                let mut texts = Vec::new();
+                for i in pages {
+                    texts.push((i, doc.page(i as c_int).map(|p| p.page_text(false)).unwrap_or_default()));
+                    if cancel.is_cancelled() || Instant::now() >= end {
+                        break;
+                    }
+                }
+                Done::Texts(texts)
+            }
+            Job::Marks => Done::Marks(doc.outline().unwrap_or_default()),
+        }
     }
 }
 
@@ -500,13 +562,21 @@ unsafe extern "C" fn surface_destroy(data: *mut c_void) {
     cairo::ffi::cairo_surface_destroy(data.cast());
 }
 
-/// Page i rendered max_w pixels wide (within a sane scale), or None
-fn render_page(doc: &Session, i: c_int, max_w: c_int) -> Option<gdk::Texture> {
-    let page = doc.page(i)?;
-    let (pw, ph) = page.size();
+/// Pixels per point of a page pw points wide shown max_w pixels wide
+/// (within a sane scale)
+pub(crate) fn page_scale(pw: f64, max_w: c_int) -> f64 {
+    clamp(if pw > 0.0 { max_w as f64 / pw } else { 1.0 }, 0.25, 2.5)
+}
 
-    let scale = if pw > 0.0 { max_w as f64 / pw } else { 1.0 };
-    let scale = clamp(scale, 0.25, 2.5);
+/// Page i rendered max_w pixels wide, with its text
+fn render_page(doc: &Session, i: c_int, max_w: c_int) -> Rendered {
+    let Some(page) = doc.page(i) else { return Rendered::default() };
+    Rendered { texture: render_texture(&page, max_w), text: page.page_text(true) }
+}
+
+fn render_texture(page: &Page, max_w: c_int) -> Option<gdk::Texture> {
+    let (pw, ph) = page.size();
+    let scale = page_scale(pw, max_w);
     let rw = 1.max((pw * scale) as c_int);
     let rh = 1.max((ph * scale) as c_int);
 
@@ -518,7 +588,6 @@ fn render_page(doc: &Session, i: c_int, max_w: c_int) -> Option<gdk::Texture> {
         cr.scale(scale, scale);
         page.render(&cr);
     }
-    drop(page);
 
     surface.flush();
     let thumb = minimap_source_new(&surface, rw, rh);
@@ -526,8 +595,6 @@ fn render_page(doc: &Session, i: c_int, max_w: c_int) -> Option<gdk::Texture> {
     // The texture keeps the surface's pixels (no copy)
     let bytes = glib::Bytes::from_owned(surface.take_data().ok()?);
     let tex = gdk::MemoryTexture::new(rw, rh, gdk::MemoryFormat::B8g8r8a8Premultiplied, &bytes, stride as usize);
-    // SAFETY: an f64 under its key, only ever read back as an f64 (pdf.rs)
-    unsafe { tex.set_data::<f64>(PAGE_SCALE_KEY, scale) };
     if let Some(thumb) = thumb {
         let raw = thumb.to_raw_none();
         // SAFETY: a live surface; the reference taken goes to the texture,

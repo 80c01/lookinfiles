@@ -378,6 +378,16 @@ pub mod preview {
     pub mod dir_summary;
     pub mod pdf;
     #[cfg(have_poppler)]
+    pub mod pdf_find;
+    #[cfg(have_poppler)]
+    pub mod pdf_goto;
+    pub mod pdf_page;
+    #[cfg(have_poppler)]
+    pub mod pdf_pages;
+    #[cfg(have_poppler)]
+    pub mod pdf_select;
+    pub mod pdf_text;
+    #[cfg(have_poppler)]
     pub mod pdf_worker;
     pub mod preview_busy;
     pub mod preview_cache;

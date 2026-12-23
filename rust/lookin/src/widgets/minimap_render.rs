@@ -10,6 +10,7 @@
 //! the C made, in the same order (the tests compare renders).
 
 use crate::core::app_types::App;
+use crate::preview::pdf_page::PdfPage;
 use crate::preview::preview_state::{preview_state_kind, preview_state_raw};
 use crate::core::line_diff;
 use crate::theme::palette::{self, PAL_BG_VIEW, PAL_BORDER, PAL_FG, PAL_GUTTER_ADDED, PAL_GUTTER_DELETED,
@@ -285,7 +286,12 @@ fn draw_run(cc: &cairo::Context, layout: &pango::Layout, view: &gtk4::TextView, 
             w = first.width();
             h = first.height();
         }
-        if let Some(tex) = paintable.as_ref().and_then(|p| p.downcast_ref::<gdk::Texture>()) {
+        // A PDF page: its picture (none yet: a block, as a table)
+        let picture = paintable.as_ref().and_then(|p| match p.downcast_ref::<PdfPage>() {
+            Some(page) => page.texture(),
+            None => p.clone().downcast::<gdk::Texture>().ok(),
+        });
+        if let Some(tex) = picture.as_ref() {
             let tw = tex.width();
             let th = tex.height();
             if w <= 0 {

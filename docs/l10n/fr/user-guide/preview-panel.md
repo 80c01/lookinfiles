@@ -72,8 +72,7 @@ Ensuite :
 
 `o` (ou `Ctrl+K Ctrl+O`, comme dans l’éditeur) affiche la **barre de
 symboles** : les titres d’un fichier Markdown, HTML, Org, Word (`.docx`,
-`.doc` : dans leur vue texte, `m`), OpenDocument ou EPUB, ou les signets d’un PDF (pour les pages
-affichées), à côté du texte, imbriqués par niveau ; pour du code source,
+`.doc` : dans leur vue texte, `m`), OpenDocument ou EPUB, ou les signets d’un PDF, à côté du texte, imbriqués par niveau ; pour du code source,
 ses fonctions, types… trouvés par l’analyseur intégré (sans serveur de
 langage), regroupés par sorte (`s` : ordre du fichier). Elle suit le
 défilement ; un clic ou `Enter` fait défiler jusqu’à un titre ou un
@@ -110,7 +109,14 @@ décochez **Afficher la minicarte** dans les Préférences, page Éditeur
 - Clic droit sur une image, puis **Copier l’image**, met l’image entière
   dans le presse-papiers.
 - Dans un PDF, `Page Down` / `Page Up` vont à la page suivante et
-  précédente.
+  précédente, et `Ctrl+G` (Emacs : `M-g g`) demande un numéro de page, comme
+  **Aller à la page…** dans le menu du clic droit.
+- La recherche de l’aperçu fonctionne sur les pages d’un PDF, à partir de la
+  page affichée, et surligne les occurrences.
+- Faites glisser la souris sur une page de PDF pour sélectionner son texte,
+  sur plusieurs pages aussi ; un double clic prend un mot, un triple clic une
+  ligne. `Ctrl+C` ou `y` le copie. Un document numérisé n’a pas de texte à
+  chercher ni à sélectionner.
 
 ## Vidéo et audio
 

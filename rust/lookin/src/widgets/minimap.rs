@@ -592,6 +592,13 @@ pub fn minimap_viewer_cache_clear(app: App) {
     }
 }
 
+/// Redraw the preview's minimap (its pictures changed, not its text)
+pub fn minimap_viewer_redraw(app: App) {
+    if let Some(m) = viewer_minimap(app) {
+        invalidate(&m);
+    }
+}
+
 /// Hide the minimap when the whole file is visible in the viewer
 pub fn minimap_update_visibility(app: App) {
     if let Some(m) = viewer_minimap(app) {

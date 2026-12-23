@@ -1577,6 +1577,14 @@ Layers, from bottom to top
   **Disk Usage** buttons over its top right corner (`dir_preview_wrap()`)
   open `deep_search_tab` and `disk_usage_tab` on the folder.
 - `orgmode`, `pdf`, `video`, `audio`, `git_tab` — preview renderers / tabs.
+  The PDF preview: `pdf_worker` opens the document and runs one job at a time
+  on it (a page, texts, the bookmarks); `pdf_page` is the paintable put in the
+  text view for each page, a blank sheet until its picture comes, with the
+  search matches and the selection painted over it; `pdf_pages` loads the
+  pages around the view and drops the far ones; `pdf_text` (pure) is the text
+  of a page with the place of each character; `pdf_find` searches it for the
+  bar of `search` (its `PagesSearch` trait), `pdf_select` selects and copies,
+  `pdf_goto` asks for a page number; `pdf` puts them together.
   `git_tab` is the Git tab: the notebook page, its visibility (shown in a
   repository), the repository root handed to its views, and the linked
   toggle buttons over the `GtkStack` of the views (`v`: the next one).

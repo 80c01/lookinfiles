@@ -40,7 +40,7 @@ use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::notes::note_types::note_type_from_filename;
 use crate::org::orgmode::orgmode_handle_viewer_key;
 use crate::preview::dir_preview::dir_preview_show;
-use crate::preview::pdf::pdf_preview_jump;
+use crate::preview::pdf::{pdf_preview_jump, pdf_preview_key};
 use crate::preview::preview_folding::preview_folding_key;
 use crate::preview::preview_full::{preview_full_path, preview_full_reset};
 use crate::preview::preview_location::preview_location_key;
@@ -161,6 +161,10 @@ pub unsafe fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
 
     // The key after C-x / Ctrl+W / M-g belongs to the prefix, whatever it is
     if prefix == nav_keys::PREFIX_CTRL_X || prefix == nav_keys::PREFIX_CTRL_W || prefix == nav_keys::PREFIX_META_G {
+        if prefix == nav_keys::PREFIX_META_G && pdf_preview_key(app, keyval, state, true) {
+            app.nav_prefix.set(nav_keys::PREFIX_NONE);
+            return TRUE;
+        }
         let mut next = nav_keys::PREFIX_NONE;
         let action = nav_keys_lookup(app_nav_style(app), prefix, keyval, state, Some(&mut next));
         app.nav_prefix.set(next);
@@ -173,7 +177,7 @@ pub unsafe fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
     }
 
     if orgmode_handle_viewer_key(app, keyval, state) != FALSE || preview_folding_key(app, keyval, state) != FALSE
-        || preview_location_key(app, keyval, state) != FALSE
+        || preview_location_key(app, keyval, state) != FALSE || pdf_preview_key(app, keyval, state, false)
     {
         return TRUE;
     }

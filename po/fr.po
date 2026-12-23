@@ -12360,14 +12360,33 @@ msgstr "il y a %d jours"
 msgid "Page %1$d of %2$d"
 msgstr "Page %1$d sur %2$d"
 
-#: src/preview/pdf.c:386
+msgid "Go to Page"
+msgstr "Aller à la page"
+
+msgid "Go to Page…"
+msgstr "Aller à la page…"
+
+msgid "_Go"
+msgstr "_Aller"
+
 #, c-format
-msgid ""
-"[ Showing first %1$d of %2$d pages • press m for the extracted text ]\n"
-"\n"
-msgstr ""
-"[ %1$d premières pages sur %2$d • m pour voir le texte extrait ]\n"
-"\n"
+msgid "Page (1 to %d)"
+msgstr "Page (1 à %d)"
+
+msgid "Copy Selected Text"
+msgstr "Copier le texte sélectionné"
+
+msgid "Copied the selected text"
+msgstr "Texte sélectionné copié"
+
+msgid "This document has no text to search (scanned pages?)"
+msgstr "Ce document n’a pas de texte à chercher (pages numérisées ?)"
+
+msgid "PDF: go to a page by its number"
+msgstr "PDF : aller à une page par son numéro"
+
+msgid "PDF: copy the text selected with the mouse (double click: a word, triple click: a line, Shift+click: up to there)"
+msgstr "PDF : copier le texte sélectionné à la souris (double clic : un mot, triple clic : une ligne, Shift+clic : jusque-là)"
 
 #: src/preview/pdf.c:422
 #, c-format

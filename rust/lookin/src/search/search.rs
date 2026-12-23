@@ -21,7 +21,7 @@ use gtk4::glib::{self, Propagation};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 type Widget = gtk4::ffi::GtkWidget;
 
@@ -46,6 +46,17 @@ struct AppSearchBar {
     buttons: gtk4::Box,   // Notepad: Find Next, Find Prev, close
 }
 
+/// A document shown as pages, which searches its own text (pdf_find.rs)
+pub trait PagesSearch {
+    /// Go to the next match, or the previous one; mark: the bar is open,
+    /// highlight them all. The outcome comes by search_pages_report().
+    fn find(&self, term: &str, forward: bool, mark: bool);
+    /// The bar closes: the last match stays selected
+    fn close(&self);
+    /// Forget the last match
+    fn cancel(&self);
+}
+
 /// Both search bars and the open or last search, private to this file
 struct Search {
     explorer_bar: RefCell<Option<AppSearchBar>>, // at the bottom of the explorer
@@ -57,6 +68,7 @@ struct Search {
     origin_scroll: Cell<f64>,   // viewer scroll when the bar opened
     viewer_match: Cell<c_int>,  // last viewer match (char offset), -1 = none
     viewer_match_len: Cell<c_int>, // its length in characters
+    pages: RefCell<Option<Weak<dyn PagesSearch>>>, // searched instead of the text while alive
 }
 
 /// The search state of an application, in its Ext (search_init() to
@@ -122,6 +134,7 @@ pub fn search_init(app: App) {
         origin_scroll: Cell::new(0.0),
         viewer_match: Cell::new(-1),
         viewer_match_len: Cell::new(0),
+        pages: RefCell::new(None),
     });
     let old = app.ext.get_or_init::<SearchSlot>().0.replace(Some(s));
     drop(old); // out of the borrow
@@ -139,8 +152,28 @@ pub fn search_forget_viewer_match(app: App) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum SearchResult {
+/// The preview shows a document that searches its own pages, as long as it
+/// is alive
+pub fn search_set_pages(app: App, pages: Weak<dyn PagesSearch>) {
+    if let Some(s) = search_of(app) {
+        s.pages.replace(Some(pages));
+    }
+}
+
+/// The pages shown in the preview, if it shows some
+fn pages_search(app: App) -> Option<Rc<dyn PagesSearch>> {
+    search_of(app)?.pages.borrow().as_ref()?.upgrade()
+}
+
+/// The outcome of PagesSearch::find()
+pub fn search_pages_report(app: App, result: SearchResult, index: c_int, total: c_int) {
+    if search_of(app).is_some_and(|s| s.in_viewer.get()) {
+        report(app, result, index, total.min(SEARCH_MAX_COUNT));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SearchResult {
     Found,
     Wrapped, // found after going around the end
     Failed,
@@ -525,6 +558,11 @@ pub fn do_viewer_search(app: App, direction: c_int) {
         return;
     }
     let s = search(app);
+    if let Some(pages) = pages_search(app) {
+        let term = s.term.borrow().clone();
+        pages.find(&term, direction > 0, s.in_viewer.get() && bar_open(app));
+        return;
+    }
     let Some(buf) = viewer_buffer(app) else { return };
     let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
     if text.is_empty() {
@@ -633,7 +671,10 @@ pub fn hide_search(app: App) {
     if let Some(sb) = active_bar(app) {
         sb.bar.set_visible(false);
     }
-    if let Some(buf) = viewer_buffer(app).filter(|_| s.in_viewer.get()) {
+    let pages = pages_search(app).filter(|_| s.in_viewer.get());
+    if let Some(pages) = pages {
+        pages.close();
+    } else if let Some(buf) = viewer_buffer(app).filter(|_| s.in_viewer.get()) {
         viewer_clear_tags(&buf);
         // Select the match the bar left (cancel_search resets it)
         let (m, len) = (s.viewer_match.get(), s.viewer_match_len.get());
@@ -679,6 +720,9 @@ pub fn search_clear_explorer(app: App) {
 fn cancel_search(app: App) {
     let s = search(app);
     if s.in_viewer.get() {
+        if let Some(pages) = pages_search(app) {
+            pages.cancel();
+        }
         if let Some(buf) = viewer_buffer(app) {
             let it = buf.iter_at_mark(&buf.get_insert());
             buf.select_range(&it, &it);

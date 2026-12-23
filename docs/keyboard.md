@@ -362,6 +362,9 @@ mode move in the list)
 | `+` / `-` / `0`, `Ctrl+wheel` | Zoom an image, PDF or the slides of a presentation in / out / back to the fitted size |
 | Right click on an image | Context menu: **Copy Image** copies the whole image to the clipboard |
 | `PgDn` / `PgUp` | PDF: next / previous page; mailbox: from the list into each message and back |
+| `Ctrl+G` (Notepad, Vim), `M-g g` (Emacs) | PDF: go to a page by its number (also **Go to Page…** in the right-click menus of the page and of the Preview tab) |
+| Drag, double click, triple click, `Shift+Click` on a PDF page | Select text (over several pages too), a word, a line, up to there |
+| `Ctrl+C` / `y` | PDF: copy the selected text |
 | `Ctrl+Click` on a PDF page | PDF of a LaTeX document (with its SyncTeX file): open the source at the line of that place (SyncTeX inverse search) |
 | `Space` / `p` | Play / pause the video or audio |
 | `Left` / `Right` | Video: seek 5 seconds back / forward (also in the explorer, on the video shown; `h` / `l` still navigate) |

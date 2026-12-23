@@ -551,6 +551,9 @@ fn insert_line(t: usize) -> (c_int, c_int) {
 
 #[cfg(have_poppler)]
 fn ctrl_click_poppler() {
+    use gtk4::glib::translate::from_glib_none;
+    use gtk4::prelude::*;
+    use lookin::preview::pdf_page::PdfPage;
     use lookin::latex::latex_synctex::edit_arg;
     use lookin::preview::pdf::pdf_preview_show_point;
     setup();
@@ -573,7 +576,8 @@ fn ctrl_click_poppler() {
         let mut picture: *mut gdk::GdkPaintable = null_mut();
         loop {
             let p = g::gtk_text_iter_get_paintable(&it);
-            if !p.is_null() && !gobject::g_object_get_data(p.cast(), c"pdf-page-scale".as_ptr()).is_null() {
+            let page: Option<gtk4::gdk::Paintable> = from_glib_none(p);
+            if page.is_some_and(|p| p.is::<PdfPage>()) {
                 let hit = n == 1;
                 n += 1;
                 if hit {
@@ -585,7 +589,8 @@ fn ctrl_click_poppler() {
             }
         }
         assert!(!picture.is_null());
-        let scale = *(gobject::g_object_get_data(picture.cast(), c"pdf-page-scale".as_ptr()) as *const f64);
+        let page: gtk4::gdk::Paintable = from_glib_none(picture);
+        let scale = page.downcast::<PdfPage>().unwrap().scale();
         let mut r: gdk::GdkRectangle = std::mem::zeroed();
         g::gtk_text_view_get_iter_location((*app).text_view.ptr().cast(), &it, &mut r);
         let bx = r.x + 20;

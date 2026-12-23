@@ -8,11 +8,14 @@
 use crate::core::app_types::App;
 use crate::core::path_copy::{path_copy, path_copy_has_relative, PATH_COPY_ABSOLUTE, PATH_COPY_NAME, PATH_COPY_RELATIVE};
 use crate::gettext::tr;
+use crate::explorer::nav_keys::NAV_STYLE_EMACS;
+use crate::preview::pdf::{pdf_preview_goto, pdf_preview_shown};
 use crate::preview::preview_location::{preview_location_copy, preview_location_current};
 use crate::preview::preview_state::preview_state_path;
 use crate::preview::preview_tagbar::{preview_tagbar_available, preview_tagbar_shown, preview_tagbar_toggle};
 use crate::theme::icons::icon_image;
 use crate::widgets::minimap::{minimap_viewer_enabled, minimap_viewer_set_enabled};
+use crate::widgets::panels::nav_style;
 use gtk4::prelude::*;
 
 /// What a row of the menu does
@@ -22,6 +25,7 @@ enum Action {
     CopyName,
     CopyRelative,
     CopyPath,
+    GoToPage,
     Tagbar,
     Minimap,
 }
@@ -42,6 +46,7 @@ fn run(app: App, action: Action) {
             Action::CopyName => path_copy(app, preview_state_path(app), PATH_COPY_NAME),
             Action::CopyRelative => path_copy(app, preview_state_path(app), PATH_COPY_RELATIVE),
             Action::CopyPath => path_copy(app, preview_state_path(app), PATH_COPY_ABSOLUTE),
+            Action::GoToPage => pdf_preview_goto(app),
             Action::Tagbar => preview_tagbar_toggle(app),
             Action::Minimap => minimap_viewer_set_enabled(app, (minimap_viewer_enabled(app) == 0).into()),
         }
@@ -134,6 +139,11 @@ fn on_tab_right_click(app: App, gesture: &gtk4::GestureClick) {
         }
         if !preview_location_current(app).is_null() {
             menu.item(&trs("Copy Value Path"), Some("y"), Action::CopyValuePath);
+        }
+        if pdf_preview_shown(app) {
+            menu.separator();
+            let key = if nav_style(app) == NAV_STYLE_EMACS { "M-g g" } else { "Ctrl+G" };
+            menu.item(&trs("Go to Page…"), Some(key), Action::GoToPage);
         }
         let tagbar = preview_tagbar_available(app) != 0;
         let minimap = app.viewer_minimap.is_set();
