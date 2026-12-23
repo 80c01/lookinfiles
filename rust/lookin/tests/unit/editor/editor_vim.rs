@@ -12,6 +12,8 @@
 //! :only closes the other views, :set number toggles the view's numbers, :e
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
+use gtk4::prelude::*;
+use lookin::editor::editor_defs::tab_buffer;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
@@ -54,6 +56,7 @@ pub const SUITE: Suite = Suite {
         ("getters", getters),
         ("set", set),
         ("files", files),
+        ("all_tabs", all_tabs),
         ("cmdline", cmdline),
         ("window_keys", window_keys),
         ("shared", shared),
@@ -986,10 +989,7 @@ fn set() {
 }
 
 fn set_path(t: &Tab, path: Option<&str>) {
-    // SAFETY: a tab; its path owned
-    unsafe {
-        (*t).path.set(lookin::glib::take(path.map_or(null_mut(), gstr)).as_deref());
-    }
+    t.path.set(path.map(str::as_bytes));
 }
 
 fn files() {
@@ -1043,6 +1043,10 @@ fn files() {
         editor_watch_retarget(&t);
         ex(w, "wall");
         events_are("[save t0]");
+        echo_is(w, "1 file written", false);
+        ex(w, "wall"); // only what changed
+        events_are("");
+        echo_is(w, "0 files written", false);
         // update: only when modified
         ex(w, "update");
         events_are("");
@@ -1102,9 +1106,9 @@ fn files() {
         ex(w, "xall");
         idle_asking(w);
         events_are("[save t0][close a.txt]");
-        ex(w, "wqall");
+        ex(w, "wqall"); // (nothing left to save)
         idle_asking(w);
-        events_are("[save t0][close a.txt]");
+        events_are("[close a.txt]");
         // not written: not closed
         set_path(&t, Some("/nonexistent/dir/a.txt"));
         editor_watch_retarget(&t);
@@ -1229,6 +1233,66 @@ fn files() {
         events_are("");
     }
     world_free(w);
+}
+
+/// A modified tab of its own buffer, in the application's list (its
+/// objects, which it does not hold)
+fn other_tab(app: App, path: Option<&str>, name: &str, text: &str) -> (Tab, gtk4::TextBuffer, gtk4::Box) {
+    let t = crate::support::editor::tab_new(app, path);
+    t.name.set(Some(name.as_bytes()));
+    let b = gtk4::TextBuffer::new(None);
+    b.set_text(text);
+    b.set_modified(true);
+    let l = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    l.append(&gtk4::Image::new());
+    l.append(&gtk4::Label::new(None));
+    // SAFETY: live objects of the slots' types
+    unsafe {
+        t.buffer.set_ptr(b.as_ptr().cast());
+        t.tab_label.set_ptr(l.as_ptr().cast());
+    }
+    crate::support::editor::list_push(&app.editors, &t);
+    (t, b, l)
+}
+
+/// :wall, :qall and :wqall act on every editor tab of the workspace
+fn all_tabs() {
+    if no_display() {
+        return;
+    }
+    let dir = tmp_dir("test-vim-all-XXXXXX");
+    let at = |n: &str| dir.join(n).to_string_lossy().into_owned();
+    let read = |n: &str| std::fs::read_to_string(dir.join(n)).ok();
+    let w = world_new(None, "one");
+    let t = tabp(w, 0);
+    let app = t.app.get().expect("the world's app");
+    let own = tab_buffer(&t).expect("the world's buffer");
+    set_path(&t, Some(&at("a.txt")));
+    vim_activate(&t);
+    let b = other_tab(app, Some(&at("b.txt")), "b.txt", "two\n");
+    ex(w, "wall"); // t0 not modified: not written
+    echo_is(w, "1 file written", false);
+    assert_eq!((read("a.txt"), read("b.txt").as_deref()), (None, Some("two\n")));
+    assert!(!b.1.is_modified());
+    // one that cannot be written does not stop the others; none closes
+    let c = other_tab(app, None, "c.txt", "three");
+    own.set_modified(true);
+    b.1.set_modified(true);
+    ex(w, "wqall");
+    echo_is(w, "E141: No file name for buffer c.txt", true);
+    assert_eq!(read("a.txt").as_deref(), Some("one\n"));
+    assert!(c.1.is_modified() && !b.1.is_modified() && !own.is_modified());
+    ex(w, "qall");
+    echo_is(w, "E162: No write since last change for buffer \"c.txt\" (add ! to override)", true);
+    while gtk4::glib::MainContext::default().iteration(false) {}
+    assert_eq!(app.editors.borrow().len(), 3);
+    crate::support::editor::list_remove(&app.editors, &b.0);
+    crate::support::editor::list_remove(&app.editors, &c.0);
+    events_clear();
+    world_free(w);
+    let _ = std::fs::remove_file(dir.join("a.txt"));
+    let _ = std::fs::remove_file(dir.join("b.txt"));
+    let _ = std::fs::remove_dir(&dir);
 }
 
 fn strv_len(v: Option<Vec<Vec<u8>>>) -> c_int {

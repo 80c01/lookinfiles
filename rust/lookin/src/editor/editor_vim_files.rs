@@ -4,9 +4,9 @@
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{App, Tab};
 use crate::core::{remote_path, text_encoding, vfs};
-use crate::editor::editor::{editor_close, editor_save_current_force};
+use crate::editor::editor::{editor_close, editor_save_current_force, tab_write};
 use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path};
-use crate::editor::editor_modes::editor_save_tab_as;
+use crate::editor::editor_modes::{editor_save_tab_as, editor_tab_label_update};
 use crate::editor::editor_view::editor_view_twin;
 use crate::editor::editor_watch::editor_watch_disk_changed;
 use crate::editor::file_save::file_save_text;
@@ -159,5 +159,86 @@ pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
         }
     }
     defer_close(tab);
+    Ok(())
+}
+
+/// The tabs of the workspace with unsaved changes (a split file: each view)
+fn unsaved(app: App) -> Vec<Tab> {
+    let open = app.editors.borrow().clone();
+    open.into_iter().filter(|t| tab_is_modified(t) && !t.is_buffer.get()).collect()
+}
+
+fn shown_name(tab: &Tab) -> Vec<u8> {
+    tab_name(tab).unwrap_or_else(|| b"[No Name]".to_vec())
+}
+
+/// The file of a tab that is not the current one: neither the focus nor the
+/// preview moves to it
+fn save_other(tab: &Tab, force: bool) -> Result<(), ExError> {
+    let Some(file) = tab_path(tab) else {
+        return Err([b"E141: No file name for buffer ".as_slice(), &shown_name(tab)].concat());
+    };
+    if !force && editor_watch_disk_changed(tab, None) {
+        return Err([b"WARNING: ".as_slice(), &file, b" has been changed since reading it!!! (use :wa! to override)"].concat());
+    }
+    if let Err(e) = tab_write(tab, &file) {
+        return Err([b"E212: Cannot open file for writing: ".as_slice(), &file, b": ", e.message().as_bytes()].concat());
+    }
+    if let Some(b) = tab_buffer(tab) {
+        b.set_modified(false);
+    }
+    editor_tab_label_update(tab);
+    Ok(())
+}
+
+/// :wall: every changed file of the workspace's tabs; one that cannot be
+/// written does not stop the others (the first error)
+pub fn write_all(tab: &Tab, force: bool) -> Written {
+    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
+    let mut error = None;
+    let mut written = 0;
+    let own = tab_is_modified(tab) && !tab.is_buffer.get();
+    if own {
+        // The current one as :w does
+        match save_own(app, tab, force) {
+            Ok(_) => written += 1,
+            Err(e) => error = Some(e),
+        }
+    }
+    let mut others = 0;
+    for other in unsaved(app) {
+        // The views of a file share its buffer: saved once
+        if !tab_is_modified(&other) || other.buffer.ptr() == tab.buffer.ptr() {
+            continue;
+        }
+        match save_other(&other, force) {
+            Ok(()) => others += 1,
+            Err(e) => error = error.or(Some(e)),
+        }
+    }
+    if others > 0 {
+        app_emit(app, APP_EVENT_FILES_CHANGED);
+    }
+    written += others;
+    match error {
+        Some(e) => Err(e),
+        None => Ok(format!("{written} file{} written", if written == 1 { "" } else { "s" })),
+    }
+}
+
+/// :qall: every editor tab of the workspace closes, or none when one has
+/// unsaved changes (force: they are dropped)
+pub fn close_all(tab: &Tab, force: bool) -> Result<(), ExError> {
+    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
+    if let Some(t) = unsaved(app).first().filter(|_| !force) {
+        return Err([b"E162: No write since last change for buffer \"".as_slice(), &shown_name(t), b"\" (add ! to override)"].concat());
+    }
+    let open = app.editors.borrow().clone();
+    for t in &open {
+        if let Some(b) = tab_buffer(t).filter(|_| force) {
+            b.set_modified(false);
+        }
+        defer_close(t);
+    }
     Ok(())
 }

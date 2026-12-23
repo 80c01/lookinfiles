@@ -28,7 +28,7 @@ use crate::editor::editor_latex::{editor_latex_env_command, editor_latex_match_p
 use crate::editor::editor_modes_private::{with_state, EditorModeState, VimEngine};
 use crate::editor::editor_mx::editor_mx_run_ex;
 use crate::editor::editor_tagbar::editor_tagbar_set_vim;
-use crate::editor::editor_vim_files::{close_tab, defer_close, save_as, tab_is_modified, write, ExError};
+use crate::editor::editor_vim_files::{close_all, close_tab, defer_close, save_as, tab_is_modified, write, write_all, ExError};
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
 use crate::explorer::nav_keys;
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -513,7 +513,10 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
             // :tag {name}: its definition; :tag! {name}: its declaration
             code_nav_goto_symbol(app, tab, args, bang, message_fn());
         }
-        b"write" | b"update" | b"wall" => {
+        b"wall" => return done(write_all(tab, bang).map(|said| vim_echo(tab, &said))),
+        b"qall" => return done(close_all(tab, bang)),
+        b"wqall" | b"xall" => return done(write_all(tab, bang).and_then(|_| close_all(tab, bang))),
+        b"write" | b"update" => {
             if name[0] == b'u' && !tab_is_modified(tab) {
                 return (true, None);
             }
@@ -525,7 +528,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
             }
             return done(save_as(tab, args, bang));
         }
-        b"wq" | b"wqall" | b"xit" | b"xall" => {
+        b"wq" | b"xit" => {
             let needed = name[0] == b'w' || tab_is_modified(tab);
             if needed {
                 if let Err(e) = write_lines(tab, None, args, bang) {
@@ -542,7 +545,7 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
             defer_split(tab, if name[0] == b'v' { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_DOWN });
         }
         b"only" => only_view(tab),
-        b"quit" | b"qall" | b"close" => return done(close_tab(tab, bang)),
+        b"quit" | b"close" => return done(close_tab(tab, bang)),
         b"checktime" => editor_watch_check_tab(app, tab, true),
         b"edit" if args.is_empty() => {
             if !bang && tab_is_modified(tab) {

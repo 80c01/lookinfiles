@@ -45,6 +45,10 @@ changes it); `:'<,'>w part.txt` writes the selected lines. An existing file is
 only overwritten with `!` (`:w! other.txt`). `|` separates commands on a line:
 `:%s/a/b/ | w`.
 
+`:wa` saves every changed file of the workspace's editor tabs, `:qa` closes
+these tabs (none if one has unsaved changes, `:qa!` drops them), `:wqa` does
+both.
+
 ## Options
 
 `:set` knows `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,

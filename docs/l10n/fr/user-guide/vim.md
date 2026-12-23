@@ -49,6 +49,10 @@ en change) ; `:'<,'>w extrait.txt` écrit les lignes sélectionnées. Un fichier
 existant n’est écrasé qu’avec `!` (`:w! autre.txt`). `|` sépare les commandes
 d’une ligne : `:%s/a/b/ | w`.
 
+`:wa` enregistre tous les fichiers modifiés des onglets d’édition de l’espace
+de travail, `:qa` ferme ces onglets (aucun si l’un a des modifications non
+enregistrées, `:qa!` les abandonne), `:wqa` fait les deux.
+
 ## Options
 
 `:set` connaît `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,

@@ -88,6 +88,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   text), `:w file` writes a copy and the tab keeps its own file (as `:saveas`
   does not), and both, like `:saveas`, refuse to overwrite an existing file
   without `!`.
+- Vim mode: `:wall`, `:qall`, `:wqall` and `:xall` act on every editor tab of
+  the workspace, not only the current one; `:qall` closes none when one has
+  unsaved changes.
 - Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
   the column instead of going to the start of the line.
 - Saving a file (`C-x C-s`, `Ctrl+S`, the command palette) and opening one no
