@@ -34,6 +34,7 @@ pub const SUITE: Suite = Suite {
         ("init", init_case),
         ("add_switch_remove", add_switch_remove),
         ("default_layout_and_preview", default_layout_and_preview),
+        ("positions_before_shown", positions_before_shown),
     ],
 };
 
@@ -254,4 +255,45 @@ fn default_layout_and_preview() {
     workspace_minimap_redraw(app);
     std::fs::remove_file(&path).unwrap();
     free_app(app, null_mut());
+}
+
+/// The splits have their positions before the window is first laid out, for
+/// the width it asks for: the preview beside the terminal is never given no
+/// width (GTK warned at each start of a session with both)
+fn positions_before_shown() {
+    use gtk4::prelude::*;
+    if no_display() {
+        return;
+    }
+    let app = new_app();
+    let window = gtk4::Window::builder().default_width(1000).default_height(600).build();
+    let main = gtk4::Paned::new(gtk4::Orientation::Horizontal);
+    let right = gtk4::Paned::new(gtk4::Orientation::Horizontal);
+    main.set_end_child(Some(&right));
+    window.set_child(Some(&main));
+    app.window.set(Some(window.upcast_ref()));
+    app.main_paned.set(Some(main.upcast_ref()));
+    app.right_paned.set(Some(right.upcast_ref()));
+    let ws = &app.workspaces[0];
+    ws.term_vis.set(true);
+    ws.right_orient.set(g::GTK_ORIENTATION_HORIZONTAL);
+    ws.main_frac.set(0.2);
+    ws.right_frac.set(0.5);
+
+    workspace_apply_positions(app);
+    assert_eq!(main.position(), 200);
+    assert!((390..=400).contains(&right.position()), "{}", right.position());
+    assert_eq!(ws.main_frac.get(), 0.2);
+    // No share chosen: the explorer's default width, the share not recorded
+    // from a width that is only asked for
+    ws.main_frac.set(0.0);
+    workspace_apply_positions(app);
+    assert!(main.position() > 100);
+    assert_eq!(ws.main_frac.get(), 0.0);
+
+    app.right_paned.set(None);
+    app.main_paned.set(None);
+    app.window.set(None);
+    window.destroy();
+    free_app(app, std::ptr::null_mut());
 }

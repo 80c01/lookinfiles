@@ -274,6 +274,11 @@ fn paned_handle_size(paned: &Paned) -> c_int {
     0
 }
 
+/// The width the window asks for before it is shown (0: none)
+fn window_default_width(app: App) -> c_int {
+    widget_of(app.window.ptr().cast()).and_downcast::<gtk4::Window>().map_or(0, |w| w.default_width().max(0))
+}
+
 fn apply_ws_positions_now(app: App) -> bool {
     if app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() {
         return true;
@@ -281,13 +286,21 @@ fn apply_ws_positions_now(app: App) -> bool {
     let ws = ws_at(app, app.current_ws.get());
     let main_paned = paned_of(app.main_paned.ptr());
     let mut ready = true;
-    let (mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
+    let (mut mw, mh) = main_paned.as_ref().map_or((0, 0), |p| (p.width(), p.height()));
     let mut total_w = workspace_width(app);
     if total_w <= 0 {
         total_w = mw;
     }
+    // Nothing allocated yet (the window opens): positions for the width it
+    // asks for, applied again once the real one is known. Without them GTK
+    // gives the preview beside the terminal no width at all on the first frame.
+    if mw <= 0 {
+        mw = window_default_width(app);
+        ready = false;
+    }
 
-    let mut target_file_w = (ws.main_frac.get() * total_w as f64 + 0.5) as c_int;
+    let share_w = if total_w > 0 { total_w } else { mw };
+    let mut target_file_w = (ws.main_frac.get() * share_w as f64 + 0.5) as c_int;
     if ws.main_frac.get() <= 0.0 {
         // The explorer's default width: absolute, then kept as a share like
         // a width the user chose
@@ -296,7 +309,7 @@ fn apply_ws_positions_now(app: App) -> bool {
             target_file_w = def_w;
             ws.main_frac.set(clamp(def_w as f64 / total_w as f64, 0.05, 0.95));
         } else {
-            target_file_w = (SPLIT_SIDE_DEFAULT_SHARE * total_w as f64 + 0.5) as c_int;
+            target_file_w = if def_w > 0 { def_w } else { (SPLIT_SIDE_DEFAULT_SHARE * share_w as f64 + 0.5) as c_int };
         }
     }
     if target_file_w > mw - 40 && mw > 80 {
