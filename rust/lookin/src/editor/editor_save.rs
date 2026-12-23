@@ -5,15 +5,17 @@
 
 use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{App, Tab};
+use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
 use crate::editor::editor::{editor_current, tab_file_bytes, tab_write, update_preview_after_save};
-use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_name, tab_path, tab_view};
+use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_view};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_saving, editor_watch_record,
                                   editor_watch_save_again, editor_watch_saving_begin, editor_watch_saving_end,
                                   EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
 use crate::editor::file_save::file_save_text_soon;
 use crate::gettext::tr;
+use crate::glib::{dirname, path_bytes, path_from_bytes};
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -112,4 +114,22 @@ fn save_tab(app: App, tab: &Tab, path: Vec<u8>, done: Box<dyn FnOnce(&Tab, bool)
         }
     });
     at_once.set(false);
+}
+
+/// The file a name typed in tab means: from the folder of the tab's file
+/// (else the current folder), "~/" the home folder, "machine:/path" a remote
+/// one. None: outside the folder opened on the remote machine
+pub fn editor_named_path(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
+    if let Some(found) = remote_path::parse(app, name) {
+        return found;
+    }
+    let path = match name.strip_prefix(b"~/") {
+        Some(rest) => glib::home_dir().join(path_from_bytes(rest)),
+        None => path_from_bytes(name),
+    };
+    if path.has_root() {
+        return Some(path_bytes(&path).into_owned());
+    }
+    let dir = tab_path(tab).map(|p| dirname(&p)).or_else(|| app_base_dir(app)).unwrap_or_default();
+    Some(path_bytes(&path_from_bytes(&dir).join(path)).into_owned())
 }

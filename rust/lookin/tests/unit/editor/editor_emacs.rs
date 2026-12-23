@@ -1258,6 +1258,27 @@ fn save_revert() {
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_WRITE_FILE);
         assert_eq!(entry(w), path);
         close_mb(w);
+        // another file that exists is not overwritten unasked
+        let other = (*w).dir.as_ref().unwrap().join("other.txt").to_string_lossy().into_owned();
+        write_file(&other, "precious\n", 3000000);
+        for (answer, kept) in [("n", true), ("", true), ("y", false)] {
+            set_text(w, "mine");
+            mx(w, "write-file");
+            activate(w, "other.txt"); // from the folder of the file
+            assert_eq!(label((*st).emacs_mb_prompt.p()), "File other.txt exists; overwrite? (y/n) ");
+            activate(w, answer);
+            let on_disk = std::fs::read_to_string(&other).unwrap();
+            assert_eq!(on_disk, if kept { "precious\n" } else { "mine\n" });
+            assert_eq!(echo(w), if kept { "Canceled".to_string() } else { format!("Wrote {other}") });
+        }
+        // a new name, the file itself: at once
+        for name in [other.as_str(), "new.txt", path.as_str()] {
+            let _ = std::fs::remove_file(&path);
+            mx(w, "write-file");
+            activate(w, name);
+            assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+            assert!(echo(w).starts_with("Wrote "));
+        }
         // auto-revert checks the file at once (editor_modes' hook: reloaded)
         events_clear();
         editor_watch_set_hooks(Some(&HOOKS));

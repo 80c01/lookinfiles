@@ -3,7 +3,8 @@
 
 use std::rc::Rc;
 use crate::editor::editor::{editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
-use crate::editor::editor_save::editor_save_soon;
+use crate::core::vfs::vfs_file_test;
+use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_modes::{bar_clip, editor_mode_align_text,
                                 editor_mode_change_case, editor_mode_format_paragraph, editor_mode_goto_line,
                                 editor_mode_replace, editor_mode_toggle_wrap, editor_modes_step_tab,
@@ -109,6 +110,32 @@ fn emacs_confirm_save_cb(tab: &Tab, text: Option<&str>, _data: Option<&str>) {
     } else {
         emacs_echo(tab, "Save cancelled");
     }
+}
+
+/// Save the tab as path, which it now edits (a failure is said)
+fn save_as(tab: &Tab, path: &str) {
+    let Some(app) = tab.app.get() else { return };
+    let path = crate::glib::cstring(path.as_bytes());
+    // SAFETY: a live tab of the application, a C string
+    unsafe { editor_save_tab_as(app, tab, path.as_ptr()) };
+}
+
+/// C-x C-w answered: another file that exists is not overwritten unasked
+fn write_file(tab: &Tab, name: &str) {
+    let Some(app) = tab.app.get().filter(|_| !name.is_empty()) else { return };
+    let path = editor_named_path(app, tab, name.as_bytes());
+    // One this program cannot name (or a remote folder not opened): as typed, the save says why
+    let Some(path) = path.and_then(|p| String::from_utf8(p).ok()) else { return save_as(tab, name) };
+    let exists = vfs_file_test(path.as_bytes(), gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int);
+    if exists && tab_path(tab).as_deref() != Some(path.as_bytes()) {
+        let answered: Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)> = Rc::new(|tab, text, path| match path {
+            Some(path) if answered_yes(text) => save_as(tab, path),
+            _ => emacs_echo(tab, "Canceled"),
+        });
+        emacs_prompt(tab, &format!("File {name} exists; overwrite? (y/n) "), "", Some(answered), Some(path));
+        return;
+    }
+    save_as(tab, &path);
 }
 
 fn emacs_save_buffer(tab: &Tab) {
@@ -269,13 +296,8 @@ fn on_emacs_mb_entry_activate(tab: &Tab) {
         }
         EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD => emacs_isearch_exit(tab, TRUE),
         EMACS_MINI_WRITE_FILE => {
-            if !text.is_empty() {
-                let path = crate::glib::cstring(text.as_bytes());
-                // SAFETY: a live tab of the application, a C string
-                let Some(app) = tab.app.get() else { return };
-                unsafe { editor_save_tab_as(app, tab, path.as_ptr()) };
-            }
             emacs_close_minibuffer(tab);
+            write_file(tab, &text);
         }
         EMACS_MINI_GOTO_LINE => {
             editor_mode_goto_line(tab, crate::glib::atoi(text.as_bytes()));

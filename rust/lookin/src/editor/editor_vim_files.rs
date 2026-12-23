@@ -9,6 +9,7 @@ use crate::core::{remote_path, text_encoding, vfs};
 use crate::editor::editor::{editor_close, editor_open, editor_save_current_force, tab_write};
 use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path};
 use crate::editor::editor_modes::{editor_save_tab_as, editor_tab_label_update};
+use crate::editor::editor_save::editor_named_path;
 use crate::editor::editor_view::editor_view_twin;
 use crate::editor::editor_watch::editor_watch_disk_changed;
 use crate::editor::file_save::file_save_text;
@@ -33,18 +34,10 @@ fn report(name: &[u8], lines: c_int, bytes: usize) -> String {
     format!("\"{}\" {}L, {bytes}B written", String::from_utf8_lossy(name), if bytes > 0 { lines } else { 0 })
 }
 
-/// The file a command names, from the folder of the tab's file (else the
-/// current folder); "machine:/path" for a remote one
+/// The file a command names (editor_named_path())
 fn named_path(app: App, tab: &Tab, name: &[u8]) -> Result<Vec<u8>, ExError> {
-    if let Some(found) = remote_path::parse(app, name) {
-        return found.ok_or_else(|| b"E212: Cannot open file for writing: outside the folder opened on the remote machine".to_vec());
-    }
-    let path = path_from_bytes(name);
-    if path.has_root() {
-        return Ok(name.to_vec());
-    }
-    let dir = tab_path(tab).map(|p| dirname(&p)).or_else(|| app_base_dir(app)).unwrap_or_default();
-    Ok(path_bytes(&path_from_bytes(&dir).join(path)).into_owned())
+    editor_named_path(app, tab, name)
+        .ok_or_else(|| b"E212: Cannot open file for writing: outside the folder opened on the remote machine".to_vec())
 }
 
 /// The file a text names: from the folder of the tab's file, the folders

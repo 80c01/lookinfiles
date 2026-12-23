@@ -97,6 +97,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Emacs mode: `C-x C-w` asks before it overwrites another file, and it takes `~/`
+  names (so does `:w ~/name` in Vim mode).
 - Vim mode: `:s/a/b/c` asks about each match (`y` / `n` / `a` / `q` / `l`); the
   `c` was ignored and everything replaced. `:%s` with many matches in a large
   file no longer slows down with each match.
