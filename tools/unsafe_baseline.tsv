@@ -92,7 +92,8 @@ rust/lookin/src/editor/editor_swap.rs	1	0	0	0	0	0
 rust/lookin/src/editor/editor_tab_menu.rs	11	8	0	0	0	0
 rust/lookin/src/editor/editor_tagbar.rs	7	11	0	0	0	0
 rust/lookin/src/editor/editor_view.rs	14	13	1	0	0	0
-rust/lookin/src/editor/editor_vim.rs	13	11	0	0	0	0
+rust/lookin/src/editor/editor_vim.rs	12	11	0	0	0	0
+rust/lookin/src/editor/editor_vim_files.rs	1	0	0	0	0	0
 rust/lookin/src/editor/editor_watch.rs	0	1	0	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	1	0	0	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	1	0	0	0	0	0

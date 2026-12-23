@@ -4,9 +4,9 @@
 
 use crate::core::app_types::Tab;
 use crate::editor::editor_modes_private::WidgetPtr;
-use crate::editor::editor::{editor_close, editor_close_other_views, editor_open, editor_save_current_force, editor_split_tab, editor_toggle_line_numbers};
+use crate::editor::editor::{editor_close_other_views, editor_open, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::editor_modes_update_status;
-use crate::editor::editor_modes::{editor_modes_step_tab, editor_save_tab_as};
+use crate::editor::editor_modes::editor_modes_step_tab;
 use crate::code::code_complete::{code_complete_hide, code_complete_trigger};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_help::code_help_show;
@@ -17,7 +17,7 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_block_cursor::emacs_block_cursor_set;
-use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::{editor_fold_run, EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_ALL_LEVELS,
                                  EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_NEXT, EDITOR_FOLD_OPEN,
@@ -28,8 +28,8 @@ use crate::editor::editor_latex::{editor_latex_env_command, editor_latex_match_p
 use crate::editor::editor_modes_private::{with_state, EditorModeState, VimEngine};
 use crate::editor::editor_mx::editor_mx_run_ex;
 use crate::editor::editor_tagbar::editor_tagbar_set_vim;
-use crate::editor::editor_view::editor_view_twin;
-use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_disk_changed, editor_watch_reload_tab};
+use crate::editor::editor_vim_files::{close_tab, defer_close, save_as, tab_is_modified, write, ExError};
+use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
 use crate::explorer::nav_keys;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
@@ -395,82 +395,6 @@ fn on_cmdline_open(tab: &Tab, prompt: u32, text: *const c_char) {
     entry.set_position(-1);
 }
 
-/// As Vim counts them: the file's lines and bytes, final line break included
-fn report_written(tab: &Tab) {
-    let Some(b) = tab_buffer(tab) else { return };
-    let (s, t) = b.bounds();
-    let bytes = b.text(&s, &t, true).len() + tab_final_break(tab).len();
-    let lines = if bytes > 0 { b.line_count() } else { 0 };
-    let name = tab_name(tab).map_or("(null)".into(), |n| String::from_utf8_lossy(&n).into_owned());
-    vim_echo(tab, &format!("\"{name}\" {lines}L, {bytes}B written"));
-}
-
-/// An ex command's error message (E32...)
-type ExError = Vec<u8>;
-
-/// The tab is in the list of open tabs
-fn tab_is_modified(tab: &Tab) -> bool {
-    tab_buffer(tab).is_some_and(|b| b.is_modified())
-}
-
-/// :saveas path (a C string for the shared Save As)
-fn save_as(tab: &Tab, path: &[u8]) -> bool {
-    let path = crate::glib::cstring(path);
-    // SAFETY: the application of a live tab, the tab, a C string
-    let Some(app) = tab.app.get() else { return false };
-    unsafe { editor_save_tab_as(app, tab, path.as_ptr()) != FALSE }
-}
-
-fn save_tab(tab: &Tab, path: &[u8], force: bool) -> Result<(), ExError> {
-    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
-    if !path.is_empty() {
-        return if save_as(tab, path) { Ok(()) } else { Err(Vec::new()) };
-    }
-    let Some(file) = tab_path(tab) else { return Err(b"E32: No file name".to_vec()) };
-    if !force && editor_watch_disk_changed(tab, None) {
-        return Err(b"WARNING: The file has been changed since reading it!!! (use :w! to override)".to_vec());
-    }
-    app.set_last_focused(Some(tab));
-    editor_save_current_force(app);
-    if tab_is_modified(tab) {
-        let mut m = b"E212: Cannot open file for writing: ".to_vec();
-        m.extend_from_slice(&file);
-        return Err(m);
-    }
-    report_written(tab);
-    Ok(())
-}
-
-/// Closing the tab frees the engine, which is still running the command:
-/// it waits for the main loop (the tab used only while still open)
-fn defer_close(tab: &Tab) {
-    let Some(app) = tab.app.get() else { return };
-    let held = Rc::downgrade(tab);
-    gtk4::glib::idle_add_local_once(move || {
-        let Some(tab) = held.upgrade() else { return };
-        if tab_alive(app, &tab) {
-            editor_close(app, &tab);
-        }
-    });
-}
-
-fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
-    // A view of a split file closes: the other views keep the changes
-    let Some(app) = tab.app.get() else { return Err(Vec::new()) };
-    let twin = editor_view_twin(app, tab).is_some();
-    let is_buffer = tab.is_buffer.get();
-    if !twin && !force && tab_is_modified(tab) && !is_buffer {
-        return Err(b"E37: No write since last change (add ! to override)".to_vec());
-    }
-    if force && !twin {
-        if let Some(b) = tab_buffer(tab) {
-            b.set_modified(false);
-        }
-    }
-    defer_close(tab);
-    Ok(())
-}
-
 /// Splitting builds a view whose engine is this one, still running the
 /// command: it waits for the main loop too
 fn defer_split(tab: &Tab, dir: EditorMoveDirection) {
@@ -559,6 +483,15 @@ fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
     false
 }
 
+/// :w of lines (None: all), and what it wrote said
+fn write_lines(tab: &Tab, lines: Option<(c_int, c_int)>, name: &[u8], bang: bool) -> Result<(), ExError> {
+    let said = write(tab, lines, name, bang, vim_fixeol_enabled(tab) != FALSE)?;
+    if !said.is_empty() {
+        vim_echo(tab, &said);
+    }
+    Ok(())
+}
+
 /// An ex command of the engine the editor runs: whether handled, and the
 /// error to show
 fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Option<ExError>) {
@@ -584,22 +517,23 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
             if name[0] == b'u' && !tab_is_modified(tab) {
                 return (true, None);
             }
-            return done(save_tab(tab, args, bang));
+            return done(write_lines(tab, None, args, bang));
         }
         b"saveas" => {
             if args.is_empty() {
                 return (true, Some(b"E471: Argument required".to_vec()));
             }
-            save_as(tab, args);
+            return done(save_as(tab, args, bang));
         }
         b"wq" | b"wqall" | b"xit" | b"xall" => {
             let needed = name[0] == b'w' || tab_is_modified(tab);
             if needed {
-                if let Err(e) = save_tab(tab, args, bang) {
+                if let Err(e) = write_lines(tab, None, args, bang) {
                     return (true, Some(e));
                 }
             }
-            return done(close_tab(tab, true));
+            // Changes written to another file only are still unsaved here
+            return done(close_tab(tab, bang));
         }
         b"split" | b"vsplit" => {
             if !args.is_empty() {
@@ -1279,8 +1213,10 @@ impl VimHost for TabHost {
     fn ex_command(&self, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
         let (n, a) = (crate::glib::cstring(name), crate::glib::cstring(args));
         let (handled, err) = on_ex_command(&self.tab()?, n.to_bytes(), bang, a.to_bytes());
-        // A save as that failed said why itself
-        Some((handled, err.filter(|e| want_err && !e.is_empty())))
+        Some((handled, err.filter(|_| want_err)))
+    }
+    fn write_lines(&self, l1: c_int, l2: c_int, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
+        self.tab().map_or(Ok(()), |tab| write_lines(&tab, Some((l1, l2)), name, bang))
     }
     fn scroll(&self, how: c_int, lines: c_int) {
         if let Some(tab) = self.tab() {

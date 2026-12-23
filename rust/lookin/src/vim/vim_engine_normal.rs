@@ -757,7 +757,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     if kk == k(b'Z') {
         let r = if k1 == k(b'Z') { host_ex(e, b"xit", false, b"", true) } else { host_ex(e, b"quit", true, b"", true) };
         if let Some((_, Some(err))) = r {
-            message(e, true, &err);
+            host_error(e, &err);
         }
         return;
     }

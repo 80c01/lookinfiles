@@ -1113,10 +1113,43 @@ fn files() {
         idle_asking(w);
         events_are("");
         echo_is(w, "E212: Cannot open file for writing: /nonexistent/dir/a.txt", true);
+        // a copy: the tab keeps its file, its changes are still unsaved
+        let c_path = dir.join("c.txt");
         ex(w, &format!("wq {d}/c.txt"));
+        idle();
+        events_are("[save t0]"); // (the files changed)
+        echo_is(w, "E37: No write since last change (add ! to override)", true);
+        assert_eq!(std::fs::read_to_string(&c_path).expect("written"), "x\n");
+        assert_eq!(crate::support::text(&(*t).path).as_deref(), Some("/nonexistent/dir/a.txt"));
+        assert_ne!(g::gtk_text_buffer_get_modified((*w).buffer), 0);
+        // an existing file is kept, but with !
+        replace_text(w, "one\ntwo\nthree");
+        for cmd in ["w", "2,3w", "saveas"] {
+            ex(w, &format!("{cmd} {d}/c.txt"));
+            echo_is(w, "E13: File exists (add ! to override)", true);
+        }
+        assert_eq!(std::fs::read_to_string(&c_path).expect("kept"), "x\n");
+        events_are("");
+        ex(w, &format!("w! {d}/c.txt"));
+        echo_is(w, "\"c.txt\" 3L, 14B written", false);
+        assert_eq!(std::fs::read_to_string(&c_path).expect("written"), "one\ntwo\nthree\n");
+        // a part of the text
+        for (range, text) in [("1,2", "one\ntwo\n"), ("2,3", "two\nthree\n"), ("3", "three\n"), ("%", "one\ntwo\nthree\n")] {
+            ex(w, &format!("{range}w! {d}/c.txt"));
+            assert_eq!(std::fs::read_to_string(&c_path).expect("written"), text, "{range}");
+        }
+        events_are("[save t0][save t0][save t0][save t0][save t0]");
+        ex(w, "1w!");
+        echo_is(w, "E140: Part of the text: name another file to write it to", true);
+        ex(w, "w !cat");
+        echo_is(w, "E492: :w !command and :w >>file are not supported", true);
+        events_are("");
+        ex(w, &format!("wq! {d}/c.txt"));
         idle_asking(w);
-        events_are("[save t0][close c.txt]"); // (save as: the files changed)
-        saved_as(w, &dir, "c.txt", "x\n");
+        events_are("[save t0][close a.txt]");
+        replace_text(w, "x");
+        g::gtk_text_buffer_set_modified((*w).buffer, 1);
+        let _ = std::fs::remove_file(&c_path);
         let _ = std::fs::remove_file(&a_path);
         let _ = std::fs::remove_dir(&dir);
         set_path(&t, Some("/nonexistent/dir/a.txt"));

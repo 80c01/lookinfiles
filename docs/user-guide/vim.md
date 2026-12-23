@@ -40,6 +40,11 @@ keys typed so far, `recording @x` while a macro records, and the ruler.
 replaces it and all the next ones, `l` replaces it and stops, `q` or `Esc`
 stops. `u` then undoes all of them at once.
 
+`:w other.txt` writes a copy, the tab keeps its own file (`:saveas other.txt`
+changes it); `:'<,'>w part.txt` writes the selected lines. An existing file is
+only overwritten with `!` (`:w! other.txt`). `|` separates commands on a line:
+`:%s/a/b/ | w`.
+
 ## Options
 
 `:set` knows `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,

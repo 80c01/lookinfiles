@@ -93,9 +93,15 @@ pub trait VimHost {
         false
     }
     /// An Ex command the engine does not know: None when the host has no
-    /// commands, else Some((handled, error message if want_err))
+    /// commands, else Some((handled, error message if want_err; empty: the
+    /// host showed it))
     fn ex_command(&self, _name: &[u8], _bang: bool, _args: &[u8], _want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {
         None
+    }
+    /// Write the lines l1 to l2 (from 0), a part of the text, into the file
+    /// name (empty: none given); the error message
+    fn write_lines(&self, _l1: c_int, _l2: c_int, _name: &[u8], _bang: bool) -> Result<(), Vec<u8>> {
+        Err(b"E492: Not an editor command".to_vec())
     }
     /// Scroll the view (VIM_SCROLL_*; lines for VIM_SCROLL_LINES)
     fn scroll(&self, _how: c_int, _lines: c_int) {}
@@ -525,6 +531,15 @@ pub fn message(e: &VimEngine, error: bool, text: &[u8]) {
 
 pub fn beep(e: &VimEngine) {
     e.beeped.set(true);
+}
+
+/// The error of a host command (empty: the host showed it)
+pub fn host_error(e: &VimEngine, err: &[u8]) {
+    if err.is_empty() {
+        beep(e);
+    } else {
+        message(e, true, err);
+    }
 }
 
 /// The engine's buffer, borrowed as a gtk4-rs object

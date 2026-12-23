@@ -716,6 +716,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         }
     }
 
+    let part = c.naddr > 0 && (l1 > 0 || l2 < last); // not the whole text
     begin_user_action(e);
     match name {
         b"" => {
@@ -846,9 +847,15 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
         b"print" => ex_print(e, l1, l2),
         b"=" => message(e, false, (if c.naddr == 0 { last + 1 } else { l2 + 1 }).to_string().as_bytes()),
         b"file" => feed_one(e, ctrl(b'g')),
+        b"write" if part => {
+            if let Err(err) = host(e).write_lines(l1, l2, &c.args, c.bang) {
+                host_error(e, &err);
+            }
+        }
+        b"update" | b"saveas" | b"wq" | b"xit" if part => message(e, true, b"E481: No range allowed (:w file writes a part of the text)"),
         _ => match host_ex(e, name, c.bang, &c.args, true) {
             Some((true, None)) => {}
-            Some((_, Some(err))) => message(e, true, &err),
+            Some((_, Some(err))) => host_error(e, &err),
             _ => message(e, true, b"E492: Not an editor command"),
         },
     }

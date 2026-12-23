@@ -84,6 +84,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   file no longer slows down with each match.
 - Vim mode: Ex commands are separated by `|` (`:s/a/b/ | w`); what followed
   the `|` was dropped without a word.
+- Vim mode: `:'<,'>w file` writes the selected lines only (it wrote the whole
+  text), `:w file` writes a copy and the tab keeps its own file (as `:saveas`
+  does not), and both, like `:saveas`, refuse to overwrite an existing file
+  without `!`.
 - Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
   the column instead of going to the start of the line.
 - Saving a file (`C-x C-s`, `Ctrl+S`, the command palette) and opening one no

@@ -46,6 +46,7 @@ pub const SUITE: Suite = Suite {
         ("ex", ex),
         ("substitute_confirm", substitute_confirm),
         ("ex_bar", ex_bar),
+        ("write_range", write_range),
         ("ex_errors_and_host", ex_errors_and_host),
         ("cmdline_history_completion", cmdline_history_completion),
         ("modes_and_labels", modes_and_labels),
@@ -87,6 +88,10 @@ impl VimHost for Host {
         let (name, args) = (text_of(name), text_of(args));
         self.ex.borrow_mut().push_str(&format!("{}{} {};", name, if bang { "!" } else { "" }, args));
         Some((name != "set" || args == "number", None))
+    }
+    fn write_lines(&self, l1: c_int, l2: c_int, name: &[u8], bang: bool) -> Result<(), Vec<u8>> {
+        self.ex.borrow_mut().push_str(&format!("write{} {l1}-{l2} {};", if bang { "!" } else { "" }, text_of(name)));
+        if name.is_empty() { Err(b"E140".to_vec()) } else { Ok(()) }
     }
     fn visible_lines(&self) -> Option<(c_int, c_int)> {
         Some((self.first, self.last))
@@ -356,6 +361,22 @@ fn ex_bar() {
     assert_eq!(ex_log(&f), "edit other.txt;");
     assert!(messages(&f).ends_with("E:Not run after :edit: d\n"));
     assert_eq!(fx_text(&f, false), "abc");
+    fx_free(f);
+}
+
+/// A range of :w reaches the host; the whole text is a plain :w
+fn write_range() {
+    let f = fx_new("|a\nb\nc");
+    fx_type(&f, ":2,3w x.txt<CR>jV:w! y.txt<CR>:%w z.txt<CR>:1,$w<CR>");
+    assert_eq!(ex_log(&f), "write 1-2 x.txt;write! 1-1 y.txt;write z.txt;write ;");
+    f.host.ex.borrow_mut().clear();
+    fx_type(&f, ":2w | q<CR>"); // refused: no :q
+    assert_eq!(ex_log(&f), "write 1-1 ;");
+    assert!(messages(&f).ends_with("E:E140\n"));
+    f.host.ex.borrow_mut().clear();
+    fx_type(&f, ":2wq<CR>:2x<CR>:2up<CR>");
+    assert_eq!(ex_log(&f), "");
+    assert!(messages(&f).contains("E481"));
     fx_free(f);
 }
 

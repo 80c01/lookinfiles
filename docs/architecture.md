@@ -1745,7 +1745,8 @@ Layers, from bottom to top
   `APP_EVENT_GIT_STATUS_CHANGED`), key dispatch.
   Mode implementations: `editor_notepad`, `editor_emacs` (with
   `editor_block_cursor`, its block cursor), `editor_vim` (the
-  host of `vim_engine`: status line, command line, `VimHost` callbacks), and
+  host of `vim_engine`: status line, command line, `VimHost` callbacks; its
+  `:w`, `:saveas` and `:q` are in `editor_vim_files`), and
   `editor_org` (Emacs Org-mode keys in tabs: maps keys to `org_doc` /
   `org_table` commands, applies only the changed lines as one undo step,
   folding with an invisible tag), and `editor_latex` (the LaTeX keys of

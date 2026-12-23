@@ -44,6 +44,11 @@ macro, et la règle. Les messages restent en anglais, comme dans Vim.
 `n` la laisse, `a` la remplace ainsi que toutes les suivantes, `l` la remplace
 et s’arrête, `q` ou `Esc` arrête. `u` annule ensuite le tout d’un coup.
 
+`:w autre.txt` écrit une copie, l’onglet garde son fichier (`:saveas autre.txt`
+en change) ; `:'<,'>w extrait.txt` écrit les lignes sélectionnées. Un fichier
+existant n’est écrasé qu’avec `!` (`:w! autre.txt`). `|` sépare les commandes
+d’une ligne : `:%s/a/b/ | w`.
+
 ## Options
 
 `:set` connaît `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,

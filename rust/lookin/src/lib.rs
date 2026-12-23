@@ -477,6 +477,7 @@ pub mod editor {
     pub mod editor_swap;
     pub mod editor_tagbar;
     pub mod editor_vim;
+    pub mod editor_vim_files;
     pub mod editor_watch;
     pub mod file_save;
     pub mod line_comment;
