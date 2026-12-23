@@ -200,6 +200,8 @@ RULES = {
     "game_rand": "",
     "solitaire_deal": "game_rand",
     "solitaire_win": "game_rand",
+    "tarot": "game_rand",
+    "tarot_ai": "tarot",
     "vim_keys": "vim_text",
     "nav_keys": "",
     "vim_regex": "vim_text",

@@ -84,6 +84,7 @@ welcome=false         # the Welcome tab at every launch (the first one opens it 
 
 [Games]
 solitaire-deal=easy   # deals chosen last in Solitaire: easy, medium or hard (missing: random)
+tarot-players=4       # players of a tarot game: 3, 4 (default) or 5
 
 [Layouts]
 auto-terminal=true # Auto shows the terminal (false: hides it; missing: as it is)

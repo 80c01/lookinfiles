@@ -13,10 +13,11 @@ use crate::games::game_chess::game_chess_create_tab;
 use crate::games::game_fighter::game_fighter_create_tab;
 use crate::games::game_pacman::game_pacman_create_tab;
 use crate::games::game_space::game_space_create_tab;
+use crate::games::game_tarot::game_tarot_create_tab;
 use crate::games::game_tetris::game_tetris_create_tab;
 use crate::games::game_zork::game_zork_create_tab;
 use crate::gettext::{ctr_static_cstr, tr};
-use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data, take_c};
+use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data, take_c, to_c};
 use crate::theme::icons::glyph_image;
 use crate::theme::palette::{palette_color, PAL_ACCENT_FG};
 use crate::widgets::focus_route::mark_focus;
@@ -182,7 +183,7 @@ pub fn games_check_help_key(app: App, keyval: gdk::Key, state: gdk::ModifierType
     notice(app, Some(tr("★ Game Mode Unlocked! Select a game to play ★").as_bytes()), false);
     true
 }
-const SUMMARIES: [(&str, &str); 10] = [
+const SUMMARIES: [(&str, &str); 11] = [
     ("game_folder:cards", concat!(
         "============================================================\n",
         "                   CARD GAMES COLLECTION\n",
@@ -191,7 +192,8 @@ const SUMMARIES: [(&str, &str); 10] = [
         "Included Games:\n",
         "  1. Blackjack (21)      - Beat the dealer without going bust!\n",
         "  2. Klondike Solitaire  - The timeless 7-column card puzzle.\n",
-        "  3. Memory Match        - Flip and pair matching cards.\n\n",
+        "  3. Memory Match        - Flip and pair matching cards.\n",
+        "  4. French Tarot        - Bid, call and take tricks, 3 to 5 players.\n\n",
         "▶ Expand folder and select a game, then press ENTER to play!\n",
     )),
     ("game:pacman", concat!(
@@ -338,6 +340,32 @@ const SUMMARIES: [(&str, &str); 10] = [
         "  in as few attempts as possible!\n\n",
         "▶ Press ENTER or Double-Click to TEST YOUR MEMORY!\n",
     )),
+    ("game:cards_tarot", concat!(
+        "============================================================\n",
+        "                    FRENCH TAROT\n",
+        "============================================================\n\n",
+        "Genre:   Trick-Taking Card Game, 78 cards\n\n",
+        "Players: 3, 4 or 5 (you and the computer)\n\n",
+        "Objective:\n",
+        "  The highest bidder, the taker, plays against all the others and\n",
+        "  needs 56, 51, 41 or 36 points of 91, with 0, 1, 2 or 3 oudlers\n",
+        "  (trumps 1 and 21, the Excuse). With 5 players, the taker calls\n",
+        "  a king: its holder is a secret partner.\n\n",
+        "Bids:\n",
+        "  Small (x1), Guard (x2) : the taker exchanges cards with the dog\n",
+        "  Guard Without (x4)     : the dog, unseen, counts for the taker\n",
+        "  Guard Against (x6)     : the dog, unseen, counts for the others\n\n",
+        "Rules:\n",
+        "  Follow suit, else play a trump; go over the trumps played.\n",
+        "  K, Q, N (Knight), J are worth 4.5, 3.5, 2.5 and 1.5 points.\n\n",
+        "Controls:\n",
+        "  Mouse Click       : Play a card, or do not wait for the others\n",
+        "  Left / Right      : Choose a card, Enter plays it\n",
+        "  1 to 5            : Buttons (bids, called card...)\n",
+        "  R                 : New Game\n",
+        "  Ctrl+W            : Close game tab\n\n",
+        "▶ Press ENTER or Double-Click to PLAY TAROT!\n",
+    )),
     ("game:zork", concat!(
         "============================================================\n",
         "         ZORK: THE GREAT UNDERGROUND EMPIRE\n",
@@ -382,9 +410,10 @@ fn game_row(parent: &RowObj, name: &str, label: &[u8], path: &str, genre: &CStr)
 pub fn games_append_rows(root: &RowObj) {
     let chess = tr("Chess");
     let cards = tr("Card Games");
-    let count = tr("3 games");
+    let count = tr("4 games");
     let solitaire = tr("Klondike Solitaire");
     let memory = tr("Memory Match");
+    let tarot = tr("French Tarot");
 
     game_row(root, "pacman", b"Pac-Man", "game:pacman", ctr_static_cstr("game genre", "Arcade"));
     game_row(root, "tetris", b"Tetris", "game:tetris", ctr_static_cstr("game genre", "Puzzle"));
@@ -398,6 +427,7 @@ pub fn games_append_rows(root: &RowObj) {
         game_row(&folder, "cards_blackjack", b"Blackjack (21)", "game:cards_blackjack", ctr_static_cstr("game genre", "Cards"));
         game_row(&folder, "cards_solitaire", solitaire.as_bytes(), "game:cards_solitaire", ctr_static_cstr("game genre", "Cards"));
         game_row(&folder, "cards_memory", memory.as_bytes(), "game:cards_memory", ctr_static_cstr("game genre", "Cards"));
+        game_row(&folder, "cards_tarot", tarot.as_bytes(), "game:cards_tarot", ctr_static_cstr("game genre", "Cards"));
     }
 
     game_row(root, "zork", b"Zork: The Great Underground Empire", "game:zork", ctr_static_cstr("game genre", "Adventure"));
@@ -547,6 +577,7 @@ pub fn games_launch(app: App, game_id: &[u8]) {
         "game:cards_blackjack" => (game_cards_create_tab(app, Some("blackjack")), "Blackjack".into()),
         "game:cards_solitaire" => (game_cards_create_tab(app, Some("solitaire")), tr("Solitaire").to_string_lossy().into_owned()),
         "game:cards_memory" => (game_cards_create_tab(app, Some("memory")), tr("Memory Match").to_string_lossy().into_owned()),
+        "game:cards_tarot" => (to_c(game_tarot_create_tab(app)), tr("French Tarot").to_string_lossy().into_owned()),
         "game:zork" => (game_zork_create_tab(app), "Zork".into()),
         _ => return,
     };

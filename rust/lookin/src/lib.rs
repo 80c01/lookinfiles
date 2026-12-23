@@ -184,9 +184,12 @@ pub mod games {
     pub mod game_fighter;
     pub mod game_chess;
     pub mod game_cards;
+    pub mod game_tarot;
     pub mod game_rand;
     pub mod solitaire_deal;
     pub mod solitaire_win;
+    pub mod tarot;
+    pub mod tarot_ai;
     pub mod games;
 }
 

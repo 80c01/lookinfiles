@@ -88,6 +88,7 @@ pub struct Settings {
     pub height: c_int,
     pub welcome: Gboolean,
     pub solitaire_deal: c_int, // the deals of Solitaire: random, easy, medium, hard
+    pub tarot_players: c_int, // 3 to 5
 }
 
 impl Settings {
@@ -118,6 +119,7 @@ impl Settings {
         height: 0,
         welcome: 0,
         solitaire_deal: 0,
+        tarot_players: 0,
     };
 }
 
@@ -149,6 +151,7 @@ impl Default for Settings {
             height: 600,
             welcome: 0,
             solitaire_deal: 0,
+            tarot_players: 4,
         }
     }
 }
@@ -306,6 +309,7 @@ pub fn load(path: Option<&Path>, s: &mut Settings) -> bool {
     s.height = read_int(&kf, c"Window", c"height", MIN_HEIGHT, MAX_SIZE, s.height);
     s.welcome = bool_of(c"Window", c"welcome", s.welcome);
     s.solitaire_deal = kf.string(c"Games", c"solitaire-deal").and_then(|v| index_of(&v, &SOLITAIRE_NAMES)).unwrap_or(0);
+    s.tarot_players = read_int(&kf, c"Games", c"tarot-players", 3, 5, s.tarot_players);
     true
 }
 
@@ -354,5 +358,6 @@ pub fn settings_store_save(path: &Path, s: &Settings) -> Result<(), gtk4::glib::
         Some(deal) if s.solitaire_deal != 0 => kf.set_string(c"Games", c"solitaire-deal", deal),
         _ => kf.remove_key(c"Games", c"solitaire-deal"),
     }
+    kf.set_integer(c"Games", c"tarot-players", s.tarot_players);
     kf.save(path)
 }

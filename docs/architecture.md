@@ -581,6 +581,11 @@ Layers, from bottom to top
   (`find_deal()`, some 10 ms).
 - `solitaire_win` — the cards bouncing out of the table once a Solitaire game
   is won (positions and trail; drawn by `game_cards`).
+- `tarot` — French tarot for 3 to 5 players: deal, auction, called king, dog,
+  tricks, handfuls and score (`Tarot`, a state machine by `Phase`).
+- `tarot_ai` — the players held by the program (`step()`): bids on the
+  strength of the hand, then the card with the best expected points, from what
+  a player at the table knows. The table is `game_tarot`.
 - `line_diff` — Myers line diff of a text against its previous version,
   reduced to per-line gutter marks (`LineDiffMark`: added, modified, deleted).
 - `split_ratio` — where a split handle goes for a share of its room

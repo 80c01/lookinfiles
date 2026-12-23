@@ -87,6 +87,7 @@ fn missing_file() {
     assert_eq!(s.timer_expiry, SETTINGS_EXPIRY_RESTART);
     assert_eq!(s.ssh, SETTINGS_SSH_AUTO);
     assert_eq!(s.solitaire_deal, 0);
+    assert_eq!(s.tarot_players, 4);
     assert!(s.clock_shown != 0);
     assert!(s.clock_12h == 0);
     assert!(s.clock_seconds == 0);
@@ -123,6 +124,7 @@ fn save_load() {
     s.timer_expiry = SETTINGS_EXPIRY_COUNT_ON;
     s.ssh = SETTINGS_SSH_OPENSSH;
     s.solitaire_deal = 2;
+    s.tarot_players = 5;
     s.clock_shown = 0;
     s.clock_12h = 1;
     s.clock_seconds = 1;
@@ -157,6 +159,7 @@ fn save_load() {
     assert_eq!(r.timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
     assert_eq!(r.ssh, SETTINGS_SSH_OPENSSH);
     assert_eq!(r.solitaire_deal, 2);
+    assert_eq!(r.tarot_players, 5);
     assert!(r.clock_shown == 0);
     assert!(r.clock_12h != 0);
     assert!(r.clock_seconds != 0);

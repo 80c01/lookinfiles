@@ -208,12 +208,13 @@ fn rows() {
         assert_eq!(text(folder.type_), Some("game_folder"));
         assert_eq!(text(folder.label), Some("Card Games"));
         assert_eq!(text(folder.glyph), Some("folder"));
-        assert!(text(folder.badge).unwrap().ends_with(">3 games</span>"));
+        assert!(text(folder.badge).unwrap().ends_with(">4 games</span>"));
         assert!(!folder.children.is_null());
-        assert_eq!(n_children(folder_p), 3);
+        assert_eq!(n_children(folder_p), 4);
         assert_eq!(text(child(folder_p, 0).label), Some("Blackjack (21)"));
         assert_eq!(text(child(folder_p, 1).path), Some("game:cards_solitaire"));
         assert_eq!(text(child(folder_p, 2).label), Some("Memory Match"));
+        assert_eq!(text(child(folder_p, 3).path), Some("game:cards_tarot"));
         assert!(text(child(folder_p, 2).badge).unwrap().ends_with(">Cards</span>"));
         gobject::g_object_unref(root.cast());
     }
@@ -246,6 +247,8 @@ fn summary() {
     // By prefix: game:cards_memory2 is the Memory Match's
     let m = append(root, "game", "x", "M", "game:cards_memory2");
     assert!(summary_of(m).unwrap().contains("MEMORY MATCH"));
+    let t = append(root, "game", "x", "T", "game:cards_tarot");
+    assert!(summary_of(t).unwrap().contains("FRENCH TAROT"));
     let f = append(root, "game_folder", "x", "F", "game_folder:cards");
     assert!(summary_of(f).unwrap().contains("CARD GAMES COLLECTION"));
     // Another path, or none: the name
