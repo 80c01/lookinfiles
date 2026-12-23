@@ -353,10 +353,8 @@ fn show_drive_switcher(parent: &gtk::Widget, app: App) {
             btn.set_has_frame(false);
             btn.connect_clicked(glib::clone!(#[weak] popover, move |_| {
                 popover.popdown();
-                if !app.is_null() {
-                    // SAFETY: the application, a C string
-                    unsafe { reload_directory(app, path.as_ptr()) };
-                }
+                // SAFETY: the application, a C string
+                unsafe { reload_directory(app, path.as_ptr()) };
             }));
             b.append(&btn);
         }

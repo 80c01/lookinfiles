@@ -1,7 +1,8 @@
 //! System statistics of this machine (core/sysstat_host.rs): /proc on
 //! Linux (this file), the Win32 API on Windows (sysstat_host_windows.rs).
 
-#![forbid(unsafe_code)]
+// The Win32 calls of the Windows module need unsafe
+#![cfg_attr(not(windows), forbid(unsafe_code))]
 
 #[cfg(not(windows))]
 use super::sysstat::{sysstat_available, sysstat_parse_cpu, sysstat_parse_loadavg, sysstat_parse_meminfo, sysstat_sample};
