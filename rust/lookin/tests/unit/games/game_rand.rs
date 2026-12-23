@@ -3,12 +3,12 @@
 //! generator unseeded as srand(1) and restarted by game_srand().
 
 use crate::support::Suite;
-use lookin::games::game_rand::{game_rand, game_srand, GameRand};
+use lookin::games::game_rand::{game_rand, game_rand_start, game_srand, GameRand};
 
 pub const SUITE: Suite = Suite {
     name: "game_rand",
     display: false,
-    cases: &[("glibc_sequences", glibc_sequences), ("thread_generator", thread_generator)],
+    cases: &[("glibc_sequences", glibc_sequences), ("thread_generator", thread_generator), ("start", start)],
     ..Suite::BASE
 };
 
@@ -45,4 +45,15 @@ fn thread_generator() {
     assert_eq!(game_rand(), 1863967299);
     game_srand(7);
     assert_eq!(game_rand(), 1045618677);
+}
+
+/// Each launch has a sequence of its own: over 8 of them, not all the same
+/// (one chance in 2^224)
+fn start() {
+    let draws = || {
+        game_rand_start();
+        [game_rand(), game_rand(), game_rand()]
+    };
+    let first = draws();
+    assert!((1..8).any(|_| draws() != first));
 }

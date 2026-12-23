@@ -3,6 +3,8 @@
 //! feedback over 34 words), so that the games draw what they drew when they
 //! called the C library, without calling it. One state per thread, as the C
 //! library has one per process, shared by every game, unseeded as srand(1).
+//! The C never seeded it: every launch dealt the same cards. The application
+//! now does at startup (game_rand_start()).
 
 #![forbid(unsafe_code)]
 
@@ -73,4 +75,10 @@ pub fn game_rand() -> i32 {
 /// srand() of the games: the sequence restarted from seed
 pub fn game_srand(seed: u32) {
     RAND.with(|r| *r.borrow_mut() = GameRand::new(seed));
+}
+
+/// Another sequence at each launch, for the application (the tests seed
+/// their own)
+pub fn game_rand_start() {
+    game_srand(gtk4::glib::random_int());
 }

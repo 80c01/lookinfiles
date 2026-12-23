@@ -574,7 +574,8 @@ Layers, from bottom to top
   items, VAX `pokey` UNIX shell, FTP, rlogin to `gamma`, IBM PC XT DOS prompt,
   Endgame riddles), driven by `editor_dunnet` (`M-x dunnet`).
 - `game_rand` — the random numbers of the arcade and card games: the sequence
-  of glibc's `rand()` / `srand()` in Rust, one generator per thread.
+  of glibc's `rand()` / `srand()` in Rust, one generator per thread, seeded at
+  each launch (`game_rand_start()`).
 - `line_diff` — Myers line diff of a text against its previous version,
   reduced to per-line gutter marks (`LineDiffMark`: added, modified, deleted).
 - `split_ratio` — where a split handle goes for a share of its room

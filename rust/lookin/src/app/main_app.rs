@@ -39,6 +39,7 @@ use crate::explorer::remote_session::remote_session_shutdown;
 use crate::explorer::remote_store::remote_free;
 use crate::explorer::tree_nav::{select_by_path, select_first_row};
 use crate::gettext::tr;
+use crate::games::game_rand::game_rand_start;
 use crate::git::git_state::git_state_take;
 use crate::git::git_tab::git_tab_cleanup;
 use crate::latex::latex_build::latex_build_free;
@@ -387,6 +388,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         }
     }
 
+    game_rand_start(); // before a session opens its tabs
     let built = main_window_build(win_width, win_height, &start_dir, default_editor_mode, &prefs,
                                   args.first().map(Vec::as_slice));
     let app = built.app;
