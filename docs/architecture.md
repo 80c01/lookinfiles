@@ -1752,7 +1752,9 @@ Layers, from bottom to top
   `editor_info` of the tab in each mode's style; `editor_modes_refresh_bars()`
   on `APP_EVENT_STATUS_CHANGED`, `editor_modes_refresh_git()` on
   `APP_EVENT_GIT_STATUS_CHANGED`), key dispatch.
-  Mode implementations: `editor_notepad`, `editor_emacs` (with
+  Mode implementations: `editor_notepad`, `editor_emacs` (its state,
+  echo area and minibuffer: `editor_emacs_base`; C-s / C-r:
+  `editor_emacs_isearch`; with
   `editor_block_cursor`, its block cursor), `editor_vim` (the
   host of `vim_engine`: status line, command line, `VimHost` callbacks; its
   `:w`, `:saveas` and `:q` are in `editor_vim_files`, the `vimrc` in
@@ -1765,7 +1767,7 @@ Layers, from bottom to top
   the selection; the partner of a `\begin` / `\end` name renamed as it is
   typed, from `insert-text` / `delete-range` handlers run after the edit,
   left alone while GTK or the Vim engine undo or redo). `editor_modes_private.rs` (state
-  struct, mode enums) is internal to these 7 files.
+  struct, mode enums) is internal to these files.
   Mode bar labels whose text can grow (file names, messages) must use
   `editor_bar_label_shrinkable()`, and filler text `editor_bar_clip()`: a bar
   wider than the panel pushes the minimap out of the window.

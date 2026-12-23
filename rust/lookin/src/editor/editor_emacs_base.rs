@@ -1,0 +1,200 @@
+//! The base of the Emacs mode (editor/editor_emacs.rs): its state, the echo
+//! area, the minibuffer opened and closed, point and the mark.
+#![forbid(unsafe_code)]
+
+use crate::core::app_types::Tab;
+use crate::editor::editor_defs::{tab_buffer, tab_view};
+use crate::editor::editor_info::editor_info_clear_diag_classes;
+use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK,
+                                          EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE,
+                                          EMACS_PREFIX_NONE};
+use crate::glib::{Gboolean, FALSE};
+use gtk4::gdk::ffi as gdk;
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint, CStr};
+
+pub const ISEARCH_TAG: &CStr = c"emacs_isearch";
+pub const ISEARCH_LAZY_TAG: &CStr = c"emacs_isearch_lazy";
+
+pub fn key(k: c_int) -> c_uint {
+    k as c_uint
+}
+
+/// A key value, its letter in lower case
+pub fn lower(keyval: c_uint) -> c_uint {
+    match keyval {
+        0x41..=0x5a => keyval + 0x20, // A-Z: their character code
+        _ => keyval,
+    }
+}
+
+pub fn is_modifier(keyval: c_uint) -> bool {
+    (keyval >= key(gdk::GDK_KEY_Shift_L) && keyval <= key(gdk::GDK_KEY_Hyper_R))
+    || keyval == key(gdk::GDK_KEY_ISO_Level3_Shift)
+}
+
+/// A value of the mode state of tab (the default without one)
+pub fn get<T: Default>(tab: &Tab, f: impl FnOnce(&mut EditorModeState) -> T) -> T {
+    with_state(tab, f).unwrap_or_default()
+}
+
+/// Change the mode state of tab (nothing without one)
+pub fn set(tab: &Tab, f: impl FnOnce(&mut EditorModeState)) {
+    with_state(tab, f);
+}
+
+pub fn mb_entry(tab: &Tab) -> Option<gtk4::Entry> {
+    get(tab, |s| s.emacs_mb_entry.clone())
+}
+
+pub fn mb_prompt(tab: &Tab) -> Option<gtk4::Label> {
+    get(tab, |s| s.emacs_mb_prompt.clone())
+}
+
+pub fn mb_echo(tab: &Tab) -> Option<gtk4::Label> {
+    get(tab, |s| s.emacs_mb_echo.clone())
+}
+
+/// Set the mark of C-SPC at it (made on first use, left gravity)
+pub fn set_mark(tab: &Tab, it: &gtk4::TextIter) {
+    let Some(b) = tab_buffer(tab) else { return };
+    match get(tab, |s| s.emacs_mark.clone()) {
+        Some(m) => b.move_mark(&m, it),
+        None => {
+            let m = b.create_mark(Some("emacs_mark"), it, true);
+            set(tab, |s| s.emacs_mark = Some(m));
+        }
+    }
+}
+
+/// Show msg in the echo area (tab NULL or an editor tab)
+pub fn emacs_echo(tab: &Tab, msg: &str) {
+    let Some(echo) = with_state(tab, |s| {
+        s.diag_shown = FALSE;
+        s.emacs_mb_echo.clone()
+    }) else {
+        return;
+    };
+    if let Some(echo) = echo {
+        editor_info_clear_diag_classes(echo.upcast_ref());
+        crate::test_hooks::label_set_text(&echo, msg);
+    }
+}
+
+pub fn is_isearch(tab: &Tab) -> bool {
+    matches!(get(tab, |s| s.emacs_mini_mode), EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD)
+}
+
+/// bg: a palette role ("@editor_match")
+pub fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTag {
+    let t = crate::theme::text_tags::text_tag_create(b, Some(name), true,
+                                                      &[(c"background", crate::theme::text_tags::TagVal::S(bg))]);
+    // Above the syntax highlighting and the selection-like tags
+    t.set_priority(b.tag_table().size() - 1);
+    t
+}
+
+pub fn isearch_clear_highlight(buffer: &gtk4::TextBuffer) {
+    let (s, e) = buffer.bounds();
+    for name in [ISEARCH_TAG, ISEARCH_LAZY_TAG] {
+        if let Some(t) = buffer.tag_table().lookup(name.to_str().unwrap_or_default()) {
+            buffer.remove_tag(&t, &s, &e);
+        }
+    }
+}
+
+pub fn isearch_end(tab: &Tab) {
+    if let Some(b) = tab_buffer(tab) {
+        isearch_clear_highlight(&b);
+    }
+    set(tab, |s| {
+        if let Some(v) = s.emacs_is_steps.as_mut() {
+            v.clear();
+        }
+    });
+}
+
+/// Close the minibuffer (tab: an editor tab whose Emacs widgets are built)
+pub fn emacs_close_minibuffer(tab: &Tab) {
+    if is_isearch(tab) {
+        isearch_end(tab);
+    }
+    set(tab, |s| {
+        s.emacs_mini_mode = EMACS_MINI_NONE;
+        s.emacs_prefix = EMACS_PREFIX_NONE;
+        s.emacs_prompt_cb = None;
+        s.emacs_prompt_data = None;
+        s.emacs_completions = None;
+    });
+    if let Some(w) = mb_prompt(tab) {
+        w.set_visible(false);
+    }
+    if let Some(w) = mb_entry(tab) {
+        w.set_visible(false);
+    }
+    if let Some(w) = mb_echo(tab) {
+        w.set_visible(true);
+    }
+    if let Some(v) = tab_view(tab) {
+        v.grab_focus();
+    }
+}
+
+/// The candidates Tab completes the minibuffer's text to (of its last word
+/// with last_word; tab an editor tab)
+pub fn emacs_prompt_set_completions(tab: &Tab, candidates: Vec<String>, last_word: bool) {
+    set(tab, |s| {
+        s.emacs_completions = Some(candidates);
+        s.emacs_complete_word = last_word as Gboolean;
+    });
+}
+
+pub fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, default_val: &str) {
+    set(tab, |s| {
+        s.emacs_mini_mode = mode;
+        s.emacs_completions = None;
+    });
+    let (Some(p), Some(entry), Some(echo)) = (mb_prompt(tab), mb_entry(tab), mb_echo(tab)) else { return };
+    p.set_text(prompt);
+    entry.set_text(default_val);
+    p.set_visible(true);
+    entry.set_visible(true);
+    echo.set_visible(false);
+    entry.grab_focus();
+}
+
+/// Ask with prompt in the minibuffer (initial: the text it starts with);
+/// cb gets the answer and data (tab: an editor tab whose Emacs widgets are
+/// built)
+pub fn emacs_prompt(tab: &Tab, prompt: &str, initial: &str, cb: EmacsPromptFunc, data: Option<String>) {
+    set(tab, |s| s.emacs_prompt_data = None);
+    emacs_open_minibuffer(tab, EMACS_MINI_CALLBACK, prompt, initial);
+    set(tab, |s| {
+        s.emacs_prompt_cb = cb;
+        s.emacs_prompt_data = data;
+    });
+    if let Some(e) = mb_entry(tab) {
+        e.set_position(-1);
+    }
+}
+
+/// Move point; while the mark is active the region between mark and point
+/// is the selection, so only the insert mark moves.
+pub fn move_point(tab: &Tab, it: &gtk4::TextIter) {
+    let Some(b) = tab_buffer(tab) else { return };
+    match get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE)) {
+        Some(mark) => b.select_range(it, &b.iter_at_mark(&mark)),
+        None => b.place_cursor(it),
+    }
+    if let Some(v) = tab_view(tab) {
+        v.scroll_mark_onscreen(&b.get_insert());
+    }
+}
+
+/// Deactivate the mark and drop the visible region, keeping point.
+pub fn emacs_deactivate_mark(tab: &Tab) {
+    set(tab, |s| s.emacs_mark_active = FALSE);
+    if let Some(b) = tab_buffer(tab) {
+        b.place_cursor(&b.iter_at_mark(&b.get_insert()));
+    }
+}

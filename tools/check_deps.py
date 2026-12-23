@@ -397,7 +397,7 @@ PRIVATE = {
     "canvas_page_private": "canvas_bind,canvas_clip,canvas_drag,canvas_draw,canvas_format_bar,canvas_item,"
                            "canvas_keys,canvas_line,canvas_menu,canvas_page,canvas_preview,canvas_props,"
                            "canvas_rotate,canvas_toolbar,canvas_view",
-    "editor_modes_private": "editor_block_cursor,editor_emacs,editor_expand,editor_fold,editor_latex,editor_modes,"
+    "editor_modes_private": "editor_block_cursor,editor_emacs,editor_emacs_base,editor_emacs_isearch,editor_expand,editor_fold,editor_latex,editor_modes,"
                             "editor_notepad,editor_org,editor_tab_menu,editor_tagbar,editor_view,editor_vim",
     "ipynb_tab_private": "ipynb_bar,ipynb_complete,ipynb_fold,ipynb_menu,ipynb_run,ipynb_save,ipynb_select,"
                          "ipynb_tab,ipynb_tab_cells,ipynb_tagbar",
