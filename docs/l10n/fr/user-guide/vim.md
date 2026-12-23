@@ -40,6 +40,10 @@ macro, et la règle. Les messages restent en anglais, comme dans Vim.
 | Ex | `:s`, `:g` / `:v`, `:d`, `:y`, `:m`, `:t`, `:normal`, `:sort`, `:retab`, `:center`… sur des plages (`%`, `'<,'>`, `/motif/`…) |
 | Fichiers et onglets | `:w[!]`, `:wq`, `:x`, `ZZ`, `:q!`, `:e[!]`, `:checktime`, `:saveas`, `gt` / `gT`, `:tabn` / `:tabp` |
 
+`:%s/ancien/nouveau/gc` interroge pour chaque occurrence : `y` la remplace,
+`n` la laisse, `a` la remplace ainsi que toutes les suivantes, `l` la remplace
+et s’arrête, `q` ou `Esc` arrête. `u` annule ensuite le tout d’un coup.
+
 ## Options
 
 `:set` connaît `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,

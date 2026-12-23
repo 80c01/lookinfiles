@@ -408,7 +408,7 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Vim mode"), c"an / in (Visual)", N_(c"Expand / shrink the selection to the next syntax node (language server, else word, string, brackets, line, text)"), 0),
     e(N_(c"Editor: Vim mode"), c"zc / zo / za / zC / zO / zA", N_(c"Fold / unfold / toggle the block at the cursor (capital: every level)"), 0),
     e(N_(c"Editor: Vim mode"), c"zM / zR / zj / zk", N_(c"Fold / unfold everything / start of the next fold / end of the previous one"), 0),
-    e(N_(c"Editor: Vim mode"), c":[range]s/pat/rep/gi", N_(c"Substitute (& \\1 \\u \\U \\r); :g/pat/cmd, :v, :&& , & repeat"), 0),
+    e(N_(c"Editor: Vim mode"), c":[range]s/pat/rep/gic", N_(c"Substitute (c: ask first, & \\1 \\u \\U \\r); :g/pat/cmd, :v, :&& , & repeat"), 0),
     e(N_(c"Editor: Vim mode"), c":d :y :pu :r! :m :t :j :> :normal", N_(c"Line commands on ranges (%, 'a, '<,'>, /pat/, .+1, $)"), 0),
     e(N_(c"Editor: Vim mode"), c":sort :retab :center :reg", N_(c"Sort lines (n i u !), retab, align, list registers / :marks"), 0),
     e(N_(c"Editor: Vim mode"), c":set sw=2 sts=2 et ic hls nu ar", N_(c"Options (shiftwidth, softtabstop, expandtab, ignorecase, hlsearch, number, wrap, autoread, colorcolumn...)"), 0),

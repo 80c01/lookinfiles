@@ -36,6 +36,10 @@ keys typed so far, `recording @x` while a macro records, and the ruler.
 | Ex | `:s`, `:g` / `:v`, `:d`, `:y`, `:m`, `:t`, `:normal`, `:sort`, `:retab`, `:center`... on ranges (`%`, `'<,'>`, `/pat/`...) |
 | Files and tabs | `:w[!]`, `:wq`, `:x`, `ZZ`, `:q!`, `:e[!]`, `:checktime`, `:saveas`, `gt` / `gT`, `:tabn` / `:tabp` |
 
+`:%s/old/new/gc` asks about each match: `y` replaces it, `n` skips it, `a`
+replaces it and all the next ones, `l` replaces it and stops, `q` or `Esc`
+stops. `u` then undoes all of them at once.
+
 ## Options
 
 `:set` knows `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,

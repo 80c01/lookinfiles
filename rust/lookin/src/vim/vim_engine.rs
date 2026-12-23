@@ -10,7 +10,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::vim_engine_ex::{cmdline_cancel, cmdline_submit, highlight_search, word_under_cursor};
+use super::vim_engine_ex::{confirm_end, confirm_key, cmdline_cancel, cmdline_submit, highlight_search, word_under_cursor};
 use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
 use super::vim_engine_motions::{do_motion, move_cursor, Motion};
 use super::vim_engine_normal::{exec_simple, open_cmdline_for, start_recording_dot};
@@ -207,6 +207,26 @@ pub struct UndoStep {
     pub ops: Vec<UndoOp>,
 }
 
+/// A match of :s and its replacement
+pub struct SubEdit {
+    pub start: c_int, // char offsets before any replacement, [start, end)
+    pub end: c_int,
+    pub line: c_int, // of the range, from 0
+    pub text: Vec<u8>,
+}
+
+/// A :s with the c flag, asking about each match
+#[derive(Default)]
+pub struct Confirm {
+    pub edits: Vec<SubEdit>,
+    pub at: usize,           // the match asked about
+    pub delta: c_int,        // chars added by the replacements done
+    pub done: c_int,         // replacements done
+    pub lines: c_int,        // lines they changed
+    pub last_line: c_int,    // line of the last one (-1: none)
+    pub last: Option<c_int>, // its offset
+}
+
 /// A range of text an operator applies to
 #[derive(Clone, Copy, Default)]
 pub struct VimRange {
@@ -305,6 +325,8 @@ pub struct VimEngine {
     pub sub_pat: RefCell<Option<Vec<u8>>>,
     pub sub_rep: RefCell<Option<Vec<u8>>>,
     pub sub_flags: RefCell<Option<Vec<u8>>>,
+    pub confirm: RefCell<Option<Confirm>>, // :s///c waiting for an answer
+    pub confirm_stale: Cell<bool>,         // the text changed under it
     pub find_char: Cell<u32>,
     pub find_kind: Cell<u32>, // f F t T
 
@@ -741,6 +763,8 @@ impl VimEngine {
         sub_pat: RefCell::new(None),
         sub_rep: RefCell::new(None),
         sub_flags: RefCell::new(None),
+        confirm: RefCell::new(None),
+        confirm_stale: Cell::new(false),
         find_char: Cell::new(0),
         find_kind: Cell::new(0),
         rec_reg: Cell::new(0),
@@ -927,7 +951,7 @@ fn sync_mouse_selection(e: &VimEngine) {
 /// Common end of a key: undo step, cursor, highlight. resume_insert: a
 /// Normal command ran, so a pending Ctrl-O goes back to Insert mode.
 fn finish_key(e: &VimEngine, resume_insert: bool) {
-    if !is_insert(e.mode.get()) && e.mode.get() != MODE_CMDLINE {
+    if !is_insert(e.mode.get()) && e.mode.get() != MODE_CMDLINE && !confirm_pending(e) {
         end_change(e);
     }
     if e.mode.get() == MODE_NORMAL && !e.ins_ctrl_o.get() {
@@ -1039,7 +1063,18 @@ pub fn run_motion_after_search(e: &VimEngine, target: &It) {
     after_command(e);
 }
 
+/// A :s with the c flag waits for an answer
+pub fn confirm_pending(e: &VimEngine) -> bool {
+    e.confirm.borrow().is_some()
+}
+
 fn feed_key(e: &VimEngine, key: u32) -> bool {
+    if confirm_pending(e) {
+        if !e.confirm_stale.get() {
+            return confirm_key(e, key);
+        }
+        confirm_end(e); // its matches moved: the key is a plain one
+    }
     if e.mode.get() == MODE_CMDLINE {
         if !e.cl_internal.get() {
             return true;
@@ -1126,6 +1161,10 @@ pub fn feed_internal(e: &VimEngine, keys: &[u8]) {
 
 /// Drop the keys of a command being typed; false: there were none
 pub fn cancel_pending(e: &VimEngine) -> bool {
+    if confirm_pending(e) {
+        confirm_end(e);
+        return true;
+    }
     if e.pending.borrow().is_empty() {
         return false;
     }
@@ -1136,6 +1175,7 @@ pub fn cancel_pending(e: &VimEngine) -> bool {
 
 /// Back to Normal mode, nothing pending
 pub fn reset(e: &VimEngine) {
+    confirm_end(e);
     e.pending.borrow_mut().clear();
     if e.mode.get() == MODE_CMDLINE {
         cmdline_cancel(e);

@@ -2561,8 +2561,8 @@ msgid "Autocompletion popover (LSP or buffer words)"
 msgstr "Fenêtre d’autocomplétion (LSP ou mots du tampon)"
 
 #: src/chrome/help.c:352
-msgid "Substitute (& \\1 \\u \\U \\r); :g/pat/cmd, :v, :&& , & repeat"
-msgstr "Substituer (& \\1 \\u \\U \\r) ; :g/pat/cmd, :v, :&& , & répète"
+msgid "Substitute (c: ask first, & \\1 \\u \\U \\r); :g/pat/cmd, :v, :&& , & repeat"
+msgstr "Substituer (c : demander avant, & \\1 \\u \\U \\r) ; :g/pat/cmd, :v, :&& , & répète"
 
 #: src/chrome/help.c:353
 msgid "Line commands on ranges (%, 'a, '<,'>, /pat/, .+1, $)"

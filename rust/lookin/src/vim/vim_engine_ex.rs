@@ -10,7 +10,7 @@ use super::vim_engine_ex_cmds::ex_line;
 use super::vim_engine_visual::update_visual;
 use super::vim_ex::{split_pattern, Addr, Cmd, COMMAND_NAMES};
 use super::vim_ex::{ADDR_CURRENT, ADDR_LAST, ADDR_MARK, ADDR_NONE, ADDR_NUMBER, ADDR_SEARCH_FWD, ADDR_SEARCH_NEXT};
-use super::vim_keys::{KEY_CR, KEY_ESC};
+use super::vim_keys::{ctrl, is_ctrl, to_display, KEY_CR, KEY_ESC};
 use super::vim_motion::{char_class, line_end};
 use super::vim_regex::{compile as regex_compile, count as regex_count, expand, is_match, search as regex_search, tag_matches};
 use super::vim_text::{gstring, push_char, It};
@@ -424,24 +424,24 @@ pub fn resolve_range(e: &VimEngine, c: &Cmd) -> Result<(c_int, c_int), Vec<u8>> 
 // :substitute
 // ---------------------------------------------------------------------------
 
-struct SubEdit {
-    start: usize, // byte offsets in the range text
-    end: usize,
-    text: Vec<u8>,
-}
-
 fn do_substitute(e: &VimEngine, mut l1: c_int, mut l2: c_int, pattern: &[u8], rep: &[u8], flags: &[u8], count: c_int) {
-    let (mut global, mut count_only, mut no_error) = (false, false, false);
+    let (mut global, mut count_only, mut no_error, mut ask) = (false, false, false, false);
     let mut icase = -1;
     for &f in flags {
         match f {
             b'g' => global = !global,
             b'n' => count_only = true,
             b'e' => no_error = true,
+            b'c' => ask = true,
             b'i' => icase = 1,
             b'I' => icase = 0,
             _ => {}
         }
+    }
+    if ask && !count_only && e.global_depth.get() > 0 {
+        // Its answers come later, :global goes on at once
+        message(e, true, b"The c flag of :s cannot be used in :global");
+        return;
     }
     let last = last_line(e);
     if count > 0 {
@@ -467,13 +467,16 @@ fn do_substitute(e: &VimEngine, mut l1: c_int, mut l2: c_int, pattern: &[u8], re
     text.push(0);
     let mut edits: Vec<SubEdit> = Vec::new();
     let (mut lines_changed, mut last_line_done, mut line_idx) = (0, -1, 0);
-    let mut scan = 0usize;
+    let (mut scan, mut chars) = (0usize, base);
     let mi = re.match_full(subject.as_gstr(), 0, RegexMatchFlags::DEFAULT).ok();
     while let Some(mi) = mi.as_ref().filter(|mi| mi.matches()) {
         let (ms, me) = mi.fetch_pos(0).unwrap_or((0, 0));
         while scan < ms as usize {
             if text[scan] == b'\n' {
                 line_idx += 1;
+            }
+            if text[scan] & 0xC0 != 0x80 {
+                chars += 1; // not a continuation byte
             }
             scan += 1;
         }
@@ -483,7 +486,8 @@ fn do_substitute(e: &VimEngine, mut l1: c_int, mut l2: c_int, pattern: &[u8], re
             }
             last_line_done = line_idx;
             let t = if count_only { Vec::new() } else { expand(rep, mi) };
-            edits.push(SubEdit { start: ms as usize, end: me as usize, text: t });
+            let len = utf8_strlen(&text[ms as usize..me as usize]) as c_int;
+            edits.push(SubEdit { start: chars, end: chars + len, line: line_idx, text: t });
         }
         let _ = mi.next();
     }
@@ -506,13 +510,16 @@ fn do_substitute(e: &VimEngine, mut l1: c_int, mut l2: c_int, pattern: &[u8], re
             s_of(lines_changed)
         );
         message(e, false, &msg);
+    } else if ask {
+        begin_change(e); // one undo step for all the answers
+        e.confirm_stale.set(false);
+        *e.confirm.borrow_mut() = Some(Confirm { edits, last_line: -1, ..Default::default() });
+        confirm_ask(e);
     } else {
         let mut last_mark: Option<gtk4::TextMark> = None;
         for ed in edits.iter().rev() {
-            let cs = utf8_strlen(&text[..ed.start]) as c_int;
-            let ce = utf8_strlen(&text[..ed.end]) as c_int;
-            let mut a = iter_at(e, base + cs);
-            let mut b = iter_at(e, base + ce);
+            let mut a = iter_at(e, ed.start);
+            let mut b = iter_at(e, ed.end);
             delete(e, &mut a, &mut b);
             if last_mark.is_none() {
                 last_mark = Some(create_mark(e, &a));
@@ -525,11 +532,112 @@ fn do_substitute(e: &VimEngine, mut l1: c_int, mut l2: c_int, pattern: &[u8], re
             set_cursor_line(e, lm.line(), true);
             delete_mark(e, &last_mark);
         }
-        if lines_changed > 2 || n > 2 {
-            let msg = vim_cat!(n.to_string(), b" substitution", s_of(n), b" on ", lines_changed.to_string(), b" line", s_of(lines_changed));
-            message(e, false, &msg);
-        }
+        report_substitutions(e, n, lines_changed);
     }
+}
+
+/// "3 substitutions on 2 lines", from three on; false: nothing said
+fn report_substitutions(e: &VimEngine, n: c_int, lines: c_int) -> bool {
+    if lines <= 2 && n <= 2 {
+        return false;
+    }
+    let s_of = |k: c_int| if k == 1 { b"".as_slice() } else { b"s" };
+    message(e, false, &vim_cat!(n.to_string(), b" substitution", s_of(n), b" on ", lines.to_string(), b" line", s_of(lines)));
+    true
+}
+
+// ---------------------------------------------------------------------------
+// :substitute with the c flag: a question per match
+// ---------------------------------------------------------------------------
+
+/// Show the match asked about and the question
+fn confirm_ask(e: &VimEngine) {
+    let shown = e.confirm.borrow().as_ref().and_then(|c| c.edits.get(c.at).map(|ed| (ed.start + c.delta, ed.end + c.delta, ed.text.clone())));
+    let Some((start, end, text)) = shown else { return };
+    clear_incsearch(e);
+    let (s, t) = (iter_at(e, start), iter_at(e, end));
+    e.buf.apply_tag(&e.tag_incsearch, &s.0, &t.0);
+    place_cursor(e, &s);
+    state_changed(e);
+    message(e, false, &vim_cat!(b"replace with ", to_display(&text), b" (y/n/a/q/l/^E/^Y)?"));
+}
+
+/// Replace the match asked about and go to the next one
+fn confirm_replace(e: &VimEngine) {
+    let Some(mut c) = e.confirm.take() else { return };
+    if let Some(ed) = c.edits.get(c.at) {
+        let start = ed.start + c.delta;
+        let (mut a, mut b) = (iter_at(e, start), iter_at(e, ed.end + c.delta));
+        delete(e, &mut a, &mut b);
+        insert_text(e, &mut a, &ed.text);
+        c.delta += (a.off() - start) - (ed.end - ed.start);
+        c.done += 1;
+        if ed.line != c.last_line {
+            c.lines += 1;
+            c.last_line = ed.line;
+        }
+        c.last = Some(start);
+        c.at += 1;
+    }
+    *e.confirm.borrow_mut() = Some(c);
+}
+
+/// An answer to the question; false: a key for the application
+pub fn confirm_key(e: &VimEngine, key: u32) -> bool {
+    let left = |e: &VimEngine| e.confirm.borrow().as_ref().is_some_and(|c| c.at < c.edits.len());
+    match key {
+        _ if key == b'y' as u32 => confirm_replace(e),
+        _ if key == b'n' as u32 => {
+            if let Some(c) = e.confirm.borrow_mut().as_mut() {
+                c.at += 1;
+            }
+        }
+        _ if key == b'a' as u32 => {
+            while left(e) {
+                confirm_replace(e);
+            }
+        }
+        _ if key == b'l' as u32 => {
+            confirm_replace(e);
+            confirm_end(e);
+            return true;
+        }
+        _ if key == b'q' as u32 || key == KEY_ESC || key == ctrl(b'c') => {
+            confirm_end(e);
+            return true;
+        }
+        _ if key == ctrl(b'e') || key == ctrl(b'y') => {
+            host(e).scroll(SCROLL_LINES, if key == ctrl(b'e') { 1 } else { -1 });
+            return true;
+        }
+        _ => return !is_ctrl(key) || key == ctrl(b'w'), // asked again by the text still shown
+    }
+    if left(e) {
+        confirm_ask(e);
+    } else {
+        confirm_end(e);
+    }
+    true
+}
+
+/// No more questions: the replacements done are one undo step
+pub fn confirm_end(e: &VimEngine) {
+    let Some(c) = e.confirm.take() else { return };
+    clear_incsearch(e);
+    if let Some(last) = c.last {
+        let it = iter_at(e, last);
+        set_mark(e, b'.' as u32, &it);
+        set_cursor_line(e, it.line(), true);
+    } else {
+        clamp_cursor(e);
+        remember_column(e);
+    }
+    end_change(e);
+    if !report_substitutions(e, c.done, c.lines) {
+        message(e, false, b""); // the question goes away
+    }
+    highlight_search(e);
+    state_changed(e);
 }
 
 /// ~ in a replacement is the previous replacement

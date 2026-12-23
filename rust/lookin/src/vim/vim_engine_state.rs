@@ -317,6 +317,9 @@ pub fn on_insert_text(e: &VimEngine, loc: &It, text: &[u8]) {
     let loc = *loc;
     undo_record(e, true, loc.off(), &t, strlen(&t) as c_int);
     let cur = cursor(e);
+    if e.self_edit.get() == 0 {
+        e.confirm_stale.set(true);
+    }
     if e.self_edit.get() > 0 || e.replaying.get() > 0 || !is_insert(e.mode.get()) || !cur.same(&loc) {
         return;
     }
@@ -329,6 +332,9 @@ pub fn on_delete_range(e: &VimEngine, s: &It, t: &It) {
     if !e.undoing.get() {
         let text = s.slice(&t);
         undo_record(e, false, s.off(), &text, t.off() - s.off());
+    }
+    if e.self_edit.get() == 0 {
+        e.confirm_stale.set(true);
     }
     if e.self_edit.get() > 0 || e.replaying.get() > 0 || !is_insert(e.mode.get()) {
         return;

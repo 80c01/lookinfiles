@@ -79,6 +79,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Vim mode: `:s/a/b/c` asks about each match (`y` / `n` / `a` / `q` / `l`); the
+  `c` was ignored and everything replaced. `:%s` with many matches in a large
+  file no longer slows down with each match.
 - Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
   the column instead of going to the start of the line.
 - Saving a file (`C-x C-s`, `Ctrl+S`, the command palette) and opening one no

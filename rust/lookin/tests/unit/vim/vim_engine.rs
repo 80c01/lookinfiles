@@ -44,6 +44,7 @@ pub const SUITE: Suite = Suite {
         ("search", search),
         ("macros", macros),
         ("ex", ex),
+        ("substitute_confirm", substitute_confirm),
         ("ex_errors_and_host", ex_errors_and_host),
         ("cmdline_history_completion", cmdline_history_completion),
         ("modes_and_labels", modes_and_labels),
@@ -329,6 +330,53 @@ fn undo_saved_state() {
     fx_type(&f, "ux");
     fx_type(&f, "u<C-r>");
     assert!(modified(&f));
+    fx_free(f);
+}
+
+fn substitute_confirm() {
+    check("|aaa\naaa", ":%s/a/bb/gc<CR>ynyyna", "bbabb\n|bbabb");
+    check("|aaa", ":s/a/b/gc<CR>yq", "|baa");
+    check("|aaa", ":s/a/b/gc<CR>y<Esc>x", "|aa");
+    check("|aaa", ":s/a/b/gc<CR>nl", "|aba");
+    check("|aaa", ":s/a/b/gc<CR>nnn", "aa|a");
+    check("a\na\n|a", ":%s/a/b/c<CR>a", "b\nb\n|b");
+    check("|éaé\nüa", ":%s/a/ö/c<CR>yy", "éöé\n|üö");
+    check("|a,b,c", ":s/,/\\r/gc<CR>yy", "a\nb\nc");
+    // one undo step, also after answers that left matches
+    check("|aaa\naaa", ":%s/a/b/gc<CR>ynyqu", "|aaa\naaa");
+    check("|aaa\naaa", ":%s/a/b/gc<CR>ynyqu<C-r>", "|bab\naaa");
+    // the answers belong to a recorded macro
+    check("|aa\naa", "qq:s/a/b/gc<CR>nyjq@q", "ab\nab");
+    // & drops the flag, g& keeps it
+    check("|aa\naa", ":s/a/b/c<CR>yj&", "ba\nba");
+    check("|aa\naa", ":s/a/b/c<CR>yg&ny", "ba\nba");
+    // the question, other keys ignored, then nothing left of it
+    let f = fx_new("|aaaa");
+    fx_type(&f, ":s/a/b/gc<CR>");
+    assert!(messages(&f).ends_with("replace with b (y/n/a/q/l/^E/^Y)?\n"));
+    assert!(engine::confirm_pending(&f.e));
+    fx_type(&f, "zx<CR>");
+    assert_eq!(fx_text(&f, false), "aaaa");
+    assert!(!feed(&f.e, ctrl(b's'))); // the application's
+    fx_type(&f, "a");
+    assert!(!engine::confirm_pending(&f.e));
+    assert!(messages(&f).ends_with("4 substitutions on 1 line\n"));
+    // the text changed by someone else: the question is dropped
+    fx_type(&f, ":s/b/c/gc<CR>y");
+    insert_at_cursor(f.buf, c"zz");
+    fx_type(&f, "0x");
+    assert!(!engine::confirm_pending(&f.e));
+    assert_eq!(fx_text(&f, false), "zzbbb");
+    // a question left by reset()
+    fx_type(&f, ":s/b/c/gc<CR>y");
+    engine::reset(&f.e);
+    assert_eq!(fx_text(&f, false), "zzcbb");
+    fx_type(&f, "u");
+    assert_eq!(fx_text(&f, false), "zzbbb");
+    f.host.messages.borrow_mut().clear();
+    fx_type(&f, ":g/b/s/b/c/c<CR>");
+    assert!(messages(&f).contains("cannot be used in :global"));
+    assert_eq!(fx_text(&f, false), "zzbbb");
     fx_free(f);
 }
 

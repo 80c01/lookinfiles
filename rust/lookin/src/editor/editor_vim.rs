@@ -1544,9 +1544,9 @@ pub fn vim_cancel_pending(tab: &Tab) -> Gboolean {
     had as Gboolean
 }
 
-/// Normal mode, no command being typed
+/// Normal mode, no command being typed, no question of :s///c
 fn engine_idle(e: &VimEngine) -> bool {
-    engine::mode(e) == VIM_MODE_NORMAL && engine::pending_keys(e).is_empty()
+    engine::mode(e) == VIM_MODE_NORMAL && !engine::confirm_pending(e) && engine::pending_keys(e).is_empty()
 }
 
 /// A key pressed in tab's view, in Vim mode: whether the engine took it
