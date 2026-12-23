@@ -334,6 +334,9 @@ fn ensure_page(app: App) -> Option<Rc<WelcomeTab>> {
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
     body.set_halign(gtk::Align::Center);
+    // Not filled: GTK would ask the width to centre for the height of the view,
+    // less than the text needs once wrapped (it warns)
+    body.set_valign(gtk::Align::Start);
     body.set_margin_top(18);
     body.set_margin_bottom(18);
     body.set_margin_start(24);

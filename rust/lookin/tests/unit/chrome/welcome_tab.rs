@@ -8,7 +8,6 @@
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, Suite};
-use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
@@ -69,12 +68,6 @@ fn named_page(name: &str) -> *mut GtkWidget {
 }
 
 fn world_new() -> World {
-    // The page is measured once below its minimum height on its first show
-    // (a GTK warning the C gave too, in the differential test as well):
-    // warnings not fatal here, criticals still are (set in C's main()
-    // after g_test_init(), which init() comes before)
-    // SAFETY: no precondition
-    unsafe { gffi::g_log_set_always_fatal(gffi::G_LOG_FATAL_MASK as gffi::GLogLevelFlags | gffi::G_LOG_LEVEL_CRITICAL) };
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
