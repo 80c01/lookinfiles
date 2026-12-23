@@ -82,6 +82,9 @@ width=1600
 height=900
 welcome=false         # the Welcome tab at every launch (the first one opens it anyway)
 
+[Games]
+solitaire-deal=easy   # deals chosen last in Solitaire: easy, medium or hard (missing: random)
+
 [Layouts]
 auto-terminal=true # Auto shows the terminal (false: hides it; missing: as it is)
 auto-preview=false # Auto hides the preview (true: shows it; missing: as it is)

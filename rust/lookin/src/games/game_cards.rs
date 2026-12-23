@@ -15,6 +15,7 @@ use crate::games::solitaire_deal::{find_deal, Level};
 use crate::games::solitaire_win::{Place, WinShow};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
+use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
 use crate::theme::fonts::{fonts_family, FONT_UI};
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
@@ -964,13 +965,26 @@ fn on_sol_level_chosen(tab: &CardsTab, index: u32) {
     drop(g);
     cards_changed(tab);
     tab.area.grab_focus();
+    save_sol_level(tab.app, index);
 }
 
-/// The controls of Solitaire in the header
-fn sol_bar_new(tab: &Weak<CardsTab>) -> (gtk::Box, gtk::Button) {
+/// Keep the deals chosen for the next Solitaire, this launch and the others
+fn save_sol_level(app: App, index: u32) {
+    app.settings_update(|s| s.solitaire_deal = index as c_int);
+    let path = settings_store_path();
+    let mut s = settings_store_load(&path);
+    s.solitaire_deal = index as c_int;
+    if let Err(e) = settings_store_save(&path, &s) {
+        eprintln!("[ Solitaire setting not saved: {} ]", e.message());
+    }
+}
+
+/// The controls of Solitaire in the header, on the deals SOL_LEVELS[chosen]
+fn sol_bar_new(tab: &Weak<CardsTab>, chosen: u32) -> (gtk::Box, gtk::Button) {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let levels = gtk::DropDown::from_strings(&SOL_LEVELS.map(|(name, _)| name));
     levels.set_tooltip_text(Some("New game: any deal, or one that can be won, by level"));
+    levels.set_selected(chosen);
     let weak = tab.clone();
     levels.connect_selected_notify(move |levels| {
         if let Some(tab) = weak.upgrade() {
@@ -1011,6 +1025,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
         Some("memory") => Subgame::Memory,
         _ => Subgame::Blackjack,
     };
+    let chosen = app.settings.get().solitaire_deal.clamp(0, SOL_LEVELS.len() as c_int - 1) as u32;
     let mut game = CardsGame {
         kind,
         deck: [Card::default(); 52],
@@ -1031,7 +1046,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
         sol_waste: CardPile::EMPTY,
         sol_sel_pile: -1,
         sol_sel_idx: -1,
-        sol_level: None,
+        sol_level: SOL_LEVELS[chosen as usize].1,
         sol_history: Vec::new(),
         sol_win: None,
         mem_cards: [Card::default(); 16],
@@ -1072,7 +1087,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
     area.set_focusable(true);
 
     let tab = Rc::new_cyclic(|weak| {
-        let (sol_bar, sol_undo) = sol_bar_new(weak);
+        let (sol_bar, sol_undo) = sol_bar_new(weak, chosen);
         sol_bar.set_visible(kind == Subgame::Solitaire);
         CardsTab { app, area: area.clone(), subgame_label, sol_bar, sol_undo, game: Rc::new(RefCell::new(game)) }
     });

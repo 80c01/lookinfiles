@@ -8,7 +8,7 @@
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::game_tab::{button_label, closed, key_press, label, markup, on_close, render, set_closed, spin};
-use crate::support::{setenv, Suite};
+use crate::support::{setenv, tmp_dir, Suite};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkEventController, GtkGesture, GtkWidget};
@@ -16,6 +16,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
+use lookin::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use lookin::games::game_cards::game_cards_create_tab;
 use lookin::games::game_rand::{game_rand, game_srand};
 use std::ffi::{c_int, c_uint};
@@ -31,16 +32,30 @@ pub const SUITE: Suite = Suite {
         ("solitaire", solitaire),
         ("solitaire_undo", solitaire_undo),
         ("solitaire_won", solitaire_won),
+        ("solitaire_level_kept", solitaire_level_kept),
         ("memory", memory),
         ("memory_same_card", memory_same_card),
         ("keys", keys),
     ],
     init: Some(init),
+    fini: Some(fini),
     ..Suite::BASE
 };
 
+thread_local! {
+    static CONFIG: std::cell::RefCell<std::path::PathBuf> = std::cell::RefCell::default();
+}
+
 fn init() {
     setenv("LANGUAGE", "C");
+    // The level chosen is saved there
+    let dir = tmp_dir("test_game_cards-XXXXXX");
+    setenv("XDG_CONFIG_HOME", dir.to_str().expect("UTF-8"));
+    CONFIG.set(dir);
+}
+
+fn fini() {
+    let _ = std::fs::remove_dir_all(CONFIG.take());
 }
 
 struct World {
@@ -54,11 +69,17 @@ struct World {
 }
 
 fn world_init(game: Option<&str>) -> World {
+    world_init_deal(game, 0)
+}
+
+/// deal: solitaire_deal of the application's settings
+fn world_init_deal(game: Option<&str>, deal: c_int) -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and controllers
     unsafe {
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
+        app.settings_update(|s| s.solitaire_deal = deal);
         game_srand(11);
         let tab = game_cards_create_tab(app, game);
         let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
@@ -314,6 +335,36 @@ fn solitaire_undo() {
     assert!(press(&w, gdk::GDK_KEY_r, 0));
     assert!(!sol.undo.is_sensitive());
     world_free(&w);
+}
+
+/// The level chosen: in settings.ini, its other settings kept, and in the
+/// next tab
+fn solitaire_level_kept() {
+    if no_display() {
+        return;
+    }
+    let path = settings_store_path();
+    let mut s = settings_store_load(&path);
+    assert!(path.starts_with(CONFIG.with_borrow(|c| c.clone())));
+    s.timer_minutes = 7;
+    s.solitaire_deal = 0;
+    settings_store_save(&path, &s).expect("saved");
+    let w = world_init(Some("solitaire"));
+    let sol = sol_bar(&w);
+    assert_eq!(sol.levels.selected(), 0);
+    sol.levels.set_selected(3);
+    assert_eq!(w.app.settings.get().solitaire_deal, 3);
+    let s = settings_store_load(&path);
+    assert_eq!((s.solitaire_deal, s.timer_minutes), (3, 7));
+    sol.levels.set_selected(0);
+    assert_eq!(settings_store_load(&path).solitaire_deal, 0);
+    world_free(&w);
+    // A tab opened later, and one with a level that does not exist
+    for (deal, selected) in [(3, 3), (9, 3), (-1, 0)] {
+        let w = world_init_deal(Some("solitaire"), deal);
+        assert_eq!(sol_bar(&w).levels.selected(), selected);
+        world_free(&w);
+    }
 }
 
 /// An easy deal played with the mouse as the solver wins it

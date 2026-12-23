@@ -86,6 +86,7 @@ fn missing_file() {
     assert_eq!(s.timer_minutes, 60);
     assert_eq!(s.timer_expiry, SETTINGS_EXPIRY_RESTART);
     assert_eq!(s.ssh, SETTINGS_SSH_AUTO);
+    assert_eq!(s.solitaire_deal, 0);
     assert!(s.clock_shown != 0);
     assert!(s.clock_12h == 0);
     assert!(s.clock_seconds == 0);
@@ -121,6 +122,7 @@ fn save_load() {
     s.timer_minutes = 0;
     s.timer_expiry = SETTINGS_EXPIRY_COUNT_ON;
     s.ssh = SETTINGS_SSH_OPENSSH;
+    s.solitaire_deal = 2;
     s.clock_shown = 0;
     s.clock_12h = 1;
     s.clock_seconds = 1;
@@ -132,6 +134,7 @@ fn save_load() {
     let written = std::fs::read_to_string(&path).unwrap();
     assert!(written.contains("[Preview]\ntagbar=true"));
     assert!(written.contains("timer-expiry=count-on"));
+    assert!(written.contains("solitaire-deal=medium"));
     assert!(written.contains("clock-format=12h"));
 
     let mut r = defaults();
@@ -153,6 +156,7 @@ fn save_load() {
     assert_eq!(r.timer_minutes, 0);
     assert_eq!(r.timer_expiry, SETTINGS_EXPIRY_COUNT_ON);
     assert_eq!(r.ssh, SETTINGS_SSH_OPENSSH);
+    assert_eq!(r.solitaire_deal, 2);
     assert!(r.clock_shown == 0);
     assert!(r.clock_12h != 0);
     assert!(r.clock_seconds != 0);
@@ -186,7 +190,7 @@ fn invalid_values() {
     std::fs::write(
         &path,
         "[Editor]\nmode=nano\nline-numbers=maybe\nwrap=true\ncolor-column=-3\n\
-         [Clock]\ntimer-minutes=5000\ntimer-expiry=never\nclock=yes\nclock-format=13h\n[Remote]\nssh=putty\n[Window]\nwidth=10\nheight=abc\nwelcome=sometimes\n",
+         [Clock]\ntimer-minutes=5000\ntimer-expiry=never\nclock=yes\nclock-format=13h\n[Remote]\nssh=putty\n[Games]\nsolitaire-deal=cheat\n[Window]\nwidth=10\nheight=abc\nwelcome=sometimes\n",
     )
     .unwrap();
     let mut s = defaults();
@@ -198,6 +202,7 @@ fn invalid_values() {
     assert_eq!(s.timer_minutes, 60);
     assert_eq!(s.timer_expiry, SETTINGS_EXPIRY_RESTART);
     assert_eq!(s.ssh, SETTINGS_SSH_AUTO);
+    assert_eq!(s.solitaire_deal, 0);
     assert!(s.clock_shown != 0);
     assert!(s.clock_12h == 0);
     assert_eq!(s.width, 1000);
