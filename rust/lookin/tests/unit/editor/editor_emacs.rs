@@ -32,7 +32,8 @@ use lookin::editor::editor_fold::editor_fold_release;
 use lookin::editor::editor_modes_private::*;
 use lookin::editor::editor_notepad::notepad_build_ui;
 use lookin::editor::editor_vim::{vim_build_ui, vim_free};
-use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record, editor_watch_set_hooks, EditorWatchHooks};
+use lookin::editor::file_save::Turn;
+use lookin::editor::editor_watch::{editor_watch_free, editor_watch_is_saving, editor_watch_record, editor_watch_set_hooks, EditorWatchHooks};
 use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers};
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
@@ -51,6 +52,7 @@ pub const SUITE: Suite = Suite {
         ("completion", completion),
         ("mx", mx_case),
         ("save_revert", save_revert),
+        ("save_busy_disk", save_busy_disk),
         ("prefixes", prefixes),
         ("moves", moves),
         ("moves_column", moves_column),
@@ -1111,6 +1113,56 @@ fn auto_reload_hook(tab: &lookin::core::app_types::Tab) -> bool {
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
 static HOOKS: EditorWatchHooks = EditorWatchHooks { auto_reload: Some(auto_reload_hook), notify: None };
+
+/// C-x C-s on a disk that keeps the write waiting: the editor goes on, what
+/// is typed meanwhile stays unsaved, a second save writes it
+fn save_busy_disk() {
+    use gtk4::prelude::TextBufferExt;
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("f.txt"), "one");
+    let dir = tmp_dir("emacs-XXXXXX");
+    let path = dir.join("f.txt");
+    let name = path.to_string_lossy().into_owned();
+    write_file(&name, "disk", 1000000);
+    let tab = tabp(w);
+    tab.path.set(Some(name.as_bytes()));
+    editor_watch_record(&tab);
+    let buffer = lookin::editor::editor_defs::tab_buffer(&tab).expect("a buffer");
+    let on_disk = || std::fs::read_to_string(&path).expect("readable");
+    let save = || {
+        assert!(key(w, gdk::GDK_KEY_x, gdk::GDK_CONTROL_MASK));
+        assert!(key(w, gdk::GDK_KEY_s, gdk::GDK_CONTROL_MASK));
+    };
+    let settle = || {
+        while editor_watch_is_saving(&tab) {
+            glib::MainContext::default().iteration(true);
+        }
+    };
+    buffer.set_modified(true);
+    let busy = Turn::take();
+    save();
+    assert_eq!(echo(w), format!("Saving file {name}..."));
+    assert!(editor_watch_is_saving(&tab) && buffer.is_modified());
+    buffer.insert_at_cursor("two ");
+    drop(busy);
+    settle();
+    assert_eq!(on_disk(), "one");
+    assert_eq!(echo(w), format!("Wrote {name}"));
+    assert!(buffer.is_modified()); // "two " is not written
+    // saved twice while the disk is busy: the last text, no question asked
+    let busy = Turn::take();
+    save();
+    buffer.insert_at_cursor("three ");
+    save();
+    drop(busy);
+    settle();
+    assert_eq!(on_disk(), "two three one");
+    assert!(!buffer.is_modified());
+    std::fs::remove_dir_all(&dir).unwrap();
+    world_free(w);
+}
 
 fn save_revert() {
     if no_display() {

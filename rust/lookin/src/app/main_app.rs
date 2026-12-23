@@ -31,6 +31,7 @@ use crate::debug::debug_session::debug_free;
 use crate::editor::editor::{editor_current_tab, editor_free_tabs, editor_open_file, editor_save_all_buffers,
                             editor_set_dedicated};
 use crate::editor::editor_watch::editor_watch_free;
+use crate::editor::file_save::file_save_wait;
 use crate::explorer::bookmarks::bookmarks_free;
 use crate::explorer::file_list::cancel_git_status_scan;
 use crate::explorer::file_list_nav::toggle_notes_view;
@@ -453,6 +454,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     audio_preview_free(app);
     video_preview_free(app);
     editor_save_all_buffers(app);
+    file_save_wait(); // the files a worker still writes
     code_intel_shutdown(app); // language servers: shutdown, exit
     code_diag_shutdown(app);
     debug_free(app); // a debug session ended

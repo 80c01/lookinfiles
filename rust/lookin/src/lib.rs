@@ -464,6 +464,7 @@ pub mod editor {
     pub mod editor_mx;
     pub mod editor_remote;
     pub mod editor_request;
+    pub mod editor_save;
     pub mod editor_session;
     pub mod editor_view;
     pub mod editor_fold;

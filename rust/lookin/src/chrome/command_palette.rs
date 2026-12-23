@@ -17,8 +17,9 @@ use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, app_notice};
 use crate::core::app_types::{EditorTab, App};
 use crate::debug::debug_session::{debug_choose_and_start, debug_start_or_continue, debug_stop, debug_toggle_breakpoint};
+use crate::editor::editor_save::editor_save_soon;
 use crate::editor::editor::{
-    editor_close_current, editor_current_tab, editor_save_all_buffers, editor_save_current, editor_toggle_line_numbers,
+    editor_close_current, editor_current_tab, editor_save_all_buffers, editor_toggle_line_numbers,
 };
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::editor_fold_run;
@@ -207,7 +208,7 @@ fn c_numbers(a: App, t: &Tab) {
     editor_toggle_line_numbers(a, Some(t));
 }
 fn c_save(a: App, _t: &Tab) {
-    editor_save_current(a);
+    editor_save_soon(a, true, |_, _| ());
 }
 fn c_save_all(a: App, _t: &Tab) {
     editor_save_all_buffers(a);

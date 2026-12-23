@@ -20,7 +20,8 @@ use crate::core::app_events::{app_emit, app_notice, APP_EVENT_LAYOUT_CHANGED, AP
 use crate::debug::debug_session::debug_handle_key;
 use crate::debug::debug_tab::{debug_tab_close_shown, debug_tab_has_focus};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_close_shown;
-use crate::editor::editor::{editor_close_tab, editor_confirm_discard_workspace, editor_current_tab, editor_save_current,
+use crate::editor::editor_save::editor_save_soon;
+use crate::editor::editor::{editor_close_tab, editor_confirm_discard_workspace, editor_current_tab,
                             editor_toggle_line_numbers};
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use crate::editor::editor_modes::{editor_modes_cancel_pending, editor_modes_claims_key};
@@ -593,7 +594,7 @@ pub unsafe fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
             if ipynb_tab_save_focused(app) != FALSE {
                 return TRUE;
             }
-            return editor_save_current(app);
+            return editor_save_soon(app, true, |_, _| ()) as gffi::gboolean;
         }
         // A terminal keeps Ctrl+W (the shell erases the word before)
         if state & CONTROL != 0 && is_key(keyval, &[GDK_KEY_w as c_uint, GDK_KEY_W as c_uint]) && !focus_in_terminal(app) {

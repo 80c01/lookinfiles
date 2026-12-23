@@ -81,6 +81,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
   the column instead of going to the start of the line.
+- Saving a file (`C-x C-s`, `Ctrl+S`, the command palette) and opening one no
+  longer freeze the window while the disk is busy, for instance during a
+  compilation: past a tenth of a second the file is written in the background,
+  and the tab is marked saved once it is on the disk.
 
 ## [0.6.0] - 2026-11-07
 

@@ -9,6 +9,8 @@ use crate::core::app_types::{App, VirtualLayout};
 use crate::core::vfs::vfs_file_test;
 use crate::workspace::session_store::{recent_default_path, recent_list_add, recent_list_load, recent_list_save,
                                       RecentList};
+use crate::editor::file_save::file_save_in_worker;
+use std::time::Duration;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -44,10 +46,12 @@ fn with_recent<R>(f: impl FnOnce(&mut RecentList) -> R) -> R {
     RECENT.with_borrow_mut(|r| f(r.get_or_insert_with(|| recent_list_load(&recent_default_path()))))
 }
 
+/// Written by a worker thread: opening a file never waits for the disk
 fn recent_save() {
-    with_recent(|r| {
-        let _ = recent_list_save(r, &recent_default_path());
-    });
+    let (recent, path) = (with_recent(|r| r.clone()), recent_default_path());
+    file_save_in_worker(Duration::ZERO, move || {
+        let _ = recent_list_save(&recent, &path);
+    }, |()| ());
 }
 
 /// The history of the current workspace (made on first use), None without

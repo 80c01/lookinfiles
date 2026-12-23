@@ -60,6 +60,8 @@ struct BufferWatch {
     removed: bool,            // file missing on disk
     reloading: bool,          // true during programmatic reload
     prompt_open: bool,        // re-entrancy guard for save confirmation dialog
+    saving: bool,             // a worker writes the file: its changes are ours
+    save_again: Option<Box<dyn FnOnce()>>, // saved again meanwhile
 }
 
 impl BufferWatch {
@@ -134,6 +136,8 @@ fn buffer_watch_ensure(app: App, buffer: &gtk4::TextBuffer) -> Bw {
         removed: false,
         reloading: false,
         prompt_open: false,
+        saving: false,
+        save_again: None,
     }));
     LIVE_WATCHES.with(|w| {
         let mut w = w.borrow_mut();
@@ -426,10 +430,39 @@ pub fn editor_watch_disk_changed(tab: &Tab, removed: Option<&mut bool>) -> bool 
     changed
 }
 
+/// A worker thread starts writing the file of tab: what changes on the disk
+/// is not a conflict until editor_watch_saving_end()
+pub fn editor_watch_saving_begin(tab: &Tab) {
+    if let (Some(buffer), Some(app)) = (tab_buffer(tab), tab.app.get()) {
+        buffer_watch_ensure(app, &buffer).borrow_mut().saving = true;
+    }
+}
+
+/// The write ended: what to do next (editor_watch_save_again())
+pub fn editor_watch_saving_end(tab: &Tab) -> Option<Box<dyn FnOnce()>> {
+    let bw = tab_buffer(tab).and_then(|b| buffer_watch_get(&b))?;
+    let mut bw = bw.borrow_mut();
+    bw.saving = false;
+    bw.save_again.take()
+}
+
+/// The file of tab is being written
+pub fn editor_watch_is_saving(tab: &Tab) -> bool {
+    tab_buffer(tab).and_then(|b| buffer_watch_get(&b)).is_some_and(|bw| bw.borrow().saving)
+}
+
+/// Call f once the write under way ends (the last one asked only)
+pub fn editor_watch_save_again(tab: &Tab, f: Box<dyn FnOnce()>) {
+    if let Some(bw) = tab_buffer(tab).and_then(|b| buffer_watch_get(&b)) {
+        let old = bw.borrow_mut().save_again.replace(f);
+        drop(old);
+    }
+}
+
 /// (changed, removed) of editor_watch_disk_changed()
 fn disk_change(tab: &Tab) -> (bool, bool) {
     let (Some(buffer), Some(path)) = (tab_buffer(tab), set_path(tab)) else { return (false, false) };
-    let Some(bw) = buffer_watch_get(&buffer) else { return (false, false) };
+    let Some(bw) = buffer_watch_get(&buffer).filter(|bw| !bw.borrow().saving) else { return (false, false) };
     let stamp = bw.borrow().stamp;
     if !stamp.valid {
         return (false, false);
@@ -627,7 +660,7 @@ pub fn editor_watch_check_tab(app: App, tab: &Tab, force_notify: bool) {
     };
     let (stamp, busy, conflict) = {
         let b = bw.borrow();
-        (b.stamp, b.reloading || b.prompt_open, b.conflict)
+        (b.stamp, b.reloading || b.prompt_open || b.saving, b.conflict)
     };
     if busy {
         return;

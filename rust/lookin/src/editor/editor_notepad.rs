@@ -5,7 +5,7 @@
 
 use crate::core::app_types::Tab;
 use std::rc::{Rc, Weak};
-use crate::editor::editor::editor_save;
+use crate::editor::editor_save::editor_save_soon;
 use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_mode_align_text, editor_mode_goto_line,
                                 editor_save_tab_as};
@@ -820,7 +820,7 @@ pub unsafe fn notepad_handle_key(tab: &Tab, st: *mut EditorModeState, keyval: c_
     }
     if ctrl && !shift && letter(keyval, gdk::GDK_KEY_s, gdk::GDK_KEY_S) {
         if tab.path.with(|p| p.is_some_and(|p| !p.is_empty())) {
-            editor_save(app);
+            editor_save_soon(app, true, |_, _| ());
         } else {
             notepad_show_save_as(tab);
         }

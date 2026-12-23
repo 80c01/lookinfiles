@@ -2,7 +2,8 @@
 //! modeline, minibuffer, prefix keys and commands.
 
 use std::rc::Rc;
-use crate::editor::editor::{editor_close, editor_close_other_views, editor_save_current_force, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
+use crate::editor::editor::{editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
+use crate::editor::editor_save::editor_save_soon;
 use crate::editor::editor_modes::{bar_clip, editor_mode_align_text,
                                 editor_mode_change_case, editor_mode_format_paragraph, editor_mode_goto_line,
                                 editor_mode_replace, editor_mode_toggle_wrap, editor_modes_step_tab,
@@ -27,7 +28,7 @@ use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsIsea
 use crate::editor::editor_mx::{editor_mx_is_code, editor_mx_run_code};
 use crate::editor::editor_org::{orgmode_editor_add_command_names, orgmode_editor_command, orgmode_editor_is_org,
                                 orgmode_editor_reset_visibility};
-use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_disk_changed, editor_watch_reload_tab};
+use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_disk_changed, editor_watch_is_saving, editor_watch_reload_tab};
 use crate::explorer::nav_keys;
 use crate::games::editor_dunnet::{editor_dunnet_handle_key, editor_dunnet_is_dungeon, editor_dunnet_open};
 use crate::glib::{Gboolean, FALSE, TRUE};
@@ -556,29 +557,33 @@ fn answered_yes(text: Option<&str>) -> bool {
     matches!(text.unwrap_or_default().trim_start_matches([' ', '\t']).chars().next(), Some('y' | 'Y'))
 }
 
-/// Save the tab's file (the last focused editor)
+/// Save the tab's file (the last focused editor) and say so once written
 fn save_now(tab: &Tab) {
     let Some(app) = tab.app.get() else { return };
     app.set_last_focused(Some(tab));
-    editor_save_current_force(app);
+    let path = tab_path(tab).map(|p| String::from_utf8_lossy(&p).into_owned()).unwrap_or_default();
+    let wrote = format!("Wrote {path}");
+    editor_save_soon(app, false, move |tab, ok| {
+        emacs_echo(tab, if ok { &wrote } else { "Not saved" });
+    });
+    if editor_watch_is_saving(tab) {
+        emacs_echo(tab, &format!("Saving file {path}..."));
+    }
 }
 
 fn emacs_confirm_save_cb(tab: &Tab, text: Option<&str>, _data: Option<&str>) {
     if answered_yes(text) {
         save_now(tab);
-        let path = tab_path(tab)
-            .map(|p| String::from_utf8_lossy(&p).into_owned()).unwrap_or_default();
-        emacs_echo(tab, &format!("Wrote {path}"));
     } else {
         emacs_echo(tab, "Save cancelled");
     }
 }
 
 fn emacs_save_buffer(tab: &Tab) {
-    let Some(path) = tab_path(tab) else {
+    if tab_path(tab).is_none() {
         emacs_open_minibuffer(tab, EMACS_MINI_WRITE_FILE, "Write file: ", "");
         return;
-    };
+    }
     let mut removed = false;
     if editor_watch_disk_changed(tab, Some(&mut removed)) {
         let name = name_or_path(tab);
@@ -591,7 +596,6 @@ fn emacs_save_buffer(tab: &Tab) {
         return;
     }
     save_now(tab);
-    emacs_echo(tab, &format!("Wrote {}", String::from_utf8_lossy(&path)));
 }
 
 fn reload(tab: &Tab) {

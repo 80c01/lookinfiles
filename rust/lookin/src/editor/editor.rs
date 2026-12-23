@@ -1356,7 +1356,7 @@ pub fn editor_save_all_buffers(app: App) {
 /// menu: Update Preview unchecked). A file with a rendered preview is then
 /// shown there even when the preview showed another file (a LaTeX document:
 /// its PDF once built).
-fn update_preview_after_save(app: App, tab: &Tab) {
+pub fn update_preview_after_save(app: App, tab: &Tab) {
     let path = tab_path(tab);
     if editor_preview_paused(app, path.as_deref()) {
         return;
@@ -1473,11 +1473,15 @@ pub fn editor_set_all_preview_paused(app: App, paused: Gboolean) {
     }
 }
 
+/// The text of tab as its file holds it
+pub fn tab_file_bytes(tab: &Tab) -> Vec<u8> {
+    // SAFETY: a string of the caller's, taken
+    unsafe { crate::glib::take(editor_tab_file_text(tab)) }.unwrap_or_default()
+}
+
 /// Write the text of tab to path (its file: recorded as saved)
 pub fn tab_write(tab: &Tab, path: &[u8]) -> Result<(), gtk4::glib::Error> {
-    // SAFETY: a string of the caller's, taken
-    let text = unsafe { crate::glib::take(editor_tab_file_text(tab)) }.unwrap_or_default();
-    file_save_text(path, &text)?;
+    file_save_text(path, &tab_file_bytes(tab))?;
     if tab_path(tab).as_deref() == Some(path) {
         editor_watch_record(tab);
     }

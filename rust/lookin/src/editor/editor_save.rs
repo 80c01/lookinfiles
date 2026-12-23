@@ -1,0 +1,115 @@
+//! Saving the current tab without waiting for a busy disk
+//! (editor/editor_save.rs): the text is written by a worker thread. A disk
+//! that answers at once saves as a plain call would; else the editor stays
+//! usable, and the tab is marked saved once the file is really written.
+
+use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED};
+use crate::core::app_types::{App, Tab};
+use crate::core::vfs::vfs_is_remote;
+use crate::editor::editor::{editor_current, tab_file_bytes, tab_write, update_preview_after_save};
+use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_name, tab_path, tab_view};
+use crate::editor::editor_modes::editor_tab_label_update;
+use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_saving, editor_watch_record,
+                                  editor_watch_save_again, editor_watch_saving_begin, editor_watch_saving_end,
+                                  EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
+use crate::editor::file_save::file_save_text_soon;
+use crate::gettext::tr;
+use gtk4::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// The longest the UI waits for the disk
+const PATIENCE: Duration = Duration::from_millis(100);
+
+/// The file of tab was written, or not: edited, the text changed since
+fn written(app: App, tab: &Tab, edited: bool, result: Result<(), gtk4::glib::Error>) -> bool {
+    if let Err(e) = result {
+        let name = tab_name(tab).unwrap_or_else(|| b"(null)".to_vec());
+        notice(app, Some(&crate::glib::printf_strs(&tr("Cannot save %s: %s"), &[&name, e.message().as_bytes()])), false);
+        return false;
+    }
+    if let Some(b) = tab_buffer(tab).filter(|_| !edited) {
+        b.set_modified(false);
+    }
+    editor_tab_label_update(tab);
+    app_emit(app, APP_EVENT_FILES_CHANGED);
+    update_preview_after_save(app, tab);
+    true
+}
+
+fn focus(tab: &Tab) {
+    if let Some(v) = tab_view(tab) {
+        v.grab_focus();
+    }
+}
+
+/// Save the current tab, its file checked on the disk first (check_disk):
+/// whether a tab with a file was there. done learns whether it was
+/// written, possibly later (editor_watch_is_saving() meanwhile); it is not
+/// called when the user cancels or the tab closes before.
+pub fn editor_save_soon(app: App, check_disk: bool, done: impl FnOnce(&Tab, bool) + 'static) -> bool {
+    let Some(tab) = editor_current(app) else { return false };
+    let Some(path) = tab_path(&tab) else { return false };
+    if !editor_watch_is_saving(&tab) && check_disk {
+        let act = editor_watch_before_save(app, &tab);
+        if act != EDITOR_WATCH_SAVE_OK {
+            focus(&tab);
+            return act == EDITOR_WATCH_SAVE_RELOADED;
+        }
+        if !tab_alive(app, &tab) {
+            return false; // closed while the dialog was up
+        }
+    }
+    save_tab(app, &tab, path, Box::new(done));
+    true
+}
+
+fn save_tab(app: App, tab: &Tab, path: Vec<u8>, done: Box<dyn FnOnce(&Tab, bool)>) {
+    let Some(buffer) = tab_buffer(tab) else { return };
+    if editor_watch_is_saving(tab) {
+        // Once the write under way ends: the text of then
+        let held = Rc::downgrade(tab);
+        editor_watch_save_again(tab, Box::new(move || {
+            if let Some((tab, path)) = held.upgrade().and_then(|t| tab_path(&t).map(|p| (t, p))) {
+                if tab_alive(app, &tab) {
+                    save_tab(app, &tab, path, done);
+                }
+            }
+        }));
+        return;
+    }
+    if vfs_is_remote(&path) {
+        let result = tab_write(tab, &path);
+        let ok = written(app, tab, false, result);
+        focus(tab);
+        done(tab, ok);
+        return;
+    }
+    let text = tab_file_bytes(tab);
+    let edited = Rc::new(Cell::new(false));
+    let seen = edited.clone();
+    let handler = buffer.connect_changed(move |_| seen.set(true));
+    editor_watch_saving_begin(tab);
+    let at_once = Rc::new(Cell::new(true));
+    let (held, now) = (tab.clone(), at_once.clone());
+    file_save_text_soon(path.clone(), text, PATIENCE, move |result| {
+        let tab = &held;
+        buffer.disconnect(handler);
+        let again = editor_watch_saving_end(tab);
+        if tab_alive(app, tab) {
+            if result.is_ok() && tab_path(tab).as_deref() == Some(&path[..]) {
+                editor_watch_record(tab);
+            }
+            let ok = written(app, tab, edited.get(), result);
+            if now.get() {
+                focus(tab);
+            }
+            done(tab, ok);
+        }
+        if let Some(again) = again {
+            again();
+        }
+    });
+    at_once.set(false);
+}

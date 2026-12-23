@@ -1,13 +1,17 @@
 //! file_save: in-place saves keep links, modes and read-only files.
 
 use crate::support::{set_contents, skip, tmp_dir, Suite};
-use lookin::editor::file_save::file_save_text;
+use lookin::editor::file_save::{file_save_text, file_save_text_soon, file_save_wait, Turn};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
     name: "file_save",
     display: false,
     cases: &[
         ("new_and_existing", new_and_existing),
+        ("soon", soon),
         #[cfg(not(windows))]
         ("mode_kept", mode_kept),
         #[cfg(not(windows))]
@@ -44,6 +48,46 @@ fn new_and_existing() {
     assert_eq!(read_all(&path), "one");
     assert!(save(&path, "two\r\nlines", 5, None));
     assert_eq!(read_all(&path), "two\r\n");
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+}
+
+/// A write that waits (as for a busy disk) gives the hand back after its
+/// patience, ends from the main loop, and the writes keep their order
+fn soon() {
+    let dir = tmp_dir("file-save-XXXXXX");
+    let path = dir.join("a.txt");
+    let name = path.to_str().unwrap().as_bytes().to_vec();
+    let log: Rc<RefCell<Vec<&str>>> = Rc::default();
+    let write = |text: &'static str, patience: Duration| {
+        let log = log.clone();
+        file_save_text_soon(name.clone(), text.into(), patience, move |r| {
+            assert!(r.is_ok());
+            log.borrow_mut().push(text);
+        });
+    };
+    // the disk answers: done at once
+    write("one", Duration::from_secs(10));
+    assert_eq!(*log.borrow(), ["one"]);
+    assert_eq!(read_all(&path), "one");
+    // held up
+    let busy = Turn::take();
+    let start = Instant::now();
+    write("two", Duration::from_millis(20));
+    write("three", Duration::ZERO);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert_eq!(log.borrow().len(), 1);
+    assert_eq!(read_all(&path), "one");
+    drop(busy);
+    // a plain save comes after them
+    assert!(save(&path, "four", -1, None));
+    file_save_wait();
+    assert_eq!(read_all(&path), "four");
+    let context = glib::MainContext::default();
+    while log.borrow().len() < 3 {
+        context.iteration(true);
+    }
+    assert_eq!(log.borrow()[0], "one"); // (each once)
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 }

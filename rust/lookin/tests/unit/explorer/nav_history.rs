@@ -297,7 +297,8 @@ fn recent() {
     assert_eq!(first(&recent.folders), Some(b.clone()));
     assert_eq!(recent.files.len(), 1);
     assert_eq!(first(&recent.files), Some(file.clone()));
-    // Saved at once
+    // Saved at once, by a worker thread
+    lookin::editor::file_save::file_save_wait();
     let back = recent_list_load(&recent_default_path());
     assert_eq!(first(&back.folders), Some(b));
     assert_eq!(first(&back.files), Some(file));

@@ -656,7 +656,10 @@ Layers, from bottom to top
   chapter (`latex_root_choose()`).
 - `file_save` — `file_save_text()`: edited text written in place (the target
   of a symbolic link, permissions kept, read-only files refused, atomic);
-  a remote machine's file over SFTP (`vfs_write()`).
+  a remote machine's file over SFTP (`vfs_write()`). It waits for the disk
+  (seconds while a project compiles): `file_save_text_soon()` and
+  `file_save_in_worker()` write in a worker thread, all in the order asked
+  (`Turn`), and `file_save_wait()` waits for them at exit.
 - `editor_stamp` — `EditorStamp` over `preview_cache`'s `FileStamp`:
   distinguishes unread, missing and existing files (`editor_stamp_read()`,
   `_equal()`, `_changed()`), used by `editor_watch` to detect external disk
@@ -1717,6 +1720,10 @@ Layers, from bottom to top
   SFTP on a worker thread (`vfs_read()`, at most `EDIT_MAX_BYTES`), then
   `editor_open_contents()` (`editor.rs`) opens the tab;
   `editor_remote_get_contents()` re-reads a file (reload, compare) over SFTP.
+- `editor_save` — `editor_save_soon()`: saves the current tab through
+  `file_save_text_soon()`; past 100 ms the editor goes on and the tab is
+  marked saved at the end, unless edited since. `:w` in Vim, closing and
+  quitting still wait (`editor_save_current()`).
 - `editor_watch` — external disk-change watch for open editor buffers:
   `EditorStamp` + per-file `GFileMonitor` (debounced 150 ms, re-armed on inode
   change), also checked on `APP_EVENT_FILES_CHANGED`,
