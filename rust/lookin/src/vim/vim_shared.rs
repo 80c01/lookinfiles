@@ -113,6 +113,8 @@ pub struct VimShared {
     pub clip_own: RefCell<Option<Vec<u8>>>, // text we put on the clipboard ourselves
     pub file_marks: RefCell<Vec<Option<FileMark>>>, // A-Z
 
+    files: RefCell<[Vec<u8>; 2]>, // the file edited and the one before it
+
     // Search
     pub last_pat: RefCell<Option<Z>>,
     pub last_fwd: Cell<bool>,
@@ -143,6 +145,22 @@ pub struct VimShared {
 }
 
 impl VimShared {
+    /// path is now the file edited
+    pub fn visit(&self, path: &[u8]) {
+        let mut files = self.files.borrow_mut();
+        if files[0] != path {
+            files.swap(0, 1);
+            files[0] = path.to_vec();
+        }
+    }
+
+    /// The file edited before current
+    pub fn alternate(&self, current: Option<&[u8]>) -> Option<Vec<u8>> {
+        let files = self.files.borrow();
+        let other = files.iter().find(|f| !f.is_empty() && Some(f.as_slice()) != current);
+        other.cloned()
+    }
+
     pub fn new() -> Rc<VimShared> {
         Rc::new(VimShared {
             next_id: Cell::new(1),
@@ -152,6 +170,7 @@ impl VimShared {
             regs: RefCell::new(vec![Reg::default(); 128]),
             clip_own: RefCell::new(None),
             file_marks: RefCell::new(vec![None; 26]),
+            files: RefCell::default(),
             last_pat: RefCell::new(None),
             last_fwd: Cell::new(true),
             last_star: Cell::new(false),

@@ -32,7 +32,8 @@ macro, et la règle. Les messages restent en anglais, comme dans Vim.
 | Commentaires | `gcc`, `gc` avec un mouvement ou sur une sélection : commente, ou décommente si toutes les lignes le sont |
 | Entourer | `ysiw"` met des guillemets autour d’un mot, `yss)` des parenthèses autour de la ligne, `cs'"` les change, `ds(` les retire, `gS` agit sur une sélection ; `t` est une balise (`ysiwtb` puis `Entrée`) |
 | Mouvements | Mots, fins de ligne, `f` `t` `F` `T` `;` `,`, `%`, paragraphes, phrases, `H` `M` `L`, `[[` `]]`… |
-| Objets texte | `iw` `aw`, `is` `as`, `ip` `ap`, parenthèses et crochets, guillemets, balises (`it` `at`) |
+| Revenir | `g;` / `g,` aux derniers endroits modifiés, `gf` / `gF` au fichier nommé sous le curseur, `Ctrl+^` au fichier édité avant |
+| Objets texte | `iw` `aw`, `is` `as`, `ip` `ap`, parenthèses et crochets, guillemets, balises (`it` `at`), la correspondance suivante de la recherche (`gn` : `cgn`, puis `.` pour chacune) |
 | Registres | `"a`–`"z` (`"A` ajoute), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` / `"*` (presse-papiers du système, aussi celui par défaut) |
 | Visuel | `v` `V` `Ctrl+V`, `gv`, `o` ; `I` / `A` / `c` sur chaque ligne d’un bloc |
 | Annulation | `u` / `Ctrl+R`, une commande entière par pas |

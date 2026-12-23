@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
+use super::vim_engine_goto::match_range;
 use super::vim_text::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine_insert::start_insert;
 use super::vim_engine_motions::{do_motion, Motion};
@@ -709,7 +710,13 @@ pub fn operator_range(e: &VimEngine, cmd_in: &VimCmd) -> Option<(VimRange, bool)
     let cur = cursor(e);
     let mut r = VimRange::default();
     let mut numbered = false;
-    if cmd.key[0] == b'i' as u32 || cmd.key[0] == b'a' as u32 {
+    if cmd.key[0] == b'g' as u32 && (cmd.key[1] == b'n' as u32 || cmd.key[1] == b'N' as u32) {
+        let Some(found) = match_range(e, cmd.key[1] == b'n' as u32) else {
+            beep(e);
+            return None;
+        };
+        r = found;
+    } else if cmd.key[0] == b'i' as u32 || cmd.key[0] == b'a' as u32 {
         let (mut s, mut t) = (cur, cur);
         let mut lw = false;
         if !textobj(cmd.key[1], cmd.key[0] == b'a' as u32, count1(&cmd), &mut s, &mut t, &mut lw) || s.cmp(&t) > 0 {

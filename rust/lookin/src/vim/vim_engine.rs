@@ -162,6 +162,11 @@ pub trait VimHost {
     fn jump_file(&self, _path: &[u8], _line: c_int, _index: c_int) -> bool {
         false
     }
+    /// Open a file named in the text, from the folder of this one; at a line
+    /// (from 1), else where its tab is. false: not found
+    fn open_file(&self, _name: &[u8], _line: Option<c_int>) -> bool {
+        false
+    }
     /// Lines commented, or uncommented when all are (None: the comments of the
     /// file are not known)
     fn toggle_comment(&self, _text: &[u8]) -> Option<Vec<u8>> {
@@ -307,6 +312,8 @@ pub struct VimEngine {
     pub marks: RefCell<Vec<Option<gtk4::TextMark>>>,
     pub jumps: RefCell<Vec<gtk4::TextMark>>,
     pub jump_pos: Cell<c_int>,
+    pub changes: RefCell<Vec<gtk4::TextMark>>, // the places changed (g;)
+    pub change_pos: Cell<c_int>,
 
     // Search
     pub hl_active: Cell<bool>,    // hlsearch shown (until :noh)
@@ -740,6 +747,8 @@ impl VimEngine {
         marks: RefCell::new(vec![None; 128]),
         jumps: RefCell::new(Vec::new()),
         jump_pos: Cell::new(0),
+        changes: RefCell::new(Vec::new()),
+        change_pos: Cell::new(0),
         hl_active: Cell::new(false),
         buffer_dirty: Cell::new(false),
         changed: Cell::new(None),
@@ -815,7 +824,7 @@ impl VimEngine {
         remove_tag_everywhere(e, &e.tag_incsearch);
         close_file_marks(e);
         let marks: Vec<gtk4::TextMark> = e.marks.take().into_iter().flatten().collect();
-        for m in marks.iter().chain(e.jumps.take().iter()) {
+        for m in marks.iter().chain(e.jumps.take().iter()).chain(e.changes.take().iter()) {
             delete_mark(e, m);
         }
         if let Some(m) = e.vis_anchor.take() {

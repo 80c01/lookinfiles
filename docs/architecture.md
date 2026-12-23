@@ -700,6 +700,7 @@ Layers, from bottom to top
   (`vim_parse()`), motions and text objects on `GtkTextIter`, Vim patterns
   translated to GRegex plus `:s` replacements and buffer search, Ex command
   line parsing (ranges, abbreviations).
+- `vim_engine_goto`: `gn`, `g;`, `gf` and `Ctrl+^` of the Vim engine.
 - `vim_engine_surround`: `ys` / `cs` / `ds` / `gS` of the Vim engine.
 - `vim_map`: the Vim key mappings (commands parsed, lookup); `vim_engine_map`
   runs them and the lines of a `vimrc` (read by `editor_vim_rc`).

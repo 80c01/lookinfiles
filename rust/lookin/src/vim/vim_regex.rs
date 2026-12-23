@@ -426,6 +426,21 @@ fn all_matches(re: &Regex, text: &GStr) -> Vec<(c_int, c_int)> {
     out
 }
 
+/// Every match of re: its bounds in characters
+pub fn match_offsets(buf: &gtk4::TextBuffer, re: &Regex) -> Vec<(c_int, c_int)> {
+    let text = buffer_text(buf);
+    let bytes = text.as_bytes();
+    let (mut byte, mut chars) = (0, 0);
+    let mut offset = |to: usize| {
+        // From the last place: matches do not go back
+        let from = if to < byte { 0 } else { byte };
+        chars = if to < byte { 0 } else { chars } + index_to_offset(bytes, from, to) as c_int;
+        byte = to;
+        chars
+    };
+    all_matches(re, text.as_gstr()).into_iter().map(|(s, t)| (offset(s as usize), offset(t as usize))).collect()
+}
+
 /// Search buf for re, from the position after (forward) or before
 /// (backward) `from`; wrapped tells whether the search went past an end.
 /// The match bounds.

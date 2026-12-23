@@ -57,6 +57,7 @@ pub const SUITE: Suite = Suite {
         ("getters", getters),
         ("set", set),
         ("files", files),
+        ("named_files", named_files),
         ("all_tabs", all_tabs),
         ("cmdline", cmdline),
         ("window_keys", window_keys),
@@ -1026,6 +1027,43 @@ fn set() {
 
 fn set_path(t: &Tab, path: Option<&str>) {
     t.path.set(path.map(str::as_bytes));
+}
+
+/// gf and :e #: the file named, from the folder of the file and those above
+/// in its project
+fn named_files() {
+    if no_display() {
+        return;
+    }
+    let dir = tmp_dir("test-vim-gf-XXXXXX");
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::create_dir_all(dir.join("src/sub")).unwrap();
+    std::fs::create_dir_all(dir.join("inc.h")).unwrap(); // a folder: not a file
+    for f in ["src/near.h", "src/sub/here.txt", "top.md"] {
+        set_contents(dir.join(f), "x");
+    }
+    let d = dir.to_string_lossy().into_owned();
+    let w = world_new(None, "near.h top.md:1 inc.h");
+    let t = tabp(w, 0);
+    set_path(&t, Some(&format!("{d}/src/sub/here.txt")));
+    vim_activate(&t);
+    let typed = |keys: &str| {
+        for c in keys.chars() {
+            assert_ne!(vim_handle_key(&t, c as c_uint, 0), 0, "{c}");
+        }
+    };
+    typed("gf");
+    events_are(""); // from the main loop
+    idle_asking(w);
+    events_are(&format!("[open near.h {d}/src/near.h]"));
+    typed("Wgf");
+    idle_asking(w);
+    events_are(&format!("[open top.md {d}/top.md]"));
+    typed("Wgf");
+    echo_is(w, "E447: Can't find file \"inc.h\" in path", true);
+    idle_asking(w);
+    events_are("");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 fn files() {

@@ -31,6 +31,9 @@ pub fn undo_close_step(e: &VimEngine) {
             e.saved_pos.set(-1);
         }
     }
+    if let Some(op) = st.ops.last() {
+        note_changed_place(e, op.offset);
+    }
     e.undo_steps.borrow_mut().push(st);
     if e.undo_steps.borrow().len() > 1000 {
         e.undo_steps.borrow_mut().remove(0);
@@ -39,6 +42,24 @@ pub fn undo_close_step(e: &VimEngine) {
         }
     }
     e.undo_pos.set(e.undo_steps.borrow().len() as c_int);
+}
+
+/// The places changed, for g; and g,: the last one of each line
+fn note_changed_place(e: &VimEngine, offset: c_int) {
+    let it = iter_at(e, offset);
+    let last = e.changes.borrow().last().cloned();
+    match last {
+        Some(m) if mark_iter(e, &m).line() == it.line() => move_mark(e, &m, &it),
+        _ => {
+            let m = create_mark(e, &it);
+            e.changes.borrow_mut().push(m);
+            if e.changes.borrow().len() > 100 {
+                let m = e.changes.borrow_mut().remove(0);
+                delete_mark(e, &m);
+            }
+        }
+    }
+    e.change_pos.set(e.changes.borrow().len() as c_int);
 }
 
 pub fn undo_record(e: &VimEngine, insert: bool, offset: c_int, text: &[u8], chars: c_int) {
@@ -299,6 +320,9 @@ pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
     }
     if name == b'%' as u32 {
         return host_file_name(e).map(|f| (f, REG_CHAR));
+    }
+    if name == b'#' as u32 {
+        return e.shared.alternate(host_file_name(e).as_deref()).map(|f| (f, REG_CHAR));
     }
     if name == b'/' as u32 {
         return e.shared.last_pat.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));

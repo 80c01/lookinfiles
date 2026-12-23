@@ -169,7 +169,7 @@ fn simple_done(out: &mut VimCmd, k0: u32, k1: u32, arg: u32, used: usize) -> Ste
     (used, DONE)
 }
 
-const CTRL_KEYS: [u32; 17] = [
+const CTRL_KEYS: [u32; 18] = [
     ctrl(b'r'),
     ctrl(b'a'),
     ctrl(b'x'),
@@ -187,6 +187,7 @@ const CTRL_KEYS: [u32; 17] = [
     ctrl(b'c'),
     KEY_ESC,
     ctrl(b']'),
+    ctrl(b'^'),
 ];
 
 fn parse_simple(keys: &[u32], pos: usize, visual: bool, recording: bool, out: &mut VimCmd) -> Step {
@@ -215,9 +216,9 @@ fn parse_simple(keys: &[u32], pos: usize, visual: bool, recording: bool, out: &m
         }
         let set = if is('g') {
             if visual {
-                "Jv~uU?qwJc"
+                "Jv~uU?qwJcnN"
             } else {
-                "JpPviI&tTa8ry"
+                "JpPviI&tTa8rynNfF;,"
             }
         } else if is('z') {
             if visual {
@@ -432,6 +433,11 @@ pub fn parse(keys: &[u32], visual: bool, recording: bool, out: &mut VimCmd) -> c
                     return whole(p + 2);
                 }
             }
+        }
+        if keys[p] == 'g' as u32 && keys.get(p + 1).is_some_and(|&k| in_set(k, "nN")) {
+            out.kind = CMD_OPERATOR;
+            out.key = [keys[p], keys[p + 1]];
+            return whole(p + 2);
         }
         let (used, st) = parse_textobj(keys, p, out);
         if st == INCOMPLETE {

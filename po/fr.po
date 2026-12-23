@@ -2532,12 +2532,30 @@ msgstr ""
 "Poser une marque / y aller (ligne) / reculer dans la liste des sauts (Tab : "
 "avancer)"
 
+#: src/chrome/help.c
+msgid "Go to the last places changed, older / newer"
+msgstr "Aller aux derniers endroits modifiés, plus anciens / plus récents"
+
+#: src/chrome/help.c
+msgid ""
+"Open the file named under the cursor (gF: at the line after it, name:12) / "
+"go back to the file edited before"
+msgstr ""
+"Ouvrir le fichier nommé sous le curseur (gF : à la ligne qui suit, nom:12) / "
+"revenir au fichier édité avant"
+
 #: src/chrome/help.c:345
 msgid ""
 "Search (Vim regex, incremental, highlighted; :noh hides), word under cursor"
 msgstr ""
 "Rechercher (regex Vim, incrémentale, surlignée ; :noh masque), mot sous le "
 "curseur"
+
+#: src/chrome/help.c
+msgid "Select the next / previous match, change it (. does the next one)"
+msgstr ""
+"Sélectionner la correspondance suivante / précédente, la changer (. fait la "
+"suivante)"
 
 #: src/chrome/help.c:346
 msgid ""

@@ -28,7 +28,8 @@ keys typed so far, `recording @x` while a macro records, and the ruler.
 | Comments | `gcc`, `gc` with a motion or on a selection: comment, or uncomment when all the lines are |
 | Surround | `ysiw"` puts quotes around a word, `yss)` around the line, `cs'"` changes them, `ds(` removes them, `gS` acts on a selection; `t` is a tag (`ysiwtb` then `Enter`) |
 | Motions | Words, line ends, `f` `t` `F` `T` `;` `,`, `%`, paragraphs, sentences, `H` `M` `L`, `[[` `]]`... |
-| Text objects | `iw` `aw`, `is` `as`, `ip` `ap`, brackets, quotes, tags (`it` `at`) |
+| Going back | `g;` / `g,` to the last places changed, `gf` / `gF` to the file named under the cursor, `Ctrl+^` to the file edited before |
+| Text objects | `iw` `aw`, `is` `as`, `ip` `ap`, brackets, quotes, tags (`it` `at`), the next match of the search (`gn`: `cgn`, then `.` for each one) |
 | Registers | `"a`–`"z` (`"A` appends), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` / `"*` (system clipboard, also the default) |
 | Visual | `v` `V` `Ctrl+V`, `gv`, `o`; `I` / `A` / `c` on every line of a block |
 | Undo | `u` / `Ctrl+R`, one whole command per step |

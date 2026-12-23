@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
+use super::vim_engine_goto::match_near;
 use gtk4::prelude::*;
 use super::vim_engine_ex::cmdline_open;
 use super::vim_engine_insert::start_insert;
@@ -264,6 +265,23 @@ pub fn select(e: &VimEngine, start: &It, end: &It) {
     remember_column(e);
 }
 
+/// gn / gN: select the match, or extend the selection to it
+pub fn select_match(e: &VimEngine, forward: bool) {
+    let visual = is_visual(e.mode.get());
+    let Some((s, mut t)) = match_near(e, forward, visual) else { return beep(e) };
+    if t.cmp(&s) > 0 {
+        t.back();
+    }
+    let (from, to) = if forward { (s, t) } else { (t, s) };
+    if !visual {
+        place_cursor(e, &from);
+        enter_visual(e, MODE_VISUAL);
+    }
+    place_cursor(e, &to);
+    update_visual(e);
+    remember_column(e);
+}
+
 fn visual_text_object(e: &VimEngine, cmd: &VimCmd) {
     if cmd.key[1] == b'n' as u32 {
         // an / in: the syntax node around the selection, or back (host)
@@ -396,6 +414,10 @@ pub fn exec_visual(e: &VimEngine, cmd: &VimCmd) {
     }
     if kk == k(b'g') && k1 == k(b'v') {
         reselect_visual(e);
+        return;
+    }
+    if kk == k(b'g') && (k1 == k(b'n') || k1 == k(b'N')) {
+        select_match(e, k1 == k(b'n'));
         return;
     }
     if kk == k(b':') {

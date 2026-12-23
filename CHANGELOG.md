@@ -53,6 +53,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Preferences → **Layouts**: the **Auto** layout can show or hide the
   terminal, the preview and the tagbar of the editor tabs, and put the
   terminal below or on the right (by default it leaves them as they are).
+- Vim mode: `gn` / `gN` take the next match as a text (`cgn`, then `.`), `g;` /
+  `g,` go to the last places changed, `gf` / `gF` open the file named under the
+  cursor, `Ctrl+^` and `:e #` go back to the file edited before.
 - Vim mode: `gc` comments lines (`gcc`, `gcip`, `gc` on a selection), and
   `ys`, `cs`, `ds` add, change and remove the quotes, brackets or tags around
   a text (`ysiw"`, `cs'"`, `dst`; `gS` on a selection).

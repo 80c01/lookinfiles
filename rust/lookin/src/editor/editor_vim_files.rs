@@ -1,10 +1,12 @@
 //! The Vim commands that write files and close tabs (`:w`, `:saveas`, `:q`),
 //! for the host of the Vim engine (editor_vim.rs)
 
+use crate::code::code_index::code_index_project_root;
+use crate::code::code_nav::{code_nav_jump, code_nav_remember};
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{App, Tab};
 use crate::core::{remote_path, text_encoding, vfs};
-use crate::editor::editor::{editor_close, editor_save_current_force, tab_write};
+use crate::editor::editor::{editor_close, editor_open, editor_save_current_force, tab_write};
 use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path};
 use crate::editor::editor_modes::{editor_save_tab_as, editor_tab_label_update};
 use crate::editor::editor_view::editor_view_twin;
@@ -43,6 +45,61 @@ fn named_path(app: App, tab: &Tab, name: &[u8]) -> Result<Vec<u8>, ExError> {
     }
     let dir = tab_path(tab).map(|p| dirname(&p)).or_else(|| app_base_dir(app)).unwrap_or_default();
     Ok(path_bytes(&path_from_bytes(&dir).join(path)).into_owned())
+}
+
+/// The file a text names: from the folder of the tab's file, the folders
+/// above it in the project, the current folder, then /usr/include
+fn find_named(app: App, tab: &Tab, name: &[u8]) -> Option<Vec<u8>> {
+    let is_file = |p: &[u8]| vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_EXISTS as c_int) && !vfs::vfs_file_test(p, glib::ffi::G_FILE_TEST_IS_DIR as c_int);
+    if let Some(found) = remote_path::parse(app, name) {
+        return found.filter(|p| is_file(p));
+    }
+    let home = name.strip_prefix(b"~/").map(|rest| path_bytes(&glib::home_dir().join(path_from_bytes(rest))).into_owned());
+    let name = home.as_deref().unwrap_or(name);
+    if path_from_bytes(name).has_root() {
+        return Some(name.to_vec()).filter(|p| is_file(p));
+    }
+    let file = tab_path(tab);
+    let root = file.as_deref().and_then(code_index_project_root);
+    let mut dirs = Vec::new();
+    if let Some(file) = file {
+        let mut dir = dirname(&file);
+        loop {
+            dirs.push(dir.clone());
+            let up = dirname(&dir);
+            // Only inside the project
+            if Some(&dir) == root.as_ref() || !root.as_ref().is_some_and(|r| up.starts_with(r)) {
+                break;
+            }
+            dir = up;
+        }
+    }
+    dirs.extend(app_base_dir(app));
+    dirs.push(b"/usr/include".to_vec());
+    let join = |d: &Vec<u8>| path_bytes(&path_from_bytes(d).join(path_from_bytes(name))).into_owned();
+    dirs.iter().map(join).find(|p| is_file(p))
+}
+
+/// Open the file a text names, at a line (from 1) or where its tab is;
+/// Ctrl+O comes back. false: there is none
+pub fn open_named(tab: &Tab, name: &[u8], line: Option<c_int>) -> bool {
+    let Some(app) = tab.app.get() else { return false };
+    let Some(path) = find_named(app, tab, name) else { return false };
+    // The engine still runs its command: the other tab waits
+    let from = Rc::downgrade(tab);
+    gtk4::glib::idle_add_local_once(move || {
+        let Some(tab) = from.upgrade().filter(|t| tab_alive(app, t)) else { return };
+        if let Some(line) = line {
+            code_nav_jump(app, Some(&tab), &path, (line - 1).max(0), 0);
+            return;
+        }
+        if let (Some(file), Some(b)) = (tab_path(&tab), tab_buffer(&tab)) {
+            let it = b.iter_at_mark(&b.get_insert());
+            code_nav_remember(app, &file, it.line(), it.line_index());
+        }
+        editor_open(app, basename(&path), &path);
+    });
+    true
 }
 
 /// E13 when path is another file than the tab's and exists

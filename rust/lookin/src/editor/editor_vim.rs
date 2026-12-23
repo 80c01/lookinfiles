@@ -29,7 +29,7 @@ use crate::editor::editor_modes_private::{with_state, EditorModeState, VimEngine
 use crate::editor::editor_mx::editor_mx_run_ex;
 use crate::editor::editor_tagbar::editor_tagbar_set_vim;
 use crate::editor::editor_vim_rc;
-use crate::editor::editor_vim_files::{close_all, close_tab, defer_close, save_as, tab_is_modified, write, write_all, ExError};
+use crate::editor::editor_vim_files::{close_all, close_tab, defer_close, open_named, save_as, tab_is_modified, write, write_all, ExError};
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
 use crate::editor::line_comment::{syntax, toggle_text};
 use crate::explorer::nav_keys;
@@ -555,6 +555,12 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         b"only" => only_view(tab),
         b"quit" | b"close" => return done(close_tab(tab, bang)),
         b"checktime" => editor_watch_check_tab(app, tab, true),
+        b"edit" if args == b"#" => {
+            let Some(path) = VIM_SHARED.with(|s| s.alternate(tab_path(tab).as_deref())) else {
+                return (true, Some(b"E23: No alternate file".to_vec()));
+            };
+            open_named(tab, &path, None);
+        }
         b"edit" if args.is_empty() => {
             if !bang && tab_is_modified(tab) {
                 return (true, Some(b"E37: No write since last change (add ! to override)".to_vec()));
@@ -1294,6 +1300,9 @@ impl VimHost for TabHost {
         });
         true
     }
+    fn open_file(&self, name: &[u8], line: Option<c_int>) -> bool {
+        self.tab().is_some_and(|t| open_named(&t, name, line))
+    }
     fn toggle_comment(&self, text: &[u8]) -> Option<Vec<u8>> {
         Some(toggle_text(text, &syntax(&on_file_name(&self.tab()?)?)?))
     }
@@ -1353,6 +1362,9 @@ fn tab_engine(tab: &Tab) -> Option<Rc<VimEngine>> {
 
 fn on_view_focus_enter(tab: &Tab) {
     let Some(shared) = shared_of(tab) else { return };
+    if let Some(path) = tab_path(tab) {
+        VIM_SHARED.with(|s| s.visit(&path));
+    }
     if tab_engine(tab).is_none() || shared.host.tab().is_some_and(|t| Rc::ptr_eq(&t, tab)) {
         return;
     }

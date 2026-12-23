@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use super::vim_engine::*;
+use super::vim_engine_goto::{goto_alternate, goto_change, goto_file};
 use gtk4::prelude::*;
 use super::vim_text::{unichar_isspace, unichar_tolower};
 use super::vim_engine_ex::{cmdline_open, substitute_repeat, word_under_cursor};
@@ -10,7 +11,7 @@ use super::vim_engine_ex_cmds::ex_line;
 use super::vim_engine_insert::{clamp_int, insert_newline, open_line, start_insert};
 use super::vim_engine_map::{map_timeout, show_cmdline};
 use super::vim_engine_ops::{delete_block, delete_lines, exec_operator, exec_operator_lines, join_lines, put_lines, range_iters, transform_span, yank_range};
-use super::vim_engine_visual::{enter_visual, exit_visual, reselect_visual, update_visual, visual_range};
+use super::vim_engine_visual::{select_match, enter_visual, exit_visual, reselect_visual, update_visual, visual_range};
 use super::vim_keys::{ctrl, KEY_CR, KEY_ESC, KEY_NL, KEY_TAB};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, set_vcol, vcol, vcol_end};
 use super::vim_parse::VimCmd;
@@ -721,6 +722,9 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                 start_recording_dot(e, cmd, None);
             }
             'v' => reselect_visual(e),
+            'n' | 'N' => select_match(e, k1 == k(b'n')),
+            ';' | ',' => goto_change(e, n, k1 == k(b';')),
+            'f' | 'F' => goto_file(e, k1 == k(b'F')),
             'y' => {
                 // gy: the type definition (host)
                 if !host(e).goto_implementation(true) {
@@ -792,6 +796,7 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
     }
 
     match kk {
+        _ if kk == ctrl(b'^') => goto_alternate(e),
         _ if kk == k(b'K') => {
             let mut shown = false;
             if let Some((ws, we)) = word_under_cursor(e) {
