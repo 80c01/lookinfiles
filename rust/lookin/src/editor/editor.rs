@@ -1216,9 +1216,9 @@ pub fn confirm_discard_tabs(app: App, editors: &[Tab]) -> bool {
     true
 }
 
-pub fn editor_confirm_discard_workspace(app: App, editors: &std::cell::RefCell<Vec<Tab>>) -> Gboolean {
-    let editors = editors.borrow().clone(); // no borrow held while asking
-    confirm_discard_tabs(app, &editors) as Gboolean
+/// Whether the tabs of workspace ws (the one shown or not) may close
+pub fn editor_confirm_discard_workspace(app: App, ws: usize) -> bool {
+    confirm_discard_tabs(app, &app.workspace_tabs(ws))
 }
 
 pub fn editor_free_tabs(app: App, editors: Vec<Tab>, detach_first: Gboolean) {

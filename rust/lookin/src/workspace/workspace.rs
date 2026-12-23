@@ -809,7 +809,7 @@ pub fn workspace_remove(app: App, idx: c_int) {
             return;
         }
         let rm = ws_at(app, idx);
-        if !rm.editors.borrow().is_empty() && editor_confirm_discard_workspace(app, &rm.editors) == FALSE {
+        if !editor_confirm_discard_workspace(app, idx as usize) {
             return;
         }
 

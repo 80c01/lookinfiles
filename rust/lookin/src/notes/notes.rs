@@ -428,7 +428,7 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
         let (old_path, new_path) = (old_path.as_ptr(), new_path.as_ptr());
         let old_len = libc::strlen(old_path);
         for w in 0..app.num_workspaces.get().max(0) as usize {
-            let tabs = app.workspaces[w].editors.borrow().clone();
+            let tabs = app.workspace_tabs(w);
             for tab in &tabs {
                 if !tab.path.is_set() {
                     continue;

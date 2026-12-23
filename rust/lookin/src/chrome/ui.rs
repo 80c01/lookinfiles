@@ -295,7 +295,7 @@ fn focus_in_terminal(app: App) -> bool {
 /// workspace, then save canvases and the session. FALSE when the user cancels.
 pub fn ui_confirm_quit(app: App) -> gffi::gboolean {
     for i in 0..app.num_workspaces.get() as usize {
-        if editor_confirm_discard_workspace(app, &(&app.workspaces)[i].editors) == FALSE {
+        if !editor_confirm_discard_workspace(app, i) {
             return FALSE;
         }
     }

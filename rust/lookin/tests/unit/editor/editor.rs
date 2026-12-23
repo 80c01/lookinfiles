@@ -1014,18 +1014,18 @@ fn close() {
         assert!(crate::support::editor::is_tab(find_tab(app, Some(&a)), &ta));
         assert!(!editor_confirm_discard(app, &ta));
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
-        assert_eq!(editor_confirm_discard_workspace(app, &(*app).editors), 0);
+        assert!(!confirm_discard_tabs(app, &app.editors.borrow().clone()));
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
         ANSWER.set(1);
-        assert_ne!(editor_confirm_discard_workspace(app, &(*app).editors), 0);
+        assert!(confirm_discard_tabs(app, &app.editors.borrow().clone()));
         events_are("[asked a.txt has unsaved changes. Close anyway?]");
         // a second view keeps the changes: no question
         let v = editor_add_view(app, &ta, (*app).notebook.ptr().cast()).expect("a tab");
         assert!(editor_confirm_discard(app, &ta));
-        let both = std::cell::RefCell::new(vec![ta.clone(), v.clone()]);
+        let both = [ta.clone(), v.clone()];
         ANSWER.set(0);
         events_clear();
-        assert_ne!(editor_confirm_discard_workspace(app, &both), 0); // the twin keeps them
+        assert!(confirm_discard_tabs(app, &both)); // the twin keeps them
         events_are("");
         editor_close_tab(app, &v);
         assert!(!events_now().contains("[asked")); // not asked

@@ -527,6 +527,17 @@ impl AppData {
         self.last_focused_editor.borrow().upgrade()
     }
 
+    /// The tabs of workspace i (a snapshot). Those of the workspace shown are
+    /// in `editors`, its own list is empty until it is left: never read
+    /// `workspaces[i].editors` alone to reach every open tab
+    pub fn workspace_tabs(&self, i: usize) -> Vec<Tab> {
+        let mut tabs = self.workspaces.get(i).map_or_else(Vec::new, |w| w.editors.borrow().clone());
+        if usize::try_from(self.current_ws.get()) == Ok(i) {
+            tabs.extend(self.editors.borrow().iter().cloned());
+        }
+        tabs
+    }
+
     /// Whether a list of the application owns tab
     fn owns(&self, tab: &Tab) -> bool {
         let open = |l: &RefCell<Vec<Tab>>| l.borrow().iter().any(|t| Rc::ptr_eq(t, tab));

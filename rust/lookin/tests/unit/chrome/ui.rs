@@ -20,7 +20,10 @@ use gtk4::gdk::ffi as gdk;
 use lookin::chrome::ui::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::support::dialog::app_dialog_window_overlay_new;
+use lookin::widgets::dialog;
+use gtk4::prelude::*;
 use lookin::workspace::session_store::session_default_path;
+use lookin::workspace::workspace::workspace_remove;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
@@ -29,7 +32,7 @@ use std::ptr::null_mut;
 pub const SUITE: Suite = Suite {
     name: "ui",
     display: true,
-    cases: &[("layout", layout), ("focus", focus), ("quit", quit)],
+    cases: &[("layout", layout), ("focus", focus), ("quit", quit), ("unsaved", unsaved)],
     init: Some(init),
     fini: Some(fini),
     ..Suite::BASE
@@ -258,5 +261,60 @@ fn quit() {
         (*app).main_loop.set(null_mut());
         ui_quit(app); // no loop: nothing
     }
+    teardown();
+}
+
+/// Run f with every question answered Cancel: its result and how many there were
+fn cancelling<R>(app: App, f: impl FnOnce() -> R) -> (R, i32) {
+    let window: gtk4::Window = app.window.get().and_downcast().expect("the window");
+    let asked = std::rc::Rc::new(Cell::new(0));
+    let count = asked.clone();
+    let answer = glib::timeout_add_local(std::time::Duration::from_millis(5), move || {
+        if dialog::is_open(&window) {
+            count.set(count.get() + 1);
+            dialog::dismiss_top(&window);
+        }
+        glib::ControlFlow::Continue
+    });
+    let r = f();
+    answer.remove();
+    (r, asked.get())
+}
+
+/// Unsaved changes are asked about in the workspace shown (its tabs are in
+/// AppData.editors) as in the others (parked in their own list)
+fn unsaved() {
+    if no_display() {
+        return;
+    }
+    let app = setup();
+    layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+    app.num_workspaces.set(2);
+    let buffer = gtk4::TextBuffer::new(None);
+    let tab = crate::support::editor::tab_new(app, Some("/nowhere/a.txt"));
+    tab.name.set(Some(b"a.txt"));
+    tab.buffer.set(Some(&buffer));
+    app.editors.borrow_mut().push(tab.clone());
+    assert_eq!(app.workspace_tabs(0).len(), 1);
+    assert!(app.workspace_tabs(1).is_empty());
+
+    // Saved: no question
+    buffer.set_modified(false);
+    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (true, 0));
+    // Modified, in the workspace shown: Cancel keeps the application and the workspace
+    buffer.set_modified(true);
+    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (false, 1));
+    assert_eq!(cancelling(app, || workspace_remove(app, 0)).1, 1);
+    assert_eq!(app.num_workspaces.get(), 2);
+    // The same in a workspace not shown
+    app.editors.borrow_mut().clear();
+    app.workspaces[1].editors.borrow_mut().push(tab.clone());
+    assert_eq!(app.workspace_tabs(1).len(), 1);
+    assert_eq!(cancelling(app, || ui_confirm_quit(app) != 0), (false, 1));
+    assert_eq!(cancelling(app, || workspace_remove(app, 1)).1, 1);
+    assert_eq!(app.num_workspaces.get(), 2);
+
+    app.workspaces[1].editors.borrow_mut().clear();
+    app.num_workspaces.set(1);
     teardown();
 }
