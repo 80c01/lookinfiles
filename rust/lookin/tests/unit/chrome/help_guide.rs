@@ -56,7 +56,11 @@ fn on_chrome(_app: App) {
 }
 
 fn settle() {
-    let end = Instant::now() + Duration::from_millis(150);
+    settle_for(150);
+}
+
+fn settle_for(ms: u64) {
+    let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         crate::support::iterate(false);
     }
@@ -331,6 +335,26 @@ fn pages() {
     world_free(&w);
 }
 
+/// Whether the place followed ends at the top of the view (or the page at its
+/// end), once the heights of the lines are known
+fn place_at_top(app: App) -> bool {
+    use gtk4::prelude::*;
+    fn text_view(w: gtk4::Widget) -> Option<gtk4::TextView> {
+        w.downcast().or_else(|w| std::iter::successors(w.first_child(), |c| c.next_sibling()).find_map(text_view).ok_or(())).ok()
+    }
+    let view = app.help_page.get().and_then(text_view).expect("the page's view");
+    let end = Instant::now() + Duration::from_secs(5);
+    let mut good = 0;
+    while Instant::now() < end && good < 20 {
+        settle_for(10);
+        let (Some(adj), Some(mark)) = (view.vadjustment(), view.buffer().mark("help-target")) else { return false };
+        let line = f64::from(view.line_yrange(&view.buffer().iter_at_mark(&mark)).0 + view.top_margin());
+        let at_end = adj.value() >= adj.upper() - adj.page_size() - 1.0;
+        good = if (line - adj.value()).abs() < 40.0 || (at_end && line >= adj.value()) { good + 1 } else { 0 };
+    }
+    good >= 20
+}
+
 fn search() {
     if no_display() {
         return;
@@ -366,6 +390,7 @@ fn search() {
         settle();
         assert_ne!(title_of(app), "Search: minimap");
         assert!(tag_count(app, c"help-search-match") > 0);
+        assert!(place_at_top(app));
         // Back: the results again
         assert!(press(app, gdk::GDK_KEY_H, gdk::GDK_SHIFT_MASK));
         assert_eq!(title_of(app), "Search: minimap");

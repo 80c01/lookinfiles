@@ -30,7 +30,7 @@ use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlib};
 use gtk4::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
@@ -71,7 +71,13 @@ struct HelpGuide {
     label: gtk::Widget,  // tab label (kept while the page is detached)
     entry: gtk::SearchEntry, // the search field of the header
     st: RefCell<GuideState>,
+    scroll: Rc<Cell<u32>>, // number of the last scroll asked: stops the one that settles
 }
+
+/// Frames a scroll may take to settle, at most, and those without a change of
+/// the page's height that end it
+const SETTLE_FRAMES: u32 = 60;
+const SETTLED_FRAMES: u32 = 3;
 
 fn ensure_css() {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -122,8 +128,12 @@ fn is_results(page: Option<&[u8]>) -> bool {
     page.is_some_and(|p| p.starts_with(SEARCH_PREFIX))
 }
 
-/// Scroll so that iter is the first line shown (once the text is laid out)
-fn scroll_to_iter_top(hg: &HelpGuide, iter: &gtk::TextIter) {
+/// Scroll to iter: the first line shown (top), or only as far as needed to
+/// show it, margin (a share of the view) away from the edges.
+/// The lines of a new page, its tables above all, get their real height over
+/// a few frames: scrolled again at each frame until the height of the page
+/// stops changing.
+fn scroll_to_place(hg: &HelpGuide, iter: &gtk::TextIter, top: bool, margin: f64) {
     let buffer = hg.view.buffer();
     let mark = match buffer.mark("help-target") {
         Some(mark) => {
@@ -132,7 +142,26 @@ fn scroll_to_iter_top(hg: &HelpGuide, iter: &gtk::TextIter) {
         }
         None => buffer.create_mark(Some("help-target"), iter, true),
     };
-    hg.view.scroll_to_mark(&mark, 0.0, true, 0.0, 0.0);
+    hg.view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
+    let (scroll, this) = (hg.scroll.clone(), stop_settling(hg));
+    let (upper, still, frames) = (Cell::new(-1.0), Cell::new(0), Cell::new(0));
+    hg.view.add_tick_callback(move |view, _| {
+        if scroll.get() != this || mark.is_deleted() {
+            return glib::ControlFlow::Break;
+        }
+        let now = view.vadjustment().map_or(0.0, |v| v.upper());
+        still.set(if now == upper.replace(now) { still.get() + 1 } else { 0 });
+        frames.set(frames.get() + 1);
+        view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
+        if still.get() >= SETTLED_FRAMES || frames.get() >= SETTLE_FRAMES { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+    });
+}
+
+/// The page scrolls elsewhere: no more scroll to the place asked before.
+/// Returns the number of the scroll that starts
+fn stop_settling(hg: &HelpGuide) -> u32 {
+    hg.scroll.set(hg.scroll.get().wrapping_add(1));
+    hg.scroll.get()
 }
 
 /// The iter at the start of the line shown at y (buffer coordinates): the
@@ -280,10 +309,10 @@ fn step_match(hg: &HelpGuide, step: i32) {
     let (s0, e0) = buffer.bounds();
     buffer.remove_tag(&current, &s0, &e0);
     let (a, b) = matches[i as usize];
-    let mut s = buffer.iter_at_offset(a);
+    let s = buffer.iter_at_offset(a);
     let e = buffer.iter_at_offset(b);
     buffer.apply_tag(&current, &s, &e);
-    hg.view.scroll_to_iter(&mut s, 0.2, false, 0.0, 0.0);
+    scroll_to_place(hg, &s, false, 0.2);
     hg.st.borrow_mut().match_ = i;
 }
 
@@ -311,7 +340,7 @@ fn go_to(hg: &HelpGuide, page: &[u8], anchor: Option<&[u8]>, offset: i32, push: 
     set_highlight(hg, highlight);
     let iter = anchor.and_then(|a| find_anchor(hg, a))
                      .unwrap_or_else(|| hg.view.buffer().iter_at_offset(offset.max(0)));
-    scroll_to_iter_top(hg, &iter);
+    scroll_to_place(hg, &iter, true, 0.0);
     update_buttons(hg);
 }
 
@@ -405,14 +434,15 @@ fn select_link(hg: &HelpGuide, step: i32) {
         ((link + step) % n + n) % n
     };
     hg.st.borrow_mut().link = i;
-    let (mut s, e) = markdown_link_get(&buffer, i as u32)
+    let (s, e) = markdown_link_get(&buffer, i as u32)
         .map_or_else(|| (buffer.start_iter(), buffer.start_iter()), |(_, s, e)| (s, e));
     buffer.select_range(&s, &e);
-    hg.view.scroll_to_iter(&mut s, 0.1, false, 0.0, 0.0);
+    scroll_to_place(hg, &s, false, 0.1);
 }
 
 fn scroll_by(hg: &HelpGuide, lines: f64, pages: f64) {
     let Some(adj) = hg.view.vadjustment() else { return };
+    stop_settling(hg);
     let first = hg.view.buffer().start_iter();
     let rect = hg.view.iter_location(&first);
     let line_h = if rect.height() > 0 { rect.height() as f64 } else { 14.0 };
@@ -421,6 +451,7 @@ fn scroll_by(hg: &HelpGuide, lines: f64, pages: f64) {
 
 fn scroll_end(hg: &HelpGuide, top: bool) {
     let Some(adj) = hg.view.vadjustment() else { return };
+    stop_settling(hg);
     adj.set_value(if top { adj.lower() } else { adj.upper() });
 }
 
@@ -602,6 +633,7 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
             label: label.clone(),
             entry: entry.clone(),
             st: RefCell::new(GuideState { link: -1, match_: -1, ..Default::default() }),
+            scroll: Rc::default(),
         }
     });
     let weak = Rc::downgrade(&hg);
@@ -677,6 +709,16 @@ fn ensure_page(app: App) -> Option<Rc<HelpGuide>> {
     scroll.set_vexpand(true);
     scroll.set_hexpand(true);
     scroll.set_child(Some(&view));
+    // The wheel: the user goes elsewhere
+    let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+    wheel.connect_scroll(glib::clone!(#[strong] weak, move |_, _, _| {
+        if let Some(hg) = weak.upgrade() {
+            stop_settling(&hg);
+        }
+        glib::Propagation::Proceed
+    }));
+    scroll.add_controller(wheel);
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     body.append(&scroll);
     body.append(&minimap::new_for_view(&view, "help"));
