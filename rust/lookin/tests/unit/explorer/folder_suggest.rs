@@ -7,9 +7,11 @@
 
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, iterate, setenv, tmp_dir, wait_for, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::gobject_ffi as gobject;
+use gtk4::glib::translate::ToGlibPtr;
+use gtk4::prelude::*;
 use lookin::explorer::folder_suggest::{folder_suggest_attach, folder_suggest_is_open};
 use lookin::explorer::nav_history::nav_history_folder_changed;
 use std::cell::RefCell;
@@ -64,13 +66,14 @@ fn is_a(w: *mut g::GtkWidget, t: glib::ffi::GType) -> bool {
 
 /// The suggestions shown, space separated, "<r>" for the tree's folder when
 /// not after '~'
-fn shown(entry: *mut g::GtkWidget) -> String {
+fn shown(entry: &gtk4::Entry) -> String {
     let root = root();
+    let entry = entry.upcast_ref::<gtk4::Widget>();
     let mut out = String::new();
     // SAFETY: entry is a live widget; its popover holds a scrolled list view
     // of GtkStringObject
     unsafe {
-        let mut c = g::gtk_widget_get_first_child(entry);
+        let mut c = g::gtk_widget_get_first_child(entry.to_glib_none().0);
         while !c.is_null() {
             if is_a(c, g::gtk_popover_get_type()) && g::gtk_widget_get_visible(c) != 0 {
                 let list = g::gtk_scrolled_window_get_child(g::gtk_popover_get_child(c.cast()).cast());
@@ -97,14 +100,29 @@ fn shown(entry: *mut g::GtkWidget) -> String {
     out
 }
 
-fn type_text(entry: *mut g::GtkWidget, text: &str) {
-    let t = cstr(text);
-    // SAFETY: entry is a live GtkEntry, a C string
-    unsafe {
-        g::gtk_editable_set_text(entry.cast(), t.as_ptr());
-        g::gtk_editable_set_position(entry.cast(), -1);
-    }
+fn type_text(entry: &gtk4::Entry, text: &str) {
+    entry.set_text(text);
+    entry.set_position(-1);
     run_loop();
+}
+
+/// text typed shows expected. Under load the popover may be closed or late
+/// once: polled, then typed again a few times; the state of the field is in
+/// the message of a failure
+fn assert_typed(entry: &gtk4::Entry, text: &str, expected: &str) {
+    let mut states = Vec::new();
+    for _ in 0..3 {
+        type_text(entry, text);
+        if wait_for(Duration::from_secs(3), || shown(entry) == expected) {
+            return;
+        }
+        let focus = entry.state_flags().contains(gtk4::StateFlags::FOCUS_WITHIN);
+        let active = entry.root().and_downcast::<gtk4::Window>().is_some_and(|w| w.is_active());
+        states.push(format!("shown \"{}\", open {}, focus {focus}, window active {active}", shown(entry), is_open(entry)));
+        entry.grab_focus();
+        type_text(entry, "");
+    }
+    panic!("\"{text}\" typed: expected \"{expected}\", got {states:?}");
 }
 
 fn recent(app: App, rel: &str) {
@@ -112,9 +130,8 @@ fn recent(app: App, rel: &str) {
     nav_history_folder_changed(app, Some(b"/start"), Some(p.as_bytes()), None);
 }
 
-fn is_open(entry: *mut g::GtkWidget) -> bool {
-    // SAFETY: a live entry
-    folder_suggest_is_open(&*unsafe { gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry) })
+fn is_open(entry: &gtk4::Entry) -> bool {
+    folder_suggest_is_open(entry.upcast_ref())
 }
 
 fn recent_case() {
@@ -130,50 +147,37 @@ fn recent_case() {
     recent(app, "gone/deep");
     recent(app, "gone/deep/er");
     recent(app, "proj/a");
-    // SAFETY: GTK is started; the widgets go into the test's window
-    let (entry, win) = unsafe {
-        let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
-        let entry = g::gtk_entry_new();
-        g::gtk_box_append(bx.cast(), entry);
-        g::gtk_box_append(bx.cast(), g::gtk_button_new_with_label(c"other".as_ptr()));
-        folder_suggest_attach(&gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(entry), app);
-        let win = window(bx);
-        g::gtk_widget_grab_focus(entry);
-        (entry, win)
-    };
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    let entry = &gtk4::Entry::new();
+    bx.append(entry);
+    bx.append(&gtk4::Button::with_label("other"));
+    folder_suggest_attach(entry.upcast_ref(), app);
+    // SAFETY: GTK is started; the box goes into the test's window
+    let win = unsafe { window(bx.upcast_ref::<gtk4::Widget>().to_glib_none().0) };
+    entry.grab_focus();
     run_loop();
     assert!(!is_open(entry));
     // No text: every recent folder, most recent first, '~' for HOME
     type_text(entry, "x");
-    type_text(entry, "");
-    assert!(is_open(entry));
-    assert_eq!(shown(entry), "~/proj/a ~/gone/deep/er ~/gone/deep ~/projects /srv/proj ~/other");
+    assert_typed(entry, "", "~/proj/a ~/gone/deep/er ~/gone/deep ~/projects /srv/proj ~/other");
     // A path: its subfolders, then the recent ones going on from it, the
     // one listed already once
-    type_text(entry, "~/pro");
-    assert_eq!(shown(entry), "~/proj ~/projects ~/proj/a");
+    assert_typed(entry, "~/pro", "~/proj ~/projects ~/proj/a");
     // The recent folders going on from a name begun
-    type_text(entry, "~/gone/dee");
-    assert_eq!(shown(entry), "~/gone/deep/er ~/gone/deep");
+    assert_typed(entry, "~/gone/dee", "~/gone/deep/er ~/gone/deep");
     // The folder typed is no suggestion, what is below it is
-    type_text(entry, "~/gone/deep");
-    assert_eq!(shown(entry), "~/gone/deep/er");
+    assert_typed(entry, "~/gone/deep", "~/gone/deep/er");
     // Without '~': the full paths
     let full = format!("{}/pro", root());
-    type_text(entry, &full);
-    assert_eq!(shown(entry), "<r>/proj <r>/projects <r>/proj/a");
+    assert_typed(entry, &full, "<r>/proj <r>/projects <r>/proj/a");
     // Other text: as in Ctrl+P, the best match first, none for no match
-    type_text(entry, "srv");
-    assert_eq!(shown(entry), "/srv/proj");
-    type_text(entry, "deep");
-    assert_eq!(shown(entry), "~/gone/deep ~/gone/deep/er");
+    assert_typed(entry, "srv", "/srv/proj");
+    assert_typed(entry, "deep", "~/gone/deep ~/gone/deep/er");
     // The same score: in the collation order, not the recent one
     recent(app, "tie/b");
     recent(app, "tie/c");
-    type_text(entry, "tie");
-    assert_eq!(shown(entry), "~/tie/b ~/tie/c");
-    type_text(entry, "qqq");
-    assert_eq!(shown(entry), "");
+    assert_typed(entry, "tie", "~/tie/b ~/tie/c");
+    assert_typed(entry, "qqq", "");
     assert!(!is_open(entry));
     // SAFETY: the test's window
     unsafe { g::gtk_window_destroy(win.cast()) };

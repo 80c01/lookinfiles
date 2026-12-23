@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 6599 | -13742 |
-| raw_ptr | 38798 | 7459 | -31339 |
+| unsafe | 20341 | 6597 | -13744 |
+| raw_ptr | 38798 | 7456 | -31342 |
 | extern_fn | 6957 | 747 | -6210 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -119,7 +119,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 80 parser modules 
 
 ## Step 4: layer 1 (foundation): 82.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 143 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1462 now). 112 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 149 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1462 now). 118 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -180,8 +180,14 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 | formats/archive_extract.rs | 5 | 5 | 23 | 23 |  |
 | formats/png_encode.rs | 0 | 0 | 0 | 0 | safe |
 | formats/zip_reader.rs | 0 | 0 | 0 | 0 | safe |
+| games/belote.rs | 0 | 0 | 0 | 0 | safe |
+| games/belote_ai.rs | 0 | 0 | 0 | 0 | safe |
 | games/dunnet.rs | 8 | 0 | 13 | 0 | safe |
 | games/game_rand.rs | 0 | 0 | 0 | 0 | safe |
+| games/solitaire_deal.rs | 0 | 0 | 0 | 0 | safe |
+| games/solitaire_win.rs | 0 | 0 | 0 | 0 | safe |
+| games/tarot.rs | 0 | 0 | 0 | 0 | safe |
+| games/tarot_ai.rs | 0 | 0 | 0 | 0 | safe |
 | git/git_code_stats.rs | 19 | 0 | 97 | 0 | safe |
 | git/git_filter.rs | 5 | 2 | 18 | 6 | in progress |
 | git/git_graph.rs | 2 | 0 | 9 | 0 | safe |
@@ -269,7 +275,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 143 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 86.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 328 modules above layer 1 since the crates of step 5 came in (27689 then, 3798 now). 144 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 331 modules above layer 1 since the crates of step 5 came in (27689 then, 3798 now). 147 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -284,7 +290,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 328 modules above 
 | editor/ | 25 | 6 | 2646 | 408 |
 | explorer/ | 24 | 6 | 1914 | 175 |
 | formats/ | 2 | 0 | 42 | 42 |
-| games/ | 11 | 2 | 468 | 22 |
+| games/ | 14 | 5 | 468 | 22 |
 | git/ | 13 | 12 | 1219 | 5 |
 | jupyter/ | 12 | 5 | 1122 | 50 |
 | latex/ | 2 | 0 | 148 | 10 |
