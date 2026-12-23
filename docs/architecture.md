@@ -576,6 +576,11 @@ Layers, from bottom to top
 - `game_rand` — the random numbers of the arcade and card games: the sequence
   of glibc's `rand()` / `srand()` in Rust, one generator per thread, seeded at
   each launch (`game_rand_start()`).
+- `solitaire_deal` — Solitaire deals that can be won, by level: a solver
+  (`solve()`) and a simple player whose share of wins is the level
+  (`find_deal()`, some 10 ms).
+- `solitaire_win` — the cards bouncing out of the table once a Solitaire game
+  is won (positions and trail; drawn by `game_cards`).
 - `line_diff` — Myers line diff of a text against its previous version,
   reduced to per-line gutter marks (`LineDiffMark`: added, modified, deleted).
 - `split_ratio` — where a split handle goes for a share of its room

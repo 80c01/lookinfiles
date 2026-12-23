@@ -185,6 +185,8 @@ pub mod games {
     pub mod game_chess;
     pub mod game_cards;
     pub mod game_rand;
+    pub mod solitaire_deal;
+    pub mod solitaire_win;
     pub mod games;
 }
 

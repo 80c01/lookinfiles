@@ -11,6 +11,8 @@
 #![forbid(unsafe_code)]
 
 use crate::games::game_rand::game_rand;
+use crate::games::solitaire_deal::{find_deal, Level};
+use crate::games::solitaire_win::{Place, WinShow};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
 use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
@@ -62,6 +64,22 @@ impl CardPile {
     }
 }
 
+/// The cards of a Solitaire game, as kept to undo a move
+#[derive(Clone, Copy)]
+struct SolTable {
+    tableau: [CardPile; 7],
+    foundations: [CardPile; 4],
+    stock: CardPile,
+    waste: CardPile,
+}
+
+impl SolTable {
+    /// Any move changes them
+    fn counts(&self) -> ([usize; 7], [usize; 4], usize) {
+        (self.tableau.map(|p| p.count), self.foundations.map(|p| p.count), self.stock.count)
+    }
+}
+
 struct CardsGame {
     kind: Subgame,
 
@@ -86,6 +104,9 @@ struct CardsGame {
     sol_waste: CardPile,
     sol_sel_pile: i32, // 0..6 tableau, 7 waste
     sol_sel_idx: i32,
+    sol_level: Option<Level>, // None: any deal, that may not be winnable
+    sol_history: Vec<SolTable>, // before each move, to undo it
+    sol_win: Option<WinShow>, // the game is won
 
     // Memory Match
     mem_cards: [Card; 16],
@@ -242,8 +263,40 @@ impl CardsGame {
 
     /// A new game: its own deck (the C dealt from the Blackjack one)
     fn sol_init(&mut self) {
-        init_deck_52(&mut self.sol_deck);
+        match self.sol_level {
+            None => init_deck_52(&mut self.sol_deck),
+            Some(level) => {
+                let deck = find_deal(level, crand() as u32);
+                self.sol_deck = deck.map(|c| Card { suit: i32::from(c / 13), rank: i32::from(c % 13) + 1, face_up: false });
+            }
+        }
         self.sol_deal();
+        self.sol_history.clear();
+    }
+
+    fn sol_table(&self) -> SolTable {
+        SolTable { tableau: self.sol_tableau, foundations: self.sol_foundations, stock: self.sol_stock, waste: self.sol_waste }
+    }
+
+    /// Run a move, kept to be undone when it changed something
+    fn sol_move<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let before = self.sol_table();
+        let r = f(self);
+        if self.sol_table().counts() != before.counts() {
+            self.sol_history.push(before);
+        }
+        r
+    }
+
+    fn sol_undo(&mut self) {
+        let Some(t) = self.sol_history.pop() else { return };
+        (self.sol_tableau, self.sol_foundations, self.sol_stock, self.sol_waste) = (t.tableau, t.foundations, t.stock, t.waste);
+        self.sol_sel_pile = -1;
+        self.sol_win = None;
+    }
+
+    fn sol_won(&self) -> bool {
+        self.sol_foundations.iter().all(|f| f.count == 13)
     }
 
     /// Deal the deck: the start of the game, again when it is restarted
@@ -255,6 +308,7 @@ impl CardsGame {
             f.count = 0;
         }
         self.sol_waste.count = 0;
+        self.sol_win = None;
         self.sol_sel_pile = -1;
         self.sol_sel_idx = -1;
 
@@ -443,7 +497,30 @@ fn show_text(cr: &cairo::Context, layout: &pango::Layout, text: &str, x: f64, y:
     pangocairo::functions::show_layout(cr, layout);
 }
 
-fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int) {
+/// The Solitaire table for the end of a game that is won
+fn sol_place(width: c_int, height: c_int) -> Place {
+    let foundations = std::array::from_fn(|i| (f64::from(width) - 360.0 + i as f64 * 85.0, 20.0));
+    Place { width: width.into(), height: height.into(), card_width: 65.0, card_height: 90.0, foundations }
+}
+
+/// "You win!" in the middle of the table
+fn draw_win_banner(cr: &cairo::Context, width: c_int, height: c_int) {
+    let layout = pangocairo::functions::create_layout(cr);
+    let mut fd = pango::FontDescription::from_string(&fonts_family(FONT_UI));
+    let (mid_x, mid_y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+    cr.set_source_rgba(0.0, 0.0, 0.0, 0.75);
+    cr.rectangle(mid_x - 170.0, mid_y - 60.0, 340.0, 120.0);
+    let _ = cr.fill();
+    cr.set_source_rgb(1.0, 0.9, 0.3);
+    for (text, size, y) in [("You win!", 30, -46.0), ("R: New Game", 13, 18.0)] {
+        fd.set_size(size * pango::SCALE);
+        layout.set_font_description(Some(&fd));
+        layout.set_text(text);
+        show_text(cr, &layout, text, mid_x - f64::from(layout.pixel_size().0) / 2.0, mid_y + y);
+    }
+}
+
+fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int, height: c_int) {
     // Green felt table background
     cr.set_source_rgb(0.12, 0.42, 0.22);
     let _ = cr.paint();
@@ -500,8 +577,10 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int) {
                 cr.set_source_rgba(0.0, 0.0, 0.0, 0.25);
                 cr.rectangle(fx as f64, 20.0, cw as f64, ch as f64);
                 let _ = cr.fill();
-                if f.count > 0 {
-                    draw_playing_card(cr, fx, 20.0, cw, ch, f.top(), false);
+                // Those that have left it once the game is won
+                let count = g.sol_win.as_ref().map_or(f.count, |win| win.left(i));
+                if count > 0 {
+                    draw_playing_card(cr, fx, 20.0, cw, ch, &f.cards[count - 1], false);
                 }
             }
 
@@ -532,6 +611,11 @@ fn cards_draw_func(g: &CardsGame, cr: &cairo::Context, width: c_int) {
                     let sel = g.sol_sel_pile == col as i32 && r as i32 >= g.sol_sel_idx;
                     draw_playing_card(cr, tx, ty + r as f32 * 22.0, cw, ch, c, sel);
                 }
+            }
+
+            if let Some(win) = &g.sol_win {
+                win.paint(cr);
+                draw_win_banner(cr, width, height);
             }
         }
         Subgame::Memory => {
@@ -715,8 +799,9 @@ struct CardsTab {
     app: App,
     area: gtk::DrawingArea,
     subgame_label: gtk::Label,
-    sol_restart: gtk::Button, // shown on Solitaire only
-    game: RefCell<CardsGame>,
+    sol_bar: gtk::Box, // shown on Solitaire only: the level, Undo, Restart
+    sol_undo: gtk::Button,
+    game: Rc<RefCell<CardsGame>>,
 }
 
 fn on_cards_click(tab: &CardsTab, n_press: c_int, x: f64, y: f64) {
@@ -740,13 +825,53 @@ fn on_cards_click(tab: &CardsTab, n_press: c_int, x: f64, y: f64) {
                 false
             }
         }
-        Subgame::Solitaire => g.sol_click(n_press, x, y, width),
+        Subgame::Solitaire if g.sol_win.is_some() => false,
+        Subgame::Solitaire => g.sol_move(|g| g.sol_click(n_press, x, y, width)),
         Subgame::Memory => g.mem_click(x, y, width),
     };
     drop(g);
     if redraw {
-        tab.area.queue_draw();
+        cards_changed(tab);
     }
+}
+
+/// Show the game after a move: the table, its title, Undo, and the end of a
+/// Solitaire game just won
+fn cards_changed(tab: &CardsTab) {
+    let mut g = tab.game.borrow_mut();
+    if g.sol_won() && g.sol_win.is_none() {
+        let animated = tab.area.settings().is_gtk_enable_animations();
+        g.sol_win = Some(WinShow::new(crand() as u32, animated));
+        if animated {
+            tab.area.add_tick_callback(glib::clone!(#[weak(rename_to = game)] tab.game, #[upgrade_or] glib::ControlFlow::Break,
+                move |area, clock| win_tick(&game, area, clock.frame_time())));
+        }
+    }
+    let title = subgame_title(g.kind);
+    if g.kind == Subgame::Solitaire && g.sol_win.is_some() {
+        tab.subgame_label.set_text(&format!("{title} - You win!"));
+    } else {
+        tab.subgame_label.set_text(title);
+    }
+    tab.sol_undo.set_sensitive(!g.sol_history.is_empty());
+    tab.area.queue_draw();
+}
+
+/// A frame of the end of a game that is won
+fn win_tick(game: &RefCell<CardsGame>, area: &gtk::DrawingArea, now: i64) -> glib::ControlFlow {
+    let mut g = game.borrow_mut();
+    let solitaire = g.kind == Subgame::Solitaire;
+    let foundations = g.sol_foundations;
+    let Some(win) = g.sol_win.as_mut().filter(|win| !win.done()) else { return glib::ControlFlow::Break };
+    // It waits while another game is shown
+    if solitaire {
+        win.advance(now, &sol_place(area.width(), area.height()), area.scale_factor(), |cr, c| {
+            let card = &foundations[c.foundation].cards[c.rank as usize - 1];
+            draw_playing_card(cr, c.x as f32, c.y as f32, 65.0, 90.0, card, false);
+        });
+        area.queue_draw();
+    }
+    glib::ControlFlow::Continue
 }
 
 fn on_cards_key_press(tab: &CardsTab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
@@ -778,11 +903,13 @@ fn on_cards_key_press(tab: &CardsTab, keyval: gdk::Key, state: gdk::ModifierType
         }
     } else if is(gdk::Key::r, gdk::Key::R) {
         g.reset();
+    } else if g.kind == Subgame::Solitaire && (is(gdk::Key::u, gdk::Key::U) || (ctrl && is(gdk::Key::z, gdk::Key::Z))) {
+        g.sol_undo();
     } else {
         return Proceed;
     }
     drop(g);
-    tab.area.queue_draw();
+    cards_changed(tab);
     Stop
 }
 
@@ -808,15 +935,56 @@ fn cards_header_button(label: &str, tab: &Weak<CardsTab>, f: fn(&CardsTab)) -> g
 
 fn on_cards_restart_clicked(tab: &CardsTab) {
     tab.game.borrow_mut().reset();
-    tab.area.queue_draw();
+    cards_changed(tab);
     tab.area.grab_focus();
 }
 
-/// The same Solitaire deal from its start
+/// The same Solitaire deal from its start (undone like a move)
 fn on_sol_restart_clicked(tab: &CardsTab) {
-    tab.game.borrow_mut().sol_deal();
-    tab.area.queue_draw();
+    tab.game.borrow_mut().sol_move(CardsGame::sol_deal);
+    cards_changed(tab);
     tab.area.grab_focus();
+}
+
+fn on_sol_undo_clicked(tab: &CardsTab) {
+    tab.game.borrow_mut().sol_undo();
+    cards_changed(tab);
+    tab.area.grab_focus();
+}
+
+/// The Solitaire deals: a new game of the one chosen
+const SOL_LEVELS: [(&str, Option<Level>); 4] =
+    [("Random", None), ("Easy", Some(Level::Easy)), ("Medium", Some(Level::Medium)), ("Hard", Some(Level::Hard))];
+
+fn on_sol_level_chosen(tab: &CardsTab, index: u32) {
+    let Some(&(_, level)) = SOL_LEVELS.get(index as usize) else { return };
+    let mut g = tab.game.borrow_mut();
+    g.sol_level = level;
+    g.sol_init();
+    drop(g);
+    cards_changed(tab);
+    tab.area.grab_focus();
+}
+
+/// The controls of Solitaire in the header
+fn sol_bar_new(tab: &Weak<CardsTab>) -> (gtk::Box, gtk::Button) {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let levels = gtk::DropDown::from_strings(&SOL_LEVELS.map(|(name, _)| name));
+    levels.set_tooltip_text(Some("New game: any deal, or one that can be won, by level"));
+    let weak = tab.clone();
+    levels.connect_selected_notify(move |levels| {
+        if let Some(tab) = weak.upgrade() {
+            on_sol_level_chosen(&tab, levels.selected());
+        }
+    });
+    let undo = cards_header_button("Undo (U)", tab, on_sol_undo_clicked);
+    undo.set_sensitive(false);
+    let restart = cards_header_button("Restart", tab, on_sol_restart_clicked);
+    restart.set_tooltip_text(Some("Play the same deal again from the start"));
+    bar.append(&levels);
+    bar.append(&undo);
+    bar.append(&restart);
+    (bar, undo)
 }
 
 fn on_subgame_btn_clicked(tab: &CardsTab) {
@@ -829,9 +997,8 @@ fn on_subgame_btn_clicked(tab: &CardsTab) {
         };
         g.kind
     };
-    tab.subgame_label.set_text(subgame_title(kind));
-    tab.sol_restart.set_visible(kind == Subgame::Solitaire);
-    tab.area.queue_draw();
+    tab.sol_bar.set_visible(kind == Subgame::Solitaire);
+    cards_changed(tab);
     tab.area.grab_focus();
 }
 
@@ -864,6 +1031,9 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
         sol_waste: CardPile::EMPTY,
         sol_sel_pile: -1,
         sol_sel_idx: -1,
+        sol_level: None,
+        sol_history: Vec::new(),
+        sol_win: None,
         mem_cards: [Card::default(); 16],
         mem_matched: [false; 16],
         mem_first_flipped: -1,
@@ -892,6 +1062,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
 
     let subgame_label = gtk::Label::new(Some(subgame_title(kind)));
     subgame_label.set_hexpand(true);
+    subgame_label.set_ellipsize(pango::EllipsizeMode::End);
     header.append(&subgame_label);
 
     // Drawing area
@@ -901,24 +1072,23 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
     area.set_focusable(true);
 
     let tab = Rc::new_cyclic(|weak| {
-        let sol_restart = cards_header_button("Restart", weak, on_sol_restart_clicked);
-        sol_restart.set_tooltip_text(Some("Play the same deal again from the start"));
-        sol_restart.set_visible(kind == Subgame::Solitaire);
-        CardsTab { app, area: area.clone(), subgame_label, sol_restart, game: RefCell::new(game) }
+        let (sol_bar, sol_undo) = sol_bar_new(weak);
+        sol_bar.set_visible(kind == Subgame::Solitaire);
+        CardsTab { app, area: area.clone(), subgame_label, sol_bar, sol_undo, game: Rc::new(RefCell::new(game)) }
     });
     let weak = Rc::downgrade(&tab);
 
     // Before the others: they stay in place when it hides
-    header.append(&tab.sol_restart);
+    header.append(&tab.sol_bar);
     header.append(&cards_header_button("Switch Card Game", &weak, on_subgame_btn_clicked));
     header.append(&cards_header_button("New Game (R)", &weak, on_cards_restart_clicked));
 
     bx.append(&header);
 
     let w = weak.clone();
-    area.set_draw_func(move |_, cr, width, _height| {
+    area.set_draw_func(move |_, cr, width, height| {
         if let Some(tab) = w.upgrade() {
-            cards_draw_func(&tab.game.borrow(), cr, width);
+            cards_draw_func(&tab.game.borrow(), cr, width, height);
         }
     });
 
@@ -942,7 +1112,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
 
     // Footer
     let footer =
-        gtk::Label::new(Some("Blackjack: D: Deal, H: Hit, S: Stand  |  Solitaire & Memory: Click cards to play  |  R: Reset"));
+        gtk::Label::new(Some("Blackjack: D: Deal, H: Hit, S: Stand  |  Solitaire & Memory: Click cards to play  |  U: Undo (Solitaire)  |  R: Reset"));
     footer.set_margin_bottom(6);
     bx.append(&footer);
 

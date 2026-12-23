@@ -17,7 +17,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
 use lookin::games::game_cards::game_cards_create_tab;
-use lookin::games::game_rand::game_srand;
+use lookin::games::game_rand::{game_rand, game_srand};
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 
@@ -29,6 +29,8 @@ pub const SUITE: Suite = Suite {
         ("switch", switch),
         ("blackjack", blackjack),
         ("solitaire", solitaire),
+        ("solitaire_undo", solitaire_undo),
+        ("solitaire_won", solitaire_won),
         ("memory", memory),
         ("memory_same_card", memory_same_card),
         ("keys", keys),
@@ -126,11 +128,13 @@ fn built() {
             assert!(g::gtk_label_get_use_markup(title.cast()) != 0);
             assert_eq!(label(w.label), want);
             assert!(g::gtk_widget_get_hexpand(w.label) != 0);
-            let restart = g::gtk_widget_get_next_sibling(w.label);
-            let sw = g::gtk_widget_get_next_sibling(restart);
+            let sol = sol_bar(&w);
+            let sw = g::gtk_widget_get_next_sibling(g::gtk_widget_get_next_sibling(w.label));
             let new_game = g::gtk_widget_get_next_sibling(sw);
-            assert_eq!(button_label(restart), "Restart");
-            assert_eq!(g::gtk_widget_get_visible(restart) != 0, game == Some("solitaire"));
+            assert_eq!(sol.restart.label().as_deref(), Some("Restart"));
+            assert_eq!(sol.undo.label().as_deref(), Some("Undo (U)"));
+            assert_eq!((sol.levels.selected(), sol.levels.model().map(|m| m.n_items())), (0, Some(4)));
+            assert_eq!(sol.bar.get_visible(), game == Some("solitaire"));
             assert_eq!(button_label(sw), "Switch Card Game");
             assert_eq!(button_label(new_game), "New Game (R)");
             assert!(g::gtk_widget_get_focusable(sw) == 0);
@@ -138,21 +142,29 @@ fn built() {
             let footer = g::gtk_widget_get_last_child(w.tab);
             assert_eq!(
                 label(footer),
-                "Blackjack: D: Deal, H: Hit, S: Stand  |  Solitaire & Memory: Click cards to play  |  R: Reset"
+                "Blackjack: D: Deal, H: Hit, S: Stand  |  Solitaire & Memory: Click cards to play  |  U: Undo (Solitaire)  |  R: Reset"
             );
         }
         world_free(&w);
     }
 }
 
-/// The Restart and Switch buttons
-fn buttons(w: &World) -> (gtk4::Button, gtk4::Button) {
+/// The controls of Solitaire
+struct SolBar {
+    bar: gtk4::Widget,
+    levels: gtk4::DropDown,
+    undo: gtk4::Button,
+    restart: gtk4::Button,
+}
+
+fn sol_bar(w: &World) -> SolBar {
     // SAFETY: the label of the tab's header, live
     let label: gtk4::Widget = unsafe { gtk4::glib::translate::from_glib_none(w.label) };
-    let next = |w: &gtk4::Widget| w.next_sibling().and_downcast::<gtk4::Button>().expect("a button");
-    let restart = next(&label);
-    let switch = next(restart.upcast_ref());
-    (restart, switch)
+    let bar = label.next_sibling().expect("the controls");
+    let levels = bar.first_child().and_downcast::<gtk4::DropDown>().expect("the levels");
+    let undo = levels.next_sibling().and_downcast::<gtk4::Button>().expect("Undo");
+    let restart = undo.next_sibling().and_downcast::<gtk4::Button>().expect("Restart");
+    SolBar { bar, levels, undo, restart }
 }
 
 fn switch() {
@@ -160,21 +172,22 @@ fn switch() {
         return;
     }
     let w = world_init(Some("solitaire"));
-    let (restart, sw) = buttons(&w);
-    let sol = render(w.area);
+    let sol = sol_bar(&w);
+    let sw = sol.bar.next_sibling().and_downcast::<gtk4::Button>().expect("Switch");
+    let shown = render(w.area);
     unfocus(&w);
     sw.emit_clicked();
     assert_eq!(label(w.label), "Game: Memory Match");
-    assert!(!restart.get_visible());
+    assert!(!sol.bar.get_visible());
     assert!(focused(&w));
     sw.emit_clicked();
     assert_eq!(label(w.label), "Game: Blackjack (21)");
     sw.emit_clicked();
     assert_eq!(label(w.label), "Game: Klondike Solitaire");
-    assert!(restart.get_visible());
+    assert!(sol.bar.get_visible());
     spin(20);
     let again = render(w.area);
-    assert_eq!(sol, again); // the game kept
+    assert_eq!(shown, again); // the game kept
     world_free(&w);
 }
 
@@ -246,14 +259,14 @@ fn solitaire() {
     let recycled = render(w.area);
     assert_eq!(recycled, start);
     // Restart: the same deal, from its start; New Game: another one
-    let (restart, _) = buttons(&w);
+    let sol = sol_bar(&w);
     for _ in 0..5 {
         click(&w, 1, 50.0, 50.0);
     }
     spin(20);
     assert_ne!(render(w.area), start);
     unfocus(&w);
-    restart.emit_clicked();
+    sol.restart.emit_clicked();
     assert!(focused(&w));
     spin(20);
     assert_eq!(render(w.area), start);
@@ -262,9 +275,112 @@ fn solitaire() {
     let other = render(w.area);
     assert_ne!(other, start);
     click(&w, 1, 50.0, 50.0);
-    restart.emit_clicked();
+    sol.restart.emit_clicked();
     spin(20);
     assert_eq!(render(w.area), other);
+    world_free(&w);
+}
+
+fn solitaire_undo() {
+    if no_display() {
+        return;
+    }
+    let w = world_init(Some("solitaire"));
+    let sol = sol_bar(&w);
+    let start = render(w.area);
+    assert!(!sol.undo.is_sensitive());
+    click(&w, 1, 50.0, 50.0);
+    spin(20);
+    let one = render(w.area);
+    click(&w, 1, 50.0, 50.0);
+    assert!(sol.undo.is_sensitive());
+    sol.undo.emit_clicked();
+    spin(20);
+    assert_eq!(render(w.area), one);
+    // Restart is undone too
+    sol.restart.emit_clicked();
+    spin(20);
+    assert_eq!(render(w.area), start);
+    assert!(press(&w, gdk::GDK_KEY_z, gdk::GDK_CONTROL_MASK));
+    spin(20);
+    assert_eq!(render(w.area), one);
+    assert!(press(&w, gdk::GDK_KEY_u, 0));
+    spin(20);
+    assert_eq!(render(w.area), start);
+    assert!(!sol.undo.is_sensitive());
+    assert!(press(&w, gdk::GDK_KEY_u, 0)); // nothing left: nothing done
+    // A new game: nothing of the last one comes back
+    click(&w, 1, 50.0, 50.0);
+    assert!(press(&w, gdk::GDK_KEY_r, 0));
+    assert!(!sol.undo.is_sensitive());
+    world_free(&w);
+}
+
+/// An easy deal played with the mouse as the solver wins it
+fn solitaire_won() {
+    use lookin::games::solitaire_deal::{find_deal, solve, Level, Move, Source, Table};
+    if no_display() {
+        return;
+    }
+    let w = world_init(Some("solitaire"));
+    let sol = sol_bar(&w);
+    render(w.area);
+    game_srand(3);
+    let seed = game_rand() as u32;
+    game_srand(3);
+    sol.levels.set_selected(1);
+    let deck = find_deal(Level::Easy, seed);
+    let mut table = Table::new(&deck);
+    let (mut stock, mut waste) = (deck[28..].to_vec(), Vec::new());
+    let foundation_x = |suit: u8| width(w.area) - 360.0 + f64::from(suit) * 85.0 + 10.0;
+    let column_x = |i: usize| 50.0 + i as f64 * 85.0;
+    let title = "Game: Klondike Solitaire";
+    for m in solve(&deck).expect("a deal that can be won") {
+        assert_eq!(label(w.label), title);
+        let (from, count) = match m {
+            Move::Foundation(from) => (from, 1),
+            Move::Column { from, count, .. } => (from, count),
+        };
+        match from {
+            Source::Stock(c) => {
+                while waste.last() != Some(&c) {
+                    click(&w, 1, 50.0, 50.0);
+                    match stock.pop() {
+                        Some(c) => waste.push(c),
+                        None => stock.extend(waste.drain(..).rev()),
+                    }
+                }
+                click(&w, 1, 135.0, 50.0);
+                waste.pop();
+            }
+            Source::Column(i) => click(&w, 1, column_x(i), 140.0 + (table.column_len(i) - count) as f64 * 22.0 + 10.0),
+        }
+        match m {
+            Move::Foundation(_) => {
+                let before = table.foundations();
+                assert!(table.play(m));
+                let suit = (0..4).find(|&s| table.foundations()[s] != before[s]).expect("a card up");
+                click(&w, 1, foundation_x(suit as u8), 50.0);
+            }
+            Move::Column { to, .. } => {
+                click(&w, 1, column_x(to), 150.0);
+                assert!(table.play(m));
+            }
+        }
+    }
+    assert!(table.won());
+    assert_eq!(label(w.label), "Game: Klondike Solitaire - You win!");
+    // The cards fly, the table takes no click
+    spin(200);
+    let early = render(w.area);
+    click(&w, 1, 50.0, 50.0);
+    spin(300);
+    assert_ne!(render(w.area), early);
+    // Undone: the game goes on; a new one: no longer won
+    sol.undo.emit_clicked();
+    assert_eq!(label(w.label), title);
+    assert!(press(&w, gdk::GDK_KEY_r, 0));
+    assert_eq!(label(w.label), title);
     world_free(&w);
 }
 
