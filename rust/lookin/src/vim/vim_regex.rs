@@ -482,12 +482,23 @@ pub fn count(buf: &gtk4::TextBuffer, re: &Regex, at: Option<&It>) -> (c_int, c_i
     (all.len() as c_int, index)
 }
 
-/// Apply tag to every match (removed everywhere first), max_matches at most
-pub fn tag_matches(buf: &gtk4::TextBuffer, re: Option<&Regex>, tag: &gtk4::TextTag, max_matches: c_int) {
-    let (s, e) = buf.bounds();
+/// Apply tag to every match in some lines, first to last (None: in the whole
+/// text), once removed from them; max_matches at most
+pub fn tag_matches(buf: &gtk4::TextBuffer, re: Option<&Regex>, tag: &gtk4::TextTag, max_matches: c_int, lines: Option<(c_int, c_int)>) {
+    let (mut s, mut e) = buf.bounds();
+    if let Some((first, last)) = lines {
+        s.set_line(first.max(0)); // past the end: the last line
+        if last < buf.line_count() - 1 {
+            e.set_line(last.max(0));
+            if !e.ends_line() {
+                e.forward_to_line_end();
+            }
+        }
+    }
     buf.remove_tag(tag, &s, &e);
     let Some(re) = re else { return };
-    let text = buffer_text(buf);
+    let base = s.offset() as usize;
+    let text = buf.slice(&s, &e, true);
     let bytes = text.as_bytes();
     let mut last_byte = 0usize;
     let mut last_char = 0usize;
@@ -500,7 +511,7 @@ pub fn tag_matches(buf: &gtk4::TextBuffer, re: Option<&Regex>, tag: &gtk4::TextT
             let ce = cs + index_to_offset(bytes, bs as usize, be as usize);
             last_byte = be as usize;
             last_char = ce;
-            buf.apply_tag(tag, &buf.iter_at_offset(cs as i32), &buf.iter_at_offset(ce as i32));
+            buf.apply_tag(tag, &buf.iter_at_offset((base + cs) as i32), &buf.iter_at_offset((base + ce) as i32));
             n += 1;
         }
         let _ = mi.next();

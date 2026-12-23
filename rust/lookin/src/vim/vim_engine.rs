@@ -10,7 +10,7 @@
 
 #![forbid(unsafe_code)]
 
-use super::vim_engine_ex::{confirm_end, confirm_key, cmdline_cancel, cmdline_submit, highlight_search, word_under_cursor};
+use super::vim_engine_ex::{confirm_end, confirm_key, cmdline_cancel, cmdline_submit, highlight_changes, highlight_search, word_under_cursor};
 use super::vim_engine_insert::{insert_key, leave_insert, start_insert};
 use super::vim_engine_motions::{do_motion, move_cursor, Motion};
 use super::vim_engine_normal::{exec_simple, open_cmdline_for, start_recording_dot};
@@ -304,6 +304,8 @@ pub struct VimEngine {
     // Search
     pub hl_active: Cell<bool>,    // hlsearch shown (until :noh)
     pub buffer_dirty: Cell<bool>, // buffer changed since the highlight
+    pub changed: Cell<Option<(c_int, c_int)>>, // between these offsets
+    pub highlight_all: Cell<bool>, // to do again in the whole text
     pub confirm: RefCell<Option<Confirm>>, // :s///c waiting for an answer
     pub confirm_stale: Cell<bool>,         // the text changed under it
 
@@ -733,6 +735,8 @@ impl VimEngine {
         jump_pos: Cell::new(0),
         hl_active: Cell::new(false),
         buffer_dirty: Cell::new(false),
+        changed: Cell::new(None),
+        highlight_all: Cell::new(false),
         confirm: RefCell::new(None),
         confirm_stale: Cell::new(false),
         macro_depth: Cell::new(0),
@@ -930,12 +934,21 @@ fn finish_key(e: &VimEngine, resume_insert: bool) {
         start_insert(e, b'i' as u32, 1, MODE_INSERT);
         *e.dot_pending.borrow_mut() = Some(b"i".to_vec());
     }
-    if e.buffer_dirty.get() && e.hl_active.get() && !is_insert(e.mode.get()) {
-        e.buffer_dirty.set(false);
-        highlight_search(e);
-    }
+    refresh_highlight(e);
     e.last_cursor_off.set(cursor(e).off());
     state_changed(e);
+}
+
+/// The matches highlighted follow the changes, once the macro is done
+pub fn refresh_highlight(e: &VimEngine) {
+    if e.replaying.get() > 0 || is_insert(e.mode.get()) {
+        return;
+    }
+    if e.highlight_all.get() {
+        highlight_search(e);
+    } else if e.buffer_dirty.get() && e.hl_active.get() {
+        highlight_changes(e);
+    }
 }
 
 pub fn after_command(e: &VimEngine) {

@@ -355,8 +355,20 @@ pub fn record_insert_key(e: &VimEngine, k: u32) {
     record_insert_keys(e, &utf8(k));
 }
 
+/// The text changed at offset, where removed characters gave way to added
+/// ones: the range to highlight again grows
+fn note_change(e: &VimEngine, at: c_int, added: c_int, removed: c_int) {
+    let was_dirty = e.buffer_dirty.replace(true);
+    let (from, to) = match e.changed.get() {
+        Some((from, to)) => (from.min(at), if to > at { (to - removed).max(at) + added } else { at + added }),
+        None if was_dirty => return, // changes not followed
+        None => (at, at + added),
+    };
+    e.changed.set(Some((from, to)));
+}
+
 pub fn on_insert_text(e: &VimEngine, loc: &It, text: &[u8]) {
-    e.buffer_dirty.set(true);
+    note_change(e, loc.off(), strlen(text) as c_int, 0);
     let t = until_nul(text).to_vec();
     let loc = *loc;
     undo_record(e, true, loc.off(), &t, strlen(&t) as c_int);
@@ -371,7 +383,7 @@ pub fn on_insert_text(e: &VimEngine, loc: &It, text: &[u8]) {
 }
 
 pub fn on_delete_range(e: &VimEngine, s: &It, t: &It) {
-    e.buffer_dirty.set(true);
+    note_change(e, s.off(), 0, t.off() - s.off());
     let (s, t) = (*s, *t);
     if !e.undoing.get() {
         let text = s.slice(&t);

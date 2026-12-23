@@ -82,7 +82,41 @@ pub fn search(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int, from: 
     Some(pos)
 }
 
+/// Matches highlighted at most
+const MAX_MATCHES: c_int = 20000;
+/// Lines highlighted around the match while the pattern is typed: more than
+/// a screen
+const TYPED_LINES: c_int = 300;
+
+/// Highlight the matches again after a change: in the lines changed only
+pub fn highlight_changes(e: &VimEngine) {
+    let changed = e.changed.get();
+    let last = e.shared.last_pat.borrow().clone();
+    let (Some((from, to)), Some(z)) = (changed, last) else { return highlight_search(e) };
+    // A match may go over a line break
+    let many_lines = [&b"\\n"[..], b"\\_", b"\\s\\+$"].iter().any(|x| z.b().windows(x.len()).any(|w| w == *x));
+    if many_lines || e.opt.get().hlsearch == 0 {
+        return highlight_search(e);
+    }
+    let lines = (iter_at(e, from).line(), iter_at(e, to).line());
+    let re = compile(e, z.b(), true);
+    tag_matches(gbuf(e), re.as_ref(), &e.tag_search, MAX_MATCHES, Some(lines));
+    highlight_done(e);
+}
+
+fn highlight_done(e: &VimEngine) {
+    e.buffer_dirty.set(false);
+    e.changed.set(None);
+}
+
 pub fn highlight_search(e: &VimEngine) {
+    if e.global_depth.get() > 0 || e.replaying.get() > 0 {
+        // Once, at the end of :g or of the macro
+        e.buffer_dirty.set(true);
+        e.highlight_all.set(true);
+        return;
+    }
+    e.highlight_all.set(false);
     let last = e.shared.last_pat.borrow().clone();
     let pat = match &last {
         Some(z) if e.hl_active.get() && e.opt.get().hlsearch != 0 => z.b().to_vec(),
@@ -92,8 +126,8 @@ pub fn highlight_search(e: &VimEngine) {
         }
     };
     let re = compile(e, &pat, true);
-    tag_matches(gbuf(e), re.as_ref(), &e.tag_search, 20000);
-    e.buffer_dirty.set(false);
+    tag_matches(gbuf(e), re.as_ref(), &e.tag_search, MAX_MATCHES, None);
+    highlight_done(e);
 }
 
 pub fn word_under_cursor(e: &VimEngine) -> Option<(It, It)> {
@@ -220,6 +254,7 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
     if prompt == b':' as u32 {
         history_add(e, b':' as u32, &text);
         ex_line(e, &text);
+        refresh_highlight(e);
         state_changed(e);
         return;
     }
@@ -293,7 +328,10 @@ pub fn cmdline_changed(e: &VimEngine, text: &[u8]) {
         place_cursor(e, &ms);
     }
     if e.opt.get().hlsearch != 0 {
-        tag_matches(gbuf(e), Some(&re), &e.tag_search, 20000);
+        // Here only: the whole text once the pattern is typed
+        let line = cursor_line(e);
+        remove_tag_everywhere(e, &e.tag_search);
+        tag_matches(gbuf(e), Some(&re), &e.tag_search, MAX_MATCHES, Some((line - TYPED_LINES, line + TYPED_LINES)));
     }
     drop(re);
     state_changed(e);
@@ -785,6 +823,9 @@ pub fn ex_global(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int, invert: bool) {
         ex_line(e, cmd);
     }
     e.global_depth.set(e.global_depth.get() - 1);
+    if e.highlight_all.get() || e.hl_active.get() {
+        highlight_search(e); // the pattern is another one
+    }
     for m in &marks {
         delete_mark(e, m);
     }

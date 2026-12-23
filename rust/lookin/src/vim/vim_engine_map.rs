@@ -117,6 +117,7 @@ fn run_held(e: &VimEngine, last: bool) {
     }
     e.replaying.set(e.replaying.get() - 1);
     host(e).map_wait(!e.held.borrow().is_empty());
+    refresh_highlight(e);
     show_cmdline(e);
     state_changed(e);
 }

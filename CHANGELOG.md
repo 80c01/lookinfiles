@@ -108,6 +108,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   own); `'A` opens the file of the mark.
 - Vim mode: a macro no longer records `Enter`, `Tab`, `Ctrl+W`... typed in
   Insert mode twice.
+- Vim mode: with matches highlighted, a change in a large file, a macro and
+  `:g` no longer look for them again in the whole text at each step, nor does
+  each letter of a pattern being typed.
 - Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
   the column instead of going to the start of the line.
 - Saving a file (`C-x C-s`, `Ctrl+S`, the command palette) and opening one no
