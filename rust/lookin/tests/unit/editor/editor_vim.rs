@@ -50,6 +50,7 @@ pub const SUITE: Suite = Suite {
     name: "editor_vim",
     display: true,
     cases: &[
+        ("vimrc", vimrc), // first: it is read once
         ("build", build),
         ("modes", modes),
         ("echo", echo),
@@ -76,6 +77,10 @@ thread_local! {
 
 fn init() {
     setenv("LANGUAGE", "C");
+    let config = tmp_dir("lookin-vim-XXXXXX");
+    std::fs::create_dir(config.join("lookinfiles")).unwrap();
+    set_contents(config.join("lookinfiles/vimrc"), "nnoremap \\t x\nautocmd x\nset timeoutlen=20\ninoremap jk <Esc>\n");
+    setenv("XDG_CONFIG_HOME", config.to_str().unwrap());
     // SAFETY: the editor's hook; a timeout of the default main context, kept
     // for the run (as the C did)
     unsafe {
@@ -286,6 +291,37 @@ fn made_view(w: *mut World) -> Option<Tab> {
         }
     }
     None
+}
+
+/// The mappings of the vimrc; a key that may start one waits, then is typed
+fn vimrc() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(None, "abc");
+    let t = tabp(w, 0);
+    vim_activate(&t);
+    echo_is(w, "vimrc, line 2: not supported: autocmd", true);
+    let typed = |keys: &str| {
+        for c in keys.chars() {
+            assert_ne!(vim_handle_key(&t, c as c_uint, 0), 0, "{c}");
+        }
+    };
+    let buffer = tab_buffer(&t).unwrap();
+    let text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
+    typed("\\t");
+    assert_eq!(text(), "bc");
+    typed("ij");
+    assert_eq!(text(), "bc");
+    while text() == "bc" {
+        gtk4::glib::MainContext::default().iteration(true);
+    }
+    assert_eq!(text(), "jbc");
+    typed("jk");
+    assert_eq!(text(), "jbc");
+    typed("x");
+    assert_eq!(text(), "bc");
+    world_free(w);
 }
 
 fn world_free(w: *mut World) {

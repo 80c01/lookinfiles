@@ -16,14 +16,16 @@ use super::vim_engine_motions::{do_motion, move_cursor, Motion};
 use super::vim_engine_normal::{exec_simple, open_cmdline_for, start_recording_dot};
 use super::vim_engine_ops::{apply_operator, exec_operator, exec_operator_lines, motion_range};
 use super::vim_engine_visual::{enter_visual, exec_visual, exit_visual, update_visual};
-use super::vim_keys::{ctrl, is_ctrl, is_special, to_display, vim_key_normalize, KEY_BS, KEY_CR, KEY_ESC, KEY_NL, KEY_TAB};
+use super::vim_keys::{ctrl, is_ctrl, to_display, vim_key_normalize, KEY_BS, KEY_CR, KEY_ESC, KEY_NL};
 use super::vim_motion::{clamp_normal, first_nonblank, line_end, vcol};
 use super::vim_parse::{parse, VimCmd};
 use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
-use crate::glib::{until_nul, Gboolean};
+use crate::glib::until_nul;
 pub use super::vim_engine_state::*;
 pub use super::vim_text::Z;
-use super::vim_shared::{file_mark_elsewhere, VimShared};
+use super::vim_engine_map::{cmdline_key, drop_held, map_key};
+pub use super::vim_shared::VimOptions;
+use super::vim_shared::{file_mark_elsewhere, Options, VimShared};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -94,6 +96,11 @@ pub trait VimHost {
     fn cmdline_open(&self, _prompt: u32, _text: &[u8]) -> bool {
         false
     }
+    /// The cursor of that command line goes back n characters
+    fn cmdline_left(&self, _n: c_int) {}
+    /// Keys that may start a mapping wait (or no longer): call
+    /// vim_engine_map::map_timeout() after 'timeoutlen'
+    fn map_wait(&self, _on: bool) {}
     /// An Ex command the engine does not know: None when the host has no
     /// commands, else Some((handled, error message if want_err; empty: the
     /// host showed it))
@@ -168,28 +175,6 @@ pub trait VimHost {
 struct NoHost;
 impl VimHost for NoHost {}
 
-/// The engine's options (:set)
-#[derive(Clone, Copy, Default)]
-pub struct VimOptions {
-    pub ignorecase: Gboolean,
-    pub smartcase: Gboolean,
-    pub hlsearch: Gboolean,
-    pub incsearch: Gboolean,
-    pub wrapscan: Gboolean,
-    pub expandtab: Gboolean,
-    pub autoindent: Gboolean,
-    pub autoread: Gboolean,
-    pub unnamedplus: Gboolean,
-    pub shiftwidth: c_int,
-    pub tabstop: c_int,
-    pub softtabstop: c_int,
-    pub textwidth: c_int,
-    pub fixendofline: Gboolean,
-}
-
-
-
-
 /// One buffer change, for the engine's own undo list
 pub struct UndoOp {
     pub insert: bool,
@@ -243,7 +228,11 @@ pub struct VimEngine {
     handlers: RefCell<Vec<gtk4::glib::SignalHandlerId>>,
     pub buf: gtk4::TextBuffer, // held by the engine
     host: RefCell<Rc<dyn VimHost>>,
-    pub opt: Cell<VimOptions>,
+    pub opt: Options,
+    pub held: RefCell<Vec<u32>>, // keys that may start a mapping
+    pub nomap: Cell<c_int>,      // > 0: keys are not mapped (., :normal)
+    pub sourcing: Cell<bool>,    // running a vimrc: errors go to source_error
+    pub source_error: RefCell<Option<Vec<u8>>>,
     pub id: u32,             // its number among the engines
     pub shared: Rc<VimShared>, // registers, macros, searches... of all the files
     pub mode: Cell<c_int>,
@@ -254,6 +243,7 @@ pub struct VimEngine {
     pub cl_prompt: Cell<u32>,       // ':' '/' '?' (0: closed)
     pub cl_internal: Cell<bool>,    // typed through feed() (replay)
     pub cl_text: RefCell<Vec<u8>>,     // internal command line text
+    pub cl_left: Cell<c_int>,          // its cursor, in characters from the end
     pub cl_return_mode: Cell<c_int>, // mode under the command line
     pub cl_has_op: Cell<bool>,      // operator waiting for a / ? motion
     pub cl_op: Cell<VimCmd>,
@@ -499,6 +489,12 @@ pub fn message(e: &VimEngine, error: bool, text: &[u8]) {
     if error {
         e.beeped.set(true);
     }
+    if e.sourcing.get() {
+        if error {
+            e.source_error.borrow_mut().get_or_insert_with(|| text.to_vec());
+        }
+        return;
+    }
     host(e).message(until_nul(text), error);
 }
 
@@ -678,29 +674,19 @@ impl VimEngine {
         tag_incsearch: ensure_tag(buf, c"vim-incsearch", c"@editor_match_current"),
         buf: buf.clone(),
         id: shared.new_id(),
+        opt: Options::new(&shared),
         shared,
+        held: RefCell::new(Vec::new()),
+        nomap: Cell::new(0),
+        sourcing: Cell::new(false),
+        source_error: RefCell::new(None),
         host: RefCell::new(host),
-        opt: Cell::new(VimOptions {
-            ignorecase: 1,
-            smartcase: 1,
-            hlsearch: 1,
-            incsearch: 1,
-            wrapscan: 1,
-            expandtab: 1,
-            autoindent: 1,
-            autoread: 1,
-            fixendofline: 1,
-            unnamedplus: 1,
-            shiftwidth: 4,
-            tabstop: 8,
-            softtabstop: -1,
-            textwidth: 0,
-        }),
         mode: Cell::new(MODE_NORMAL),
         pending: RefCell::new(Vec::new()),
         cl_prompt: Cell::new(0),
         cl_internal: Cell::new(false),
         cl_text: RefCell::new(Vec::new()),
+        cl_left: Cell::new(0),
         cl_return_mode: Cell::new(MODE_NORMAL),
         cl_has_op: Cell::new(false),
         cl_op: Cell::new(VimCmd::default()),
@@ -872,7 +858,7 @@ pub fn mode_label(e: &VimEngine) -> &'static str {
 /// The keys of the command being typed, as shown (Vim's showcmd)
 pub fn pending_keys(e: &VimEngine) -> Vec<u8> {
     let mut raw = Vec::new();
-    for &k in e.pending.borrow().iter() {
+    for &k in e.pending.borrow().iter().chain(e.held.borrow().iter()) {
         push_char(&mut raw, k);
     }
     to_display(&raw)
@@ -1082,11 +1068,7 @@ fn feed_key(e: &VimEngine, key: u32) -> bool {
                 }
             }
             _ => {
-                if !is_special(key) {
-                    push_char(&mut e.cl_text.borrow_mut(), key);
-                } else if key == KEY_TAB {
-                    e.cl_text.borrow_mut().push(b'\t');
-                }
+                cmdline_key(e, key);
             }
         }
         return true;
@@ -1127,22 +1109,34 @@ pub fn feed(e: &VimEngine, key: u32) -> bool {
     if key == 0 {
         return false;
     }
+    map_key(e, key) || feed_plain(e, key)
+}
+
+/// A key, not mapped
+pub fn feed_plain(e: &VimEngine, key: u32) -> bool {
     let handled = feed_key(e, key);
     if e.shared.rec_reg.get() != 0 && e.replaying.get() == 0 {
         if e.shared.rec_started.get() {
             e.shared.rec_started.set(false);
         } else if handled {
-            push_char(&mut e.shared.rec.borrow_mut(), key);
+            push_key(e, key);
         }
     }
     handled
 }
 
+/// Record a key of the macro
+pub fn push_key(e: &VimEngine, key: u32) {
+    push_char(&mut e.shared.rec.borrow_mut(), key);
+}
+
 pub fn feed_internal(e: &VimEngine, keys: &[u8]) {
+    e.nomap.set(e.nomap.get() + 1);
     e.replaying.set(e.replaying.get() + 1);
     for k in chars(keys) {
         feed(e, k);
     }
+    e.nomap.set(e.nomap.get() - 1);
     e.replaying.set(e.replaying.get() - 1);
 }
 
@@ -1150,6 +1144,9 @@ pub fn feed_internal(e: &VimEngine, keys: &[u8]) {
 pub fn cancel_pending(e: &VimEngine) -> bool {
     if confirm_pending(e) {
         confirm_end(e);
+        return true;
+    }
+    if drop_held(e) {
         return true;
     }
     if e.pending.borrow().is_empty() {
@@ -1163,6 +1160,7 @@ pub fn cancel_pending(e: &VimEngine) -> bool {
 /// Back to Normal mode, nothing pending
 pub fn reset(e: &VimEngine) {
     confirm_end(e);
+    drop_held(e);
     e.pending.borrow_mut().clear();
     if e.mode.get() == MODE_CMDLINE {
         cmdline_cancel(e);

@@ -503,7 +503,7 @@ fn cmdline_history_completion() {
     assert_eq!(c.len(), 1);
     assert_eq!(c[0], "nohlsearch");
     assert_eq!(at, 0);
-    let c = matches(&f.e, "%so", &mut at).unwrap();
+    let c = matches(&f.e, "%sor", &mut at).unwrap();
     assert_eq!(c.len(), 1);
     assert_eq!(c[0], "sort");
     assert_eq!(at, 1);

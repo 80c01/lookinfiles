@@ -171,6 +171,7 @@ pub fn cmdline_open(e: &VimEngine, prompt: u32, text: Option<&[u8]>) {
     if e.replaying.get() > 0 || !host(e).cmdline_open(prompt, &text) {
         e.cl_internal.set(true);
         *e.cl_text.borrow_mut() = text;
+        e.cl_left.set(0);
     }
     state_changed(e);
 }

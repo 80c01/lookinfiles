@@ -478,6 +478,7 @@ pub mod editor {
     pub mod editor_tagbar;
     pub mod editor_vim;
     pub mod editor_vim_files;
+    pub mod editor_vim_rc;
     pub mod editor_watch;
     pub mod file_save;
     pub mod line_comment;
@@ -597,7 +598,9 @@ pub mod vim {
     pub mod vim_engine_motions;
     pub mod vim_engine_normal;
     pub mod vim_engine_ops;
+    pub mod vim_engine_map;
     pub mod vim_engine_state;
+    pub mod vim_map;
     pub mod vim_shared;
     pub mod vim_engine_visual;
     pub mod vim_ex;

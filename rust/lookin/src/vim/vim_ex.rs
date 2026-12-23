@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_map::map_command;
 use std::ffi::c_int;
 
 pub const ADDR_NONE: c_int = 0;
@@ -108,6 +109,7 @@ const EX_NAMES: &[(&str, usize, Option<&str>)] = &[
     ("split", 2, None),
     ("vsplit", 2, None),
     ("only", 2, None),
+    ("source", 2, None),
     ("close", 3, None),
 ];
 
@@ -117,7 +119,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "undo", "delete", "yank", "print", "put", "move", "mark", "marks", "copy", "center", "join", "jumps", "global", "vglobal", "normal",
     "nohlsearch", "registers", "redo", "read", "retab", "right", "left", "tabnext", "tabprevious", "file", "help", "tag", "Symbols", "WSymbols",
     "References", "Problems", "Rename", "Format", "CodeAction", "Implementation", "TypeDefinition", "TagbarToggle", "split", "vsplit", "only",
-    "close",
+    "close", "source", "map", "nmap", "vmap", "imap", "omap", "noremap", "nnoremap", "vnoremap", "inoremap", "onoremap", "unmap", "nunmap",
 ];
 
 fn expand_name(typed: &[u8]) -> Option<&'static str> {
@@ -343,6 +345,9 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
         full = Some(typed.clone());
     } else if !typed.is_empty() {
         full = expand_name(&typed).map(|n| n.as_bytes().to_vec());
+        if full.is_none() && map_command(&typed, false).is_some() {
+            full = Some(typed.clone()); // :nmap, :inoremap...
+        }
         if full.is_none() && typed[0] == b'k' && typed.len() == 2 {
             // :ka sets mark a
             full = Some(b"mark".to_vec());

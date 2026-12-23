@@ -5,6 +5,7 @@
 
 use super::vim_engine::*;
 use super::vim_engine_ex::{ex_global, ex_substitute, highlight_search, parse_count, resolve_range};
+use super::vim_engine_map::ex_map;
 use super::vim_engine_ops::{align_lines, delete_lines, join_lines, put_lines, shift_lines};
 use super::vim_ex::{parse as ex_parse, Cmd};
 use super::vim_keys::{ctrl, to_display};
@@ -258,6 +259,7 @@ enum Field {
     TabStop,
     SoftTabStop,
     TextWidth,
+    TimeoutLen,
     UnnamedPlus,
 }
 
@@ -282,6 +284,7 @@ const OPTIONS: &[OptDef] = &[
     OptDef { name: b"tabstop", abbr: b"ts", kind: OptKind::Int, field: Field::TabStop },
     OptDef { name: b"softtabstop", abbr: b"sts", kind: OptKind::Int, field: Field::SoftTabStop },
     OptDef { name: b"textwidth", abbr: b"tw", kind: OptKind::Int, field: Field::TextWidth },
+    OptDef { name: b"timeoutlen", abbr: b"tm", kind: OptKind::Int, field: Field::TimeoutLen },
     OptDef { name: b"clipboard", abbr: b"cb", kind: OptKind::Clipboard, field: Field::UnnamedPlus },
 ];
 
@@ -300,6 +303,7 @@ fn field(o: &mut VimOptions, f: Field) -> &mut c_int {
         Field::TabStop => &mut o.tabstop,
         Field::SoftTabStop => &mut o.softtabstop,
         Field::TextWidth => &mut o.textwidth,
+        Field::TimeoutLen => &mut o.timeoutlen,
         Field::UnnamedPlus => &mut o.unnamedplus,
     }
 }
@@ -317,7 +321,8 @@ fn option_value(e: &VimEngine, o: &OptDef) -> Vec<u8> {
     }
 }
 
-fn ex_set(e: &VimEngine, args: &[u8]) {
+/// :set; local: :setlocal, not for the next files
+fn ex_set(e: &VimEngine, args: &[u8], local: bool) {
     if args.is_empty() || args == b"all" {
         let mut out = Vec::new();
         for o in OPTIONS {
@@ -374,6 +379,11 @@ fn ex_set(e: &VimEngine, args: &[u8]) {
                 }
                 break;
             }
+            if !local && !w.ends_with(b"?") && !w.ends_with(b"!") && !w.starts_with(b"inv") {
+                let mut sets = e.shared.view_sets.borrow_mut();
+                sets.retain(|s| s != w);
+                sets.push(w.to_vec());
+            }
             continue;
         };
         let mut opts = e.opt.get();
@@ -405,7 +415,13 @@ fn ex_set(e: &VimEngine, args: &[u8]) {
         } else {
             *f = value.as_deref().is_some_and(|v| v.windows(7).any(|x| x == b"unnamed")) as c_int;
         }
+        let value = *field(&mut opts, o.field);
         e.opt.set(opts);
+        if !local {
+            let mut next = e.shared.options.get();
+            *field(&mut next, o.field) = value;
+            e.shared.options.set(next);
+        }
         if !query {
             host_ex(e, b"set", false, w, false);
         }
@@ -717,6 +733,9 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
     }
 
     let part = c.naddr > 0 && (l1 > 0 || l2 < last); // not the whole text
+    if ex_map(e, name, c.bang, &c.args) {
+        return;
+    }
     begin_user_action(e);
     match name {
         b"" => {
@@ -821,7 +840,7 @@ fn ex_command(e: &VimEngine, c: &Cmd) {
             e.hl_active.set(false);
             highlight_search(e);
         }
-        b"set" => ex_set(e, &c.args),
+        b"set" => ex_set(e, &c.args, c.typed.starts_with(b"setl")),
         b"registers" => ex_registers(e, &c.args),
         b"marks" => ex_marks(e),
         b"jumps" => ex_jumps(e),

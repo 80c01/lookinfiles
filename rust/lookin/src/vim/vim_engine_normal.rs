@@ -8,6 +8,7 @@ use super::vim_text::{unichar_isspace, unichar_tolower};
 use super::vim_engine_ex::{cmdline_open, substitute_repeat, word_under_cursor};
 use super::vim_engine_ex_cmds::ex_line;
 use super::vim_engine_insert::{clamp_int, insert_newline, open_line, start_insert};
+use super::vim_engine_map::{map_timeout, show_cmdline};
 use super::vim_engine_ops::{delete_block, delete_lines, exec_operator, exec_operator_lines, join_lines, put_lines, range_iters, transform_span, yank_range};
 use super::vim_engine_visual::{enter_visual, exit_visual, reselect_visual, update_visual, visual_range};
 use super::vim_keys::{ctrl, KEY_CR, KEY_ESC, KEY_NL, KEY_TAB};
@@ -673,10 +674,12 @@ fn exec_macro(e: &VimEngine, mut reg: u32, count: c_int) {
             feed(e, get_char(&keys, p));
             p = next(&keys, p);
         }
+        map_timeout(e);
         e.replaying.set(e.replaying.get() - 1);
         i += 1;
     }
     e.macro_depth.set(e.macro_depth.get() - 1);
+    show_cmdline(e);
 }
 
 pub fn open_cmdline_for(e: &VimEngine, prompt: u32, op: Option<&VimCmd>) {
@@ -915,7 +918,10 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
             if e.shared.rec_reg.get() != 0 {
                 let r = e.shared.rec_reg.get();
                 e.shared.rec_reg.set(0);
-                let keys = e.shared.rec.borrow().clone();
+                let mut keys = e.shared.rec.borrow().clone();
+                if e.replaying.get() > 0 && keys.ends_with(b"q") {
+                    keys.pop(); // recorded before it was known not to start a mapping
+                }
                 if r >= k(b'A') && r <= k(b'Z') {
                     reg_set(e, r, &keys, REG_CHAR, REG_YANK);
                 } else {

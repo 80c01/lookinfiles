@@ -70,8 +70,39 @@ de plus, et `~` marque les lignes d’écran sous la dernière ligne.
 `fixendofline` (`fixeol`, actif par défaut) ajoute ce saut à l’écriture d’un
 fichier qui n’en avait pas ; `:set nofixeol` laisse le fichier sans.
 
-Les options ne sont pas lues dans un `.vimrc` : réglez-les dans l’onglet
-avec `:set`.
+`:set` dans un onglet vaut aussi pour les fichiers ouverts ensuite ; les
+options de recherche, `clipboard` et `timeoutlen` changent dans tous les
+fichiers ouverts. `:setlocal` ne vaut que pour ce fichier.
+
+## Votre vimrc
+
+Le premier onglet Vim lit `~/.config/lookinfiles/vimrc` (votre `~/.vimrc`
+n’est pas lu). Il accepte les options, les raccourcis et la touche `<leader>` :
+
+```vim
+" un commentaire
+set shiftwidth=2 number textwidth=80
+let mapleader = " "
+nnoremap <leader>w :w<CR>
+nnoremap <leader>s :%s//g<Left><Left>
+inoremap jk <Esc>
+```
+
+| Commande | Raccourcis valables |
+|---|---|
+| `:map` / `:noremap` | en mode Normal, en mode Visuel et après un opérateur |
+| `:nmap` / `:nnoremap` | en mode Normal |
+| `:vmap` / `:vnoremap` (`x`...) | en mode Visuel |
+| `:omap` / `:onoremap` | après un opérateur |
+| `:imap` / `:inoremap` | en mode Insertion |
+| `:unmap`, `:nunmap`..., `:mapclear`, `:nmapclear`... | supprimés |
+
+Avec `nore`, les touches obtenues ne sont pas remplacées à leur tour. `:nmap`
+seul liste les raccourcis. Une touche qui peut commencer un raccourci attend
+la suivante pendant `timeoutlen` millisecondes (1000). Les touches `<Alt>` et
+de fonction, `<expr>`, `:cmap` et les scripts Vim ne sont pas pris en charge ;
+la première ligne non comprise est affichée à l’ouverture de l’onglet, les
+autres sont lues quand même. `:source` relit le fichier.
 
 ## Navigation dans le code
 

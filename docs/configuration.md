@@ -18,6 +18,7 @@ Settings and data are kept in `~/.config/lookinfiles/`
 | `debug.ini` | The debug configuration of each project (program, arguments, folder, environment, Python...; see [debugger.md](debugger.md#configuration)): a group per project folder |
 | `jupyter.ini` | The Python chosen for the notebooks of a folder and of its subfolders (**Python Interpreter…** of a notebook's kernel menu): a group per folder, `python=<path>` |
 | `settings.ini` | Your preferences (written by the Preferences dialog, `Ctrl+,`, see [Preferences](#preferences)) |
+| `vimrc` | Options and key mappings of the Vim editor mode, written by you (see [the guide](user-guide/vim.md#your-vimrc)) |
 | `theme.ini` | The chosen theme and your fonts (written by Preferences → Appearance, `Alt+T`) |
 | `themes/` | Your themes, one `.ini` file each (see [Themes](#themes)) |
 

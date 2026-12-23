@@ -66,7 +66,39 @@ line, and `~` marks the screen lines below the last line. `fixendofline`
 (`fixeol`, on by default) adds the break when writing a file that had none;
 `:set nofixeol` keeps the file without it.
 
-Options are not read from a `.vimrc`: set them in the tab with `:set`.
+`:set` in a tab also counts for the files opened after it; the search
+options, `clipboard` and `timeoutlen` change in every open file.
+`:setlocal` is for this file only.
+
+## Your vimrc
+
+The first Vim tab reads `~/.config/lookinfiles/vimrc` (your `~/.vimrc` is
+not read). It takes options, mappings and the `<leader>` key:
+
+```vim
+" a comment
+set shiftwidth=2 number textwidth=80
+let mapleader = " "
+nnoremap <leader>w :w<CR>
+nnoremap <leader>s :%s//g<Left><Left>
+inoremap jk <Esc>
+```
+
+| Command | Keys are mapped |
+|---|---|
+| `:map` / `:noremap` | in Normal and Visual mode and after an operator |
+| `:nmap` / `:nnoremap` | in Normal mode |
+| `:vmap` / `:vnoremap` (`x`...) | in Visual mode |
+| `:omap` / `:onoremap` | after an operator |
+| `:imap` / `:inoremap` | in Insert mode |
+| `:unmap`, `:nunmap`..., `:mapclear`, `:nmapclear`... | no longer |
+
+The `nore` forms do not map their result again. `:nmap` alone lists the
+mappings. A key that may start a mapping waits for the next one for
+`timeoutlen` milliseconds (1000). `<Alt>` keys, function keys, `<expr>`,
+`:cmap` and Vim scripts are not supported; the first line not understood is
+shown when the tab opens, the others are still read. `:source` reads the file
+again.
 
 ## Code navigation
 

@@ -28,6 +28,7 @@ use crate::editor::editor_latex::{editor_latex_env_command, editor_latex_match_p
 use crate::editor::editor_modes_private::{with_state, EditorModeState, VimEngine};
 use crate::editor::editor_mx::editor_mx_run_ex;
 use crate::editor::editor_tagbar::editor_tagbar_set_vim;
+use crate::editor::editor_vim_rc;
 use crate::editor::editor_vim_files::{close_all, close_tab, defer_close, save_as, tab_is_modified, write, write_all, ExError};
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
 use crate::editor::line_comment::syntax;
@@ -38,6 +39,7 @@ use crate::vim::vim_engine::{self as engine, VimHost};
 use crate::vim::vim_engine_ex::{cmdline_cancel, cmdline_changed, cmdline_history, cmdline_matches, cmdline_submit};
 use crate::vim::vim_engine_state::{clipboard_changed, register};
 use crate::vim::vim_keys::{ctrl, vim_key_from_gdk};
+use crate::vim::vim_engine_map::map_timeout;
 use crate::vim::vim_shared::VimShared;
 use crate::widgets::color_column;
 use crate::widgets::diff_gutter::line_numbers;
@@ -514,6 +516,10 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         b"tag" => {
             // :tag {name}: its definition; :tag! {name}: its declaration
             code_nav_goto_symbol(app, tab, args, bang, message_fn());
+        }
+        b"source" => {
+            let Some(e) = engine(tab) else { return (false, None) };
+            return done(editor_vim_rc::source_file(tab, &e, args));
         }
         b"wall" => return done(write_all(tab, bang).map(|said| vim_echo(tab, &said))),
         b"qall" => return done(close_all(tab, bang)),
@@ -1184,6 +1190,7 @@ struct SharedEngine {
 /// file's views share one engine)
 struct TabHost {
     tab: RefCell<Weak<EditorTab>>,
+    map_timer: RefCell<Option<gtk4::glib::SourceId>>, // keys that may start a mapping
 }
 
 impl TabHost {
@@ -1194,6 +1201,14 @@ impl TabHost {
 
     fn host(&self, tab: &Tab) {
         *self.tab.borrow_mut() = Rc::downgrade(tab);
+    }
+}
+
+impl Drop for TabHost {
+    fn drop(&mut self) {
+        if let Some(id) = self.map_timer.take() {
+            id.remove();
+        }
     }
 }
 
@@ -1242,6 +1257,29 @@ impl VimHost for TabHost {
     }
     fn file_name(&self) -> Option<Vec<u8>> {
         on_file_name(&self.tab()?)
+    }
+    fn cmdline_left(&self, n: c_int) {
+        if let Some(entry) = self.tab().and_then(|t| cl_entry(&t)) {
+            entry.set_position((entry.text().chars().count() as c_int - n).max(0));
+        }
+    }
+    fn map_wait(&self, on: bool) {
+        if let Some(id) = self.map_timer.take() {
+            id.remove();
+        }
+        let Some(tab) = self.tab().filter(|_| on) else { return };
+        let Some(e) = tab_engine(&tab) else { return };
+        let ms = e.opt.get().timeoutlen.max(0) as u64;
+        let (tab, e) = (Rc::downgrade(&tab), Rc::downgrade(&e));
+        let id = gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+            if let Some(shared) = tab.upgrade().and_then(|t| shared_of(&t)) {
+                shared.host.map_timer.take(); // it is running: nothing to remove
+            }
+            if let Some(e) = e.upgrade() {
+                map_timeout(&e);
+            }
+        });
+        *self.map_timer.borrow_mut() = Some(id);
     }
     fn jump_file(&self, path: &[u8], line: c_int, index: c_int) -> bool {
         let Some(tab) = self.tab() else { return false };
@@ -1329,13 +1367,15 @@ pub fn vim_activate(tab: &Tab) {
             shared.host.host(tab);
         }
     }
+    let mut started = false;
     if tab_engine(tab).is_none() {
-        let host = Rc::new(TabHost { tab: RefCell::new(Rc::downgrade(tab)) });
+        let host = Rc::new(TabHost { tab: RefCell::new(Rc::downgrade(tab)), map_timer: RefCell::new(None) });
         let Some(buffer) = tab_buffer(tab) else { return };
         let e = VimEngine::with_shared(&buffer, Some(host.clone()), VIM_SHARED.with(Rc::clone));
         with_state(tab, |st| st.vim = Some(e.clone()));
         set_rust_data(&buffer, SHARED_ENGINE_KEY, Rc::new(SharedEngine { engine: e, host,
             tabs: RefCell::new(vec![Rc::downgrade(tab)]) }));
+        started = true;
     }
     clip_watch_add(tab);
     hide_cmdline(tab);
@@ -1352,6 +1392,11 @@ pub fn vim_activate(tab: &Tab) {
     tagbar_set_vim(tab, statusline.p(), commandline.p());
     if let Some(e) = tab_engine(tab) {
         engine::reset(&e);
+        if started {
+            if let Err(err) = editor_vim_rc::start(&e) {
+                set_echo(tab, &String::from_utf8_lossy(&err), true);
+            }
+        }
     }
     on_state_changed(tab);
     if let Some(v) = &view {

@@ -3,7 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+use super::vim_map::Maps;
 use super::vim_text::Z;
+use crate::glib::Gboolean;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
 use std::rc::Rc;
@@ -13,6 +15,82 @@ use std::rc::Rc;
 pub struct Reg {
     pub text: Option<Z>,
     pub ty: c_int,
+}
+
+/// The engine's options (:set)
+#[derive(Clone, Copy, Default)]
+pub struct VimOptions {
+    pub ignorecase: Gboolean,
+    pub smartcase: Gboolean,
+    pub hlsearch: Gboolean,
+    pub incsearch: Gboolean,
+    pub wrapscan: Gboolean,
+    pub expandtab: Gboolean,
+    pub autoindent: Gboolean,
+    pub autoread: Gboolean,
+    pub unnamedplus: Gboolean,
+    pub shiftwidth: c_int,
+    pub tabstop: c_int,
+    pub softtabstop: c_int,
+    pub textwidth: c_int,
+    pub fixendofline: Gboolean,
+    pub timeoutlen: c_int, // ms before a key that may start a mapping is a plain one
+}
+
+impl VimOptions {
+    const DEFAULT: VimOptions = VimOptions {
+        ignorecase: 1,
+        smartcase: 1,
+        hlsearch: 1,
+        incsearch: 1,
+        wrapscan: 1,
+        expandtab: 1,
+        autoindent: 1,
+        autoread: 1,
+        fixendofline: 1,
+        unnamedplus: 1,
+        shiftwidth: 4,
+        tabstop: 8,
+        softtabstop: -1,
+        textwidth: 0,
+        timeoutlen: 1000,
+    };
+
+    /// These options with the global ones (the same in every file) of g
+    fn with_globals(self, g: &VimOptions) -> VimOptions {
+        VimOptions {
+            ignorecase: g.ignorecase,
+            smartcase: g.smartcase,
+            hlsearch: g.hlsearch,
+            incsearch: g.incsearch,
+            wrapscan: g.wrapscan,
+            unnamedplus: g.unnamedplus,
+            timeoutlen: g.timeoutlen,
+            ..self
+        }
+    }
+}
+
+/// The options of an engine: its own ones and the global ones
+pub struct Options {
+    own: Cell<VimOptions>,
+    shared: Rc<VimShared>,
+}
+
+impl Options {
+    /// Those of a new file: as the last :set left them
+    pub fn new(shared: &Rc<VimShared>) -> Options {
+        Options { own: Cell::new(shared.options.get()), shared: shared.clone() }
+    }
+
+    pub fn get(&self) -> VimOptions {
+        self.own.get().with_globals(&self.shared.options.get())
+    }
+
+    pub fn set(&self, o: VimOptions) {
+        self.own.set(o);
+        self.shared.options.set(self.shared.options.get().with_globals(&o));
+    }
 }
 
 /// A mark of a file: where it is, or was when its engine closed
@@ -26,6 +104,9 @@ pub struct FileMark {
 
 pub struct VimShared {
     next_id: Cell<u32>,
+    pub options: Cell<VimOptions>, // the global ones, and the others for a new file
+    pub view_sets: RefCell<Vec<Vec<u8>>>, // :set of the host's options, for a new tab
+    pub maps: RefCell<Maps>,
 
     // Registers
     pub regs: RefCell<Vec<Reg>>,            // 128
@@ -65,6 +146,9 @@ impl VimShared {
     pub fn new() -> Rc<VimShared> {
         Rc::new(VimShared {
             next_id: Cell::new(1),
+            options: Cell::new(VimOptions::DEFAULT),
+            view_sets: RefCell::new(Vec::new()),
+            maps: RefCell::new(Maps::default()),
             regs: RefCell::new(vec![Reg::default(); 128]),
             clip_own: RefCell::new(None),
             file_marks: RefCell::new(vec![None; 26]),

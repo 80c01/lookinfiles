@@ -700,6 +700,8 @@ Layers, from bottom to top
   (`vim_parse()`), motions and text objects on `GtkTextIter`, Vim patterns
   translated to GRegex plus `:s` replacements and buffer search, Ex command
   line parsing (ranges, abbreviations).
+- `vim_map`: the Vim key mappings (commands parsed, lookup); `vim_engine_map`
+  runs them and the lines of a `vimrc` (read by `editor_vim_rc`).
 - `vim_shared`: what the Vim engines of all the files share (registers,
   macros, last search and change, histories, file marks `A`-`Z`).
 - `vim_engine` (+ `vim_engine_motions.rs`, `_insert.rs`, `_ops.rs`, `_normal.rs`,
@@ -1748,7 +1750,8 @@ Layers, from bottom to top
   Mode implementations: `editor_notepad`, `editor_emacs` (with
   `editor_block_cursor`, its block cursor), `editor_vim` (the
   host of `vim_engine`: status line, command line, `VimHost` callbacks; its
-  `:w`, `:saveas` and `:q` are in `editor_vim_files`), and
+  `:w`, `:saveas` and `:q` are in `editor_vim_files`, the `vimrc` in
+  `editor_vim_rc`), and
   `editor_org` (Emacs Org-mode keys in tabs: maps keys to `org_doc` /
   `org_table` commands, applies only the changed lines as one undo step,
   folding with an invisible tag), and `editor_latex` (the LaTeX keys of

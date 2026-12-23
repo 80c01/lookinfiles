@@ -210,13 +210,15 @@ RULES = {
     "vim_regex": "vim_text",
     "vim_motion": "vim_text",
     "vim_parse": "vim_keys",
-    "vim_ex": "",
-    "vim_shared": "vim_text",
-    "vim_engine": "vim_keys,vim_shared,vim_motion,text_tags,vim_engine_ex,vim_engine_insert,vim_engine_motions,vim_engine_normal,vim_engine_ops,vim_engine_state,vim_engine_visual,vim_parse,vim_text",
+    "vim_ex": "vim_map",
+    "vim_shared": "vim_map,vim_text",
+    "vim_map": "vim_keys",
+    "vim_engine_map": "vim_engine,vim_engine_ex_cmds,vim_keys,vim_map",
+    "vim_engine": "vim_keys,vim_shared,vim_engine_map,vim_motion,text_tags,vim_engine_ex,vim_engine_insert,vim_engine_motions,vim_engine_normal,vim_engine_ops,vim_engine_state,vim_engine_visual,vim_parse,vim_text",
     "vim_engine_motions": "vim_motion,vim_regex,vim_engine,vim_engine_ex,vim_engine_visual,vim_parse,vim_text",
     "vim_engine_insert": "vim_keys,vim_motion,vim_engine,vim_engine_ops,vim_text",
     "vim_engine_ops": "vim_keys,vim_motion,vim_engine,vim_engine_insert,vim_engine_motions,vim_engine_visual,vim_motion_textobj,vim_parse,vim_text",
-    "vim_engine_normal": "vim_keys,vim_motion,vim_engine,vim_engine_ex,vim_engine_ex_cmds,vim_engine_insert,vim_engine_ops,vim_engine_visual,vim_parse,vim_text",
+    "vim_engine_normal": "vim_keys,vim_engine_map,vim_motion,vim_engine,vim_engine_ex,vim_engine_ex_cmds,vim_engine_insert,vim_engine_ops,vim_engine_visual,vim_parse,vim_text",
     "vim_engine_visual": "vim_keys,vim_motion,vim_engine,vim_engine_ex,vim_engine_insert,vim_engine_motions,vim_engine_normal,vim_engine_ops,vim_motion_textobj,vim_parse,vim_text",
     "vim_engine_ex": "vim_ex,vim_keys,vim_motion,vim_regex,vim_engine,vim_engine_ex_cmds,vim_engine_visual,vim_text",
     "diff_gutter": "git_utils,line_diff,palette",
@@ -375,6 +377,7 @@ ipynb_tab_cells:ipynb_tab_private mail_message:mail_view notes:notes_actions
 odp_styles:odt_reader org_doc:org_list outline_keys:outline_pane
 pptx:pptx_build pptx:slide_render pptx_build:pptx_theme
 pptx_build:slide_render vim_engine:vim_engine_ex vim_engine:vim_engine_insert
+vim_engine:vim_engine_map vim_engine_ex_cmds:vim_engine_map
 vim_engine:vim_engine_motions vim_engine:vim_engine_normal
 vim_engine:vim_engine_ops vim_engine:vim_engine_state
 vim_engine:vim_engine_visual vim_engine_ex:vim_engine_ex_cmds
