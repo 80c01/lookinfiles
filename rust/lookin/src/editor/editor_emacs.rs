@@ -1118,6 +1118,22 @@ fn move_point(tab: &Tab, it: &gtk4::TextIter) {
     }
 }
 
+/// C-n / C-p (dir 1 / -1): the line below / above as the arrows go, on the
+/// column the first of the moves in a row started from (GtkTextView keeps
+/// it), the region extended while the mark is active
+fn move_line(tab: &Tab, dir: c_int) {
+    let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
+    let mark = get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE));
+    if let Some(mark) = &mark {
+        // Only the other end of the selection: moving point would lose the column
+        let at = b.iter_at_mark(mark);
+        if b.iter_at_mark(&b.selection_bound()) != at {
+            b.move_mark(&b.selection_bound(), &at);
+        }
+    }
+    view.emit_by_name::<()>("move-cursor", &[&gtk4::MovementStep::DisplayLines, &dir, &mark.is_some()]);
+}
+
 /// Deactivate the mark and drop the visible region, keeping point.
 fn emacs_deactivate_mark(tab: &Tab) {
     set(tab, |s| s.emacs_mark_active = FALSE);
@@ -1341,11 +1357,9 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
             gdk::GDK_KEY_Right => {
                 it.forward_cursor_position();
             }
-            gdk::GDK_KEY_Up => {
-                it.backward_line();
-            }
-            gdk::GDK_KEY_Down => {
-                it.forward_line();
+            gdk::GDK_KEY_Up | gdk::GDK_KEY_Down => {
+                move_line(tab, if keyval == key(gdk::GDK_KEY_Down) { 1 } else { -1 });
+                return TRUE;
             }
             gdk::GDK_KEY_Home => it.set_line_offset(0),
             _ => {
@@ -1357,7 +1371,11 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         move_point(tab, &it);
         return TRUE;
     }
-    // Moves of point: C-f C-b C-n C-p M-f M-b C-a C-e
+    if ctrl && (is_key(gdk::GDK_KEY_n, gdk::GDK_KEY_N) || is_key(gdk::GDK_KEY_p, gdk::GDK_KEY_P)) {
+        move_line(tab, if is_key(gdk::GDK_KEY_n, gdk::GDK_KEY_N) { 1 } else { -1 });
+        return TRUE;
+    }
+    // Moves of point: C-f C-b M-f M-b C-a C-e
     let mv: Option<fn(&mut gtk4::TextIter)> = if ctrl && is_key(gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
         Some(|it| {
             it.forward_cursor_position();
@@ -1365,14 +1383,6 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     } else if ctrl && is_key(gdk::GDK_KEY_b, gdk::GDK_KEY_B) {
         Some(|it| {
             it.backward_cursor_position();
-        })
-    } else if ctrl && is_key(gdk::GDK_KEY_n, gdk::GDK_KEY_N) {
-        Some(|it| {
-            it.forward_line();
-        })
-    } else if ctrl && is_key(gdk::GDK_KEY_p, gdk::GDK_KEY_P) {
-        Some(|it| {
-            it.backward_line();
         })
     } else if alt && is_key(gdk::GDK_KEY_f, gdk::GDK_KEY_F) {
         Some(|it| {

@@ -77,6 +77,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the canvas, terminal and video tabs, and the button shows when only such
   tabs are open.
 
+### Fixed
+
+- Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
+  the column instead of going to the start of the line.
+
 ## [0.6.0] - 2026-11-07
 
 Everything up to 0.6.0, including the first tagged releases (0.1.0 to 0.5.0).

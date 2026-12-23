@@ -53,6 +53,7 @@ pub const SUITE: Suite = Suite {
         ("save_revert", save_revert),
         ("prefixes", prefixes),
         ("moves", moves),
+        ("moves_column", moves_column),
         ("kill_yank", kill_yank),
         ("pages", pages),
         ("isearch", isearch),
@@ -1381,6 +1382,42 @@ fn move_(w: *mut World, keyval: i32, mods: gdk::GdkModifierType, expected: c_int
     assert_eq!(cursor(w), expected);
 }
 
+/// C-n / C-p keep the column across shorter lines, with the mark too
+fn moves_column() {
+    if no_display() {
+        return;
+    }
+    // lines at 0, 9, 12, 13 and 22
+    let w = world_new(Some("a.txt"), "abcdefgh\nab\n\nabcdefgh\nabc");
+    let ctrl = gdk::GDK_CONTROL_MASK;
+    use gtk4::prelude::TextViewExt;
+    lookin::editor::editor_defs::tab_view(&tabp(w)).expect("a view").set_monospace(true);
+    cursor_at(w, 6);
+    for at in [11, 12, 19, 25] {
+        move_(w, gdk::GDK_KEY_n, ctrl, at);
+    }
+    for at in [19, 12, 11, 6] {
+        move_(w, gdk::GDK_KEY_p, ctrl, at);
+        assert_eq!(bound(w), at);
+    }
+    // another move starts from its own column
+    move_(w, gdk::GDK_KEY_n, ctrl, 11);
+    move_(w, gdk::GDK_KEY_b, ctrl, 10);
+    move_(w, gdk::GDK_KEY_p, ctrl, 1);
+    // the region follows, by the plain arrows too
+    cursor_at(w, 6);
+    assert!(key(w, gdk::GDK_KEY_space, ctrl));
+    for at in [11, 12, 19] {
+        move_(w, gdk::GDK_KEY_n, ctrl, at);
+        assert_eq!(bound(w), 6);
+    }
+    for at in [12, 11, 6] {
+        move_(w, gdk::GDK_KEY_Up, 0, at);
+        assert_eq!(bound(w), 6);
+    }
+    world_free(w);
+}
+
 fn moves() {
     if no_display() {
         return;
@@ -1427,9 +1464,11 @@ fn moves() {
         assert_eq!(bound(w), 4);
         move_(w, gdk::GDK_KEY_Right, 0, 8);
         move_(w, gdk::GDK_KEY_Left, 0, 7);
-        move_(w, gdk::GDK_KEY_Down, 0, 8); // to the next line's start
+        move_(w, gdk::GDK_KEY_Home, 0, 0);
+        move_(w, gdk::GDK_KEY_Down, 0, 8);
         move_(w, gdk::GDK_KEY_End, 0, 18);
-        move_(w, gdk::GDK_KEY_Up, 0, 0);
+        move_(w, gdk::GDK_KEY_Up, 0, 7); // a shorter line: its end
+        move_(w, gdk::GDK_KEY_Home, 0, 0);
         move_(w, gdk::GDK_KEY_f, alt, 3);
         move_(w, gdk::GDK_KEY_Home, 0, 0);
         move_(w, gdk::GDK_KEY_End, 0, 7);
