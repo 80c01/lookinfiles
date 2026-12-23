@@ -36,6 +36,7 @@ pub mod slide;
 pub mod ssh_test_server;
 pub mod tnef_builder;
 pub mod utf8;
+pub mod vim_typing;
 pub mod zip_builder;
 
 use std::ffi::{c_char, CStr, CString};

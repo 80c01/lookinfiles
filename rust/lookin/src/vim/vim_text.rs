@@ -292,3 +292,19 @@ pub fn end_of(buf: &gtk4::TextBuffer) -> It {
 pub fn buf_slice(buf: &gtk4::TextBuffer, s: &It, t: &It) -> Vec<u8> {
     buf.slice(&s.0, &t.0, true).as_bytes().to_vec()
 }
+
+/// A text kept by the engine: the bytes up to the first NUL
+#[derive(Clone, Default)]
+pub struct Z(Vec<u8>);
+
+impl Z {
+    /// g_strdup(): the bytes up to a NUL
+    pub fn new(b: &[u8]) -> Z {
+        let mut v = crate::glib::until_nul(b).to_vec();
+        v.push(0);
+        Z(v)
+    }
+    pub fn b(&self) -> &[u8] {
+        &self.0[..self.0.len() - 1]
+    }
+}

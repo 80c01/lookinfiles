@@ -640,7 +640,7 @@ pub fn ex_line(e: &VimEngine, line: &[u8]) {
         return;
     }
     if e.global_depth.get() == 0 {
-        *e.last_ex.borrow_mut() = Some(Z::new(trimmed));
+        *e.shared.last_ex.borrow_mut() = Some(Z::new(trimmed));
     }
     ex_chain(e, line);
 }

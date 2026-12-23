@@ -163,7 +163,7 @@ fn close_dot(e: &VimEngine) {
     let mut dot = e.dot_pending.borrow().clone().unwrap_or_default();
     dot.extend_from_slice(&e.ins_keys.borrow());
     super::vim_text::push_char(&mut dot, KEY_ESC);
-    *e.dot.borrow_mut() = dot;
+    *e.shared.dot.borrow_mut() = dot;
 }
 
 pub fn leave_insert(e: &VimEngine, move_left: bool) {
@@ -208,7 +208,7 @@ pub fn leave_insert(e: &VimEngine, move_left: bool) {
     }
     if e.dot_pending.borrow().is_some() {
         close_dot(e);
-        e.dot_visual.set(e.dot_pending_visual.get());
+        e.shared.dot_visual.set(e.dot_pending_visual.get());
         *e.dot_pending.borrow_mut() = None;
     }
     if move_left && !cur.starts_line() {
@@ -707,7 +707,7 @@ pub fn insert_key(e: &VimEngine, k: u32) -> bool {
             if e.dot_pending.borrow().is_some() {
                 close_dot(e);
                 *e.dot_pending.borrow_mut() = Some(b"i".to_vec());
-                e.dot_count.set(0);
+                e.shared.dot_count.set(0);
                 e.dot_pending_visual.set(false);
             }
             end_change(e);

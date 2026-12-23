@@ -99,6 +99,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Vim mode: `textwidth` breaks the lines while typing (only the comments in
   source files), `gq` keeps the indent and the comment mark, and the indent
   put by `autoindent` does not stay on a line left empty.
+- Vim mode: registers, macros, the last search, `.`, the histories and the
+  marks `A`-`Z` are shared by all the files, as in one Vim (each tab had its
+  own); `'A` opens the file of the mark.
+- Vim mode: a macro no longer records `Enter`, `Tab`, `Ctrl+W`... typed in
+  Insert mode twice.
 - Emacs mode: `C-n` / `C-p`, and `Up` / `Down` while the mark is active, keep
   the column instead of going to the start of the line.
 - Saving a file (`C-x C-s`, `Ctrl+S`, the command palette) and opening one no

@@ -700,6 +700,8 @@ Layers, from bottom to top
   (`vim_parse()`), motions and text objects on `GtkTextIter`, Vim patterns
   translated to GRegex plus `:s` replacements and buffer search, Ex command
   line parsing (ranges, abbreviations).
+- `vim_shared`: what the Vim engines of all the files share (registers,
+  macros, last search and change, histories, file marks `A`-`Z`).
 - `vim_engine` (+ `vim_engine_motions.rs`, `_insert.rs`, `_ops.rs`, `_normal.rs`,
   `_visual.rs`, `_ex.rs`, `_ex_cmds.rs`, the shared state in `_state.rs`) — the
   Vim editor on a `GtkTextBuffer`: modes, operators, registers, marks, dot

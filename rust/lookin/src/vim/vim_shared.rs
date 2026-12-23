@@ -1,0 +1,111 @@
+//! What the Vim engines of all the files share, as in one Vim: registers,
+//! macros, last search, last change, histories and file marks (A-Z)
+
+#![forbid(unsafe_code)]
+
+use super::vim_text::Z;
+use std::cell::{Cell, RefCell};
+use std::ffi::c_int;
+use std::rc::Rc;
+
+/// A register: text (None: empty) and type
+#[derive(Clone, Default)]
+pub struct Reg {
+    pub text: Option<Z>,
+    pub ty: c_int,
+}
+
+/// A mark of a file: where it is, or was when its engine closed
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileMark {
+    pub path: Vec<u8>,
+    pub line: c_int,
+    pub index: c_int, // in bytes
+    pub owner: u32,   // the engine whose text mark follows it (0: closed)
+}
+
+pub struct VimShared {
+    next_id: Cell<u32>,
+
+    // Registers
+    pub regs: RefCell<Vec<Reg>>,            // 128
+    pub clip_own: RefCell<Option<Vec<u8>>>, // text we put on the clipboard ourselves
+    pub file_marks: RefCell<Vec<Option<FileMark>>>, // A-Z
+
+    // Search
+    pub last_pat: RefCell<Option<Z>>,
+    pub last_fwd: Cell<bool>,
+    pub last_star: Cell<bool>, // last_pat comes from * or #: no smartcase
+    pub sub_pat: RefCell<Option<Vec<u8>>>,
+    pub sub_rep: RefCell<Option<Vec<u8>>>,
+    pub sub_flags: RefCell<Option<Vec<u8>>>,
+    pub find_char: Cell<u32>,
+    pub find_kind: Cell<u32>, // f F t T
+
+    // Dot repeat
+    pub dot: RefCell<Vec<u8>>, // keys without count and register
+    pub dot_count: Cell<c_int>,
+    pub dot_reg: Cell<u32>,
+    pub dot_visual: Cell<bool>,
+    pub dot_vis_mode: Cell<c_int>,
+    pub dot_vis_lines: Cell<c_int>, // lines - 1
+    pub dot_vis_cols: Cell<c_int>,  // chars (single line) / end column / block width
+
+    // Macros and command lines
+    pub rec_reg: Cell<u32>,
+    pub rec: RefCell<Vec<u8>>,
+    pub rec_started: Cell<bool>, // the key that started recording is not recorded
+    pub last_macro: Cell<u32>,
+    pub last_ex: RefCell<Option<Z>>,
+    pub hist_cmd: RefCell<Vec<Vec<u8>>>,
+    pub hist_search: RefCell<Vec<Vec<u8>>>,
+}
+
+impl VimShared {
+    pub fn new() -> Rc<VimShared> {
+        Rc::new(VimShared {
+            next_id: Cell::new(1),
+            regs: RefCell::new(vec![Reg::default(); 128]),
+            clip_own: RefCell::new(None),
+            file_marks: RefCell::new(vec![None; 26]),
+            last_pat: RefCell::new(None),
+            last_fwd: Cell::new(true),
+            last_star: Cell::new(false),
+            sub_pat: RefCell::new(None),
+            sub_rep: RefCell::new(None),
+            sub_flags: RefCell::new(None),
+            find_char: Cell::new(0),
+            find_kind: Cell::new(0),
+            dot: RefCell::new(Vec::new()),
+            dot_count: Cell::new(0),
+            dot_reg: Cell::new(0),
+            dot_visual: Cell::new(false),
+            dot_vis_mode: Cell::new(0),
+            dot_vis_lines: Cell::new(0),
+            dot_vis_cols: Cell::new(0),
+            rec_reg: Cell::new(0),
+            rec: RefCell::new(Vec::new()),
+            rec_started: Cell::new(false),
+            last_macro: Cell::new(0),
+            last_ex: RefCell::new(None),
+            hist_cmd: RefCell::new(Vec::new()),
+            hist_search: RefCell::new(Vec::new()),
+        })
+    }
+
+    /// A number for a new engine
+    pub fn new_id(&self) -> u32 {
+        self.next_id.replace(self.next_id.get() + 1)
+    }
+}
+
+/// The slot of a file mark (None: another mark)
+pub fn file_mark_slot(name: u32) -> Option<usize> {
+    (b'A' as u32..=b'Z' as u32).contains(&name).then(|| (name - b'A' as u32) as usize)
+}
+
+/// The file mark when it is not in the text of engine id
+pub fn file_mark_elsewhere(s: &VimShared, id: u32, name: u32) -> Option<FileMark> {
+    let m = s.file_marks.borrow()[file_mark_slot(name)?].clone()?;
+    (m.owner != id).then_some(m)
+}

@@ -213,9 +213,9 @@ fn record_visual_dot(e: &VimEngine, cmd: &VimCmd, r: &VimRange, mode: c_int) {
             push_char(&mut s, k);
         }
     }
-    e.dot_vis_mode.set(mode);
-    e.dot_vis_lines.set(r.line2 - r.line1);
-    e.dot_vis_cols.set(if mode == MODE_VISUAL_BLOCK {
+    e.shared.dot_vis_mode.set(mode);
+    e.shared.dot_vis_lines.set(r.line2 - r.line1);
+    e.shared.dot_vis_cols.set(if mode == MODE_VISUAL_BLOCK {
         if r.vcol2 == VIM_MAXCOL {
             1
         } else {
@@ -226,14 +226,14 @@ fn record_visual_dot(e: &VimEngine, cmd: &VimCmd, r: &VimRange, mode: c_int) {
     } else {
         iter_at(e, r.end).line_off()
     });
-    e.dot_count.set(0);
-    e.dot_reg.set(cmd.reg);
+    e.shared.dot_count.set(0);
+    e.shared.dot_reg.set(cmd.reg);
     if is_insert(e.mode.get()) {
         *e.dot_pending.borrow_mut() = Some(s);
         e.dot_pending_visual.set(true);
     } else {
-        *e.dot.borrow_mut() = s;
-        e.dot_visual.set(true);
+        *e.shared.dot.borrow_mut() = s;
+        e.shared.dot_visual.set(true);
     }
 }
 

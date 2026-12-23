@@ -116,9 +116,9 @@ fn motion_section(e: &VimEngine, from: &It, count: c_int, forward: bool, brace: 
 fn set_word_pattern(e: &VimEngine, ws: &It, we: &It, whole: bool, forward: bool) -> Vec<u8> {
     let word = ws.slice(we);
     let pat = word_pattern(&word, whole);
-    *e.last_pat.borrow_mut() = Some(Z::new(&pat));
-    e.last_star.set(true);
-    e.last_fwd.set(forward);
+    *e.shared.last_pat.borrow_mut() = Some(Z::new(&pat));
+    e.shared.last_star.set(true);
+    e.shared.last_fwd.set(forward);
     e.hl_active.set(true);
     pat
 }
@@ -234,8 +234,8 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
             'f' | 'F' | 't' | 'T' => {
                 let fwd = c == 'f' || c == 't';
                 let till = c == 't' || c == 'T';
-                e.find_char.set(cmd.arg);
-                e.find_kind.set(k0);
+                e.shared.find_char.set(cmd.arg);
+                e.shared.find_kind.set(k0);
                 if !find_char(&mut p, cmd.arg, n, fwd, till, false) {
                     return false;
                 }
@@ -244,10 +244,10 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 return true;
             }
             ';' | ',' => {
-                if e.find_kind.get() == 0 {
+                if e.shared.find_kind.get() == 0 {
                     return false;
                 }
-                let mut kind = e.find_kind.get();
+                let mut kind = e.shared.find_kind.get();
                 if c == ',' {
                     kind = if kind == k(b'f') {
                         k(b'F')
@@ -261,7 +261,7 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 }
                 let fwd = kind == k(b'f') || kind == k(b't');
                 let till = kind == k(b't') || kind == k(b'T');
-                if !find_char(&mut p, e.find_char.get(), n, fwd, till, true) {
+                if !find_char(&mut p, e.shared.find_char.get(), n, fwd, till, true) {
                     return false;
                 }
                 m.pos = p;
@@ -319,11 +319,11 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 return motion_line_nonblank(e, line, m);
             }
             'n' | 'N' => {
-                let Some(pat) = e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()) else {
+                let Some(pat) = e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()) else {
                     message(e, true, b"E35: No previous regular expression");
                     return false;
                 };
-                let fwd = if c == 'n' { e.last_fwd.get() } else { !e.last_fwd.get() };
+                let fwd = if c == 'n' { e.shared.last_fwd.get() } else { !e.shared.last_fwd.get() };
                 let Some(found) = search(e, &pat, fwd, n, from, false) else { return false };
                 m.pos = found;
                 m.jump = true;

@@ -30,7 +30,7 @@ keys typed so far, `recording @x` while a macro records, and the ruler.
 | Registers | `"a`–`"z` (`"A` appends), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` / `"*` (system clipboard, also the default) |
 | Visual | `v` `V` `Ctrl+V`, `gv`, `o`; `I` / `A` / `c` on every line of a block |
 | Undo | `u` / `Ctrl+R`, one whole command per step |
-| Marks and jumps | `m{a-z}`, `` `a `` / `'a`, `Ctrl+O` / `Tab`, `:marks`, `:jumps` |
+| Marks and jumps | `m{a-z}`, `m{A-Z}` (across files), `` `a `` / `'a`, `Ctrl+O` / `Tab`, `:marks`, `:jumps` |
 | Macros | `qa` … `q`, `@a`, `@@`, `@:` |
 | Search | `/` `?` with Vim regular expressions, incremental, all matches highlighted with a `[n/total]` count; `*` `#`, `:noh` |
 | Ex | `:s`, `:g` / `:v`, `:d`, `:y`, `:m`, `:t`, `:normal`, `:sort`, `:retab`, `:center`... on ranges (`%`, `'<,'>`, `/pat/`...) |

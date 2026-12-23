@@ -22,6 +22,8 @@ use super::vim_parse::{parse, VimCmd};
 use super::vim_text::{at_line, at_mark, at_offset, buf_slice, find_prev_char, get_char, next, push_char, It};
 use crate::glib::{until_nul, Gboolean};
 pub use super::vim_engine_state::*;
+pub use super::vim_text::Z;
+use super::vim_shared::{file_mark_elsewhere, VimShared};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -147,6 +149,10 @@ pub trait VimHost {
     fn goto_implementation(&self, _type_definition: bool) -> bool {
         false
     }
+    /// Show a file at a line (byte index), for a mark set in it
+    fn jump_file(&self, _path: &[u8], _line: c_int, _index: c_int) -> bool {
+        false
+    }
     /// The mark of a line comment in the file, empty when its language has
     /// none (None: prose, not code)
     fn comment_mark(&self) -> Option<Vec<u8>> {
@@ -181,28 +187,8 @@ pub struct VimOptions {
     pub fixendofline: Gboolean,
 }
 
-/// A text kept by the engine: the bytes up to the first NUL
-#[derive(Clone, Default)]
-pub struct Z(Vec<u8>);
 
-impl Z {
-    /// g_strdup(): the bytes up to a NUL
-    pub fn new(b: &[u8]) -> Z {
-        let mut v = until_nul(b).to_vec();
-        v.push(0);
-        Z(v)
-    }
-    pub fn b(&self) -> &[u8] {
-        &self.0[..self.0.len() - 1]
-    }
-}
 
-/// A register: text (None: empty) and type
-#[derive(Clone, Default)]
-pub struct Reg {
-    pub text: Option<Z>,
-    pub ty: c_int,
-}
 
 /// One buffer change, for the engine's own undo list
 pub struct UndoOp {
@@ -258,6 +244,8 @@ pub struct VimEngine {
     pub buf: gtk4::TextBuffer, // held by the engine
     host: RefCell<Rc<dyn VimHost>>,
     pub opt: Cell<VimOptions>,
+    pub id: u32,             // its number among the engines
+    pub shared: Rc<VimShared>, // registers, macros, searches... of all the files
     pub mode: Cell<c_int>,
 
     pub pending: RefCell<Vec<u32>>, // keys of the command being typed
@@ -314,49 +302,24 @@ pub struct VimEngine {
     pub blk_append: Cell<bool>,
     pub blk_eol: Cell<bool>,
 
-    // Dot repeat
-    pub dot: RefCell<Vec<u8>>, // keys without count and register
-    pub dot_count: Cell<c_int>,
-    pub dot_reg: Cell<u32>,
-    pub dot_visual: Cell<bool>,
-    pub dot_vis_mode: Cell<c_int>,
-    pub dot_vis_lines: Cell<c_int>, // lines - 1
-    pub dot_vis_cols: Cell<c_int>,  // chars (single line) / end column / block width
     pub dot_pending: RefCell<Option<Vec<u8>>>, // command that entered Insert mode, waiting for Esc
     pub dot_pending_visual: Cell<bool>,
     pub replaying: Cell<c_int>, // > 0 while keys are replayed
 
-    // Registers, marks, jumps
-    pub regs: RefCell<Vec<Reg>>,              // 128
-    pub clip_own: RefCell<Option<Vec<u8>>>,   // text we put on the clipboard ourselves
+    // Marks, jumps
     pub marks: RefCell<Vec<Option<gtk4::TextMark>>>,
     pub jumps: RefCell<Vec<gtk4::TextMark>>,
     pub jump_pos: Cell<c_int>,
 
     // Search
-    pub last_pat: RefCell<Option<Z>>,
-    pub last_fwd: Cell<bool>,
-    pub last_star: Cell<bool>, // last_pat comes from * or #: no smartcase
     pub hl_active: Cell<bool>,    // hlsearch shown (until :noh)
     pub buffer_dirty: Cell<bool>, // buffer changed since the highlight
-    pub sub_pat: RefCell<Option<Vec<u8>>>,
-    pub sub_rep: RefCell<Option<Vec<u8>>>,
-    pub sub_flags: RefCell<Option<Vec<u8>>>,
     pub confirm: RefCell<Option<Confirm>>, // :s///c waiting for an answer
     pub confirm_stale: Cell<bool>,         // the text changed under it
-    pub find_char: Cell<u32>,
-    pub find_kind: Cell<u32>, // f F t T
 
     // Macros
-    pub rec_reg: Cell<u32>,
-    pub rec: RefCell<Vec<u8>>,
-    pub rec_started: Cell<bool>, // the key that started recording is not recorded
-    pub last_macro: Cell<u32>,
-    pub last_ex: RefCell<Option<Z>>,
     pub macro_depth: Cell<c_int>,
 
-    pub hist_cmd: RefCell<Vec<Vec<u8>>>,
-    pub hist_search: RefCell<Vec<Vec<u8>>>,
 
     pub tag_visual: gtk4::TextTag,
     pub tag_search: gtk4::TextTag,
@@ -702,6 +665,11 @@ fn ensure_tag(buf: &gtk4::TextBuffer, name: &std::ffi::CStr, bg: &'static std::f
 impl VimEngine {
     /// A new engine on buf, asking host (None: nothing is asked)
     pub fn new(buf: &gtk4::TextBuffer, host: Option<Rc<dyn VimHost>>) -> Rc<VimEngine> {
+        VimEngine::with_shared(buf, host, VimShared::new())
+    }
+
+    /// The same, with the registers... of other engines
+    pub fn with_shared(buf: &gtk4::TextBuffer, host: Option<Rc<dyn VimHost>>, shared: Rc<VimShared>) -> Rc<VimEngine> {
     let host = host.unwrap_or_else(|| Rc::new(NoHost));
     let e = Rc::new(VimEngine {
         handlers: RefCell::new(Vec::new()),
@@ -709,6 +677,8 @@ impl VimEngine {
         tag_search: ensure_tag(buf, c"vim-search", c"@editor_match"),
         tag_incsearch: ensure_tag(buf, c"vim-incsearch", c"@editor_match_current"),
         buf: buf.clone(),
+        id: shared.new_id(),
+        shared,
         host: RefCell::new(host),
         opt: Cell::new(VimOptions {
             ignorecase: 1,
@@ -769,41 +739,17 @@ impl VimEngine {
         blk_left: Cell::new(-1),
         blk_append: Cell::new(false),
         blk_eol: Cell::new(false),
-        dot: RefCell::new(Vec::new()),
-        dot_count: Cell::new(0),
-        dot_reg: Cell::new(0),
-        dot_visual: Cell::new(false),
-        dot_vis_mode: Cell::new(MODE_NORMAL),
-        dot_vis_lines: Cell::new(0),
-        dot_vis_cols: Cell::new(0),
         dot_pending: RefCell::new(None),
         dot_pending_visual: Cell::new(false),
         replaying: Cell::new(0),
-        regs: RefCell::new(vec![Reg::default(); 128]),
-        clip_own: RefCell::new(None),
         marks: RefCell::new(vec![None; 128]),
         jumps: RefCell::new(Vec::new()),
         jump_pos: Cell::new(0),
-        last_pat: RefCell::new(None),
-        last_fwd: Cell::new(true),
-        last_star: Cell::new(false),
         hl_active: Cell::new(false),
         buffer_dirty: Cell::new(false),
-        sub_pat: RefCell::new(None),
-        sub_rep: RefCell::new(None),
-        sub_flags: RefCell::new(None),
         confirm: RefCell::new(None),
         confirm_stale: Cell::new(false),
-        find_char: Cell::new(0),
-        find_kind: Cell::new(0),
-        rec_reg: Cell::new(0),
-        rec: RefCell::new(Vec::new()),
-        rec_started: Cell::new(false),
-        last_macro: Cell::new(0),
-        last_ex: RefCell::new(None),
         macro_depth: Cell::new(0),
-        hist_cmd: RefCell::new(Vec::new()),
-        hist_search: RefCell::new(Vec::new()),
         self_edit: Cell::new(0),
         undo_steps: RefCell::new(Vec::new()),
         undo_pos: Cell::new(0),
@@ -870,6 +816,7 @@ impl VimEngine {
         remove_tag_everywhere(e, &e.tag_visual);
         remove_tag_everywhere(e, &e.tag_search);
         remove_tag_everywhere(e, &e.tag_incsearch);
+        close_file_marks(e);
         let marks: Vec<gtk4::TextMark> = e.marks.take().into_iter().flatten().collect();
         for m in marks.iter().chain(e.jumps.take().iter()) {
             delete_mark(e, m);
@@ -1040,6 +987,18 @@ fn exec_command(e: &VimEngine, cmd: &VimCmd) {
                 {
                     break 'motion;
                 }
+                // 'A in another file: the host shows it
+                if cmd.key[0] == b'\'' as u32 || cmd.key[0] == b'`' as u32 {
+                    let here = get_mark(e, cmd.arg).is_some();
+                    if let Some(m) = file_mark_elsewhere(&e.shared, e.id, cmd.arg).filter(|_| !here) {
+                        push_jump(e);
+                        let index = if cmd.key[0] == b'`' as u32 { m.index } else { 0 };
+                        if !host(e).jump_file(&m.path, m.line, index) {
+                            message(e, true, b"E20: Mark not set");
+                        }
+                        break 'motion;
+                    }
+                }
                 let cur = cursor(e);
                 match do_motion(e, cmd, false, &cur) {
                     Some(m) => move_cursor(e, &m),
@@ -1084,7 +1043,7 @@ pub fn run_motion_after_search(e: &VimEngine, target: &It) {
     let mut r = motion_range(e, &cmd, &m, &cur);
     apply_operator(e, &cmd, &mut r, true);
     if cmd.op[0] != b'y' as u32 {
-        let mut extra = e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+        let mut extra = e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
         push_char(&mut extra, KEY_CR);
         start_recording_dot(e, &cmd, Some(&extra));
     }
@@ -1145,7 +1104,7 @@ fn feed_key(e: &VimEngine, key: u32) -> bool {
     }
     e.pending.borrow_mut().push(key);
     let mut cmd = VimCmd::default();
-    let st = parse(&e.pending.borrow(), is_visual(e.mode.get()), e.rec_reg.get() != 0, &mut cmd);
+    let st = parse(&e.pending.borrow(), is_visual(e.mode.get()), e.shared.rec_reg.get() != 0, &mut cmd);
     if st == PARSE_INCOMPLETE {
         state_changed(e);
         return true;
@@ -1169,11 +1128,11 @@ pub fn feed(e: &VimEngine, key: u32) -> bool {
         return false;
     }
     let handled = feed_key(e, key);
-    if e.rec_reg.get() != 0 && e.replaying.get() == 0 {
-        if e.rec_started.get() {
-            e.rec_started.set(false);
+    if e.shared.rec_reg.get() != 0 && e.replaying.get() == 0 {
+        if e.shared.rec_started.get() {
+            e.shared.rec_started.set(false);
         } else if handled {
-            push_char(&mut e.rec.borrow_mut(), key);
+            push_char(&mut e.shared.rec.borrow_mut(), key);
         }
     }
     handled

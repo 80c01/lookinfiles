@@ -546,9 +546,9 @@ fn modes_and_labels() {
     assert_eq!(engine::mode(&f.e), VIM_MODE_OPERATOR_PENDING);
     assert_eq!(engine::pending_keys(&f.e), b"2d");
     fx_type(&f, "<Esc>qa");
-    assert_eq!(f.e.rec_reg.get(), 'a' as u32);
+    assert_eq!(f.e.shared.rec_reg.get(), 'a' as u32);
     fx_type(&f, "q");
-    assert_eq!(f.e.rec_reg.get(), 0);
+    assert_eq!(f.e.shared.rec_reg.get(), 0);
     // A mouse selection starts Visual mode
     let s = iter_at(f.buf, 0);
     let t = iter_at(f.buf, 2);

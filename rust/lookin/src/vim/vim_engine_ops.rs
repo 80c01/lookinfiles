@@ -506,7 +506,7 @@ pub fn apply_operator(e: &VimEngine, cmd: &VimCmd, r: &mut VimRange, numbered: b
         } else if numbered && !multi && (reg == 0 || reg == b'"' as u32) {
             // %, n, `... deletes go to "1 even within a line
             reg_set(e, reg, &text, REG_CHAR, REG_DELETE);
-            e.regs.borrow_mut()[b'-' as usize].text = None;
+            e.shared.regs.borrow_mut()[b'-' as usize].text = None;
             shift_numbered(e);
             reg_store(e, b'1' as u32, Some(&text), REG_CHAR);
         } else {

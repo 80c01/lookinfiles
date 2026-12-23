@@ -575,58 +575,58 @@ pub fn start_recording_dot(e: &VimEngine, cmd: &VimCmd, extra: Option<&[u8]>) {
         *e.dot_pending.borrow_mut() = Some(s);
         e.dot_pending_visual.set(false);
     } else {
-        *e.dot.borrow_mut() = crate::glib::until_nul(&s).to_vec();
-        e.dot_visual.set(false);
+        *e.shared.dot.borrow_mut() = crate::glib::until_nul(&s).to_vec();
+        e.shared.dot_visual.set(false);
     }
-    e.dot_count.set(cmd.count);
-    e.dot_reg.set(cmd.reg);
+    e.shared.dot_count.set(cmd.count);
+    e.shared.dot_reg.set(cmd.reg);
 }
 
 fn exec_dot(e: &VimEngine, count: c_int) {
-    if e.dot.borrow().is_empty() {
+    if e.shared.dot.borrow().is_empty() {
         beep(e);
         return;
     }
-    let keys = e.dot.borrow().clone();
-    if e.dot_visual.get() {
+    let keys = e.shared.dot.borrow().clone();
+    if e.shared.dot_visual.get() {
         // Same size of selection, from the cursor
         let cur = cursor(e);
-        let m = e.dot_vis_mode.get();
+        let m = e.shared.dot_vis_mode.get();
         enter_visual(e, m);
         let mut end = cur;
-        if m == MODE_VISUAL && e.dot_vis_lines.get() == 0 {
+        if m == MODE_VISUAL && e.shared.dot_vis_lines.get() == 0 {
             let mut i = 1;
-            while i < e.dot_vis_cols.get() && !end.ends_line() {
+            while i < e.shared.dot_vis_cols.get() && !end.ends_line() {
                 end.fwd();
                 i += 1;
             }
         } else {
-            let line = (cur.line() + e.dot_vis_lines.get()).min(last_line(e));
+            let line = (cur.line() + e.shared.dot_vis_lines.get()).min(last_line(e));
             end = iter_line(e, line);
             if m == MODE_VISUAL {
                 let mut le = end;
                 line_end(&mut le);
-                end.set_line_off(e.dot_vis_cols.get().min(le.line_off()));
+                end.set_line_off(e.shared.dot_vis_cols.get().min(le.line_off()));
             } else if m == MODE_VISUAL_BLOCK {
-                set_vcol(&mut end, vcol(&cur, e.opt.get().tabstop) + e.dot_vis_cols.get() - 1, e.opt.get().tabstop);
+                set_vcol(&mut end, vcol(&cur, e.opt.get().tabstop) + e.shared.dot_vis_cols.get() - 1, e.opt.get().tabstop);
             }
         }
         place_cursor(e, &end);
         update_visual(e);
-        let (dv, dm, dl, dc) = (e.dot_visual.get(), e.dot_vis_mode.get(), e.dot_vis_lines.get(), e.dot_vis_cols.get());
+        let (dv, dm, dl, dc) = (e.shared.dot_visual.get(), e.shared.dot_vis_mode.get(), e.shared.dot_vis_lines.get(), e.shared.dot_vis_cols.get());
         feed_internal(e, &keys);
-        *e.dot.borrow_mut() = keys;
-        e.dot_visual.set(dv);
-        e.dot_vis_mode.set(dm);
-        e.dot_vis_lines.set(dl);
-        e.dot_vis_cols.set(dc);
+        *e.shared.dot.borrow_mut() = keys;
+        e.shared.dot_visual.set(dv);
+        e.shared.dot_vis_mode.set(dm);
+        e.shared.dot_vis_lines.set(dl);
+        e.shared.dot_vis_cols.set(dc);
     } else {
         let mut s = Vec::new();
-        if e.dot_reg.get() != 0 {
+        if e.shared.dot_reg.get() != 0 {
             s.push(b'"');
-            push_char(&mut s, e.dot_reg.get());
+            push_char(&mut s, e.shared.dot_reg.get());
         }
-        let c = if count > 0 { count } else { e.dot_count.get() };
+        let c = if count > 0 { count } else { e.shared.dot_count.get() };
         if c > 0 {
             s.extend_from_slice(c.to_string().as_bytes());
         }
@@ -637,18 +637,18 @@ fn exec_dot(e: &VimEngine, count: c_int) {
 
 fn exec_macro(e: &VimEngine, mut reg: u32, count: c_int) {
     if reg == k(b'@') {
-        reg = e.last_macro.get();
+        reg = e.shared.last_macro.get();
     }
     if reg == 0 {
         message(e, true, b"E748: No previously used register");
         return;
     }
     if reg == k(b':') {
-        let Some(last) = e.last_ex.borrow().clone() else {
+        let Some(last) = e.shared.last_ex.borrow().clone() else {
             message(e, true, b"E30: No previous command line");
             return;
         };
-        e.last_macro.set(k(b':'));
+        e.shared.last_macro.set(k(b':'));
         for _ in 0..count.max(1) {
             ex_line(e, last.b());
         }
@@ -662,7 +662,7 @@ fn exec_macro(e: &VimEngine, mut reg: u32, count: c_int) {
         message(e, true, b"E169: Command too recursive");
         return;
     }
-    e.last_macro.set(reg);
+    e.shared.last_macro.set(reg);
     e.macro_depth.set(e.macro_depth.get() + 1);
     e.beeped.set(false);
     let mut i = 0;
@@ -912,10 +912,10 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
         }
         _ if kk == k(b'&') => substitute_repeat(e, cur.line(), cur.line(), false, false),
         _ if kk == k(b'q') => {
-            if e.rec_reg.get() != 0 {
-                let r = e.rec_reg.get();
-                e.rec_reg.set(0);
-                let keys = e.rec.borrow().clone();
+            if e.shared.rec_reg.get() != 0 {
+                let r = e.shared.rec_reg.get();
+                e.shared.rec_reg.set(0);
+                let keys = e.shared.rec.borrow().clone();
                 if r >= k(b'A') && r <= k(b'Z') {
                     reg_set(e, r, &keys, REG_CHAR, REG_YANK);
                 } else {
@@ -929,14 +929,14 @@ pub fn exec_simple(e: &VimEngine, cmd: &VimCmd) {
                 beep(e);
                 return;
             }
-            e.rec_reg.set(a);
-            e.rec_started.set(true);
-            e.rec.borrow_mut().clear();
+            e.shared.rec_reg.set(a);
+            e.shared.rec_started.set(true);
+            e.shared.rec.borrow_mut().clear();
             if a >= k(b'A') && a <= k(b'Z') {
                 if let Some((t, _)) = reg_get(e, a) {
-                    e.rec.borrow_mut().extend_from_slice(&t);
+                    e.shared.rec.borrow_mut().extend_from_slice(&t);
                 }
-                e.rec_reg.set(unichar_tolower(a));
+                e.shared.rec_reg.set(unichar_tolower(a));
             }
             state_changed(e);
         }

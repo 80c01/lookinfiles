@@ -34,7 +34,7 @@ macro, et la règle. Les messages restent en anglais, comme dans Vim.
 | Registres | `"a`–`"z` (`"A` ajoute), `"0`, `"1`–`"9`, `"-`, `"_`, `"+` / `"*` (presse-papiers du système, aussi celui par défaut) |
 | Visuel | `v` `V` `Ctrl+V`, `gv`, `o` ; `I` / `A` / `c` sur chaque ligne d’un bloc |
 | Annulation | `u` / `Ctrl+R`, une commande entière par pas |
-| Marques et sauts | `m{a-z}`, `` `a `` / `'a`, `Ctrl+O` / `Tab`, `:marks`, `:jumps` |
+| Marques et sauts | `m{a-z}`, `m{A-Z}` (entre fichiers), `` `a `` / `'a`, `Ctrl+O` / `Tab`, `:marks`, `:jumps` |
 | Macros | `qa` … `q`, `@a`, `@@`, `@:` |
 | Recherche | `/` `?` avec les expressions régulières de Vim, incrémentale, toutes les occurrences surlignées avec un compteur `[n/total]` ; `*` `#`, `:noh` |
 | Ex | `:s`, `:g` / `:v`, `:d`, `:y`, `:m`, `:t`, `:normal`, `:sort`, `:retab`, `:center`… sur des plages (`%`, `'<,'>`, `/motif/`…) |

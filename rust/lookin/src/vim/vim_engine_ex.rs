@@ -25,7 +25,7 @@ use std::ffi::c_int;
 
 pub fn compile(e: &VimEngine, pattern: &[u8], quiet: bool) -> Option<Regex> {
     // smartcase is for the patterns typed, not for * and #
-    let star = e.last_star.get() && e.last_pat.borrow().as_ref().is_some_and(|z| z.b() == pattern);
+    let star = e.shared.last_star.get() && e.shared.last_pat.borrow().as_ref().is_some_and(|z| z.b() == pattern);
     let re = regex_compile(pattern, e.opt.get().ignorecase != 0, e.opt.get().smartcase != 0 && !star);
     if re.is_none() && !quiet {
         message(e, true, &vim_cat!(b"E486: Invalid pattern: ", pattern));
@@ -83,7 +83,7 @@ pub fn search(e: &VimEngine, pattern: &[u8], forward: bool, count: c_int, from: 
 }
 
 pub fn highlight_search(e: &VimEngine) {
-    let last = e.last_pat.borrow().clone();
+    let last = e.shared.last_pat.borrow().clone();
     let pat = match &last {
         Some(z) if e.hl_active.get() && e.opt.get().hlsearch != 0 => z.b().to_vec(),
         _ => {
@@ -136,9 +136,9 @@ pub fn word_under_cursor(e: &VimEngine) -> Option<(It, It)> {
 
 fn history(e: &VimEngine, prompt: u32) -> &RefCell<Vec<Vec<u8>>> {
     if prompt == b':' as u32 {
-        &e.hist_cmd
+        &e.shared.hist_cmd
     } else {
-        &e.hist_search
+        &e.shared.hist_search
     }
 }
 
@@ -191,7 +191,7 @@ fn restore_origin(e: &VimEngine) {
 }
 
 fn record_cmdline(e: &VimEngine, text: &[u8], end_key: u32) {
-    if e.rec_reg.get() == 0 || e.replaying.get() > 0 || e.cl_internal.get() {
+    if e.shared.rec_reg.get() == 0 || e.replaying.get() > 0 || e.cl_internal.get() {
         return;
     }
     let mut typed = text;
@@ -202,8 +202,8 @@ fn record_cmdline(e: &VimEngine, text: &[u8], end_key: u32) {
         }
     }
     let typed = typed.to_vec();
-    e.rec.borrow_mut().extend_from_slice(&typed);
-    push_char(&mut e.rec.borrow_mut(), end_key);
+    e.shared.rec.borrow_mut().extend_from_slice(&typed);
+    push_char(&mut e.shared.rec.borrow_mut(), end_key);
 }
 
 /// The host's command line was submitted (Enter)
@@ -222,9 +222,9 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
         state_changed(e);
         return;
     }
-    let last = e.last_pat.borrow().clone();
+    let last = e.shared.last_pat.borrow().clone();
     let again = text.is_empty();
-    let star = again && e.last_star.get();
+    let star = again && e.shared.last_star.get();
     let pat = if again {
         match &last {
             Some(z) => z.b().to_vec(),
@@ -239,11 +239,11 @@ pub fn cmdline_submit(e: &VimEngine, text: &[u8]) {
         text
     };
     history_add(e, b'/' as u32, &pat);
-    *e.last_pat.borrow_mut() = Some(Z::new(&pat));
-    e.last_star.set(star);
-    e.last_fwd.set(prompt == b'/' as u32);
+    *e.shared.last_pat.borrow_mut() = Some(Z::new(&pat));
+    e.shared.last_star.set(star);
+    e.shared.last_fwd.set(prompt == b'/' as u32);
     let from = cursor(e);
-    match search(e, &pat, e.last_fwd.get(), 1, &from, false) {
+    match search(e, &pat, e.shared.last_fwd.get(), 1, &from, false) {
         Some(m) => run_motion_after_search(e, &m),
         None => e.cl_has_op.set(false),
     }
@@ -255,8 +255,8 @@ pub fn cmdline_cancel(e: &VimEngine) {
     if e.mode.get() != MODE_CMDLINE {
         return;
     }
-    if e.rec_reg.get() != 0 && e.replaying.get() == 0 && !e.cl_internal.get() {
-        push_char(&mut e.rec.borrow_mut(), KEY_ESC);
+    if e.shared.rec_reg.get() != 0 && e.replaying.get() == 0 && !e.cl_internal.get() {
+        push_char(&mut e.shared.rec.borrow_mut(), KEY_ESC);
     }
     restore_origin(e);
     close_cmdline(e);
@@ -387,11 +387,11 @@ fn resolve_address(e: &VimEngine, a: &Addr, base: c_int) -> Result<c_int, Vec<u8
         _ => {
             let pat = match &a.pattern {
                 Some(p) => {
-                    *e.last_pat.borrow_mut() = Some(Z::new(p));
-                    e.last_star.set(false);
-                    e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default()
+                    *e.shared.last_pat.borrow_mut() = Some(Z::new(p));
+                    e.shared.last_star.set(false);
+                    e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default()
                 }
-                None => match e.last_pat.borrow().as_ref() {
+                None => match e.shared.last_pat.borrow().as_ref() {
                     Some(z) => z.b().to_vec(),
                     None => return Err(b"E35: No previous regular expression".to_vec()),
                 },
@@ -693,9 +693,9 @@ pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     let (pattern, rep, rest): (Vec<u8>, Vec<u8>, Vec<u8>);
     let split = if name == b"substitute" { split_pattern(&c.args, true).ok() } else { None };
     if let Some((p, r, rs)) = split {
-        let p = if p.is_empty() { e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { p };
+        let p = if p.is_empty() { e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { p };
         pattern = p;
-        rep = expand_tilde(&r.unwrap_or_default(), e.sub_rep.borrow().as_deref());
+        rep = expand_tilde(&r.unwrap_or_default(), e.shared.sub_rep.borrow().as_deref());
         rest = rs;
     } else {
         // :s [flags], :&, :&&, :~ repeat the last substitution
@@ -703,8 +703,8 @@ pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
         if name == b"&&" {
             r = vim_cat!(b"&", r);
         }
-        let p = if name == b"~" { e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()) } else { e.sub_pat.borrow().clone() };
-        let (Some(p), Some(sr)) = (p, e.sub_rep.borrow().clone()) else {
+        let p = if name == b"~" { e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()) } else { e.shared.sub_pat.borrow().clone() };
+        let (Some(p), Some(sr)) = (p, e.shared.sub_rep.borrow().clone()) else {
             message(e, true, b"E35: No previous regular expression");
             return;
         };
@@ -719,7 +719,7 @@ pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
     let mut flags = Vec::new();
     let mut r = 0;
     if rest.first() == Some(&b'&') {
-        flags.extend_from_slice(e.sub_flags.borrow().as_deref().unwrap_or_default());
+        flags.extend_from_slice(e.shared.sub_flags.borrow().as_deref().unwrap_or_default());
         r += 1;
     }
     while r < rest.len() && b"gcenriI#lp".contains(&rest[r]) {
@@ -727,22 +727,22 @@ pub fn ex_substitute(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int) {
         r += 1;
     }
     let count = parse_count(&rest[r..]);
-    *e.sub_pat.borrow_mut() = Some(pattern.clone());
-    *e.sub_rep.borrow_mut() = Some(rep.clone());
-    *e.sub_flags.borrow_mut() = Some(flags.clone());
-    *e.last_pat.borrow_mut() = Some(Z::new(&pattern));
-    e.last_star.set(false);
+    *e.shared.sub_pat.borrow_mut() = Some(pattern.clone());
+    *e.shared.sub_rep.borrow_mut() = Some(rep.clone());
+    *e.shared.sub_flags.borrow_mut() = Some(flags.clone());
+    *e.shared.last_pat.borrow_mut() = Some(Z::new(&pattern));
+    e.shared.last_star.set(false);
     e.hl_active.set(true);
     do_substitute(e, l1, l2, &pattern, &rep, &flags, count);
     highlight_search(e);
 }
 
 pub fn substitute_repeat(e: &VimEngine, l1: c_int, l2: c_int, keep_flags: bool, _whole: bool) {
-    let (Some(pat), Some(rep)) = (e.sub_pat.borrow().clone(), e.sub_rep.borrow().clone()) else {
+    let (Some(pat), Some(rep)) = (e.shared.sub_pat.borrow().clone(), e.shared.sub_rep.borrow().clone()) else {
         message(e, true, b"E35: No previous regular expression");
         return;
     };
-    let flags = if keep_flags { e.sub_flags.borrow().clone().unwrap_or_default() } else { Vec::new() };
+    let flags = if keep_flags { e.shared.sub_flags.borrow().clone().unwrap_or_default() } else { Vec::new() };
     begin_user_action(e);
     do_substitute(e, l1, l2, &pat, &rep, &flags, 0);
     end_user_action(e);
@@ -761,10 +761,10 @@ pub fn ex_global(e: &VimEngine, c: &Cmd, l1: c_int, l2: c_int, invert: bool) {
         message(e, true, b"E476: Invalid command");
         return;
     };
-    let pattern = if pattern.is_empty() { e.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { pattern };
+    let pattern = if pattern.is_empty() { e.shared.last_pat.borrow().as_ref().map(|z| z.b().to_vec()).unwrap_or_default() } else { pattern };
     let Some(re) = compile(e, &pattern, false) else { return };
-    *e.last_pat.borrow_mut() = Some(Z::new(&pattern));
-    e.last_star.set(false);
+    *e.shared.last_pat.borrow_mut() = Some(Z::new(&pattern));
+    e.shared.last_star.set(false);
     push_jump(e);
     let mut marks = Vec::new();
     for l in l1..=l2 {

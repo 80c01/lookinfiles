@@ -8,6 +8,7 @@ use gtk4::prelude::*;
 use super::vim_text::unichar_tolower;
 use super::vim_engine_visual::update_visual;
 use super::vim_motion::clamp_normal;
+use super::vim_shared::{file_mark_slot, FileMark, Reg};
 use super::vim_keys::{KEY_BS, KEY_DEL};
 use super::vim_text::{strlen, It};
 use crate::glib::until_nul;
@@ -94,7 +95,7 @@ pub fn end_change(e: &VimEngine) {
 
 pub fn mark_slot(name: u32) -> u32 {
     if name >= b'A' as u32 && name <= b'Z' as u32 {
-        return name; // file marks: kept per buffer
+        return name; // file marks: here when set in this file
     }
     if name == b'`' as u32 {
         return b'\'' as u32;
@@ -106,6 +107,10 @@ pub fn set_mark(e: &VimEngine, name: u32, it: &It) {
     let name = mark_slot(name);
     if name >= 128 {
         return;
+    }
+    if let Some(i) = file_mark_slot(name) {
+        let Some(path) = host_file_name(e) else { return };
+        e.shared.file_marks.borrow_mut()[i] = Some(FileMark { path, line: it.line(), index: it.0.line_index(), owner: e.id });
     }
     let slot = name as usize;
     let old = e.marks.borrow()[slot].clone();
@@ -123,11 +128,37 @@ pub fn get_mark(e: &VimEngine, name: u32) -> Option<It> {
     if name >= 128 {
         return None;
     }
+    if let Some(i) = file_mark_slot(name) {
+        let shared = e.shared.file_marks.borrow()[i].clone()?;
+        if shared.owner != e.id {
+            // Set in this file before it was closed and opened again
+            let own = shared.owner == 0 && host_file_name(e).as_ref() == Some(&shared.path);
+            return own.then(|| {
+                let mut it = iter_line(e, shared.line.min(last_line(e)));
+                let len = it.0.bytes_in_line();
+                it.0.set_line_index(shared.index.min((len - 1).max(0)));
+                set_mark(e, name, &it);
+                it
+            });
+        }
+    }
     let m = e.marks.borrow()[name as usize].clone();
     if m.is_none() && name == b'\'' as u32 {
         return Some(iter_line(e, 0)); // no jump yet: '' goes to the start
     }
     m.map(|m| mark_iter(e, &m))
+}
+
+/// The engine closes: its file marks keep their last place
+pub fn close_file_marks(e: &VimEngine) {
+    for (i, m) in e.shared.file_marks.borrow_mut().iter_mut().enumerate() {
+        let Some(m) = m.as_mut().filter(|m| m.owner == e.id) else { continue };
+        if let Some(mark) = e.marks.borrow()[i + b'A' as usize].as_ref() {
+            let it = mark_iter(e, mark);
+            (m.line, m.index) = (it.line(), it.0.line_index());
+        }
+        m.owner = 0;
+    }
 }
 
 pub fn push_jump(e: &VimEngine) {
@@ -191,13 +222,13 @@ pub fn reg_store(e: &VimEngine, name: u32, text: Option<&[u8]>, ty: c_int) {
     if name >= 128 {
         return;
     }
-    e.regs.borrow_mut()[name as usize] = Reg { text: text.map(Z::new), ty };
+    e.shared.regs.borrow_mut()[name as usize] = Reg { text: text.map(Z::new), ty };
 }
 
 /// Shift "1.."8 to "2.."9 ("9 dropped, "1 emptied)
 pub fn shift_numbered(e: &VimEngine) {
     for r in (b'2'..=b'9').rev() {
-        let mut regs = e.regs.borrow_mut();
+        let mut regs = e.shared.regs.borrow_mut();
         let prev = std::mem::take(&mut regs[r as usize - 1]);
         regs[r as usize] = Reg { text: prev.text, ty: prev.ty };
         regs[r as usize - 1].ty = prev.ty;
@@ -212,7 +243,7 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
     let explicit_reg = name != 0 && name != b'"' as u32;
     if name >= b'A' as u32 && name <= b'Z' as u32 {
         let lower = name - b'A' as u32 + b'a' as u32; // ASCII: name is A..Z
-        let r = e.regs.borrow()[lower as usize].clone();
+        let r = e.shared.regs.borrow()[lower as usize].clone();
         if let Some(rt) = &r.text {
             let joined;
             if ty == REG_LINE && r.ty != REG_LINE {
@@ -231,15 +262,15 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
             reg_store(e, lower, Some(&text), ty);
         }
         name = lower;
-        text = e.regs.borrow()[lower as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+        text = e.shared.regs.borrow()[lower as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
     } else if explicit_reg {
         reg_store(e, name, Some(&text), ty);
     }
-    if explicit_reg && name < 128 && e.regs.borrow()[name as usize].text.is_some() {
-        ty = e.regs.borrow()[name as usize].ty;
+    if explicit_reg && name < 128 && e.shared.regs.borrow()[name as usize].text.is_some() {
+        ty = e.shared.regs.borrow()[name as usize].ty;
     }
     reg_store(e, b'"' as u32, Some(&text), ty);
-    let text = e.regs.borrow()[b'"' as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
+    let text = e.shared.regs.borrow()[b'"' as usize].text.as_ref().map(|z| z.b().to_vec()).unwrap_or_default();
     if !explicit_reg {
         if kind == REG_YANK {
             reg_store(e, b'0' as u32, Some(&text), ty);
@@ -253,7 +284,7 @@ pub fn reg_set(e: &VimEngine, mut name: u32, text: &[u8], mut ty: c_int, kind: c
     if name == b'+' as u32 || name == b'*' as u32 || (!explicit_reg && e.opt.get().unnamedplus != 0) {
         reg_store(e, b'+' as u32, Some(&text), ty);
         reg_store(e, b'*' as u32, Some(&text), ty);
-        *e.clip_own.borrow_mut() = Some(text.clone());
+        *e.shared.clip_own.borrow_mut() = Some(text.clone());
         host(e).clipboard_set(until_nul(&text));
     }
 }
@@ -270,15 +301,15 @@ pub fn reg_get(e: &VimEngine, mut name: u32) -> Option<(Vec<u8>, c_int)> {
         return host_file_name(e).map(|f| (f, REG_CHAR));
     }
     if name == b'/' as u32 {
-        return e.last_pat.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
+        return e.shared.last_pat.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
     }
     if name == b':' as u32 {
-        return e.last_ex.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
+        return e.shared.last_ex.borrow().as_ref().map(|z| (z.b().to_vec(), REG_CHAR));
     }
     if name >= 128 {
         return None;
     }
-    let r = &e.regs.borrow()[name as usize];
+    let r = &e.shared.regs.borrow()[name as usize];
     r.text.as_ref().map(|z| (z.b().to_vec(), r.ty))
 }
 
@@ -290,7 +321,7 @@ pub fn register(e: &VimEngine, name: u32) -> Option<(Vec<u8>, bool)> {
 /// The system clipboard now holds text ("+ and "* follow it)
 pub fn clipboard_changed(e: &VimEngine, text: &[u8]) {
     let text = until_nul(text);
-    if e.clip_own.borrow().as_deref() == Some(text) {
+    if e.shared.clip_own.borrow().as_deref() == Some(text) {
         return;
     }
     let ty = if text.ends_with(b"\n") { REG_LINE } else { REG_CHAR };
@@ -299,7 +330,7 @@ pub fn clipboard_changed(e: &VimEngine, text: &[u8]) {
     if e.opt.get().unnamedplus != 0 {
         reg_store(e, b'"' as u32, Some(text), ty);
     }
-    *e.clip_own.borrow_mut() = Some(text.to_vec());
+    *e.shared.clip_own.borrow_mut() = Some(text.to_vec());
 }
 
 // ---------------------------------------------------------------------------
@@ -307,12 +338,16 @@ pub fn clipboard_changed(e: &VimEngine, text: &[u8]) {
 // ---------------------------------------------------------------------------
 
 pub fn record_insert_keys(e: &VimEngine, keys: &[u8]) {
-    let keys = until_nul(keys);
     if !e.ins_repeating.get() {
-        e.ins_keys.borrow_mut().extend_from_slice(keys);
+        e.ins_keys.borrow_mut().extend_from_slice(until_nul(keys));
     }
-    if e.rec_reg.get() != 0 && e.replaying.get() == 0 {
-        e.rec.borrow_mut().extend_from_slice(keys);
+}
+
+/// Keys the text view handled: for the macro too (feed() records the others)
+fn record_view_keys(e: &VimEngine, keys: &[u8]) {
+    record_insert_keys(e, keys);
+    if e.shared.rec_reg.get() != 0 && e.replaying.get() == 0 {
+        e.shared.rec.borrow_mut().extend_from_slice(until_nul(keys));
     }
 }
 
@@ -332,7 +367,7 @@ pub fn on_insert_text(e: &VimEngine, loc: &It, text: &[u8]) {
     if e.self_edit.get() > 0 || e.replaying.get() > 0 || !is_insert(e.mode.get()) || !cur.same(&loc) {
         return;
     }
-    record_insert_keys(e, &t);
+    record_view_keys(e, &t);
 }
 
 pub fn on_delete_range(e: &VimEngine, s: &It, t: &It) {
@@ -358,7 +393,7 @@ pub fn on_delete_range(e: &VimEngine, s: &It, t: &It) {
         return;
     };
     for _ in 0..n {
-        record_insert_key(e, k);
+        record_view_keys(e, &utf8(k));
     }
 }
 

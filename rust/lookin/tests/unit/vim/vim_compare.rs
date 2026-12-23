@@ -2,11 +2,11 @@
 //! tests/fixtures/vim/cases.txt, with what Vim gave (written by
 //! tools/vim_expected.py, which also makes random cases: VIM_CASES=<file>).
 
+use crate::support::vim_typing::type_keys;
 use crate::support::Suite;
 use gtk4::prelude::*;
 use lookin::vim::vim_engine::{self as engine, VimEngine, VIM_MODE_INSERT, VIM_MODE_REPLACE};
 use lookin::vim::vim_engine_state::{reg_get, reg_store};
-use lookin::vim::vim_keys::{from_notation, KEY_BS, KEY_DEL, KEY_TAB};
 
 pub const SUITE: Suite = Suite { name: "vim_compare", display: false, cases: &[("cases", cases)], ..Suite::BASE };
 
@@ -30,31 +30,6 @@ fn escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n")
 }
 
-/// What the text view does of a key the engine leaves to it
-fn view_key(buf: &gtk4::TextBuffer, key: u32) {
-    let mut it = buf.iter_at_mark(&buf.get_insert());
-    match key {
-        KEY_BS => {
-            buf.backspace(&mut it, true, true);
-        }
-        KEY_DEL => {
-            let mut end = it;
-            end.forward_char();
-            buf.delete_interactive(&mut it, &mut end, true);
-        }
-        KEY_TAB => {
-            buf.insert_interactive_at_cursor("\t", true);
-        }
-        _ => {
-            if let Some(c) = char::from_u32(key).filter(|_| !(0xE000..0xE200).contains(&key)) {
-                buf.begin_user_action();
-                buf.insert_interactive_at_cursor(&c.to_string(), true);
-                buf.end_user_action();
-            }
-        }
-    }
-}
-
 /// The text, cursor, mode and unnamed register the engine gives, as the file
 fn play(start: &str, keys: &str) -> String {
     let (text, at) = unescape(start);
@@ -63,11 +38,7 @@ fn play(start: &str, keys: &str) -> String {
     buf.place_cursor(&buf.iter_at_offset(at as i32));
     let e = VimEngine::new(&buf, None);
     reg_store(&e, b'"' as u32, Some(b""), 0); // as the tool sets it
-    for key in String::from_utf8_lossy(&from_notation(unescape(keys).0.as_bytes())).chars().map(u32::from) {
-        if !engine::feed(&e, key) {
-            view_key(&buf, key);
-        }
-    }
+    type_keys(&e, &unescape(keys).0);
     engine::cancel_pending(&e);
     if matches!(engine::mode(&e), VIM_MODE_INSERT | VIM_MODE_REPLACE) {
         engine::reset(&e);

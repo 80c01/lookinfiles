@@ -11,7 +11,7 @@ use crate::code::code_complete::{code_complete_hide, code_complete_trigger};
 use crate::code::code_goto::code_goto_implementation;
 use crate::code::code_help::code_help_show;
 use crate::code::code_nav::{code_nav_back, code_nav_forward, code_nav_goto_definition, code_nav_goto_symbol,
-                            code_nav_is_code, CodeNavMessageFunc};
+                            code_nav_is_code, code_nav_jump, CodeNavMessageFunc};
 use crate::code::code_problems::{code_problems_show, code_problems_step};
 use crate::code::code_refs_find::code_refs_find;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
@@ -38,6 +38,7 @@ use crate::vim::vim_engine::{self as engine, VimHost};
 use crate::vim::vim_engine_ex::{cmdline_cancel, cmdline_changed, cmdline_history, cmdline_matches, cmdline_submit};
 use crate::vim::vim_engine_state::{clipboard_changed, register};
 use crate::vim::vim_keys::{ctrl, vim_key_from_gdk};
+use crate::vim::vim_shared::VimShared;
 use crate::widgets::color_column;
 use crate::widgets::diff_gutter::line_numbers;
 use crate::widgets::filler_lines;
@@ -340,7 +341,7 @@ fn on_state_changed(tab: &Tab) {
     mode.set_text(badge_text(m, label).to_str().unwrap_or_default());
 
     let pending = engine::pending_keys(&e);
-    let rec = e.rec_reg.get();
+    let rec = e.shared.rec_reg.get();
     let shown = if rec != 0 {
         crate::vim_cat!(b"recording @", [rec as u8], b"  ", pending)
     } else {
@@ -744,6 +745,8 @@ struct ClipWatch {
 }
 
 thread_local! {
+    /// Registers, macros, searches... of the Vim tabs, as in one Vim
+    static VIM_SHARED: Rc<VimShared> = VimShared::new();
     static CLIP_WATCH: RefCell<ClipWatch> = const {
         RefCell::new(ClipWatch { clipboard: None, handler: None, tabs: Vec::new(), reading: false, again: false })
     };
@@ -1240,6 +1243,19 @@ impl VimHost for TabHost {
     fn file_name(&self) -> Option<Vec<u8>> {
         on_file_name(&self.tab()?)
     }
+    fn jump_file(&self, path: &[u8], line: c_int, index: c_int) -> bool {
+        let Some(tab) = self.tab() else { return false };
+        // The engine still runs its command: the other tab waits
+        let (from, path) = (Rc::downgrade(&tab), path.to_vec());
+        gtk4::glib::idle_add_local_once(move || {
+            let Some(tab) = from.upgrade() else { return };
+            let Some(app) = tab.app.get().filter(|a| tab_alive(*a, &tab)) else { return };
+            if code_nav_jump(app, Some(&tab), &path, line, index).is_none() {
+                set_echo(&tab, "E20: Mark not set", true);
+            }
+        });
+        true
+    }
     fn comment_mark(&self) -> Option<Vec<u8>> {
         let s = syntax(&on_file_name(&self.tab()?)?)?;
         // LaTeX, Markdown and HTML are prose; CSS is code without line comments
@@ -1316,7 +1332,7 @@ pub fn vim_activate(tab: &Tab) {
     if tab_engine(tab).is_none() {
         let host = Rc::new(TabHost { tab: RefCell::new(Rc::downgrade(tab)) });
         let Some(buffer) = tab_buffer(tab) else { return };
-        let e = VimEngine::new(&buffer, Some(host.clone()));
+        let e = VimEngine::with_shared(&buffer, Some(host.clone()), VIM_SHARED.with(Rc::clone));
         with_state(tab, |st| st.vim = Some(e.clone()));
         set_rust_data(&buffer, SHARED_ENGINE_KEY, Rc::new(SharedEngine { engine: e, host,
             tabs: RefCell::new(vec![Rc::downgrade(tab)]) }));

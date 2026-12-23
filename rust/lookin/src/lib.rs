@@ -598,6 +598,7 @@ pub mod vim {
     pub mod vim_engine_normal;
     pub mod vim_engine_ops;
     pub mod vim_engine_state;
+    pub mod vim_shared;
     pub mod vim_engine_visual;
     pub mod vim_ex;
     pub mod vim_keys;
