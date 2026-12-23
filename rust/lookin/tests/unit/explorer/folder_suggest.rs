@@ -106,8 +106,8 @@ fn type_text(entry: &gtk4::Entry, text: &str) {
     run_loop();
 }
 
-/// text typed shows expected. Under load the popover may be closed or late
-/// once: polled, then typed again a few times; the state of the field is in
+/// text typed shows expected. The popover may be late (load) or closed once
+/// (focus lost): polled, then typed again a few times; the state of the field is in
 /// the message of a failure
 fn assert_typed(entry: &gtk4::Entry, text: &str, expected: &str) {
     let mut states = Vec::new();
@@ -119,8 +119,14 @@ fn assert_typed(entry: &gtk4::Entry, text: &str, expected: &str) {
         let focus = entry.state_flags().contains(gtk4::StateFlags::FOCUS_WITHIN);
         let active = entry.root().and_downcast::<gtk4::Window>().is_some_and(|w| w.is_active());
         states.push(format!("shown \"{}\", open {}, focus {focus}, window active {active}", shown(entry), is_open(entry)));
+        // The X server may take the focus from the window (no window manager
+        // under Xvfb): the suggestions close, and typing opens none
+        if let Some(win) = entry.root().and_downcast::<gtk4::Window>() {
+            win.present();
+            wait_for(Duration::from_secs(3), || win.is_active());
+        }
         entry.grab_focus();
-        type_text(entry, "");
+        type_text(entry, "x"); // another text: the same one again is no change
     }
     panic!("\"{text}\" typed: expected \"{expected}\", got {states:?}");
 }
