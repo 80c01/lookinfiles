@@ -19,6 +19,7 @@ pub const SUITE: Suite = Suite {
         ("find", find),
         ("changed_signal", changed_signal),
         ("safe_api", safe_api),
+        ("shared_strings", shared_strings),
     ],
     ..Suite::BASE
 };
@@ -409,4 +410,32 @@ fn safe_api() {
     root.remove_children();
     assert_eq!(root.n_children(), 0);
     assert!(d.parent_or_root().is_none());
+}
+
+/// The fields equal to the name share it, the empty ones share one "": each
+/// set apart, and back, without touching the others
+fn shared_strings() {
+    let root = root_new();
+    let row = append(root, "file", "main.c", Some("main.c"), Some("/w/main.c"));
+    let other = append(root, "file", "main.c", Some("main.c"), Some("/v/main.c"));
+    set_str(explorer_row_set_icon_name, row, Some("main.c"));
+    assert!(r(row).label == r(row).name && r(row).icon_name == r(row).name);
+    assert!(r(row).badge == r(row).glyph && r(row).badge == r(other).badge);
+    assert!(r(other).name != r(row).name);
+
+    set_str(explorer_row_set_label, row, Some("other"));
+    assert_eq!(s(r(row).label), Some("other"));
+    assert_eq!(s(r(row).name), Some("main.c"));
+    assert_eq!(s(r(row).icon_name), Some("main.c"));
+    set_str(explorer_row_set_label, row, Some("main.c"));
+    set_str(explorer_row_set_icon_name, row, None);
+    assert_eq!(s(r(row).icon_name), Some(""));
+    assert_eq!(s(r(row).name), Some("main.c"));
+    set_str(explorer_row_set_badge, row, Some("M"));
+    assert_eq!(s(r(row).badge), Some("M"));
+    assert_eq!(s(r(row).glyph), Some(""));
+    assert_eq!(s(r(other).badge), Some(""));
+    set_str(explorer_row_set_badge, row, None);
+    assert_eq!(s(r(row).badge), Some(""));
+    unref(root);
 }

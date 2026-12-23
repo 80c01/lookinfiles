@@ -98,8 +98,10 @@ mod gobj {
 static RS_FINALIZE: AtomicUsize = AtomicUsize::new(0);
 static CHANGED: AtomicU32 = AtomicU32::new(0);
 
+/// The "" of every empty field (most badges and glyphs): shared, never freed
 fn empty() -> *mut c_char {
-    glib::strdup(b"")
+    static EMPTY: [c_char; 1] = [0];
+    EMPTY.as_ptr().cast_mut()
 }
 
 fn init_fields(row: &mut ExplorerRow) {
@@ -138,9 +140,11 @@ unsafe extern "C" fn finalize_fields(object: *mut gobject_ffi::GObject) {
     if !(*row).children.is_null() {
         gobject_ffi::g_object_unref(std::mem::replace(&mut (*row).children, null_mut::<gio_ffi::GListStore>()).cast());
     }
-    for f in [&mut (*row).type_, &mut (*row).name, &mut (*row).label, &mut (*row).icon_name, &mut (*row).glyph, &mut (*row).path, &mut (*row).badge] {
-        glib::g_free(std::mem::replace(f, null_mut::<c_char>()).cast());
+    // The name last: the others may share it
+    for f in [&mut (*row).type_, &mut (*row).label, &mut (*row).icon_name, &mut (*row).glyph, &mut (*row).path, &mut (*row).badge] {
+        set_string(row, f, std::ptr::null());
     }
+    set_string(row, &mut (*row).name, std::ptr::null());
     let rs = RS_FINALIZE.load(Ordering::Relaxed);
     if rs != 0 {
         // SAFETY: the function glib-rs put in the class
@@ -188,9 +192,24 @@ pub unsafe extern "C" fn explorer_row_new_root() -> Row {
     root
 }
 
-unsafe fn set_string(field: &mut *mut c_char, value: *const c_char) {
-    glib::g_free((*field).cast());
-    *field = if value.is_null() { empty() } else { glib::strdup(CStr::from_ptr(value).to_bytes()) };
+/// Set a string field of row (NULL: ""). A folder of 100 000 files has as many
+/// rows, so "" is shared, and so is the name by the fields equal to it (the
+/// label and the icon name of a file): it is set once, when the row is made,
+/// and freed last.
+unsafe fn set_string(row: Row, field: &mut *mut c_char, value: *const c_char) {
+    let is_name = std::ptr::from_mut(field) == &raw mut (*row).name;
+    let text = if value.is_null() { c"" } else { CStr::from_ptr(value) };
+    let new = if text.is_empty() {
+        empty()
+    } else if !is_name && text == CStr::from_ptr((*row).name) {
+        (*row).name
+    } else {
+        glib::strdup(text.to_bytes())
+    };
+    let old = std::mem::replace(field, new);
+    if old != empty() && (is_name || old != (*row).name) {
+        glib::g_free(old.cast());
+    }
 }
 
 /// # Safety
@@ -204,10 +223,10 @@ pub unsafe extern "C" fn explorer_row_new_child(parent: Row, container: Gboolean
         return null_mut();
     }
     let row = new_object();
-    set_string(&mut (*row).type_, type_);
-    set_string(&mut (*row).name, name);
-    set_string(&mut (*row).label, label);
-    set_string(&mut (*row).path, path);
+    set_string(row, &mut (*row).name, name); // first: the others may share it
+    set_string(row, &mut (*row).type_, type_);
+    set_string(row, &mut (*row).label, label);
+    set_string(row, &mut (*row).path, path);
     (*row).parent = parent;
     if container != 0 {
         // Before insertion: the view checks once whether a new row can expand
@@ -426,7 +445,7 @@ unsafe fn set_and_notify(row: Row, field: *mut *mut c_char, value: *const c_char
     }
     let new: &[u8] = if value.is_null() { b"" } else { CStr::from_ptr(value).to_bytes() };
     if CStr::from_ptr(*field).to_bytes() != new {
-        set_string(&mut *field, value);
+        set_string(row, &mut *field, value);
         let mut id = CHANGED.load(Ordering::Relaxed);
         if id == 0 {
             id = gobj::changed_id();
