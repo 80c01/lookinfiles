@@ -251,11 +251,11 @@ fn csv_table() {
     let cell = |i: usize| chars[doc.d().columns[i].start as usize..doc.d().columns[i].end as usize].iter().collect::<String>();
     assert_eq!((cell(0).as_str(), cell(1).as_str()), ("name", "qty"));
 
-    view.cycle(1);
+    view.cycle(0, 1);
     let up = csv_view(text, false, &view);
     assert!(up.text().contains("name │ ▲ qty\n"), "{}", up.text());
     assert!(up.text().ends_with("2 │ eve  │     9\n1 │ bob  │    10\n3 │ ann  │   100\n"), "{}", up.text());
-    view.cycle(1);
+    view.cycle(0, 1);
     let down = csv_view(text, true, &view);
     assert!(down.text().contains("▼ qty\n"));
     assert!(down.text().contains("The rest of the file is neither sorted nor filtered."));
@@ -265,8 +265,8 @@ fn csv_table() {
     let one = csv_view(text, false, &view);
     assert!(one.text().contains("1 row matches the filter."));
     assert!(one.text().contains("2 │ eve") && !one.text().contains("bob"));
-    view.cycle(1);
-    assert_eq!(view.sort, None);
+    view.cycle(0, 1);
+    assert_eq!(view.sort(0), None);
     view.filter = "nothing".to_string();
     let none = csv_view(text, false, &view);
     assert!(none.text().contains("0 rows match the filter."));
@@ -409,7 +409,7 @@ fn spreadsheets() {
     let ods = build_fixture("stock.ods", FILE_KIND_SPREADSHEET);
     assert!(ods.text().contains("Bolt M6"));
     assert_eq!(ods.d().sheets, [b"Inventory".to_vec(), b"Empty".to_vec()]);
-    assert!(!ods.text().contains("(empty)")); // one sheet at a time
+    assert!(ods.text().contains("(empty)")); // all the sheets
 }
 
 /// The preview of the spreadsheet at path in a view
@@ -429,13 +429,28 @@ fn row_numbers(doc: &Doc) -> Vec<u32> {
 }
 
 fn sort_by(sheet: u32, column: u32, descending: bool) -> TableView {
-    TableView { sheet, sort: Some(TableSort { column, descending }), filter: String::new() }
+    TableView { sheet: Some(sheet), sorts: [(sheet, TableSort { column, descending })].into(), filter: String::new() }
 }
 
 fn sheet_table() {
     let fixtures = Path::new("tests").join("fixtures").join("preview");
     let xlsx = fixtures.join("budget.xlsx");
-    let plain = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView::default());
+    // All the sheets, each with its columns and its own order
+    let mut all = sort_by(1, 0, true);
+    all.sheet = None;
+    all.cycle(0, 1);
+    let page = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &all);
+    assert_eq!((page.d().sheet, page.d().sheets.len()), (None, 2));
+    assert!(row_numbers(&page).starts_with(&[1, 3, 2, 5]) && page.text().contains("Approved"));
+    let second = page.d().columns.iter().find(|c| c.sheet == 1).expect("its columns");
+    assert!(second.column == 0 && second.start > page.d().columns[3].end);
+    // Filtered: only the sheets with a row found
+    let filter = |text: &str| sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { filter: text.to_string(), ..TableView::default() });
+    let found = filter("office");
+    assert!(found.text().contains("1 row matches the filter.") && !found.d().columns.iter().any(|c| c.sheet == 1));
+    let nothing = filter("nowhere");
+    assert_eq!(nothing.text().matches("0 rows match the filter.").count(), 1);
+    let plain = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { sheet: Some(0), ..TableView::default() });
     // Named by the first row, clicked on the letter or on the name
     let item = &plain.d().columns[0];
     assert_eq!(item.name, b"Item");
@@ -447,16 +462,16 @@ fn sheet_table() {
     assert_eq!(row_numbers(&sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &sort_by(0, 1, false))), [1, 3, 2, 5]);
     assert_eq!(row_numbers(&sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &sort_by(0, 2, true))), [1, 3, 2, 5]);
     // Another sheet
-    let notes = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { sheet: 1, ..TableView::default() });
+    let notes = sheet_view(&xlsx, FILE_KIND_SPREADSHEET, &TableView { sheet: Some(1), ..TableView::default() });
     assert!(notes.text().contains("Approved") && !notes.text().contains("Office rent"));
-    assert_eq!(notes.d().sheet, 1);
-    let empty = sheet_view(&fixtures.join("stock.ods"), FILE_KIND_SPREADSHEET, &TableView { sheet: 1, ..TableView::default() });
+    assert_eq!(notes.d().sheet, Some(1));
+    let empty = sheet_view(&fixtures.join("stock.ods"), FILE_KIND_SPREADSHEET, &TableView { sheet: Some(1), ..TableView::default() });
     assert!(empty.text().contains("(empty)"));
     assert_eq!((empty.d().columns.len(), empty.d().sheets.len()), (0, 2));
     // .xls
     let xls = fixtures.join("budget.xls");
-    let income = sheet_view(&xls, FILE_KIND_OLE, &TableView { sheet: 1, ..TableView::default() });
-    assert_eq!((income.d().sheet, income.d().sheets.len()), (1, 2));
+    let income = sheet_view(&xls, FILE_KIND_OLE, &TableView { sheet: Some(1), ..TableView::default() });
+    assert_eq!((income.d().sheet, income.d().sheets.len()), (Some(1), 2));
 
     // French texts: the values of the file order them; a title above, no
     // names; more rows than shown, the last ones found too

@@ -33,8 +33,8 @@ fn row(cells: &[&str]) -> Vec<Vec<u8>> {
 }
 
 fn order() {
-    let view = TableView { sheet: 0, sort: Some(TableSort { column: 1, descending: true }), filter: "É".to_string() };
-    let o = RowOrder::new(&view, b',');
+    let view = TableView { sheet: None, sorts: [(2, TableSort { column: 1, descending: true })].into(), filter: "É".to_string() };
+    let o = RowOrder::new(&view, 2, b',');
     assert!(o.key(&row(&["e", "1"]), None).is_none());
     // The value of the file wins over the text shown
     let mut rows = Vec::new();

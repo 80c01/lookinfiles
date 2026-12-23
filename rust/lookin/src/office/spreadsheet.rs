@@ -11,17 +11,20 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{self, io_error, MarkupFlow, MarkupHandler};
 use crate::preview::preview_doc::{count_text, DocTable, DocWriter, TableView};
 use gtk4::prelude::CancellableExt;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_int, c_uint, CStr, CString};
 
 const MAX_PART: usize = 48 * 1024 * 1024;
 const MAX_COLS: u32 = 100; // SPREADSHEET_MAX_COLS
 
-/// Rows shown of a sheet
+/// Rows shown of a sheet, fewer when many are on the page: PAGE_ROWS in all,
+/// but no sheet under MIN_ROWS
 const SHOWN_ROWS: usize = 1000;
+const PAGE_ROWS: usize = 10_000;
+const MIN_ROWS: usize = 50;
 /// Rows read to sort or filter a sheet: as many as Excel has
 const ALL_ROWS: u32 = 1 << 20;
-/// Cells kept of a sheet (memory)
+/// Cells kept of a workbook (memory)
 const MAX_CELLS: usize = 4_000_000;
 /// Rows between two looks at the cancellable
 const CANCEL_ROWS: u32 = 1024;
@@ -29,26 +32,25 @@ const CANCEL_ROWS: u32 = 1024;
 /// What to read of a workbook
 #[derive(Clone, Debug, Default)]
 pub struct SheetRequest {
-    /// The sheets whose cells are read, from first on
-    pub first: u32,
-    pub count: u32,
-    /// Rows read of each
+    /// The sheet whose cells are read, None: all of them
+    pub sheet: Option<u32>,
+    /// Rows read of a sheet
     pub max_rows: u32,
-    /// The column whose values go in Sheet.values
-    pub value_column: Option<u32>,
+    /// The sheets sorted, read whole, and the column whose values go in
+    /// Sheet.values
+    pub value_columns: BTreeMap<u32, u32>,
     pub cancel: Option<::gio::Cancellable>,
 }
 
 impl SheetRequest {
-    /// What the preview of a sheet needs: its first rows, or all of them to
-    /// sort and filter
+    /// What the preview of a workbook needs: the first rows of its sheets,
+    /// or all of them to sort and filter
     pub fn for_view(view: Option<&TableView>, cancel: Option<&::gio::Cancellable>) -> SheetRequest {
-        let max_rows = if view.is_none_or(TableView::is_plain) { SHOWN_ROWS as u32 } else { ALL_ROWS };
+        let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
         SheetRequest {
-            first: view.map_or(0, |v| v.sheet),
-            count: 1,
-            max_rows,
-            value_column: view.and_then(|v| v.sort).map(|s| s.column),
+            sheet: view.and_then(|v| v.sheet),
+            max_rows: if filtered { ALL_ROWS } else { SHOWN_ROWS as u32 },
+            value_columns: view.map(|v| v.sorts.iter().map(|(&sheet, s)| (sheet, s.column)).collect()).unwrap_or_default(),
             cancel: cancel.cloned(),
         }
     }
@@ -57,22 +59,31 @@ impl SheetRequest {
         self.cancel.as_ref().is_some_and(|c| c.is_cancelled())
     }
 
-    fn wants(&self, sheet: u32) -> bool {
-        sheet >= self.first && sheet - self.first < self.count
+    pub fn wants(&self, sheet: u32) -> bool {
+        self.sheet.is_none_or(|s| s == sheet)
+    }
+
+    pub fn value_column(&self, sheet: u32) -> Option<u32> {
+        self.value_columns.get(&sheet).copied()
+    }
+
+    /// Rows read of a sheet
+    pub fn rows(&self, sheet: u32) -> u32 {
+        if self.value_columns.contains_key(&sheet) { ALL_ROWS } else { self.max_rows }
     }
 }
 
-/// Whether the cells of a sheet are over what is kept in memory
+/// Whether the cells of a workbook are over what is kept in memory
 pub fn too_many_cells(cells: usize) -> bool {
     cells > MAX_CELLS
 }
 
-/// A sheet: its name and, when loaded, its rows of n_cols cells
+/// A sheet: its name and, when loaded, its rows of n_cols cells at most
 #[derive(Debug, Default)]
 pub struct Sheet {
     pub name: Vec<u8>,
     pub rows: Vec<Vec<Vec<u8>>>,
-    /// The numbers (and dates, as numbers) of SheetRequest.value_column, by
+    /// The numbers (and dates, as numbers) of its SheetRequest.value_columns, by
     /// row; empty when none was asked for
     pub values: Vec<Option<f64>>,
     pub n_cols: c_uint,
@@ -313,7 +324,7 @@ struct RowBuilder {
     max_rows: u32,
     value_column: Option<u32>,
     value: Option<f64>, // that of the current row
-    cells: usize,       // cells kept
+    cells: usize,       // cells kept of the workbook
     cancel: Option<::gio::Cancellable>,
     cancelled: bool,
     row: Vec<Vec<u8>>,      // cells of the current row
@@ -321,10 +332,12 @@ struct RowBuilder {
 }
 
 impl RowBuilder {
-    fn new(request: &SheetRequest) -> Self {
+    /// For a sheet; cells: those kept of the sheets before it
+    fn new(request: &SheetRequest, sheet: u32, cells: usize) -> Self {
         RowBuilder {
-            max_rows: request.max_rows,
-            value_column: request.value_column,
+            max_rows: request.rows(sheet),
+            value_column: request.value_column(sheet),
+            cells,
             cancel: request.cancel.clone(),
             last_filled_row: -1,
             ..RowBuilder::default()
@@ -358,7 +371,7 @@ impl RowBuilder {
             if s.rows.len() as u32 % CANCEL_ROWS == 0 {
                 self.cancelled |= self.cancel.as_ref().is_some_and(|c| c.is_cancelled());
             }
-            self.cells += cells.len();
+            self.cells += cells.len().max(1);
             if s.rows.len() as u32 >= self.max_rows || too_many_cells(self.cells) || self.cancelled {
                 s.truncated = true;
                 self.row.clear();
@@ -377,14 +390,11 @@ impl RowBuilder {
         true
     }
 
-    /// Drop trailing empty rows, pad rows to n_cols (not those of a sheet so
-    /// large that empty cells would fill the memory)
+    /// Drop trailing empty rows and cells past n_cols
     fn finish(&mut self, s: &mut Sheet) {
         s.rows.truncate((self.last_filled_row + 1) as usize);
-        if !too_many_cells(s.rows.len() * s.n_cols as usize) {
-            for row in &mut s.rows {
-                row.resize(s.n_cols as usize, Vec::new());
-            }
+        for row in &mut s.rows {
+            row.truncate(s.n_cols as usize);
         }
         s.loaded = true;
     }
@@ -593,6 +603,7 @@ fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipErr
     let _ = parse(zip, b"xl/styles.xml", MAX_PART, true, &mut styles);
 
     let mut book = Workbook::new(tr("Excel workbook"));
+    let mut cells = 0;
     for (i, name) in w.names.iter().enumerate() {
         let sheet = book.add_sheet(name.as_deref());
         if !request.wants(i as u32) {
@@ -600,9 +611,13 @@ fn read_xlsx(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipErr
         }
         let fallback = format!("xl/worksheets/sheet{}.xml", i + 1).into_bytes();
         let part = w.rids[i].as_ref().and_then(|r| rels.get(r)).unwrap_or(&fallback);
-        let mut p = SheetParse { b: RowBuilder::new(request), sheet, strings: &ss.strings, styles: &styles, col: 0, kind: None, style: -1, value: Vec::new(), in_value: false, next_col: 0 };
+        let mut p = SheetParse { b: RowBuilder::new(request, i as u32, cells), sheet, strings: &ss.strings, styles: &styles, col: 0, kind: None, style: -1, value: Vec::new(), in_value: false, next_col: 0 };
         if matches!(parse(zip, part, MAX_PART, true, &mut p), Ok(true)) {
             p.b.finish(p.sheet);
+        }
+        cells = p.b.cells;
+        if p.b.cancelled {
+            break;
         }
     }
     Ok(book)
@@ -665,8 +680,9 @@ impl MarkupHandler for OdsParse {
                 return MarkupFlow::Go;
             }
             self.book.add_sheet(xml_attr(attrs, b"name"));
-            self.in_table = self.request.wants(self.book.sheets.len() as u32 - 1);
-            self.b = RowBuilder::new(&self.request);
+            let index = self.book.sheets.len() as u32 - 1;
+            self.in_table = self.request.wants(index);
+            self.b = RowBuilder::new(&self.request, index, self.b.cells);
             return MarkupFlow::Go;
         }
         if !self.in_table || self.table_depth != 1 {
@@ -760,7 +776,7 @@ impl MarkupHandler for OdsParse {
 
 fn read_ods(zip: &ZipReader, request: &SheetRequest) -> Result<Workbook, ZipError> {
     let book = Workbook::new(tr("OpenDocument spreadsheet"));
-    let mut p = OdsParse { book, request: request.clone(), b: RowBuilder::new(request), in_table: false, table_depth: 0, in_cell: false, cell_repeat: 1, col: 0, text: Vec::new(), value: None, paragraphs: 0, row_repeat: 1 };
+    let mut p = OdsParse { book, request: request.clone(), b: RowBuilder::default(), in_table: false, table_depth: 0, in_cell: false, cell_repeat: 1, col: 0, text: Vec::new(), value: None, paragraphs: 0, row_repeat: 1 };
     parse(zip, b"content.xml", MAX_PART * 4, false, &mut p)?;
     Ok(p.book)
 }
@@ -786,70 +802,112 @@ fn names_row(sheet: &Sheet) -> Option<usize> {
     (rows[0].len() == sheet.n_cols as usize && first_row_is_header(rows)).then_some(first)
 }
 
-/// The sheet read as a table, in the order of view and through its filter:
-/// letters above, the row that names the columns kept first
-pub fn spreadsheet_append_sheet(doc: &mut DocWriter, book: &Workbook, view: Option<&TableView>) {
-    let shown = book.sheets.iter().position(|s| s.loaded);
-    let index = shown.map_or(view.map_or(0, |v| v.sheet), |i| i as u32);
-    doc.set_sheets(book.sheets.iter().map(|s| s.name.clone()).collect(), index);
-    let sheet = shown.map(|i| &book.sheets[i]);
-    if let (true, Some(sheet)) = (book.sheets.len() > 1, sheet) {
-        doc.section(&sheet.name);
-    } else {
-        doc.append(b"\n");
+/// The sheets read, as tables one below the other, in the order of view and
+/// through its filter
+pub fn spreadsheet_append_sheets(doc: &mut DocWriter, book: &Workbook, view: Option<&TableView>) {
+    let n = book.sheets.len();
+    let shown = if n > 1 { view.and_then(|v| v.sheet) } else { Some(0) };
+    doc.set_sheets(book.sheets.iter().map(|s| s.name.clone()).collect(), shown);
+    let limit = if shown.is_some() { SHOWN_ROWS } else { (PAGE_ROWS / n.max(1)).clamp(MIN_ROWS, SHOWN_ROWS) };
+    let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
+    let mut any = false;
+    for (i, sheet) in book.sheets.iter().enumerate().filter(|(_, s)| s.loaded) {
+        let rows = SheetRows::new(sheet, i as u32, view);
+        // On the page of all the sheets, only those with a row found
+        if shown.is_none() && filtered && rows.found.as_ref().is_none_or(Vec::is_empty) {
+            continue;
+        }
+        any = true;
+        if n > 1 {
+            doc.section(&sheet.name);
+        } else {
+            doc.append(b"\n");
+        }
+        append_sheet(doc, sheet, &rows, i as u32, view, limit);
     }
-    let Some(sheet) = sheet.filter(|s| !s.rows.is_empty() && s.n_cols > 0) else {
+    if !any {
+        doc.append(b"\n");
+        if filtered && shown.is_none() {
+            note_matches(doc, 0);
+        } else {
+            doc.note(tr("(empty)").as_bytes());
+        }
+    }
+}
+
+fn note_matches(doc: &mut DocWriter, n: u64) {
+    doc.note(&glib::printf_s(&ntr("%s row matches the filter.", "%s rows match the filter.", n), &count_text(n)));
+}
+
+/// The rows of a sheet to show
+struct SheetRows {
+    /// The one that names the columns
+    names: Option<usize>,
+    /// The others, sorted and filtered (None: as the file has them)
+    found: Option<Vec<usize>>,
+}
+
+impl SheetRows {
+    fn new(sheet: &Sheet, index: u32, view: Option<&TableView>) -> SheetRows {
+        let names = names_row(sheet);
+        let view = view.filter(|v| v.sort(index).is_some() || !v.filter.trim().is_empty());
+        let found = view.map(|view| {
+            let order = RowOrder::new(view, index, b',');
+            let mut found: Vec<(SortKey, usize)> = sheet
+                .rows
+                .iter()
+                .enumerate()
+                .skip(names.map_or(0, |r| r + 1))
+                .filter(|(_, cells)| cells.iter().any(|c| !is_blank(c)))
+                .filter_map(|(r, cells)| Some((order.key(cells, sheet.values.get(r).copied().flatten())?, r)))
+                .collect();
+            order.sort(&mut found);
+            found.into_iter().map(|(_, r)| r).collect()
+        });
+        SheetRows { names, found }
+    }
+}
+
+/// A sheet as a table: letters above, the row that names the columns first,
+/// limit rows at most
+fn append_sheet(doc: &mut DocWriter, sheet: &Sheet, rows: &SheetRows, index: u32, view: Option<&TableView>, limit: usize) {
+    if sheet.rows.is_empty() || sheet.n_cols == 0 {
         doc.note(tr("(empty)").as_bytes());
         return;
-    };
+    }
     let mut table = DocTable::new(sheet.n_cols);
     table.set_row_numbers(true);
     table.set_header(&(0..sheet.n_cols).map(column_name).collect::<Vec<_>>());
-    table.set_sortable(view.and_then(|v| v.sort));
-    let names = names_row(sheet);
-    let Some(view) = view.filter(|v| !v.is_plain()) else {
-        for cells in sheet.rows.iter().take(SHOWN_ROWS) {
-            table.add_row(cells);
+    table.set_sortable(index, view.and_then(|v| v.sort(index)));
+    let cut = match &rows.found {
+        None => {
+            for cells in sheet.rows.iter().take(limit) {
+                table.add_row(cells);
+            }
+            table.set_names_row(rows.names);
+            sheet.truncated || sheet.rows.len() > limit
         }
-        table.set_names_row(names);
-        doc.add_table(&table);
-        if sheet.truncated {
-            doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[SHOWN_ROWS as c_uint]));
+        Some(found) => {
+            let filtered = view.is_some_and(|v| !v.filter.trim().is_empty());
+            if filtered {
+                note_matches(doc, found.len() as u64);
+            }
+            if sheet.truncated {
+                doc.note(tr("The rest of the file is neither sorted nor filtered.").as_bytes());
+            }
+            if filtered || sheet.truncated {
+                doc.append(b"\n");
+            }
+            for r in rows.names.into_iter().chain(found.iter().copied().take(limit)) {
+                table.add_numbered_row(r as c_uint + 1, &sheet.rows[r]);
+            }
+            table.set_names_row(rows.names.map(|_| 0));
+            found.len() > limit
         }
-        return;
     };
-
-    let order = RowOrder::new(view, b',');
-    let mut found: Vec<(SortKey, usize)> = sheet
-        .rows
-        .iter()
-        .enumerate()
-        .skip(names.map_or(0, |r| r + 1))
-        .filter(|(_, cells)| cells.iter().any(|c| !is_blank(c)))
-        .filter_map(|(r, cells)| Some((order.key(cells, sheet.values.get(r).copied().flatten())?, r)))
-        .collect();
-    order.sort(&mut found);
-    let mut notes = false;
-    if !view.filter.trim().is_empty() {
-        let n = found.len() as u64;
-        doc.note(&glib::printf_s(&ntr("%s row matches the filter.", "%s rows match the filter.", n), &count_text(n)));
-        notes = true;
-    }
-    if sheet.truncated {
-        doc.note(tr("The rest of the file is neither sorted nor filtered.").as_bytes());
-        notes = true;
-    }
-    if notes {
-        doc.append(b"\n");
-    }
-    let rows = found.iter().map(|&(_, r)| r).take(SHOWN_ROWS);
-    for r in names.into_iter().chain(rows) {
-        table.add_numbered_row(r as c_uint + 1, &sheet.rows[r]);
-    }
-    table.set_names_row(names.map(|_| 0));
     doc.add_table(&table);
-    if found.len() > SHOWN_ROWS {
-        doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[SHOWN_ROWS as c_uint]));
+    if cut {
+        doc.note(&glib::printf_u(&tr("Showing the first %u rows."), &[limit as c_uint]));
     }
 }
 

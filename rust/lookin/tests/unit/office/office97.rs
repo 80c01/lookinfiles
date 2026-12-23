@@ -868,12 +868,13 @@ fn excel_fixture() {
     assert!(t.contains("1,250.00"));
     assert!(t.contains("62.5%"));
     assert!(t.contains("1,697.30"));
-    assert!(!t.contains("-3.25")); // on the second sheet
+    assert!(t.contains("-3.25"));
     let path = fixture_path("budget.xls");
     let size = std::fs::metadata(&path).unwrap().len() as i64;
-    let income = TableView { sheet: 1, ..TableView::default() };
+    let income = TableView { sheet: Some(1), ..TableView::default() };
     let doc = office97_preview(&cstr(&path), b"budget.xls", size, 65536, 1.0, OFFICE97_MAX_DRAWN, false, Some(&income), None);
-    assert!(Doc::from(doc.unwrap().unwrap()).text().contains("-3.25"));
+    let income = Doc::from(doc.unwrap().unwrap());
+    assert!(income.text().contains("-3.25") && !income.text().contains("Groceries"));
 }
 
 fn excel_truncated() {

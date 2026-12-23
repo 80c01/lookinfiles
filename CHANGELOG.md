@@ -11,8 +11,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - CSV and spreadsheet (`.xlsx`, `.ods`, `.xls`) previews sort and filter:
   click a column header, or use the bar above the table (`Tab`). Numbers sort
   as numbers, and all of a local file is read for it (a CSV up to 50 MB).
-- Spreadsheet previews show one sheet at a time, any of them, chosen in the
-  bar above the table, with 1,000 rows instead of 300.
+- Spreadsheet previews show all the sheets on one page (they stopped at three),
+  or one at a time, chosen in the bar above, with up to 1,000 rows of each
+  instead of 300.
 - Animated WebP pictures play in the preview (libwebp, optional), and animated
   GIF and WebP pictures play inside Markdown, HTML and Org documents.
 - The Git tab (formerly **Git Commits**) has two views, chosen by the

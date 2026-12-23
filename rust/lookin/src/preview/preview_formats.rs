@@ -305,7 +305,7 @@ fn build_csv_table(input: &Input, data: &csv::CsvData, sep: u8, cancellable: Opt
 
     let mut table = DocTable::new(n_cols);
     table.set_row_numbers(true);
-    table.set_sortable(view.and_then(|v| v.sort));
+    table.set_sortable(0, view.and_then(|v| v.sort(0)));
     let all = &data.rows;
     if header {
         // The table reads n_cols header cells: a shorter first row ends with

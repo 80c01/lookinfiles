@@ -193,7 +193,7 @@ pub struct CsvSelection {
 pub fn csv_select(text: &[u8], separator: u8, header: bool, view: &TableView, max_rows: u32,
                   cancelled: &dyn Fn() -> bool) -> Option<CsvSelection> {
     const CHECK_ROWS: u32 = 1024;
-    let order = RowOrder::new(view, separator);
+    let order = RowOrder::new(view, 0, separator);
     let mut found: Vec<(SortKey, (u32, usize, usize))> = Vec::new();
     let mut seen = 0u32;
     let mut stopped = false;

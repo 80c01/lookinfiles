@@ -106,8 +106,9 @@ impl DocWriter<'_> {
         self.doc.parts = parts;
     }
 
-    /// The document shows one of the tables of its file: their names, its index
-    pub fn set_sheets(&mut self, names: Vec<Vec<u8>>, shown: u32) {
+    /// The names of the tables of its file, and the one the document shows
+    /// (None: all of them)
+    pub fn set_sheets(&mut self, names: Vec<Vec<u8>>, shown: Option<u32>) {
         self.doc.sheets = names;
         self.doc.sheet = shown;
     }
@@ -242,9 +243,9 @@ impl DocTable {
         self.0.add_numbered_row(number, cells)
     }
 
-    /// Its columns sort, sorted by sort now
-    pub fn set_sortable(&mut self, sort: Option<TableSort>) {
-        self.0.set_sortable(sort)
+    /// Its columns sort, sorted by sort now (sheet: its index in the file)
+    pub fn set_sortable(&mut self, sheet: u32, sort: Option<TableSort>) {
+        self.0.set_sortable(sheet, sort)
     }
 
     /// Row r (among those added) names the columns

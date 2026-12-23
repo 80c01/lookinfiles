@@ -13,7 +13,7 @@ use crate::office::ole_props::{ole_properties_card, ole_properties_new, ole_prop
 use crate::office::ole_reader::OleReader;
 use crate::office::ppt_reader::ppt_reader_read;
 use crate::office::slide_render::slide_deck_preview;
-use crate::office::spreadsheet::{spreadsheet_append_sheet, SheetRequest};
+use crate::office::spreadsheet::{spreadsheet_append_sheets, SheetRequest};
 use crate::office::xls_reader::xls_reader_read;
 use crate::preview::preview_doc::{DocTable, OwnedDoc, TableView};
 use std::ffi::{c_double, c_int, c_uint, CStr};
@@ -239,7 +239,7 @@ pub fn office97_preview(path: &CStr, name: &[u8], size: i64, max_text: usize, zo
                 }
                 doc.field(tr("Sheets").as_bytes(), &names);
             }
-            spreadsheet_append_sheet(&mut doc, &book, table);
+            spreadsheet_append_sheets(&mut doc, &book, table);
             out
         }
         OFFICE97_POWERPOINT => {

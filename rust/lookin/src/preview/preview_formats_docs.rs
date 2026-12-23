@@ -221,7 +221,7 @@ pub(super) fn build_spreadsheet(input: &Input, cancellable: Option<&gio::Cancell
         let names: Vec<&[u8]> = sheets.iter().map(|s| glib::until_nul(&s.name)).collect();
         w.field(tr("Sheets").as_bytes(), &names.join(" · ".as_bytes()));
     }
-    spreadsheet::spreadsheet_append_sheet(&mut w, &book, input.table);
+    spreadsheet::spreadsheet_append_sheets(&mut w, &book, input.table);
     drop(w);
     Ok(doc)
 }

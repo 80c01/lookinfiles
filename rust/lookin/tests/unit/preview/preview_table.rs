@@ -2,9 +2,8 @@
 //! the bar shown with a table only, a click on a header sorting by its
 //! column (ascending, descending, file order), the drop-down and the
 //! direction button, the filter typed, the state kept per file, Tab to the
-//! filter, the place sideways kept after a change, the sheets, each with its
-//! own state. Needs a display: skipped
-//! without one.
+//! filter, the place sideways kept after a change, all the
+//! sheets or one, each with its own order. Needs a display: skipped without one.
 
 use crate::support::display::no_display;
 use crate::support::{iterate, setenv, wait_until, Suite};
@@ -88,8 +87,8 @@ fn teardown(f: Fixture) {
 fn show(f: &Fixture, path: &str) {
     f.view.buffer().set_text(&format!("name │ qty\n{}\n", "x".repeat(400)));
     let mut doc = PreviewDoc::new();
-    for (start, end, name) in [(0, 4, "name"), (7, 10, "qty")] {
-        doc.columns.push(PreviewColumn { start, end, name: name.into(), label: None });
+    for (column, (start, end, name)) in [(0, 4, "name"), (7, 10, "qty")].into_iter().enumerate() {
+        doc.columns.push(PreviewColumn { start, end, name: name.into(), label: None, sheet: 0, column: column as u32 });
     }
     preview_table_shown(f.app, Some(&doc), path.as_bytes());
     spin();
@@ -102,7 +101,7 @@ fn click_at(f: &Fixture, offset: i32) -> bool {
 }
 
 fn sort_of(f: &Fixture, path: &str) -> Option<(u32, bool)> {
-    preview_table_state(f.app, path.as_bytes()).and_then(|v| v.sort).map(|s| (s.column, s.descending))
+    preview_table_state(f.app, path.as_bytes()).and_then(|v| v.sort(0)).map(|s| (s.column, s.descending))
 }
 
 fn click() {
@@ -156,7 +155,7 @@ fn bar() {
     f.filter.set_text(" bob ");
     wait_until(|| STALE.get() == 3);
     let v = preview_table_state(f.app, b"/a.csv").expect("a state");
-    assert_eq!((v.filter.as_str(), v.sort), ("bob", Some(TableSort { column: 1, descending: true })));
+    assert_eq!((v.filter.as_str(), v.sort(0)), ("bob", Some(TableSort { column: 1, descending: true })));
     // Built again while typing: the text typed stays
     f.filter.set_text(" bob x");
     show(&f, "/a.csv");
@@ -216,12 +215,12 @@ fn sideways() {
     teardown(f);
 }
 
-/// The preview of a sheet of a workbook of two, the second one empty
-fn show_sheet(f: &Fixture, sheet: u32) {
+/// The preview of a workbook of two sheets, the second one empty
+fn show_sheet(f: &Fixture, sheet: Option<u32>) {
     f.view.buffer().set_text("A\nname\nbob\n");
     let mut doc = PreviewDoc::new();
-    if sheet == 0 {
-        doc.columns.push(PreviewColumn { start: 0, end: 1, name: b"name".to_vec(), label: Some((2, 6)) });
+    if sheet != Some(1) {
+        doc.columns.push(PreviewColumn { start: 0, end: 1, name: b"name".to_vec(), label: Some((2, 6)), sheet: 0, column: 0 });
     }
     doc.sheets = vec![b"One".to_vec(), b"Two".to_vec()];
     doc.sheet = sheet;
@@ -235,24 +234,29 @@ fn sheets() {
     }
     let f = setup();
     show(&f, "/a.csv");
-    assert!(!f.sheets.is_visible());
-    show_sheet(&f, 0);
-    assert!(f.sheets.is_visible());
+    assert!(!f.sheets.is_visible() && f.order.is_visible());
+    // All of them: a click sorts, the view stays where it is
+    show_sheet(&f, None);
+    assert!(f.sheets.is_visible() && !f.order.is_visible() && !f.direction.is_visible());
+    assert_eq!(f.sheets.selected(), 0);
     assert!(click_at(&f, 3)); // the name, below the letter
     assert_eq!((sort_of(&f, "/a.ods"), STALE.get()), (Some((0, false)), 1));
-    show_sheet(&f, 0);
-    f.sheets.set_selected(1);
+    assert!(!preview_table_changing(f.app, Some(b"/a.ods")));
+    show_sheet(&f, None);
+    // One: empty, the bar stays to choose another
+    f.sheets.set_selected(2);
     assert_eq!(STALE.get(), 2);
-    let v = preview_table_state(f.app, b"/a.ods").expect("a state");
-    assert_eq!((v.sheet, v.sort), (1, None));
-    show_sheet(&f, 1);
-    // Empty: the bar stays, to choose another sheet
-    assert!(f.bar.is_visible() && !f.order.is_sensitive());
-    assert_eq!(f.sheets.selected(), 1);
-    f.sheets.set_selected(0);
-    show_sheet(&f, 0);
-    assert_eq!((sort_of(&f, "/a.ods"), f.order.selected()), (Some((0, false)), 1));
+    assert!(preview_table_changing(f.app, Some(b"/a.ods")));
+    assert_eq!(preview_table_state(f.app, b"/a.ods").expect("a state").sheet, Some(1));
+    show_sheet(&f, Some(1));
+    assert!(f.bar.is_visible() && f.order.is_visible() && !f.order.is_sensitive());
+    assert_eq!((f.sheets.selected(), f.order.selected()), (2, 0));
+    // The other has the order of the page of all of them
+    f.sheets.set_selected(1);
+    show_sheet(&f, Some(0));
+    assert_eq!(f.order.selected(), 1);
     f.order.set_selected(0);
+    f.sheets.set_selected(0);
     assert!(preview_table_state(f.app, b"/a.ods").is_none());
     teardown(f);
 }

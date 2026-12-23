@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 use crate::glib;
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 use std::ffi::{c_int, c_uint};
 
@@ -127,6 +128,9 @@ pub struct PreviewColumn {
     pub name: Vec<u8>,
     /// Its cell in the row that names the columns, below a header of letters
     pub label: Option<(c_int, c_int)>,
+    /// The table it is in (a sheet), and its index there
+    pub sheet: u32,
+    pub column: u32,
 }
 
 impl PreviewColumn {
@@ -143,13 +147,14 @@ pub struct TableSort {
     pub descending: bool,
 }
 
-/// How the rows of a table are shown: the table (of a file with several:
-/// a sheet), their order (None: the file's), the text they hold ("": every
+/// How the rows of the tables of a file are shown: the one shown (a sheet;
+/// None: all of them, one below the other), the order of each one sorted (by
+/// index, 0 when the file has one table), the text the rows hold ("": every
 /// row)
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableView {
-    pub sheet: u32,
-    pub sort: Option<TableSort>,
+    pub sheet: Option<u32>,
+    pub sorts: BTreeMap<u32, TableSort>,
     pub filter: String,
 }
 
@@ -185,10 +190,10 @@ pub struct PreviewDoc {
     pub paths: Vec<PreviewPathPoint>,
     /// The columns of its table, when it sorts and filters (TableView)
     pub columns: Vec<PreviewColumn>,
-    /// The names of the tables of its file when it shows one at a time
-    /// (sheets), and the one shown
+    /// The names of the tables of its file that it can show alone (sheets),
+    /// and the one shown (None: all of them)
     pub sheets: Vec<Vec<u8>>,
-    pub sheet: u32,
+    pub sheet: Option<u32>,
 }
 
 /// style >= PREVIEW_STYLE_COUNT: the enum is unsigned in C (no negative
@@ -225,7 +230,7 @@ impl PreviewDoc {
             paths: Vec::new(),
             columns: Vec::new(),
             sheets: Vec::new(),
-            sheet: 0,
+            sheet: None,
         }
     }
 
@@ -548,27 +553,41 @@ impl PreviewFold {
 impl TableView {
     /// The rows as the file has them: no order, no filter
     pub fn is_plain(&self) -> bool {
-        self.sort.is_none() && self.filter.trim().is_empty()
+        self.sorts.is_empty() && self.filter.trim().is_empty()
     }
 
-    /// The order after a click on the header of column: ascending,
-    /// descending, then the file's again
-    pub fn cycle(&mut self, column: u32) {
-        self.sort = match self.sort {
+    /// The order of a table, None: the file's
+    pub fn sort(&self, sheet: u32) -> Option<TableSort> {
+        self.sorts.get(&sheet).copied()
+    }
+
+    pub fn set_sort(&mut self, sheet: u32, sort: Option<TableSort>) {
+        match sort {
+            Some(s) => self.sorts.insert(sheet, s),
+            None => self.sorts.remove(&sheet),
+        };
+    }
+
+    /// The order after a click on the header of a column of a table:
+    /// ascending, descending, then the file's again
+    pub fn cycle(&mut self, sheet: u32, column: u32) {
+        let sort = match self.sort(sheet) {
             Some(s) if s.column == column && s.descending => None,
             Some(s) if s.column == column => Some(TableSort { column, descending: true }),
             _ => Some(TableSort { column, descending: false }),
         };
+        self.set_sort(sheet, sort);
     }
 
-    /// A key of the state ("" when plain, on the first table) for the
-    /// preview cache
+    /// A key of the state ("" for all the tables as the file has them) for
+    /// the preview cache
     pub fn signature(&self) -> String {
-        if self.is_plain() && self.sheet == 0 {
+        if self.is_plain() && self.sheet.is_none() {
             return String::new();
         }
-        let sort = self.sort.map_or_else(String::new, |s| format!("{}{}", s.column, if s.descending { "d" } else { "a" }));
-        format!("{}/{sort}/{}/{}", self.sheet, self.filter.trim().len(), self.filter.trim())
+        let sheet = self.sheet.map_or_else(String::new, |s| s.to_string());
+        let sorts: String = self.sorts.iter().map(|(t, s)| format!("{t}:{}{},", s.column, if s.descending { "d" } else { "a" })).collect();
+        format!("{sheet}/{sorts}/{}/{}", self.filter.trim().len(), self.filter.trim())
     }
 }
 

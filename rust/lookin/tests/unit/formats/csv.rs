@@ -108,7 +108,7 @@ fn header() {
 
 fn select(text: &str, header: bool, sort: Option<(u32, bool)>, filter: &str, max: u32) -> CsvSelection {
     let sort = sort.map(|(column, descending)| TableSort { column, descending });
-    let view = TableView { sheet: 0, sort, filter: filter.to_string() };
+    let view = TableView { sheet: None, sorts: sort.map(|s| (0, s)).into_iter().collect(), filter: filter.to_string() };
     csv_select(text.as_bytes(), b',', header, &view, max, &|| false).expect("not cancelled")
 }
 
@@ -147,7 +147,7 @@ fn select_limits() {
     let s = select(&text, false, Some((0, true)), "", 3);
     assert_eq!((numbers(&s), s.matched), (vec![5000, 4999, 4998], 5000));
     assert_eq!(s.rows[0].1, [b"4999".to_vec(), b"a\nb".to_vec()]);
-    let view = TableView { sheet: 0, sort: None, filter: "1".to_string() };
+    let view = TableView { filter: "1".to_string(), ..TableView::default() };
     assert!(csv_select(text.as_bytes(), b',', false, &view, 3, &|| true).is_none());
     // The byte order mark is no part of a cell
     assert_eq!(select("\u{feff}b\na\n", false, None, "b", 9).rows[0].1, [b"b".to_vec()]);

@@ -50,15 +50,17 @@ l’encodage de texte détecté.
 Un fichier CSV ou TSV et un classeur (`.xlsx`, `.ods`, `.xls`) ont une barre
 au-dessus de leur tableau :
 
-- Un classeur de plusieurs feuilles en affiche une : la première liste de la
-  barre la choisit. Chaque feuille garde son ordre et son filtre.
+- Un classeur de plusieurs feuilles les affiche toutes, l’une sous l’autre. La
+  première liste de la barre en affiche une seule, ou de nouveau **Toutes les
+  feuilles**. Chaque feuille a son ordre ; le filtre vaut pour toutes, et les
+  feuilles sans ligne trouvée sont retirées de la page.
 - **Filtrer les lignes** garde les lignes dont une cellule contient le texte,
   sans tenir compte de la casse. `Tab` y va depuis le tableau, `Enter` ou
   `Esc` en revient.
 - Cliquez sur l’en-tête d’une colonne pour trier : croissant, décroissant,
   puis de nouveau l’ordre du fichier. La liste et le bouton fléché de la barre
-  font la même chose. Les nombres sont triés comme des nombres, et les
-  cellules vides viennent en dernier.
+  font la même chose pour un tableau affiché seul. Les nombres sont triés comme
+  des nombres, et les cellules vides viennent en dernier.
 
 Dans un classeur, la première ligne reste en haut quand elle nomme toutes les
 colonnes ; cliquez sur une lettre ou sur un nom pour trier. Sans une telle ligne
@@ -68,7 +70,7 @@ triées, titres et totaux compris.
 Les numéros à gauche restent ceux du fichier. Tout le fichier est trié et
 filtré, jusqu’à 50 Mo pour un CSV ; pour un CSV sur une machine distante,
 seulement la partie déjà lue (l’aperçu le signale). Les 1 000 premières lignes
-du résultat sont affichées. L’ordre et le filtre sont gardés pour chaque fichier jusqu’à la fermeture, et
+du résultat sont affichées (moins par feuille quand la page en a plus de dix). L’ordre et le filtre sont gardés pour chaque fichier jusqu’à la fermeture, et
 le fichier lui-même n’est jamais modifié.
 
 ## Vues rendue et brute

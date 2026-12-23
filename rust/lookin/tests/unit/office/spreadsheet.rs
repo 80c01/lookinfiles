@@ -19,11 +19,12 @@ pub const SUITE: Suite = Suite {
 };
 
 fn cell(s: &Sheet, row: usize, col: usize) -> Option<&str> {
-    utf8(&s.rows[row][col])
+    // (missing at the end of a row: empty)
+    utf8(s.rows[row].get(col).map_or(&[][..], |c| c))
 }
 
-fn read(path: &str, max_sheets: u32, max_rows: u32) -> Result<Workbook, glib::Error> {
-    spreadsheet_read(path.as_bytes(), &SheetRequest { count: max_sheets, max_rows, ..SheetRequest::default() })
+fn read(path: &str, sheet: Option<u32>, max_rows: u32) -> Result<Workbook, glib::Error> {
+    spreadsheet_read(path.as_bytes(), &SheetRequest { sheet, max_rows, ..SheetRequest::default() })
 }
 
 fn column_name(i: u32) -> Option<String> {
@@ -91,7 +92,7 @@ fn formats_comma_locale() {
 }
 
 fn xlsx() {
-    let book = read("tests/fixtures/preview/budget.xlsx", 3, 100).unwrap();
+    let book = read("tests/fixtures/preview/budget.xlsx", None, 100).unwrap();
     assert_eq!(utf8(&book.format), Some("Excel workbook"));
     assert_eq!(book.sheets.len(), 2);
     let sh = &book.sheets[0];
@@ -112,7 +113,7 @@ fn xlsx() {
     assert_eq!(cell(notes, 0, 2), Some(""));
     assert_eq!(cell(notes, 0, 3), Some("3.141592654"));
     // Row limit and sheet limit
-    let first = read("tests/fixtures/preview/budget.xlsx", 1, 2).unwrap();
+    let first = read("tests/fixtures/preview/budget.xlsx", Some(0), 2).unwrap();
     let f = &first.sheets[0];
     assert_eq!(f.rows.len(), 2);
     assert!(f.truncated);
@@ -120,7 +121,7 @@ fn xlsx() {
 }
 
 fn ods() {
-    let book = read("tests/fixtures/preview/stock.ods", 3, 100).unwrap();
+    let book = read("tests/fixtures/preview/stock.ods", None, 100).unwrap();
     assert_eq!(utf8(&book.format), Some("OpenDocument spreadsheet"));
     assert_eq!(book.sheets.len(), 2);
     let sh = &book.sheets[0];
@@ -135,5 +136,5 @@ fn ods() {
 }
 
 fn not_a_spreadsheet() {
-    assert!(read("tests/fixtures/preview/sample.zip", 1, 10).is_err());
+    assert!(read("tests/fixtures/preview/sample.zip", None, 10).is_err());
 }

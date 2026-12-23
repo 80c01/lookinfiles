@@ -76,7 +76,7 @@ fn holds(text: &[u8], needle: &str) -> bool {
     n.is_empty() || (n.is_ascii() && text.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n)))
 }
 
-/// The order and filter of a TableView, ready for the rows
+/// The order and filter of a TableView, ready for the rows of a table
 pub struct RowOrder {
     needle: String,
     sort: Option<TableSort>,
@@ -84,9 +84,10 @@ pub struct RowOrder {
 }
 
 impl RowOrder {
-    /// separator: the one of the file (cell_number())
-    pub fn new(view: &TableView, separator: u8) -> RowOrder {
-        RowOrder { needle: view.filter.trim().to_lowercase(), sort: view.sort, separator }
+    /// sheet: the index of the table in its file; separator: the one of the
+    /// file (cell_number())
+    pub fn new(view: &TableView, sheet: u32, separator: u8) -> RowOrder {
+        RowOrder { needle: view.filter.trim().to_lowercase(), sort: view.sort(sheet), separator }
     }
 
     /// What a row is sorted by (value: that of its cell in the column sorted

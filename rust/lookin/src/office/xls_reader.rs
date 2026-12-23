@@ -412,9 +412,11 @@ fn bool_text(v: u8) -> Vec<u8> {
     (if v != 0 { &b"TRUE"[..] } else { &b"FALSE"[..] }).to_vec()
 }
 
-fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, request: &SheetRequest) {
+/// The cells of a sheet; cells: those kept of the sheets before it, returned
+/// with its own
+fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, request: &SheetRequest, index: u32, cells: usize) -> usize {
     const CANCEL_RECORDS: u32 = 4096;
-    let mut g = Grid { rows: Vec::new(), n_cols: 0, max_rows: request.max_rows, truncated: false, cells: 0, value_column: request.value_column, values: Vec::new() };
+    let mut g = Grid { rows: Vec::new(), n_cols: 0, max_rows: request.rows(index), truncated: false, cells, value_column: request.value_column(index), values: Vec::new() };
     let mut records = 0u32;
     let mut string_cell: Option<(u32, u32)> = None; // a FORMULA waiting for its STRING
     let mut first = true;
@@ -500,22 +502,17 @@ fn read_sheet(b: &Book, mut pos: usize, s: &mut Sheet, request: &SheetRequest) {
             _ => {}
         }
     }
-    // Rows of n_cols cells (as they are in a sheet so large that empty cells
-    // would fill the memory), trailing empty rows dropped
+    // Trailing empty rows dropped
     let last = g.rows.iter().rposition(|r| r.is_some()).map_or(0, |r| r + 1);
-    let pad = !too_many_cells(last * g.n_cols as usize);
     g.rows.truncate(last);
     for cells in g.rows {
-        let mut row: Vec<Vec<u8>> = cells.unwrap_or_default().into_iter().map(Option::unwrap_or_default).collect();
-        if pad {
-            row.resize(g.n_cols as usize, Vec::new());
-        }
-        s.rows.push(row);
+        s.rows.push(cells.unwrap_or_default().into_iter().map(Option::unwrap_or_default).collect());
     }
     s.values = g.values;
     s.n_cols = g.n_cols;
     s.truncated = g.truncated;
     s.loaded = true;
+    g.cells
 }
 
 /// Why a workbook cannot be read
@@ -589,12 +586,11 @@ pub fn xls_reader_read(ole: &mut OleReader, request: &SheetRequest) -> Result<Wo
         return Err(fail(io_error(IOErrorEnum::InvalidData, tr("the workbook has no sheet").as_bytes())));
     }
     let mut book = Workbook::new(if b.biff8 { tr("Excel 97-2003 workbook") } else { tr("Excel 5.0/95 workbook") });
-    let mut loaded = 0;
+    let mut cells = 0;
     for (i, (position, kind, name)) in sheets.iter().enumerate() {
         let sheet = book.add_sheet(Some(name));
-        if *kind == 0 && i as u32 >= request.first && loaded < request.count {
-            read_sheet(&b, *position as usize, sheet, request);
-            loaded += 1;
+        if *kind == 0 && request.wants(i as u32) && !request.cancelled() {
+            cells = read_sheet(&b, *position as usize, sheet, request, i as u32, cells);
         }
     }
     Ok(book)

@@ -263,9 +263,10 @@ every common format to L3 and never leave one below L1.
   `DocTable::set_sortable()` (its header cells go in `PreviewDoc.columns`) and
   applies `PreviewInput.table` (a `TableView`: column, direction, filter) to
   every row before it keeps the first 1,000 (`table_order`); a change builds
-  the document again in the worker. A file with several tables shows one,
-  `TableView.sheet`, and names them all with `DocWriter::set_sheets()`: the
-  bar lists them.
+  the document again in the worker.
+  A file with several tables shows them all, or the one of `TableView.sheet`,
+  and names them with `DocWriter::set_sheets()`: the bar lists them. The
+  filter is for all of them, `TableView.sorts` has the order of each.
 - **Own parsers where they give more**: certificates use an own DER / X.509
   parser (more details, no TLS backend needed); media details come from
   `media_tags` (ID3, FLAC, Ogg, MP4, WAV), not GStreamer.
@@ -296,7 +297,7 @@ every common format to L3 and never leave one below L1.
 | Diffs and patches | L3 | `diff_view` |
 | Logs | L3 | `log_view` |
 | Jupyter notebooks | L3 | `notebook` |
-| Spreadsheets `.xlsx` / `.ods`: one sheet at a time, chosen in the bar above; sorted and filtered as a CSV, by the values of the file | L3 | `spreadsheet`, `table_order`, `preview_table` |
+| Spreadsheets `.xlsx` / `.ods`: all the sheets on one page (10,000 rows in all) or one, chosen in the bar above; sorted and filtered as a CSV, by the values of the file | L3 | `spreadsheet`, `table_order`, `preview_table` |
 | SQLite (libsqlite3, optional) | L3 | `sqlite_view` |
 | Apache Parquet: first rows, schema, row groups, metadata (ZSTD pages with libzstd, optional) | L3 | `parquet_view`, `parquet_meta`, `parquet_pages` |
 | Fonts | L3 | `font_info` |
