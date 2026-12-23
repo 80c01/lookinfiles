@@ -79,6 +79,7 @@ struct CardsGame {
     bj_status: &'static str,
 
     // Solitaire
+    sol_deck: [Card; 52], // as dealt, to restart the game
     sol_tableau: [CardPile; 7],
     sol_foundations: [CardPile; 4], // Spades, Hearts, Diamonds, Clubs
     sol_stock: CardPile,
@@ -239,10 +240,15 @@ impl CardsGame {
 
     // Solitaire
 
+    /// A new game: its own deck (the C dealt from the Blackjack one)
     fn sol_init(&mut self) {
-        // Its own deck (the C dealt from the Blackjack one)
-        let mut deck = [Card::default(); 52];
-        init_deck_52(&mut deck);
+        init_deck_52(&mut self.sol_deck);
+        self.sol_deal();
+    }
+
+    /// Deal the deck: the start of the game, again when it is restarted
+    fn sol_deal(&mut self) {
+        let deck = self.sol_deck;
         let mut pos = 0;
 
         for f in self.sol_foundations.iter_mut() {
@@ -709,6 +715,7 @@ struct CardsTab {
     app: App,
     area: gtk::DrawingArea,
     subgame_label: gtk::Label,
+    sol_restart: gtk::Button, // shown on Solitaire only
     game: RefCell<CardsGame>,
 }
 
@@ -805,6 +812,13 @@ fn on_cards_restart_clicked(tab: &CardsTab) {
     tab.area.grab_focus();
 }
 
+/// The same Solitaire deal from its start
+fn on_sol_restart_clicked(tab: &CardsTab) {
+    tab.game.borrow_mut().sol_deal();
+    tab.area.queue_draw();
+    tab.area.grab_focus();
+}
+
 fn on_subgame_btn_clicked(tab: &CardsTab) {
     let kind = {
         let mut g = tab.game.borrow_mut();
@@ -816,6 +830,7 @@ fn on_subgame_btn_clicked(tab: &CardsTab) {
         g.kind
     };
     tab.subgame_label.set_text(subgame_title(kind));
+    tab.sol_restart.set_visible(kind == Subgame::Solitaire);
     tab.area.queue_draw();
     tab.area.grab_focus();
 }
@@ -842,6 +857,7 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
         bj_bet: 25,
         bj_round_active: false,
         bj_status: "Click Deal (D) or button to start!",
+        sol_deck: [Card::default(); 52],
         sol_tableau: [CardPile::EMPTY; 7],
         sol_foundations: [CardPile::EMPTY; 4],
         sol_stock: CardPile::EMPTY,
@@ -884,9 +900,16 @@ pub fn game_cards_create_tab(app: App, subgame: Option<&str>) -> *mut Widget {
     area.set_hexpand(true);
     area.set_focusable(true);
 
-    let tab = Rc::new(CardsTab { app, area: area.clone(), subgame_label, game: RefCell::new(game) });
+    let tab = Rc::new_cyclic(|weak| {
+        let sol_restart = cards_header_button("Restart", weak, on_sol_restart_clicked);
+        sol_restart.set_tooltip_text(Some("Play the same deal again from the start"));
+        sol_restart.set_visible(kind == Subgame::Solitaire);
+        CardsTab { app, area: area.clone(), subgame_label, sol_restart, game: RefCell::new(game) }
+    });
     let weak = Rc::downgrade(&tab);
 
+    // Before the others: they stay in place when it hides
+    header.append(&tab.sol_restart);
     header.append(&cards_header_button("Switch Card Game", &weak, on_subgame_btn_clicked));
     header.append(&cards_header_button("New Game (R)", &weak, on_cards_restart_clicked));
 

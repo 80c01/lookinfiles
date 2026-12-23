@@ -14,6 +14,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkEventController, GtkGesture, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
+use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CLOSE_TAB};
 use lookin::games::game_cards::game_cards_create_tab;
 use lookin::games::game_rand::game_srand;
@@ -95,11 +96,6 @@ fn click(w: &World, n: c_int, x: f64, y: f64) {
     unsafe { gobject::g_signal_emit_by_name(w.click.cast(), c"pressed".as_ptr(), n, x, y) };
 }
 
-fn emit_clicked(b: *mut GtkWidget) {
-    // SAFETY: a live button
-    unsafe { gobject::g_signal_emit_by_name(b.cast(), c"clicked".as_ptr()) };
-}
-
 fn unfocus(w: &World) {
     // SAFETY: the world's window
     unsafe { g::gtk_window_set_focus(w.win.cast(), null_mut()) };
@@ -130,10 +126,13 @@ fn built() {
             assert!(g::gtk_label_get_use_markup(title.cast()) != 0);
             assert_eq!(label(w.label), want);
             assert!(g::gtk_widget_get_hexpand(w.label) != 0);
-            let sw = g::gtk_widget_get_next_sibling(w.label);
-            let restart = g::gtk_widget_get_next_sibling(sw);
+            let restart = g::gtk_widget_get_next_sibling(w.label);
+            let sw = g::gtk_widget_get_next_sibling(restart);
+            let new_game = g::gtk_widget_get_next_sibling(sw);
+            assert_eq!(button_label(restart), "Restart");
+            assert_eq!(g::gtk_widget_get_visible(restart) != 0, game == Some("solitaire"));
             assert_eq!(button_label(sw), "Switch Card Game");
-            assert_eq!(button_label(restart), "New Game (R)");
+            assert_eq!(button_label(new_game), "New Game (R)");
             assert!(g::gtk_widget_get_focusable(sw) == 0);
             assert!(g::gtk_widget_get_focusable(w.area) != 0);
             let footer = g::gtk_widget_get_last_child(w.tab);
@@ -146,22 +145,33 @@ fn built() {
     }
 }
 
+/// The Restart and Switch buttons
+fn buttons(w: &World) -> (gtk4::Button, gtk4::Button) {
+    // SAFETY: the label of the tab's header, live
+    let label: gtk4::Widget = unsafe { gtk4::glib::translate::from_glib_none(w.label) };
+    let next = |w: &gtk4::Widget| w.next_sibling().and_downcast::<gtk4::Button>().expect("a button");
+    let restart = next(&label);
+    let switch = next(restart.upcast_ref());
+    (restart, switch)
+}
+
 fn switch() {
     if no_display() {
         return;
     }
     let w = world_init(Some("solitaire"));
-    // SAFETY: the tab's widgets
-    let sw = unsafe { g::gtk_widget_get_next_sibling(w.label) };
+    let (restart, sw) = buttons(&w);
     let sol = render(w.area);
     unfocus(&w);
-    emit_clicked(sw);
+    sw.emit_clicked();
     assert_eq!(label(w.label), "Game: Memory Match");
+    assert!(!restart.get_visible());
     assert!(focused(&w));
-    emit_clicked(sw);
+    sw.emit_clicked();
     assert_eq!(label(w.label), "Game: Blackjack (21)");
-    emit_clicked(sw);
+    sw.emit_clicked();
     assert_eq!(label(w.label), "Game: Klondike Solitaire");
+    assert!(restart.get_visible());
     spin(20);
     let again = render(w.area);
     assert_eq!(sol, again); // the game kept
@@ -235,6 +245,26 @@ fn solitaire() {
     spin(20);
     let recycled = render(w.area);
     assert_eq!(recycled, start);
+    // Restart: the same deal, from its start; New Game: another one
+    let (restart, _) = buttons(&w);
+    for _ in 0..5 {
+        click(&w, 1, 50.0, 50.0);
+    }
+    spin(20);
+    assert_ne!(render(w.area), start);
+    unfocus(&w);
+    restart.emit_clicked();
+    assert!(focused(&w));
+    spin(20);
+    assert_eq!(render(w.area), start);
+    assert!(press(&w, gdk::GDK_KEY_r, 0));
+    spin(20);
+    let other = render(w.area);
+    assert_ne!(other, start);
+    click(&w, 1, 50.0, 50.0);
+    restart.emit_clicked();
+    spin(20);
+    assert_eq!(render(w.area), other);
     world_free(&w);
 }
 
