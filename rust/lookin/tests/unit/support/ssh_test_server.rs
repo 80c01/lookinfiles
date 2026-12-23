@@ -9,8 +9,10 @@
 #![allow(dead_code)]
 
 use super::sftp_test_server::{server_main, Server};
+use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 pub const FLOOD_TOTAL: u32 = 2 * 1024 * 1024;
@@ -199,7 +201,10 @@ struct SrvChan {
     closing: bool,
     eof_in: bool,
     shell_exit: bool,
-    out_q: Vec<u8>,
+    /// What waits for the window. Apart from the channel: a write may call
+    /// on_srv_ch_data(), which adds to it, while the writer holds a &mut
+    /// SrvChan (bytes were lost); never borrowed across a libssh call
+    out_q: Rc<RefCell<Vec<u8>>>,
     flood_sent: u32,
     pty_cols: c_int,
     pty_rows: c_int,
@@ -235,7 +240,7 @@ unsafe extern "C" fn on_srv_ch_data(_s: Session, _ch: Channel, data: *mut c_void
         let c = chan(ud);
         let bytes = std::slice::from_raw_parts(data as *const u8, len as usize);
         if c.kind == Kind::Echo {
-            c.out_q.extend_from_slice(bytes);
+            c.out_q.borrow_mut().extend_from_slice(bytes);
             return len as c_int;
         }
         if c.kind == Kind::Shell {
@@ -243,7 +248,7 @@ unsafe extern "C" fn on_srv_ch_data(_s: Session, _ch: Channel, data: *mut c_void
                 if b == 0x04 {
                     c.shell_exit = true;
                 } else {
-                    c.out_q.push(b);
+                    c.out_q.borrow_mut().push(b);
                 }
             }
             return len as c_int;
@@ -295,7 +300,7 @@ unsafe extern "C" fn on_srv_pty_resize(_s: Session, _ch: Channel, w: c_int, h: c
         let c = chan(ud);
         c.pty_cols = w;
         c.pty_rows = h;
-        c.out_q.extend_from_slice(format!("resize:{w}x{h}\n").as_bytes());
+        c.out_q.borrow_mut().extend_from_slice(format!("resize:{w}x{h}\n").as_bytes());
     }
     0
 }
@@ -305,7 +310,7 @@ unsafe extern "C" fn on_srv_shell_req(_s: Session, _ch: Channel, ud: *mut c_void
         let c = chan(ud);
         c.kind = Kind::Shell;
         let line = format!("pty:{}x{}\n", c.pty_cols, c.pty_rows);
-        c.out_q.extend_from_slice(line.as_bytes());
+        c.out_q.borrow_mut().extend_from_slice(line.as_bytes());
     }
     0
 }
@@ -399,14 +404,13 @@ unsafe extern "C" fn on_srv_subsys_req(_s: Session, _ch: Channel, subsys: *const
 /// Send what is queued as the window allows
 unsafe fn send_queue(c: &mut SrvChan) {
     unsafe {
-        if !c.out_q.is_empty() {
-            let win = ssh_channel_window_size(c.ch);
-            if win > 0 {
-                let n = (c.out_q.len() as u32).min(win.min(32768));
-                let w = ssh_channel_write(c.ch, c.out_q.as_ptr().cast(), n);
-                if w > 0 {
-                    c.out_q.drain(..w as usize);
-                }
+        let (ch, queue) = (c.ch, c.out_q.clone());
+        let win = ssh_channel_window_size(ch);
+        let chunk: Vec<u8> = queue.borrow().iter().copied().take(win.min(32768) as usize).collect();
+        if !chunk.is_empty() {
+            let w = ssh_channel_write(ch, chunk.as_ptr().cast(), chunk.len() as u32);
+            if w > 0 {
+                queue.borrow_mut().drain(..w as usize);
             }
         }
     }
@@ -420,7 +424,7 @@ unsafe fn pump_srv_chan(c: &mut SrvChan) {
         let ch = c.ch;
         if c.kind == Kind::Echo || c.kind == Kind::Shell {
             send_queue(c);
-            if ((c.kind == Kind::Echo && c.eof_in) || (c.kind == Kind::Shell && c.shell_exit)) && c.out_q.is_empty() {
+            if ((c.kind == Kind::Echo && c.eof_in) || (c.kind == Kind::Shell && c.shell_exit)) && c.out_q.borrow().is_empty() {
                 finish(c, ch, 0);
             }
         } else if c.kind == Kind::Flood {
@@ -444,18 +448,18 @@ unsafe fn pump_srv_chan(c: &mut SrvChan) {
                 finish(c, ch, 0);
             }
         } else if c.kind == Kind::Sftp && c.sftp_fd >= 0 {
-            if c.out_q.len() < 65536 {
+            if c.out_q.borrow().len() < 65536 {
                 let mut buf = [0u8; 32768];
                 let r = libc::read(c.sftp_fd, buf.as_mut_ptr().cast(), buf.len());
                 if r > 0 {
-                    c.out_q.extend_from_slice(&buf[..r as usize]);
+                    c.out_q.borrow_mut().extend_from_slice(&buf[..r as usize]);
                 } else if r == 0 {
                     libc::close(c.sftp_fd);
                     c.sftp_fd = -1;
                 }
             }
             send_queue(c);
-            if c.sftp_fd < 0 && c.out_q.is_empty() {
+            if c.sftp_fd < 0 && c.out_q.borrow().is_empty() {
                 finish(c, ch, 0);
             }
         }
@@ -543,7 +547,7 @@ unsafe extern "C" fn on_srv_open_session(s: Session, ud: *mut c_void) -> Channel
             closing: false,
             eof_in: false,
             shell_exit: false,
-            out_q: Vec::new(),
+            out_q: Rc::default(),
             flood_sent: 0,
             pty_cols: 0,
             pty_rows: 0,

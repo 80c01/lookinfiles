@@ -350,7 +350,8 @@ mod t {
         let (est, out, serr) = run_relay_cmd(&f.target, &["echo"], &payload);
         assert_eq!(est, 0);
         assert_eq!(serr.len(), 0);
-        assert!(out == payload);
+        let differs = out.iter().zip(&payload).position(|(a, b)| a != b);
+        assert!(out == payload, "{} bytes of {}, first difference at {differs:?}", out.len(), payload.len());
 
         // Multi-line & multi-word command (like ipynb_bridge.py + --list)
         let (mst, out, _) = run_relay_cmd(&f.target, &["echo-cmd:line1\nline2 'q' \"dq\" \\bs", "--list"], b"");
