@@ -58,6 +58,7 @@ pub const SUITE: Suite = Suite {
         ("moves_column", moves_column),
         ("kill_yank", kill_yank),
         ("pages", pages),
+        ("query_replace", query_replace),
         ("isearch", isearch),
         ("isearch_exit", isearch_exit),
         ("isearch_many", isearch_many),
@@ -240,7 +241,6 @@ fn world_free(w: *mut World) {
         (&(*w).tab).path.clear();
         (*st).emacs_last_search = None;
         (*st).emacs_qr_find = None;
-        (*st).emacs_qr_rep = None;
         (*st).emacs_prompt_data = None;
         (*st).emacs_completions = None;
         (*st).emacs_is_steps = None;
@@ -920,16 +920,9 @@ fn mx_case() {
         mx(w, "query-replace");
         assert_eq!(label((*st).emacs_mb_prompt.p()), "Query replace: ");
         activate(w, "o");
-        assert_eq!((*st).emacs_qr_find.as_deref(), Some("o"));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_REP);
-        assert_eq!(label((*st).emacs_mb_prompt.p()), "Query replace with: ");
-        assert_eq!(entry(w), "");
-        activate(w, "0");
-        assert_eq!((*st).emacs_qr_rep.as_deref(), Some("0"));
-        events_are("");
-        assert_text(w, "hell0 w0rld"); // all of them
-        assert_eq!(echo(w), "Replaced 2 occurrence(s)");
-        assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
+        assert_eq!(label((*st).emacs_mb_prompt.p()), "Query replace o with: ");
+        close_mb(w);
         // commands of editor_modes
         set_text(w, "aaaa bbbb");
         mx(w, "fill-paragraph");
@@ -1795,6 +1788,94 @@ fn search(w: *mut World, forward: bool) {
 fn steps_len(w: *mut World) -> c_uint {
     // SAFETY: the world's state, its steps made
     unsafe { (*st(w)).emacs_is_steps.as_ref().unwrap().len() as c_uint }
+}
+
+/// M-%: text ("|" point, "^" the other end of a region), what and with
+/// what, the keys answered; the text and message after
+fn query_replace() {
+    if no_display() {
+        return;
+    }
+    const CASES: &[(&str, &str, &str, &str, &str, &str)] = &[
+        // each match asked, from point
+        ("a |a a a", "a", "b", "yny", "a b a b|", "Replaced 2 occurrences"),
+        ("|a a a", "a", "b", " nq", "b a a|", "Replaced 1 occurrence"),
+        ("|a a a", "a", "bb", "y!", "bb bb bb|", "Replaced 3 occurrences"),
+        ("|a a a", "a", "b", ".", "b| a a", "Replaced 1 occurrence"),
+        ("|a a", "x", "b", "", "|a a", "Replaced 0 occurrences"),
+        // only the region
+        ("a |a a^ a", "a", "b", "!", "a b b| a", "Replaced 2 occurrences"),
+        ("a ^a a| a", "a", "aa", "!", "a aa aa| a", "Replaced 2 occurrences"),
+        // back: the text it had, asked again
+        ("|a a a", "a", "bb", "yy^nn", "bb a a|", "Replaced 1 occurrence"),
+        ("|a a a", "a", "b", "yuy!", "b b b|", "Replaced 3 occurrences"),
+        ("|a a", "a", "b", "^q", "a| a", "Replaced 0 occurrences"),
+        // the case follows, unless a capital was typed
+        ("|foo Foo FOO", "foo", "bar", "!", "bar Bar BAR|", "Replaced 3 occurrences"),
+        ("|foo Foo FOO", "Foo", "bar", "!", "foo bar| FOO", "Replaced 1 occurrence"),
+        ("|foo Foo", "foo", "Bar", "!", "Bar Bar|", "Replaced 2 occurrences"),
+        ("|a.a b", "a.", "", "!", "|a b", "Replaced 1 occurrence"),
+        // an unknown key explains, and changes nothing
+        ("|a a", "a", "b", "z?q", "a| a", "Replaced 0 occurrences"),
+    ];
+    for &(before, find, rep, keys, after, said) in CASES {
+        let point = before.replace('^', "").find('|').unwrap() as c_int;
+        let mark = before.replace('|', "").find('^').map(|m| m as c_int);
+        let w = world_new(Some("a.txt"), &before.replace(['|', '^'], ""));
+        cursor_at(w, mark.unwrap_or(point));
+        if mark.is_some() {
+            assert!(key(w, gdk::GDK_KEY_space, gdk::GDK_CONTROL_MASK));
+            let by = point - mark.unwrap();
+            for _ in 0..by.abs() {
+                key(w, if by > 0 { gdk::GDK_KEY_f } else { gdk::GDK_KEY_b }, gdk::GDK_CONTROL_MASK);
+            }
+        }
+        assert!(key(w, gdk::GDK_KEY_percent, gdk::GDK_ALT_MASK));
+        activate(w, find);
+        activate(w, rep);
+        for k in keys.chars() {
+            assert_eq!(mini_mode(w), EMACS_MINI_QUERY, "{before} {keys}");
+            assert!(mb_key(w, k as i32, 0));
+        }
+        let mut shown = text_of(w);
+        shown.insert(cursor(w) as usize, '|');
+        assert_eq!((shown.as_str(), echo(w).as_str()), (after, said), "{before} {find} {rep} {keys}");
+        assert_eq!(mini_mode(w), EMACS_MINI_NONE);
+        assert_tag(w, "emacs_isearch", "");
+        assert_tag(w, "emacs_isearch_lazy", "");
+        // an empty answer: the same pair again
+        if said.starts_with("Replaced 3") {
+            set_text(w, "a foo");
+            cursor_at(w, 0);
+            assert!(key(w, gdk::GDK_KEY_percent, gdk::GDK_ALT_MASK));
+            activate(w, "");
+            assert!(mb_key(w, gdk::GDK_KEY_exclam, 0));
+            assert_ne!(text_of(w), "a foo");
+            // one undo for all of them; C-g and command keys stop
+            assert!(key(w, gdk::GDK_KEY_slash, gdk::GDK_CONTROL_MASK));
+            assert_text(w, "a foo");
+            for (k, at) in [(gdk::GDK_KEY_g, None), (gdk::GDK_KEY_a, Some(0))] {
+                cursor_at(w, 0);
+                assert!(key(w, gdk::GDK_KEY_percent, gdk::GDK_ALT_MASK));
+                activate(w, "");
+                assert!(mb_key(w, k, gdk::GDK_CONTROL_MASK));
+                assert_eq!(mini_mode(w), EMACS_MINI_NONE);
+                assert_text(w, "a foo");
+                assert!(at.is_none_or(|at| cursor(w) == at)); // C-a ran
+            }
+        }
+        // the text changed under the question: nothing is replaced
+        if keys == "!" && find == "a" {
+            set_text(w, "a a");
+            cursor_at(w, 0);
+            assert!(key(w, gdk::GDK_KEY_percent, gdk::GDK_ALT_MASK));
+            activate(w, "");
+            set_text(w, "zzz");
+            assert!(mb_key(w, gdk::GDK_KEY_y, 0));
+            assert_text(w, "zzz");
+        }
+        world_free(w);
+    }
 }
 
 fn isearch() {

@@ -363,7 +363,7 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Emacs mode"), c"C-d / M-d / C-k", N_(c"Delete char, kill word forward, kill line"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-SPC / C-@", N_(c"Set mark (select text region; twice or C-g cancels)"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-s / C-r", N_(c"Incremental search: again for next / previous (wraps), DEL undo step, C-w add word, RET stop, C-g back"), 0),
-    e(N_(c"Editor: Emacs mode"), c"M-%", N_(c"Query replace words or phrases in minibuffer"), 0),
+    e(N_(c"Editor: Emacs mode"), c"M-%", N_(c"Query replace from point or in the region: y / n each match, ! all the rest, . this one and stop, ^ back, q stop"), 0),
     e(N_(c"Editor: Emacs mode"), c"M-q", N_(c"Fill paragraph (format and wrap text to 72 columns)"), 0),
     e(N_(c"Editor: Emacs mode"), c"M-u / M-l / M-c", N_(c"Uppercase, lowercase, capitalize word"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-/ / C-Shift-_", N_(c"Undo / Redo text changes (also C-_ / M-_)"), 0),

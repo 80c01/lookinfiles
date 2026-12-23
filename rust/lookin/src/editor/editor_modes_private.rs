@@ -30,6 +30,7 @@ pub const EMACS_MINI_WRITE_FILE: EmacsMiniMode = 5;
 pub const EMACS_MINI_GOTO_LINE: EmacsMiniMode = 6;
 pub const EMACS_MINI_MX: EmacsMiniMode = 7;
 pub const EMACS_MINI_CALLBACK: EmacsMiniMode = 8;
+pub const EMACS_MINI_QUERY: EmacsMiniMode = 9; // M-%: a match shown, each key an answer
 
 /// OrgPrefix
 pub type OrgPrefix = c_int;
@@ -104,9 +105,6 @@ pub struct EditorModeState {
     pub emacs_mark: Option<gtk4::TextMark>,
     pub emacs_last_search: Option<String>,
     pub emacs_qr_find: Option<String>,
-    pub emacs_qr_rep: Option<String>,
-    pub emacs_qr_count: c_int,
-    pub emacs_search_start_mark: Option<gtk4::TextMark>,
     pub emacs_is_steps: Option<Vec<EmacsIsearchStep>>,
     pub emacs_is_origin: c_int,
     pub emacs_is_ms: c_int,
@@ -205,9 +203,6 @@ impl Default for EditorModeState {
             emacs_mark: Default::default(),
             emacs_last_search: Default::default(),
             emacs_qr_find: Default::default(),
-            emacs_qr_rep: Default::default(),
-            emacs_qr_count: Default::default(),
-            emacs_search_start_mark: Default::default(),
             emacs_is_steps: Default::default(),
             emacs_is_origin: Default::default(),
             emacs_is_ms: Default::default(),

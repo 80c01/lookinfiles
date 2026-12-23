@@ -6,7 +6,7 @@ use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK,
-                                          EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE,
+                                          EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY,
                                           EMACS_PREFIX_NONE};
 use crate::glib::{Gboolean, FALSE};
 use gtk4::gdk::ffi as gdk;
@@ -85,6 +85,15 @@ pub fn is_isearch(tab: &Tab) -> bool {
     matches!(get(tab, |s| s.emacs_mini_mode), EMACS_MINI_ISEARCH_FWD | EMACS_MINI_ISEARCH_BWD)
 }
 
+/// Case-insensitive unless the query has an upper-case letter
+pub fn isearch_flags(q: &str) -> gtk4::TextSearchFlags {
+    if q.chars().any(char::is_uppercase) {
+        gtk4::TextSearchFlags::TEXT_ONLY
+    } else {
+        gtk4::TextSearchFlags::TEXT_ONLY | gtk4::TextSearchFlags::CASE_INSENSITIVE
+    }
+}
+
 /// bg: a palette role ("@editor_match")
 pub fn isearch_tag(b: &gtk4::TextBuffer, name: &CStr, bg: &CStr) -> gtk4::TextTag {
     let t = crate::theme::text_tags::text_tag_create(b, Some(name), true,
@@ -118,6 +127,10 @@ pub fn isearch_end(tab: &Tab) {
 pub fn emacs_close_minibuffer(tab: &Tab) {
     if is_isearch(tab) {
         isearch_end(tab);
+    } else if get(tab, |s| s.emacs_mini_mode) == EMACS_MINI_QUERY {
+        if let Some(b) = tab_buffer(tab) {
+            isearch_clear_highlight(&b);
+        }
     }
     set(tab, |s| {
         s.emacs_mini_mode = EMACS_MINI_NONE;
@@ -196,5 +209,13 @@ pub fn emacs_deactivate_mark(tab: &Tab) {
     set(tab, |s| s.emacs_mark_active = FALSE);
     if let Some(b) = tab_buffer(tab) {
         b.place_cursor(&b.iter_at_mark(&b.get_insert()));
+    }
+}
+
+/// Show a hint (completions, "[No match]") beside the minibuffer entry
+pub fn emacs_minibuffer_hint(tab: &Tab, hint: &str) {
+    if let Some(echo) = mb_echo(tab) {
+        echo.set_text(hint);
+        echo.set_visible(true);
     }
 }

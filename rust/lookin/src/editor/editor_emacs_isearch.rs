@@ -35,15 +35,6 @@ pub enum IsearchKey {
     Run(bool),
 }
 
-/// Case-insensitive unless the query has an upper-case letter
-pub fn isearch_flags(q: &str) -> gtk4::TextSearchFlags {
-    if q.chars().any(char::is_uppercase) {
-        gtk4::TextSearchFlags::TEXT_ONLY
-    } else {
-        gtk4::TextSearchFlags::TEXT_ONLY | gtk4::TextSearchFlags::CASE_INSENSITIVE
-    }
-}
-
 /// The search state of the mode state
 #[derive(Default, Clone, Copy)]
 struct Is {

@@ -7,7 +7,7 @@ use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_modes::{bar_clip, editor_mode_align_text,
                                 editor_mode_change_case, editor_mode_format_paragraph, editor_mode_goto_line,
-                                editor_mode_replace, editor_mode_toggle_wrap, editor_modes_step_tab,
+                                editor_mode_toggle_wrap, editor_modes_step_tab,
                                 editor_save_tab_as};
 use crate::code::code_complete::code_complete_trigger;
 use crate::code::code_help::code_help_show;
@@ -23,9 +23,10 @@ pub use crate::editor::editor_emacs_base::{emacs_close_minibuffer, emacs_echo, e
 use crate::editor::editor_emacs_base::*;
 pub use crate::editor::editor_emacs_isearch::emacs_isearch_exit;
 use crate::editor::editor_emacs_isearch::{isearch_key, isearch_query, isearch_run_motion, isearch_start, isearch_typed, IsearchKey};
+use crate::editor::editor_emacs_replace::{replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed};
 use crate::editor::editor_modes_private::{EditorModeState,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
-                                          EMACS_MINI_ISEARCH_FWD, EMACS_MINI_MX, EMACS_MINI_NONE,
+                                          EMACS_MINI_ISEARCH_FWD, EMACS_MINI_MX, EMACS_MINI_NONE, EMACS_MINI_QUERY,
                                           EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
                                           EMACS_MINI_WRITE_FILE, EMACS_PREFIX_CTRL_H, EMACS_PREFIX_CTRL_X,
                                           EMACS_PREFIX_META_G, EMACS_PREFIX_NONE};
@@ -215,7 +216,7 @@ fn run_mx(tab: &Tab, text: &str) {
     } else if has("goto-line") {
         emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
     } else if has("query-replace") {
-        emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_FIND, "Query replace: ", "");
+        replace_ask(tab);
     } else if has("fill-paragraph") {
         editor_mode_format_paragraph(tab, 72);
         emacs_echo(tab, "Filled paragraph");
@@ -303,22 +304,8 @@ fn on_emacs_mb_entry_activate(tab: &Tab) {
             editor_mode_goto_line(tab, crate::glib::atoi(text.as_bytes()));
             emacs_close_minibuffer(tab);
         }
-        EMACS_MINI_QUERY_REPLACE_FIND => {
-            set(tab, |s| s.emacs_qr_find = Some(text.clone()));
-            emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_REP, "Query replace with: ", "");
-        }
-        EMACS_MINI_QUERY_REPLACE_REP => {
-            let find = get(tab, |s| {
-                s.emacs_qr_rep = Some(text.clone());
-                s.emacs_qr_find.clone()
-            });
-            let find = crate::glib::cstring(find.unwrap_or_default().as_bytes());
-            let rep = crate::glib::cstring(text.as_bytes());
-            // SAFETY: a live tab, C strings
-            let count = unsafe { editor_mode_replace(tab, find.as_ptr(), rep.as_ptr(), TRUE) };
-            emacs_echo(tab, &format!("Replaced {count} occurrence(s)"));
-            emacs_close_minibuffer(tab);
-        }
+        EMACS_MINI_QUERY_REPLACE_FIND => replace_find_typed(tab, &text),
+        EMACS_MINI_QUERY_REPLACE_REP => replace_rep_typed(tab, &text),
         EMACS_MINI_MX => run_mx(tab, &text),
         _ => emacs_close_minibuffer(tab),
     }
@@ -333,14 +320,6 @@ fn on_emacs_mb_entry_changed(tab: &Tab) {
         if let Some(echo) = mb_echo(tab) {
             echo.set_visible(false); // typing hides the completion list
         }
-    }
-}
-
-/// Show a hint (completions, "[No match]") beside the minibuffer entry
-fn emacs_minibuffer_hint(tab: &Tab, hint: &str) {
-    if let Some(echo) = mb_echo(tab) {
-        echo.set_text(hint);
-        echo.set_visible(true);
     }
 }
 
@@ -421,6 +400,10 @@ fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
                 TRUE
             }
         };
+    }
+    if get(tab, |s| s.emacs_mini_mode) == EMACS_MINI_QUERY {
+        // Any other command key ends the replacement and runs
+        return if replace_key(tab, keyval, state) { TRUE } else { emacs_handle_key(tab, keyval, state) };
     }
     if keyval == key(gdk::GDK_KEY_Escape) || (ctrl && (keyval == key(gdk::GDK_KEY_g) || keyval == key(gdk::GDK_KEY_G))) {
         emacs_close_minibuffer(tab);
@@ -715,6 +698,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         }
         emacs_echo(tab, "Quit");
         emacs_close_minibuffer(tab);
+        replace_forget(tab);
         return TRUE;
     }
 
@@ -992,7 +976,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         return TRUE;
     }
     if alt && (keyval == key(gdk::GDK_KEY_percent) || (shift && keyval == key(gdk::GDK_KEY_5))) {
-        emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_FIND, "Query replace: ", "");
+        replace_ask(tab);
         return TRUE;
     }
 

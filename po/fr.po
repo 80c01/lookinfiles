@@ -2355,8 +2355,13 @@ msgstr ""
 "annule une étape, C-w ajoute le mot, RET arrête, C-g revient"
 
 #: src/chrome/help.c:316
-msgid "Query replace words or phrases in minibuffer"
-msgstr "Remplacement interactif de mots ou de phrases dans le minibuffer"
+msgid ""
+"Query replace from point or in the region: y / n each match, ! all the rest, "
+". this one and stop, ^ back, q stop"
+msgstr ""
+"Remplacer en demandant, depuis le point ou dans la région : y / n à chaque "
+"occurrence, ! toutes les suivantes, . celle-ci puis arrêter, ^ revenir, q "
+"arrêter"
 
 #: src/chrome/help.c:317
 msgid "Fill paragraph (format and wrap text to 72 columns)"
