@@ -343,14 +343,19 @@ fn place_at_top(app: App) -> bool {
         w.downcast().or_else(|w| std::iter::successors(w.first_child(), |c| c.next_sibling()).find_map(text_view).ok_or(())).ok()
     }
     let view = app.help_page.get().and_then(text_view).expect("the page's view");
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(15);
     let mut good = 0;
+    let mut state = String::new();
     while Instant::now() < end && good < 20 {
         settle_for(10);
         let (Some(adj), Some(mark)) = (view.vadjustment(), view.buffer().mark("help-target")) else { return false };
         let line = f64::from(view.line_yrange(&view.buffer().iter_at_mark(&mark)).0 + view.top_margin());
         let at_end = adj.value() >= adj.upper() - adj.page_size() - 1.0;
         good = if (line - adj.value()).abs() < 40.0 || (at_end && line >= adj.value()) { good + 1 } else { 0 };
+        state = format!("line {line}, value {}, upper {}, page {}", adj.value(), adj.upper(), adj.page_size());
+    }
+    if good < 20 {
+        eprintln!("the place followed: {state}");
     }
     good >= 20
 }

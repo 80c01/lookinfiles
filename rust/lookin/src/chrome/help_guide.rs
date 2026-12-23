@@ -75,7 +75,7 @@ struct HelpGuide {
 }
 
 /// Frames a scroll may take to settle, at most, and those without a change of
-/// the page's height that end it
+/// the page's height nor of the place shown that end it
 const SETTLE_FRAMES: u32 = 60;
 const SETTLED_FRAMES: u32 = 3;
 
@@ -132,7 +132,7 @@ fn is_results(page: Option<&[u8]>) -> bool {
 /// show it, margin (a share of the view) away from the edges.
 /// The lines of a new page, its tables above all, get their real height over
 /// a few frames: scrolled again at each frame until the height of the page
-/// stops changing.
+/// stops changing and the scroll, animated, has arrived.
 fn scroll_to_place(hg: &HelpGuide, iter: &gtk::TextIter, top: bool, margin: f64) {
     let buffer = hg.view.buffer();
     let mark = match buffer.mark("help-target") {
@@ -144,13 +144,13 @@ fn scroll_to_place(hg: &HelpGuide, iter: &gtk::TextIter, top: bool, margin: f64)
     };
     hg.view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
     let (scroll, this) = (hg.scroll.clone(), stop_settling(hg));
-    let (upper, still, frames) = (Cell::new(-1.0), Cell::new(0), Cell::new(0));
+    let (last, still, frames) = (Cell::new((-1.0, -1.0)), Cell::new(0), Cell::new(0));
     hg.view.add_tick_callback(move |view, _| {
         if scroll.get() != this || mark.is_deleted() {
             return glib::ControlFlow::Break;
         }
-        let now = view.vadjustment().map_or(0.0, |v| v.upper());
-        still.set(if now == upper.replace(now) { still.get() + 1 } else { 0 });
+        let now = view.vadjustment().map_or((0.0, 0.0), |v| (v.upper(), v.value()));
+        still.set(if now == last.replace(now) { still.get() + 1 } else { 0 });
         frames.set(frames.get() + 1);
         view.scroll_to_mark(&mark, margin, top, 0.0, 0.0);
         if still.get() >= SETTLED_FRAMES || frames.get() >= SETTLE_FRAMES { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
