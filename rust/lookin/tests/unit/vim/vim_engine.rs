@@ -45,6 +45,7 @@ pub const SUITE: Suite = Suite {
         ("macros", macros),
         ("ex", ex),
         ("substitute_confirm", substitute_confirm),
+        ("ex_bar", ex_bar),
         ("ex_errors_and_host", ex_errors_and_host),
         ("cmdline_history_completion", cmdline_history_completion),
         ("modes_and_labels", modes_and_labels),
@@ -330,6 +331,31 @@ fn undo_saved_state() {
     fx_type(&f, "ux");
     fx_type(&f, "u<C-r>");
     assert!(modified(&f));
+    fx_free(f);
+}
+
+/// Commands separated by "|" (the expected texts are those of Vim)
+fn ex_bar() {
+    check("|a|b\na", ":%s/a|b/X/ | 2d<CR>", "X");
+    check("|a\na", ":s/a/b | 2d<CR>", "|b | 2d\na");
+    check("|a\nb\nc", ":1d | 1d<CR>", "c");
+    check("|a\nb\nc", ":s/zz/b/ | 2d<CR>", "a\nb\nc"); // stops at the failure
+    check("|a\nb\nc", ":s/zz/b/e | 2d<CR>", "a\nc");
+    check("|xa\nxb", ":g/x/s/a/Q/ | s/x/y/<CR>", "yQ\nyb");
+    check("|a\nb", ":s/a/x/|s/x/y/|2s/b/z/<CR>", "y\nz");
+    check("|a\na", ":s/a/x/ | 2s/a/y/<CR>u", "a\na"); // one undo step
+    // after the answers of :s///c
+    check("|aa\nb", ":s/a/x/gc | 2d<CR>yn", "xa");
+    check("|aa\nb", ":s/a/x/gc | 2d<CR>yq", "xa");
+    let f = fx_new("|abc");
+    fx_type(&f, ":w | q<CR>");
+    assert_eq!(ex_log(&f), "write ;quit ;");
+    f.host.ex.borrow_mut().clear();
+    // the next command would change this file, not the one opened
+    fx_type(&f, ":e other.txt | d<CR>");
+    assert_eq!(ex_log(&f), "edit other.txt;");
+    assert!(messages(&f).ends_with("E:Not run after :edit: d\n"));
+    assert_eq!(fx_text(&f, false), "abc");
     fx_free(f);
 }
 

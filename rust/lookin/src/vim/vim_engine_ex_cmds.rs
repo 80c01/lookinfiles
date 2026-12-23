@@ -642,13 +642,53 @@ pub fn ex_line(e: &VimEngine, line: &[u8]) {
     if e.global_depth.get() == 0 {
         *e.last_ex.borrow_mut() = Some(Z::new(trimmed));
     }
-    let c = match ex_parse(line) {
-        Ok(c) => c,
-        Err(err) => {
-            message(e, true, &err[..]);
+    ex_chain(e, line);
+}
+
+/// Run the commands of a line, separated by "|", up to the first that fails
+pub fn ex_chain(e: &VimEngine, line: &[u8]) {
+    begin_user_action(e); // one undo step
+    run_chain(e, line);
+    end_user_action(e);
+}
+
+fn run_chain(e: &VimEngine, line: &[u8]) {
+    let mut line = line.to_vec();
+    loop {
+        let c = match ex_parse(&line) {
+            Ok(c) => c,
+            Err(err) => {
+                message(e, true, &err[..]);
+                return;
+            }
+        };
+        let had_beeped = e.beeped.replace(false);
+        // "| cmd": the empty command before it is not a jump
+        if !(c.naddr == 0 && c.name.is_empty() && c.next.is_some()) {
+            ex_command(e, &c);
+        }
+        let failed = e.beeped.get();
+        e.beeped.set(failed || had_beeped);
+        let Some(next) = c.next.filter(|n| !failed && n.iter().any(|&b| b != b' ' && b != b'\t')) else { return };
+        if let Some(asking) = e.confirm.borrow_mut().as_mut() {
+            asking.next = next;
             return;
         }
-    };
+        // The next command would change this file, not the one now shown
+        let leaves = matches!(c.name.as_slice(), b"tabnext" | b"tabprevious" | b"tag") || (c.name == b"edit" && !c.args.is_empty());
+        if leaves {
+            message(e, true, &vim_cat!(b"Not run after :", c.name, b": ", strip(&next)));
+            return;
+        }
+        if matches!(c.name.as_slice(), b"quit" | b"qall" | b"close" | b"wq" | b"wqall" | b"xit" | b"xall") {
+            return; // the tab closes
+        }
+        line = next;
+    }
+}
+
+/// Run one command
+fn ex_command(e: &VimEngine, c: &Cmd) {
     let name = c.name.as_slice();
     let whole_default = matches!(name, b"global" | b"vglobal" | b"sort" | b"retab");
     let (mut l1, mut l2);
@@ -656,7 +696,7 @@ pub fn ex_line(e: &VimEngine, line: &[u8]) {
         l1 = 0;
         l2 = last_line(e);
     } else {
-        match resolve_range(e, &c) {
+        match resolve_range(e, c) {
             Ok((a, b)) => (l1, l2) = (a, b),
             Err(err) => {
                 message(e, true, &err);
@@ -682,8 +722,8 @@ pub fn ex_line(e: &VimEngine, line: &[u8]) {
             push_jump(e);
             set_cursor_line(e, l2.max(0), true);
         }
-        b"substitute" | b"&" | b"&&" | b"~" => ex_substitute(e, &c, l1, l2),
-        b"global" | b"vglobal" => ex_global(e, &c, l1, l2, c.bang || name[0] == b'v'),
+        b"substitute" | b"&" | b"&&" | b"~" => ex_substitute(e, c, l1, l2),
+        b"global" | b"vglobal" => ex_global(e, c, l1, l2, c.bang || name[0] == b'v'),
         b"delete" | b"yank" => {
             let (reg, count) = reg_and_count(&c.args);
             if count > 0 {
@@ -717,7 +757,7 @@ pub fn ex_line(e: &VimEngine, line: &[u8]) {
                 }
             }
         }
-        b"read" => ex_read(e, &c, l2),
+        b"read" => ex_read(e, c, l2),
         b"move" | b"copy" => match target_line(e, &c.args) {
             Err(err) => message(e, true, &err),
             Ok(t) if t > last => message(e, true, b"E16: Invalid range"),
@@ -771,7 +811,7 @@ pub fn ex_line(e: &VimEngine, line: &[u8]) {
             shift_lines(e, l1, l2, if name[0] == b'>' { amount } else { -amount });
             set_cursor_line(e, l2, true);
         }
-        b"normal" => ex_normal(e, &c, l1, l2),
+        b"normal" => ex_normal(e, c, l1, l2),
         b"sort" => ex_sort(e, l1, l2, c.bang, &c.args),
         b"nohlsearch" => {
             e.hl_active.set(false);

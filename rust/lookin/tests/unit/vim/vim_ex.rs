@@ -7,7 +7,7 @@ use std::ffi::c_int;
 pub const SUITE: Suite = Suite {
     name: "vim_ex",
     display: false,
-    cases: &[("names", names), ("bang_args", bang_args), ("ranges", ranges), ("split_pattern", split_pattern)],
+    cases: &[("names", names), ("bang_args", bang_args), ("ranges", ranges), ("split_pattern", split_pattern), ("bar", bar)],
     ..Suite::BASE
 };
 
@@ -120,6 +120,31 @@ fn ranges() {
     c = parse_ok("12");
     assert_eq!(c.naddr, 1);
     assert_eq!(c.addr[0].number, 12);
+}
+
+/// "|" starts another command, but where it belongs to the first one
+fn bar() {
+    const CASES: &[(&str, &str, Option<&str>)] = &[
+        ("d | w", "", Some(" w")),
+        ("w a\\|b|q", "a|b", Some("q")),
+        ("| d", "", Some(" d")),
+        ("2|d", "", Some("d")),
+        ("s/a|b/c|d/g | w", "/a|b/c|d/g ", Some(" w")),
+        ("s/a/b | w", "/a/b | w", None),
+        ("s g|w", "g", Some("w")),
+        ("sg|w", "g", Some("w")),
+        ("&&|w", "", Some("w")),
+        ("g/x/s/a/b/ | d", "/x/s/a/b/ | d", None),
+        ("normal A|", "A|", None),
+        ("r !ls | sort", "!ls | sort", None),
+        ("r! ls | sort", "ls | sort", None),
+        ("r x | w", "x ", Some(" w")),
+    ];
+    for &(line, args, next) in CASES {
+        let c = parse_ok(line);
+        assert_eq!(s(&c.args).map(str::trim_end), Some(args.trim_end()), "{line}");
+        assert_eq!(so(&c.next), next, "{line}");
+    }
 }
 
 /// split_pattern(): (ok, pattern, replacement, rest); want_rep keeps the

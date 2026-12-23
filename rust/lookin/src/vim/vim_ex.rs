@@ -35,6 +35,7 @@ pub struct Cmd {
     pub typed: Vec<u8>,
     pub bang: bool,
     pub args: Vec<u8>,
+    pub next: Option<Vec<u8>>, // the command after "|"
 }
 
 /// (name, shortest abbreviation, canonical name of an alias); order
@@ -229,7 +230,43 @@ fn parse_address(s: &[u8], p: usize) -> (Addr, bool, usize) {
     (a, found, p)
 }
 
-/// Parse one command line, or the error message
+/// Cut the arguments at the "|" that starts another command ("\|" is a "|"
+/// of the argument). :global, :normal and shell commands keep it; for :s, it
+/// is a plain character of the pattern and of the replacement.
+fn split_bar(cmd: &mut Cmd) {
+    let shell = matches!(cmd.name.as_slice(), b"read" | b"write") && (cmd.args.first() == Some(&b'!') || (cmd.bang && cmd.name == b"read"));
+    if shell || matches!(cmd.name.as_slice(), b"global" | b"vglobal" | b"normal") {
+        return;
+    }
+    if cmd.name == b"substitute" {
+        let rest = split_pattern(&cmd.args, true).map_or_else(|flags| flags.len(), |(_, _, rest)| rest.len());
+        let from = cmd.args.len() - rest;
+        if let Some(bar) = cmd.args[from..].iter().position(|&c| c == b'|') {
+            cmd.next = Some(cmd.args[from + bar + 1..].to_vec());
+            cmd.args.truncate(from + bar);
+        }
+        return;
+    }
+    let mut args = Vec::new();
+    let mut i = 0;
+    while i < cmd.args.len() {
+        match cmd.args[i] {
+            b'|' => {
+                cmd.next = Some(cmd.args[i + 1..].to_vec());
+                break;
+            }
+            b'\\' if cmd.args.get(i + 1) == Some(&b'|') => {
+                args.push(b'|');
+                i += 1;
+            }
+            c => args.push(c),
+        }
+        i += 1;
+    }
+    cmd.args = args;
+}
+
+/// Parse the first command of a line, or the error message
 pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
     let mut cmd = Cmd::default();
     let s = line;
@@ -280,6 +317,9 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
     p = skip_blanks(s, p);
     // Command name
     if matches!(s.get(p), None | Some(b'|' | b'"')) {
+        if s.get(p) == Some(&b'|') {
+            cmd.next = Some(s[p + 1..].to_vec());
+        }
         return Ok(cmd);
     }
     let name_start = p;
@@ -329,6 +369,7 @@ pub fn parse(line: &[u8]) -> Result<Cmd, Vec<u8>> {
     }
     p = skip_blanks(s, p);
     cmd.args = s[p..].to_vec();
+    split_bar(&mut cmd);
     // Trailing blanks are not part of the arguments (except for :normal)
     if cmd.name != b"normal" {
         while cmd.args.last().is_some_and(|&c| crate::glib::is_space(c)) {

@@ -6,7 +6,7 @@
 use super::vim_engine::*;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use super::vim_engine_ex_cmds::ex_line;
+use super::vim_engine_ex_cmds::{ex_chain, ex_line};
 use super::vim_engine_visual::update_visual;
 use super::vim_ex::{split_pattern, Addr, Cmd, COMMAND_NAMES};
 use super::vim_ex::{ADDR_CURRENT, ADDR_LAST, ADDR_MARK, ADDR_NONE, ADDR_NUMBER, ADDR_SEARCH_FWD, ADDR_SEARCH_NEXT};
@@ -496,7 +496,8 @@ fn do_substitute(e: &VimEngine, mut l1: c_int, mut l2: c_int, pattern: &[u8], re
     let n = edits.len() as c_int;
     let s_of = |k: c_int| if k == 1 { b"".as_slice() } else { b"s" };
     if n == 0 {
-        if !no_error {
+        // In :global, a line without a match is no error
+        if !no_error && e.global_depth.get() == 0 {
             message(e, true, &vim_cat!(b"E486: Pattern not found: ", pattern));
         }
     } else if count_only {
@@ -599,11 +600,11 @@ pub fn confirm_key(e: &VimEngine, key: u32) -> bool {
         }
         _ if key == b'l' as u32 => {
             confirm_replace(e);
-            confirm_end(e);
+            confirm_done(e);
             return true;
         }
         _ if key == b'q' as u32 || key == KEY_ESC || key == ctrl(b'c') => {
-            confirm_end(e);
+            confirm_done(e);
             return true;
         }
         _ if key == ctrl(b'e') || key == ctrl(b'y') => {
@@ -615,9 +616,19 @@ pub fn confirm_key(e: &VimEngine, key: u32) -> bool {
     if left(e) {
         confirm_ask(e);
     } else {
-        confirm_end(e);
+        confirm_done(e);
     }
     true
+}
+
+/// The questions are answered: the commands after "|" run
+fn confirm_done(e: &VimEngine) {
+    let next = e.confirm.borrow_mut().as_mut().map(|c| std::mem::take(&mut c.next)).unwrap_or_default();
+    confirm_end(e);
+    if !next.is_empty() {
+        ex_chain(e, &next);
+        state_changed(e);
+    }
 }
 
 /// No more questions: the replacements done are one undo step

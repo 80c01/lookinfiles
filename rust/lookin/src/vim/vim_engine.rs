@@ -225,6 +225,7 @@ pub struct Confirm {
     pub lines: c_int,        // lines they changed
     pub last_line: c_int,    // line of the last one (-1: none)
     pub last: Option<c_int>, // its offset
+    pub next: Vec<u8>,       // the commands after "|", run once answered
 }
 
 /// A range of text an operator applies to
