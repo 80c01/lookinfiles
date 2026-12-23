@@ -59,8 +59,8 @@ both.
 
 `:set` knows `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,
 `wrapscan`, `expandtab`, `autoindent`, `autoread`, `shiftwidth`, `tabstop`,
-`softtabstop`, `textwidth`, `clipboard`, `number` and `wrap`, with the
-`no` / `inv` / `!` / `?` / `+=` forms.
+`softtabstop`, `textwidth`, `clipboard`, `scrolloff`, `number`,
+`relativenumber` and `wrap`, with the `no` / `inv` / `!` / `?` / `+=` forms.
 
 `:set textwidth=80` breaks the line at a blank while you type past the
 column; in a source file only the comments are broken (their mark is

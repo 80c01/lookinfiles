@@ -377,6 +377,12 @@ xdotool type --delay 60 "Task"
                         shot vim_incsearch
 key Return;             shot vim_search_highlight
 key u;                  shot vim_undone
+key y s i w parenright; shot vim_surrounded
+key u
+key colon; xdotool type --delay 60 "set rnu"
+key Return;             shot vim_relative_numbers
+key colon; xdotool type --delay 60 "set nornu"
+key Return
 xdotool mousemove 415 50 click 1;   shot preview_default_mode   # bar: global mode Notepad
 xdotool mousemove 730 50 click 1     # back to the Vim tab (notes.txt)
 xdotool mousemove 700 300 click 1;  shot vim_tab_mode_again     # bar: still Notepad

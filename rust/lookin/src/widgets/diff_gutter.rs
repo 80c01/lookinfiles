@@ -68,6 +68,17 @@ thread_local! {
     static GUTTERS: RefCell<Vec<Weak<Gutter>>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The numbers of the lines other than the cursor's one
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Relative {
+    /// In the text
+    No,
+    /// From the cursor's line, which has its number in the text
+    Hybrid,
+    /// From the cursor's line, 0
+    Yes,
+}
+
 struct Gutter {
     view: glib::WeakRef<gtk4::TextView>,
     area: gtk4::DrawingArea,
@@ -91,6 +102,7 @@ struct Gutter {
     cancelled: RefCell<Option<Rc<Cell<bool>>>>,
     /// Buffer line numbered 1, -1 when numbers are hidden
     numbers_from: Cell<i32>,
+    relative: Cell<Relative>,
     width: Cell<i32>,
     width_idle_id: Cell<Option<glib::SourceId>>,
     fold_func: RefCell<Option<LineFunc>>,
@@ -292,6 +304,18 @@ pub fn set_line_numbers(text_view: &impl IsA<gtk4::Widget>, first_line: c_int) {
     g.update_width();
 }
 
+/// Lines numbered from the cursor's one, or as usual
+pub fn set_relative(text_view: &impl IsA<gtk4::Widget>, relative: Relative) {
+    if let Some(g) = gutter_of(text_view) {
+        g.relative.set(relative);
+        g.area.queue_draw();
+    }
+}
+
+pub fn relative(text_view: &impl IsA<gtk4::Widget>) -> Relative {
+    gutter_of(text_view).map_or(Relative::No, |g| g.relative.get())
+}
+
 /// The view shows line numbers
 pub fn line_numbers(text_view: &impl IsA<gtk4::Widget>) -> bool {
     gutter_of(text_view).is_some_and(|g| g.numbers_from.get() >= 0)
@@ -457,7 +481,14 @@ fn on_draw(g: &Rc<Gutter>, cr: &cairo::Context, width: i32, height: i32) {
             let (wy, bhf) = (wy as f64, bh as f64);
             if let Some(layout) = &layout {
                 if line >= numbers_from {
-                    draw_number(&v, cr, layout, line - numbers_from + 1, line == cursor_line, wy, fold_x);
+                    let number = line - numbers_from + 1;
+                    let number = match g.relative.get() {
+                        _ if cursor_line < 0 => number,
+                        Relative::No => number,
+                        Relative::Hybrid if line == cursor_line => number,
+                        _ => (line - cursor_line).abs(),
+                    };
+                    draw_number(&v, cr, layout, number, line == cursor_line, wy, fold_x);
                 }
             }
             if let Some(fold) = &fold_func {
@@ -589,6 +620,7 @@ pub fn attach(tv: &gtk4::TextView, live: bool) {
         debounce_id: Cell::new(None),
         cancelled: RefCell::new(None),
         numbers_from: Cell::new(-1),
+        relative: Cell::new(Relative::No),
         width: Cell::new(DIFF_GUTTER_WIDTH),
         width_idle_id: Cell::new(None),
         fold_func: RefCell::new(None),

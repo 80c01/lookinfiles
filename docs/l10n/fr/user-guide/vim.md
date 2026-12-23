@@ -63,8 +63,8 @@ enregistrées, `:qa!` les abandonne), `:wqa` fait les deux.
 
 `:set` connaît `ignorecase`, `smartcase`, `hlsearch`, `incsearch`,
 `wrapscan`, `expandtab`, `autoindent`, `autoread`, `shiftwidth`, `tabstop`,
-`softtabstop`, `textwidth`, `clipboard`, `number` et `wrap`, avec les
-formes `no` / `inv` / `!` / `?` / `+=`.
+`softtabstop`, `textwidth`, `clipboard`, `scrolloff`, `number`,
+`relativenumber` et `wrap`, avec les formes `no` / `inv` / `!` / `?` / `+=`.
 
 `:set textwidth=80` coupe la ligne à un blanc quand la frappe dépasse la
 colonne ; dans un fichier source, seuls les commentaires sont coupés (leur

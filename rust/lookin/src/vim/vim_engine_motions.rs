@@ -309,10 +309,13 @@ fn motion(e: &VimEngine, cmd: &VimCmd, for_op: bool, from: &It, m: &mut Motion) 
                 let (_, first, last) = host_visible_lines(e, 0, last_line(e));
                 let last = last.min(last_line(e));
                 let first = first.min(last);
+                // The margins of 'scrolloff', except at the ends of the text
+                let so = scroll_margin(e, first, last);
+                let (top, bottom) = (first + if first > 0 { so } else { 0 }, last - if last < last_line(e) { so } else { 0 });
                 let line = if c == 'H' {
-                    (first + n - 1).min(last)
+                    (first + n - 1).max(top).min(bottom)
                 } else if c == 'L' {
-                    (last - n + 1).max(first)
+                    (last - n + 1).min(bottom).max(top)
                 } else {
                     (first + last) / 2
                 };

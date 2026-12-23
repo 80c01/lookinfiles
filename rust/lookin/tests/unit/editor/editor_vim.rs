@@ -962,6 +962,24 @@ fn set() {
         ex(w, "set number?");
         echo_is(w, "  nonumber", false);
         events_are("");
+        // relativenumber
+        use lookin::widgets::diff_gutter::{relative, Relative};
+        let view = lookin::editor::editor_defs::tab_view(&t).unwrap();
+        for (set, shown, rel) in [
+            ("rnu", true, Relative::Yes),
+            ("nu", true, Relative::Hybrid),
+            ("nonu", true, Relative::Yes),
+            ("nornu", false, Relative::No),
+            ("invrelativenumber", true, Relative::Yes),
+            ("number", true, Relative::Hybrid),
+            ("relativenumber!", true, Relative::No),
+            ("nonumber", false, Relative::No),
+        ] {
+            ex(w, &format!("set {set}"));
+            assert_eq!((numbers(), relative(&view)), (shown, rel), "{set}");
+        }
+        ex(w, "set rnu?");
+        echo_is(w, "  norelativenumber", false);
         // colorcolumn
         ex(w, "set cc");
         echo_is(w, "  colorcolumn=", false);
@@ -1924,6 +1942,23 @@ fn scroll() {
         g::gtk_text_buffer_insert((*w).buffer, &mut it, c" end".as_ptr(), -1);
         keys(w, "zb");
         assert_near(value_near(adj, (top + h) as f64 - page) + page, (top + h) as f64, 1.0);
+        // 'scrolloff': a line more on each side (four are on screen)
+        settle();
+        ex(w, "set so=1");
+        for (typed, value) in [
+            ("zt", (top - h) as f64),
+            ("kkk", (top - 4 * h) as f64),
+            ("zb", (top - h) as f64 - page),
+            ("j", top as f64 - page),
+        ] {
+            keys(w, typed);
+            // Where the scroll stops, not only passes
+            settle();
+            settle();
+            assert_near(g::gtk_adjustment_get_value(adj), value, 1.0);
+        }
+        keys(w, "gg");
+        assert_near(value_near(adj, 0.0), 0.0, 1.0);
     }
     world_free(w);
 }

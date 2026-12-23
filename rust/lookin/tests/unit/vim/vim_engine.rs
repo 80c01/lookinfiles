@@ -571,6 +571,19 @@ fn scrolling_keys() {
     let c = cursor(&f.e);
     // SAFETY: as above
     assert_eq!(unsafe { gtk_text_iter_get_line(&c) }, 4);
+    // 'scrolloff': lines kept around the cursor (0 to 9 are on screen)
+    let on = |keys: &str, line: c_int| {
+        fx_type(&f, keys);
+        assert_eq!(engine::cursor_line(&f.e), line, "{keys}");
+    };
+    on(":set so=2<CR>L", 7);
+    on("9L", 1);
+    on("L4L", 6);
+    on("H", 0); // the first line of the text
+    on("<C-e>", 3);
+    on(":set scrolloff=99<CR>L", 5); // half of the lines at most
+    on("<C-y>", 5); // nothing above
+    on(":set so=0<CR>L", 9);
     fx_free(f);
 }
 

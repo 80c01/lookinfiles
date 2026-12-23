@@ -63,6 +63,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`2/pat`).
 - Vim mode, in Insert: `Ctrl+R =` inserts the value of an expression, and
   `Ctrl+X Ctrl+O` opens the completion list.
+- Vim mode: `:set relativenumber` and `:set scrolloff=N`.
 - Vim mode: `gc` comments lines (`gcc`, `gcip`, `gc` on a selection), and
   `ys`, `cs`, `ds` add, change and remove the quotes, brackets or tags around
   a text (`ysiw"`, `cs'"`, `dst`; `gS` on a selection).

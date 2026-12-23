@@ -2,7 +2,7 @@
 //! command line and the host side of the Vim engine (vim_engine.rs), which
 //! does the editing itself.
 
-use crate::core::app_types::Tab;
+use crate::core::app_types::{App, Tab};
 use crate::editor::editor_modes_private::WidgetPtr;
 use crate::editor::editor::{editor_close_other_views, editor_open, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::editor_modes_update_status;
@@ -42,7 +42,7 @@ use crate::vim::vim_keys::{ctrl, vim_key_from_gdk};
 use crate::vim::vim_engine_map::map_timeout;
 use crate::vim::vim_shared::VimShared;
 use crate::widgets::color_column;
-use crate::widgets::diff_gutter::line_numbers;
+use crate::widgets::diff_gutter::{self, line_numbers, Relative};
 use crate::widgets::filler_lines;
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
 use gtk4::ffi as gtk;
@@ -371,9 +371,39 @@ fn on_state_changed(tab: &Tab) {
     if m != VIM_MODE_CMDLINE && !placed {
         if let (Some(v), Some(b)) = (&view, tab_buffer(tab)) {
             v.scroll_mark_onscreen(&b.get_insert());
+            keep_margin(tab, v, &b, e.opt.get().scrolloff);
         }
     }
     editor_modes_update_status(tab);
+}
+
+/// 'scrolloff': the lines around the cursor on screen too
+fn keep_margin(tab: &Tab, view: &gtk4::TextView, buffer: &gtk4::TextBuffer, lines: c_int) {
+    let page = view.visible_rect().height() / line_height(tab).max(1);
+    let lines = lines.min((page - 1) / 2);
+    if lines <= 0 {
+        return;
+    }
+    let cur = buffer.iter_at_mark(&buffer.get_insert());
+    let mark = buffer.create_mark(None, &cur, true);
+    let last = buffer.line_count() - 1;
+    // The side the cursor went to last: the scroll is animated, or waits for
+    // the text to be measured, and the last one asked wins
+    let shown = view.visible_rect();
+    let down = view.line_yrange(&cur).0 > shown.y() + shown.height() / 2;
+    let (above, below) = ((cur.line() - lines).max(0), (cur.line() + lines).min(last));
+    for line in if down { [above, below] } else { [below, above] } {
+        // In the cursor's column: no sideways move
+        let Some(mut it) = buffer.iter_at_line(line) else { continue };
+        let mut end = it;
+        if !end.ends_line() {
+            end.forward_to_line_end();
+        }
+        it.set_line_offset(cur.line_offset().min(end.line_offset()));
+        buffer.move_mark(&mark, &it);
+        view.scroll_mark_onscreen(&mark);
+    }
+    buffer.delete_mark(&mark);
 }
 
 // ---------------------------------------------------------------------------
@@ -420,30 +450,51 @@ fn only_view(tab: &Tab) {
     }
 }
 
+/// number and relativenumber: both, the cursor's line has its own number
+/// and the others count from it. None: another option
+fn set_numbers(app: App, tab: &Tab, view: &gtk4::TextView, arg: &[u8]) -> Option<bool> {
+    let relative = diff_gutter::relative(view);
+    let shown = line_numbers(view);
+    let (mut nu, mut rnu) = (shown && relative != Relative::Yes, shown && relative != Relative::No);
+    let (name, value): (_, Option<bool>) = match arg {
+        [name @ .., b'!'] => (name, None),
+        [name @ .., b'?'] => {
+            let on = match name {
+                b"number" | b"nu" => ("number", nu),
+                b"relativenumber" | b"rnu" => ("relativenumber", rnu),
+                _ => return None,
+            };
+            vim_echo(tab, &format!("  {}{}", if on.1 { "" } else { "no" }, on.0));
+            return Some(true);
+        }
+        _ => match (arg.strip_prefix(b"no"), arg.strip_prefix(b"inv")) {
+            (Some(name), _) if name != b"" => (name, Some(false)),
+            (_, Some(name)) => (name, None),
+            _ => (arg, Some(true)),
+        },
+    };
+    match name {
+        b"number" | b"nu" => nu = value.unwrap_or(!nu),
+        b"relativenumber" | b"rnu" => rnu = value.unwrap_or(!rnu),
+        _ => return None,
+    }
+    diff_gutter::set_relative(view, match (nu, rnu) {
+        (_, false) => Relative::No,
+        (true, true) => Relative::Hybrid,
+        (false, true) => Relative::Yes,
+    });
+    if shown != (nu || rnu) {
+        editor_toggle_line_numbers(app, Some(tab));
+    }
+    Some(true)
+}
+
 fn set_view_option(tab: &Tab, arg: &[u8]) -> bool {
     let Some(app) = tab.app.get() else { return false };
     let Some(view) = tab_view(tab) else { return false };
-    let shown = line_numbers(&view);
     let is = |names: &[&[u8]]| names.contains(&arg);
-    if is(&[b"number", b"nu"]) {
-        if !shown {
-            editor_toggle_line_numbers(app, Some(tab));
-        }
-        return true;
-    }
-    if is(&[b"nonumber", b"nonu"]) {
-        if shown {
-            editor_toggle_line_numbers(app, Some(tab));
-        }
-        return true;
-    }
-    if is(&[b"number!", b"nu!", b"invnumber", b"invnu"]) {
-        editor_toggle_line_numbers(app, Some(tab));
-        return true;
-    }
-    if is(&[b"number?", b"nu?"]) {
-        vim_echo(tab, if shown { "  number" } else { "  nonumber" });
-        return true;
+    if let Some(done) = set_numbers(app, tab, &view, arg) {
+        return done;
     }
     // colorcolumn / cc: the column line of this view (one column)
     let eqp = arg.iter().position(|&c| c == b'=');
@@ -676,6 +727,12 @@ fn line_height(tab: &Tab) -> c_int {
 }
 
 fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
+    // zt and zb leave the lines of 'scrolloff'
+    let margin = tab_view(tab).map_or(0.0, |v| {
+        let (page, line) = (v.visible_rect().height(), line_height(tab));
+        let so = tab_engine(tab).map_or(0, |e| e.opt.get().scrolloff).min((page / line.max(1) - 1) / 2).max(0);
+        if page > line { (so * line) as f64 / (page - line) as f64 } else { 0.0 }
+    });
     // SAFETY: the hosting tab, its widgets
     unsafe {
         let v: *mut gtk::GtkTextView = tab.view.ptr().cast();
@@ -683,8 +740,8 @@ fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
         with_state(tab, |st| st.vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean);
         match how {
             VIM_SCROLL_CURSOR_CENTER => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.5),
-            VIM_SCROLL_CURSOR_TOP => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.0),
-            VIM_SCROLL_CURSOR_BOTTOM => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 1.0),
+            VIM_SCROLL_CURSOR_TOP => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, margin),
+            VIM_SCROLL_CURSOR_BOTTOM => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 1.0 - margin),
             VIM_SCROLL_LINES => {
                 let adj = gtk::gtk_scrolled_window_get_vadjustment(tab.scroll.ptr().cast());
                 if adj.is_null() {
@@ -1473,6 +1530,11 @@ pub fn vim_deactivate(tab: &Tab) {
     if let Some(v) = tab_view(tab) {
         v.set_overwrite(false);
         filler_lines::set(&v, false);
+        // Relative numbers are of this mode only
+        if diff_gutter::relative(&v) == Relative::Yes && line_numbers(&v) {
+            diff_gutter::set_line_numbers(&v, -1);
+        }
+        diff_gutter::set_relative(&v, Relative::No);
     }
 }
 

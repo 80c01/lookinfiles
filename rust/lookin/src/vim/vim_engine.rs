@@ -394,6 +394,11 @@ pub fn host_visible_lines(e: &VimEngine, first: c_int, last: c_int) -> (bool, c_
     }
 }
 
+/// 'scrolloff', at most half of the lines on screen, first to last
+pub fn scroll_margin(e: &VimEngine, first: c_int, last: c_int) -> c_int {
+    e.opt.get().scrolloff.clamp(0, ((last - first) / 2).max(0))
+}
+
 /// host.ex_command(name, bang, args, error): None when the host has none;
 /// Some((handled, error message))
 pub fn host_ex(e: &VimEngine, name: &[u8], bang: bool, args: &[u8], want_err: bool) -> Option<(bool, Option<Vec<u8>>)> {

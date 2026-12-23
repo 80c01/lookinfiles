@@ -260,6 +260,7 @@ enum Field {
     TabStop,
     SoftTabStop,
     TextWidth,
+    ScrollOff,
     TimeoutLen,
     UnnamedPlus,
 }
@@ -285,6 +286,7 @@ const OPTIONS: &[OptDef] = &[
     OptDef { name: b"tabstop", abbr: b"ts", kind: OptKind::Int, field: Field::TabStop },
     OptDef { name: b"softtabstop", abbr: b"sts", kind: OptKind::Int, field: Field::SoftTabStop },
     OptDef { name: b"textwidth", abbr: b"tw", kind: OptKind::Int, field: Field::TextWidth },
+    OptDef { name: b"scrolloff", abbr: b"so", kind: OptKind::Int, field: Field::ScrollOff },
     OptDef { name: b"timeoutlen", abbr: b"tm", kind: OptKind::Int, field: Field::TimeoutLen },
     OptDef { name: b"clipboard", abbr: b"cb", kind: OptKind::Clipboard, field: Field::UnnamedPlus },
 ];
@@ -304,6 +306,7 @@ fn field(o: &mut VimOptions, f: Field) -> &mut c_int {
         Field::TabStop => &mut o.tabstop,
         Field::SoftTabStop => &mut o.softtabstop,
         Field::TextWidth => &mut o.textwidth,
+        Field::ScrollOff => &mut o.scrolloff,
         Field::TimeoutLen => &mut o.timeoutlen,
         Field::UnnamedPlus => &mut o.unnamedplus,
     }

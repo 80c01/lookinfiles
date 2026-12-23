@@ -35,6 +35,7 @@ pub struct VimOptions {
     pub softtabstop: c_int,
     pub textwidth: c_int,
     pub fixendofline: Gboolean,
+    pub scrolloff: c_int, // lines kept above and below the cursor
     pub timeoutlen: c_int, // ms before a key that may start a mapping is a plain one
 }
 
@@ -54,6 +55,7 @@ impl VimOptions {
         tabstop: 8,
         softtabstop: -1,
         textwidth: 0,
+        scrolloff: 0,
         timeoutlen: 1000,
     };
 
@@ -66,6 +68,7 @@ impl VimOptions {
             incsearch: g.incsearch,
             wrapscan: g.wrapscan,
             unnamedplus: g.unnamedplus,
+            scrolloff: g.scrolloff,
             timeoutlen: g.timeoutlen,
             ..self
         }

@@ -434,7 +434,7 @@ pub fn cmdline_history(e: &VimEngine, dir: c_int, prefix: &[u8]) -> Option<Vec<u
 
 const OPTION_NAMES: &[&[u8]] = &[
     b"autoindent", b"autoread", b"clipboard", b"expandtab", b"fixendofline", b"hlsearch", b"ignorecase", b"incsearch", b"nonumber",
-    b"number", b"shiftwidth", b"smartcase", b"softtabstop", b"tabstop", b"textwidth", b"wrap", b"wrapscan",
+    b"number", b"relativenumber", b"scrolloff", b"shiftwidth", b"smartcase", b"softtabstop", b"tabstop", b"textwidth", b"wrap", b"wrapscan",
 ];
 
 /// Names starting with typed, each with prefix in front (sorted later)

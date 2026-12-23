@@ -353,10 +353,10 @@ pub fn scroll_page(e: &VimEngine, kk: u32, count: c_int) {
         target = last + scroll;
     } else if kk == ctrl(b'e') {
         scroll = count.max(1);
-        target = line.max(first + scroll);
+        target = line.max(first + scroll + scroll_margin(e, first, last));
     } else if kk == ctrl(b'y') {
-        scroll = -count.max(1);
-        target = line.min(last + scroll);
+        scroll = -count.max(1).min(first); // not past the first line
+        target = line.min(last + scroll - if last < last_line(e) { scroll_margin(e, first, last) } else { 0 });
     }
     host(e).scroll(SCROLL_LINES, scroll);
     if !known && (kk == ctrl(b'e') || kk == ctrl(b'y')) {

@@ -2621,10 +2621,10 @@ msgstr ""
 #: src/chrome/help.c:355
 msgid ""
 "Options (shiftwidth, softtabstop, expandtab, ignorecase, hlsearch, number, "
-"wrap, autoread, colorcolumn...)"
+"relativenumber, scrolloff, wrap, autoread, colorcolumn...)"
 msgstr ""
 "Options (shiftwidth, softtabstop, expandtab, ignorecase, hlsearch, number, "
-"wrap, autoread, colorcolumn…)"
+"relativenumber, scrolloff, wrap, autoread, colorcolumn…)"
 
 #: src/chrome/help.c:356
 msgid ""
