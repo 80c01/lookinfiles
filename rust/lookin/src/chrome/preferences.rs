@@ -22,7 +22,7 @@ use gtk4 as gtk;
 use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 
 type Gboolean = glib::ffi::gboolean;
 const FALSE: Gboolean = 0;
@@ -695,10 +695,8 @@ pub fn show(app: App, section: Option<&str>) {
     }
 }
 
-/// # Safety
-/// `app` has a window; `section` NULL or a string.
-pub unsafe fn preferences_show(app: App, section: *const c_char) {
+/// Open the Preferences on section, else on the last one shown
+pub fn preferences_show(app: App, section: Option<&str>) {
     crate::gtk_glue::adopt();
-    let section = (!section.is_null()).then(|| CStr::from_ptr(section).to_string_lossy().into_owned());
-    show(app, section.as_deref());
+    show(app, section);
 }

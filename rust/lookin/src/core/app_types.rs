@@ -7,12 +7,11 @@ use crate::core::settings_store::Settings;
 use gtk4::glib::Object;
 use gtk4::{TextBuffer, TextMark, Widget, Window};
 use gtk4::gio::Cancellable;
-use gtk4::glib::ffi::GMainLoop;
+use gtk4::glib::MainLoop;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
 use std::ffi::{c_int, CStr, CString};
-use std::ptr::null_mut;
 
 /// The expanded directories of the explorer (a workspace keeps its own;
 /// switching swaps them)
@@ -206,7 +205,7 @@ pub struct AppData {
     pub workspace_hbox: Slot<Widget>,
 
     pub window: Slot<Window>,
-    pub main_loop: Cell<*mut GMainLoop>,
+    pub main_loop: Held<MainLoop>,
 
 
     pub viewer_minimap: Slot<Widget>,
@@ -433,7 +432,7 @@ impl Default for AppData {
             help_window: Default::default(),
             workspace_hbox: Default::default(),
             window: Default::default(),
-            main_loop: Cell::new(null_mut()),
+            main_loop: Default::default(),
             viewer_minimap: Default::default(),
             viewer_box: Default::default(),
             main_paned: Default::default(),

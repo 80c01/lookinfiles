@@ -120,9 +120,9 @@ fn tab() {
         git_tab_show_history(app, null());
 
         // Outside a repository, in the Bookmarks view: hidden
-        git_tab_update(app, none_c.as_ptr());
+        git_tab_update(app, Some(none_c.to_bytes()));
         assert!(g::gtk_widget_get_visible(page) == 0);
-        git_tab_update(app, root_c.as_ptr());
+        git_tab_update(app, Some(root_c.to_bytes()));
         assert!(g::gtk_widget_get_visible(page) != 0);
         (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
         git_tab_reload(app);
@@ -134,7 +134,7 @@ fn tab() {
         assert!(!git_tab_made(app));
         assert!(git_tab_page(app).is_none());
         git_tab_cleanup(app);
-        git_tab_update(app, root_c.as_ptr()); // after the cleanup: nothing
+        git_tab_update(app, Some(root_c.to_bytes())); // after the cleanup: nothing
         g::gtk_window_destroy(win.cast());
         gv::spin(50);
         app_events_free(app);

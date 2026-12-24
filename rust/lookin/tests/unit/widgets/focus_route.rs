@@ -16,6 +16,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
+use gtk4::prelude::{Cast, IsA, ObjectType};
 use lookin::core::app_events::*;
 use lookin::core::app_types::{AppData};
 use lookin::widgets::focus_route::*;
@@ -183,7 +184,7 @@ fn world() -> Box<World> {
         mark_focus(&*borrow(marked).unwrap());
         g::gtk_box_append(marked_page.cast(), marked);
         g::gtk_notebook_append_page(preview_nb.cast(), marked_page, null_mut());
-        focus_route_attach_notebook(app, preview_nb);
+        attach_notebook(app, &*borrow(preview_nb).unwrap());
         g::gtk_box_append(row.cast(), preview_nb);
 
         let editor_nb = g::gtk_notebook_new();
@@ -274,8 +275,13 @@ fn text_view(w: &World) -> *mut GtkWidget {
     (*w.app).text_view.ptr()
 }
 
-fn info_of(app: App) -> FocusInfo {
-    focus_route_get(app)
+fn info_of(app: App) -> Focus {
+    lookin::widgets::focus_route::get(app)
+}
+
+/// The widget of an answer (NULL: none)
+fn ptr_of(w: Option<&impl IsA<gtk4::Widget>>) -> *mut GtkWidget {
+    w.map_or(null_mut(), |w| w.upcast_ref::<gtk4::Widget>().as_ptr())
 }
 
 fn grab(wid: *mut GtkWidget) {
@@ -307,15 +313,15 @@ fn get() {
     grab(text_view(&w));
     let info = info_of(w.app);
     assert_eq!(info.area, FOCUS_AREA_PREVIEW);
-    assert!(info.nav_keys != 0);
-    assert!(info.notebook == w.preview_nb.cast());
+    assert!(info.nav_keys);
+    assert!(ptr_of(info.notebook.as_ref()) == w.preview_nb);
 
     grab(view(&w, 1));
     let info = info_of(w.app);
     assert_eq!(info.area, FOCUS_AREA_EDITOR);
     assert!(crate::support::editor::is_tab(&info.tab, &tab(&w, 1)));
-    assert!(info.page == container(&w, 1));
-    assert!(info.nav_keys == 0);
+    assert!(ptr_of(info.page.as_ref()) == container(&w, 1));
+    assert!(!info.nav_keys);
     // SAFETY: the world's AppData and pages
     unsafe {
         assert!(crate::support::editor::is_tab(lookin::widgets::focus_route::page_tab(w.app, &borrow(container(&w, 0)).unwrap()), &tab(&w, 0)));
@@ -326,13 +332,13 @@ fn get() {
     grab(w.term);
     let info = info_of(w.app);
     assert_eq!(info.area, FOCUS_AREA_NONE);
-    assert!(info.nav_keys == 0);
+    assert!(!info.nav_keys);
     world_free(w);
 }
 
 fn step(w: &World, nb: *mut GtkWidget, step: c_int, focus: bool) -> bool {
-    // SAFETY: the world's AppData, NULL or a notebook
-    unsafe { focus_route_step_tab(w.app, nb.cast(), step, focus as gffi::gboolean) != 0 }
+    // SAFETY: a live notebook
+    unsafe { lookin::widgets::focus_route::step_tab(w.app, borrow(nb).unwrap().downcast_ref().unwrap(), step, focus) }
 }
 
 fn current(nb: *mut GtkWidget) -> c_int {
@@ -364,13 +370,12 @@ fn step_tab() {
     assert!(step(&w, nb, -1, false));
     assert_eq!(current(nb), 3);
     assert!(!step(&w, w.terms, 1, true));
-    assert!(!step(&w, null_mut(), 1, true));
     world_free(w);
 }
 
 fn focus_page_of(w: &World, page: *mut GtkWidget) {
     // SAFETY: the world's AppData, a page
-    unsafe { focus_route_focus_page(w.app, page) };
+    unsafe { lookin::widgets::focus_route::focus_page(w.app, &borrow(page).unwrap()) };
 }
 
 fn focus_page() {
@@ -395,12 +400,12 @@ fn focus_page() {
 }
 
 fn hold(w: &World, on: bool) {
-    focus_route_hold_history(w.app, on as gffi::gboolean);
+    hold_history(w.app, on);
 }
 
-fn return_target(w: &World, page: *mut GtkWidget) -> *mut GtkWidget {
+fn return_target(w: &World, page: *mut GtkWidget) -> Option<gtk4::Widget> {
     // SAFETY: the world's AppData, a page
-    unsafe { focus_route_return_target(w.app, page) }
+    unsafe { lookin::widgets::focus_route::return_target(w.app, &borrow(page).unwrap()) }
 }
 
 fn return_case() {
@@ -417,13 +422,14 @@ fn return_case() {
     spin(10);
     // The pane before the tab: the explorer
     let target = return_target(&w, container(&w, 0));
-    assert!(target == w.explorer);
-    assert!(return_target(&w, container(&w, 1)).is_null()); // not focused there
+    assert!(ptr_of(target.as_ref()) == w.explorer);
+    assert!(return_target(&w, container(&w, 1)).is_none()); // not focused there
     // SAFETY: the world's notebook and AppData
     unsafe {
+        let closed = borrow(container(&w, 0)).unwrap().clone();
         g::gtk_notebook_remove_page(w.editor_nb.cast(), 0);
         crate::support::editor::list_remove(&(*w.app).editors, &tab(&w, 0));
-        focus_route_return(w.app, target, null_mut());
+        return_focus(w.app, target, &closed);
     }
     assert!(focus_in(&w, w.explorer)); // a row of the list, or the list
 
@@ -443,17 +449,15 @@ fn return_case() {
     grab(view(&w, 1));
     spin(10);
     let t2 = return_target(&w, container(&w, 1));
-    assert!(t2 == w.explorer);
-    // SAFETY: the reference the call gave
-    unsafe { gobject::g_object_unref(t2.cast()) };
+    assert!(ptr_of(t2.as_ref()) == w.explorer);
     grab(w.explorer);
     spin(10);
-    assert!(return_target(&w, container(&w, 1)).is_null()); // the focus left
+    assert!(return_target(&w, container(&w, 1)).is_none()); // the focus left
     world_free(w);
 }
 
 fn back(w: &World) -> bool {
-    focus_route_preview_back(w.app) != 0
+    lookin::widgets::focus_route::preview_back(w.app)
 }
 
 fn preview_from(w: &World, from: *mut GtkWidget) {

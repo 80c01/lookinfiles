@@ -2,8 +2,8 @@
 //! entering a folder, the parent, the history, revealing a path, the
 //! refreshes, the views toggled, Enter on a row, the file actions. The
 //! listing itself is in file_list.rs.
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::explorer::bookmarks::bookmarks_refresh;
 use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
@@ -15,7 +15,7 @@ use crate::preview::preview_state::{self, preview_state_kind};
 use crate::explorer::remote::remote_refresh;
 use crate::explorer::remote_menu::remote_activate_selected;
 use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
-use crate::core::app_events::{app_emit, app_layout_begin, app_notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_STATUS_CHANGED};
+use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
@@ -34,14 +34,12 @@ use crate::explorer::nav_history::{nav_history_back, nav_history_folder_changed,
                                    nav_history_selection};
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_activate_selected, games_refresh};
-use crate::glib::{self as g, Gboolean, FALSE, TRUE};
+use crate::glib::{self as g, Gboolean, FALSE};
 use crate::notes::notes::notes_refresh;
 use crate::notes::notes_actions::notes_activate_selected;
-use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
-use gtk4::ffi as gtk;
-use gtk4::gio::ffi as gio;
-use gtk4::prelude::{CastNone, WidgetExt};
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use crate::theme::text_style::{view_monospace, view_text_padding};
+use gtk4::prelude::*;
+use std::ffi::{c_int, c_uint};
 
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
@@ -54,83 +52,72 @@ fn type_is(row: &RowObj, types: &[&str]) -> bool {
 }
 
 fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option<&[u8]>) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !vfs_file_test(new_dir, FILE_TEST_IS_DIR) {
-            return;
-        }
-        if app.preview_cancellable.is_set() {
-            gio::g_cancellable_cancel(app.preview_cancellable.ptr());
-            app.preview_cancellable.clear();
-        }
-
-        // A copy: new_dir may be app->base_dir (or a string the reload frees,
-        // such as a row's path), which is freed below before the scan reads it
-        let new_dir = new_dir.to_vec();
-        let old_dir = app.base_dir.get();
-        app.base_dir.set(Some(&g::canonicalize_filename(&new_dir, None)));
-        if !app.switching_ws.get() {
-            let sel = tree_nav_selected_row(app).map(|r| r.path_bytes());
-            nav_history_folder_changed(app, old_dir.as_deref(), app.base_dir.get().as_deref(), sel.as_deref());
-        }
-        app.dir_scan_pending.set(true);
-        if !app.switching_ws.get() && app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
-            if let Some(ws) = app.workspaces.get(app.current_ws.get() as usize) {
-                ws.selected_path.clear();
-                ws.selected_path.clear();
-            }
-        }
-
-        // Clear prior search term
-        search_clear_explorer(app);
-
-        // Reset expanded paths when changing root directory
-        app.expanded_paths.borrow_mut().clear();
-
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-
-        // Clear right pane
-        audio_preview_stop(app);
-        video_preview_stop(app);
-        if app.preview_stack.is_set() {
-            gtk::gtk_stack_set_visible_child_name(app.preview_stack.ptr().cast(), c"text".as_ptr());
-        }
-        gtk::gtk_text_view_set_wrap_mode(app.text_view.ptr().cast(), gtk::GTK_WRAP_NONE);
-        set_view_text_padding(app.text_view.ptr());
-        set_view_monospace(app.text_view.ptr(), FALSE);
-        gtk::gtk_text_buffer_set_text(app.buffer.ptr(), c"".as_ptr(), -1);
-        search_forget_viewer_match(app);
-
-        // Stop monitoring previous viewed file
-        preview_state::set_file(app, None, None);
-        app.file_dirty.set(false);
-        fs_watch_forget_dir_changes(app);
-        watch_file(app, None);
-        monitor_directory(app);
-
-        // Scan directory asynchronously off the UI thread
-        start_async_dir_scan(app, &new_dir, None, select_name, false, false, false);
+    if !vfs_file_test(new_dir, FILE_TEST_IS_DIR) {
+        return;
     }
+    if let Some(cancellable) = app.preview_cancellable.take() {
+        cancellable.cancel();
+    }
+
+    // A copy: new_dir may be app->base_dir (or a string the reload frees,
+    // such as a row's path), which is freed below before the scan reads it
+    let new_dir = new_dir.to_vec();
+    let old_dir = app.base_dir.get();
+    app.base_dir.set(Some(&g::canonicalize_filename(&new_dir, None)));
+    if !app.switching_ws.get() {
+        let sel = tree_nav_selected_row(app).map(|r| r.path_bytes());
+        nav_history_folder_changed(app, old_dir.as_deref(), app.base_dir.get().as_deref(), sel.as_deref());
+    }
+    app.dir_scan_pending.set(true);
+    if !app.switching_ws.get() && app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
+        if let Some(ws) = app.workspaces.get(app.current_ws.get() as usize) {
+            ws.selected_path.clear();
+        }
+    }
+
+    // Clear prior search term
+    search_clear_explorer(app);
+
+    // Reset expanded paths when changing root directory
+    app.expanded_paths.borrow_mut().clear();
+
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+
+    // Clear right pane
+    audio_preview_stop(app);
+    video_preview_stop(app);
+    if let Some(stack) = app.preview_stack.get().and_downcast::<gtk4::Stack>() {
+        stack.set_visible_child_name("text");
+    }
+    if let Some(view) = app.text_view.get().and_downcast::<gtk4::TextView>() {
+        view.set_wrap_mode(gtk4::WrapMode::None);
+        view_text_padding(&view);
+        view_monospace(&view, false);
+    }
+    if let Some(buffer) = app.buffer.get() {
+        buffer.set_text("");
+    }
+    search_forget_viewer_match(app);
+
+    // Stop monitoring previous viewed file
+    preview_state::set_file(app, None, None);
+    app.file_dirty.set(false);
+    fs_watch_forget_dir_changes(app);
+    watch_file(app, None);
+    monitor_directory(app);
+
+    // Scan directory asynchronously off the UI thread
+    start_async_dir_scan(app, &new_dir, None, select_name, false, false, false);
 }
 
 /// Navigate to a new directory (Enter / Backspace)
-///
-/// # Safety
-/// `app` the application, `new_dir` NULL or a C string.
-pub unsafe fn reload_directory(app: App, new_dir: *const c_char) {
-    reload_directory_with_selection(app, g::cstr(new_dir).unwrap_or_default(), None);
+pub fn reload_directory(app: App, new_dir: &[u8]) {
+    reload_directory_with_selection(app, new_dir, None);
 }
 
 /// Open a location: enter a directory, or enter a file's directory and
 /// select the file
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn navigate_to_path(app: App, path: *const c_char) {
-    if path.is_null() {
-        return;
-    }
-    let path = CStr::from_ptr(path).to_bytes();
+pub fn navigate_to_path(app: App, path: &[u8]) {
     if vfs_file_test(path, FILE_TEST_IS_DIR) {
         reload_directory_with_selection(app, path, None);
         return;
@@ -157,36 +144,32 @@ pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
 
 /// Show path in the files view and select it: its folders are expanded
 /// when it is under the current directory, else its folder becomes the root
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn reveal_path_in_tree(app: App, path: *const c_char) {
-    if path.is_null() || !app.base_dir.is_set() {
+pub fn reveal_path_in_tree(app: App, path: &[u8]) {
+    if !app.base_dir.is_set() {
         return;
     }
-    if app.left_vbox.is_set() && gtk::gtk_widget_get_visible(app.left_vbox.ptr()) == FALSE {
-        gtk::gtk_widget_set_visible(app.left_vbox.ptr(), TRUE);
+    if let Some(left) = app.left_vbox.get().filter(|w| !w.get_visible()) {
+        left.set_visible(true);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
     explorer_set_view(app, SIDEBAR_VIEW_FILES);
     let base = app.base_dir.get().unwrap_or_default();
     let base = base.as_slice();
-    let p = CStr::from_ptr(path).to_bytes();
     let n = base.len();
     let sep = |c: u8| c == b'/' || c == b'\\';
-    let inside = p.starts_with(base) && n > 0 && (p.get(n).is_some_and(|&c| sep(c)) || sep(base[n - 1]));
+    let inside = path.starts_with(base) && n > 0 && (path.get(n).is_some_and(|&c| sep(c)) || sep(base[n - 1]));
     if !inside {
         navigate_to_path(app, path);
         return;
     }
     // Expand every folder between the root and the entry
-    let mut dir = g::dirname(p);
+    let mut dir = g::dirname(path);
     while dir.len() > n && dir.starts_with(base) {
         app.expanded_paths.borrow_mut().insert(dir.clone());
         dir = g::dirname(&dir);
     }
     // Unlike a plain refresh, the revealed entry is previewed
-    start_async_dir_scan(app, base, Some(p), None, false, true, false);
+    start_async_dir_scan(app, base, Some(path), None, false, true, false);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
@@ -328,35 +311,32 @@ pub fn trash_selected_in_tree(app: App) {
 /// Shift+H / Shift+L, mouse back / forward, the top bar arrows: the folder
 /// shown steps before / after
 fn walk_history(app: App, back: bool, steps: c_uint) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let dir = if steps > 1 {
-            nav_history_go(app, back, steps)
+    let dir = if steps > 1 {
+        nav_history_go(app, back, steps)
+    } else if back {
+        nav_history_back(app)
+    } else {
+        nav_history_forward(app)
+    };
+    let Some(dir) = dir else {
+        // English, as the C has them (not marked for translation)
+        let text: &[u8] = if steps > 1 {
+            b"That folder no longer exists"
         } else if back {
-            nav_history_back(app)
+            b"No earlier folder"
         } else {
-            nav_history_forward(app)
+            b"No later folder"
         };
-        let Some(dir) = dir else {
-            // English, as the C has them (not marked for translation)
-            let text = if steps > 1 {
-                c"That folder no longer exists"
-            } else if back {
-                c"No earlier folder"
-            } else {
-                c"No later folder"
-            };
-            app_notice(app, text.as_ptr(), FALSE);
-            return; // the view shown stays
-        };
-        explorer_set_view(app, SIDEBAR_VIEW_FILES);
-        // The entry selected when the folder was left; else, coming back to a
-        // folder from one of its subfolders, that subfolder
-        let base = app.base_dir.get().unwrap_or_default();
-        let select = nav_history_selection(app, Some(dir.as_slice()))
-            .or_else(|| (g::dirname(&base) == dir).then(|| g::basename(&base).to_vec()));
-        reload_directory_with_selection(app, &dir, select.as_deref());
-    }
+        notice(app, Some(text), false);
+        return; // the view shown stays
+    };
+    explorer_set_view(app, SIDEBAR_VIEW_FILES);
+    // The entry selected when the folder was left; else, coming back to a
+    // folder from one of its subfolders, that subfolder
+    let base = app.base_dir.get().unwrap_or_default();
+    let select = nav_history_selection(app, Some(dir.as_slice()))
+        .or_else(|| (g::dirname(&base) == dir).then(|| g::basename(&base).to_vec()));
+    reload_directory_with_selection(app, &dir, select.as_deref());
 }
 
 /// Shift+H (mouse back): the folder shown before in this workspace

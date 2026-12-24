@@ -168,7 +168,7 @@ fn setup() {
         remote_init(app);
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir.set(lookin::glib::cstr(r.as_ptr()));
-        reload_directory(app, r.as_ptr());
+        reload_directory(app, r.to_bytes());
         let header = create_sidebar_header(app);
         HEADER.set(header);
         g::gtk_box_prepend((*app).left_vbox.ptr().cast(), header);
@@ -494,8 +494,7 @@ fn wait_sub() -> RowObj {
 
 fn reload() {
     let r = cstr(&root());
-    // SAFETY: the suite's AppData, a C string
-    unsafe { reload_directory(app(), r.as_ptr()) };
+    reload_directory(app(), r.to_bytes());
 }
 
 fn collapse() {

@@ -218,8 +218,7 @@ fn data_str(w: *mut GtkWidget, key: &str) -> Option<String> {
 /// subscribes update_path_label() to APP_EVENT_CHROME_CHANGED)
 fn go(dir: &str) {
     let d = cstr(dir);
-    // SAFETY: the suite's AppData, a C string
-    unsafe { reload_directory(app(), d.as_ptr()) };
+    reload_directory(app(), d.to_bytes());
     let end = Instant::now() + Duration::from_secs(10);
     while data_str(crumbs(), TOPBAR_BUILT_DIR).as_deref() != Some(dir) && Instant::now() < end {
         // SAFETY: GTK initialized

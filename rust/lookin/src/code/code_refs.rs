@@ -29,7 +29,7 @@ use crate::core::app_types::SearchArea;
 use crate::theme::icons::{file_type_image, file_type_image_update, icon_button, icon_label};
 use crate::theme::palette::{palette_color, PAL_EDITOR_MATCH, PAL_FG_SUBTLE, PAL_WARNING};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::{self, focus_route_return, focus_route_return_target};
+use crate::widgets::focus_route;
 use crate::widgets::panels::app_nav_style;
 use gtk4::ffi as gtk;
 use gtk4::gdk;
@@ -375,12 +375,10 @@ fn close_slot(app: App, slot: Slot) {
     if !app.notebook.is_set() {
         return;
     }
-    // SAFETY: the application's data and a live page
-    let focus_back = unsafe { focus_route_return_target(app, closed.to_glib_none().0) };
+    let focus_back = focus_route::return_target(app, &closed);
     s.clear();
     remove_page(app, &closed);
-    // SAFETY: the target of focus_route_return_target(), handed over; the page is still alive
-    unsafe { focus_route_return(app, focus_back, closed.to_glib_none().0) };
+    focus_route::return_focus(app, focus_back, &closed);
     drop(closed); // frees the state
 }
 

@@ -454,8 +454,8 @@ fn untitled() {
         // The tagbars
         ipynb_tab_set_tagbar_shown(app, 1);
         assert!(ipynb_tagbar_shown(&*t) != 0);
-        assert!(!ipynb_tab_tagbar_list((*t).root.get()).is_null());
-        assert!(ipynb_tab_tagbar_list((*app).notebook.ptr()).is_null());
+        assert!(ipynb_tab_tagbar_list(&gtk4::glib::translate::from_glib_none((*t).root.get())).is_some());
+        assert!(ipynb_tab_tagbar_list(&app.notebook.get().unwrap()).is_none());
         ipynb_tab_set_tagbar_shown(app, 0);
         assert_eq!(ipynb_tagbar_shown(&*t), 0);
         // Closing the page shown (nothing to save)

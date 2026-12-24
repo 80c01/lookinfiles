@@ -258,8 +258,7 @@ fn write_file(rel: &str, text: &[u8]) {
 
 fn show(rel: &str) {
     let dir = cstr(&at(rel));
-    // SAFETY: the app; a C string
-    unsafe { reload_directory(app(), dir.as_ptr()) };
+    reload_directory(app(), dir.to_bytes());
     // The listing done (slow under a loaded machine), then drawn
     let mut i = 0;
     while i < 100 && { (*app()).dir_cancellable.is_set() || (*app()).dir_scan_pending.get() } {

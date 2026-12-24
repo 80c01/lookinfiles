@@ -28,7 +28,7 @@ use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "preferences",
@@ -328,9 +328,7 @@ fn run2(section: Option<&str>, f: Option<Act>, response: c_int, then: c_int) {
     ACT.with(|a| a.set(f));
     ANSWERS.with(|a| *a.borrow_mut() = if then != 0 { vec![response, then] } else { vec![response] });
     NEXT_ANSWER.with(|n| n.set(0));
-    let s = section.map(cstr);
-    // SAFETY: the test's AppData, NULL or a C string
-    unsafe { preferences_show(app(), s.as_ref().map_or(null(), |s| s.as_ptr())) };
+    preferences_show(app(), section);
 }
 
 fn run(section: Option<&str>, f: Option<Act>, response: c_int) {
@@ -407,7 +405,7 @@ fn lsp() {
         app_dialog_add_button(other.cast(), c"_Close".as_ptr(), APP_RESPONSE_CLOSE);
         app_dialog_present(other.cast());
         SHOWN_SECTION.with(|s| *s.borrow_mut() = None);
-        preferences_show(app(), c"code".as_ptr());
+        preferences_show(app(), Some("code"));
         app_dialog_destroy(other.cast());
     }
 }

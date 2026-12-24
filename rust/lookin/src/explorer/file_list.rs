@@ -802,8 +802,7 @@ fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: 
     }
 
     emit(app, APP_EVENT_CHROME_CHANGED);
-    // SAFETY: the application and its C string
-    unsafe { git_tab_update(app, app.base_dir.cstring().as_deref().map_or(std::ptr::null(), CStr::as_ptr)) };
+    git_tab_update(app, app.base_dir.get().as_deref());
     // Rows got the badges known so far (kept from the previous scan: they
     // are keyed by full path, so another repository's never match); git
     // runs now

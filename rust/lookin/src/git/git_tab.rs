@@ -214,11 +214,8 @@ pub fn git_tab_reload(app: App) {
 
 /// Show the Git tab for dir's repository; reloads the history only when the
 /// repository changes
-///
-/// # Safety
-/// `dir` NULL or a C string.
-pub unsafe fn git_tab_update(app: App, dir: *const c_char) {
-    update_root(app, crate::glib::cstr(dir), false);
+pub fn git_tab_update(app: App, dir: Option<&[u8]>) {
+    update_root(app, dir, false);
 }
 
 /// v in the tab (not in a text field): the next view, with the focus in it

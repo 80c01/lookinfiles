@@ -117,8 +117,7 @@ fn spin(ms: u64) {
 /// The folder listed again, its scan waited for
 fn reload() {
     let r = cstr(&root());
-    // SAFETY: the AppData, a C string
-    unsafe { reload_directory(app(), r.as_ptr()) };
+    reload_directory(app(), r.to_bytes());
     let end = Instant::now() + Duration::from_secs(10);
     while row_named("big.bin").is_none() && Instant::now() < end {
         // SAFETY: GTK initialized

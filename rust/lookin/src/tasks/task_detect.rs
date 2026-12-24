@@ -1,5 +1,7 @@
 //! The build and test tasks of a project (tasks/task_detect.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::glib::{self, cstring};
 use crate::tasks::task_config::{task_config_parse, task_config_path};
 use crate::tasks::task_def::TaskDef;
@@ -29,10 +31,6 @@ const MARKERS: [&[u8]; 13] = [
     b"pytest.ini",
     b".lookinfiles/tasks.toml",
 ];
-
-extern "C" {
-    fn g_get_num_processors() -> c_uint;
-}
 
 /// g_build_filename() of two parts
 fn build(dir: &[u8], name: &[u8]) -> Vec<u8> {
@@ -279,8 +277,7 @@ impl Tasks {
 
 /// Processors of the machine the tasks run on (task_detect())
 fn jobs_count(jobs: c_uint) -> c_uint {
-    // SAFETY: no arguments
-    if jobs > 0 { jobs } else { unsafe { g_get_num_processors() } }
+    if jobs > 0 { jobs } else { gtk4::glib::num_processors() }
 }
 
 /// "-j8": every processor, for the tools that build one job at a time

@@ -149,26 +149,6 @@ unsafe fn bytes_of<'a>(s: *const c_char) -> Option<&'a [u8]> {
     (!s.is_null()).then(|| CStr::from_ptr(s).to_bytes())
 }
 
-/// view_monospace()
-///
-/// # Safety
-/// `view` is NULL or a GtkTextView.
-pub unsafe extern "C" fn set_view_monospace(view: *mut gtk4::ffi::GtkWidget, monospace: c_int) {
-    if let Some(v) = widget_of(view) {
-        view_monospace(&*v, monospace != 0);
-    }
-}
-
-/// view_text_padding()
-///
-/// # Safety
-/// `view` is NULL or a GtkTextView.
-pub unsafe extern "C" fn set_view_text_padding(view: *mut gtk4::ffi::GtkWidget) {
-    if let Some(v) = widget_of(view) {
-        view_text_padding(&*v);
-    }
-}
-
 /// code_file(); FALSE for NULL
 ///
 /// # Safety

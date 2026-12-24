@@ -316,20 +316,17 @@ fn choose(p: &Picker, edit: bool) {
         notice(app, Some(&printf_s(tr_cstr("“%s” no longer exists"), &path)), false);
         return;
     }
-    let path_c = cstring(&path);
     if is_folder {
         // A recent folder becomes the explorer's folder
         tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-        // SAFETY: the picker's application; a C string
-        unsafe { reload_directory(app, path_c.as_ptr()) };
-        if let Some(tree) = app_widget::<gtk4::Widget>(app.tree_view.ptr()) {
+        reload_directory(app, &path);
+        if let Some(tree) = app.tree_view.get() {
             tree.grab_focus();
         }
         return;
     }
-    nav_history_file_opened(app, Some(path_c.to_bytes()));
-    // SAFETY: as above
-    unsafe { reveal_path_in_tree(app, path_c.as_ptr()) };
+    nav_history_file_opened(app, Some(&path));
+    reveal_path_in_tree(app, &path);
     if edit {
         editor_open(app, crate::glib::basename(&path), &path);
     } else {

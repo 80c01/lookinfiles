@@ -62,7 +62,6 @@ use crate::search::search::search_free;
 use crate::theme::theme::theme_apply_saved;
 use crate::widgets::dialog;
 use crate::widgets::panels::panels_free;
-use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
 use gtk4::glib;
 use std::ffi::{c_char, c_int, CStr};
@@ -394,7 +393,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                                   args.first().map(Vec::as_slice));
     let app = built.app;
     let window = built.window;
-    let main_loop = app.main_loop.get();
+    let main_loop = app.main_loop.get().expect("the main loop of main_window_build()");
 
     if start_fullscreen {
         window.fullscreen();
@@ -446,7 +445,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     }
 
     profile::mark("main loop");
-    gffi::g_main_loop_run(main_loop);
+    main_loop.run();
     profile::report(); // LOOKIN_PROFILE: frames, CPU time, memory at exit
 
     audio_preview_free(app);
@@ -509,8 +508,6 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     #[cfg(have_vte)]
     terminal_free(app);
     app_events_free(app);
-
-    gffi::g_main_loop_unref(main_loop);
 
     0
 }

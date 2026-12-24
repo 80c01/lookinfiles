@@ -507,8 +507,7 @@ fn run() {
     assert_eq!(listed(2), "Stop Debugging");
     close_palette();
     // A row activated: Themes, the Appearance page (another section shown last)
-    // SAFETY: the suite's AppData, a C string
-    unsafe { preferences_show(app(), c"clock".as_ptr()) };
+    preferences_show(app(), Some("clock"));
     assert_eq!(prefs_section().as_deref(), Some("clock"));
     show();
     query("themes");

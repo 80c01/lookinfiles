@@ -45,7 +45,6 @@ use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr};
-use std::ptr::null;
 use std::rc::{Rc, Weak};
 use crate::core::app_events::APP_EVENT_QUIT;
 
@@ -258,16 +257,10 @@ fn c_terminal_below(a: App) {
     terminal_open(a, true, None);
 }
 fn c_preferences(a: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        preferences_show(a, null());
-    }
+    preferences_show(a, None);
 }
 fn c_themes(a: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        preferences_show(a, c"appearance".as_ptr());
-    }
+    preferences_show(a, Some("appearance"));
 }
 fn c_quit(a: App) {
     app_emit(a, APP_EVENT_QUIT);

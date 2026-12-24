@@ -15,7 +15,9 @@ use lookin::jupyter::ipynb_tagbar::{ipynb_tagbar_timers,
     ipynb_tagbar_changed, ipynb_tagbar_cursor_moved, ipynb_tagbar_has_focus, ipynb_tagbar_list, ipynb_tagbar_release, ipynb_tagbar_set_shown,
     ipynb_tagbar_shown, ipynb_tagbar_toggle, ipynb_tagbar_wrap,
 };
+use gtk4::prelude::ObjectType;
 use std::ffi::c_uint;
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "ipynb_tagbar",
@@ -56,7 +58,7 @@ unsafe fn tagbar_tab() -> (*mut IpynbTab, *mut g::GtkWidget) {
 
 unsafe fn rows(t: *mut IpynbTab) -> c_uint {
     unsafe {
-        let list = ipynb_tagbar_list(&*t);
+        let list = ipynb_tagbar_list(&*t).map_or(null_mut(), |l| l.as_ptr());
         assert!(!list.is_null());
         gtk4::gio::ffi::g_list_model_get_n_items(g::gtk_list_view_get_model(list.cast()).cast())
     }
@@ -76,7 +78,7 @@ fn shown() {
         let (t, win) = tagbar_tab();
         spin(50);
         assert_eq!(ipynb_tagbar_shown(&*t), 0);
-        assert!(ipynb_tagbar_list(&*t).is_null());
+        assert!(ipynb_tagbar_list(&*t).is_none());
         assert_eq!(ipynb_tagbar_has_focus(&*t), 0);
         // Changes while hidden: nothing read yet
         ipynb_tagbar_changed(&*t);
@@ -137,7 +139,7 @@ fn changed() {
         // The cursor followed after a pause: the heading of the current cell selected
         (*t).current.set(1);
         ipynb_tagbar_cursor_moved(&*t);
-        let sel = g::gtk_list_view_get_model(ipynb_tagbar_list(&*t).cast()) as *mut g::GtkSingleSelection;
+        let sel = g::gtk_list_view_get_model(ipynb_tagbar_list(&*t).unwrap().as_ptr().cast()) as *mut g::GtkSingleSelection;
         g::gtk_single_selection_set_selected(sel, g::GTK_INVALID_LIST_POSITION);
         let mut i = 0;
         while i < 300 && g::gtk_single_selection_get_selected(sel) != 0 {
@@ -162,7 +164,7 @@ fn go_to() {
         ipynb_tagbar_set_shown(&*t, 1);
         spin(100);
         // ## Part (cell 2): focused, then at the top of the view
-        go::g_signal_emit_by_name(ipynb_tagbar_list(&*t).cast(), c"activate".as_ptr(), 1 as c_uint);
+        go::g_signal_emit_by_name(ipynb_tagbar_list(&*t).unwrap().as_ptr().cast(), c"activate".as_ptr(), 1 as c_uint);
         assert_calls("focus(2,0)");
         assert_eq!((*t).current.get(), 2);
         spin(100);
@@ -197,7 +199,7 @@ fn release() {
         drop(tagbar);
         assert!((*t).tagbar.borrow().is_none());
         assert_eq!(ipynb_tagbar_shown(&*t), 0);
-        assert!(ipynb_tagbar_list(&*t).is_null());
+        assert!(ipynb_tagbar_list(&*t).is_none());
         assert_eq!(ipynb_tagbar_has_focus(&*t), 0);
         ipynb_tagbar_toggle(&*t);
         ipynb_tagbar_set_shown(&*t, 0);

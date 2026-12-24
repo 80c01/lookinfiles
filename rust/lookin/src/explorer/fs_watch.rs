@@ -95,13 +95,10 @@ fn deferred_refresh(app: App) {
     } else if git_changed {
         emit(app, APP_EVENT_GIT_STATUS_CHANGED);
     }
-    // SAFETY: the application's data
-    unsafe {
-        if git_changed {
-            git_tab_reload(app); // .git changed: commits may have been added
-        } else if dir_changed {
-            git_tab_update(app, app.base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
-        }
+    if git_changed {
+        git_tab_reload(app); // .git changed: commits may have been added
+    } else if dir_changed {
+        git_tab_update(app, app.base_dir.get().as_deref());
     }
     let file_dirty = app.file_dirty.replace(false);
     if file_dirty {

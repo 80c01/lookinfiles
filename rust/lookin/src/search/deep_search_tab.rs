@@ -389,9 +389,8 @@ fn dt_weak(dt: &DeepSearchTab) -> Weak<DeepSearchTab> {
 // Results
 
 fn on_reveal(app: App, path: &CStr) {
-    // SAFETY: the application's data, alive as long as its pages; a C string
-    unsafe { reveal_path_in_tree(app, path.as_ptr()) };
-    if let Some(tree) = wrap(app.tree_view.ptr()) {
+    reveal_path_in_tree(app, path.to_bytes());
+    if let Some(tree) = app.tree_view.get() {
         tree.grab_focus();
     }
 }

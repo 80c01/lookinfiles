@@ -13,7 +13,7 @@ use super::disk_usage_stats::{disk_usage_stats_new, disk_usage_stats_show};
 use super::disk_usage_views::{disk_usage_views_new, disk_usage_views_next, disk_usage_views_select,
                               disk_usage_views_show};
 use super::disk_usage_wheel::DiskUsageWheelHandlers;
-use crate::core::app_events::{app_emit, emit, app_layout_begin, app_notice};
+use crate::core::app_events::{app_emit, emit, app_layout_begin, notice};
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
 use crate::core::app_types::{App, DeepSearchRequest, VirtualLayout};
 use crate::core::disk_scan::{DiskFolder, DiskProgress, DiskScan};
@@ -24,15 +24,14 @@ use crate::gettext::{ntr, tr};
 use crate::git::git_filter::{git_filter_apply, GitFilter};
 use crate::git::git_space::{git_space_compute, GitSpace};
 use crate::git::git_tab::git_tab_page;
-use crate::gtk_glue::{borrow_c, rust_data, set_rust_data};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_button_content, icon_label};
 use crate::theme::theme::theme_add_css_str;
-use crate::widgets::focus_route::{focus_route_return, focus_route_return_target};
+use crate::widgets::focus_route;
 use crate::widgets::panels::paned_use_thin_handle;
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -493,12 +492,9 @@ fn start_scan(dt: &Tab, quiet: bool) {
 
 /// A file shown in the explorer, which takes the focus
 fn reveal(dt: &DiskUsageTab, path: &CStr) {
-    // SAFETY: the application's data, alive as long as the tab; a C string
-    unsafe {
-        reveal_path_in_tree(dt.app, path.as_ptr());
-        if dt.app.tree_view.is_set() {
-            borrow_c(dt.app.tree_view.ptr()).grab_focus();
-        }
+    reveal_path_in_tree(dt.app, path.to_bytes());
+    if let Some(tree) = dt.app.tree_view.get() {
+        tree.grab_focus();
     }
 }
 
@@ -507,8 +503,7 @@ fn on_row_activate(dt: &DiskUsageTab, folder: Option<&DiskFolder>, path: Option<
         show_folder(dt, folder, None);
     } else if let Some(path) = path {
         if crate::glib::path_from_bytes(path.to_bytes()).is_dir() {
-            // SAFETY: the application's data, a C string
-            unsafe { app_notice(dt.app, tr("The folders open once the whole tree is read").as_ptr(), 0) };
+            notice(dt.app, Some(tr("The folders open once the whole tree is read").to_bytes()), false);
         } else {
             reveal(dt, path);
         }
@@ -646,46 +641,29 @@ fn page_state(page: &gtk4::Widget) -> Option<Tab> {
 
 /// The state of the tab shown in the notebook, None without one
 fn tab_state(app: App) -> Option<Tab> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let page = app.disk_usage_page.ptr();
-        if page.is_null() {
-            return None;
-        }
-        page_state(&borrow_c(page))
-    }
+    page_state(&app.disk_usage_page.get()?)
 }
 
 /// The preview notebook
 fn notebook(app: App) -> Option<gtk4::Notebook> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let nb = app.notebook.ptr();
-        (!nb.is_null()).then(|| from_glib_none(nb.cast::<gtk4::ffi::GtkNotebook>()))
-    }
+    app.notebook.get().and_downcast()
 }
 
 fn close_page(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !app.disk_usage_page.is_set() {
-            return;
-        }
-        let Some(nb) = notebook(app) else { return };
-        let Some(closed) = app.disk_usage_page.get() else { return };
-        if let Some(dt) = page_state(&closed) {
-            stop_scan(&dt);
-        }
-        let focus_back = focus_route_return_target(app, closed.as_ptr());
-        let num = nb.page_num(&closed);
-        app.disk_usage_page.clear();
-        if num.is_some() {
-            nb.remove_page(num);
-        }
-        focus_route_return(app, focus_back, closed.as_ptr());
-        drop(closed); // frees the state
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
+    let Some(nb) = notebook(app) else { return };
+    let Some(closed) = app.disk_usage_page.get() else { return };
+    if let Some(dt) = page_state(&closed) {
+        stop_scan(&dt);
     }
+    let focus_back = focus_route::return_target(app, &closed);
+    let num = nb.page_num(&closed);
+    app.disk_usage_page.clear();
+    if num.is_some() {
+        nb.remove_page(num);
+    }
+    focus_route::return_focus(app, focus_back, &closed);
+    drop(closed); // frees the state
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Put the page in the notebook: after the Git tab and the result pages
@@ -703,27 +681,20 @@ fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
 
 /// Take the page out of the notebook with its tab
 fn detach_page(app: App) -> Option<gtk4::Widget> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let page = app.disk_usage_page.ptr();
-        if page.is_null() {
-            return None;
+    let page = app.disk_usage_page.get()?;
+    let nb = notebook(app)?;
+    if let Some(root) = page.root() {
+        if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
+            root.set_focus(None::<&gtk4::Widget>);
         }
-        let nb = notebook(app)?;
-        let page: gtk4::Widget = from_glib_none(page);
-        if let Some(root) = page.root() {
-            if root.focus().is_some_and(|f| f.is_ancestor(&page)) {
-                root.set_focus(None::<&gtk4::Widget>);
-            }
-        }
-        let n = nb.page_num(&page);
-        app.disk_usage_page.clear();
-        if n.is_some() {
-            nb.remove_page(n);
-        }
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
-        Some(page)
     }
+    let n = nb.page_num(&page);
+    app.disk_usage_page.clear();
+    if n.is_some() {
+        nb.remove_page(n);
+    }
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
+    Some(page)
 }
 
 fn small_label(css: &str) -> gtk4::Label {
@@ -949,19 +920,12 @@ pub fn disk_usage_tab_show(app: App, path: &[u8]) {
 /// Close the tab if it is the current page of the preview notebook
 /// (Ctrl+W). Returns TRUE if it was closed.
 pub fn disk_usage_tab_close_shown(app: App) -> Gboolean {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !app.disk_usage_page.is_set() {
-            return 0;
-        }
-        let Some(nb) = notebook(app) else { return 0 };
-        let page = borrow_c(app.disk_usage_page.ptr());
-        if nb.current_page() != nb.page_num(&*page) || !page.is_mapped() {
-            return 0;
-        }
-        close_page(app);
-        1
+    let (Some(page), Some(nb)) = (app.disk_usage_page.get(), notebook(app)) else { return 0 };
+    if nb.current_page() != nb.page_num(&page) || !page.is_mapped() {
+        return 0;
     }
+    close_page(app);
+    1
 }
 
 /// Workspace switch: the tab of the workspace left is put aside

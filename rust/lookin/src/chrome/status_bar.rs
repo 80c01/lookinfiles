@@ -25,7 +25,7 @@ use crate::preview::preview_state::{
 };
 use gtk4 as gtk;
 use gtk4::gio;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, CStr};
@@ -122,11 +122,7 @@ fn update_notice(app: App, b: &Bars) {
     let (message, undo, serial) = notice_get(app);
     let message = message.map(|m| lossy(&m));
     let shown = message.is_some();
-    let left = app.left_vbox.ptr();
-    let in_explorer = left.is_null() || {
-        // SAFETY: a live widget (borrowed)
-        unsafe { from_glib_borrow::<_, gtk::Widget>(left) }.get_visible()
-    };
+    let in_explorer = app.left_vbox.get().is_none_or(|left| left.get_visible());
     let m = message.as_deref();
     set_notice(b.notice_label.as_ref(), b.undo_btn.as_ref(), if in_explorer { m } else { None }, undo);
     set_notice(b.topbar_notice_label.as_ref(), b.topbar_undo_btn.as_ref(), if in_explorer { None } else { m }, undo);
@@ -167,9 +163,7 @@ fn on_branch_switched(app: App, dir: &[u8], branch: &[u8], result: Result<(), Ve
             // The explorer may have moved elsewhere meanwhile: only reload the
             // listing that showed the repository
             if base_dir(app).as_deref() == Some(dir) {
-                let d = crate::glib::cstring(dir);
-                // SAFETY: the application, a C string
-                unsafe { reload_directory(app, d.as_ptr()) };
+                reload_directory(app, dir);
             }
             emit(app, APP_EVENT_GIT_STATUS_CHANGED);
             emit(app, APP_EVENT_STATUS_CHANGED);
@@ -742,10 +736,7 @@ pub fn update_status_bar(app: App) {
     }
     show_location(app, &b);
     // Only under the preview page: editor, Git and Help tabs have their own bars
-    let nb = app.notebook.ptr();
-    if let (Some(bar), false) = (&b.preview_bar, nb.is_null()) {
-        // SAFETY: as above
-        let nb = unsafe { from_glib_borrow::<_, gtk::Notebook>(nb.cast()) };
+    if let (Some(bar), Some(nb)) = (&b.preview_bar, app.notebook.get().and_downcast::<gtk::Notebook>()) {
         bar.set_visible(nb.current_page() == Some(0));
     }
 

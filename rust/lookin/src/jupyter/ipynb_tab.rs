@@ -21,7 +21,7 @@ use crate::jupyter::ipynb_tagbar::{ipynb_tagbar_has_focus, ipynb_tagbar_list, ip
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
@@ -621,15 +621,8 @@ pub fn ipynb_tab_set_tagbar_shown(app: App, shown: Gboolean) {
     }
 }
 
-/// # Safety
-/// `page` is NULL or a widget.
-pub unsafe extern "C" fn ipynb_tab_tagbar_list(page: *mut Widget) -> *mut Widget {
-    if page.is_null() {
-        return null_mut();
-    }
-    let page: gtk4::Widget = from_glib_none(page);
-    match tab_of_widget(&page) {
-        Some(t) if t.closed.get() == 0 => ipynb_tagbar_list(&t),
-        _ => null_mut(),
-    }
+/// The tagbar's list of the notebook tab page, when shown
+pub fn ipynb_tab_tagbar_list(page: &gtk4::Widget) -> Option<gtk4::Widget> {
+    let t = tab_of_widget(page).filter(|t| t.closed.get() == 0)?;
+    ipynb_tagbar_list(&t)
 }

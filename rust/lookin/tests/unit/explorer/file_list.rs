@@ -418,10 +418,8 @@ fn reset_calls() {
     calls_clear();
 }
 
-fn with_path(path: &str, f: unsafe fn(App, *const c_char)) {
-    let p = cstr(&at(path));
-    // SAFETY: the app, a C string
-    unsafe { f(app(), p.as_ptr()) };
+fn with_path(path: &str, f: fn(App, &[u8])) {
+    f(app(), at(path).as_bytes());
 }
 
 fn refresh_with(path: &str) {
@@ -619,8 +617,7 @@ fn navigation() {
     // The folder shown, given as app->base_dir (which the reload frees):
     // read again
     write_file("d/a/y.txt", "y\n");
-    // SAFETY: the app; its own base_dir, as in the C
-    unsafe { reload_directory(app(), (*app()).base_dir.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)) };
+    reload_directory(app(), &app().base_dir.get().unwrap_or_default());
     settle();
     assert_eq!(base_dir(), "/d/a");
     assert_rows(" sub/ x.txt y.txt");

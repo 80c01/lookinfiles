@@ -12,7 +12,6 @@
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{setenv, tmp_dir, Suite};
-use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
@@ -131,8 +130,7 @@ fn teardown() {
 }
 
 fn key(app: App, keyval: c_int, state: c_uint) -> bool {
-    // SAFETY: the AppData of setup()
-    unsafe { on_window_key_press(app, keyval as c_uint, state) != 0 }
+    on_window_key_press(app, keyval as c_uint, state) != 0
 }
 
 fn layout() {
@@ -142,7 +140,7 @@ fn layout() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup() and its widgets
     unsafe {
-        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app, gtk4::Orientation::Horizontal);
         let rp = (*app).right_paned.ptr();
         assert!(gobject::g_type_check_instance_is_a(rp.cast(), g::gtk_paned_get_type()) != 0);
         assert!(g::gtk_paned_get_end_child((*app).main_paned.ptr().cast()) == rp);
@@ -158,7 +156,7 @@ fn layout() {
         assert_eq!(h, 80);
         assert_eq!(REBUILT.get(), 1);
         // Built again: the same pair, stacked; the viewer no longer shrinks
-        layout_build(app, g::GTK_ORIENTATION_VERTICAL);
+        layout_build(app, gtk4::Orientation::Vertical);
         assert!((*app).right_paned.ptr() == rp);
         assert_eq!(g::gtk_orientable_get_orientation(rp.cast()), g::GTK_ORIENTATION_VERTICAL);
         assert!(g::gtk_paned_get_shrink_start_child(rp.cast()) == 0);
@@ -202,7 +200,7 @@ fn focus() {
     let app = setup();
     // SAFETY (the calls of the case): the AppData of setup() and its widgets
     unsafe {
-        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+        layout_build(app, gtk4::Orientation::Horizontal);
         spin(100);
         g::gtk_widget_grab_focus((*app).tree_view.ptr());
         focus_next_panel(app);
@@ -238,29 +236,26 @@ fn quit() {
         return;
     }
     let app = setup();
-    // SAFETY (the calls of the case): the AppData of setup(), its loop
-    unsafe {
-        layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
-        let session = session_default_path().into_string().unwrap();
-        let session = Path::new(&session);
-        let _ = std::fs::remove_file(session);
-        // No unsaved change: confirmed, the session saved
-        assert!(ui_confirm_quit(app) != 0);
-        assert!(session.exists());
-        // Ctrl+Q: taken; a loop that does not run is left alone
-        (*app).main_loop.set(gffi::g_main_loop_new(null_mut(), 0).cast());
-        let _ = std::fs::remove_file(session);
-        assert!(key(app, gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK));
-        assert!(session.exists()); // confirmed first
-        assert!(gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0);
-        // A running loop: left
-        glib::idle_add_local_once(move || ui_quit(app));
-        gffi::g_main_loop_run((*app).main_loop.get().cast()); // returns once ui_quit() leaves it
-        assert!(gffi::g_main_loop_is_running((*app).main_loop.get().cast()) == 0);
-        gffi::g_main_loop_unref((*app).main_loop.get().cast());
-        (*app).main_loop.set(null_mut());
-        ui_quit(app); // no loop: nothing
-    }
+    layout_build(app, gtk4::Orientation::Horizontal);
+    let session = session_default_path().into_string().unwrap();
+    let session = Path::new(&session);
+    let _ = std::fs::remove_file(session);
+    // No unsaved change: confirmed, the session saved
+    assert!(ui_confirm_quit(app) != 0);
+    assert!(session.exists());
+    // Ctrl+Q: taken; a loop that does not run is left alone
+    let main_loop = gtk4::glib::MainLoop::new(None, false);
+    app.main_loop.set(Some(main_loop.clone()));
+    let _ = std::fs::remove_file(session);
+    assert!(key(app, gdk::GDK_KEY_q, gdk::GDK_CONTROL_MASK));
+    assert!(session.exists()); // confirmed first
+    assert!(!main_loop.is_running());
+    // A running loop: left
+    glib::idle_add_local_once(move || ui_quit(app));
+    main_loop.run(); // returns once ui_quit() leaves it
+    assert!(!main_loop.is_running());
+    app.main_loop.clear();
+    ui_quit(app); // no loop: nothing
     teardown();
 }
 
@@ -288,7 +283,7 @@ fn unsaved() {
         return;
     }
     let app = setup();
-    layout_build(app, g::GTK_ORIENTATION_HORIZONTAL);
+    layout_build(app, gtk4::Orientation::Horizontal);
     app.num_workspaces.set(2);
     let buffer = gtk4::TextBuffer::new(None);
     let tab = crate::support::editor::tab_new(app, Some("/nowhere/a.txt"));

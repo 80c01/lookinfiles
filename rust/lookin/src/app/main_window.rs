@@ -78,19 +78,18 @@ use crate::theme::theme::apply_panel_borders;
 use crate::widgets::color_column;
 use crate::widgets::dialog;
 use crate::widgets::diff_gutter;
-use crate::widgets::focus_route::{self, focus_route_attach_notebook};
+use crate::widgets::focus_route;
 use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
 use crate::gtk_glue::borrow_c;
-use gtk4::glib::translate::{IntoGlib, IntoGlibPtr, ToGlibPtr};
+use gtk4::glib::translate::{IntoGlib, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use crate::core::app_events::{APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_EDIT_PATH, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_PREVIEW_LOCATION, APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE, APP_EVENT_QUIT, APP_EVENT_RUN_DEEP_SEARCH, APP_EVENT_SAVE_SEARCH_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED};
 
-type Widget = gtk4::ffi::GtkWidget;
 const FALSE: c_int = 0;
 
 pub(crate) use crate::core::app_paths::APP_NAME;
@@ -106,12 +105,6 @@ use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SOR
 #[cfg(have_vte)]
 use crate::terminal::terminal::terminal_init;
 use crate::tasks::task_run::task_run_latex_saved;
-
-/// The raw pointer of a widget, for AppData and the C-shaped modules (no
-/// reference: its parent holds it)
-fn raw<W: IsA<gtk4::Widget>>(w: &W) -> *mut Widget {
-    w.upcast_ref::<gtk4::Widget>().as_ptr()
-}
 
 fn subscribe(app: App, event: c_int, handler: AppEventHandler) {
     app_events_subscribe(app, event, Some(handler));
@@ -144,12 +137,11 @@ fn editor_tabs_notebook() -> gtk4::Notebook {
 }
 
 /// A key controller of the capture phase calling handler with app
-fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: unsafe fn(App, c_uint, c_uint) -> c_int) {
+fn capture_keys(widget: &impl IsA<gtk4::Widget>, app: App, handler: fn(App, c_uint, c_uint) -> c_int) {
     let keys = gtk4::EventControllerKey::new();
     keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
     keys.connect_key_pressed(move |_, keyval, _, state| {
-        // SAFETY: the window built, the widgets of the application alive
-        let taken = unsafe { handler(app, keyval.into_glib(), state.into_glib()) };
+        let taken = handler(app, keyval.into_glib(), state.into_glib());
         if taken != FALSE { glib::Propagation::Stop } else { glib::Propagation::Proceed }
     });
     widget.add_controller(keys);
@@ -322,7 +314,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     subscribe(app, APP_EVENT_RUN_DEEP_SEARCH, deep_search_request_run);
     subscribe(app, APP_EVENT_ADD_BOOKMARK, bookmarks_add_requested);
     app.window.set(Some(window.upcast_ref()));
-    app.main_loop.set(main_loop.into_glib_ptr()); // unreferenced by lookin_main
+    app.main_loop.set(Some(main_loop));
     app.buffer.set(Some(&text_view.buffer())); // held by the text view
     latex_sync_init(app);
     #[cfg(have_gsv)]
@@ -348,7 +340,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // Top-bar gear button
     let prefs_btn = icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
-    prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app, std::ptr::null()) });
+    prefs_btn.connect_clicked(move |_| crate::chrome::preferences::preferences_show(app, None));
     // The tree lives as long as the program: the application only points at it
     std::mem::forget(explorer.clone());
     app.tree.set(Some(explorer.upcast_ref()));
@@ -390,7 +382,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     profile::mark("top bar");
 
     app.notebook.set(Some(notebook.upcast_ref()));
-    focus_route_attach_notebook(app, raw(&notebook));
+    focus_route::attach_notebook(app, &notebook);
     app.preview_stack.set(Some(preview_stack.upcast_ref()));
     preview_busy_attach(app, &preview_page);
     // Column line over code previews; minimap then headings beside the
@@ -450,14 +442,11 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
         #[strong]
         pressed_row,
         move |_, _, _, _| {
-            // SAFETY: the application, alive as long as its widgets
-            unsafe {
-                if app.tree_view.is_set() {
-                    borrow_c(app.tree_view.ptr()).grab_focus();
-                }
-                if app.tree.is_set() {
-                    pressed_row.set(tree_nav_selected_row(app).as_ref());
-                }
+            if let Some(tree_view) = app.tree_view.get() {
+                tree_view.grab_focus();
+            }
+            if app.tree.is_set() {
+                pressed_row.set(tree_nav_selected_row(app).as_ref());
             }
         }
     ));
@@ -520,9 +509,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     app.editor_paned.set(Some(editor_paned.upcast_ref()));
     app.editor_box.set(Some(editor_box.upcast_ref()));
     app.editor_notebook.set(Some(editor_notebook.upcast_ref()));
-    focus_route_attach_notebook(app, raw(&editor_notebook));
+    focus_route::attach_notebook(app, &editor_notebook);
     app.editor_dedicated.set(false);
-    ui::layout_build(app, gtk4::ffi::GTK_ORIENTATION_HORIZONTAL);
+    ui::layout_build(app, gtk4::Orientation::Horizontal);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
 
     // Overlay badge for pane resize dimensions feedback

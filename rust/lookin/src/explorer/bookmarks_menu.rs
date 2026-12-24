@@ -83,13 +83,13 @@ pub fn bookmarks_activate_selected(app: App) {
         return;
     }
 
-    let target_c = crate::glib::cstring(&target);
     // Web pages in a browser tab when there are browser tabs
     if browser_available() != FALSE && web_address_is_web(&target) {
         browser_open(app, Some(&target));
         return;
     }
     if bookmark_target_is_uri(&target) {
+        let target_c = crate::glib::cstring(&target);
         let mut err: *mut gffi::GError = null_mut();
         // SAFETY: a C string, an error location of ours (freed below)
         let launched = unsafe {
@@ -121,8 +121,7 @@ pub fn bookmarks_activate_selected(app: App) {
     }
 
     tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
-    // SAFETY: the application, a C string
-    unsafe { navigate_to_path(app, target_c.as_ptr()) };
+    navigate_to_path(app, &target);
 }
 
 /// Keys specific to the bookmarks view; returns true when consumed
