@@ -12,7 +12,7 @@ use crate::core::app_types::App;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_BG_BLOCK, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_FG_MUTED,
                             PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED, PAL_ICON_YELLOW, PAL_LINK,
                             PAL_RULE};
-use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
+use crate::gtk_glue::{set_data_ptr, set_rust_data};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -22,7 +22,6 @@ use std::cell::RefCell;
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::ffi::GtkWidget;
 
 const TET_COLS: usize = 10;
 const TET_ROWS: usize = 20;
@@ -522,7 +521,7 @@ fn header_button(label: &str, tab: &Weak<TetrisTab>, f: fn(&mut TetrisGame)) -> 
 
 /// The Tetris tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
-pub fn game_tetris_create_tab(app: App) -> *mut Widget {
+pub fn game_tetris_create_tab(app: App) -> gtk::Widget {
     let mut game = TetrisGame { paused: false, game_over: false, score: 0, high_score: 5000, lines: 0, level: 0,
                                 board: [[0; TET_COLS]; TET_ROWS], piece_type: 0, piece_rot: 0, piece_x: 0, piece_y: 0,
                                 next_piece: 0, hold_piece: 0, can_hold: false };
@@ -600,7 +599,7 @@ pub fn game_tetris_create_tab(app: App) -> *mut Widget {
     set_data_ptr(&bx, c"game-timer", timer.as_raw() as usize as *mut std::ffi::c_void);
     tab.timer.replace(Some(timer));
     set_rust_data(&bx, "tetris-data", tab);
-    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
+    crate::widgets::focus_route::set_page_focus(&bx, &area);
 
-    to_c(bx)
+    bx.upcast()
 }

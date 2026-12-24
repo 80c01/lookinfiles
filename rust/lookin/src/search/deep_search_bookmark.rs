@@ -13,7 +13,7 @@ use crate::glib::{cstring, printf_s};
 use crate::search::deep_search_store::{deep_search_store_load, deep_search_store_new_id, deep_search_store_path,
                                        deep_search_store_save, deep_search_target_id, deep_search_target_make,
                                        saved_deep_search_default_name};
-use crate::widgets::dialog::{window_of, AppDialog};
+use crate::widgets::dialog::AppDialog;
 use gtk4::prelude::*;
 use std::ffi::CStr;
 
@@ -64,8 +64,8 @@ pub fn deep_search_bookmark_save(app: App) {
         let initial = saved_deep_search_default_name(Some(saved));
         let (folders, def_folder) = bookmarks_folder_names(app);
 
-        let window = window_of(app.window.ptr());
-        let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_deref());
+        let window = app.window.get();
+        let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_ref());
         dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
         let ok = dlg.add_button(&tr("_Save").to_string_lossy(), APP_RESPONSE_OK);
         ok.add_css_class("suggested-action");

@@ -11,7 +11,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
 use crate::theme::palette::{palette_rgb, PAL_BG_VIEW, PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_RED,
                             PAL_ICON_YELLOW, PAL_LINK, PAL_SUCCESS};
-use crate::gtk_glue::{set_data_ptr, set_rust_data, to_c};
+use crate::gtk_glue::{set_data_ptr, set_rust_data};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -22,7 +22,6 @@ use std::f64::consts::PI;
 use std::ffi::c_int;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::ffi::GtkWidget;
 
 const SPACE_WIDTH: f32 = 640.0;
 const SPACE_HEIGHT: f32 = 480.0;
@@ -563,7 +562,7 @@ fn header_button(label: &str, tab: &Weak<SpaceTab>, f: fn(&mut SpaceGame)) -> gt
 
 /// The Space Commander tab (a floating widget); `app` is the application's
 /// data (or NULL), alive as long as the tab
-pub fn game_space_create_tab(app: App) -> *mut Widget {
+pub fn game_space_create_tab(app: App) -> gtk::Widget {
     let mut game = SpaceGame { high_score: 3000, ..Default::default() };
     game.init_game();
 
@@ -643,7 +642,7 @@ pub fn game_space_create_tab(app: App) -> *mut Widget {
     set_data_ptr(&bx, c"game-timer", timer.as_raw() as usize as *mut std::ffi::c_void);
     tab.timer.replace(Some(timer));
     set_rust_data(&bx, "space-data", tab);
-    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
+    crate::widgets::focus_route::set_page_focus(&bx, &area);
 
-    to_c(bx)
+    bx.upcast()
 }

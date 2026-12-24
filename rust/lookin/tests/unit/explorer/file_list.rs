@@ -400,7 +400,7 @@ fn setup(dir: &str) {
         (*app).sort_mode.set(0);
         (*app).base_dir.set(lookin::glib::take(crate::support::app::gstr(&at(dir))).as_deref()); // first: the git scan that follows reads it
         let d = cstr(&at(dir));
-        populate_tree(app, d.as_ptr(), 0, 0);
+        populate_tree(app, d.to_bytes(), false, 0);
     }
     settle();
     // SAFETY: the app

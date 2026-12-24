@@ -316,7 +316,7 @@ fn setup() {
             g::gtk_notebook_append_page((*app).notebook.ptr().cast(), g::gtk_label_new(c"2".as_ptr()),
                                         g::gtk_label_new(c"Two".as_ptr()));
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).notebook.ptr());
-            create_help_panel(null_mut(), app); // the real cheat sheet
+            lookin::gtk_glue::to_c(create_help_panel(app)); // the real cheat sheet
             g::gtk_box_append((*app).viewer_box.ptr().cast(), (*app).help_window.ptr());
             let scroll = g::gtk_scrolled_window_new();
             g::gtk_widget_set_size_request(scroll, 300, -1);

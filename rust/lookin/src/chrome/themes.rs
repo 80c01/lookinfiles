@@ -2,6 +2,8 @@
 //! zoom, the theme file edited in a tab, and the Appearance page of the
 //! Preferences dialog. Theme files: theme_store.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
@@ -36,7 +38,7 @@ use crate::widgets::dialog::{self as app_dialog, AppDialog};
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_CLOSE, APP_RESPONSE_OK};
 use crate::widgets::minimap::{minimap_viewer_cache_clear, view_cache_clear};
 use gtk4 as gtk;
-use gtk4::glib::{self, translate::from_glib_borrow};
+use gtk4::glib::{self};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -102,11 +104,7 @@ fn lossy(b: &[u8]) -> String {
 
 /// The application's window (None without one)
 fn app_window(app: App) -> Option<gtk::Window> {
-    if !app.window.is_set() {
-        return None;
-    }
-    // SAFETY: the main window, alive with the application (borrowed, then referenced)
-    Some((*unsafe { from_glib_borrow::<_, gtk::Window>(app.window.ptr().cast()) }).clone())
+    app.window.get()
 }
 
 fn emit(app: App, event: c_int) {
@@ -186,19 +184,15 @@ fn queue_draw_tree(widget: &gtk::Widget) {
 /// Editor tabs of every workspace: minimap caches cleared, status (zoom) updated
 fn refresh_editor_tabs(app: App) {
     let mut seen: HashSet<usize> = HashSet::new(); // the tabs seen, by address
-    // SAFETY: the application; its editor lists hold EditorTabs alive
-    // while it runs, their minimaps are widgets or NULL
-    unsafe {
-        minimap_viewer_cache_clear(app);
-        for w in -1..app.num_workspaces.get() {
-            let editors = if w < 0 { app.editors.borrow().clone() } else { app.workspaces[w as usize].editors.borrow().clone() };
-            for tab in editors {
-                if seen.insert(std::rc::Rc::as_ptr(&tab) as usize) {
-                    if tab.minimap.is_set() {
-                        view_cache_clear(&*from_glib_borrow::<_, gtk::Widget>(tab.minimap.ptr()));
-                    }
-                    editor_modes_update_status(&tab);
+    minimap_viewer_cache_clear(app);
+    for w in -1..app.num_workspaces.get() {
+        let editors = if w < 0 { app.editors.borrow().clone() } else { app.workspaces[w as usize].editors.borrow().clone() };
+        for tab in editors {
+            if seen.insert(std::rc::Rc::as_ptr(&tab) as usize) {
+                if let Some(minimap) = tab.minimap.get() {
+                    view_cache_clear(&minimap);
                 }
+                editor_modes_update_status(&tab);
             }
         }
     }

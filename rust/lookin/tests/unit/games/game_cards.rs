@@ -81,8 +81,8 @@ fn world_init_deal(game: Option<&str>, deal: c_int) -> World {
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         app.settings_update(|s| s.solitaire_deal = deal);
         game_srand(11);
-        let tab = game_cards_create_tab(app, game);
-        let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()) as *mut GtkWidget;
+        let tab = lookin::gtk_glue::to_c(game_cards_create_tab(app, game));
+        let area = crate::support::game_tab::page_focus_raw(tab);
         let label = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(g::gtk_widget_get_first_child(tab)));
         let (mut keys, mut click) = (null_mut(), null_mut());
         let list = g::gtk_widget_observe_controllers(area);

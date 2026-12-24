@@ -98,7 +98,7 @@ fn world_new() -> World {
         let entry = g::gtk_entry_new();
         g::gtk_box_append(bx.cast(), entry);
         g::gtk_box_append(bx.cast(), (*app).viewer_box.ptr());
-        create_help_panel(null_mut(), app);
+        lookin::gtk_glue::to_c(create_help_panel(app));
         g::gtk_box_append(bx.cast(), (*app).help_window.ptr());
         let win = display::window(bx);
         g::gtk_window_set_default_size(win.cast(), 1000, 800);

@@ -1,8 +1,10 @@
 //! The + button of the tab bars and its menu of new tabs
 //! (chrome/new_tab_menu.rs).
 
+#![forbid(unsafe_code)]
+
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
-use crate::chrome::launcher_tab::launcher_tab_open;
+use crate::chrome::launcher_tab::launcher_tab_open_in;
 use crate::core::app_types::App;
 use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::editor_set_notebook_hook;
@@ -21,22 +23,18 @@ const NEW_TAB_TERMINAL: usize = 2;
 const NEW_TAB_DIAGNOSTICS: usize = 3;
 
 fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
-    let nb_ptr: *mut gtk::ffi::GtkNotebook = nb.as_ptr();
-    // SAFETY: nb_ptr a live notebook held by the caller
-    unsafe {
-        match kind {
-            NEW_TAB_APPLICATION => launcher_tab_open(app, nb_ptr),
-            NEW_TAB_EDITOR => {
-                // In the mode of the Preferences; the other modes are in Applications
-                open_untitled(app, Some(nb), app.default_editor_mode.get(), None);
-            }
-            NEW_TAB_TERMINAL => {
-                #[cfg(have_vte)]
-                terminal_add_tab(app, nb).grab_focus();
-            }
-            NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
-            _ => {}
+    match kind {
+        NEW_TAB_APPLICATION => launcher_tab_open_in(app, nb),
+        NEW_TAB_EDITOR => {
+            // In the mode of the Preferences; the other modes are in Applications
+            open_untitled(app, Some(nb), app.default_editor_mode.get(), None);
         }
+        NEW_TAB_TERMINAL => {
+            #[cfg(have_vte)]
+            terminal_add_tab(app, nb).grab_focus();
+        }
+        NEW_TAB_DIAGNOSTICS => diagnostics_tab_show(app, None),
+        _ => {}
     }
 }
 

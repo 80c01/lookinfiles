@@ -59,16 +59,26 @@ pub fn spin(ms: u64) {
     }
 }
 
+/// The widget of the game tab that takes the focus (NULL: none)
+///
+/// # Safety
+/// `tab` is a live widget.
+pub unsafe fn page_focus_raw(tab: *mut GtkWidget) -> *mut GtkWidget {
+    use gtk4::prelude::ObjectType;
+    let tab = gtk4::glib::translate::from_glib_borrow::<_, gtk4::Widget>(tab);
+    lookin::widgets::focus_route::page_focus(&tab).map_or(null_mut(), |w| w.as_ptr())
+}
+
 /// world_init(): the tab of create (its game data under data_key)
-pub fn world_init(create: impl FnOnce(App) -> *mut GtkWidget, data_key: &CStr) -> World {
+pub fn world_init(create: impl FnOnce(App) -> gtk4::Widget, data_key: &CStr) -> World {
     // SAFETY: a zeroed AppData (as g_new0); GTK initialized; the tab's
     // widgets and its timer
     unsafe {
         let app = crate::support::app::app_new();
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close));
         game_srand(7);
-        let tab = create(app);
-        let area = gobject::g_object_get_data(tab.cast(), c"game-focus-widget".as_ptr()).cast::<GtkWidget>();
+        let tab = lookin::gtk_glue::to_c(create(app));
+        let area = page_focus_raw(tab);
         let header = g::gtk_widget_get_first_child(tab);
         let score = g::gtk_widget_get_next_sibling(g::gtk_widget_get_first_child(header));
         let status = g::gtk_widget_get_next_sibling(score);

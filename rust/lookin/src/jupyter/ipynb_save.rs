@@ -12,7 +12,7 @@ use crate::gettext::tr_static_cstr;
 use crate::glib::Gboolean;
 use crate::jupyter::ipynb_tab_private::*;
 use crate::jupyter::ipynb_tagbar::ipynb_tagbar_changed;
-use crate::widgets::dialog::{window_of, AppDialog};
+use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int};
@@ -129,9 +129,8 @@ struct Dialog(AppDialog);
 
 impl Dialog {
     fn new(t: &IpynbTab, title: &str, buttons: &[(&str, c_int)], default: c_int) -> Dialog {
-        // SAFETY: the application's window (NULL or alive)
-        let window = unsafe { window_of((*t.app()).window.ptr()) };
-        let dlg = AppDialog::new(Some(title), window.as_deref());
+        let window = t.app().window.get();
+        let dlg = AppDialog::new(Some(title), window.as_ref());
         for &(label, response) in buttons {
             dlg.add_button(label, response);
         }

@@ -13,7 +13,7 @@ use crate::core::app_types::App;
 use crate::theme::fonts::fonts_family;
 use crate::theme::palette::{palette_rgb, PAL_ACCENT, PAL_ACCENT_TEXT, PAL_ANSI_BLACK, PAL_ANSI_WHITE, PAL_BADGE_GREEN,
                             PAL_BG_RAISED, PAL_BG_VIEW, PAL_BORDER_STRONG, PAL_ERROR, PAL_FG_MUTED, PAL_FOCUS_RING};
-use crate::gtk_glue::{pango_cairo_show_layout, set_data_ptr, set_rust_data, to_c};
+use crate::gtk_glue::{pango_cairo_show_layout, set_rust_data};
 use gtk4 as gtk;
 use gtk4::cairo;
 use gtk4::gdk;
@@ -25,7 +25,6 @@ use std::f64::consts::PI;
 use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::ffi::GtkWidget;
 
 use crate::theme::fonts::FONT_UI;
 
@@ -786,7 +785,7 @@ fn on_chess_mode_clicked(tab: &ChessTab, btn: &gtk::Button) {
 
 /// The Chess tab (a floating widget); `app` is the application's data (or
 /// NULL), alive as long as the tab
-pub fn game_chess_create_tab(app: App) -> *mut Widget {
+pub fn game_chess_create_tab(app: App) -> gtk::Widget {
     let mut game = ChessGame { board: [[0; 8]; 8], turn: 0, vs_ai: true, game_over: false, w_castle_k: false,
                                w_castle_q: false, b_castle_k: false, b_castle_q: false, ep_c: 0, sel_r: 0, sel_c: 0,
                                cur_r: 0, cur_c: 0, in_check: false, message: c"" };
@@ -856,7 +855,7 @@ pub fn game_chess_create_tab(app: App) -> *mut Widget {
     bx.append(&footer);
 
     set_rust_data(&bx, "chess-data", tab);
-    set_data_ptr(&bx, c"game-focus-widget", area.as_ptr().cast());
+    crate::widgets::focus_route::set_page_focus(&bx, &area);
 
-    to_c(bx)
+    bx.upcast()
 }

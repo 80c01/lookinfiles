@@ -1,6 +1,8 @@
 //! Floating key-binding cheat sheet ('?' / top bar Help button)
 //! (chrome/help.rs). Keep KEY_HELP in sync with README.md.
 
+#![forbid(unsafe_code)]
+
 use crate::chrome::user_guide_search::user_guide_matches_all;
 use crate::core::app_events::{app_emit, app_layout_hold, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
@@ -12,9 +14,8 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{icon_button, icon_label};
 use crate::widgets::panels::{nav_style, workspace_width};
 use gtk4 as gtk;
-use gtk4::ffi::GtkWidget;
 use gtk4::gdk;
-use gtk4::glib::{self, translate::from_glib_borrow, translate::IntoGlib, SignalHandlerId};
+use gtk4::glib::{self, translate::IntoGlib, SignalHandlerId};
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
@@ -517,15 +518,9 @@ struct HelpPanel {
     filter_changed: std::cell::RefCell<Option<SignalHandlerId>>,
 }
 
-/// A widget of AppData, or None
-fn widget_of(w: *mut GtkWidget) -> Option<gtk::Widget> {
-    // SAFETY: NULL or a live widget of the application, in the window
-    (!w.is_null()).then(|| (*unsafe { from_glib_borrow::<_, gtk::Widget>(w) }).clone())
-}
-
 /// The help panel and its widgets, once made
 fn help_panel(app: App) -> Option<(gtk::Widget, Rc<HelpPanel>)> {
-    let panel = widget_of(app.help_window.ptr())?;
+    let panel = app.help_window.get()?;
     let st = rust_data::<_, HelpPanel>(&panel, PANEL_KEY)?;
     Some((panel, st))
 }
@@ -608,7 +603,7 @@ fn fill_help_panel(app: App, st: &HelpPanel) {
 pub fn toggle_help_panel(app: App) {
     let Some((panel, st)) = help_panel(app) else { return };
     let a = app;
-    if let Some(paned) = widget_of(a.main_paned.ptr()).and_downcast::<gtk::Paned>() {
+    if let Some(paned) = a.main_paned.get().and_downcast::<gtk::Paned>() {
         if a.current_ws.get() >= 0 && a.current_ws.get() < a.num_workspaces.get() {
             let cur_pos = paned.position();
             let total_w = workspace_width(app);
@@ -637,12 +632,12 @@ pub fn toggle_help_panel(app: App) {
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     if vis {
-        if widget_of(app.left_vbox.ptr()).is_none_or(|l| l.get_visible()) {
-            if let Some(tree) = widget_of(app.tree_view.ptr()) {
+        if app.left_vbox.get().is_none_or(|l| l.get_visible()) {
+            if let Some(tree) = app.tree_view.get() {
                 tree.grab_focus();
             }
-        } else if widget_of(app.viewer_box.ptr()).is_some_and(|v| v.get_visible()) {
-            if let Some(text) = widget_of(app.text_view.ptr()) {
+        } else if app.viewer_box.get().is_some_and(|v| v.get_visible()) {
+            if let Some(text) = app.text_view.get() {
                 text.grab_focus();
             }
         }
@@ -683,10 +678,7 @@ fn on_help_key_press(app: App, keyval: gdk::Key, state: gdk::ModifierType) -> bo
 }
 
 /// Build internal help panel toggled by '?' or the '? Help' top bar button
-///
-/// # Safety
-/// `app` the application.
-pub unsafe fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, app: App) {
+pub fn create_help_panel(app: App) -> gtk::Widget {
     crate::gtk_glue::adopt();
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
     panel.set_widget_name("help-panel");
@@ -755,6 +747,7 @@ pub unsafe fn create_help_panel(_parent: *mut gtk::ffi::GtkWindow, app: App) {
     });
     panel.add_controller(key_ctrl);
 
-    // The window holds the panel once it is packed (main_window.rs)
-    app.help_window.set_ptr(crate::gtk_glue::to_c(panel));
+    // The caller packs it in the window (main_window.rs)
+    app.help_window.set(Some(panel.upcast_ref()));
+    panel.upcast()
 }

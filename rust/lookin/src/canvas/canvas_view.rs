@@ -6,6 +6,8 @@
 //! The page (canvas_page_private.rs) is held by its root; the handlers
 //! hold it weakly.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_bind::canvas_bind_release;
 use crate::canvas::canvas_doc::canvas_doc_export_path;
 use crate::canvas::canvas_drag::canvas_drag_attach;
@@ -39,15 +41,12 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
-type Widget = gtk::ffi::GtkWidget;
 
 const TAB_MAX_CHARS: c_int = 24;
 
@@ -617,25 +616,6 @@ pub fn canvas_view_open_dir(app: App, dir: &Path, title: Option<&str>) -> Option
     Some(root)
 }
 
-/// Open the note in dir in a tab (or show its tab); its page root, or NULL
-///
-/// # Safety
-/// `dir`, `title` NULL or text.
-pub unsafe fn canvas_view_open(app: App, dir: *const c_char, title: *const c_char)
-                                          -> *mut Widget {
-    let Some(dir) = crate::glib::cstr(dir) else {
-        return null_mut();
-    };
-    let title = crate::glib::cstr(title).map(String::from_utf8_lossy);
-    match canvas_view_open_dir(app, &crate::glib::path_from_bytes(dir), title.as_deref()) {
-        // In no notebook: handed over floating, as gtk_*_new() returns it
-        Some(root) if root.parent().is_none() => crate::gtk_glue::to_c(root),
-        // Held by its notebook
-        Some(root) => root.to_glib_none().0,
-        None => null_mut(),
-    }
-}
-
 /// The note folder of a Canvas tab, or None for another page
 pub fn canvas_view_page_dir_of(page: &gtk::Widget) -> Option<PathBuf> {
     canvas_page_of(page).filter(|p| !p.closed.get()).and_then(|p| p.dir())
@@ -657,12 +637,9 @@ fn dir_within(dir: Option<&Path>, path: &[u8]) -> bool {
     d.starts_with(path) && (d.len() == path.len() || d[path.len()] == b'/')
 }
 
-/// # Safety
-/// `path` NULL or text.
-pub unsafe fn canvas_view_close_path(app: App, path: *const c_char) -> Gboolean {
-    let Some(path) = crate::glib::cstr(path) else {
-        return 0;
-    };
+/// Save and close the notes in path, a note or a folder of them; whether
+/// one was open
+pub fn canvas_view_close_path(app: App, path: &[u8]) -> bool {
     let mut closed = false;
     for p in open_pages(app).into_iter().rev() {
         if !p.closed.get() && dir_within(p.dir().as_deref(), path) {
@@ -670,30 +647,25 @@ pub unsafe fn canvas_view_close_path(app: App, path: *const c_char) -> Gboolean 
             closed = true;
         }
     }
-    closed as Gboolean
+    closed
 }
 
-/// # Safety
-/// the paths and title NULL or text.
-pub unsafe fn canvas_view_path_moved(app: App, old_path: *const c_char, new_path: *const c_char,
-                                                title: *const c_char) {
-    let (Some(old_b), Some(new_b)) = (crate::glib::cstr(old_path), crate::glib::cstr(new_path)) else {
-        return;
-    };
-    let title = crate::glib::cstr(title).map(String::from_utf8_lossy);
+/// The open notes in old_path (a note or a folder of them) follow it to
+/// new_path; title: the note's new one (None: kept)
+pub fn canvas_view_path_moved(app: App, old_path: &[u8], new_path: &[u8], title: Option<&str>) {
     for p in open_pages(app) {
-        let Some(old) = p.dir().filter(|d| dir_within(Some(d), old_b)) else {
+        let Some(old) = p.dir().filter(|d| dir_within(Some(d), old_path)) else {
             continue;
         };
         let old = crate::glib::path_bytes(&old).into_owned();
-        let rest = &old[old_b.len()..];
-        let dir = crate::glib::path_from_bytes(&[new_b, rest].concat());
+        let rest = &old[old_path.len()..];
+        let dir = crate::glib::path_from_bytes(&[new_path, rest].concat());
         *p.dir.borrow_mut() = Some(dir.clone());
         for it in canvas_items(p.surface().upcast_ref()) {
             canvas_item_set_dir(&it, Some(&dir));
         }
         if rest.is_empty() {
-            set_title(&p, title.as_deref());
+            set_title(&p, title);
         }
     }
 }

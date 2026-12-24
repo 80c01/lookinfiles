@@ -411,8 +411,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
         session::session_restore(app); // the workspaces of the last session, if any
     }
     if let Some(target) = target.filter(|_| target_is_note) {
-        let spec = crate::glib::cstring(target);
-        match crate::glib::take(notes_find_or_create(app, spec.as_ptr())) {
+        match notes_find_or_create(app, target) {
             Some(note_path) => {
                 if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
                     toggle_notes_view(app);

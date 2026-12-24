@@ -1,8 +1,10 @@
 //! Notes view actions (notes/notes.rs): create, edit, convert, export,
 //! move, reorder, sort, trash and restore notes and notebooks.
 
+#![forbid(unsafe_code)]
+
 use crate::canvas::canvas_doc::{canvas_doc_create, canvas_doc_delete, canvas_doc_export_markdown};
-use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open, canvas_view_save};
+use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open_dir, canvas_view_save};
 use crate::editor::editor::editor_open;
 use crate::preview::preview_state;
 use crate::explorer::tree_nav::tree_nav_tree;
@@ -17,9 +19,7 @@ use crate::notes::notes::{mkdir_with_parents, notes_mgr_with, notes_refresh, not
 use crate::notes::notes_dialogs::{notes_confirm, notes_notice, notes_prompt_note, notes_prompt_notebook, NOTE_TYPE_CANVAS,
                                   NOTE_TYPE_MARKDOWN, NOTE_TYPE_ORG};
 use crate::notes::notes_store::{notes_store_find_path, NoteItem, NotebookItem, NotesManager, TrashNoteItem};
-use gtk4::ffi::GtkWidget;
-use std::ffi::{c_char, c_int, c_uint, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr, CString};
 
 pub(crate) use crate::notes::notebook_icons::NOTEBOOK_ICON_DEFAULT;
 
@@ -145,26 +145,20 @@ fn note_create_on_disk(type_: c_int, path: &[u8], title: &[u8]) -> bool {
 
 /// Delete a note for good (from the trash)
 fn note_delete_on_disk(app: App, type_: c_int, path: &CStr) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if type_ == NOTE_TYPE_CANVAS {
-            canvas_view_close_path(app, path.as_ptr());
-            canvas_doc_delete(&path_of(path.to_bytes()));
-        } else {
-            let _ = std::fs::remove_file(path_of(path.to_bytes()));
-        }
+    if type_ == NOTE_TYPE_CANVAS {
+        canvas_view_close_path(app, path.to_bytes());
+        canvas_doc_delete(&path_of(path.to_bytes()));
+    } else {
+        let _ = std::fs::remove_file(path_of(path.to_bytes()));
     }
 }
 
 /// Edit a note: an editor tab, or the Canvas page
 fn open_note(app: App, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if type_ == NOTE_TYPE_CANVAS {
-            canvas_view_open(app, path.as_ptr(), title.as_ptr());
-        } else {
-            editor_open(app, name.to_bytes(), path.to_bytes());
-        }
+    if type_ == NOTE_TYPE_CANVAS {
+        canvas_view_open_dir(app, &path_of(path.to_bytes()), Some(&title.to_string_lossy()));
+    } else {
+        editor_open(app, name.to_bytes(), path.to_bytes());
     }
 }
 
@@ -198,45 +192,39 @@ fn untitled(mgr: &mut NotesManager) -> Vec<u8> {
 }
 
 pub fn notes_new_note(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if notes_mgr_with(app, |_| ()).is_none() {
-            return;
-        }
-
-        let Some(target_nb) = selected_notebook(app, &notes_selected(app)) else { return };
-        let Some(default_title) = notes_mgr_with(app, |mgr| cstring(&untitled(mgr))) else { return };
-        let Some((title, type_)) = notes_prompt_note(app.window.ptr(), tr_static_cstr("New Note"), tr_static_cstr("_Create"),
-                                                     Some(&default_title), NOTE_TYPE_MARKDOWN, false, None, false)
-        else {
-            return;
-        };
-        // (the notebook may be gone while the dialog was open)
-        if notebook_copy(app, &target_nb).is_none() {
-            return;
-        }
-
-        let file_path = create_note(app, &target_nb, title.to_bytes(), type_);
-        // Open the new note to edit it
-        open_note(app, type_, &title, &title, &file_path);
-        notes_refresh(app);
-        notes_select_path(app, &file_path);
+    if notes_mgr_with(app, |_| ()).is_none() {
+        return;
     }
+
+    let Some(target_nb) = selected_notebook(app, &notes_selected(app)) else { return };
+    let Some(default_title) = notes_mgr_with(app, |mgr| cstring(&untitled(mgr))) else { return };
+    let Some((title, type_)) = notes_prompt_note(app.window.get().as_ref(), tr_static_cstr("New Note"), tr_static_cstr("_Create"),
+                                                 Some(&default_title), NOTE_TYPE_MARKDOWN, false, None, false)
+    else {
+        return;
+    };
+    // (the notebook may be gone while the dialog was open)
+    if notebook_copy(app, &target_nb).is_none() {
+        return;
+    }
+
+    let file_path = create_note(app, &target_nb, title.to_bytes(), type_);
+    // Open the new note to edit it
+    open_note(app, type_, &title, &title, &file_path);
+    notes_refresh(app);
+    notes_select_path(app, &file_path);
 }
 
-pub unsafe fn notes_new_canvas(app: App) -> *mut GtkWidget {
-    if notes_mgr_with(app, |_| ()).is_none() {
-        return null_mut();
-    }
+/// A new Canvas note in the notebook selected, opened; its page
+pub fn notes_new_canvas(app: App) -> Option<gtk4::Widget> {
+    notes_mgr_with(app, |_| ())?;
     let selected = selected_notebook(app, &notes_selected(app));
-    let Some((nb_path, title)) = notes_mgr_with(app, |mgr| {
+    let (nb_path, title) = notes_mgr_with(app, |mgr| {
         let nb_path = selected.unwrap_or_else(|| notes_ensure_notebook(mgr, b"General"));
-        (nb_path, cstring(&untitled(mgr)))
-    }) else {
-        return null_mut();
-    };
-    let file_path = create_note(app, &nb_path, title.to_bytes(), NOTE_TYPE_CANVAS);
-    let page = canvas_view_open(app, file_path.as_ptr(), title.as_ptr());
+        (nb_path, untitled(mgr))
+    })?;
+    let file_path = create_note(app, &nb_path, &title, NOTE_TYPE_CANVAS);
+    let page = canvas_view_open_dir(app, &path_of(file_path.to_bytes()), Some(&String::from_utf8_lossy(&title)));
     notes_refresh(app);
     page
 }
@@ -257,19 +245,13 @@ fn notes_valid_name(name: &[u8]) -> bool {
 }
 
 /// The path of the note spec ("[notebook/]name"), created when missing;
-/// NULL when invalid (caller frees)
-///
-/// # Safety
-/// `spec` NULL or a C string.
-pub unsafe fn notes_find_or_create(app: App, spec: *const c_char) -> *mut c_char {
-    let Some(spec) = crate::glib::cstr(spec) else { return null_mut() };
-    let Some((path, created)) = notes_mgr_with(app, |mgr| find_or_create(mgr, spec)).flatten() else {
-        return null_mut();
-    };
+/// None when invalid
+pub fn notes_find_or_create(app: App, spec: &[u8]) -> Option<Vec<u8>> {
+    let (path, created) = notes_mgr_with(app, |mgr| find_or_create(mgr, spec)).flatten()?;
     if created {
         notes_save(app);
     }
-    crate::glib::strdup(&path)
+    Some(path)
 }
 
 /// notes_find_or_create() on the manager: the note's path and whether it
@@ -322,33 +304,30 @@ fn find_or_create(mgr: &mut NotesManager, spec: &[u8]) -> Option<(Vec<u8>, bool)
 }
 
 pub fn notes_new_notebook(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if notes_mgr_with(app, |_| ()).is_none() {
-            return;
-        }
-
-        let Some((name, icon)) = notes_prompt_notebook(app.window.ptr(), tr_static_cstr("New Notebook"), tr_static_cstr("_Create"),
-                                                       Some(tr_static_cstr("Notebook")), Some(NOTEBOOK_ICON_DEFAULT))
-        else {
-            return;
-        };
-
-        let dir_path = build2(&notes_root_dir(), name.to_bytes());
-        if exists(&dir_path) {
-            notes_notice(app, tr_static_cstr("Notebook Exists"),
-                         tr_static_cstr("A notebook with that name already exists. Please choose a different name.").to_bytes());
-            return;
-        }
-        mkdir_with_parents(&dir_path);
-        notes_mgr_with(app, |mgr| {
-            push_notebook(mgr, NotebookItem::new(name.to_bytes(), Some(icon.to_bytes()), &dir_path));
-        });
-
-        notes_save(app);
-        notes_refresh(app);
-        notes_select_path(app, &cstring(&dir_path));
+    if notes_mgr_with(app, |_| ()).is_none() {
+        return;
     }
+
+    let Some((name, icon)) = notes_prompt_notebook(app.window.get().as_ref(), tr_static_cstr("New Notebook"), tr_static_cstr("_Create"),
+                                                   Some(tr_static_cstr("Notebook")), Some(NOTEBOOK_ICON_DEFAULT))
+    else {
+        return;
+    };
+
+    let dir_path = build2(&notes_root_dir(), name.to_bytes());
+    if exists(&dir_path) {
+        notes_notice(app, tr_static_cstr("Notebook Exists"),
+                     tr_static_cstr("A notebook with that name already exists. Please choose a different name.").to_bytes());
+        return;
+    }
+    mkdir_with_parents(&dir_path);
+    notes_mgr_with(app, |mgr| {
+        push_notebook(mgr, NotebookItem::new(name.to_bytes(), Some(icon.to_bytes()), &dir_path));
+    });
+
+    notes_save(app);
+    notes_refresh(app);
+    notes_select_path(app, &cstring(&dir_path));
 }
 
 /// Show the note again in the preview when one is shown
@@ -426,132 +405,126 @@ pub fn notes_export_selected_markdown(app: App) {
 
 /// Edit dialog of a note: title, format and notebook (a new notebook moves it)
 fn notes_edit_note(app: App, note_path: &CStr, focus_notebook: bool) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some((nb_path, note)) = note_copy(app, note_path) else { return };
-        let Some((names, paths)) = notes_mgr_with(app, |mgr| {
-            mgr.notebooks.iter().map(|nb| (nb.name.clone(), nb.path.clone())).unzip::<_, _, Vec<_>, Vec<_>>()
-        }) else {
-            return;
-        };
+    let Some((nb_path, note)) = note_copy(app, note_path) else { return };
+    let Some((names, paths)) = notes_mgr_with(app, |mgr| {
+        mgr.notebooks.iter().map(|nb| (nb.name.clone(), nb.path.clone())).unzip::<_, _, Vec<_>, Vec<_>>()
+    }) else {
+        return;
+    };
 
-        let current = paths.iter().position(|p| *p == nb_path).unwrap_or(0);
-        let mut dest = current;
-        let Some((new_title, new_type)) = notes_prompt_note(app.window.ptr(), tr_static_cstr("Edit Note"), tr_static_cstr("_Save"),
-                                                            Some(&note.title), note.type_, true,
-                                                            Some((&names, &mut dest)), focus_notebook)
-        else {
-            return;
-        };
-        // (the note may be gone while the dialog was open)
-        let Some((_, mut note)) = note_copy(app, note_path) else { return };
-        let Some(dest_path) = paths.get(dest).filter(|p| notebook_copy(app, p).is_some()) else { return };
+    let current = paths.iter().position(|p| *p == nb_path).unwrap_or(0);
+    let mut dest = current;
+    let Some((new_title, new_type)) = notes_prompt_note(app.window.get().as_ref(), tr_static_cstr("Edit Note"), tr_static_cstr("_Save"),
+                                                        Some(&note.title), note.type_, true,
+                                                        Some((&names, &mut dest)), focus_notebook)
+    else {
+        return;
+    };
+    // (the note may be gone while the dialog was open)
+    let Some((_, mut note)) = note_copy(app, note_path) else { return };
+    let Some(dest_path) = paths.get(dest).filter(|p| notebook_copy(app, p).is_some()) else { return };
 
-        let title_changed = new_title != note.title;
-        let type_changed = new_type != note.type_;
-        let nb_changed = dest != current;
+    let title_changed = new_title != note.title;
+    let type_changed = new_type != note.type_;
+    let nb_changed = dest != current;
 
-        if !title_changed && !type_changed && !nb_changed {
-            return;
-        }
-
-        let new_filename = note_filename(new_title.to_bytes(), new_type);
-        let new_path = build2(dest_path.to_bytes(), &new_filename);
-
-        if exists(&new_path) && new_path != note.path.to_bytes() {
-            let message = if nb_changed {
-                tr_static_cstr("A note with that title and format already exists in the target notebook.")
-            } else {
-                tr_static_cstr("A note with that title and format already exists in this notebook.")
-            };
-            notes_notice(app, tr_static_cstr("Note Exists"), message.to_bytes());
-            return;
-        }
-
-        if !rename(note.path.to_bytes(), &new_path) {
-            return;
-        }
-
-        let new_path = cstring(&new_path);
-        notes_update_open_editors(app, &note.path, &new_path, Some(&new_title));
-        note.filename = cstring(&new_filename);
-        note.title = new_title;
-        note.path = new_path;
-        note.type_ = new_type;
-
-        notes_mgr_with(app, |mgr| {
-            let Some((i, j)) = notes_store_find_path(mgr, note_path.to_bytes()) else { return };
-            *mgr.notebooks[i].notes[j] = note.clone();
-            if nb_changed {
-                let Some(d) = notebook_at(mgr, dest_path) else { return };
-                let moved = mgr.notebooks[i].notes.remove(j);
-                mgr.notebooks[d].notes.push(moved);
-                mgr.notebooks[d].expanded = true;
-            }
-        });
-
-        notes_save(app);
-        notes_refresh(app);
-        if nb_changed {
-            notes_select_path(app, &note.path);
-        }
-
-        reload_preview(app, &note);
+    if !title_changed && !type_changed && !nb_changed {
+        return;
     }
+
+    let new_filename = note_filename(new_title.to_bytes(), new_type);
+    let new_path = build2(dest_path.to_bytes(), &new_filename);
+
+    if exists(&new_path) && new_path != note.path.to_bytes() {
+        let message = if nb_changed {
+            tr_static_cstr("A note with that title and format already exists in the target notebook.")
+        } else {
+            tr_static_cstr("A note with that title and format already exists in this notebook.")
+        };
+        notes_notice(app, tr_static_cstr("Note Exists"), message.to_bytes());
+        return;
+    }
+
+    if !rename(note.path.to_bytes(), &new_path) {
+        return;
+    }
+
+    let new_path = cstring(&new_path);
+    notes_update_open_editors(app, &note.path, &new_path, Some(&new_title));
+    note.filename = cstring(&new_filename);
+    note.title = new_title;
+    note.path = new_path;
+    note.type_ = new_type;
+
+    notes_mgr_with(app, |mgr| {
+        let Some((i, j)) = notes_store_find_path(mgr, note_path.to_bytes()) else { return };
+        *mgr.notebooks[i].notes[j] = note.clone();
+        if nb_changed {
+            let Some(d) = notebook_at(mgr, dest_path) else { return };
+            let moved = mgr.notebooks[i].notes.remove(j);
+            mgr.notebooks[d].notes.push(moved);
+            mgr.notebooks[d].expanded = true;
+        }
+    });
+
+    notes_save(app);
+    notes_refresh(app);
+    if nb_changed {
+        notes_select_path(app, &note.path);
+    }
+
+    reload_preview(app, &note);
 }
 
 /// The edit dialog of a notebook: name and icon
 fn notes_edit_notebook(app: App, nb_path: &CStr) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(nb) = notebook_copy(app, nb_path) else { return };
-        let Some((new_name, new_icon)) = notes_prompt_notebook(app.window.ptr(), tr_static_cstr("Edit Notebook"),
-                                                               tr_static_cstr("_Save"), Some(&nb.name), Some(&nb.icon))
-        else {
-            return;
-        };
+    let Some(nb) = notebook_copy(app, nb_path) else { return };
+    let Some((new_name, new_icon)) = notes_prompt_notebook(app.window.get().as_ref(), tr_static_cstr("Edit Notebook"),
+                                                           tr_static_cstr("_Save"), Some(&nb.name), Some(&nb.icon))
+    else {
+        return;
+    };
 
-        let name_changed = new_name != nb.name;
-        let icon_changed = new_icon != nb.icon;
-        if (!name_changed && !icon_changed) || notebook_copy(app, nb_path).is_none() {
-            return;
-        }
-
-        let mut new_dir = None;
-        if name_changed {
-            let dir = build2(&notes_root_dir(), new_name.to_bytes());
-            if exists(&dir) {
-                notes_notice(app, tr_static_cstr("Notebook Exists"),
-                             tr_static_cstr("A notebook with that name already exists.").to_bytes());
-                return;
-            }
-            if !rename(nb_path.to_bytes(), &dir) {
-                return;
-            }
-
-            let dir = cstring(&dir);
-            notes_update_open_editors(app, nb_path, &dir, None);
-            new_dir = Some(dir);
-        }
-        notes_mgr_with(app, |mgr| {
-            let Some(i) = notebook_at(mgr, nb_path) else { return };
-            let nb = &mut mgr.notebooks[i];
-            if let Some(dir) = new_dir {
-                nb.name = new_name;
-                nb.path = dir;
-                // Update paths of all notes inside
-                for n in nb.notes.iter_mut() {
-                    n.path = cstring(&build2(nb.path.to_bytes(), n.filename.to_bytes()));
-                }
-            }
-            if icon_changed {
-                nb.icon = new_icon;
-            }
-        });
-
-        notes_save(app);
-        notes_refresh(app);
+    let name_changed = new_name != nb.name;
+    let icon_changed = new_icon != nb.icon;
+    if (!name_changed && !icon_changed) || notebook_copy(app, nb_path).is_none() {
+        return;
     }
+
+    let mut new_dir = None;
+    if name_changed {
+        let dir = build2(&notes_root_dir(), new_name.to_bytes());
+        if exists(&dir) {
+            notes_notice(app, tr_static_cstr("Notebook Exists"),
+                         tr_static_cstr("A notebook with that name already exists.").to_bytes());
+            return;
+        }
+        if !rename(nb_path.to_bytes(), &dir) {
+            return;
+        }
+
+        let dir = cstring(&dir);
+        notes_update_open_editors(app, nb_path, &dir, None);
+        new_dir = Some(dir);
+    }
+    notes_mgr_with(app, |mgr| {
+        let Some(i) = notebook_at(mgr, nb_path) else { return };
+        let nb = &mut mgr.notebooks[i];
+        if let Some(dir) = new_dir {
+            nb.name = new_name;
+            nb.path = dir;
+            // Update paths of all notes inside
+            for n in nb.notes.iter_mut() {
+                n.path = cstring(&build2(nb.path.to_bytes(), n.filename.to_bytes()));
+            }
+        }
+        if icon_changed {
+            nb.icon = new_icon;
+        }
+    });
+
+    notes_save(app);
+    notes_refresh(app);
 }
 
 pub fn notes_edit_selected(app: App) {
@@ -587,66 +560,60 @@ pub fn notes_delete_selected(app: App) {
 
 /// Move the note at path to the Trash
 fn trash_note(app: App, path: &CStr) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some((nb_path, n)) = note_copy(app, path) else { return };
-        let Some(nb) = notebook_copy(app, &nb_path) else { return };
-        let t_filename = trash_filename(n.filename.to_bytes());
-        let t_path = build2(&notes_trash_dir(), &t_filename);
+    let Some((nb_path, n)) = note_copy(app, path) else { return };
+    let Some(nb) = notebook_copy(app, &nb_path) else { return };
+    let t_filename = trash_filename(n.filename.to_bytes());
+    let t_path = build2(&notes_trash_dir(), &t_filename);
 
-        canvas_view_close_path(app, n.path.as_ptr());
-        if rename(n.path.to_bytes(), &t_path) {
-            let item = TrashNoteItem::new(&t_filename, n.title.to_bytes(), &t_path, nb.name.to_bytes(), now(), n.type_);
-            notes_mgr_with(app, |mgr| {
-                mgr.trash.push(item);
-                if let Some((i, j)) = notes_store_find_path(mgr, path.to_bytes()) {
-                    mgr.notebooks[i].notes.remove(j);
-                }
-            });
-
-            notes_save(app);
-            notes_refresh(app);
-        }
-    }
-}
-
-/// Move the notes of the notebook at path to the Trash, once confirmed
-fn trash_notebook(app: App, path: &CStr) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(nb) = notebook_copy(app, path) else { return };
-        let count = nb.notes.len() as c_uint;
-        let format = ntr("Move notebook '%s' and its %u note to Trash?", "Move notebook '%s' and its %u notes to Trash?",
-                         count as u64);
-        let msg = crate::glib::printf_su(&format, nb.name.to_bytes(), &[count]);
-        if !notes_confirm(app, tr_static_cstr("Delete Notebook"), &msg, tr_static_cstr("_Move to Trash"), true) {
-            return;
-        }
-
-        canvas_view_close_path(app, path.as_ptr());
-        // (again: the notes may have changed while the dialog was open)
-        let Some(nb) = notebook_copy(app, path) else { return };
-        let trash_dir = notes_trash_dir();
-        let mut trashed = Vec::new();
-        for n in nb.notes.iter() {
-            let t_filename = trash_filename(n.filename.to_bytes());
-            let t_path = build2(&trash_dir, &t_filename);
-            if rename(n.path.to_bytes(), &t_path) {
-                trashed.push(TrashNoteItem::new(&t_filename, n.title.to_bytes(), &t_path, nb.name.to_bytes(), now(), n.type_));
-            }
-        }
-
-        let _ = std::fs::remove_dir(path_of(path.to_bytes()));
+    canvas_view_close_path(app, n.path.to_bytes());
+    if rename(n.path.to_bytes(), &t_path) {
+        let item = TrashNoteItem::new(&t_filename, n.title.to_bytes(), &t_path, nb.name.to_bytes(), now(), n.type_);
         notes_mgr_with(app, |mgr| {
-            mgr.trash.append(&mut trashed);
-            if let Some(i) = notebook_at(mgr, path) {
-                mgr.notebooks.remove(i);
+            mgr.trash.push(item);
+            if let Some((i, j)) = notes_store_find_path(mgr, path.to_bytes()) {
+                mgr.notebooks[i].notes.remove(j);
             }
         });
 
         notes_save(app);
         notes_refresh(app);
     }
+}
+
+/// Move the notes of the notebook at path to the Trash, once confirmed
+fn trash_notebook(app: App, path: &CStr) {
+    let Some(nb) = notebook_copy(app, path) else { return };
+    let count = nb.notes.len() as c_uint;
+    let format = ntr("Move notebook '%s' and its %u note to Trash?", "Move notebook '%s' and its %u notes to Trash?",
+                     count as u64);
+    let msg = crate::glib::printf_su(&format, nb.name.to_bytes(), &[count]);
+    if !notes_confirm(app, tr_static_cstr("Delete Notebook"), &msg, tr_static_cstr("_Move to Trash"), true) {
+        return;
+    }
+
+    canvas_view_close_path(app, path.to_bytes());
+    // (again: the notes may have changed while the dialog was open)
+    let Some(nb) = notebook_copy(app, path) else { return };
+    let trash_dir = notes_trash_dir();
+    let mut trashed = Vec::new();
+    for n in nb.notes.iter() {
+        let t_filename = trash_filename(n.filename.to_bytes());
+        let t_path = build2(&trash_dir, &t_filename);
+        if rename(n.path.to_bytes(), &t_path) {
+            trashed.push(TrashNoteItem::new(&t_filename, n.title.to_bytes(), &t_path, nb.name.to_bytes(), now(), n.type_));
+        }
+    }
+
+    let _ = std::fs::remove_dir(path_of(path.to_bytes()));
+    notes_mgr_with(app, |mgr| {
+        mgr.trash.append(&mut trashed);
+        if let Some(i) = notebook_at(mgr, path) {
+            mgr.notebooks.remove(i);
+        }
+    });
+
+    notes_save(app);
+    notes_refresh(app);
 }
 
 /// Delete the note of the Trash at path for good, once confirmed

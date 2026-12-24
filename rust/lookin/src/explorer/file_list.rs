@@ -5,6 +5,8 @@
 //!
 //! Rows are RowObj, the workers gio::spawn_blocking.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT,
                               APP_EVENT_PREVIEW_STALE, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::App;
@@ -27,14 +29,14 @@ use crate::git::git_remote::git_remote_scan;
 use crate::git::git_state::{git_state_in, git_state_make, git_state_put, git_state_same_badges, git_state_same_counts, GitState};
 use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
-use crate::glib::{self as g, Gboolean, FALSE};
+use crate::glib::{self as g, Gboolean};
 use crate::notes::notes::{notes_append_rows, notes_handle_row_toggled, notes_reexpand};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 pub(crate) use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
@@ -89,12 +91,6 @@ fn expanded_remove_under(app: App, path: &[u8]) {
 /// The badge markup of path in the application's git state ("" if none)
 fn git_badge(app: App, path: &[u8]) -> Vec<u8> {
     git_state_in(&app.ext).and_then(|g| g.badge(path).map(<[u8]>::to_vec)).unwrap_or_default()
-}
-
-/// The widget of a field of the application, None if unset
-fn app_widget(w: *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
-    // SAFETY: NULL or a live widget of the window (not floating)
-    unsafe { from_glib_none(w) }
 }
 
 /// A new app->dir_cancellable (the previous one cancelled)
@@ -248,7 +244,7 @@ pub fn refresh_git_status_in_place(app: App) {
 
 /// Show view in the explorer panel, or the files again when it is shown
 pub(crate) fn toggle_sidebar_view(app: App, view_asked: c_int) {
-    if let Some(vbox) = app_widget(app.left_vbox.ptr()).filter(|v| !v.get_visible()) {
+    if let Some(vbox) = app.left_vbox.get().filter(|v| !v.get_visible()) {
         vbox.set_visible(true);
         emit(app, APP_EVENT_LAYOUT_REBUILT);
     }
@@ -413,14 +409,10 @@ fn populate_level(parent: &RowObj, app: App, dirname: &[u8], show_hidden: bool, 
 
 /// Fill the tree with a directory listing, synchronously (start-up); the
 /// git badges follow from a worker thread
-///
-/// # Safety
-/// `app` the application with its tree, `dirname` a C string.
-pub unsafe fn populate_tree(app: App, dirname: *const c_char, show_hidden: Gboolean, sort_mode: c_int) {
+pub fn populate_tree(app: App, dirname: &[u8], show_hidden: bool, sort_mode: c_int) {
     let Some(tree) = tree_nav_tree(app) else { return };
     tree.clear();
-    let dirname = CStr::from_ptr(dirname).to_bytes();
-    populate_level(&tree.root(), app, dirname, show_hidden != FALSE, sort_mode);
+    populate_level(&tree.root(), app, dirname, show_hidden, sort_mode);
     start_async_git_scan(app);
 }
 
@@ -728,7 +720,7 @@ fn preview_notebook(app: App) -> Option<gtk4::Notebook> {
     if app.editor_dedicated.get() {
         return None;
     }
-    app_widget(app.notebook.ptr())?.downcast().ok()
+    app.notebook.get()?.downcast().ok()
 }
 
 fn on_dir_scan_ready(mut scan: DirScan, cancellable: &gio::Cancellable, result: Option<(DirScanNode, PathSet)>) {

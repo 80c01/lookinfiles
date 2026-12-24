@@ -1,13 +1,15 @@
 //! Notes view dialogs (notes/notes.rs): new or edited note and
 //! notebook (title, type, icon), confirmations and notices.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::gettext::tr;
 use crate::notes::note_types::{note_type_ext, note_type_name};
 use crate::notes::notebook_icons::{notebook_icon_normalize, NOTEBOOK_ICONS};
 use crate::theme::icons::{glyph_image, glyph_image_update};
 use crate::theme::palette::{palette_color, PAL_FG_SUBTLE};
-use crate::widgets::dialog::{window_of, AppDialog};
+use crate::widgets::dialog::AppDialog;
 use crate::widgets::icon_picker;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -32,11 +34,8 @@ fn stripped(text: &str) -> &str {
 }
 
 /// The dialog with Cancel and OK (ok_btn_text, or "_OK")
-///
-/// # Safety
-/// `parent` is NULL or a window.
-unsafe fn dialog_new(title: Option<&str>, parent: *mut gtk4::ffi::GtkWindow, ok_btn_text: Option<&str>) -> AppDialog {
-    let dlg = AppDialog::new(title, window_of(parent).as_deref());
+fn dialog_new(title: Option<&str>, parent: Option<&gtk4::Window>, ok_btn_text: Option<&str>) -> AppDialog {
+    let dlg = AppDialog::new(title, parent);
     dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
     dlg.add_button(&ok_btn_text.map_or_else(|| tr_text("_OK"), str::to_string), APP_RESPONSE_OK);
     dlg
@@ -123,11 +122,8 @@ fn update_note_dialog_preview(entry: &gtk4::Entry, rb: &[Option<gtk4::CheckButto
 /// drop-down lists them, starts on the current one and returns the choice
 /// there (moving the note); focus_notebook
 /// gives it the focus instead of the title
-///
-/// # Safety
-/// `parent_win` is NULL or a window.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn notes_prompt_note(parent_win: *mut gtk4::ffi::GtkWindow, title: &CStr, ok_btn_text: &CStr,
+pub(crate) fn notes_prompt_note(parent_win: Option<&gtk4::Window>, title: &CStr, ok_btn_text: &CStr,
                                        init_title: Option<&CStr>, init_type: c_int, existing: bool,
                                        notebooks: Option<(&[CString], &mut usize)>,
                                        focus_notebook: bool) -> Option<(CString, c_int)> {
@@ -254,10 +250,7 @@ fn update_notebook_preview(entry: &gtk4::Entry, icon: &CStr, image: &gtk4::Image
 }
 
 /// The notebook dialog (name, icon); on OK the name and icon
-///
-/// # Safety
-/// `parent_win` is NULL or a window.
-pub(crate) unsafe fn notes_prompt_notebook(parent_win: *mut gtk4::ffi::GtkWindow, title: &CStr, ok_btn_text: &CStr,
+pub(crate) fn notes_prompt_notebook(parent_win: Option<&gtk4::Window>, title: &CStr, ok_btn_text: &CStr,
                                            init_name: Option<&CStr>, init_icon: Option<&CStr>) -> Option<(CString, CString)> {
     let init_name = init_name.map(|n| n.to_string_lossy().into_owned());
 
@@ -336,14 +329,11 @@ pub(crate) unsafe fn notes_prompt_notebook(parent_win: *mut gtk4::ffi::GtkWindow
 
 /// The dialog of a message, on the window of the application
 fn message_dialog(app: Option<App>, title: &CStr, message: &[u8]) -> (AppDialog, gtk4::Label) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let window = app.map_or(std::ptr::null_mut(), |a| a.window.ptr());
-        let dlg = AppDialog::new(Some(&title.to_string_lossy()), window_of(window).as_deref());
-        let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(message)));
-        lbl.set_wrap(true);
-        (dlg, lbl)
-    }
+    let window = app.and_then(|a| a.window.get());
+    let dlg = AppDialog::new(Some(&title.to_string_lossy()), window.as_ref());
+    let lbl = gtk4::Label::new(Some(&String::from_utf8_lossy(message)));
+    lbl.set_wrap(true);
+    (dlg, lbl)
 }
 
 /// Ask before an action; true on OK (destructive: a red OK button)

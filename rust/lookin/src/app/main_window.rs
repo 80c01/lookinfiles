@@ -364,8 +364,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     files_menu_attach(app);
     orgmode_install_gtksourceview_spec();
     profile::mark("explorer views");
-    let c_start = crate::glib::cstring(start_dir);
-    populate_tree(app, c_start.as_ptr(), FALSE, SORT_NAME);
+    populate_tree(app, start_dir, false, SORT_NAME);
     profile::mark("tree");
     app.text_view.set(Some(text_view.upcast_ref()));
     crate::gtk_glue::set_rust_data(&text_view, "app", Rc::new(app));
@@ -412,7 +411,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     enable_tab_drop(app, &notebook);
     enable_tab_drop(app, &editor_notebook);
 
-    create_help_panel(window.as_ptr(), app);
+    let help_panel = create_help_panel(app);
 
     // Ctrl+Q and the other window keys (ui.rs)
     capture_keys(&window, app, ui::on_window_key_press);
@@ -524,7 +523,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let workspace_hbox = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&workspace_hbox);
     workspace_hbox.append(&overlay);
-    workspace_hbox.append(&*borrow_c(app.help_window.ptr()));
+    workspace_hbox.append(&help_panel);
     app.workspace_hbox.set(Some(workspace_hbox.upcast_ref()));
 
     let outer_vbox = gtk4::Box::new(Orientation::Vertical, 0);

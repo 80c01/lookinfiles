@@ -91,7 +91,7 @@ fn world_new(mode: c_int) -> World {
         // A field first: where GTK would put the focus left by the panel
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), g::gtk_entry_new());
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.main_paned.ptr());
-        create_help_panel(null_mut(), app);
+        lookin::gtk_glue::to_c(create_help_panel(app));
         g::gtk_box_append(a.workspace_hbox.ptr().cast(), a.help_window.ptr());
         let win = display::window(a.workspace_hbox.ptr());
         g::gtk_window_set_default_size(win.cast(), 1000, 700);

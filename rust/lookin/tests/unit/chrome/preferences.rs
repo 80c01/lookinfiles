@@ -247,12 +247,9 @@ fn modes() {
     let mut s = defaults();
     s.width = 1234;
     s.minimap = 0;
-    // SAFETY: a zeroed AppData (as AppData a = {0}), freed here; the settings
-    unsafe {
-        let a = crate::support::app::app_new();
-        preferences_apply_startup(a, &s);
-        assert_eq!((*a).settings.get().width, 1234);
-    }
+    let a = crate::support::app::app_new();
+    preferences_apply_startup(a, &s);
+    assert_eq!(a.settings.get().width, 1234);
     preferences_apply_ssh(SETTINGS_SSH_OPENSSH);
     assert_ne!(ssh_session_transport(), SSH_TRANSPORT_LIBSSH);
     preferences_apply_ssh(SETTINGS_SSH_AUTO);

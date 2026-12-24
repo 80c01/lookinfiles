@@ -913,3 +913,16 @@ pub fn list_search(app: App, list: &impl IsA<gtk::Widget>, entry: Option<&gtk::W
         }
     });
 }
+
+const PAGE_FOCUS_KEY: &str = "page-focus-widget";
+
+/// Say which widget of page takes the focus when its tab is shown
+pub fn set_page_focus(page: &impl IsA<gtk4::Widget>, widget: &impl IsA<gtk4::Widget>) {
+    let weak = widget.upcast_ref::<gtk4::Widget>().downgrade();
+    crate::gtk_glue::set_rust_data(page.upcast_ref::<gtk4::Widget>(), PAGE_FOCUS_KEY, std::rc::Rc::new(weak));
+}
+
+/// The widget of set_page_focus() (None: none, or gone)
+pub fn page_focus(page: &gtk4::Widget) -> Option<gtk4::Widget> {
+    crate::gtk_glue::rust_data::<_, gtk4::glib::WeakRef<gtk4::Widget>>(page, PAGE_FOCUS_KEY)?.upgrade()
+}

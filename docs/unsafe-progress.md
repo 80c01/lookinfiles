@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 5001 | -15340 |
-| raw_ptr | 38798 | 5428 | -33370 |
-| extern_fn | 6957 | 430 | -6527 |
+| unsafe | 20341 | 4951 | -15390 |
+| raw_ptr | 38798 | 5390 | -33408 |
+| extern_fn | 6957 | 427 | -6530 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 25 | -239 |
@@ -283,29 +283,29 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 92.8 %
+## Step 5: widgets and features (layers 2 to 5): 93.1 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 362 modules above layer 1 since the crates of step 5 came in (27477 then, 1982 now). 257 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 362 modules above layer 1 since the crates of step 5 came in (27477 then, 1900 now). 276 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 8 |
-| canvas/ | 26 | 24 | 1874 | 12 |
-| chrome/ | 13 | 2 | 1817 | 31 |
+| canvas/ | 26 | 25 | 1874 | 2 |
+| chrome/ | 13 | 11 | 1817 | 3 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 29 | 2978 | 5 |
 | core/ | 24 | 5 | 1816 | 1269 |
-| debug/ | 8 | 6 | 1160 | 3 |
+| debug/ | 8 | 7 | 1160 | 2 |
 | diskuse/ | 7 | 7 | 761 | 0 |
 | editor/ | 44 | 39 | 2646 | 7 |
-| explorer/ | 24 | 15 | 1914 | 54 |
+| explorer/ | 24 | 15 | 1914 | 50 |
 | formats/ | 2 | 0 | 42 | 42 |
-| games/ | 14 | 5 | 468 | 18 |
+| games/ | 14 | 9 | 468 | 6 |
 | git/ | 13 | 12 | 1219 | 2 |
-| jupyter/ | 12 | 7 | 1122 | 28 |
+| jupyter/ | 12 | 7 | 1122 | 27 |
 | latex/ | 2 | 1 | 148 | 2 |
 | media/ | 12 | 8 | 893 | 11 |
-| notes/ | 4 | 0 | 359 | 26 |
+| notes/ | 4 | 4 | 359 | 0 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 3 | 110 | 0 |
 | preview/ | 36 | 29 | 2357 | 228 |

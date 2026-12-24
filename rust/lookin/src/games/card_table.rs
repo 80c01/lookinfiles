@@ -8,7 +8,7 @@
 
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
-use crate::gtk_glue::{set_data_ptr, set_rust_data};
+use crate::gtk_glue::set_rust_data;
 use crate::theme::fonts::{fonts_family, FONT_UI};
 use crate::theme::palette::{palette_rgb, PAL_ANSI_BLACK, PAL_ICON_RED};
 use gtk4 as gtk;
@@ -532,6 +532,6 @@ pub fn card_table_new<G: TableGame>(app: App, title: &str, choice: Option<&gtk::
 
     tab.changed();
     set_rust_data(&page, "card-table", tab.clone());
-    set_data_ptr(&page, c"game-focus-widget", area.as_ptr().cast());
+    crate::widgets::focus_route::set_page_focus(&page, &area);
     (page.upcast(), tab)
 }
