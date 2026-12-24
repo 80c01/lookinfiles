@@ -82,7 +82,7 @@ fn or_null(s: Option<&[u8]>) -> &[u8] {
 }
 
 /// The path the preview shows
-fn preview_path(app: App) -> Option<Vec<u8>> {
+pub fn preview_path(app: App) -> Option<Vec<u8>> {
     bytes_of(preview_state_path(app))
 }
 

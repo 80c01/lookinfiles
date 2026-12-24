@@ -7,8 +7,9 @@ use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{App, Tab};
 use crate::core::remote_path;
 use crate::core::vfs::vfs_is_remote;
-use crate::editor::editor::{editor_current, tab_file_bytes, tab_write, update_preview_after_save};
-use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_view};
+use crate::editor::editor::{editor_current, preview_path, tab_file_bytes, tab_write, update_preview_after_save};
+use crate::editor::editor_defs::{app_base_dir, app_tabs, tab_alive, tab_buffer, tab_name, tab_path, tab_unsaved,
+                                 tab_view};
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_saving, editor_watch_record,
                                   editor_watch_save_again, editor_watch_saving_begin, editor_watch_saving_end,
@@ -24,11 +25,15 @@ use std::time::Duration;
 /// The longest the UI waits for the disk
 const PATIENCE: Duration = Duration::from_millis(100);
 
+fn not_written(app: App, tab: &Tab, e: &gtk4::glib::Error) {
+    let name = tab_name(tab).unwrap_or_else(|| b"(null)".to_vec());
+    notice(app, Some(&crate::glib::printf_strs(&tr("Cannot save %s: %s"), &[&name, e.message().as_bytes()])), false);
+}
+
 /// The file of tab was written, or not: edited, the text changed since
 fn written(app: App, tab: &Tab, edited: bool, result: Result<(), gtk4::glib::Error>) -> bool {
     if let Err(e) = result {
-        let name = tab_name(tab).unwrap_or_else(|| b"(null)".to_vec());
-        notice(app, Some(&crate::glib::printf_strs(&tr("Cannot save %s: %s"), &[&name, e.message().as_bytes()])), false);
+        not_written(app, tab, &e);
         return false;
     }
     if let Some(b) = tab_buffer(tab).filter(|_| !edited) {
@@ -114,6 +119,55 @@ fn save_tab(app: App, tab: &Tab, path: Vec<u8>, done: Box<dyn FnOnce(&Tab, bool)
         }
     });
     at_once.set(false);
+}
+
+/// Save the changed files of the workspace's tabs that want takes, as Ctrl+S
+/// does (a file changed on disk meanwhile asks first) without moving the
+/// focus; how many were written. One that cannot be written stays changed,
+/// the status bar says why, and the others are saved.
+pub fn editor_save_files(app: App, want: impl Fn(&Tab) -> bool) -> u32 {
+    let mut saved = 0;
+    for tab in app_tabs(app) {
+        // A question may have closed or reloaded it; the views of a file
+        // share its buffer: saved once
+        if !tab_alive(app, &tab) || !tab_unsaved(&tab) || !want(&tab) {
+            continue;
+        }
+        let Some(path) = tab_path(&tab) else { continue };
+        if editor_watch_is_saving(&tab) {
+            save_tab(app, &tab, path, Box::new(|_, _| ())); // after the write under way
+            continue;
+        }
+        if editor_watch_before_save(app, &tab) != EDITOR_WATCH_SAVE_OK || !tab_alive(app, &tab) {
+            continue;
+        }
+        if let Err(e) = tab_write(&tab, &path) {
+            not_written(app, &tab, &e);
+            continue;
+        }
+        if let Some(b) = tab_buffer(&tab) {
+            b.set_modified(false);
+        }
+        editor_tab_label_update(&tab);
+        if preview_path(app).as_ref() == Some(&path) {
+            update_preview_after_save(app, &tab);
+        }
+        saved += 1;
+    }
+    if saved > 0 {
+        app_emit(app, APP_EVENT_FILES_CHANGED);
+    }
+    saved
+}
+
+/// Save All: every changed file of the workspace; a tab without a file yet
+/// is named in the status bar (Save As gives it one)
+pub fn editor_save_all(app: App) {
+    if let Some(tab) = app_tabs(app).iter().find(|t| tab_unsaved(t) && !t.path.is_set()) {
+        let name = tab_name(tab).unwrap_or_default();
+        notice(app, Some(&crate::glib::printf_strs(&tr("%s has no file yet: use Save As"), &[&name])), false);
+    }
+    editor_save_files(app, |_| true);
 }
 
 /// The file a name typed in tab means: from the folder of the tab's file

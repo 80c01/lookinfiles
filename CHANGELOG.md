@@ -114,6 +114,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Editor: only the notes save themselves. The changes of another file were
   written without asking when the preview showed it (a click on its row in the
   explorer), and those of any file of `~/.config` as they were typed.
+- Save All (command palette) saves every changed file of the workspace; it
+  saved only the notes.
 - A note that cannot be saved (disk full, read-only file) stays marked as
   changed, the status bar says why, and closing it or quitting asks first; its
   changes could be lost.

@@ -1735,7 +1735,8 @@ Layers, from bottom to top
 - `editor_save` — `editor_save_soon()`: saves the current tab through
   `file_save_text_soon()`; past 100 ms the editor goes on and the tab is
   marked saved at the end, unless edited since. `:w` in Vim, closing and
-  quitting still wait (`editor_save_current()`).
+  quitting still wait (`editor_save_current()`). `editor_save_files()`: the
+  changed files of the workspace (Save All, a task before it runs).
 - `editor_watch` — external disk-change watch for open editor buffers:
   `EditorStamp` + per-file `GFileMonitor` (debounced 150 ms, re-armed on inode
   change), also checked on `APP_EVENT_FILES_CHANGED`,

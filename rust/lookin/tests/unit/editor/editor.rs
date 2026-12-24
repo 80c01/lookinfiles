@@ -30,6 +30,7 @@ use lookin::latex::latex_build::latex_build_exists;
 use lookin::editor::editor::*;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
                                   EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
+use lookin::editor::editor_save::editor_save_all;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
 use lookin::preview::preview_state::*;
 use lookin::widgets::diff_gutter::diff_gutter_get_line_numbers;
@@ -1239,6 +1240,18 @@ fn save() {
         events_are("[status]"); // (the notice shown)
         assert!(modified((*tc).buffer.ptr()));
         assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
+        // Save All: one that cannot be written does not stop the others
+        let all = file_in("all.txt", Some("x\n"));
+        open_file(app, "all.txt", &all);
+        let ta = find_tab(app, Some(&all)).expect("a tab");
+        set_text((*ta).buffer.ptr(), "saved with all");
+        editor_save_all(app);
+        assert!(!modified((*ta).buffer.ptr()));
+        assert_eq!(read(&all), "saved with all\n");
+        assert!(modified((*tc).buffer.ptr()));
+        assert!(notice(app).unwrap_or_default().starts_with("Cannot save code.c: "));
+        editor_close_tab(app, &ta);
+        events_clear();
         // No path: nothing
         let u = editor_open_untitled(app, (*app).notebook.ptr().cast(), EDITOR_MODE_NOTEPAD).expect("a tab");
         spin(30);

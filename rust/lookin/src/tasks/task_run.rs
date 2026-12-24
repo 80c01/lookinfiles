@@ -11,12 +11,10 @@
 use crate::core::app_types::Tab;
 use crate::code::code_diag::{code_diag_set_task, CodeDiagEntry};
 use crate::code::lsp_protocol::LspDiagnostic;
-use crate::core::app_events::{app_emit, app_notice, APP_EVENT_FILES_CHANGED};
+use crate::core::app_events::app_notice;
 use crate::core::app_types::App;
 use crate::core::vfs::{vfs_exec_bytes, vfs_file_contents, vfs_file_test, vfs_is_remote};
-use crate::editor::editor::editor_tab_write;
-use crate::editor::editor_modes::editor_tab_label_update;
-use crate::editor::editor_watch::{editor_watch_before_save, EDITOR_WATCH_SAVE_OK};
+use crate::editor::editor_save::editor_save_files;
 use crate::gettext::{ntr, tr};
 use crate::glib::{basename, canonicalize_filename, cstr, cstring, dirname, make_valid, path_from_bytes,
                   path_is_absolute, printf_s, printf_strs, printf_su};
@@ -33,7 +31,6 @@ use crate::tasks::task_picker::task_picker_show;
 use crate::tasks::task_remote::{task_remote_free, task_remote_local_path, task_remote_start, task_remote_stop,
                                 TaskRemote, TaskRemoteFuncs};
 use crate::widgets::focus_route::{focus_route_get, FOCUS_AREA_EDITOR};
-use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use gtk4::{gio, glib, Widget};
 use std::cell::{Cell, RefCell};
@@ -619,39 +616,9 @@ fn unsaved_under(app: App, dir: &[u8]) -> c_uint {
     editor_tabs(app).into_iter().filter(|t| unsaved_tab_under(t, dir)).count() as c_uint
 }
 
-/// Save the edited tabs of files under dir, as Ctrl+S does (a file changed
-/// on disk meanwhile asks first) without moving the focus; returns how many
-/// were saved
+/// Save the edited tabs of files under dir; returns how many were saved
 fn save_under(app: App, dir: &[u8]) -> c_uint {
-    let mut saved = 0;
-    // a reload may change the list
-    for tab in editor_tabs(app) {
-        // The views of a file share its buffer: saved once
-        if !editor_tabs(app).iter().any(|t| Rc::ptr_eq(t, &tab)) || !unsaved_tab_under(&tab, dir) {
-            continue;
-        }
-        // SAFETY: the application's data, one of its tabs (checked above);
-        // the error set on failure, freed here
-        unsafe {
-            if editor_watch_before_save(app, &tab) != EDITOR_WATCH_SAVE_OK {
-                continue;
-            }
-            let mut error: *mut glib::ffi::GError = null_mut();
-            if editor_tab_write(&tab, (*tab).path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), &mut error) != 0 {
-                gtk4::ffi::gtk_text_buffer_set_modified((*tab).buffer.ptr(), 0);
-                editor_tab_label_update(&tab);
-                saved += 1;
-            } else {
-                let error: glib::Error = from_glib_full(error);
-                let name = (*tab).name.get().unwrap_or_default();
-                notice(app, &printf_strs(&tr("Cannot save %s: %s"), &[&name, error.message().as_bytes()]));
-            }
-        }
-    }
-    if saved > 0 {
-        app_emit(app, APP_EVENT_FILES_CHANGED);
-    }
-    saved
+    editor_save_files(app, |t| unsaved_tab_under(t, dir))
 }
 
 /// Stop the running task and leave it: its page says it was stopped
