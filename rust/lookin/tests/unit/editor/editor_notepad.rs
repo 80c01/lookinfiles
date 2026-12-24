@@ -11,6 +11,7 @@ use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::App;
 use crate::support::mode_state::Planted;
 use crate::support::app::gstr;
+use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
@@ -26,6 +27,7 @@ use lookin::editor::editor_notepad::{
     notepad_show_save_as,
 };
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record};
+use lookin::widgets::dialog::app_dialog_is_open;
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
@@ -109,7 +111,7 @@ fn world_new(name: &str, path: Option<&str>, text: &str) -> *mut World {
         let bx = g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 0);
         g::gtk_box_append(bx.cast(), (&(*w).tab).view.ptr());
         g::gtk_box_append(bx.cast(), (&(*w).st).np_box.p());
-        g::gtk_window_set_child((*w).win.cast(), bx);
+        g::gtk_window_set_child((*w).win.cast(), app_dialog_window_overlay_new(bx));
         EVENTS.with(|e| e.borrow_mut().clear());
         w
     }
@@ -849,8 +851,57 @@ fn save() {
         assert!(!visible((*st).np_find_bar.p()));
         assert!(!visible((*st).np_goto_bar.p()));
         assert!(!visible((*st).np_save_bar.p()));
+
+        // Save As over another file asks first; a failure is said
+        world_free(w);
+        let dir = tmp_dir("test-notepad-XXXXXX");
+        let (doc, other) = (dir.join("doc.txt"), dir.join("other.txt"));
+        std::fs::write(&doc, "x").unwrap();
+        std::fs::write(&other, "kept").unwrap();
+        let w = world_new("doc.txt", Some(&doc.to_string_lossy()), "x");
+        let st = (*w).st.ptr();
+        let read = || std::fs::read_to_string(&other).unwrap();
+        let win = (*w).win;
+        let asked = || app_dialog_is_open(win.cast()) != 0;
+        let save = |name: &str| {
+            notepad_show_save_as(&tabp(w));
+            set_entry((*st).np_save_entry.p(), name);
+            activate((*st).np_save_entry.p());
+        };
+        // No: nothing written, the bar still there for another name
+        save("other.txt");
+        assert!(asked());
+        assert_eq!(read(), "kept");
+        app_dialog_dismiss_top(win.cast());
+        assert!(!asked());
+        assert_eq!(read(), "kept");
+        assert!(visible((*st).np_save_bar.p()));
+        assert_eq!(crate::support::text(&(&(*w).tab).name).as_deref(), Some("doc.txt"));
+        // Replace, the last button
+        save("other.txt");
+        let mut buttons = Vec::new();
+        buttons_of(win, &mut buttons);
+        glib::gobject_ffi::g_signal_emit_by_name(buttons.last().unwrap().cast(), c"clicked".as_ptr());
+        assert!(!asked());
+        assert_eq!(read(), "x");
+        assert!(!visible((*st).np_save_bar.p()));
+        assert_eq!(crate::support::text(&(&(*w).tab).name).as_deref(), Some("other.txt"));
+        // Its own file: no question
+        save("other.txt");
+        assert!(!asked() && !visible((*st).np_save_bar.p()));
+        // A folder that is not there: said, the bar stays
+        save("none/a.txt");
+        assert!(!asked() && visible((*st).np_save_bar.p()));
+        let said = borrowed(g::gtk_label_get_text((*st).np_status_label.p().cast())).unwrap();
+        assert!(said.starts_with("Cannot save to "), "{said}");
+        // No file yet: the name is taken from the application's folder
+        (&(*w).tab).path.clear();
+        (*(*w).app).base_dir.set(Some(dir.to_string_lossy().as_bytes()));
+        save("new.txt");
+        assert_eq!(std::fs::read_to_string(dir.join("new.txt")).unwrap(), "x");
+        let _ = std::fs::remove_dir_all(&dir);
+        world_free(w);
     }
-    world_free(w);
 }
 
 fn keys() {

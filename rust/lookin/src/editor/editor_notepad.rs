@@ -5,7 +5,9 @@
 
 use crate::core::app_types::Tab;
 use std::rc::{Rc, Weak};
-use crate::editor::editor_save::editor_save_soon;
+use crate::core::vfs::vfs_file_test;
+use crate::editor::editor_defs::{app_window, tab_path};
+use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_modes::editor_mode_message;
 use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_mode_align_text, editor_mode_goto_line,
                                 editor_save_tab_as};
@@ -30,6 +32,7 @@ use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, Gboolean, FALSE, TRUE};
 use crate::theme::icons::icon_button;
 use crate::theme::text_tags::{text_tag_create, TagVal};
+use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::{FromGlibPtrNone, IntoGlib};
@@ -484,16 +487,55 @@ fn on_goto_confirm(np: Np) {
 
 fn on_save_as_confirm(np: Np) {
     let path = np.widget::<Entry>(|s| s.np_save_entry.clone().map(Cast::upcast)).map(|e| e.text()).unwrap_or_default();
-    if !path.is_empty() {
-        let path = cstring(path.as_bytes());
-        // SAFETY: the tab is alive (Np::of()); its app is the application
-        unsafe {
-            if let Some(app) = np.tab.app.get() {
-                editor_save_tab_as(app, np.tab, path.as_ptr());
-            }
-        }
+    let Some(app) = np.tab.app.get().filter(|_| !path.is_empty()) else { return hide_save_as(np) };
+    // One this program cannot name (a remote folder not opened): as typed, the save says why
+    let path = editor_named_path(app, np.tab, path.as_bytes()).unwrap_or_else(|| path.as_bytes().to_vec());
+    let is = |test: c_int| vfs_file_test(&path, test);
+    if tab_path(np.tab).as_deref() != Some(&path[..])
+       && is(gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int)
+       && !is(gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int)
+    {
+        confirm_replace(np, path);
+    } else {
+        save_as(np, &path);
     }
-    hide_save_as(np);
+}
+
+/// Save as path; the bar stays open when that fails, which is said
+fn save_as(np: Np, path: &[u8]) {
+    let Some(app) = np.tab.app.get() else { return };
+    let path = cstring(path);
+    // SAFETY: the tab is alive (Np::of()); its app is the application
+    if unsafe { editor_save_tab_as(app, np.tab, path.as_ptr()) } != FALSE {
+        hide_save_as(np);
+    }
+}
+
+/// Ask before another file is replaced (Enter: no); the bar stays open
+/// behind, for another name
+fn confirm_replace(np: Np, path: Vec<u8>) {
+    let Some(app) = np.tab.app.get() else { return };
+    let dlg = AppDialog::new(Some(&tr_text("Replace File")), app_window(app).as_ref());
+    dlg.add_button(&tr_text("_Cancel"), APP_RESPONSE_CANCEL);
+    dlg.add_button(&tr_text("_Replace"), APP_RESPONSE_OK);
+    dlg.set_default_response(APP_RESPONSE_CANCEL);
+    let shown = String::from_utf8_lossy(&crate::core::remote_path::display(app, &path)).into_owned();
+    let label = Label::new(Some(&tr_text("%s already exists. Replace it?").replacen("%s", &shown, 1)));
+    label.set_wrap(true);
+    label.set_max_width_chars(58);
+    label.set_xalign(0.0);
+    for margin in ["margin-top", "margin-bottom", "margin-start", "margin-end"] {
+        label.set_property(margin, 16);
+    }
+    dlg.content_area().append(&label);
+    let held = NpRef::of(np);
+    dlg.connect_response(move |dlg, response| {
+        dlg.destroy();
+        if response == APP_RESPONSE_OK {
+            held.with(|np| save_as(np, &path));
+        }
+    });
+    dlg.present();
 }
 
 pub fn notepad_show_save_as(tab: &Tab) {

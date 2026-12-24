@@ -338,11 +338,7 @@ pub unsafe fn editor_save_tab_as(app: App, tab: &Tab, new_path: *const c_char)
         let reason = crate::glib::cstring(reason.as_bytes());
         let msg = crate::glib::g_strdup_printf(c"Cannot save to %s: %s".as_ptr(), shown, reason.as_ptr());
         glib::g_free(shown.cast());
-        if tab.mode.get() == EDITOR_MODE_EMACS {
-            emacs_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-        } else if tab.mode.get() == EDITOR_MODE_VIM {
-            vim_echo(tab, &String::from_utf8_lossy(crate::glib::cstr(msg).unwrap_or_default()));
-        }
+        editor_mode_message(tab, msg);
         glib::g_free(msg.cast());
         glib::g_free(text.cast());
         glib::g_free(full_path.cast());

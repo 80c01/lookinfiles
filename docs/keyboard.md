@@ -598,7 +598,7 @@ becomes a rule. Folds survive edits, and moving the cursor into folded text
 | Format | Align left / center / right / justify `Ctrl+L` / `E` / `R` / `J`, indent `Tab`, unindent `Shift+Tab` |
 | Lines | The lines of the selection (not the last when the selection ends at its start), else the cursor's: comment or uncomment `Ctrl+/` (the comment of the file's language), move up / down `Alt+Up` / `Alt+Down`, copy up / down `Shift+Alt+Up` / `Shift+Alt+Down`, delete `Ctrl+Shift+K` |
 | Undo and redo | `Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z` |
-| Save | `Ctrl+S`, Save As `Ctrl+Shift+S` |
+| Save | `Ctrl+S`, Save As `Ctrl+Shift+S` (asks before it replaces another file) |
 | Code | Definition `F12` / `Ctrl+Click`, declaration `Ctrl+F12`, back / forward `Ctrl+Alt+-` / `Ctrl+Shift+-`, help `Ctrl+K Ctrl+I`, signature `Ctrl+Shift+Space`, references `Shift+F12`, symbols `Ctrl+Shift+O`, format `Shift+Alt+F`, code actions `Ctrl+.` |
 
 </details>

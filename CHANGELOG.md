@@ -108,6 +108,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Notepad mode: Save As asks before it replaces another file, says why it
+  could not save, and takes a name from the folder of the file (`~/` too).
 - Emacs mode: a second `C-s` starts at point; it started where the search
   before had.
 - Emacs mode: `M-q` fills each paragraph on its own; it removed the empty line
