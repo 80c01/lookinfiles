@@ -377,7 +377,8 @@ Layers, from bottom to top
 - `git_state` — `GitState`, the result of the explorer's git scan: badge of
   each changed path, repository root, uncommitted changes, upstream ahead /
   behind counts, and comparisons that skip a redraw when nothing changed. The
-  shown workspace's is `app->git_state`; each other workspace keeps its own
+  shown workspace's is kept in the application's `Ext` (`git_state_in()`, an
+  `Rc`); each other workspace keeps its own
   in `VirtualLayout`.
 - `layout_store` — saved workspace layouts (`SavedLayout`: panel visibility, tagbars,
   split fractions, orientation, dedicated editor panel and its splits as

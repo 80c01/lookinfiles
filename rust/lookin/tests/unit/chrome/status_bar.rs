@@ -28,7 +28,7 @@ use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
 use lookin::explorer::tree_nav::select_row;
-use lookin::git::git_state::{git_state_new, git_state_put};
+use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
 use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
@@ -275,18 +275,13 @@ fn row_named(name: &str) -> *mut ExplorerRow {
 }
 
 fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
-    // SAFETY: the AppData's state replaced; a table of strings it takes
-    unsafe {
-        let app = app();
-        git_state_put(&(*app).ext, None);
-        let statuses = gffi::g_hash_table_new_full(Some(gffi::g_str_hash), Some(gffi::g_str_equal), Some(gffi::g_free), Some(gffi::g_free));
-        if changes {
-            let p = cstr(Path::new(&root()).join("a.txt").to_str().unwrap());
-            gffi::g_hash_table_insert(statuses, gffi::g_strdup(p.as_ptr()).cast(), gffi::g_strdup(c"M".as_ptr()).cast());
-        }
-        let r = cstr(&root());
-        git_state_put(&(*app).ext, Some(Box::from_raw(git_state_new(statuses.cast(), r.as_ptr(), upstream as c_int, ahead, behind))));
+    let mut statuses = std::collections::HashMap::new();
+    if changes {
+        let p = Path::new(&root()).join("a.txt");
+        statuses.insert(p.to_str().unwrap().into(), b"M".to_vec());
     }
+    let git = git_state_make(statuses, Some(root().as_bytes()), upstream, ahead, behind, None);
+    git_state_put(&(*app()).ext, Some(git.into()));
 }
 
 fn update() {

@@ -1,145 +1,105 @@
 //! git_state: badges and upstream counts of a git scan.
 
-use crate::support::{borrowed, cstr, Suite};
-use glib::ffi::{g_free, g_hash_table_insert, g_hash_table_new_full, g_str_equal, g_str_hash, g_strdup, GHashTable};
+use crate::support::Suite;
 use lookin::core::app_slots::Ext;
 use lookin::git::git_state::*;
-use std::ptr::{null, null_mut};
+use std::collections::HashMap;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "git_state",
     display: false,
-    cases: &[("null", null_case), ("values", values), ("compare", compare), ("covers", covers), ("kept", kept)],
+    cases: &[("none", none), ("values", values), ("compare", compare), ("covers", covers), ("kept", kept)],
     ..Suite::BASE
 };
 
-fn badges(path: Option<&str>, badge: &str) -> *mut GHashTable {
-    // SAFETY: a new table of strings it owns
-    unsafe {
-        let map = g_hash_table_new_full(Some(g_str_hash), Some(g_str_equal), Some(g_free), Some(g_free));
-        if let Some(path) = path {
-            let (p, b) = (cstr(path), cstr(badge));
-            g_hash_table_insert(map, g_strdup(p.as_ptr()).cast(), g_strdup(b.as_ptr()).cast());
-        }
-        map
-    }
+fn badges(list: &[(&str, &str)]) -> HashMap<Vec<u8>, Vec<u8>> {
+    list.iter().map(|(p, b)| (p.as_bytes().to_vec(), b.as_bytes().to_vec())).collect()
 }
 
-fn new(map: *mut GHashTable, root: &str, upstream: bool, ahead: u32, behind: u32) -> *mut GitState {
-    let r = cstr(root);
-    // SAFETY: the map is handed over; root is copied
-    unsafe { git_state_new(map.cast(), r.as_ptr(), upstream.into(), ahead, behind) }
+fn new(list: &[(&str, &str)], root: &str, upstream: bool, ahead: u32, behind: u32) -> GitState {
+    git_state_make(badges(list), Some(root.as_bytes()), upstream, ahead, behind, None)
 }
 
-fn badge(s: *const GitState, path: &str) -> Option<&'static str> {
-    let p = cstr(path);
-    // SAFETY: s is NULL or a state living while the case checks it
-    unsafe { borrowed(git_state_badge(s, p.as_ptr())) }
-}
-
-fn covers_path(s: *const GitState, path: &str) -> bool {
-    let p = cstr(path);
-    // SAFETY: s is NULL or a state
-    unsafe { git_state_covers(s, p.as_ptr()) != 0 }
-}
-
-fn null_case() {
-    // SAFETY: NULL is allowed everywhere
-    unsafe {
-        assert!(git_state_badges(null()).is_null());
-        assert_eq!(badge(null(), "/a"), None);
-        assert!(git_state_root(null()).is_null());
-        assert!(git_state_has_changes(null()) == 0);
-        assert!(git_state_has_upstream(null()) == 0);
-        assert_eq!(git_state_ahead(null()), 0);
-        assert!(git_state_same_badges(null(), null()) != 0);
-        assert!(git_state_same_counts(null(), null()) != 0);
-        git_state_free(null_mut());
-    }
+fn none() {
+    assert!(git_state_same_badges(None, None));
+    assert!(git_state_same_counts(None, None));
+    let s = git_state_make(HashMap::new(), None, false, 0, 0, None);
+    assert_eq!(s.root(), None);
+    assert_eq!(s.branch(), None);
+    assert!(!s.covers(b"/m/proj"));
+    assert!(!s.covers(b""));
 }
 
 fn values() {
-    // SAFETY: states from new(), freed once
-    unsafe {
-        let s = new(badges(Some("/r/a.c"), "M"), "/r", true, 2, 1);
-        assert_eq!(badge(s, "/r/a.c"), Some("M"));
-        assert_eq!(badge(s, "/r/b.c"), None);
-        assert_eq!(borrowed(git_state_root(s)), Some("/r"));
-        assert!(git_state_has_changes(s) != 0);
-        assert!(git_state_has_upstream(s) != 0);
-        assert_eq!(git_state_ahead(s), 2);
-        assert_eq!(git_state_behind(s), 1);
-        git_state_free(s);
+    let s = git_state_make(badges(&[("/r/a.c", "M")]), Some(b"/r"), true, 2, 1, Some(b"main"));
+    assert_eq!(s.badge(b"/r/a.c"), Some(&b"M"[..]));
+    assert_eq!(s.badge(b"/r/b.c"), None);
+    assert_eq!(s.root(), Some(&b"/r"[..]));
+    assert_eq!(s.branch(), Some(&b"main"[..]));
+    assert!(s.has_changes());
+    assert!(s.has_upstream());
+    assert_eq!((s.ahead(), s.behind()), (2, 1));
+    assert_eq!(s.statuses(), &badges(&[("/r/a.c", "M")]));
+    assert_eq!(s.into_statuses(), badges(&[("/r/a.c", "M")]));
 
-        // No upstream: no counts; an empty map: no changes
-        let s = new(badges(None, ""), "/r", false, 3, 4);
-        assert!(git_state_has_changes(s) == 0);
-        assert_eq!(git_state_ahead(s), 0);
-        assert_eq!(git_state_behind(s), 0);
-        git_state_free(s);
-    }
+    // No upstream: no counts; an empty map: no changes
+    let s = new(&[], "/r", false, 3, 4);
+    assert!(!s.has_changes());
+    assert!(!s.has_upstream());
+    assert_eq!((s.ahead(), s.behind()), (0, 0));
 }
 
 fn compare() {
-    // SAFETY: states from new(), freed once
-    unsafe {
-        let a = new(badges(Some("/r/a.c"), "M"), "/r", true, 1, 0);
-        let b = new(badges(Some("/r/a.c"), "M"), "/other", true, 1, 0);
-        let c = new(badges(Some("/r/a.c"), "A"), "/r", true, 0, 0);
-        let empty = new(null_mut(), "/r", false, 0, 0);
-        assert!(git_state_same_badges(a, b) != 0);
-        assert!(git_state_same_counts(a, b) != 0);
-        assert!(git_state_same_badges(a, c) == 0);
-        assert!(git_state_same_counts(a, c) == 0);
-        assert!(git_state_same_badges(a, null()) == 0);
-        assert!(git_state_same_badges(empty, null()) != 0);
-        assert!(git_state_same_counts(empty, null()) != 0);
-        git_state_free(a);
-        git_state_free(b);
-        git_state_free(c);
-        git_state_free(empty);
-    }
+    let a = new(&[("/r/a.c", "M")], "/r", true, 1, 0);
+    let b = new(&[("/r/a.c", "M")], "/other", true, 1, 0);
+    let c = new(&[("/r/a.c", "A")], "/r", true, 0, 0);
+    let empty = new(&[], "/r", false, 0, 0);
+    assert!(git_state_same_badges(Some(&a), Some(&b)));
+    assert!(git_state_same_counts(Some(&a), Some(&b)));
+    assert!(!git_state_same_badges(Some(&a), Some(&c)));
+    assert!(!git_state_same_counts(Some(&a), Some(&c)));
+    assert!(!git_state_same_badges(Some(&a), None));
+    assert!(!git_state_same_badges(None, Some(&a)));
+    assert!(git_state_same_badges(Some(&empty), None));
+    assert!(git_state_same_counts(Some(&empty), None));
+    // Another branch changes the status bar
+    let dev = git_state_make(HashMap::new(), Some(b"/r"), false, 0, 0, Some(b"dev"));
+    assert!(git_state_same_badges(Some(&empty), Some(&dev)));
+    assert!(!git_state_same_counts(Some(&empty), Some(&dev)));
 }
 
 fn covers() {
-    let s = new(null_mut(), "/m/proj", false, 0, 0);
-    assert!(covers_path(s, "/m/proj"));
-    assert!(covers_path(s, "/m/proj/src/a.c"));
-    assert!(!covers_path(s, "/m/project"));
-    assert!(!covers_path(s, "/m"));
-    assert!(!covers_path(null(), "/m/proj"));
-    // SAFETY: the state from new()
-    unsafe { git_state_free(s) };
+    let s = new(&[], "/m/proj", false, 0, 0);
+    assert!(s.covers(b"/m/proj"));
+    assert!(s.covers(b"/m/proj/src/a.c"));
+    assert!(!s.covers(b"/m/project"));
+    assert!(!s.covers(b"/m"));
 }
 
-
-/// A state kept in an Ext: put, read, replaced (the old one freed), taken
+/// A state kept in an Ext: put, read, replaced, taken
 fn kept() {
     let ext = Ext::default();
-    assert!(git_state_in(&ext).is_null());
+    assert!(git_state_in(&ext).is_none());
     assert!(git_state_take(&ext).is_none());
-    git_state_put(&ext, Some(git_state_make(Default::default(), Some(b"/w/a"), false, 0, 0, None)));
-    let a = git_state_in(&ext);
-    assert!(!a.is_null());
-    // SAFETY: the state kept, alive until the next put or take
-    assert_eq!(unsafe { borrowed(git_state_root(a)) }, Some("/w/a"));
-    git_state_put(&ext, Some(git_state_make(Default::default(), Some(b"/w/b"), true, 2, 1, None)));
-    let b = git_state_in(&ext);
-    // SAFETY: as above
-    unsafe {
-        assert_eq!(borrowed(git_state_root(b)), Some("/w/b"));
-        assert_eq!(git_state_ahead(b), 2);
-    }
+    git_state_put(&ext, Some(Rc::new(new(&[], "/w/a", false, 0, 0))));
+    let a = git_state_in(&ext).expect("the state kept");
+    assert_eq!(a.root(), Some(&b"/w/a"[..]));
+    let b = Rc::new(new(&[], "/w/b", true, 2, 1));
+    git_state_put(&ext, Some(b.clone()));
+    assert_eq!(Rc::strong_count(&a), 1); // the one replaced is let go
+    assert!(git_state_in(&ext).is_some_and(|s| Rc::ptr_eq(&s, &b)));
     let taken = git_state_take(&ext).expect("the state kept");
-    assert!(std::ptr::eq(&*taken, b));
-    assert!(git_state_in(&ext).is_null());
+    assert!(Rc::ptr_eq(&taken, &b));
+    assert!(git_state_in(&ext).is_none());
     // Moved to another Ext (a workspace) and back
     let other = Ext::default();
     git_state_put(&other, Some(taken));
-    assert!(std::ptr::eq(git_state_in(&other), b));
+    assert!(git_state_in(&other).is_some_and(|s| Rc::ptr_eq(&s, &b)));
     git_state_put(&ext, git_state_take(&other));
-    assert!(git_state_in(&other).is_null());
-    assert!(std::ptr::eq(git_state_in(&ext), b));
+    assert!(git_state_in(&other).is_none());
+    assert!(git_state_in(&ext).is_some_and(|s| Rc::ptr_eq(&s, &b)));
     git_state_put(&ext, None);
-    assert!(git_state_in(&ext).is_null());
+    assert!(git_state_in(&ext).is_none());
+    assert_eq!(Rc::strong_count(&b), 1);
 }

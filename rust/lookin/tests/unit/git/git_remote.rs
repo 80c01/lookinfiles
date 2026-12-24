@@ -1,9 +1,9 @@
 //! git_remote: the state read from `git status` run elsewhere.
 
-use crate::support::{borrowed, cstr, Suite};
+use crate::support::Suite;
 use lookin::git::git_remote::*;
-use lookin::git::git_state::*;
-use std::ffi::{c_char, c_int};
+use lookin::git::git_state::GitState;
+use std::ffi::c_int;
 
 pub const SUITE: Suite = Suite {
     name: "git_remote",
@@ -15,64 +15,40 @@ pub const SUITE: Suite = Suite {
 // GitFileKind (git/git_utils.rs)
 const GIT_FILE_TRACKED: c_int = 0;
 
-/// The state parsed, NULL if none (freed with git_state_free())
-fn parse_of(dir: &str, out: &[u8]) -> *mut GitState {
-    git_remote_parse(dir.as_bytes(), out).map_or(std::ptr::null_mut(), Box::into_raw)
-}
-
-fn badge(s: *const GitState, path: &str) -> Option<&'static str> {
-    let p = cstr(path);
-    // SAFETY: a live state
-    unsafe { borrowed(git_state_badge(s, p.as_ptr())) }
-}
-
-fn text(p: *const c_char) -> Option<&'static str> {
-    // SAFETY: a string living while the case checks it
-    unsafe { borrowed(p) }
+fn parse_of(dir: &str, out: &[u8]) -> Option<GitState> {
+    git_remote_parse(dir.as_bytes(), out)
 }
 
 fn parse() {
     // Run in /m/proj/src: the prefix "src/", so the root is /m/proj
     let out = b"src/\n\0## main...origin/main [ahead 2, behind 1]\0 M src/a.c\0?? notes/\0R  src/new.c\0src/old.c\0A  b.c\0UU c.c\0";
-    let s = parse_of("/m/proj/src", out);
-    assert!(!s.is_null());
-    // SAFETY: a live state, freed at the end
-    unsafe {
-        assert_eq!(text(git_state_root(s)), Some("/m/proj"));
-        assert_eq!(text(git_state_branch(s)), Some("main"));
-        assert!(git_state_has_upstream(s) != 0);
-        assert_eq!(git_state_ahead(s), 2);
-        assert_eq!(git_state_behind(s), 1);
-        assert!(git_state_has_changes(s) != 0);
-    }
-    assert!(badge(s, "/m/proj/src/a.c").unwrap().contains(">M<"));
-    assert!(badge(s, "/m/proj/src").unwrap().contains(">M<")); // rolled up
-    assert!(badge(s, "/m/proj/notes").unwrap().contains(">U<"));
-    assert!(badge(s, "/m/proj/src/new.c").unwrap().contains(">R<"));
-    assert_eq!(badge(s, "/m/proj/src/old.c"), None);
-    assert!(badge(s, "/m/proj/b.c").unwrap().contains(">A<"));
-    assert!(badge(s, "/m/proj/c.c").unwrap().contains(">!<"));
-    // SAFETY: the state parsed
-    unsafe { git_state_free(s) };
+    let s = parse_of("/m/proj/src", out).expect("a state");
+    assert_eq!(s.root(), Some(&b"/m/proj"[..]));
+    assert_eq!(s.branch(), Some(&b"main"[..]));
+    assert!(s.has_upstream());
+    assert_eq!((s.ahead(), s.behind()), (2, 1));
+    assert!(s.has_changes());
+    let has = |path: &str, mark: &str| {
+        s.badge(path.as_bytes()).is_some_and(|b| String::from_utf8_lossy(b).contains(mark))
+    };
+    assert!(has("/m/proj/src/a.c", ">M<"));
+    assert!(has("/m/proj/src", ">M<")); // rolled up
+    assert!(has("/m/proj/notes", ">U<"));
+    assert!(has("/m/proj/src/new.c", ">R<"));
+    assert_eq!(s.badge(b"/m/proj/src/old.c"), None);
+    assert!(has("/m/proj/b.c", ">A<"));
+    assert!(has("/m/proj/c.c", ">!<"));
     // At the root, clean, no upstream
-    let s = parse_of("/m/proj", b"\n\0## No commits yet on dev\0");
-    // SAFETY: a live state, freed at the end
-    unsafe {
-        assert_eq!(text(git_state_root(s)), Some("/m/proj"));
-        assert_eq!(text(git_state_branch(s)), Some("dev"));
-        assert!(git_state_has_upstream(s) == 0);
-        assert!(git_state_has_changes(s) == 0);
-        git_state_free(s);
-    }
-    let s = parse_of("/m/proj", b"\n\0## HEAD (no branch)\0");
-    // SAFETY: a live state, freed at the end
-    unsafe {
-        assert_eq!(text(git_state_branch(s)), Some("HEAD"));
-        git_state_free(s);
-    }
+    let s = parse_of("/m/proj", b"\n\0## No commits yet on dev\0").expect("a state");
+    assert_eq!(s.root(), Some(&b"/m/proj"[..]));
+    assert_eq!(s.branch(), Some(&b"dev"[..]));
+    assert!(!s.has_upstream());
+    assert!(!s.has_changes());
+    let s = parse_of("/m/proj", b"\n\0## HEAD (no branch)\0").expect("a state");
+    assert_eq!(s.branch(), Some(&b"HEAD"[..]));
     // Not an output of the command
-    assert!(parse_of("/m/proj", b"fatal").is_null());
-    assert!(parse_of("/m", b"a/b/c/\n\0").is_null()); // deeper than the path
+    assert!(parse_of("/m/proj", b"fatal").is_none());
+    assert!(parse_of("/m", b"a/b/c/\n\0").is_none()); // deeper than the path
 }
 
 fn branches() {

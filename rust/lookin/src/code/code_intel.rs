@@ -34,8 +34,8 @@ use crate::core::ssh_session::ssh_session_quote;
 use crate::editor::editor::editor_tab_of_path;
 use crate::editor::editor_defs::{tab_alive, app_tabs, tab_buffer, tab_path};
 use crate::gettext::tr;
-use crate::git::git_state::{git_state_covers, git_state_in, git_state_root};
-use crate::glib::{canonicalize_filename, cstr, cstring};
+use crate::git::git_state::git_state_in;
+use crate::glib::{canonicalize_filename, cstring};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
@@ -211,16 +211,8 @@ fn commands_for(ci: &RefCell<CodeIntel>, tab: &Tab) -> Command {
 /// there (git status), else its folder
 fn remote_project_root(tab: &Tab) -> Vec<u8> {
     let path = tab_path(tab).unwrap_or_default();
-    let git = tab.app.get().map_or(std::ptr::null(), |a| git_state_in(&a.ext));
-    let c_path = cstring(&path);
-    // SAFETY: NULL or the explorer's git state; a C string; the root read
-    // at once
-    unsafe {
-        if git_state_covers(git, c_path.as_ptr()) != 0 {
-            return cstr(git_state_root(git)).unwrap_or(b"(null)").to_vec();
-        }
-    }
-    crate::glib::dirname(&path)
+    let git = tab.app.get().and_then(|a| git_state_in(&a.ext)).filter(|g| g.covers(&path));
+    git.and_then(|g| g.root().map(<[u8]>::to_vec)).unwrap_or_else(|| crate::glib::dirname(&path))
 }
 
 /// The server of a tab: its key "root\ncommand", its command and its root

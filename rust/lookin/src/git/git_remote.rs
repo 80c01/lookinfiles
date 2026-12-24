@@ -5,7 +5,7 @@
 
 use crate::core::ssh_session::ssh_session_quote;
 use crate::core::vfs::vfs_exec_output;
-use crate::git::git_state::{git_state_make, git_state_statuses, GitState};
+use crate::git::git_state::{git_state_make, GitState};
 use crate::git::git_utils::{canonical, git_parse_porcelain, GitBranchInfo};
 use crate::glib::{self, cstring};
 use gtk4::gio;
@@ -58,7 +58,7 @@ fn strip_prefix(dir: &[u8], prefix: &[u8]) -> Option<Vec<u8>> {
 
 /// The state of the repository dir is in, from the output of
 /// STATUS_COMMAND run in dir; None when that output is not one
-pub fn git_remote_parse(dir: &[u8], data: &[u8]) -> Option<Box<GitState>> {
+pub fn git_remote_parse(dir: &[u8], data: &[u8]) -> Option<GitState> {
     let nl = data.iter().position(|&c| c == b'\n')?;
     if nl + 1 >= data.len() || data[nl + 1] != 0 {
         return None;
@@ -130,7 +130,7 @@ pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), Vec<u8>> {
 }
 
 /// The state of the repository dir is in; outside: dir is in none
-fn scan_one(dir: &[u8], cancel: Option<&gio::Cancellable>, outside: &mut bool) -> Option<Box<GitState>> {
+fn scan_one(dir: &[u8], cancel: Option<&gio::Cancellable>, outside: &mut bool) -> Option<GitState> {
     *outside = false;
     let (out, status) = run(dir, STATUS_COMMAND, cancel)?;
     *outside = status == 3;
@@ -143,7 +143,7 @@ fn scan_one(dir: &[u8], cancel: Option<&gio::Cancellable>, outside: &mut bool) -
 /// The git state of dir on a remote machine: its repository's, or, in
 /// none, the badges of the repositories just below it; None when it cannot
 /// be read
-pub fn git_remote_scan(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<Box<GitState>> {
+pub fn git_remote_scan(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<GitState> {
     let mut outside = false;
     let state = scan_one(dir, cancel, &mut outside);
     if state.is_some() || !outside {
@@ -159,7 +159,7 @@ pub fn git_remote_scan(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<
             break;
         }
         let Some(child) = scan_one(child_dir, cancel, &mut outside) else { continue };
-        all.extend(git_state_statuses(&child));
+        all.extend(child.into_statuses());
     }
     // No repository of its own: no branch
     Some(git_state_make(all, None, false, 0, 0, None))

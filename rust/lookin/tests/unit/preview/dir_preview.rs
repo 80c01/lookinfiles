@@ -17,7 +17,7 @@ use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::git::git_state::{git_state_new, git_state_put};
+use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::dir_preview::{dir_preview_buttons, dir_preview_show, dir_preview_wrap};
 use std::ffi::c_int;
 use std::path::Path;
@@ -253,18 +253,9 @@ fn overview() {
     make(&w, "proj/.git/HEAD", Some("ref: refs/heads/main\n"), 0);
     make(&w, "proj/README.md", Some("# Title\n\nSome *text*.\n"), OLD);
     // The explorer's git status: a.c modified, b.txt untracked
-    // SAFETY: a new table of g_strdup'd strings handed over to the state
-    unsafe {
-        let st = glib::g_hash_table_new_full(Some(glib::g_str_hash), Some(glib::g_str_equal), Some(glib::g_free),
-                                             Some(glib::g_free));
-        for (name, letter) in [("a.c", "M"), ("b.txt", "U")] {
-            let k = cstr(&format!("{top}/{name}"));
-            let v = cstr(letter);
-            glib::g_hash_table_insert(st, glib::g_strdup(k.as_ptr()).cast(), glib::g_strdup(v.as_ptr()).cast());
-        }
-        let t = cstr(&top);
-        git_state_put(&(*w.app).ext, Some(Box::from_raw(git_state_new(st.cast(), t.as_ptr(), 0, 0, 0))));
-    }
+    let statuses = [("a.c", "M"), ("b.txt", "U")].map(|(name, letter)| (format!("{top}/{name}").into_bytes(), letter.into()));
+    let git = git_state_make(statuses.into(), Some(top.as_bytes()), false, 0, 0, None);
+    git_state_put(&(*w.app).ext, Some(git.into()));
     show(&w, &top);
     assert!(job_refs(&w) > 1); // a job pending
     wait_job(&w);

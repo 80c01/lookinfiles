@@ -15,10 +15,7 @@ use crate::explorer::file_list_nav::{cycle_sort_mode, reload_directory, undo_las
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{ctr, ntr, tr, tr_static_cstr};
 use crate::git::git_remote::{git_remote_checkout, git_remote_list_branches};
-use crate::git::git_state::{
-    git_state_ahead, git_state_behind, git_state_branch, git_state_has_changes, git_state_has_upstream,
-    git_state_in, git_state_root,
-};
+use crate::git::git_state::git_state_in;
 use crate::git::git_utils::{find_git_root, git_checkout_branch, git_list_branches, git_read_branch, GitBranchInfo};
 use crate::glib::{printf_s, printf_strs, printf_u};
 use crate::preview::dir_summary::dir_summary_format_age;
@@ -580,22 +577,17 @@ fn update_branch(app: App, label: &gtk::Label, files_view: bool) {
     let branch: Option<Vec<u8>> = if !files_view {
         None
     } else if remote {
-        // SAFETY: NULL or the application's Git state
-        unsafe { bytes_of(git_state_branch(git)) }
+        git.as_ref().and_then(|g| g.branch()).map(<[u8]>::to_vec)
     } else {
         git_read_branch(dir.as_deref().unwrap_or_default())
     };
     if let Some(branch) = &branch {
-        // SAFETY: NULL or the application's Git state (below too)
-        let scanned_root = unsafe { bytes_of(git_state_root(git)) };
         let in_scanned_repo = remote || {
             let root = find_git_root(dir.as_deref().unwrap_or_default());
-            root.is_some() && root == scanned_root
+            root.is_some() && root.as_deref() == git.as_ref().and_then(|g| g.root())
         };
-        // SAFETY: as above
-        let (has_changes, has_upstream, ahead, behind) = unsafe {
-            (git_state_has_changes(git) != 0, git_state_has_upstream(git) != 0, git_state_ahead(git), git_state_behind(git))
-        };
+        let (has_changes, has_upstream, ahead, behind) =
+            git.as_ref().map_or((false, false, 0, 0), |g| (g.has_changes(), g.has_upstream(), g.ahead(), g.behind()));
         let changes = in_scanned_repo && has_changes;
         let upstream = in_scanned_repo && has_upstream;
         let mut text = printf_s(c"⎇ %s", branch);

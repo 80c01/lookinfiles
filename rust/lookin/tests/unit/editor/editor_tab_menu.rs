@@ -27,7 +27,7 @@ use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_set_mova
 use lookin::editor::editor::EditorPageCloseFunc;
 use lookin::editor::editor_tab_menu::{editor_page_show_context_menu, editor_page_show_context_menu_extra,
                                       editor_tab_label_connect, editor_tab_show_context_menu};
-use lookin::git::git_state::{git_state_new, git_state_put};
+use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use lookin::widgets::minimap::{minimap_new_for_view, minimap_view_enabled, minimap_view_set_enabled};
 use std::rc::Rc;
@@ -539,26 +539,21 @@ fn tab_menu_items() {
     let t = menu_text(tl(&w));
     assert!(!t.contains("Compare with HEAD"));
     close_menu(tl(&w));
-    // SAFETY: the world's app; new Git states over empty tables
-    unsafe {
-        let table = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        git_state_put(&(*w.app).ext, Some(Box::from_raw(git_state_new(table.cast(), c"/virtual/tab-menu".as_ptr(), 0, 0, 0))));
-        SHOW(&w);
-        let t = menu_text(tl(&w));
-        assert!(t.contains("Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;Copy Path;-;"));
-        close_menu(tl(&w));
-        // Not remote: the Git state alone does not offer it
-        set_path(&w, "/elsewhere/tab-menu/x.c");
-        git_state_put(&(*w.app).ext, None);
-        let table = glib::ffi::g_hash_table_new(Some(glib::ffi::g_str_hash), Some(glib::ffi::g_str_equal));
-        git_state_put(&(*w.app).ext, Some(Box::from_raw(git_state_new(table.cast(), c"/elsewhere/tab-menu".as_ptr(), 0, 0, 0))));
-        SHOW(&w);
-        let t = menu_text(tl(&w));
-        assert!(!t.contains("Compare with HEAD"));
-        close_menu(tl(&w));
-        // A buffer: no file items
-        (*w.tab).is_buffer.set(true);
-    }
+    git_state_put(&(*w.app).ext, Some(git_state_make(Default::default(), Some(b"/virtual/tab-menu"), false, 0, 0, None).into()));
+    SHOW(&w);
+    let t = menu_text(tl(&w));
+    assert!(t.contains("Reload from Disk;Compare with HEAD;Select for Compare;Copy Name;Copy Path;-;"));
+    close_menu(tl(&w));
+    // Not remote: the Git state alone does not offer it
+    set_path(&w, "/elsewhere/tab-menu/x.c");
+    git_state_put(&(*w.app).ext, None);
+    git_state_put(&(*w.app).ext, Some(git_state_make(Default::default(), Some(b"/elsewhere/tab-menu"), false, 0, 0, None).into()));
+    SHOW(&w);
+    let t = menu_text(tl(&w));
+    assert!(!t.contains("Compare with HEAD"));
+    close_menu(tl(&w));
+    // A buffer: no file items
+    (*w.tab).is_buffer.set(true);
     SHOW(&w);
     assert_menu(tl(&w),
                 concat!("Move Left [Ctrl+Alt+Left];-;(Tab Mode);*Notepad;Emacs;Vim;-;Line Numbers [Ctrl+Alt+N];Wrap Lines;-;",

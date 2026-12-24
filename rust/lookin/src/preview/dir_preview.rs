@@ -16,7 +16,7 @@ use crate::core::vfs::{vfs_is_remote, vfs_list, VfsEntry};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::gettext::{ctr, ntr, tr};
 use crate::git::git_remote::git_remote_branch;
-use crate::git::git_state::{git_state_badge, git_state_badges, git_state_branch, git_state_in, git_state_root};
+use crate::git::git_state::git_state_in;
 use crate::git::git_utils::git_read_branch;
 use crate::glib::{cstr, cstring, printf_s, printf_u, FALSE};
 use crate::mail::mail_dir::mail_dir_preview;
@@ -372,26 +372,12 @@ fn totals_line(s: &DirSummary, now: i64) -> Vec<u8> {
     out
 }
 
-/// The badges of the explorer's git scan, path -> status
-fn git_badges(app: App) -> Vec<(Vec<u8>, Vec<u8>)> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let table = git_state_badges(git_state_in(&app.ext)).cast::<crate::glib::GHashTable>();
-        if table.is_null() {
-            return Vec::new();
-        }
-        crate::glib::hash_table_pairs(table)
-            .into_iter()
-            .map(|(k, v)| (CStr::from_ptr(k.cast()).to_bytes().to_vec(), CStr::from_ptr(v.cast()).to_bytes().to_vec()))
-            .collect()
-    }
-}
-
 /// "⎇ main · 2 untracked · 1 modified" (changes known from the explorer's git scan)
 fn git_line(app: App, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
     {
-        let badges = git_badges(app);
-        let pairs: Vec<(&[u8], &[u8])> = badges.iter().map(|(k, v)| (&k[..], &v[..])).collect();
+        let git = git_state_in(&app.ext);
+        let pairs: Vec<(&[u8], &[u8])> =
+            git.iter().flat_map(|g| g.statuses()).map(|(k, v)| (&k[..], &v[..])).collect();
         let c = dir_summary_count_git(&pairs, &job.full);
         let mut out: Vec<u8> = "⎇ ".as_bytes().to_vec();
         out.extend_from_slice(branch);
@@ -416,46 +402,43 @@ fn git_line(app: App, job: &DirPreviewJob, branch: &[u8]) -> Vec<u8> {
 
 fn insert_table(buffer: &gtk4::TextBuffer, it: &mut gtk4::TextIter, app: App, job: &DirPreviewJob,
                        now: i64) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(s) = job.summary.as_ref() else { return };
-        let all = &s.entries[..];
-        let shown = all.len().min(DIR_PREVIEW_ROWS as usize);
-        let mut name_width = DIR_PREVIEW_NAME_MIN;
-        let mut age_width: c_long = 0;
-        for e in &all[..shown] {
-            name_width = name_width.max(dir_summary_strlen(e.name.to_bytes()) + if e.is_dir { 1 } else { 0 });
-            age_width = age_width.max(dir_summary_strlen(&dir_summary_format_age(e.mtime, now)));
-        }
-        name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
+    let Some(s) = job.summary.as_ref() else { return };
+    let all = &s.entries[..];
+    let shown = all.len().min(DIR_PREVIEW_ROWS as usize);
+    let mut name_width = DIR_PREVIEW_NAME_MIN;
+    let mut age_width: c_long = 0;
+    for e in &all[..shown] {
+        name_width = name_width.max(dir_summary_strlen(e.name.to_bytes()) + if e.is_dir { 1 } else { 0 });
+        age_width = age_width.max(dir_summary_strlen(&dir_summary_format_age(e.mtime, now)));
+    }
+    name_width = name_width.min(DIR_PREVIEW_NAME_MAX);
 
-        let git = git_state_in(&app.ext);
-        for e in &all[..shown] {
-            let mut label = e.name.to_bytes().to_vec();
-            if e.is_dir {
-                label.push(b'/');
-            }
-            let name = dir_summary_pad(&label, name_width, false);
-            let size = dir_summary_pad(&if e.is_dir { Vec::new() } else { crate::glib::format_size(e.size) }, 10, true);
-            let age = dir_summary_pad(&dir_summary_format_age(e.mtime, now), age_width, false);
+    let git = git_state_in(&app.ext);
+    for e in &all[..shown] {
+        let mut label = e.name.to_bytes().to_vec();
+        if e.is_dir {
+            label.push(b'/');
+        }
+        let name = dir_summary_pad(&label, name_width, false);
+        let size = dir_summary_pad(&if e.is_dir { Vec::new() } else { crate::glib::format_size(e.size) }, 10, true);
+        let age = dir_summary_pad(&dir_summary_format_age(e.mtime, now), age_width, false);
 
-            insert_icon(buffer, it, &e.name, e.is_dir);
-            insert_tagged(buffer, it, &name, "dir_table", e.is_dir.then_some("dir_folder"));
-            insert_tagged(buffer, it, &[b"  ", &size[..], b"  "].concat(), "dir_table", None);
-            insert_tagged(buffer, it, &age, "dir_table", Some("dir_dim"));
-            if !git_state_badges(git).is_null() {
-                let path = cstring(&build_filename(&job.full, e.name.to_bytes()));
-                if let Some(tag) = git_tag(dir_summary_git_letter(cstr(git_state_badge(git, path.as_ptr())))) {
-                    let letter = [b' ', tag.as_bytes()[8]]; // "dir_git_X" -> " X"
-                    insert_tagged(buffer, it, &letter, "dir_table", Some(tag));
-                }
+        insert_icon(buffer, it, &e.name, e.is_dir);
+        insert_tagged(buffer, it, &name, "dir_table", e.is_dir.then_some("dir_folder"));
+        insert_tagged(buffer, it, &[b"  ", &size[..], b"  "].concat(), "dir_table", None);
+        insert_tagged(buffer, it, &age, "dir_table", Some("dir_dim"));
+        if let Some(git) = &git {
+            let path = build_filename(&job.full, e.name.to_bytes());
+            if let Some(tag) = git_tag(dir_summary_git_letter(git.badge(&path))) {
+                let letter = [b' ', tag.as_bytes()[8]]; // "dir_git_X" -> " X"
+                insert_tagged(buffer, it, &letter, "dir_table", Some(tag));
             }
-            insert_tagged(buffer, it, b"\n", "dir_table", None);
         }
-        if all.len() > shown {
-            let more = printf_u(&tr("  … and %1$u more (showing %2$u)\n"), &[(all.len() - shown) as u32, shown as u32]);
-            insert_tagged(buffer, it, &more, "dir_dim", None);
-        }
+        insert_tagged(buffer, it, b"\n", "dir_table", None);
+    }
+    if all.len() > shown {
+        let more = printf_u(&tr("  … and %1$u more (showing %2$u)\n"), &[(all.len() - shown) as u32, shown as u32]);
+        insert_tagged(buffer, it, &more, "dir_dim", None);
     }
 }
 
@@ -789,11 +772,8 @@ pub unsafe fn dir_preview_show(app: App, name: *const c_char, full: *const c_cha
         start_us: profile::start(),
     });
     let git = git_state_in(&app.ext);
-    if let Some(r) = cstr(git_state_root(git)) {
-        let f = &full_bytes[..];
-        if vfs_is_remote(f) && (f == r || (f.starts_with(r) && f.get(r.len()) == Some(&b'/'))) {
-            job.branch = cstr(git_state_branch(git)).map(<[u8]>::to_vec); // read by the explorer's git status there
-        }
+    if let Some(git) = git.filter(|g| g.covers(&full_bytes) && vfs_is_remote(&full_bytes)) {
+        job.branch = git.branch().map(<[u8]>::to_vec); // read by the explorer's git status there
     }
 
     if let Some(cached) = dir_cache_lookup(&dir_cache_key(&job)) {

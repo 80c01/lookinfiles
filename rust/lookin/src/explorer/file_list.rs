@@ -24,8 +24,7 @@ use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, tree_n
 use crate::formats::archive_extract::archive_extract_can_browse;
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_scan;
-use crate::git::git_state::{git_state_badge, git_state_in, git_state_make, git_state_put, git_state_same_badges, git_state_same_counts,
-                            GitState};
+use crate::git::git_state::{git_state_in, git_state_make, git_state_put, git_state_same_badges, git_state_same_counts, GitState};
 use crate::git::git_tab::git_tab_update;
 use crate::git::git_utils::{find_git_root, git_read_ahead_behind, scan_git_statuses};
 use crate::glib::{self as g, Gboolean, FALSE};
@@ -36,6 +35,7 @@ use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::rc::Rc;
 
 pub(crate) use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_GAMES,
                                         SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
@@ -88,10 +88,7 @@ fn expanded_remove_under(app: App, path: &[u8]) {
 
 /// The badge markup of path in the application's git state ("" if none)
 fn git_badge(app: App, path: &[u8]) -> Vec<u8> {
-    let c = g::cstring(path);
-    // SAFETY: the application's state (NULL or a state), a C string; the
-    // badge is copied at once
-    unsafe { g::cstr(git_state_badge(git_state_in(&app.ext), c.as_ptr())) }.unwrap_or_default().to_vec()
+    git_state_in(&app.ext).and_then(|g| g.badge(path).map(<[u8]>::to_vec)).unwrap_or_default()
 }
 
 /// The widget of a field of the application, None if unset
@@ -130,21 +127,14 @@ fn update_tree_git_statuses_recursive(app: App, parent: &RowObj) {
     }
 }
 
-/// A state read by a worker, handed to the main thread
-struct ScannedState(Box<GitState>);
-
-// SAFETY: the state is moved whole to the main thread; nothing else holds
-// its tables or strings
-unsafe impl Send for ScannedState {}
-
 /// The git status of base_dir (worker thread)
-fn git_scan_worker(base_dir: &[u8], cancellable: &gio::Cancellable) -> Option<ScannedState> {
+fn git_scan_worker(base_dir: &[u8], cancellable: &gio::Cancellable) -> Option<GitState> {
     let start = profile::start();
     if vfs_is_remote(base_dir) {
         // git status run on the machine
         let state = git_remote_scan(base_dir, Some(cancellable));
         profile::done(start, || [b"remote git status ", base_dir, b" (worker)"].concat());
-        return state.map(ScannedState);
+        return state;
     }
     let dir = g::canonicalize_filename(base_dir, None);
     let statuses = scan_git_statuses(&dir);
@@ -153,7 +143,7 @@ fn git_scan_worker(base_dir: &[u8], cancellable: &gio::Cancellable) -> Option<Sc
     let root = find_git_root(base_dir);
     let state = git_state_make(statuses, root.as_deref(), upstream.is_some(), ahead, behind, None);
     profile::done(start, || [b"git status ", &dir[..], b" (worker)"].concat());
-    Some(ScannedState(state))
+    Some(state)
 }
 
 // One scan at a time: libgit2 cannot stop a status scan, so a scan asked
@@ -179,7 +169,7 @@ fn set_batch_expanding(on: bool) {
 
 /// Git badges arrive after the listing: update the rows (and a directory
 /// preview, which shows git counts) only when something changed
-fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8], state: Option<Box<GitState>>) {
+fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8], state: Option<GitState>) {
     GIT_SCAN_RUNNING.with(|r| r.set(false));
     if GIT_SCAN_WANTED.with(|w| w.replace(false)) {
         // Files changed during the scan: one more scan, after this result
@@ -193,18 +183,13 @@ fn on_git_scan_ready(app: App, cancellable: &gio::Cancellable, scanned_dir: &[u8
     {
         return;
     }
-    let new = state.as_deref().map_or(std::ptr::null(), |s| s as *const GitState);
-    // SAFETY: the application's state (NULL or a state) and the new one
-    let (status_equal, counts_equal) = unsafe {
-        let old = git_state_in(&app.ext);
-        (git_state_same_badges(old, new) != FALSE, git_state_same_counts(old, new) != FALSE)
-    };
+    let old = git_state_in(&app.ext);
+    let status_equal = git_state_same_badges(old.as_deref(), state.as_ref());
+    let counts_equal = git_state_same_counts(old.as_deref(), state.as_ref());
     if status_equal && counts_equal {
         return;
     }
-    // The application owns its state: the old one freed, the new one
-    // handed over
-    git_state_put(&app.ext, state);
+    git_state_put(&app.ext, state.map(Rc::new));
 
     if !status_equal {
         if let Some(tree) = tree_nav_tree(app) {
@@ -251,7 +236,7 @@ pub(crate) fn start_async_git_scan(app: App) {
     let worker = gio::spawn_blocking(move || git_scan_worker(&worker_dir, &worker_cancellable));
     glib::MainContext::ref_thread_default().spawn_local(async move {
         match worker.await {
-            Ok(state) => on_git_scan_ready(app, &cancellable, &dir, state.map(|s| s.0)),
+            Ok(state) => on_git_scan_ready(app, &cancellable, &dir, state),
             Err(_) => GIT_SCAN_RUNNING.with(|r| r.set(false)),
         }
     });

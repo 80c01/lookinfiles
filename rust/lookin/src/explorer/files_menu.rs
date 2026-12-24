@@ -27,7 +27,7 @@ use crate::explorer::file_list_nav::{
 };
 use crate::explorer::file_moves::file_moves_can_undo;
 use crate::explorer::tree_nav::{tree_nav_select, tree_nav_tree};
-use crate::git::git_state::{git_state_covers, git_state_in};
+use crate::git::git_state::git_state_in;
 use crate::git::git_tab::git_tab_show_history;
 use crate::gettext::{tr, tr_static};
 use crate::glib::FALSE;
@@ -224,7 +224,8 @@ fn copy_items(m: &Menu, path: &CStr) {
 /// path is in the repository of a remote machine's folder shown (its root
 /// read by the explorer's git status there: no .git to look at here)
 unsafe fn in_remote_repository(app: App, path: *const c_char) -> bool {
-    vfs_is_remote(crate::glib::cstr(path).unwrap_or_default()) && git_state_covers(git_state_in(&app.ext), path) != FALSE
+    let path = crate::glib::cstr(path).unwrap_or_default();
+    vfs_is_remote(path) && git_state_in(&app.ext).is_some_and(|g| g.covers(path))
 }
 
 /// The kind of the file of row: the preview's when it shows it
