@@ -50,6 +50,7 @@ pub use crate::vim::vim_engine::VimEngine;
 
 /// One step of the incremental search, for DEL (emacs_is_steps)
 pub struct EmacsIsearchStep {
+    pub base: c_int,
     pub query: String,
     pub ms: c_int,
     pub me: c_int,
@@ -106,6 +107,9 @@ pub struct EditorModeState {
     pub emacs_mark_active: Gboolean,
     pub emacs_mark: Option<gtk4::TextMark>,
     pub emacs_last_search: Option<String>,
+    pub emacs_last_regexp: Option<String>, // of C-M-s
+    pub emacs_is_regexp: Gboolean,
+    pub emacs_is_base: c_int, // where an expression is looked for from, typed further
     pub emacs_qr_find: Option<String>,
     pub emacs_is_steps: Option<Vec<EmacsIsearchStep>>,
     pub emacs_is_origin: c_int,
@@ -204,6 +208,9 @@ impl Default for EditorModeState {
             emacs_mark_active: Default::default(),
             emacs_mark: Default::default(),
             emacs_last_search: Default::default(),
+            emacs_last_regexp: Default::default(),
+            emacs_is_regexp: Default::default(),
+            emacs_is_base: Default::default(),
             emacs_qr_find: Default::default(),
             emacs_is_steps: Default::default(),
             emacs_is_origin: Default::default(),

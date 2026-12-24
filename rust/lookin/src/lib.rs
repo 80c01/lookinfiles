@@ -466,6 +466,7 @@ pub mod editor {
     pub mod editor_emacs_move;
     pub mod editor_emacs_rect;
     pub mod editor_emacs_replace;
+    pub mod editor_emacs_search;
     pub mod editor_emacs_shell;
     pub mod editor_defs;
     pub mod editor_expand;
@@ -489,6 +490,7 @@ pub mod editor {
     pub mod editor_swap;
     pub mod editor_tagbar;
     pub mod editor_vim;
+    pub mod emacs_regex;
     pub mod editor_vim_files;
     pub mod editor_vim_rc;
     pub mod editor_watch;

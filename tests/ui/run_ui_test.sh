@@ -262,6 +262,10 @@ key ctrl+g;             shot emacs_region_cleared
 # C-SPC C-SPC sets then deactivates the mark
 xdotool keydown ctrl key --delay 120 space space f keyup ctrl
                         shot emacs_mark_deactivated
+key ctrl+alt+s
+xdotool type --delay 80 "ta.k"
+                        shot emacs_regexp_isearch
+key ctrl+g
 key ctrl+u 3 asterisk;  shot emacs_argument           # three stars typed
 key ctrl+slash
 key F3 minus F4 F4;     shot emacs_macro_played       # "-" recorded, then played

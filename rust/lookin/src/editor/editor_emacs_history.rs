@@ -22,7 +22,7 @@ thread_local! {
 /// searches share one
 fn name(prompt: &str) -> &str {
     if prompt.contains("I-search") {
-        return "I-search";
+        return if prompt.contains("egexp") { "Regexp I-search" } else { "I-search" };
     }
     if prompt.starts_with("Query replace") {
         return "Query replace";

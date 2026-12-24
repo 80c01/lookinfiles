@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Emacs mode: search and query replace of regular expressions (`C-M-s`, `C-M-r`,
+  `C-M-%`), in the syntax of Emacs.
 - Emacs mode: shell commands (`M-!`, `M-|`), and `M-p` / `M-n` for the answers
   given before in the minibuffer.
 - Emacs mode: keyboard macros (`F3`, `F4`, `C-x e`), rectangles (`C-x r k`,

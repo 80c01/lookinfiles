@@ -2400,6 +2400,14 @@ msgstr ""
 "occurrence, ! toutes les suivantes, . celle-ci puis arrêter, ^ revenir, q "
 "arrêter"
 
+#: src/chrome/help.c
+msgid ""
+"The same with a regular expression, in the Emacs syntax; \\1 and \\& in the "
+"replacement: a group, the match"
+msgstr ""
+"De même avec une expression régulière, dans la syntaxe d’Emacs ; \\1 et \\& "
+"dans le remplacement : un groupe, la correspondance"
+
 #: src/chrome/help.c:317
 msgid ""
 "Fill the paragraph, or each one of the region, to 72 columns (C-u 80 C-x f "

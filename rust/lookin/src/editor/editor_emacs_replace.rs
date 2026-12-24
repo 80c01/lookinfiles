@@ -1,10 +1,12 @@
-//! M-% of the Emacs mode: each match from point (or of the region) is shown
-//! and replaced only when the user says so.
+//! M-% of the Emacs mode, C-M-% for a regular expression: each match from
+//! point (or of the region) is shown and replaced only when the user says so.
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
+use crate::editor::editor_emacs_search::{capital, Search};
+use crate::editor::emacs_regex::{expand, Match};
 use crate::editor::editor_modes_private::{EMACS_MINI_QUERY, EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -15,26 +17,49 @@ use std::ffi::{c_int, c_uint};
 const MAX_SHOWN: usize = 10000;
 const HELP: &str = "y / SPC replace, n / DEL skip, ! all the rest, . this one then stop, ^ / u back to the previous one, q / RET stop";
 
-/// A match answered: where, and its text when it was replaced
+/// A match as it was found, and what replaces it
+#[derive(Clone, Default)]
+struct Found {
+    text: String,
+    rep: String,
+}
+
+/// A match answered
 struct Step {
     at: TextMark,
-    before: Option<String>,
+    found: Found,
+    replaced: bool,
+}
+
+/// What replaces the matches
+struct Replacement {
+    text: String,
+    regexp: bool,
+    follow_case: bool, // nothing typed with a capital
 }
 
 /// The replacement running in a tab
 struct Query {
-    find: String,
-    rep: String,
-    from: TextMark, // the match shown
+    search: Search,
+    rep: Replacement,
+    found: Found, // the match shown
+    from: TextMark,
     to: TextMark,
     end: TextMark, // where the region ends
     steps: Vec<Step>,
     all: usize, // replaced by !
 }
 
+impl Query {
+    fn count(&self) -> usize {
+        self.all + self.steps.iter().filter(|s| s.replaced).count()
+    }
+}
+
 #[derive(Default)]
 struct State {
-    last: Option<(String, String)>, // the pair an empty answer takes
+    regexp: bool, // C-M-% asked
+    last: [Option<(String, String)>; 2], // the pair an empty answer takes; of C-M-%
     running: Option<Query>,
 }
 
@@ -42,42 +67,56 @@ fn state<R>(tab: &Tab, f: impl FnOnce(&mut State) -> R) -> R {
     f(&mut tab.ext.get_or_init::<RefCell<State>>().borrow_mut())
 }
 
-/// M-%: ask what to replace
-pub fn replace_ask(tab: &Tab) {
-    let prompt = match state(tab, |s| s.last.clone()) {
-        Some((find, rep)) => format!("Query replace (default {find} → {rep}): "),
-        None => "Query replace: ".to_string(),
+/// The name of the command in its prompts
+fn title(regexp: bool) -> &'static str {
+    if regexp { "Query replace regexp" } else { "Query replace" }
+}
+
+/// M-%, C-M-%: ask what to replace
+pub fn replace_ask(tab: &Tab, regexp: bool) {
+    let last = state(tab, |s| {
+        s.regexp = regexp;
+        s.last[regexp as usize].clone()
+    });
+    let title = title(regexp);
+    let prompt = match last {
+        Some((find, rep)) => format!("{title} (default {find} → {rep}): "),
+        None => format!("{title}: "),
     };
     emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_FIND, &prompt, "");
 }
 
 /// The text to replace was typed: ask what with
 pub fn replace_find_typed(tab: &Tab, find: &str) {
+    let regexp = state(tab, |s| s.regexp);
     if find.is_empty() {
         emacs_close_minibuffer(tab);
-        if let Some((find, rep)) = state(tab, |s| s.last.clone()) {
+        if let Some((find, rep)) = state(tab, |s| s.last[regexp as usize].clone()) {
             start(tab, &find, &rep);
         }
         return;
     }
+    if let Err(wrong) = Search::new(find, regexp) {
+        return emacs_minibuffer_hint(tab, &format!("[{wrong}]"));
+    }
     set(tab, |s| s.emacs_qr_find = Some(find.to_string()));
-    emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_REP, &format!("Query replace {find} with: "), "");
+    emacs_open_minibuffer(tab, EMACS_MINI_QUERY_REPLACE_REP, &format!("{} {find} with: ", title(regexp)), "");
 }
 
 /// The replacement was typed: go
 pub fn replace_rep_typed(tab: &Tab, rep: &str) {
+    if state(tab, |s| s.regexp) && expand(rep, &[], 0).is_none() {
+        return emacs_minibuffer_hint(tab, "[Invalid use of \\ in replacement text]");
+    }
     let find = get(tab, |s| s.emacs_qr_find.take()).unwrap_or_default();
-    state(tab, |s| s.last = Some((find.clone(), rep.to_string())));
+    state(tab, |s| s.last[s.regexp as usize] = Some((find.clone(), rep.to_string())));
     emacs_close_minibuffer(tab);
     start(tab, &find, rep);
 }
 
 /// The replacement with the case of the text it replaces: "Foo" and "FOO"
-/// give "Bar" and "BAR" when both were typed in lower case
-fn cased(found: &str, find: &str, rep: &str) -> String {
-    if find.chars().chain(rep.chars()).any(char::is_uppercase) {
-        return rep.to_string();
-    }
+/// give "Bar" and "BAR"
+fn cased(found: &str, rep: String) -> String {
     let letters: Vec<char> = found.chars().filter(|c| c.is_uppercase() || c.is_lowercase()).collect();
     if letters.len() > 1 && letters.iter().all(|c| c.is_uppercase()) {
         return rep.to_uppercase();
@@ -86,11 +125,17 @@ fn cased(found: &str, find: &str, rep: &str) -> String {
         let mut chars = rep.chars();
         return chars.next().map_or(String::new(), |c| c.to_uppercase().chain(chars).collect());
     }
-    rep.to_string()
+    rep
 }
 
-fn find_from(b: &TextBuffer, find: &str, from: &TextIter, end: &TextMark) -> Option<(TextIter, TextIter)> {
-    from.forward_search(find, isearch_flags(find), Some(&b.iter_at_mark(end)))
+impl Replacement {
+    /// What replaces a match, nth others before
+    fn of(&self, m: &Match, nth: usize) -> Found {
+        let text = m.groups.first().cloned().flatten().unwrap_or_default();
+        let rep = if self.regexp { expand(&self.text, &m.groups, nth).unwrap_or_default() } else { self.text.clone() };
+        let rep = if self.follow_case { cased(&text, rep) } else { rep };
+        Found { text, rep }
+    }
 }
 
 fn start(tab: &Tab, find: &str, rep: &str) {
@@ -99,51 +144,50 @@ fn start(tab: &Tab, find: &str, rep: &str) {
         emacs_echo(tab, "Buffer is read-only");
         return;
     }
+    let regexp = state(tab, |s| s.regexp);
+    let Ok(search) = Search::new(find, regexp) else { return };
     replace_forget(tab);
     // The region, else from point to the end
     let point = b.iter_at_mark(&b.get_insert());
     let (from, to) = b.selection_bounds().unwrap_or((point, b.end_iter()));
     set_mark(tab, &from);
     emacs_deactivate_mark(tab);
+    let lazy = isearch_tag(&b, ISEARCH_LAZY_TAG, c"@editor_match");
+    for m in search.all(&b, from.offset(), Some(to.offset()), MAX_SHOWN) {
+        b.apply_tag(&lazy, &b.iter_at_offset(m.start), &b.iter_at_offset(m.end));
+    }
     let query = Query {
-        find: find.to_string(),
-        rep: rep.to_string(),
+        search,
+        rep: Replacement { text: rep.to_string(), regexp, follow_case: !capital(find, regexp) && !capital(rep, regexp) },
+        found: Found::default(),
         from: b.create_mark(None, &from, true),
         to: b.create_mark(None, &from, true),
         end: b.create_mark(None, &to, false),
         steps: Vec::new(),
         all: 0,
     };
-    let lazy = isearch_tag(&b, ISEARCH_LAZY_TAG, c"@editor_match");
-    let mut it = from;
-    for _ in 0..MAX_SHOWN {
-        let Some((s, e)) = find_from(&b, find, &it, &query.end) else { break };
-        b.apply_tag(&lazy, &s, &e);
-        it = e;
-    }
     state(tab, |s| s.running = Some(query));
-    if next(tab, from.offset(), true) {
-        emacs_open_minibuffer(tab, EMACS_MINI_QUERY, &format!("Query replacing {find} with {rep}: (y/n/!/./^/q, ? help) "), "");
+    if next(tab, from.offset()) {
+        let what = if regexp { "Query replacing regexp" } else { "Query replacing" };
+        emacs_open_minibuffer(tab, EMACS_MINI_QUERY, &format!("{what} {find} with {rep}: (y/n/!/./^/q, ? help) "), "");
     } else {
         finish(tab);
     }
 }
 
-/// Go to the next match from an offset, shown or not; false: none is left
-fn next(tab: &Tab, from: c_int, shown: bool) -> bool {
+/// Show the next match from an offset; false: none is left (an empty one at
+/// the very end is none, as in Emacs: ^ over whole lines leaves the next one)
+fn next(tab: &Tab, from: c_int) -> bool {
     let Some(b) = tab_buffer(tab) else { return false };
     let found = state(tab, |s| {
-        let q = s.running.as_ref()?;
-        let (s, e) = find_from(&b, &q.find, &b.iter_at_offset(from), &q.end)?;
-        Some((q.from.clone(), q.to.clone(), s, e))
+        let q = s.running.as_mut()?;
+        let end = b.iter_at_mark(&q.end).offset();
+        let m = q.search.forward(&b, from, Some(end)).filter(|m| m.start < end)?;
+        q.found = q.rep.of(&m, q.count());
+        Some((q.from.clone(), q.to.clone(), m))
     });
-    let Some((from, to, s, e)) = found else { return false };
-    if shown {
-        show(tab, &b, (&from, &to), &s, &e);
-    } else {
-        b.move_mark(&from, &s);
-        b.move_mark(&to, &e);
-    }
+    let Some((from, to, m)) = found else { return false };
+    show(tab, &b, (&from, &to), &b.iter_at_offset(m.start), &b.iter_at_offset(m.end));
     true
 }
 
@@ -159,58 +203,88 @@ fn show(tab: &Tab, b: &TextBuffer, marks: (&TextMark, &TextMark), s: &TextIter, 
     }
 }
 
-/// Replace the match shown, or skip it; where to go on from. None: the text
-/// changed under it (reloaded, edited meanwhile). all: ! was answered, no
-/// way back to remember
-fn answer(tab: &Tab, replace: bool, all: bool) -> Option<c_int> {
+/// The match shown: its bounds, itself. None: the text changed under it
+/// (reloaded, edited meanwhile)
+fn current(tab: &Tab, b: &TextBuffer) -> Option<(TextIter, TextIter, Found)> {
+    let (from, to, found) = state(tab, |s| s.running.as_ref().map(|q| (q.from.clone(), q.to.clone(), q.found.clone())))?;
+    let (s, e) = (b.iter_at_mark(&from), b.iter_at_mark(&to));
+    (b.text(&s, &e, true) == found.text).then_some((s, e, found))
+}
+
+/// Replace the match shown, or skip it; where to go on from
+fn answer(tab: &Tab, replaced: bool) -> Option<c_int> {
     let b = tab_buffer(tab)?;
-    let (from, to, find, rep) = state(tab, |s| {
-        s.running.as_ref().map(|q| (q.from.clone(), q.to.clone(), q.find.clone(), q.rep.clone()))
-    })?;
-    let (mut s, mut e) = (b.iter_at_mark(&from), b.iter_at_mark(&to));
-    let found = b.text(&s, &e, true).to_string();
-    if found.to_lowercase() != find.to_lowercase() {
-        return None;
-    }
-    let at = (!all).then(|| b.create_mark(None, &s, true));
-    if replace {
-        let rep = cased(&found, &find, &rep);
+    let (mut s, mut e, found) = current(tab, &b)?;
+    let at = b.create_mark(None, &s, true);
+    if replaced {
         b.begin_user_action();
         b.delete(&mut s, &mut e);
-        b.insert(&mut s, &rep);
+        b.insert(&mut s, &found.rep);
         b.end_user_action();
         e = s;
     }
+    b.place_cursor(&e);
+    // An empty match (^, x*) would be found again there
+    let on = e.offset() + found.text.is_empty() as c_int;
+    let more = on <= b.char_count();
     state(tab, |s| {
         if let Some(q) = s.running.as_mut() {
-            match at {
-                Some(at) => q.steps.push(Step { at, before: replace.then_some(found) }),
-                None => q.all += 1,
-            }
+            q.steps.push(Step { at, found, replaced });
         }
     });
-    b.place_cursor(&e);
-    Some(e.offset())
+    more.then_some(on)
+}
+
+/// !: this match and all the ones after, one undo step
+fn answer_all(tab: &Tab) {
+    let Some(b) = tab_buffer(tab) else { return };
+    let Some((from, ..)) = current(tab, &b) else { return };
+    let found: Vec<(Match, String)> = state(tab, |s| {
+        let Some(q) = s.running.as_mut() else { return Vec::new() };
+        let end = b.iter_at_mark(&q.end).offset();
+        let mut all = q.search.all(&b, from.offset(), Some(end), usize::MAX);
+        all.retain(|m| m.start < end);
+        let before = q.count();
+        q.all += all.len();
+        all.into_iter().enumerate().map(|(i, m)| (q.rep.of(&m, before + i).rep, m)).map(|(rep, m)| (m, rep)).collect()
+    });
+    b.begin_user_action();
+    let mut last = None;
+    // From the last one: the places of the others stay true
+    for (m, rep) in found.iter().rev() {
+        let (mut s, mut e) = (b.iter_at_offset(m.start), b.iter_at_offset(m.end));
+        b.delete(&mut s, &mut e);
+        b.insert(&mut s, rep);
+        last.get_or_insert_with(|| b.create_mark(None, &s, true));
+    }
+    b.end_user_action();
+    if let Some(last) = last {
+        b.place_cursor(&b.iter_at_mark(&last));
+        b.delete_mark(&last);
+    }
 }
 
 /// ^ / u: the match before this one again, with the text it had
 fn back(tab: &Tab) {
     let Some(b) = tab_buffer(tab) else { return };
     let step = state(tab, |s| {
-        s.running.as_mut().and_then(|q| q.steps.pop().map(|p| (p, q.find.clone(), q.rep.clone(), q.from.clone(), q.to.clone())))
+        let q = s.running.as_mut()?;
+        let step = q.steps.pop()?;
+        q.found = step.found.clone();
+        Some((step, q.from.clone(), q.to.clone()))
     });
-    let Some((step, find, rep, from, to)) = step else {
+    let Some((step, from, to)) = step else {
         emacs_minibuffer_hint(tab, "No previous match");
         return;
     };
     let mut s = b.iter_at_mark(&step.at);
-    let length = step.before.as_deref().map_or(find.chars().count(), |t| cased(t, &find, &rep).chars().count());
+    let now = if step.replaced { &step.found.rep } else { &step.found.text };
     let mut e = s;
-    e.forward_chars(length as c_int);
-    if let Some(before) = &step.before {
+    e.forward_chars(now.chars().count() as c_int);
+    if step.replaced {
         b.begin_user_action();
         b.delete(&mut s, &mut e);
-        b.insert(&mut s, before);
+        b.insert(&mut s, &step.found.text);
         b.end_user_action();
         e = s;
         s = b.iter_at_mark(&step.at);
@@ -231,7 +305,7 @@ pub fn replace_forget(tab: &Tab) {
 
 /// Stop: say how many were replaced
 fn finish(tab: &Tab) {
-    let count = state(tab, |s| s.running.as_ref().map_or(0, |q| q.all + q.steps.iter().filter(|s| s.before.is_some()).count()));
+    let count = state(tab, |s| s.running.as_ref().map_or(0, Query::count));
     replace_forget(tab);
     if let Some(b) = tab_buffer(tab) {
         isearch_clear_highlight(&b);
@@ -254,17 +328,14 @@ pub fn replace_key(tab: &Tab, keyval: c_uint, state: c_uint) -> bool {
     let yes = is(gdk::GDK_KEY_y) || is(gdk::GDK_KEY_Y) || is(gdk::GDK_KEY_space);
     let no = [gdk::GDK_KEY_n, gdk::GDK_KEY_N, gdk::GDK_KEY_BackSpace, gdk::GDK_KEY_Delete].into_iter().any(is);
     if yes || no {
-        if !answer(tab, yes, false).is_some_and(|from| next(tab, from, true)) {
+        if !answer(tab, yes).is_some_and(|from| next(tab, from)) {
             finish(tab);
         }
     } else if is(gdk::GDK_KEY_exclam) {
-        let Some(b) = tab_buffer(tab) else { return true };
-        b.begin_user_action(); // one undo step
-        while answer(tab, true, true).is_some_and(|from| next(tab, from, false)) {}
-        b.end_user_action();
+        answer_all(tab);
         finish(tab);
     } else if is(gdk::GDK_KEY_period) {
-        answer(tab, true, false);
+        answer(tab, true);
         finish(tab);
     } else if is(gdk::GDK_KEY_asciicircum) || is(gdk::GDK_KEY_u) {
         back(tab);

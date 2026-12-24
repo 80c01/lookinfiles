@@ -370,6 +370,7 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Emacs mode"), c"M-h / C-M-SPC / C-x h", N_(c"Mark the paragraph / the next expression / everything"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-s / C-r", N_(c"Incremental search: again for next / previous (wraps), DEL undo step, C-w add word, RET stop, C-g back"), 0),
     e(N_(c"Editor: Emacs mode"), c"M-%", N_(c"Query replace from point or in the region: y / n each match, ! all the rest, . this one and stop, ^ back, q stop"), 0),
+    e(N_(c"Editor: Emacs mode"), c"C-M-s / C-M-r / C-M-%", N_(c"The same with a regular expression, in the Emacs syntax; \\1 and \\& in the replacement: a group, the match"), 0),
     e(N_(c"Editor: Emacs mode"), c"M-q", N_(c"Fill the paragraph, or each one of the region, to 72 columns (C-u 80 C-x f sets another width); comment marks and list bullets kept"), 0),
     e(N_(c"Editor: Emacs mode"), c"M-u / M-l / M-c", N_(c"Uppercase, lowercase, capitalize word"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-x C-u / C-x C-l", N_(c"Uppercase / lowercase the region"), 0),

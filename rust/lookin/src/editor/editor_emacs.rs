@@ -64,11 +64,12 @@ fn name_or_path(tab: &Tab) -> String {
 
 /// M-x command names offered by Tab completion, with those of
 /// editor_emacs_commands
-const MX_COMMANDS: [&str; 28] = [
+const MX_COMMANDS: [&str; 31] = [
     "auto-revert-mode", "display-line-numbers-mode", "dunnet",
     "flymake-show-buffer-diagnostics", "goto-line",
-    "imenu-list", "lsp-execute-code-action", "lsp-find-implementation", "lsp-find-type-definition",
-    "lsp-format-buffer", "lsp-format-region", "lsp-rename", "notepad-mode", "org-mode", "query-replace", "redo",
+    "imenu-list", "isearch-backward-regexp", "isearch-forward-regexp", "lsp-execute-code-action", "lsp-find-implementation", "lsp-find-type-definition",
+    "lsp-format-buffer", "lsp-format-region", "lsp-rename", "notepad-mode", "org-mode", "query-replace",
+    "query-replace-regexp", "redo",
     "revert-buffer", "save-buffer", "set-justification-center", "set-justification-full",
     "set-justification-left", "set-justification-right", "text-mode", "toggle-truncate-lines", "undo",
     "vim-mode", "visual-line-mode", "write-file",
@@ -220,8 +221,11 @@ fn run_mx(tab: &Tab, text: &str) {
         editor_mx_run_code(tab, cmd.as_bytes());
     } else if cmd == "goto-line" {
         emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
-    } else if cmd == "query-replace" {
-        replace_ask(tab);
+    } else if cmd == "query-replace" || cmd == "query-replace-regexp" {
+        replace_ask(tab, cmd.ends_with("regexp"));
+    } else if cmd == "isearch-forward-regexp" || cmd == "isearch-backward-regexp" {
+        emacs_close_minibuffer(tab);
+        isearch_start(tab, cmd.contains("forward"), true);
     } else if cmd == "save-buffer" {
         emacs_close_minibuffer(tab);
         emacs_save_buffer(tab);
@@ -1061,14 +1065,11 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     // 6. Find & Replace (I-search / Query Replace)
     if ctrl && (is_key(gdk::GDK_KEY_s, gdk::GDK_KEY_S) || is_key(gdk::GDK_KEY_r, gdk::GDK_KEY_R)) {
         let fwd = is_key(gdk::GDK_KEY_s, gdk::GDK_KEY_S);
-        emacs_open_minibuffer(tab,
-                              if fwd { EMACS_MINI_ISEARCH_FWD } else { EMACS_MINI_ISEARCH_BWD },
-                              if fwd { "I-search: " } else { "I-search backward: " }, "");
-        isearch_start(tab, fwd);
+        isearch_start(tab, fwd, alt || argument(tab).is_some());
         return TRUE;
     }
     if alt && (keyval == key(gdk::GDK_KEY_percent) || (shift && keyval == key(gdk::GDK_KEY_5))) {
-        replace_ask(tab);
+        replace_ask(tab, ctrl);
         return TRUE;
     }
 

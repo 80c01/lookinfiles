@@ -1,19 +1,22 @@
-//! Incremental search of the Emacs mode (C-s / C-r), as in Emacs: the match
-//! grows as the query is typed, DEL undoes a step.
+//! Incremental search of the Emacs mode (C-s / C-r, C-M-s / C-M-r for a
+//! regular expression), as in Emacs: the match grows as the query is typed,
+//! DEL undoes a step.
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_history::{history_add, history_step};
-use crate::editor::editor_modes_private::EmacsIsearchStep;
+use crate::editor::editor_emacs_search::Search;
+use crate::editor::editor_modes_private::{EmacsIsearchStep, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD};
+use crate::editor::emacs_regex::quote;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
 
-const ISEARCH_MAX_LAZY: c_int = 10000;
+const ISEARCH_MAX_LAZY: usize = 10000;
 const ISEARCH_QUERY_KEY: &str = "isearch-query";
 
 const MOVES: [(c_int, gtk4::MovementStep, c_int); 8] = [
@@ -40,6 +43,8 @@ pub enum IsearchKey {
 #[derive(Default, Clone, Copy)]
 struct Is {
     origin: c_int,
+    base: c_int,
+    regexp: bool,
     ms: c_int,
     me: c_int,
     has: bool,
@@ -51,6 +56,8 @@ struct Is {
 fn is_get(tab: &Tab) -> Is {
     get(tab, |s| Is {
         origin: s.emacs_is_origin,
+        base: s.emacs_is_base,
+        regexp: s.emacs_is_regexp != FALSE,
         ms: s.emacs_is_ms,
         me: s.emacs_is_me,
         has: s.emacs_is_has != FALSE,
@@ -63,6 +70,8 @@ fn is_get(tab: &Tab) -> Is {
 fn is_set(tab: &Tab, is: Is) {
     set(tab, |s| {
         s.emacs_is_origin = is.origin;
+        s.emacs_is_base = is.base;
+        s.emacs_is_regexp = is.regexp as Gboolean;
         s.emacs_is_ms = is.ms;
         s.emacs_is_me = is.me;
         s.emacs_is_has = is.has as Gboolean;
@@ -76,16 +85,16 @@ pub fn isearch_query(tab: &Tab) -> String {
     mb_entry(tab).map(|e| e.text().to_string()).unwrap_or_default()
 }
 
-/// Search q from offset from; forward finds a match starting at or after
-/// it, backward one ending at or before it
-fn isearch_find(buffer: &gtk4::TextBuffer, q: &str, from: c_int, forward: bool) -> Option<(c_int, c_int)> {
-    let it = buffer.iter_at_offset(from);
-    let found = if forward {
-        it.forward_search(q, isearch_flags(q), None)
-    } else {
-        it.backward_search(q, isearch_flags(q), None)
-    };
-    found.map(|(s, e)| (s.offset(), e.offset()))
+/// The prompt the searches of this kind are remembered under
+fn history(is: Is) -> &'static str {
+    if is.regexp { "Regexp I-search: " } else { "I-search: " }
+}
+
+/// Search from offset from; forward finds a match starting at or after it,
+/// backward one before it
+fn isearch_find(buffer: &gtk4::TextBuffer, search: &Search, from: c_int, forward: bool) -> Option<(c_int, c_int)> {
+    let found = if forward { search.forward(buffer, from, None) } else { search.backward(buffer, from) };
+    found.map(|m| (m.start, m.end))
 }
 
 /// Show the search state: prompt, highlighted matches, match count, cursor
@@ -95,13 +104,12 @@ fn isearch_update(tab: &Tab) {
     let is = is_get(tab);
     // "Failing wrapped I-search backward: "
     let failing = is.failing && !q.is_empty();
-    let wrapped = match (is.wrapped, failing) {
-        (true, true) => "wrapped ",
-        (true, false) => "Wrapped ",
-        _ => "",
-    };
-    let prompt = format!("{}{wrapped}I-search{}: ", if failing { "Failing " } else { "" },
-                         if is.forward { "" } else { " backward" });
+    let words = [(failing, "failing "), (is.wrapped, "wrapped "), (is.regexp, "regexp ")];
+    let mut prompt: String = words.iter().filter(|w| w.0).map(|w| w.1).collect();
+    if let Some(first) = prompt.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    prompt.push_str(if is.forward { "I-search: " } else { "I-search backward: " });
     if let Some(l) = mb_prompt(tab) {
         l.set_text(&prompt);
     }
@@ -111,21 +119,15 @@ fn isearch_update(tab: &Tab) {
     }
 
     isearch_clear_highlight(&buffer);
+    let search = Search::new(&q, is.regexp);
     let (mut total, mut index) = (0, 0);
-    if !q.is_empty() {
+    if let Some(search) = search.as_ref().ok().filter(|_| !q.is_empty()) {
         let lazy = isearch_tag(&buffer, ISEARCH_LAZY_TAG, c"@editor_match");
-        let mut it = buffer.start_iter();
-        while total < ISEARCH_MAX_LAZY {
-            let Some((s, mut e)) = it.forward_search(&q, isearch_flags(&q), None) else { break };
-            total += 1;
-            if is.has && s.offset() <= is.ms {
-                index = total;
-            }
-            buffer.apply_tag(&lazy, &s, &e);
-            if s == e && !e.forward_char() {
-                break;
-            }
-            it = e;
+        let all = search.all(&buffer, 0, None, ISEARCH_MAX_LAZY);
+        total = all.len();
+        index = all.iter().filter(|m| is.has && m.start <= is.ms).count();
+        for m in all {
+            buffer.apply_tag(&lazy, &buffer.iter_at_offset(m.start), &buffer.iter_at_offset(m.end));
         }
     }
     let mut cur = if is.has {
@@ -148,6 +150,8 @@ fn isearch_update(tab: &Tab) {
     let plus = if total >= ISEARCH_MAX_LAZY { "+" } else { "" };
     let hint = if q.is_empty() {
         String::new()
+    } else if let Err(wrong) = search {
+        format!("[{wrong}]") // half typed: the match before stays
     } else if is.failing {
         format!("[?/{total}{plus}]")
     } else {
@@ -163,6 +167,7 @@ fn steps_push(tab: &Tab, query: String) {
     let is = is_get(tab);
     let step = EmacsIsearchStep {
         query,
+        base: is.base,
         ms: is.ms,
         me: is.me,
         has: is.has as Gboolean,
@@ -199,9 +204,13 @@ fn isearch_query_changed(tab: &Tab) {
         is.has = false;
         is.failing = false;
         is.wrapped = false;
-    } else if !is.failing {
+        is.base = is.origin;
+    } else if is.regexp || !is.failing {
         let Some(buffer) = tab_buffer(tab) else { return };
-        let from = if is.forward {
+        let Ok(search) = Search::new(&q, is.regexp) else { return isearch_update(tab) };
+        let from = if is.regexp {
+            is.base // "ab*" may match before "ab" did, and after it failed
+        } else if is.forward {
             if is.has {
                 is.ms
             } else {
@@ -215,11 +224,12 @@ fn isearch_query_changed(tab: &Tab) {
                 is.origin
             }
         };
-        match isearch_find(&buffer, &q, from, is.forward) {
+        match isearch_find(&buffer, &search, from, is.forward) {
             Some((ms, me)) => {
                 is.ms = ms;
                 is.me = me;
                 is.has = true;
+                is.failing = false;
             }
             None => {
                 is.failing = true;
@@ -238,7 +248,7 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
     isearch_push(tab);
     let mut is = is_get(tab);
     if q.is_empty() {
-        let last = get(tab, |s| s.emacs_last_search.clone()).unwrap_or_default();
+        let last = get(tab, |s| if is.regexp { s.emacs_last_regexp.clone() } else { s.emacs_last_search.clone() }).unwrap_or_default();
         if last.is_empty() {
             set(tab, |s| {
                 if let Some(v) = s.emacs_is_steps.as_mut() {
@@ -256,28 +266,33 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
     if forward != is.forward {
         // Reversing keeps the match: the cursor goes to its other end
         is.forward = forward;
+        if is.has {
+            is.base = if forward { is.ms } else { is.ms + 1 };
+        }
         is_set(tab, is);
         isearch_update(tab);
         return;
     }
     let Some(buffer) = tab_buffer(tab) else { return };
+    let Ok(search) = Search::new(&q, is.regexp) else { return isearch_update(tab) };
     let from = if is.failing {
         is.wrapped = true;
         if forward {
             0
         } else {
-            buffer.char_count()
+            buffer.char_count() + is.regexp as c_int // an empty match at the end too
         }
     } else if is.has {
         let mut from = if forward { is.me } else { is.ms };
-        if is.ms == is.me {
+        if is.ms == is.me && (forward || !is.regexp) {
             from += if forward { 1 } else { -1 };
         }
         from
     } else {
         is.origin
     };
-    match isearch_find(&buffer, &q, from, forward) {
+    is.base = from;
+    match isearch_find(&buffer, &search, from, forward) {
         Some((ms, me)) => {
             is.ms = ms;
             is.me = me;
@@ -297,9 +312,11 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
 fn isearch_backspace(tab: &Tab) {
     let Some(step) = get(tab, |s| s.emacs_is_steps.as_mut().and_then(Vec::pop)) else { return };
     isearch_set_query(tab, &step.query);
-    let origin = is_get(tab).origin;
+    let Is { origin, regexp, .. } = is_get(tab);
     is_set(tab, Is {
         origin,
+        regexp,
+        base: step.base,
         ms: step.ms,
         me: step.me,
         has: step.has != FALSE,
@@ -323,6 +340,7 @@ fn isearch_yank_word(tab: &Tab) {
     let word = buffer.text(&s, &e, false);
     if !word.is_empty() {
         isearch_push(tab);
+        let word = if is.regexp { quote(&word) } else { word.to_string() };
         let q = format!("{}{word}", isearch_query(tab));
         isearch_set_query(tab, &q);
         isearch_query_changed(tab);
@@ -338,7 +356,11 @@ pub fn isearch_typed(tab: &Tab) {
     }
 }
 
-pub fn isearch_start(tab: &Tab, forward: bool) {
+/// C-s, C-r; regexp: C-M-s, C-M-r
+pub fn isearch_start(tab: &Tab, forward: bool, regexp: bool) {
+    let is = Is { forward, regexp, ..is_get(tab) };
+    is_set(tab, is);
+    emacs_open_minibuffer(tab, if forward { EMACS_MINI_ISEARCH_FWD } else { EMACS_MINI_ISEARCH_BWD }, history(is), "");
     let Some(b) = tab_buffer(tab) else { return };
     let it = b.iter_at_mark(&b.get_insert());
     b.place_cursor(&it); // drop the selection
@@ -346,7 +368,7 @@ pub fn isearch_start(tab: &Tab, forward: bool) {
         s.emacs_mark_active = FALSE;
         s.emacs_is_steps.get_or_insert_with(Vec::new).clear();
     });
-    is_set(tab, Is { origin: it.offset(), forward, ..is_get(tab) });
+    is_set(tab, Is { origin: it.offset(), base: it.offset(), ..is });
     set(tab, |s| {
         s.emacs_is_has = FALSE;
         s.emacs_is_failing = FALSE;
@@ -366,8 +388,9 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
     let origin = b.iter_at_offset(is_get(tab).origin);
     if accept != FALSE {
         if !q.is_empty() {
-            history_add("I-search: ", &q);
-            set(tab, |s| s.emacs_last_search = Some(q.clone()));
+            let is = is_get(tab);
+            history_add(history(is), &q);
+            set(tab, |s| *if is.regexp { &mut s.emacs_last_regexp } else { &mut s.emacs_last_search } = Some(q.clone()));
         }
         // The mark stays where the search started (C-x C-x / C-u C-SPC)
         let moved = origin != b.iter_at_mark(&b.get_insert());
@@ -409,10 +432,11 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
         return IsearchKey::Used;
     }
     if alt && !ctrl && (k == key(gdk::GDK_KEY_p) || k == key(gdk::GDK_KEY_n)) {
-        if let Some(q) = history_step("I-search: ", &isearch_query(tab), k == key(gdk::GDK_KEY_p)) {
+        if let Some(q) = history_step(history(is_get(tab)), &isearch_query(tab), k == key(gdk::GDK_KEY_p)) {
             isearch_push(tab);
             // Another search: from where this one started
-            is_set(tab, Is { has: false, failing: false, wrapped: false, ..is_get(tab) });
+            let is = is_get(tab);
+            is_set(tab, Is { base: is.origin, has: false, failing: false, wrapped: false, ..is });
             isearch_set_query(tab, &q);
             isearch_query_changed(tab);
         }

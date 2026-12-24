@@ -1835,8 +1835,7 @@ fn press(keys: &str) {
                 let t = entry(w);
                 activate(w, &t);
             } else {
-                let t = entry(w) + typed;
-                set_entry(w, &t);
+                type_(w, typed);
             }
             continue;
         }
@@ -2050,6 +2049,24 @@ fn commands() {
         ("|ab", "M-! t r u e RET C-u M-! e c h o SPC z RET C-u M-! M-p RET", "|zzab"),
         ("|ab", "C-u M-! e c h o SPC z RET C-u M-! t M-p M-n r u e RET", "|zab"),
         ("|a b a b", "C-s b RET C-s M-p RET", "a b a b|"),
+        // expressions: C-M-s, C-M-r, C-u C-s; the match may start before the one of a shorter query
+        ("|a1 b22 c", "C-M-s [ 0 - 9 ] + RET", "a1| b22 c"),
+        ("|a1 b22 c", "C-M-s [ 0 - 9 ] + C-s RET", "a1 b22| c"),
+        ("|a1 b22 c", "C-u C-s [ 0 - 9 ] + C-M-s RET", "a1 b22| c"),
+        ("a1 b22 c|", "C-M-r [ 0 - 9 ] + RET", "a1 b|22 c"),
+        ("a1 b22 c|", "C-M-r [ 0 - 9 ] + C-r RET", "a|1 b22 c"),
+        ("a1 b22 c|", "C-M-r [ 0 - 9 ] + C-r C-r C-r RET", "a1 b|22 c"), // around the start
+        ("a1 b22 c|", "C-M-r [ 0 - 9 ] + C-s C-s RET", "a1 b22| c"),
+        ("|ab a abb", "C-M-s a b b * RET", "ab| a abb"),
+        ("|ab a abb", "C-M-s a b b DEL RET", "ab| a abb"),
+        ("|ab cd", "C-M-s x \\ | c RET", "ab c|d"), // x fails, x\| is half typed
+        ("|ab cd", "C-M-s c \\ ( RET", "ab c|d"),
+        ("|a\nb\nc", "C-M-s ^ C-s C-s RET", "a\nb\n|c"),
+        ("|a.b axb a.b", "C-M-s a C-w C-s RET", "a.b axb a.b|"),
+        ("|a1 a.", "C-M-s [ 0 - 9 ] RET C-a C-M-s C-s RET", "a1| a."),
+        ("|a1 a.", "C-s a RET C-M-s 1 RET C-a C-s C-s RET", "a|1 a."), // each its last one
+        ("|a1 b22 c", "M-x i s e a r c h - f o r w a r d - r e g e x p RET 2 + RET", "a1 b22| c"),
+        ("|a1 b2", "C-M-s \\ d C-g C-f", "a|1 b2"),
         // rectangles
         ("a|bc\ndef\nghi", "C-SPC C-n C-n C-f C-x r k", "ac\ndf\ng|i"),
         ("a|bc\ndef\nghi", "C-SPC C-n C-n C-f C-x r k M-< C-x r y", "bac\nedf\nh|gi"),
@@ -2076,6 +2093,32 @@ fn query_replace() {
     if no_display() {
         return;
     }
+    // C-M-%: expressions, groups, empty matches; ! as one by one
+    check(&[
+        ("|a1 b22", "C-M-% [ 0 - 9 ] + RET < \\ & > RET y y", "a<1> b<22>|"),
+        ("|a1 b22", "C-M-% [ 0 - 9 ] + RET < \\ & > RET !", "a<1> b<22>|"),
+        ("|ab cd", "C-M-% \\ ( . \\ ) \\ ( . \\ ) RET \\ 2 \\ 1 RET !", "bac |d"),
+        ("|a\nb\n", "C-M-% ^ RET > RET y y", ">a\n>|b\n"),
+        ("|a\nb", "C-M-% ^ RET > RET y y", ">a\n>|b"),
+        ("|a\nb", "C-M-% ^ RET > RET !", ">a\n>|b"),
+        ("|a\nb", "C-M-% ^ RET > RET n y", "a\n>|b"),
+        ("|axb", "C-M-% x * RET - RET !", "-a--|b"),
+        ("|a\nb c", "C-M-% \\ n RET SPC RET !", "a |b c"),
+        ("|a a a", "C-M-% a RET \\ # RET y ! C-/", "0 a| a"),
+        ("|a a a", "C-M-% a RET \\ # RET !", "0 1 2|"),
+        ("|a1 a2 a3", "C-M-% a \\ ( . \\ ) RET \\ 1 \\ 1 RET y y ^ q", "11 a2| a3"),
+        ("|a1 a2", "C-M-% a \\ ( . \\ ) RET \\ 1 \\ 1 RET y ^ y q", "11 a2|"),
+        ("|foo FOO Foo", "C-M-% f \\ ( o + \\ ) RET b \\ 1 RET !", "boo BOO Boo|"),
+        // only the region, whose end is not one of a line
+        ("|ab ab ab", "C-SPC C-u 5 C-f C-M-% a b $ RET x RET", "ab ab| ab"),
+        ("|a a a", "C-SPC C-u 3 C-f C-M-% a RET b RET !", "b b| a"),
+        ("|a\nb\nc", "C-SPC C-n C-n C-M-% ^ RET > RET !", ">a\n>|b\nc"),
+        // half an expression: asked again; the last pair, not that of M-%
+        ("|a a", "C-M-% a \\ ( RET C-g", "|a a"),
+        ("|a a", "C-M-% a RET \\ q RET C-g", "|a a"),
+        ("|a a a a a a", "C-M-% a RET b RET y q M-% a RET c RET y q C-M-% RET y q", "b a c a b a|"),
+        ("|a. ab", "M-% a . RET x RET !", "x| ab"),
+    ]);
     const CASES: &[(&str, &str, &str, &str, &str, &str)] = &[
         // each match asked, from point
         ("a |a a a", "a", "b", "yny", "a b a b|", "Replaced 2 occurrences"),
