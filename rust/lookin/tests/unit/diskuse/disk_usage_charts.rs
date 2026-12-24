@@ -6,19 +6,21 @@
 //! Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
+use crate::support::disk_tree::{TestTree, ROOT};
 use crate::support::{borrowed, setenv, Suite};
 use gtk4::gdk::ffi as gdk;
-use glib::ffi::{g_free, g_malloc0, g_strdup, GType};
+use glib::ffi::GType;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::ffi::GtkWidget;
-use lookin::core::disk_scan::{DiskNode, DiskTally};
+use lookin::core::app_types::DeepSearchRequest;
+use lookin::core::disk_scan::{DiskFolder, DiskTally, NodeId};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
 use lookin::diskuse::disk_usage_charts::*;
 use std::cell::RefCell;
 use glib::translate::{from_glib_none, ToGlibPtr};
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint, CString};
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
@@ -47,25 +49,24 @@ fn calls_clear() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-fn or_dash(p: *const c_char) -> &'static str {
-    // SAFETY: NULL or a C string of the request
-    unsafe { borrowed(p) }.unwrap_or("-")
+fn or_dash(s: &Option<CString>) -> &str {
+    s.as_ref().map_or("-", |s| s.to_str().unwrap())
 }
 
 /// The search handler of the charts: logs its request with d
 fn on_search(d: &'static str) -> Option<DiskUsageSearchFn> {
-    Some(std::rc::Rc::new(move |r: &mut DeepSearchRequest| log_search(d, r)))
+    Some(std::rc::Rc::new(move |r: DeepSearchRequest| log_search(d, &r)))
 }
 
 fn log_search(d: &str, r: &DeepSearchRequest) {
     let s = format!(
         "[{} {} min {} max {} after {} before {}]",
         d,
-        or_dash(r.folder),
-        or_dash(r.min_size),
-        or_dash(r.max_size),
-        or_dash(r.after),
-        or_dash(r.before)
+        or_dash(&r.folder),
+        or_dash(&r.min_size),
+        or_dash(&r.max_size),
+        or_dash(&r.after),
+        or_dash(&r.before)
     );
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
@@ -143,31 +144,17 @@ fn note_of(charts: *mut GtkWidget) -> *mut GtkWidget {
     unsafe { g::gtk_widget_get_first_child(charts) }
 }
 
-fn node_new() -> *mut DiskNode {
-    // SAFETY: zeroed nodes (as g_new0) filled as in C
-    unsafe {
-        let root = g_malloc0(std::mem::size_of::<DiskNode>()) as *mut DiskNode;
-        (*root).name = g_strdup(c"/data".as_ptr());
-        let n = g_malloc0(std::mem::size_of::<DiskNode>()) as *mut DiskNode;
-        (*n).name = g_strdup(c"photos".as_ptr());
-        (*n).parent = root;
-        (*n).n_files = 5;
-        (*n).size = 9000;
-        (*n).sizes[(DISK_SIZE_COUNT as c_uint) as usize - 1] = DiskTally { size: 8000, count: 2 };
-        (*n).sizes[3] = DiskTally { size: 1000, count: 3 };
-        (*n).ages[1] = DiskTally { size: 9000, count: 5 };
-        n
-    }
-}
-
-fn node_free(n: *mut DiskNode) {
-    // SAFETY: the nodes of node_new()
-    unsafe {
-        g_free((*(*n).parent).name.cast());
-        g_free((*n).parent.cast());
-        g_free((*n).name.cast());
-        g_free(n.cast());
-    }
+/// /data/photos: 5 files; and its node
+fn tree_new() -> (TestTree, NodeId) {
+    let t = TestTree::new("/data");
+    let photos = t.dir(ROOT, "photos", 9000);
+    t.edit(photos, |n| {
+        n.n_files = 5;
+        n.sizes[DISK_SIZE_COUNT - 1] = DiskTally { size: 8000, count: 2 };
+        n.sizes[3] = DiskTally { size: 1000, count: 3 };
+        n.ages[1] = DiskTally { size: 9000, count: 5 };
+    });
+    (t, photos)
 }
 
 fn expect_size(group: c_uint, data: &str) {
@@ -187,9 +174,9 @@ fn visible(w: *mut GtkWidget) -> bool {
     unsafe { g::gtk_widget_get_visible(w) != 0 }
 }
 
-fn show(charts: *mut GtkWidget, n: *const DiskNode, searchable: bool) {
-    // SAFETY: a live widget, NULL or a node alive until the next call
-    unsafe { disk_usage_charts_show(&from_glib_none(charts), n, searchable) };
+fn show(charts: *mut GtkWidget, folder: Option<&DiskFolder>, searchable: bool) {
+    // SAFETY: a live widget
+    disk_usage_charts_show(&unsafe { from_glib_none(charts) }, folder, searchable);
 }
 
 fn focusable(w: *mut GtkWidget) -> bool {
@@ -223,14 +210,14 @@ fn notes() {
         assert_eq!(label_text(note), Some("The charts come once the folder is read"));
         assert!(!visible(g::gtk_widget_get_next_sibling(note)));
     }
-    let n = node_new();
-    // SAFETY (the n_files changes): the node of the case
-    unsafe { (*n).n_files = 0 };
-    show(charts, n, true);
+    let (tree, id) = tree_new();
+    let n = tree.folder(id);
+    tree.edit(id, |n| n.n_files = 0);
+    show(charts, Some(&n), true);
     assert!(visible(note));
     assert_eq!(label_text(note), Some("(no file)"));
-    unsafe { (*n).n_files = 5 };
-    show(charts, n, true);
+    tree.edit(id, |n| n.n_files = 5);
+    show(charts, Some(&n), true);
     assert!(!visible(note));
     // SAFETY: live widgets
     unsafe {
@@ -242,18 +229,17 @@ fn notes() {
         assert!(g::gtk_widget_has_css_class(sizes, c"du-histogram".as_ptr()) != 0);
         assert!(g::gtk_widget_has_css_class(ages, c"du-histogram".as_ptr()) != 0);
     }
-    show(charts, std::ptr::null(), true);
+    show(charts, None, true);
     assert!(visible(note));
     assert_eq!(label_text(note), Some("The charts come once the folder is read"));
     // A call on another widget
     // SAFETY: a label of the case, unreferenced after
     unsafe {
         let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
-        show(label, n, true);
+        show(label, Some(&n), true);
         gobject::g_object_unref(label.cast());
     }
     destroy(win);
-    node_free(n);
 }
 
 fn search() {
@@ -262,8 +248,9 @@ fn search() {
     }
     calls_clear();
     let (charts, win) = charts_new(on_search("a"));
-    let n = node_new();
-    show(charts, n, true);
+    let (tree, id) = tree_new();
+    let n = tree.folder(id);
+    show(charts, Some(&n), true);
     let sizes = histogram(charts, 0);
     let ages = histogram(charts, 1);
     assert!(focusable(sizes));
@@ -281,21 +268,20 @@ fn search() {
     assert_eq!(calls(), want);
     calls_clear();
     // Not searchable: the groups cannot be chosen
-    show(charts, n, false);
+    show(charts, Some(&n), false);
     assert!(!focusable(sizes));
     assert!(!focusable(ages));
     choose(sizes, 3);
     assert_eq!(calls(), "");
-    show(charts, n, true);
+    show(charts, Some(&n), true);
     assert!(focusable(ages));
     destroy(win);
 
     // Without a handler
     let (charts, win) = charts_new(None);
-    show(charts, n, true);
+    show(charts, Some(&n), true);
     assert!(!focusable(histogram(charts, 0)));
     destroy(win);
-    node_free(n);
     calls_clear();
 }
 

@@ -98,7 +98,7 @@ RULES = {
     "wsl_distros": "",
     "containers": "",
     "disk_stats": "disk_scan,file_types,i18n",
-    "git_space": "git_utils,disk_scan,git_remote,vfs",
+    "git_space": "git_utils,disk_remote,disk_scan,git_remote,vfs",
     "git_filter": "git_utils,disk_scan",
     "treemap_layout": "",
     "date_bins": "",

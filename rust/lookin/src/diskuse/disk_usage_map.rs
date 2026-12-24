@@ -5,10 +5,9 @@
 //! the breakdown is outlined; a click on a rectangle selects its row, a
 //! double click opens a folder or shows a file in the explorer; the tooltip
 //! names what is under the pointer.
-//!
-//! Written on the C API of GTK, as the C was.
+#![forbid(unsafe_code)]
 
-use crate::core::disk_scan::{node_entries, other_files_count, DiskEntry, DiskNode};
+use crate::core::disk_scan::{DiskFolder, DiskTree, NodeId};
 use crate::core::disk_stats::{disk_format_percent, disk_kind_of_extension};
 use crate::core::treemap_layout::{squarify, TreemapRect};
 use crate::gettext::{ntr, tr};
@@ -20,15 +19,14 @@ use gtk4::cairo;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, CStr, CString};
 use std::rc::Rc;
 
 const MAP_KEY: &str = "lookin-disk-usage-map";
 /// folder levels drawn inside the folder shown
 const MAX_DEPTH: u32 = 3;
 /// rectangles per folder; the smallest others are summed up
-const MAX_ENTRIES: u32 = 300;
+const MAX_ENTRIES: usize = 300;
 /// height of a folder's name strip
 const HEADER: f64 = 16.0;
 /// smallest rectangle that gets a name
@@ -51,28 +49,9 @@ pub struct DiskUsageMapHandlers {
     /// A click: name of the entry of the folder shown that holds the point
     pub selected: Option<Rc<dyn Fn(&CStr)>>,
     /// A double click on a folder (any depth)
-    pub open: Option<Rc<dyn Fn(*mut DiskNode)>>,
+    pub open: Option<Rc<dyn Fn(&DiskFolder)>>,
     /// A double click on a file: its full path
     pub reveal: Option<Rc<dyn Fn(&CStr)>>,
-}
-
-/// A C-shaped handler of a name (selected, reveal)
-pub type NameHandler = unsafe extern "C" fn(data: *mut c_void, name: *const c_char);
-/// A C-shaped handler of a folder (open)
-pub type FolderHandler = unsafe extern "C" fn(data: *mut c_void, folder: *mut DiskNode);
-
-/// The handlers of C-shaped functions taking data
-///
-/// # Safety
-/// The functions take data, alive as long as the map.
-pub unsafe fn disk_usage_map_c_handlers(selected: Option<NameHandler>, open: Option<FolderHandler>,
-                                        reveal: Option<NameHandler>, data: *mut c_void) -> DiskUsageMapHandlers {
-    let name = |f: NameHandler| Rc::new(move |name: &CStr| unsafe { f(data, name.as_ptr()) }) as Rc<dyn Fn(&CStr)>;
-    DiskUsageMapHandlers {
-        selected: selected.map(name),
-        open: open.map(|f| Rc::new(move |folder: *mut DiskNode| unsafe { f(data, folder) }) as Rc<dyn Fn(*mut DiskNode)>),
-        reveal: reveal.map(name),
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -84,23 +63,25 @@ enum TileKind {
 }
 
 /// A rectangle drawn, and what it stands for
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Tile {
     r: TreemapRect,
     kind: TileKind,
     /// 0: an entry of the folder shown
     depth: u32,
     /// TileKind::Dir
-    dir: *mut DiskNode,
+    dir: Option<NodeId>,
     /// the folder holding it
-    parent: *mut DiskNode,
-    /// entry name (borrowed from the tree), NULL for TileKind::Other
-    name: *const c_char,
-    /// name of the entry of the folder shown holding it, or NULL
-    top: *const c_char,
+    parent: NodeId,
+    /// entry name, None for TileKind::Other
+    name: Option<Rc<CStr>>,
+    /// name of the entry of the folder shown holding it
+    top: Option<Rc<CStr>>,
     size: u64,
     /// TileKind::Other: entries summed up
     count: u64,
+    /// TileKind::Other: all the files of parent not listed, and no more
+    others: bool,
     /// TileKind::File
     file_kind: c_int,
     /// TileKind::Dir: its content is drawn inside
@@ -108,8 +89,8 @@ struct Tile {
 }
 
 struct Map {
-    /// folder drawn (borrowed), NULL: none
-    node: *mut DiskNode,
+    /// folder drawn
+    folder: Option<DiskFolder>,
     /// entry outlined
     selected: Option<CString>,
     /// parents before their content
@@ -126,8 +107,7 @@ struct MapState {
     map: RefCell<Map>,
 }
 
-unsafe fn kind_of_name(name: *const c_char) -> c_int {
-    let bytes = CStr::from_ptr(name).to_bytes();
+fn kind_of_name(bytes: &[u8]) -> c_int {
     let mut ext = [0u8; 16];
     if let Some(dot) = bytes.iter().rposition(|&b| b == b'.') {
         let rest = &bytes[dot + 1..];
@@ -140,11 +120,12 @@ unsafe fn kind_of_name(name: *const c_char) -> c_int {
     disk_kind_of_extension(crate::glib::until_nul(&ext))
 }
 
-unsafe fn lay_out(m: &mut Map, node: *mut DiskNode, area: TreemapRect, depth: u32, top: *const c_char) {
-    let entries: Vec<DiskEntry> = node.as_ref().map_or_else(Vec::new, |n| node_entries(n, MAX_ENTRIES as usize));
+fn lay_out(tiles: &mut Vec<Tile>, tree: &DiskTree, parent: NodeId, area: TreemapRect, depth: u32, top: Option<&Rc<CStr>>) {
+    let entries = tree.entries(parent, MAX_ENTRIES);
     if entries.is_empty() {
         return;
     }
+    let others = tree.node(parent).other_files_count();
     let weights: Vec<f64> = entries.iter().map(|e| e.size as f64).collect();
     let mut rects = vec![TreemapRect::default(); entries.len()];
     squarify(&weights, area, &mut rects);
@@ -152,41 +133,48 @@ unsafe fn lay_out(m: &mut Map, node: *mut DiskNode, area: TreemapRect, depth: u3
         if r.w < 1.0 || r.h < 1.0 {
             continue; // too small to be seen
         }
-        let mut t = Tile { r: *r, kind: TileKind::Other, depth, dir: null_mut(), parent: node, name: null(), top: null(),
-                           size: e.size, count: 0, file_kind: 0, nested: false };
-        if !e.dir.is_null() {
-            t.kind = TileKind::Dir;
-            t.dir = e.dir;
-            t.name = (*e.dir).name;
-        } else if !e.file.is_null() {
-            t.kind = TileKind::File;
-            t.name = e.file;
-            t.file_kind = kind_of_name(e.file);
-        } else {
-            t.count = e.count;
-        }
-        t.top = if depth == 0 { t.name } else { top };
+        let name = e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(crate::glib::cstring(n)));
         let inner = TreemapRect { x: r.x + 2.0, y: r.y + HEADER, w: r.w - 4.0, h: r.h - HEADER - 2.0 };
-        t.nested = t.kind == TileKind::Dir && depth + 1 < MAX_DEPTH && inner.w >= 12.0 && inner.h >= 12.0;
-        m.tiles.push(t);
-        if t.nested {
-            lay_out(m, e.dir, inner, depth + 1, t.top);
+        let nested = e.dir.is_some() && depth + 1 < MAX_DEPTH && inner.w >= 12.0 && inner.h >= 12.0;
+        let top = if depth == 0 { name.clone() } else { top.cloned() };
+        tiles.push(Tile {
+            r: *r,
+            kind: match (e.dir, &e.file) {
+                (Some(_), _) => TileKind::Dir,
+                (None, Some(_)) => TileKind::File,
+                (None, None) => TileKind::Other,
+            },
+            depth,
+            dir: e.dir,
+            parent,
+            name,
+            top: top.clone(),
+            size: e.size,
+            count: e.count,
+            others: e.count == others,
+            file_kind: e.file.as_deref().map_or(0, kind_of_name),
+            nested,
+        });
+        if let Some(dir) = e.dir.filter(|_| nested) {
+            lay_out(tiles, tree, dir, inner, depth + 1, top.as_ref());
         }
     }
 }
 
-unsafe fn ensure_layout(m: &mut Map, width: c_int, height: c_int) {
+fn ensure_layout(m: &mut Map, width: c_int, height: c_int) {
     if m.laid_w == width && m.laid_h == height {
         return;
     }
     m.tiles.clear();
     m.laid_w = width;
     m.laid_h = height;
-    if m.node.is_null() || (*m.node).size == 0 {
-        return;
-    }
-    let node = m.node;
-    lay_out(m, node, TreemapRect { x: 0.0, y: 0.0, w: width as f64, h: height as f64 }, 0, null());
+    let Some(folder) = &m.folder else { return };
+    let area = TreemapRect { x: 0.0, y: 0.0, w: width as f64, h: height as f64 };
+    folder.read(|tree, node| {
+        if node.size > 0 {
+            lay_out(&mut m.tiles, tree, folder.id(), area, 0, None);
+        }
+    });
 }
 
 fn kind_role(kind: c_int) -> usize {
@@ -209,19 +197,8 @@ fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
 
 /// "12 other files", or "34 more" for the smallest entries summed up
 fn other_text(t: &Tile) -> String {
-    // SAFETY: the parent of a tile is a live node of the folder shown
-    let others = unsafe { t.parent.as_ref() }.is_some_and(|p| t.count == other_files_count(p));
-    let format = if others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
+    let format = if t.others { ntr("%s other file", "%s other files", t.count) } else { ntr("%s more", "%s more", t.count) };
     format.to_string_lossy().replacen("%s", &t.count.to_string(), 1)
-}
-
-/// A string of the tree as text
-fn text_of(p: *const c_char) -> String {
-    if p.is_null() {
-        return String::new();
-    }
-    // SAFETY: a C string of the tree, alive with it
-    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
 
 /// text in one line from (x, y), cut to width
@@ -238,7 +215,7 @@ fn draw_label(cr: &cairo::Context, layout: &pango::Layout, t: &Tile, role: usize
     if t.r.w < MIN_LABEL_W || t.r.h < MIN_LABEL_H {
         return;
     }
-    let name = if t.kind == TileKind::Other { other_text(t) } else { text_of(t.name) };
+    let name = if t.kind == TileKind::Other { other_text(t) } else { t.name.as_ref().map_or_else(String::new, |n| n.to_string_lossy().into_owned()) };
     let text = if t.r.w >= 120.0 { format!("{} · {}", name, gtk4::glib::format_size(t.size)) } else { name };
     draw_text(cr, layout, &text, t.r.x + 4.0, t.r.y + 1.0, t.r.w - 8.0, role);
 }
@@ -249,15 +226,13 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
     let layout = area.create_pango_layout(None);
     layout.set_ellipsize(pango::EllipsizeMode::End);
     layout.set_single_paragraph_mode(true);
-    // SAFETY: NULL or the node shown, alive until the next show
-    let size = unsafe { m.node.as_ref() }.map(|n| n.size);
+    let size = m.folder.as_ref().map(|f| f.read(|_, n| n.size));
     if size.unwrap_or(0) == 0 {
         let text = if size.is_none() { tr("The map comes once the folder is read") } else { tr("(empty)") };
         draw_text(cr, &layout, &text.to_string_lossy(), 12.0, 10.0, width as f64 - 24.0, PAL_FG_SUBTLE);
         return;
     }
-    // SAFETY: the node shown, alive until the next show
-    unsafe { ensure_layout(m, width, height) };
+    ensure_layout(m, width, height);
     cr.set_line_width(1.0);
     for t in &m.tiles {
         // A pixel between neighbours
@@ -295,8 +270,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
     // The entry selected in the breakdown
     if let Some(selected) = &m.selected {
         for t in &m.tiles {
-            // SAFETY: NULL or a name of the tree
-            if t.depth != 0 || t.name.is_null() || unsafe { CStr::from_ptr(t.name) } != selected.as_c_str() {
+            if t.depth != 0 || t.name.as_deref() != Some(selected.as_c_str()) {
                 continue;
             }
             set_color(cr, PAL_ACCENT, 1.0);
@@ -314,61 +288,50 @@ fn contains(r: &TreemapRect, x: f64, y: f64) -> bool {
 
 /// The deepest rectangle under (x, y), None if none
 fn tile_at(m: &Map, x: f64, y: f64) -> Option<Tile> {
-    m.tiles.iter().rev().find(|t| contains(&t.r, x, y)).copied()
+    m.tiles.iter().rev().find(|t| contains(&t.r, x, y)).cloned()
 }
 
-/// The full path of a node of the tree
-fn node_path(node: *const DiskNode) -> Vec<u8> {
-    // SAFETY: NULL or a live node of the folder shown
-    unsafe { node.as_ref() }.map(crate::core::disk_scan::node_path).unwrap_or_default()
-}
-
-/// Full path of a rectangle, None for TileKind::Other
-fn tile_path(t: &Tile) -> Option<Vec<u8>> {
-    match t.kind {
-        TileKind::Dir => Some(node_path(t.dir)),
-        TileKind::File => {
-            let dir = node_path(t.parent);
-            // SAFETY: the name of a file of the tree
-            let name = unsafe { CStr::from_ptr(t.name) }.to_bytes();
-            let path = std::path::Path::new(&crate::glib::path_from_bytes(&dir)).join(crate::glib::path_from_bytes(name));
-            Some(path.into_os_string().into_encoded_bytes())
-        }
-        TileKind::Other => None,
+/// Full path of a rectangle of folder, None for TileKind::Other
+fn tile_path(folder: &DiskFolder, t: &Tile) -> Option<Vec<u8>> {
+    match t.dir {
+        Some(dir) => Some(folder.at(dir).path()),
+        None => t.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(t.parent).path(), n.to_bytes())),
     }
 }
 
 fn query_tooltip(m: &Map, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
     let Some(t) = tile_at(m, x as f64, y as f64) else { return false };
-    // SAFETY: NULL or the node shown, alive until the next show
-    let Some(node) = (unsafe { m.node.as_ref() }) else { return false };
-    let what = match tile_path(&t) {
+    let Some(folder) = &m.folder else { return false };
+    let what = match tile_path(folder, &t) {
         Some(path) => String::from_utf8_lossy(&path).into_owned(),
-        None => format!("{} ({})", other_text(&t), String::from_utf8_lossy(&node_path(t.parent))),
+        None => format!("{} ({})", other_text(&t), String::from_utf8_lossy(&folder.at(t.parent).path())),
     };
-    let pct = disk_format_percent(t.size, node.size);
+    let pct = disk_format_percent(t.size, folder.read(|_, n| n.size));
     tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(t.size), pct)));
     true
 }
 
 fn pressed(st: &MapState, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
-    let Some(t) = tile_at(&st.map.borrow(), x, y) else { return };
+    let (tile, folder) = {
+        let m = st.map.borrow();
+        (tile_at(&m, x, y), m.folder.clone())
+    };
+    let (Some(t), Some(folder)) = (tile, folder) else { return };
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     let h = &st.handlers;
     if n_press == 1 {
-        if let (false, Some(selected)) = (t.top.is_null(), &h.selected) {
-            // SAFETY: a name of the tree
-            selected(unsafe { CStr::from_ptr(t.top) });
+        if let (Some(top), Some(selected)) = (&t.top, &h.selected) {
+            selected(top);
         }
         return;
     }
     if n_press != 2 {
         return;
     }
-    if let (TileKind::Dir, Some(open)) = (t.kind, &h.open) {
-        open(t.dir);
+    if let (Some(dir), Some(open)) = (t.dir, &h.open) {
+        open(&folder.at(dir));
     } else if let (TileKind::File, Some(reveal)) = (t.kind, &h.reveal) {
-        let path = crate::glib::cstring(&tile_path(&t).unwrap_or_default());
+        let path = crate::glib::cstring(&tile_path(&folder, &t).unwrap_or_default());
         reveal(&path);
     }
 }
@@ -379,7 +342,7 @@ pub fn disk_usage_map_new(handlers: DiskUsageMapHandlers) -> gtk4::Widget {
     let st = Rc::new(MapState {
         area: area.downgrade(),
         handlers,
-        map: RefCell::new(Map { node: null_mut(), selected: None, tiles: Vec::new(), laid_w: -1, laid_h: 0 }),
+        map: RefCell::new(Map { folder: None, selected: None, tiles: Vec::new(), laid_w: -1, laid_h: 0 }),
     });
     area.add_css_class("du-map");
     area.set_hexpand(true);
@@ -415,16 +378,12 @@ pub fn disk_usage_map_new(handlers: DiskUsageMapHandlers) -> gtk4::Widget {
     area.upcast()
 }
 
-/// Draw node (borrowed until the next call); NULL: a note that the map
-/// comes once the folder is read
-///
-/// # Safety
-/// `node` is NULL or a node alive until the next call.
-pub unsafe fn disk_usage_map_show(map: &gtk4::Widget, node: *mut DiskNode) {
+/// Draw folder; None: a note that the map comes once the folder is read
+pub fn disk_usage_map_show(map: &gtk4::Widget, folder: Option<&DiskFolder>) {
     let Some(st) = rust_data::<_, MapState>(map, MAP_KEY) else { return };
     {
         let mut m = st.map.borrow_mut();
-        m.node = node;
+        m.folder = folder.cloned();
         m.laid_w = -1;
         m.tiles.clear();
     }

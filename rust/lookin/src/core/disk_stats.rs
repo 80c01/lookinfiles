@@ -29,25 +29,10 @@ pub fn disk_kind_name(kind: c_int) -> &'static CStr {
     file_family_name(kind)
 }
 
-/// The extensions of the stats and their tallies
-fn extensions(st: &DiskStats) -> Vec<(&[u8], DiskTally)> {
-    if st.extensions.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: extensions is a table of the stats: C string keys, DiskTally
-    // values, alive with the stats
-    unsafe {
-        glib::hash_table_pairs(st.extensions)
-            .into_iter()
-            .map(|(k, v)| (glib::cstr(k.cast()).unwrap_or_default(), *v.cast::<DiskTally>()))
-            .collect()
-    }
-}
-
 /// Size and count per kind, summed from stats->extensions
 pub fn disk_stats_kinds(st: &DiskStats) -> [DiskTally; KIND_COUNT] {
     let mut out = [DiskTally { size: 0, count: 0 }; KIND_COUNT];
-    for (ext, t) in extensions(st) {
+    for (ext, t) in &st.extensions {
         let k = &mut out[disk_kind_of_extension(ext) as usize];
         k.size = k.size.wrapping_add(t.size);
         k.count = k.count.wrapping_add(t.count);
@@ -57,10 +42,10 @@ pub fn disk_stats_kinds(st: &DiskStats) -> [DiskTally; KIND_COUNT] {
 
 /// The n extensions taking the most room, largest first; ties by name
 pub fn disk_stats_top_extensions(st: &DiskStats, n: usize) -> Vec<(Vec<u8>, DiskTally)> {
-    let mut all = extensions(st);
+    let mut all: Vec<(&Vec<u8>, &DiskTally)> = st.extensions.iter().collect();
     all.sort_by(|x, y| y.1.size.cmp(&x.1.size).then_with(|| x.0.cmp(y.0)));
     all.truncate(n);
-    all.into_iter().map(|(e, t)| (e.to_vec(), t)).collect()
+    all.into_iter().map(|(e, t)| (e.clone(), *t)).collect()
 }
 
 /// Translated name of an age group

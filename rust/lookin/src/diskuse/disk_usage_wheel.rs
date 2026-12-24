@@ -7,11 +7,9 @@
 //! breakdown is outlined; a click on an arc selects its row, a double click
 //! opens a folder or shows a file in the explorer, a click in the hole goes
 //! back to the parent folder; the tooltip names what is under the pointer.
-//!
-//! Written on the C API of GTK, as the C was.
+#![forbid(unsafe_code)]
 
-use super::disk_usage_map::{disk_usage_map_c_handlers, FolderHandler, NameHandler};
-use crate::core::disk_scan::{node_entries, other_files_count, DiskEntry, DiskNode};
+use crate::core::disk_scan::{DiskFolder, DiskNode, DiskTree, NodeId};
 use crate::core::disk_stats::disk_format_percent;
 use crate::core::sunburst_layout::{sunburst_frame, sunburst_locate, sunburst_ring_radii, sunburst_split, SunburstFrame};
 use crate::gettext::{ntr, tr};
@@ -24,15 +22,14 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::f64::consts::PI;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, CStr, CString};
 use std::rc::Rc;
 
 const WHEEL_KEY: &str = "lookin-disk-usage-wheel";
 /// levels drawn around the folder shown
 const RINGS: u32 = 4;
 /// arcs per folder; the smallest others are summed up
-const MAX_ENTRIES: u32 = 200;
+const MAX_ENTRIES: usize = 200;
 /// slimmest arc drawn (radians)
 const MIN_ANGLE: f64 = 0.004;
 /// shortest arc (pixels, at mid ring) that gets a name
@@ -46,23 +43,11 @@ pub struct DiskUsageWheelHandlers {
     /// A click: name of the entry of the folder shown that holds the point
     pub selected: Option<Rc<dyn Fn(&CStr)>>,
     /// A double click on a folder (any depth)
-    pub open: Option<Rc<dyn Fn(*mut DiskNode)>>,
+    pub open: Option<Rc<dyn Fn(&DiskFolder)>>,
     /// A double click on a file: its full path
     pub reveal: Option<Rc<dyn Fn(&CStr)>>,
     /// A click in the hole: the parent folder
     pub up: Option<Rc<dyn Fn()>>,
-}
-
-/// The handlers of C-shaped functions taking data
-///
-/// # Safety
-/// The functions take data, alive as long as the wheel.
-pub unsafe fn disk_usage_wheel_c_handlers(selected: Option<NameHandler>, open: Option<FolderHandler>,
-                                          reveal: Option<NameHandler>, up: Option<unsafe extern "C" fn(*mut c_void)>,
-                                          data: *mut c_void) -> DiskUsageWheelHandlers {
-    let h = disk_usage_map_c_handlers(selected, open, reveal, data);
-    DiskUsageWheelHandlers { selected: h.selected, open: h.open, reveal: h.reveal,
-                             up: up.map(|f| Rc::new(move || unsafe { f(data) }) as Rc<dyn Fn()>) }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -73,7 +58,7 @@ enum ArcKind {
     Other,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Arc {
     /// angles, from the top, clockwise
     a0: f64,
@@ -82,23 +67,25 @@ struct Arc {
     ring: u32,
     kind: ArcKind,
     /// ArcKind::Dir
-    dir: *mut DiskNode,
+    dir: Option<NodeId>,
     /// the folder holding it
-    parent: *mut DiskNode,
-    /// entry name (borrowed from the tree), NULL for ArcKind::Other
-    name: *const c_char,
-    /// name of the entry of the folder shown holding it, or NULL
-    top: *const c_char,
+    parent: NodeId,
+    /// entry name, None for ArcKind::Other
+    name: Option<Rc<CStr>>,
+    /// name of the entry of the folder shown holding it
+    top: Option<Rc<CStr>>,
     /// index of the entry of the folder shown holding it
     colour: usize,
     size: u64,
     /// ArcKind::Other: entries summed up
     count: u64,
+    /// ArcKind::Other: all the files of parent not listed, and no more
+    others: bool,
 }
 
 struct Wheel {
-    /// folder drawn (borrowed), NULL: none
-    node: *mut DiskNode,
+    /// folder drawn
+    folder: Option<DiskFolder>,
     /// entry outlined
     selected: Option<CString>,
     /// parents before their content
@@ -118,55 +105,71 @@ struct WheelState {
 const COLOURS: [usize; 7] = [PAL_ICON_BLUE, PAL_ICON_GREEN, PAL_ICON_ORANGE, PAL_ICON_PURPLE, PAL_ICON_PINK,
                              PAL_ICON_YELLOW, PAL_ICON_RED];
 
-unsafe fn lay_out(w: &mut Wheel, node: *mut DiskNode, a0: f64, a1: f64, ring: u32, top: *const c_char, colour: usize) {
+/// The arcs of what parent holds between the angles a0 and a1; top: the name
+/// and the colour of the entry of the folder shown holding it
+fn lay_out(arcs: &mut Vec<Arc>, tree: &DiskTree, parent: NodeId, (a0, a1): (f64, f64), ring: u32,
+           top: Option<(&Rc<CStr>, usize)>) {
     if ring >= RINGS || a1 - a0 < MIN_ANGLE {
         return;
     }
-    let entries: Vec<DiskEntry> = node.as_ref().map_or_else(Vec::new, |n| node_entries(n, MAX_ENTRIES as usize));
+    let entries = tree.entries(parent, MAX_ENTRIES);
+    let others = tree.node(parent).other_files_count();
     let weights: Vec<f64> = entries.iter().map(|e| e.size as f64).collect();
     // A folder whose content is not all in its entries keeps the rest empty
     let mut whole = 0.0;
     for &x in &weights {
         whole += x;
     }
-    let size = (*node).size;
+    let size = tree.node(parent).size;
     let end = if size > 0 && whole < size as f64 { a0 + (a1 - a0) * whole / size as f64 } else { a1 };
     let starts = sunburst_split(&weights, a0, end);
     for (i, e) in entries.iter().enumerate() {
-        if starts[i + 1] - starts[i] < MIN_ANGLE {
+        let (from, to) = (starts[i], starts[i + 1]);
+        if to - from < MIN_ANGLE {
             continue;
         }
-        let mut arc = Arc { a0: starts[i], a1: starts[i + 1], ring, kind: ArcKind::Other, dir: null_mut(), parent: node,
-                            name: null(), top: null(), colour: 0, size: e.size, count: 0 };
-        if !e.dir.is_null() {
-            arc.kind = ArcKind::Dir;
-            arc.dir = e.dir;
-            arc.name = (*e.dir).name;
-        } else if !e.file.is_null() {
-            arc.kind = ArcKind::File;
-            arc.name = e.file;
-        } else {
-            arc.count = e.count;
-        }
-        arc.top = if ring == 0 { arc.name } else { top };
-        arc.colour = if ring == 0 { i % COLOURS.len() } else { colour };
-        w.arcs.push(arc);
-        if arc.kind == ArcKind::Dir {
-            lay_out(w, e.dir, arc.a0, arc.a1, ring + 1, arc.top, arc.colour);
+        let name: Option<Rc<CStr>> =
+            e.dir.map(|d| &tree.node(d).name).or(e.file.as_ref()).map(|n| Rc::from(crate::glib::cstring(n)));
+        let (top, colour) = match top {
+            Some((top, colour)) => (Some(top.clone()), colour),
+            None => (name.clone(), i % COLOURS.len()),
+        };
+        arcs.push(Arc {
+            a0: from,
+            a1: to,
+            ring,
+            kind: match (e.dir, &e.file) {
+                (Some(_), _) => ArcKind::Dir,
+                (None, Some(_)) => ArcKind::File,
+                (None, None) => ArcKind::Other,
+            },
+            dir: e.dir,
+            parent,
+            name,
+            top: top.clone(),
+            colour,
+            size: e.size,
+            count: e.count,
+            others: e.count == others,
+        });
+        if let Some(dir) = e.dir {
+            lay_out(arcs, tree, dir, (from, to), ring + 1, top.as_ref().map(|t| (t, colour)));
         }
     }
 }
 
-unsafe fn ensure_layout(w: &mut Wheel) {
+fn ensure_layout(w: &mut Wheel) {
     if w.laid {
         return;
     }
     w.laid = true;
     w.arcs.clear();
-    if !w.node.is_null() && (*w.node).size > 0 {
-        let node = w.node;
-        lay_out(w, node, 0.0, 2.0 * PI, 0, null(), 0);
-    }
+    let Some(folder) = &w.folder else { return };
+    folder.read(|tree, node| {
+        if node.size > 0 {
+            lay_out(&mut w.arcs, tree, folder.id(), (0.0, 2.0 * PI), 0, None);
+        }
+    });
 }
 
 fn set_color(cr: &cairo::Context, role: usize, alpha: f64) {
@@ -186,19 +189,8 @@ fn arc_path(cr: &cairo::Context, f: &SunburstFrame, a: &Arc) {
 
 /// "12 other files", or "34 more" for the smallest entries summed up
 fn other_text(a: &Arc) -> String {
-    // SAFETY: the parent of an arc is a live node of the folder shown
-    let others = unsafe { a.parent.as_ref() }.is_some_and(|p| a.count == other_files_count(p));
-    let format = if others { ntr("%s other file", "%s other files", a.count) } else { ntr("%s more", "%s more", a.count) };
+    let format = if a.others { ntr("%s other file", "%s other files", a.count) } else { ntr("%s more", "%s more", a.count) };
     format.to_string_lossy().replacen("%s", &a.count.to_string(), 1)
-}
-
-/// A string of the tree as text
-fn text_of(p: *const c_char) -> String {
-    if p.is_null() {
-        return String::new();
-    }
-    // SAFETY: a C string of the tree, alive with it
-    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
 
 /// text centred on (x, y), cut to width
@@ -217,7 +209,7 @@ fn draw_hole(cr: &cairo::Context, layout: &pango::Layout, f: &SunburstFrame, nod
     cr.arc(f.cx, f.cy, f.hole - 1.0, 0.0, 2.0 * PI);
     let _ = cr.fill();
     let width = f.hole * 1.6;
-    draw_centred(cr, layout, &text_of(node.name), f.cx, f.cy - 8.0, width, PAL_FG_STRONG);
+    draw_centred(cr, layout, &String::from_utf8_lossy(&node.name), f.cx, f.cy - 8.0, width, PAL_FG_STRONG);
     draw_centred(cr, layout, &gtk4::glib::format_size(node.size), f.cx, f.cy + 8.0, width, PAL_FG_MUTED);
 }
 
@@ -228,11 +220,10 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
     layout.set_ellipsize(pango::EllipsizeMode::End);
     layout.set_single_paragraph_mode(true);
     layout.set_alignment(pango::Alignment::Center);
-    // SAFETY: NULL or the node shown, alive until the next show
-    let node = unsafe { w.node.as_ref() };
+    let node = w.folder.as_ref().map(DiskFolder::values);
     let Some(node) = node.filter(|n| n.size > 0) else {
         layout.set_alignment(pango::Alignment::Left);
-        let text = if node.is_none() { tr("The wheel comes once the folder is read") } else { tr("(empty)") };
+        let text = if w.folder.is_none() { tr("The wheel comes once the folder is read") } else { tr("(empty)") };
         layout.set_text(&text.to_string_lossy());
         layout.set_width(((width - 24).max(1) as f64 * PANGO_SCALE) as c_int);
         set_color(cr, PAL_FG_SUBTLE, 1.0);
@@ -240,8 +231,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
         pangocairo::functions::show_layout(cr, &layout);
         return;
     };
-    // SAFETY: the node shown, alive until the next show
-    unsafe { ensure_layout(w) };
+    ensure_layout(w);
     let f = sunburst_frame(width as f64, height as f64, RINGS, MARGIN);
     for a in &w.arcs {
         arc_path(cr, &f, a);
@@ -254,9 +244,7 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
     }
     // The names of the entries of the folder shown, where they fit
     for a in &w.arcs {
-        if a.ring != 0 || a.name.is_null() {
-            continue;
-        }
+        let Some(name) = a.name.as_ref().filter(|_| a.ring == 0) else { continue };
         let (inner, outer) = sunburst_ring_radii(&f, 0);
         let (mid_r, mid_a) = ((inner + outer) / 2.0, (a.a0 + a.a1) / 2.0);
         let arc_len = mid_r * (a.a1 - a.a0);
@@ -264,13 +252,12 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
             continue;
         }
         let (x, y) = (f.cx + mid_r * mid_a.sin(), f.cy - mid_r * mid_a.cos());
-        draw_centred(cr, &layout, &text_of(a.name), x, y, f64::min(arc_len, f.ring * 2.2), PAL_BADGE_FG);
+        draw_centred(cr, &layout, &name.to_string_lossy(), x, y, f64::min(arc_len, f.ring * 2.2), PAL_BADGE_FG);
     }
     // The entry selected in the breakdown
     if let Some(selected) = &w.selected {
         for a in &w.arcs {
-            // SAFETY: NULL or a name of the tree
-            if a.ring != 0 || a.name.is_null() || unsafe { CStr::from_ptr(a.name) } != selected.as_c_str() {
+            if a.ring != 0 || a.name.as_deref() != Some(selected.as_c_str()) {
                 continue;
             }
             arc_path(cr, &f, a);
@@ -280,14 +267,13 @@ fn draw(area: &gtk4::DrawingArea, cr: &cairo::Context, width: c_int, height: c_i
             break;
         }
     }
-    draw_hole(cr, &layout, &f, node);
+    draw_hole(cr, &layout, &f, &node);
 }
 
 /// The arc under (x, y) of an area of that size, None if none; the bool
 /// true in the hole
 fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, bool) {
-    // SAFETY: NULL or the node shown, alive until the next show
-    if unsafe { w.node.as_ref() }.is_none_or(|n| n.size == 0) {
+    if w.folder.as_ref().is_none_or(|f| f.read(|_, n| n.size == 0)) {
         return (None, false);
     }
     let f = sunburst_frame(area.width() as f64, area.height() as f64, RINGS, MARGIN);
@@ -297,35 +283,21 @@ fn arc_at(w: &Wheel, area: &gtk4::DrawingArea, x: f64, y: f64) -> (Option<Arc>, 
     if ring < 0 {
         return (None, true);
     }
-    let found = w.arcs.iter().find(|a| a.ring as c_int == ring && angle >= a.a0 && angle < a.a1).copied();
+    let found = w.arcs.iter().find(|a| a.ring as c_int == ring && angle >= a.a0 && angle < a.a1).cloned();
     (found, false)
 }
 
-/// The full path of a node of the tree
-fn node_path(node: *const DiskNode) -> Vec<u8> {
-    // SAFETY: NULL or a live node of the folder shown
-    unsafe { node.as_ref() }.map(crate::core::disk_scan::node_path).unwrap_or_default()
-}
-
-/// Full path of an arc, None for ArcKind::Other
-fn arc_path_name(a: &Arc) -> Option<Vec<u8>> {
-    match a.kind {
-        ArcKind::Dir => Some(node_path(a.dir)),
-        ArcKind::File => {
-            let dir = node_path(a.parent);
-            // SAFETY: the name of a file of the tree
-            let name = unsafe { CStr::from_ptr(a.name) }.to_bytes();
-            let path = std::path::Path::new(&crate::glib::path_from_bytes(&dir)).join(crate::glib::path_from_bytes(name));
-            Some(path.into_os_string().into_encoded_bytes())
-        }
-        ArcKind::Other => None,
+/// Full path of an arc of folder, None for ArcKind::Other
+fn arc_path_name(folder: &DiskFolder, a: &Arc) -> Option<Vec<u8>> {
+    match a.dir {
+        Some(dir) => Some(folder.at(dir).path()),
+        None => a.name.as_ref().map(|n| crate::glib::build_filename(&folder.at(a.parent).path(), n.to_bytes())),
     }
 }
 
 /// The folder shown has a parent
 fn has_parent(w: &Wheel) -> bool {
-    // SAFETY: the node shown, alive until the next show
-    unsafe { w.node.as_ref() }.is_some_and(|n| !n.parent.is_null())
+    w.folder.as_ref().is_some_and(|f| f.parent().is_some())
 }
 
 fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: c_int, y: c_int, tooltip: &gtk4::Tooltip) -> bool {
@@ -334,22 +306,21 @@ fn query_tooltip(w: &Wheel, area: &gtk4::DrawingArea, x: c_int, y: c_int, toolti
         tooltip.set_text(Some(&tr("Parent Folder").to_string_lossy()));
         return true;
     }
-    let Some(a) = a else { return false };
-    let what = match arc_path_name(&a) {
+    let (Some(a), Some(folder)) = (a, &w.folder) else { return false };
+    let what = match arc_path_name(folder, &a) {
         Some(path) => String::from_utf8_lossy(&path).into_owned(),
-        None => format!("{} ({})", other_text(&a), String::from_utf8_lossy(&node_path(a.parent))),
+        None => format!("{} ({})", other_text(&a), String::from_utf8_lossy(&folder.at(a.parent).path())),
     };
-    // SAFETY: the node shown (an arc found)
-    let pct = disk_format_percent(a.size, unsafe { (*w.node).size });
+    let pct = disk_format_percent(a.size, folder.read(|_, n| n.size));
     tooltip.set_text(Some(&format!("{}\n{} · {}", what, gtk4::glib::format_size(a.size), pct)));
     true
 }
 
 fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
     let h = &st.handlers;
-    let ((a, hole), parent) = {
+    let ((a, hole), parent, folder) = {
         let w = st.wheel.borrow();
-        (arc_at(&w, area, x, y), has_parent(&w))
+        (arc_at(&w, area, x, y), has_parent(&w), w.folder.clone())
     };
     if hole {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
@@ -360,22 +331,21 @@ fn pressed(st: &WheelState, area: &gtk4::DrawingArea, gesture: &gtk4::GestureCli
         }
         return;
     }
-    let Some(a) = a else { return };
+    let (Some(a), Some(folder)) = (a, folder) else { return };
     gesture.set_state(gtk4::EventSequenceState::Claimed);
     if n_press == 1 {
-        if let (false, Some(selected)) = (a.top.is_null(), &h.selected) {
-            // SAFETY: a name of the tree
-            selected(unsafe { CStr::from_ptr(a.top) });
+        if let (Some(top), Some(selected)) = (&a.top, &h.selected) {
+            selected(top);
         }
         return;
     }
     if n_press != 2 {
         return;
     }
-    if let (ArcKind::Dir, Some(open)) = (a.kind, &h.open) {
-        open(a.dir);
+    if let (Some(dir), Some(open)) = (a.dir, &h.open) {
+        open(&folder.at(dir));
     } else if let (ArcKind::File, Some(reveal)) = (a.kind, &h.reveal) {
-        reveal(&crate::glib::cstring(&arc_path_name(&a).unwrap_or_default()));
+        reveal(&crate::glib::cstring(&arc_path_name(&folder, &a).unwrap_or_default()));
     }
 }
 
@@ -385,7 +355,7 @@ pub fn disk_usage_wheel_new(handlers: DiskUsageWheelHandlers) -> gtk4::Widget {
     let st = Rc::new(WheelState {
         area: area.downgrade(),
         handlers,
-        wheel: RefCell::new(Wheel { node: null_mut(), selected: None, arcs: Vec::new(), laid: false }),
+        wheel: RefCell::new(Wheel { folder: None, selected: None, arcs: Vec::new(), laid: false }),
     });
     area.add_css_class("du-map");
     area.set_hexpand(true);
@@ -416,16 +386,12 @@ pub fn disk_usage_wheel_new(handlers: DiskUsageWheelHandlers) -> gtk4::Widget {
     area.upcast()
 }
 
-/// Draw node (borrowed until the next call); NULL: a note that the wheel
-/// comes once the folder is read
-///
-/// # Safety
-/// `node` is NULL or a node alive until the next call.
-pub unsafe fn disk_usage_wheel_show(wheel: &gtk4::Widget, node: *mut DiskNode) {
+/// Draw folder; None: a note that the wheel comes once the folder is read
+pub fn disk_usage_wheel_show(wheel: &gtk4::Widget, folder: Option<&DiskFolder>) {
     let Some(st) = rust_data::<_, WheelState>(wheel, WHEEL_KEY) else { return };
     {
         let mut w = st.wheel.borrow_mut();
-        w.node = node;
+        w.folder = folder.cloned();
         w.laid = false;
         w.arcs.clear();
     }

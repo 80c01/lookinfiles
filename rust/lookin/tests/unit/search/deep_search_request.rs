@@ -9,12 +9,11 @@ use crate::support::display::{no_display, window};
 use crate::support::{cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::search::deep_search_request::{deep_search_request_run, DeepSearchRequest};
+use lookin::core::app_types::DeepSearchRequest;
+use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
-use std::ffi::{c_void, CString};
 use std::path::PathBuf;
-use std::ptr::null;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -93,17 +92,16 @@ fn run() {
     // SAFETY: the world's widgets
     unsafe { g::gtk_widget_set_visible((*app).viewer_box.ptr(), 0) };
     let dir = cstr(w.dir.to_str().unwrap());
-    let strs: Vec<CString> = ["c, h", "1024", "10M", "7d", "2030-01-01", "/build"].iter().map(|t| cstr(t)).collect();
     let r = DeepSearchRequest {
-        folder: dir.as_ptr(),
-        extensions: strs[0].as_ptr(),
-        min_size: strs[1].as_ptr(),
-        max_size: strs[2].as_ptr(),
-        after: strs[3].as_ptr(),
-        before: strs[4].as_ptr(),
-        exclude: strs[5].as_ptr(),
+        folder: Some(dir.clone()),
+        extensions: Some(cstr("c, h")),
+        min_size: Some(cstr("1024")),
+        max_size: Some(cstr("10M")),
+        after: Some(cstr("7d")),
+        before: Some(cstr("2030-01-01")),
+        exclude: Some(cstr("/build")),
     };
-    (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
+    app.deep_search_request.replace(Some(r));
     deep_search_request_run(app);
     spin(100);
     // SAFETY: the world's widgets
@@ -130,16 +128,8 @@ fn run() {
     assert!(sv.hidden);
     assert!(sv.one_filesystem);
     // Only a folder: the other criteria empty
-    let bare = DeepSearchRequest {
-        folder: dir.as_ptr(),
-        extensions: null(),
-        min_size: null(),
-        max_size: null(),
-        after: null(),
-        before: null(),
-        exclude: null(),
-    };
-    (*app).deep_search_request.set((&bare as *const DeepSearchRequest).cast::<c_void>());
+    let bare = DeepSearchRequest { folder: Some(dir), ..Default::default() };
+    app.deep_search_request.replace(Some(bare.clone()));
     deep_search_request_run(app);
     spin(100);
     let sv = read_saved(app);
@@ -152,10 +142,8 @@ fn run() {
     assert!(sv.exclude.is_none());
     assert_eq!(sv.kind, DEEP_KIND_FILES);
     assert!(sv.hidden);
-    // The request is borrowed: left as it was
-    assert!((*app).deep_search_request.get() == (&bare as *const DeepSearchRequest).cast::<c_void>());
-    // SAFETY: the request's C string
-    assert_eq!(unsafe { std::ffi::CStr::from_ptr(r.folder) }.to_str().ok(), w.dir.to_str());
+    // The request is left as it was
+    assert_eq!(*app.deep_search_request.borrow(), Some(bare));
     world_free(&mut w);
 }
 
@@ -165,19 +153,18 @@ fn nothing() {
     }
     let mut w = world_new();
     let app = w.app;
-    let strs: Vec<CString> = ["c", "1", "2", "7d", "1d", "x"].iter().map(|t| cstr(t)).collect();
     let r = DeepSearchRequest {
-        folder: null(),
-        extensions: strs[0].as_ptr(),
-        min_size: strs[1].as_ptr(),
-        max_size: strs[2].as_ptr(),
-        after: strs[3].as_ptr(),
-        before: strs[4].as_ptr(),
-        exclude: strs[5].as_ptr(),
+        folder: None,
+        extensions: Some(cstr("c")),
+        min_size: Some(cstr("1")),
+        max_size: Some(cstr("2")),
+        after: Some(cstr("7d")),
+        before: Some(cstr("1d")),
+        exclude: Some(cstr("x")),
     };
     deep_search_request_run(app); // no request
     assert!(!(*app).deep_search_page.is_set());
-    (*app).deep_search_request.set((&r as *const DeepSearchRequest).cast::<c_void>());
+    app.deep_search_request.replace(Some(r));
     deep_search_request_run(app); // no folder;
     spin(30);
     assert!(!(*app).deep_search_page.is_set());

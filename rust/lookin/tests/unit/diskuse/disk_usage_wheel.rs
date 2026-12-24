@@ -8,13 +8,13 @@
 //! another widget. Needs a display: skipped without one.
 
 use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, setenv, Suite};
-use glib::ffi::{g_array_append_vals, g_array_new, g_malloc0, g_ptr_array_add, g_ptr_array_new, g_strdup};
+use crate::support::disk_tree::{name_of, TestTree, ROOT};
+use crate::support::{cstr, setenv, Suite};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::ffi::GtkWidget;
-use lookin::core::disk_scan::{DiskFile, DiskNode};
+use lookin::core::disk_scan::{DiskFolder, NodeId};
 use lookin::diskuse::disk_usage_wheel::*;
 use std::cell::RefCell;
 use glib::translate::{from_glib_none, ToGlibPtr};
@@ -55,8 +55,7 @@ fn call(s: String) {
 fn handlers() -> DiskUsageWheelHandlers {
     DiskUsageWheelHandlers {
         selected: Some(Rc::new(|name: &CStr| call(format!("[selected {}]", name.to_str().unwrap())))),
-        // SAFETY: a node with its name
-        open: Some(Rc::new(|folder: *mut DiskNode| call(format!("[open {}]", unsafe { borrowed((*folder).name) }.unwrap())))),
+        open: Some(Rc::new(|folder: &DiskFolder| call(format!("[open {}]", name_of(folder))))),
         reveal: Some(Rc::new(|path: &CStr| call(format!("[reveal {}]", path.to_str().unwrap())))),
         up: Some(Rc::new(|| call("[up]".to_string()))),
     }
@@ -96,54 +95,16 @@ fn tooltip_at(wheel: *mut GtkWidget, x: c_int, y: c_int) -> bool {
     }
 }
 
-/// # Safety
-/// n is a node of tree_new()
-unsafe fn file_add(n: *mut DiskNode, name: &str, size: u64) {
-    unsafe {
-        let n = &mut *n;
-        if n.files.is_null() {
-            n.files = g_array_new(0, 1, std::mem::size_of::<DiskFile>() as u32).cast();
-        }
-        let f = DiskFile { name: g_strdup(cstr(name).as_ptr()), size, disk: size, mtime: 1700000000 };
-        g_array_append_vals(n.files.cast(), (&f as *const DiskFile).cast(), 1);
-        n.files_count += 1;
-        n.files_size += size;
-        n.n_files += 1;
-    }
-}
-
-fn dir_new(parent: *mut DiskNode, name: &str) -> *mut DiskNode {
-    // SAFETY: a zeroed node (as g_new0) with its name, added to its parent
-    unsafe {
-        let n = g_malloc0(std::mem::size_of::<DiskNode>()) as *mut DiskNode;
-        (*n).name = g_strdup(cstr(name).as_ptr());
-        (*n).parent = parent;
-        if !parent.is_null() {
-            if (*parent).children.is_null() {
-                (*parent).children = g_ptr_array_new().cast();
-            }
-            g_ptr_array_add((*parent).children.cast(), n.cast());
-        }
-        n
-    }
-}
-
-/// /r/a: big (600 bytes: in.txt) and f.c (400 bytes)
-fn tree_new() -> *mut DiskNode {
-    let root = dir_new(null_mut(), "/r");
-    let a = dir_new(root, "a");
-    let big = dir_new(a, "big");
-    // SAFETY: the nodes made above (kept to the end, as in C)
-    unsafe {
-        file_add(big, "in.txt", 600);
-        (*big).size = 600;
-        file_add(a, "f.c", 400);
-        (*a).size = 1000;
-        (*a).n_files = 2;
-        (*root).size = 1000;
-        (*root).n_files = 2;
-    }
-    a
+/// /r/a: big (600 bytes: in.txt) and f.c (400 bytes); and the node of a
+fn tree_new() -> (TestTree, NodeId) {
+    let t = TestTree::new("/r");
+    let a = t.dir(ROOT, "a", 1000);
+    let big = t.dir(a, "big", 600);
+    t.file(big, "in.txt", 600);
+    t.file(a, "f.c", 400);
+    t.edit(a, |n| n.n_files = 2);
+    t.edit(ROOT, |n| (n.size, n.n_files) = (1000, 2));
+    (t, a)
 }
 
 fn render(w: *mut GtkWidget) {
@@ -151,9 +112,9 @@ fn render(w: *mut GtkWidget) {
     drop(unsafe { display::render(w) });
 }
 
-fn show(wheel: *mut GtkWidget, node: *mut DiskNode) {
-    // SAFETY: a live widget, NULL or a node alive until the next call
-    unsafe { disk_usage_wheel_show(&from_glib_none(wheel), node) };
+fn show(wheel: *mut GtkWidget, folder: Option<&DiskFolder>) {
+    // SAFETY: a live widget
+    disk_usage_wheel_show(&unsafe { from_glib_none(wheel) }, folder);
 }
 
 fn select(wheel: *mut GtkWidget, name: &str) {
@@ -192,8 +153,9 @@ fn wheel() {
     assert!(!tooltip_at(wheel, 270, 200));
     assert_eq!(calls(), "");
 
-    let a = tree_new();
-    show(wheel, a);
+    let (tree, id) = tree_new();
+    let a = tree.folder(id);
+    show(wheel, Some(&a));
     select(wheel, "big");
     render(wheel);
     // SAFETY: a live widget
@@ -225,8 +187,7 @@ fn wheel() {
     assert!(!tooltip_at(wheel, 200, 70)); // the third ring: empty
 
     // The root: no parent to go up to
-    // SAFETY: the node of the case
-    show(wheel, unsafe { (*a).parent });
+    show(wheel, Some(&tree.folder(ROOT)));
     render(wheel);
     press(wheel, 1, 200.0, 200.0);
     assert!(!tooltip_at(wheel, 200, 200));
@@ -235,17 +196,16 @@ fn wheel() {
     calls_clear();
 
     // An empty folder: nothing
-    // SAFETY (the two size changes): the node of the case
-    unsafe { (*a).size = 0 };
-    show(wheel, a);
+    tree.edit(id, |n| n.size = 0);
+    show(wheel, Some(&a));
     render(wheel);
     press(wheel, 1, 200.0, 200.0);
     press(wheel, 1, 270.0, 200.0);
     assert!(!tooltip_at(wheel, 270, 200));
     assert_eq!(calls(), "");
-    unsafe { (*a).size = 1000 };
+    tree.edit(id, |n| n.size = 1000);
 
-    show(wheel, null_mut());
+    show(wheel, None);
     render(wheel);
     press(wheel, 2, 270.0, 200.0);
     assert_eq!(calls(), "");
@@ -253,7 +213,7 @@ fn wheel() {
     // SAFETY: a label of the case, unreferenced after
     unsafe {
         let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
-        show(label, a);
+        show(label, Some(&a));
         select(label, "x");
         gobject::g_object_unref(label.cast());
         g::gtk_window_destroy(win.cast());
@@ -267,8 +227,9 @@ fn no_handlers() {
         return;
     }
     let (wheel, win) = wheel_new(DiskUsageWheelHandlers::default());
-    let a = tree_new();
-    show(wheel, a);
+    let (tree, id) = tree_new();
+    let a = tree.folder(id);
+    show(wheel, Some(&a));
     render(wheel);
     press(wheel, 1, 200.0, 200.0);
     press(wheel, 1, 270.0, 200.0);

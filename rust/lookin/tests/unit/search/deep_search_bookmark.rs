@@ -16,7 +16,8 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_notice_get;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::search::deep_search_bookmark::{deep_search_bookmark_open, deep_search_bookmark_save};
-use lookin::search::deep_search_request::{deep_search_request_run, DeepSearchRequest};
+use lookin::core::app_types::DeepSearchRequest;
+use lookin::search::deep_search_request::deep_search_request_run;
 use lookin::search::deep_search_store::*;
 use lookin::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_read_saved};
 use lookin::widgets::dialog::app_dialog_get_type;
@@ -24,7 +25,7 @@ use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new}
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint, c_void};
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -122,19 +123,14 @@ fn world_new(with_tab: bool) -> World {
         World { app, win, dir }
     };
     if with_tab {
-        let d = cstr(&w.dir);
-        let r = DeepSearchRequest {
-            folder: d.as_ptr(),
-            extensions: c"c, h".as_ptr(),
-            min_size: c"1024".as_ptr(),
-            max_size: null(),
-            after: null(),
-            before: null(),
-            exclude: null(),
-        };
-        (*w.app).deep_search_request.set((&r as *const DeepSearchRequest).cast());
+        w.app.deep_search_request.replace(Some(DeepSearchRequest {
+            folder: Some(cstr(&w.dir)),
+            extensions: Some(cstr("c, h")),
+            min_size: Some(cstr("1024")),
+            ..Default::default()
+        }));
         deep_search_request_run(w.app);
-        (*w.app).deep_search_request.set(null());
+        w.app.deep_search_request.replace(None);
         spin(100);
         assert!(!{ (*w.app).deep_search_page.ptr() }.is_null());
     }

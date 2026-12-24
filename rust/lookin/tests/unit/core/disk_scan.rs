@@ -2,12 +2,13 @@
 //! folders, exclusions, filters, removals. (The /disk_stats cases of the
 //! old test are the suite core/disk_stats.rs.)
 
-use crate::support::{borrowed, cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
+use gtk4::gio::prelude::CancellableExt;
 use lookin::core::disk_scan::*;
-use lookin::glib::{GArray, GPtrArray};
-use std::ffi::{c_char, c_int, c_void};
+use std::cell::RefCell;
+use std::ffi::c_int;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "disk_scan",
@@ -23,6 +24,7 @@ pub const SUITE: Suite = Suite {
         ("exclude", exclude),
         ("filter", filter),
         ("remove", remove),
+        ("folder", folder),
         ("links", links),
         ("unreadable", unreadable),
     ],
@@ -30,12 +32,11 @@ pub const SUITE: Suite = Suite {
 };
 
 // Constants of core/disk_scan.rs
-const DISK_SCAN_DIR_FILES: u64 = 20;
+const DISK_SCAN_DIR_FILES: usize = 20;
 const DISK_AGE_DAY: usize = 0;
 const DISK_SIZE_EMPTY: usize = 0;
 const DISK_SIZE_TINY: usize = 1;
 const DISK_SIZE_1K: usize = 2;
-use lookin::core::disk_scan::DISK_SIZE_COUNT;
 const DISK_FILTER_KEEP: c_int = 0;
 const DISK_FILTER_SKIP: c_int = 1;
 const DISK_FILTER_ALL: c_int = 2;
@@ -75,6 +76,10 @@ fn ps(p: &Path) -> &str {
     p.to_str().unwrap()
 }
 
+fn pb(p: &Path) -> &[u8] {
+    ps(p).as_bytes()
+}
+
 /// root: a.txt 100, b.log 10, docs/ (r.md 1000, deep/x/y.png 5000), empty/
 pub fn make_tree() -> TmpTree {
     let dir = tmp_dir("disk-scan-XXXXXX");
@@ -86,107 +91,51 @@ pub fn make_tree() -> TmpTree {
     TmpTree(dir)
 }
 
-/// A scan, freed with it
-pub struct Scan(pub *mut DiskScan);
-
-impl Drop for Scan {
-    fn drop(&mut self) {
-        // SAFETY: a scan of ours, freed once
-        unsafe { disk_scan_free(self.0) };
-    }
+pub fn new_scan(dir: &Path) -> DiskScan {
+    DiskScan::new(pb(dir), true)
 }
 
-impl Scan {
-    pub fn new(dir: &str) -> Scan {
-        let d = cstr(dir);
-        // SAFETY: a C string; the scan handed over
-        Scan(unsafe { disk_scan_new(d.as_ptr(), 1) })
-    }
-    pub fn run(&self, cancel: *mut c_void) {
-        // SAFETY: a live scan; NULL or a cancellable
-        unsafe { disk_scan_run(self.0, cancel) };
-    }
-    pub fn root<'a>(&self) -> &'a mut DiskNode {
-        // SAFETY: the scan's tree
-        unsafe { &mut *disk_scan_root(self.0) }
-    }
-    pub fn stats<'a>(&self) -> &'a DiskStats {
-        // SAFETY: the scan's statistics
-        unsafe { &*disk_scan_stats(self.0) }
-    }
-}
-
-pub fn scan_dir(dir: &Path) -> Scan {
-    let s = Scan::new(ps(dir));
-    s.run(null_mut());
+pub fn scan_dir(dir: &Path) -> DiskScan {
+    let mut s = new_scan(dir);
+    s.run(None);
     s
 }
 
-fn plen(a: *mut GPtrArray) -> usize {
-    // SAFETY: a live array
-    unsafe { (*a).len as usize }
+/// The folder at names below the root
+fn child<'a>(s: &'a DiskScan, names: &[&str]) -> Option<&'a DiskNode> {
+    names
+        .iter()
+        .try_fold(DiskTree::ROOT, |id, name| s.tree().children(id).find(|(_, c)| c.name == name.as_bytes()).map(|(id, _)| id))
+        .map(|id| s.tree().node(id))
 }
 
-fn node_at<'a>(a: *mut GPtrArray, i: usize) -> &'a mut DiskNode {
-    assert!(i < plen(a));
-    // SAFETY: a live array of nodes
-    unsafe { &mut *(*(*a).pdata.add(i) as *mut DiskNode) }
-}
-
-fn alen(a: *mut GArray) -> usize {
-    // SAFETY: a live array
-    unsafe { (*a).len as usize }
-}
-
-fn aitem<'a, T>(a: *mut GArray, i: usize) -> &'a T {
-    assert!(i < alen(a));
-    // SAFETY: a live array of T
-    unsafe { &*((*a).data as *const T).add(i) }
-}
-
-fn s<'a>(p: *const c_char) -> Option<&'a str> {
-    // SAFETY: NULL or a string the scan keeps
-    unsafe { borrowed(p) }
-}
-
-fn child_named<'a>(node: &DiskNode, name: &str) -> Option<&'a mut DiskNode> {
-    if node.children.is_null() {
-        return None;
-    }
-    (0..plen(node.children)).map(|i| node_at(node.children, i)).find(|c| s(c.name) == Some(name))
-}
-
-fn hash_size(h: *mut lookin::glib::GHashTable) -> u32 {
-    // SAFETY: a live hash table
-    unsafe { glib::ffi::g_hash_table_size(h.cast()) }
+/// The names of the folders of the root, in order
+fn top_names(s: &DiskScan) -> Vec<&[u8]> {
+    s.tree().children(DiskTree::ROOT).map(|(_, c)| &c.name[..]).collect()
 }
 
 fn sizes() {
     let t = make_tree();
     let dir = &t.0;
     let s_ = scan_dir(dir);
-    let root = s_.root();
+    let root = s_.tree().root();
     assert_eq!(root.size, 6110);
     assert_eq!(root.n_files, 4);
     assert_eq!(root.n_dirs, 4); // docs, deep, x, empty
     assert_eq!(root.files_size, 110);
     assert_eq!(root.files_count, 2);
-    // SAFETY: a live scan
-    assert!(unsafe { disk_scan_cancelled(s_.0) } == 0);
+    assert!(!s_.cancelled());
 
     // Folders largest first, files largest first
-    assert_eq!(plen(root.children), 2);
-    let docs = node_at(root.children, 0);
-    assert_eq!(s(docs.name), Some("docs"));
+    assert_eq!(top_names(&s_), [&b"docs"[..], b"empty"]);
+    let docs = child(&s_, &["docs"]).unwrap();
     assert_eq!(docs.size, 6000);
     assert_eq!(docs.n_dirs, 2);
-    assert_eq!(s(node_at(root.children, 1).name), Some("empty"));
-    assert_eq!(s(aitem::<DiskFile>(root.files, 0).name), Some("a.txt"));
-    assert_eq!(s(aitem::<DiskFile>(root.files, 1).name), Some("b.log"));
+    assert_eq!(root.files.iter().map(|f| &f.name[..]).collect::<Vec<_>>(), [b"a.txt", b"b.log"]);
 
-    let x = child_named(child_named(docs, "deep").unwrap(), "x").expect("x");
-    let path = String::from_utf8(node_path(x)).unwrap();
-    assert_eq!(path, ps(&dir.join("docs").join("deep").join("x")));
+    let x = dir.join("docs").join("deep").join("x");
+    let id = s_.find(pb(&x)).expect("x");
+    assert_eq!(s_.tree().path(id), pb(&x));
 
     let st = s_.stats();
     assert_eq!(st.size, 6110);
@@ -194,9 +143,9 @@ fn sizes() {
     assert_eq!(st.n_dirs, 4);
     assert_eq!(st.n_empty_dirs, 1);
     assert_eq!(st.max_depth, 3);
-    assert!(s(st.deepest).unwrap().ends_with('x'));
-    assert_eq!(alen(st.largest), 4);
-    assert!(s(aitem::<DiskBigFile>(st.largest, 0).path).unwrap().ends_with("y.png"));
+    assert!(st.deepest.as_ref().unwrap().ends_with(b"x"));
+    assert_eq!(st.largest.len(), 4);
+    assert!(st.largest[0].path.ends_with(b"y.png"));
     assert_eq!(st.ages[DISK_AGE_DAY].count, 4);
     assert_eq!(st.sizes[DISK_SIZE_TINY].count, 3); // 100, 10, 1000 bytes
     assert_eq!(st.sizes[DISK_SIZE_TINY].size, 1110);
@@ -213,70 +162,41 @@ fn sizes() {
     assert_eq!(docs.sizes[DISK_SIZE_1K].count, 1); // deep/x/y.png
     assert_eq!(docs.sizes[DISK_SIZE_1K].size, 5000);
     assert_eq!(docs.ages[DISK_AGE_DAY].count, 2);
-    assert_eq!(hash_size(st.extensions), 4);
+    assert_eq!(st.extensions.len(), 4);
 }
 
 fn entries() {
     let t = make_tree();
     let s_ = scan_dir(&t.0);
-    let root = s_.root();
-    let e = node_entries(root, 0);
+    let root = s_.tree().root();
+    assert_eq!(root.n_files, 4);
+    let e = s_.tree().entries(DiskTree::ROOT, 0);
     assert_eq!(e.len(), 3); // docs, a.txt, b.log ("empty" has no size)
-    assert!(e[0].dir == child_named(root, "docs").unwrap() as *mut DiskNode);
-    assert_eq!(s(e[1].file), Some("a.txt"));
+    assert_eq!(e[0].dir, s_.find(pb(&t.0.join("docs"))));
+    assert_eq!(e[1].file.as_deref(), Some(&b"a.txt"[..]));
     assert_eq!(e[2].size, 10);
-    let e = node_entries(root, 2); // the smallest summed up
+    let e = s_.tree().entries(DiskTree::ROOT, 2); // the smallest summed up
     assert_eq!(e.len(), 2);
-    let rest = &e[1];
-    assert!(rest.dir.is_null());
-    assert!(rest.file.is_null());
-    assert_eq!(rest.size, 110);
-    assert_eq!(rest.count, 2);
-}
-
-fn take_snapshot(s_: &Scan) -> DiskScanSnapshot {
-    // SAFETY: plain data, filled by the call
-    let mut snap: DiskScanSnapshot = unsafe { std::mem::zeroed() };
-    // SAFETY: a live scan; a snapshot of ours
-    unsafe { disk_scan_snapshot(s_.0, &mut snap) };
-    snap
-}
-
-fn clear_snapshot(snap: &mut DiskScanSnapshot) {
-    // SAFETY: a snapshot of disk_scan_snapshot()
-    unsafe { disk_scan_snapshot_clear(snap) };
+    assert_eq!(e[1], DiskEntry { size: 110, dir: None, file: None, count: 2 });
 }
 
 fn snapshot() {
     let t = make_tree();
-    let s_ = Scan::new(ps(&t.0));
-    let mut snap = take_snapshot(&s_);
-    assert_eq!(snap.done, 0);
-    assert_eq!(plen(snap.top), 0);
-    clear_snapshot(&mut snap);
-    s_.run(null_mut());
-    let mut snap = take_snapshot(&s_);
-    assert!(snap.done != 0);
-    assert!(snap.current.is_null());
-    assert_eq!(snap.files, 4);
-    assert_eq!(snap.dirs, 4);
-    assert_eq!(snap.size, 6110);
-    assert_eq!(snap.top_total, 2);
-    assert_eq!(snap.top_done, 2);
-    assert_eq!(plen(snap.top), 2);
-    assert_eq!(snap.root_files_size, 110);
-    assert_eq!(snap.root_files_count, 2);
-    let mut docs = false;
-    for i in 0..plen(snap.top) {
-        let n = node_at(snap.top, i);
-        assert!(n.children.is_null());
-        if s(n.name) == Some("docs") {
-            docs = true;
-            assert_eq!(n.size, 6000);
-        }
-    }
-    assert!(docs);
-    clear_snapshot(&mut snap);
+    let mut s_ = new_scan(&t.0);
+    let progress = s_.progress();
+    let snap = progress.snapshot();
+    assert!(!snap.done);
+    assert!(snap.top.is_empty());
+    s_.run(None);
+    let snap = progress.snapshot();
+    assert!(snap.done);
+    assert_eq!(snap.current, None);
+    assert_eq!((snap.files, snap.dirs, snap.size), (4, 4, 6110));
+    assert_eq!((snap.top_total, snap.top_done), (2, 2));
+    assert_eq!(snap.top.len(), 2);
+    assert_eq!((snap.root_files_size, snap.root_files_count), (110, 2));
+    assert!(snap.top.iter().all(|n| n.children.is_empty() && n.files.is_empty()));
+    assert_eq!(snap.top.iter().find(|n| n.name == b"docs").expect("docs").size, 6000);
 }
 
 /// Only the largest files of a folder are listed, the rest summed up
@@ -284,151 +204,122 @@ fn other_files() {
     let dir = TmpTree(tmp_dir("disk-scan-XXXXXX"));
     let mut total = 0u64;
     for i in 1..=DISK_SCAN_DIR_FILES + 5 {
-        put(&dir.0, &format!("f{i:02}.bin"), i as usize);
-        total += i;
+        put(&dir.0, &format!("f{i:02}.bin"), i);
+        total += i as u64;
     }
     let s_ = scan_dir(&dir.0);
-    let root = s_.root();
-    assert_eq!(alen(root.files) as u64, DISK_SCAN_DIR_FILES);
-    assert_eq!(aitem::<DiskFile>(root.files, 0).size, DISK_SCAN_DIR_FILES + 5);
-    assert_eq!(other_files_count(root), 5);
-    assert_eq!(other_files_size(root), 1 + 2 + 3 + 4 + 5);
+    let root = s_.tree().root();
+    assert_eq!(root.files.len(), DISK_SCAN_DIR_FILES);
+    assert_eq!(root.files[0].size, DISK_SCAN_DIR_FILES as u64 + 5);
+    assert_eq!(root.other_files_count(), 5);
+    assert_eq!(root.other_files_size(), 1 + 2 + 3 + 4 + 5);
     assert_eq!(root.size, total);
-    // SAFETY: the scan's statistics
-    let ext = lookin::core::disk_stats::disk_stats_top_extensions(unsafe { &*disk_scan_stats(s_.0) }, 10);
+    let ext = lookin::core::disk_stats::disk_stats_top_extensions(s_.stats(), 10);
     assert_eq!(ext.len(), 1);
     assert_eq!(ext[0].0, b"bin");
-    assert_eq!(ext[0].1.count, DISK_SCAN_DIR_FILES + 5);
+    assert_eq!(ext[0].1.count, DISK_SCAN_DIR_FILES as u64 + 5);
 }
 
 fn missing_root() {
-    let s_ = Scan::new("/nonexistent/disk-scan-test");
-    s_.run(null_mut());
-    assert!(s_.root().unreadable != 0);
+    let s_ = scan_dir(Path::new("/nonexistent/disk-scan-test"));
+    assert!(s_.tree().root().unreadable);
     assert_eq!(s_.stats().n_errors, 1);
-    assert_eq!(s_.root().size, 0);
+    assert!(!s_.stats().errors[0].message.is_empty());
+    assert_eq!(s_.tree().root().size, 0);
+    // A file is no folder to scan
+    let t = make_tree();
+    assert!(scan_dir(&t.0.join("a.txt")).tree().root().unreadable);
 }
 
 fn cancelled() {
     let t = make_tree();
-    // SAFETY: a new cancellable, unreffed at the end
-    let cancel = unsafe { gio::ffi::g_cancellable_new() };
-    // SAFETY: our cancellable
-    unsafe { gio::ffi::g_cancellable_cancel(cancel) };
-    let s_ = Scan::new(ps(&t.0));
-    s_.run(cancel.cast());
-    // SAFETY: a live scan
-    assert!(unsafe { disk_scan_cancelled(s_.0) } != 0);
-    assert_eq!(s_.root().n_files, 0);
-    drop(s_);
-    // SAFETY: our reference
-    unsafe { glib::gobject_ffi::g_object_unref(cancel.cast()) };
-}
-
-fn root_path_of(s_: &Scan) -> Option<String> {
-    // SAFETY: a live scan; its root path
-    unsafe { borrowed(disk_scan_root_path(s_.0)) }.map(String::from)
+    let cancel = gtk4::gio::Cancellable::new();
+    cancel.cancel();
+    let mut s_ = new_scan(&t.0);
+    s_.run(Some(&cancel));
+    assert!(s_.cancelled());
+    assert_eq!(s_.tree().root().n_files, 0);
 }
 
 /// A trailing separator is dropped, a filesystem root keeps its own
 fn root_path() {
     let t = make_tree();
-    let s_ = Scan::new(&format!("{}/", ps(&t.0)));
-    assert_eq!(root_path_of(&s_).as_deref(), Some(ps(&t.0)));
-    drop(s_);
-    let s_ = Scan::new("/");
-    assert_eq!(root_path_of(&s_).as_deref(), Some("/"));
-}
-
-fn exclude_path(s_: &Scan, p: &Path) {
-    let c = cstr(ps(p));
-    // SAFETY: a live scan; a C string
-    unsafe { disk_scan_exclude(s_.0, c.as_ptr()) };
+    assert_eq!(DiskScan::new(format!("{}//", ps(&t.0)).as_bytes(), true).root_path(), pb(&t.0));
+    assert_eq!(DiskScan::new(b"/", true).root_path(), b"/");
+    assert_eq!(DiskScan::new(b"", true).root_path(), b".");
 }
 
 /// Left out of the reading: a folder and a file
 fn exclude() {
     let t = make_tree();
-    let s_ = Scan::new(ps(&t.0));
-    exclude_path(&s_, &t.0.join("docs").join("deep"));
-    exclude_path(&s_, &t.0.join("a.txt"));
-    s_.run(null_mut());
-    let root = s_.root();
+    let mut s_ = new_scan(&t.0);
+    s_.exclude(pb(&t.0.join("docs").join("deep")));
+    s_.exclude(pb(&t.0.join("a.txt")));
+    assert!(s_.is_excluded(pb(&t.0.join("a.txt"))) && !s_.is_excluded(pb(&t.0)));
+    s_.run(None);
+    let root = s_.tree().root();
     assert_eq!(root.size, 1010);
     assert_eq!(root.n_files, 2);
     assert_eq!(root.n_dirs, 2); // docs, empty
-    assert!(child_named(child_named(root, "docs").unwrap(), "deep").is_none());
+    assert!(child(&s_, &["docs", "deep"]).is_none());
     let st = s_.stats();
     assert_eq!(st.n_excluded, 2);
     assert_eq!(st.size, 1010);
-    assert_eq!(alen(st.largest), 2);
-    assert_eq!(hash_size(st.extensions), 2);
+    assert_eq!(st.largest.len(), 2);
+    assert_eq!(st.extensions.len(), 2);
 }
 
 /// docs kept and filtered, docs/deep read whole, empty and a.txt and
 /// docs/r.md left out
-unsafe extern "C" fn filter_some(rel: *const c_char, dir: i32, data: *mut c_void) -> c_int {
-    // SAFETY: the entry of the call; the list of the case
-    let (rel, seen) = unsafe { (borrowed(rel).unwrap(), &*data.cast::<std::sync::Mutex<Vec<String>>>()) };
-    seen.lock().unwrap().push(format!("{rel}{}", if dir != 0 { "/" } else { "" }));
-    let norm = rel.replace(std::path::MAIN_SEPARATOR, "/");
-    if norm == "docs/deep" {
-        DISK_FILTER_ALL
-    } else if norm == "empty" || norm == "a.txt" || norm == "docs/r.md" {
-        DISK_FILTER_SKIP
-    } else {
-        DISK_FILTER_KEEP
+fn verdict(rel: &str) -> c_int {
+    match rel {
+        "docs/deep" => DISK_FILTER_ALL,
+        "empty" | "a.txt" | "docs/r.md" => DISK_FILTER_SKIP,
+        _ => DISK_FILTER_KEEP,
     }
 }
 
 fn filter() {
     let t = make_tree();
-    let s_ = Scan::new(ps(&t.0));
-    let seen = std::sync::Mutex::new(Vec::<String>::new());
-    // SAFETY: a live scan; the list outlives the reading
-    unsafe { disk_scan_set_filter(s_.0, Some(filter_some), (&seen as *const std::sync::Mutex<Vec<String>>).cast_mut().cast()) };
-    s_.run(null_mut());
-    let root = s_.root();
+    let mut s_ = new_scan(&t.0);
+    let (tx, seen) = std::sync::mpsc::channel();
+    s_.set_filter(Some(Box::new(move |rel, dir| {
+        let rel = String::from_utf8(rel.to_vec()).unwrap();
+        let v = verdict(&rel.replace(std::path::MAIN_SEPARATOR, "/"));
+        tx.send((rel, dir)).unwrap();
+        v
+    })));
+    s_.run(None);
+    let root = s_.tree().root();
     assert_eq!(root.size, 5010);
     assert_eq!(root.n_files, 2);
     assert_eq!(root.n_dirs, 3); // docs, deep, x
-    assert!(child_named(root, "empty").is_none());
-    assert_eq!(seen.lock().unwrap().len(), 6); // a.txt b.log docs/ empty/ docs/r.md docs/deep/: not below deep
-}
-
-fn find(s_: &Scan, p: &str) -> *mut DiskNode {
-    let c = cstr(p);
-    // SAFETY: a live scan; a C string
-    unsafe { disk_scan_find(s_.0, c.as_ptr()) }
-}
-
-fn remove_path(s_: &Scan, p: &str) -> bool {
-    let c = cstr(p);
-    // SAFETY: a live scan; a C string
-    unsafe { disk_scan_remove(s_.0, c.as_ptr()) != 0 }
+    assert!(child(&s_, &["empty"]).is_none());
+    // a.txt b.log docs/ empty/ docs/r.md docs/deep/: not below deep
+    let mut seen: Vec<(String, bool)> = seen.try_iter().collect();
+    seen.sort();
+    let expected = [("a.txt", false), ("b.log", false), ("docs", true), ("docs/deep", true), ("docs/r.md", false), ("empty", true)];
+    assert_eq!(seen, expected.map(|(n, d)| (n.to_string(), d)));
 }
 
 /// Taken out of the tree read
 fn remove() {
     let t = make_tree();
-    let dir = ps(&t.0).to_string();
-    let s_ = scan_dir(&t.0);
-    let root = s_.root();
-    let st = s_.stats();
-    let disk = st.disk;
-    let x_disk = child_named(child_named(child_named(root, "docs").unwrap(), "deep").unwrap(), "x").unwrap().disk;
-    assert!(find(&s_, &dir) == root as *mut DiskNode);
+    let dir = pb(&t.0);
+    let mut s_ = scan_dir(&t.0);
+    let disk = s_.stats().disk;
+    let x_disk = child(&s_, &["docs", "deep", "x"]).unwrap().disk;
+    assert_eq!(s_.find(dir), Some(DiskTree::ROOT));
 
-    let x = ps(&t.0.join("docs").join("deep").join("x")).to_string();
-    let deep = ps(&t.0.join("docs").join("deep")).to_string();
-    assert!(!find(&s_, &x).is_null());
-    assert!(remove_path(&s_, &x));
-    assert!(find(&s_, &x).is_null());
-    assert!(!remove_path(&s_, &x)); // gone
-    let root = s_.root();
-    let docs = child_named(root, "docs").unwrap();
-    assert!(find(&s_, &deep) == child_named(docs, "deep").unwrap() as *mut DiskNode);
-    assert!(child_named(docs, "deep").unwrap().children.is_null());
+    let x = t.0.join("docs").join("deep").join("x");
+    let removed = s_.find(pb(&x)).expect("x");
+    assert!(s_.remove(pb(&x)));
+    assert_eq!(s_.find(pb(&x)), None);
+    assert_eq!(s_.tree().path(removed), pb(&x)); // a view still showing it
+    assert!(!s_.remove(pb(&x))); // gone
+    let root = s_.tree().root();
+    let docs = child(&s_, &["docs"]).unwrap();
+    assert!(child(&s_, &["docs", "deep"]).unwrap().children.is_empty());
     assert_eq!(docs.size, 1000);
     assert_eq!(docs.n_files, 1);
     assert_eq!(docs.n_dirs, 1);
@@ -440,7 +331,7 @@ fn remove() {
     assert_eq!(st.disk, disk - x_disk);
     assert_eq!(st.n_files, 3);
     assert_eq!(st.n_dirs, 3);
-    assert_eq!(alen(st.largest), 3);
+    assert_eq!(st.largest.len(), 3);
     assert_eq!(st.n_excluded, 1);
     assert_eq!(docs.sizes[DISK_SIZE_1K].count, 0); // y.png went with x
     assert_eq!(root.sizes[DISK_SIZE_1K].count, 0);
@@ -448,27 +339,44 @@ fn remove() {
     assert_eq!(st.ages[DISK_AGE_DAY].count, 3);
 
     // A listed file; then the folders are sorted again by size
-    let r = ps(&t.0.join("docs").join("r.md")).to_string();
-    assert!(remove_path(&s_, &r));
-    let root = s_.root();
-    let docs = child_named(root, "docs").unwrap();
+    let r = t.0.join("docs").join("r.md");
+    assert!(s_.remove(pb(&r)));
+    let root = s_.tree().root();
+    let docs = child(&s_, &["docs"]).unwrap();
     assert_eq!(docs.size, 0);
     assert_eq!(docs.files_count, 0);
-    assert!(docs.files.is_null());
+    assert!(docs.files.is_empty());
     assert_eq!(root.size, 110);
     let st = s_.stats();
     assert_eq!(st.n_files, 2);
-    assert_eq!(alen(st.largest), 2);
+    assert_eq!(st.largest.len(), 2);
     assert_eq!(docs.sizes[DISK_SIZE_TINY].count, 0);
     assert_eq!(root.sizes[DISK_SIZE_TINY].count, 2);
     assert_eq!(root.sizes[DISK_SIZE_TINY].size, 110);
     assert_eq!(st.ages[DISK_AGE_DAY].count, 2);
-    assert_eq!(s(node_at(root.children, 0).name), Some("docs"));
+    assert_eq!(top_names(&s_), [&b"docs"[..], b"empty"]);
 
     // Not below the root, the root itself
-    assert!(!remove_path(&s_, "/nowhere/at/all"));
-    assert!(!remove_path(&s_, &dir));
-    assert!(find(&s_, &format!("{dir}x")).is_null()); // a sibling sharing the prefix
+    assert!(!s_.remove(b"/nowhere/at/all"));
+    assert!(!s_.remove(dir));
+    assert_eq!(s_.find(&[dir, b"x"].concat()), None); // a sibling sharing the prefix
+}
+
+/// The handle of the views: it follows the scan it was made from
+fn folder() {
+    let t = make_tree();
+    let scan = Rc::new(RefCell::new(scan_dir(&t.0)));
+    let root = DiskFolder::root(&scan);
+    assert!(root.parent().is_none());
+    assert_eq!(root.path(), pb(&t.0));
+    let docs = root.at(root.entries(0)[0].dir.expect("docs"));
+    assert_eq!(docs.path(), pb(&t.0.join("docs")));
+    assert_eq!((docs.values().size, docs.values().children.len()), (6000, 0));
+    assert!(docs.parent() == Some(root.clone()) && docs != root);
+    assert!(scan.borrow_mut().remove(pb(&t.0.join("docs").join("r.md"))));
+    assert_eq!(docs.read(|_, n| n.size), 5000);
+    let other = Rc::new(RefCell::new(scan_dir(&t.0)));
+    assert!(DiskFolder::root(&other) != root);
 }
 
 fn links() {
@@ -478,7 +386,7 @@ fn links() {
     let s_ = scan_dir(&t.0);
     let st = s_.stats();
     // The symbolic link is not followed, the hard link counted once
-    assert_eq!(s_.root().size, 6110);
+    assert_eq!(s_.tree().root().size, 6110);
     assert_eq!(st.n_symlinks, 1);
     assert_eq!(st.n_hardlinks, 1);
     assert_eq!(st.n_files, 4);
@@ -497,10 +405,10 @@ fn unreadable() {
     let locked = t.0.join("locked");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0)).unwrap();
     let s_ = scan_dir(&t.0);
-    let node = child_named(s_.root(), "locked").expect("locked");
-    assert!(node.unreadable != 0);
+    let node = child(&s_, &["locked"]).expect("locked");
+    assert!(node.unreadable);
     let st = s_.stats();
     assert_eq!(st.n_errors, 1);
-    assert_eq!(s(aitem::<DiskError>(st.errors, 0).path), Some(ps(&locked)));
-    assert_eq!(s_.root().size, 6110);
+    assert_eq!(st.errors[0].path, pb(&locked));
+    assert_eq!(s_.tree().root().size, 6110);
 }

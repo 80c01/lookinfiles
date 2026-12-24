@@ -11,8 +11,8 @@ use gtk4::glib::ffi::GMainLoop;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::{Rc, Weak};
-use std::ffi::{c_int, c_void, CStr};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_int, CStr, CString};
+use std::ptr::null_mut;
 
 /// The expanded directories of the explorer (a workspace keeps its own;
 /// switching swaps them)
@@ -128,6 +128,19 @@ pub struct VirtualLayout {
     pub ext: Ext,
 }
 
+/// A Deep Search asked by another tab (APP_EVENT_RUN_DEEP_SEARCH): the files
+/// below folder within the criteria given
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeepSearchRequest {
+    pub folder: Option<CString>,
+    pub extensions: Option<CString>,
+    pub min_size: Option<CString>,
+    pub max_size: Option<CString>,
+    pub after: Option<CString>,
+    pub before: Option<CString>,
+    pub exclude: Option<CString>,
+}
+
 /// AppData: the shared application state
 pub struct AppData {
     pub buffer: Slot<TextBuffer>,
@@ -143,7 +156,7 @@ pub struct AppData {
     pub session_save_ws: Cell<c_int>,
     pub session_open_target: Bytes,
     pub deep_search_open_target: Bytes,
-    pub deep_search_request: Cell<*const c_void>, // DeepSearchRequest
+    pub deep_search_request: RefCell<Option<DeepSearchRequest>>,
     pub bookmark_add_target: Bytes,
     pub bookmark_add_name: Bytes,
     pub preview_request_path: Bytes,
@@ -377,7 +390,7 @@ impl Default for AppData {
             session_save_ws: Cell::new(0),
             session_open_target: Bytes::default(),
             deep_search_open_target: Bytes::default(),
-            deep_search_request: Cell::new(null()),
+            deep_search_request: RefCell::new(None),
             bookmark_add_target: Bytes::default(),
             bookmark_add_name: Bytes::default(),
             preview_request_path: Bytes::default(),

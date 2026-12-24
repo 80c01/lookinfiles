@@ -2,11 +2,10 @@
 //! ignored files only.
 
 use crate::support::git_repo_fixture::{drop_repo, make_repo, tmp_dir};
-use crate::support::{borrowed, cstr, Suite};
-use lookin::core::disk_scan::{disk_scan_free, disk_scan_new, disk_scan_root, disk_scan_run, DiskFile, DiskNode, DiskScan};
+use crate::support::Suite;
+use lookin::core::disk_scan::{DiskNode, DiskScan};
 use lookin::git::git_filter::{git_filter_apply, GitFilter};
 use std::ffi::c_int;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "git_filter",
@@ -19,104 +18,53 @@ pub const SUITE: Suite = Suite {
 // GitFilterMode (git/git_filter.rs)
 use lookin::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
 
-fn child_named(node: *mut DiskNode, name: &str) -> *mut DiskNode {
-    // SAFETY: node is NULL or a node of a live scan
-    unsafe {
-        if node.is_null() || (*node).children.is_null() {
-            return null_mut();
-        }
-        let a = (*node).children;
-        for i in 0..(*a).len as usize {
-            let c = *(*a).pdata.add(i) as *mut DiskNode;
-            if borrowed((*c).name) == Some(name) {
-                return c;
-            }
-        }
-    }
-    null_mut()
+/// The folder at names below the root
+fn child<'a>(scan: &'a DiskScan, names: &[&str]) -> Option<&'a DiskNode> {
+    let path = names.iter().fold(scan.root_path().to_vec(), |p, n| [&p[..], b"/", n.as_bytes()].concat());
+    scan.find(&path).map(|id| scan.tree().node(id))
 }
 
-fn has_file(node: *mut DiskNode, name: &str) -> bool {
-    // SAFETY: node is NULL or a node of a live scan
-    unsafe {
-        if node.is_null() || (*node).files.is_null() {
-            return false;
-        }
-        let a = (*node).files;
-        let files = std::slice::from_raw_parts((*a).data as *const DiskFile, (*a).len as usize);
-        files.iter().any(|f| borrowed(f.name) == Some(name))
-    }
+/// The folder at names is there and lists the file
+fn has_file(scan: &DiskScan, names: &[&str], file: &str) -> bool {
+    child(scan, names).is_some_and(|n| n.files.iter().any(|f| f.name == file.as_bytes()))
 }
 
-fn filtered_scan(rel: &str, mode: c_int) -> (*mut DiskScan, Box<GitFilter>) {
+fn filtered_scan(rel: &str, mode: c_int) -> DiskScan {
     let root = tmp_dir().join(rel).to_str().unwrap().to_owned();
-    let f = Box::new(GitFilter::new(root.as_bytes(), mode, None).expect("a filter"));
-    let root = cstr(&root);
-    // SAFETY: a C string; the scan is the caller's, the filter outlives it
-    unsafe {
-        let scan = disk_scan_new(root.as_ptr(), 1);
-        git_filter_apply(&f, scan);
-        disk_scan_run(scan, null_mut());
-        (scan, f)
-    }
-}
-
-fn free(scan: *mut DiskScan, f: Box<GitFilter>) {
-    // SAFETY: the scan of filtered_scan()
-    unsafe { disk_scan_free(scan) };
-    drop(f);
-}
-
-fn root_of(scan: *mut DiskScan) -> *mut DiskNode {
-    // SAFETY: a live scan
-    unsafe { disk_scan_root(scan) }
+    let mut scan = DiskScan::new(root.as_bytes(), true);
+    git_filter_apply(GitFilter::new(root.as_bytes(), mode, None).expect("a filter"), &mut scan);
+    scan.run(None);
+    scan
 }
 
 fn repo_files() {
-    let (scan, f) = filtered_scan("repo", GIT_FILTER_REPO);
-    let root = root_of(scan);
-    let src = child_named(root, "src");
-    assert!(has_file(root, ".gitignore"));
-    assert!(has_file(src, "main.c") && has_file(src, "big.c") && has_file(src, "util.c"));
-    assert!(!has_file(src, "main.o"));
-    assert!(child_named(root, "build").is_null());
-    assert!(child_named(root, ".git").is_null());
+    let scan = filtered_scan("repo", GIT_FILTER_REPO);
+    assert!(has_file(&scan, &[], ".gitignore"));
+    assert!(["main.c", "big.c", "util.c"].iter().all(|f| has_file(&scan, &["src"], f)));
+    assert!(!has_file(&scan, &["src"], "main.o"));
+    assert!(child(&scan, &["build"]).is_none());
+    assert!(child(&scan, &[".git"]).is_none());
     // The nested repository whole, its history too
-    let lib = child_named(child_named(root, "vendor"), "lib");
-    assert!(!lib.is_null());
-    assert!(has_file(lib, "a.txt"));
-    assert!(!child_named(lib, ".git").is_null());
-    // SAFETY: live nodes
-    unsafe { assert_eq!((*root).size, 461 + (*lib).size) };
-    free(scan, f);
+    let lib = child(&scan, &["vendor", "lib"]).expect("the nested repository");
+    assert!(has_file(&scan, &["vendor", "lib"], "a.txt"));
+    assert!(child(&scan, &["vendor", "lib", ".git"]).is_some());
+    assert_eq!(scan.tree().root().size, 461 + lib.size);
 }
 
 fn ignored_files() {
-    let (scan, f) = filtered_scan("repo", GIT_FILTER_IGNORED);
-    let root = root_of(scan);
-    // SAFETY: a live node
-    unsafe {
-        assert_eq!((*root).size, 1570);
-        assert_eq!((*root).n_files, 3);
-    }
-    assert!(!child_named(child_named(root, "build"), "x").is_null());
-    let src = child_named(root, "src");
-    assert!(has_file(src, "main.o"));
-    assert!(!has_file(src, "main.c"));
-    assert!(child_named(root, ".git").is_null());
-    assert!(child_named(child_named(root, "vendor"), "lib").is_null());
-    free(scan, f);
+    let scan = filtered_scan("repo", GIT_FILTER_IGNORED);
+    assert_eq!(scan.tree().root().size, 1570);
+    assert_eq!(scan.tree().root().n_files, 3);
+    assert!(child(&scan, &["build", "x"]).is_some());
+    assert!(has_file(&scan, &["src"], "main.o"));
+    assert!(!has_file(&scan, &["src"], "main.c"));
+    assert!(child(&scan, &[".git"]).is_none());
+    assert!(child(&scan, &["vendor", "lib"]).is_none());
 }
 
 fn inside() {
-    let (scan, f) = filtered_scan("repo/src", GIT_FILTER_REPO);
-    // SAFETY: a live node
-    assert_eq!(unsafe { (*root_of(scan)).size }, 450);
-    free(scan, f);
-    let (scan, f) = filtered_scan("repo/src", GIT_FILTER_IGNORED);
-    // SAFETY: a live node
-    assert_eq!(unsafe { (*root_of(scan)).size }, 70);
-    free(scan, f);
+    assert_eq!(filtered_scan("repo/src", GIT_FILTER_REPO).tree().root().size, 450);
+    assert_eq!(filtered_scan("repo/src", GIT_FILTER_IGNORED).tree().root().size, 70);
 }
 
 fn none() {

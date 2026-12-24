@@ -4,17 +4,14 @@
 //! column header. The largest files of the folder are listed, the others
 //! summed up in one row. While the scan runs it shows the folders of the
 //! root done so far. Read only.
-//!
 
-use super::disk_usage_map::NameHandler;
 use crate::core::app_types::App;
-use crate::core::disk_scan::{node_path, other_files_count, other_files_size, DiskFile,
-                             DiskNode, DiskScanSnapshot};
+use crate::core::disk_scan::{DiskFolder, DiskNode, DiskScanSnapshot};
 use crate::core::disk_stats::{disk_format_percent, disk_percent};
 use crate::core::path_copy::{copy_path, PATH_COPY_ABSOLUTE};
 use crate::explorer::nav_keys::nav_keys_lookup;
 use crate::gettext::{ntr, tr};
-use crate::glib::{array_items, ptr_array_items};
+use crate::glib::{build_filename, cstring};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::widgets::focus_route::attach_list;
@@ -28,8 +25,7 @@ use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, CStr, CString};
 use std::rc::{Rc, Weak};
 
 const LIST_KEY: &str = "lookin-disk-usage-list";
@@ -54,6 +50,7 @@ enum RowKind {
 }
 
 /// One row, as shown
+#[derive(Default)]
 pub struct RowData {
     kind: RowKind,
     /// shown name
@@ -66,16 +63,9 @@ pub struct RowData {
     /// files inside (folders), counted (RowKind::Other), 0 (files)
     files: u64,
     mtime: i64,
-    /// folder, borrowed; NULL while the scan runs
-    node: *mut DiskNode,
+    /// folder, None while the scan runs
+    folder: Option<DiskFolder>,
     unreadable: bool,
-}
-
-impl Default for RowData {
-    fn default() -> Self {
-        RowData { kind: RowKind::Dir, name: CString::default(), path: None, size: 0, total: 0, files: 0, mtime: 0,
-                  node: null_mut(), unreadable: false }
-    }
 }
 
 mod imp {
@@ -106,24 +96,12 @@ impl DuRow {
     }
 }
 
-/// DiskUsageListHandlers
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct DiskUsageListHandlers {
-    pub activate: Option<unsafe extern "C" fn(data: *mut c_void, folder: *mut DiskNode, path: *const c_char)>,
-    pub up: Option<unsafe extern "C" fn(data: *mut c_void)>,
-    pub reveal: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
-    pub exclude: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
-    pub selected: Option<unsafe extern "C" fn(data: *mut c_void, name: *const c_char)>,
-    pub data: *mut c_void,
-}
-
-/// What the rows ask, as closures
+/// What the rows ask
 #[derive(Default)]
 pub struct DiskUsageListFns {
-    /// Enter or a double click: the folder (NULL for a file, or while the
+    /// Enter or a double click: the folder (None for a file, or while the
     /// tree is read) and the full path
-    pub activate: Option<Box<dyn Fn(*mut DiskNode, Option<&CStr>)>>,
+    pub activate: Option<Box<dyn Fn(Option<&DiskFolder>, Option<&CStr>)>>,
     /// Backspace, Alt+Up, Left: the parent folder
     pub up: Option<Box<dyn Fn()>>,
     /// Show in Explorer
@@ -134,45 +112,14 @@ pub struct DiskUsageListFns {
     pub selected: Option<Box<dyn Fn(Option<&CStr>)>>,
 }
 
-type Handlers = DiskUsageListFns;
-
-fn opt_ptr(s: Option<&CStr>) -> *const c_char {
-    s.map_or(std::ptr::null(), CStr::as_ptr)
-}
-
-/// The handlers of C-shaped functions taking data
-///
-/// # Safety
-/// The functions take data, alive as long as the list.
-fn handlers_of(h: &DiskUsageListHandlers) -> Handlers {
-    let data = h.data;
-    type Path = Box<dyn Fn(Option<&CStr>)>;
-    // SAFETY: the caller's functions take data (the closures inside call them)
-    unsafe {
-        let path = |f: NameHandler| {
-            Box::new(move |p: Option<&CStr>| f(data, opt_ptr(p))) as Path
-        };
-        Handlers {
-            activate: h.activate.map(|f| {
-                Box::new(move |n: *mut DiskNode, p: Option<&CStr>| f(data, n, opt_ptr(p)))
-                    as Box<dyn Fn(*mut DiskNode, Option<&CStr>)>
-            }),
-            up: h.up.map(|f| Box::new(move || f(data)) as Box<dyn Fn()>),
-            reveal: h.reveal.map(path),
-            exclude: h.exclude.map(path),
-            selected: h.selected.map(path),
-        }
-    }
-}
-
 struct DuList {
     app: App,
-    handlers: Handlers,
+    handlers: DiskUsageListFns,
     store: gio::ListStore,
     selection: gtk4::SingleSelection,
     view: gtk4::ColumnView,
     /// folders of the root shown while the scan runs
-    shown_top: Cell<c_uint>,
+    shown_top: Cell<usize>,
     /// the row of the root's files shown while it runs
     shown_files: Cell<bool>,
 }
@@ -345,14 +292,14 @@ fn selected_row(dl: &DuList) -> Option<DuRow> {
 
 fn activate_row(dl: &DuList, r: &DuRow) {
     let Some(activate) = &dl.handlers.activate else { return };
-    let (kind, node, path) = {
+    let (kind, folder, path) = {
         let d = r.data();
-        (d.kind, d.node, d.path.clone())
+        (d.kind, d.folder.clone(), d.path.clone())
     };
     if kind == RowKind::Other {
         return;
     }
-    activate(if kind == RowKind::Dir { node } else { null_mut() }, path.as_deref());
+    activate(folder.as_ref(), path.as_deref());
 }
 
 fn go_up(dl: &DuList) {
@@ -374,7 +321,6 @@ fn on_key(dl: &DuList, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Prop
         return glib::Propagation::Stop;
     }
     let mut next = NAV_PREFIX_NONE;
-    // SAFETY: the application's data, alive as long as the list
     let style = app_nav_style(dl.app);
     match nav_keys_lookup(style, NAV_PREFIX_NONE, keyval.into_glib(), state.bits(), Some(&mut next)) {
         NAV_FORWARD => {
@@ -451,9 +397,9 @@ fn menu_item(dl: &Rc<DuList>, bx: &gtk4::Box, popover: &gtk4::Popover, row: &DuR
 
 fn cell_menu(dl: &Rc<DuList>, item: &gtk4::ListItem, gesture: &gtk4::GestureClick, x: f64, y: f64) {
     let Some(r) = item.item().and_downcast::<DuRow>() else { return };
-    let (kind, node) = {
+    let (kind, open) = {
         let d = r.data();
-        (d.kind, d.node)
+        (d.kind, d.folder.is_some())
     };
     if kind == RowKind::Other {
         return;
@@ -473,7 +419,7 @@ fn cell_menu(dl: &Rc<DuList>, item: &gtk4::ListItem, gesture: &gtk4::GestureClic
     popover.set_halign(gtk4::Align::Start);
 
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    if kind == RowKind::Dir && !node.is_null() {
+    if open {
         menu_item(dl, &bx, &popover, &r, &tr_text("Open Folder"), Some("Enter"), MenuAction::Open);
     }
     menu_item(dl, &bx, &popover, &r, &tr_text("Show in Explorer"), (kind == RowKind::File).then_some("Enter"),
@@ -497,12 +443,7 @@ fn state(list: &gtk4::Widget) -> Option<Rc<DuList>> {
 
 /// The list in its scrolled window; the navigation keys of the global mode
 /// move in it (attach_list())
-pub fn disk_usage_list_new(app: App, handlers: Option<&DiskUsageListHandlers>) -> gtk4::Widget {
-    disk_usage_list_new_with(app, handlers.map(|h| handlers_of(h)).unwrap_or_default())
-}
-
-/// disk_usage_list_new() with closures
-pub fn disk_usage_list_new_with(app: App, handlers: DiskUsageListFns) -> gtk4::Widget {
+pub fn disk_usage_list_new(app: App, handlers: DiskUsageListFns) -> gtk4::Widget {
     let store = gio::ListStore::new::<DuRow>();
     let view = gtk4::ColumnView::new(None::<gtk4::SelectionModel>);
     view.set_widget_name("disk-usage-list");
@@ -560,41 +501,24 @@ pub fn disk_usage_list_view(list: &gtk4::Widget) -> Option<gtk4::Widget> {
     state(list).map(|dl| dl.view.clone().upcast())
 }
 
-fn row_new(kind: RowKind, name: &CStr, path: Option<CString>, size: u64, total: u64) -> DuRow {
+fn row_new(data: RowData) -> DuRow {
     let obj: DuRow = glib::Object::new();
-    {
-        let mut d = obj.imp().d.borrow_mut();
-        d.kind = kind;
-        d.name = name.to_owned();
-        d.path = path;
-        d.size = size;
-        d.total = total;
-    }
+    obj.imp().d.replace(data);
     obj
 }
 
-/// parent/name, as g_build_filename()
-fn build_path(parent: &[u8], name: &CStr) -> CString {
-    let path = std::path::Path::new(&crate::glib::path_from_bytes(parent)).join(crate::glib::path_from_bytes(name.to_bytes()));
-    crate::glib::cstring(path.as_os_str().as_encoded_bytes())
-}
-
-/// The name of a node or a file of the tree
-fn name_of<'a>(p: *const c_char) -> &'a CStr {
-    // SAFETY: a name of the tree, alive with it (until the next show)
-    if p.is_null() { c"" } else { unsafe { CStr::from_ptr(p) } }
-}
-
-fn folder_row(n: &DiskNode, parent_path: &[u8], total: u64) -> DuRow {
-    let name = name_of(n.name);
-    let r = row_new(RowKind::Dir, name, Some(build_path(parent_path, name)), n.size, total);
-    {
-        let mut d = r.imp().d.borrow_mut();
-        d.files = n.n_files;
-        d.mtime = n.mtime;
-        d.unreadable = n.unreadable != 0;
-    }
-    r
+fn folder_row(n: &DiskNode, folder: Option<DiskFolder>, parent_path: &[u8], total: u64) -> DuRow {
+    row_new(RowData {
+        kind: RowKind::Dir,
+        name: cstring(&n.name),
+        path: Some(cstring(&build_filename(parent_path, &n.name))),
+        size: n.size,
+        total,
+        files: n.n_files,
+        mtime: n.mtime,
+        folder,
+        unreadable: n.unreadable,
+    })
 }
 
 /// The row of the files not listed: "12 other files" or, when none of them
@@ -603,9 +527,7 @@ fn other_row(count: u64, size: u64, total: u64, all: bool) -> DuRow {
     // TRANSLATORS: %s is a number of files
     let format = if all { ntr("%s file", "%s files", count) } else { ntr("%s other file", "%s other files", count) };
     let name = format.to_string_lossy().replacen("%s", &count.to_string(), 1);
-    let r = row_new(RowKind::Other, &crate::glib::cstring(name.as_bytes()), None, size, total);
-    r.imp().d.borrow_mut().files = count;
-    r
+    row_new(RowData { kind: RowKind::Other, name: cstring(name.as_bytes()), size, total, files: count, ..RowData::default() })
 }
 
 /// Select the row named select (else the first)
@@ -638,60 +560,47 @@ pub fn disk_usage_list_select(list: &gtk4::Widget, name: Option<&CStr>) {
     }
 }
 
-/// Show the folders and files of node (the whole tree is read; the nodes
-/// are borrowed until the next call); select is the name of the row to
-/// select, None for the first
-///
-/// # Safety
-/// `node` NULL or a node alive until the next call.
-pub unsafe fn disk_usage_list_show_node(list: &gtk4::Widget, node: *mut DiskNode, select: Option<&CStr>) {
+/// Show the folders and files of folder (the whole tree is read); select is
+/// the name of the row to select, None for the first
+pub fn disk_usage_list_show_folder(list: &gtk4::Widget, folder: &DiskFolder, select: Option<&CStr>) {
     let Some(dl) = state(list) else { return };
     dl.shown_top.set(0);
     dl.shown_files.set(false);
-    let mut rows: Vec<DuRow> = Vec::new();
-    if let Some(n) = node.as_ref() {
-        let path = node_path(n);
-        for &c in ptr_array_items::<DiskNode>(n.children) {
-            let r = folder_row(&*c, &path, n.size);
-            r.imp().d.borrow_mut().node = c;
-            rows.push(r);
-        }
-        for f in array_items::<DiskFile>(n.files) {
-            let name = name_of(f.name);
-            let r = row_new(RowKind::File, name, Some(build_path(&path, name)), f.size, n.size);
-            r.imp().d.borrow_mut().mtime = f.mtime;
-            rows.push(r);
-        }
-        let other = other_files_count(n);
-        if other > 0 {
-            rows.push(other_row(other, other_files_size(n), n.size, false));
-        }
-    }
+    let path = folder.path();
+    let rows = folder.read(|tree, n| {
+        let folders = tree.children(folder.id()).map(|(id, c)| folder_row(c, Some(folder.at(id)), &path, n.size));
+        let files = n.files.iter().map(|f| {
+            row_new(RowData {
+                kind: RowKind::File,
+                name: cstring(&f.name),
+                path: Some(cstring(&build_filename(&path, &f.name))),
+                size: f.size,
+                total: n.size,
+                mtime: f.mtime,
+                ..RowData::default()
+            })
+        });
+        let other = n.other_files_count();
+        let others = (other > 0).then(|| other_row(other, n.other_files_size(), n.size, false));
+        folders.chain(files).chain(others).collect()
+    });
     set_rows(&dl, rows, select);
 }
 
 /// While the scan runs: the folders of the root done so far and its files
-///
-/// # Safety
-/// `snap` NULL or valid.
-pub unsafe fn disk_usage_list_show_progress(list: &gtk4::Widget, root: &CStr, snap: *const DiskScanSnapshot) {
+pub fn disk_usage_list_show_progress(list: &gtk4::Widget, root: &CStr, snap: &DiskScanSnapshot) {
     let Some(dl) = state(list) else { return };
-    let Some(snap) = snap.as_ref().filter(|s| !s.top.is_null()) else { return };
     let files = snap.top_total > 0 || snap.root_files_count > 0;
-    let top = ptr_array_items::<DiskNode>(snap.top);
-    if top.len() as c_uint == dl.shown_top.get() && files == dl.shown_files.get() {
+    if snap.top.len() == dl.shown_top.get() && files == dl.shown_files.get() {
         return; // nothing new
     }
     let selected = selected_row(&dl).map(|r| r.data().name.clone());
-    let mut rows: Vec<DuRow> = Vec::new();
-    for &c in top {
-        rows.push(folder_row(&*c, root.to_bytes(), snap.size));
-    }
+    let mut rows: Vec<DuRow> = snap.top.iter().map(|n| folder_row(n, None, root.to_bytes(), snap.size)).collect();
     if snap.root_files_count > 0 {
         rows.push(other_row(snap.root_files_count, snap.root_files_size, snap.size, true));
     }
     set_rows(&dl, rows, selected.as_deref());
-    dl.shown_top.set(top.len() as c_uint);
+    dl.shown_top.set(snap.top.len());
     dl.shown_files.set(files);
 }
 

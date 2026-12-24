@@ -22,7 +22,6 @@ use lookin::core::app_events::*;
 use lookin::core::app_types::VirtualLayout;
 use lookin::diskuse::disk_usage_list::disk_usage_list_selected_name;
 use lookin::diskuse::disk_usage_tab::*;
-use lookin::search::deep_search_request::DeepSearchRequest;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
 use std::path::{Path, PathBuf};
@@ -65,11 +64,9 @@ fn on_rebuilt(app: App) {
 }
 
 fn on_search(app: App) {
-    // SAFETY: the request of the event
-    let s = unsafe {
-        let r = &*(app.deep_search_request.get() as *const DeepSearchRequest);
-        format!("[search {} exclude {}]", borrowed(r.folder).unwrap(), borrowed(r.exclude).unwrap_or("-"))
-    };
+    let r = app.deep_search_request.borrow().clone().expect("a request");
+    let exclude = r.exclude.as_ref().map_or("-", |e| e.to_str().unwrap());
+    let s = format!("[search {} exclude {exclude}]", r.folder.as_ref().unwrap().to_str().unwrap());
     CALLS.with(|c| c.borrow_mut().push_str(&s));
 }
 
@@ -549,7 +546,7 @@ fn tab() {
         assert!(!age.is_null());
         clicked(g::gtk_widget_get_ancestor(age, g::gtk_button_get_type()));
         assert_eq!(calls(), format!("[search {root} exclude /sub]"));
-        assert!((*app).deep_search_request.get().is_null());
+        assert!(app.deep_search_request.borrow().is_none());
         // Included again
         clicked(include);
         wait_read(page);

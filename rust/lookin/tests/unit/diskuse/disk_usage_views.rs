@@ -6,18 +6,20 @@
 //! skipped without one.
 
 use crate::support::display::{self, no_display};
+use crate::support::disk_tree::{name_of, TestTree, ROOT};
 use crate::support::{borrowed, cstr, setenv, Suite};
-use glib::ffi::{g_array_append_vals, g_array_new, g_malloc0, g_strdup, GType};
+use glib::ffi::GType;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::disk_scan::{DiskFile, DiskNode, DiskTally};
-use lookin::diskuse::disk_usage_charts::DeepSearchRequest;
+use lookin::core::disk_scan::{DiskFolder, DiskTally};
 use lookin::diskuse::disk_usage_views::*;
+use lookin::diskuse::disk_usage_wheel::DiskUsageWheelHandlers;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint, CStr};
+use std::rc::Rc;
 use glib::translate::from_glib_none;
 use lookin::gtk_glue::to_c;
 use std::ptr::null_mut;
@@ -46,37 +48,18 @@ fn calls_clear() {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
-fn call(data: *mut c_void, what: String) {
-    // SAFETY: data is the suite's C string
-    let d = unsafe { borrowed(data as *const c_char) }.unwrap();
-    CALLS.with(|c| c.borrow_mut().push_str(&format!("[{d} {what}]")));
+fn call(what: String) {
+    CALLS.with(|c| c.borrow_mut().push_str(&format!("[{what}]")));
 }
 
-fn text(p: *const c_char) -> &'static str {
-    // SAFETY: a C string
-    unsafe { borrowed(p) }.unwrap()
-}
-
-unsafe extern "C" fn on_selected(data: *mut c_void, name: *const c_char) {
-    call(data, format!("selected {}", text(name)));
-}
-
-unsafe extern "C" fn on_open(data: *mut c_void, folder: *mut DiskNode) {
-    // SAFETY: a node
-    call(data, format!("open {}", text(unsafe { (*folder).name })));
-}
-
-unsafe extern "C" fn on_reveal(data: *mut c_void, path: *const c_char) {
-    call(data, format!("reveal {}", text(path)));
-}
-
-unsafe extern "C" fn on_up(data: *mut c_void) {
-    call(data, "up".to_string());
-}
-
-unsafe extern "C" fn on_search(data: *mut c_void, r: *mut DeepSearchRequest) {
-    // SAFETY: a request
-    call(data, format!("search {}", text(unsafe { (*r).folder })));
+/// Handlers logging their calls
+fn clicks() -> DiskUsageWheelHandlers {
+    DiskUsageWheelHandlers {
+        selected: Some(Rc::new(|name: &CStr| call(format!("selected {}", name.to_str().unwrap())))),
+        open: Some(Rc::new(|folder: &DiskFolder| call(format!("open {}", name_of(folder))))),
+        reveal: Some(Rc::new(|path: &CStr| call(format!("reveal {}", path.to_str().unwrap())))),
+        up: Some(Rc::new(|| call("up".to_string()))),
+    }
 }
 
 fn controller(w: *mut GtkWidget, t: GType) -> *mut gobject::GObject {
@@ -146,24 +129,13 @@ fn active(views: *mut GtkWidget) -> i32 {
     n
 }
 
-fn tree_new() -> *mut DiskNode {
-    // SAFETY: zeroed nodes (as g_new0) filled as in C
-    unsafe {
-        let root = g_malloc0(std::mem::size_of::<DiskNode>()) as *mut DiskNode;
-        (*root).name = g_strdup(c"/r".as_ptr());
-        let a = g_malloc0(std::mem::size_of::<DiskNode>()) as *mut DiskNode;
-        (*a).name = g_strdup(c"a".as_ptr());
-        (*a).parent = root;
-        (*a).files = g_array_new(0, 1, std::mem::size_of::<DiskFile>() as u32).cast();
-        let f = DiskFile { name: g_strdup(c"f.c".as_ptr()), size: 1000, disk: 1000, mtime: 1700000000 };
-        g_array_append_vals((*a).files.cast(), (&f as *const DiskFile).cast(), 1);
-        (*a).files_count = 1;
-        (*a).files_size = 1000;
-        (*a).size = 1000;
-        (*a).n_files = 1;
-        (*a).sizes[4] = DiskTally { size: 1000, count: 1 };
-        a
-    }
+/// /r/a: f.c (1000 bytes)
+fn folder_new() -> DiskFolder {
+    let t = TestTree::new("/r");
+    let a = t.dir(ROOT, "a", 1000);
+    t.file(a, "f.c", 1000);
+    t.edit(a, |n| n.sizes[4] = DiskTally { size: 1000, count: 1 });
+    t.folder(a)
 }
 
 fn label(b: *mut GtkWidget) -> Option<&'static str> {
@@ -185,9 +157,8 @@ fn next(views: *mut GtkWidget) {
     disk_usage_views_next(&widget(views));
 }
 
-fn show(views: *mut GtkWidget, node: *mut DiskNode, searchable: bool) {
-    // SAFETY: NULL or a node alive until the next call
-    unsafe { disk_usage_views_show(&widget(views), node, searchable) };
+fn show(views: *mut GtkWidget, folder: Option<&DiskFolder>, searchable: bool) {
+    disk_usage_views_show(&widget(views), folder, searchable);
 }
 
 fn select(views: *mut GtkWidget, name: &str) {
@@ -199,8 +170,7 @@ fn switch() {
     if no_display() {
         return;
     }
-    // SAFETY: no handlers
-    let views = to_c(unsafe { disk_usage_views_new(None) });
+    let views = to_c(disk_usage_views_new(DiskUsageWheelHandlers::default(), None));
     // SAFETY (the calls of the case): the views and their widgets
     unsafe {
         let win = display::window(views);
@@ -233,7 +203,7 @@ fn switch() {
         // Calls on another widget
         let label = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()) as *mut GtkWidget;
         next(label);
-        show(label, null_mut(), true);
+        show(label, None, true);
         select(label, "x");
         gobject::g_object_unref(label.cast());
         g::gtk_window_destroy(win.cast());
@@ -261,22 +231,14 @@ fn handlers() {
         return;
     }
     calls_clear();
-    let h = DiskUsageViewsHandlers {
-        selected: Some(on_selected),
-        open: Some(on_open),
-        reveal: Some(on_reveal),
-        up: Some(on_up),
-        search: Some(on_search),
-        data: c"v".as_ptr() as *mut c_void,
-    };
-    // SAFETY (the calls of the case): handlers copied by the views; the
-    // views and their widgets
+    // SAFETY (the calls of the case): the views and their
+    // widgets
     unsafe {
-        let views = to_c(disk_usage_views_new(Some(&h)));
+        let views = to_c(disk_usage_views_new(clicks(), Some(Rc::new(|r| call(format!("search {}", r.folder.unwrap().to_str().unwrap()))))));
         g::gtk_widget_set_size_request(views, 400, 440);
         let win = display::window(views);
-        let a = tree_new();
-        show(views, a, true);
+        let a = folder_new();
+        show(views, Some(&a), true);
         select(views, "f.c");
         // The treemap: the file takes it all
         let map = g::gtk_stack_get_child_by_name(stack_of(views), c"map".as_ptr());
@@ -284,7 +246,7 @@ fn handlers() {
         let click = controller(map, g::gtk_gesture_click_get_type());
         press(click, 1, 20.0, 20.0);
         press(click, 2, 20.0, 20.0);
-        assert_eq!(calls(), "[v selected f.c][v reveal /r/a/f.c]");
+        assert_eq!(calls(), "[selected f.c][reveal /r/a/f.c]");
         calls_clear();
         // The wheel: its hole goes up
         next(views);
@@ -293,7 +255,7 @@ fn handlers() {
         let click = controller(wheel, g::gtk_gesture_click_get_type());
         let (cx, cy) = (g::gtk_widget_get_width(wheel) as f64 / 2.0, g::gtk_widget_get_height(wheel) as f64 / 2.0);
         press(click, 1, cx, cy);
-        assert_eq!(calls(), "[v up]");
+        assert_eq!(calls(), "[up]");
         calls_clear();
         // The histograms: Enter on the group of the file
         next(views);
@@ -306,14 +268,14 @@ fn handlers() {
             key(keys, gdk::GDK_KEY_Right);
         }
         key(keys, gdk::GDK_KEY_Return);
-        assert_eq!(calls(), "[v search /r/a]");
+        assert_eq!(calls(), "[search /r/a]");
         calls_clear();
         // Not searchable
-        show(views, a, false);
+        show(views, Some(&a), false);
         key(keys, gdk::GDK_KEY_Return);
         assert_eq!(calls(), "");
         // Nothing shown: the treemap does nothing
-        show(views, null_mut(), true);
+        show(views, None, true);
         render(map);
         press(controller(map, g::gtk_gesture_click_get_type()), 1, 20.0, 20.0);
         assert_eq!(calls(), "");

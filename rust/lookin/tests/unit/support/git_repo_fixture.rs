@@ -2,11 +2,9 @@
 //! made with git2 in a temporary folder (no git program needed) (the old
 //! tests/git_repo_fixture.h).
 
-use super::cstr;
-use lookin::core::disk_scan::{disk_scan_exclude, disk_scan_new, disk_scan_run, DiskScan};
+use lookin::core::disk_scan::DiskScan;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::ptr::null_mut;
 
 thread_local! {
     static TMP: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -61,19 +59,14 @@ pub fn make_repo() {
 }
 
 /// A scan of rel run, the paths excluded under it left out
-pub fn scan_of(rel: &str, excluded: &[&str]) -> *mut DiskScan {
+pub fn scan_of(rel: &str, excluded: &[&str]) -> DiskScan {
     let root = tmp_dir().join(rel);
-    let r = cstr(root.to_str().unwrap());
-    // SAFETY: C strings; the scan is the caller's
-    unsafe {
-        let scan = disk_scan_new(r.as_ptr(), 1);
-        for e in excluded {
-            let p = cstr(root.join(e).to_str().unwrap());
-            disk_scan_exclude(scan, p.as_ptr());
-        }
-        disk_scan_run(scan, null_mut());
-        scan
+    let mut scan = DiskScan::new(root.to_str().unwrap().as_bytes(), true);
+    for e in excluded {
+        scan.exclude(root.join(e).to_str().unwrap().as_bytes());
     }
+    scan.run(None);
+    scan
 }
 
 pub fn drop_repo() {

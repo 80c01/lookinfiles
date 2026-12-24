@@ -10,25 +10,24 @@
 //! tracked files. A group of files (a size, an age, an extension) clicked
 //! is listed in the Deep Search tab, except for a tree read with a git
 //! filter.
+#![forbid(unsafe_code)]
 
-use super::disk_usage_charts::{disk_usage_charts_search_tip, disk_usage_search_fn, DeepSearchRequest, DiskUsageSearch,
-                               DiskUsageSearchFn};
-use crate::core::disk_scan::{disk_scan_root_path, disk_scan_stats, DiskBigFile, DiskError, DiskScan, DiskStats,
-                             DiskTally};
+use super::disk_usage_charts::{disk_usage_charts_search_tip, DiskUsageSearchFn};
+use crate::core::app_types::DeepSearchRequest;
+use crate::core::disk_scan::{DiskScan, DiskStats, DiskTally};
 use crate::core::disk_stats::{disk_age_criteria, disk_age_name, disk_format_files, disk_format_percent,
                               disk_group_tip, disk_kind_name, disk_percent, disk_size_criteria, disk_size_texts,
                               disk_stats_kinds, disk_stats_top_extensions};
 use crate::gettext::{ntr, tr};
 use crate::git::git_space::{GitSpace, GitSpaceEntry};
-use crate::glib::array_items;
+use crate::glib::cstring;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::widgets::histogram::{histogram_chart, histogram_on_activate, histogram_show, HistogramGroup};
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
-use std::ptr::null;
+use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::Rc;
 
 const STATS_KEY: &str = "lookin-disk-usage-stats";
@@ -43,9 +42,6 @@ const KIND_COUNT: usize = 8;
 
 // GitFilterMode
 use crate::git::git_filter::{GIT_FILTER_IGNORED, GIT_FILTER_NONE, GIT_FILTER_REPO};
-
-type Reveal = Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>;
-type Filter = Option<unsafe extern "C" fn(data: *mut c_void, mode: c_int)>;
 
 struct DuStats {
     /// the sections, rebuilt for each scan
@@ -69,15 +65,6 @@ fn tr_text(msgid: &str) -> String {
 /// Bytes as text (a path, a name)
 fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
-}
-
-/// A C string of the scan or of disk_stats as text
-fn text_of(p: *const c_char) -> String {
-    if p.is_null() {
-        return String::new();
-    }
-    // SAFETY: a C string alive for the call
-    lossy(unsafe { CStr::from_ptr(p) }.to_bytes())
 }
 
 fn label_new(text: &str, css: Option<&str>, xalign: f32) -> gtk4::Label {
@@ -206,9 +193,7 @@ fn show_overview(ds: &DuStats, st: &DiskStats, root: &[u8]) {
         add(tr_text("Oldest change"), date_text(st.oldest));
         add(tr_text("Newest change"), date_text(st.newest));
     }
-    if !st.deepest.is_null() {
-        // SAFETY: the deepest folder of the stats, a C string
-        let deepest = unsafe { CStr::from_ptr(st.deepest) }.to_bytes();
+    if let Some(deepest) = &st.deepest {
         // TRANSLATORS: depth of the deepest folder, and its path
         let format = ntr("%1$u level: %2$s", "%1$u levels: %2$s", st.max_depth as u64).to_string_lossy().into_owned();
         let value = format.replacen("%1$u", &st.max_depth.to_string(), 1).replacen("%2$s", &lossy(inside(deepest, root)), 1);
@@ -241,29 +226,24 @@ fn show_kinds(ds: &DuStats, st: &DiskStats) {
 /// The two strings of the criteria of disk_size_criteria() / disk_age_criteria()
 fn criteria(f: fn(c_int) -> (Option<String>, Option<String>), group: c_int) -> (Option<CString>, Option<CString>) {
     let (a, b) = f(group);
-    (a.map(|v| crate::glib::cstring(v.as_bytes())), b.map(|v| crate::glib::cstring(v.as_bytes())))
-}
-
-fn opt_ptr(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(null(), |s| s.as_ptr())
+    (a.map(|v| cstring(v.as_bytes())), b.map(|v| cstring(v.as_bytes())))
 }
 
 /// The files of the scan within criteria, in the Deep Search tab
-fn search(ds: &DuStats, r: &mut DeepSearchRequest) {
+fn search(ds: &DuStats, criteria: DeepSearchRequest) {
     let Some(search) = &ds.search else { return };
-    let root = ds.root.borrow().clone();
-    let Some(root) = root else { return };
-    r.folder = root.as_ptr();
-    search(r);
+    let folder = ds.root.borrow().clone();
+    if folder.is_some() {
+        search(DeepSearchRequest { folder, ..criteria });
+    }
 }
 
 fn on_size_bar(ds: &DuStats, bin: u32) {
     if bin as usize >= SIZE_COUNT || ds.sizes.get()[bin as usize].count == 0 {
         return;
     }
-    let (min, max) = criteria(disk_size_criteria, bin as c_int);
-    let mut r = DeepSearchRequest { min_size: opt_ptr(&min), max_size: opt_ptr(&max), ..Default::default() };
-    search(ds, &mut r);
+    let (min_size, max_size) = criteria(disk_size_criteria, bin as c_int);
+    search(ds, DeepSearchRequest { min_size, max_size, ..Default::default() });
 }
 
 /// What a row of a group of files holds when it lists them
@@ -294,7 +274,7 @@ fn group_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, t: &DiskTall
         return;
     }
     let button = flat_button(name);
-    let tip = disk_usage_charts_search_tip(&crate::glib::cstring(name.as_bytes()));
+    let tip = disk_usage_charts_search_tip(&cstring(name.as_bytes()));
     button.set_tooltip_text(Some(&tip.to_string_lossy()));
     let weak = Rc::downgrade(ds);
     button.connect_clicked(move |_| {
@@ -302,13 +282,9 @@ fn group_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, name: &str, t: &DiskTall
         match &group {
             Group::Age(a) => {
                 let (after, before) = criteria(disk_age_criteria, *a);
-                let mut r = DeepSearchRequest { after: opt_ptr(&after), before: opt_ptr(&before), ..Default::default() };
-                search(&ds, &mut r);
+                search(&ds, DeepSearchRequest { after, before, ..Default::default() });
             }
-            Group::Ext(ext) => {
-                let mut r = DeepSearchRequest { extensions: opt_ptr(ext), ..Default::default() };
-                search(&ds, &mut r);
-            }
+            Group::Ext(ext) => search(&ds, DeepSearchRequest { extensions: ext.clone(), ..Default::default() }),
         }
     });
     tally_row_with(grid, row, &button, t, whole);
@@ -320,7 +296,7 @@ fn show_sizes(ds: &Stats, st: &DiskStats) {
     let searchable = ds.root.borrow().is_some();
     let groups = (0..SIZE_COUNT).map(|g| {
         let (label, name) = disk_size_texts(g as c_int);
-        let mut tip = crate::glib::cstring(&disk_group_tip(name, &st.sizes[g], st.n_files, st.size));
+        let mut tip = cstring(&disk_group_tip(name, &st.sizes[g], st.n_files, st.size));
         if searchable && st.sizes[g].count > 0 {
             tip = disk_usage_charts_search_tip(&tip);
         }
@@ -350,7 +326,7 @@ fn show_ages(ds: &Stats, st: &DiskStats) {
 
 fn show_extensions(ds: &Stats, st: &DiskStats) {
     let top: Vec<(CString, DiskTally)> = disk_stats_top_extensions(st, TOP_EXTENSIONS as usize).into_iter()
-        .map(|(e, t)| (crate::glib::cstring(&e), t)).collect();
+        .map(|(e, t)| (cstring(&e), t)).collect();
     let g = section(ds, &tr_text("By Extension"));
     for (i, (ext, tally)) in top.into_iter().enumerate() {
         let any = !ext.is_empty(); // "(none)": the Deep Search has no criterion for it
@@ -380,7 +356,7 @@ fn path_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, path: &CStr, dir: bool, s
     button.add_css_class("du-file");
     let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
     let icon = file_type_image();
-    file_type_image_update(&icon, &crate::glib::cstring(basename(path.to_bytes())), dir);
+    file_type_image_update(&icon, &cstring(basename(path.to_bytes())), dir);
     bx.append(&icon);
     let name = label_new(&lossy(inside(path.to_bytes(), root)), None, 0.0);
     name.set_hexpand(true);
@@ -403,17 +379,12 @@ fn path_row(ds: &Stats, grid: &gtk4::Grid, row: c_int, path: &CStr, dir: bool, s
 
 /// The largest files: a click shows one in the explorer
 fn show_largest(ds: &Stats, st: &DiskStats, root: &[u8]) {
-    // SAFETY: the array of the largest files of the stats, with their paths
-    let largest: Vec<(CString, u64)> = unsafe {
-        array_items::<DiskBigFile>(st.largest).iter().take(TOP_FILES)
-            .map(|f| (CStr::from_ptr(f.path).to_owned(), f.size)).collect()
-    };
-    if largest.is_empty() {
+    if st.largest.is_empty() {
         return;
     }
     let g = section(ds, &tr_text("Largest Files"));
-    for (i, (path, size)) in largest.iter().enumerate() {
-        path_row(ds, &g, i as c_int, path, false, *size, root);
+    for (i, f) in st.largest.iter().take(TOP_FILES).enumerate() {
+        path_row(ds, &g, i as c_int, &cstring(&f.path), false, f.size, root);
     }
 }
 
@@ -503,47 +474,37 @@ fn show_errors(ds: &DuStats, st: &DiskStats) {
     // TRANSLATORS: %s is a number of entries
     let format = ntr("Unreadable (%s entry)", "Unreadable (%s entries)", st.n_errors);
     let g = section(ds, &format.to_string_lossy().replacen("%s", &st.n_errors.to_string(), 1));
-    // SAFETY: the array of the errors of the stats, with their strings
-    let errors: Vec<(String, String)> = unsafe {
-        array_items::<DiskError>(st.errors).iter().take(ERRORS_SHOWN)
-            .map(|e| (text_of(e.path), text_of(e.message))).collect()
-    };
-    for (i, (path, message)) in errors.iter().enumerate() {
-        let l = label_new(path, None, 0.0);
+    for (i, e) in st.errors.iter().take(ERRORS_SHOWN).enumerate() {
+        let (path, message) = (lossy(&e.path), lossy(&e.message));
+        let l = label_new(&path, None, 0.0);
         l.set_hexpand(true);
         l.set_tooltip_text(Some(&format!("{path}\n{message}")));
         g.attach(&l, 0, i as c_int, 1, 1);
-        g.attach(&label_new(message, Some("du-muted"), 1.0), 1, i as c_int, 1, 1);
+        g.attach(&label_new(&message, Some("du-muted"), 1.0), 1, i as c_int, 1, 1);
     }
 }
 
 /// Show the statistics of a scan that is over (cancelled or not), with the
 /// room of its work tree (git, None outside one or for a tree read with a
-/// filter: mode); scan NULL: a note that they come once the folder is read
-///
-/// # Safety
-/// `scan` is NULL or valid.
-pub unsafe fn disk_usage_stats_show(stats: &gtk4::Widget, scan: *const DiskScan, git: Option<&GitSpace>, mode: c_int) {
+/// filter: mode); scan None: a note that they come once the folder is read
+pub fn disk_usage_stats_show(stats: &gtk4::Widget, scan: Option<&DiskScan>, git: Option<&GitSpace>, mode: c_int) {
     let Some(ds) = rust_data::<_, DuStats>(stats, STATS_KEY) else { return };
     while let Some(child) = ds.bx.first_child() {
         ds.bx.remove(&child);
     }
-    if scan.is_null() {
+    let Some(scan) = scan else {
         ds.root.replace(None);
         let note = label_new(&tr_text("The statistics come once the folder is read"), Some("du-muted"), 0.0);
         note.set_wrap(true);
         note.set_ellipsize(EllipsizeMode::None);
         ds.bx.append(&note);
         return;
-    }
-    let st = &*disk_scan_stats(scan);
-    let root_ptr = disk_scan_root_path(scan);
-    let root = if root_ptr.is_null() { CString::default() } else { CStr::from_ptr(root_ptr).to_owned() };
+    };
+    let (st, root) = (scan.stats(), scan.root_path());
     // A git filter cannot be repeated by the Deep Search: its groups stay put
-    let searchable = mode == GIT_FILTER_NONE && ds.search.is_some() && !root_ptr.is_null();
-    ds.root.replace(searchable.then(|| root.clone()));
+    let searchable = mode == GIT_FILTER_NONE && ds.search.is_some();
+    ds.root.replace(searchable.then(|| cstring(root)));
     ds.sizes.set(st.sizes);
-    let root = root.to_bytes();
     show_overview(&ds, st, root);
     if let Some(git) = git {
         show_git(&ds, git, st);
@@ -564,26 +525,11 @@ pub unsafe fn disk_usage_stats_show(stats: &gtk4::Widget, scan: *const DiskScan,
     show_errors(&ds, st);
 }
 
-/// The panel in its scrolled window; reveal(data, path): a largest file
-/// clicked; filter(data, mode): count the files of mode only; search: a
-/// group of files clicked (disk_usage_charts.rs)
-///
-/// # Safety
-/// The functions take `data`, alive as long as the panel.
-pub unsafe fn disk_usage_stats_new(reveal: Reveal, filter: Filter, search: DiskUsageSearch, data: *mut c_void)
-                                   -> gtk4::Widget {
-    // SAFETY: the caller's functions take data (the closures inside call them)
-    unsafe {
-        disk_usage_stats_new_with(
-            reveal.map(|f| Rc::new(move |path: &CStr| f(data, path.as_ptr())) as Rc<dyn Fn(&CStr)>),
-            filter.map(|f| Rc::new(move |mode: c_int| f(data, mode)) as Rc<dyn Fn(c_int)>),
-            disk_usage_search_fn(search, data))
-    }
-}
-
-/// disk_usage_stats_new() with closures
-pub fn disk_usage_stats_new_with(reveal: Option<Rc<dyn Fn(&CStr)>>, filter: Option<Rc<dyn Fn(c_int)>>,
-                                 search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
+/// The panel in its scrolled window; reveal(path): a largest file clicked;
+/// filter(mode): count the files of mode only; search: a group of files
+/// clicked (disk_usage_charts.rs)
+pub fn disk_usage_stats_new(reveal: Option<Rc<dyn Fn(&CStr)>>, filter: Option<Rc<dyn Fn(c_int)>>,
+                            search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
     let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     bx.add_css_class("du-stats");
     let ds = Rc::new(DuStats {
@@ -599,7 +545,6 @@ pub fn disk_usage_stats_new_with(reveal: Option<Rc<dyn Fn(&CStr)>>, filter: Opti
     scroll.set_vexpand(true);
     scroll.set_child(Some(&bx));
     set_rust_data(&scroll, STATS_KEY, ds);
-    // SAFETY: no scan
-    unsafe { disk_usage_stats_show(scroll.upcast_ref(), null(), None, GIT_FILTER_NONE) };
+    disk_usage_stats_show(scroll.upcast_ref(), None, None, GIT_FILTER_NONE);
     scroll.upcast()
 }

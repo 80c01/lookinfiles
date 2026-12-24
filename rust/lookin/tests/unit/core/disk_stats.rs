@@ -2,12 +2,11 @@
 //! (The /disk_stats cases of the old tests/test_disk_scan.c; its
 //! /disk_scan cases are the suite core/disk_scan.rs.)
 
-use crate::support::{cstr, tmp_dir, Suite};
+use crate::support::{tmp_dir, Suite};
 use lookin::core::disk_scan::*;
 use lookin::core::disk_stats::*;
 use std::ffi::c_int;
 use std::path::{Path, PathBuf};
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "disk_stats",
@@ -136,21 +135,16 @@ fn kinds() {
     assert_eq!(kind_of(""), DISK_KIND_OTHER);
 
     let t = make_tree();
-    let d = cstr(t.0.to_str().unwrap());
-    // SAFETY: a scan of ours, freed at the end; its statistics; the array unreffed
-    unsafe {
-        let scan = disk_scan_new(d.as_ptr(), 1);
-        disk_scan_run(scan, null_mut());
-        let kinds: [DiskTally; DISK_KIND_COUNT] = disk_stats_kinds(&*disk_scan_stats(scan));
-        assert_eq!(kinds[DISK_KIND_IMAGES].size, 5000);
-        assert_eq!(kinds[DISK_KIND_DOCUMENTS].size, 1000);
-        assert_eq!(kinds[DISK_KIND_CODE].size, 110); // .txt, .log
-        let ext = disk_stats_top_extensions(&*disk_scan_stats(scan), 2);
-        assert_eq!(ext.len(), 2);
-        assert_eq!(ext[0].0, b"png");
-        assert_eq!(ext[1].0, b"md");
-        disk_scan_free(scan);
-    }
+    let mut scan = DiskScan::new(t.0.to_str().unwrap().as_bytes(), true);
+    scan.run(None);
+    let kinds: [DiskTally; DISK_KIND_COUNT] = disk_stats_kinds(scan.stats());
+    assert_eq!(kinds[DISK_KIND_IMAGES].size, 5000);
+    assert_eq!(kinds[DISK_KIND_DOCUMENTS].size, 1000);
+    assert_eq!(kinds[DISK_KIND_CODE].size, 110); // .txt, .log
+    let ext = disk_stats_top_extensions(scan.stats(), 2);
+    assert_eq!(ext.len(), 2);
+    assert_eq!(ext[0].0, b"png");
+    assert_eq!(ext[1].0, b"md");
 }
 
 fn format() {

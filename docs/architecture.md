@@ -208,20 +208,22 @@ Layers, from bottom to top
   fitting an area, arcs proportional to weights, the ring and angle of a
   point (the wheel of the Disk Usage tab).
 - `disk_scan` — disk usage of a folder (the Disk Usage tab): the whole tree
-  read in a worker thread (`disk_scan_run()`, cancellable; names read
-  first, so a deep tree keeps no descriptor per level) into `DiskNode`
-  folders (sizes rolled up, apparent and on disk, the 20 largest files of
+  read in a worker thread (`DiskScan::run()`, cancellable; names read
+  first, so a deep tree keeps no descriptor per level) into a `DiskTree`,
+  its `DiskNode` folders held in one vector and named by `NodeId` (sizes rolled up, apparent and on disk, the 20 largest files of
   each, the files of the subtree by size and age group;
-  `disk_node_entries()` lists what a folder holds for the treemap and the
+  `DiskTree::entries()` lists what a folder holds for the treemap and the
   wheel) and `DiskStats` (counts, the 50 largest files, sizes by extension,
   age and size group (`disk_size_of()`, decades of powers of 1024), deepest folder, unreadable entries); symbolic links not
   followed, hard links counted once, other filesystems skipped, the paths
-  given to `disk_scan_exclude()` left out (`disk_scan_is_excluded()`), and
-  only the entries a `disk_scan_set_filter()` callback keeps (a folder can
-  be kept whole, unfiltered below); `disk_scan_remove()` takes an
-  entry out of a tree read (sizes and counts rolled up again). Any thread
-  reads the progress with `disk_scan_snapshot()` (counters, the folders of
-  the root done so far). `disk_stats` groups the statistics for display:
+  given to `exclude()` left out (`is_excluded()`), and only the entries the
+  `set_filter()` closure keeps (a folder can be kept whole, unfiltered
+  below); `remove()` takes an entry out of a tree read (sizes and counts
+  rolled up again). The scan belongs to the thread running it; any other
+  reads its progress through the `DiskProgress` it shares (`snapshot()`:
+  counters, the folders of the root done so far). Once read, the main thread
+  holds it in an `Rc` and the views take a `DiskFolder` (the scan and a
+  `NodeId`), valid even for a folder removed since. `disk_stats` groups the statistics for display:
   broad kinds from the extensions (`file_kind_from_name()`), the largest
   extensions, age and size group names, percentages.
 - `profile` — the performance probe (`LOOKIN_PROFILE`, docs/performance.md):
@@ -781,7 +783,7 @@ Layers, from bottom to top
   unit-tested).
 - `disk_remote` — a remote machine's tree for a disk usage scan: one
   `find -printf` there (type, size, blocks, date, device, inode, links),
-  kept by folder as `GStatBuf`s that `disk_scan` reads instead of the disk
+  kept by folder as `DiskStat`s that `disk_scan` reads instead of the disk
   (unit-tested).
 - `deep_search_remote` — the pieces of a deep search on a remote machine:
   the `find -printf` command and its records, the matches of grep's lines
@@ -1437,14 +1439,14 @@ Layers, from bottom to top
 - `disk_usage_tab` — the Disk Usage tab in the preview notebook (one per
   workspace, kept like the System Monitor), opened on a folder from the
   explorer (`Shift+S`, context menu): the tree read by `disk_scan` in a
-  `GTask` worker (the scan is owned by the task until the tab adopts it, so
-  a reading replaced or a tab closed never frees a tree still being read),
-  a progress bar and counters from `disk_scan_snapshot()` every 200 ms,
+  worker (which owns the scan until the tab adopts it, so a reading
+  replaced or a tab closed never frees a tree still being read),
+  a progress bar and counters from `DiskProgress::snapshot()` every 200 ms,
   then the summary. An entry excluded from the calculation (context menu
-  of the list) leaves the tree read at once (`disk_scan_remove()`), then
+  of the list) leaves the tree read at once (`DiskScan::remove()`), then
   the tree is read again without it, the old one shown until the new one
   is read (a quiet reading: the progress bar only). `disk_usage_list` — its breakdown: a sorted
-  `GtkColumnView` of the folders and largest files of one `DiskNode` (share
+  `GtkColumnView` of the folders and largest files of one `DiskFolder` (share
   bar, size, files, last change), the folders of the root done so far
   while the reading runs; `Enter` / `Right` into a folder, `Backspace` /
   `Left` back up, a file shown in the explorer (`reveal_path_in_tree()`).
@@ -2249,7 +2251,7 @@ Lower layers never call the chrome or the workspace directly. They emit:
 | `APP_EVENT_GIT_STATUS_CHANGED`   | `.git` changed                               | `refresh_git_status_in_place()`, `refresh_diff_gutters()`, `editor_modes_refresh_git()` |
 | `APP_EVENT_SAVE_WORKSPACE_BOOKMARK` / `APP_EVENT_OPEN_WORKSPACE_BOOKMARK` | bookmarks view: save the workspace / open a saved one | `session_bookmark_save()` / `session_bookmark_open()` |
 | `APP_EVENT_SAVE_SEARCH_BOOKMARK` / `APP_EVENT_OPEN_SEARCH_BOOKMARK` | Deep Search / bookmarks view: save criteria as a bookmark / run a saved search | `deep_search_bookmark_save()` / `deep_search_bookmark_open()` |
-| `APP_EVENT_RUN_DEEP_SEARCH` | Disk Usage: list the files of a group in the Deep Search tab (`app->deep_search_request`, borrowed) | `deep_search_request_run()` |
+| `APP_EVENT_RUN_DEEP_SEARCH` | Disk Usage: list the files of a group in the Deep Search tab (`app->deep_search_request`) | `deep_search_request_run()` |
 | `APP_EVENT_ADD_BOOKMARK`         | browser tab: bookmark `app->bookmark_add_target` (name `app->bookmark_add_name`) | `bookmarks_add_requested()` |
 | `APP_EVENT_FOCUS_NEXT_PANEL` / `_PREV_PANEL` | `C-x o`, `Ctrl+W w` / `W`, `F6` / `Shift+F6` | `focus_next_panel()` / `focus_prev_panel()` |
 | `APP_EVENT_QUIT`                 | `Ctrl+Q` in a popover (branches, layout switcher) | `ui_quit()`               |

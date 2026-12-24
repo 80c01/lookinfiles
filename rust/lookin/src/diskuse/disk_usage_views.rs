@@ -3,17 +3,17 @@
 //! (disk_usage_map.rs), the wheel (disk_usage_wheel.rs) and the histograms
 //! (disk_usage_charts.rs), all of the folder shown, chosen by three linked
 //! buttons above them or in turn with v.
+#![forbid(unsafe_code)]
 
-use super::disk_usage_charts::{disk_usage_charts_new, disk_usage_charts_show, disk_usage_search_fn, DiskUsageSearch,
-                               DiskUsageSearchFn};
+use super::disk_usage_charts::{disk_usage_charts_new, disk_usage_charts_show, DiskUsageSearchFn};
 use super::disk_usage_map::{disk_usage_map_new, disk_usage_map_select, disk_usage_map_show, DiskUsageMapHandlers};
-use super::disk_usage_wheel::{disk_usage_wheel_c_handlers, disk_usage_wheel_new, disk_usage_wheel_select,
-                              disk_usage_wheel_show, DiskUsageWheelHandlers};
-use crate::core::disk_scan::DiskNode;
+use super::disk_usage_wheel::{disk_usage_wheel_new, disk_usage_wheel_select, disk_usage_wheel_show,
+                              DiskUsageWheelHandlers};
+use crate::core::disk_scan::DiskFolder;
 use crate::gettext::tr;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::CStr;
 use std::rc::Rc;
 
 const VIEWS_KEY: &str = "lookin-disk-usage-views";
@@ -24,24 +24,6 @@ const VIEW_CHARTS: usize = 2;
 const VIEW_COUNT: usize = 3;
 
 const VIEW_NAMES: [&str; VIEW_COUNT] = ["map", "wheel", "charts"];
-
-/// DiskUsageViewsHandlers
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct DiskUsageViewsHandlers {
-    /// A click on the treemap or the wheel: name of the entry of the folder
-    /// shown that holds the point
-    pub selected: Option<unsafe extern "C" fn(data: *mut c_void, name: *const c_char)>,
-    /// A double click on a folder (any depth)
-    pub open: Option<unsafe extern "C" fn(data: *mut c_void, folder: *mut DiskNode)>,
-    /// A double click on a file: its full path
-    pub reveal: Option<unsafe extern "C" fn(data: *mut c_void, path: *const c_char)>,
-    /// A click in the hole of the wheel: the parent folder
-    pub up: Option<unsafe extern "C" fn(data: *mut c_void)>,
-    /// A group of the histograms chosen (disk_usage_charts.rs)
-    pub search: DiskUsageSearch,
-    pub data: *mut c_void,
-}
 
 struct Views {
     buttons: [gtk4::ToggleButton; VIEW_COUNT],
@@ -66,20 +48,8 @@ fn view_button(label: &str, tooltip: &str) -> gtk4::ToggleButton {
     b
 }
 
-/// The views; handlers: what their clicks ask
-///
-/// # Safety
-/// The functions of handlers take its data, alive as long as the views.
-pub unsafe fn disk_usage_views_new(handlers: Option<&DiskUsageViewsHandlers>) -> gtk4::Widget {
-    let h = handlers.copied().unwrap_or(DiskUsageViewsHandlers { selected: None, open: None, reveal: None, up: None,
-                                                                 search: None, data: std::ptr::null_mut() });
-    disk_usage_views_new_with(disk_usage_wheel_c_handlers(h.selected, h.open, h.reveal, h.up, h.data),
-                              disk_usage_search_fn(h.search, h.data))
-}
-
-/// disk_usage_views_new() with closures: the clicks of the treemap and the
-/// wheel (the treemap takes all but up), the search of the histograms
-pub fn disk_usage_views_new_with(clicks: DiskUsageWheelHandlers, search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
+/// The views: what the clicks of the treemap and the wheel ask (the treemap takes all but up), the search of the histograms
+pub fn disk_usage_views_new(clicks: DiskUsageWheelHandlers, search: Option<DiskUsageSearchFn>) -> gtk4::Widget {
     let map = disk_usage_map_new(DiskUsageMapHandlers { selected: clicks.selected.clone(), open: clicks.open.clone(),
                                                         reveal: clicks.reveal.clone() });
     let wheel = disk_usage_wheel_new(clicks);
@@ -122,16 +92,13 @@ pub fn disk_usage_views_new_with(clicks: DiskUsageWheelHandlers, search: Option<
     bx.upcast()
 }
 
-/// Show node in every view (borrowed until the next call); NULL: their
-/// notes that they come once the folder is read
-///
-/// # Safety
-/// `node` is NULL or a node alive until the next call.
-pub unsafe fn disk_usage_views_show(views: &gtk4::Widget, node: *mut DiskNode, searchable: bool) {
+/// Show folder in every view; None: their notes that they come once the
+/// folder is read
+pub fn disk_usage_views_show(views: &gtk4::Widget, folder: Option<&DiskFolder>, searchable: bool) {
     let Some(v) = rust_data::<_, Views>(views, VIEWS_KEY) else { return };
-    disk_usage_map_show(&v.map, node);
-    disk_usage_wheel_show(&v.wheel, node);
-    disk_usage_charts_show(&v.charts, node, searchable);
+    disk_usage_map_show(&v.map, folder);
+    disk_usage_wheel_show(&v.wheel, folder);
+    disk_usage_charts_show(&v.charts, folder, searchable);
 }
 
 /// Outline the entry of the folder shown named name (None: none)

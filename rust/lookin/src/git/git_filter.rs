@@ -1,11 +1,11 @@
 //! A filter of a disk scan by git (git/git_filter.rs)
+#![forbid(unsafe_code)]
 
-use crate::core::disk_scan::{disk_scan_set_filter, DiskScan};
+use crate::core::disk_scan::DiskScan;
 use crate::git::git_utils::{canonical, find_git_root, list_files_by_kind, path_prefix};
-use crate::glib::{cstr, Gboolean};
 use gio::prelude::*;
 use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::c_int;
 
 /// GitFilterMode
 pub const GIT_FILTER_NONE: c_int = 0;
@@ -113,15 +113,7 @@ impl GitFilter {
     }
 }
 
-/// The filter function of disk_scan_set_filter()
-unsafe extern "C" fn check(rel: *const c_char, dir: Gboolean, filter: *mut c_void) -> c_int {
-    (*(filter as *const GitFilter)).check(cstr(rel).unwrap_or_default(), dir != 0)
-}
-
-/// Filter the scan by filter (the scan's API is still C-shaped)
-///
-/// # Safety
-/// `scan` is a DiskScan; `filter` outlives its reading and does not move.
-pub unsafe fn git_filter_apply(filter: &GitFilter, scan: *mut DiskScan) {
-    disk_scan_set_filter(scan, Some(check), filter as *const GitFilter as *mut c_void);
+/// Filter the scan by filter
+pub fn git_filter_apply(filter: GitFilter, scan: &mut DiskScan) {
+    scan.set_filter(Some(Box::new(move |rel, dir| filter.check(rel, dir))));
 }

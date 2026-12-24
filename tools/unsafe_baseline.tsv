@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	6514	7390	732	0	0	38
+# total	6254	7036	683	0	0	38
 rust/lookin/src/app/main_app.rs	3	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	9	1	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -28,12 +28,8 @@ rust/lookin/src/code/code_rename.rs	1	0	0	0	0	0
 rust/lookin/src/core/app_events.rs	2	5	0	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_slots.rs	0	2	0	0	0	0
-rust/lookin/src/core/app_types.rs	6	10	0	0	0	0
+rust/lookin/src/core/app_types.rs	6	9	0	0	0	0
 rust/lookin/src/core/diagnostics.rs	1	2	0	0	0	0
-rust/lookin/src/core/disk_remote.rs	7	6	1	0	0	0
-rust/lookin/src/core/disk_scan.rs	31	116	16	0	0	0
-rust/lookin/src/core/disk_scan_tree.rs	9	13	2	0	0	0
-rust/lookin/src/core/disk_stats.rs	1	0	0	0	0	0
 rust/lookin/src/core/disk_volumes.rs	2	2	0	0	0	0
 rust/lookin/src/core/file_types.rs	1	0	0	0	0	0
 rust/lookin/src/core/i18n.rs	3	19	0	0	0	0
@@ -68,13 +64,7 @@ rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/debug_session.rs	3	1	0	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	2	1	0	0	0	0
 rust/lookin/src/debug/debug_tab.rs	7	0	0	0	0	0
-rust/lookin/src/diskuse/disk_usage_charts.rs	7	13	1	0	0	0
-rust/lookin/src/diskuse/disk_usage_list.rs	9	19	5	0	0	0
-rust/lookin/src/diskuse/disk_usage_map.rs	18	19	2	0	0	0
-rust/lookin/src/diskuse/disk_usage_stats.rs	10	7	2	0	0	0
-rust/lookin/src/diskuse/disk_usage_tab.rs	46	14	0	0	0	0
-rust/lookin/src/diskuse/disk_usage_views.rs	6	9	4	0	0	0
-rust/lookin/src/diskuse/disk_usage_wheel.rs	17	13	1	0	0	0
+rust/lookin/src/diskuse/disk_usage_tab.rs	11	3	0	0	0	0
 rust/lookin/src/editor/editor.rs	26	28	1	0	0	0
 rust/lookin/src/editor/editor_block_cursor.rs	1	0	0	0	0	0
 rust/lookin/src/editor/editor_defs.rs	2	2	0	0	0	0
@@ -128,9 +118,7 @@ rust/lookin/src/games/game_zork.rs	0	1	0	0	0	0
 rust/lookin/src/games/games.rs	2	3	0	0	0	0
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	8	13	0	0	0	0
-rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
 rust/lookin/src/git/git_mirror.rs	4	3	0	0	0	0
-rust/lookin/src/git/git_space.rs	6	9	0	0	0	0
 rust/lookin/src/git/git_tab.rs	2	3	0	0	0	0
 rust/lookin/src/glib.rs	130	432	12	0	0	0
 rust/lookin/src/gtk_glue.rs	18	19	1	0	0	0
@@ -183,7 +171,6 @@ rust/lookin/src/preview/web_keys.rs	0	0	1	0	0	0
 rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
 rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	1	0	0	0	0	0
-rust/lookin/src/search/deep_search_request.rs	1	9	0	0	0	0
 rust/lookin/src/search/deep_search_tab.rs	7	2	0	0	0	0
 rust/lookin/src/search/project_search.rs	5	1	0	0	0	0
 rust/lookin/src/search/quick_open.rs	3	1	0	0	0	0
@@ -280,9 +267,7 @@ rust/lookin/tests/unit/core/app_events.rs	4	2	0	0	0	0
 rust/lookin/tests/unit/core/app_paths.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/app_slots.rs	4	1	0	0	0	0
 rust/lookin/tests/unit/core/countdown.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/core/disk_remote.rs	0	2	0	0	0	0
-rust/lookin/tests/unit/core/disk_scan.rs	28	17	1	0	0	0
-rust/lookin/tests/unit/core/disk_stats.rs	1	0	0	0	0	0
+rust/lookin/tests/unit/core/disk_scan.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	5	4	0	0	0	0
@@ -302,13 +287,13 @@ rust/lookin/tests/unit/debug/debug_config_view.rs	18	21	0	0	0	0
 rust/lookin/tests/unit/debug/debug_launch.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/debug/debug_session.rs	12	11	0	0	0	0
 rust/lookin/tests/unit/debug/debug_tab.rs	14	23	0	0	0	0
-rust/lookin/tests/unit/diskuse/disk_usage_charts.rs	21	28	0	0	0	0
-rust/lookin/tests/unit/diskuse/disk_usage_list.rs	50	54	5	0	0	0
-rust/lookin/tests/unit/diskuse/disk_usage_map.rs	18	20	0	0	0	0
-rust/lookin/tests/unit/diskuse/disk_usage_stats.rs	31	30	3	0	0	0
-rust/lookin/tests/unit/diskuse/disk_usage_tab.rs	36	52	3	0	0	1
-rust/lookin/tests/unit/diskuse/disk_usage_views.rs	26	40	5	0	0	0
-rust/lookin/tests/unit/diskuse/disk_usage_wheel.rs	19	21	0	0	0	0
+rust/lookin/tests/unit/diskuse/disk_usage_charts.rs	16	22	0	0	0	0
+rust/lookin/tests/unit/diskuse/disk_usage_list.rs	33	35	0	0	0	0
+rust/lookin/tests/unit/diskuse/disk_usage_map.rs	11	13	0	0	0	0
+rust/lookin/tests/unit/diskuse/disk_usage_stats.rs	24	24	0	0	0	0
+rust/lookin/tests/unit/diskuse/disk_usage_tab.rs	35	51	3	0	0	1
+rust/lookin/tests/unit/diskuse/disk_usage_views.rs	14	22	0	0	0	0
+rust/lookin/tests/unit/diskuse/disk_usage_wheel.rs	11	13	0	0	0	0
 rust/lookin/tests/unit/editor/editor.rs	38	32	1	0	0	0
 rust/lookin/tests/unit/editor/editor_block_cursor.rs	9	8	0	0	0	0
 rust/lookin/tests/unit/editor/editor_emacs.rs	57	60	2	0	0	0
@@ -369,12 +354,10 @@ rust/lookin/tests/unit/git/git_changes.rs	3	5	0	0	0	0
 rust/lookin/tests/unit/git/git_code_view.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/git/git_commit_box.rs	5	6	0	0	0	0
 rust/lookin/tests/unit/git/git_diff_text.rs	4	7	0	0	0	0
-rust/lookin/tests/unit/git/git_filter.rs	9	9	0	0	0	0
 rust/lookin/tests/unit/git/git_graph_cell.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/git/git_history.rs	3	5	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_info.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/git/git_repo_view.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/git/git_space.rs	5	4	0	0	0	0
 rust/lookin/tests/unit/git/git_stage.rs	6	0	0	0	0	0
 rust/lookin/tests/unit/git/git_stash_view.rs	4	6	0	0	0	0
 rust/lookin/tests/unit/git/git_stats_charts.rs	4	5	0	0	0	0
@@ -440,12 +423,12 @@ rust/lookin/tests/unit/preview/text_chunks.rs	17	2	0	0	0	0
 rust/lookin/tests/unit/preview/viewer.rs	31	7	0	0	0	0
 rust/lookin/tests/unit/preview/web_engine.rs	25	7	7	0	0	0
 rust/lookin/tests/unit/search/deep_search.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/search/deep_search_bookmark.rs	13	6	1	0	0	0
+rust/lookin/tests/unit/search/deep_search_bookmark.rs	13	5	1	0	0	0
 rust/lookin/tests/unit/search/deep_search_charts.rs	10	1	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_date.rs	18	5	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_list.rs	13	3	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_preview.rs	12	2	0	0	0	0
-rust/lookin/tests/unit/search/deep_search_request.rs	5	5	0	0	0	0
+rust/lookin/tests/unit/search/deep_search_request.rs	4	1	0	0	0	0
 rust/lookin/tests/unit/search/deep_search_tab.rs	35	4	1	0	0	0
 rust/lookin/tests/unit/search/project_search.rs	23	2	0	0	0	0
 rust/lookin/tests/unit/search/quick_open.rs	21	8	4	0	0	1
@@ -459,7 +442,6 @@ rust/lookin/tests/unit/support/fake_lsp.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/support/fake_volumes.rs	76	112	31	0	0	0
 rust/lookin/tests/unit/support/game_tab.rs	9	13	0	0	0	0
 rust/lookin/tests/unit/support/garray.rs	11	9	0	0	0	0
-rust/lookin/tests/unit/support/git_repo_fixture.rs	1	1	0	0	0	0
 rust/lookin/tests/unit/support/git_view.rs	2	8	0	0	0	0
 rust/lookin/tests/unit/support/ipynb_test_tab.rs	20	27	6	0	0	2
 rust/lookin/tests/unit/support/media_test_files.rs	5	9	2	0	0	2

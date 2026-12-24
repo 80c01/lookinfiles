@@ -3,6 +3,7 @@
 
 #![allow(dead_code)] // each suite uses a part
 
+pub mod disk_tree;
 pub mod app;
 pub mod canvas_page_test;
 pub mod dialog;

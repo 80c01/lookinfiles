@@ -17,17 +17,18 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkEventController, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::disk_scan::{disk_scan_free, disk_scan_new, disk_scan_run, DiskTally};
+use lookin::core::app_types::DeepSearchRequest;
+use lookin::core::disk_scan::{DiskScan, DiskTally};
 use lookin::core::disk_stats::{disk_age_criteria, disk_size_criteria};
 use glib::translate::from_glib_none;
-use lookin::diskuse::disk_usage_charts::DeepSearchRequest;
 use lookin::gtk_glue::to_c;
 use lookin::diskuse::disk_usage_stats::*;
 use lookin::git::git_space::{GitSpace, GitSpaceEntry};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint, CStr, CString};
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "disk_usage_stats",
@@ -65,27 +66,30 @@ fn text(p: *const c_char) -> Option<&'static str> {
     unsafe { borrowed(p) }
 }
 
-unsafe extern "C" fn on_reveal(_data: *mut c_void, path: *const c_char) {
-    CALLS.with(|c| c.borrow_mut().push_str(&format!("[reveal {}]", text(path).unwrap())));
-}
-
-unsafe extern "C" fn on_filter(_data: *mut c_void, mode: c_int) {
-    CALLS.with(|c| c.borrow_mut().push_str(&format!("[filter {mode}]")));
-}
-
-unsafe extern "C" fn on_search(_data: *mut c_void, r: *mut DeepSearchRequest) {
-    // SAFETY: the request given
-    let r = unsafe { &*r };
-    let s = format!(
-        "[search {} ext {} min {} max {} after {} before {}]",
-        text(r.folder).unwrap(),
-        text(r.extensions).unwrap_or("-"),
-        text(r.min_size).unwrap_or("-"),
-        text(r.max_size).unwrap_or("-"),
-        text(r.after).unwrap_or("-"),
-        text(r.before).unwrap_or("-")
-    );
+fn call(s: String) {
     CALLS.with(|c| c.borrow_mut().push_str(&s));
+}
+
+fn on_search(r: DeepSearchRequest) {
+    let t = |s: &Option<CString>| s.as_ref().map_or("-", |s| s.to_str().unwrap()).to_string();
+    call(format!(
+        "[search {} ext {} min {} max {} after {} before {}]",
+        t(&r.folder),
+        t(&r.extensions),
+        t(&r.min_size),
+        t(&r.max_size),
+        t(&r.after),
+        t(&r.before)
+    ));
+}
+
+/// The panel (floating, as from C), its clicks logged
+fn stats_new(searchable: bool) -> *mut GtkWidget {
+    to_c(disk_usage_stats_new(
+        Some(Rc::new(|path: &CStr| call(format!("[reveal {}]", path.to_str().unwrap())))),
+        Some(Rc::new(|mode: c_int| call(format!("[filter {mode}]")))),
+        if searchable { Some(Rc::new(on_search)) } else { None },
+    ))
 }
 
 fn is_a(w: *mut GtkWidget, t: glib::ffi::GType) -> bool {
@@ -245,19 +249,15 @@ fn format_size(n: u64) -> String {
     unsafe { owned(gffi::g_format_size(n)) }.unwrap()
 }
 
-fn show(stats: *mut GtkWidget, scan: *const lookin::core::disk_scan::DiskScan, git: Option<&GitSpace>, mode: c_int) {
-    // SAFETY: a live widget; NULL or a scan
-    unsafe { disk_usage_stats_show(&from_glib_none(stats), scan, git, mode) };
+fn show(stats: *mut GtkWidget, scan: Option<&DiskScan>, git: Option<&GitSpace>, mode: c_int) {
+    // SAFETY: a live widget
+    disk_usage_stats_show(&unsafe { from_glib_none(stats) }, scan, git, mode);
 }
 
-fn new_scan(root: &Path) -> *mut lookin::core::disk_scan::DiskScan {
-    let r = cstr(root.to_str().unwrap());
-    // SAFETY: a C string; the scan freed by the case
-    unsafe {
-        let scan = disk_scan_new(r.as_ptr(), 1);
-        disk_scan_run(scan, null_mut());
-        scan
-    }
+fn new_scan(root: &Path) -> DiskScan {
+    let mut scan = DiskScan::new(root.to_str().unwrap().as_bytes(), true);
+    scan.run(None);
+    scan
 }
 
 /// The criteria of f as two strings (None: no criterion)
@@ -283,12 +283,11 @@ fn scan() {
     let r = root.display().to_string();
     let scan = new_scan(&root);
 
-    // SAFETY: GTK initialized
-    let stats = to_c(unsafe { disk_usage_stats_new(Some(on_reveal), Some(on_filter), Some(on_search), null_mut()) });
+    let stats = stats_new(true);
     // SAFETY: a new widget
     let win = unsafe { display::window(stats) };
     assert_labels(stats, None, "The statistics come once the folder is read|");
-    show(stats, scan, None, GIT_FILTER_NONE);
+    show(stats, Some(&scan), None, GIT_FILTER_NONE);
     assert_labels(
         stats,
         Some(c"du-section"),
@@ -355,9 +354,9 @@ fn scan() {
     // Without a search handler: no group to click
     // SAFETY: GTK initialized; the widget released here
     unsafe {
-        let plain = to_c(disk_usage_stats_new(Some(on_reveal), Some(on_filter), None, null_mut()));
+        let plain = stats_new(false);
         gobject::g_object_ref_sink(plain.cast());
-        show(plain, scan, None, GIT_FILTER_NONE);
+        show(plain, Some(&scan), None, GIT_FILTER_NONE);
         assert!(button(plain, ".c").is_null());
         assert!(button(plain, "Less than a day").is_null());
         assert!(!button(plain, "sub/x.mp4").is_null());
@@ -365,17 +364,16 @@ fn scan() {
     }
 
     // Back to the note
-    show(stats, null(), None, GIT_FILTER_NONE);
+    show(stats, None, None, GIT_FILTER_NONE);
     assert_labels(stats, None, "The statistics come once the folder is read|");
     // A call on another widget
     // SAFETY: GTK initialized; the label released here; the window; the scan
     unsafe {
         let label: *mut GtkWidget = gobject::g_object_ref_sink(g::gtk_label_new(c"x".as_ptr()).cast()).cast();
-        show(label, scan, None, GIT_FILTER_NONE);
+        show(label, Some(&scan), None, GIT_FILTER_NONE);
         assert_eq!(text(g::gtk_label_get_text(label.cast())), Some("x"));
         gobject::g_object_unref(label.cast());
         g::gtk_window_destroy(win.cast());
-        disk_scan_free(scan);
     }
     folder_free(&root);
     clear_calls();
@@ -389,8 +387,7 @@ fn git() {
     let (root, _locked) = folder_new();
     let r = root.display().to_string();
     let scan = new_scan(&root);
-    // SAFETY: GTK initialized
-    let stats = to_c(unsafe { disk_usage_stats_new(Some(on_reveal), Some(on_filter), Some(on_search), null_mut()) });
+    let stats = stats_new(true);
     // SAFETY: a new widget
     let win = unsafe { display::window(stats) };
 
@@ -406,7 +403,7 @@ fn git() {
         ignored_top: vec![GitSpaceEntry { path: cstr(&format!("{r}/sub")), size: 200000, count: 1, dir: true }],
         tracked_top: Vec::new(),
     };
-    show(stats, scan, Some(&git), GIT_FILTER_NONE);
+    show(stats, Some(&scan), Some(&git), GIT_FILTER_NONE);
     let sections = labels(stats, Some(c"du-section"));
     assert!(sections.starts_with("Overview|Git Repository|By Kind|"));
     assert!(sections.contains("|Largest Files|Largest Ignored Entries|"));
@@ -426,17 +423,17 @@ fn git() {
     // Untracked files: a row; outside the tree: no top
     git.untracked = DiskTally { size: 0, count: 4 };
     git.inside = false;
-    show(stats, scan, Some(&git), GIT_FILTER_NONE);
+    show(stats, Some(&scan), Some(&git), GIT_FILTER_NONE);
     assert!(!button(stats, "Untracked").is_null());
     assert!(find_label(stats, "Repository").is_null());
     // No top as shown: the top
     git.inside = true;
     git.top_shown = None;
-    show(stats, scan, Some(&git), GIT_FILTER_NONE);
+    show(stats, Some(&scan), Some(&git), GIT_FILTER_NONE);
     assert_eq!(fact(stats, "Repository"), Some("/repo"));
 
     // A tree read with a filter: its groups cannot be searched
-    show(stats, scan, None, GIT_FILTER_REPO);
+    show(stats, Some(&scan), None, GIT_FILTER_REPO);
     assert_eq!(fact(stats, "Counted"), Some("The repository files (tracked and untracked)"));
     assert!(button(stats, ".c").is_null());
     assert!(button(stats, "Less than a day").is_null());
@@ -444,13 +441,12 @@ fn git() {
     assert!(unsafe { g::gtk_widget_get_focusable(first_area(stats)) } == 0);
     click(stats, "Count All Files");
     assert_eq!(tooltip(button(stats, "Count All Files")), Some("Count All Files Again"));
-    show(stats, scan, None, GIT_FILTER_IGNORED);
+    show(stats, Some(&scan), None, GIT_FILTER_IGNORED);
     assert_eq!(fact(stats, "Counted"), Some("The ignored files"));
     assert_eq!(calls(), "[filter 0]");
     // SAFETY: the window, the strings and arrays of the case, the scan
     unsafe {
         g::gtk_window_destroy(win.cast());
-        disk_scan_free(scan);
     }
     folder_free(&root);
     clear_calls();

@@ -5,21 +5,18 @@
 //! folders and back up, the statistics (disk_usage_stats) beside it, the
 //! views (disk_usage_views) under it.
 
-use super::disk_usage_charts::{DeepSearchRequest, DiskUsageSearchFn};
-use super::disk_usage_list::{disk_usage_list_clear, disk_usage_list_new_with, disk_usage_list_select,
-                             disk_usage_list_selected_name, disk_usage_list_show_node, disk_usage_list_show_progress,
+use super::disk_usage_charts::DiskUsageSearchFn;
+use super::disk_usage_list::{disk_usage_list_clear, disk_usage_list_new, disk_usage_list_select,
+                             disk_usage_list_selected_name, disk_usage_list_show_folder, disk_usage_list_show_progress,
                              disk_usage_list_view, DiskUsageListFns};
-use super::disk_usage_stats::{disk_usage_stats_new_with, disk_usage_stats_show};
-use super::disk_usage_views::{disk_usage_views_new_with, disk_usage_views_next, disk_usage_views_select,
+use super::disk_usage_stats::{disk_usage_stats_new, disk_usage_stats_show};
+use super::disk_usage_views::{disk_usage_views_new, disk_usage_views_next, disk_usage_views_select,
                               disk_usage_views_show};
 use super::disk_usage_wheel::DiskUsageWheelHandlers;
 use crate::core::app_events::{app_emit, app_layout_begin, app_notice};
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
-use crate::core::app_types::{VirtualLayout, App};
-use crate::core::disk_scan::{disk_scan_find, disk_scan_remove};
-use crate::core::disk_scan::{disk_scan_cancelled, disk_scan_exclude, disk_scan_free, disk_scan_new, disk_scan_root,
-                             disk_scan_root_path, disk_scan_run, disk_scan_snapshot, disk_scan_snapshot_clear,
-                             disk_scan_stats, DiskNode, DiskScan, DiskScanSnapshot};
+use crate::core::app_types::{App, DeepSearchRequest, VirtualLayout};
+use crate::core::disk_scan::{DiskFolder, DiskProgress, DiskScan};
 use crate::core::disk_stats::disk_format_files;
 use crate::core::remote_path;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
@@ -40,8 +37,8 @@ use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, CStr, CString};
-use std::ptr::{null, null_mut};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 type Gboolean = glib::ffi::gboolean;
@@ -59,33 +56,18 @@ const BREAKDOWN_MIN_WIDTH: c_int = 270;
 // GitFilterMode
 use crate::git::git_filter::{GIT_FILTER_NONE, GIT_FILTER_REPO};
 
-/// One reading of the tree: the scan lives as long as its worker
+/// One reading of the tree: made here, run by a worker thread, given back
 struct ScanJob {
-    /// owned until the tab adopts it
-    scan: *mut DiskScan,
+    scan: DiskScan,
     /// the room of its work tree, None outside one or filtered
     git: Option<GitSpace>,
     /// the files to read
     mode: c_int,
-    /// its filter, None for every file
-    filter: Option<Box<GitFilter>>,
+    /// read through the filter of mode, else every file
+    filtered: bool,
     /// a filter asked outside a work tree: every file read
     dropped: bool,
 }
-
-impl Drop for ScanJob {
-    fn drop(&mut self) {
-        // SAFETY: NULL or the scan the job owns; the filter goes after it
-        unsafe { disk_scan_free(self.scan) };
-    }
-}
-
-/// A job handed to the worker thread and back
-struct SendJob(ScanJob);
-
-// SAFETY: the scan and the filter are used by one thread at a time: the
-// worker until it returns the job, then the main thread
-unsafe impl Send for SendJob {}
 
 struct Widgets {
     /// the notebook page (app->disk_usage_page)
@@ -117,23 +99,23 @@ struct DiskUsageTab {
     stats_set: Cell<bool>,
     /// folder analysed
     root: RefCell<CString>,
-    /// the tree read (owned), NULL while it is read
-    scan: Cell<*mut DiskScan>,
+    /// the tree read, None while it is read
+    scan: RefCell<Option<Rc<RefCell<DiskScan>>>>,
     /// the room of its work tree, None outside one
     git: RefCell<Option<GitSpace>>,
     /// the files asked (a git row of the statistics)
     filter: Cell<c_int>,
     /// the files the tree read holds
     scan_mode: Cell<c_int>,
-    /// the scan being read (owned by its job), else NULL
-    running: Cell<*mut DiskScan>,
+    /// the progress of the scan being read
+    running: RefCell<Option<Arc<DiskProgress>>>,
     /// the reading running keeps the tree read shown
     quiet: Cell<bool>,
     /// full paths left out of the calculation
     excluded: RefCell<Vec<CString>>,
     cancel: RefCell<Option<gio::Cancellable>>,
     /// folder of the breakdown, in scan's tree
-    shown: Cell<*mut DiskNode>,
+    shown: RefCell<Option<DiskFolder>>,
     timer: RefCell<Option<glib::SourceId>>,
     /// monotonic time the reading started
     started: Cell<i64>,
@@ -151,8 +133,22 @@ impl Drop for DiskUsageTab {
         if let Some(cancel) = self.cancel.take() {
             cancel.cancel();
         }
-        // SAFETY: NULL or the tree read, owned
-        unsafe { disk_scan_free(self.scan.get()) };
+    }
+}
+
+impl DiskUsageTab {
+    fn is_running(&self) -> bool {
+        self.running.borrow().is_some()
+    }
+
+    /// The tree read
+    fn tree(&self) -> Option<Rc<RefCell<DiskScan>>> {
+        self.scan.borrow().clone()
+    }
+
+    /// The folder of the breakdown
+    fn folder(&self) -> Option<DiskFolder> {
+        self.shown.borrow().clone()
     }
 }
 
@@ -245,25 +241,15 @@ fn set_label(label: &gtk4::Label, text: &str) {
 }
 
 /// path as shown: machine:path for a remote machine
-fn display(app: App, path: *const c_char) -> String {
-    // SAFETY: NULL or a C string
-    let p = unsafe { crate::glib::cstr(path) };
-    p.map_or_else(String::new, |p| String::from_utf8_lossy(&remote_path::display(app, p)).into_owned())
-}
-
-/// The full path of a node of the tree read
-fn node_path(node: *mut DiskNode) -> Option<CString> {
-    // SAFETY: NULL or a node of the tree read
-    unsafe { node.as_ref() }.map(|n| crate::glib::cstring(&crate::core::disk_scan::node_path(n)))
+fn display(app: App, path: &[u8]) -> String {
+    String::from_utf8_lossy(&remote_path::display(app, path)).into_owned()
 }
 
 /// The header buttons for what can be done now
 fn sync_buttons(dt: &DiskUsageTab) {
-    let shown = dt.shown.get();
-    // SAFETY: NULL or a node of the tree read
-    dt.w.up.set_sensitive(unsafe { shown.as_ref() }.is_some_and(|n| !n.parent.is_null()));
-    dt.w.stop.set_visible(!dt.running.get().is_null());
-    dt.w.refresh.set_visible(dt.running.get().is_null());
+    dt.w.up.set_sensitive(dt.folder().is_some_and(|f| f.parent().is_some()));
+    dt.w.stop.set_visible(dt.is_running());
+    dt.w.refresh.set_visible(!dt.is_running());
     let excluded = dt.excluded.borrow();
     let n = excluded.len();
     dt.w.include.set_visible(n > 0);
@@ -282,11 +268,7 @@ fn sync_buttons(dt: &DiskUsageTab) {
 
 /// While the tree is read: the bar, the counters, the folders done so far
 fn show_progress(dt: &DiskUsageTab) {
-    // SAFETY: a snapshot of plain fields, filled by the scan running and
-    // cleared below
-    let mut snap: DiskScanSnapshot = unsafe { std::mem::zeroed() };
-    // SAFETY: the scan running, owned by its job until it is done
-    unsafe { disk_scan_snapshot(dt.running.get(), &mut snap) };
+    let Some(snap) = dt.running.borrow().as_ref().map(|p| p.snapshot()) else { return };
     let bar = &dt.w.progress;
     if snap.fs_used > 0 {
         // The root of a filesystem: its used space is where the reading ends
@@ -306,22 +288,19 @@ fn show_progress(dt: &DiskUsageTab) {
     }
     if !dt.quiet.get() {
         let counters = counters_text(snap.files, snap.dirs, snap.size);
-        // SAFETY: plain call
-        let time = format_duration(unsafe { glib::ffi::g_get_monotonic_time() } - dt.started.get());
+        let time = format_duration(glib::monotonic_time() - dt.started.get());
         set_label(&dt.w.status, &format!("{counters} · {time}"));
-        set_label(&dt.w.current, &display(dt.app, if snap.current.is_null() { c"".as_ptr() } else { snap.current }));
+        set_label(&dt.w.current, &display(dt.app, snap.current.as_deref().unwrap_or_default()));
         let root = dt.root.borrow().clone();
-        // SAFETY: the snapshot just taken
-        unsafe { disk_usage_list_show_progress(&dt.w.list, &root, &snap) };
+        disk_usage_list_show_progress(&dt.w.list, &root, &snap);
     }
-    // SAFETY: the snapshot filled above
-    unsafe { disk_scan_snapshot_clear(&mut snap) };
 }
 
 /// The summary of the tree read, under the header
 fn show_summary(dt: &DiskUsageTab) {
-    // SAFETY: the tree read, with its statistics
-    let st = unsafe { &*disk_scan_stats(dt.scan.get()) };
+    let Some(scan) = dt.tree() else { return };
+    let scan = scan.borrow();
+    let st = scan.stats();
     // TRANSLATORS: counts and size, the room taken on disk, the time of the reading
     let mut text = fill(&tr("%1$s (%2$s on disk) · read in %3$s"),
                         &[&counters_text(st.n_files, st.n_dirs, st.size), &glib::format_size(st.disk),
@@ -347,8 +326,7 @@ fn show_summary(dt: &DiskUsageTab) {
         };
         text.push_str(&what);
     }
-    // SAFETY: the tree read
-    if unsafe { disk_scan_cancelled(dt.scan.get()) } != 0 {
+    if scan.cancelled() {
         text.push_str(" · ");
         text.push_str(&tr_text("stopped before the end"));
     }
@@ -358,71 +336,62 @@ fn show_summary(dt: &DiskUsageTab) {
 /// Show the statistics of the tree read
 fn show_stats(dt: &DiskUsageTab) {
     let git = dt.git.borrow();
-    // SAFETY: the tree read, NULL or owned
-    unsafe { disk_usage_stats_show(&dt.w.stats, dt.scan.get(), git.as_ref(), dt.scan_mode.get()) };
+    let scan = dt.tree();
+    let scan = scan.as_ref().map(|s| s.borrow());
+    disk_usage_stats_show(&dt.w.stats, scan.as_deref(), git.as_ref(), dt.scan_mode.get());
 }
 
-/// Show the folder node of the tree read, the row named select selected
-fn show_folder(dt: &DiskUsageTab, node: *mut DiskNode, select: Option<&CStr>) {
-    dt.shown.set(node);
-    // SAFETY (both): a node of the tree read, alive until the next show
-    unsafe {
-        disk_usage_list_show_node(&dt.w.list, node, select);
-        disk_usage_views_show(&dt.w.views, node, dt.scan_mode.get() == GIT_FILTER_NONE);
-    }
+/// Show a folder of the tree read, the row named select selected
+fn show_folder(dt: &DiskUsageTab, folder: &DiskFolder, select: Option<&CStr>) {
+    dt.shown.replace(Some(folder.clone()));
+    disk_usage_list_show_folder(&dt.w.list, folder, select);
+    disk_usage_views_show(&dt.w.views, Some(folder), dt.scan_mode.get() == GIT_FILTER_NONE);
     let selected = disk_usage_list_selected_name(&dt.w.list);
     disk_usage_views_select(&dt.w.views, selected.as_deref());
-    let path = node_path(node);
     // machine:path, not the local folder
-    set_label(&dt.w.current, &display(dt.app, path.as_ref().map_or(null(), |p| p.as_ptr())));
+    set_label(&dt.w.current, &display(dt.app, &folder.path()));
     sync_buttons(dt);
 }
 
 /// The worker: the filter, the tree, the room of its work tree
 fn scan_thread(job: &mut ScanJob, cancel: &gio::Cancellable) {
     if job.mode != GIT_FILTER_NONE {
-        // SAFETY: the scan of the job, its root a C string
-        let root = unsafe { crate::glib::cstr(disk_scan_root_path(job.scan)) }.unwrap_or_default().to_vec();
-        job.filter = GitFilter::new(&root, job.mode, Some(cancel)).map(Box::new);
-        job.dropped = job.filter.is_none() && !cancel.is_cancelled();
-        if let Some(filter) = &job.filter {
-            // SAFETY: the scan of the job, not run yet
-            unsafe { git_filter_apply(filter, job.scan) };
+        if let Some(filter) = GitFilter::new(job.scan.root_path(), job.mode, Some(cancel)) {
+            git_filter_apply(filter, &mut job.scan);
+            job.filtered = true;
         }
+        job.dropped = !job.filtered && !cancel.is_cancelled();
     }
-    // SAFETY: the scan of the job, the worker's
-    unsafe { disk_scan_run(job.scan, cancel.as_ptr().cast()) };
-    // SAFETY: the scan of the job, read
-    if unsafe { disk_scan_cancelled(job.scan) } == 0 && job.filter.is_none() {
-        // SAFETY: the scan of the job, read
-        job.git = unsafe { git_space_compute(job.scan, Some(cancel)) };
+    job.scan.run(Some(cancel));
+    if !job.scan.cancelled() && !job.filtered {
+        job.git = git_space_compute(&job.scan, Some(cancel));
     }
 }
 
 /// The room of the work tree read, its top as shown
-fn adopt_git(dt: &DiskUsageTab, job: &mut ScanJob) {
-    let mut git = job.git.take();
+fn adopt_git(dt: &DiskUsageTab, mut git: Option<GitSpace>) {
     if let Some(git) = &mut git {
         // not the local folder
-        git.top_shown = Some(crate::glib::cstring(display(dt.app, git.top.as_ptr()).as_bytes()));
+        git.top_shown = Some(crate::glib::cstring(display(dt.app, git.top.to_bytes()).as_bytes()));
     }
     dt.git.replace(git);
 }
 
 /// The tree adopted from the job, with its mode and the time it took
-fn adopt_scan(dt: &DiskUsageTab, job: &mut ScanJob) {
-    dt.scan.set(std::mem::replace(&mut job.scan, null_mut()));
-    adopt_git(dt, job);
-    dt.scan_mode.set(if job.filter.is_none() { GIT_FILTER_NONE } else { job.mode });
-    // SAFETY: plain call
-    dt.elapsed.set(unsafe { glib::ffi::g_get_monotonic_time() } - dt.started.get());
+fn adopt_scan(dt: &DiskUsageTab, job: ScanJob) -> Rc<RefCell<DiskScan>> {
+    let scan = Rc::new(RefCell::new(job.scan));
+    dt.scan.replace(Some(scan.clone()));
+    adopt_git(dt, job.git);
+    dt.scan_mode.set(if job.filtered { job.mode } else { GIT_FILTER_NONE });
+    dt.elapsed.set(glib::monotonic_time() - dt.started.get());
+    scan
 }
 
-fn scan_done(dt: &DiskUsageTab, job: &mut ScanJob) {
-    if job.scan.is_null() || job.scan != dt.running.get() {
+fn scan_done(dt: &DiskUsageTab, job: ScanJob) {
+    if !dt.running.borrow().as_ref().is_some_and(|p| Arc::ptr_eq(p, &job.scan.progress())) {
         return; // replaced
     }
-    dt.running.set(null_mut());
+    dt.running.replace(None);
     if let Some(id) = dt.timer.take() {
         id.remove();
     }
@@ -430,43 +399,27 @@ fn scan_done(dt: &DiskUsageTab, job: &mut ScanJob) {
     if job.dropped {
         dt.filter.set(GIT_FILTER_NONE); // not a work tree (any more)
     }
-    if dt.quiet.get() && !dt.scan.get().is_null() {
-        dt.quiet.set(false);
-        // SAFETY: the scan of the job, read
-        if unsafe { disk_scan_cancelled(job.scan) } != 0 {
-            // stopped: the tree read stays
-            dt.filter.set(dt.scan_mode.get());
-            sync_buttons(dt);
-            return;
-        }
-        // The new tree in place of the old one, on the same folder
-        let old = dt.scan.get();
-        let path = node_path(dt.shown.get());
-        let select = disk_usage_list_selected_name(&dt.w.list);
-        adopt_scan(dt, job);
-        // SAFETY: the new tree, NULL or a C string
-        let node = unsafe { disk_scan_find(dt.scan.get(), path.as_ref().map_or(null(), |p| p.as_ptr())) };
-        show_summary(dt);
-        show_stats(dt);
-        // SAFETY: the new tree
-        let node = if node.is_null() { unsafe { disk_scan_root(dt.scan.get()) } } else { node };
-        show_folder(dt, node, select.as_deref());
-        // SAFETY: the old tree: nothing shown points into it any more
-        unsafe { disk_scan_free(old) };
+    let quiet = dt.quiet.replace(false) && dt.scan.borrow().is_some();
+    if quiet && job.scan.cancelled() {
+        // stopped: the tree read stays
+        dt.filter.set(dt.scan_mode.get());
+        sync_buttons(dt);
         return;
     }
-    dt.quiet.set(false);
-    adopt_scan(dt, job);
+    // The new tree in place of the old one, on the same folder
+    let path = dt.folder().filter(|_| quiet).map(|f| f.path());
+    let select = disk_usage_list_selected_name(&dt.w.list);
+    let scan = adopt_scan(dt, job);
     show_summary(dt);
     show_stats(dt);
-    let select = disk_usage_list_selected_name(&dt.w.list);
-    // SAFETY: the tree read
-    show_folder(dt, unsafe { disk_scan_root(dt.scan.get()) }, select.as_deref());
+    let id = path.and_then(|p| scan.borrow().find(&p));
+    let folder = id.map_or_else(|| DiskFolder::root(&scan), |id| DiskFolder::new(&scan, id));
+    show_folder(dt, &folder, select.as_deref());
 }
 
 /// Stop the reading, if one runs (what was read so far is kept)
 fn stop_scan(dt: &DiskUsageTab) {
-    if !dt.running.get().is_null() {
+    if dt.is_running() {
         if let Some(cancel) = &*dt.cancel.borrow() {
             cancel.cancel();
         }
@@ -481,50 +434,40 @@ fn start_scan(dt: &Tab, quiet: bool) {
     if let Some(old) = dt.cancel.replace(Some(cancel.clone())) {
         old.cancel();
     }
-    dt.quiet.set(quiet && !dt.scan.get().is_null());
+    dt.quiet.set(quiet && dt.scan.borrow().is_some());
     if !dt.quiet.get() {
-        disk_usage_list_clear(&dt.w.list); // its rows point into the tree freed below
-        // SAFETY (both): no tree
-        unsafe {
-            disk_usage_stats_show(&dt.w.stats, null(), None, GIT_FILTER_NONE);
-            disk_usage_views_show(&dt.w.views, null_mut(), false);
-        }
-        dt.shown.set(null_mut());
-        // SAFETY: the tree read, owned; nothing shows it any more
-        unsafe { disk_scan_free(dt.scan.replace(null_mut())) };
+        disk_usage_list_clear(&dt.w.list);
+        disk_usage_stats_show(&dt.w.stats, None, None, GIT_FILTER_NONE);
+        disk_usage_views_show(&dt.w.views, None, false);
+        dt.shown.replace(None);
+        dt.scan.replace(None);
         dt.git.replace(None);
     }
 
     let root = dt.root.borrow().clone();
-    // SAFETY: a C string
-    let job = ScanJob { scan: unsafe { disk_scan_new(root.as_ptr(), 1) }, git: None, mode: dt.filter.get(),
-                        filter: None, dropped: false };
+    let mut scan = DiskScan::new(root.to_bytes(), true);
     for p in dt.excluded.borrow().iter() {
-        // SAFETY: the new scan, a C string
-        unsafe { disk_scan_exclude(job.scan, p.as_ptr()) };
+        scan.exclude(p.to_bytes());
     }
-    dt.running.set(job.scan);
-    // SAFETY: plain call
-    dt.started.set(unsafe { glib::ffi::g_get_monotonic_time() });
-    let job = SendJob(job);
+    dt.running.replace(Some(scan.progress()));
+    dt.started.set(glib::monotonic_time());
+    let mut job = ScanJob { scan, git: None, mode: dt.filter.get(), filtered: false, dropped: false };
     let weak = Rc::downgrade(dt);
     glib::MainContext::default().spawn_local(async move {
         let worker = gio::spawn_blocking(move || {
-            let mut job = job;
-            scan_thread(&mut job.0, &cancel);
+            scan_thread(&mut job, &cancel);
             job
         });
         let Ok(job) = worker.await else { return };
-        let mut job = job.0;
         if let Some(dt) = weak.upgrade() {
-            scan_done(&dt, &mut job);
+            scan_done(&dt, job);
         }
     });
 
     dt.w.progress.set_fraction(0.0);
     dt.w.progress.set_visible(true);
     if !dt.quiet.get() {
-        let shown = display(dt.app, root.as_ptr());
+        let shown = display(dt.app, root.to_bytes());
         set_label(&dt.w.title, &shown);
         dt.w.title.set_tooltip_text(Some(&shown));
         set_label(&dt.w.status, &tr_text("Reading…"));
@@ -534,7 +477,7 @@ fn start_scan(dt: &Tab, quiet: bool) {
         let weak = Rc::downgrade(dt);
         let id = glib::timeout_add_local(Duration::from_millis(TICK_MS), move || {
             let Some(dt) = weak.upgrade() else { return glib::ControlFlow::Break };
-            if dt.running.get().is_null() {
+            if !dt.is_running() {
                 dt.timer.take();
                 return glib::ControlFlow::Break;
             }
@@ -559,8 +502,8 @@ fn reveal(dt: &DiskUsageTab, path: &CStr) {
     }
 }
 
-fn on_row_activate(dt: &DiskUsageTab, folder: *mut DiskNode, path: Option<&CStr>) {
-    if !folder.is_null() {
+fn on_row_activate(dt: &DiskUsageTab, folder: Option<&DiskFolder>, path: Option<&CStr>) {
+    if let Some(folder) = folder {
         show_folder(dt, folder, None);
     } else if let Some(path) = path {
         if crate::glib::path_from_bytes(path.to_bytes()).is_dir() {
@@ -584,28 +527,26 @@ fn on_row_exclude(dt: &Tab, path: Option<&CStr>) {
         }
         excluded.push(path.to_owned());
     }
-    if dt.scan.get().is_null() {
+    let Some(scan) = dt.tree() else {
         start_scan(dt, false);
         return;
-    }
-    // SAFETY: the tree read, a C string
-    if !dt.shown.get().is_null() && unsafe { disk_scan_remove(dt.scan.get(), path.as_ptr()) } != 0 {
-        show_summary(dt);
-        show_stats(dt);
-        show_folder(dt, dt.shown.get(), None);
+    };
+    if let Some(folder) = dt.folder() {
+        let removed = scan.borrow_mut().remove(path.to_bytes());
+        if removed {
+            show_summary(dt);
+            show_stats(dt);
+            show_folder(dt, &folder, None);
+        }
     }
     start_scan(dt, true);
 }
 
 fn go_up(dt: &DiskUsageTab) {
-    // SAFETY: NULL or a node of the tree read
-    let Some(shown) = (unsafe { dt.shown.get().as_ref() }) else { return };
-    if shown.parent.is_null() {
-        return;
-    }
-    // SAFETY: the name of a node of the tree read
-    let name = (!shown.name.is_null()).then(|| unsafe { CStr::from_ptr(shown.name) }.to_owned());
-    show_folder(dt, shown.parent, name.as_deref());
+    let Some(shown) = dt.folder() else { return };
+    let Some(parent) = shown.parent() else { return };
+    let name = crate::glib::cstring(&shown.read(|_, n| n.name.clone()));
+    show_folder(dt, &parent, Some(&name));
 }
 
 fn is_dir_separator(c: u8) -> bool {
@@ -647,17 +588,12 @@ fn excluded_patterns(dt: &DiskUsageTab, folder: &[u8]) -> Option<CString> {
 
 /// A group of the statistics or the histograms clicked: its files in the
 /// Deep Search tab, without the entries excluded here
-fn on_group_search(dt: &DiskUsageTab, request: &mut DeepSearchRequest) {
-    if request.folder.is_null() {
-        return;
-    }
-    // SAFETY: the folder of the request, a C string
-    let exclude = excluded_patterns(dt, unsafe { CStr::from_ptr(request.folder) }.to_bytes());
-    request.exclude = exclude.as_ref().map_or(null(), |e| e.as_ptr());
-    dt.app.deep_search_request.set((request as *const DeepSearchRequest).cast());
+fn on_group_search(dt: &DiskUsageTab, mut request: DeepSearchRequest) {
+    let Some(folder) = &request.folder else { return };
+    request.exclude = excluded_patterns(dt, folder.to_bytes());
+    dt.app.deep_search_request.replace(Some(request));
     app_emit(dt.app, APP_EVENT_RUN_DEEP_SEARCH);
-    dt.app.deep_search_request.set(null());
-    request.exclude = null();
+    dt.app.deep_search_request.replace(None);
 }
 
 // Header buttons and keys
@@ -685,12 +621,12 @@ fn on_page_key(dt: &Tab, keyval: gdk::Key, state: gdk::ModifierType) -> glib::Pr
         return glib::Propagation::Proceed;
     }
     if keyval == gdk::Key::F5 {
-        if dt.running.get().is_null() {
+        if !dt.is_running() {
             start_scan(dt, false);
         }
         return glib::Propagation::Stop;
     }
-    if keyval == gdk::Key::Escape && !dt.running.get().is_null() {
+    if keyval == gdk::Key::Escape && dt.is_running() {
         stop_scan(dt);
         return glib::Propagation::Stop;
     }
@@ -887,8 +823,8 @@ fn ensure_page(app: App) -> Option<Tab> {
             let current = small_label("du-current");
             page.append(&current);
 
-            let list = disk_usage_list_new_with(app, DiskUsageListFns {
-                activate: Some(Box::new(weak_fn!(me, |dt, folder: *mut DiskNode, path: Option<&CStr>| {
+            let list = disk_usage_list_new(app, DiskUsageListFns {
+                activate: Some(Box::new(weak_fn!(me, |dt, folder: Option<&DiskFolder>, path: Option<&CStr>| {
                     on_row_activate(dt, folder, path)
                 }))),
                 up: Some(Box::new(weak_fn!(me, |dt| go_up(dt)))),
@@ -899,14 +835,14 @@ fn ensure_page(app: App) -> Option<Tab> {
                 }))),
                 exclude: Some(Box::new(weak_fn!(me, |dt, path: Option<&CStr>| on_row_exclude(dt, path)))),
                 selected: Some(Box::new(weak_fn!(me, |dt, name: Option<&CStr>| {
-                    disk_usage_views_select(&dt.w.views, if dt.shown.get().is_null() { None } else { name })
+                    disk_usage_views_select(&dt.w.views, if dt.shown.borrow().is_none() { None } else { name })
                 }))),
             });
-            let search: DiskUsageSearchFn = Rc::new(weak_fn!(me, |dt, r: &mut DeepSearchRequest| on_group_search(dt, r)));
+            let search: DiskUsageSearchFn = Rc::new(weak_fn!(me, |dt, r: DeepSearchRequest| on_group_search(dt, r)));
             let reveal_fn: Rc<dyn Fn(&CStr)> = Rc::new(weak_fn!(me, |dt, path: &CStr| reveal(dt, path)));
-            let views = disk_usage_views_new_with(DiskUsageWheelHandlers {
+            let views = disk_usage_views_new(DiskUsageWheelHandlers {
                 selected: Some(Rc::new(weak_fn!(me, |dt, name: &CStr| disk_usage_list_select(&dt.w.list, Some(name))))),
-                open: Some(Rc::new(weak_fn!(me, |dt, folder: *mut DiskNode| show_folder(dt, folder, None)))),
+                open: Some(Rc::new(weak_fn!(me, |dt, folder: &DiskFolder| show_folder(dt, folder, None)))),
                 reveal: Some(reveal_fn.clone()),
                 up: Some(Rc::new(weak_fn!(me, |dt| go_up(dt)))),
             }, Some(search.clone()));
@@ -923,7 +859,7 @@ fn ensure_page(app: App) -> Option<Tab> {
                 split.set_position(max / 2);
             });
             split.set_size_request(BREAKDOWN_MIN_WIDTH, -1);
-            let stats = disk_usage_stats_new_with(Some(reveal_fn),
+            let stats = disk_usage_stats_new(Some(reveal_fn),
                                                   Some(Rc::new(weak_fn!(me, |dt, mode: c_int| on_stats_filter(dt, mode)))),
                                                   Some(search));
             stats.set_size_request(STATS_MIN_WIDTH, -1);
@@ -968,15 +904,15 @@ fn ensure_page(app: App) -> Option<Tab> {
                 split_set: Cell::new(false),
                 stats_set: Cell::new(false),
                 root: RefCell::new(CString::default()),
-                scan: Cell::new(null_mut()),
+                scan: RefCell::new(None),
                 git: RefCell::new(None),
                 filter: Cell::new(GIT_FILTER_NONE),
                 scan_mode: Cell::new(GIT_FILTER_NONE),
-                running: Cell::new(null_mut()),
+                running: RefCell::new(None),
                 quiet: Cell::new(false),
                 excluded: RefCell::new(Vec::new()),
                 cancel: RefCell::new(None),
-                shown: Cell::new(null_mut()),
+                shown: RefCell::new(None),
                 timer: RefCell::new(None),
                 started: Cell::new(0),
                 elapsed: Cell::new(0),
