@@ -19,7 +19,7 @@ use gtk4::ffi::GtkWidget;
 use lookin::code::code_diag::{code_diag_forget, code_diag_shutdown, code_diag_store};
 use lookin::code::code_problems::*;
 use lookin::code::lsp_protocol::LspDiagnostic;
-use lookin::editor::editor_notebooks::{editor_move_page_to, editor_page_is_movable, editor_page_layout_key};
+use crate::support::editor_raw::{editor_move_page_to, editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char, c_int};
@@ -165,7 +165,7 @@ fn page() {
         assert_eq!(g::gtk_notebook_page_num(nb, (*app).problems_page.ptr()), 2); // after Git
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
         assert_eq!(log(), "");
-        assert_eq!(borrowed(editor_page_layout_key((*app).problems_page.ptr())), Some("problems"));
+        assert_eq!(editor_page_layout_key((*app).problems_page.ptr()), Some("problems"));
         assert_ne!(editor_page_is_movable((*app).problems_page.ptr()), 0);
         assert_page(app, concat!(
             "1 error · 1 warning · 1 info|Errors|Warnings|Info|Filter…|",

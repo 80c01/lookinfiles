@@ -6,12 +6,12 @@
 
 use crate::core::app_types::{App, Tab as CoreTab};
 use crate::editor::editor::editor_close_tab;
-use crate::editor::editor_notebooks::{editor_notebooks, editor_page_layout_key, editor_remove_empty_notebooks,
+use crate::editor::editor_notebooks::{editor_notebooks, editor_remove_empty_notebooks,
                                       move_page_to, move_tab_to, notebook_new, page_is_movable,
                                       split_notebook};
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 #[cfg(have_vte)]
-use crate::editor::editor_notebooks::notebook_of_page;
+use crate::editor::editor_notebooks::{notebook_of_page, page_layout_key};
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
@@ -24,7 +24,6 @@ use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, t
 use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
 #[cfg(have_vte)]
 use gtk4::glib::translate::from_glib_full;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
 use std::collections::HashMap;
@@ -154,13 +153,9 @@ impl Tab {
     }
 }
 
-/// The key of a tool page (editor_page_layout_key()), None for other pages
+/// The key of a tool page (page_layout_key()), None for other pages
 fn layout_key(page: &Widget) -> Option<&'static [u8]> {
-    // SAFETY: a live widget; the key is NULL or a static C string
-    unsafe {
-        let key = editor_page_layout_key(page.to_glib_none().0);
-        (!key.is_null()).then(|| CStr::from_ptr(key).to_bytes())
-    }
+    page_layout_key(page).map(CStr::to_bytes)
 }
 
 #[cfg(have_vte)]
@@ -220,7 +215,7 @@ fn tabs_of(node: &TabTreeNode) -> &[u32] {
 // ---------------------------------------------------------------------------
 
 /// "[0,t,o...]": the files marker when it holds files, a "t" per terminal
-/// tab, an "o" per tool tab (editor_page_layout_key()); None when it holds
+/// tab, an "o" per tool tab (page_layout_key()); None when it holds
 /// none of them
 fn capture_notebook(app: Ctx, nb: &Notebook) -> Option<TabTreeNode> {
     let mut node = tab_tree_notebook_new();

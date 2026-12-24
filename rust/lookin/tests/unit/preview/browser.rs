@@ -29,6 +29,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
                                APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
+use crate::support::editor_raw::{nbk, raw_of, wid};
 #[cfg(have_webkit)]
 use lookin::preview::browser::{browser_page_uri, browser_workspace_hidden, browser_workspace_removed,
                                browser_workspace_shown};
@@ -272,8 +273,9 @@ mod engine {
     }
 
     pub fn page_uri(page: W) -> Option<String> {
-        // SAFETY: NULL or a widget; the address borrowed
-        unsafe { borrowed(browser_page_uri(page)) }.map(str::to_string)
+        // SAFETY: NULL or a widget
+        let page = unsafe { wid(page) }?;
+        browser_page_uri(&page).map(|u| String::from_utf8(u).unwrap())
     }
 
     pub fn load(page: W, uri: &str) {
@@ -413,9 +415,9 @@ mod engine {
     }
 
     pub fn open_in(app: App, uri: Option<&str>, nb: W) -> W {
-        let u = uri.map(crate::support::cstr);
-        // SAFETY: NULL or the app; NULL or a C string; NULL or a notebook
-        unsafe { browser_open_in(app, u.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()), nb.cast()) }
+        // SAFETY: NULL or a notebook
+        let nb = unsafe { nbk(nb.cast()) };
+        raw_of(uri.zip(nb).and_then(|(uri, nb)| browser_open_in(app, uri.as_bytes(), &nb)))
     }
 
     pub fn set_page(nb: W, n: i32) {
@@ -804,7 +806,7 @@ fn no_engine_body() {
         browser_open(app, c"https://example.org/a".as_ptr());
         browser_open(app, std::ptr::null());
         browser_new_tab_in(app, f.nb2.cast());
-        assert!(browser_open_in(app, c"https://example.org/a".as_ptr(), f.nb2.cast()).is_null());
+        assert!(browser_open_in(app, b"https://example.org/a", &nbk(f.nb2.cast()).unwrap()).is_none());
         assert!(browser_close_shown(app) == 0);
     }
     const WHY: &str = "Browser tabs need WebKitGTK 6.0 (install libwebkitgtk-6.0-dev and rebuild)";

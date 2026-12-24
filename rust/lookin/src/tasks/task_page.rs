@@ -7,7 +7,7 @@
 
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor::editor_open_at;
-use crate::editor::editor_notebooks::{editor_page_set_layout_key, notebook_of_page, page_set_movable};
+use crate::editor::editor_notebooks::{page_set_layout_key, notebook_of_page, page_set_movable};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
 use crate::git::git_tab::git_tab_page;
@@ -280,8 +280,8 @@ fn close(bp: &BuildPage) {
 }
 
 /// The tab menu's Close
-unsafe fn on_menu_close(child: *mut GtkWidget) {
-    if let Some(bp) = widget_of(child).and_then(|page| page_state(&page)) {
+fn on_menu_close(page: &Widget) {
+    if let Some(bp) = page_state(page) {
         close(&bp);
     }
 }
@@ -290,14 +290,10 @@ unsafe fn on_menu_close(child: *mut GtkWidget) {
 /// pages; it moves from there like an editor tab
 fn insert_page(app: App, bp: &BuildPage, page: &Widget) {
     let Some(nb) = app_widgets(app).1 else { return };
-    let num = |p: *mut GtkWidget| widget_of(p).and_then(|w| nb.page_num(&w)).map_or(-1, |n| n as c_int);
-    let (git_page, refs_page, search_page) = { (git_tab_page(app), app.refs_page.ptr(), app.search_page.ptr()) };
-    let mut after = if git_page.is_null() { 0 } else { num(git_page) };
-    if !refs_page.is_null() {
-        after = after.max(num(refs_page));
-    }
-    if !search_page.is_null() {
-        after = after.max(num(search_page));
+    let num = |p: Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let mut after = git_tab_page(app).map_or(0, num);
+    for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
+        after = after.max(num(p));
     }
     nb.insert_page(page, Some(&bp.label), Some((after + 1) as u32));
     nb.set_tab_reorderable(page, true);
@@ -432,16 +428,12 @@ fn ensure_page(app: App, create: bool) -> Option<(Widget, Rc<BuildPage>)> {
     rclick.connect_pressed(move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         let Some(bp) = weak.upgrade() else { return };
-        let page = bp.page_ptr.get();
-        // SAFETY: the application's data, the page and its tab label (live)
-        unsafe {
-            editor_page_show_context_menu(bp.app, page, bp.label.upcast_ref::<Widget>().as_ptr(), Some(std::rc::Rc::new(|c| on_menu_close(c))))
-        };
+        let Some(page) = widget_of(bp.page_ptr.get()) else { return };
+        editor_page_show_context_menu(bp.app, &page, bp.label.upcast_ref(), Some(Rc::new(on_menu_close)));
     });
     bp.label.add_controller(rclick);
     page_set_movable(&page);
-    // SAFETY: a live widget, a static C string
-    unsafe { editor_page_set_layout_key(page.as_ptr(), c"build".as_ptr()) };
+    page_set_layout_key(&page, c"build");
 
     insert_page(app, &bp, &page);
     Some((page, bp))

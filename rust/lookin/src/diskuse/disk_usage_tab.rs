@@ -13,7 +13,7 @@ use super::disk_usage_stats::{disk_usage_stats_new, disk_usage_stats_show};
 use super::disk_usage_views::{disk_usage_views_new, disk_usage_views_next, disk_usage_views_select,
                               disk_usage_views_show};
 use super::disk_usage_wheel::DiskUsageWheelHandlers;
-use crate::core::app_events::{app_emit, app_layout_begin, app_notice};
+use crate::core::app_events::{app_emit, emit, app_layout_begin, app_notice};
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_RUN_DEEP_SEARCH};
 use crate::core::app_types::{App, DeepSearchRequest, VirtualLayout};
 use crate::core::disk_scan::{DiskFolder, DiskProgress, DiskScan};
@@ -690,19 +690,15 @@ fn close_page(app: App) {
 
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, page: &gtk4::Widget, label: &gtk4::Widget) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(nb) = notebook(app) else { return };
-        let num = |p: *mut gtk4::ffi::GtkWidget| if p.is_null() { None } else { nb.page_num(&*borrow_c(p)) };
-        let git_page = git_tab_page(app);
-        let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
-        for page in [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr(), app.sysmon_page.ptr()] {
-            after = after.max(num(page).map_or(-1, |n| n as c_int));
-        }
-        nb.insert_page(page, Some(label), Some((after + 1) as u32));
-        app.disk_usage_page.set(Some(page));
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
+    let Some(nb) = notebook(app) else { return };
+    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let mut after = git_tab_page(app).map_or(0, num);
+    for p in [&app.refs_page, &app.search_page, &app.help_page, &app.sysmon_page].into_iter().filter_map(|p| p.get()) {
+        after = after.max(num(p));
     }
+    nb.insert_page(page, Some(label), Some((after + 1) as u32));
+    app.disk_usage_page.set(Some(page));
+    emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /// Take the page out of the notebook with its tab

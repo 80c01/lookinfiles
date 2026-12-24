@@ -18,7 +18,7 @@ use gtk4::glib::object::ObjectType as _;
 use crate::support::app::app_new;
 use crate::support::display::{no_display, window};
 use crate::support::media_test_files::{media_test_init, media_test_make, MediaTestKind};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, skip, tmp_dir, Suite};
+use crate::support::{borrowed, iterate, owned, setenv, skip, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
@@ -26,7 +26,7 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::VirtualLayout;
 use lookin::editor::editor::{editor_attach_tabs, editor_detach_tabs};
-use lookin::editor::editor_notebooks::{editor_get_all_notebooks, editor_page_file};
+use crate::support::editor_raw::{editor_get_all_notebooks, editor_page_file, nbk, raw_of};
 use lookin::media::media_player::{media_player_get_track, media_player_track_labels, MEDIA_TRACK_AUDIO,
                                   MEDIA_TRACK_SUBTITLE};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_toggle_play};
@@ -35,7 +35,7 @@ use lookin::media::video_tab::{video_tab_close_shown, video_tab_open, video_tab_
 use lookin::preview::preview_state::preview_state_free;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, c_void};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "video_tab",
@@ -249,7 +249,7 @@ fn media_file(s: S) -> *mut gio::GFile {
 
 fn page_file(page: W) -> Option<String> {
     // SAFETY: a page of a notebook
-    unsafe { borrowed(editor_page_file(page)).map(str::to_string) }
+    unsafe { editor_page_file(page) }
 }
 
 fn label_text(w: W) -> Option<String> {
@@ -434,9 +434,9 @@ fn tab_open(app: App, name: Option<&str>, path: Option<&str>) {
 }
 
 fn open_in(app: App, path: Option<&str>, nb: *mut g::GtkNotebook) -> W {
-    let p = path.map(cstr);
-    // SAFETY: app NULL or an AppData; the path NULL or live; nb NULL or a notebook
-    unsafe { video_tab_open_in(app, p.as_ref().map_or(null(), |c| c.as_ptr()), nb) }
+    // SAFETY: nb NULL or a notebook
+    let nb = unsafe { nbk(nb) };
+    raw_of(path.zip(nb).and_then(|(path, nb)| video_tab_open_in(app, path.as_bytes(), &nb)))
 }
 
 fn close_shown(app: App) -> bool {

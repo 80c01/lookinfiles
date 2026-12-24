@@ -18,7 +18,7 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::launcher_tab::*;
 use lookin::core::app_types::VirtualLayout;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::editor::editor_notebooks::editor_notebook_new;
+use crate::support::editor_raw::editor_notebook_new;
 use lookin::preview::browser::browser_available;
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::RefCell;

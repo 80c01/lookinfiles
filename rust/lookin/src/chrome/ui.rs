@@ -25,7 +25,7 @@ use crate::editor::editor::{editor_close_tab, editor_confirm_discard_workspace, 
                             editor_toggle_line_numbers};
 use crate::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use crate::editor::editor_modes::{editor_modes_cancel_pending, editor_modes_claims_key};
-use crate::editor::editor_notebooks::{editor_get_all_notebooks, editor_move_page_direction, editor_move_tab_direction};
+use crate::editor::editor_notebooks::{panel_notebooks, move_page_direction, editor_move_tab_direction};
 use crate::editor::editor_swap::editor_swap_active;
 use crate::editor::editor_tagbar::editor_tagbar_list;
 use crate::explorer::file_list_nav::toggle_remote_view;
@@ -61,7 +61,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::{from_glib, from_glib_borrow};
 use gtk4::prelude::*;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
 
 type Widget = gtk::GtkWidget;
@@ -90,14 +90,6 @@ fn window_focus(app: App) -> *mut Widget {
     // The window holds the focus widget: the pointer stays valid after the
     // value goes
     window.and_then(|w| GtkWindowExt::focus(&w)).map_or(null_mut(), |f| f.as_ptr())
-}
-
-unsafe fn ptr_array_items<'a>(arr: *mut gffi::GPtrArray) -> &'a [*mut c_void] {
-    if (*arr).len == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts((*arr).pdata.cast(), (*arr).len as usize)
-    }
 }
 
 fn on_window_notify_focus_widget(app: App) {
@@ -163,11 +155,7 @@ pub fn focus_adjacent_panel(step: c_int, app: App) {
         }
         let mut nbs: Vec<*mut Widget> = Vec::new();
         if app.editor_box.is_set() && gtk::gtk_widget_get_visible(app.editor_box.ptr()) != FALSE {
-            let arr = editor_get_all_notebooks(app).cast::<gffi::GPtrArray>();
-            for &nb in ptr_array_items(arr) {
-                nbs.push(nb.cast());
-            }
-            gffi::g_ptr_array_unref(arr);
+            nbs.extend(panel_notebooks(app).iter().map(|nb| nb.upcast_ref::<gtk4::Widget>().as_ptr())); // held by their panel
         }
         if !app.viewer_box.is_set() || gtk::gtk_widget_get_visible(app.viewer_box.ptr()) != FALSE {
             if editor_swap_active(app) != FALSE {
@@ -623,7 +611,7 @@ pub unsafe fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
         };
         if dir >= 0 && !focus_in_terminal(app) {
             let info = focus_route_get(app);
-            if info.tab.is_none() && !info.page.is_null() && editor_move_page_direction(app, info.page, dir) != FALSE {
+            if info.tab.is_none() && widget_of(info.page).is_some_and(|p| move_page_direction(app, &p, dir)) {
                 return TRUE;
             }
         }

@@ -25,7 +25,8 @@ use lookin::core::app_events::{app_events_subscribe, app_layout_held, app_layout
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use gtk4::prelude::*;
 use lookin::editor::editor_defs::{EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
-use lookin::editor::editor_notebooks::*;
+use crate::support::editor_raw::*;
+use lookin::editor::editor_notebooks::{after_current_removed, cleanup_notebook, editor_has_dockable_tabs, editor_move_other_pages, editor_move_tab_dedicated, editor_move_tab_direction, editor_set_notebook_hook, editor_update_panel_visibilities, neighbor_notebook, notebook_of_page, on_notebook_page_reordered, page_set_draggable, split_notebook, tab_notebook, target_notebook};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void};
@@ -106,8 +107,9 @@ fn on_rebuilt(_app: App) {
     log_push("rebuilt;");
 }
 
-unsafe fn hook(_app: App, nb: *mut GtkNotebook) {
+fn hook(_app: App, nb: &gtk4::Notebook) {
     HOOKED.set(HOOKED.get() + 1);
+    let nb: *mut GtkNotebook = nb.as_ptr();
     // SAFETY: a notebook
     unsafe { glib::gobject_ffi::g_object_set_data(nb.cast(), c"hooked".as_ptr(), HOOKED.get() as *mut c_void) };
 }
@@ -395,17 +397,16 @@ fn page_data() {
         assert_eq!(editor_page_is_movable(null_mut()), 0);
         editor_page_set_movable(p);
         assert_ne!(editor_page_is_movable(p), 0);
-        assert!(editor_page_file(p).is_null());
-        assert!(editor_page_file(null_mut()).is_null());
+        assert!(editor_page_file(p).is_none());
+        assert!(editor_page_file(null_mut()).is_none());
         editor_page_set_file(p, c"/a/b.c".as_ptr());
-        assert_eq!(borrowed(editor_page_file(p)), Some("/a/b.c"));
+        assert_eq!(editor_page_file(p).as_deref(), Some("/a/b.c"));
         editor_page_set_file(p, std::ptr::null());
-        assert!(editor_page_file(p).is_null());
-        assert!(editor_page_layout_key(p).is_null());
-        assert!(editor_page_layout_key(null_mut()).is_null());
-        static KEY: &std::ffi::CStr = c"problems";
-        editor_page_set_layout_key(p, KEY.as_ptr());
-        assert!(editor_page_layout_key(p) == KEY.as_ptr()); // kept, not copied
+        assert!(editor_page_file(p).is_none());
+        assert!(editor_page_layout_key(p).is_none());
+        assert!(editor_page_layout_key(null_mut()).is_none());
+        editor_page_set_layout_key(p, c"problems");
+        assert_eq!(editor_page_layout_key(p), Some("problems"));
         glib::gobject_ffi::g_object_unref(p.cast());
         #[cfg(have_vte)]
         {
@@ -786,7 +787,7 @@ fn git_page() {
         let nb = (*app).notebook.ptr();
         editor_after_current_removed(app, nb.cast(), 1); // no Git tab
         git_tab_init(app);
-        let git: *mut GtkWidget = git_tab_page(app).cast();
+        let git: *mut GtkWidget = raw_of(git_tab_page(app));
         assert!(!git.is_null());
         set_visible(git, true); // (hidden without a repository)
         page_new("x", (*app).notebook.ptr());

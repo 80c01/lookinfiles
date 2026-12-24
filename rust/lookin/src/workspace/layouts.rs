@@ -133,7 +133,7 @@ fn save_tagbars(app: App, l: &SavedLayout) {
 // Tool tabs a layout opens
 // ---------------------------------------------------------------------------
 
-/// The keys of the tool tabs a layout can place (editor_page_layout_key()
+/// The keys of the tool tabs a layout can place (page_layout_key()
 /// of their page), in the order of tool_page() / tool_open() / tool_close()
 const TOOL_TABS: [&str; 6] = ["problems", "references", "search", "build", "deep-search", "debug"];
 

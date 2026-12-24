@@ -14,7 +14,7 @@ use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::editor::editor_notebooks::{editor_page_file, editor_page_set_file};
+use crate::support::editor_raw::{editor_page_file, editor_page_set_file};
 use lookin::jupyter::ipynb_doc::IpynbDoc;
 use lookin::jupyter::ipynb_save::{ipynb_save_as, ipynb_save_may_close, ipynb_tab_confirm_quit, ipynb_tab_mark_changed, ipynb_tab_save_now};
 use lookin::jupyter::ipynb_tab_private::{IpynbTab, IPYNB_TAB_MAX_CHARS};
@@ -56,8 +56,8 @@ fn seen() -> String {
 /// The file name of t's page (editor_page_file()), or "-"
 unsafe fn assert_page_file(t: *mut IpynbTab, expected: &str) {
     // SAFETY: the page of a live tab
-    let path = unsafe { borrowed(editor_page_file((*t).root.get())) };
-    let base = path.map_or("-".to_string(), |p| Path::new(p).file_name().unwrap().to_str().unwrap().to_string());
+    let path = unsafe { editor_page_file((*t).root.get()) };
+    let base = path.map_or("-".to_string(), |p| Path::new(&p).file_name().unwrap().to_str().unwrap().to_string());
     assert_eq!(base, expected);
 }
 

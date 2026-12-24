@@ -13,7 +13,7 @@
 //! variables' tree.
 
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
-use crate::editor::editor_notebooks::{editor_page_set_layout_key, page_set_movable, remove_page};
+use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, remove_page};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::debug::debug_config_view::{debug_config_view_new, debug_config_view_refresh};
 use crate::gettext::tr;
@@ -560,16 +560,11 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         g.set_state(gtk4::EventSequenceState::Claimed);
         let Some(label) = g.widget() else { return };
         // The tab menu, as for an editor tab: move, close
-        // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe {
-            editor_page_show_context_menu(app, page.upcast_ref::<gtk4::Widget>().as_ptr(), label.as_ptr(),
-                                          Some(std::rc::Rc::new(move |_| debug_tab_close(app))))
-        };
+        editor_page_show_context_menu(app, page.upcast_ref(), &label, Some(std::rc::Rc::new(move |_| debug_tab_close(app))));
     }));
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref()); // tab drops move it to an editor pane or a terminal pane
-    // SAFETY: a live page; a static string
-    unsafe { editor_page_set_layout_key(page.upcast_ref::<gtk4::Widget>().as_ptr(), c"debug".as_ptr()) };
+    page_set_layout_key(page.upcast_ref(), c"debug");
     insert_page(app, &t);
     tab_set_state(&t, DEBUG_STATE_IDLE, None);
     Some(t)

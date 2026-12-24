@@ -49,10 +49,6 @@ fn ptrs(items: &[CString]) -> Vec<*const c_char> {
     items.iter().map(|i| i.as_ptr()).chain([std::ptr::null()]).collect()
 }
 
-fn opt_ptr(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
-}
-
 /// The application's number of workspaces and current one
 fn counts(app: App) -> (c_int, c_int) {
     (app.num_workspaces.get(), app.current_ws.get())
@@ -126,23 +122,15 @@ fn restore_panels(app: App, l: &SavedLayout) {
 fn capture_workspace(app: App, s: &mut Session, i: c_int) -> bool {
     let ws: &VirtualLayout = &app.workspaces[i as usize];
     let Some(base_dir) = ws.base_dir.get() else { return false };
-    // SAFETY: the application, workspace i of it; an array of strings and
-    // two string locations filled by editor_session_capture(), taken here
-    let (selected_path, remote_id, tab_list, preview_tabs, editor_tabs, terms) = unsafe {
-        let tabs = glib::ffi::g_ptr_array_new_with_free_func(Some(glib::ffi::g_free));
-        let mut preview_tabs: *mut c_char = std::ptr::null_mut();
-        let mut editor_tabs: *mut c_char = std::ptr::null_mut();
-        editor_session_capture(app, i, tabs.cast(), &mut preview_tabs, &mut editor_tabs);
-        let list: Vec<Vec<u8>> =
-            g::ptr_array_items::<c_char>(tabs.cast()).iter().map(|&t| g::cstr(t).unwrap_or_default().to_vec()).collect();
-        glib::ffi::g_ptr_array_unref(tabs);
-        let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
-        #[cfg(have_vte)]
-        let terms = g::take(term_layout_capture_box(terminal_workspace_box(ws).cast()));
-        #[cfg(not(have_vte))]
-        let terms = None;
-        (ws.selected_path.get(), remote_id, list, g::take(preview_tabs), g::take(editor_tabs), terms)
-    };
+    let mut tab_list = Vec::new();
+    let (preview_tabs, editor_tabs) = editor_session_capture(app, i, &mut tab_list);
+    let remote_id = ws.remote_id.get().filter(|id| find_machine(app, id).is_some());
+    // SAFETY: the box of workspace i's terminals; its text taken here
+    #[cfg(have_vte)]
+    let terms = unsafe { g::take(term_layout_capture_box(terminal_workspace_box(ws).cast())) };
+    #[cfg(not(have_vte))]
+    let terms = None;
+    let selected_path = ws.selected_path.get();
     let expanded = set_keys(&ws.expanded_paths);
     // The bookmarks, notes and remote views keep no file selection
     let selected = if ws.sidebar_view.get() == SIDEBAR_VIEW_FILES { selected_path } else { None };
@@ -169,7 +157,6 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
         _ => std::ptr::null(),
     };
     let expanded = ptrs(&sw.expanded);
-    let tabs = ptrs(&sw.tabs);
     if let Some(id) = &sw.remote_id {
         // The machine's folder is empty while it is not connected: connect first
         if !remote_connect_machine(app, id.to_bytes()) {
@@ -189,8 +176,8 @@ fn apply_workspace(app: App, sw: &SessionWorkspace) -> bool {
     if let Some(id) = &sw.remote_id {
         app.workspaces[app.current_ws.get() as usize].remote_id.set(Some(id.to_bytes()));
     }
-    // SAFETY: as above
-    unsafe { editor_session_restore(app, tabs.as_ptr(), opt_ptr(&sw.preview_tabs), opt_ptr(&sw.editor_tabs)) };
+    let tabs: Vec<&[u8]> = sw.tabs.iter().map(|t| t.to_bytes()).collect();
+    editor_session_restore(app, &tabs, sw.preview_tabs.as_deref().map(CStr::to_bytes), sw.editor_tabs.as_deref().map(CStr::to_bytes));
     if let Some(panels) = &sw.panels {
         restore_panels(app, panels);
     }

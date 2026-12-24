@@ -33,7 +33,6 @@ use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::ffi::c_char;
-use std::ptr::null_mut;
 
 /// The views of the Git tab, in the order of their buttons
 const GIT_VIEW_CHANGES: usize = 0;
@@ -390,12 +389,9 @@ pub unsafe fn git_tab_show_history(app: App, path: *const c_char) {
     }
 }
 
-/// Notebook page of the Git tab, or NULL before git_tab_init()
-pub fn git_tab_page(app: App) -> *mut gtk4::ffi::GtkWidget {
-    match tab_of(app) {
-        Some(g) => g.page.upcast_ref::<gtk4::Widget>().as_ptr(),
-        None => null_mut(),
-    }
+/// Notebook page of the Git tab, None before git_tab_init()
+pub fn git_tab_page(app: App) -> Option<gtk4::Widget> {
+    tab_of(app).map(|g| g.page.clone().upcast())
 }
 
 /// Cancel the pending tasks and free the Git tab state (at exit)

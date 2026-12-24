@@ -27,11 +27,11 @@ use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice
 use lookin::core::app_types::VirtualLayout;
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_is_page, diff_tab_open_files, diff_tab_open_head,
-                                diff_tab_open_texts, diff_tab_select_for_compare, diff_tab_selected_for_compare,
+                                diff_tab_open_two_texts, diff_tab_select_for_compare, diff_tab_selected_for_compare,
                                 diff_tab_workspace_hidden, diff_tab_workspace_removed, diff_tab_workspace_shown};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, CString};
-use std::ptr::{null, null_mut};
+use std::ffi::{c_char, c_int, c_uint};
+use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_STATUS_CHANGED;
 
 pub const SUITE: Suite = Suite {
@@ -454,46 +454,35 @@ fn grab_focus(x: W) {
     unsafe { g::gtk_widget_grab_focus(x) };
 }
 
-fn opt(s: &Option<CString>) -> *const c_char {
-    s.as_ref().map_or(null(), |c| c.as_ptr())
-}
-
-/// diff_tab_open_texts() with its strings
-#[allow(clippy::too_many_arguments)]
-fn open_texts(app: App, title: Option<&str>, ll: Option<&str>, lp: Option<&str>, lt: Option<&str>,
-              rl: Option<&str>, rp: Option<&str>, rt: Option<&str>, hint: Option<&str>) {
-    let c = |s: Option<&str>| s.map(cstr);
-    let (t, ll, lp, lt, rl, rp, rt, h) = (c(title), c(ll), c(lp), c(lt), c(rl), c(rp), c(rt), c(hint));
-    // SAFETY: app NULL or live; strings or NULL
-    unsafe {
-        diff_tab_open_texts(app, opt(&t), opt(&ll), opt(&lp), opt(&lt), opt(&rl), opt(&rp), opt(&rt), opt(&h))
-    };
+/// diff_tab_open_two_texts(), the title and labels not given as its callers
+/// that have none would name them
+fn open_texts(app: App, title: Option<&str>, ll: Option<&str>, lt: Option<&str>,
+              rl: Option<&str>, rt: Option<&str>, hint: Option<&str>) {
+    diff_tab_open_two_texts(app, title.unwrap_or("Diff"), ll.unwrap_or("Left"), lt.unwrap_or("").as_bytes(),
+                            rl.unwrap_or("Right"), rt.unwrap_or("").as_bytes(), None, hint.map(str::as_bytes));
 }
 
 fn open_files(app: App, l: Option<&str>, r: Option<&str>) {
-    let (l, r) = (l.map(cstr), r.map(cstr));
-    // SAFETY: app NULL or live; strings or NULL
-    unsafe { diff_tab_open_files(app, opt(&l), opt(&r)) };
+    if let (Some(l), Some(r)) = (l, r) {
+        diff_tab_open_files(app, l.as_bytes(), r.as_bytes());
+    }
 }
 
 fn open_head(app: App, path: Option<&str>, text: Option<&str>) {
-    let (p, t) = (path.map(cstr), text.map(cstr));
-    // SAFETY: app NULL or live; strings or NULL
-    unsafe { diff_tab_open_head(app, opt(&p), opt(&t)) };
+    if let Some(path) = path {
+        diff_tab_open_head(app, path.as_bytes(), text.map(str::as_bytes));
+    }
 }
 
 const LEFT: &str = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
 const RIGHT: &str = "a\nB\nc\nd\ne\nf\ng\nh\ni\nj\nk\nL\nm\n";
 
 fn select_for(app: App, path: Option<&str>) {
-    let p = path.map(cstr);
-    // SAFETY: app NULL or live; a string or NULL
-    unsafe { diff_tab_select_for_compare(app, opt(&p)) };
+    diff_tab_select_for_compare(app, path.map(str::as_bytes));
 }
 
 fn selected(app: App) -> Option<String> {
-    // SAFETY: app NULL or live; the string kept by the module
-    unsafe { borrowed(diff_tab_selected_for_compare(app)).map(str::to_string) }
+    diff_tab_selected_for_compare(app).map(|p| String::from_utf8(p).unwrap())
 }
 
 fn select() {
@@ -528,13 +517,12 @@ fn texts() {
     // No app, no notebook: nothing
     let nb = (*w.app).notebook.ptr();
     (*w.app).notebook.clear();
-    open_texts(w.app, Some("t"), None, None, Some(LEFT), None, None, Some(RIGHT), None);
+    open_texts(w.app, Some("t"), None, Some(LEFT), None, Some(RIGHT), None);
     // SAFETY: the app
     unsafe { (*w.app).notebook.set_ptr(nb) };
     assert_eq!(n_pages(&w), 1);
 
-    open_texts(w.app, Some("Saved ↔ Buffer of a long name"), Some("Saved"), None, Some(LEFT), Some("Buffer"), None,
-               Some(RIGHT), Some("x.c"));
+    open_texts(w.app, Some("Saved ↔ Buffer of a long name"), Some("Saved"), Some(LEFT), Some("Buffer"), Some(RIGHT), Some("x.c"));
     assert_eq!(n_pages(&w), 2);
     // SAFETY: a live notebook
     assert_eq!(unsafe { g::gtk_notebook_get_current_page(nb.cast()) }, 1);
@@ -624,7 +612,7 @@ fn texts() {
     assert_text(page, 1, "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n");
 
     // Defaults; identical texts
-    open_texts(w.app, None, None, None, Some("same\n"), None, None, Some("same\n"), None);
+    open_texts(w.app, None, None, Some("same\n"), None, Some("same\n"), None);
     let page = last_tab(&w);
     assert_eq!(title(&w, page).as_deref(), Some("Diff"));
     // SAFETY: the tab's last child, its label
@@ -638,7 +626,7 @@ fn texts() {
     click(button(page, 1));
     assert_eq!(hunk_label(page), "");
     // NULL texts: empty; one hunk
-    open_texts(w.app, Some("one"), None, None, None, None, None, Some("x\n"), None);
+    open_texts(w.app, Some("one"), None, None, None, Some("x\n"), None);
     let page = last_tab(&w);
     assert_eq!(stats(page), "+1  -0  · 1 hunk");
     assert_eq!(diff_pages_len(&w), 3);
@@ -887,7 +875,7 @@ fn scroll() {
         b.push_str(&format!("line {i} {}\n",
                             if i % 70 == 0 { "y and a much longer text to scroll across, wider than the view" } else { "" }));
     }
-    open_texts(w.app, Some("scroll"), None, None, Some(&a), None, None, Some(&b), None);
+    open_texts(w.app, Some("scroll"), None, Some(&a), None, Some(&b), None);
     let page = last_tab(&w);
     let lv = adj_of(view(page, 0), true);
     let rv = adj_of(view(page, 1), true);
@@ -955,8 +943,8 @@ fn close() {
     }
     let w = world();
     assert!(!close_shown(w.app)); // no Diff tab
-    open_texts(w.app, Some("one"), None, None, Some("a\n"), None, None, Some("b\n"), None);
-    open_texts(w.app, Some("two"), None, None, Some("a\n"), None, None, Some("c\n"), None);
+    open_texts(w.app, Some("one"), None, Some("a\n"), None, Some("b\n"), None);
+    open_texts(w.app, Some("two"), None, Some("a\n"), None, Some("c\n"), None);
     let two = last_tab(&w);
     let one = nth_page(&w, 1);
     diff_tab_spy_wait(one);
@@ -984,7 +972,7 @@ fn close() {
     assert_eq!(n_pages(&w), 1);
     assert_eq!(diff_pages_len(&w), 0);
     // Hidden notebook page: not mapped, not closed
-    open_texts(w.app, Some("three"), None, None, Some("a\n"), None, None, Some("b\n"), None);
+    open_texts(w.app, Some("three"), None, Some("a\n"), None, Some("b\n"), None);
     let three = last_tab(&w);
     grab_focus(w.other);
     // SAFETY: the app's viewer box
@@ -1004,7 +992,7 @@ fn close() {
     spin(50);
     // Closed while comparing: nothing left to call
     for _ in 0..5 {
-        open_texts(w.app, Some("busy"), None, None, Some("a\n"), None, None, Some("b\n"), None);
+        open_texts(w.app, Some("busy"), None, Some("a\n"), None, Some("b\n"), None);
         // SAFETY: a live notebook
         unsafe { g::gtk_notebook_remove_page(notebook(&w), 1) };
     }
@@ -1017,7 +1005,7 @@ fn close() {
     assert_eq!(diff_pages_len(&w), 0);
     // Its menu (Move, Close Tab): dismissed. The menu keeps the page
     // (editor_tab_menu's PageMenu) as long as GTK keeps the popover
-    open_texts(w.app, Some("four"), None, None, Some("a\n"), None, None, Some("b\n"), None);
+    open_texts(w.app, Some("four"), None, Some("a\n"), None, Some("b\n"), None);
     let four = last_tab(&w);
     let tab = tab_label(&w, four);
     let end = now() + 10_000_000;
@@ -1075,9 +1063,9 @@ fn workspaces() {
         return;
     }
     let w = world();
-    open_texts(w.app, Some("one"), None, None, Some("a\n"), None, None, Some("b\n"), None);
+    open_texts(w.app, Some("one"), None, Some("a\n"), None, Some("b\n"), None);
     let one = last_tab(&w);
-    open_texts(w.app, Some("two"), None, None, Some("a\n"), None, None, Some("c\n"), None);
+    open_texts(w.app, Some("two"), None, Some("a\n"), None, Some("c\n"), None);
     let two = last_tab(&w);
     assert_eq!(n_pages(&w), 3);
     diff_tab_workspace_hidden(w.app, ws(&w, 0));
@@ -1111,7 +1099,7 @@ fn workspaces() {
     spin(20);
     assert_eq!(diff_pages_len(&w), 0);
     // Hidden tabs removed with their workspace
-    open_texts(w.app, Some("three"), None, None, Some("a\n"), None, None, Some("b\n"), None);
+    open_texts(w.app, Some("three"), None, Some("a\n"), None, Some("b\n"), None);
     last_tab(&w);
     diff_tab_workspace_hidden(w.app, ws(&w, 0));
     (*w.app).current_ws.set(1);

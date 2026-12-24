@@ -48,7 +48,7 @@ mod vte_cases {
     
     use lookin::editor::editor::{editor_add_view, editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use lookin::editor::editor_notebooks::*;
+    use crate::support::editor_raw::*;
     use lookin::terminal::term_layout::terminal_detach_tab;
     use lookin::terminal::terminal::{terminal_add_tab, terminal_free, terminal_init, terminal_workspace_init};
     use crate::support::dialog::app_dialog_window_overlay_new;
@@ -162,7 +162,7 @@ mod vte_cases {
         unsafe {
             let p = g::gtk_label_new(key.as_ptr());
             editor_page_set_movable(p);
-            editor_page_set_layout_key(p, key.as_ptr());
+            editor_page_set_layout_key(p, key);
             g::gtk_notebook_append_page(nb, p, g::gtk_label_new(key.as_ptr()));
             p
         }

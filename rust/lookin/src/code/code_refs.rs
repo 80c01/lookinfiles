@@ -17,7 +17,7 @@ use crate::code::code_nav::{code_nav_remember, CodeNavMessageFunc};
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_notebooks::{editor_page_set_layout_key, editor_page_set_movable, editor_remove_page};
+use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, take_out_page};
 use crate::core::remote_path;
 use crate::code::code_index::CodeReference;
 use crate::core::app_types::{App, VirtualLayout};
@@ -368,8 +368,7 @@ fn remove_page(app: App, page: &gtk4::Widget) {
     if is_preview(app, &nb) {
         nb.remove_page(nb.page_num(page));
     } else {
-        // SAFETY: the application's data and a live widget
-        unsafe { editor_remove_page(app, page.to_glib_none().0) };
+        take_out_page(app, page);
     }
 }
 
@@ -389,8 +388,8 @@ fn close_slot(app: App, slot: Slot) {
     drop(closed); // frees the state
 }
 
-unsafe fn on_menu_close(child: *mut Widget) {
-    if let Some(rp) = page_state(widget(child).as_ref()) {
+fn on_menu_close(page: &gtk4::Widget) {
+    if let Some(rp) = page_state(Some(page)) {
         let (app, slot) = (rp.app, rp.slot);
         drop(rp);
         close_slot(app, slot);
@@ -402,8 +401,7 @@ unsafe fn on_menu_close(child: *mut Widget) {
 fn insert_page(app: App, rp: &RefsPage) {
     let Some(nb) = app.notebook.get().and_downcast::<gtk4::Notebook>() else { return };
     let num = |p: &gtk4::Widget| nb.page_num(p).map_or(-1, |n| n as c_int);
-    // SAFETY: the application's data; the Git page NULL or a live widget
-    let git_page = unsafe { widget(git_tab_page(app)) };
+    let git_page = git_tab_page(app);
     let mut after = git_page.as_ref().map_or(0, num);
     let other = if rp.slot == Slot::Refs { app.search_page.get() } else { app.refs_page.get() };
     if let Some(other) = other {
@@ -501,19 +499,16 @@ fn ensure_page(app: App, slot: Slot, title: &CStr) -> Option<Rc<RefsPage>> {
     label.add_controller(mclick);
     let rclick = gtk4::GestureClick::new();
     rclick.set_button(gdk::BUTTON_SECONDARY);
-    let label_ptr: *mut Widget = label.to_glib_none().0;
+    let weak = page.downgrade();
     rclick.connect_pressed(move |gesture, _, _, _| {
         gesture.set_state(gtk4::EventSequenceState::Claimed);
         // The tab menu, as for an editor tab: move, close
-        // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(std::rc::Rc::new(|c| on_menu_close(c)))) };
+        let (Some(page), Some(label)) = (weak.upgrade(), gesture.widget()) else { return };
+        editor_page_show_context_menu(app, page.upcast_ref(), &label, Some(Rc::new(on_menu_close)));
     });
     label.add_controller(rclick);
-    // SAFETY: the page, a live widget; a static C string
-    unsafe {
-        editor_page_set_movable(page_ptr);
-        editor_page_set_layout_key(page_ptr, if slot == Slot::Refs { c"references" } else { c"search" }.as_ptr());
-    }
+    page_set_movable(page.upcast_ref());
+    page_set_layout_key(page.upcast_ref(), if slot == Slot::Refs { c"references" } else { c"search" });
     insert_page(app, &rp);
     Some(rp)
 }

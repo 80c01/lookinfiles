@@ -10,6 +10,7 @@ use crate::support::{borrowed, cstr, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_free, app_notice_get};
+use crate::support::editor_raw::raw_of;
 use lookin::git::git_tab::*;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
@@ -71,15 +72,15 @@ fn tab() {
     // until the end of the process; GTK initialized
     unsafe {
         let app = crate::support::app::app_new();
-        assert!(git_tab_page(app).is_null());
+        assert!(git_tab_page(app).is_none());
         git_tab_init(app); // no notebook: nothing
-        assert!(git_tab_page(app).is_null());
+        assert!(git_tab_page(app).is_none());
         (*app).notebook.set_ptr(g::gtk_notebook_new().cast());
         (*app).base_dir.set(lookin::glib::cstr(root_c.as_ptr()));
         let win = display::window((*app).notebook.ptr().cast());
         (*app).window.set_ptr(win.cast());
         git_tab_init(app);
-        let page: *mut GtkWidget = git_tab_page(app).cast();
+        let page: *mut GtkWidget = raw_of(git_tab_page(app));
         assert!(!page.is_null());
         let notebook: *mut g::GtkNotebook = (*app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_get_n_pages(notebook), 1);
@@ -131,7 +132,7 @@ fn tab() {
         assert!(g::gtk_widget_get_visible(page) != 0);
         git_tab_cleanup(app);
         assert!(!git_tab_made(app));
-        assert!(git_tab_page(app).is_null());
+        assert!(git_tab_page(app).is_none());
         git_tab_cleanup(app);
         git_tab_update(app, root_c.as_ptr()); // after the cleanup: nothing
         g::gtk_window_destroy(win.cast());

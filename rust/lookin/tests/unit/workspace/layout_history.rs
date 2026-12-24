@@ -41,7 +41,7 @@ mod vte {
     use lookin::core::app_types::VirtualLayout;
     use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use lookin::editor::editor_notebooks::{editor_move_tab_to, editor_notebook_new};
+    use crate::support::editor_raw::{editor_move_tab_to, editor_notebook_new};
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
     use crate::support::dialog::app_dialog_window_overlay_new;
     use lookin::workspace::editor_layout::editor_layout_apply;

@@ -3,7 +3,7 @@
 
 use crate::core::app_types::{VirtualLayout, App};
 use crate::editor::editor::{editor_open_untitled, editor_open_untitled_as};
-use crate::editor::editor_notebooks::{editor_move_page_to, editor_remove_page};
+use crate::editor::editor_notebooks::{move_page, take_out_page};
 use crate::gettext::{tr, tr_found, N_};
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::jupyter::ipynb_tab::ipynb_tab_new_untitled;
@@ -157,8 +157,7 @@ fn close_page(lt: &LauncherTab, give_back: bool) {
     if let (Some(root), Some(_)) = (&root, focus.filter(|f| f.is_ancestor(&page))) {
         root.set_focus(None::<&gtk::Widget>);
     }
-    // SAFETY: the application, a page of one of its notebooks
-    unsafe { editor_remove_page(app, page.as_ptr()) }; // an editor notebook left empty goes
+    take_out_page(app, &page); // an editor notebook left empty goes
     if give_back {
         focus_route::return_focus(app, back, &page);
     }
@@ -177,11 +176,11 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
     unsafe {
         match a.kind {
             LaunchKind::Web => browser_new_tab_in(app, nb_ptr),
-            LaunchKind::Jupyter => ipynb_tab_new_untitled(app, nb_ptr),
+            LaunchKind::Jupyter => ipynb_tab_new_untitled(app, &nb),
             LaunchKind::Canvas => {
                 let canvas = notes_new_canvas(app);
-                if !canvas.is_null() {
-                    editor_move_page_to(app, canvas, nb_ptr, -1);
+                if let Some(canvas) = widget_of(canvas) {
+                    move_page(app, &canvas, &nb, -1);
                 }
             }
             LaunchKind::Org => {

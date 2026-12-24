@@ -16,7 +16,7 @@ use crate::core::vfs::{vfs_file_test, vfs_is_remote};
 use crate::editor::editor_defs::{tab_alive, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_unsaved, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
-use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, nbk,
+use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, notebook_in,
                                       notebook_of_page, page_is_movable, page_set_draggable, panel_notebooks, split,
                                       tab_notebook, target_notebook, update_panel_visibilities};
 use crate::editor::editor_remote::editor_remote_open;
@@ -58,9 +58,6 @@ use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_LEFT, PANE_ZONE_
 /// Opens a file in a page of its own (editor.rs)
 pub type EditorOpenHook =
     Option<unsafe fn(app: App, name: *const c_char, full: *const c_char, dedicated: Gboolean) -> Gboolean>;
-
-/// The close (or extra item) callback of a movable page's tab menu (editor.rs)
-pub type EditorPageCloseFunc = std::rc::Rc<dyn Fn(*mut GtkWidget)>;
 
 static OPEN_HOOK: std::sync::Mutex<EditorOpenHook> = std::sync::Mutex::new(None);
 
@@ -223,7 +220,12 @@ fn app_widget(app: App, f: impl Fn(&AppData) -> *mut GtkWidget) -> Option<gtk4::
 
 /// The preview notebook (app->notebook)
 fn preview_notebook(app: App) -> Option<gtk4::Notebook> {
-    nbk(app.notebook.ptr())
+    notebook_in(&app.notebook)
+}
+
+/// The notebook of a raw pointer, None for NULL or another widget
+fn nbk(p: *mut GtkNotebook) -> Option<gtk4::Notebook> {
+    widget_of::<gtk4::Widget>(p.cast()).and_downcast()
 }
 
 /// Whether nb is the preview notebook
@@ -1035,8 +1037,7 @@ pub fn editor_close(app: App, tab: &Tab) {
     let container = tab_container(tab);
     let focus_back = container.as_ref().and_then(|c| focus_route::return_target(app, c));
 
-    let tab_nb = tab.nb.ptr();
-    let nb = if !tab_nb.is_null() { nbk(tab_nb) } else { target_notebook(app) };
+    let nb = if tab.nb.is_set() { notebook_in(&tab.nb) } else { target_notebook(app) };
     if let (Some(nb), Some(c)) = (&nb, &container) {
         if let Some(page_idx) = nb.page_num(c) {
             let was_current = nb.current_page() == Some(page_idx);
@@ -1060,7 +1061,7 @@ pub fn editor_close(app: App, tab: &Tab) {
     }
 
     if current_ws(app).is_some() {
-        let editor_nb = nbk(app.editor_notebook.ptr());
+        let editor_nb = notebook_in(&app.editor_notebook);
         let cur = match editor_nb {
             Some(enb) if app_widget(app, |a| a.editor_box.ptr()).is_some_and(|b| b.get_visible()) => num(enb.current_page()),
             _ => preview_notebook(app).map_or(0, |p| num(p.current_page())),
@@ -1186,8 +1187,8 @@ fn attach_tabs(app: App, editors: Vec<Tab>, panel: Option<gtk4::Widget>) {
     let preview = app.notebook.ptr();
     for tab in &editors {
         if tab.tab_label.is_set() && tab.nb.ptr() == preview {
-            if let (Some(nb), Some(c)) = (nbk(preview), tab_container(tab)) {
-                nb.append_page(&c, widget_of::<gtk4::Widget>(tab.tab_label.ptr()).as_ref());
+            if let (Some(nb), Some(c)) = (preview_notebook(app), tab_container(tab)) {
+                nb.append_page(&c, tab.tab_label.get().as_ref());
                 page_set_draggable(&nb, &c);
             }
         }

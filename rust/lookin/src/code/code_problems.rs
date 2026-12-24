@@ -148,13 +148,6 @@ fn close_page(w: &gtk4::Widget) {
     drop(keep); // frees the state
 }
 
-/// SAFETY: child is the page given to editor_page_show_context_menu()
-unsafe fn on_menu_close(child: *mut Widget) {
-    if let Some(w) = widget_of::<gtk4::Widget>(child) {
-        close_page(&w);
-    }
-}
-
 /// Flatten newlines in diagnostic messages for single-line display
 fn one_line_message(msg: &[u8]) -> String {
     let mut s: Vec<u8> = Vec::new();
@@ -395,13 +388,10 @@ fn ensure_css() {
 fn insert_page(app: App, pp: &ProblemsPage) {
     let Some(nb) = widget_of::<gtk4::Notebook>(app.notebook.ptr()) else { return };
     let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
-    let num = |p: *mut Widget| widget_of::<gtk4::Widget>(p).and_then(|w| nb.page_num(&w));
-    let git_page = git_tab_page(app);
-    let mut after = if git_page.is_null() { 0 } else { num(git_page).map_or(-1, |n| n as c_int) };
-    for p in [app.refs_page.ptr(), app.search_page.ptr()] {
-        if !p.is_null() {
-            after = after.max(num(p).map_or(-1, |n| n as c_int));
-        }
+    let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
+    let mut after = git_tab_page(app).map_or(0, num);
+    for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
+        after = after.max(num(p));
     }
     nb.insert_page(&page, Some(&pp.label), Some((after + 1) as u32));
     nb.set_tab_reorderable(&page, true);
@@ -528,11 +518,11 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
     label.add_controller(mclick);
     let rclick = gtk4::GestureClick::new();
     rclick.set_button(gdk::BUTTON_SECONDARY);
-    let label_ptr: *mut Widget = label.as_ptr();
+    let weak = page.downgrade();
     rclick.connect_pressed(move |g, _, _, _| {
         g.set_state(gtk4::EventSequenceState::Claimed);
-        // SAFETY: the page and its label, alive while the label's gesture is
-        unsafe { editor_page_show_context_menu(app, page_ptr, label_ptr, Some(std::rc::Rc::new(|c| on_menu_close(c)))) };
+        let (Some(page), Some(label)) = (weak.upgrade(), g.widget()) else { return };
+        editor_page_show_context_menu(app, page.upcast_ref(), &label, Some(Rc::new(close_page)));
     });
     label.add_controller(rclick);
     page_set_movable(page.upcast_ref());

@@ -6,7 +6,7 @@
 //! The tab's state is a Rust struct shared by its page root (the root's
 //! data) and held weakly by the closures of its widgets.
 
-use crate::core::app_events::app_notice;
+use crate::core::app_events::notice;
 use crate::core::app_types::{VirtualLayout, App};
 use crate::core::file_types::file_content_is_text;
 use crate::core::text_encoding;
@@ -20,7 +20,7 @@ use crate::formats::side_diff::{side_diff_compute, SideDiffDoc};
 use crate::gettext::{tr, tr_static_cstr};
 use crate::git::git_mirror::git_mirror_head_blob;
 use crate::git::git_utils::git_read_head_blob;
-use crate::glib::{basename, cstr, printf_s, strdup};
+use crate::glib::{basename, printf_s};
 use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::preview::diff_tab_render::{diff_render_split, diff_render_unified, DiffDocRef, DiffGutterPane, DiffUnified};
 use crate::theme::icons::{icon_button, icon_image};
@@ -33,13 +33,12 @@ use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib, ToGlibPtr};
+use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, CStr, CString};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr, CString};
 use std::rc::{Rc, Weak};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 type Gboolean = glib::ffi::gboolean;
 type GtkWidget = gtk::ffi::GtkWidget;
@@ -134,11 +133,6 @@ impl Drop for DiffTab {
     }
 }
 
-/// A raw pointer of a widget, for the modules still on the C API
-fn raw(w: &impl IsA<gtk::Widget>) -> *mut GtkWidget {
-    w.upcast_ref::<gtk::Widget>().to_glib_none().0
-}
-
 /// The widget C passes in, borrowed; None for NULL
 fn borrowed(w: *mut GtkWidget) -> Option<Borrowed<gtk::Widget>> {
     // SAFETY: NULL or a live widget of the caller, used during the call
@@ -159,32 +153,28 @@ fn app_notebook(app: App) -> Option<gtk::Notebook> {
 // Selected file for "Select for Compare" (one per application)
 // ---------------------------------------------------------------------------
 
-static COMPARE_SELECTED: AtomicPtr<c_char> = AtomicPtr::new(null_mut());
+static COMPARE_SELECTED: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn diff_tab_select_for_compare(app: App, path: *const c_char) {
-    let new = if !path.is_null() && *path != 0 { glib::ffi::g_strdup(path) } else { null_mut() };
-    let old = COMPARE_SELECTED.swap(new, Ordering::Relaxed);
-    glib::ffi::g_free(old.cast());
-    if !new.is_null() {
-        let msg = printf_s(&tr("Selected “%s” for compare"), basename(cstr(new).unwrap_or_default()));
-        let msg = strdup(&msg);
-        app_notice(app, msg, glib::ffi::GFALSE);
-        glib::ffi::g_free(msg.cast());
+fn compare_selected() -> MutexGuard<'static, Option<Vec<u8>>> {
+    COMPARE_SELECTED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Select path (None or empty: nothing) as the file Compare with takes
+pub fn diff_tab_select_for_compare(app: App, path: Option<&[u8]>) {
+    let path = path.filter(|p| !p.is_empty());
+    *compare_selected() = path.map(<[u8]>::to_vec);
+    if let Some(path) = path {
+        notice(app, Some(&printf_s(&tr("Selected “%s” for compare"), basename(path))), false);
     }
 }
 
-pub fn diff_tab_selected_for_compare(_app: App) -> *const c_char {
-    COMPARE_SELECTED.load(Ordering::Relaxed)
+/// The file of diff_tab_select_for_compare()
+pub fn diff_tab_selected_for_compare(_app: App) -> Option<Vec<u8>> {
+    compare_selected().clone()
 }
 
 pub fn diff_tab_free(_app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let old = COMPARE_SELECTED.swap(null_mut(), Ordering::Relaxed);
-        glib::ffi::g_free(old.cast());
-    }
+    *compare_selected() = None;
 }
 
 fn tab_of(page: &gtk::Widget) -> Option<Rc<DiffTab>> {
@@ -218,8 +208,8 @@ fn close_tab(dt: &DiffTab) {
 }
 
 /// The tab menu closes the page
-unsafe fn on_close_page(child: *mut GtkWidget) {
-    if let Some(dt) = borrowed(child).and_then(|c| tab_of(&c)) {
+fn on_close_page(page: &gtk::Widget) {
+    if let Some(dt) = tab_of(page) {
         close_tab(&dt);
     }
 }
@@ -228,8 +218,7 @@ fn on_tab_right_click(dt: &DiffTab) {
     let Some(root) = dt.root.upgrade() else {
         return;
     };
-    // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(dt.app, raw(&root), raw(&dt.tab_label), Some(std::rc::Rc::new(|c| on_close_page(c)))) };
+    editor_page_show_context_menu(dt.app, root.upcast_ref(), dt.tab_label.upcast_ref(), Some(Rc::new(on_close_page)));
 }
 
 fn on_root_destroy(root: &gtk::Widget, app: App, dt: &Weak<DiffTab>) {
@@ -961,65 +950,43 @@ fn diff_tab_create(app: App, title: &str, src: DiffSource) {
 // Public entry points
 // ---------------------------------------------------------------------------
 
-/// The bytes of a C string, owned; None for NULL
-fn own(p: *const c_char) -> Option<Vec<u8>> {
-    // SAFETY: NULL or a C string of the caller
-    unsafe { cstr(p) }.map(<[u8]>::to_vec)
-}
-
-/// The text of a C string for a label, or dflt for NULL
-fn label_text(p: *const c_char, dflt: &str) -> String {
-    match own(p) {
-        Some(b) => String::from_utf8_lossy(&b).into_owned(),
-        None => tr(dflt).to_string_lossy().into_owned(),
-    }
-}
-
 /// Whether the application has its preview notebook
 fn has_notebook(app: App) -> bool {
     app.notebook.is_set()
 }
 
-/// # Safety
-/// paths NULL or C strings.
-pub unsafe fn diff_tab_open_files(app: App, left_path: *const c_char, right_path: *const c_char) {
-    let (Some(lpath), Some(rpath)) = (own(left_path), own(right_path)) else {
-        return;
-    };
+/// A Diff tab of two files
+pub fn diff_tab_open_files(app: App, lpath: &[u8], rpath: &[u8]) {
     if !has_notebook(app) {
         return;
     }
-    let (lbase, rbase) = (basename(&lpath), basename(&rpath));
+    let (lbase, rbase) = (basename(lpath), basename(rpath));
     let mut title = lbase.to_vec();
     title.extend_from_slice(" ↔ ".as_bytes());
     title.extend_from_slice(rbase);
     let src = DiffSource {
         kind: DIFF_SRC_FILES,
-        left_label: String::from_utf8_lossy(&lpath).into_owned(),
-        right_label: String::from_utf8_lossy(&rpath).into_owned(),
+        left_label: String::from_utf8_lossy(lpath).into_owned(),
+        right_label: String::from_utf8_lossy(rpath).into_owned(),
         lang_hint: Some(crate::glib::cstring(rbase)),
-        left_path: Some(lpath.clone()),
-        right_path: Some(rpath.clone()),
+        left_path: Some(lpath.to_vec()),
+        right_path: Some(rpath.to_vec()),
         left_text: None,
         right_text: None,
     };
     diff_tab_create(app, &String::from_utf8_lossy(&title), src);
 }
 
-/// # Safety
-/// `path`, `right_text` NULL or C strings.
-pub unsafe fn diff_tab_open_head(app: App, path: *const c_char, right_text: *const c_char) {
-    let Some(path) = own(path) else {
-        return;
-    };
+/// A Diff tab of the file path in HEAD and right_text (None: the file)
+pub fn diff_tab_open_head(app: App, path: &[u8], right_text: Option<&[u8]>) {
     if !has_notebook(app) {
         return;
     }
-    let base = basename(&path);
+    let base = basename(path);
     let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
     let title = text(printf_s(&tr("%s (HEAD)"), base));
     let llabel = text(printf_s(&tr("%s (HEAD)"), base));
-    let right_text = own(right_text);
+    let right_text = right_text.map(|t| crate::glib::until_nul(t).to_vec());
     let rlabel = if right_text.is_some() {
         text(printf_s(&tr("%s (Buffer)"), base))
     } else {
@@ -1031,38 +998,14 @@ pub unsafe fn diff_tab_open_head(app: App, path: *const c_char, right_text: *con
         right_label: rlabel,
         lang_hint: Some(crate::glib::cstring(base)),
         left_path: None,
-        right_path: Some(path.clone()),
+        right_path: Some(path.to_vec()),
         left_text: None,
         right_text,
     };
     diff_tab_create(app, &title, src);
 }
 
-/// # Safety
-/// the strings NULL or C strings.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn diff_tab_open_texts(app: App, title: *const c_char, left_label: *const c_char,
-                                             left_path: *const c_char, left_text: *const c_char,
-                                             right_label: *const c_char, right_path: *const c_char,
-                                             right_text: *const c_char, lang_hint: *const c_char) {
-    if !has_notebook(app) {
-        return;
-    }
-    let src = DiffSource {
-        kind: DIFF_SRC_TEXTS,
-        left_label: label_text(left_label, "Left"),
-        right_label: label_text(right_label, "Right"),
-        left_path: own(left_path),
-        right_path: own(right_path),
-        left_text: own(left_text),
-        right_text: own(right_text),
-        lang_hint: own(lang_hint).map(|h| crate::glib::cstring(&h)),
-    };
-    diff_tab_create(app, &label_text(title, "Diff"), src);
-}
-
-/// A Diff tab of two texts of the file path (the safe twin of
-/// diff_tab_open_texts(), its labels given)
+/// A Diff tab of two texts of the file path
 pub fn diff_tab_open_two_texts(app: App, title: &str, left_label: &str, left_text: &[u8],
                                right_label: &str, right_text: &[u8], path: Option<&[u8]>, lang_hint: Option<&[u8]>) {
     if !has_notebook(app) {

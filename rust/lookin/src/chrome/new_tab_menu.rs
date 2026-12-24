@@ -11,7 +11,7 @@ use crate::gettext::tr;
 use crate::terminal::terminal::terminal_add_tab_to;
 use crate::widgets::add_button;
 use gtk4 as gtk;
-use gtk4::glib::{self, translate::from_glib_borrow, translate::Borrowed};
+use gtk4::glib;
 use gtk4::prelude::*;
 
 // NewTabKind
@@ -105,21 +105,7 @@ pub fn attach(app: App, nb: &gtk::Notebook) {
     nb.set_action_widget(&button, gtk::PackType::End);
 }
 
-/// attach() for a raw notebook (the editor notebook hook)
-///
-/// # Safety
-/// `nb` NULL or a notebook.
-pub unsafe fn new_tab_menu_attach(app: App, nb: *mut gtk::ffi::GtkNotebook) {
-    if nb.is_null() {
-        return;
-    }
-    crate::gtk_glue::adopt();
-    let nb: Borrowed<gtk::Notebook> = from_glib_borrow(nb);
-    attach(app, &nb);
-}
-
 /// Every editor notebook made from now on gets the + button
 pub fn new_tab_menu_init() {
-    // SAFETY: the hook is a function of the right type
-    editor_set_notebook_hook(Some(new_tab_menu_attach));
+    editor_set_notebook_hook(Some(attach));
 }

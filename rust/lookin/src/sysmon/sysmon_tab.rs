@@ -43,7 +43,6 @@ use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-type Widget = gtk::ffi::GtkWidget;
 type Gboolean = glib::ffi::gboolean;
 const TRUE: Gboolean = 1;
 const FALSE: Gboolean = 0;
@@ -717,16 +716,10 @@ fn close_page(app: App) {
 /// Put the page in the notebook: after the Git tab and the result pages
 fn insert_page(app: App, tab: &Tab) {
     let (Some(nb), Some(page)) = (notebook(app), tab.page.upgrade()) else { return };
-    let num = |p: *mut Widget| -> i32 {
-        // SAFETY: NULL or a live widget
-        (!p.is_null()).then(|| nb.page_num(&*unsafe { gtk::Widget::from_glib_borrow(p) })).flatten().map_or(-1, |n| n as i32)
-    };
-    let (git_page, others) = (git_tab_page(app), [app.refs_page.ptr(), app.search_page.ptr(), app.help_page.ptr()]);
-    let mut after = if git_page.is_null() { 0 } else { num(git_page) };
-    for p in others {
-        if !p.is_null() {
-            after = after.max(num(p));
-        }
+    let num = |p: gtk::Widget| nb.page_num(&p).map_or(-1, |n| n as i32);
+    let mut after = git_tab_page(app).map_or(0, num);
+    for p in [&app.refs_page, &app.search_page, &app.help_page].into_iter().filter_map(|p| p.get()) {
+        after = after.max(num(p));
     }
     nb.insert_page(&page, Some(&tab.label), u32::try_from(after + 1).ok());
     set_sysmon_page(app, Some(page.upcast_ref()));

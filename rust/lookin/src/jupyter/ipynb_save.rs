@@ -6,7 +6,7 @@ use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::remote_path::{remote_path_display, remote_path_parse};
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor_notebooks::editor_page_set_file;
+use crate::editor::editor_notebooks::page_set_file;
 use crate::editor::file_save::file_save_text;
 use crate::gettext::tr_static_cstr;
 use crate::glib::Gboolean;
@@ -223,9 +223,9 @@ fn set_path(t: &IpynbTab, path: &str) {
     if let Some(tab_label) = t.tab_label.opt() {
         tab_label.set_tooltip_text(Some(&path_display(t.app(), path)));
     }
-    let c = crate::glib::cstring(path.as_bytes());
-    // SAFETY: the page (live while the tab saves), a C string
-    unsafe { editor_page_set_file(t.root.get(), c.as_ptr()) };
+    if let Some(root) = t.root.widget() {
+        page_set_file(&root, Some(path.as_bytes()));
+    }
 }
 
 /// Ask for a file name and write the notebook there; the tab edits that file

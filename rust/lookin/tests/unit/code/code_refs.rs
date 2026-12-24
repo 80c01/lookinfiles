@@ -34,7 +34,7 @@ use lookin::code::code_refs::{
 use lookin::code::code_refs_find::code_refs_find;
 use lookin::core::app_types::{AreaFile, SearchArea};
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::editor::editor_notebooks::{editor_page_is_movable, editor_page_layout_key};
+use crate::support::editor_raw::{editor_page_is_movable, editor_page_layout_key};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_uint};
@@ -332,7 +332,7 @@ fn server() {
         let nb: *mut g::GtkNotebook = (*w.app).notebook.ptr().cast();
         assert_eq!(g::gtk_notebook_page_num(nb, page), 2); // after Git
         assert_eq!(g::gtk_notebook_get_current_page(nb), 2);
-        assert_eq!(borrowed(editor_page_layout_key(page)), Some("references"));
+        assert_eq!(editor_page_layout_key(page), Some("references"));
         assert_ne!(editor_page_is_movable(page), 0);
         assert_eq!(n_rows(page), 6);
         assert_labels(

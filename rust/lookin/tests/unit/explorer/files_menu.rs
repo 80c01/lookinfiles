@@ -29,6 +29,7 @@ use lookin::explorer::bookmarks::bookmarks_init;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
+use crate::support::editor_raw::wid;
 use lookin::explorer::files_menu::files_menu_attach;
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
@@ -152,8 +153,8 @@ unsafe fn on_open(_a: App, name: *const c_char, full: *const c_char,
 /// The file selected for compare (the real one, no notice)
 fn select_compare(path: Option<&str>) {
     let p = path.map(cstr);
-    // SAFETY: a throwaway app for the notice, NULL or a C string
-    unsafe { diff_tab_select_for_compare(crate::support::app::app_new(), p.as_ref().map_or(null(), |c| c.as_ptr())) };
+    // A throwaway app for the notice
+    diff_tab_select_for_compare(crate::support::app::app_new(), p.as_ref().map(|c| c.to_bytes()));
 }
 
 /// In place of the launcher: the file noted, the answer of LAUNCH_ERROR
@@ -650,7 +651,7 @@ fn actions() {
         unsafe {
             let nb = (*app()).notebook.ptr().cast::<g::GtkNotebook>();
             let tab = g::gtk_notebook_get_nth_page(nb, n);
-            let uri = borrowed(browser_page_uri(tab)).unwrap().to_string();
+            let uri = String::from_utf8(browser_page_uri(&wid(tab).unwrap()).unwrap()).unwrap();
             assert!(uri.starts_with("file:///") && uri.ends_with("/page.html"), "{uri}");
             g::gtk_notebook_remove_page(nb, n);
         }
@@ -671,7 +672,7 @@ fn actions() {
     assert_eq!(calls(), "[notice Selected “a.txt” for compare]");
     let this = at("a.txt");
     // SAFETY: the app; the path borrowed
-    assert_eq!(unsafe { borrowed(diff_tab_selected_for_compare(app())) }, Some(this.as_str()));
+    assert_eq!(diff_tab_selected_for_compare(app()).as_deref(), Some(this.as_bytes()));
     let other = at("sub/s.txt");
     select_compare(Some(&other));
     click(Some("a.txt"), "Compare with “s.txt”");

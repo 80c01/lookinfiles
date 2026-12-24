@@ -7,7 +7,7 @@ use crate::core::app_events::{emit, layout_begin, notice, APP_EVENT_CHROME_CHANG
 use crate::core::app_types::{App, AppData, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
-use crate::editor::editor_notebooks::editor_remove_page;
+use crate::editor::editor_notebooks::take_out_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
 use crate::glib::{cstr, cstring, strdup, Gboolean};

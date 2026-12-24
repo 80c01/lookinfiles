@@ -11,8 +11,7 @@ use crate::core::remote_path::remote_path_display;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor::editor_open_at;
 use crate::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
-use crate::editor::editor_notebooks::{editor_move_page_direction, editor_page_set_layout_key, editor_remove_page,
-                                      page_set_movable};
+use crate::editor::editor_notebooks::{move_page_direction, page_set_layout_key, take_out_page, page_set_movable};
 use crate::editor::editor_swap::{editor_swap_active, editor_swap_preview_side, editor_swap_toggle};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu_extra;
 use crate::explorer::file_list_nav::reveal_path_in_tree;
@@ -458,8 +457,7 @@ fn remove_page(app: App, page: &gtk4::Widget) {
     if is_preview(app, &nb) {
         nb.remove_page(nb.page_num(page));
     } else {
-        // SAFETY: the application's data; a live page
-        unsafe { editor_remove_page(app, page.as_ptr().cast()) };
+        take_out_page(app, page);
     }
 }
 
@@ -502,15 +500,12 @@ fn on_beside_clicked(dt: &DeepSearchTab) {
     if !deep_search_page_notebook(&page).is_some_and(|nb| is_preview(app, &nb)) {
         return;
     }
-    // SAFETY: the application's data, alive as long as its pages; a live page
-    unsafe {
-        let away = if editor_swap_preview_side(app) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
-        if editor_move_page_direction(app, page.as_ptr().cast(), away) == FALSE {
-            return;
-        }
-        if editor_swap_active(app) == FALSE {
-            editor_swap_toggle(app);
-        }
+    let away = if editor_swap_preview_side(app) == EDITOR_MOVE_LEFT { EDITOR_MOVE_RIGHT } else { EDITOR_MOVE_LEFT };
+    if !move_page_direction(app, &page, away) {
+        return;
+    }
+    if editor_swap_active(app) == FALSE {
+        editor_swap_toggle(app);
     }
     glib::idle_add_local_once(move || focus_after_move(&page));
 }
@@ -704,12 +699,9 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
             gesture.set_state(gtk4::EventSequenceState::Claimed);
             let Some(dt) = t.upgrade() else { return };
             let Some(page) = dt.page() else { return };
-            // SAFETY: the application's data; live widgets; C strings
-            unsafe {
-                editor_page_show_context_menu_extra(app, page.as_ptr().cast(), dt.label.as_ptr().cast(),
-                                                    Some(std::rc::Rc::new(move |_| close_page(app))),
-                                                    tr("Save as Bookmark…").as_ptr(), Some(std::rc::Rc::new(move |_| on_menu_bookmark(app))));
-            }
+            editor_page_show_context_menu_extra(app, &page, dt.label.upcast_ref(), Some(Rc::new(move |_| close_page(app))),
+                                                &tr("Save as Bookmark…").to_string_lossy(),
+                                                Rc::new(move |_| on_menu_bookmark(app)));
         });
         label.add_controller(rclick);
 
@@ -747,8 +739,7 @@ fn ensure_page(app: App) -> Option<Rc<DeepSearchTab>> {
         }
     });
     page_set_movable(&page_w);
-    // SAFETY: a live page; a C string
-    unsafe { editor_page_set_layout_key(page_w.as_ptr().cast(), c"deep-search".as_ptr()) };
+    page_set_layout_key(&page_w, c"deep-search");
     sync_buttons(&dt);
     insert_page(app, &dt, &page_w);
     Some(dt)

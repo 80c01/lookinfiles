@@ -11,7 +11,7 @@ use crate::workspace::workspace;
 use crate::chrome::topbar;
 use crate::workspace::{layout_history, layout_switcher, session_bookmark};
 use crate::chrome::help::create_help_panel;
-use crate::chrome::new_tab_menu::{new_tab_menu_attach, new_tab_menu_init};
+use crate::chrome::new_tab_menu::{self, new_tab_menu_init};
 use crate::chrome::sidebar::create_sidebar_header;
 use crate::chrome::status_bar::{create_explorer_bar, create_preview_bar, status_bar_show_location, update_status_bar};
 use crate::chrome::themes::themes_on_files_changed;
@@ -27,9 +27,7 @@ use crate::editor::editor::{editor_set_open_hook, on_editor_switch_page_changed}
 use crate::editor::editor_modes::{
     editor_modes_init_watch_hooks, editor_modes_refresh_bars, editor_modes_refresh_git,
 };
-use crate::editor::editor_notebooks::{
-    editor_notebook_enable_tab_drop, on_notebook_page_reordered,
-};
+use crate::editor::editor_notebooks::{enable_tab_drop, on_notebook_page_reordered};
 use crate::editor::editor_request::editor_edit_requested;
 use crate::editor::editor_session::editor_session_set_page_hook;
 use crate::editor::editor_watch::editor_watch_check_all;
@@ -385,8 +383,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // Left-aligned action widget inside preview notebook tab header: Split/Dock button
     notebook.set_action_widget(&topbar::topbar_split_button_new(app), gtk4::PackType::Start);
     // Right end of the tab bars: the + button and its menu of new tabs
-    new_tab_menu_attach(app, notebook.as_ptr());
-    new_tab_menu_attach(app, editor_notebook.as_ptr());
+    new_tab_menu::attach(app, &notebook);
+    new_tab_menu::attach(app, &editor_notebook);
     new_tab_menu_init();
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     profile::mark("top bar");
@@ -419,8 +417,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     for nb in [&notebook, &editor_notebook] {
         nb.connect_page_reordered(move |nb, _, _| on_notebook_page_reordered(app, nb));
     }
-    editor_notebook_enable_tab_drop(app, raw(&notebook));
-    editor_notebook_enable_tab_drop(app, raw(&editor_notebook));
+    enable_tab_drop(app, &notebook);
+    enable_tab_drop(app, &editor_notebook);
 
     create_help_panel(window.as_ptr(), app);
 

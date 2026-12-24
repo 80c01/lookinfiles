@@ -197,7 +197,7 @@ fn close_page(app: App) {
 /// Put the page in the notebook, right after the Git tab
 fn insert_page(app: App, st: &WelcomeTab) {
     let (Some(nb), Some(page)) = (notebook(app), st.page.upgrade()) else { return };
-    let git_page = widget_of(git_tab_page(app));
+    let git_page = git_tab_page(app);
     let after = match git_page {
         Some(g) => nb.page_num(&g).map_or(-1, |n| n as i32),
         None => 0,

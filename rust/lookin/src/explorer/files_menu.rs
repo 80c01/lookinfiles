@@ -40,7 +40,7 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::rc::Rc;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
 use crate::core::file_types::FILE_KIND_BINARY;
@@ -143,14 +143,13 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
             Action::NewFile => create_new_file_in_tree(app),
             Action::NewFolder => create_new_folder_in_tree(app),
             Action::Undo => undo_last_file_move(app),
-            Action::CompareSelect => diff_tab_select_for_compare(app, path),
+            Action::CompareSelect => diff_tab_select_for_compare(app, Some(path_c.to_bytes())),
             Action::CompareWith => {
-                let sel = diff_tab_selected_for_compare(app);
-                if !sel.is_null() {
-                    diff_tab_open_files(app, sel, path);
+                if let Some(sel) = diff_tab_selected_for_compare(app) {
+                    diff_tab_open_files(app, &sel, path_c.to_bytes());
                 }
             }
-            Action::CompareHead => diff_tab_open_head(app, path, null()),
+            Action::CompareHead => diff_tab_open_head(app, path_c.to_bytes(), None),
             Action::GitHistory => git_tab_show_history(app, path),
         }
     }
@@ -275,10 +274,8 @@ unsafe fn fill_entry_menu(m: &Menu, row: &RowObj) {
     if !is_dir && file_kind_is_text(kind_of(app, row)) {
         menu_separator(m);
         menu_item(m, &tr_text("Select for Compare"), None, Action::CompareSelect);
-        let sel = diff_tab_selected_for_compare(app);
-        if !sel.is_null() && crate::glib::cstr(sel) != Some(path.to_bytes()) {
-            let base = crate::glib::basename(crate::glib::cstr(sel).unwrap_or_default());
-            let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), &base);
+        if let Some(sel) = diff_tab_selected_for_compare(app).filter(|s| s != path.to_bytes()) {
+            let lbl = crate::glib::printf_s(&tr("Compare with “%s”"), crate::glib::basename(&sel));
             menu_item(m, &String::from_utf8_lossy(&lbl), None, Action::CompareWith);
         }
         if in_repo(app, path.as_ptr()) {

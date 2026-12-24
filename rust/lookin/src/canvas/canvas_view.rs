@@ -38,7 +38,7 @@ use crate::theme::theme::theme_add_css_str;
 use gtk4 as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint};
@@ -323,14 +323,6 @@ fn on_toolbar_export(p: &CanvasPage, svg: bool) {
 
 // --- Page setup and API ----------------------------------------------------
 
-/// A widget of C, borrowed (NULL: None)
-///
-/// # Safety
-/// `w` NULL or a live widget.
-unsafe fn borrowed(w: *mut Widget) -> Option<Borrowed<gtk::Widget>> {
-    (!w.is_null()).then(|| from_glib_borrow(w))
-}
-
 /// The notebook holding page, or None
 fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
     let nb = page.parent()?.ancestor(gtk::Notebook::static_type()).and_downcast::<gtk::Notebook>()?;
@@ -407,8 +399,8 @@ fn close_page(p: &CanvasPage) {
 }
 
 /// The tab menu closes a page
-unsafe fn on_menu_close(child: *mut Widget) {
-    if let Some(p) = borrowed(child).and_then(|c| canvas_page_of(&*c)).filter(|p| !p.closed.get()) {
+fn on_menu_close(page: &gtk::Widget) {
+    if let Some(p) = canvas_page_of(page).filter(|p| !p.closed.get()) {
         close_page(&p);
     }
 }
@@ -419,9 +411,7 @@ fn on_label_right_click(p: &CanvasPage) {
         return;
     };
     let ui = p.ui();
-    let (r, t): (*mut Widget, *mut Widget) = (root.to_glib_none().0, ui.tab_label.to_glib_none().0);
-    // SAFETY: the application, the page root and its tab label (alive)
-    unsafe { editor_page_show_context_menu(p.app, r, t, Some(std::rc::Rc::new(|c| on_menu_close(c)))) };
+    editor_page_show_context_menu(p.app, &root, ui.tab_label.upcast_ref(), Some(Rc::new(on_menu_close)));
 }
 
 fn on_root_destroy(root: &gtk::Widget, p: &CanvasPage) {

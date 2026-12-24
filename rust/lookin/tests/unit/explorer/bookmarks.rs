@@ -37,6 +37,7 @@ use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
+use crate::support::editor_raw::wid;
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::test_hooks::APP_INFO_LAUNCH_DEFAULT_FOR_URI;
 use lookin::widgets::dialog::app_dialog_get_type;
@@ -591,7 +592,7 @@ fn keys_and_activate() {
         unsafe {
             let nb = (*app).notebook.ptr().cast::<g::GtkNotebook>();
             assert_eq!(g::gtk_notebook_get_n_pages(nb), 1);
-            assert_eq!(borrowed(browser_page_uri(g::gtk_notebook_get_nth_page(nb, 0))), Some("https://example.org/"));
+            assert_eq!(browser_page_uri(&wid(g::gtk_notebook_get_nth_page(nb, 0)).unwrap()).as_deref(), Some(&b"https://example.org/"[..]));
             g::gtk_notebook_remove_page(nb, 0);
         }
         assert_eq!(calls(), "[open ws lookinfiles-session://0123abcd][chrome]");
