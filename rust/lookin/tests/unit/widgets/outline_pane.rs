@@ -310,6 +310,12 @@ fn grouped_and_sorted() {
     // File order: parse, Parser (read), main, draw
     assert_eq!(n_rows(&w), 5);
     assert_eq!(row_name(&w, 0), "0:0");
+    // Back by kind, twice: every group still open
+    for rows in [7, 5, 7] {
+        assert!(list_key(&w, gdk::GDK_KEY_s, 0));
+        spin(20);
+        assert_eq!(n_rows(&w), rows);
+    }
     // Headings: no sort, never grouped, s does nothing
     let mut h = Vec::new();
     add(&mut h, heading("Intro", 1, 0));

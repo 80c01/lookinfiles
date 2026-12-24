@@ -488,6 +488,10 @@ fn activate_row(p: &Inner, row: &gtk::TreeListRow) {
 
 fn on_row_expanded(p: &Rc<Inner>, row: &gtk::TreeListRow) {
     let Some(it) = row_item(row) else { return };
+    // The rows of a tree replaced (rebuild()) collapse as it goes away
+    if p.row_at(row.position()).as_ref() != Some(row) {
+        return;
+    }
     remember(p, &it, row.is_expanded());
     queue_collapse_button(p);
 }
@@ -592,7 +596,12 @@ fn update_sort_button(p: &Inner) {
 pub(super) fn toggle_sort(p: &Inner) {
     p.sort.set(if p.sort.get() == BY_KIND { BY_LINE } else { BY_KIND });
     update_sort_button(p);
+    let focused = p.list.focus_child().is_some() || p.list.has_focus();
     rebuild(p);
+    if focused {
+        // The arrows go on from the symbol selected, not from the first row
+        select_pos(p, p.selection.selected(), true);
+    }
     if !p.detached.get() {
         if let Some(f) = p.callbacks().as_ref().and_then(|cb| cb.sort_changed.as_ref()) {
             f();

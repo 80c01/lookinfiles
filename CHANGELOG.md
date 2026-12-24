@@ -113,6 +113,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Notepad mode: Save As asks before it replaces another file, says why it
   could not save, and takes a name from the folder of the file (`~/` too).
+- The menu of an editor tab scrolls when the window is not high enough; on a
+  low screen it did not show at all (a C file in a window of 800 pixels).
+- Tagbar: the groups and headings no longer fold by themselves when the file
+  changes or is sorted by kind again (`s`), and the arrows go on from the symbol
+  selected.
+- Vim mode: the status line shows `recording @a` whole where there is room.
 - Emacs mode: about sixty commands compared with GNU Emacs 30 and corrected where
   they differed. Sentences go over the ends of lines; `sort-lines`,
   `reverse-region` and `C-x TAB` keep to the region; the mark stays active until

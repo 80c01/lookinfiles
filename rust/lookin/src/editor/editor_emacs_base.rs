@@ -207,7 +207,8 @@ pub fn argument(tab: &Tab) -> Option<c_int> {
     Some(if a.minus { -n } else { n })
 }
 
-fn argument_shown(tab: &Tab) {
+/// The argument as the echo area shows it
+fn argument_text(tab: &Tab) -> String {
     let a = past(tab, |p| p.arg);
     let mut shown = "C-u".to_string();
     if a.digits.is_none() {
@@ -219,7 +220,11 @@ fn argument_shown(tab: &Tab) {
     if let Some(n) = a.digits {
         shown.push_str(&format!(" {n}"));
     }
-    emacs_echo(tab, &format!("{shown}-"));
+    shown + "-"
+}
+
+fn argument_shown(tab: &Tab) {
+    emacs_echo(tab, &argument_text(tab));
 }
 
 /// C-u: an argument, four times larger with each
@@ -266,6 +271,11 @@ pub fn argument_keys(tab: &Tab) -> usize {
 }
 
 pub fn argument_end(tab: &Tab) {
+    // The command said nothing: the argument no longer shows
+    let shown = get(tab, |s| s.emacs_mb_echo.as_ref().map(|l| l.text()));
+    if argument(tab).is_some() && shown.is_some_and(|t| t == argument_text(tab)) {
+        emacs_echo(tab, "");
+    }
     past(tab, |p| p.arg = Argument::default());
 }
 

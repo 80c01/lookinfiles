@@ -275,15 +275,7 @@ fn headings() {
     // SAFETY: the app's cancellable
     unsafe { gio::g_cancellable_cancel((*app).preview_cancellable.ptr()) };
     fill(&f);
-    // Listed again without it (the pane keeps "Title" collapsed: expanded here)
-    assert!(wait_for(|| rows(app) == 1));
-    // SAFETY: the list's model and its first row
-    unsafe {
-        let model = g::gtk_list_view_get_model(preview_tagbar_list(app).cast());
-        let title = gio::g_list_model_get_item(model.cast(), 0);
-        g::gtk_tree_list_row_set_expanded(title.cast(), 1);
-        gobject::g_object_unref(title.cast());
-    }
+    // Listed again without it, "Title" still open
     assert!(wait_for(|| rows(app) == 3));
 
     // A row activated: the cursor on its line, the focus in the text

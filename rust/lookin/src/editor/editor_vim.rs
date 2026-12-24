@@ -67,6 +67,8 @@ use crate::vim::vim_engine::{VIM_SCROLL_CURSOR_BOTTOM, VIM_SCROLL_CURSOR_CENTER,
 /// registers, mode, like Vim's windows on a buffer): kept on the buffer
 /// with its users, the focused view hosts it
 const SHARED_ENGINE_KEY: &str = "vim-shared-engine";
+/// The width of the pending keys
+const SHOWCMD_CHARS: c_int = 10;
 
 fn key(k: c_int) -> c_uint {
     k as c_uint
@@ -350,6 +352,8 @@ fn on_state_changed(tab: &Tab) {
         pending
     };
     showcmd.set_text(&String::from_utf8_lossy(&shown));
+    // "recording @a" needs more, where there is room
+    showcmd.set_max_width_chars(if rec != 0 { 2 * SHOWCMD_CHARS } else { SHOWCMD_CHARS });
 
     let view = tab_view(tab);
     if m != VIM_MODE_CMDLINE && cl_entry(tab).is_some_and(|w| WidgetExt::is_visible(&w)) {
@@ -1122,8 +1126,8 @@ pub unsafe fn vim_build_ui(tab: &Tab, st: *mut EditorModeState) {
     showcmd.add_css_class("vim-showcmd");
     // Fixed width (like Vim's showcmd column) so typing a pending key such
     // as "g" never changes the statusline's requested width
-    showcmd.set_width_chars(10);
-    showcmd.set_max_width_chars(10);
+    showcmd.set_width_chars(SHOWCMD_CHARS);
+    showcmd.set_max_width_chars(SHOWCMD_CHARS);
 
     let info = gtk4::Label::new(Some(""));
     info.set_ellipsize(EllipsizeMode::Start);

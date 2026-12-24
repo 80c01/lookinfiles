@@ -264,6 +264,10 @@ fn separator(bx: &gtk4::Box) {
     bx.append(&sep);
 }
 
+/// The arrow, borders and shadow of a popover, and a menu's least height
+const POPOVER_EDGES: i32 = 48;
+const POPOVER_MIN_HEIGHT: i32 = 160;
+
 /// A popover under target_widget, and its box
 fn popover_new(target_widget: &Widget) -> (gtk4::Popover, gtk4::Box) {
     let popover = gtk4::Popover::new();
@@ -281,9 +285,27 @@ fn popover_new(target_widget: &Widget) -> (gtk4::Popover, gtk4::Box) {
     (popover, bx)
 }
 
-/// The box set in the popover, shown; unparented once closed
+/// The height the window leaves to a popover, below or above its widget
+fn popover_room(popover: &gtk4::Popover) -> Option<i32> {
+    let target = popover.parent()?;
+    let root = target.root()?;
+    let place = target.compute_bounds(&root)?;
+    let below = root.height() - (place.y() + place.height()) as i32;
+    Some((below.max(place.y() as i32) - POPOVER_EDGES).max(POPOVER_MIN_HEIGHT))
+}
+
+/// The box set in the popover, shown; unparented once closed. It scrolls
+/// when the window is not high enough: GTK does not show a popover at all
+/// when it does not fit on the screen.
 fn popover_show(popover: &gtk4::Popover, bx: &gtk4::Box) {
-    popover.set_child(Some(bx));
+    let scroll = gtk4::ScrolledWindow::new();
+    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    scroll.set_propagate_natural_height(true);
+    if let Some(room) = popover_room(popover) {
+        scroll.set_max_content_height(room);
+    }
+    scroll.set_child(Some(bx));
+    popover.set_child(Some(&scroll));
     popover.connect_closed(|p| p.unparent());
     popover.popup();
 }
