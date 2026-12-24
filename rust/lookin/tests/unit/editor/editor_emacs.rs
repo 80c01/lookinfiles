@@ -27,6 +27,7 @@ use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, AP
 use lookin::core::app_types::EditorTab;
 use lookin::editor::editor::editor_close_tab;
 use gtk4::prelude::*;
+use lookin::editor::editor_emacs_base::rectangle;
 use lookin::editor::editor_defs::{tab_buffer, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE};
 use lookin::editor::editor_emacs::*;
 use lookin::editor::editor_fold::editor_fold_release;
@@ -61,6 +62,7 @@ pub const SUITE: Suite = Suite {
         ("pages", pages),
         ("commands", commands),
         ("query_replace", query_replace),
+        ("rectangle_mode", rectangle_mode),
         ("isearch", isearch),
         ("isearch_exit", isearch_exit),
         ("isearch_many", isearch_many),
@@ -2077,6 +2079,30 @@ fn commands() {
         ("a|bc\ndef", "C-SPC C-n C-f C-x r t X Y RET", "aXYc\ndXY|f"),
         ("|a\nb", "C-SPC C-n C-x r N", "1 a\n2 |b"),
         ("a|bc\ndef", "C-x r z C-f", "ab|c\ndef"),
+        // C-x SPC: the columns followed past the end of the lines
+        ("a|bcd\ne\nfghi", "C-x SPC C-u 2 C-f C-n C-n C-w", "ad\ne\nf|i"),
+        ("a|bcd\ne\nfghi", "C-x SPC C-f C-n C-f C-n DEL", "ad\ne\nf|i"),
+        ("a|bcd\ne\nfghi", "C-x SPC C-n C-f C-f C-b C-n C-x r k", "acd\ne\nf|hi"),
+        ("a|bcd\nefgh", "C-SPC C-n C-f C-x SPC C-w", "acd\ne|gh"), // the region made columns
+        ("a|bcd\nefgh", "C-x SPC C-n C-e C-w", "a\ne|"),
+        ("ab|cd\nefgh", "C-x SPC C-n C-a C-w", "cd\n|gh"),
+        ("a|bc\ndef", "C-x SPC C-n C-f M-w M-> C-y", "abc\ndefb\n   e|"),
+        ("a|bc\ndef", "C-x SPC C-n C-f C-w C-y", "ac\ndbf\n e|"),
+        ("a|bc\ndef", "C-x SPC C-n C-f M-w C-a C-k C-y", "abc\ndef|"), // another kill since
+        ("a|bc\ndef", "C-x SPC C-n C-f C-t X Y RET", "aXYc\ndXY|f"),
+        ("a|bc\ndef", "C-x SPC C-n C-f C-o", "a bc\nd e|f"),
+        ("a|bc\ndef", "C-x SPC C-n C-f x", "abc\ndex|f"),  // typing ends it
+        ("a|bc\ndef", "C-x SPC C-n C-f C-g C-w", "a|f"),   // the plain region again
+        ("a|bc\ndef", "C-x SPC C-n C-f C-x SPC", "a^bc\nde|f"),
+        ("a|bc\ndef", "C-x SPC C-n C-f C-x SPC C-w", "a|f"),
+        // C-x C-x: the corners in turn
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x", "a|bcd\nefgh"),
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x", "abc|d\nefgh"),
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-x C-x", "abcd\ne|fgh"),
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-x C-x C-x C-x", "abcd\nefg|h"),
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-w", "a|d\neh"),
+        // a macro plays it
+        ("|ab\ncd\nef\ngh", "F3 C-x SPC C-n C-f C-w C-n C-a F4 F4", "b\nd\nf\nh|"),
         // registers
         ("|ab cd", "C-SPC M-f C-x r s q C-e C-x r i q", "ab cdab|"),
         ("ab| cd", "C-x r SPC p M-> C-x r j p", "ab| cd"),
@@ -2089,6 +2115,39 @@ fn commands() {
 
 /// M-%: text ("|" point, "^" the other end of a region), what and with
 /// what, the keys answered; the text and message after
+/// C-x SPC: what is shown, and what ends it
+fn rectangle_mode() {
+    if no_display() {
+        return;
+    }
+    let w = world_new(Some("a.txt"), "abcd\ne\nfghi");
+    let b = lookin::editor::editor_defs::tab_buffer(&tabp(w)).unwrap();
+    // the characters tagged, "." the others
+    let tagged = || -> String {
+        let tag = b.tag_table().lookup("emacs_rectangle");
+        text_of(w).chars().enumerate()
+            .map(|(i, c)| if c == '\n' || tag.as_ref().is_some_and(|t| b.iter_at_offset(i as c_int).has_tag(t)) { c } else { '.' })
+            .collect()
+    };
+    cursor_at(w, 1);
+    for (keys, want) in [("C-x SPC", "....\n.\n...."), ("C-f C-f", ".bc.\n.\n...."), ("C-n", ".bc.\n.\n...."),
+                         ("C-n", ".bc.\n.\n.gh."), ("C-b C-b C-b", "a...\n e\nf..."), ("C-x C-x", "a...\n e\nf..."),
+                         ("C-x SPC", "....\n.\n....")] {
+        press(keys);
+        assert_eq!(tagged(), want.replace(' ', ""), "{keys}");
+        assert_eq!(b.has_selection(), rectangle(&tabp(w)).is_none(), "{keys}"); // the plain region at the end
+    }
+    assert!(b.has_selection());
+    // a click: the region is no more
+    press("C-g M-< C-x SPC C-n C-n C-f");
+    assert_eq!(tagged(), "a...\ne\nf...");
+    b.place_cursor(&b.iter_at_offset(3));
+    assert_eq!(tagged(), "....\n.\n....");
+    press("C-f x");
+    assert_eq!(shown(), "abcdx|\ne\nfghi");
+    world_free(w);
+}
+
 fn query_replace() {
     if no_display() {
         return;

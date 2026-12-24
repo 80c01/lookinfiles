@@ -27,6 +27,7 @@ use crate::editor::editor_emacs_edit::{delete_chars, insert_repeated};
 use crate::editor::editor_emacs_history::{history_add, history_step};
 use crate::editor::editor_emacs_macro::{macro_abort, macro_play, macro_played, macro_record, macro_recording, macro_start, macro_stop, Key};
 use crate::editor::editor_emacs_move::{line_indent, move_step};
+use crate::editor::editor_emacs_rect_mode::{places, rectangle_after_key, rectangle_key, rectangle_show};
 use crate::editor::editor_emacs_replace::{replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed};
 use crate::editor::editor_modes_private::{EditorModeState,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
@@ -812,7 +813,7 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         let changed = changed.clone();
         move |_| changed.set(true)
     });
-    let used = run_key(tab, keyval, state);
+    let used = run_active_key(tab, keyval, state);
     b.disconnect(handler);
     if changed.get() {
         emacs_deactivate_mark(tab);
@@ -824,6 +825,27 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
             emacs_deactivate_mark(tab); // typed at point, not over the region
         }
     }
+    used
+}
+
+/// run_key() while the region is active: in rectangle-mark-mode it goes by
+/// columns
+fn run_active_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    let was_on = rectangle(tab).is_some();
+    let first = get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_NONE; // not the end of C-x C-t
+    let name = if first { key_name(keyval, state) } else { String::new() };
+    let before = places(tab);
+    rectangle_set_moving(tab, true);
+    let used = was_on && state & gdk::GDK_SHIFT_MASK == 0 && rectangle_key(tab, keyval, &name);
+    let used = if used {
+        TRUE
+    } else {
+        let used = run_key(tab, keyval, state);
+        rectangle_after_key(tab, was_on, &name, keyval, before);
+        used
+    };
+    rectangle_set_moving(tab, false);
+    rectangle_show(tab);
     used
 }
 

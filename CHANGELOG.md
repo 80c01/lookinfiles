@@ -8,6 +8,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Emacs mode: rectangle selection (`C-x SPC`), shown column by column.
 - Emacs mode: search and query replace of regular expressions (`C-M-s`, `C-M-r`,
   `C-M-%`), in the syntax of Emacs.
 - Emacs mode: shell commands (`M-!`, `M-|`), and `M-p` / `M-n` for the answers

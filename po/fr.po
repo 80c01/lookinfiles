@@ -2447,6 +2447,16 @@ msgstr ""
 
 #: src/chrome/help.c
 msgid ""
+"Select a rectangle: the keys that move follow the columns, past the end of "
+"the lines too; C-w, M-w, DEL, C-o, C-t work on it, C-x C-x goes round its "
+"corners"
+msgstr ""
+"Sélectionner un rectangle : les touches de déplacement suivent les colonnes, "
+"même au-delà des fins de ligne ; C-w, M-w, Suppr. arr., C-o, C-t agissent "
+"dessus, C-x C-x en parcourt les coins"
+
+#: src/chrome/help.c
+msgid ""
 "Rectangle between mark and point: kill, yank, delete, clear, open, replace "
 "by a text, number the lines, copy"
 msgstr ""

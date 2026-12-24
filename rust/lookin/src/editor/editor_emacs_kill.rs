@@ -59,6 +59,21 @@ fn push(text: String) {
     });
 }
 
+/// A kill whose text is not taken from here
+pub fn kill_text(tab: &Tab, text: String) {
+    push(text);
+    publish(tab);
+}
+
+/// The last kill (None: another program put something on the clipboard since)
+pub fn last_kill(tab: &Tab) -> Option<String> {
+    let content = tab_view(tab)?.clipboard().content()?;
+    RING.with(|r| {
+        let r = r.borrow();
+        r.texts.front().filter(|_| r.ours.as_ref() == Some(&content)).cloned()
+    })
+}
+
 /// Kill from start to end (either order; point is at one of them): added to
 /// the last kill when it was the command before, else a new one
 pub fn kill(tab: &Tab, start: &TextIter, end: &TextIter) {

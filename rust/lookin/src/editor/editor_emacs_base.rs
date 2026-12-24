@@ -63,6 +63,20 @@ pub enum Command {
 
 const MARKS_MAX: usize = 16;
 
+pub const RECTANGLE_TAG: &CStr = c"emacs_rectangle";
+pub const COLUMN_MAX: c_int = 10_000;
+
+/// The columns of rectangle-mark-mode (editor_emacs_rect_mode), of point and
+/// of the mark: they may be past the end of the line
+#[derive(Default, Clone, Copy)]
+pub struct Rectangle {
+    pub column: c_int,
+    pub mark_column: c_int,
+    /// The line and column C-x C-x left point at, and how it went there
+    pub corner: Option<(c_int, c_int)>,
+    pub sideways: bool,
+}
+
 /// What takes the answer of emacs_prompt()
 pub type EmacsAnswer = std::rc::Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)>;
 
@@ -89,11 +103,55 @@ struct Past {
     this: Command,
     marks: Vec<gtk4::TextMark>, // the older marks, for C-u C-SPC; the last one last
     arg: Argument,
+    rectangle: Option<(Rectangle, gtk4::glib::SignalHandlerId)>, // C-x SPC
+    moving: bool, // a key of the mode runs
     reading: Option<(c_int, ReadFn)>, // the command waiting for a character, its argument
 }
 
 fn past<R>(tab: &Tab, f: impl FnOnce(&mut Past) -> R) -> R {
     f(&mut tab.ext.get_or_init::<RefCell<Past>>().borrow_mut())
+}
+
+/// The rectangle of rectangle-mark-mode (None: not in it)
+pub fn rectangle(tab: &Tab) -> Option<Rectangle> {
+    past(tab, |p| p.rectangle.as_ref().map(|r| r.0))
+}
+
+/// The mode starts; watch: its handler on the buffer
+pub fn rectangle_start(tab: &Tab, r: Rectangle, watch: gtk4::glib::SignalHandlerId) {
+    past(tab, |p| p.rectangle = Some((r, watch)));
+}
+
+pub fn rectangle_set(tab: &Tab, r: Rectangle) {
+    past(tab, |p| {
+        if let Some(old) = p.rectangle.as_mut() {
+            old.0 = r;
+        }
+    });
+}
+
+/// The mode ends (nothing when it is not on)
+pub fn rectangle_end(tab: &Tab) {
+    let Some((_, watch)) = past(tab, |p| p.rectangle.take()) else { return };
+    let Some(b) = tab_buffer(tab) else { return };
+    b.disconnect(watch);
+    if let Some(tag) = b.tag_table().lookup(RECTANGLE_TAG.to_str().unwrap_or_default()) {
+        b.remove_tag(&tag, &b.start_iter(), &b.end_iter());
+    }
+}
+
+/// Whether a key moves point now
+pub fn rectangle_moving(tab: &Tab) -> bool {
+    past(tab, |p| p.moving)
+}
+
+pub fn rectangle_set_moving(tab: &Tab, moving: bool) {
+    past(tab, |p| p.moving = moving);
+}
+
+/// The mark the selection goes from (None: not active, or a rectangle)
+pub fn selection_mark(tab: &Tab) -> Option<gtk4::TextMark> {
+    get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE)).filter(|_| rectangle(tab).is_none())
 }
 
 /// The command could do nothing (the end of the text, no match): a keyboard
@@ -410,7 +468,7 @@ pub fn emacs_prompt(tab: &Tab, prompt: &str, initial: &str, cb: EmacsPromptFunc,
 /// is the selection, so only the insert mark moves.
 pub fn move_point(tab: &Tab, it: &gtk4::TextIter) {
     let Some(b) = tab_buffer(tab) else { return };
-    match get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE)) {
+    match selection_mark(tab) {
         Some(mark) => b.select_range(it, &b.iter_at_mark(&mark)),
         None => b.place_cursor(it),
     }
@@ -422,6 +480,7 @@ pub fn move_point(tab: &Tab, it: &gtk4::TextIter) {
 /// Deactivate the mark and drop the visible region, keeping point.
 pub fn emacs_deactivate_mark(tab: &Tab) {
     set(tab, |s| s.emacs_mark_active = FALSE);
+    rectangle_end(tab);
     if let Some(b) = tab_buffer(tab) {
         b.place_cursor(&b.iter_at_mark(&b.get_insert()));
     }

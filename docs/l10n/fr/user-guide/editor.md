@@ -376,7 +376,7 @@ bas de l’onglet. Ses messages restent en anglais, comme dans Emacs.
 | Remplir le paragraphe, casse | `M-q` (`C-u 80 C-x f` règle la largeur), `M-u` / `M-l` / `M-c` |
 | Aller à la ligne | `M-g g` |
 | Macro clavier | `F3` enregistre, `F4` termine puis rejoue (`C-u 0 F4` : jusqu’à la fin du texte) |
-| Rectangle, registre | `C-x r k`, `C-x r y`, `C-x r t` ; `C-x r s x`, `C-x r i x`, `C-x r SPC x`, `C-x r j x` |
+| Rectangle, registre | sélectionner `C-x SPC` (puis `C-w`, `M-w`, `C-t`), `C-x r k`, `C-x r y`, `C-x r t` ; `C-x r s x`, `C-x r i x`, `C-x r SPC x`, `C-x r j x` |
 | Expression régulière | rechercher `C-M-s` / `C-M-r`, remplacer `C-M-%` (`\(...\)` un groupe, `\1` dans le remplacement) |
 | Commande shell | `M-!`, avec la région `M-\|` (`C-u` avant : la sortie va dans le texte) |
 | Commandes par leur nom | `M-x` (`Tab` complète, `M-p` les précédentes) |

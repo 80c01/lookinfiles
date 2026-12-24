@@ -9,6 +9,7 @@ use crate::editor::editor_emacs_edit::*;
 use crate::editor::editor_emacs_kill::{copy_region, kill, kill_region, yank, yank_pop};
 use crate::editor::editor_emacs_move::*;
 use crate::editor::editor_emacs_rect::{self as rect, Cut};
+use crate::editor::editor_emacs_rect_mode::{rectangle_exchange, rectangle_toggle};
 use crate::editor::editor_emacs_shell::{ask_command, ask_region};
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
 use crate::glib::TRUE;
@@ -173,10 +174,23 @@ const COMMANDS: &[Command] = &[
     command("scroll-down-command", &["M-v"], |t, a| scroll_text(t, a, -1)),
     command("mark-paragraph", &["M-h"], mark_paragraph),
     command("mark-sexp", &["C-M-SPC", "C-M-@"], mark_sexp),
-    command("exchange-point-and-mark", &["C-x C-x"], |t, _| exchange_mark(t)),
-    command("kill-region", &["C-w"], |t, _| kill_region(t)),
-    command("kill-ring-save", &["M-w"], |t, _| copy_region(t)),
-    command("yank", &["C-y"], |t, a| yank(t, n(a))),
+    command("exchange-point-and-mark", &["C-x C-x"], |t, _| {
+        if !rectangle_exchange(t) {
+            exchange_mark(t);
+        }
+    }),
+    command("rectangle-mark-mode", &["C-x SPC"], |t, _| rectangle_toggle(t)),
+    command("kill-region", &["C-w"], |t, _| {
+        if rectangle(t).is_some() { rect::cut(t, Cut::Kill) } else { kill_region(t) }
+    }),
+    command("kill-ring-save", &["M-w"], |t, _| {
+        if rectangle(t).is_some() { rect::cut(t, Cut::Copy) } else { copy_region(t) }
+    }),
+    command("yank", &["C-y"], |t, a| {
+        if a.is_some() || !rect::yank_killed(t) {
+            yank(t, n(a));
+        }
+    }),
     command("yank-pop", &["M-y"], |t, a| yank_pop(t, n(a))),
     command("kill-line", &["C-k"], kill_line),
     command("kill-whole-line", &["C-S-DEL"], kill_whole_line),
@@ -222,9 +236,7 @@ const COMMANDS: &[Command] = &[
     command("open-rectangle", &["C-x r o"], |t, _| rect::cut(t, Cut::Open)),
     command("yank-rectangle", &["C-x r y"], |t, _| rect::yank_rectangle(t)),
     command("rectangle-number-lines", &["C-x r N"], |t, _| rect::number_lines(t)),
-    command("string-rectangle", &["C-x r t"], |t, _| {
-        emacs_prompt(t, "String rectangle: ", "", Some(Rc::new(|t, text, _| rect::replace_with(t, text.unwrap_or_default()))), None)
-    }),
+    command("string-rectangle", &["C-x r t"], |t, _| rect::ask_text(t)),
     command("copy-to-register", &["C-x r s"], |t, _| read_char(t, "Copy to register: ", 1, rect::copy_to_register)),
     command("copy-rectangle-to-register", &["C-x r r"], |t, _| {
         read_char(t, "Copy rectangle to register: ", 1, rect::rectangle_to_register)

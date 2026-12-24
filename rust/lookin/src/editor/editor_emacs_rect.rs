@@ -8,7 +8,7 @@ use crate::core::app_types::{EditorTab, Tab};
 use crate::editor::editor_defs::{tab_buffer, tab_path};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_edit::writable;
-use crate::editor::editor_emacs_kill::region;
+use crate::editor::editor_emacs_kill::{kill_text, last_kill, region};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
 use std::cell::RefCell;
@@ -50,12 +50,15 @@ fn area(tab: &Tab) -> Option<Area> {
         emacs_echo(tab, "The mark is not set now, so there is no region");
         return None;
     };
-    let (a, b) = (s.line_offset(), e.line_offset());
+    let (a, b) = match rectangle(tab) {
+        Some(r) => (r.column, r.mark_column), // C-x SPC
+        None => (s.line_offset(), e.line_offset()),
+    };
     Some(Area { first: s.line(), last: e.line(), from: a.min(b), to: a.max(b) })
 }
 
 /// The place at a column of a line, or its end when it is shorter
-fn at(b: &TextBuffer, line: c_int, column: c_int) -> TextIter {
+pub fn at(b: &TextBuffer, line: c_int, column: c_int) -> TextIter {
     let mut it = b.iter_at_line(line).unwrap_or_else(|| b.end_iter());
     while it.line_offset() < column && !it.ends_line() && it.forward_char() {}
     it
@@ -90,10 +93,31 @@ pub fn cut(tab: &Tab, what: Cut) {
         Cut::Open if old.is_empty() => None, // a line that ends before
         Cut::Open => Some(" ".repeat(width) + old),
     });
+    let shown = rectangle(tab).is_some();
     emacs_deactivate_mark(tab);
     if matches!(what, Cut::Copy | Cut::Kill) {
-        KILLED.with(|k| *k.borrow_mut() = padded(rows, width));
+        let rows = padded(rows, width);
+        if shown {
+            kill_text(tab, rows.join("\n")); // C-w, M-w: for C-y too
+        }
+        KILLED.with(|k| *k.borrow_mut() = rows);
     }
+}
+
+/// C-y when the last kill is a rectangle: it is put back as one; false: another
+pub fn yank_killed(tab: &Tab) -> bool {
+    let rows = KILLED.with(|k| k.borrow().clone());
+    let last = !rows.is_empty() && last_kill(tab).is_some_and(|t| t == rows.join("\n"));
+    if last {
+        emacs_deactivate_mark(tab);
+        insert_rows(tab, &rows);
+    }
+    last
+}
+
+/// C-x r t: ask what goes in place of the columns
+pub fn ask_text(tab: &Tab) {
+    emacs_prompt(tab, "String rectangle: ", "", Some(Rc::new(|t, text, _| replace_with(t, text.unwrap_or_default()))), None);
 }
 
 fn padded(rows: Vec<String>, width: usize) -> Vec<String> {

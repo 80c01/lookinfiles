@@ -16,7 +16,7 @@ use std::ffi::c_int;
 /// the mark is active
 pub fn move_step(tab: &Tab, step: MovementStep, by: c_int) {
     let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
-    let mark = get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE));
+    let mark = selection_mark(tab);
     if let Some(mark) = &mark {
         // Only the other end of the selection: moving point would lose the column
         let at = b.iter_at_mark(mark);

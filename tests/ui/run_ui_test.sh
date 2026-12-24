@@ -266,6 +266,10 @@ key ctrl+alt+s
 xdotool type --delay 80 "ta.k"
                         shot emacs_regexp_isearch
 key ctrl+g
+key ctrl+x space
+key ctrl+n ctrl+n ctrl+f ctrl+f ctrl+f
+                        shot emacs_rectangle_selected
+key ctrl+g
 key ctrl+u 3 asterisk;  shot emacs_argument           # three stars typed
 key ctrl+slash
 key F3 minus F4 F4;     shot emacs_macro_played       # "-" recorded, then played

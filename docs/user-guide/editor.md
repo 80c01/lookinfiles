@@ -334,7 +334,7 @@ the tab.
 | Fill paragraph, case | `M-q` (`C-u 80 C-x f` sets the width), `M-u` / `M-l` / `M-c` |
 | Go to line | `M-g g` |
 | Keyboard macro | `F3` records, `F4` ends then plays (`C-u 0 F4`: until the end of the text) |
-| Rectangle, register | `C-x r k`, `C-x r y`, `C-x r t`; `C-x r s x`, `C-x r i x`, `C-x r SPC x`, `C-x r j x` |
+| Rectangle, register | select `C-x SPC` (then `C-w`, `M-w`, `C-t`), `C-x r k`, `C-x r y`, `C-x r t`; `C-x r s x`, `C-x r i x`, `C-x r SPC x`, `C-x r j x` |
 | Regular expression | search `C-M-s` / `C-M-r`, replace `C-M-%` (`\(...\)` a group, `\1` in the replacement) |
 | Shell command | `M-!`, with the region `M-\|` (`C-u` before: its output goes into the text) |
 | Commands by name | `M-x` (`Tab` completes, `M-p` the ones before) |
