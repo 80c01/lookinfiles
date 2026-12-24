@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Emacs mode: numeric argument (`C-u 5`), sentences, paragraphs and expressions
+  (`M-a`, `M-}`, `C-M-f`...), `C-t` / `M-t` / `C-x C-t`, `M-^`, `M-;`, `M-z`,
+  `C-o`, `C-x TAB`, `C-x k`, `C-x i`, and about sixty commands by name in `M-x`.
+  `C-t` and `M-t` no longer open a terminal and the Preferences from an Emacs
+  tab.
 - Emacs mode: kill ring shared by all the tabs (`M-y` after `C-y`), `C-x C-x`,
   `C-u C-SPC` back to the older marks.
 - CSV and spreadsheet (`.xlsx`, `.ods`, `.xls`) previews sort and filter:
@@ -99,6 +104,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Emacs mode: `M-q` fills each paragraph on its own; it removed the empty line
+  after the paragraph, merged those of a region and lost comment marks. `M-x`
+  runs the command named, not one whose name is a part of it.
 - Emacs mode: `C-k`, `M-d` and `M-DEL` in a row keep the whole text killed
   (each replaced the one before, `M-d` kept nothing); typing with the mark
   active no longer deletes the region; `C-v` / `M-v` take point along.

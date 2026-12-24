@@ -894,11 +894,12 @@ fn mx_case() {
         assert!(key(w, gdk::GDK_KEY_X, gdk::GDK_ALT_MASK));
         assert_eq!(label((*st).emacs_mb_prompt.p()), "M-x ");
         assert!((*st).emacs_completions.is_some());
-        assert_eq!(strings(&(*st).emacs_completions).len(), 29);
         assert_eq!((*st).emacs_complete_word, 0);
         let names = strings(&(*st).emacs_completions);
         assert_eq!(names[0], "auto-revert-mode");
-        assert_eq!(names[28], "write-file");
+        for name in ["write-file", "transpose-words", "fill-paragraph"] {
+            assert!(names.iter().any(|n| n == name));
+        }
         for i in 1..names.len() {
             assert!(names[i - 1].as_bytes() < names[i].as_bytes());
         }
@@ -930,7 +931,6 @@ fn mx_case() {
         mx(w, "fill-paragraph");
         events_are("");
         assert_text(w, "aaaa bbbb");
-        assert_eq!(echo(w), "Filled paragraph");
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         const ALIGN: [(&str, &str, &str); 4] = [
             ("set-justification-center", "[35 aaaa bbbb]", "Center justified"), // 80 columns
@@ -1046,9 +1046,9 @@ fn mx_case() {
         // code commands: code navigation (a message without a server)
         mx(w, "lsp-rename");
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
-        // "redo-x" is redo, "xundo" undo (a part of the name)
+        // a part of a name is no command
         mx(w, "xundo");
-        assert_eq!(echo(w), "Undo!");
+        assert_eq!(echo(w), "[Undefined command: xundo]");
         mx(w, "revert-buffer-x");
         assert_eq!(echo(w), "[Undefined command: revert-buffer-x]");
     }
@@ -1328,14 +1328,14 @@ fn prefixes() {
             (gdk::GDK_KEY_3, 0, "[split t0 right]", Some("")),
             (gdk::GDK_KEY_0, 0, "[close a.txt]", None),
             (gdk::GDK_KEY_1, 0, "", Some("")),
-            (gdk::GDK_KEY_2, ctrl, "", Some("[C-x command complete]")),
-            (gdk::GDK_KEY_0, alt, "", Some("[C-x command complete]")),
-            (gdk::GDK_KEY_1, ctrl, "", Some("[C-x command complete]")),
+            (gdk::GDK_KEY_2, ctrl, "", Some("C-x C-2 is undefined")),
+            (gdk::GDK_KEY_0, alt, "", Some("C-x M-0 is undefined")),
+            (gdk::GDK_KEY_1, ctrl, "", Some("C-x C-1 is undefined")),
             (gdk::GDK_KEY_o, 0, "[next panel]", None),
             (gdk::GDK_KEY_Right, ctrl, "", Some("")), // the notebook: page 2
             (gdk::GDK_KEY_Left, 0, "", Some("")),     // page 1
             (gdk::GDK_KEY_f, ctrl, "", None),
-            (gdk::GDK_KEY_z, 0, "", Some("[C-x command complete]")),
+            (gdk::GDK_KEY_z, 0, "", Some("C-x z is undefined")),
         ];
         // The tab's page in a notebook of three of the editor panel, the second
         // shown (the real editor: closes ask, answered Cancel, for the buffer
@@ -1367,7 +1367,7 @@ fn prefixes() {
             }
             match e {
                 Some(e) => assert_eq!(echo(w), e),
-                None => assert_eq!(echo(w), "C-x-"),
+                None => assert_eq!(echo(w), ""),
             }
             assert_eq!((*st).emacs_prefix, EMACS_PREFIX_NONE);
         }
@@ -1691,7 +1691,6 @@ fn kill_yank() {
         assert!(key(w, gdk::GDK_KEY_Q, alt)); // filled at 72 columns
         note_text(w);
         events_are("[aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn\noooo pppp]");
-        assert_eq!(echo(w), "fill-paragraph (72 cols)");
         // M-%: query replace
         assert!(key(w, gdk::GDK_KEY_percent, alt));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_QUERY_REPLACE_FIND);
@@ -1808,6 +1807,7 @@ fn press(keys: &str) {
             k = rest;
         }
         let keyval = match k {
+            "TAB" if mods & gdk::GDK_SHIFT_MASK != 0 => gdk::GDK_KEY_ISO_Left_Tab,
             "SPC" => gdk::GDK_KEY_space,
             "DEL" => gdk::GDK_KEY_BackSpace,
             "RET" => gdk::GDK_KEY_Return,
@@ -1872,19 +1872,43 @@ fn shown() -> String {
 
 /// text ("|" point), keys, text after
 fn check(cases: &[(&str, &str, &str)]) {
+    let mut wrong = String::new();
     for &(before, keys, after) in cases {
         let w = world_new(Some("a.txt"), &before.replace('|', ""));
         cursor_at(w, before.chars().position(|c| c == '|').unwrap() as c_int);
         press(keys);
-        assert_eq!(shown(), after, "{before:?} {keys}");
+        if shown() != after {
+            wrong.push_str(&format!("{before:?} {keys}: {:?}, not {after:?}\n", shown()));
+        }
         world_free(w);
     }
+    assert!(wrong.is_empty(), "DIFF {wrong}");
 }
 
 fn commands() {
     if no_display() {
         return;
     }
+    // C-t and M-t are the tab's, and every key after a prefix
+    let w = world_new(Some("a.txt"), "ab");
+    let (ctrl, alt) = (gdk::GDK_CONTROL_MASK, gdk::GDK_ALT_MASK);
+    let claims = |k: i32, mods| emacs_claims_key(&tabp(w), k as c_uint, mods);
+    assert!(claims(gdk::GDK_KEY_t, ctrl) && claims(gdk::GDK_KEY_t, alt));
+    assert!(!claims(gdk::GDK_KEY_T, ctrl | gdk::GDK_SHIFT_MASK) && !claims(gdk::GDK_KEY_1, alt) && !claims(gdk::GDK_KEY_t, 0));
+    press("C-x");
+    assert!(claims(gdk::GDK_KEY_l, ctrl));
+    press("C-g");
+    assert!(!claims(gdk::GDK_KEY_l, ctrl));
+    // what is at point, the words counted, an argument shown, unknown keys
+    for (keys, said) in [("C-x =", "Char: a (97, #o141, #x61) point=1 of 2 (0%) column=0"),
+                         ("M-x c o u n t - w o r d s RET", "Buffer has 1 line, 1 word, and 2 characters"),
+                         ("C-u - 1 2", "C-u - 12-"), ("C-g C-u C-u", "C-u C-u-"),
+                         ("C-g C-x C-q", "C-x C-q is undefined"), ("M-g z", "M-g z is undefined"),
+                         ("C-e C-t C-t C-a C-t", "Don't have two things to transpose")] {
+        press(keys);
+        assert_eq!(echo(w), said, "{keys}");
+    }
+    world_free(w);
     check(&[
         // kills in a row make one, whatever their direction
         ("a |b\nc\nd", "C-k C-k C-k C-y", "a b\nc|\nd"),
@@ -1916,6 +1940,93 @@ fn commands() {
         ("ab| cd", "M-> C-x C-x", "ab| cd^"),
         ("ab| cd", "C-x h", "|ab cd^"),
         ("ab| cd", "C-x h C-f", "a|b cd^"),
+        // C-u: how many, C-u alone four, C-u C-u sixteen, a negative one back
+        ("|abcdefgh", "C-u C-f", "abcd|efgh"),
+        ("|abcdefgh", "C-u 2 C-f", "ab|cdefgh"),
+        ("abcdef|gh", "C-u - 2 C-f", "abcd|efgh"),
+        ("abcdef|gh", "C-u - C-f", "abcde|fgh"),
+        ("|abcdefgh", "C-u 2 C-f C-f", "abc|defgh"),
+        ("|a", "C-u C-u *", "****************|a"),
+        ("|a", "C-u 1 2 x", "xxxxxxxxxxxx|a"),
+        ("|abcdefgh", "C-u 5 C-g C-f", "a|bcdefgh"),
+        ("|a\nb\nc\nd", "C-u 2 C-n", "a\nb\n|c\nd"),
+        ("|a\nb\nc\nd", "C-u 3 M-g g", "a\nb\n|c\nd"),
+        ("|a b c d", "C-u 2 M-d C-y", "a b| c d"),
+        ("|a\nb\nc", "C-u 2 C-k C-y C-y", "a\nb\na\nb\n|c"),
+        ("ab|c", "C-u 0 C-k", "|c"),
+        ("abcd|", "C-u 3 DEL", "a|"),
+        ("|abcd", "C-u 2 C-d", "|cd"),
+        // sentences, paragraphs, the indentation
+        ("|A b. C d.", "M-e", "A b.| C d."),
+        ("A b. C d|.", "M-a", "A b. |C d."),
+        ("|a\nb\n\nc\n\nd", "M-}", "a\nb\n|\nc\n\nd"),
+        ("|a\nb\n\nc\n\nd", "C-u 2 M-}", "a\nb\n\nc\n|\nd"),
+        ("a\nb\n\nc\nd|", "M-{", "a\nb\n|\nc\nd"),
+        ("a\n\nb|", "C-u 2 M-{", "|a\n\nb"),
+        ("a\n\nb\nc|\n\nd", "M-h", "a\n|\nb\nc\n^\nd"),
+        ("  ab|", "M-m", "  |ab"),
+        // expressions
+        ("|f(a, (b)) c", "C-M-f C-M-f", "f(a, (b))| c"),
+        ("f(a, (b))| c", "C-M-b", "f|(a, (b)) c"),
+        ("|(a \")\" b) c", "C-M-f", "(a \")\" b)| c"),
+        ("(a \")\" b)| c", "C-M-b", "|(a \")\" b) c"),
+        ("\"a\\\"b\"| c", "C-M-b", "|\"a\\\"b\" c"),
+        ("(a|) b", "C-M-f", "(a|) b"),
+        ("(|a) b", "C-M-b", "(|a) b"),
+        ("(|a", "C-M-u C-M-f", "|(a"), // never closed
+        ("f(a, [b|])", "C-M-u", "f(a, |[b])"),
+        ("f(a, [b|])", "C-u 2 C-M-u", "f|(a, [b])"),
+        ("|f(a)", "C-M-d", "f(|a)"),
+        ("|(a b) c", "C-M-SPC C-w", "| c"),
+        ("|", "C-M-f C-M-b C-M-u C-M-d", "|"),
+        // transposing
+        ("ab|cd", "C-t", "acb|d"),
+        ("abcd|", "C-t", "abdc|"),
+        ("|ab", "C-t", "|ab"),
+        ("a|", "C-t", "a|"),
+        ("|abcd", "C-f C-u 2 C-t", "bca|d"),
+        ("aa |bb cc", "M-t", "bb aa| cc"),
+        ("a|a, bb cc", "M-t", "bb, aa| cc"),
+        ("aa bb|", "M-t", "aa bb|"),
+        ("a\nb|\nc", "C-x C-t", "b\na\n|c"),
+        ("a|\nb\nc", "C-x C-t", "b\na\n|c"),
+        ("a\nb|", "C-x C-t", "b\na|"),
+        ("a|", "C-x C-t", "a|"),
+        // lines and blanks
+        ("ab|cd", "C-o", "ab|\ncd"),
+        ("  ab |cd", "C-j", "  ab\n  |cd"),
+        ("ab\n   c|d", "M-^", "ab| cd"),
+        ("f(\n  a|)", "M-^", "f(|a)"),
+        ("ab|", "M-^", "ab|"),
+        ("a  | b", "M-\\", "a|b"),
+        ("a  | b", "M-SPC", "a |b"),
+        ("a|b", "M-SPC", "a |b"),
+        ("a\n\n|\n\nb", "C-x C-o", "a\n|\nb"),
+        ("a\n|\nb", "C-x C-o", "a\n|b"),
+        ("a|\n\n\nb", "C-x C-o", "a|\nb"),
+        ("a|\nb", "C-x C-o", "a|\nb"),
+        // kills
+        ("ab|cdc", "M-z c", "ab|dc"),
+        ("|abcdc", "C-u 2 M-z c C-y", "abcdc|"),
+        ("|ab", "M-z x", "|ab"),
+        ("a\nb|b\nc", "C-S-DEL", "a\n|c"),
+        ("|Aa. Bb.", "M-k", "| Bb."),
+        // a control character
+        ("|", "M-x q u o t e d - i n s e r t RET C-l x", "\u{c}x|"),
+        // fill, case, indentation
+        ("aa|a\nbbb\n\ncc\ndd", "M-q", "aa|a bbb\n\ncc\ndd"),
+        ("// aa bb c|c dd", "C-u 1 0 C-x f M-q", "// aa bb\n// c|c dd"),
+        ("|aa bb cc", "C-u 2 M-u", "AA BB| cc"),
+        ("a|a bb", "C-SPC M-f C-x C-u", "aA| bb"),
+        ("|a\nb\nc", "C-SPC C-n C-n C-x TAB", "    a\n    b\n|c"),
+        ("|   a\n b", "C-SPC M-> C-u - 2 C-x TAB", " a\nb|"),
+        // by name
+        ("|c\na\nb\na", "C-x h M-x s o r t - l i n e s RET", "|a\na\nb\nc"),
+        ("|a\nb\na", "C-x h M-x d e l e t e - d u p l i c a t e - l i n e s RET", "|a\nb"),
+        ("|a\nb", "C-x h M-x r e v e r s e - r e g i o n RET", "|b\na"),
+        ("a  \n  b\t|\n", "M-x d e l e t e - t r a i l i n g - w h i t e s p a c e RET", "a\n  b|\n"),
+        ("a|b", "M-x n o - u n d o RET", "a|b"), // no part of a name runs
+        ("a|b", "C-x ! C-f", "ab|"),
         // C-y leaves the mark before the text
         ("|ab cd", "C-k C-y C-x C-x", "|ab cd^"),
     ]);

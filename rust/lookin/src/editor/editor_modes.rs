@@ -18,7 +18,8 @@ use crate::core::text_encoding;
 use crate::debug::debug_session::debug_handle_key;
 use crate::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
-use crate::editor::editor_emacs::{emacs_build_ui, emacs_close_minibuffer, emacs_echo, emacs_handle_key};
+use crate::editor::editor_emacs_base::{argument_end, argument_goes_on, argument_start};
+use crate::editor::editor_emacs::{emacs_build_ui, emacs_claims_key, emacs_close_minibuffer, emacs_echo, emacs_handle_key};
 use crate::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key};
 use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key};
 use crate::editor::editor_info::{editor_info_clear_diag_classes, editor_info_forget, editor_info_get, editor_info_update_line_diag,
@@ -462,62 +463,6 @@ pub fn editor_mode_align_text(tab: &Tab, just: gtk::GtkJustification, target_wid
         }
         buffer.end_user_action();
     }
-}
-
-/// true when the text from a to b is only white space
-fn blank_between(buffer: &TextBuffer, a: &TextIter, b: &TextIter) -> bool {
-    stripped(&buffer.text(a, b, false)).is_empty()
-}
-
-pub fn editor_mode_format_paragraph(tab: &Tab, target_width: c_int) {
-    let Some(buffer) = tab_buffer(tab) else { return };
-    let target_width = if target_width <= 20 { 72 } else { target_width };
-
-    let (mut start, mut end, has_sel) = selection_or_cursor(&buffer);
-    if !has_sel {
-        // Find paragraph bounds
-        while !start.is_start() {
-            let prev = start.clone();
-            start.backward_line();
-            if blank_between(&buffer, &start, &prev) {
-                start = prev;
-                break;
-            }
-        }
-        end = start.clone();
-        while !end.is_end() {
-            let mut next = end.clone();
-            next.forward_line();
-            if blank_between(&buffer, &end, &next) {
-                break;
-            }
-            end = next;
-        }
-    }
-
-    let text = buffer.text(&start, &end, true);
-    let mut result = String::new();
-    let mut cur_line_len: c_int = 0;
-    for w in text.split([' ', '\t', '\r', '\n']).filter(|w| !w.is_empty()) {
-        let wlen = w.chars().count() as c_int;
-        if cur_line_len == 0 {
-            result.push_str(w);
-            cur_line_len = wlen;
-        } else if cur_line_len + 1 + wlen <= target_width {
-            result.push(' ');
-            result.push_str(w);
-            cur_line_len += 1 + wlen;
-        } else {
-            result.push('\n');
-            result.push_str(w);
-            cur_line_len = wlen;
-        }
-    }
-
-    buffer.begin_user_action();
-    buffer.delete(&mut start, &mut end);
-    buffer.insert(&mut start, &result);
-    buffer.end_user_action();
 }
 
 /// A character through one of GLib's case functions
@@ -1274,7 +1219,7 @@ unsafe fn dispatch_key(app: App, tab: &Tab, st: *mut EditorModeState, keyval: c_
        && is_key(keyval, gdk::GDK_KEY_u, gdk::GDK_KEY_U)
     {
         (*st).emacs_universal_arg = TRUE;
-        emacs_echo(tab, "C-u-");
+        argument_start(tab);
         return TRUE;
     }
 
@@ -1331,14 +1276,19 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: c_uint,
         }
         code_help_on_key(tab, keyval);
         let was_c_u = (*st).emacs_universal_arg != FALSE;
+        if !is_modifier_key(keyval) {
+            argument_goes_on(tab); // the one of the key before
+        }
         let handled = dispatch_key(app, tab, st, keyval, state);
         // The prefix argument lasts until a complete command (C-c . is two keys)
         if was_c_u
            && !is_modifier_key(keyval)
            && (*st).emacs_prefix == EMACS_PREFIX_NONE
            && (*st).org_prefix == ORG_PREFIX_NONE
+           && !argument_goes_on(tab)
         {
             (*st).emacs_universal_arg = FALSE;
+            argument_end(tab);
         }
         handled
     }
@@ -1356,6 +1306,7 @@ pub fn editor_modes_claims_key(app: App, keyval: c_uint, state: gdk::GdkModifier
             return FALSE;
         }
         ((tab.mode.get() == EDITOR_MODE_VIM && vim_claims_key(tab, keyval, state) != FALSE)
+         || (is_emacs_like(tab.mode.get()) && emacs_claims_key(tab, keyval, state))
          || editor_fold_claims_key(tab, keyval, state) != FALSE
          || editor_expand_claims_key(tab, keyval, state) != FALSE
          || orgmode_editor_claims_key(tab, keyval, state) != FALSE) as Gboolean
@@ -1392,6 +1343,7 @@ pub fn editor_modes_cancel_pending(tab: &Tab) {
         (*st).emacs_prefix = EMACS_PREFIX_NONE;
         (*st).org_prefix = ORG_PREFIX_NONE;
         (*st).emacs_universal_arg = FALSE;
+        argument_end(tab);
         if tab.mode.get() == EDITOR_MODE_VIM && vim_cancel_pending(tab) != FALSE {
             had = false; // the Vim command line is cleared
         }

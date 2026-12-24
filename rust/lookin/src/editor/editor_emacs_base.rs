@@ -7,7 +7,9 @@ use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK,
                                           EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY,
-                                          EMACS_PREFIX_NONE};
+                                          EMACS_PREFIX_NONE, EMACS_PREFIX_READ};
+pub use crate::gdk::to_lower as lower;
+use crate::gdk::to_unicode;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -19,14 +21,6 @@ pub const ISEARCH_LAZY_TAG: &CStr = c"emacs_isearch_lazy";
 
 pub fn key(k: c_int) -> c_uint {
     k as c_uint
-}
-
-/// A key value, its letter in lower case
-pub fn lower(keyval: c_uint) -> c_uint {
-    match keyval {
-        0x41..=0x5a => keyval + 0x20, // A-Z: their character code
-        _ => keyval,
-    }
 }
 
 pub fn is_modifier(keyval: c_uint) -> bool {
@@ -67,12 +61,28 @@ pub enum Command {
 
 const MARKS_MAX: usize = 16;
 
+/// What the character read is for: the tab, it, the argument
+pub type ReadFn = fn(&Tab, char, c_int);
+
+/// The argument being typed: C-u C-u, C-u 12, C-u - 3
+#[derive(Default, Clone, Copy)]
+struct Argument {
+    times: u32, // C-u pressed
+    digits: Option<c_int>,
+    minus: bool,
+    goes_on: bool, // the last key was one of it
+}
+
+const ARGUMENT_MAX: c_int = 1_000_000;
+
 /// The mark and the commands of a tab
 #[derive(Default)]
 struct Past {
     last: Command,
     this: Command,
     marks: Vec<gtk4::TextMark>, // the older marks, for C-u C-SPC; the last one last
+    arg: Argument,
+    reading: Option<(c_int, ReadFn)>, // the command waiting for a character, its argument
 }
 
 fn past<R>(tab: &Tab, f: impl FnOnce(&mut Past) -> R) -> R {
@@ -91,6 +101,97 @@ pub fn last_command(tab: &Tab) -> Command {
 /// What the running command is
 pub fn set_command(tab: &Tab, command: Command) {
     past(tab, |p| p.this = command);
+}
+
+/// The numeric argument of the running command (None: there is none)
+pub fn argument(tab: &Tab) -> Option<c_int> {
+    let a = past(tab, |p| p.arg);
+    if a.times == 0 {
+        return None;
+    }
+    let n = a.digits.unwrap_or(if a.minus { 1 } else { 4_i32.saturating_pow(a.times).min(ARGUMENT_MAX) });
+    Some(if a.minus { -n } else { n })
+}
+
+fn argument_shown(tab: &Tab) {
+    let a = past(tab, |p| p.arg);
+    let mut shown = "C-u".to_string();
+    if a.digits.is_none() {
+        shown.push_str(&" C-u".repeat(a.times.saturating_sub(1) as usize));
+    }
+    if a.minus {
+        shown.push_str(" -");
+    }
+    if let Some(n) = a.digits {
+        shown.push_str(&format!(" {n}"));
+    }
+    emacs_echo(tab, &format!("{shown}-"));
+}
+
+/// C-u: an argument, four times larger with each
+pub fn argument_start(tab: &Tab) {
+    past(tab, |p| {
+        p.arg.times = (p.arg.times + 1).min(20);
+        p.arg.goes_on = true;
+    });
+    argument_shown(tab);
+}
+
+/// A digit or "-" after C-u; false: another key, the command to run
+pub fn argument_key(tab: &Tab, c: Option<char>) -> bool {
+    let used = past(tab, |p| {
+        let a = &mut p.arg;
+        match c {
+            _ if a.times == 0 => return false,
+            Some('-') if a.digits.is_none() && !a.minus => a.minus = true,
+            Some(c) if c.is_ascii_digit() => {
+                let n = a.digits.unwrap_or(0).saturating_mul(10).saturating_add(c as c_int - '0' as c_int);
+                a.digits = Some(n.min(ARGUMENT_MAX));
+            }
+            _ => return false,
+        }
+        a.goes_on = true;
+        true
+    });
+    if used {
+        argument_shown(tab);
+    }
+    used
+}
+
+/// Whether the key just run was one of the argument (asked once a key)
+pub fn argument_goes_on(tab: &Tab) -> bool {
+    past(tab, |p| std::mem::take(&mut p.arg.goes_on))
+}
+
+pub fn argument_end(tab: &Tab) {
+    past(tab, |p| p.arg = Argument::default());
+}
+
+/// The next character typed is for f (M-z, quoted-insert)
+pub fn read_char(tab: &Tab, prompt: &str, n: c_int, f: ReadFn) {
+    past(tab, |p| p.reading = Some((n, f)));
+    set(tab, |s| s.emacs_prefix = EMACS_PREFIX_READ);
+    emacs_echo(tab, prompt);
+}
+
+/// The character read_char() waited for (None: a key that is none)
+pub fn char_read(tab: &Tab, c: Option<char>) {
+    set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+    emacs_echo(tab, "");
+    if let (Some((n, f)), Some(c)) = (past(tab, |p| p.reading.take()), c) {
+        f(tab, c, n);
+    }
+}
+
+/// The character a key types
+pub fn key_char(keyval: c_uint) -> Option<char> {
+    let c = match keyval as c_int {
+        gdk::GDK_KEY_Return | gdk::GDK_KEY_KP_Enter => return Some('\n'),
+        gdk::GDK_KEY_Tab => return Some('\t'),
+        _ => char::from_u32(to_unicode(keyval)),
+    };
+    c.filter(|c| !c.is_control())
 }
 
 fn move_mark(tab: &Tab, b: &gtk4::TextBuffer, it: &gtk4::TextIter) {

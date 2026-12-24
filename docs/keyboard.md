@@ -606,19 +606,22 @@ becomes a rule. Folds survive edits, and moving the cursor into folded text
 <details>
 <summary><strong>Emacs mode</strong></summary>
 
-GNU Emacs mode line and minibuffer (echo area).
+GNU Emacs mode line and minibuffer (echo area). The keys of the window that
+Emacs also uses are the tab's here: `C-t` and `M-t` (`Ctrl+Shift+T` still opens
+a terminal).
 
 | Operation | Keys |
 |---|---|
-| Edit | `C-d` delete char, `M-d` / `M-DEL` kill word, `C-k` kill line (kills in a row make one text), `C-SPC` / `C-@` set mark (twice: deactivate it), `C-x C-x` exchange point and mark, `C-u C-SPC` back to the mark, then to the older ones, `C-g` cancel, `C-w` kill region, `M-w` copy, `C-y` yank, `M-y` right after it: the kill before instead (one kill ring for all the tabs); typing goes to point and leaves the region as it is, `DEL` deletes it |
-| Move | `C-f` / `C-b`, `C-n` / `C-p`, `M-f` / `M-b`, `C-a` / `C-e`, `M-<` / `M->`, `C-v` / `M-v`, `C-l` recenter (middle, top, bottom), `M-g g` go to line |
+| Edit | `C-d` delete char, `M-d` / `M-DEL` kill word, `C-k` kill line (kills in a row make one text), `C-SPC` / `C-@` set mark (twice: deactivate it), `C-x C-x` exchange point and mark, `C-u C-SPC` back to the mark, then to the older ones, `C-g` cancel, `C-w` kill region, `M-w` copy, `C-y` yank, `M-y` right after it: the kill before instead (one kill ring for all the tabs); typing goes to point and leaves the region as it is, `DEL` deletes it; `M-z x` kill up to `x`, `M-k` kill sentence, `C-S-DEL` kill the whole line, `C-t` / `M-t` / `C-x C-t` exchange two characters / words / lines, `M-^` join the line to the one above, `M-\` / `M-SPC` delete the blanks / leave one, `C-x C-o` delete empty lines, `C-o` open a line, `C-j` new line indented, `M-;` comment lines, `C-x TAB` shift the region |
+| Argument | `C-u 5` before a command: 5 times (`C-u` alone 4, `C-u C-u` 16, `C-u - 5` backward); `C-u 5 C-k` 5 lines, `C-u 0 C-k` back to the line start, `C-u 40 -` types 40 dashes. `M-1`...`M-8` and `M--` stay the keys of the workspaces |
+| Move | `C-f` / `C-b`, `C-n` / `C-p`, `M-f` / `M-b`, `C-a` / `C-e`, `M-<` / `M->`, `C-v` / `M-v`, `C-l` recenter (middle, top, bottom), `M-g g` go to line (`C-u 12 M-g g`), `M-a` / `M-e` sentence, `M-{` / `M-}` paragraph, `M-m` first character of the line, `C-M-f` / `C-M-b` over an expression (word, string, brackets), `C-M-u` / `C-M-d` out of / into brackets; `M-h`, `C-M-SPC`, `C-x h` mark the paragraph, the expression, everything |
 | Find and replace | `C-s` / `C-r` incremental search: the match grows as you type (case-insensitive unless the query has a capital), other matches highlighted with a `[n/total]` count; `C-s` / `C-r` again for the next / previous match (on an empty query: the last search), wraps after a failing search; `DEL` undoes a step, `C-w` adds the next word, `RET` stops at the match (the mark stays where the search started), `C-g` drops the failing part then goes back, other command keys stop and run. `M-%` query replace, from point or in the region: `y` / `SPC` replace, `n` / `DEL` skip, `!` all the rest, `.` this one then stop, `^` / `u` back to the previous one, `q` / `RET` stop; an empty answer takes the last pair; typed in lower case, the case of each match is kept |
-| Format | `M-q` fill paragraph (72 columns), `M-u` / `M-l` / `M-c` case, `M-x set-justification-left` / `center` / `right` / `full` |
-| Undo and redo | `C-/`, `C-_`, `C-x u` / `C-Shift-_`, `M-_` |
-| Save | `C-x C-s`, write file (Save As) `C-x C-w` |
+| Format | `M-q` fill the paragraph or each one of the region (72 columns, `C-u 80 C-x f` another width; comment marks and list bullets kept), `M-u` / `M-l` / `M-c` case, `C-x C-u` / `C-x C-l` case of the region, `M-x set-justification-left` / `center` / `right` / `full` |
+| Undo and redo | `C-/`, `C-_`, `C-x u` / `M-_`, `C-?` |
+| Files | `C-x C-s` save, `C-x C-w` write file (Save As; asks before it overwrites another file), `C-x i` insert a file, `C-x k` close the tab |
 | Windows (split view) | `C-x 2` / `C-x 3` the file in a second window below / to the right (its own point; text and undo shared), `C-x 0` delete this window, `C-x 1` delete the other windows of the file (the changes stay in the window kept) |
 | Code | `M-.` definition (`C-u M-.` declaration), `M-,` back, `C-M-,` forward, `M-?` references, `M-g i` symbols, `M-x imenu-list` tagbar, `C-c @ C-h` / `C-c @ C-s` / `C-c @ C-c` / `C-c @ C-M-h` / `C-c @ C-M-s` fold, unfold, toggle, fold all, unfold all, `C-h .` help, `M-x lsp-format-buffer` / `lsp-format-region` format, `M-x lsp-execute-code-action` code actions, `M-x lsp-find-implementation` / `lsp-find-type-definition`, `C-=` / `C--` expand / shrink the selection; signatures in the echo area |
-| Commands | `M-x` (`goto-line`, `query-replace`, `fill-paragraph`, `save-buffer`, `write-file`, `revert-buffer`, `auto-revert-mode`, `undo`, `redo`, `display-line-numbers-mode`, `visual-line-mode` / `toggle-truncate-lines` (wrap long lines), `org-mode`, `text-mode`, `dunnet`, mode switches) |
+| Commands | `M-x` (`goto-line`, `query-replace`, `fill-paragraph`, `save-buffer`, `write-file`, `revert-buffer`, `auto-revert-mode`, `undo`, `redo`, `display-line-numbers-mode`, `sort-lines`, `reverse-region`, `delete-duplicate-lines`, `delete-trailing-whitespace`, `count-words`, `quoted-insert`, every command above by its Emacs name, `visual-line-mode` / `toggle-truncate-lines` (wrap long lines), `org-mode`, `text-mode`, `dunnet`, mode switches) |
 | Minibuffer | `Tab` completes (`M-x` command names, Org tags, `*Heading` links) and lists the candidates; `C-g` / `Esc` quits |
 
 </details>

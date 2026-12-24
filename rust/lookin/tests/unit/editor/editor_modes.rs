@@ -48,7 +48,6 @@ pub const SUITE: Suite = Suite {
     cases: &[
         ("init_apply_free", init_apply_free),
         ("align", align),
-        ("fill", fill),
         ("case_indent", case_indent),
         ("find_replace", find_replace),
         ("goto_wrap", goto_wrap),
@@ -491,49 +490,6 @@ fn align() {
     align_text(&w, g::GTK_JUSTIFY_CENTER, 10);
     assert_text(&w, "ab\n");
     assert_tag(&w, "align-center", "");
-    world_free(w);
-}
-
-fn format_paragraph(w: &World, width: c_int) {
-    editor_mode_format_paragraph(&w.tab, width);
-}
-
-fn fill() {
-    if no_display() {
-        return;
-    }
-    let w = world_new("a.txt", EDITOR_MODE_NOTEPAD, "intro\n\naaaa bbbb cccc\ndddd   eeee ffff gggg\n\nlast one");
-    // The paragraph from the cursor at its start, filled at 21 columns; as
-    // the C did, the line break ending it goes too (the blank line after it
-    // with it)
-    cursor_at(&w, 7);
-    format_paragraph(&w, 21);
-    assert_text(&w, "intro\n\naaaa bbbb cccc dddd\neeee ffff gggg\nlast one");
-    // 20 or less: 72
-    cursor_at(&w, 7);
-    format_paragraph(&w, 20);
-    assert_text(&w, "intro\n\naaaa bbbb cccc dddd eeee ffff gggg last one");
-    // The cursor inside the paragraph's first line: as the C did, the search
-    // starts a line up, here the paragraph before
-    set_text(&w, "intro\n\naaaa bbbb\ncccc");
-    cursor_at(&w, 10);
-    format_paragraph(&w, 30);
-    assert_text(&w, "intro\naaaa bbbb\ncccc");
-    // A selection: those words only
-    set_text(&w, "a  b\nc d");
-    select_range(&w, 0, 6);
-    format_paragraph(&w, 25);
-    assert_text(&w, "a b c d");
-    // The last paragraph, a word longer than the width
-    set_text(&w, "x\n\nabcdefghijklmnopqrstuvwxyz0123 b");
-    cursor_at(&w, 3);
-    format_paragraph(&w, 21);
-    assert_text(&w, "x\n\nabcdefghijklmnopqrstuvwxyz0123\nb");
-    // A line of the width exactly stays one
-    set_text(&w, "aaaa bbbb cccc dddd e\tf");
-    cursor_at(&w, 0);
-    format_paragraph(&w, 21);
-    assert_text(&w, "aaaa bbbb cccc dddd e\nf");
     world_free(w);
 }
 

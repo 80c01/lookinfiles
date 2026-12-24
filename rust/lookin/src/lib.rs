@@ -456,8 +456,11 @@ pub mod editor {
     pub mod editor_block_cursor;
     pub mod editor_emacs;
     pub mod editor_emacs_base;
+    pub mod editor_emacs_commands;
+    pub mod editor_emacs_edit;
     pub mod editor_emacs_isearch;
     pub mod editor_emacs_kill;
+    pub mod editor_emacs_move;
     pub mod editor_emacs_replace;
     pub mod editor_defs;
     pub mod editor_expand;
@@ -486,6 +489,7 @@ pub mod editor {
     pub mod editor_watch;
     pub mod file_save;
     pub mod line_comment;
+    pub mod text_fill;
 }
 
 pub mod explorer {

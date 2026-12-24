@@ -2345,6 +2345,31 @@ msgstr ""
 msgid "Delete char, kill word forward, kill line"
 msgstr "Supprimer le caractère, tuer le mot suivant, tuer la ligne"
 
+#: src/chrome/help.c
+msgid ""
+"Kill up to the character x / to the end of the sentence / the whole line"
+msgstr "Couper jusqu’au caractère x / à la fin de la phrase / toute la ligne"
+
+#: src/chrome/help.c
+msgid "Exchange two characters / words / lines"
+msgstr "Échanger deux caractères / mots / lignes"
+
+#: src/chrome/help.c
+msgid ""
+"Join the line to the one above / delete the blanks / leave one / delete "
+"empty lines"
+msgstr ""
+"Joindre la ligne à celle du dessus / supprimer les blancs / n’en laisser "
+"qu’un / supprimer les lignes vides"
+
+#: src/chrome/help.c
+msgid ""
+"Comment lines / open a line / new line indented / shift the region (C-u 2: "
+"columns)"
+msgstr ""
+"Commenter les lignes / ouvrir une ligne / nouvelle ligne indentée / décaler "
+"la région (C-u 2 : colonnes)"
+
 #: src/chrome/help.c:314
 msgid "Set mark (select text region; twice or C-g cancels)"
 msgstr "Poser la marque (sélectionner une région ; deux fois ou C-g annule)"
@@ -2353,6 +2378,10 @@ msgstr "Poser la marque (sélectionner une région ; deux fois ou C-g annule)"
 msgid "Exchange point and mark / go back to the mark, then to the older ones"
 msgstr ""
 "Échanger le point et la marque / revenir à la marque, puis aux plus anciennes"
+
+#: src/chrome/help.c
+msgid "Mark the paragraph / the next expression / everything"
+msgstr "Marquer le paragraphe / l’expression suivante / tout"
 
 #: src/chrome/help.c:315
 msgid ""
@@ -2372,17 +2401,36 @@ msgstr ""
 "arrêter"
 
 #: src/chrome/help.c:317
-msgid "Fill paragraph (format and wrap text to 72 columns)"
+msgid ""
+"Fill the paragraph, or each one of the region, to 72 columns (C-u 80 C-x f "
+"sets another width); comment marks and list bullets kept"
 msgstr ""
-"Remplir le paragraphe (mettre en forme et couper le texte à 72 colonnes)"
+"Remplir le paragraphe, ou chacun de ceux de la région, à 72 colonnes (C-u 80 "
+"C-x f change la largeur) ; marques de commentaire et puces gardées"
 
 #: src/chrome/help.c:318
 msgid "Uppercase, lowercase, capitalize word"
 msgstr "Mot en majuscules, en minuscules, avec majuscule initiale"
 
+#: src/chrome/help.c
+msgid "Uppercase / lowercase the region"
+msgstr "Mettre la région en majuscules / minuscules"
+
+#: src/chrome/help.c
+msgid ""
+"Before a command: do it 5 times / 4 times (C-u - 5 backward; C-u 40 - types "
+"40 dashes)"
+msgstr ""
+"Avant une commande : la faire 5 fois / 4 fois (C-u - 5 en arrière ; C-u 40 - "
+"tape 40 tirets)"
+
+#: src/chrome/help.c
+msgid "Close the tab / insert a file / describe the character at point"
+msgstr "Fermer l’onglet / insérer un fichier / décrire le caractère au point"
+
 #: src/chrome/help.c:319
-msgid "Undo / Redo text changes (also C-_ / M-_)"
-msgstr "Annuler / rétablir les modifications (aussi C-_ / M-_)"
+msgid "Undo / redo text changes (also C-_ and C-x u / C-?)"
+msgstr "Annuler / rétablir les modifications (aussi C-_ et C-x u / C-?)"
 
 #: src/chrome/help.c:320
 msgid "Move cursor forward / backward / next line / previous line"
@@ -2392,6 +2440,19 @@ msgstr ""
 #: src/chrome/help.c:321
 msgid "Move forward / backward word, line start / line end"
 msgstr "Mot suivant / précédent, début / fin de ligne"
+
+#: src/chrome/help.c
+msgid "Sentence, paragraph backward / forward, first character of the line"
+msgstr ""
+"Phrase, paragraphe en arrière / en avant, premier caractère de la ligne"
+
+#: src/chrome/help.c
+msgid ""
+"Over the next / previous expression (word, string, brackets), out of the "
+"brackets, into them"
+msgstr ""
+"Par-dessus l’expression suivante / précédente (mot, chaîne, parenthèses), "
+"hors des parenthèses, dedans"
 
 #: src/chrome/help.c:322
 msgid "Goto line prompt in minibuffer"
