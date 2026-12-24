@@ -13,7 +13,7 @@ use crate::core::app_types::App;
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save};
 use crate::debug::debug_tab::{debug_tab_close, debug_tab_open};
 use crate::editor::editor::editor_set_dedicated;
-use crate::editor::editor_tagbar::{editor_tagbar_set_shown, editor_tagbar_set_width, editor_tagbar_states_free,
+use crate::editor::editor_tagbar::{editor_tagbar_set_shown, editor_tagbar_set_width,
                                    editor_tagbar_states_restore, editor_tagbar_states_take, EditorTagbarStates};
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
@@ -268,7 +268,7 @@ pub struct LayoutsPreview {
     app: App,
     panels: SavedLayout,                  // the panels at the start
     editor: EditorSnapshot,               // the editor tabs at the start
-    tagbars: *mut EditorTagbarStates,     // their tagbars at the start
+    tagbars: EditorTagbarStates,          // their tagbars at the start
     #[cfg(have_vte)]
     terms: *mut TermSnapshot,             // the terminal panel at the start
     term_spare: *mut gl::GPtrArray,       // terminals out of the panels meanwhile (referenced)
@@ -308,7 +308,7 @@ unsafe fn restore_start(p: &mut LayoutsPreview) {
     term_snapshot_restore(p.app, p.terms, p.term_spare);
     set_panels(p.app, &p.panels);
     set_tagbars(p.app, &p.panels);
-    editor_tagbar_states_restore(p.app, p.tagbars);
+    editor_tagbar_states_restore(p.app, &p.tagbars);
 }
 
 /// Show layout in full (None: the start)
@@ -352,7 +352,6 @@ pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) 
         if apply {
             app_emit(app, APP_EVENT_LAYOUT_CHANGED);
         }
-        editor_tagbar_states_free(p.tagbars);
         #[cfg(have_vte)]
         term_snapshot_free(p.terms);
     }

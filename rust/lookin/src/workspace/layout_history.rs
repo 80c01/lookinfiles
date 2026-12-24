@@ -8,7 +8,7 @@
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
-use crate::editor::editor_tagbar::{editor_tagbar_states_free, editor_tagbar_states_restore, editor_tagbar_states_same,
+use crate::editor::editor_tagbar::{editor_tagbar_states_restore, editor_tagbar_states_same,
                                    editor_tagbar_states_take, EditorTagbarStates};
 use crate::glib::{Gboolean, FALSE};
 #[cfg(have_vte)]
@@ -33,7 +33,7 @@ const SETTLE_DELAY: Duration = Duration::from_millis(150);
 struct LayoutEntry {
     panels: Box<SavedLayout>,
     editor: EditorSnapshot,
-    tagbars: *mut EditorTagbarStates,
+    tagbars: EditorTagbarStates,
     #[cfg(have_vte)]
     terms: *mut TermSnapshot,
 }
@@ -62,7 +62,6 @@ impl Drop for LayoutEntry {
     fn drop(&mut self) {
         // SAFETY: the snapshots the entry owns, freed once
         unsafe {
-            editor_tagbar_states_free(self.tagbars);
             #[cfg(have_vte)]
             term_snapshot_free(self.terms);
         }
@@ -165,7 +164,7 @@ unsafe fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
     if !editor_snapshot_same_panes(&a.editor, &b.editor) {
         return false;
     }
-    if editor_tagbar_states_same(a.tagbars, b.tagbars) == FALSE {
+    if !editor_tagbar_states_same(&a.tagbars, &b.tagbars) {
         return false;
     }
     #[cfg(have_vte)]
@@ -321,7 +320,7 @@ fn step(app: App, back: bool) {
         term_snapshot_restore(app, target.terms, null_mut());
         editor_remove_empty_notebooks(app);
         layouts_apply_panels(app, Some(&target.panels));
-        editor_tagbar_states_restore(app, target.tagbars);
+        editor_tagbar_states_restore(app, &target.tagbars);
     }
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {

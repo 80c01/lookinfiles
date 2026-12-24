@@ -7,6 +7,8 @@
 //! frames after a jump, a zoom or a resize: it is placed again on each of
 //! those frames so it never stays behind.
 
+#![forbid(unsafe_code)]
+
 use std::rc::Weak;
 use crate::core::app_types::Tab;
 use crate::core::app_types::EditorTab;
@@ -18,7 +20,6 @@ use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::theme::text_tags::{text_tag_create, TagVal};
 use gtk4 as gtk;
 use gtk4::glib;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -137,8 +138,7 @@ fn block_cursor_update(tab: &Tab) {
     // Moving the tag does not change the text: without this, a view that GTK
     // left drawing its old lines keeps the cursor where it was
     if on || tag.is_some() {
-        // SAFETY: a live text view
-        unsafe { editor_view_queue_revalidate(view.upcast_ref::<gtk::Widget>().to_glib_none().0) };
+        editor_view_queue_revalidate(&view);
     }
     if !place_eol_box(tab) {
         if !on {

@@ -134,7 +134,7 @@ pub fn wire_focus_tracking(app: App) {
 unsafe fn page_tagbar(app: App, page: *mut Widget) -> *mut Widget {
     let tab = widget_of(page).and_then(|p| focus_route::page_tab(app, &p));
     let mut list = match &tab {
-        Some(tab) => editor_tagbar_list(tab),
+        Some(tab) => editor_tagbar_list(tab).map_or(null_mut(), |l| l.as_ptr()), // held by the pane
         None => ipynb_tab_tagbar_list(page),
     };
     if list.is_null() && tab.is_none() {

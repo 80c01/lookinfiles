@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	5386	5768	459	0	0	25
+# total	5357	5748	458	0	0	25
 rust/lookin/src/app/main_app.rs	3	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	7	1	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -60,17 +60,16 @@ rust/lookin/src/debug/debug_session.rs	3	1	0	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	2	1	0	0	0	0
 rust/lookin/src/debug/debug_tab.rs	7	0	0	0	0	0
 rust/lookin/src/diskuse/disk_usage_tab.rs	11	3	0	0	0	0
-rust/lookin/src/editor/editor.rs	24	28	1	0	0	0
-rust/lookin/src/editor/editor_block_cursor.rs	1	0	0	0	0	0
+rust/lookin/src/editor/editor.rs	22	27	1	0	0	0
 rust/lookin/src/editor/editor_defs.rs	2	2	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	0	1	0	0	0	0
-rust/lookin/src/editor/editor_modes_private.rs	1	3	0	0	0	0
+rust/lookin/src/editor/editor_modes_private.rs	0	2	0	0	0	0
 rust/lookin/src/editor/editor_notebooks.rs	18	38	6	0	0	0
 rust/lookin/src/editor/editor_session.rs	15	19	0	0	0	0
 rust/lookin/src/editor/editor_swap.rs	1	0	0	0	0	0
 rust/lookin/src/editor/editor_tab_menu.rs	11	8	0	0	0	0
-rust/lookin/src/editor/editor_tagbar.rs	6	9	0	0	0	0
-rust/lookin/src/editor/editor_view.rs	14	13	1	0	0	0
+rust/lookin/src/editor/editor_tagbar.rs	0	1	0	0	0	0
+rust/lookin/src/editor/editor_view.rs	0	2	0	0	0	0
 rust/lookin/src/editor/editor_watch.rs	0	1	0	0	0	0
 rust/lookin/src/explorer/archive_tree.rs	1	0	0	0	0	0
 rust/lookin/src/explorer/bookmark_dialog.rs	1	0	0	0	0	0
@@ -103,7 +102,7 @@ rust/lookin/src/gettext.rs	8	13	0	0	0	0
 rust/lookin/src/git/git_mirror.rs	1	0	0	0	0	0
 rust/lookin/src/git/git_tab.rs	2	3	0	0	0	0
 rust/lookin/src/glib.rs	136	432	12	0	0	0
-rust/lookin/src/gtk_glue.rs	26	32	5	0	0	1
+rust/lookin/src/gtk_glue.rs	27	33	5	0	0	1
 rust/lookin/src/jupyter/ipynb_bar.rs	1	0	0	0	0	0
 rust/lookin/src/jupyter/ipynb_save.rs	5	2	0	0	0	0
 rust/lookin/src/jupyter/ipynb_tab.rs	9	10	2	0	0	0
@@ -186,8 +185,8 @@ rust/lookin/src/widgets/minimap_render.rs	1	0	0	0	0	0
 rust/lookin/src/widgets/panels.rs	4	6	0	0	0	0
 rust/lookin/src/widgets/tab_drop.rs	2	2	0	0	0	0
 rust/lookin/src/workspace/editor_layout.rs	3	0	0	0	0	0
-rust/lookin/src/workspace/layout_history.rs	4	2	0	0	0	0
-rust/lookin/src/workspace/layouts.rs	12	7	1	0	0	0
+rust/lookin/src/workspace/layout_history.rs	4	1	0	0	0	0
+rust/lookin/src/workspace/layouts.rs	12	6	1	0	0	0
 rust/lookin/src/workspace/session.rs	4	4	0	0	0	0
 rust/lookin/src/workspace/workspace.rs	5	10	0	0	0	0
 rust/lookin/tests/unit/app/main_app.rs	16	9	1	0	0	1
@@ -291,8 +290,8 @@ rust/lookin/tests/unit/editor/editor_session.rs	29	40	0	0	0	0
 rust/lookin/tests/unit/editor/editor_stamp.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/editor/editor_swap.rs	3	5	0	0	0	0
 rust/lookin/tests/unit/editor/editor_tab_menu.rs	33	38	0	0	0	0
-rust/lookin/tests/unit/editor/editor_tagbar.rs	40	20	0	0	0	0
-rust/lookin/tests/unit/editor/editor_view.rs	34	34	4	0	0	1
+rust/lookin/tests/unit/editor/editor_tagbar.rs	33	21	0	0	0	0
+rust/lookin/tests/unit/editor/editor_view.rs	35	35	4	0	0	1
 rust/lookin/tests/unit/editor/editor_vim.rs	53	53	1	0	0	0
 rust/lookin/tests/unit/editor/editor_watch.rs	28	24	5	0	0	1
 rust/lookin/tests/unit/editor/file_save.rs	1	0	0	0	0	0

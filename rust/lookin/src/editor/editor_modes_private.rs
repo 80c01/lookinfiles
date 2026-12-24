@@ -2,6 +2,8 @@
 //! the mode state of a tab, its prefixes, and the functions of the mode
 //! files.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::core::app_types::App;
 use crate::core::app_types::EditorTab;
@@ -9,7 +11,7 @@ use crate::glib::Gboolean;
 use gtk4::ffi::GtkWidget;
 use gtk4::prelude::Cast as _;
 use std::cell::RefCell;
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 
 /// EmacsPrefix
@@ -328,20 +330,6 @@ pub fn tab_vim(tab: &Tab) -> Option<std::rc::Rc<VimEngine>> {
 }
 
 // ---- Helpers of the Rust editor modules ----
-
-/// The object of a raw pointer of the C-shaped structures (EditorTab,
-/// EditorModeState), None for NULL or another type. A plain reference: a
-/// floating widget stays floating, where from_glib_none() would sink it
-///
-/// # Safety
-/// `p` is NULL or a live GObject.
-pub unsafe fn obj_ref<T: gtk4::glib::object::ObjectType + gtk4::prelude::IsA<gtk4::glib::Object>>(p: *mut c_void) -> Option<T> {
-    if p.is_null() {
-        return None;
-    }
-    let o: gtk4::glib::Object = gtk4::glib::translate::from_glib_full(gtk4::glib::gobject_ffi::g_object_ref(p.cast()));
-    gtk4::prelude::Cast::downcast(o).ok()
-}
 
 thread_local! {
     /// The handlers (closures) of each tab on its buffer and other objects,

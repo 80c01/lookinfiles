@@ -87,14 +87,20 @@ fn buffer_new(text: &str) -> *mut GtkTextBuffer {
     b
 }
 
+/// A new reference to a buffer of the test
+fn buf(b: *mut GtkTextBuffer) -> gtk4::TextBuffer {
+    // SAFETY: a live buffer
+    unsafe { glib::translate::from_glib_none(b) }
+}
+
 fn tab_new(app: App, name: &str, mode: c_int, b: *mut GtkTextBuffer) -> Tab {
     // SAFETY: a zeroed EditorTab added to the app's tabs
     unsafe {
         let t = crate::support::editor::tab_new(app, None);
         (*t).name.set(lookin::glib::take(gstr(name)).as_deref());
         (*t).mode.set(mode);
-        editor_view_build(app, &t, b);
-        glib::gobject_ffi::g_object_ref_sink((*t).container.ptr().cast());
+        // The test's own reference, given up by tab_drop()
+        std::mem::forget(editor_view_build(app, &t, &buf(b)));
         crate::support::editor::list_push(&(*app).editors, &t);
         t
     }
@@ -281,9 +287,9 @@ fn split() {
         assert!(crate::support::editor::is_tab(editor_view_twin(app, &a), &c));
         assert!(crate::support::editor::is_tab(editor_view_twin(app, &c), &a));
         // No view with the cursor recorded: the tab itself
-        set_active(b, None);
+        set_active(&buf(b), None);
         assert!(std::rc::Rc::ptr_eq(&editor_view_active(&c), &c));
-        set_active(b, Some(&a));
+        set_active(&buf(b), Some(&a));
 
         // c moves its own cursor while a has it; activated, it gets its own
         let mut it = iter();
@@ -357,7 +363,7 @@ fn split() {
 
         // The last view closed: no view left with the cursor
         tab_free(app, a);
-        assert!(active_of(b).is_none());
+        assert!(active_of(&buf(b)).is_none());
         unref(b);
     }
 }
@@ -656,14 +662,14 @@ fn revalidate() {
             v.cast(), c"value-changed".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)),
             (&mut changed as *mut i32).cast(), None, 0);
         // Queued once however many times asked
-        editor_view_queue_revalidate((*t).view.ptr());
-        editor_view_queue_revalidate((*t).view.ptr());
+        editor_view_queue_revalidate(&t.view.get().unwrap());
+        editor_view_queue_revalidate(&t.view.get().unwrap());
         assert!(revalidate_queued(&t));
         wait_ms(100);
         assert_eq!(changed, 1);
         assert!(!revalidate_queued(&t));
         // Asked again later: again
-        editor_view_queue_revalidate((*t).view.ptr());
+        editor_view_queue_revalidate(&t.view.get().unwrap());
         wait_ms(100);
         assert_eq!(changed, 2);
         // An edit queues one

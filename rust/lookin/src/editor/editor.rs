@@ -42,6 +42,7 @@ use gtk4::glib::translate::{from_glib_full, from_glib_none, IntoGlibPtr};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::null_mut;
+use std::cell::RefCell;
 use std::rc::Rc;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -149,17 +150,19 @@ fn tab_finish(tab: &Tab) {
     tab.name.clear();
 }
 
-/// A new reference to w, a widget of a tab (kept by the tab)
-fn keep(w: &impl IsA<gtk4::Widget>) {
-    std::mem::forget(w.clone()); // the tab's own reference, released by drop_kept()
+/// The widgets a tab holds itself (its container and its label), out of a
+/// notebook too (in its Ext)
+#[derive(Default)]
+struct KeptWidgets(RefCell<Vec<gtk4::Widget>>);
+
+/// tab holds w until drop_kept()
+fn keep(tab: &Tab, w: &impl IsA<gtk4::Widget>) {
+    tab.ext.get_or_init::<KeptWidgets>().0.borrow_mut().push(w.clone().upcast());
 }
 
-/// Release the reference keep() took
-fn drop_kept(w: *mut GtkWidget) {
-    if !w.is_null() {
-        // SAFETY: a reference the tab holds (keep()), given up here
-        let _: gtk4::Widget = unsafe { from_glib_full(w) };
-    }
+/// Let go of the widgets of keep()
+fn drop_kept(tab: &Tab) {
+    drop(tab.ext.take::<KeptWidgets>());
 }
 
 /// app->editors with tab appended (add) or removed
@@ -175,12 +178,6 @@ fn editors_update(app: App, tab: &Tab, add: bool) {
 fn buffer_of(b: *mut GtkTextBuffer) -> Option<gtk4::TextBuffer> {
     // SAFETY: NULL or a live text buffer of the application
     unsafe { (!b.is_null()).then(|| from_glib_none(b)) }
-}
-
-/// The view of tab, built (with its focus, splits and mode)
-fn view_build(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
-    // SAFETY: the application, a new tab and a text buffer
-    unsafe { editor_view_build(app, tab, buffer.as_ptr()) };
 }
 
 /// A C string of bytes (cut at a NUL)
@@ -471,7 +468,7 @@ fn show_tab_in_preview(app: App, tab: &Tab) {
 /// tab's view, which shows its file in the preview when focused (from the
 /// explorer: no tab switch)
 fn build_view(app: App, tab: &Tab, buffer: &gtk4::TextBuffer) {
-    view_build(app, tab, buffer);
+    keep(tab, &editor_view_build(app, tab, buffer));
     let paused = app.settings.get().update_preview == FALSE; // Preferences → Editor
     tab.preview_paused.set(paused);
     let focus = gtk4::EventControllerFocus::new();
@@ -500,9 +497,7 @@ fn editor_tab_add_page(app: App, tab: &Tab, target_nb: &gtk4::Notebook) {
     let Some(container) = tab_container(tab) else { return };
     let page = target_nb.append_page(&container, Some(&label));
     page_set_draggable(target_nb, &container);
-    // The tab's own references, released when it closes
-    keep(&container);
-    keep(&label);
+    keep(tab, &label);
     target_nb.set_current_page(Some(page));
     if let Some(v) = tab_view(tab) {
         v.grab_focus();
@@ -1074,8 +1069,7 @@ pub fn editor_close(app: App, tab: &Tab) {
             ws.notebook_page.set(cur.max(0));
         }
     }
-    drop_kept(tab.container.ptr());
-    drop_kept(tab.tab_label.ptr());
+    drop_kept(tab);
     drop(container);
     tab_finish(tab);
     viewer_minimap_update(app);
@@ -1243,10 +1237,9 @@ pub fn editor_free_tabs(app: App, editors: Vec<Tab>, detach_first: Gboolean) {
             set_last_focused(app, None);
         }
         editor_view_release(&tab);
-        drop_kept(tab.container.ptr());
         tab.container.clear();
-        drop_kept(tab.tab_label.ptr());
         tab.tab_label.clear();
+        drop_kept(&tab);
         editors_update(app, &tab, false);
         tab_finish(&tab);
     }
