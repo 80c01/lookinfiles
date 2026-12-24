@@ -28,6 +28,23 @@ fn prefix(line: &str) -> (&str, &str) {
     (&line[..end], &rest[..bullet])
 }
 
+/// Whether a text ends with the end of a sentence
+fn ends_sentence(text: &str) -> bool {
+    text.trim_end_matches(['"', '\'', ')', ']', '}', '»', '”', '’']).ends_with(['.', '?', '!', '…'])
+}
+
+/// The words of a line, each with the number of blanks before it
+fn words(line: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut rest = line;
+    std::iter::from_fn(move || {
+        let word = rest.trim_start();
+        let gap = rest.len() - word.len();
+        let n = word.find(char::is_whitespace).unwrap_or(word.len());
+        rest = &word[n..];
+        (n > 0).then_some((gap, &word[..n]))
+    })
+}
+
 /// The text of one paragraph filled, without a last line break
 fn paragraph(lines: &[&str], width: usize) -> String {
     let (first, bullet) = prefix(lines[0]);
@@ -40,20 +57,28 @@ fn paragraph(lines: &[&str], width: usize) -> String {
     let mut out = format!("{first}{bullet}");
     let mut column = out.chars().count();
     let mut start = true; // no word on this line yet
+    // Two blanks after a sentence stay, and are put where lines are joined
+    let wide = lines.iter().any(|l| {
+        let w: Vec<_> = words(l).collect();
+        w.windows(2).any(|w| w[1].0 > 1 && ends_sentence(w[0].1))
+    });
+    let mut sentence = false;
     for line in lines {
         let (p, b) = prefix(line);
         let skip = if std::ptr::eq(*line, lines[0]) { p.len() + b.len() } else { p.len() };
-        for word in line[skip..].split_whitespace() {
+        for (i, (gap, word)) in words(&line[skip..]).enumerate() {
             let n = word.chars().count();
-            if !start && column + 1 + n > width {
+            let blanks = if wide && sentence && (i == 0 || gap > 1) { 2 } else { 1 };
+            sentence = ends_sentence(word);
+            if !start && column + blanks + n > width {
                 out.push('\n');
                 out.push_str(&next);
                 column = next.chars().count();
                 start = true;
             }
             if !start {
-                out.push(' ');
-                column += 1;
+                out.push_str(&"  "[..blanks]);
+                column += blanks;
             }
             out.push_str(word);
             column += n;
@@ -107,11 +132,19 @@ fn kept(text: &str) -> impl Iterator<Item = usize> + '_ {
     })
 }
 
-/// Where the character at a place of text went, in the text filled
+/// Where the character at a place of text went, in the text filled. A place
+/// in the blanks a line starts with is before its first character, one in
+/// other blanks after the last character
 pub fn follow(text: &str, at: usize, filled: &str) -> usize {
     let before = kept(text).take_while(|&i| i < at).count();
-    match before {
-        0 => at.min(kept(filled).next().unwrap_or(0)),
-        n => kept(filled).nth(n - 1).map_or(filled.chars().count(), |i| i + 1),
+    let to = |n: usize| kept(filled).nth(n);
+    let Some(next) = kept(text).nth(before) else { return filled.chars().count().min(to(before.max(1) - 1).map_or(at, |i| i + 1)) };
+    let Some(last) = before.checked_sub(1).and_then(|n| kept(text).nth(n)) else {
+        return if next == at { to(0).unwrap_or(at) } else { at.min(to(0).unwrap_or(0)) };
+    };
+    let breaks = |from: usize, to: usize| text.chars().skip(from).take(to - from).any(|c| c == '\n');
+    if next == at || breaks(last + 1, at) && !breaks(at, next) {
+        return to(before).unwrap_or(at);
     }
+    to(before - 1).map_or(filled.chars().count(), |i| i + 1)
 }

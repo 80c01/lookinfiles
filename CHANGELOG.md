@@ -113,6 +113,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Notepad mode: Save As asks before it replaces another file, says why it
   could not save, and takes a name from the folder of the file (`~/` too).
+- Emacs mode: about sixty commands compared with GNU Emacs 30 and corrected where
+  they differed. Sentences go over the ends of lines; `sort-lines`,
+  `reverse-region` and `C-x TAB` keep to the region; the mark stays active until
+  the text changes, through a search too; point after a rectangle command, `C-t`,
+  `M-t` and `C-x C-t`; `C-u 3 C-d` kills; `M-z` adds to the kill before it;
+  `M-%` keeps to a rectangle; an apostrophe is part of a word in a text.
 - Emacs mode: a second `C-s` starts at point; it started where the search
   before had.
 - Emacs mode: `M-q` fills each paragraph on its own; it removed the empty line

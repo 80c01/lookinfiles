@@ -34,6 +34,10 @@ fn fill_cases() {
         ("-1 is a number", 40, "-1 is a number"),
         ("2026 was", 40, "2026 was"),
         ("été déjà\nà", 10, "été déjà à"),
+        // two blanks after a sentence stay, also where lines are joined
+        ("Aa.  Bb.\nCc  dd", 40, "Aa.  Bb.  Cc dd"),
+        ("Aa. Bb.\nCc", 40, "Aa. Bb. Cc"),
+        ("Aa.  Bb cc", 7, "Aa.  Bb\ncc"),
         ("", 10, ""),
         ("   ", 10, "   "),
     ];

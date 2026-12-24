@@ -53,8 +53,9 @@ make clean        # remove binary, build/ and build-asan/
   written by `tools/emacs_expected.py` (`emacs-nox` is enough). Random
   sequences: `--random 2000 --seed 7 > /tmp/r.txt`, each command alone:
   `--each 30`, then `EMACS_CASES=/tmp/r.txt make unit T=editor_emacs` (in
-  December 2026 about a quarter still differ, most of them on regions and
-  rectangles). Keyboard macros are not compared.
+  December 2026 about 1.5 % still differ, a good part of them on purpose: one
+  blank ends a sentence, `C-M-r` takes the whole match). Keyboard macros are
+  not compared.
 - A library function a test replaces goes through `lookin::test_hooks`
   (a `Hook` the suite sets), never `-Wl,--wrap`: in one binary a wrap would
   change the function for every suite.

@@ -150,6 +150,8 @@ TEXTS = [
     r"Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin",
     r"a b c d\ne f g h\ni j k l",
     r"x",
+    r"def f(self, *args):\n    \"\"\"Doc. More.\"\"\"\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n",
+    r"L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n",
 ]
 MOVES = ["C-f", "C-b", "C-n", "C-p", "M-f", "M-b", "C-a", "C-e", "M-m", "M-<", "M->", "M-a", "M-e", "M-{", "M-}", "C-M-f", "C-M-b",
          "C-M-u", "C-M-d", "M-g g 2 RET", "C-u 3 C-f", "C-u 2 C-n", "C-u 2 M-f", "C-u - 2 M-f", "C-u C-b", "C-u 2 C-a", "C-u 2 C-e"]

@@ -5,8 +5,9 @@
 
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
+use crate::editor::editor_emacs_area::{at, places};
 use crate::editor::editor_emacs_base::*;
-use crate::editor::editor_emacs_rect::{ask_text, at, cut, Cut};
+use crate::editor::editor_emacs_rect::{ask_text, cut, cut_shown, Cut};
 use crate::glib::{FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
@@ -61,8 +62,8 @@ pub fn rectangle_key(tab: &Tab, keyval: c_uint, name: &str) -> bool {
         "C-b" => right = -n,
         "C-n" => down = n,
         "C-p" => down = -n,
-        "C-w" => cut(tab, Cut::Kill),
-        "M-w" => cut(tab, Cut::Copy),
+        "C-w" => cut_shown(tab, Cut::Kill),
+        "M-w" => cut_shown(tab, Cut::Copy),
         "C-o" => cut(tab, Cut::Open),
         "C-t" => ask_text(tab),
         _ if !plain => return false,
@@ -70,7 +71,12 @@ pub fn rectangle_key(tab: &Tab, keyval: c_uint, name: &str) -> bool {
         _ if is(gdk::GDK_KEY_Left) => right = -n,
         _ if is(gdk::GDK_KEY_Down) => down = n,
         _ if is(gdk::GDK_KEY_Up) => down = -n,
-        _ if is(gdk::GDK_KEY_BackSpace) || is(gdk::GDK_KEY_Delete) => cut(tab, Cut::Delete),
+        // Of no size: the character before
+        _ if (is(gdk::GDK_KEY_BackSpace) || is(gdk::GDK_KEY_Delete)) && places(tab).0 == places(tab).1 => return false,
+        _ if is(gdk::GDK_KEY_BackSpace) || is(gdk::GDK_KEY_Delete) => {
+            cut(tab, Cut::Delete);
+            emacs_deactivate_mark(tab);
+        }
         _ => return false,
     }
     if (right, down) != (0, 0) {
@@ -111,28 +117,36 @@ pub fn rectangle_after_key(tab: &Tab, was_on: bool, name: &str, keyval: c_uint, 
     rectangle_set(tab, r);
 }
 
-/// Where point and the mark are
-pub fn places(tab: &Tab) -> (c_int, c_int) {
-    let Some(b) = tab_buffer(tab) else { return (0, 0) };
-    let mark = get(tab, |s| s.emacs_mark.clone());
-    (b.iter_at_mark(&b.get_insert()).offset(), mark.map_or(-1, |m| b.iter_at_mark(&m).offset()))
-}
-
 /// C-x C-x: point goes to the other corners in turn; false: not in the mode
 pub fn rectangle_exchange(tab: &Tab) -> bool {
     let (Some(mut r), Some(b)) = (rectangle(tab), tab_buffer(tab)) else { return false };
     let (point, mark) = places(tab);
     let (point, mark) = (b.iter_at_offset(point).line(), b.iter_at_offset(mark).line());
-    let again = r.corner == Some((point, r.column));
-    std::mem::swap(&mut r.column, &mut r.mark_column);
-    let (to, from) = if again && !r.sideways { (point, mark) } else { (mark, point) };
-    r.sideways = again && !r.sideways;
+    // Right after itself, it goes to the other line in the same column
+    let sideways = r.corner == Some((point, r.column)) && !r.sideways;
+    if !sideways {
+        std::mem::swap(&mut r.column, &mut r.mark_column);
+    }
+    let (to, from) = (mark, point);
+    r.sideways = sideways;
     r.corner = Some((to, r.column));
     if let Some(m) = get(tab, |s| s.emacs_mark.clone()) {
         b.move_mark(&m, &at(&b, from, r.mark_column));
     }
     place(tab, to, r);
     true
+}
+
+/// Point goes elsewhere by a search or a line number: the region goes on to it
+pub fn jump_point(tab: &Tab, it: &gtk4::TextIter) {
+    let moving = rectangle_moving(tab);
+    rectangle_set_moving(tab, true);
+    move_point(tab, it);
+    if let Some(r) = rectangle(tab) {
+        rectangle_set(tab, Rectangle { column: it.line_offset(), ..r });
+        rectangle_show(tab);
+    }
+    rectangle_set_moving(tab, moving);
 }
 
 /// Show the columns: each line's, point's own line too

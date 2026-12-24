@@ -49,6 +49,8 @@ pub const SUITE: Suite = Suite {
     display: true,
     cases: &[
         ("compare", compare),
+        ("syntax", syntax),
+        ("as_emacs", as_emacs),
         ("build", build),
         ("echo", echo_case),
         ("prompt", prompt),
@@ -917,9 +919,9 @@ fn mx_case() {
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_GOTO_LINE);
         assert_eq!(label((*st).emacs_mb_prompt.p()), "Goto line: ");
         set_text(w, "hello\nworld");
-        activate(w, "12abc"); // the last line
+        activate(w, "12abc"); // past the last line: the end
         events_are("");
-        assert_eq!(cursor(w), 6);
+        assert_eq!(cursor(w), 11);
         set_text(w, "hello world");
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);
         // query-replace: the query, the replacement
@@ -1873,9 +1875,13 @@ fn shown() -> String {
 
 /// text ("|" point), keys, text after
 fn check(cases: &[(&str, &str, &str)]) {
+    check_in("a.txt", cases);
+}
+
+fn check_in(name: &str, cases: &[(&str, &str, &str)]) {
     let mut wrong = String::new();
     for &(before, keys, after) in cases {
-        let w = world_new(Some("a.txt"), &before.replace('|', ""));
+        let w = world_new(Some(name), &before.replace('|', ""));
         cursor_at(w, before.chars().position(|c| c == '|').unwrap() as c_int);
         press(keys);
         if shown() != after {
@@ -1905,7 +1911,7 @@ fn commands() {
                          ("M-x c o u n t - w o r d s RET", "Buffer has 1 line, 1 word, and 2 characters"),
                          ("C-u - 1 2", "C-u - 12-"), ("C-g C-u C-u", "C-u C-u-"),
                          ("C-g C-x C-q", "C-x C-q is undefined"), ("M-g z", "M-g z is undefined"),
-                         ("C-e C-t C-t C-a C-t", "Don't have two things to transpose")] {
+                         ("C-e C-t C-t C-a C-t", "Beginning of buffer"), ("M-t", "Don't have two things to transpose")] {
         press(keys);
         assert_eq!(echo(w), said, "{keys}");
     }
@@ -1969,9 +1975,6 @@ fn commands() {
         // expressions
         ("|f(a, (b)) c", "C-M-f C-M-f", "f(a, (b))| c"),
         ("f(a, (b))| c", "C-M-b", "f|(a, (b)) c"),
-        ("|(a \")\" b) c", "C-M-f", "(a \")\" b)| c"),
-        ("(a \")\" b)| c", "C-M-b", "|(a \")\" b) c"),
-        ("\"a\\\"b\"| c", "C-M-b", "|\"a\\\"b\" c"),
         ("(a|) b", "C-M-f", "(a|) b"),
         ("(|a) b", "C-M-b", "(|a) b"),
         ("(|a", "C-M-u C-M-f", "|(a"), // never closed
@@ -1984,21 +1987,21 @@ fn commands() {
         ("ab|cd", "C-t", "acb|d"),
         ("abcd|", "C-t", "abdc|"),
         ("|ab", "C-t", "|ab"),
-        ("a|", "C-t", "a|"),
+        ("a|", "C-t", "|a"),
         ("|abcd", "C-f C-u 2 C-t", "bca|d"),
         ("aa |bb cc", "M-t", "bb aa| cc"),
         ("a|a, bb cc", "M-t", "bb, aa| cc"),
-        ("aa bb|", "M-t", "aa bb|"),
+        ("aa bb|", "M-t", "aa |bb"),
         ("a\nb|\nc", "C-x C-t", "b\na\n|c"),
         ("a|\nb\nc", "C-x C-t", "b\na\n|c"),
-        ("a\nb|", "C-x C-t", "b\na|"),
-        ("a|", "C-x C-t", "a|"),
+        ("a\nb|", "C-x C-t", "b\na\n|"),
+        ("a|", "C-x C-t", "\na\n|"),
         // lines and blanks
         ("ab|cd", "C-o", "ab|\ncd"),
         ("  ab |cd", "C-j", "  ab\n  |cd"),
         ("ab\n   c|d", "M-^", "ab| cd"),
         ("f(\n  a|)", "M-^", "f(|a)"),
-        ("ab|", "M-^", "ab|"),
+        ("ab|", "M-^", "|ab"),
         ("a  | b", "M-\\", "a|b"),
         ("a  | b", "M-SPC", "a |b"),
         ("a|b", "M-SPC", "a |b"),
@@ -2023,7 +2026,7 @@ fn commands() {
         ("|   a\n b", "C-SPC M-> C-u - 2 C-x TAB", " a\nb|"),
         // by name
         ("|c\na\nb\na", "C-x h M-x s o r t - l i n e s RET", "|a\na\nb\nc"),
-        ("|a\nb\na", "C-x h M-x d e l e t e - d u p l i c a t e - l i n e s RET", "|a\nb"),
+        ("|a\nb\na", "C-x h M-x d e l e t e - d u p l i c a t e - l i n e s RET", "|a\nb\n"),
         ("|a\nb", "C-x h M-x r e v e r s e - r e g i o n RET", "|b\na"),
         ("a  \n  b\t|\n", "M-x d e l e t e - t r a i l i n g - w h i t e s p a c e RET", "a\n  b|\n"),
         ("a|b", "M-x n o - u n d o RET", "a|b"), // no part of a name runs
@@ -2075,10 +2078,10 @@ fn commands() {
         ("a|bc\ndef\nghi", "C-SPC C-n C-n C-f C-x r k M-< C-x r y", "bac\nedf\nh|gi"),
         ("a|bc\nd\nghi", "C-SPC C-n C-n C-u 2 C-f C-x r k M-> RET C-x r y", "a\nd\ng\nbc\n  \nhi|"),
         ("a|bc\ndef", "C-SPC C-n C-f C-x r M-w M-> C-x r y", "abc\ndefb\n   e|"),
-        ("a|bc\ndef", "C-SPC C-n C-f C-x r c", "a c\nd |f"),
-        ("a|bc\ndef", "C-SPC C-n C-f C-x r o", "a bc\nd e|f"),
+        ("a|bc\ndef", "C-SPC C-n C-f C-x r c", "a c\nd| f"),
+        ("a|bc\ndef", "C-SPC C-n C-f C-x r o", "a| bc\nd ef"),
         ("a|bc\ndef", "C-SPC C-n C-f C-x r t X Y RET", "aXYc\ndXY|f"),
-        ("|a\nb", "C-SPC C-n C-x r N", "1 a\n2 |b"),
+        ("|a\nb", "C-SPC C-n C-x r N", "1 a\n|2 b"),
         ("a|bc\ndef", "C-x r z C-f", "ab|c\ndef"),
         // C-x SPC: the columns followed past the end of the lines
         ("a|bcd\ne\nfghi", "C-x SPC C-u 2 C-f C-n C-n C-w", "ad\ne\nf|i"),
@@ -2091,17 +2094,17 @@ fn commands() {
         ("a|bc\ndef", "C-x SPC C-n C-f C-w C-y", "ac\ndbf\n e|"),
         ("a|bc\ndef", "C-x SPC C-n C-f M-w C-a C-k C-y", "abc\ndef|"), // another kill since
         ("a|bc\ndef", "C-x SPC C-n C-f C-t X Y RET", "aXYc\ndXY|f"),
-        ("a|bc\ndef", "C-x SPC C-n C-f C-o", "a bc\nd e|f"),
+        ("a|bc\ndef", "C-x SPC C-n C-f C-o", "a| bc\nd ef"),
         ("a|bc\ndef", "C-x SPC C-n C-f x", "abc\ndex|f"),  // typing ends it
         ("a|bc\ndef", "C-x SPC C-n C-f C-g C-w", "a|f"),   // the plain region again
         ("a|bc\ndef", "C-x SPC C-n C-f C-x SPC", "a^bc\nde|f"),
         ("a|bc\ndef", "C-x SPC C-n C-f C-x SPC C-w", "a|f"),
         // C-x C-x: the corners in turn
         ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x", "a|bcd\nefgh"),
-        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x", "abc|d\nefgh"),
-        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-x C-x", "abcd\ne|fgh"),
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x", "abcd\ne|fgh"),
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-x C-x", "abc|d\nefgh"),
         ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-x C-x C-x C-x", "abcd\nefg|h"),
-        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-w", "a|d\neh"),
+        ("a|bcd\nefgh", "C-x SPC C-n C-f C-f C-x C-x C-x C-x C-w", "ad\ne|h"),
         // a macro plays it
         ("|ab\ncd\nef\ngh", "F3 C-x SPC C-n C-f C-w C-n C-a F4 F4", "b\nd\nf\nh|"),
         // registers
@@ -2169,6 +2172,65 @@ fn compare() {
     assert!(played > 0 && wrong == 0, "{wrong} of {played} cases differ from Emacs");
 }
 
+/// What a word and an expression are: not the same in a text and in code
+fn syntax() {
+    if no_display() {
+        return;
+    }
+    check(&[
+        ("|l'été don't", "M-f", "l'été| don't"),
+        ("l'été don't|", "M-b M-b", "|l'été don't"),
+        ("|a/b-c d", "C-M-f", "a/b-c| d"),
+        ("|don't", "M-c", "Don't|"),
+    ]);
+    check_in("a.c", &[
+        ("|l'x'", "M-f", "l|'x'"),
+        ("|a->b", "C-M-f", "a|->b"),
+    ]);
+    check_in("a.json", &[
+        ("|(a \")\" b) c", "C-M-f", "(a \")\" b)| c"),
+        ("(a \")\" b)| c", "C-M-b", "|(a \")\" b) c"),
+        ("\"a\\\"b\"| c", "C-M-b", "|\"a\\\"b\" c"),
+    ]);
+}
+
+/// Where Emacs gave something else than was thought (tools/emacs_expected.py)
+fn as_emacs() {
+    if no_display() {
+        return;
+    }
+    check(&[
+        // two keys, one command: the kill is added
+        ("|ab cd ef", "M-d M-z d C-y", "ab cd| ef"),
+        ("|aB b", "M-z b", "| b"),
+        ("|ab B b", "M-z B", "| b"),
+        // only blanks left: the line break too
+        ("a|  \nb", "C-k", "a|b"),
+        // the text of a paragraph is one, over its lines
+        ("|ab\ncd\n\nef", "M-e", "ab\ncd|\n\nef"),
+        ("ab\ncd|\n\nef", "M-a", "|ab\ncd\n\nef"),
+        // the region: as far as it goes in its lines
+        ("a|b\naa\nc", "C-SPC M-> M-x s o r t - l i n e s RET", "aaa\nb\nc|"),
+        ("a|b\nc\nd", "C-SPC M-> C-u 2 C-x TAB", "ab\n  c\n  d|"),
+        // C-u n C-d kills; more than there is: nothing
+        ("|abcd", "C-u 2 C-d C-e C-y", "cdab|"),
+        ("ab|c", "C-u 2 C-d", "ab|c"),
+        // a search, a line number: the region goes on
+        ("|ab cd", "C-SPC C-s c RET", "^ab c|d"),
+        ("|ab\ncd\nef", "C-SPC M-g g 2 RET", "^ab\n|cd\nef"),
+        ("|ab", "M-g g 9 RET", "ab|"),
+        // C-u ends a search and is an argument
+        ("|abcdef", "C-s a C-u 2 C-f", "abc|def"),
+        // the rectangle in M-%
+        ("|aa\naa", "C-x SPC C-n C-f M-% a RET b RET !", "ba\nb|a"),
+        // blanks at the end of no line
+        ("a|bc\nde", "C-SPC C-n C-e C-f C-x r c", "a c\nd|"),
+        // two blanks after a sentence stay
+        ("|Aa.  Bb.\nCc dd", "M-q", "|Aa.  Bb.  Cc dd"),
+        ("|Aa. Bb.\nCc dd", "M-q", "|Aa. Bb. Cc dd"),
+    ]);
+}
+
 /// C-x SPC: what is shown, and what ends it
 fn rectangle_mode() {
     if no_display() {
@@ -2211,25 +2273,25 @@ fn query_replace() {
         ("|a1 b22", "C-M-% [ 0 - 9 ] + RET < \\ & > RET y y", "a<1> b<22>|"),
         ("|a1 b22", "C-M-% [ 0 - 9 ] + RET < \\ & > RET !", "a<1> b<22>|"),
         ("|ab cd", "C-M-% \\ ( . \\ ) \\ ( . \\ ) RET \\ 2 \\ 1 RET !", "bac |d"),
-        ("|a\nb\n", "C-M-% ^ RET > RET y y", ">a\n>|b\n"),
+        ("|a\nb\n", "C-M-% ^ RET > RET y y y", ">a\n>b\n>|"),
         ("|a\nb", "C-M-% ^ RET > RET y y", ">a\n>|b"),
         ("|a\nb", "C-M-% ^ RET > RET !", ">a\n>|b"),
         ("|a\nb", "C-M-% ^ RET > RET n y", "a\n>|b"),
-        ("|axb", "C-M-% x * RET - RET !", "-a--|b"),
+        ("|axb", "C-M-% x * RET - RET !", "-a-|b"),
         ("|a\nb c", "C-M-% \\ n RET SPC RET !", "a |b c"),
         ("|a a a", "C-M-% a RET \\ # RET y ! C-/", "0 a| a"),
         ("|a a a", "C-M-% a RET \\ # RET !", "0 1 2|"),
-        ("|a1 a2 a3", "C-M-% a \\ ( . \\ ) RET \\ 1 \\ 1 RET y y ^ q", "11 a2| a3"),
+        ("|a1 a2 a3", "C-M-% a \\ ( . \\ ) RET \\ 1 \\ 1 RET y y ^ q", "11 22| a3"),
         ("|a1 a2", "C-M-% a \\ ( . \\ ) RET \\ 1 \\ 1 RET y ^ y q", "11 a2|"),
         ("|foo FOO Foo", "C-M-% f \\ ( o + \\ ) RET b \\ 1 RET !", "boo BOO Boo|"),
         // only the region, whose end is not one of a line
-        ("|ab ab ab", "C-SPC C-u 5 C-f C-M-% a b $ RET x RET", "ab ab| ab"),
+        ("|ab ab ab", "C-SPC C-u 5 C-f C-M-% a b $ RET x RET", "|ab ab ab"),
         ("|a a a", "C-SPC C-u 3 C-f C-M-% a RET b RET !", "b b| a"),
-        ("|a\nb\nc", "C-SPC C-n C-n C-M-% ^ RET > RET !", ">a\n>|b\nc"),
+        ("|a\nb\nc", "C-SPC C-n C-n C-M-% ^ RET > RET !", ">a\n>b\n>|c"),
         // half an expression: asked again; the last pair, not that of M-%
         ("|a a", "C-M-% a \\ ( RET C-g", "|a a"),
         ("|a a", "C-M-% a RET \\ q RET C-g", "|a a"),
-        ("|a a a a a a", "C-M-% a RET b RET y q M-% a RET c RET y q C-M-% RET y q", "b a c a b a|"),
+        ("|a a a a a a", "C-M-% a RET b RET y q M-% a RET c RET y q C-M-% RET y q", "b a c a c a|"),
         ("|a. ab", "M-% a . RET x RET !", "x| ab"),
     ]);
     const CASES: &[(&str, &str, &str, &str, &str, &str)] = &[
@@ -2243,7 +2305,7 @@ fn query_replace() {
         ("a |a a^ a", "a", "b", "!", "a b b| a", "Replaced 2 occurrences"),
         ("a ^a a| a", "a", "aa", "!", "a aa aa| a", "Replaced 2 occurrences"),
         // back: the text it had, asked again
-        ("|a a a", "a", "bb", "yy^nn", "bb a a|", "Replaced 1 occurrence"),
+        ("|a a a", "a", "bb", "yyunn", "bb a a|", "Replaced 1 occurrence"),
         ("|a a a", "a", "b", "yuy!", "b b b|", "Replaced 3 occurrences"),
         ("|a a", "a", "b", "^q", "a| a", "Replaced 0 occurrences"),
         // the case follows, unless a capital was typed
@@ -2324,14 +2386,14 @@ fn isearch() {
     // SAFETY: the world's state, buffer and widgets
     unsafe {
         cursor_at(w, 2);
-        // a selection is dropped, the mark deactivated
+        // the mark stays active (here there is none: a selection is dropped)
         (*st).emacs_mark_active = 1;
         let (mut a, mut b) = (iter(), iter());
         g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut a, 2);
         g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut b, 5);
         g::gtk_text_buffer_select_range(buf(w), &a, &b);
         search(w, true);
-        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!((*st).emacs_mark_active, 1);
         assert_eq!((*st).emacs_is_origin, 2);
         assert_eq!(cursor(w), 2);
         assert_eq!(bound(w), 2);
@@ -2588,11 +2650,11 @@ fn isearch_exit() {
         type_(w, "baz");
         assert!(mb_key(w, gdk::GDK_KEY_Home, 0));
         assert_eq!(cursor(w), 12);
-        // with the mark active, Emacs moves it
+        // the mark active: the region goes on to the match
         (*st).emacs_last_set_mark = 0;
         assert!(key(w, gdk::GDK_KEY_space, ctrl));
         search(w, true);
-        assert_eq!((*st).emacs_mark_active, 0);
+        assert_eq!((*st).emacs_mark_active, 1);
         type_(w, "z");
         assert!(mb_key(w, gdk::GDK_KEY_Tab, 0));
         assert_eq!((*st).emacs_mini_mode, EMACS_MINI_NONE);

@@ -85,22 +85,108 @@ pub fn char_left(it: &mut TextIter) {
     it.backward_cursor_position();
 }
 
+/// The end of the next word, else of the text
 pub fn word_right(it: &mut TextIter) {
-    it.forward_word_end();
-}
-
-pub fn word_left(it: &mut TextIter) {
-    it.backward_word_start();
-}
-
-pub fn sentence_right(it: &mut TextIter) {
-    if !it.forward_sentence_end() {
+    if !it.forward_word_end() {
         it.forward_to_end();
+    }
+    while in_prose() && it.char() == '\'' {
+        it.forward_char();
+        if it.char().is_alphanumeric() {
+            it.forward_word_end();
+        }
     }
 }
 
+pub fn word_left(it: &mut TextIter) {
+    if !it.backward_word_start() {
+        it.set_offset(0);
+    }
+    while in_prose() && before(it) == '\'' {
+        it.backward_char();
+        if before(it).is_alphanumeric() {
+            it.backward_word_start();
+        }
+    }
+}
+
+fn is_closer(c: char) -> bool {
+    matches!(c, ']' | '"' | '\'' | '”' | '’' | ')' | '}' | '»' | '›')
+}
+
+/// Where the sentence whose last mark is at i ends, when it is one. One blank
+/// after it is enough (sentence-end-double-space: nil)
+fn sentence_end(text: &[char], i: usize) -> Option<usize> {
+    match text[i] {
+        '。' | '．' | '？' | '！' => Some(i + 1),
+        '.' | '?' | '!' | '…' | '‽' => {
+            let end = i + 1 + text[i + 1..].iter().take_while(|&&c| is_closer(c)).count();
+            text.get(end).is_none_or(|c| matches!(c, ' ' | '\t' | '\n' | '\u{a0}')).then_some(end)
+        }
+        _ => None,
+    }
+}
+
+/// The end of the text of the paragraph, or of the next one
+fn paragraph_text_end(it: &mut TextIter) {
+    loop {
+        let from = *it;
+        paragraph_right(it);
+        if before(it) == '\n' {
+            it.backward_char();
+        }
+        if *it > from || !it.forward_char() || it.is_end() {
+            return;
+        }
+    }
+}
+
+/// The first character of the paragraph, or of the one before
+fn paragraph_text_start(it: &mut TextIter) {
+    loop {
+        let from = *it;
+        paragraph_left(it);
+        let start = *it;
+        while matches!(it.char(), ' ' | '\t' | '\n') && it.forward_char() {}
+        if *it < from || start >= from {
+            return;
+        }
+        *it = start;
+        if start.is_start() {
+            return;
+        }
+    }
+}
+
+/// M-e: the end of the sentence, which goes over the ends of lines: that of
+/// the paragraph at most
+pub fn sentence_right(it: &mut TextIter) {
+    let mut end = *it;
+    paragraph_text_end(&mut end);
+    if end > *it {
+        let text: Vec<char> = it.buffer().text(it, &end, true).chars().collect();
+        if let Some(n) = (0..text.len()).find_map(|i| sentence_end(&text, i)) {
+            end = *it;
+            end.forward_chars(n as c_int);
+        }
+    }
+    *it = end;
+}
+
+/// M-a: the start of the sentence, or of the one before
 pub fn sentence_left(it: &mut TextIter) {
-    it.backward_sentence_start();
+    let mut start = *it;
+    paragraph_text_start(&mut start);
+    if start < *it {
+        let text: Vec<char> = it.buffer().text(&start, it, true).chars().collect();
+        let found = (0..text.len()).rev().find_map(|i| {
+            let end = sentence_end(&text, i)?;
+            let next = end + text[end..].iter().take_while(|c| c.is_whitespace()).count();
+            (next < text.len()).then_some(next)
+        });
+        start.forward_chars(found.unwrap_or(0) as c_int);
+    }
+    *it = start;
 }
 
 pub fn to_line_end(it: &mut TextIter) {
@@ -143,11 +229,19 @@ pub fn paragraph_right(it: &mut TextIter) {
 
 /// M-{: the empty line before the paragraph, else the start
 pub fn paragraph_left(it: &mut TextIter) {
+    let mut above = *it;
+    if it.starts_line() && !line_blank(it) && above.backward_line() && above.ends_line() {
+        *it = above; // the empty line just before
+        return;
+    }
     // At the start of a line: from the line before
     let mut inside = !it.starts_line() && !line_blank(it);
     while it.backward_line() || !it.starts_line() {
         if line_blank(it) {
             if inside {
+                if !it.ends_line() {
+                    it.forward_line(); // blanks: not the empty line M-h takes
+                }
                 return;
             }
         } else {
@@ -165,19 +259,23 @@ pub fn to_indentation(it: &mut TextIter) {
     }
 }
 
-fn is_open(c: char) -> bool {
+pub fn is_open(c: char) -> bool {
     matches!(c, '(' | '[' | '{')
 }
 
-fn is_close(c: char) -> bool {
+pub fn is_close(c: char) -> bool {
     matches!(c, ')' | ']' | '}')
 }
 
 fn is_symbol(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    c.is_alphanumeric() || c == '_' || in_prose() && "'-+*/&|<>=$%".contains(c)
 }
 
-fn before(it: &TextIter) -> char {
+fn is_quote(c: char) -> bool {
+    c == '"' && !in_prose()
+}
+
+pub fn before(it: &TextIter) -> char {
     let mut it = *it;
     if it.backward_char() { it.char() } else { '\0' }
 }
@@ -205,10 +303,10 @@ fn skip_brackets(it: &TextIter, forward: bool, mut depth: c_int) -> Option<TextI
     loop {
         let c = if forward { it.char() } else { before(&it) };
         let moved = if forward { it.forward_char() } else { it.backward_char() };
-        if !moved && !(forward && (is_close(c) || c == '"')) {
+        if !moved && !(forward && (is_close(c) || is_quote(c))) {
             return None;
         }
-        if c == '"' {
+        if is_quote(c) {
             skip_string(&mut it, forward);
         } else if is_open(c) || is_close(c) {
             depth += if is_open(c) == forward { 1 } else { -1 };
@@ -219,26 +317,26 @@ fn skip_brackets(it: &TextIter, forward: bool, mut depth: c_int) -> Option<TextI
     }
 }
 
-/// C-M-f: over the next word, string or brackets; stops before a bracket
-/// that closes the ones around
+/// C-M-f: over the next word, string or brackets, else to the end of the text;
+/// stops before a bracket that closes the ones around
 pub fn sexp_right(it: &mut TextIter) {
     let mut to = *it;
-    while !to.is_end() && !is_symbol(to.char()) && !is_open(to.char()) && !is_close(to.char()) && to.char() != '"' {
+    while !to.is_end() && !is_symbol(to.char()) && !is_open(to.char()) && !is_close(to.char()) && !is_quote(to.char()) {
         to.forward_char();
     }
     let c = to.char();
     if is_open(c) {
         let Some(end) = skip_brackets(&to, true, 0) else { return };
         to = end;
-    } else if c == '"' {
+    } else if is_quote(c) {
         to.forward_char();
         if !skip_string(&mut to, true) {
             return;
         }
     } else if is_symbol(c) {
         while is_symbol(to.char()) && to.forward_char() {}
-    } else {
-        return;
+    } else if !to.is_end() {
+        return; // a bracket that closes
     }
     *it = to;
 }
@@ -246,7 +344,7 @@ pub fn sexp_right(it: &mut TextIter) {
 /// C-M-b
 pub fn sexp_left(it: &mut TextIter) {
     let mut to = *it;
-    let stops = |c: char| c == '\0' || is_symbol(c) || is_open(c) || is_close(c) || c == '"';
+    let stops = |c: char| c == '\0' || is_symbol(c) || is_open(c) || is_close(c) || is_quote(c);
     while !stops(before(&to)) {
         to.backward_char();
     }
@@ -254,7 +352,7 @@ pub fn sexp_left(it: &mut TextIter) {
     if is_close(c) {
         let Some(start) = skip_brackets(&to, false, 0) else { return };
         to = start;
-    } else if c == '"' {
+    } else if is_quote(c) {
         to.backward_char();
         if !skip_string(&mut to, false) {
             return;
@@ -263,7 +361,7 @@ pub fn sexp_left(it: &mut TextIter) {
         while is_symbol(before(&to)) {
             to.backward_char();
         }
-    } else {
+    } else if !to.is_start() {
         return;
     }
     *it = to;
@@ -289,7 +387,7 @@ pub fn list_down(it: &mut TextIter) {
         if is_close(c) {
             return;
         }
-        if c == '"' {
+        if is_quote(c) {
             skip_string(&mut to, true);
         }
     }

@@ -6,6 +6,7 @@
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
+use crate::editor::editor_emacs_rect_mode::jump_point;
 use crate::editor::editor_emacs_history::{history_add, history_step};
 use crate::editor::editor_emacs_search::Search;
 use crate::editor::editor_modes_private::{EmacsIsearchStep, EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD};
@@ -142,7 +143,7 @@ fn isearch_update(tab: &Tab) {
     } else {
         buffer.iter_at_offset(is.origin)
     };
-    buffer.place_cursor(&cur);
+    jump_point(tab, &cur);
     if let Some(v) = tab_view(tab) {
         v.scroll_to_iter(&mut cur, 0.15, false, 0.0, 0.0);
     }
@@ -363,9 +364,7 @@ pub fn isearch_start(tab: &Tab, forward: bool, regexp: bool) {
     emacs_open_minibuffer(tab, if forward { EMACS_MINI_ISEARCH_FWD } else { EMACS_MINI_ISEARCH_BWD }, history(is), "");
     let Some(b) = tab_buffer(tab) else { return };
     let it = b.iter_at_mark(&b.get_insert());
-    b.place_cursor(&it); // drop the selection
     set(tab, |s| {
-        s.emacs_mark_active = FALSE;
         s.emacs_is_steps.get_or_insert_with(Vec::new).clear();
     });
     is_set(tab, Is { origin: it.offset(), base: it.offset(), ..is });
@@ -392,15 +391,17 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
             history_add(history(is), &q);
             set(tab, |s| *if is.regexp { &mut s.emacs_last_regexp } else { &mut s.emacs_last_search } = Some(q.clone()));
         }
-        // The mark stays where the search started (C-x C-x / C-u C-SPC)
-        let moved = origin != b.iter_at_mark(&b.get_insert());
+        // The mark stays where the search started (C-x C-x / C-u C-SPC),
+        // that of an active region where it is
+        let active = get(tab, |s| s.emacs_mark_active != FALSE);
+        let moved = !active && origin != b.iter_at_mark(&b.get_insert());
         if moved {
             set_mark(tab, &origin);
         }
         emacs_close_minibuffer(tab);
         emacs_echo(tab, if moved { "Mark saved where search started" } else { "" });
     } else {
-        b.place_cursor(&origin);
+        jump_point(tab, &origin);
         emacs_close_minibuffer(tab);
         if let Some(v) = tab_view(tab) {
             v.scroll_mark_onscreen(&b.get_insert());

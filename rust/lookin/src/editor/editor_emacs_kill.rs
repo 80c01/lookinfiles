@@ -52,10 +52,8 @@ fn push(text: String) {
     RING.with(|r| {
         let mut r = r.borrow_mut();
         r.at = 0;
-        if r.texts.front() != Some(&text) {
-            r.texts.push_front(text);
-            r.texts.truncate(RING_MAX);
-        }
+        r.texts.push_front(text);
+        r.texts.truncate(RING_MAX);
     });
 }
 
@@ -75,13 +73,11 @@ pub fn last_kill(tab: &Tab) -> Option<String> {
 }
 
 /// Kill from start to end (either order; point is at one of them): added to
-/// the last kill when it was the command before, else a new one
+/// the last kill when it was the command before, else a new one. Of nothing
+/// too, as in Emacs: C-y then inserts nothing (the clipboard keeps its text)
 pub fn kill(tab: &Tab, start: &TextIter, end: &TextIter) {
     let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
     let (mut s, mut e) = (*start.min(end), *start.max(end));
-    if s == e {
-        return;
-    }
     if !view.is_editable() {
         emacs_echo(tab, "Text is read-only");
         return;
@@ -98,12 +94,17 @@ pub fn kill(tab: &Tab, start: &TextIter, end: &TextIter) {
     if !joined {
         push(text);
     }
+    let nothing = s == e;
     b.begin_user_action();
     b.delete(&mut s, &mut e);
     b.end_user_action();
     set_command(tab, Command::Kill);
     place(tab, |p| p.kill = Some((s.offset(), b.char_count())));
-    publish(tab);
+    if nothing {
+        emacs_deactivate_mark(tab);
+    } else {
+        publish(tab);
+    }
 }
 
 /// The text between the mark and point (the selection, else the mark even
@@ -127,8 +128,8 @@ pub fn kill_region(tab: &Tab) {
 /// M-w
 pub fn copy_region(tab: &Tab) {
     let (Some((s, e)), Some(b)) = (region(tab), tab_buffer(tab)) else { return emacs_echo(tab, NO_REGION) };
+    push(b.text(&s, &e, true).to_string());
     if s != e {
-        push(b.text(&s, &e, true).to_string());
         publish(tab);
     }
     emacs_deactivate_mark(tab);
@@ -175,7 +176,9 @@ pub fn yank(tab: &Tab, nth: c_int) {
         let Some(tab) = weak.upgrade().filter(|t| t.app.get().is_some_and(|app| tab_alive(app, t))) else { return };
         match text.ok().flatten().filter(|t| !t.is_empty()) {
             Some(text) => {
-                push(text.to_string());
+                if RING.with(|r| r.borrow().texts.front().is_none_or(|t| *t != *text)) {
+                    push(text.to_string());
+                }
                 insert_yank(&tab, &text);
             }
             None => yank_ring(&tab, 0),

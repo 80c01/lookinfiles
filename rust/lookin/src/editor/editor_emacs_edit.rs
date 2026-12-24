@@ -6,11 +6,12 @@
 use crate::core::app_types::Tab;
 use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
+use crate::editor::editor_emacs_area::rectangle_rows;
 use crate::editor::editor_emacs_base::*;
-use crate::editor::editor_emacs_kill::region;
-use crate::editor::editor_emacs_move::{line_blank, line_indent, moved, to_line_end, word_left, word_right};
+use crate::editor::editor_emacs_kill::{kill, region};
+use crate::editor::editor_emacs_move::{before, char_left, char_right, is_close, is_open, line_blank, moved, to_line_end, word_left, word_right};
 use crate::editor::editor_lines::editor_lines_toggle_comment;
-use crate::editor::editor_modes::editor_mode_change_case;
+use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_UPPER};
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::text_fill::{fill, follow, is_break, is_item};
 use crate::glib::FALSE;
@@ -60,12 +61,40 @@ fn scroll(tab: &Tab, b: &TextBuffer) {
     }
 }
 
-/// C-d, DEL with an argument: n characters (negative: before point)
-pub fn delete_chars(tab: &Tab, n: c_int) {
+/// Change the text with f as one undo step, point staying where it was: before
+/// what is inserted there
+pub fn keep_point(b: &TextBuffer, f: impl FnOnce()) {
+    let at = b.create_mark(None, &point(b), true);
+    b.begin_user_action();
+    f();
+    if b.iter_at_mark(&at) != point(b) {
+        b.place_cursor(&b.iter_at_mark(&at));
+    }
+    b.end_user_action();
+    b.delete_mark(&at);
+}
+
+fn no_region(tab: &Tab) {
+    emacs_echo(tab, "The mark is not set now, so there is no region");
+}
+
+/// C-d: n characters (DEL: negative, before point); a numeric argument kills
+/// them
+pub fn delete_chars(tab: &Tab, n: c_int, kills: bool) {
     let Some(b) = writable(tab) else { return };
-    use crate::editor::editor_emacs_move::{char_left, char_right};
     let p = point(&b);
-    let to = moved(&p, n, char_right, char_left);
+    let mut to = p;
+    for _ in 0..n.unsigned_abs() {
+        let from = to;
+        if n > 0 { char_right(&mut to) } else { char_left(&mut to) }
+        if to == from {
+            fail(tab);
+            return emacs_echo(tab, if n > 0 { "End of buffer" } else { "Beginning of buffer" });
+        }
+    }
+    if kills {
+        return kill(tab, &p, &to);
+    }
     b.begin_user_action();
     b.delete(&mut p.min(to), &mut p.max(to));
     b.end_user_action();
@@ -89,24 +118,30 @@ pub fn open_line(tab: &Tab, n: c_int) {
     b.place_cursor(&b.iter_at_offset(at));
 }
 
-/// C-j: a new line indented as this one
-pub fn newline_indent(tab: &Tab, _n: c_int) {
+/// The blanks before it on its line
+fn blanks_before(it: &TextIter) -> TextIter {
+    let mut s = *it;
+    while matches!(before(&s), ' ' | '\t') && s.backward_char() {}
+    s
+}
+
+/// C-j: n new lines indented as this one, no blanks left where it is cut
+pub fn newline_indent(tab: &Tab, n: c_int) {
     let Some(b) = writable(tab) else { return };
-    let mut p = point(&b);
-    let indent = line_indent(tab);
-    // No blanks left at the end of the line cut
-    let mut cut = p;
-    while !cut.starts_line() {
-        let mut before = cut;
-        before.backward_char();
-        if !matches!(before.char(), ' ' | '\t') {
-            break;
-        }
-        cut = before;
-    }
     b.begin_user_action();
-    b.delete(&mut cut, &mut p);
-    b.insert(&mut cut, &format!("\n{indent}"));
+    for _ in 0..n.max(0) {
+        let mut cut = blanks_before(&point(&b));
+        b.delete(&mut cut, &mut point(&b));
+        let mut start = cut;
+        start.set_line_offset(0);
+        let line = b.text(&start, &cut, true);
+        let text = line.trim_start_matches([' ', '\t']);
+        let indent = if text.is_empty() { "" } else { &line[..line.len() - text.len()] };
+        b.insert(&mut cut, &format!("\n{indent}"));
+        let (mut s, mut e) = (cut, cut);
+        while matches!(e.char(), ' ' | '\t') && e.forward_char() {}
+        b.delete(&mut s, &mut e);
+    }
     b.end_user_action();
     scroll(tab, &b);
 }
@@ -124,13 +159,14 @@ pub fn transpose_chars(tab: &Tab, n: c_int) {
     let Some(b) = writable(tab) else { return };
     for _ in 0..n.max(0) {
         let mut p = point(&b);
-        if p.ends_line() && p.line_offset() > 1 {
+        if p.ends_line() {
             p.backward_char();
         }
         let (mut a, mut z) = (p, p);
-        if p.starts_line() || p.ends_line() || !a.backward_char() {
+        if !a.backward_char() || p.is_end() {
+            b.place_cursor(&p);
             fail(tab);
-            return emacs_echo(tab, "Don't have two things to transpose");
+            return emacs_echo(tab, "Beginning of buffer");
         }
         z.forward_char();
         swap(&b, (a, p), (p, z));
@@ -150,7 +186,8 @@ pub fn transpose_words(tab: &Tab, n: c_int) {
         let mut s2 = e2;
         word_left(&mut s2);
         // No word after: the end of the last one is not the end of a word
-        if s2 < e1 || !e2.ends_word() || s1 == e1 {
+        if s2 < e1 || s1 == e1 {
+            b.place_cursor(&s2);
             fail(tab);
             return emacs_echo(tab, "Don't have two things to transpose");
         }
@@ -158,40 +195,31 @@ pub fn transpose_words(tab: &Tab, n: c_int) {
     }
 }
 
-/// C-x C-t: this line and the one above; point goes to the next line
+/// C-x C-t: this line and the one above; point goes to the next line. A last
+/// line gets its line break
 pub fn transpose_lines(tab: &Tab, n: c_int) {
     let Some(b) = writable(tab) else { return };
     for _ in 0..n.max(0) {
         let line = point(&b).line().max(1);
-        let (Some(s1), Some(s2)) = (b.iter_at_line(line - 1), b.iter_at_line(line)) else { return };
-        let (mut e1, mut e2) = (s1, s2);
-        to_line_end(&mut e1);
-        to_line_end(&mut e2);
-        if line >= b.line_count() || s2 == s1 {
-            fail(tab);
-            return emacs_echo(tab, "Don't have two things to transpose");
-        }
-        swap(&b, (s1, e1), (s2, e2));
-        let mut next = point(&b);
-        if next.forward_char() || next.is_end() {
-            b.place_cursor(&next);
-        }
+        let Some(s) = b.iter_at_line(line - 1) else { return };
+        let mut m = s;
+        to_line_end(&mut m);
+        let first = b.text(&s, &m, true);
+        let mut e = m;
+        e.forward_line();
+        let second = e;
+        to_line_end(&mut e);
+        let text = format!("{}\n{first}\n", b.text(&second, &e, true));
+        e.forward_char(); // its line break
+        b.place_cursor(&replace(&b, &s, &e, &text));
     }
 }
 
 /// The blanks around point
 fn blanks(b: &TextBuffer) -> (TextIter, TextIter) {
-    let (mut s, mut e) = (point(b), point(b));
+    let mut e = point(b);
     while matches!(e.char(), ' ' | '\t') && e.forward_char() {}
-    while !s.starts_line() {
-        let mut before = s;
-        before.backward_char();
-        if !matches!(before.char(), ' ' | '\t') {
-            break;
-        }
-        s = before;
-    }
-    (s, e)
+    (blanks_before(&point(b)), e)
 }
 
 /// M-\
@@ -209,25 +237,40 @@ pub fn one_space(tab: &Tab, n: c_int) {
     b.place_cursor(&end);
 }
 
-/// M-^: join this line to the one above, with one blank between them
-pub fn join_line(tab: &Tab, _n: c_int) {
+/// M-^: join this line to the one above, with one blank between them (with an
+/// argument the next one to it); all the lines of the region
+pub fn join_line(tab: &Tab, arg: Option<c_int>) {
     let Some(b) = writable(tab) else { return };
-    let mut start = point(&b);
-    start.set_line_offset(0);
-    if start.is_start() {
-        return;
+    let mut p = point(&b);
+    let mut joins = 1;
+    let active = get(tab, |s| s.emacs_mark_active != crate::glib::FALSE);
+    if arg.is_some() {
+        if !p.forward_line() {
+            return;
+        }
+    } else if let Some((s, e)) = region(tab).filter(|(s, e)| active && s != e) {
+        joins = e.line() - s.line();
+        p = e;
     }
-    let mut above = start;
-    above.backward_char();
+    emacs_deactivate_mark(tab);
     b.begin_user_action();
-    b.delete(&mut above, &mut start);
-    b.place_cursor(&above);
-    let (s, e) = blanks(&b);
-    let mut before = s;
-    let tight = s.starts_line() || e.ends_line() || e.char() == ')' || (before.backward_char() && before.char() == '(');
-    let at = s.offset();
-    replace(&b, &s, &e, if tight { "" } else { " " });
-    b.place_cursor(&b.iter_at_offset(at)); // before the blank
+    b.place_cursor(&p);
+    for _ in 0..joins {
+        let mut start = point(&b);
+        start.set_line_offset(0);
+        let mut above = start;
+        if !above.backward_char() {
+            b.place_cursor(&start);
+            break;
+        }
+        b.delete(&mut above, &mut start);
+        b.place_cursor(&above);
+        let (s, e) = blanks(&b);
+        let tight = s.starts_line() || e.ends_line() || is_close(e.char()) || is_open(before(&s));
+        let at = s.offset();
+        replace(&b, &s, &e, if tight { "" } else { " " });
+        b.place_cursor(&b.iter_at_offset(at)); // before the blank
+    }
     b.end_user_action();
 }
 
@@ -238,31 +281,35 @@ pub fn delete_blank_lines(tab: &Tab, _n: c_int) {
     let last = b.line_count() - 1;
     let blank = |l: c_int| b.iter_at_line(l).is_some_and(|it| line_blank(&it));
     let line = point(&b).line();
+    let start_of = |l: c_int| if l > last { b.end_iter() } else { b.iter_at_line(l).unwrap_or_else(|| b.end_iter()) };
     let here = blank(line);
-    let mut first = if here { line } else { line + 1 };
-    let mut end = first; // the first line kept after them
+    let (mut first, mut end) = (line, line + 1); // the empty lines around, end not one
     while here && first > 0 && blank(first - 1) {
         first -= 1;
     }
     while end <= last && blank(end) {
         end += 1;
     }
-    if here && end - first > 1 {
-        first += 1; // one stays
-    }
-    if end <= first {
-        return;
-    }
-    let Some(s) = b.iter_at_line(first) else { return };
-    let e = if end > last { b.end_iter() } else { b.iter_at_line(end).unwrap_or_else(|| b.end_iter()) };
-    let at = replace(&b, &s, &e, "");
+    let alone = here && end - first == 1;
     if here {
-        let mut at = at;
-        if first > 0 && end - first >= 1 && line >= first && blank(first - 1) {
-            at.backward_line();
-        }
-        b.place_cursor(&at);
+        b.place_cursor(&start_of(line));
     }
+    // This one stays, unless it is alone
+    let after = (!alone && end > line + 1).then(|| (start_of(line + 1), start_of(end)));
+    let before = here.then(|| (start_of(first), start_of(if alone { line + 1 } else { line })));
+    let parts = [after, before].map(|p| p.map(|(s, e)| (s.offset(), e.offset())));
+    keep_point(&b, || {
+        for (s, e) in parts.into_iter().flatten() {
+            b.delete(&mut b.iter_at_offset(s), &mut b.iter_at_offset(e));
+        }
+        // Nor does an empty line end the text
+        let mut p = point(&b);
+        let mut rest = p;
+        rest.forward_line();
+        if p.starts_line() && line_blank(&p) && rest.is_end() && rest.starts_line() {
+            b.delete(&mut p, &mut rest);
+        }
+    });
 }
 
 /// M-;: comment or uncomment the lines of the region, else this one
@@ -322,6 +369,11 @@ pub fn fill_paragraph(tab: &Tab, _n: c_int) {
     }
     // Point stays by the same character
     let (start, p) = (s.offset(), point(&b));
+    if p < s {
+        return keep_point(&b, || {
+            replace(&b, &s, &e, &new);
+        });
+    }
     let at = follow(&old, (p.min(e).offset() - start).max(0) as usize, &new);
     replace(&b, &s, &e, &new);
     b.place_cursor(&b.iter_at_offset(start + at as c_int));
@@ -338,99 +390,175 @@ pub fn set_fill_column(tab: &Tab, arg: Option<c_int>) {
     emacs_echo(tab, &format!("Fill column set to {n}"));
 }
 
-/// M-u M-l M-c: the region, else the next n words
-pub fn change_case(tab: &Tab, case: c_int, n: c_int) {
-    if writable(tab).is_none() {
-        return;
-    }
-    let times = if tab_buffer(tab).is_some_and(|b| b.has_selection()) { 1 } else { n.max(0) };
-    for _ in 0..times {
-        editor_mode_change_case(tab, case);
-    }
+/// A text in another case
+fn cased(text: &str, case: c_int) -> String {
+    let mut inside = false;
+    text.chars().map(|c| {
+        let upper = case == CASE_UPPER || case == CASE_CAPITALIZE && !inside;
+        inside = c.is_alphanumeric() || c == '\'' && in_prose();
+        if upper { c.to_uppercase().to_string() } else { c.to_lowercase().to_string() }
+    }).collect()
 }
 
-/// C-x C-u / C-x C-l: the case of the region
+/// M-u M-l M-c: the next n words, or those before; point goes after the next
+/// ones
+pub fn change_case(tab: &Tab, case: c_int, n: c_int) {
+    let Some(b) = writable(tab) else { return };
+    let p = point(&b);
+    let to = moved(&p, n, word_right, word_left);
+    let (s, e) = (p.min(to), p.max(to));
+    let old = b.text(&s, &e, true);
+    let new = cased(&old, case);
+    let end = if new == *old { e } else { replace(&b, &s, &e, &new) };
+    if s != e {
+        emacs_deactivate_mark(tab);
+    }
+    move_point(tab, &end);
+}
+
+/// C-x C-u / C-x C-l: the case of the region, or of its rectangle
 pub fn region_case(tab: &Tab, case: c_int) {
     let Some(b) = writable(tab) else { return };
-    let Some((s, e)) = region(tab) else {
-        return emacs_echo(tab, "The mark is not set now, so there is no region");
-    };
+    let Some((s, e)) = region(tab) else { return no_region(tab) };
+    let parts = rectangle_rows(tab).unwrap_or_else(|| vec![(s, e)]);
+    let parts: Vec<_> = parts.iter().filter(|(s, e)| s != e).map(|(s, e)| (s.offset(), e.offset())).collect();
     let at = point(&b).offset();
-    b.select_range(&e, &s);
-    editor_mode_change_case(tab, case);
-    b.place_cursor(&b.iter_at_offset(at));
-}
-
-/// Change the lines of the region with f, as one undo step
-fn map_lines(tab: &Tab, all: bool, f: impl FnOnce(Vec<&str>) -> Vec<String>) {
-    let Some(b) = writable(tab) else { return };
-    let (s, mut e) = if all && !b.has_selection() { b.bounds() } else { region_lines(tab, &b) };
-    if all && !b.has_selection() && e.starts_line() && e > s {
-        e.backward_char(); // the last line break ends a line
-    }
-    let old = b.text(&s, &e, true).to_string();
-    let new = f(old.split('\n').collect()).join("\n");
-    if new != old {
-        let line = point(&b).line();
-        let column = point(&b).line_offset();
-        replace(&b, &s, &e, &new);
-        let mut at = b.iter_at_line(line).unwrap_or_else(|| b.end_iter());
-        for _ in 0..column {
-            if at.ends_line() || !at.forward_char() {
-                break;
-            }
+    b.begin_user_action();
+    for (s, e) in parts.iter().rev() {
+        let (s, e) = (b.iter_at_offset(*s), b.iter_at_offset(*e));
+        let old = b.text(&s, &e, true);
+        let new = cased(&old, case);
+        if new != *old {
+            replace(&b, &s, &e, &new);
         }
-        b.place_cursor(&at);
+    }
+    b.end_user_action();
+    if !parts.is_empty() {
+        b.place_cursor(&b.iter_at_offset(at));
+        emacs_deactivate_mark(tab);
     }
 }
 
-/// C-x TAB: n columns to the right (negative: to the left; 4 without an
-/// argument)
+/// C-x TAB: the lines that start in the region n columns to the right
+/// (negative: to the left; 4 without an argument)
 pub fn indent_rigidly(tab: &Tab, arg: Option<c_int>) {
     let n = arg.unwrap_or(4).clamp(-1000, 1000);
-    map_lines(tab, false, |lines| {
-        lines.into_iter().map(|l| {
-            if l.trim().is_empty() {
-                return l.to_string();
+    let Some(b) = writable(tab) else { return };
+    let Some((s, e)) = region(tab) else { return no_region(tab) };
+    let first = s.line() + !s.starts_line() as c_int;
+    let last = e.line() - e.starts_line() as c_int;
+    keep_point(&b, || {
+        for line in first..=last {
+            let Some(mut start) = b.iter_at_line(line) else { break };
+            let (mut text, mut columns) = (start, 0);
+            while matches!(text.char(), ' ' | '\t') {
+                columns += if text.char() == '\t' { 8 - columns % 8 } else { 1 };
+                text.forward_char();
             }
-            if n >= 0 {
-                return " ".repeat(n as usize) + l;
-            }
-            let (mut cut, mut columns) = (0, 0);
-            for c in l.chars().take_while(|c| matches!(c, ' ' | '\t')) {
-                if columns >= -n {
-                    break;
-                }
-                columns += if c == '\t' { 8 } else { 1 };
-                cut += 1;
-            }
-            l[cut..].to_string()
-        }).collect()
+            // The new ones first: point stays before the text
+            let blanks = text.line_offset();
+            let new = if text.ends_line() { 0 } else { (columns + n).max(0) };
+            b.insert(&mut start, &" ".repeat(new as usize));
+            let mut end = start;
+            end.forward_chars(blanks);
+            b.delete(&mut start, &mut end);
+        }
     });
 }
 
-/// M-x sort-lines, reverse-region, delete-duplicate-lines
+/// M-x sort-lines: the lines of the region, the first and the last as far as
+/// they are in it
 pub fn sort_lines(tab: &Tab, _n: c_int) {
-    map_lines(tab, false, |mut lines| {
-        lines.sort();
-        lines.into_iter().map(str::to_string).collect()
-    });
+    let Some(b) = writable(tab) else { return };
+    let Some((s, e)) = region(tab) else { return no_region(tab) };
+    if s == e {
+        return;
+    }
+    let old = b.text(&s, &e, true);
+    let (text, end) = old.strip_suffix('\n').map_or((old.as_str(), ""), |t| (t, "\n"));
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    lines.sort();
+    let at = point(&b).offset();
+    replace(&b, &s, &e, &(lines.join("\n") + end));
+    b.place_cursor(&b.iter_at_offset(at));
+    emacs_deactivate_mark(tab);
 }
 
+/// M-x reverse-region: the whole lines in the region
 pub fn reverse_lines(tab: &Tab, _n: c_int) {
-    map_lines(tab, false, |lines| lines.into_iter().rev().map(str::to_string).collect());
+    let Some(b) = writable(tab) else { return };
+    let Some((mut s, mut e)) = region(tab) else { return no_region(tab) };
+    if !s.starts_line() {
+        s.forward_line();
+    }
+    if !e.ends_line() || e.starts_line() {
+        e.set_line_offset(0);
+        e.backward_char();
+    }
+    if e <= s {
+        fail(tab);
+        return emacs_echo(tab, "There are no full lines in the region");
+    }
+    let old = b.text(&s, &e, true);
+    let new = old.split('\n').rev().collect::<Vec<_>>().join("\n");
+    keep_point(&b, || {
+        replace(&b, &s, &e, &new);
+    });
+    emacs_deactivate_mark(tab);
 }
 
+/// M-x delete-duplicate-lines: of those the region touches, the first of
+/// each stays
 pub fn delete_duplicates(tab: &Tab, _n: c_int) {
-    map_lines(tab, false, |lines| {
-        let mut seen = std::collections::HashSet::new();
-        lines.into_iter().filter(|l| seen.insert(*l)).map(str::to_string).collect()
+    let Some(b) = writable(tab) else { return };
+    let Some((mut s, e)) = region(tab) else { return no_region(tab) };
+    if s == e {
+        return;
+    }
+    s.set_line_offset(0);
+    let mut last = e;
+    if e.starts_line() {
+        last.backward_char();
+    }
+    to_line_end(&mut last);
+    let mut seen = std::collections::HashSet::new();
+    let text = b.text(&s, &last, true);
+    let twice: Vec<c_int> = (s.line()..).zip(text.split('\n')).filter(|(_, l)| !seen.insert(*l)).map(|(i, _)| i).collect();
+    keep_point(&b, || {
+        for &line in twice.iter().rev() {
+            let Some(mut from) = b.iter_at_line(line) else { continue };
+            let mut to = from;
+            to.forward_line();
+            b.delete(&mut from, &mut to);
+        }
     });
 }
 
-/// M-x delete-trailing-whitespace: of the region, else of the text
+/// M-x delete-trailing-whitespace: of the region; else of the text, with the
+/// empty lines at its end
 pub fn delete_trailing(tab: &Tab, _n: c_int) {
-    map_lines(tab, true, |lines| lines.into_iter().map(|l| l.trim_end().to_string()).collect());
+    let Some(b) = writable(tab) else { return };
+    let selected = b.selection_bounds();
+    let (s, e) = selected.unwrap_or_else(|| b.bounds());
+    let (start, last) = (s.offset(), e.line() - !e.ends_line() as c_int);
+    let blank = |c: char| c.is_whitespace() && c != '\n' && c != '\x0c';
+    keep_point(&b, || {
+        for line in (s.line()..=last).rev() {
+            let Some(mut end) = b.iter_at_line(line) else { continue };
+            to_line_end(&mut end);
+            let mut cut = end;
+            while !cut.starts_line() && blank(before(&cut)) && cut.backward_char() {}
+            if end.offset() > start {
+                b.delete(&mut cut, &mut end);
+            }
+        }
+        let mut cut = b.end_iter();
+        while before(&cut) == '\n' && cut.backward_char() {}
+        if selected.is_none() && b.char_count() - cut.offset() > 1 {
+            cut.forward_char();
+            b.delete(&mut cut, &mut b.end_iter());
+        }
+    });
 }
 
 /// M-x count-words: of the region, else of the text

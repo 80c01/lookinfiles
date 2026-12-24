@@ -456,6 +456,7 @@ pub mod editor {
     pub mod editor;
     pub mod editor_block_cursor;
     pub mod editor_emacs;
+    pub mod editor_emacs_area;
     pub mod editor_emacs_base;
     pub mod editor_emacs_commands;
     pub mod editor_emacs_edit;

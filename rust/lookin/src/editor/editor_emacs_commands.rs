@@ -12,7 +12,7 @@ use crate::editor::editor_emacs_rect::{self as rect, Cut};
 use crate::editor::editor_emacs_rect_mode::{rectangle_exchange, rectangle_toggle};
 use crate::editor::editor_emacs_shell::{ask_command, ask_region};
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
-use crate::glib::TRUE;
+use crate::glib::{FALSE, TRUE};
 use gtk4::gdk::ffi as gdk;
 use gtk4::prelude::*;
 use gtk4::{MovementStep, TextIter};
@@ -47,17 +47,35 @@ fn kill_to(tab: &Tab, n: c_int, forward: fn(&mut TextIter), backward: fn(&mut Te
     kill(tab, &p, &to);
 }
 
-/// C-k: to the end of the line, the line break when there; n lines with an
+/// M-k
+fn kill_sentence(tab: &Tab, arg: Arg) {
+    let at_end = |p: TextIter| p.is_end() && before(&p) != '\n';
+    if n(arg) > 0 && tab_buffer(tab).is_some_and(|b| at_end(b.iter_at_mark(&b.get_insert()))) {
+        fail(tab);
+        return emacs_echo(tab, "End of buffer");
+    }
+    kill_to(tab, n(arg), sentence_right, sentence_left);
+}
+
+/// C-k: to the end of the line, the line break when no text is before it; n lines with an
 /// argument, 0: to the start of the line
 fn kill_line(tab: &Tab, arg: Arg) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = b.iter_at_mark(&b.get_insert());
     let mut to = p;
     match arg {
-        None if to.ends_line() => {
-            to.forward_char();
+        None if to.is_end() => {
+            fail(tab);
+            return emacs_echo(tab, "End of buffer");
         }
-        None => to_line_end(&mut to),
+        None => {
+            while matches!(to.char(), ' ' | '\t') && to.forward_char() {}
+            if to.ends_line() {
+                to.forward_line(); // only blanks were left: the line break too
+            } else {
+                to_line_end(&mut to);
+            }
+        }
         Some(n) if n > 0 => {
             to.forward_lines(n);
         }
@@ -114,22 +132,46 @@ fn select(tab: &Tab, from: &TextIter, to: &TextIter) {
     move_point(tab, from);
 }
 
-/// M-h: the paragraph with the empty line before it
+/// The region active: its mark goes on with f, point stays; false: it is not
+fn mark_further(tab: &Tab, f: impl FnOnce(&TextIter, bool) -> TextIter) -> bool {
+    let Some(b) = tab_buffer(tab) else { return false };
+    let mark = get(tab, |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != FALSE));
+    let Some(mark) = mark.map(|m| b.iter_at_mark(&m)) else { return false };
+    let p = b.iter_at_mark(&b.get_insert());
+    let to = f(&mark, mark < p);
+    replace_mark(tab, &to);
+    move_point(tab, &p);
+    true
+}
+
+/// M-h: the paragraph with the empty line before it; again: one more
 fn mark_paragraph(tab: &Tab, arg: Arg) {
     let Some(b) = tab_buffer(tab) else { return };
+    if mark_further(tab, |m, _| moved(m, n(arg), paragraph_right, paragraph_left)) {
+        return;
+    }
     let end = moved(&b.iter_at_mark(&b.get_insert()), n(arg).max(1), paragraph_right, paragraph_left);
     let start = moved(&end, -n(arg).max(1), paragraph_right, paragraph_left);
     select(tab, &start, &end);
 }
 
-/// C-M-SPC: the mark after the next expression
+/// C-M-SPC: the mark after the next expression; again: one more
 fn mark_sexp(tab: &Tab, arg: Arg) {
     let Some(b) = tab_buffer(tab) else { return };
+    if mark_further(tab, |m, back| moved(m, arg.unwrap_or(if back { -1 } else { 1 }), sexp_right, sexp_left)) {
+        return;
+    }
     let p = b.iter_at_mark(&b.get_insert());
-    select(tab, &p, &moved(&p, n(arg), sexp_right, sexp_left));
+    let to = moved(&p, n(arg), sexp_right, sexp_left);
+    if to == p && !p.is_end() {
+        fail(tab);
+        return emacs_echo(tab, "Containing expression ends prematurely");
+    }
+    select(tab, &p, &to);
 }
 
-/// M-z: kill up to the n-th character asked, with it
+/// M-z: kill up to the n-th character asked, with it (a small letter: a
+/// capital too)
 fn zap(tab: &Tab, c: char, n: c_int) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = b.iter_at_mark(&b.get_insert());
@@ -140,7 +182,7 @@ fn zap(tab: &Tab, c: char, n: c_int) {
                 fail(tab);
                 return emacs_echo(tab, &format!("Search failed: {c}"));
             }
-            let found = to.char() == c;
+            let found = to.char() == c || to.char().to_lowercase().eq([c]);
             to.forward_char();
             if found {
                 break;
@@ -181,10 +223,10 @@ const COMMANDS: &[Command] = &[
     }),
     command("rectangle-mark-mode", &["C-x SPC"], |t, _| rectangle_toggle(t)),
     command("kill-region", &["C-w"], |t, _| {
-        if rectangle(t).is_some() { rect::cut(t, Cut::Kill) } else { kill_region(t) }
+        if rectangle(t).is_some() { rect::cut_shown(t, Cut::Kill) } else { kill_region(t) }
     }),
     command("kill-ring-save", &["M-w"], |t, _| {
-        if rectangle(t).is_some() { rect::cut(t, Cut::Copy) } else { copy_region(t) }
+        if rectangle(t).is_some() { rect::cut_shown(t, Cut::Copy) } else { copy_region(t) }
     }),
     command("yank", &["C-y"], |t, a| {
         if a.is_some() || !rect::yank_killed(t) {
@@ -196,19 +238,19 @@ const COMMANDS: &[Command] = &[
     command("kill-whole-line", &["C-S-DEL"], kill_whole_line),
     command("kill-word", &["M-d"], |t, a| kill_to(t, n(a), word_right, word_left)),
     command("backward-kill-word", &["M-DEL", "C-DEL"], |t, a| kill_to(t, -n(a), word_right, word_left)),
-    command("kill-sentence", &["M-k"], |t, a| kill_to(t, n(a), sentence_right, sentence_left)),
+    command("kill-sentence", &["M-k"], kill_sentence),
     command("kill-sexp", &[], |t, a| kill_to(t, n(a), sexp_right, sexp_left)),
     command("zap-to-char", &["M-z"], |t, a| read_char(t, "Zap to char: ", n(a), zap)),
     command("quoted-insert", &[], // C-q quits the program
              |t, a| read_char(t, "Insert as it is: ", n(a), insert_repeated)),
-    command("delete-char", &["C-d"], |t, a| delete_chars(t, n(a))),
+    command("delete-char", &["C-d"], |t, a| delete_chars(t, n(a), a.is_some())),
     command("open-line", &["C-o"], |t, a| open_line(t, n(a))),
     command("newline", &["C-m"], |t, a| insert_repeated(t, '\n', n(a))),
     command("newline-and-indent", &["C-j"], |t, a| newline_indent(t, n(a))),
     command("transpose-chars", &["C-t"], |t, a| transpose_chars(t, n(a))),
     command("transpose-words", &["M-t"], |t, a| transpose_words(t, n(a))),
     command("transpose-lines", &["C-x C-t"], |t, a| transpose_lines(t, n(a))),
-    command("delete-indentation", &["M-^"], |t, a| join_line(t, n(a))),
+    command("delete-indentation", &["M-^"], |t, a| join_line(t, a)),
     command("delete-horizontal-space", &["M-\\"], |t, a| delete_blanks(t, n(a))),
     command("just-one-space", &["M-SPC"], |t, a| one_space(t, n(a))),
     command("delete-blank-lines", &["C-x C-o"], |t, a| delete_blank_lines(t, n(a))),
@@ -296,8 +338,11 @@ pub fn run_bound(tab: &Tab, keys: &str) -> bool {
 /// Run a command by its name; false: no such command here
 pub fn run_named(tab: &Tab, name: &str) -> bool {
     let found = COMMANDS.iter().find(|c| c.name == name);
-    if let Some(c) = found {
-        (c.run)(tab, None);
+    if let (Some(c), Some(b)) = (found, tab_buffer(tab)) {
+        // As by a key: a change ends the region
+        if changes_text(&b, || (c.run)(tab, None)) {
+            emacs_deactivate_mark(tab);
+        }
     }
     found.is_some()
 }

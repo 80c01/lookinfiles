@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::editor::editor::{editor_close, editor_close_other_views, editor_set_mode, editor_split_tab, editor_toggle_line_numbers};
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_save::{editor_named_path, editor_save_soon};
-use crate::editor::editor_modes::{bar_clip, editor_mode_align_text, editor_mode_goto_line, editor_mode_toggle_wrap,
+use crate::editor::editor_modes::{bar_clip, editor_mode_align_text, editor_mode_toggle_wrap, editor_modes_update_status,
                                 editor_modes_handle_key,
                                 editor_modes_step_tab, editor_save_tab_as};
 use crate::code::code_complete::code_complete_trigger;
@@ -19,6 +19,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL};
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 pub use crate::editor::editor_emacs_base::{emacs_close_minibuffer, emacs_echo, emacs_prompt, emacs_prompt_set_completions};
+use crate::editor::editor_emacs_area::places;
 use crate::editor::editor_emacs_base::*;
 pub use crate::editor::editor_emacs_isearch::emacs_isearch_exit;
 use crate::editor::editor_emacs_isearch::{isearch_key, isearch_query, run_motion, isearch_start, isearch_typed, IsearchKey};
@@ -26,8 +27,8 @@ use crate::editor::editor_emacs_commands::{command_names, key_name, run_bound, r
 use crate::editor::editor_emacs_edit::{delete_chars, insert_repeated};
 use crate::editor::editor_emacs_history::{history_add, history_step};
 use crate::editor::editor_emacs_macro::{macro_abort, macro_play, macro_played, macro_record, macro_recording, macro_start, macro_stop, Key};
-use crate::editor::editor_emacs_move::{line_indent, move_step};
-use crate::editor::editor_emacs_rect_mode::{places, rectangle_after_key, rectangle_key, rectangle_show};
+use crate::editor::editor_emacs_move::{leave_mark, line_indent, move_step};
+use crate::editor::editor_emacs_rect_mode::{jump_point, rectangle_after_key, rectangle_key, rectangle_show};
 use crate::editor::editor_emacs_replace::{replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed};
 use crate::editor::editor_modes_private::{EditorModeState,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
@@ -47,7 +48,6 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
 
 /// C-u 0 C-x e plays it no more than that
@@ -313,7 +313,7 @@ fn on_emacs_mb_entry_activate(tab: &Tab) {
             write_file(tab, &text);
         }
         EMACS_MINI_GOTO_LINE => {
-            editor_mode_goto_line(tab, crate::glib::atoi(text.as_bytes()));
+            goto_line(tab, crate::glib::atoi(text.as_bytes()));
             emacs_close_minibuffer(tab);
         }
         EMACS_MINI_QUERY_REPLACE_FIND => replace_find_typed(tab, &text),
@@ -406,6 +406,11 @@ fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         return match isearch_key(tab, keyval, state) {
             IsearchKey::Used => TRUE,
             IsearchKey::Entry => FALSE,
+            IsearchKey::Run(_) if ctrl && lower(keyval) == key(gdk::GDK_KEY_u) => {
+                set(tab, |s| s.emacs_universal_arg = TRUE);
+                argument_start(tab);
+                TRUE
+            }
             IsearchKey::Run(motion) => {
                 if emacs_handle_key(tab, keyval, state) == FALSE && motion {
                     run_motion(tab, keyval, false);
@@ -767,13 +772,24 @@ fn ctrl_x_command(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: boo
     TRUE
 }
 
+/// M-g g: past the last line, the end; the mark stays where point was
+fn goto_line(tab: &Tab, line: c_int) {
+    let (Some(b), Some(view)) = (tab_buffer(tab), tab_view(tab)) else { return };
+    leave_mark(tab, &b.iter_at_mark(&b.get_insert()));
+    let line = line.max(1) - 1;
+    let mut to = b.iter_at_line(line).filter(|_| line < b.line_count()).unwrap_or_else(|| b.end_iter());
+    jump_point(tab, &to);
+    view.scroll_to_iter(&mut to, 0.2, true, 0.0, 0.5);
+    editor_modes_update_status(tab);
+}
+
 /// The M-g keys
 fn meta_g_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
     let Some(app) = tab.app.get() else { return FALSE };
     if let (true, Some(n)) = (is_key(gdk::GDK_KEY_g, gdk::GDK_KEY_G), argument(tab)) {
         emacs_echo(tab, "");
-        editor_mode_goto_line(tab, n);
+        goto_line(tab, n);
     } else if is_key(gdk::GDK_KEY_g, gdk::GDK_KEY_G) {
         emacs_open_minibuffer(tab, EMACS_MINI_GOTO_LINE, "Goto line: ", "");
     } else if is_key(gdk::GDK_KEY_i, gdk::GDK_KEY_I) {
@@ -808,18 +824,15 @@ pub fn emacs_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         return run_key(tab, keyval, state);
     };
     // The region is active: a command that changes the text ends it
-    let changed = Rc::new(Cell::new(false));
-    let handler = b.connect_changed({
-        let changed = changed.clone();
-        move |_| changed.set(true)
-    });
-    let used = run_active_key(tab, keyval, state);
-    b.disconnect(handler);
-    if changed.get() {
+    let mut used = FALSE;
+    if changes_text(&b, || used = run_active_key(tab, keyval, state)) {
         emacs_deactivate_mark(tab);
     } else if used == FALSE {
         let text = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
         if keyval == key(gdk::GDK_KEY_BackSpace) || keyval == key(gdk::GDK_KEY_Delete) {
+            if rectangle(tab).is_some() {
+                emacs_deactivate_mark(tab); // of no size: one character
+            }
             set(tab, |s| s.emacs_mark_active = FALSE); // GTK deletes the region, as Emacs
         } else if text && !is_function_key(keyval) {
             emacs_deactivate_mark(tab); // typed at point, not over the region
@@ -972,7 +985,7 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     }
     if let (Some(n), false) = (argument(tab), ctrl || alt) {
         if keyval == key(gdk::GDK_KEY_BackSpace) {
-            delete_chars(tab, -n);
+            delete_chars(tab, -n, true);
             return TRUE;
         }
         if let Some(c) = key_char(keyval) {

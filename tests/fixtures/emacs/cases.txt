@@ -144,3 +144,223 @@ alpha\nbeta gamma\n  delta\nepsilo\cn zeta eta\ntheta	C-M-% \ ( . \ ) e RET \ 1 
 x\c	M-x d e l e t e - t r a i l i n g - w h i t e s p a c e RET	x	1	-	KILL
 \cx	C-x r SPC p M-> C-x r j p	x	0	-	KILL
 int main(void) {\n    if (a[1\c] == "x") {\n        return 0x1f;\n    }\n}\n	C-SPC M-> C-u C-SPC	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	28	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\nth\ceta	C-x h M-f C-x r t Z RET	alphaZ\nbeta Zgamma\n  delZta\nepsilZon zeta eta\nthetaZ	52	-	KILL
+int ma\cin(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-SPC C-n C-f M-w C-y	int main(void) {\n    if in(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	42	-	in(void) {\n    if 
+one two  three\nfoo(bar, baz) = \cqux;\n\n    indented line here\nlast one	M-h M-f C-w C-y	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	36	-	 two  three\nfoo(bar, baz) = qux;\n
+a b c d\ne\c f g h\ni j k l	C-u - 1 C-k	 f g h\ni j k l	0	-	a b c d\ne
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZ\coo\n\n\n	M-h C-n C-f C-x r N	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\n1 abc\n2 Zoo\n3 \n\n	68	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't st\cop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-q	L'été (très chaud).  Il fait 30 °C !  Don't stop...  Ok?\n  \nZoo\nabc\nZoo\n\n\n	46	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        r\ceturn 0x1f;\n    }\n}\n	M-a	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	0	-	KILL
+int ma\cin(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-x SPC M-f x	int mainx(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	9	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    i\cndented line here\nlast one	C-M-SPC C-n C-f C-x r M-w M-> C-x r y	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast onedented\n        ne    	89	-	KILL
+one two  three\nfoo(bar,\c baz) = qux;\n\n    indented line here\nlast one	C-x SPC M-f C-x r M-w M-> C-x r y	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one baz	72	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\nth\ceta	C-SPC C-n C-f M-% e RET x RET !	alpha\nbeta gamma\n  delta\nepsilon zeta eta\nthxta	45	-	KILL
+a b c d\ne f g h\ni j\c k l	M-h M-f M-w C-y	a b c d\ne f g h\ni j k l b c d\ne f g h\ni j k l	23	-	 b c d\ne f g h\ni j k l
+alpha\nbeta gamma\n  delta\nepsilon ze\cta eta\ntheta	C-M-SPC C-n C-f C-x r o	alpha\nbeta gamma\n  delta\nepsil       on zeta eta\ntheta	37	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nl\cast one	C-M-SPC M-f C-x r s q C-e C-x r i q	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	68	-	KILL
+alpha\nbeta\c gamma\n  delta\nepsilon zeta eta\ntheta	C-M-SPC M-f C-w C-y	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	16	-	
+one two  three\nfoo(bar, baz) = qux;\n\n    indente\cd line here\nlast one	C-u 2 C-k	one two  three\nfoo(bar, baz) = qux;\n\n    indente	48	-	d line here\nlast one
+def f(self, *args):\n    """\cDoc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-x SPC M-f C-x r N	def f(self, *args):\n    """1 Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	32	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n\c	M-h M-f C-x r k C-x r y	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n          	100	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b\c>gras</b> fin	C-u 2 M-f	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	78	-	KILL
+def f(self, *args):\n    """Doc. M\core."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-x h C-n C-f C-x r N	def f(self, *args):\n1     """Doc. More."""\n2     x = {'k': [1, 2]}  \n3 \n4 \n5     return self.a_b(x)\n6 	23	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]} \c \n\n\n    return self.a_b(x)\n	C-M-SPC M-f C-u 2 C-x TAB	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	77	77	KILL
+int main(void) {\n    if (a[1] == "x") {\n        re\cturn 0x1f;\n    }\n}\n	C-x h C-n C-f M-w	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	18	-	   if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n
+one two  three\nfoo(\cbar, baz) = qux;\n\n    indented line here\nlast one	M-h M-f C-u 2 C-x TAB	one two  three\n  foo(bar, baz) = qux;\n\n    indented line here\nlast one	3	-	KILL
+one t\cwo  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-M-SPC C-n C-f C-w	one twor, baz) = qux;\n\n    indented line here\nlast one	7	-	  three\nfoo(ba
+int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n\c	C-SPC C-n C-f C-w C-y	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	69	-	
+\cUne phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x SPC C-n C-f C-x r c	 ne phrase.  Deux phrases !  Trois ?\n té à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	37	-	KILL
+one two  three\nfoo(bar, baz) = qux\c;\n\n    indented line here\nlast one	C-SPC M-f C-w	one two  three\nfoo(bar, baz) = qux line here\nlast one	34	-	;\n\n    indented
+def f(self, *args):\n    """Doc. More."""\n\c    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-M-SPC M-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	46	46	KILL
+one two  three\nfoo(bar, baz)\c = qux;\n\n    indented line here\nlast one	C-x SPC C-n C-f C-u 2 C-x TAB	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	36	28	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta\c eta\ntheta	M-h M-f C-x r c	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5	47	KILL
+int main(void)\c {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-M-SPC C-n C-f M-% e RET x RET !	int main(void) {\n    if (a[1] == "x") {\n        rxturn 0x1f;\n    }\n}\n	50	-	KILL
+alpha\n\cbeta gamma\n  delta\nepsilon zeta eta\ntheta	C-M-SPC M-f C-x r d	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	10	10	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return \cself.a_b(x)\n	C-x h M-f C-x r o	   def f(self, *args):\n       """Doc. More."""\n       x = {'k': [1, 2]}  \n\n\n       return self.a_b(x)\n	3	-	KILL
+L'été (très \cchaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-g g 2 RET	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	37	-	KILL
+def f(self, *args)\c:\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-x SPC C-n C-f M-x s o r t - l i n e s RET	def f(self, *args)    """Doc. More.""\n:"\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	39	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois \c-7.\n\nfin <b>gras</b> fin	C-M-SPC M-f C-x r M-w M-> C-x r y	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	83	-	KILL
+int main(void) {\n    if \c(a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-M-SPC M-f C-x r N	int main(void) {\n    if (a1 [1] == "x") {\n        return 0x1f;\n    }\n}\n	26	-	KILL
+alpha\nbeta gamma\n  de\clta\nepsilon zeta eta\ntheta	C-M-% ^ RET > RET !	alpha\nbeta gamma\n  delta\n>epsilon zeta eta\n>theta	44	-	KILL
+a b c d\ne f g h\n\ci j k l	C-M-SPC C-n C-f	a b c d\ne f g h\ni j k l	23	17	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\c\ntheta	C-SPC C-n C-f C-u 2 C-x TAB	alpha\nbeta gamma\n  delta\nepsilon zeta eta\n  theta	49	-	KILL
+L'été (très chaud).  Il fa\cit 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-h C-n C-f C-x r k C-x r y	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	59	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        return 0\cx1f;\n    }\n}\n	C-M-SPC M-f DEL	int main(void) {\n    if (a[1] == "x") {\n        return 0x1;\n    }\n}\n	58	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à l\ca mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x h M-f M-x s o r t - l i n e s RET	Une\n phrase.  Deux phrases !  Trois ?\nfin <b>gras</b> fin\nÉté à la mer, 42 fois -7.	3	-	KILL
+one two  three\nfoo(bar, b\caz) = qux;\n\n    indented line here\nlast one	C-SPC M-f C-x r N	one two  three\nfoo(bar, b1 az) = qux;\n\n    indented line here\nlast one	29	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon \czeta eta\ntheta	C-SPC M-f C-x r r q M-> C-x r i q	alpha\nbeta gamma\n  delta\nepsilon zeta eta\nthetazeta	51	-	KILL
+one two  three\nfoo(b\car, baz) = qux;\n\n    indented line here\nlast one	C-M-b	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	19	-	KILL
+alpha\nbeta g\camma\n  delta\nepsilon zeta eta\ntheta	C-x h C-n C-f C-w C-y	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	47	-	eta gamma\n  delta\nepsilon zeta eta\ntheta
+one two  three\nfoo(bar, baz) = qux;\n\n    indented li\cne here\nlast one	C-M-r \ < f RET	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	15	-	KILL
+alpha\nbeta gamma\n  delt\ca\nepsilon zeta eta\ntheta	M-h C-n C-f C-x r c	alpha\nb    gamma\n     ta\ne    on zeta eta\nt	7	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't s\ctop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-u	L'été (très chaud).  Il fait 30 °C !\nDon't sTOP...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	47	-	KILL
+Une\c phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x C-t	Été à la mer, 42 fois -7.\nUne phrase.  Deux phrases !  Trois ?\n\nfin <b>gras</b> fin	63	-	KILL
+int main(vo\cid) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-SPC M-f C-x r d	int main(vo) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	11	-	KILL
+Une phrase.  Deux\c phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-M-SPC C-n C-f C-x C-u	Une phrase.  Deux phrases !  TROIS ?\nÉTÉ À LA MER, 42 Fois -7.\n\nfin <b>gras</b> fin	55	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras<\c/b> fin	C-u - 1 M-c	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>Gras</b> fin	76	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras\c</b> fin	C-x SPC C-n C-f C-x r k	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras/b> fin	75	-	KILL
+int ma\cin(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-x h M-f M-x r e v e r s e - r e g i o n RET	int main(void) {\n}\n    }\n        return 0x1f;\n    if (a[1] == "x") {\n	3	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nla\cst one	C-M-SPC M-f C-x r k C-x r y	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	64	64	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\c\n	C-SPC C-n C-f M-x s o r t - l i n e s RET	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	75	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\c\n\n	C-M-SPC C-n C-f C-x r t Z RET	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\nZ	76	-	KILL
+one two  three\nfoo(\cbar, baz) = qux;\n\n    indented line here\nlast one	C-SPC M-f M-w	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	22	-	bar
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line her\ce\nlast one	C-SPC M-f C-x r k	one two  three\nfoo(bar, baz) = qux;\n\n    indented line her\nlast one	58	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -\c7.\n\nfin <b>gras</b> fin	M-c	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	61	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la\c mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-SPC M-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	49	45	KILL
+int main(void) {\n    if (a[1] == "x") {\n \c       return 0x1f;\n    }\n}\n	M-h C-n C-f M-w	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	18	-	   if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n
+int main(void) {\n    if (a[1] == "x") {\n        retu\crn 0x1f;\n    }\n}\n	C-SPC M-f C-x r o	int main(void) {\n    if (a[1] == "x") {\n        retu  rn 0x1f;\n    }\n}\n	52	-	KILL
+alpha\nbeta gamma\n  delta\n\cepsilon zeta eta\ntheta	C-t	alpha\nbeta gamma\n  deltae\npsilon zeta eta\ntheta	26	-	KILL
+L'été \c(très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-SPC M-f C-x r k C-x r y	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	11	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = \c{'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-x SPC M-f C-x r k	def f(self, *args):\n    """Doc. More."""\n    x = : [1, 2]}  \n\n\n    return self.a_b(x)\n	49	-	KILL
+L'été (très chaud).  Il \cfait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-x h M-f M-w	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	5	-	 (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n
+one two\c  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-M-SPC M-f M-x r e v e r s e - r e g i o n RET	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	14	14	KILL
+Une phra\cse.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x h C-n C-f C-w	Une phrase.  Deux phrases !  Trois ?\nÉ	38	-	té à la mer, 42 fois -7.\n\nfin <b>gras</b> fin
+in\ct main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	M-h M-f C-w	int	3	-	 main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, \c42 fois -7.\n\nfin <b>gras</b> fin	C-M-SPC M-f M-w C-y	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	53	-	
+a b\c c d\ne f g h\ni j k l	C-M-SPC C-n C-f C-x r r q M-> C-x r i q	a b c d\ne f g h\ni j k lc\n       g	33	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    inde\cnted line here\nlast one	M-t	one two  three\nfoo(bar, baz) = qux;\n\n    line indented here\nlast one	54	-	KILL
+int main(void) {\n    if (a[1] == "x\c") {\n        return 0x1f;\n    }\n}\n	C-x h M-f C-w C-y	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	69	-	 main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n\c  \nZoo\nabc\nZoo\n\n\n	M-k	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n\n\n\n	58	-	  \nZoo\nabc\nZoo
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> \cfin	C-x SPC C-n C-f C-x r N	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> 1 fin	83	-	KILL
+a b c d\ne f g\c h\ni j k l	C-M-SPC C-n C-f C-u 2 C-x TAB	a b c d\ne f g h\n  i j k l	24	-	KILL
+one two  three\nfoo(bar, \cbaz) = qux;\n\n    indented line here\nlast one	C-SPC M-f C-u 2 C-x TAB	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	27	24	KILL
+int m\cain(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-x SPC C-n C-f C-x C-l	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	23	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta \ceta\ntheta	M-^	alpha\nbeta gamma\n  delta epsilon zeta eta\ntheta	24	-	KILL
+\ca b c d\ne f g h\ni j k l	C-x h M-f C-x r k	a\ne\ni	1	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x \c= {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-M-SPC M-f M-x s o r t - l i n e s RET	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	53	-	KILL
+one two  three\nfoo(bar, ba\cz) = qux;\n\n    indented line here\nlast one	C-x h M-f M-w C-y	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	68	-	 two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZo\co\n\n\n	C-x SPC C-n C-f C-x r k C-x r y	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZo\no\n \n	75	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k\c': [1, 2]}  \n\n\n    return self.a_b(x)\n	M-h M-f C-x r k	 f(self, *args):\n """Doc. More."""\n x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	0	-	KILL
+int main(void) {\n    if (a[1] \c== "x") {\n        return 0x1f;\n    }\n}\n	C-SPC C-n C-f C-x r c	int main(void) {\n    if (a[1]  = "x") {\n        retur  0x1f;\n    }\n}\n	53	-	KILL
+Une phrase.  D\ceux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x SPC M-f DEL	Une phrase.  D phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	14	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42\c fois -7.\n\nfin <b>gras</b> fin	M-h C-n C-f M-x r e v e r s e - r e g i o n RET	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	38	63	KILL
+alpha\nbeta gamm\ca\n  delta\nepsilon zeta eta\ntheta	C-M-SPC C-n C-f M-x s o r t - l i n e s RET	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	25	-	KILL
+L'été (très chaud).  Il fait 30 °C !\n\cDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-x h C-n C-f C-x r c	L'été (très chaud).  Il fait 30 °C !\n on't stop...  Ok?  \n  \n oo\n bc\n oo\n\n\n	37	-	KILL
+a b c d\ne \cf g h\ni j k l	C-M-SPC M-f C-g	a b c d\ne f g h\ni j k l	11	-	KILL
+one two  thr\cee\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-M-SPC C-n C-f C-x r s q C-e C-x r i q	one two  three\nfoo(bar, baz) = qux;\nfoo(bar, baz)\n\n    indented line here\nlast one	49	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\nt\cheta	C-u 2 M-d	alpha\nbeta gamma\n  delta\nepsilon zeta eta\nt	43	-	heta
+def f(self, *args):\n    """Doc. More."\c""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-M-SPC M-f C-x C-x	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	46	46	KILL
+one two  three\nfoo(bar, b\caz) = qux;\n\n    indented line here\nlast one	M-h C-n C-f C-x r k	one two  three\noo(bar, baz) = qux;\n\n    indented line here\nlast one	15	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\n\cabc\nZoo\n\n\n	C-SPC C-n C-f C-x r k	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nbc\noo\n\n\n	68	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return sel\cf.a_b(x)\n	C-M-SPC M-f M-w	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	82	-	
+Une phrase.  Deux phrases !  Trois\c ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x SPC M-f M-% e RET x RET !	Une phrasx.  Dxux phrasxs !  Trois ?\nÉté à la mxr, 42 fois -7.\n\nfin <b>gras</b> fin	48	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't stop.\c..  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-x SPC M-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	54	48	KILL
+int main(void) {\n    if (a[1] == "x") {\n    \c    return 0x1f;\n    }\n}\n	C-x h C-n C-f M-w C-y	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n   if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	69	-	   if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n
+one two  three\nfoo(bar, baz) = qu\cx;\n\n    indented line here\nlast one	M-d C-f M-d C-y M-y	one two  three\nfoo(bar, baz) = qu;x line here\nlast one	35	-	\n\n    indented
+one two  three\nfoo(bar, baz) = qux;\n\n    indented lin\ce here\nlast one	M-h M-f M-x s o r t - l i n e s RET	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	49	-	KILL
+\cUne phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	M-h M-f C-x r o	   Une phrase.  Deux phrases !  Trois ?\n   Été à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	3	-	KILL
+a b c d\ne \cf g h\ni j k l	M-h M-f C-x r d	a\ne\ni	1	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDo\cn't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-SPC M-f C-x r c	L'été (très chaud).  Il fait 30 °C !\nDo    stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	39	-	KILL
+int main(void) {\n    if (a\c[1] == "x") {\n        return 0x1f;\n    }\n}\n	M-h M-f M-x r e v e r s e - r e g i o n RET	int main(void) {\n}\n    }\n        return 0x1f;\n    if (a[1] == "x") {\n	3	-	KILL
+a b c d\ne f g h\ni j k l\c	M-h M-f M-w	a b c d\ne f g h\ni j k l	1	-	 b c d\ne f g h\ni j k l
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 f\cois -7.\n\nfin <b>gras</b> fin	C-x h C-n C-f M-x r e v e r s e - r e g i o n RET	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\nfin <b>gras</b> fin\n	38	-	KILL
+Une p\chrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-M-SPC C-n C-f C-w C-y	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	43	-	.  Deux phrases !  Trois ?\nÉté à 
+L'été (très chaud).  Il fait 30 °C !\nDon\c't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-DEL	L'été (très chaud).  Il fait 30 °C !\n't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	37	-	Don
+a b c d\ne f g h\ni j k\c l	C-M-SPC C-n C-f C-x r k	a b c d\ne f g h\ni j k l	23	23	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented li\cne here\nlast one	M-h C-n C-f M-w C-y	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one   indented line here\nlast one	68	-	   indented line here\nlast one
+alpha\nbeta gamma\n \c delta\nepsilon zeta eta\ntheta	C-M-SPC M-f M-% e RET x RET !	alpha\nbeta gamma\n  delta\nxpsilon zxta xta\nthxta	45	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b\c> fin	C-x SPC C-n C-f C-x r d	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b fin	78	-	KILL
+L'\cété (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-e	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	19	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> f\cin	C-x SPC M-f C-x r d	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> f	81	-	KILL
+one two  three\nfoo(b\car, baz) = qux;\n\n    indented line here\nlast one	M-h C-n C-f C-w	one two  three\nf\n    indented line here\nlast one	16	-	oo(bar, baz) = qux;\n
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line \chere\nlast one	C-x SPC M-f C-u 2 C-x TAB	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	59	55	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nab\cc\nZoo\n\n\n	M-h C-n C-f C-u 2 C-x TAB	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\n  Zoo\n\n\n	66	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\nt\cheta	C-SPC M-f C-g	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	47	-	KILL
+def f(self, *args):\n    """D\coc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-x h M-f C-w	def	3	-	 f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n
+a b c d\ne f g h\ni\c j k l	C-M-SPC M-f C-x r r q M-> C-x r i q	a b c d\ne f g h\ni j k l	23	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\c\n\n    return self.a_b(x)\n	M-h C-n C-f C-w C-y	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	90	-	   return self.a_b(x)\n
+al\cpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	C-SPC M-f C-x r s q C-e C-x r i q	alphapha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	8	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\c\n    }\n}\n	C-M-SPC C-n C-f M-x r e v e r s e - r e g i o n RET	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	67	-	KILL
+one two  \cthree\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-M-SPC C-n C-f C-x r d	one two  t\nfoo(bar, b= qux;\n\n    indented line here\nlast one	21	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon ze\cta eta\ntheta	C-M-SPC C-n C-f M-w	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	47	-	 eta\ntheta
+L'été (très chaud).  Il fait\c 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-d M-d C-y	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	34	-	 30 °C
+a b c d\ne\c f g h\ni j k l	C-SPC C-n C-f C-x r o	a b c d\ne  f g h\ni  j k l	9	-	KILL
+a b c d\ne f g h\ni j\c k l	C-M-SPC C-n C-f M-w C-y	a b c d\ne f g h\ni j k l l	25	-	 l
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(\cx)\n	C-M-SPC C-n C-f C-x C-x	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	88	90	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <\cb>gras</b> fin	C-x h C-n C-f C-x r o	Une phrase.  Deux phrases !  Trois ?\nÉ                  té à la mer, 42 fois -7.\n\nf                  in <b>gras</b> fin	38	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon'\ct stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-SPC M-f	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	42	41	KILL
+int main(void) {\n    if (a[1] \c== "x") {\n        return 0x1f;\n    }\n}\n	C-M-f	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	32	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\c\nZoo\n\n\n	C-u 2 C-d	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabcoo\n\n\n	68	-	\nZ
+int main(void) {\n    if (a[1] == \c"x") {\n        return 0x1f;\n    }\n}\n	C-M-SPC M-f C-x C-u	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	35	35	KILL
+alpha\nbeta gamma\n  delta\nepsilon\c zeta eta\ntheta	C-x h M-f C-u 2 C-x TAB	alpha\n  beta gamma\n    delta\n  epsilon zeta eta\n  theta	5	-	KILL
+Une phrase.  Deux phrases !  Trois \c?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x SPC C-n C-f C-x r M-w M-> C-x r y	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin?\n                    	105	-	KILL
+one two  three\nfoo(bar\c, baz) = qux;\n\n    indented line here\nlast one	C-SPC C-n C-f C-x r d	one two  three\n, baz) = qux;\n\nented line here\nlast one	30	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>\cgras</b> fin	C-x SPC M-f M-x s o r t - l i n e s RET	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	75	-	KILL
+L'été \c(très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-M-SPC C-n C-f C-x r c	L'été (           .  Il fait 30 °C !\nDon't s             \n  \nZoo\nabc\nZoo\n\n\n	44	-	KILL
+L'été (très chaud\c).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-h C-n C-f C-x r o	L'été (très chaud).  Il fait 30 °C !\n Don't stop...  Ok?  \n   \nZoo\nabc\nZoo\n\n\n	38	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line\c here\nlast one	C-SPC C-n C-f M-w	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	68	-	 here\nlast one
+alpha\nbeta gamma\n  delta\nepsilon\c zeta eta\ntheta	C-x h C-n C-f C-u 2 C-x TAB	alpha\nbeta gamma\n    delta\n  epsilon zeta eta\n  theta	7	-	KILL
+int main(void) {\n    if (a[1] == "x"\c) {\n        return 0x1f;\n    }\n}\n	C-x SPC M-f C-x r r q M-> C-x r i q	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n= "x"\n 0x1f	80	-	KILL
+a b c d\ne f g h\n\ci j k l	C-SPC M-f M-% e RET x RET !	a b c d\ne f g h\n!i j k l	17	-	KILL
+alpha\nbeta gamma\n  delta\nepsi\clon zeta eta\ntheta	C-x SPC C-n C-f C-x r s q C-e C-x r i q	alpha\nbeta gamma\n  delta\nepsilon zeta eta\nthetal\n     a	55	-	KILL
+L'été (très chaud).  Il fai\ct 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-M-SPC C-n C-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	58	28	KILL
+a \cb c d\ne f g h\ni j k l	M-SPC C-x u C-a C-u 3 C-f	a b c d\ne f g h\ni j k l	3	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\c\n	C-M-f M-u C-a C-M-SPC C-b DEL	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n	74	-	KILL
+\ca b c d\ne f g h\ni j k l	M-\ C-M-% \ ( . \ ) e RET \ 1 _ RET !	!a b c d\ne f g h\ni j k l	1	-	KILL
+alpha\nbeta \cgamma\n  delta\nepsilon zeta eta\ntheta	C-u 2 C-a C-s z z RET C-x C-t	alpha\nbeta gamma\nepsilon zeta eta\n  delta\ntheta	42	-	KILL
+one two  three\nfoo(bar, ba\cz) = qux;\n\n    indented line here\nlast one	C-x SPC C-p C-x r c C-x SPC C-u 2 C-n C-x r N C-u 2 C-a	one two  three\n1 foo(bar, baz) = qux;\n2 \n    indented line here\nlast one	41	-	KILL
+Une phrase.  De\cux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-s e RET C-M-u C-f	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	25	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin\c	C-u 2 M-d C-M-f	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	83	-	
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one\c	C-r a C-r RET C-u 2 M-d C-o	one two  three\nfoo(bar, b\n;\n\n    indented line here\nlast one	25	-	az) = qux
+a b c d\ne f g h\ni j k\c l	C-x SPC C-u 2 C-e C-g C-SPC C-u 2 C-e C-x r N M-d M-d C-y	a b c d\ne f g h\ni j k l1 	25	-	1 
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZo\co\nabc\nZoo\n\n\n	( a ) C-s a C-f C-b	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZo(a)o\nabc\nZoo\n\n\n	69	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\n\cfin <b>gras</b> fin	C-M-SPC M-e	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	83	67	KILL
+one two  three\nfoo(bar, ba\cz) = qux;\n\n    indented line here\nlast one	C-b C-s e C-s C-r RET	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	47	-	KILL
+int \cmain(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	M-d C-f M-d C-y M-y C-u 2 C-e C-y C-x SPC C-n C-x r o	int (main) {\n    if (a[1] == "x") {main\n        return 0x1f;\n    }\n}\n	39	39	void
+def f(self, *args):\n    """Doc. More."""\n    x \c= {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-u 0 C-k DEL M-b C-k C-k	def f(self, *args):\n    """Doc. \n\n    return self.a_b(x)\n	32	-	More."""= {'k': [1, 2]}  \n
+L'été (très chaud).  \cIl fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-h C-M-d M-x s o r t - l i n e s RET C-x h C-u 2 C-a C-x C-l	L'été (Don't stop...  Ok?  \ntrès chaud).  il fait 30 °c !\n  \nzoo\nabc\nzoo\n\n\n	28	-	KILL
+one two  three\c\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-SPC C-a C-x r N C-u 2 M-f C-u - 1 M-c	1 One two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	5	-	KILL
+int main\c(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-s e C-s C-r RET C-u 0 C-k M-c	int main(void) {\n    if (a[1] == "x") {\nEturn 0x1f;\n    }\n}\n	45	-	        r
+\cint main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	M-h C-u C-b C-g C-M-SPC M-m	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	0	3	KILL
+L\c'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	DEL C-M-% \ ( . \ ) e RET \ 1 _ RET ! C-u 2 M-f C-u 3 C-f	!'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	14	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin\c <b>gras</b> fin	M-c C-SPC C-M-d M-x r e v e r s e - r e g i o n RET M-h M-< x M-h M-g g 2 RET C-g	xUne phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <B>gras</b> fin	38	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> f\cin	C-x SPC M-e C-x r s q C-e C-x r i q C-u C-b	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> finin	81	-	KILL
+a b\c c d\ne f g h\ni j k l	M-k C-x SPC M-g g 2 RET C-x C-l	a b	3	3	 c d\ne f g h\ni j k l
+\calpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	M-\ C-j C-d C-x h C-p M-x r e v e r s e - r e g i o n RET	theta\nepsilon zeta eta\n  delta\nbeta gamma\nlpha\n	0	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n  \c  return self.a_b(x)\n	M-h M-g g 2 RET C-x C-u C-M-s [ a e ] + RET C-M-SPC C-u 3 C-f C-x C-l	def f(self, *args):\n    """DOC. MORE."""\n    x = {'K': [1, 2]}  \n\n\n    RETURN SELF.A_B(X)\n	39	-	KILL
+L'é\cté (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-t M-z e C-u 2 M-f M-d M-d C-y	très (L'été chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	31	-	 fait 30
+def f(self, *args):\n    """\cDoc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	C-M-b C-p M-b	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	0	-	KILL
+Une phrase\c.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-a C-x h M-b DEL		0	-	KILL
+L'été (très chaud).  Il fait 30 °\cC !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-% a RET o o RET y n ! M-< C-u - 2 M-f M-\	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\noon!bc\nZoo\n\n\n	0	-	KILL
+L'été (t\crès chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-h M-{ C-u 2 C-x TAB	  L'été (très chaud).  Il fait 30 °C !\n  Don't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	0	-	KILL
+L'été (très\c chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-s e RET C-M-SPC M-b M-x s o r t - l i n e s RET M-<	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	0	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la m\cer, 42 fois -7.\n\nfin <b>gras</b> fin	C-r a C-r RET C-n M->	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	83	-	KILL
+L'été (très chaud).  \cIl fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-M-SPC C-u C-b C-x r o C-u 2 C-k C-k C-y C-u C-b	L'été (très chaud      ).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	63	-	      ).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \n
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n\c	C-u - 2 M-f M-d C-f M-d C-y M-y C-u 2 C-e C-u - 2 M-f	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\n\nabc\n\n\n	61	-	Zoo
+one two  three\nfoo(bar, \cbaz) = qux;\n\n    indented line here\nlast one	M-} C-SPC M-> C-u C-SPC M-k C-u 2 C-n	one two  three\nfoo(bar, baz) = qux;\n	36	-	\n    indented line here\nlast one
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...  \cOk?  \n  \nZoo\nabc\nZoo\n\n\n	C-u 0 C-k C-u - 2 M-f C-u C-b	L'été (très chaud).  Il fait 30 °C !\nOk?  \n  \nZoo\nabc\nZoo\n\n\n	25	-	Don't stop...  
+\calpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	C-u C-b C-M-s [ a e ] + RET C-t	lapha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	2	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta e\cta\ntheta	C-x SPC C-M-b C-x r N M-DEL C-M-% ^ RET > RET !	alpha\nbeta gamma\n  delta\nepsilon 1 eta\n>theta	40	-	zeta 
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fi\cn	C-u 2 M-d M-DEL M-DEL	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</	77	-	b> fin
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 \cfois -7.\n\nfin <b>gras</b> fin	C-M-s ^ . C-s RET M-t	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nb <fin>gras</b> fin	70	-	KILL
+alpha\nbet\ca gamma\n  delta\nepsilon zeta eta\ntheta	C-e C-u 3 x M-e	alpha\nbeta gammaxxx\n  delta\nepsilon zeta eta\ntheta	50	-	KILL
+int main(void) {\n    if (a[1] == "x") \c{\n        return 0x1f;\n    }\n}\n	C-u 2 C-e M-h M-g g 2 RET C-x C-l C-u 3 C-f	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	20	-	KILL
+\calpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	C-M-% ^ RET > RET ! M-z e M-m	>alpha\n>beta gamma\n>  delta\n>epsilon zeta eta\n>ta	46	-	the
+a b c d\ne f\c g h\ni j k l	C-x h C-u 2 M-f M-w C-y M-m C-u 2 M-d	a b c d\ne f g h\n k l c d\ne f g h\ni j k l	16	-	i j
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, \c2]}  \n\n\n    return self.a_b(x)\n	C-u 2 C-n C-u 2 C-a C-e	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	89	-	KILL
+int main(voi\cd) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	M-z e M-b C-u 2 M-d C-k	int main(\n    }\n}\n	9	-	voiturn 0x1f;
+Une phrase.  Deux phrases !  Trois ?\c\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-u - 1 C-k M-b	\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	0	-	Une phrase.  Deux phrases !  Trois ?
+a b c d\ne f g h\ni j k\c l	M-h M-< DEL M-m C-x r SPC p M-> C-x r j p		0	-	KILL
+one two  three\nfoo(bar, baz) = \cqux;\n\n    indented line here\nlast one	M-l C-M-d M-> M-{	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	36	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast\c one	M-a C-k M-f C-SPC M-> M-x d e l e t e - d u p l i c a t e - l i n e s RET	one two  three\nfoo(bar, baz) = qux;\n\n    \nlast one	50	46	indented line here
+a b\c c d\ne f g h\ni j k l	C-t M-h C-M-d M-x s o r t - l i n e s RET M-b C-u - 2 M-f	a  bc d\ne f g h\ni j k l	0	-	KILL
+def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n\c    return self.a_b(x)\n	C-u C-b C-u 2 M-f M-l C-u 2 C-e	def f(self, *args):\n    """Doc. More."""\n    x = {'k': [1, 2]}  \n\n\n    return self.a_b(x)\n	90	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon't\c stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-u - 1 C-k C-r a RET	 stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	0	-	L'été (très chaud).  Il fait 30 °C !\nDon't
+int main(void) {\n    if (a[1] == \c"x") {\n        return 0x1f;\n    }\n}\n	C-M-SPC M-g g 2 RET C-x r k M-a	int main(void) {\n") {\n        return 0x1f;\n    }\n}\n	0	-	KILL
+L'été (très chaud).  Il fait 30 °C !\nDon'\ct stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-e C-x SPC C-u - 2 M-f C-x r c	L'été (très chaud).  Il fait 30 °C !\nDon't \n  \nZoo\nabc\nZoo\n\n\n	43	-	KILL
+Une phrase.  Deux phrases !  Tro\cis ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x h C-p DEL C-t M->		0	-	KILL
+alpha\nbeta gamma\n  delta\ne\cpsilon zeta eta\ntheta	C-M-s ^ . C-s RET C-u 2 C-k	alpha\nbeta gamma\n  delta\nepsilon zeta eta\nt	43	-	heta
+L'été (très chaud)\c.  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-d M-d C-y	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	28	-	.  Il fait
+one\c two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	M-g g 2 RET C-u - 1 C-k	foo(bar, baz) = qux;\n\n    indented line here\nlast one	0	-	one two  three\n
+a b c d\n\ce f g h\ni j k l	C-x h C-u 2 C-a M-x s o r t - l i n e s RET C-p C-x C-o	a b c d\ne f g h\ni j k l	0	-	KILL
+a b \cc d\ne f g h\ni j k l	M-a M-d M-d C-y C-M-f C-k C-y	a b c d\ne f g h\ni j k l	7	-	 d
+int main(void) {\n    if (a[1] == "x") {\n\c        return 0x1f;\n    }\n}\n	C-x h M-b DEL M-m		0	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta \ceta\ntheta	C-x SPC M-e C-x C-u C-u 2 C-n M-}	alpha\nbeta gamma\n  delta\nepsilON ZETA eta\ntheta	47	-	KILL
+a b c d\ne f g h\ni\c j k l	M-h C-a C-x r N M-d C-f M-d C-y M-y M-\ C-d	 1 c d\n2 e f g h\n3 i j k l	2	-	a
+L'été (très chaud).  Il fait 30 °C !\nDon't stop...\c  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	C-M-SPC C-u 3 C-f x	L'été (très chaud).  Il fait 30 °C !\nDon't stop...  Oxk?  \n  \nZoo\nabc\nZoo\n\n\n	54	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n\c    }\n}\n	M-a C-n C-u - 1 C-k C-b	    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	0	-	int main(void) {\n
+a b c d\ne f g h\c\ni j k l	C-M-SPC M-e C-x r s q C-e C-x r i q C-M-SPC M-f M-x s o r t - l i n e s RET M-f C-o	a b c d\ne f g h\ni j k l j k l\n	29	-	KILL
+L'été (très cha\cud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	M-h C-p M-x d e l e t e - d u p l i c a t e - l i n e s RET C-SPC C-b C-x r c M-\ é	éL'été (très chaud).  Il fait 30 °C !\nDon't stop...  Ok?  \n  \nZoo\nabc\nZoo\n\n\n	1	-	KILL
+int main(void\c) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	M-SPC C-u 2 M-d	int main(void [1] == "x") {\n        return 0x1f;\n    }\n}\n	14	-	) {\n    if (a
+a b c d\ne f g h\ni \cj k l	M-} M-z e M-e	a b c d\ne f g h\ni j k l	23	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n \c   }\n}\n	C-y M-y C-k C-y M-> C-f	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n old   }\n}\n	72	-	   }

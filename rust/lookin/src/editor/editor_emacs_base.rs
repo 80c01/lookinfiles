@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_buffer, tab_view};
+use crate::editor::editor_defs::{tab_buffer, tab_path_or_name, tab_view};
 use crate::editor::editor_emacs_history::history_start;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK,
@@ -105,7 +105,7 @@ struct Past {
     arg: Argument,
     rectangle: Option<(Rectangle, gtk4::glib::SignalHandlerId)>, // C-x SPC
     moving: bool, // a key of the mode runs
-    reading: Option<(c_int, ReadFn)>, // the command waiting for a character, its argument
+    reading: Option<(c_int, ReadFn, Command)>, // the command waiting for a character, its argument, the one before it
 }
 
 fn past<R>(tab: &Tab, f: impl FnOnce(&mut Past) -> R) -> R {
@@ -165,8 +165,26 @@ pub fn take_failure(tab: &Tab) -> bool {
     past(tab, |p| std::mem::take(&mut p.failed))
 }
 
+thread_local! {
+    static PROSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a file is written in a language of people, by its name
+fn is_prose(name: &[u8]) -> bool {
+    const TEXTS: [&[u8]; 8] = [b"txt", b"text", b"md", b"markdown", b"org", b"rst", b"adoc", b"tex"];
+    let extension = name.rsplit(|&c| c == b'.' || c == b'/').next().unwrap_or_default().to_ascii_lowercase();
+    name.contains(&b'.') && TEXTS.contains(&extension.as_slice())
+}
+
+/// Whether the running command is in a text, not in code or data: there an
+/// apostrophe is part of a word, and quotes delimit nothing (text-mode)
+pub fn in_prose() -> bool {
+    PROSE.get()
+}
+
 /// A command starts
 pub fn next_command(tab: &Tab) {
+    PROSE.set(is_prose(&tab_path_or_name(tab).unwrap_or_default()));
     past(tab, |p| p.last = std::mem::take(&mut p.this));
 }
 
@@ -253,7 +271,7 @@ pub fn argument_end(tab: &Tab) {
 
 /// The next character typed is for f (M-z, quoted-insert)
 pub fn read_char(tab: &Tab, prompt: &str, n: c_int, f: ReadFn) {
-    past(tab, |p| p.reading = Some((n, f)));
+    past(tab, |p| p.reading = Some((n, f, p.last)));
     set(tab, |s| s.emacs_prefix = EMACS_PREFIX_READ);
     emacs_echo(tab, prompt);
 }
@@ -262,7 +280,8 @@ pub fn read_char(tab: &Tab, prompt: &str, n: c_int, f: ReadFn) {
 pub fn char_read(tab: &Tab, c: Option<char>) {
     set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
     emacs_echo(tab, "");
-    if let (Some((n, f)), Some(c)) = (past(tab, |p| p.reading.take()), c) {
+    if let (Some((n, f, last)), Some(c)) = (past(tab, |p| p.reading.take()), c) {
+        past(tab, |p| p.last = last); // its two keys are one command
         f(tab, c, n);
     }
 }
@@ -302,6 +321,13 @@ pub fn set_mark(tab: &Tab, it: &gtk4::TextIter) {
         }
     }
     move_mark(tab, &b, it);
+}
+
+/// Move the mark, the one before it staying the same
+pub fn replace_mark(tab: &Tab, it: &gtk4::TextIter) {
+    if let Some(b) = tab_buffer(tab) {
+        move_mark(tab, &b, it);
+    }
 }
 
 /// C-u C-SPC: point goes to the mark, the mark to the one before it
@@ -484,6 +510,18 @@ pub fn emacs_deactivate_mark(tab: &Tab) {
     if let Some(b) = tab_buffer(tab) {
         b.place_cursor(&b.iter_at_mark(&b.get_insert()));
     }
+}
+
+/// Run f; whether it changed the text (inserted, deleted, even the same)
+pub fn changes_text(b: &gtk4::TextBuffer, f: impl FnOnce()) -> bool {
+    let changed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let handler = b.connect_changed({
+        let changed = changed.clone();
+        move |_| changed.set(true)
+    });
+    f();
+    b.disconnect(handler);
+    changed.get()
 }
 
 /// Show a hint (completions, "[No match]") beside the minibuffer entry

@@ -6,8 +6,9 @@
 use crate::code::code_nav::code_nav_jump;
 use crate::core::app_types::{EditorTab, Tab};
 use crate::editor::editor_defs::{tab_buffer, tab_path};
+use crate::editor::editor_emacs_area::{area, area_in_text, at, rows, width_of};
 use crate::editor::editor_emacs_base::*;
-use crate::editor::editor_emacs_edit::writable;
+use crate::editor::editor_emacs_edit::{keep_point, writable};
 use crate::editor::editor_emacs_kill::{kill_text, last_kill, region};
 use gtk4::prelude::*;
 use gtk4::{TextBuffer, TextIter, TextMark};
@@ -37,77 +38,69 @@ pub enum Cut {
     Open,  // blanks before
 }
 
-/// Lines first..=last, columns from..to
-struct Area {
-    first: c_int,
-    last: c_int,
-    from: c_int,
-    to: c_int,
+/// Put text in place of the columns from..to of a line, blanks before it when
+/// the line is shorter; the end of it
+fn put_at(b: &TextBuffer, line: c_int, (from, to): (c_int, c_int), text: &str) -> TextIter {
+    let (mut s, mut e) = (at(b, line, from), at(b, line, to));
+    let missing = " ".repeat((from - s.line_offset()) as usize);
+    b.delete(&mut s, &mut e);
+    b.insert(&mut s, &(missing + text));
+    s
 }
 
-fn area(tab: &Tab) -> Option<Area> {
-    let Some((s, e)) = region(tab) else {
-        emacs_echo(tab, "The mark is not set now, so there is no region");
-        return None;
-    };
-    let (a, b) = match rectangle(tab) {
-        Some(r) => (r.column, r.mark_column), // C-x SPC
-        None => (s.line_offset(), e.line_offset()),
-    };
-    Some(Area { first: s.line(), last: e.line(), from: a.min(b), to: a.max(b) })
-}
-
-/// The place at a column of a line, or its end when it is shorter
-pub fn at(b: &TextBuffer, line: c_int, column: c_int) -> TextIter {
-    let mut it = b.iter_at_line(line).unwrap_or_else(|| b.end_iter());
-    while it.line_offset() < column && !it.ends_line() && it.forward_char() {}
-    it
-}
-
-/// The columns of each line, and new text in their place when there is some
-fn change(b: &TextBuffer, area: &Area, new: impl Fn(&str, c_int) -> Option<String>) -> Vec<String> {
-    let mut rows = Vec::new();
-    b.begin_user_action();
-    for line in area.first..=area.last {
-        let (mut s, mut e) = (at(b, line, area.from), at(b, line, area.to));
-        let old = b.text(&s, &e, true).to_string();
-        if let Some(new) = new(&old, area.from - s.line_offset()).filter(|n| *n != old) {
-            b.delete(&mut s, &mut e);
-            b.insert(&mut s, &new);
-        }
-        rows.push(old);
-    }
-    b.end_user_action();
-    rows
-}
-
-/// C-x r k / d / c / o / M-w
-pub fn cut(tab: &Tab, what: Cut) {
-    let b = if what == Cut::Copy { tab_buffer(tab) } else { writable(tab) };
-    let (Some(b), Some(area)) = (b, area(tab)) else { return };
-    let width = (area.to - area.from) as usize;
-    let rows = change(&b, &area, |old, _| match what {
-        Cut::Copy => None,
-        Cut::Delete | Cut::Kill => Some(String::new()),
-        Cut::Clear => Some(" ".repeat(old.chars().count())),
-        Cut::Open if old.is_empty() => None, // a line that ends before
-        Cut::Open => Some(" ".repeat(width) + old),
-    });
-    let shown = rectangle(tab).is_some();
-    emacs_deactivate_mark(tab);
+/// C-x r k / d / c / o / M-w; whether the text changed, be it to the same
+fn cut_columns(tab: &Tab, what: Cut) -> Option<bool> {
+    let b = if what == Cut::Copy { tab_buffer(tab) } else { writable(tab) }?;
+    let area = area(tab)?;
     if matches!(what, Cut::Copy | Cut::Kill) {
-        let rows = padded(rows, width);
-        if shown {
-            kill_text(tab, rows.join("\n")); // C-w, M-w: for C-y too
+        KILLED.with(|k| *k.borrow_mut() = rows(&b, &area));
+    }
+    let (from, to) = (area.from, area.to);
+    let blanks = " ".repeat((to - from) as usize);
+    let start = region(tab)?.0.offset();
+    let mut changed = false;
+    keep_point(&b, || {
+        for line in area.first..=area.last {
+            let width = width_of(&b, line);
+            let new = match what {
+                Cut::Delete if width > from => Some((to, "")),
+                Cut::Kill if width >= from => Some((to, "")),
+                Cut::Clear if width > to => Some((to, blanks.as_str())),
+                Cut::Clear if width > from => Some((to, "")), // no blanks at the end of a line
+                Cut::Open if width > from => Some((from, blanks.as_str())),
+                _ => None,
+            };
+            if let Some((to, text)) = new.filter(|_| area.to > from) {
+                changed = true;
+                put_at(&b, line, (from, to), text);
+            }
         }
-        KILLED.with(|k| *k.borrow_mut() = rows);
+    });
+    if what == Cut::Open {
+        b.place_cursor(&b.iter_at_offset(start));
+    }
+    Some(changed)
+}
+
+/// The region stays when there was nothing to change
+pub fn cut(tab: &Tab, what: Cut) {
+    if cut_columns(tab, what).is_some_and(|changed| changed || what == Cut::Copy) {
+        emacs_deactivate_mark(tab);
+    }
+}
+
+/// C-w and M-w on the rectangle of C-x SPC: for C-y too
+pub fn cut_shown(tab: &Tab, what: Cut) {
+    if cut_columns(tab, what).is_some() {
+        emacs_deactivate_mark(tab);
+        kill_text(tab, KILLED.with(|k| k.borrow().join("\n")));
     }
 }
 
 /// C-y when the last kill is a rectangle: it is put back as one; false: another
 pub fn yank_killed(tab: &Tab) -> bool {
     let rows = KILLED.with(|k| k.borrow().clone());
-    let last = !rows.is_empty() && last_kill(tab).is_some_and(|t| t == rows.join("\n"));
+    let last = !rows.is_empty() && last_kill(tab).is_some_and(|t| !t.is_empty() && t == rows.join("\n"));
     if last {
         emacs_deactivate_mark(tab);
         insert_rows(tab, &rows);
@@ -120,24 +113,37 @@ pub fn ask_text(tab: &Tab) {
     emacs_prompt(tab, "String rectangle: ", "", Some(Rc::new(|t, text, _| replace_with(t, text.unwrap_or_default()))), None);
 }
 
-fn padded(rows: Vec<String>, width: usize) -> Vec<String> {
-    rows.into_iter().map(|r| format!("{r:<width$}")).collect()
-}
-
-/// C-x r t: text in place of the columns, on every line
+/// C-x r t: text in place of the columns, on every line; point goes after the
+/// last
 pub fn replace_with(tab: &Tab, text: &str) {
-    let (Some(b), Some(area)) = (writable(tab), area(tab)) else { return };
-    change(&b, &area, |_, missing| Some(" ".repeat(missing as usize) + text));
-    emacs_deactivate_mark(tab);
+    let Some(b) = writable(tab) else { return };
+    let Some(area) = area_in_text(tab, &b) else { return };
+    let mut end = None;
+    let changed = changes_text(&b, || {
+        b.begin_user_action();
+        for line in area.first..=area.last {
+            end = Some(put_at(&b, line, (area.from, area.to), text).offset());
+        }
+        b.end_user_action();
+    });
+    if let Some(end) = end {
+        move_point(tab, &b.iter_at_offset(end));
+    }
+    if changed {
+        emacs_deactivate_mark(tab);
+    }
 }
 
 /// C-x r N: the lines numbered from 1
 pub fn number_lines(tab: &Tab) {
-    let (Some(b), Some(area)) = (writable(tab), area(tab)) else { return };
+    let Some(b) = writable(tab) else { return };
+    let Some(area) = area_in_text(tab, &b) else { return };
     let width = (area.last - area.first + 1).to_string().len();
-    let next = std::cell::Cell::new(1);
-    let area = Area { to: area.from, ..area };
-    change(&b, &area, |_, missing| Some(format!("{}{:>width$} ", " ".repeat(missing as usize), next.replace(next.get() + 1))));
+    keep_point(&b, || {
+        for (i, line) in (area.first..=area.last).enumerate() {
+            put_at(&b, line, (area.from, area.from), &format!("{:>width$} ", i + 1));
+        }
+    });
     emacs_deactivate_mark(tab);
 }
 
@@ -155,9 +161,13 @@ fn insert_rows(tab: &Tab, rows: &[String]) {
     let mut after = p;
     for (i, row) in rows.iter().enumerate() {
         let line = first + i as c_int;
-        if line >= b.line_count() {
+        // An empty last line takes the rows left
+        let line = if line >= b.line_count() && !b.end_iter().starts_line() {
             b.insert(&mut b.end_iter(), "\n");
-        }
+            line
+        } else {
+            line.min(b.line_count() - 1)
+        };
         after = at(&b, line, column);
         let missing = " ".repeat((column - after.line_offset()) as usize);
         b.insert(&mut after, &(missing + row));
@@ -188,14 +198,17 @@ pub fn copy_to_register(tab: &Tab, c: char, _n: c_int) {
     let (Some(b), Some((s, e))) = (tab_buffer(tab), region(tab)) else {
         return emacs_echo(tab, "The mark is not set now, so there is no region");
     };
-    put(c, Register::Text(b.text(&s, &e, true).to_string()));
+    put(c, match area(tab).filter(|_| rectangle(tab).is_some()) {
+        Some(area) => Register::Rectangle(rows(&b, &area)),
+        None => Register::Text(b.text(&s, &e, true).to_string()),
+    });
     emacs_deactivate_mark(tab);
 }
 
 pub fn rectangle_to_register(tab: &Tab, c: char, _n: c_int) {
-    let (Some(b), Some(area)) = (tab_buffer(tab), area(tab)) else { return };
-    let rows = change(&b, &area, |_, _| None);
-    put(c, Register::Rectangle(padded(rows, (area.to - area.from) as usize)));
+    let Some(b) = tab_buffer(tab) else { return };
+    let Some(area) = area_in_text(tab, &b) else { return };
+    put(c, Register::Rectangle(rows(&b, &area)));
     emacs_deactivate_mark(tab);
 }
 
