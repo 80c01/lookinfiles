@@ -2,7 +2,7 @@
 //! link when it is in use (core/ssh_session.rs): the ssh command lines,
 //! the OpenSSH master connection of a machine and the remote commands.
 
-use crate::core::ssh_process::{Process, SshProcess};
+use crate::core::ssh_process::{Process, SshProcess, SshStreams};
 pub use crate::core::ssh_target::SshTarget;
 use crate::gettext::tr;
 use crate::glib as g;
@@ -25,7 +25,7 @@ const TRANSPORT_OPENSSH_MUX: c_int = 1;
 pub const SSH_TRANSPORT_LIBSSH: c_int = 2;
 
 #[cfg(have_libssh)]
-use super::ssh_link::{ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel_sync, ssh_link_set_enabled, ssh_link_unref, SshLink};
+use super::ssh_link::{ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel, ssh_link_open_channel_sync, ssh_link_set_enabled, ssh_link_unref, SshLink};
 #[cfg(have_libssh)]
 use super::ssh_link_exec::ssh_link_exec;
 #[cfg(have_libssh)]
@@ -38,6 +38,8 @@ const SSH_DEFAULT_PROGRAM: &[u8] = b"ssh";
 
 #[cfg(have_libssh)]
 const CHANNEL_KIND_EXEC: c_int = 0;
+#[cfg(have_libssh)]
+const CHANNEL_KIND_SUBSYSTEM: c_int = 1;
 
 /// Told, on the main thread, that a machine has no shared connection
 pub type MasterMissingFunc = fn(&SshTarget);
@@ -544,6 +546,23 @@ impl Link {
             Ok(SshProcess::of_channel(from_glib_full(ch.cast::<gio::ffi::GIOStream>())).into())
         }
     }
+
+    /// The sftp subsystem on a channel of its own, at once: its streams wait
+    /// for the channel to open (any thread)
+    fn open_sftp(&self) -> Result<SshStreams, glib::Error> {
+        use gtk4::glib::translate::from_glib_full;
+        let mut error: *mut glib::ffi::GError = std::ptr::null_mut();
+        // SAFETY: as spawn()
+        unsafe {
+            let ch = ssh_link_open_channel(self.0, CHANNEL_KIND_SUBSYSTEM, c"sftp".as_ptr(), 0, 0,
+                                           (&mut error as *mut *mut glib::ffi::GError).cast());
+            if ch.is_null() {
+                let e: Option<glib::Error> = from_glib_full(error);
+                return Err(e.unwrap_or_else(not_connected));
+            }
+            Ok(SshStreams::of_channel(from_glib_full(ch.cast::<gio::ffi::GIOStream>())))
+        }
+    }
 }
 
 #[cfg(have_libssh)]
@@ -580,6 +599,22 @@ pub fn ssh_spawn(t: &SshTarget, command: &[u8]) -> Result<Process, glib::Error> 
     }
     let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     Ok(SshProcess::of_subprocess(spawn_command(t, command, flags)?).into())
+}
+
+/// An sftp server on t, over its link or its master connection; an error
+/// (the application told) when neither is open
+pub(crate) fn ssh_open_sftp(t: &SshTarget) -> Result<SshStreams, glib::Error> {
+    #[cfg(have_libssh)]
+    if ssh_link_enabled() != 0 {
+        return Link::for_command(t)?.open_sftp();
+    }
+    let mut argv = ssh_session_argv(t, 0); // asks for the master when it is not open
+    if master_missing(t) {
+        return Err(not_connected());
+    }
+    argv.insert(argv.len() - 1, b"-s".to_vec()); // before the destination
+    argv.push(b"sftp".to_vec());
+    Ok(SshStreams::of_subprocess(ssh_session_run(&argv, all_pipes())?))
 }
 
 fn all_pipes() -> gio::SubprocessFlags {

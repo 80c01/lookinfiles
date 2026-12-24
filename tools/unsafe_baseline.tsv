@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	5650	6268	507	0	0	26
+# total	5496	5832	464	0	0	26
 rust/lookin/src/app/main_app.rs	3	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	7	1	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -37,9 +37,6 @@ rust/lookin/src/core/memory_trim.rs	1	0	0	0	0	0
 rust/lookin/src/core/path_copy.rs	3	2	1	0	0	0
 rust/lookin/src/core/profile.rs	1	0	0	0	0	0
 rust/lookin/src/core/remote_path.rs	3	7	0	0	0	0
-rust/lookin/src/core/sftp_client.rs	61	269	30	0	0	0
-rust/lookin/src/core/sftp_client_files.rs	34	88	10	0	0	0
-rust/lookin/src/core/sftp_session.rs	18	10	1	0	0	0
 rust/lookin/src/core/ssh_askpass.rs	4	6	0	0	0	0
 rust/lookin/src/core/ssh_channel.rs	65	236	35	0	0	0
 rust/lookin/src/core/ssh_channel_types.rs	45	113	26	0	0	1
@@ -52,7 +49,7 @@ rust/lookin/src/core/ssh_relay.rs	27	82	12	0	0	0
 rust/lookin/src/core/ssh_relay_conn.rs	34	156	13	0	0	0
 rust/lookin/src/core/ssh_relay_helper.rs	16	72	3	0	0	0
 rust/lookin/src/core/ssh_relay_helper_windows.rs	11	18	0	0	0	0
-rust/lookin/src/core/ssh_session.rs	5	4	0	0	0	0
+rust/lookin/src/core/ssh_session.rs	6	7	0	0	0	0
 rust/lookin/src/core/ssh_trace.rs	6	15	3	0	0	0
 rust/lookin/src/core/ssh_watch.rs	9	10	7	0	0	0
 rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
@@ -261,10 +258,9 @@ rust/lookin/tests/unit/core/disk_scan.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/core/path_copy.rs	6	2	0	0	0	0
 rust/lookin/tests/unit/core/profile.rs	2	0	0	0	0	0
 rust/lookin/tests/unit/core/remote_path.rs	4	2	0	0	0	0
-rust/lookin/tests/unit/core/sftp_client.rs	39	63	2	0	0	0
 rust/lookin/tests/unit/core/ssh_askpass.rs	2	3	0	0	0	0
 rust/lookin/tests/unit/core/ssh_channel.rs	39	94	8	0	0	1
-rust/lookin/tests/unit/core/ssh_link.rs	38	68	5	0	0	1
+rust/lookin/tests/unit/core/ssh_link.rs	35	59	5	0	0	1
 rust/lookin/tests/unit/core/ssh_relay.rs	46	43	2	0	0	0
 rust/lookin/tests/unit/core/ssh_trace.rs	5	9	1	0	0	0
 rust/lookin/tests/unit/core/ssh_watch.rs	8	11	1	0	0	0

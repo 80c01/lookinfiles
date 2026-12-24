@@ -4,20 +4,21 @@
 
 use crate::support::sftp_test_server::{server_main, zero_attrs, Server, SFTP_ATTR_PERMISSIONS, SFTP_ATTR_SIZE, SFTP_FAILURE,
                                        SFTP_NO_SUCH_FILE, SFTP_STAT};
-use crate::support::{cstr, owned, Suite};
-use gio::ffi as gi;
-use glib::ffi as gl;
-use glib::gobject_ffi as go;
-use lookin::core::sftp_client::*;
+use crate::support::{cstr, Suite};
+use gio::{prelude::*, IOErrorEnum};
+use glib::{Bytes, Error};
+use lookin::core::sftp_client::{Sftp, SftpStat};
 use lookin::core::sftp_proto::{
     sftp_attrs_is_dir, sftp_attrs_is_reg, sftp_get_attrs, sftp_get_str, sftp_get_u32, sftp_get_u64, sftp_get_u8, sftp_packet_begin,
     sftp_packet_finish, sftp_put_attrs, sftp_put_str, sftp_put_u32, sftp_put_u64, sftp_reader_init, sftp_status_error, SftpAttrs,
 };
-use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::cell::RefCell;
+use std::ffi::CString;
+use std::os::fd::IntoRawFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "sftp",
@@ -33,191 +34,91 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-// GIOErrorEnum (gio/gioenums.h)
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
-use gtk4::gio::ffi::G_IO_ERROR_CLOSED;
-use gtk4::gio::ffi::G_IO_ERROR_CANCELLED;
-use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
-
-/// SftpEntry of core/sftp_client.rs (its Rust fields are crate-private)
-#[repr(C)]
-struct Entry {
-    name: *mut c_char,
-    attrs: SftpAttrs,
-}
-
 // --- The client side ---
 
 struct Pair {
-    thread: Option<std::thread::JoinHandle<()>>,
-    conn: *mut gi::GSocketConnection,
-    client: *mut SftpClient,
+    thread: std::thread::JoinHandle<()>,
+    conn: gio::SocketConnection,
+    client: Sftp,
 }
 
 fn pair_new(short_reads: bool, posix_rename: bool, die_after: i32) -> Pair {
-    let mut fds = [0 as c_int; 2];
-    // SAFETY: fds holds two descriptors
-    assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) }, 0);
-    let server = Server { fd: fds[1], out_fd: fds[1], short_reads, posix_rename, die_after };
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let fd = theirs.into_raw_fd(); // closed by the server
+    let server = Server { fd, out_fd: fd, short_reads, posix_rename, die_after };
     let thread = std::thread::Builder::new().name("sftp-server".into()).spawn(move || server_main(server)).unwrap();
-    // SAFETY: fds[0] is ours; the socket and connection are owned here
-    unsafe {
-        let sock = gi::g_socket_new_from_fd(fds[0], null_mut());
-        assert!(!sock.is_null());
-        let conn = gi::g_socket_connection_factory_create_connection(sock);
-        go::g_object_unref(sock.cast());
-        let client = sftp_client_new(gi::g_io_stream_get_input_stream(conn.cast()).cast(),
-                                     gi::g_io_stream_get_output_stream(conn.cast()).cast());
-        Pair { thread: Some(thread), conn, client }
+    let conn = gio::Socket::from_fd(ours.into()).unwrap().connection_factory_create_connection();
+    let client = Sftp::new(conn.input_stream(), conn.output_stream());
+    Pair { thread, conn, client }
+}
+
+fn pair_free(p: Pair) {
+    drop(p.client);
+    for _ in 0..20 {
+        crate::support::iterate(false);
     }
+    let _ = p.conn.close(gio::Cancellable::NONE);
+    p.thread.join().unwrap();
 }
 
-fn pair_free(mut p: Pair) {
-    // SAFETY: the pair's own client and connection
-    unsafe {
-        sftp_client_free(p.client);
-        for _ in 0..20 {
-            gl::g_main_context_iteration(null_mut(), 0);
-        }
-        gi::g_io_stream_close(p.conn.cast(), null_mut(), null_mut());
-        go::g_object_unref(p.conn.cast());
+/// What a call gives, never before it returns
+fn wait<T: 'static>(call: impl FnOnce(Box<dyn FnOnce(T)>)) -> T {
+    let slot = Rc::new(RefCell::new(None));
+    let s = Rc::clone(&slot);
+    call(Box::new(move |r| assert!(s.replace(Some(r)).is_none())));
+    assert!(slot.borrow().is_none());
+    while slot.borrow().is_none() {
+        crate::support::iterate(true);
     }
-    p.thread.take().unwrap().join().unwrap();
+    slot.take().unwrap()
 }
 
-thread_local! {
-    static RESULT: Cell<*mut c_void> = const { Cell::new(null_mut()) };
-}
+type Res<T> = Result<T, Error>;
 
-unsafe extern "C" fn on_done(_src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    assert!(data.is_null());
-    // SAFETY: a GAsyncResult, kept
-    RESULT.set(unsafe { go::g_object_ref(res.cast()) }.cast());
-}
-
-fn done() -> Option<unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void)> {
-    Some(on_done)
-}
-
-fn wait_for() -> *mut c_void {
-    while RESULT.get().is_null() {
-        // SAFETY: the default context, main thread
-        unsafe { gl::g_main_context_iteration(null_mut(), 1) };
-    }
-    RESULT.replace(null_mut())
-}
-
-unsafe fn unref(r: *mut c_void) {
-    unsafe { go::g_object_unref(r.cast()) };
-}
-
-unsafe fn finish_plain(err: &mut *mut gl::GError) -> bool {
-    unsafe {
-        let r = wait_for();
-        let ok = sftp_client_finish(r, (err as *mut *mut gl::GError).cast()) != 0;
-        unref(r);
-        ok
-    }
-}
-
-fn p(path: &Path) -> std::ffi::CString {
+fn p(path: &Path) -> CString {
     cstr(path.to_str().unwrap())
 }
 
-unsafe fn do_mkdir(c: *mut SftpClient, path: &Path, err: &mut *mut gl::GError) -> bool {
-    unsafe {
-        sftp_client_mkdir_async(c, p(path).as_ptr(), 0o755, null_mut(), done(), null_mut());
-        finish_plain(err)
-    }
+fn do_mkdir(c: &Sftp, path: &Path) -> Res<()> {
+    wait(|done| c.mkdir(&p(path), 0o755, done))
 }
 
-unsafe fn do_write(c: *mut SftpClient, path: &Path, data: *mut gl::GBytes, mode: u32, err: &mut *mut gl::GError) -> bool {
-    unsafe {
-        sftp_client_write_async(c, p(path).as_ptr(), data.cast(), mode, null_mut(), done(), null_mut());
-        finish_plain(err)
-    }
+fn do_write(c: &Sftp, path: &Path, data: &[u8], mode: u32) -> Res<()> {
+    wait(|done| c.write(&p(path), &Bytes::from(data), mode, done))
 }
 
-unsafe fn do_rename(c: *mut SftpClient, from: &Path, to: &Path, replace: bool, err: &mut *mut gl::GError) -> bool {
-    unsafe {
-        sftp_client_rename_async(c, p(from).as_ptr(), p(to).as_ptr(), replace as c_int, null_mut(), done(), null_mut());
-        finish_plain(err)
-    }
+fn do_rename(c: &Sftp, from: &Path, to: &Path, replace: bool) -> Res<()> {
+    wait(|done| c.rename(&p(from), &p(to), replace, done))
 }
 
-unsafe fn do_read(c: *mut SftpClient, path: &Path, max: u64, size: *mut u64, err: &mut *mut gl::GError) -> *mut gl::GBytes {
-    unsafe {
-        sftp_client_read_async(c, p(path).as_ptr(), max, null_mut(), done(), null_mut());
-        let r = wait_for();
-        let b = sftp_client_read_finish(r, size, (err as *mut *mut gl::GError).cast());
-        unref(r);
-        b.cast()
-    }
+fn do_read_range(c: &Sftp, path: &Path, off: u64, max: u64) -> Res<(Bytes, u64)> {
+    wait(|done| c.read(&p(path), off, max, None, done))
 }
 
-unsafe fn do_read_range(c: *mut SftpClient, path: &Path, off: u64, max: u64, size: *mut u64, err: &mut *mut gl::GError) -> *mut gl::GBytes {
-    unsafe {
-        sftp_client_read_range_async(c, p(path).as_ptr(), off, max, null_mut(), done(), null_mut());
-        let r = wait_for();
-        let b = sftp_client_read_finish(r, size, (err as *mut *mut gl::GError).cast());
-        unref(r);
-        b.cast()
-    }
-}
-
-unsafe fn bytes<'a>(b: *mut gl::GBytes) -> &'a [u8] {
-    unsafe {
-        let mut n: usize = 0;
-        let d = gl::g_bytes_get_data(b, &mut n);
-        if n == 0 {
-            &[]
-        } else {
-            std::slice::from_raw_parts(d as *const u8, n)
-        }
-    }
+fn do_read(c: &Sftp, path: &Path, max: u64) -> Res<(Bytes, u64)> {
+    do_read_range(c, path, 0, max)
 }
 
 /// A range of path as read back matches contents
-unsafe fn check_range(c: *mut SftpClient, path: &Path, contents: *mut gl::GBytes, off: u64, max: u64) {
-    unsafe {
-        let mut err: *mut gl::GError = null_mut();
-        let mut size: u64 = 0;
-        let part = do_read_range(c, path, off, max, &mut size, &mut err);
-        assert_no_error(err);
-        let d = bytes(contents);
-        let total = d.len() as u64;
-        let want = if off >= total { 0 } else { (total - off).min(max) as usize };
-        assert_eq!(size, total);
-        let from = off.min(total) as usize;
-        assert_eq!(bytes(part), &d[from..from + want]);
-        gl::g_bytes_unref(part);
-    }
+#[track_caller]
+fn check_range(c: &Sftp, path: &Path, contents: &[u8], off: u64, max: u64) {
+    let (part, size) = do_read_range(c, path, off, max).unwrap();
+    let total = contents.len() as u64;
+    let from = off.min(total);
+    assert_eq!(size, total);
+    assert!(part[..] == contents[from as usize..(from + max.min(total - from)) as usize]);
 }
 
-unsafe fn do_stat(c: *mut SftpClient, path: &Path, follow: bool, a: &mut SftpAttrs, err: &mut *mut gl::GError) -> bool {
-    unsafe {
-        sftp_client_stat_async(c, p(path).as_ptr(), follow as c_int, null_mut(), done(), null_mut());
-        let r = wait_for();
-        let ok = sftp_client_stat_finish(r, a, (err as *mut *mut gl::GError).cast()) != 0;
-        unref(r);
-        ok
-    }
+fn do_stat(c: &Sftp, path: &Path) -> Res<SftpStat> {
+    wait(|done| c.stat(&p(path), done))
 }
 
-unsafe fn do_list(c: *mut SftpClient, path: &Path, err: &mut *mut gl::GError) -> *mut gl::GPtrArray {
-    unsafe {
-        sftp_client_list_async(c, p(path).as_ptr(), null_mut(), done(), null_mut());
-        let r = wait_for();
-        let list = sftp_client_list_finish(r, (err as *mut *mut gl::GError).cast());
-        unref(r);
-        list.cast()
-    }
+fn do_list(c: &Sftp, path: &Path) -> Res<Vec<(Vec<u8>, SftpStat)>> {
+    wait(|done| c.list(&p(path), done))
 }
 
-fn pattern(n: usize) -> *mut gl::GBytes {
-    let d: Vec<u8> = (0..n).map(|i| ((i * 7 + i / 251) & 0xff) as u8).collect();
-    // SAFETY: d holds n bytes, copied
-    unsafe { gl::g_bytes_new(d.as_ptr().cast(), n) }
+fn pattern(n: usize) -> Vec<u8> {
+    (0..n).map(|i| ((i * 7 + i / 251) & 0xff) as u8).collect()
 }
 
 fn tmp_dir() -> PathBuf {
@@ -228,34 +129,11 @@ fn rm_rf(path: &Path) {
     let _ = std::process::Command::new("rm").arg("-rf").arg(path).status();
 }
 
-fn assert_no_error(err: *mut gl::GError) {
-    if !err.is_null() {
-        // SAFETY: a GError
-        panic!("unexpected error: {:?}", unsafe { CStr::from_ptr((*err).message) });
-    }
-}
-
-fn io_error_quark() -> u32 {
-    // SAFETY: a plain getter
-    unsafe { gio::ffi::g_io_error_quark() }
-}
-
-/// err is G_IO_ERROR code (g_assert_error)
-fn assert_error(err: *mut gl::GError, code: c_int) {
-    assert!(!err.is_null(), "an error expected");
-    // SAFETY: a GError
-    unsafe {
-        assert_eq!((*err).domain, io_error_quark());
-        assert_eq!((*err).code, code, "{:?}", CStr::from_ptr((*err).message));
-    }
-}
-
-fn clear_error(err: &mut *mut gl::GError) {
-    if !err.is_null() {
-        // SAFETY: an owned GError
-        unsafe { gl::g_error_free(*err) };
-        *err = null_mut();
-    }
+/// r is the error code (g_assert_error)
+#[track_caller]
+fn assert_error<T>(r: Res<T>, code: IOErrorEnum) {
+    let e = r.err().expect("an error");
+    assert!(e.matches(code), "{e:?}");
 }
 
 // --- Tests ---
@@ -314,134 +192,95 @@ fn files_posix_rename() {
 fn run_files(posix_rename: bool) {
     let root = tmp_dir();
     let pair = pair_new(false, posix_rename, 0);
-    let c = pair.client;
-    let mut err: *mut gl::GError = null_mut();
-    // SAFETY: the client of the pair, the bytes and lists of the case
-    unsafe {
-        // Realpath
-        sftp_client_realpath_async(c, p(&root).as_ptr(), null_mut(), done(), null_mut());
-        let r = wait_for();
-        let real = owned(sftp_client_realpath_finish(r, (&mut err as *mut *mut gl::GError).cast()));
-        unref(r);
-        assert_no_error(err);
-        assert!(Path::new(real.as_deref().unwrap()).is_absolute());
-        assert_eq!(sftp_client_has_extension(c, c"posix-rename@openssh.com".as_ptr()) != 0, posix_rename);
+    let c = &pair.client;
+    // Realpath
+    let real: Res<CString> = wait(|done| c.realpath(&p(&root), done));
+    assert!(Path::new(real.unwrap().to_str().unwrap()).is_absolute());
+    assert!(c.is_ready());
+    assert_eq!(c.has_extension(b"posix-rename@openssh.com"), posix_rename);
 
-        // A folder, files in it
-        let dir = root.join("sub");
-        assert!(do_mkdir(c, &dir, &mut err));
-        assert!(!do_mkdir(c, &dir, &mut err)); // already there
-        clear_error(&mut err);
-        let big = dir.join("big.bin");
-        let contents = pattern(1200 * 1000 + 17); // more than a window of chunks
-        assert!(do_write(c, &big, contents, 0o644, &mut err));
-        assert_no_error(err);
-        assert_eq!(std::fs::read(&big).unwrap(), bytes(contents));
+    // A folder, files in it
+    let dir = root.join("sub");
+    do_mkdir(c, &dir).unwrap();
+    assert!(do_mkdir(c, &dir).is_err()); // already there
+    let big = dir.join("big.bin");
+    let contents = pattern(1200 * 1000 + 17); // more than a window of chunks
+    let total = contents.len() as u64;
+    do_write(c, &big, &contents, 0o644).unwrap();
+    assert!(std::fs::read(&big).unwrap() == contents);
 
-        let mut size: u64 = 0;
-        let back = do_read(c, &big, u64::MAX, &mut size, &mut err);
-        assert_no_error(err);
-        assert_eq!(bytes(back), bytes(contents));
-        assert_eq!(size, bytes(contents).len() as u64);
-        gl::g_bytes_unref(back);
-        let back = do_read(c, &big, 1000, &mut size, &mut err); // the start only
-        assert_eq!(bytes(back).len(), 1000);
-        assert_eq!(size, bytes(contents).len() as u64);
-        assert_eq!(bytes(back), &bytes(contents)[..1000]);
-        gl::g_bytes_unref(back);
+    let (back, size) = do_read(c, &big, u64::MAX).unwrap();
+    assert!(back[..] == contents[..]);
+    assert_eq!(size, total);
+    let (back, size) = do_read(c, &big, 1000).unwrap(); // the start only
+    assert_eq!(size, total);
+    assert_eq!(back[..], contents[..1000]);
 
-        check_range(c, &big, contents, 0, 10);
-        check_range(c, &big, contents, 777777, 300000); // across chunks
-        check_range(c, &big, contents, 1200000, u64::MAX); // the tail
-        check_range(c, &big, contents, 5000000, 100); // past the end: nothing
+    check_range(c, &big, &contents, 0, 10);
+    check_range(c, &big, &contents, 777777, 300000); // across chunks
+    check_range(c, &big, &contents, 1200000, u64::MAX); // the tail
+    check_range(c, &big, &contents, 5000000, 100); // past the end: nothing
 
-        let empty = dir.join("empty");
-        let none = gl::g_bytes_new(null(), 0);
-        assert!(do_write(c, &empty, none, 0o600, &mut err));
-        let back = do_read(c, &empty, u64::MAX, &mut size, &mut err);
-        assert_no_error(err);
-        assert_eq!(bytes(back).len(), 0);
-        gl::g_bytes_unref(back);
-        gl::g_bytes_unref(none);
+    let empty = dir.join("empty");
+    do_write(c, &empty, b"", 0o600).unwrap();
+    assert_eq!(std::fs::metadata(&empty).unwrap().mode() & 0o777, 0o600);
+    assert_eq!(do_read(c, &empty, u64::MAX).unwrap(), (Bytes::from_static(b""), 0));
 
-        // Stat, list
-        let mut a = zero_attrs();
-        assert!(do_stat(c, &dir, true, &mut a, &mut err));
-        assert!(sftp_attrs_is_dir(&a));
-        assert!(do_stat(c, &big, false, &mut a, &mut err));
-        assert_eq!(a.size, bytes(contents).len() as u64);
-        assert!(!do_stat(c, Path::new("/no/such/file"), true, &mut a, &mut err));
-        assert_error(err, G_IO_ERROR_NOT_FOUND);
-        clear_error(&mut err);
+    // Stat, list
+    assert!(do_stat(c, &dir).unwrap().is_dir);
+    let a: Res<SftpStat> = wait(|done| c.lstat(&p(&big), done));
+    assert_eq!(a.unwrap().size, Some(total as i64));
+    assert_error(do_stat(c, Path::new("/no/such/file")), IOErrorEnum::NotFound);
 
-        for i in 0..7 {
-            // several READDIR replies
-            std::fs::write(dir.join(format!("f{i}")), "x").unwrap();
-        }
-        let list = do_list(c, &dir, &mut err);
-        assert_no_error(err);
-        assert_eq!((*list).len, 9); // big.bin, empty, f0..f6; no "." nor ".."
-        let mut saw_big = false;
-        for i in 0..(*list).len as usize {
-            let e = &*(*(*list).pdata.add(i) as *const Entry);
-            let name = CStr::from_ptr(e.name).to_str().unwrap();
-            assert!(name != "." && name != "..");
-            if name == "big.bin" {
-                saw_big = true;
-                assert!(sftp_attrs_is_reg(&e.attrs));
-                assert_eq!(e.attrs.size, bytes(contents).len() as u64);
-            }
-        }
-        assert!(saw_big);
-        gl::g_ptr_array_unref(list);
-        assert!(do_list(c, Path::new("/no/such/folder"), &mut err).is_null());
-        assert_error(err, G_IO_ERROR_NOT_FOUND);
-        clear_error(&mut err);
-
-        // Rewrite: the mode stays, no temporary file is left
-        std::fs::set_permissions(&big, std::fs::Permissions::from_mode(0o640)).unwrap();
-        let small = gl::g_bytes_new_static(c"hello\n".as_ptr().cast(), 6);
-        assert!(do_write(c, &big, small, 0o644, &mut err));
-        assert_no_error(err);
-        let st = std::fs::metadata(&big).unwrap();
-        assert_eq!(st.mode() & 0o777, 0o640);
-        assert_eq!(st.size(), 6);
-        let list = do_list(c, &dir, &mut err);
-        assert_eq!((*list).len, 9);
-        gl::g_ptr_array_unref(list);
-
-        // Through a link: the link stays a link
-        let link = dir.join("link");
-        std::os::unix::fs::symlink(&big, &link).unwrap();
-        let via = gl::g_bytes_new_static(c"via link\n".as_ptr().cast(), 9);
-        assert!(do_write(c, &link, via, 0o644, &mut err));
-        assert_no_error(err);
-        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
-        assert_eq!(std::fs::read_to_string(&big).unwrap(), "via link\n");
-        gl::g_bytes_unref(via);
-
-        // Rename: not over a file unless asked
-        let moved = dir.join("moved");
-        assert!(do_rename(c, &empty, &moved, false, &mut err));
-        assert!(!empty.exists());
-        let f0 = dir.join("f0");
-        assert!(!do_rename(c, &moved, &f0, false, &mut err));
-        clear_error(&mut err);
-        assert!(do_rename(c, &moved, &f0, true, &mut err));
-        assert_no_error(err);
-        assert_eq!(std::fs::metadata(&f0).unwrap().size(), 0);
-
-        // Remove
-        sftp_client_remove_async(c, p(&f0).as_ptr(), null_mut(), done(), null_mut());
-        assert!(finish_plain(&mut err));
-        assert!(!f0.exists());
-        sftp_client_rmdir_async(c, p(&dir).as_ptr(), null_mut(), done(), null_mut());
-        assert!(!finish_plain(&mut err)); // not empty
-        clear_error(&mut err);
-
-        gl::g_bytes_unref(small);
-        gl::g_bytes_unref(contents);
+    for i in 0..7 {
+        // several READDIR replies
+        std::fs::write(dir.join(format!("f{i}")), "x").unwrap();
     }
+    let list = do_list(c, &dir).unwrap();
+    assert_eq!(list.len(), 9); // big.bin, empty, f0..f6; no "." nor ".."
+    assert!(list.iter().all(|(name, _)| name != b"." && name != b".."));
+    let (_, a) = list.iter().find(|(name, _)| name == b"big.bin").unwrap();
+    assert!(!a.is_dir && !a.is_link);
+    assert_eq!(a.size, Some(total as i64));
+    assert!(a.mtime.is_some_and(|t| t > 0));
+    assert_error(do_list(c, Path::new("/no/such/folder")), IOErrorEnum::NotFound);
+
+    // Rewrite: the mode stays, no temporary file is left
+    std::fs::set_permissions(&big, std::fs::Permissions::from_mode(0o640)).unwrap();
+    do_write(c, &big, b"hello\n", 0o644).unwrap();
+    let st = std::fs::metadata(&big).unwrap();
+    assert_eq!(st.mode() & 0o777, 0o640);
+    assert_eq!(st.size(), 6);
+    assert_eq!(do_list(c, &dir).unwrap().len(), 9);
+
+    // Through a link: the link stays a link
+    let link = dir.join("link");
+    std::os::unix::fs::symlink(&big, &link).unwrap();
+    let a: Res<SftpStat> = wait(|done| c.lstat(&p(&link), done));
+    assert!(a.unwrap().is_link);
+    assert!(!do_stat(c, &link).unwrap().is_link); // followed
+    do_write(c, &link, b"via link\n", 0o644).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(&big).unwrap(), "via link\n");
+
+    // Rename: not over a file unless asked
+    let moved = dir.join("moved");
+    do_rename(c, &empty, &moved, false).unwrap();
+    assert!(!empty.exists());
+    let f0 = dir.join("f0");
+    assert!(do_rename(c, &moved, &f0, false).is_err());
+    do_rename(c, &moved, &f0, true).unwrap();
+    assert_eq!(std::fs::metadata(&f0).unwrap().size(), 0);
+
+    // Remove
+    let removed: Res<()> = wait(|done| c.remove(&p(&f0), done));
+    removed.unwrap();
+    assert!(!f0.exists());
+    let removed: Res<()> = wait(|done| c.rmdir(&p(&dir), done));
+    assert!(removed.is_err()); // not empty
+
+    // A write that fails leaves nothing
+    assert_error(do_write(c, &root.join("none/f"), b"x", 0o644), IOErrorEnum::NotFound);
     pair_free(pair);
     rm_rf(&root);
 }
@@ -450,25 +289,16 @@ fn run_files(posix_rename: bool) {
 fn short_reads() {
     let root = tmp_dir();
     let pair = pair_new(true, true, 0);
-    let mut err: *mut gl::GError = null_mut();
+    let c = &pair.client;
     let path = root.join("f");
-    // SAFETY: the client of the pair, the bytes of the case
-    unsafe {
-        let contents = pattern(100 * 1000 + 3);
-        let d = bytes(contents);
-        std::fs::write(&path, d).unwrap();
-        let back = do_read(pair.client, &path, u64::MAX, null_mut(), &mut err);
-        assert_no_error(err);
-        assert_eq!(bytes(back), d);
-        gl::g_bytes_unref(back);
-        check_range(pair.client, &path, contents, 12345, 40000);
-        check_range(pair.client, &path, contents, 99000, 1 << 20); // past the end: what is there
-        let back = do_read(pair.client, &path, 70 * 1000 + 1, null_mut(), &mut err);
-        assert_eq!(bytes(back).len(), 70 * 1000 + 1);
-        assert_eq!(bytes(back), &d[..70 * 1000 + 1]);
-        gl::g_bytes_unref(back);
-        gl::g_bytes_unref(contents);
-    }
+    let contents = pattern(100 * 1000 + 3);
+    std::fs::write(&path, &contents).unwrap();
+    assert!(do_read(c, &path, u64::MAX).unwrap().0[..] == contents[..]);
+    check_range(c, &path, &contents, 12345, 40000);
+    check_range(c, &path, &contents, 99000, 1 << 20); // past the end: what is there
+    let back = do_read(c, &path, 70 * 1000 + 1).unwrap().0;
+    assert_eq!(back.len(), 70 * 1000 + 1);
+    assert!(back[..] == contents[..70 * 1000 + 1]);
     pair_free(pair);
     rm_rf(&root);
 }
@@ -477,38 +307,28 @@ fn short_reads() {
 fn connection_lost() {
     let root = tmp_dir();
     let pair = pair_new(false, false, 2); // INIT, one request, then gone
-    let mut err: *mut gl::GError = null_mut();
-    let mut a = zero_attrs();
-    // SAFETY: the clients of the pairs
-    unsafe {
-        let c = pair.client;
-        assert!(do_stat(c, &root, true, &mut a, &mut err));
-        assert!(sftp_client_is_open(c) != 0);
-        assert!(!do_stat(c, &root, true, &mut a, &mut err));
-        assert_error(err, G_IO_ERROR_CONNECTION_CLOSED);
-        clear_error(&mut err);
-        assert_eq!(sftp_client_is_open(c), 0);
-        assert!(!sftp_client_error(c).is_null());
-        assert!(do_list(c, &root, &mut err).is_null()); // after: at once
-        assert_error(err, G_IO_ERROR_CONNECTION_CLOSED);
-        clear_error(&mut err);
-    }
+    let c = &pair.client;
+    do_stat(c, &root).unwrap();
+    assert!(c.is_open());
+    // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
+    assert_error(do_stat(c, &root), IOErrorEnum::BrokenPipe);
+    assert!(!c.is_open() && !c.is_ready());
+    assert_error(do_list(c, &root), IOErrorEnum::BrokenPipe); // after: at once
+    assert_error(do_write(c, &root.join("f"), b"x", 0o644), IOErrorEnum::BrokenPipe);
     pair_free(pair);
 
-    // Freed with a request running: it fails with G_IO_ERROR_CLOSED
-    let mut pair = pair_new(false, false, 0);
-    // SAFETY: as above
-    unsafe {
-        sftp_client_stat_async(pair.client, p(&root).as_ptr(), 1, null_mut(), done(), null_mut());
-        sftp_client_free(pair.client);
-        pair.client = null_mut();
-        let r = wait_for();
-        assert_eq!(sftp_client_stat_finish(r, &mut a, (&mut err as *mut *mut gl::GError).cast()), 0);
-        assert_error(err, G_IO_ERROR_CLOSED);
-        clear_error(&mut err);
-        unref(r);
+    // Dropped with a request running: it fails with G_IO_ERROR_CLOSED
+    let Pair { thread, conn, client } = pair_new(false, false, 0);
+    let slot = Rc::new(RefCell::new(None));
+    let s = Rc::clone(&slot);
+    client.stat(&p(&root), move |r| assert!(s.replace(Some(r)).is_none()));
+    drop(client);
+    for _ in 0..20 {
+        crate::support::iterate(false);
     }
-    pair_free(pair);
+    assert_error(slot.take().expect("a reply"), IOErrorEnum::Closed);
+    let _ = conn.close(gio::Cancellable::NONE);
+    thread.join().unwrap();
     rm_rf(&root);
 }
 
@@ -516,27 +336,17 @@ fn connection_lost() {
 fn cancel() {
     let root = tmp_dir();
     let pair = pair_new(false, false, 0);
+    let c = &pair.client;
     let path = root.join("f");
-    // SAFETY: the client of the pair, the objects of the case
-    unsafe {
-        let contents = pattern(2 * 1000 * 1000);
-        std::fs::write(&path, bytes(contents)).unwrap();
-        let cancel = gi::g_cancellable_new();
-        sftp_client_read_async(pair.client, p(&path).as_ptr(), u64::MAX, cancel.cast(), done(), null_mut());
-        gi::g_cancellable_cancel(cancel);
-        let r = wait_for();
-        let mut err: *mut gl::GError = null_mut();
-        assert!(sftp_client_read_finish(r, null_mut(), (&mut err as *mut *mut gl::GError).cast()).is_null());
-        assert_error(err, G_IO_ERROR_CANCELLED);
-        clear_error(&mut err);
-        unref(r);
-        assert!(sftp_client_is_open(pair.client) != 0); // the connection goes on
-        let back = do_read(pair.client, &path, 10, null_mut(), &mut err);
-        assert_eq!(bytes(back).len(), 10);
-        gl::g_bytes_unref(back);
-        go::g_object_unref(cancel.cast());
-        gl::g_bytes_unref(contents);
-    }
+    std::fs::write(&path, pattern(2 * 1000 * 1000)).unwrap();
+    let cancel = gio::Cancellable::new();
+    let read: Res<(Bytes, u64)> = wait(|done| {
+        c.read(&p(&path), 0, u64::MAX, Some(&cancel), done);
+        cancel.cancel();
+    });
+    assert_error(read, IOErrorEnum::Cancelled);
+    assert!(c.is_open()); // the connection goes on
+    assert_eq!(do_read(c, &path, 10).unwrap().0.len(), 10);
     pair_free(pair);
     rm_rf(&root);
 }

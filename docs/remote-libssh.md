@@ -23,7 +23,7 @@ the loopback relay over the link (terminals with the `-mconsole`
 | `core/ssh_relay_helper` | `--ssh-channel` helper process (stdio <-> framed relay socket)  |
 | `core/ssh_relay_main` | `-mconsole` entry point for Windows `lookinfiles-relay.exe`       |
 | `core/ssh_session`    | dispatch: link or `ssh` program (`ssh_exec_*`, `ssh_spawn`, argv) |
-| `core/sftp_client`    | `sftp_client_spawn()`: an `sftp` subsystem channel on the link (Rust) |
+| `core/sftp_client`    | `Sftp`: an SFTP session on an `sftp` subsystem channel of the link (`ssh_open_sftp()`) |
 | `explorer/remote_session` | opens / closes the link, its prompts (`on_link_ask()`)        |
 
 - **Switch**: `ssh_link_enabled()`: on by default on Windows, off on Linux;
@@ -82,7 +82,7 @@ one may ask for the password again:
 
 | Who                                         | How it reaches the machine                 |
 | ------------------------------------------- | ------------------------------------------ |
-| files (`core/vfs`)                          | `sftp_client_spawn()`: `ssh -s host sftp`  |
+| files (`core/vfs`)                          | `Sftp::open()`: `ssh -s host sftp`         |
 | System Monitor (every second), Diagnostics  | `ssh_exec_async()`                         |
 | Git badges / branch (`git_remote`), Changes | `ssh_exec_async()`, `vfs_exec_output()`           |
 | search, Go to File, Deep Search, Disk Usage | `vfs_exec_output()`, `vfs_spawn_process()`                |
@@ -156,9 +156,9 @@ The link must never repeat this: one channel's full buffer stops reading
 
 ### Wiring (step by step, each a commit that builds and passes)
 
-1. **Link + SFTP** (done). `sftp_client_spawn()` gets a libssh path: when the
+1. **Link + SFTP** (done). `Sftp::open()` gets a libssh path: when the
    machine has an `SshLink`, open a `subsystem sftp` channel and call
-   `sftp_client_new(in, out)` on its streams (the client already takes any
+   `Sftp::new(input, output)` on its streams (the client already takes any
    pair of streams; nothing else in `vfs` changes). `remote_session_connect()`
    opens the link instead of `SshMaster::start()` when libssh is in use.
    Result: browsing, previews, save: one password.
@@ -241,7 +241,7 @@ Settled here so that every step is written the same way.
   module gets its rule there and its objects in `LIBSSH_SRCS` /
   `LIBSSH_OBJS` of the Makefile when it needs libssh. `ssh_link` never includes
   `ssh_session` nor `ssh_askpass` (both would make a cycle): the dispatch
-  "link or `ssh` program" lives in `ssh_session` and `sftp_client`.
+  "link or `ssh` program" lives in `ssh_session` (`ssh_open_sftp()` for SFTP).
 - **Finding a machine's link.** A registry inside `ssh_link`:
   `ssh_link_lookup(const SshTarget*)` returns a new ref or NULL, keyed by
   `user@host:port` (empty user and port 0/22 normalised), guarded by a

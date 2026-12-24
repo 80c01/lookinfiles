@@ -100,19 +100,19 @@ Layers, from bottom to top
 - `sftp_proto` — the SFTP v3 protocol (what OpenSSH speaks): packet types,
   `SftpAttrs`, packet writing (`sftp_packet_begin()` … `sftp_packet_finish()`)
   and bounds-checked reading (`SftpReader`), status codes to `GError`s.
-- `sftp_client` — an SFTP client over two streams, usually `ssh -s <machine>
-  sftp` through the master connection (`sftp_client_spawn()`; fails at once
-  without an open master, as `ssh_exec_async()`). Everything is async
-  (GTask `_async` / `_finish`); requests are pipelined and matched by id, so
-  a file is read and written a window of 16 chunks of 32 KiB at a time.
-  `sftp_client_write_async()` writes a temporary file next to the target and
-  renames it over (`posix-rename@openssh.com` when announced), keeping the
-  old mode; in place through a link or in a folder that takes no new file.
-  Unit-tested against a small POSIX SFTP server in the test (short reads,
-  lost connection, cancel; `rust/lookin/tests/unit/support/sftp_test_server.rs`).
-- `sftp_session` — `Sftp`: a safe handle on an `sftp_client`, its calls
-  answered by closures; the only user of the client's raw API besides its
-  tests.
+- `sftp_client` — `Sftp`, an SFTP session over two streams, usually `ssh -s
+  <machine> sftp` through the master connection (`Sftp::open()`, the streams
+  from `ssh_open_sftp()` of `ssh_session`; fails at once without an open
+  master, as `ssh_exec_async()`). Safe Rust: every call takes a closure for
+  its reply, run by the main context of the thread that opened the session;
+  a session dropped or lost gives the waiting calls an error. Requests are
+  pipelined and matched by id, so a file is read and written a window of 16
+  chunks of 32 KiB at a time (`sftp_client_files.rs`). `write()` writes a
+  temporary file next to the target and renames it over
+  (`posix-rename@openssh.com` when announced), keeping the old mode; in place
+  through a link or in a folder that takes no new file. Unit-tested against a
+  small POSIX SFTP server in the test (short reads, lost connection, cancel;
+  `rust/lookin/tests/unit/support/sftp_test_server.rs`).
 - `vfs` — the files of connected machines: the folder a machine is seen at
   (`vfs_mount()`, by `remote_session`: `remote_mounts_dir()`, an empty local
   folder, shown as `machine:path`) is read over SFTP, one

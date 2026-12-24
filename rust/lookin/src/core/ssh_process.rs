@@ -66,7 +66,7 @@ impl Runner {
     }
 }
 
-/// Stops a process from any thread, while another waits for it
+/// Stops a process from any thread, while another uses it
 pub struct Stopper(Runner);
 
 // SAFETY: a GObject's refcount is atomic, and g_subprocess_force_exit() and
@@ -80,6 +80,48 @@ impl Stopper {
     }
 }
 
+/// The streams of an ssh run, for a caller that reads and writes them itself
+pub struct SshStreams {
+    pub stdin: gio::OutputStream,
+    pub stdout: gio::InputStream,
+    pub stderr: Option<gio::InputStream>,
+    pub stopper: Stopper,
+}
+
+impl SshStreams {
+    /// Of a GSubprocess started with its three pipes
+    pub fn of_subprocess(p: gio::Subprocess) -> SshStreams {
+        SshStreams {
+            stdin: p.stdin_pipe().expect("a pipe"),
+            stdout: p.stdout_pipe().expect("a pipe"),
+            stderr: p.stderr_pipe(),
+            stopper: Stopper(Runner::Subprocess(p)),
+        }
+    }
+
+    /// Of an SshChannel
+    #[cfg(have_libssh)]
+    pub fn of_channel(channel: gio::IOStream) -> SshStreams {
+        SshStreams {
+            stdin: channel.output_stream(),
+            stdout: channel.input_stream(),
+            stderr: channel_stderr(&channel),
+            stopper: Stopper(Runner::Channel(channel)),
+        }
+    }
+}
+
+/// The standard error of an SshChannel
+#[cfg(have_libssh)]
+fn channel_stderr(channel: &gio::IOStream) -> Option<gio::InputStream> {
+    // SAFETY: an SshChannel; its stderr is a stream it owns, taken with a
+    // ref of our own
+    unsafe {
+        let err: *mut c_void = ssh_channel_get_stderr(raw_channel(channel));
+        (!err.is_null()).then(|| from_glib_none(err.cast::<gio::ffi::GInputStream>()))
+    }
+}
+
 impl SshProcess {
     /// A process of a GSubprocess started with stdin and stdout pipes
     pub fn of_subprocess(p: gio::Subprocess) -> SshProcess {
@@ -89,11 +131,7 @@ impl SshProcess {
     /// A process of an opened SshChannel (exec)
     #[cfg(have_libssh)]
     pub fn of_channel(channel: gio::IOStream) -> SshProcess {
-        // SAFETY: an SshChannel; its stderr is a stream it owns, taken with
-        // a ref of our own
-        let err: Option<gio::InputStream> =
-            unsafe { (|p: *mut c_void| (!p.is_null()).then(|| from_glib_none(p.cast::<gio::ffi::GInputStream>())))(ssh_channel_get_stderr(raw_channel(&channel))) };
-        let drain = err.map(|err| {
+        let drain = channel_stderr(&channel).map(|err| {
             let err = Stream(err);
             std::thread::Builder::new().name("ssh-stderr".into()).spawn(move || drain_stderr(err)).expect("thread")
         });

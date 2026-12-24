@@ -1,4 +1,4 @@
-//! ssh_link (and SFTP over SshLink via sftp_client_spawn()): host key
+//! ssh_link (and SFTP over SshLink via Sftp::open()): host key
 //! verification, password / pubkey / keyboard-interactive auth, registry,
 //! keep-alive, connection loss, SFTP, exec and spawn over the link, against
 //! the in-process libssh server (support/ssh_test_server.rs).
@@ -41,7 +41,7 @@ mod t {
     use gio::ffi as gi;
     use glib::ffi as gl;
     use glib::gobject_ffi as go;
-    use lookin::core::sftp_client::*;
+    use lookin::core::sftp_client::Sftp;
     use lookin::core::ssh_link::*;
     use lookin::core::ssh_link_exec::ssh_link_exec;
     use lookin::core::ssh_process::Process;
@@ -460,23 +460,19 @@ mod t {
         teardown(srv, &tmp);
     }
 
-    /// SftpEntry of core/sftp_client.rs (its Rust fields are crate-private)
-    #[repr(C)]
-    struct Entry {
-        name: *mut c_char,
-        attrs: lookin::core::sftp_proto::SftpAttrs,
-    }
+    type Replied<T> = Rc<RefCell<Option<Result<T, glib::Error>>>>;
 
-    unsafe fn bytes<'a>(b: *mut c_void) -> &'a [u8] {
-        unsafe {
-            let mut n: usize = 0;
-            let d = gl::g_bytes_get_data(b.cast(), &mut n);
-            if n == 0 {
-                &[]
-            } else {
-                std::slice::from_raw_parts(d as *const u8, n)
-            }
+    /// What an SFTP call gives
+    fn wait_reply<T: 'static>(call: impl FnOnce(Box<dyn FnOnce(Result<T, glib::Error>)>)) -> Result<T, glib::Error> {
+        let slot: Replied<T> = Rc::default();
+        let s = Rc::clone(&slot);
+        call(Box::new(move |r| {
+            s.replace(Some(r));
+        }));
+        while slot.borrow().is_none() {
+            glib::MainContext::default().iteration(true);
         }
+        slot.take().unwrap()
     }
 
     pub fn sftp_over_link() {
@@ -490,60 +486,35 @@ mod t {
         assert!(ok);
         assert_eq!(ask.secret_count, 1);
 
-        // SAFETY: the clients, bytes and lists of the case
-        unsafe {
-            // sftp_client_spawn() discovers the SshLink in the registry and
-            // opens a subsystem sftp channel without spawning ssh or asking again
-            let mut err: Err = null_mut();
-            let c1 = sftp_client_spawn(&t).expect("a client");
+        // Sftp::open() discovers the SshLink in the registry and opens a
+        // subsystem sftp channel without spawning ssh or asking again
+        let c1 = Sftp::open(&t).expect("a client");
+        let file = cstr(root.join("payload.bin").to_str().unwrap());
+        let payload: Vec<u8> = (0..200 * 1024 + 13).map(|i: usize| ((i * 11 + 3) & 0xff) as u8).collect();
+        let sent = glib::Bytes::from(&payload);
+        wait_reply(|done| c1.write(&file, &sent, 0o644, done)).unwrap();
 
-            let file = cstr(root.join("payload.bin").to_str().unwrap());
-            let payload_len = 200 * 1024 + 13;
-            let raw: Vec<u8> = (0..payload_len).map(|i: usize| ((i * 11 + 3) & 0xff) as u8).collect();
-            let payload = gl::g_bytes_new(raw.as_ptr().cast(), payload_len);
+        // Second SFTP client on the same SshLink reads back the file & lists folder
+        let c2 = Sftp::open(&t).expect("a client");
+        let (back, size) = wait_reply(|done| c2.read(&file, 0, u64::MAX, None, done)).unwrap();
+        assert_eq!(size, payload.len() as u64);
+        assert!(back[..] == payload[..]);
 
-            let mut slot: *mut c_void = null_mut();
-            sftp_client_write_async(c1, file.as_ptr(), payload.cast(), 0o644, null_mut(), done_c(), slot_ptr(&mut slot));
-            let r = wait_async(&mut slot);
-            assert!(sftp_client_finish(r, (&mut err as *mut Err).cast()) != 0);
-            go::g_object_unref(r.cast());
-            assert_no_error(err);
+        let folder = cstr(root.to_str().unwrap());
+        let list = wait_reply(|done| c2.list(&folder, done)).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].0, b"payload.bin");
 
-            // Second SFTP client on the same SshLink reads back the file & lists folder
-            let c2 = sftp_client_spawn(&t).expect("a client");
+        assert_eq!(ask.secret_count, 1);
+        assert_eq!(auth_count(&srv), 1);
 
-            sftp_client_read_async(c2, file.as_ptr(), u64::MAX, null_mut(), done_c(), slot_ptr(&mut slot));
-            let r = wait_async(&mut slot);
-            let mut size: u64 = 0;
-            let back = sftp_client_read_finish(r, &mut size, (&mut err as *mut Err).cast());
-            go::g_object_unref(r.cast());
-            assert_no_error(err);
-            assert_eq!(size, payload_len as u64);
-            assert!(bytes(back) == bytes(payload.cast()));
-            gl::g_bytes_unref(back.cast());
-
-            let rootc = cstr(root.to_str().unwrap());
-            sftp_client_list_async(c2, rootc.as_ptr(), null_mut(), done_c(), slot_ptr(&mut slot));
-            let r = wait_async(&mut slot);
-            let list = sftp_client_list_finish(r, (&mut err as *mut Err).cast()) as *mut gl::GPtrArray;
-            go::g_object_unref(r.cast());
-            assert_no_error(err);
-            assert_eq!((*list).len, 1);
-            let e = &*(*(*list).pdata as *const Entry);
-            assert_eq!(CStr::from_ptr(e.name).to_bytes(), b"payload.bin");
-            gl::g_ptr_array_unref(list);
-
-            assert_eq!(ask.secret_count, 1);
-            assert_eq!(auth_count(&srv), 1);
-
-            sftp_client_free(c1);
-            sftp_client_free(c2);
-            for _ in 0..20 {
-                gl::g_main_context_iteration(null_mut(), 0);
-            }
-            close(link);
-            gl::g_bytes_unref(payload);
+        drop((c1, c2));
+        for _ in 0..20 {
+            glib::MainContext::default().iteration(false);
         }
+        close(link);
+        // No link: refused at once, never an ssh program logging in
+        assert!(Sftp::open(&t).err().unwrap().matches(gio::IOErrorEnum::NotConnected));
         teardown(srv, &tmp);
     }
 

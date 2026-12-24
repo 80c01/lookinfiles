@@ -4,7 +4,7 @@
 //! what the user waits for.
 #![forbid(unsafe_code)]
 
-use crate::core::sftp_session::{Sftp, SftpStat};
+use crate::core::sftp_client::{Sftp, SftpStat};
 use crate::core::ssh_process::Process;
 use crate::core::ssh_session::{ssh_exec_sync, ssh_session_argv, ssh_session_quote, ssh_session_shares_connection, ssh_spawn};
 pub use crate::core::ssh_target::SshTarget;
@@ -468,7 +468,8 @@ pub fn vfs_read(path: &[u8], max: u64, cancel: Option<&Cancellable>) -> Result<(
 
 /// vfs_read() from offset on
 pub fn vfs_read_range(path: &[u8], offset: u64, max: u64, cancel: Option<&Cancellable>) -> Result<(Bytes, u64), Error> {
-    call(path, cancel, move |s, place, reply| s.read(&place.remote, offset, max, move |r| reply.send(r)))
+    let stop = cancel.cloned(); // the transfer too, not only the wait
+    call(path, cancel, move |s, place, reply| s.read(&place.remote, offset, max, stop.as_ref(), move |r| reply.send(r)))
 }
 
 /// g_file_test() of a local path; a stat over SFTP for a remote one
