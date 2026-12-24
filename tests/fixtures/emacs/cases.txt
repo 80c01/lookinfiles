@@ -1,0 +1,146 @@
+# text (point at \c), keys, then what GNU Emacs gives: text, point, mark (-: no region), last kill.
+# Written by tools/emacs_expected.py: add the first two, run it.
+a\cb cd	C-f C-t	a bcd	3	-	KILL
+\cone two	M-d C-y C-y	oneone two	6	-	one
+\cb\na	C-SPC M-> C-w		0	-	b\na
+ab\c	C-f C-f x	abx	3	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b\c> fin	C-f	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	79	-	KILL
+\cx	C-b	x	0	-	KILL
+a b c d\ne \cf g h\ni j k l	C-n	a b c d\ne f g h\ni j k l	18	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>\cgras</b> fin	C-p	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	63	-	KILL
+x\c	M-f	x	1	-	KILL
+a b \cc d\ne f g h\ni j k l	M-b	a b c d\ne f g h\ni j k l	2	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n \c   indented line here\nlast one	C-a	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	37	-	KILL
+a b c d\ne f g h\n\ci j k l	C-e	a b c d\ne f g h\ni j k l	23	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n  \c      return 0x1f;\n    }\n}\n	M-m	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	48	-	KILL
+x\c	M-<	x	0	-	KILL
+one two  three\nfoo(bar\c, baz) = qux;\n\n    indented line here\nlast one	M->	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	68	-	KILL
+a b c d\ne f \cg h\ni j k l	M-{	a b c d\ne f g h\ni j k l	0	-	KILL
+Une phrase.  De\cux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	M-}	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	63	-	KILL
+Une phrase.  Deux ph\crases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-M-u	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	20	-	KILL
+one two  three\nfoo(bar, baz) = qux\c;\n\n    indented line here\nlast one	C-M-d	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	34	-	KILL
+alpha\nbeta gamma\n\c  delta\nepsilon zeta eta\ntheta	C-u 3 C-f	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	20	-	KILL
+int main(void) {\n    if (a[1] \c== "x") {\n        return 0x1f;\n    }\n}\n	C-u 2 C-n	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	66	-	KILL
+a b c d\ne f g h\c\ni j k l	C-u - 2 M-f	a b c d\ne f g h\ni j k l	12	-	KILL
+x\c	C-u C-b	x	0	-	KILL
+int main(void) {\c\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-u 2 C-a	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	17	-	KILL
+x\c	C-u 2 C-e	x	1	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented l\cine here\nlast one	C-d	one two  three\nfoo(bar, baz) = qux;\n\n    indented lne here\nlast one	51	-	KILL
+\cx	DEL	x	0	-	KILL
+a b \cc d\ne f g h\ni j k l	C-k	a b \ne f g h\ni j k l	4	-	c d
+x\c	C-k C-k	x	1	-	KILL
+\cx	C-k C-y	x	1	-	x
+int main(void) {\n    if (a[1] == "x") {\n        \creturn 0x1f;\n    }\n}\n	M-z e	int main(void) {\n    if (a[1] == "x") {\n        turn 0x1f;\n    }\n}\n	48	-	re
+Une phrase.  Deux phrases \c!  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-y	Une phrase.  Deux phrases KILL!  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	30	-	KILL
+alpha\nbeta gamma\n  del\cta\nepsilon zeta eta\ntheta	C-y M-y	alpha\nbeta gamma\n  deloldta\nepsilon zeta eta\ntheta	25	-	KILL
+in\ct main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-o	in\nt main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	2	-	KILL
+\cone two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	RET	\none two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	1	-	KILL
+alpha\nbeta gamma\n  delta\nepsi\clon zeta eta\ntheta	M-\	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	29	-	KILL
+x\c	M-SPC	x 	2	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer\c, 42 fois -7.\n\nfin <b>gras</b> fin	C-x C-o	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\nfin <b>gras</b> fin	49	-	KILL
+one two  three\nfo\co(bar, baz) = qux;\n\n    indented line here\nlast one	M-l	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	18	-	KILL
+alpha\nbe\cta gamma\n  delta\nepsilon zeta eta\ntheta	C-u 3 x	alpha\nbexxxta gamma\n  delta\nepsilon zeta eta\ntheta	11	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin\c <b>gras</b> fin	a b	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfinab <b>gras</b> fin	69	-	KILL
+a b c d\ne f \cg h\ni j k l	( a )	a b c d\ne f (a)g h\ni j k l	15	-	KILL
+Une phrase.  Deux phrases !\c  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	é	Une phrase.  Deux phrases !é  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	28	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nl\cast one	C-/	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	61	-	KILL
+a b c d\ne f g h\ni j k l\c	C-x u	a b c d\ne f g h\ni j k l	23	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line h\cere\nlast one	C-SPC M-f C-x C-u	one two  three\nfoo(bar, baz) = qux;\n\n    indented line hERE\nlast one	59	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer,\c 42 fois -7.\n\nfin <b>gras</b> fin	C-SPC M-f C-x C-l	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	53	-	KILL
+\cx	C-SPC M-f C-x C-x	x	0	1	KILL
+alpha\nbeta\c gamma\n  delta\nepsilon zeta eta\ntheta	C-SPC M-f x	alpha\nbeta gammax\n  delta\nepsilon zeta eta\ntheta	17	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n\c        return 0x1f;\n    }\n}\n	C-SPC M-f C-x r t Z RET	int main(void) {\n    if (a[1] == "x") {\nZ 0x1f;\n    }\n}\n	41	-	KILL
+alpha\nbeta gam\cma\n  delta\nepsilon zeta eta\ntheta	C-SPC C-n C-f DEL	alpha\nbeta gamepsilon zeta eta\ntheta	14	-	KILL
+x\c	C-SPC C-n C-f C-x C-u	x	1	1	KILL
+int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n  \c  }\n}\n	C-SPC C-n C-f C-x C-l	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	69	-	KILL
+int main(void) {\n    if \c(a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-SPC C-n C-f C-x C-x	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	24	48	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one\c	C-SPC C-n C-f C-g	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	68	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        return 0x1f\c;\n    }\n}\n	C-SPC C-n C-f x	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\nx}\n	68	-	KILL
+\cx	C-SPC C-n C-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	x	1	0	KILL
+int main(void) {\n    if (a[1] == "x") {\n       \c return 0x1f;\n    }\n}\n	C-SPC C-n C-f C-x r t Z RET	int main(void) {\n    if (a[1] == "x") {\nZ return 0x1f;\nZ\nZ\n	58	-	KILL
+alpha\nbeta gamma\n  \cdelta\nepsilon zeta eta\ntheta	C-SPC C-n C-f C-x r M-w M-> C-x r y	alpha\nbeta gamma\n  delta\nepsilon zeta eta\nthetad\n     s	55	-	KILL
+\cx	C-SPC C-n C-f C-x r s q C-e C-x r i q	xx	2	-	KILL
+alpha\nbeta gamma\n\c  delta\nepsilon zeta eta\ntheta	C-SPC C-n C-f	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	26	17	KILL
+\cx	C-x h M-f DEL		0	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b\c>gras</b> fin	C-x h M-f C-x C-u	Une PHRASE.  DEUX PHRASES !  TROIS ?\nÉTÉ À LA MER, 42 FOIS -7.\n\nFIN <B>GRAS</B> FIN	3	-	KILL
+alph\ca\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	C-x h M-f C-x C-l	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5	-	KILL
+alpha\nbeta gamma\n  delta\nepsilon zeta eta\n\ctheta	C-x h M-f C-x C-x	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	47	5	KILL
+one two  three\nfoo(bar, baz)\c = qux;\n\n    indented line here\nlast one	C-x h M-f C-g	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	3	-	KILL
+one two  three\nfoo(bar, baz) = qux\c;\n\n    indented line here\nlast one	C-x h M-f x	onex two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	4	-	KILL
+\cx	C-x h M-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	x	1	1	KILL
+one two  three\nfoo(bar, baz) =\c qux;\n\n    indented line here\nlast one	C-x h M-f M-% e RET x RET !	one two  thrxx\nfoo(bar, baz) = qux;\n\n    indxntxd linx hxrx\nlast onx	68	-	KILL
+a b c d\ne f g\c h\ni j k l	C-x h M-f C-x r M-w M-> C-x r y	a b c d\ne f g h\ni j k l b c d\n        f g h\n        j k l	57	-	KILL
+int main(void) {\n    if \c(a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-x h M-f C-x r s q C-e C-x r i q	int main(void) { main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	82	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -\c7.\n\nfin <b>gras</b> fin	C-x h M-f C-x r r q M-> C-x r i q	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin phrase.  Deux p\n                    à la mer, 42 fo\n                                   \n                    <b>gras</b> fin	207	-	KILL
+alpha\nbeta g\camma\n  delta\nepsilon zeta eta\ntheta	C-x h M-f	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5	47	KILL
+alpha\nbeta gam\cma\n  delta\nepsilon zeta eta\ntheta	C-x h C-n C-f DEL	alpha\nb	7	-	KILL
+a b c d\ne f g h\ni j\c k l	C-x h C-n C-f C-x C-u	a b c d\ne F G H\nI J K L	9	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n  \c      return 0x1f;\n    }\n}\n	C-x h C-n C-f C-x C-l	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	18	-	KILL
+alpha\nbeta gamma\n  delta\neps\cilon zeta eta\ntheta	C-x h C-n C-f C-x C-x	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	47	7	KILL
+alpha\nbeta\c gamma\n  delta\nepsilon zeta eta\ntheta	C-x h C-n C-f C-g	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	7	-	KILL
+x\c	C-x h C-n C-f x	xx	2	-	KILL
+a b c d\ne\c f g h\ni j k l	C-x h C-n C-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	a b c d\ne f g h\ni j k l	9	23	KILL
+x\c	C-x h C-n C-f M-% e RET x RET !	x!	2	-	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 f\cois -7.\n\nfin <b>gras</b> fin	C-x h C-n C-f C-x r M-w M-> C-x r y	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> finté à la mer, 42 fo\n                                     \n                   in <b>gras</b> fin	177	-	KILL
+one two  three\n\cfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-x h C-n C-f C-x r s q C-e C-x r i q	one two  three\nfoo(bar, baz) = qux;oo(bar, baz) = qux;\n\n    indented line here\nlast one\n\n    indented line here\nlast one	87	-	KILL
+\cx	C-x h C-n C-f C-x r r q M-> C-x r i q	x	1	-	KILL
+\cx	C-x h C-n C-f	x	1	1	KILL
+Une phrase.  Deux phrases !  Trois ?\nÉté à l\ca mer, 42 fois -7.\n\nfin <b>gras</b> fin	M-h M-f DEL	Une\nfin <b>gras</b> fin	3	-	KILL
+x\c	M-h M-f C-x C-u	x	1	1	KILL
+Une phrase. \c Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	M-h M-f C-x C-l	Une phrase.  deux phrases !  trois ?\nété à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	3	-	KILL
+a b c d\ne f\c g h\ni j k l	M-h M-f C-x C-x	a b c d\ne f g h\ni j k l	23	1	KILL
+int main(void) {\n    if (a[1] == "x") {\c\n        return 0x1f;\n    }\n}\n	M-h M-f C-g	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	3	-	KILL
+int main(void) \c{\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	M-h M-f x	intx main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	4	-	KILL
+int main(void) {\n    if (a[1\c] == "x") {\n        return 0x1f;\n    }\n}\n	M-h M-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	3	69	KILL
+x\c	M-h M-f M-% e RET x RET !	x!	2	-	KILL
+a \cb c d\ne f g h\ni j k l	M-h M-f C-x r M-w M-> C-x r y	a b c d\ne f g h\ni j k l b c d\n        f g h\n        j k l	57	-	KILL
+x\c	M-h M-f C-x r s q C-e C-x r i q	x	1	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        retu\crn 0x1f;\n    }\n}\n	M-h M-f C-x r r q M-> C-x r i q	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\nint\n   \n   \n   \n}  \n   	92	-	KILL
+x\c	M-h M-f	x	1	1	KILL
+a b c d\ne f g \ch\ni j k l	M-h C-n C-f DEL	a b c d\ne	9	-	KILL
+\cx	M-h C-n C-f C-x C-u	x	1	1	KILL
+x\c	M-h C-n C-f C-x C-l	x	1	1	KILL
+Une phrase.  Deux \cphrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	M-h C-n C-f C-x C-x	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	63	38	KILL
+one\c two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	M-h C-n C-f C-g	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	16	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\c\n	M-h C-n C-f x	int main(void) {\n x   if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	19	-	KILL
+int main(void) {\n    if (a[1] == "x") {\n        r\ceturn 0x1f;\n    }\n}\n	M-h C-n C-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	18	69	KILL
+x\c	M-h C-n C-f M-% e RET x RET !	x!	2	-	KILL
+one two  three\n\cfoo(bar, baz) = qux;\n\n    indented line here\nlast one	M-h C-n C-f C-x r M-w M-> C-x r y	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast onef\n         	79	-	KILL
+x\c	M-h C-n C-f C-x r s q C-e C-x r i q	x	1	-	KILL
+a b c d\ne f g \ch\ni j k l	M-h C-n C-f C-x r r q M-> C-x r i q	a b c d\ne f g h\ni j k l f g h\n        j k l	43	-	KILL
+x\c	M-h C-n C-f	x	1	1	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlas\ct one	C-M-SPC C-n C-f C-x C-l	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	68	-	KILL
+a b c d\ne f g h\ni j\c k l	C-M-SPC C-n C-f C-g	a b c d\ne f g h\ni j k l	23	-	KILL
+a b c d\ne f g h\ni \cj k l	C-M-SPC C-n C-f x	a b c d\ne f g h\ni j k lx	24	-	KILL
+one two  three\c\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-x SPC M-f M-w C-y	one two  three\nfoo two  three(bar, baz) = qux;\n   (bar, baz) \n    indented line here\nlast one	61	-	 two  three\n(bar, baz) 
+\cx	C-x SPC M-f C-x C-l	x	1	-	KILL
+one two  three\nfoo(bar, baz) = qux;\c\n\n    indented line here\nlast one	C-x SPC M-f C-x C-x	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	35	49	KILL
+alph\ca\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	C-x SPC M-f	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	5	4	KILL
+alpha\nbeta gamma\n  delta\nep\csilon zeta eta\ntheta	C-x SPC C-n C-f C-w	alpha\nbeta gamma\n  delta\nepilon zeta eta\nthta	43	-	s\ne
+alpha\nbeta\c gamma\n  delta\nepsilon zeta eta\ntheta	C-x SPC C-n C-f M-w	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	22	-	 \nl
+one two  three\nf\coo(bar, baz) = qux;\n\n    indented line here\nlast one	C-x SPC C-n C-f M-w C-y	one two  three\nfoo(bar, baz) = qux;\no\n     indented line here\nlast one	39	-	o\n 
+a b c d\ne f g h\ni j\c k l	C-x SPC C-n C-f C-x C-x	a b c d\ne f g h\ni j k l	19	20	KILL
+a b\c c d\ne f g h\ni j k l	C-x SPC C-n C-f C-g	a b c d\ne f g h\ni j k l	12	-	KILL
+one two  three\nfoo(bar, baz) = \cqux;\n\n    indented line here\nlast one	C-x SPC C-n C-f x	one two  three\nfoo(bar, baz) = qux;\nx\n    indented line here\nlast one	37	-	KILL
+int main(void) {\n    if (a[1] == "x") \c{\n        return 0x1f;\n    }\n}\n	C-x SPC C-n C-f C-w C-y	int main(void) {\n    if (a[1] == "x") \n        return 0x1f;{\n    }                \n}\n	82	-	{\n 
+alpha\nbeta gamma\n  delta\nepsilon\c zeta eta\ntheta	C-x SPC C-n C-f M-x d e l e t e - d u p l i c a t e - l i n e s RET	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	47	32	KILL
+alpha\nbeta gamma\n  delta\c\nepsilon zeta eta\ntheta	C-x SPC C-n C-f C-x r t Z RET	alpha\nbeta gamma\n  deltaZ\nepsilonZzeta eta\ntheta	34	-	KILL
+Une phrase.  Deux phr\cases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fin	C-x SPC C-n C-f C-x r r q M-> C-x r i q	Une phrase.  Deux phrases !  Trois ?\nÉté à la mer, 42 fois -7.\n\nfin <b>gras</b> fina\n                    	105	-	KILL
+a b c d\ne f g h\ni \cj k l	C-x SPC C-n C-f	a b c d\ne f g h\ni j k l	19	18	KILL
+alpha\nbeta gamma\n  delta\nepsilon \czeta eta\ntheta	C-s e RET	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	35	-	KILL
+int main(void) {\n   \c if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	C-s e C-s RET	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	50	-	KILL
+x\c	C-r a RET	x	1	-	KILL
+a b c\c d\ne f g h\ni j k l	C-r a C-r RET	a b c d\ne f g h\ni j k l	0	-	KILL
+alpha\nbeta \cgamma\n  delta\nepsilon zeta eta\ntheta	C-s a C-w RET	alpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	16	-	KILL
+one two  three\nfoo(bar, baz) = qux;\n\n    indented\c line here\nlast one	C-s e C-s C-r RET	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	56	-	KILL
+a b c d\ne f g h\n\ci j k l	C-s e C-g	a b c d\ne f g h\ni j k l	16	-	KILL
+a b c d\ne f g h\n\ci j k l	C-s z z RET	a b c d\ne f g h\ni j k l	16	-	KILL
+one t\cwo  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	C-s a C-f	one two  three\nfoo(bar, baz) = qux;\n\n    indented line here\nlast one	22	-	KILL
+a b c d\n\ce f g h\ni j k l	C-M-s [ a e ] + RET	a b c d\ne f g h\ni j k l	9	-	KILL
+x\c	C-M-s ^ . C-s RET	x	1	-	KILL
+alpha\nbeta gamma\n  delta\nepsil\con zeta eta\ntheta	M-% a RET o o RET y n !	alpha\nbeta gamma\n  delta\nepsilon zetoo eta\nthetoo	49	-	KILL
+a\clpha\nbeta gamma\n  delta\nepsilon zeta eta\ntheta	M-% e RET RET y q	alpha\nbta gamma\n  delta\nepsilon zeta eta\ntheta	20	-	KILL
+alpha\nbeta gamma\n  delta\nepsilo\cn zeta eta\ntheta	C-M-% \ ( . \ ) e RET \ 1 _ RET !	alpha\nbeta gamma\n  delta\nepsilon z_ta _ta\nth_ta	45	-	KILL
+x\c	M-x d e l e t e - t r a i l i n g - w h i t e s p a c e RET	x	1	-	KILL
+\cx	C-x r SPC p M-> C-x r j p	x	0	-	KILL
+int main(void) {\n    if (a[1\c] == "x") {\n        return 0x1f;\n    }\n}\n	C-SPC M-> C-u C-SPC	int main(void) {\n    if (a[1] == "x") {\n        return 0x1f;\n    }\n}\n	28	-	KILL

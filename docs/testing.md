@@ -48,6 +48,13 @@ make clean        # remove binary, build/ and build-asan/
   `tools/vim_expected.py --random 2000 --seed 7 > /tmp/r.txt`, then
   `VIM_CASES=/tmp/r.txt make unit T=vim_compare` (about 2 % still differ, on
   unusual sequences).
+- **The Emacs mode is compared with GNU Emacs** the same way: the case
+  `compare` of the suite `editor_emacs` plays `tests/fixtures/emacs/cases.txt`,
+  written by `tools/emacs_expected.py` (`emacs-nox` is enough). Random
+  sequences: `--random 2000 --seed 7 > /tmp/r.txt`, each command alone:
+  `--each 30`, then `EMACS_CASES=/tmp/r.txt make unit T=editor_emacs` (in
+  December 2026 about a quarter still differ, most of them on regions and
+  rectangles). Keyboard macros are not compared.
 - A library function a test replaces goes through `lookin::test_hooks`
   (a `Hook` the suite sets), never `-Wl,--wrap`: in one binary a wrap would
   change the function for every suite.

@@ -176,7 +176,8 @@ fn start(tab: &Tab, find: &str, rep: &str) {
 }
 
 /// Show the next match from an offset; false: none is left (an empty one at
-/// the very end is none, as in Emacs: ^ over whole lines leaves the next one)
+/// the very end is none: ^ over whole lines leaves the next one. Emacs takes
+/// the empty last line of the text)
 fn next(tab: &Tab, from: c_int) -> bool {
     let Some(b) = tab_buffer(tab) else { return false };
     let found = state(tab, |s| {

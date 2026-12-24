@@ -48,6 +48,7 @@ pub const SUITE: Suite = Suite {
     name: "editor_emacs",
     display: true,
     cases: &[
+        ("compare", compare),
         ("build", build),
         ("echo", echo_case),
         ("prompt", prompt),
@@ -1812,8 +1813,8 @@ fn press(keys: &str) {
             "RET" => gdk::GDK_KEY_Return,
             "TAB" => gdk::GDK_KEY_Tab,
             "next" => gdk::GDK_KEY_Page_Down,
-            "F3" => gdk::GDK_KEY_F3,
-            "F4" => gdk::GDK_KEY_F4,
+            "F3" | "<f3>" => gdk::GDK_KEY_F3,
+            "F4" | "<f4>" => gdk::GDK_KEY_F4,
             _ => k.chars().next().unwrap() as i32,
         };
         let app = tabp(w).app.get().unwrap();
@@ -2115,6 +2116,59 @@ fn commands() {
 
 /// M-%: text ("|" point, "^" the other end of a region), what and with
 /// what, the keys answered; the text and message after
+/// "\\n", "\\t" and "\\\\" of a field; the place of its "\\c"
+fn unescape(s: &str) -> (String, c_int) {
+    let (mut out, mut at) = (String::new(), 0);
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        match if c == '\\' { it.next() } else { out.push(c); continue } {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('c') => at = out.chars().count() as c_int,
+            Some(c) => out.push(c),
+            None => {}
+        }
+    }
+    (out, at)
+}
+
+/// The keys of tests/fixtures/emacs/cases.txt, with what GNU Emacs gave
+/// (written by tools/emacs_expected.py; EMACS_CASES=<file>: random ones)
+fn compare() {
+    if no_display() {
+        return;
+    }
+    use lookin::editor::editor_emacs_base::get;
+    use lookin::editor::editor_emacs_kill::{kill_text, last_kill};
+    let escape = |s: &str| s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n");
+    let random = std::env::var("EMACS_CASES").ok();
+    let file = std::fs::read_to_string(random.as_deref().unwrap_or("tests/fixtures/emacs/cases.txt")).expect("the cases");
+    let (mut played, mut wrong) = (0, 0);
+    for line in file.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let f: Vec<&str> = line.splitn(3, '\t').collect();
+        let [start, keys, expected] = f[..] else { panic!("bad case: {line}") };
+        let (text, at) = unescape(start);
+        let w = world_new(Some("a.txt"), &text);
+        cursor_at(w, at);
+        // C-n goes by the width of the characters
+        lookin::editor::editor_defs::tab_view(&tabp(w)).unwrap().set_monospace(true);
+        while glib::MainContext::default().iteration(false) {}
+        kill_text(&tabp(w), "old".into());
+        kill_text(&tabp(w), "KILL".into());
+        press(keys);
+        let mark = get(&tabp(w), |s| s.emacs_mark.clone().filter(|_| s.emacs_mark_active != 0));
+        let mark = mark.map_or("-".to_string(), |m| m.buffer().unwrap().iter_at_mark(&m).offset().to_string());
+        let got = format!("{}\t{}\t{mark}\t{}", escape(&text_of(w)), cursor(w), escape(&last_kill(&tabp(w)).unwrap_or_default()));
+        world_free(w);
+        played += 1;
+        if got != expected {
+            wrong += 1;
+            println!("DIFF {start}\n  keys   {keys}\n  Emacs  {expected}\n  here   {got}");
+        }
+    }
+    assert!(played > 0 && wrong == 0, "{wrong} of {played} cases differ from Emacs");
+}
+
 /// C-x SPC: what is shown, and what ends it
 fn rectangle_mode() {
     if no_display() {
