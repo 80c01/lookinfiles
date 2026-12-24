@@ -6,11 +6,13 @@
 //! LOOKIN_SYSMON_FROZEN set (UI tests), nothing is read, so screenshots
 //! stay the same.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::sysstat::{sysstat_cpu_percent, sysstat_mem_used, SysCpuTimes, SysMemInfo};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_cpu, sysstat_host_load, sysstat_host_mem};
 use crate::gettext::tr;
-use crate::glib::{cstring, format_size, printf_f};
+use crate::glib::{format_size, printf, printf_f, Arg};
 use crate::gtk_glue::set_rust_data;
 use crate::sysmon::sysmon_tab::{sysmon_tab_close_shown, sysmon_tab_is_open, sysmon_tab_show};
 use crate::theme::palette::PAL_ACCENT_FG;
@@ -20,7 +22,7 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_double, c_uint};
+use std::ffi::{c_double, c_uint};
 use std::rc::Rc;
 
 const INDICATOR_KEY: &str = "lookin-sysmon-indicator";
@@ -56,21 +58,13 @@ fn ensure_css() {
 
 /// The tooltip: a translated format of doubles, a guint and strings
 fn tooltip_text(percent: f64, ncpu: c_uint, load: Option<[c_double; 3]>, used: &[u8], total: &[u8]) -> Vec<u8> {
-    extern "C" {
-        fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
-    }
-    let (used, total) = (cstring(used), cstring(total));
-    // SAFETY: each format takes the arguments passed with it, in type and
-    // number; the result is copied then freed
-    unsafe {
-        let p = if let Some(load) = load {
+    let (percent, ncpu, used, total) = (Arg::F(percent), Arg::U(ncpu), Arg::S(used), Arg::S(total));
+    match load {
+        Some([a, b, c]) => {
             let format = tr("CPU %.0f%% (%u CPUs) · Load %.2f %.2f %.2f · Memory %s of %s\nClick: System Monitor");
-            g_strdup_printf(format.as_ptr(), percent, ncpu, load[0], load[1], load[2], used.as_ptr(), total.as_ptr())
-        } else {
-            let format = tr("CPU %.0f%% (%u CPUs) · Memory %s of %s\nClick: System Monitor");
-            g_strdup_printf(format.as_ptr(), percent, ncpu, used.as_ptr(), total.as_ptr())
-        };
-        crate::glib::take(p).unwrap_or_default()
+            printf(&format, &[percent, ncpu, Arg::F(a), Arg::F(b), Arg::F(c), used, total])
+        }
+        None => printf(&tr("CPU %.0f%% (%u CPUs) · Memory %s of %s\nClick: System Monitor"), &[percent, ncpu, used, total]),
     }
 }
 

@@ -9,6 +9,8 @@
 //! changed meanwhile is dropped. Messages go through the caller's message
 //! function (mode_message()), to the tab of the result.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::code::code_intel::{code_intel_definition, code_intel_server_label};
 use crate::editor::editor::{editor_goto, editor_tab_of_path};
@@ -29,7 +31,6 @@ use crate::glib as g;
 use crate::glib::Arg;
 use gtk4::gdk;
 use gtk4::gio;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -186,17 +187,6 @@ fn jump(app: App, from: Option<&Tab>, path: &[u8], line: c_int, index: c_int) ->
     dest
 }
 
-/// A message of five arguments: the name, a word, the path, the line and
-/// a count (printf() takes four)
-fn printf5(format: &CStr, name: &CStr, word: &CStr, path: &CStr, line: c_int, count: c_uint) -> Vec<u8> {
-    // SAFETY: the format takes three strings, an int and an unsigned int;
-    // the result is ours
-    unsafe {
-        g::take(gtk4::glib::ffi::g_strdup_printf(format.as_ptr(), name.as_ptr(), word.as_ptr(), path.as_ptr(), line, count))
-            .unwrap_or_default()
-    }
-}
-
 /// The ctags index of a project (created on first use), or None without
 /// ctags. Called from workers.
 fn tags_for(tags: &TagsIndexes, root: Option<&[u8]>) -> Option<Arc<CodeTagsIndex>> {
@@ -278,9 +268,7 @@ fn on_preview_click(app: App, view: &gtk4::TextView, gesture: &gtk4::GestureClic
 /// Ctrl+Click in the read-only preview of a source file: open the file in
 /// an editor tab at the place clicked, then go to the definition there
 pub fn code_nav_attach_preview(app: App, message: CodeNavMessageFunc) {
-    let Some(text_view) = Some(app.text_view.ptr()).filter(|v| !v.is_null()) else { return };
-    // SAFETY: the preview's text view, alive with the application
-    let view: gtk4::TextView = unsafe { from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>()) };
+    let Some(view) = app.text_view.get().and_downcast::<gtk4::TextView>() else { return };
     let click = gtk4::GestureClick::new();
     click.set_button(gdk::BUTTON_PRIMARY);
     click.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -354,7 +342,7 @@ fn lookup_done(k: &Asker, tab: &Tab, lk: &LookupInfo, a: &Answer) {
             } else {
                 tr("Definition of %1$s (%2$s): %3$s:%4$d, 1 of %5$u")
             };
-            printf5(&format, name, kind, &path, line, count)
+            g::printf(&format, &[Arg::S(name.to_bytes()), Arg::S(kind.to_bytes()), Arg::S(path.to_bytes()), Arg::D(line), Arg::U(count)])
         } else {
             let format = if decl {
                 tr("Declaration of %1$s (%2$s): %3$s:%4$d")
@@ -543,7 +531,8 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
         } else {
             tr("Definition of %1$s: %2$s:%3$d, 1 of %4$u (%5$s)")
         };
-        printf5_by(&format, name, &path, target.line + 1, count, &by)
+        g::printf(&format, &[Arg::S(name.to_bytes()), Arg::S(path.to_bytes()), Arg::D(target.line + 1), Arg::U(count),
+                             Arg::S(by.to_bytes())])
     } else {
         // TRANSLATORS: the last %s is the language server, e.g. clangd
         let format = if decl {
@@ -554,17 +543,6 @@ fn on_server_definition(app: App, tab: &Tab, locations: Option<&[LspLocation]>, 
         g::printf(&format, &[Arg::S(name.to_bytes()), Arg::S(path.to_bytes()), Arg::D(target.line + 1), Arg::S(by.to_bytes())])
     };
     say(sl.message, dest.as_ref().unwrap_or(tab), &g::cstring(&msg));
-}
-
-/// "... 1 of %4$u (%5$s)": the name, the path, the line, the count and the
-/// server (printf() takes four arguments)
-fn printf5_by(format: &CStr, name: &CStr, path: &CStr, line: c_int, count: c_uint, by: &CStr) -> Vec<u8> {
-    // SAFETY: the format takes two strings, an int, an unsigned int and a
-    // string; the result is ours
-    unsafe {
-        g::take(gtk4::glib::ffi::g_strdup_printf(format.as_ptr(), name.as_ptr(), path.as_ptr(), line, count, by.as_ptr()))
-            .unwrap_or_default()
-    }
 }
 
 /// Look up the definition (or declaration) of the identifier at the cursor

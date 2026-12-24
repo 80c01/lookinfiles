@@ -5,6 +5,8 @@
 //! folders and back up, the statistics (disk_usage_stats) beside it, the
 //! views (disk_usage_views) under it.
 
+#![forbid(unsafe_code)]
+
 use super::disk_usage_charts::DiskUsageSearchFn;
 use super::disk_usage_list::{disk_usage_list_clear, disk_usage_list_new, disk_usage_list_select,
                              disk_usage_list_selected_name, disk_usage_list_show_folder, disk_usage_list_show_progress,
@@ -35,7 +37,7 @@ use gtk4::glib;
 use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, CStr, CString};
+use std::ffi::{c_int, CStr, CString};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -206,23 +208,13 @@ fn fill(format: &CStr, args: &[&str]) -> String {
 /// "1.2 s", "2 min 05 s" (the number written in the locale, as printf())
 fn format_duration(us: i64) -> String {
     let s = us as f64 / glib::ffi::G_USEC_PER_SEC as f64;
-    // SAFETY: the formats take a double, then two unsigned ints; the new
-    // string taken
-    let text = unsafe {
-        if s < 60.0 {
-            glib::ffi::g_strdup_printf(tr("%.1f s").as_ptr(), s)
-        } else {
-            let total = s as std::ffi::c_uint;
-            glib::ffi::g_strdup_printf(tr("%u min %02u s").as_ptr(), total / 60, total % 60)
-        }
+    let text = if s < 60.0 {
+        crate::glib::printf_f(&tr("%.1f s"), &[s])
+    } else {
+        let total = s as u32;
+        crate::glib::printf_u(&tr("%u min %02u s"), &[total / 60, total % 60])
     };
-    take_text(text)
-}
-
-/// A new C string as text
-fn take_text(p: *mut c_char) -> String {
-    // SAFETY: NULL or a new string, taken here
-    String::from_utf8_lossy(&unsafe { crate::glib::take(p) }.unwrap_or_default()).into_owned()
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// "12840 files · 1022 folders · 3.4 GB"

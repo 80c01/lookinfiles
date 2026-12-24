@@ -39,7 +39,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_uint};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -456,44 +456,41 @@ fn search() {
     let w = world_new(false);
     let r = cstr(&root());
     let a = area();
-    // SAFETY: the world's app; the arrays and strings alive over the calls
-    unsafe {
-        code_refs_show_searching(w.app, c"count".as_ptr(), r.as_ptr());
-        let page = code_refs_search_page(w.app);
-        assert!(!page.is_null());
-        assert_labels(page, "Searching for count in <name>…|");
-        let refs = some_refs();
-        code_refs_show_search(w.app, c"count".as_ptr(), &refs, r.as_ptr(), c"any case".as_ptr(), c"stopped at 2".as_ptr(), Some(a));
-        drop(refs);
-        assert_labels(
-            page,
-            concat!(
-                "count: 2 results in 2 files · stopped at 2 (any case; Enter opens)|",
-                "b.c  b.c · 1|    2  int counter = 1;|Header  in notes · 1|    1  int count(void);|"
-            ),
-        );
-        // The area opens its files its own way
-        log_clear();
-        activate(list_of(page), 3);
-        assert_eq!(logged(), "area open <p>/c.h 0:4;");
+    code_refs_show_searching(w.app, b"count", Some(r.to_bytes()));
+    let page = code_refs_search_page(w.app);
+    assert!(!page.is_null());
+    assert_labels(page, "Searching for count in <name>…|");
+    let refs = some_refs();
+    code_refs_show_search(w.app, b"count", &refs, Some(r.to_bytes()), b"any case", Some(b"stopped at 2"), Some(a));
+    drop(refs);
+    assert_labels(
+        page,
+        concat!(
+            "count: 2 results in 2 files · stopped at 2 (any case; Enter opens)|",
+            "b.c  b.c · 1|    2  int counter = 1;|Header  in notes · 1|    1  int count(void);|"
+        ),
+    );
+    // The area opens its files its own way
+    log_clear();
+    activate(list_of(page), 3);
+    assert_eq!(logged(), "area open <p>/c.h 0:4;");
 
-        // Set aside with its workspace's results, then back
-        let aside = code_refs_detach_search(w.app);
-        assert!(aside == page);
-        assert!(code_refs_search_page(w.app).is_null());
-        let refs = some_refs();
-        code_refs_set_search(aside, c"counter".as_ptr(), &refs, r.as_ptr(), c"whole words".as_ptr(), null(), None);
-        drop(refs);
-        code_refs_attach_search(w.app, aside);
-        assert!(code_refs_search_page(w.app) == page);
-        assert_labels(
-            page,
-            concat!(
-                "counter: 2 results in 2 files (whole words; Enter opens)|",
-                "b.c  b.c · 1|    2  int counter = 1;|c.h  c.h · 1|    1  int count(void);|"
-            ),
-        ); // no area now
-    }
+    // Set aside with its workspace's results, then back
+    let aside = code_refs_detach_search(w.app).unwrap();
+    assert!(gtk4::prelude::ObjectType::as_ptr(&aside) == page);
+    assert!(code_refs_search_page(w.app).is_null());
+    let refs = some_refs();
+    code_refs_set_search(&aside, b"counter", &refs, Some(r.to_bytes()), b"whole words", None, None);
+    drop(refs);
+    code_refs_attach_search(w.app, &aside);
+    assert!(code_refs_search_page(w.app) == page);
+    assert_labels(
+        page,
+        concat!(
+            "counter: 2 results in 2 files (whole words; Enter opens)|",
+            "b.c  b.c · 1|    2  int counter = 1;|c.h  c.h · 1|    1  int count(void);|"
+        ),
+    ); // no area now
     world_free(w);
 }
 

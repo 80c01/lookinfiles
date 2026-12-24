@@ -12,6 +12,9 @@
 //! A variable is a GObject type of its own (DebugVar), the items of the
 //! variables' tree.
 
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor_notebooks::{page_set_layout_key, page_set_movable, remove_page};
 use crate::core::app_types::{App, VirtualLayout};
@@ -24,14 +27,11 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
 use crate::widgets::focus_route;
 use crate::widgets::panels::use_thin_handle;
-use gtk4::ffi as gtk;
 use gtk4::prelude::*;
 use gtk4::glib::subclass::prelude::*;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
 
@@ -177,38 +177,27 @@ enum Slot {
     Session, // the one the session writes to
 }
 
-fn slot(app: App, s: Slot) -> Option<gtk4::Widget> {
-    let page = match s {
-        Slot::Page => app.debug_page.ptr(),
-        Slot::Session => app.debug_session_page.ptr(),
-    };
-    // SAFETY: the page pointers are NULL or live Debug pages (cleared when
-    // they go)
-    (!page.is_null()).then(|| unsafe { from_glib_none(page) })
-}
-
-/// Set a page pointer of AppData (the page owned elsewhere)
-fn set_slot(app: App, s: Slot, page: Option<&gtk4::Widget>) {
-    let page = page.map_or(null_mut(), |p| p.as_ptr());
-    // SAFETY: a live Debug page, or NULL
-    unsafe {
-        match s {
-            Slot::Page => app.debug_page.set_ptr(page),
-            Slot::Session => app.debug_session_page.set_ptr(page),
-        }
+/// The field of AppData of s
+fn slot_of(app: App, s: Slot) -> &'static crate::core::app_slots::Slot<gtk4::Widget> {
+    match s {
+        Slot::Page => &app.debug_page,
+        Slot::Session => &app.debug_session_page,
     }
 }
 
-/// Clear the page pointers of AppData that point to page (going)
+fn slot(app: App, s: Slot) -> Option<gtk4::Widget> {
+    slot_of(app, s).get()
+}
+
+/// Set a page of AppData (the page owned elsewhere)
+fn set_slot(app: App, s: Slot, page: Option<&gtk4::Widget>) {
+    slot_of(app, s).set(page);
+}
+
+/// Clear the pages of AppData that are page (going)
 fn forget_page(app: App, page: &gtk4::Widget) {
     for s in [Slot::Page, Slot::Session] {
-        let is = {
-            match s {
-                Slot::Page => app.debug_page.ptr() == page.as_ptr(),
-                Slot::Session => app.debug_session_page.ptr() == page.as_ptr(),
-            }
-        };
-        if is {
+        if slot(app, s).as_ref() == Some(page) {
             set_slot(app, s, None);
         }
     }
@@ -237,11 +226,7 @@ fn ws_take(ws: &VirtualLayout) -> Option<gtk4::Widget> {
 
 /// The preview notebook
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    // SAFETY: as slot(); the notebook is NULL or a live GtkNotebook
-    unsafe {
-        let nb = app.notebook.ptr();
-        (!nb.is_null()).then(|| from_glib_none(nb.cast::<gtk::GtkNotebook>()))
-    }
+    app.notebook.get().and_downcast()
 }
 
 /// The notebook holding page (the preview notebook, an editor notebook or a
@@ -258,8 +243,7 @@ fn is_preview(app: App, nb: &gtk4::Notebook) -> bool {
 
 /// The state of a Debug page
 fn page_tab(page: Option<&gtk4::Widget>) -> Option<Rc<DebugTab>> {
-    // SAFETY: only this module sets this key, always to an Rc<DebugTab>
-    unsafe { page?.data::<Rc<DebugTab>>(TAB_KEY).map(|t| t.as_ref().clone()) }
+    rust_data::<_, DebugTab>(page?, TAB_KEY)
 }
 
 /// The Debug tab of the current workspace
@@ -545,8 +529,7 @@ fn ensure_tab(app: App) -> Option<Rc<DebugTab>> {
         evaluate(&text);
         entry.set_text("");
     });
-    // SAFETY: as page_tab(); the page owns its state and drops it with itself
-    unsafe { page.set_data(TAB_KEY, t.clone()) };
+    set_rust_data(&page, TAB_KEY, t.clone());
     // AppData's pointers to the page cleared when it goes
     page.connect_destroy(move |page| forget_page(app, page.upcast_ref()));
 

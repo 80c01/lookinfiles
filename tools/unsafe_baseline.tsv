@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	5038	5453	430	0	0	25
+# total	5001	5428	430	0	0	25
 rust/lookin/src/app/main_app.rs	3	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	2	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -19,10 +19,7 @@ rust/lookin/src/chrome/topbar.rs	1	0	0	0	0	0
 rust/lookin/src/chrome/welcome_tab.rs	2	1	0	0	0	0
 rust/lookin/src/code/code_complete.rs	1	0	0	0	0	0
 rust/lookin/src/code/code_intel.rs	0	2	0	0	0	0
-rust/lookin/src/code/code_nav.rs	3	0	0	0	0	0
-rust/lookin/src/code/code_problems.rs	4	5	0	0	0	0
-rust/lookin/src/code/code_refs.rs	10	18	0	0	0	0
-rust/lookin/src/code/code_rename.rs	1	0	0	0	0	0
+rust/lookin/src/code/code_refs.rs	0	2	0	0	0	0
 rust/lookin/src/core/app_events.rs	2	5	0	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
 rust/lookin/src/core/app_slots.rs	0	2	0	0	0	0
@@ -56,8 +53,6 @@ rust/lookin/src/core/text_encoding.rs	4	2	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
 rust/lookin/src/debug/debug_session.rs	1	1	0	0	0	0
 rust/lookin/src/debug/debug_session_start.rs	1	0	0	0	0	0
-rust/lookin/src/debug/debug_tab.rs	5	0	0	0	0	0
-rust/lookin/src/diskuse/disk_usage_tab.rs	2	1	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	0	1	0	0	0	0
 rust/lookin/src/editor/editor_modes_private.rs	0	2	0	0	0	0
 rust/lookin/src/editor/editor_tagbar.rs	0	1	0	0	0	0
@@ -119,11 +114,8 @@ rust/lookin/src/search/deep_query.rs	3	7	0	0	0	0
 rust/lookin/src/search/deep_search.rs	1	2	0	0	0	0
 rust/lookin/src/search/deep_search_bookmark.rs	1	0	0	0	0	0
 rust/lookin/src/search/deep_search_tab.rs	0	1	0	0	0	0
-rust/lookin/src/search/project_search.rs	5	1	0	0	0	0
 rust/lookin/src/search/quick_open.rs	1	1	0	0	0	0
 rust/lookin/src/search/search.rs	0	2	0	0	0	0
-rust/lookin/src/sysmon/sysmon_indicator.rs	1	2	0	0	0	0
-rust/lookin/src/sysmon/sysmon_tab.rs	5	0	0	0	0	0
 rust/lookin/src/terminal/vt_pty.rs	13	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/terminal/vte_title.rs	4	4	1	0	0	1
@@ -190,7 +182,7 @@ rust/lookin/tests/unit/code/code_intel.rs	5	4	0	0	0	0
 rust/lookin/tests/unit/code/code_nav.rs	10	3	0	0	0	0
 rust/lookin/tests/unit/code/code_outline.rs	5	1	0	0	0	0
 rust/lookin/tests/unit/code/code_problems.rs	6	7	0	0	0	0
-rust/lookin/tests/unit/code/code_refs.rs	18	17	0	0	0	0
+rust/lookin/tests/unit/code/code_refs.rs	17	17	0	0	0	0
 rust/lookin/tests/unit/code/code_rename.rs	13	6	0	0	0	0
 rust/lookin/tests/unit/code/code_symbols.rs	16	12	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	14	10	0	0	0	0
