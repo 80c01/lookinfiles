@@ -228,6 +228,11 @@ fn answer(host: &str, text: &str) {
     std::fs::write(format!("{}/{host}.out", dirs().fake_dir), text).unwrap();
 }
 
+/// ssh was run since the last take_log()
+fn ssh_ran() -> bool {
+    std::fs::metadata(format!("{}/ssh.log", dirs().fake_dir)).is_ok_and(|m| m.len() > 0)
+}
+
 /// The hosts ssh was run for since the last call
 fn take_log() -> String {
     let p = format!("{}/ssh.log", dirs().fake_dir);
@@ -551,6 +556,7 @@ fn disconnected_meanwhile() {
     rebuild(true);
     toggled(&find_row("remote", Some("rem_b")), true);
     set_connected(&mb(), false); // before the answer
+    wait_until(ssh_ran); // may take longer than the time given below, under load
     spin(400);
     assert_eq!(calls(), "");
     assert!(find(Some("rem_b"), Some("/")).is_none());
