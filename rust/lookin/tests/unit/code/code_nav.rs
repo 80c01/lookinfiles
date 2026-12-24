@@ -329,8 +329,11 @@ fn is_code() {
     }
     world_new("src/main.c", MAIN_C, 0, 0, false);
     assert!(is_code_of(&tab()));
-    // SAFETY: a C string
-    let ctags = !unsafe { glib::ffi::g_find_program_in_path(c"ctags".as_ptr()) }.is_null();
+    // Universal Ctags only: that of Emacs has the same name
+    let ctags = ["ctags", "universal-ctags", "ctags-universal"].iter().any(|name| {
+        let out = std::process::Command::new(name).arg("--version").output();
+        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("Universal Ctags"))
+    });
     assert_eq!(code_nav_backend_label(&tab()).as_deref(), Some(if ctags { &b"ctags"[..] } else { &b"built-in index"[..] }));
     (*tab()).mode.set(EDITOR_MODE_ORGMODE);
     assert!(!is_code_of(&tab()));
