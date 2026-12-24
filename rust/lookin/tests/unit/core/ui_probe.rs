@@ -19,7 +19,7 @@ fn signal_counts() {
         use lookin::core::ui_probe::ui_probe_install_file;
         let dir = crate::support::tmp_dir("ui_probe_XXXXXX");
         let path = dir.join("probe");
-        ui_probe_install_file(&path);
+        ui_probe_install_file(&path, || "1 2 3 4 text\n".into());
 
         for n in 1..=2u64 {
             // Higher-priority work pending: the counter is written after it
@@ -46,6 +46,9 @@ fn signal_counts() {
             assert_eq!(value, Some(n));
             assert_eq!(runs.get(), 3);
         }
+        let labels = dir.join("probe.labels");
+        assert_eq!(std::fs::read_to_string(&labels).unwrap(), "1 2 3 4 text\n");
+        std::fs::remove_file(&labels).unwrap();
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(&dir).unwrap();
     }

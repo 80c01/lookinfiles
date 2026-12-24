@@ -657,6 +657,7 @@ pub mod widgets {
     pub mod sparkline;
     pub mod tab_drop;
     pub mod split_menu;
+    pub mod ui_labels;
     pub mod split_ratio;
 }
 

@@ -83,7 +83,13 @@ make clean        # remove binary, build/ and build-asan/
   fixed delay. It runs the app under Xvfb, drives a keyboard/mouse scenario with xdotool and
   saves one screenshot per step in `build/ui/shots/` — open the relevant ones
   to check the result. It fails on a missing window, any GTK warning or
-  critical in the log (e.g. invalid Pango markup), or a dirty `Ctrl+Q` exit.
+  critical in the log (e.g. invalid Pango markup), a text it looks for and
+  does not find, or a dirty `Ctrl+Q` exit.
+- A step clicks on a text, not on a place that moves with the next change of
+  layout: `click Vim page`, `point_at answer "*printf*" editor` (a word of a
+  line). `expect NORMAL` checks that the step before did what it should: put one
+  after each change of mode. `UI_LABELS=1` keeps the texts and places of each
+  step beside its screenshot (`NN_<step>.txt`).
 - To prove a refactoring changes nothing visible: run `make ui-shots` on the
   reference commit (e.g. in a `git worktree`), copy `build/ui/shots` aside,
   then run `UI_BASELINE=<that copy> make ui-shots` on your branch. The terminal

@@ -313,6 +313,7 @@ RULES = {
     "path_copy": "app_types,app_events,git_utils,i18n",
     "panels": "app_types,app_events,nav_keys,split_menu,split_ratio",
     "split_menu": "i18n,palette,split_ratio",
+    "ui_labels": "",
     "outline_pane": "code_outline_tree,code_symbol,icons,panels,i18n,nav_keys,outline_keys",
     "focus_route": "app_types,app_events,nav_keys,panels",
     "icons": "file_type_icons,palette",

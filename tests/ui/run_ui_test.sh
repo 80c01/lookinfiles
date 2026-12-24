@@ -180,8 +180,57 @@ shot() {
         i=$((i + 1))
     done
     import -window root "$SHOTS/$(printf %02d $n)_$1.png"
+    [ -z "${UI_LABELS:-}" ] || cp "$PROBE.labels" "$SHOTS/$(printf %02d $n)_$1.txt"
 }
 key() { xdotool key --delay 120 "$@"; }
+# A text shown (LOOKIN_UI_PROBE writes them all, with their places): "x y" of
+# its middle in $at. PLACE: bar (the top bar), tab, row (the explorer), page
+# (right of the explorer, below the tabs), editor (the rightmost there), any.
+# "Text*": what starts so, "*text*": what has it; WORD: the middle of this
+# word of it. A text not shown within 2 s fails the test: the steps after it
+# would test nothing.
+missing=
+find_text() {
+    at=
+    k=0
+    while [ -z "$at" ] && [ $k -lt 20 ]; do
+        app_idle
+        at=$(awk -v t="$1" -v place="${2:-any}" -v word="${3:-}" '
+            { x = $1 + $3 / 2; y = $2 + $4 / 2; text = $0; sub(/^([^ ]+ ){4}/, "", text) }
+            place == "tab" { sub(/ +•$/, "", text) }   # a modified file
+            place == "bar" && y > 34 { next }
+            place == "tab" && (y < 36 || y > 64) { next }
+            place == "row" && (x > 250 || y < 66) { next }
+            (place == "page" || place == "editor") && (x < 250 || y < 66) { next }
+            text == t || (t ~ /^\*.*\*$/ && index(text, substr(t, 2, length(t) - 2))) ||
+            (t ~ /\*$/ && index(text, substr(t, 1, length(t) - 1)) == 1) {
+                if (word != "")   # the letters of a code line are all as wide
+                    x = $1 + $3 * (index(text, word) - 1 + length(word) / 2) / length(text)
+                if (!found || x > at_x) { at_x = x; at_y = y }
+                found = 1
+                if (place != "editor") exit
+            }
+            END { if (found) printf "%d %d", at_x, at_y }' "$PROBE.labels" 2>/dev/null)
+        [ -n "$at" ] || sleep 0.1
+        k=$((k + 1))
+    done
+    [ -n "$at" ] || missing="$missing
+  after step $n: \"$1\" (${2:-any})"
+}
+# click TEXT [PLACE] [BUTTON]
+click() {
+    find_text "$1" "${2:-any}"
+    # shellcheck disable=SC2086 # x and y
+    [ -z "$at" ] || xdotool mousemove $at click "${3:-1}"
+}
+# point_at WORD LINE PLACE: the pointer on a word of a line of text
+point_at() {
+    find_text "$2" "$3" "$1"
+    # shellcheck disable=SC2086 # x and y
+    [ -z "$at" ] || xdotool mousemove $at
+}
+# The text is there: the step before did what it should
+expect() { find_text "$@"; }
 # Drag with the left button from (x1, y1) to (x2, y2) in small steps; with a
 # name, shoot while the button is still held
 drag() {
@@ -273,7 +322,7 @@ key ctrl+g
 key ctrl+u 3 asterisk;  shot emacs_argument           # three stars typed
 key ctrl+slash
 key F3 minus F4 F4;     shot emacs_macro_played       # "-" recorded, then played
-key ctrl+slash ctrl+slash
+key ctrl+slash          # both, typed one after the other
 # C-u C-c . inserts a timestamp with the current time (undone afterwards)
 key End
 xdotool keydown ctrl key --delay 120 u c keyup ctrl
@@ -291,7 +340,7 @@ key alt+x; xdotool type --delay 60 "org-mode"; key Return
 # Org files open in Emacs mode: C-x C-s with Ctrl held down
 xdotool keydown ctrl key --delay 120 x s keyup ctrl
                         shot org_editor_saved
-xdotool mousemove 90 122 click 1     # plan.org row: focus the explorer (M-Left is an Emacs key)
+click plan.org row                   # plan.org row: focus the explorer (M-Left is an Emacs key)
                         shot explorer_focused_again
 key Down;               shot detect_image_without_extension
 key Down;               shot detect_script_without_extension
@@ -342,7 +391,7 @@ key Tab Right Return;   shot deep_search_chart_bar # the size chart focused, the
 key ctrl+alt+Right; sleep 1; shot deep_search_beside_preview # in the editor panel, its result previewed beside it
 key space;              shot deep_search_space_preview # Space previews the result selected
 key ctrl+w;             shot deep_search_closed
-xdotool mousemove 90 122 click 1     # plan.org row: the explorer focused again
+click plan.org row                   # plan.org row: the explorer focused again
 key End;                shot G_last_row
 key Up;                 shot select_previous_row
 key Down Down;          shot select_next_rows
@@ -350,7 +399,7 @@ key Return;             shot open_editor_notepad
 xdotool mousemove 1220 600 click --repeat 3 --delay 150 5   # wheel down over the minimap
                         shot minimap_wheel_scrolled
 xdotool click --repeat 3 --delay 150 4                       # and back up
-xdotool mousemove 730 50 click 3;  shot tab_mode_menu   # the tab's mode is marked
+click notes.txt tab 3;  shot tab_mode_menu   # the tab's mode is marked
 key Escape
 xdotool mousemove 700 300 click 1    # focus the editor text
 xdotool type --delay 80 "Edited "
@@ -366,9 +415,11 @@ key Escape;             shot editor_notepad_find_closed  # the match stays selec
 key ctrl+g; xdotool type --delay 60 "2"
                         shot editor_notepad_goto_bar
 key Return;             shot editor_notepad_goto_line
-xdotool mousemove 730 50 click 3     # tab menu: the only way to change a tab's mode
-xdotool mousemove 730 374 click 1    # pick "Vim"
+click notes.txt tab 3                # tab menu: the only way to change a tab's mode
+click Vim page
+expect NORMAL
 key Escape g g l v l l l j; shot vim_visual
+expect VISUAL
 key V;                  shot vim_visual_line
 key Escape;             shot vim_visual_cancelled
 # Vim engine: block selection, pending operator, recording, Ex substitute,
@@ -381,24 +432,25 @@ key colon w Tab;        shot vim_wildmenu          # every match listed, first o
 key Tab Tab;            shot vim_wildmenu_cycled
 key ctrl+u Escape
 key colon
-xdotool type --delay 60 "%s/Second/2nd/"
+xdotool type --delay 60 "%s/added/ADDED/"
                         shot vim_cmdline
 key Return;             shot vim_substituted
 key slash
-xdotool type --delay 60 "Task"
+xdotool type --delay 60 "line 12"
                         shot vim_incsearch
 key Return;             shot vim_search_highlight
 key u;                  shot vim_undone
+expect "1 change*"
 key y s i w parenright; shot vim_surrounded
 key u
 key colon; xdotool type --delay 60 "set rnu"
 key Return;             shot vim_relative_numbers
 key colon; xdotool type --delay 60 "set nornu"
 key Return
-xdotool mousemove 415 50 click 1;   shot preview_default_mode   # bar: global mode Notepad
-xdotool mousemove 730 50 click 1     # back to the Vim tab (notes.txt)
+click Preview tab;      shot preview_default_mode   # bar: global mode Notepad
+click notes.txt tab                  # back to the Vim tab (notes.txt)
 xdotool mousemove 700 300 click 1;  shot vim_tab_mode_again     # bar: still Notepad
-xdotool mousemove 730 50 click 3;   shot tab_mode_menu_vim      # Vim marked
+click notes.txt tab 3;  shot tab_mode_menu_vim      # Vim marked
 key Escape
 xdotool mousemove 700 300 click 1    # focus the Vim tab text
 key ctrl+w c;           shot editor_closed   # Vim window command closes the tab
@@ -500,7 +552,7 @@ key r; xdotool type --delay 60 "renamed-entry"; key Return
                         shot rename_notice_undo
 key u;                  shot rename_undone
 key e;                  shot files_open_in_editor
-xdotool mousemove 90 122 click 3;  shot files_context_menu
+click plan.org row 3;  shot files_context_menu
 key Escape;             shot files_context_menu_closed
 key ctrl+p; xdotool type --delay 60 "plan"
                         shot quick_open_filtered
@@ -557,20 +609,20 @@ key ctrl+equal ctrl+equal;       shot fonts_larger
 key ctrl+0;                      shot fonts_theme_sizes
 echo "external" > "$FIX/work/external.txt"   # created outside the app: the tree must update
 sleep 3;                shot external_file_created   # let the async rescan settle
-xdotool mousemove 440 50 click 1     # Git tab, on its History view
+click Git tab                        # Git tab, on its History view
 sleep 1;                shot git_history_view
-xdotool mousemove 330 84 click 1     # Changes button
+click "Changes (*" page
 sleep 1;                shot git_changes_view      # external.txt untracked, its patch below
-xdotool mousemove 600 112 click 1    # the first group's row: folded
+click "Changes (2)" page             # the first group's row: folded
 sleep 0.3;              shot git_changes_group_folded
-xdotool mousemove 600 112 click 1    # and unfolded
+click "Changes (2)" page             # and unfolded
 sleep 0.3;              shot git_changes_group_unfolded
-xdotool mousemove 600 131 click 1    # its first file; Left: its group, Left: folded
+click README.md page                 # its first file; Left: its group, Left: folded
 key Left Left;          shot git_changes_folded_by_key
 key Right;              shot git_changes_unfolded_by_key
-key Down; key s; sleep 1; shot git_changes_staged     # s: external.txt staged
-key u; sleep 1;         shot git_changes_unstaged      # u: back to untracked
-xdotool mousemove 427 84 click 1     # History button again
+key Down; key s; sleep 1; shot git_changes_staged     # s: README.md staged
+key u; sleep 1;         shot git_changes_unstaged      # u: and unstaged
+click History page                   # History button again
 # Commit made outside the app: the Git tab must list it (fixed date: stable shot)
 ( cd "$FIX/work" && git add external.txt &&
   GIT_AUTHOR_DATE="2000-01-02T00:00:00Z" GIT_COMMITTER_DATE="2000-01-02T00:00:00Z" \
@@ -578,7 +630,7 @@ xdotool mousemove 427 84 click 1     # History button again
 sleep 3;                shot git_tab_after_commit
 key a; sleep 1;         shot git_all_branches      # every branch and tag: the button on
 key a; sleep 1;         shot git_head_only         # back to the current branch
-xdotool mousemove 420 195 click 1   # older commit: its diff replaces the newest one
+click init page                     # older commit: its diff replaces the newest one
                         shot git_older_commit
 # Filter the history (Ctrl+F from the list): only "external commit" stays;
 # Enter goes back to the list with the filter kept, Escape twice empties it
@@ -588,7 +640,7 @@ key Return;             shot git_filter_back_to_list
 key ctrl+f Escape;      shot git_filter_emptied
 key Escape;             shot git_filter_closed
 key ctrl+c;             shot git_copy_hash         # notice with the full hash
-xdotool mousemove 600 175 click 3; sleep 0.3; shot git_commit_menu
+click "external commit" page 3; sleep 0.3; shot git_commit_menu
 key Escape;             shot git_commit_menu_closed
 # A longer history: the first page lists 100 commits, End reads the rest
 ( cd "$FIX/work" && i=0 && while [ $i -lt 150 ]; do
@@ -612,20 +664,27 @@ key ctrl+c;             shot git_copy_tag_name     # notice with "v1.0"
 key v v;                shot git_history_again     # Changes, then History
 # Editor tabs dragged with the mouse: an edge of an editor splits it, its tab
 # bar takes the tab (the emptied split closes)
-xdotool mousemove 347 50 click 1;   shot tab_docked   # plan.org to the editor panel
-xdotool mousemove 80 282 click 1; key Return;  shot second_editor_tab   # README.md, beside plan.org
-drag 900 50 1000 700 tab_drag_bottom_edge;     shot tab_dropped_split_down
-drag 860 359 1100 50 tab_drag_tab_bar;        shot tab_dropped_back
+click plan.org tab
+key ctrl+alt+Right;     shot tab_docked   # plan.org to the editor panel
+click README.md row; key Return;  shot second_editor_tab   # README.md, beside plan.org
+# (a text not found has no place: 0 0, already told)
+find_text README.md tab;   from=${at:-0 0}
+drag ${from% *} ${from#* } 1000 700 tab_drag_bottom_edge
+                        shot tab_dropped_split_down
+find_text README.md editor; from=${at:-0 0}
+find_text plan.org tab;    to=${at:-0 0}
+drag ${from% *} ${from#* } ${to% *} ${to#* } tab_drag_tab_bar
+                        shot tab_dropped_back
 # Each workspace keeps its own editor splits: workspace 3 moves tabs between
 # notebooks without touching (or closing) the splits of workspace 1
 key ctrl+alt+Down;      shot ws1_editor_split
 key alt+plus;           shot ws3_added
-key End Return ctrl+alt+d; shot ws3_editor_dedicated
+key End Return ctrl+alt+Right; shot ws3_editor_dedicated
 # The explorer can be hidden while the dedicated editor is the only other panel
-xdotool mousemove 1042 17 click 1    # Preview pill: hide the preview
-xdotool mousemove 948 17 click 1;    shot ws3_editor_alone   # Explorer pill: hide it
-xdotool mousemove 948 17 click 1     # show the explorer again
-xdotool mousemove 1042 17 click 1    # and the preview
+click Preview bar                    # Preview pill: hide the preview
+click Explorer bar;     shot ws3_editor_alone   # Explorer pill: hide it
+click Explorer bar                   # show the explorer again
+click Preview bar                    # and the preview
 xdotool mousemove 1000 400 click 1; key ctrl+Home; shot ws3_editor_panels_restored
 key alt+Left alt+Left Up Return ctrl+alt+Down; shot ws3_editor_split
 key ctrl+alt+Up;        shot ws3_editor_unsplit
@@ -633,11 +692,15 @@ key alt+1;              shot ws1_editor_split_kept
 key alt+3;              shot ws3_editors_kept
 key alt+minus;          shot ws3_removed
 # Code navigation (docs/code-nav.md): src/main.c calls answer() on line 6
-key Down space Down Down; shot code_nav_preview_main_c
-xdotool mousemove 560 160 keydown ctrl click 1 keyup ctrl   # on "answer" (line numbers shift the text)
+click src row; key space
+click main.c row;       shot code_nav_preview_main_c
+point_at answer "*printf*" page
+xdotool keydown ctrl click 1 keyup ctrl
 sleep 1;                shot code_nav_preview_ctrl_click   # editor opened on "static int answer"
+expect "Definition of answer*"
 key ctrl+alt+minus;     shot code_nav_back            # back to the call (Notepad)
-xdotool mousemove 524 160 keydown ctrl click 1 keyup ctrl
+point_at answer "*printf*" editor
+xdotool keydown ctrl click 1 keyup ctrl
 sleep 0.5;              shot code_nav_ctrl_click      # Ctrl+Click in the editor
 key ctrl+alt+minus
 key ctrl+k ctrl+i; sleep 1; shot code_help_card       # what answer() is
@@ -670,6 +733,7 @@ key F9;                 shot breakpoint_set           # a red dot left of the li
 key F5; sleep 1;        shot debug_program_dialog     # the program of the C project asked
 key Escape; sleep 0.3;  shot debug_dialog_cancelled
 key F9;                 shot breakpoint_removed
+key Up                                           # from its "}" into main()
 key ctrl+shift+bracketleft; shot fold_closed     # Ctrl+Shift+[: main() folded, a right arrow in the gutter
 key ctrl+shift+bracketright; shot fold_opened
 key ctrl+k ctrl+0;      shot fold_everything      # Ctrl+K Ctrl+0: every block folded
@@ -682,6 +746,7 @@ key c;                  shot tagbar_collapsed     # every group collapsed
 key c;                  shot tagbar_expanded
 key s;                  shot tagbar_by_line
 key s Up Return; sleep 0.5; shot tagbar_jumped        # cursor on answer()
+expect "Ln 2,*"
 key alt+Right;          shot tagbar_alt_focused   # Alt+Right: from the text into the tagbar
 key ctrl+f; xdotool type --delay 60 "ans"
                         shot tagbar_search        # Ctrl+F in the tagbar: answer() selected
@@ -689,14 +754,15 @@ key Escape;             shot tagbar_search_done   # bar closed on the match
 key ctrl+End;           shot tagbar_moved_last    # last row
 key alt+Left;           shot tagbar_alt_back      # Alt+Left: back in the text
 key ctrl+k ctrl+o;      shot tagbar_hidden
-xdotool mousemove 747 50 click 3
-xdotool mousemove 747 374 click 1    # pick "Vim" in the tab menu
+click main.c tab 3
+click Vim page                       # in the tab menu
+expect NORMAL
 key slash; xdotool type --delay 60 "answer"; key Return
 key g d; sleep 0.5;     shot code_nav_vim_gd
 key ctrl+o;             shot code_nav_vim_ctrl_o
 key K; sleep 1;         shot code_help_vim_K
 key Escape
-xdotool mousemove 430 92; sleep 0.3; xdotool mousemove 438 96   # rest on "answer" (line 2)
+point_at answer "static int answer*" editor; sleep 0.3; xdotool mousemove_relative 3 2   # rest on it
 sleep 1.5;              shot code_help_mouse_hover
 xdotool mousemove 150 600            # away: the card closes
 key ctrl+w
@@ -713,8 +779,9 @@ key ctrl+f; xdotool type --delay 60 "line 4"
 key Escape ctrl+Tab;    shot notepad_ctrl_tab_next_tab   # focus in the new tab
 key ctrl+shift+Tab;     shot notepad_ctrl_shift_tab_back
 key shift+F6
-xdotool mousemove 1237 783 click 1;  shot global_mode_menu
-xdotool mousemove 1210 685 click 1   # pick "Emacs"
+click Notepad bar;      shot global_mode_menu
+click Emacs any
+expect Emacs bar
 xdotool mousemove 150 600 click 1
 key ctrl+n ctrl+n;      shot emacs_explorer_ctrl_n
 key alt+less;           shot emacs_explorer_first
@@ -739,8 +806,9 @@ key ctrl+n;             shot emacs_tab_list_ctrl_n      # global mode keys in th
 key ctrl+x Left;        shot emacs_cx_left_back_to_preview
 key question;           shot help_emacs_mode
 key question
-xdotool mousemove 1237 783 click 1
-xdotool mousemove 1218 721 click 1   # pick "Vim"
+click Emacs bar
+click Vim any
+expect Vim bar
 xdotool mousemove 150 600 click 1
 key ctrl+w w;           shot vim_ctrl_w_next_panel
 key ctrl+w W;           shot vim_ctrl_w_prev_panel
@@ -763,14 +831,17 @@ xdotool mousemove 700 300 click 1    # another panel: the pending g is dropped
 xdotool mousemove 150 600 click 1
 key g;                  shot vim_prefix_not_carried # g alone: not gg
 key Escape
-xdotool mousemove 1237 783 click 1
-xdotool mousemove 1205 650 click 1   # back to "Notepad"
+click Vim bar
+click Notepad any                    # back to it
+expect Notepad bar
 # Tasks: F7 runs the project's first task (make), its messages in the
 # Build tab and in Problems; F8 opens the first one (underlined); Shift+F7
 # lists the tasks
 printf 'all:\n\t@echo "src/main.c:3:5: error: demo error"; echo "src/main.c:6:5: warning: demo warning"; exit 1\n.PHONY: all test\ntest:\n\t@echo ok\n' > "$FIX/work/Makefile"
 key F7; sleep 1;        shot build_tab
 key F8; sleep 0.5;      shot build_next_message
+key x                                # an edit (Vim), for the question at the end
+expect "*main.c [+]*"
 key ctrl+shift+m;       shot build_in_problems      # the task's messages in the Problems tab too
 key shift+F7;           shot task_picker
 key Escape;             shot task_picker_closed
@@ -781,11 +852,16 @@ key ctrl+Page_Up;       shot terminal_prev_tab
 key ctrl+shift+t; sleep 1; shot terminal_split  # a new pane below
 key ctrl+shift+c;       shot terminal_copy      # nothing selected: nothing copied
 key ctrl+shift+v; sleep 1; shot terminal_paste  # the clipboard to the shell
-key ctrl+q;             shot quit_unsaved_changes  # main.c and 7.md were edited: asks first
+key ctrl+q;             shot quit_unsaved_changes  # main.c was edited: asks first
+expect "*Without Saving*"
 # Close Without Saving (Alt+W), once per edited file
 for _ in 1 2 3 4; do kill -0 $APP 2>/dev/null || break; key alt+w; sleep 0.5; done
 
 status=0
+if [ -n "$missing" ]; then
+    echo "ui-shots: FAIL - texts not shown:$missing"
+    status=1
+fi
 if [ -n "$died" ]; then
     echo "ui-shots: FAIL - the application was gone from step $died on (crashed?)"
     status=1

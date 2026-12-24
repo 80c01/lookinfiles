@@ -237,7 +237,8 @@ Layers, from bottom to top
   `PREFIX`); `module_path_exe_dir()` from `/proc/self/exe`.
 - `ui_probe` — test hook for `make ui-shots`: with `LOOKIN_UI_PROBE=<file>`,
   each SIGUSR2 writes a new number to the file once the main loop is idle,
-  so a screenshot waits for the application instead of a fixed delay
+  so a screenshot waits for the application instead of a fixed delay, and
+  the texts shown to `<file>.labels` (`ui_labels`)
   (not SIGUSR1: WebKit takes it for its garbage collector).
 - `ipynb_doc` — a Jupyter notebook (nbformat 4) held for editing
   (`IpynbDoc`): an owned JSON tree whose members keep their order and their
@@ -1029,6 +1030,8 @@ Layers, from bottom to top
   fractions live only in the workspace (`VirtualLayout`), not in `AppData`.
   A share set from the split handle menu is recorded as is (0 or 1 for a
   collapsed side); a drag keeps each side at 5 % at least.
+- `ui_labels` — the texts shown and where they are, written by `ui_probe` for
+  the UI tests, which click on them by name.
 - `split_menu` — the bar of a split handle: as soon as the pointer is on the
   handle of a `GtkPaned` wired by `wire_paned_controllers()`, a bar drawn in
   the window overlay (in the middle of the handle, beside its line, so a drag

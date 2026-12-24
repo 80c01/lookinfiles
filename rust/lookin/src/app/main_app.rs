@@ -27,6 +27,7 @@ use crate::core::profile;
 use crate::core::settings_store::{settings_store_load, settings_store_path};
 use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
+use crate::widgets::ui_labels::ui_labels;
 use crate::debug::debug_session::debug_free;
 use crate::editor::editor::{editor_current_tab, editor_free_tabs, editor_open_file, editor_save_all_buffers,
                             editor_set_dedicated};
@@ -354,7 +355,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
     // for the whole program
     crate::gtk_glue::adopt();
     profile::mark("gtk_init");
-    ui_probe_install(); // LOOKIN_UI_PROBE: UI tests only
+    ui_probe_install(ui_labels); // LOOKIN_UI_PROBE: UI tests only
     #[cfg(have_gsv)]
     {
         gtk_source_init();
