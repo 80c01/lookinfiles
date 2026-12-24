@@ -632,20 +632,11 @@ extern "C" {
     pub fn g_strdup_printf(format: *const c_char, ...) -> *mut c_char;
 }
 
-/// g_strdup_printf() of a format taking one to three unsigned ints (a
-/// translated format may reorder them: "%2$u ... %1$u")
+/// printf() of a format taking unsigned ints (a translated format may
+/// reorder them)
 pub fn printf_u(format: &std::ffi::CStr, args: &[u32]) -> Vec<u8> {
-    // SAFETY: the format takes args.len() unsigned ints; the result is
-    // copied then freed
-    unsafe {
-        let p = match *args {
-            [a] => g_strdup_printf(format.as_ptr(), a),
-            [a, b] => g_strdup_printf(format.as_ptr(), a, b),
-            [a, b, c] => g_strdup_printf(format.as_ptr(), a, b, c),
-            _ => g_strdup_printf(format.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = args.iter().map(|&a| Arg::U(a)).collect();
+    printf(format, &args)
 }
 
 /// strtol() base 10 of the C library: the value (saturated to the range of
@@ -1114,39 +1105,17 @@ pub fn c_int_of(d: f64) -> std::ffi::c_int {
     }
 }
 
-/// g_strdup_printf() of a format taking one string then zero to two
-/// unsigned ints (a translated format may reorder them: "%2$u ... %1$s")
+/// printf() of a format taking one string then unsigned ints
 pub fn printf_su(format: &std::ffi::CStr, s: &[u8], args: &[u32]) -> Vec<u8> {
-    let s = cstring(s);
-    // SAFETY: the format takes a string and args.len() unsigned ints; the
-    // result is copied then freed
-    unsafe {
-        let p = match *args {
-            [a] => g_strdup_printf(format.as_ptr(), s.as_ptr(), a),
-            [a, b] => g_strdup_printf(format.as_ptr(), s.as_ptr(), a, b),
-            _ => g_strdup_printf(format.as_ptr(), s.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = std::iter::once(Arg::S(s)).chain(args.iter().map(|&a| Arg::U(a))).collect();
+    printf(format, &args)
 }
 
-/// g_strdup_printf() of a format taking one to five strings (a
-/// translated format may reorder them: "%2$s ... %1$s")
+/// printf() of a format taking strings (a translated format may reorder
+/// them: "%2$s ... %1$s")
 pub fn printf_strs(format: &std::ffi::CStr, args: &[&[u8]]) -> Vec<u8> {
-    let c: Vec<_> = args.iter().map(|a| cstring(a)).collect();
-    // SAFETY: the format takes c.len() strings; the result is copied then
-    // freed
-    unsafe {
-        let p = match c.as_slice() {
-            [a] => g_strdup_printf(format.as_ptr(), a.as_ptr()),
-            [a, b] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr()),
-            [a, b, d] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr()),
-            [a, b, d, e] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr(), e.as_ptr()),
-            [a, b, d, e, g] => g_strdup_printf(format.as_ptr(), a.as_ptr(), b.as_ptr(), d.as_ptr(), e.as_ptr(), g.as_ptr()),
-            _ => g_strdup_printf(format.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = args.iter().map(|a| Arg::S(a)).collect();
+    printf(format, &args)
 }
 
 /// g_format_size(): "1.2 MB"
@@ -1176,20 +1145,10 @@ pub fn format_local_time(unix: i64, format: &std::ffi::CStr) -> Option<Vec<u8>> 
     }
 }
 
-/// g_strdup_printf() of a format taking one to three doubles (the
-/// locale's decimal separator)
+/// printf() of a format taking doubles (the locale's decimal separator)
 pub fn printf_f(format: &std::ffi::CStr, args: &[f64]) -> Vec<u8> {
-    // SAFETY: the format takes args.len() doubles; the result is copied
-    // then freed
-    unsafe {
-        let p = match *args {
-            [a] => g_strdup_printf(format.as_ptr(), a),
-            [a, b] => g_strdup_printf(format.as_ptr(), a, b),
-            [a, b, c] => g_strdup_printf(format.as_ptr(), a, b, c),
-            _ => g_strdup_printf(format.as_ptr()),
-        };
-        take(p).unwrap_or_default()
-    }
+    let args: Vec<Arg> = args.iter().map(|&a| Arg::F(a)).collect();
+    printf(format, &args)
 }
 
 /// An argument of printf()
@@ -1207,77 +1166,106 @@ pub enum Arg<'a> {
     F(f64),
 }
 
-/// An argument as passed to C
-enum CArg {
-    S(std::ffi::CString),
-    U(std::ffi::c_uint),
-    D(std::ffi::c_int),
-    L(std::ffi::c_long),
-    F(f64),
+/// A conversion of a format: "%2$-5.1f"
+struct Conversion {
+    /// Which argument, from 0 (None: the next one)
+    position: Option<usize>,
+    /// Flags, width and precision
+    options: Vec<u8>,
+    /// 'l' was written
+    long: bool,
+    conv: u8,
+    /// Bytes of the format it takes
+    len: usize,
 }
 
-/// g_strdup_printf() of `f` and up to four arguments of any of the types
-/// of CArg, the call written for each combination of types
-macro_rules! printf_call {
-    ($f:expr; [$($pre:expr),*]; []) => {
-        g_strdup_printf($f $(, $pre)*)
-    };
-    ($f:expr; [$($pre:expr),*]; [$x:expr $(, $rest:expr)*]) => {
-        match $x {
-            CArg::S(v) => printf_call!($f; [$($pre,)* v.as_ptr()]; [$($rest),*]),
-            CArg::U(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-            CArg::D(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-            CArg::L(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-            CArg::F(v) => printf_call!($f; [$($pre,)* *v]; [$($rest),*]),
-        }
-    };
+/// The conversion at the start of f ('%' first), None when it is not one
+/// printf() does (a '*', an unknown length...)
+fn parse_conversion(f: &[u8]) -> Option<Conversion> {
+    let digits = |at: usize| f[at..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let mut i = 1;
+    let mut position = None;
+    let n = digits(i);
+    if n > 0 && f.get(i + n) == Some(&b'$') {
+        position = Some(std::str::from_utf8(&f[i..i + n]).ok()?.parse::<usize>().ok()?.checked_sub(1)?);
+        i += n + 1;
+    }
+    let start = i;
+    i += f[i..].iter().take_while(|c| b"-+ #0'".contains(c)).count();
+    i += digits(i);
+    if f.get(i) == Some(&b'.') {
+        i += 1;
+        i += digits(i);
+    }
+    let options = f[start..i].to_vec();
+    let long = f.get(i) == Some(&b'l');
+    i += long as usize;
+    let conv = *f.get(i)?;
+    Some(Conversion { position, options, long, conv, len: i + 1 })
 }
 
-/// g_strdup_printf() of a format and up to four arguments (a translated
-/// format may reorder them: "%2$s ... %1$u"); the arguments must be those
-/// the format takes, in type and number
-pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
-    let c: Vec<CArg> = args
-        .iter()
-        .map(|a| match *a {
-            Arg::S(s) => CArg::S(cstring(s)),
-            Arg::U(v) => CArg::U(v),
-            Arg::D(v) => CArg::D(v),
-            Arg::L(v) => CArg::L(v),
-            Arg::F(v) => CArg::F(v),
-        })
-        .collect();
+/// arg written as c says, None when c is not for an argument of its type
+fn printf_one(c: &Conversion, arg: &Arg) -> Option<Vec<u8>> {
+    let long: &[u8] = if c.long { b"l" } else { b"" };
+    let format = cstring(&[b"%", &c.options[..], long, &[c.conv]].concat());
     let f = format.as_ptr();
-    // SAFETY: the format takes these arguments (the caller's word); the
-    // result is copied then freed
+    let integer = b"diuxXo".contains(&c.conv);
+    // SAFETY: f has one conversion, checked to take the type of the
+    // argument given; the result is copied then freed
     unsafe {
-        let p = match c.as_slice() {
-            [] => printf_call!(f; []; []),
-            [a] => printf_call!(f; []; [a]),
-            [a, b] => printf_call!(f; []; [a, b]),
-            [a, b, d] => printf_call!(f; []; [a, b, d]),
-            [a, b, d, e] => printf_call!(f; []; [a, b, d, e]),
-            _ => return Vec::new(),
+        let p = match *arg {
+            Arg::S(s) if c.conv == b's' && !c.long => g_strdup_printf(f, cstring(s).as_ptr()),
+            Arg::U(v) if integer && !c.long => g_strdup_printf(f, v),
+            Arg::D(v) if integer && !c.long => g_strdup_printf(f, v),
+            Arg::L(v) if integer && c.long => g_strdup_printf(f, v),
+            Arg::F(v) if b"fFeEgG".contains(&c.conv) && !c.long => g_strdup_printf(f, v),
+            _ => return None,
         };
-        take(p).unwrap_or_default()
+        take(p)
     }
 }
 
-/// g_strdup_printf() of a format taking three gint, then two strings
-pub fn printf_dddss(format: &std::ffi::CStr, d: [i32; 3], s: [&[u8]; 2]) -> Vec<u8> {
-    let s = s.map(cstring);
-    // SAFETY: the format takes these arguments (the caller's word); the
-    // result is copied then freed
-    unsafe {
-        take(g_strdup_printf(format.as_ptr(), d[0], d[1], d[2], s[0].as_ptr(), s[1].as_ptr())).unwrap_or_default()
+/// g_strdup_printf() of a format and its arguments (a translated format may
+/// reorder them: "%2$s ... %1$u"). A conversion that has no argument of its
+/// type (a wrong translation) is left as written.
+pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
+    let mut rest = format.to_bytes();
+    let mut out = Vec::with_capacity(rest.len());
+    let mut next = 0;
+    while let Some(at) = rest.iter().position(|&c| c == b'%') {
+        out.extend_from_slice(&rest[..at]);
+        rest = &rest[at..];
+        if rest.get(1) == Some(&b'%') {
+            out.push(b'%');
+            rest = &rest[2..];
+            continue;
+        }
+        let conversion = parse_conversion(rest);
+        let position = conversion.as_ref().map(|c| c.position.unwrap_or(next));
+        if conversion.as_ref().is_some_and(|c| c.position.is_none()) {
+            next += 1;
+        }
+        let text = conversion.as_ref().zip(position.and_then(|p| args.get(p))).and_then(|(c, arg)| printf_one(c, arg));
+        let len = match (conversion, text) {
+            (Some(c), Some(text)) => {
+                out.extend_from_slice(&text);
+                c.len
+            }
+            // Left as written: no argument it can read
+            _ => {
+                out.push(b'%');
+                1
+            }
+        };
+        rest = &rest[len..];
     }
+    out.extend_from_slice(rest);
+    out
 }
 
-/// g_strdup_printf() of a format taking one string
+/// printf() of a format taking one string
 pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
-    let s = cstring(s);
-    // SAFETY: a format taking one string; the result is copied then freed
-    unsafe { take(g_strdup_printf(format.as_ptr(), s.as_ptr())).unwrap_or_default() }
+    printf(format, &[Arg::S(s)])
 }
 
 // --- Text helpers of the office parsers ---
@@ -1641,6 +1629,17 @@ mod tests {
         assert_eq!(printf(c"%ld %.1f", &[Arg::L(-40), Arg::F(0.25)]).len(), 7);
         assert_eq!(printf(c"%s", &[Arg::S(b"cut\0here")]), b"cut");
         assert_eq!(printf(c"plain", &[]), b"plain");
+        // A conversion of another type, without its argument or unknown is
+        // left as written
+        assert_eq!(printf(c"%s %d", &[Arg::D(1), Arg::S(b"a")]), b"%s %d");
+        assert_eq!(printf(c"%u %u", &[Arg::U(1)]), b"1 %u");
+        assert_eq!(printf(c"%3$u %n %*d %", &[Arg::U(1), Arg::D(2)]), b"%3$u %n %*d %");
+        assert_eq!(printf(c"%.0f%% %02u|%-4s|%5.1f|%x", &[Arg::F(7.2), Arg::U(3), Arg::S(b"ab"), Arg::F(1.0), Arg::U(255)]).len(),
+                   19);
+        assert_eq!(printf(c"%1$s %2$s %1$s", &[Arg::S(b"a"), Arg::S(b"b")]), b"a b a");
+        // More arguments than GLib's own binding would take
+        let many: Vec<Arg> = (0..8).map(Arg::U).collect();
+        assert_eq!(printf(c"%u%u%u%u%u%u%u%u", &many), b"01234567");
     }
 }
 

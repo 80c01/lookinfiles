@@ -44,7 +44,7 @@ use crate::editor::editor_watch::{editor_watch_retarget, editor_watch_set_hooks,
 use crate::editor::file_save::file_save_text;
 use crate::explorer::nav_keys::{nav_keys_lookup, NOTEPAD, PREFIX_NONE, TAB_NEXT, TAB_PREV, VIM};
 use crate::gettext::{ntr, tr};
-use crate::glib::{basename, build_filename, dirname, path_is_absolute, printf_dddss, printf_strs, printf_u, unichar_isalnum,
+use crate::glib::{Arg, basename, build_filename, dirname, path_is_absolute, printf, printf_strs, printf_u, unichar_isalnum,
                   unichar_isalpha, unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper, until_nul, Gboolean, FALSE,
                   TRUE};
 use crate::theme::fonts::fonts_zoom_percent;
@@ -671,7 +671,8 @@ fn notepad_update_status(tab: &Tab, info: &EditorInfo, line: c_int, col: c_int, 
     let language = info.language.as_deref().unwrap_or(b"(null)");
     // TRANSLATORS: Notepad status bar: line, column, zoom, language, line ending
     let format = tr("Ln %1$d, Col %2$d   |   %3$d%%   |   %4$s   |   %5$s   |   UTF-8");
-    let mut text = printf_dddss(&format, [line, col, fonts_zoom_percent()], [language, eol_label(tab, EOL_NOTEPAD).to_bytes()]);
+    let mut text = printf(&format, &[Arg::D(line), Arg::D(col), Arg::D(fonts_zoom_percent()), Arg::S(language),
+                                  Arg::S(eol_label(tab, EOL_NOTEPAD).to_bytes())]);
     if let Some(backend) = &info.backend {
         text.extend_from_slice(b"   |   ");
         text.extend_from_slice(backend);
