@@ -2,13 +2,13 @@
 //! tab (no notice), a missing file or a folder giving the "Cannot edit"
 //! notice with the base name, nothing without a request or an app.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new as zeroed_app, gstr, notice, notice_clear, spin};
 use crate::support::display::{no_display, window};
 use crate::support::{set_contents, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::core::app_events::app_notice_get;
 use lookin::editor::editor_request::editor_edit_requested;
 use std::ptr::null_mut;
 

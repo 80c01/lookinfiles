@@ -8,6 +8,7 @@
 //! end is seen on the busy notice (preview_busy): shown before, hidden by
 //! the picture shown. Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -16,7 +17,7 @@ use gtk4::gdk_pixbuf::ffi as pixbuf;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::media::image_preview::*;
 use crate::support::preview_raw::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap,
                                   preview_state_set_detected, preview_state_set_file};

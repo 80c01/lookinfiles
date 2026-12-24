@@ -6,6 +6,7 @@
 //! activation, the selection kept by a refresh, the game tabs kept with
 //! their workspace. Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::{self, no_display};
@@ -15,7 +16,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::VirtualLayout;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::tree_nav_tree;

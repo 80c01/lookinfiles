@@ -7,6 +7,7 @@
 //! Edit as JSON saving first, then the file opened as text in an editor
 //! tab, nothing opened without a file). Needs a display.
 
+use crate::support::raw::SetC as _;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::display::no_display;

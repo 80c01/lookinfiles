@@ -7,6 +7,8 @@
 //!
 //! Written with gtk4-rs; its state is in the application's Ext.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::core::vfs::vfs_is_remote;
 use crate::gettext::tr;
@@ -32,7 +34,6 @@ use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::ffi::c_char;
 
 /// The views of the Git tab, in the order of their buttons
 const GIT_VIEW_CHANGES: usize = 0;
@@ -350,12 +351,8 @@ fn show_history_view(g: &GitTab) {
 
 /// The History view of the Git tab in front, with only the commits that
 /// changed path (a file or a folder of the repository shown)
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn git_tab_show_history(app: App, path: *const c_char) {
+pub fn git_tab_show_history(app: App, path: &[u8]) {
     let Some(g) = tab_of(app) else { return };
-    let Some(path) = crate::glib::cstr(path) else { return };
     let not_here = tr("Not in the repository of the current folder");
     let full = crate::glib::canonicalize_filename(path, None);
     let (remote_dir, remote_top, current_root) = {

@@ -13,13 +13,14 @@
 //! (support/terminal_spy.rs), their docker the fake one. Needs a display:
 //! skipped without one.
 
+use crate::support::raw::{app_notice, app_notice_get};
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
-use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_FILES_CHANGED};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
 use lookin::explorer::explorer_row::RowObj;

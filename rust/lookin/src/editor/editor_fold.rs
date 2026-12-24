@@ -19,7 +19,7 @@ use crate::editor::editor_modes_private::{mode_state, with_state, EMACS_MINI_NON
 use crate::gettext::tr_static_cstr;
 use crate::glib::{Gboolean, FALSE};
 use crate::gtk_glue::{get_data_ptr, rust_data, set_data_ptr, set_rust_data};
-use crate::widgets::diff_gutter::{self, diff_gutter_queue_draw_all, DIFF_GUTTER_FOLD_CLOSED,
+use crate::widgets::diff_gutter::{self, DIFF_GUTTER_FOLD_CLOSED,
                                   DIFF_GUTTER_FOLD_NONE, DIFF_GUTTER_FOLD_OPEN};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib;
@@ -237,7 +237,7 @@ fn refresh(f: &Folds, b: &TextBuffer) {
     if let Some((_, start)) = folded_hiding(f, b, line) {
         place_cursor_line(f, b, start, offset);
     }
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
 }
 
 fn fold_range(f: &Folds, b: &TextBuffer, r: FoldRange) {
@@ -461,7 +461,7 @@ fn schedule(f: &F, delay: u64) {
 fn on_changed(f: &F) {
     f.serial.set(f.serial.get() + 1); // answers for the text before are dropped
     schedule(f, FOLD_DELAY_MS);
-    diff_gutter_queue_draw_all();
+    diff_gutter::queue_draw_all();
 }
 
 // --- The gutter ---

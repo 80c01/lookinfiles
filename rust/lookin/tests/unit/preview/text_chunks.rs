@@ -7,6 +7,8 @@
 //! nothing once stopped or for a file that cannot be read. Waits poll.
 //! Needs a display: skipped without one.
 
+use crate::support::raw::{color_column_wrap, color_column_set, color_column_get, diff_gutter_attach,
+    diff_gutter_set_line_numbers, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
@@ -16,8 +18,6 @@ use gtk4::glib::gobject_ffi as gobject;
 use crate::support::preview_raw::text_chunks_start;
 use lookin::preview::preview_full::{preview_full_update, preview_full_wrap};
 use lookin::preview::text_chunks::{text_chunks_attach, text_chunks_stop};
-use lookin::widgets::color_column::{color_column_get, color_column_set, color_column_wrap};
-use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use std::ffi::{c_int, CStr};
 use std::time::{Duration, Instant};
 

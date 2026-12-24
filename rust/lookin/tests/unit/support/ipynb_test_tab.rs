@@ -11,6 +11,7 @@
 //! (queued: done by hand, the cells made again as here; done: made again as
 //! here).
 
+use crate::support::raw::SetC as _;
 use super::borrowed;
 use glib::ffi as gl;
 use glib::gobject_ffi as go;
@@ -216,22 +217,22 @@ pub unsafe fn tab(json: Option<&str>) -> (*mut IpynbTab, *mut g::GtkWidget) {
             }
         });
         ipynb_page_new_floating(tab); // owns the tab, sets t->root
-        (*t).tab_label.set(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0));
-        (*t).label_text.set(g::gtk_label_new(c"Test.ipynb".as_ptr()));
+        (*t).tab_label.put(&gtk4::Box::new(gtk4::Orientation::Horizontal, 0));
+        (*t).label_text.put(&gtk4::Label::new(Some("Test.ipynb")));
         g::gtk_box_append((*t).tab_label.get().cast(), (*t).label_text.get());
-        (*t).cells_box.set(g::gtk_box_new(g::GTK_ORIENTATION_VERTICAL, 6));
-        (*t).scroll.set(g::gtk_scrolled_window_new());
+        (*t).cells_box.put(&gtk4::Box::new(gtk4::Orientation::Vertical, 6));
+        (*t).scroll.put(&gtk4::ScrolledWindow::new());
         g::gtk_widget_set_vexpand((*t).scroll.get(), 1);
         g::gtk_scrolled_window_set_child((*t).scroll.get().cast(), (*t).cells_box.get());
         g::gtk_box_append((*t).root.get().cast(), (*t).scroll.get());
-        (*t).kernel_button.set(g::gtk_menu_button_new());
-        (*t).info.set(g::gtk_label_new(c"".as_ptr()));
-        (*t).status.set(g::gtk_label_new(c"".as_ptr()));
+        (*t).kernel_button.put(&gtk4::MenuButton::new());
+        (*t).info.put(&gtk4::Label::new(Some("")));
+        (*t).status.put(&gtk4::Label::new(Some("")));
         let handler: unsafe extern "C" fn(*mut go::GObject, *mut go::GParamSpec, *mut c_void) = on_status;
         go::g_signal_connect_data((*t).status.get().cast(), c"notify::label".as_ptr(), Some(std::mem::transmute::<_, unsafe extern "C" fn()>(handler)), t.cast(), None, 0);
         g::gtk_box_append((*t).root.get().cast(), (*t).status.get());
         g::gtk_box_append((*t).root.get().cast(), (*t).info.get());
-        (*t).undo_button.set(g::gtk_button_new_with_label(c"Undo".as_ptr()));
+        (*t).undo_button.put(&gtk4::Button::with_label("Undo"));
         g::gtk_widget_set_visible((*t).undo_button.get(), 0);
         g::gtk_box_append((*t).root.get().cast(), (*t).undo_button.get());
         (*t).name.set_c(c"Test.ipynb".as_ptr());

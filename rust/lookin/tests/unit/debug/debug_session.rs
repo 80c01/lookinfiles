@@ -8,6 +8,7 @@
 //! code and the end, then debugged again and stopped with Shift+F5. Needs
 //! a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::display::{self, no_display};
@@ -18,7 +19,6 @@ use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_events::app_notice_get;
 use lookin::debug::debug_session::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};

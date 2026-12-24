@@ -4,15 +4,16 @@
 //! git_tab_show_history() (a file: the History filtered; outside: a notice),
 //! the cleanup. Needs a display and git.
 
+use crate::support::raw::app_notice_get;
 use crate::support::display::{self, no_display};
 use crate::support::git_view as gv;
 use crate::support::{borrowed, cstr, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::core::app_events::{app_events_free, app_notice_get};
+use lookin::core::app_events::app_events_free;
 use crate::support::editor_raw::raw_of;
 use lookin::git::git_tab::*;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite { name: "git_tab", display: true, cases: &[("tab", tab)], ..Suite::BASE };
@@ -111,13 +112,12 @@ fn tab() {
 
         // The History of a file
         let file = path_c(&root.join("src").join("a.c"));
-        git_tab_show_history(app, file.as_ptr());
+        git_tab_show_history(app, file.to_bytes());
         assert_eq!(visible_child(stack), Some("history"));
         assert!(gv::has_label(page, "|History of|src/a.c|"));
-        git_tab_show_history(app, none_c.as_ptr());
+        git_tab_show_history(app, none_c.to_bytes());
         let mut undo = 0;
         assert_eq!(borrowed(app_notice_get(app, &mut undo, null_mut())), Some("Not in the repository of the current folder"));
-        git_tab_show_history(app, null());
 
         // Outside a repository, in the Bookmarks view: hidden
         git_tab_update(app, Some(none_c.to_bytes()));

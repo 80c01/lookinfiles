@@ -1,9 +1,7 @@
 //! wsl_distros: the output of wsl.exe, the distributions, their paths.
 
-use crate::support::garray::{ptr_item, ptr_len};
-use crate::support::{borrowed, cstr, owned, Suite};
-use glib::ffi::GPtrArray;
-use lookin::core::wsl_distros::{self, wsl_distros_find, wsl_distros_mark_running, wsl_distros_parse, wsl_output_to_utf8, WslDistro};
+use crate::support::Suite;
+use lookin::core::wsl_distros;
 
 pub const SUITE: Suite =
     Suite { name: "wsl_distros", display: false, cases: &[("decode", decode_case), ("parse", parse), ("paths", paths)], ..Suite::BASE };
@@ -21,8 +19,7 @@ fn utf16(text: &str, bom: bool) -> Vec<u8> {
 }
 
 fn decode(b: &[u8]) -> Option<String> {
-    // SAFETY: b holds len bytes; the result handed over
-    unsafe { owned(wsl_output_to_utf8(b.as_ptr().cast(), b.len())) }
+    String::from_utf8(wsl_distros::output_to_utf8(b)).ok()
 }
 
 fn decode_case() {
@@ -32,44 +29,7 @@ fn decode_case() {
     );
     assert_eq!(decode(&utf16("Débian\r\n", true)).as_deref(), Some("Débian\n"));
     assert_eq!(decode(b"Ubuntu\r\nDebian\r\n").as_deref(), Some("Ubuntu\nDebian\n")); // WSL_UTF8=1
-    // SAFETY: NULL, 0
-    assert_eq!(unsafe { owned(wsl_output_to_utf8(std::ptr::null(), 0)) }.as_deref(), Some(""));
-}
-
-/// The distributions parsed, freed with it
-struct Distros(*mut GPtrArray);
-
-impl Drop for Distros {
-    fn drop(&mut self) {
-        // SAFETY: the array of wsl_distros_parse(), unreferenced once
-        unsafe { glib::ffi::g_ptr_array_unref(self.0) };
-    }
-}
-
-impl Distros {
-    fn parse(text: Option<&str>) -> Distros {
-        let t = text.map(cstr);
-        // SAFETY: NULL or a C string; the array handed over
-        Distros(unsafe { wsl_distros_parse(t.as_ref().map_or(std::ptr::null(), |t| t.as_ptr())).cast() })
-    }
-    fn len(&self) -> usize {
-        // SAFETY: a live array
-        unsafe { ptr_len(self.0) }
-    }
-    fn at(&self, i: usize) -> &WslDistro {
-        // SAFETY: a live array of WslDistro
-        unsafe { ptr_item(self.0, i) }
-    }
-    fn find(&self, name: &str) -> Option<&WslDistro> {
-        let n = cstr(name);
-        // SAFETY: a live array, a C string; the result one of its items
-        unsafe { wsl_distros_find(self.0.cast(), n.as_ptr()).as_ref() }
-    }
-}
-
-fn name(d: &WslDistro) -> Option<&str> {
-    // SAFETY: a string of a live distribution
-    unsafe { borrowed(d.name) }
+    assert_eq!(decode(b"").as_deref(), Some(""));
 }
 
 fn parse() {
@@ -79,24 +39,12 @@ fn parse() {
                    docker-desktop         Arrêté                  2\n  \
                    Alpine                 Arrêté                  1\n  \
                    debian                 Arrêté                  2\n";
-    let d = Distros::parse(Some(verbose));
-    assert_eq!(d.len(), 3);
-    let first = d.at(0);
-    assert_eq!(name(first), Some("Ubuntu-24.04"));
-    assert!(first.is_default != 0);
-    assert_eq!(first.version, 2);
-    assert_eq!(name(d.at(1)), Some("Alpine"));
-    assert_eq!(d.at(1).version, 1);
-    assert_eq!(name(d.at(2)), Some("debian"));
-    // SAFETY: a live array, a C string
-    unsafe { wsl_distros_mark_running(d.0.cast(), c"Ubuntu-24.04\ndocker-desktop\n".as_ptr()) };
-    assert!(d.at(0).running != 0);
-    assert!(d.find("debian").expect("debian").running == 0);
-    assert!(d.find("docker-desktop").is_none());
+    let want = [("Ubuntu-24.04", 2, true), ("Alpine", 1, false), ("debian", 2, false)];
+    assert_eq!(wsl_distros::parse(verbose.as_bytes()), want.map(|(n, v, d)| (n.as_bytes().to_vec(), v, d)));
 
     // No distribution: wsl prints a sentence
-    assert_eq!(Distros::parse(Some("Windows Subsystem for Linux has no installed distributions.\n")).len(), 0);
-    assert_eq!(Distros::parse(None).len(), 0);
+    assert!(wsl_distros::parse(b"Windows Subsystem for Linux has no installed distributions.\n").is_empty());
+    assert!(wsl_distros::parse(b"").is_empty());
 }
 
 fn unc_root(path: Option<&str>) -> usize {

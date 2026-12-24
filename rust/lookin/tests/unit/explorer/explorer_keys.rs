@@ -12,6 +12,7 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select, explorer_set_view};
@@ -23,7 +24,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::chrome::help::create_help_panel;
-use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_CLOSE_TAB,
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CLOSE_TAB,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
 use crate::support::editor_raw::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
@@ -37,11 +38,11 @@ use lookin::notes::notes::notes_init;
 use lookin::preview::preview_state::{preview_state_free, preview_state_raw, preview_state_set_raw,
                                      preview_state_zoom};
 use lookin::search::search::{hide_search, search_bar_new, search_init};
-use lookin::test_hooks::{WINDOW_FULLSCREEN, WINDOW_IS_FULLSCREEN, WINDOW_UNFULLSCREEN};
+use lookin::test_hooks::{WINDOW_IS_FULLSCREEN, WINDOW_SET_FULLSCREEN};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 use std::ptr::{null, null_mut};
 use lookin::core::app_events::APP_EVENT_PREVIEW_STALE;
 
@@ -121,31 +122,24 @@ fn init() {
     let mut empty_zip = [0u8; 22];
     empty_zip[..4].copy_from_slice(b"PK\x05\x06");
     let _ = std::fs::write(at("arch.zip"), empty_zip);
-    WINDOW_FULLSCREEN.set(Some(fake_fullscreen));
-    WINDOW_UNFULLSCREEN.set(Some(fake_unfullscreen));
+    WINDOW_SET_FULLSCREEN.set(Some(fake_set_fullscreen));
     WINDOW_IS_FULLSCREEN.set(Some(fake_is_fullscreen));
 }
 
 fn fini() {
-    WINDOW_FULLSCREEN.set(None);
-    WINDOW_UNFULLSCREEN.set(None);
+    WINDOW_SET_FULLSCREEN.set(None);
     WINDOW_IS_FULLSCREEN.set(None);
     let root = ROOT.with_borrow(String::clone);
     let _ = std::process::Command::new("rm").args(["-rf", &root]).status();
 }
 
-unsafe fn fake_fullscreen(_w: *mut c_void) {
-    calls_push("[fullscreen]");
-    FULLSCREEN.set(true);
+fn fake_set_fullscreen(full: bool) {
+    calls_push(if full { "[fullscreen]" } else { "[unfullscreen]" });
+    FULLSCREEN.set(full);
 }
 
-unsafe fn fake_unfullscreen(_w: *mut c_void) {
-    calls_push("[unfullscreen]");
-    FULLSCREEN.set(false);
-}
-
-unsafe fn fake_is_fullscreen(_w: *mut c_void) -> i32 {
-    FULLSCREEN.get() as i32
+fn fake_is_fullscreen() -> bool {
+    FULLSCREEN.get()
 }
 
 fn calls() -> String {

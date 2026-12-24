@@ -9,6 +9,7 @@
 //! are the real ones (the editor tab is a fake one). Needs a display:
 //! skipped without one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
@@ -21,7 +22,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::chrome::command_palette::command_palette_show;
 use lookin::chrome::preferences::preferences_show;
-use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_QUIT};
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_QUIT};
 use lookin::core::app_types::EditorMode;
 use lookin::core::settings_store::Settings;
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};

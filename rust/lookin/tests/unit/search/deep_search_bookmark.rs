@@ -7,13 +7,13 @@
 //! bookmark runs the search; a missing one shows a message.
 //! Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::app_notice_get;
 use lookin::explorer::bookmarks::{bookmarks_free, bookmarks_init};
 use lookin::search::deep_search_bookmark::{deep_search_bookmark_open, deep_search_bookmark_save};
 use lookin::core::app_types::DeepSearchRequest;

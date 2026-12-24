@@ -10,6 +10,7 @@
 //! Cancel), the splits (closed), the line numbers, the modes switched, the
 //! buffer opened, the notebook stepped, the messages in the echo area.
 
+use crate::support::raw::{diff_gutter_attach, diff_gutter_get_line_numbers};
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::mode_state::{mode_state_ptr, Planted};
@@ -36,7 +37,6 @@ use lookin::editor::editor_notepad::notepad_build_ui;
 use lookin::editor::editor_vim::{vim_build_ui, vim_free};
 use lookin::editor::file_save::Turn;
 use lookin::editor::editor_watch::{editor_watch_free, editor_watch_is_saving, editor_watch_record, editor_watch_set_hooks, EditorWatchHooks};
-use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers};
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};

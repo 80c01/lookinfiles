@@ -12,6 +12,7 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
+use crate::support::raw::{app_notice, app_notice_get};
 use gtk4::prelude::ObjectExt as _;
 use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
@@ -20,7 +21,7 @@ use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED,
+use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
 use crate::support::editor_raw::editor_set_open_hook;
 use crate::support::preview_raw::{preview_state_path, preview_state_set_detected, preview_state_set_file};

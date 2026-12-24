@@ -18,6 +18,7 @@
 //! texts the real message_str() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
+use crate::support::raw::diff_gutter_attach;
 use lookin::core::app_types::App;
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::Tab;
@@ -34,7 +35,7 @@ use lookin::editor::editor_fold::*;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::{EditorModeState, EMACS_MINI_NONE, EMACS_PREFIX_NONE};
 use lookin::test_hooks;
-use lookin::widgets::diff_gutter::{diff_gutter_attach, DIFF_GUTTER_WIDTH};
+use lookin::widgets::diff_gutter::DIFF_GUTTER_WIDTH;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_uint, c_void};
 use std::path::PathBuf;

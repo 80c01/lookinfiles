@@ -4,6 +4,8 @@
 //! shown again after a run, built again after a change of their number,
 //! order or type, the scroll position kept across that
 
+#![forbid(unsafe_code)]
+
 use crate::gettext::tr;
 use crate::jupyter::ipynb_complete::{ipynb_complete_attach, ipynb_complete_hide};
 use crate::jupyter::ipynb_doc::*;
@@ -578,13 +580,7 @@ fn build_cell(t: &IpynbTab, index: c_uint) -> gtk4::Box {
 pub(crate) fn stop_keeping_scroll(t: &IpynbTab) {
     let Some((clock, handler)) = t.scroll_clock.take() else { return };
     // (gone already when the clock's window went: its handlers with it)
-    // SAFETY: a live frame clock (held) and one of its handler ids
-    let connected = unsafe {
-        glib::gobject_ffi::g_signal_handler_is_connected(clock.as_ptr().cast(), handler.as_raw()) != 0
-    };
-    if connected {
-        clock.disconnect(handler);
-    }
+    crate::gtk_glue::disconnect_if_connected(&clock, handler);
 }
 
 /// The new cells laid out (before they are painted): the view back where it

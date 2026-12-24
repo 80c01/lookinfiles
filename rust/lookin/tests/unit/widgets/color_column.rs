@@ -3,11 +3,11 @@
 //! column), none at 0 or past the view, hidden on a buffer change when
 //! asked, nothing for a view not wrapped. Needs a display.
 
+use crate::support::raw::{color_column_wrap, color_column_set, color_column_get};
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use lookin::widgets::color_column::*;
 use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {

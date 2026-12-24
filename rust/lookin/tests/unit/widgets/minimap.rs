@@ -5,6 +5,8 @@
 //! press below the slider and the wheel scrolling the view; the render
 //! drawing the text and following it. Needs a display: skipped without one.
 
+use crate::support::raw::{minimap_new_for_view, minimap_view_update_visibility, minimap_view_set_enabled,
+    minimap_view_enabled};
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, owned, Suite};
 use glib::ffi as gffi;
@@ -197,7 +199,7 @@ fn viewer() {
         g::gtk_notebook_append_page(nb.cast(), row, g::gtk_label_new(c"Preview".as_ptr()));
         g::gtk_notebook_append_page(nb.cast(), g::gtk_label_new(c"other".as_ptr()), g::gtk_label_new(c"Git".as_ptr()));
         (*app).notebook.set_ptr(nb);
-        w.minimap = minimap_viewer_new(app);
+        w.minimap = lookin::gtk_glue::to_c(minimap_viewer_new(app));
         assert!((*app).viewer_minimap.ptr() == w.minimap);
         g::gtk_box_append(row.cast(), w.minimap);
         w.win = display::window(nb);

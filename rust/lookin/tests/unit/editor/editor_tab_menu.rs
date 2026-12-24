@@ -11,6 +11,8 @@
 //! are the real ones, their effects checked; a remote machine is a mount
 //! never reached; no language server (support/fake_lsp.rs turns them off).
 
+use crate::support::raw::{minimap_new_for_view, minimap_view_set_enabled, minimap_view_enabled, diff_gutter_attach,
+    diff_gutter_set_line_numbers, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
@@ -27,8 +29,6 @@ use crate::support::editor_raw::{editor_move_page_to, editor_page_set_movable, r
 use lookin::editor::editor_tab_menu::{self as tab_menu, EditorPageCloseFunc,
                                       editor_tab_label_connect, editor_tab_show_context_menu};
 use lookin::git::git_state::{git_state_make, git_state_put};
-use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
-use lookin::widgets::minimap::{minimap_new_for_view, minimap_view_enabled, minimap_view_set_enabled};
 use std::rc::Rc;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, c_void};

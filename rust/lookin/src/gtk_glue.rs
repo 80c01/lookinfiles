@@ -119,6 +119,18 @@ pub fn set_paned_frac_data<O: IsA<gtk4::glib::Object>>(paned: &O, frac: f64) {
     set_data_full(paned, c"term-paned-frac", data.cast(), Some(gtk4::glib::ffi::g_free));
 }
 
+/// Disconnect a handler that may be gone already (its object disposed)
+pub fn disconnect_if_connected<O: IsA<gtk4::glib::Object>>(object: &O, handler: gtk4::glib::SignalHandlerId) {
+    let object: &gtk4::glib::Object = object.as_ref();
+    // SAFETY: a live object; the id is only looked up
+    let connected = unsafe {
+        gtk4::glib::gobject_ffi::g_signal_handler_is_connected(object.to_glib_none().0, handler.as_raw()) != 0
+    };
+    if connected {
+        object.disconnect(handler);
+    }
+}
+
 /// pango_cairo_show_layout(): the layout drawn at the current point
 pub fn pango_cairo_show_layout(cr: &gtk4::cairo::Context, layout: &gtk4::pango::Layout) {
     extern "C" {

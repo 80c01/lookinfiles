@@ -7,6 +7,7 @@
 //! orgmode_install_gtksourceview_spec(), not part of this test).
 
 #[cfg(have_gsv)]
+use crate::support::raw::{is_code_file, apply_viewer_language, apply_buffer_language, apply_vscode_scheme};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};

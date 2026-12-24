@@ -3,10 +3,12 @@
 //! (lookinfiles-search://<id>, stored in app_config_path()/searches/<id>.ini),
 //! and run a saved search when opened.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_folder_names, bookmarks_loaded};
 use crate::search::deep_search_tab::{deep_search_tab_read_saved, deep_search_tab_run_saved};
-use crate::core::app_events::app_notice;
+use crate::core::app_events::notice;
 use crate::explorer::bookmark_dialog::{bookmark_display_location, bookmark_message};
 use crate::gettext::tr;
 use crate::glib::{cstring, printf_s};
@@ -51,103 +53,99 @@ fn field_label(text: &str) -> gtk4::Label {
 /// whether to use the explorer's current folder, save the criteria and add
 /// the bookmark.
 pub fn deep_search_bookmark_save(app: App) {
-    // SAFETY: the widgets of the application's fields, used on the GTK thread
-    unsafe {
-        if !bookmarks_loaded(app) {
-            return;
+    if !bookmarks_loaded(app) {
+        return;
+    }
+    let Some(mut saved) = deep_search_tab_read_saved(app) else {
+        return;
+    };
+    let saved = &mut saved;
+
+    let initial = saved_deep_search_default_name(Some(saved));
+    let (folders, def_folder) = bookmarks_folder_names(app);
+
+    let window = app.window.get();
+    let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_ref());
+    dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
+    let ok = dlg.add_button(&tr("_Save").to_string_lossy(), APP_RESPONSE_OK);
+    ok.add_css_class("suggested-action");
+    dlg.set_default_response(APP_RESPONSE_OK);
+    dlg.set_width(480);
+
+    let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+    bx.set_margin_top(14);
+    bx.set_margin_bottom(14);
+    bx.set_margin_start(16);
+    bx.set_margin_end(16);
+    dlg.content_area().append(&bx);
+
+    bx.append(&field_label("Name"));
+    let entry = gtk4::Entry::new();
+    entry.set_text(&String::from_utf8_lossy(&initial));
+    entry.set_activates_default(true);
+    bx.append(&entry);
+
+    bx.append(&field_label("Folder"));
+    let folder_refs: Vec<&str> = folders.iter().map(String::as_str).collect();
+    let folder_dd = gtk4::DropDown::from_strings(&folder_refs);
+    folder_dd.set_selected(def_folder);
+    bx.append(&folder_dd);
+
+    let cur_check = gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened").to_string_lossy());
+    cur_check.set_active(saved.use_current_folder);
+    if saved.folder.is_none() {
+        cur_check.set_sensitive(false);
+    }
+    bx.append(&cur_check);
+
+    let hint = gtk4::Label::new(None);
+    hint.set_wrap(true);
+    hint.set_max_width_chars(60);
+    hint.set_xalign(0.0);
+    hint.add_css_class("dim-label");
+    bx.append(&hint);
+
+    // bookmark_display_location() of saved folder, or None
+    let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f.to_bytes())));
+    update_hint(&hint, cur_check.is_active(), shown_folder.as_deref());
+    cur_check.connect_toggled(gtk4::glib::clone!(#[weak] hint, move |check| {
+        update_hint(&hint, check.is_active(), shown_folder.as_deref());
+    }));
+
+    let mut name: Option<Vec<u8>> = None;
+    let mut folder_idx = def_folder;
+    let mut use_current = saved.use_current_folder;
+    if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
+        let typed = crate::glib::strip(entry.text().as_bytes()).to_vec();
+        name = Some(if typed.is_empty() { initial.clone() } else { typed });
+        folder_idx = folder_dd.selected();
+        use_current = cur_check.is_active();
+    }
+    dlg.destroy();
+
+    if let Some(name) = name {
+        saved.use_current_folder = use_current;
+        if use_current {
+            saved.folder = None;
         }
-        let Some(mut saved) = deep_search_tab_read_saved(app) else {
-            return;
+        let id = deep_search_store_new_id();
+        let path = deep_search_store_path(id.as_bytes());
+        let target = deep_search_target_make(id.as_bytes()).map(|t| cstring(&t));
+        let saved_ok = match (&path, &target) {
+            (Some(path), Some(_)) => deep_search_store_save(saved, path),
+            _ => Err(None),
         };
-        let saved = &mut saved;
-
-        let initial = saved_deep_search_default_name(Some(saved));
-        let (folders, def_folder) = bookmarks_folder_names(app);
-
-        let window = app.window.get();
-        let dlg = AppDialog::new(Some(&tr("Save Search as Bookmark").to_string_lossy()), window.as_ref());
-        dlg.add_button(&tr("_Cancel").to_string_lossy(), APP_RESPONSE_CANCEL);
-        let ok = dlg.add_button(&tr("_Save").to_string_lossy(), APP_RESPONSE_OK);
-        ok.add_css_class("suggested-action");
-        dlg.set_default_response(APP_RESPONSE_OK);
-        dlg.set_width(480);
-
-        let bx = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
-        bx.set_margin_top(14);
-        bx.set_margin_bottom(14);
-        bx.set_margin_start(16);
-        bx.set_margin_end(16);
-        dlg.content_area().append(&bx);
-
-        bx.append(&field_label("Name"));
-        let entry = gtk4::Entry::new();
-        entry.set_text(&String::from_utf8_lossy(&initial));
-        entry.set_activates_default(true);
-        bx.append(&entry);
-
-        bx.append(&field_label("Folder"));
-        let folder_refs: Vec<&str> = folders.iter().map(String::as_str).collect();
-        let folder_dd = gtk4::DropDown::from_strings(&folder_refs);
-        folder_dd.set_selected(def_folder);
-        bx.append(&folder_dd);
-
-        let cur_check = gtk4::CheckButton::with_label(&tr("Search the explorer's current folder when opened").to_string_lossy());
-        cur_check.set_active(saved.use_current_folder);
-        if saved.folder.is_none() {
-            cur_check.set_sensitive(false);
-        }
-        bx.append(&cur_check);
-
-        let hint = gtk4::Label::new(None);
-        hint.set_wrap(true);
-        hint.set_max_width_chars(60);
-        hint.set_xalign(0.0);
-        hint.add_css_class("dim-label");
-        bx.append(&hint);
-
-        // bookmark_display_location() of saved folder, or None
-        let shown_folder = saved.folder.as_ref().map(|f| bookmark_display_location(Some(f.to_bytes())));
-        update_hint(&hint, cur_check.is_active(), shown_folder.as_deref());
-        cur_check.connect_toggled(gtk4::glib::clone!(#[weak] hint, move |check| {
-            update_hint(&hint, check.is_active(), shown_folder.as_deref());
-        }));
-
-        let mut name: Option<Vec<u8>> = None;
-        let mut folder_idx = def_folder;
-        let mut use_current = saved.use_current_folder;
-        if dlg.run(Some(&entry)) == APP_RESPONSE_OK {
-            let typed = crate::glib::strip(entry.text().as_bytes()).to_vec();
-            name = Some(if typed.is_empty() { initial.clone() } else { typed });
-            folder_idx = folder_dd.selected();
-            use_current = cur_check.is_active();
-        }
-        dlg.destroy();
-
-        if let Some(name) = name {
-            saved.use_current_folder = use_current;
-            if use_current {
-                saved.folder = None;
-            }
-            let id = deep_search_store_new_id();
-            let path = deep_search_store_path(id.as_bytes());
-            let target = deep_search_target_make(id.as_bytes()).map(|t| cstring(&t));
-            let saved_ok = match (&path, &target) {
-                (Some(path), Some(_)) => deep_search_store_save(saved, path),
-                _ => Err(None),
+        if let (Ok(()), Some(target)) = (&saved_ok, &target) {
+            bookmarks_add_fixed_at(app, &name, target.as_bytes(), folder_idx);
+            // TRANSLATORS: %s is the bookmark name
+            notice(app, Some(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name)), false);
+        } else {
+            let reason = match &saved_ok {
+                Err(Some(err)) => err.message().as_bytes().to_vec(),
+                _ => tr_cstr("unknown error").to_bytes().to_vec(),
             };
-            if let (Ok(()), Some(target)) = (&saved_ok, &target) {
-                bookmarks_add_fixed_at(app, &name, target.as_bytes(), folder_idx);
-                // TRANSLATORS: %s is the bookmark name
-                let notice = cstring(&printf_s(tr_cstr("Saved search “%s” to bookmarks"), &name));
-                app_notice(app, notice.as_ptr(), 0);
-            } else {
-                let reason = match &saved_ok {
-                    Err(Some(err)) => err.message().as_bytes().to_vec(),
-                    _ => tr_cstr("unknown error").to_bytes().to_vec(),
-                };
-                let msg = printf_s(tr_cstr("Could not save the search:\n%s"), &reason);
-                bookmark_message(app, &tr_text("Save Search"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
-            }
+            let msg = printf_s(tr_cstr("Could not save the search:\n%s"), &reason);
+            bookmark_message(app, &tr_text("Save Search"), &String::from_utf8_lossy(&msg), &tr_text("_Close"), None);
         }
     }
 }

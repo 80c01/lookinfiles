@@ -1,26 +1,7 @@
 //! The WSL distributions of this computer (core/wsl_distros.rs)
 
-use crate::glib::{self, cstr, strdup, Gboolean, GPtrArray};
-use std::ffi::{c_char, c_int, c_long, c_void};
-
-/// WslDistro: allocated with g_malloc0, freed by wsl_distro_free()
-#[repr(C)]
-pub struct WslDistro {
-    pub name: *mut c_char,
-    pub version: c_int,
-    pub is_default: Gboolean,
-    pub running: Gboolean,
-}
-
-/// # Safety
-/// `data` is NULL or a WslDistro of this module.
-pub unsafe extern "C" fn wsl_distro_free(data: *mut c_void) {
-    let d = data as *mut WslDistro;
-    if !d.is_null() {
-        glib::g_free((*d).name.cast());
-        glib::g_free(d.cast());
-    }
-}
+use crate::glib::{self};
+use std::ffi::{c_int, c_long};
 
 /// bytes look like UTF-16LE: a byte order mark, or NULs in most odd places
 fn looks_utf16le(b: &[u8]) -> bool {
@@ -82,51 +63,6 @@ pub fn parse(verbose: &[u8]) -> Vec<(Vec<u8>, c_int, bool)> {
     }
     out.sort_by(|a, b| b.is_default.cmp(&a.is_default).then_with(|| glib::ascii_casecmp(&a.name, &b.name)));
     out.into_iter().map(|d| (d.name, d.version, d.is_default)).collect()
-}
-
-/// # Safety
-/// `bytes` is NULL or holds len bytes.
-pub unsafe extern "C" fn wsl_output_to_utf8(bytes: *const c_char, len: usize) -> *mut c_char {
-    if bytes.is_null() || len == 0 {
-        return strdup(b"");
-    }
-    strdup(&output_to_utf8(std::slice::from_raw_parts(bytes.cast(), len)))
-}
-
-/// # Safety
-/// `verbose` is NULL or a C string.
-pub unsafe extern "C" fn wsl_distros_parse(verbose: *const c_char) -> *mut GPtrArray {
-    let items: Vec<*mut WslDistro> = parse(cstr(verbose).unwrap_or_default())
-        .into_iter()
-        .map(|(name, version, is_default)| {
-            let d = glib::g_malloc0(std::mem::size_of::<WslDistro>()) as *mut WslDistro;
-            *d = WslDistro { name: strdup(&name), version, is_default: is_default as Gboolean, running: 0 };
-            d
-        })
-        .collect();
-    glib::ptr_array_from(&items, wsl_distro_free)
-}
-
-unsafe fn find(distros: *mut GPtrArray, name: &[u8]) -> *mut WslDistro {
-    glib::ptr_array_items::<WslDistro>(distros).iter().copied().find(|&d| cstr((*d).name) == Some(name)).unwrap_or(std::ptr::null_mut())
-}
-
-/// # Safety
-/// `distros` is NULL or from wsl_distros_parse(); `running` is NULL or a C string.
-pub unsafe extern "C" fn wsl_distros_mark_running(distros: *mut GPtrArray, running: *const c_char) {
-    let Some(running) = cstr(running).filter(|_| !distros.is_null()) else { return };
-    for line in running.split(|&c| c == b'\n') {
-        let d = find(distros, glib::strip(line));
-        if !d.is_null() {
-            (*d).running = 1;
-        }
-    }
-}
-
-/// # Safety
-/// `distros` is NULL or from wsl_distros_parse(); `name` is NULL or a C string.
-pub unsafe extern "C" fn wsl_distros_find(distros: *mut GPtrArray, name: *const c_char) -> *mut WslDistro {
-    cstr(name).map_or(std::ptr::null_mut(), |n| find(distros, n))
 }
 
 /// The folder of the files of the distribution name: \\\\wsl.localhost\\name\\

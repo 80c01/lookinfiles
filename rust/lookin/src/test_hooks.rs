@@ -8,6 +8,7 @@
 //! `test_hooks::g_volume_monitor_get()`; a test sets the hook with
 //! `test_hooks::VOLUME_MONITOR_GET.set(Some(fake))`.
 
+use gtk4::prelude::GtkWindowExt;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -227,84 +228,40 @@ pub unsafe fn gtk_event_controller_get_current_event_state(
     }
 }
 
-extern "C" {
-    #[link_name = "gtk_window_fullscreen"]
-    fn real_gtk_window_fullscreen(window: *mut c_void);
-    #[link_name = "gtk_window_unfullscreen"]
-    fn real_gtk_window_unfullscreen(window: *mut c_void);
-    #[link_name = "gtk_window_is_fullscreen"]
-    fn real_gtk_window_is_fullscreen(window: *mut c_void) -> i32;
-}
-
 /// A window made fullscreen, or not, and asked whether it is: the panels'
-/// toggle_fullscreen (the f key); the test of explorer_keys keeps the
+/// fullscreen_toggle (the f key); the test of explorer_keys keeps the
 /// state itself (a window manager may not answer under Xvfb)
-pub static WINDOW_FULLSCREEN: Hook<unsafe fn(*mut c_void)> = Hook::new();
-pub static WINDOW_UNFULLSCREEN: Hook<unsafe fn(*mut c_void)> = Hook::new();
-pub static WINDOW_IS_FULLSCREEN: Hook<unsafe fn(*mut c_void) -> i32> = Hook::new();
+pub static WINDOW_SET_FULLSCREEN: Hook<fn(bool)> = Hook::new();
+pub static WINDOW_IS_FULLSCREEN: Hook<fn() -> bool> = Hook::new();
 
-/// # Safety
-/// As gtk_window_fullscreen()
-pub unsafe fn gtk_window_fullscreen(window: *mut c_void) {
-    match WINDOW_FULLSCREEN.get() {
-        Some(f) => unsafe { f(window) },
-        None => unsafe { real_gtk_window_fullscreen(window) },
+/// The window in full screen, or back
+pub fn window_set_fullscreen(window: &gtk4::Window, full: bool) {
+    match WINDOW_SET_FULLSCREEN.get() {
+        Some(f) => f(full),
+        None if full => window.fullscreen(),
+        None => window.unfullscreen(),
     }
 }
 
-/// # Safety
-/// As gtk_window_unfullscreen()
-pub unsafe fn gtk_window_unfullscreen(window: *mut c_void) {
-    match WINDOW_UNFULLSCREEN.get() {
-        Some(f) => unsafe { f(window) },
-        None => unsafe { real_gtk_window_unfullscreen(window) },
-    }
+/// The window is in full screen
+pub fn window_is_fullscreen(window: &gtk4::Window) -> bool {
+    WINDOW_IS_FULLSCREEN.get().map_or_else(|| window.is_fullscreen(), |f| f())
 }
 
-/// # Safety
-/// As gtk_window_is_fullscreen()
-pub unsafe fn gtk_window_is_fullscreen(window: *mut c_void) -> i32 {
-    match WINDOW_IS_FULLSCREEN.get() {
-        Some(f) => unsafe { f(window) },
-        None => unsafe { real_gtk_window_is_fullscreen(window) },
-    }
-}
-
-extern "C" {
-    #[link_name = "gtk_file_launcher_launch"]
-    fn real_gtk_file_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
-                                     callback: gtk4::gio::ffi::GAsyncReadyCallback, data: *mut c_void);
-    #[link_name = "gtk_file_launcher_launch_finish"]
-    fn real_gtk_file_launcher_launch_finish(launcher: *mut c_void, result: *mut c_void,
-                                            error: *mut *mut c_void) -> i32;
-}
+/// What launch_file() calls with the answer
+pub type LaunchDone = Box<dyn FnOnce(Result<(), gtk4::glib::Error>)>;
 
 /// The default application opened on a file, and its answer: files_menu's
 /// Open With Default App; the test of files_menu records the file and
 /// answers itself (done, dismissed, no application)
-pub static FILE_LAUNCHER_LAUNCH: Hook<
-    unsafe fn(*mut c_void, *mut c_void, *mut c_void, gtk4::gio::ffi::GAsyncReadyCallback, *mut c_void),
-> = Hook::new();
-pub static FILE_LAUNCHER_LAUNCH_FINISH: Hook<unsafe fn(*mut c_void, *mut c_void, *mut *mut c_void) -> i32> =
-    Hook::new();
+pub static LAUNCH_FILE: Hook<fn(&gtk4::gio::File, LaunchDone)> = Hook::new();
 
-/// # Safety
-/// As gtk_file_launcher_launch()
-pub unsafe fn gtk_file_launcher_launch(launcher: *mut c_void, parent: *mut c_void, cancellable: *mut c_void,
-                                       callback: gtk4::gio::ffi::GAsyncReadyCallback, data: *mut c_void) {
-    match FILE_LAUNCHER_LAUNCH.get() {
-        Some(f) => unsafe { f(launcher, parent, cancellable, callback, data) },
-        None => unsafe { real_gtk_file_launcher_launch(launcher, parent, cancellable, callback, data) },
-    }
-}
-
-/// # Safety
-/// As gtk_file_launcher_launch_finish()
-pub unsafe fn gtk_file_launcher_launch_finish(launcher: *mut c_void, result: *mut c_void,
-                                              error: *mut *mut c_void) -> i32 {
-    match FILE_LAUNCHER_LAUNCH_FINISH.get() {
-        Some(f) => unsafe { f(launcher, result, error) },
-        None => unsafe { real_gtk_file_launcher_launch_finish(launcher, result, error) },
+/// Open file with its default application, then done with the answer
+pub fn launch_file(file: &gtk4::gio::File, window: Option<&gtk4::Window>,
+                   done: impl FnOnce(Result<(), gtk4::glib::Error>) + 'static) {
+    match LAUNCH_FILE.get() {
+        Some(f) => f(file, Box::new(done)),
+        None => gtk4::FileLauncher::new(Some(file)).launch(window, gtk4::gio::Cancellable::NONE, done),
     }
 }
 

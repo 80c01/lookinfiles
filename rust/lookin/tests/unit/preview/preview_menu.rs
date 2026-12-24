@@ -70,7 +70,7 @@ fn setup(minimap: bool) -> Fixture {
         g::gtk_notebook_append_page((*app).notebook.ptr().cast(), page, label);
         g::gtk_window_set_child(win.cast(), (*app).notebook.ptr());
         if minimap {
-            minimap_viewer_new(app);
+            lookin::gtk_glue::to_c(minimap_viewer_new(app));
         }
         g::gtk_window_present(win.cast());
         Fixture { app, win, label }

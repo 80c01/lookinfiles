@@ -12,6 +12,8 @@
 //! :only closes the other views, :set number toggles the view's numbers, :e
 //! opens through the open hook, :tabnext steps the tab's notebook.
 
+use crate::support::raw::{color_column_wrap, color_column_get, diff_gutter_attach, diff_gutter_set_line_numbers,
+    diff_gutter_get_line_numbers};
 use gtk4::prelude::*;
 use lookin::editor::editor_defs::tab_buffer;
 use lookin::core::app_types::Tab;
@@ -39,8 +41,6 @@ use lookin::editor::editor_watch::{editor_watch_free, editor_watch_record, edito
 use lookin::vim::vim_engine::{reset as engine_reset, VimEngine};
 use lookin::vim::vim_engine_ex::cmdline_cancel;
 use std::rc::Rc;
-use lookin::widgets::color_column::{color_column_get, color_column_wrap};
-use lookin::widgets::diff_gutter::{diff_gutter_attach, diff_gutter_get_line_numbers, diff_gutter_set_line_numbers};
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};

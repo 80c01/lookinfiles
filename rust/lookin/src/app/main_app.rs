@@ -100,25 +100,21 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
 /// File given on the command line: edit it in the dedicated editor panel,
 /// with the explorer and the preview hidden
 fn open_start_file(app: App, path: &[u8]) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        tree_nav_select_by_path(app, path);
-        editor_open(app, crate::glib::basename(path), path);
-        // None: not editable (media, too large...): keep the preview
-        let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
-        if !app.editor_dedicated.get() {
-            editor_set_dedicated(app, TRUE);
-        }
-        let visible = |w: *mut gtk4::ffi::GtkWidget| !w.is_null() && crate::gtk_glue::borrow_c(w).get_visible();
-        if visible(app.left_vbox.ptr()) {
-            topbar::toggle_files_pill(app);
-        }
-        if visible(app.viewer_box.ptr()) {
-            topbar::toggle_preview_pill(app);
-        }
-        if tab.view.is_set() {
-            crate::gtk_glue::borrow_c(tab.view.ptr()).grab_focus();
-        }
+    tree_nav_select_by_path(app, path);
+    editor_open(app, crate::glib::basename(path), path);
+    // None: not editable (media, too large...): keep the preview
+    let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
+    if !app.editor_dedicated.get() {
+        editor_set_dedicated(app, TRUE);
+    }
+    if app.left_vbox.get().is_some_and(|w| w.get_visible()) {
+        topbar::toggle_files_pill(app);
+    }
+    if app.viewer_box.get().is_some_and(|w| w.get_visible()) {
+        topbar::toggle_preview_pill(app);
+    }
+    if let Some(view) = tab.view.get() {
+        view.grab_focus();
     }
 }
 

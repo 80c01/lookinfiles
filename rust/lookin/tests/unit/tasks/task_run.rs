@@ -7,6 +7,7 @@
 //! killed), a wait replaced by another, the state freed while a task runs;
 //! calls on NULL. Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
@@ -14,7 +15,6 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextIter, GtkWidget};
 use gtk4::gio::ffi as gio;
-use lookin::core::app_events::app_notice_get;
 use lookin::core::app_types::App;
 use lookin::tasks::task_run::*;
 use lookin::widgets::dialog::app_dialog_is_open;

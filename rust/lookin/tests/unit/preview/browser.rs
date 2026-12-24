@@ -18,6 +18,7 @@
 // Without WebKitGTK, the helpers of its cases are left unused
 #![cfg_attr(not(have_webkit), allow(unused_imports, dead_code))]
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::no_display;
@@ -26,7 +27,7 @@ use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED,
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_LAYOUT_CHANGED,
                                APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
 use crate::support::editor_raw::{nbk, raw_of, wid};

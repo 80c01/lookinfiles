@@ -21,8 +21,7 @@ use lookin::editor::editor_watch::{
     editor_watch_before_save, editor_watch_check_all, editor_watch_check_tab, editor_watch_disk_changed,
     editor_watch_free, editor_watch_is_reloading, editor_watch_record, editor_watch_reload_interactive,
     editor_watch_reload_tab, editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view, EditorWatchHooks,
-    EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED,
-};
+    EDITOR_WATCH_SAVE_CANCEL, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};

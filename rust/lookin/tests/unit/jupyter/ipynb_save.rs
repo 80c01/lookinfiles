@@ -8,6 +8,7 @@
 //! the question before closing a notebook never saved (Escape keeps it
 //! open), confirm_quit(). Needs a display.
 
+use crate::support::raw::SetC as _;
 use crate::support::display::no_display;
 use crate::support::ipynb_test_tab::{gtk_str, set_watched, spin, tab, take_calls, IPYNB_TEST_DOC};
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};

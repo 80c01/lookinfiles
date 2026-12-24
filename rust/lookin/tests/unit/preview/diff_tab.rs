@@ -11,6 +11,7 @@
 //! compares), the workspaces (hidden, shown, removed). Every comparison is
 //! polled for (up to 10 s). Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
 use crate::support::diff_tab_spy::{find as diff_tab_spy_find, label as label_text, side as diff_tab_spy_side,
@@ -23,7 +24,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::object::ObjectType as _;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
+use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::core::app_types::VirtualLayout;
 use crate::support::editor_raw::editor_set_open_hook;
 use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_is_page, diff_tab_open_files, diff_tab_open_head,

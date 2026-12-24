@@ -288,17 +288,6 @@ pub fn array_from<T: Copy>(items: &[T]) -> *mut GArray {
     }
 }
 
-/// The items of a GArray of T
-///
-/// # Safety
-/// `a` is NULL or a GArray of T that outlives the result.
-pub unsafe fn array_items<'a, T>(a: *const GArray) -> &'a [T] {
-    match a.as_ref() {
-        Some(a) if a.len > 0 => std::slice::from_raw_parts(a.data as *const T, a.len as usize),
-        _ => &[],
-    }
-}
-
 extern "C" {
     pub fn g_get_home_dir() -> *const c_char;
     pub fn g_filename_to_uri(filename: *const c_char, hostname: *const c_char, error: *mut *mut c_void) -> *mut c_char;
@@ -375,16 +364,6 @@ pub type GDestroyNotify = unsafe extern "C" fn(*mut c_void);
 /// box_free::<T>()
 pub fn box_into_ptr<T>(v: T) -> *mut c_void {
     Box::into_raw(Box::new(v)).cast()
-}
-
-/// The GDestroyNotify of box_into_ptr::<T>()
-///
-/// # Safety
-/// `p` is NULL or from box_into_ptr::<T>(), not used afterwards.
-pub unsafe extern "C" fn box_free<T>(p: *mut c_void) {
-    if !p.is_null() {
-        drop(Box::from_raw(p.cast::<T>()));
-    }
 }
 
 extern "C" {
@@ -1317,19 +1296,6 @@ pub fn utf16_to_utf8(units: &[u16]) -> Option<Vec<u8>> {
 /// A GIOError of a code and a message (lossy UTF-8)
 pub fn io_error(code: ::gio::IOErrorEnum, message: &[u8]) -> ::glib::Error {
     ::glib::Error::new(code, &String::from_utf8_lossy(message))
-}
-
-/// Stores an error in a GError location (NULL: dropped; set already: kept,
-/// as g_set_error() keeps it)
-///
-/// # Safety
-/// `location` is NULL or points to a GError* (NULL or an error).
-pub unsafe fn set_gerror(location: *mut *mut c_void, error: ::glib::Error) {
-    use ::glib::translate::IntoGlibPtr;
-    if !location.is_null() && (*location).is_null() {
-        let e: *mut ::glib::ffi::GError = error.into_glib_ptr();
-        *location = e.cast();
-    }
 }
 
 /// A file mapped in memory, read-only (g_mapped_file_new()), as bytes

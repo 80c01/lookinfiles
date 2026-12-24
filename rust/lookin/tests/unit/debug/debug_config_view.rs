@@ -5,6 +5,7 @@
 //! window's notice, the checks, the store set to NULL writing the changes.
 //! Needs a display: skipped without one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::display::{self, no_display};
@@ -14,7 +15,6 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gio::ffi as gio;
-use lookin::core::app_events::app_notice_get;
 use lookin::debug::debug_config::*;
 use lookin::debug::debug_config_view::*;
 use std::cell::RefCell;

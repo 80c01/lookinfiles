@@ -4,16 +4,15 @@
 //!
 //! The Rust API takes gtk4-rs objects (`view_monospace`, `view_text_padding`,
 //! `viewer_background`, `code_file`, `buffer_language`, `viewer_language`,
-//! `vscode_scheme`); the functions of the C names are thin wrappers kept for
-//! the callers that still hold raw pointers.
+//! `vscode_scheme`).
 
-use crate::core::app_types::App;
+#![forbid(unsafe_code)]
+
 use crate::core::file_types::file_extension;
 use crate::theme::theme::theme_add_css_str;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::c_int;
 
 /// PREVIEW_TEXT_PADDING_X, _Y and TEXT_SCROLLBAR_CLEARANCE of app_types.rs
 const PADDING_X: c_int = 10;
@@ -129,62 +128,6 @@ pub fn buffer_language(buffer: &gtk4::TextBuffer, name: Option<&[u8]>, org: bool
     #[cfg(not(have_gsv))]
     {
         let _ = (buffer, name, org);
-    }
-}
-
-// --- C-shaped wrappers, for the callers holding raw pointers ---------------
-
-/// A widget of a caller, borrowed; None for NULL
-unsafe fn widget_of(w: *mut gtk4::ffi::GtkWidget) -> Option<Borrowed<gtk4::Widget>> {
-    (!w.is_null()).then(|| from_glib_borrow(w))
-}
-
-/// A buffer of a caller, borrowed; None for NULL
-unsafe fn buffer_of(b: *mut gtk4::ffi::GtkTextBuffer) -> Option<Borrowed<gtk4::TextBuffer>> {
-    (!b.is_null()).then(|| from_glib_borrow(b))
-}
-
-/// The bytes of a C string, None for NULL
-unsafe fn bytes_of<'a>(s: *const c_char) -> Option<&'a [u8]> {
-    (!s.is_null()).then(|| CStr::from_ptr(s).to_bytes())
-}
-
-/// code_file(); FALSE for NULL
-///
-/// # Safety
-/// `name` is NULL or a C string.
-pub unsafe extern "C" fn is_code_file(name: *const c_char) -> c_int {
-    bytes_of(name).is_some_and(code_file) as c_int
-}
-
-/// viewer_language() of app->buffer
-///
-/// # Safety
-/// `app` is the AppData; name and content_type NULL or C strings.
-pub unsafe fn apply_viewer_language(app: App, name: *const c_char, content_type: *const c_char) -> c_int {
-    let buffer = buffer_of(app.buffer.ptr());
-    let ctype = bytes_of(content_type).map(String::from_utf8_lossy);
-    viewer_language(buffer.as_deref(), bytes_of(name), ctype.as_deref()) as c_int
-}
-
-/// buffer_language()
-///
-/// # Safety
-/// `buffer` is NULL or a GtkTextBuffer; name NULL or a C string.
-pub unsafe extern "C" fn apply_buffer_language(buffer: *mut gtk4::ffi::GtkTextBuffer, name: *const c_char, org: c_int) {
-    if let Some(b) = buffer_of(buffer) {
-        buffer_language(&b, bytes_of(name), org != 0);
-    }
-}
-
-/// vscode_scheme()
-///
-/// # Safety
-/// `buffer` is a GtkSourceBuffer, `view` a widget.
-#[cfg(have_gsv)]
-pub unsafe extern "C" fn apply_vscode_scheme(buffer: *mut gtk4::ffi::GtkTextBuffer, view: *mut gtk4::ffi::GtkWidget) {
-    if let (Some(b), Some(v)) = (buffer_of(buffer), widget_of(view)) {
-        vscode_scheme(&b, &*v);
     }
 }
 

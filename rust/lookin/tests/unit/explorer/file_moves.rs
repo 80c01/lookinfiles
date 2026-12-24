@@ -11,6 +11,7 @@
 //! there (refused), a delete. Needs a display (tab labels): skipped without
 //! one.
 
+use crate::support::raw::{app_notice, app_notice_get};
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};
@@ -20,7 +21,6 @@ use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::core::app_events::{app_notice, app_notice_get};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::editor::editor_watch::{editor_watch_disk_changed, editor_watch_record};

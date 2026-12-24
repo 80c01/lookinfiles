@@ -11,6 +11,7 @@
 //! viewer_explorer_focused(). The worker's end is polled (5 s at most).
 //! Needs a display: skipped without one.
 
+use crate::support::raw::{color_column_wrap, color_column_set, color_column_get};
 use crate::support::preview_raw::{load_file_content, monitor_file, preview_state_encoding, preview_state_name,
                                   preview_state_path, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
@@ -30,7 +31,6 @@ use lookin::preview::preview_state::{preview_state_free, preview_state_kind, pre
 use lookin::preview::viewer::{on_selection_changed, on_viewer_key_press, viewer_explorer_focused, viewer_goto,
                               viewer_reload_preview, viewer_scroll_lines, viewer_scroll_page,
                               viewer_show_preview_page};
-use lookin::widgets::color_column::{color_column_get, color_column_set, color_column_wrap};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_uint};
 use std::path::Path;

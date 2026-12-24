@@ -5,6 +5,8 @@
 //! its numbers; a companion that goes away; nothing for a view without a
 //! gutter. Needs a display: skipped without one.
 
+use crate::support::raw::{diff_gutter_attach, diff_gutter_set_file, diff_gutter_set_line_numbers,
+    diff_gutter_get_line_numbers, diff_gutter_add_companion, diff_gutter_set_mark_funcs, diff_gutter_set_fold_funcs};
 use crate::support::display::{self, no_display};
 use crate::support::{cstr, tmp_dir, Suite};
 use glib::gobject_ffi as gobject;
@@ -320,8 +322,8 @@ fn no_gutter() {
         assert_eq!(n, 0);
         assert!(!line_numbers(view));
         assert!(g::gtk_text_view_get_gutter(view.cast(), g::GTK_TEXT_WINDOW_LEFT).is_null());
-        diff_gutter_refresh_all();
-        diff_gutter_queue_draw_all();
+        refresh_all();
+        queue_draw_all();
         gobject::g_object_unref(view.cast());
     }
 }

@@ -38,13 +38,14 @@ fn init() {
 #[cfg(all(have_vte, not(have_builtin_term)))]
 mod t {
     use lookin::core::app_types::App;
+    use crate::support::raw::app_notice_get;
     use crate::support::display::{no_display, window};
     use crate::support::{cstr, owned, setenv, tmp_dir, unsetenv};
     use glib::ffi as gl;
     use glib::gobject_ffi as go;
     use gtk4::gdk::ffi as gd;
     use gtk4::ffi as g;
-    use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_LAYOUT_CHANGED,
+    use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED,
                                    APP_EVENT_LAYOUT_REBUILT};
     
     use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};

@@ -1024,11 +1024,11 @@ Layers, from bottom to top
   `APP_RESPONSE_DELETE_EVENT`; the caller removes it with `destroy()`.
   While one is open, window shortcuts are off (`is_open()`).
 - `app_events` — event bus (`app_emit()`), see "Notifying the chrome" below;
-  `app_notice()` shows a short message in the explorer bar (with Undo when asked).
+  `notice()` shows a short message in the explorer bar (with Undo when asked).
 - `path_copy` — Copy Name / Copy Git Relative Path (from the git root,
   `git_relative_path()`) / Copy Path, the items of `files_menu`,
-  `editor_tab_menu` and `preview_menu`: `path_copy()` puts the text in the
-  clipboard with an `app_notice()`.
+  `editor_tab_menu` and `preview_menu`: `copy_path()` puts the text in the
+  clipboard with a `notice()`.
 - `panels` — fullscreen, focused-panel highlight, workspace width, split-handle
   drag feedback and fractions (`wire_paned_controllers()`). Every new
   `GtkPaned` must go through `wire_paned_controllers()` or at least
@@ -1074,7 +1074,7 @@ Layers, from bottom to top
   page) with `mark_focus()`; `focus_route::attach_list()` gives a list page
   (Git, References) those keys.
 - `text_style` — Dark+ GtkSourceView scheme, monospace, panel background,
-  syntax language (`is_code_file()`, `apply_viewer_language()`).
+  syntax language (`code_file()`, `viewer_language()`).
 - `theme` — global stylesheet (`apply_panel_borders()`); every module's CSS
   goes through `theme_add_css()` (palette colours defined, reloaded by
   `theme_reload()` after a palette or font change).
@@ -1101,7 +1101,7 @@ Layers, from bottom to top
   `remote_path` and `remote_session` use every one.
 - `remote_path` — paths of a connected machine written as the user knows
   them, `<machine>:<remote path>`, instead of the local folder they are seen
-  at: shown by `remote_path_display()`, read back by `remote_path_parse()`
+  at: shown by `remote_path::display()`, read back by `remote_path::parse()`
   (unit-tested); `remote_path_refuse()` says in the status bar that a
   feature working on local files only (Open With Default App) is not
   available on a remote machine yet.
@@ -1224,7 +1224,7 @@ Layers, from bottom to top
   `git_tab_show_history()`).
 - `file_moves` — renames and moves to the trash with editor tabs and
   expansion following, remembered for one undo step (`u`, explorer bar Undo
-  after the `app_notice()` message). On a remote machine renames go over
+  after the `notice()` message). On a remote machine renames go over
   SFTP (`vfs_rename()`) and a delete is for good (`file_moves_delete_remote()`,
   `vfs_delete_tree()`: no trash there, not undone); `file_moves_exists()`.
 - `local_machine` — the row of this computer at the top of the Machines view
@@ -2137,7 +2137,7 @@ Layers, from bottom to top
   of `open_app()`.
 - `status_bar` — panel status bars (no window-wide bar: editor tabs have
   their own, `editor_modes`): explorer bar (`create_explorer_bar()`: Git branch of the files
-  view with modification `*` and ahead/behind `↑` / `↓` indicators, `app_notice()` message with Undo, sort order of the files view (click cycles it, like `o`); the message moves to the top bar,
+  view with modification `*` and ahead/behind `↑` / `↓` indicators, `notice()` message with Undo, sort order of the files view (click cycles it, like `o`); the message moves to the top bar,
   `create_topbar_notice()`, while the explorer is hidden), preview bar
   (`create_preview_bar()`, under the preview page only: name, size, modification
   date, type, encoding); `update_status_bar()` refreshes both. Their widgets are private

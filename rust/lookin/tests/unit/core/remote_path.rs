@@ -1,10 +1,11 @@
 //! remote_path (rust/lookin/src/core/remote_path.rs): paths of a mounted
 //! remote machine shown as "<machine>:<remote path>" and read back.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi::g_strdup;
-use lookin::core::app_events::{app_events_free, app_notice_get};
+use lookin::core::app_events::app_events_free;
 use lookin::core::remote_path as rp;
 use lookin::core::ssh_session::SshTarget;
 use lookin::core::vfs::{vfs_mount, vfs_unmount};

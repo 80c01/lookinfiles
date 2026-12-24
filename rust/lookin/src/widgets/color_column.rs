@@ -3,11 +3,11 @@
 //! drawing area in an overlay), at the left edge of that column in the
 //! view's font, scrolling with the text. Colour: @editor_ruler.
 //!
-//! Rust API: `wrap()`, `set()`, `get()`, `hide_on_change()`; the
-//! color_column_* functions are thin wrappers for the callers holding raw
-//! pointers.
+//! Rust API: `wrap()`, `set()`, `get()`, `hide_on_change()`.
 
-use crate::gtk_glue::{self, GtkWidget};
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue;
 use crate::theme::palette::{self, PAL_EDITOR_RULER};
 use gtk4::prelude::*;
 use gtk4::{cairo, graphene, pango};
@@ -128,36 +128,4 @@ pub fn hide_on_change(view: &gtk4::TextView) {
             set(&view, 0);
         }
     });
-}
-
-/// wrap() for C-shaped callers (floating overlay)
-///
-/// # Safety
-/// `scroll` is a widget, `view` a GtkTextView.
-pub unsafe extern "C" fn color_column_wrap(scroll: *mut GtkWidget, view: *mut GtkWidget) -> *mut GtkWidget {
-    gtk_glue::adopt();
-    let view = gtk_glue::borrow_c(view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
-    gtk_glue::to_c(wrap(&*gtk_glue::borrow_c(scroll), &view))
-}
-
-/// set() for C-shaped callers
-///
-/// # Safety
-/// `view` is NULL or a widget.
-pub unsafe extern "C" fn color_column_set(view: *mut GtkWidget, column: i32) {
-    if !view.is_null() {
-        set(&*gtk_glue::borrow_c(view), column);
-    }
-}
-
-/// get() for C-shaped callers
-///
-/// # Safety
-/// `view` is NULL or a widget.
-pub unsafe extern "C" fn color_column_get(view: *mut GtkWidget) -> i32 {
-    if view.is_null() {
-        0
-    } else {
-        get(&*gtk_glue::borrow_c(view))
-    }
 }

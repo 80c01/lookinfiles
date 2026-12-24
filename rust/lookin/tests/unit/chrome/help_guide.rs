@@ -7,6 +7,7 @@
 //! workspaces hidden, shown and removed. Needs a display: skipped without
 //! one.
 
+use crate::support::raw::app_notice_get;
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
 use crate::support::{borrowed, cstr, setenv, Suite};
@@ -18,7 +19,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::chrome::help::create_help_panel;
 use lookin::chrome::help_guide::*;
-use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED};
+use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::VirtualLayout;
 use lookin::editor::editor_defs::EDITOR_MODE_VIM;
 use lookin::markup::markdown_link::*;

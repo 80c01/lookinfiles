@@ -3,10 +3,11 @@
 //! drawing area in an overlay), in the view's font, in its first column,
 //! scrolling with the text; colour @accent_fg (Vim's NonText).
 //!
-//! Rust API: `wrap()` and `set()`; filler_lines_wrap() / filler_lines_set()
-//! are thin wrappers for the callers holding raw pointers.
+//! `wrap()` puts them over a view, `set()` shows or hides them.
 
-use crate::gtk_glue::{self, GtkWidget};
+#![forbid(unsafe_code)]
+
+use crate::gtk_glue;
 use crate::theme::palette::{self, PAL_ACCENT_FG};
 use gtk4::prelude::*;
 use gtk4::{cairo, graphene};
@@ -102,24 +103,4 @@ pub fn set(view: &impl IsA<gtk4::Widget>, shown: bool) {
     let Some(area) = lines.and_then(|l| l.area.upgrade()) else { return };
     area.set_visible(shown);
     area.queue_draw();
-}
-
-/// wrap() for C-shaped callers (floating overlay)
-///
-/// # Safety
-/// `child` is a widget, `view` a GtkTextView.
-pub unsafe extern "C" fn filler_lines_wrap(child: *mut GtkWidget, view: *mut GtkWidget) -> *mut GtkWidget {
-    gtk_glue::adopt();
-    let view = gtk_glue::borrow_c(view).clone().downcast::<gtk4::TextView>().expect("a GtkTextView");
-    gtk_glue::to_c(wrap(&*gtk_glue::borrow_c(child), &view))
-}
-
-/// set() for C-shaped callers
-///
-/// # Safety
-/// `view` is NULL or a widget.
-pub unsafe extern "C" fn filler_lines_set(view: *mut GtkWidget, shown: i32) {
-    if !view.is_null() {
-        set(&*gtk_glue::borrow_c(view), shown != 0);
-    }
 }

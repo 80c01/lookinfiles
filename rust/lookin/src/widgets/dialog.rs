@@ -14,7 +14,7 @@
 
 use crate::gtk_glue::adopt;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
+use gtk4::glib::translate::from_glib_borrow;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use std::ffi::c_int;
@@ -415,20 +415,12 @@ pub extern "C" fn app_dialog_get_type() -> glib::ffi::GType {
     AppDialog::static_type().into_glib()
 }
 
-/// A window C passes in (`AppData.window`), borrowed; None for NULL
-///
-/// # Safety
-/// `window` is NULL or a GtkWindow alive while the result is.
-pub unsafe fn window_of(window: *mut GtkWindow) -> Option<Borrowed<gtk4::Window>> {
-    adopt();
-    (!window.is_null()).then(|| from_glib_borrow(window))
-}
-
 /// TRUE while a dialog is shown over this window (web_engine_win.c)
 ///
 /// # Safety
 /// `window` is NULL or a GtkWindow.
 #[no_mangle]
 pub unsafe extern "C" fn app_dialog_is_open(window: *mut GtkWindow) -> c_int {
-    window_of(window).is_some_and(|w| is_open(&*w)) as c_int
+    adopt();
+    (!window.is_null() && is_open(&*from_glib_borrow::<_, gtk4::Window>(window))) as c_int
 }

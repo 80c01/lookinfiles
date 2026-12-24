@@ -83,7 +83,7 @@ use crate::widgets::frame_watch;
 use crate::widgets::minimap::minimap_viewer_new;
 use crate::widgets::panels::{panels_size_popup_attach, wire_paned_controllers};
 use crate::gtk_glue::borrow_c;
-use gtk4::glib::translate::{IntoGlib, ToGlibPtr};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
 use std::ffi::{c_int, c_uint};
@@ -390,7 +390,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     expand(&text_row);
     let wrapped = dir_preview_wrap(app, color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
     text_row.append(&wrapped);
-    text_row.append(&*borrow_c(minimap_viewer_new(app)));
+    text_row.append(&minimap_viewer_new(app));
     let full = preview_full_wrap(app, &preview_table_wrap(app, text_row.upcast_ref()));
     text_page.append(&preview_tagbar_wrap(app, &full, text_view.upcast_ref()));
     color_column::hide_on_change(&text_view);
@@ -518,7 +518,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     expand(&overlay);
     overlay.set_child(Some(&main_paned));
 
-    panels_size_popup_attach(app, overlay.to_glib_none().0);
+    panels_size_popup_attach(app, &overlay);
 
     let workspace_hbox = gtk4::Box::new(Orientation::Horizontal, 0);
     expand(&workspace_hbox);

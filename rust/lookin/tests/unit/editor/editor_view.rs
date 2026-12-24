@@ -12,6 +12,7 @@
 //! no language server (support::fake_lsp turns them off: folds from the
 //! built-in scan).
 
+use crate::support::raw::{color_column_get, diff_gutter_get_line_numbers};
 use lookin::core::app_types::App;
 use lookin::core::app_types::Tab;
 use crate::support::app::{app_new, gstr};
@@ -32,10 +33,7 @@ use lookin::editor::editor_modes::editor_modes_free_tab;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_view::{
     editor_view_activate, editor_view_active, editor_view_build, editor_view_queue_revalidate, editor_view_release,
-    editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, ScrollWatch,
-};
-use lookin::widgets::color_column::color_column_get;
-use lookin::widgets::diff_gutter::diff_gutter_get_line_numbers;
+    editor_view_scroll_watch, editor_view_twin, editor_view_watch_scroll, ScrollWatch};
 use std::ffi::{c_int, c_uint, c_void};
 use std::ptr::null_mut;
 use std::rc::Rc;
