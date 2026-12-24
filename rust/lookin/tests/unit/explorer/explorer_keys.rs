@@ -12,6 +12,7 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select, explorer_set_view};
 use lookin::core::app_types::App;
@@ -33,8 +34,8 @@ use lookin::explorer::file_moves::file_moves_rename;
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_stop};
 use lookin::notes::notes::notes_init;
-use lookin::preview::preview_state::{preview_state_free, preview_state_raw, preview_state_set_detected,
-                                     preview_state_set_file, preview_state_set_raw, preview_state_zoom};
+use lookin::preview::preview_state::{preview_state_free, preview_state_raw, preview_state_set_raw,
+                                     preview_state_zoom};
 use lookin::search::search::{hide_search, search_bar_new, search_init};
 use lookin::test_hooks::{WINDOW_FULLSCREEN, WINDOW_IS_FULLSCREEN, WINDOW_UNFULLSCREEN};
 use lookin::widgets::dialog::app_dialog_get_type;

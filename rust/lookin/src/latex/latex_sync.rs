@@ -8,7 +8,7 @@ use crate::editor::editor::editor_goto;
 use crate::glib::path_from_bytes;
 use crate::latex::latex_synctex;
 use crate::preview::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
-use crate::preview::preview_state::{preview_state_path, preview_state_raw};
+use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::translate::ToGlibPtr;
 use gtk4::glib::{self, ControlFlow, SignalHandlerId, SourceId, WeakRef};
@@ -71,8 +71,7 @@ fn tab_path(tab: &Tab) -> Option<Vec<u8>> {
 
 /// The path of the file previewed
 fn preview_path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: the AppData of the state (alive while it is)
-    unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
+    preview_state::path(app)
 }
 
 /// The editor tabs of the application

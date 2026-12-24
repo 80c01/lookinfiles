@@ -130,7 +130,7 @@ unsafe fn page_tagbar(app: App, page: *mut Widget) -> *mut Widget {
         None => ipynb_tab_tagbar_list(page),
     };
     if list.is_null() && tab.is_none() {
-        list = preview_tagbar_list(app);
+        list = preview_tagbar_list(app).map_or(null_mut(), |l| l.as_ptr()); // held by the pane
     }
     if list.is_null() || gtk::gtk_widget_get_mapped(list) == FALSE || gtk::gtk_widget_is_ancestor(list, page) == FALSE {
         return null_mut();

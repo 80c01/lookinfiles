@@ -7,19 +7,20 @@
 //! (APP_EVENT_PREVIEW_STALE) and keeps the cursor on the block, at the same
 //! height in the view.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::app_emit;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 use crate::core::app_types::App;
-use crate::glib::cstr;
 use crate::markup::html_tags::{tag_make, TagVal::S};
 use crate::preview::preview_doc::PREVIEW_FOLD_AUTO;
 use crate::preview::preview_doc::{OwnedFold, PreviewDoc, PreviewFold};
-use crate::preview::preview_state::preview_state_path;
+use crate::preview::preview_state;
 use gtk4::gdk;
-use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::collections::HashMap;
-use std::ffi::{c_char, c_int, c_uint};
+use std::ffi::{c_int, c_uint};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -105,26 +106,17 @@ pub fn preview_folding_made(app: App) -> bool {
 
 /// The buffer and view of the preview
 fn buffer_of(app: App) -> gtk4::TextBuffer {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>())
-    }
+    app.buffer.get().expect("the preview's buffer")
 }
 
 fn view_of(app: App) -> gtk4::TextView {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>())
-    }
+    app.text_view.get().and_downcast().expect("the preview's text view")
 }
 
 /// A copy of the fold state of a file for the preview worker, None if it
 /// was never changed
-///
-/// # Safety
-/// path NULL or a string.
-pub unsafe fn preview_folding_state(app: App, path: *const c_char) -> Option<PreviewFold> {
-    let (Some(f), Some(path)) = (folding_of(app), cstr(path)) else { return None };
+pub fn preview_folding_state(app: App, path: &[u8]) -> Option<PreviewFold> {
+    let f = folding_of(app)?;
     let f = f.borrow();
     f.files.get(path).map(|fold| fold.get().clone())
 }
@@ -192,13 +184,10 @@ fn doc_folds(doc: &PreviewDoc) -> Vec<Point> {
     doc.folds.iter().map(|p| Point { start: p.start, end: p.end, id: p.id.clone().unwrap_or_default() }).collect()
 }
 
-/// The preview now shows doc, the preview of the file at path (NULL:
+/// The preview now shows doc, the preview of the file at path (None:
 /// something without fold points): its blocks are what Tab acts on; after
 /// a fold change, the cursor goes back to the block it was on
-///
-/// # Safety
-/// `app` the application's data; path NULL or a string.
-pub unsafe fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: *const c_char) {
+pub fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[u8]>) {
     let cell = folding_get(app);
     {
         let mut f = cell.borrow_mut();
@@ -206,7 +195,7 @@ pub unsafe fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: *c
         f.shown_path = None;
     }
     let points = doc.map_or_else(Vec::new, doc_folds);
-    let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
+    let Some(path) = path.filter(|_| !points.is_empty()) else {
         if app.buffer.is_set() {
             update_marks(app);
         }
@@ -229,8 +218,6 @@ pub unsafe fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: *c
     let same = cell.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
     if !same {
         cell.borrow_mut().untrack();
-        // (the application outlives its buffers)
-        let app = app;
         let handler = buffer.connect_cursor_position_notify(move |_| {
             update_marks(app)
         });
@@ -241,14 +228,11 @@ pub unsafe fn preview_folding_shown(app: App, doc: Option<&PreviewDoc>, path: *c
 
 /// A fold change of the file at path is being built: the cursor will go
 /// back to its block
-///
-/// # Safety
-/// path NULL or a string.
-pub unsafe fn preview_folding_restoring(app: App, path: *const c_char) -> Gboolean {
+pub fn preview_folding_restoring(app: App, path: Option<&[u8]>) -> bool {
     folding_of(app).is_some_and(|f| {
         let f = f.borrow();
-        f.focus.is_some() && f.focus_path.as_deref() == cstr(path)
-    }) as Gboolean
+        f.focus.is_some() && f.focus_path.as_deref() == path
+    })
 }
 
 /// Remember the blocks at the cursor and its height, for after the rebuild
@@ -291,16 +275,13 @@ fn next_level(level: c_int) -> c_int {
 
 /// The fold points of the preview on screen, if it is the file previewed
 fn shown_folding(app: App) -> Option<Folding> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let cell = folding_of(app)?;
-        let previewed = cstr(preview_state_path(app)).map(<[u8]>::to_vec);
-        let shown = {
-            let f = cell.borrow();
-            f.shown.is_some() && f.shown_path == previewed
-        };
-        shown.then_some(cell)
-    }
+    let cell = folding_of(app)?;
+    let previewed = preview_state::path(app);
+    let shown = {
+        let f = cell.borrow();
+        f.shown.is_some() && f.shown_path == previewed
+    };
+    shown.then_some(cell)
 }
 
 /// Fold or open the block starting at start (id), keeping the cursor on it

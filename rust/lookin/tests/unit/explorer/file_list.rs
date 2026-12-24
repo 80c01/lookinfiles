@@ -23,6 +23,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
 use crate::support::editor_raw::editor_set_open_hook;
+use crate::support::preview_raw::{preview_state_path, preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
@@ -33,7 +34,6 @@ use lookin::explorer::file_list_nav::{activate_selected_entry, cancel_listing_sc
                                       go_to_parent_directory, navigate_to_path, on_row_activated, refresh_listing,
                                       refresh_listing_with_path, reload_directory, reveal_path_in_tree,
                                       toggle_bookmarks_view, toggle_hidden_files, toggle_remote_view};
-use lookin::preview::preview_state::{preview_state_path, preview_state_set_detected, preview_state_set_file};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 use std::ptr::{null, null_mut};

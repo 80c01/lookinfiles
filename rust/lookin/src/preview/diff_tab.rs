@@ -6,6 +6,8 @@
 //! The tab's state is a Rust struct shared by its page root (the root's
 //! data) and held weakly by the closures of its widgets.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::notice;
 use crate::core::app_types::{VirtualLayout, App};
 use crate::core::file_types::file_content_is_text;
@@ -33,7 +35,7 @@ use crate::widgets::panels::{nav_style, use_thin_handle};
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed, IntoGlib};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr, CString};
@@ -41,7 +43,6 @@ use std::rc::{Rc, Weak};
 use std::sync::{Mutex, MutexGuard};
 
 type Gboolean = glib::ffi::gboolean;
-type GtkWidget = gtk::ffi::GtkWidget;
 
 /// The key of the tab's state on its page root
 const DIFF_TAB_KEY: &str = "diff-tab";
@@ -133,20 +134,14 @@ impl Drop for DiffTab {
     }
 }
 
-/// The widget C passes in, borrowed; None for NULL
-fn borrowed(w: *mut GtkWidget) -> Option<Borrowed<gtk::Widget>> {
-    // SAFETY: NULL or a live widget of the caller, used during the call
-    (!w.is_null()).then(|| unsafe { from_glib_borrow(w) })
-}
-
 /// The main window of the application
 fn app_window(app: App) -> Option<gtk::Window> {
-    borrowed(app.window.ptr().cast()).and_then(|w| w.downcast_ref::<gtk::Window>().cloned())
+    app.window.get()
 }
 
 /// The preview notebook of the application
 fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    borrowed(app.notebook.ptr()).and_then(|w| w.downcast_ref::<gtk::Notebook>().cloned())
+    app.notebook.get().and_downcast()
 }
 
 // ---------------------------------------------------------------------------

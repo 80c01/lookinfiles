@@ -20,7 +20,8 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_pause, video_preview_ready,
                            video_preview_seek_key, video_preview_stop, video_preview_toggle_play};
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_raw};
+use crate::support::preview_raw::preview_state_set_detected;
+use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
 use std::cell::RefCell;
 use std::os::unix::fs::PermissionsExt;
 use std::ptr::null_mut;

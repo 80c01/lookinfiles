@@ -922,26 +922,19 @@ fn ensure_page(app: App) -> Option<Tab> {
 
 /// Analyse path (a folder) in the tab, opened when needed and shown; the
 /// focus goes into it
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn disk_usage_tab_show(app: App, path: *const c_char) {
-    if path.is_null() {
-        return;
-    }
+pub fn disk_usage_tab_show(app: App, path: &[u8]) {
     let Some(dt) = ensure_page(app) else { return };
-    let path = CStr::from_ptr(path);
-    if dt.root.borrow().as_c_str() != path {
+    if dt.root.borrow().to_bytes() != path {
         // another folder
         dt.excluded.borrow_mut().clear();
         dt.filter.set(GIT_FILTER_NONE);
     }
-    dt.root.replace(path.to_owned());
+    dt.root.replace(crate::glib::cstring(path));
     start_scan(&dt, false);
     // The preview panel holds the tab: show it when hidden
-    if app.viewer_box.is_set() && !borrow_c(app.viewer_box.ptr()).get_visible() {
+    if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
         app_layout_begin(app);
-        borrow_c(app.viewer_box.ptr()).set_visible(true);
+        viewer.set_visible(true);
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
     }

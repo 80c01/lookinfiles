@@ -26,6 +26,8 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
+use crate::support::preview_raw::{preview_state_name, preview_state_path, preview_state_set_detected,
+                                  preview_state_set_file};
 use lookin::latex::latex_build::latex_build_exists;
 use lookin::editor::editor::*;
 use crate::support::editor_raw::{editor_add_view, editor_apply_language, editor_attach_tabs, editor_detach_tabs, editor_find_tab, editor_open_at, editor_open_buffer, editor_open_dedicated, editor_open_file, editor_open_untitled, editor_open_untitled_as, editor_set_open_hook};

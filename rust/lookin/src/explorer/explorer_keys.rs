@@ -7,7 +7,7 @@ use crate::editor::editor::open_dedicated;
 use crate::chrome::help::toggle_help_panel;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::media::audio::audio_preview_toggle_play;
-use crate::preview::preview_state::{preview_state_kind, preview_state_name, preview_state_path, preview_state_raw,
+use crate::preview::preview_state::{self, preview_state_kind, preview_state_raw,
                                  preview_state_set_raw};
 use crate::search::search::{do_search, show_search};
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL,
@@ -37,7 +37,7 @@ use crate::media::image_preview::image_preview_zoom_key;
 use crate::notes::notes::notes_handle_key;
 use crate::notes::notes_actions::{notes_edit_selected, notes_toggle_sort};
 use crate::widgets::focus_route::focus_route_step_tab;
-use crate::widgets::panels::{app_nav_style, toggle_fullscreen};
+use crate::widgets::panels::{app_nav_style, fullscreen_toggle};
 use gtk4::ffi as gtk;
 use std::ffi::{c_int, c_uint};
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
@@ -103,8 +103,7 @@ fn is_files_view(app: App) -> bool {
 
 /// The path of the file shown in the preview
 fn previewed_path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: the application; the path a C string or NULL
-    unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
+    preview_state::path(app)
 }
 
 /// The selected row is a file the editor takes (text, not media or binary)
@@ -137,16 +136,14 @@ fn selected_folder(app: App) -> Option<std::ffi::CString> {
 /// Shift+S: the disk usage of the selected folder
 fn show_disk_usage(app: App) {
     if let Some(path) = selected_folder(app) {
-        // SAFETY: the application, a C string
-        unsafe { disk_usage_tab_show(app, path.as_ptr()) };
+        disk_usage_tab_show(app, path.to_bytes());
     }
 }
 
 /// Shift+F: a deep search in the selected folder
 fn show_deep_search(app: App) {
     if let Some(path) = selected_folder(app) {
-        // SAFETY: the application, a C string
-        unsafe { deep_search_tab_show(app, path.as_ptr()) };
+        deep_search_tab_show(app, path.to_bytes());
     }
 }
 
@@ -232,7 +229,7 @@ fn run_nav(app: App, action: c_int) {
 
 /// Video or audio preview shown: play / pause it
 fn toggle_media(app: App) -> bool {
-    if preview_state_name(app).is_null() || preview_state_raw(app) != FALSE {
+    if preview_state::name(app).is_none() || preview_state_raw(app) != FALSE {
         return false;
     }
     if preview_state_kind(app) == FILE_KIND_VIDEO {
@@ -426,14 +423,14 @@ fn handle_action_key(app: App, keyval: c_uint, state: c_uint) -> bool {
                 if ctrl {
                     return false;
                 }
-                toggle_fullscreen(app.window.ptr());
+                fullscreen_toggle(app);
                 true
             }
             KEY_M | KEY_M_UPPER => {
-                if !preview_state_name(app).is_null() && file_kind_is_renderable(preview_state_kind(app)) {
+                if preview_state::name(app).is_some() && file_kind_is_renderable(preview_state_kind(app)) {
                     preview_state_set_raw(app, (preview_state_raw(app) == FALSE) as Gboolean);
                     app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-                    if !preview_state_path(app).is_null() {
+                    if preview_state::path(app).is_some() {
                         app_emit(app, APP_EVENT_PREVIEW_STALE);
                     }
                     return true;

@@ -3,20 +3,20 @@
 //! previous preview is dimmed and a spinner with the file name is shown
 //! above it, until the new preview is shown or its rendering is cancelled.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::gettext::tr;
-use crate::gtk_glue::{rust_data, set_rust_data, to_c};
+use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::after_frame::{after_frame, FrameWait};
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_borrow, from_glib_none, Borrowed};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-type Widget = gtk4::ffi::GtkWidget;
 type Gboolean = glib::ffi::gboolean;
 
 /// Previews ready sooner show no notice (it would only flicker)
@@ -125,14 +125,6 @@ pub fn preview_busy_attached(app: App) -> Gboolean {
     busy_of(app).is_some() as Gboolean
 }
 
-/// A C string (NULL: None)
-///
-/// # Safety
-/// `p` NULL or a C string.
-unsafe fn bytes(p: *const c_char) -> Option<Vec<u8>> {
-    (!p.is_null()).then(|| CStr::from_ptr(p).to_bytes().to_vec())
-}
-
 impl PreviewBusy {
     fn hide(&self) {
         {
@@ -216,12 +208,8 @@ impl PreviewBusy {
 }
 
 /// Put the notice above content (the Preview page); returns the widget to
-/// put in its place (floating)
-///
-/// # Safety
-/// `content` a GtkWidget.
-pub unsafe fn preview_busy_wrap(content: *mut Widget) -> *mut Widget {
-    let content: Borrowed<gtk4::Widget> = from_glib_borrow(content);
+/// put in its place
+pub fn preview_busy_wrap(content: &gtk4::Widget) -> gtk4::Overlay {
     let notice = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     notice.add_css_class("preview-busy");
     notice.set_halign(gtk4::Align::Center);
@@ -241,7 +229,7 @@ pub unsafe fn preview_busy_wrap(content: *mut Widget) -> *mut Widget {
     let overlay = gtk4::Overlay::new();
     overlay.set_hexpand(true);
     overlay.set_vexpand(true);
-    overlay.set_child(Some(&*content));
+    overlay.set_child(Some(content));
     overlay.add_overlay(&notice);
     let pb = Rc::new_cyclic(|me| PreviewBusy {
         content: content.clone(),
@@ -252,36 +240,22 @@ pub unsafe fn preview_busy_wrap(content: *mut Widget) -> *mut Widget {
         me: me.clone(),
     });
     set_rust_data(&overlay, BUSY_KEY, pb);
-    to_c(overlay)
+    overlay
 }
 
 /// The notice of wrap (from preview_busy_wrap()) is app's preview notice
-///
-/// # Safety
-/// `app` the application's data; `wrap` a widget of preview_busy_wrap(),
-/// alive as long as app uses it.
-pub unsafe fn preview_busy_attach(app: App, wrap: *mut Widget) {
-    let wrap: Borrowed<gtk4::Widget> = from_glib_borrow(wrap);
-    let weak = rust_data::<_, PreviewBusy>(&*wrap, BUSY_KEY).map_or_else(Weak::new, |pb| Rc::downgrade(&pb));
+pub fn preview_busy_attach(app: App, wrap: &gtk4::Overlay) {
+    let weak = rust_data::<_, PreviewBusy>(wrap, BUSY_KEY).map_or_else(Weak::new, |pb| Rc::downgrade(&pb));
     app.ext.with_mut(|a: &mut Attached| a.0 = weak);
 }
 
 /// The preview of name is being rendered under cancellable: show the notice
 /// if it is still rendering after the delay (cancelling it ends the notice)
-///
-/// # Safety
-/// `app` the application's data; `name` NULL or a C string; `cancellable`
-/// NULL or a GCancellable.
-pub unsafe fn preview_busy_start(app: App, name: *const c_char, cancellable: *mut gio::ffi::GCancellable) {
+pub fn preview_busy_start(app: App, name: Option<&[u8]>, cancellable: Option<&gio::Cancellable>) {
     let Some(pb) = busy_of(app) else { return };
-    if cancellable.is_null() {
-        return;
+    if let Some(cancellable) = cancellable.filter(|c| !c.is_cancelled()) {
+        pb.start(name.map(<[u8]>::to_vec), cancellable);
     }
-    let cancellable: Borrowed<gio::Cancellable> = from_glib_borrow(cancellable);
-    if cancellable.is_cancelled() {
-        return;
-    }
-    pb.start(bytes(name), &cancellable);
 }
 
 /// The preview is shown (or another entry is selected): hide the notice
@@ -333,17 +307,11 @@ pub fn preview_busy_learn(app: App, kind: c_int, bytes: usize, start_us: i64) {
 }
 
 /// A display expected to be slow: the notice for name is shown at once and
-/// then runs once it is on screen. Not run if cancellable is cancelled
+/// then runs once it is on screen. Not run if cancel is cancelled
 /// first or another display or stop comes; then is dropped in every case.
-///
-/// # Safety
-/// `app` the application's data; `name` a C string; `cancellable` NULL or
-/// a cancellable.
-pub unsafe fn preview_busy_show_then(app: App, name: *const c_char, cancellable: *mut gio::ffi::GCancellable,
-                                     then: Box<dyn FnOnce()>) {
-    let cancel: Option<gio::Cancellable> = (!cancellable.is_null()).then(|| from_glib_none(cancellable));
+pub fn preview_busy_show_then(app: App, name: &[u8], cancel: Option<&gio::Cancellable>, then: Box<dyn FnOnce()>) {
     let pb = busy_of(app).filter(|pb| pb.content.is_mapped());
-    let (Some(pb), Some(cancel)) = (pb, cancel.as_ref().filter(|c| !c.is_cancelled())) else {
+    let (Some(pb), Some(cancel)) = (pb, cancel.filter(|c| !c.is_cancelled())) else {
         // No notice to draw (preview not on screen): display now
         if !cancel.is_some_and(|c| c.is_cancelled()) {
             then();
@@ -352,7 +320,7 @@ pub unsafe fn preview_busy_show_then(app: App, name: *const c_char, cancellable:
     };
     let same = pb.state.borrow().cancellable.as_ref().is_some_and(|(c, _)| c == cancel);
     if !same {
-        pb.start(bytes(name), cancel);
+        pb.start(Some(name.to_vec()), cancel);
     } else {
         pb.state.borrow_mut().then_cancel();
     }
@@ -360,7 +328,7 @@ pub unsafe fn preview_busy_show_then(app: App, name: *const c_char, cancellable:
         let mut st = pb.state.borrow_mut();
         st.remove_timer();
         if st.name.is_none() {
-            st.name = bytes(name);
+            st.name = Some(name.to_vec());
         }
     }
     pb.show_notice();

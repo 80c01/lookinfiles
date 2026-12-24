@@ -20,6 +20,7 @@ pub mod vte_terminal;
 pub mod gif_writer;
 pub mod garray;
 pub mod preview_doc;
+pub mod preview_raw;
 pub mod md_out;
 pub mod mode_state;
 pub mod media_test_files;

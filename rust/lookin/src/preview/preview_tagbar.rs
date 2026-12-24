@@ -9,6 +9,8 @@
 //! headings when turned on; each workspace keeps its own choice, a new one
 //! follows the preference (settings.ini: [Preview] tagbar).
 
+#![forbid(unsafe_code)]
+
 use crate::code::code_outline_tree::{code_outline_heading_tag_level, code_outline_sort, CodeOutlineEntry};
 use crate::core::app_events::{app_emit, APP_EVENT_LAYOUT_CHANGED};
 use crate::core::app_types::App;
@@ -16,18 +18,16 @@ use crate::core::settings_store::{settings_store_load, settings_store_path, sett
 use crate::explorer::nav_keys::NAV_PREFIX_NONE;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
-use crate::gtk_glue::{borrow_c, set_rust_data, to_c};
+use crate::gtk_glue::set_rust_data;
 use crate::widgets::focus_route;
 use crate::widgets::outline_pane::{OutlinePane, OutlinePaneCallbacks};
 use crate::widgets::panels::app_nav_style;
 use gtk4::gdk::ffi::{GDK_ALT_MASK, GDK_CONTROL_MASK, GDK_SHIFT_MASK, GDK_SUPER_MASK};
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -124,16 +124,9 @@ pub fn preview_tagbar_made(app: App) -> bool {
     state(app).is_some()
 }
 
-/// The preview's cancellable of app (NULL as None)
-///
-/// # Safety
-/// `app` the application's data.
-fn preview_cancellable(app: App) -> *mut gio::ffi::GCancellable {
-    app.preview_cancellable.ptr().cast()
-}
-
-fn object_ptr(c: &Option<gio::Cancellable>) -> *mut gio::ffi::GCancellable {
-    c.as_ref().map_or(null_mut(), |c| c.to_glib_none().0)
+/// The preview's cancellable of app, if any
+fn preview_cancellable(app: App) -> Option<gio::Cancellable> {
+    app.preview_cancellable.get()
 }
 
 // ---------------------------------------------------------------------------
@@ -262,7 +255,7 @@ impl PreviewTagbar {
         let (it, _) = view.line_at_y(rect.y() + 1);
         let top = it.line();
         let current = preview_cancellable(self.app);
-        if object_ptr(&self.jump_owner.borrow()) != current {
+        if *self.jump_owner.borrow() != current {
             self.jump_line.set(-1); // another preview
         }
         let jump = self.jump_line.get();
@@ -279,13 +272,7 @@ impl PreviewTagbar {
 
     fn go_to(&self, entry: &CodeOutlineEntry) {
         self.jump_line.set(entry.line);
-        // SAFETY: the application's data outlives the preview; its
-        // cancellable NULL or a GCancellable
-        let owner: Option<gio::Cancellable> = unsafe {
-            let c = preview_cancellable(self.app);
-            (!c.is_null()).then(|| from_glib_none(c))
-        };
-        self.jump_owner.replace(owner);
+        self.jump_owner.replace(preview_cancellable(self.app));
         let Some(view) = self.view() else { return };
         let buffer = view.buffer();
         let it = buffer.iter_at_line(entry.line).unwrap_or_else(|| buffer.end_iter());
@@ -402,12 +389,7 @@ fn callbacks(pt: &Weak<PreviewTagbar>, app: App) -> OutlinePaneCallbacks {
 
 /// Put content (the preview's scrolled text view) and the tagbar side by
 /// side; returns the GtkPaned to put in its place
-///
-/// # Safety
-/// `app` the application's data; widgets of GTK (text_view a GtkTextView).
-pub unsafe fn preview_tagbar_wrap(app: App, content: *mut gtk4::ffi::GtkWidget,
-                                  text_view: *mut gtk4::ffi::GtkWidget) -> *mut gtk4::ffi::GtkWidget {
-    let view: gtk4::TextView = from_glib_none(text_view.cast::<gtk4::ffi::GtkTextView>());
+pub fn preview_tagbar_wrap(app: App, content: &gtk4::Widget, view: &gtk4::TextView) -> gtk4::Paned {
     let pt = Rc::new_cyclic(|me| PreviewTagbar {
         app,
         view: view.downgrade(),
@@ -426,7 +408,7 @@ pub unsafe fn preview_tagbar_wrap(app: App, content: *mut gtk4::ffi::GtkWidget,
     });
     let weak = Rc::downgrade(&pt);
     app.ext.with_mut(|t: &mut TagbarRef| t.0 = weak);
-    let (pane, paned) = OutlinePane::new(&*borrow_c(content), move || app.editor_tagbar_width.get(),
+    let (pane, paned) = OutlinePane::new(content, move || app.editor_tagbar_width.get(),
                                          move |w| app.editor_tagbar_width.set(w),
                                          &tr("Reading the headings…").to_string_lossy(), callbacks(&pt.me, app));
     let _ = pt.pane.set(pane);
@@ -448,7 +430,7 @@ pub unsafe fn preview_tagbar_wrap(app: App, content: *mut gtk4::ffi::GtkWidget,
         pt.vadj.replace(Some(Watched { object: vadj.downgrade(), handler: Some(handler) }));
     }
     set_rust_data(&paned, TAGBAR_KEY, pt);
-    to_c(paned)
+    paned
 }
 
 /// o, or Ctrl+K Ctrl+O, in the preview: show / hide the tagbar in the
@@ -481,15 +463,11 @@ pub fn preview_tagbar_key(app: App, keyval: c_uint, state_mask: c_uint) -> Gbool
 
 /// Headings that are not tagged in the buffer, or symbols (level 0): listed
 /// with the tagged ones while owner (referenced) is not cancelled
-///
-/// # Safety
-/// owner NULL or a GCancellable.
-pub unsafe fn preview_tagbar_set_outline(app: App, owner: *mut gio::ffi::GCancellable,
-                                         entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
+pub fn preview_tagbar_set_outline(app: App, owner: Option<&gio::Cancellable>,
+                                  entries: Option<Rc<Vec<CodeOutlineEntry>>>) {
     let Some(pt) = state(app) else { return };
-    let owner: Option<gio::Cancellable> = (!owner.is_null()).then(|| from_glib_none(owner));
     let entries = entries.filter(|_| owner.is_some());
-    pt.outline_owner.replace(if entries.is_some() { owner } else { None });
+    pt.outline_owner.replace(owner.filter(|_| entries.is_some()).cloned());
     pt.outline.replace(entries);
     if !pt.wanted.get() {
         return;
@@ -547,11 +525,7 @@ pub fn preview_tagbar_place(app: App) {
     }
 }
 
-/// The list of the tagbar, to focus (Alt+Left / Alt+Right), or NULL
-pub fn preview_tagbar_list(app: App) -> *mut gtk4::ffi::GtkWidget {
-    match state(app).filter(|pt| pt.pane().shown()) {
-        // held by the pane
-        Some(pt) => pt.pane().list().upcast_ref::<gtk4::Widget>().to_glib_none().0,
-        None => null_mut(),
-    }
+/// The list of the tagbar when it shows, to focus (Alt+Left / Alt+Right)
+pub fn preview_tagbar_list(app: App) -> Option<gtk4::Widget> {
+    state(app).filter(|pt| pt.pane().shown()).map(|pt| pt.pane().list().clone().upcast())
 }

@@ -405,9 +405,7 @@ fn finish_run(r: &Rc<Run>) {
     if def.tex_root.is_some() && !stopped {
         let pdf = r.pdf.borrow().clone();
         if let Some(pdf) = pdf {
-            let pdf = cstring(&pdf);
-            // SAFETY: the application's data, a C string
-            unsafe { latex_build_show_built(app, pdf.as_ptr()) };
+            latex_build_show_built(app, &pdf);
         } else {
             page_present(r.page.as_ref());
         }

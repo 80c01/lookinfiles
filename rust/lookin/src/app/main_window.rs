@@ -227,7 +227,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     preview_stack.add_named(&text_page, Some("text"));
 
     let notebook = editor_tabs_notebook();
-    let preview_page = borrow_c(preview_busy_wrap(raw(&preview_stack))).clone();
+    let preview_page = preview_busy_wrap(preview_stack.upcast_ref());
     notebook.append_page(&preview_page,
                          Some(&icon_label(c"document-print-preview", Some(&crate::gettext::tr("Preview")))));
 
@@ -392,7 +392,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     app.notebook.set(Some(notebook.upcast_ref()));
     focus_route_attach_notebook(app, raw(&notebook));
     app.preview_stack.set(Some(preview_stack.upcast_ref()));
-    preview_busy_attach(app, raw(&preview_page));
+    preview_busy_attach(app, &preview_page);
     // Column line over code previews; minimap then headings beside the
     // text, as in editors
     let text_row = gtk4::Box::new(Orientation::Horizontal, 0);
@@ -400,8 +400,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let wrapped = dir_preview_wrap(app, color_column::wrap(&right_scroll, &text_view).upcast_ref::<gtk4::Widget>());
     text_row.append(&wrapped);
     text_row.append(&*borrow_c(minimap_viewer_new(app)));
-    let full = crate::gtk_glue::to_c(preview_full_wrap(app, &preview_table_wrap(app, text_row.upcast_ref())));
-    text_page.append(&*borrow_c(preview_tagbar_wrap(app, full, raw(&text_view))));
+    let full = preview_full_wrap(app, &preview_table_wrap(app, text_row.upcast_ref()));
+    text_page.append(&preview_tagbar_wrap(app, &full, text_view.upcast_ref()));
     color_column::hide_on_change(&text_view);
     video_preview_init(app);
     audio_preview_init(app);
@@ -427,8 +427,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     monitor_directory(app);
 
-    // SAFETY: the tree of the signal, the window built
-    let id = explorer.connect_selection_changed(move |tree| unsafe { on_selection_changed(app, tree) });
+    let id = explorer.connect_selection_changed(move |tree| on_selection_changed(app, tree));
     // SAFETY: the id of a connected handler, kept to block it
     app.selection_changed_id.set(unsafe { id.as_raw() });
     explorer.connect_row_toggled(move |_, row, expanded| on_tree_row_toggled(app, row, expanded));

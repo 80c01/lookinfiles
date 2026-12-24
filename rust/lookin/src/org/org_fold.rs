@@ -4,7 +4,7 @@
 //!
 //! The state is an OrgFold in the application's Ext.
 
-use crate::preview::preview_state::preview_state_path;
+use crate::preview::preview_state;
 use crate::core::app_events::app_emit;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
@@ -27,14 +27,11 @@ fn fold_with<R>(app: App, f: impl FnOnce(&mut OrgFold) -> R) -> R {
 }
 
 fn refresh_org_preview(app: App) -> bool {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if is_org_file(crate::glib::cstr(preview_state_path(app)).unwrap_or_default()) {
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
-            return true;
-        }
-        false
+    if is_org_file(&preview_state::path(app).unwrap_or_default()) {
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
+        return true;
     }
+    false
 }
 
 /// Fold or unfold the heading on file_line; TRUE when the preview re-renders

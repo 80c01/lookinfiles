@@ -7,7 +7,7 @@
 use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED, APP_EVENT_SAVE_SEARCH_BOOKMARK};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::gtk_glue::app_widget;
-use crate::core::remote_path::remote_path_display;
+use crate::core::remote_path;
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor::editor_goto;
 use crate::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
@@ -36,7 +36,7 @@ use gtk4::gio;
 use gtk4::glib::{self, ControlFlow, SourceId};
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -320,7 +320,7 @@ pub(crate) fn start_search(dt: &DeepSearchTab) {
     };
     if !vfs_file_test(&root, FILE_TEST_IS_DIR) {
         // over SFTP for a remote machine's folder
-        let shown = crate::core::remote_path::display(dt.app, &root);
+        let shown = remote_path::display(dt.app, &root);
         // TRANSLATORS: %s is a folder path
         show_error(f, Some(f.folder.upcast_ref()), Some(printf_s(&tr("No such folder: %s"), &shown)));
         return;
@@ -758,16 +758,10 @@ fn show_page(app: App, dt: &DeepSearchTab) -> bool {
 
 /// Show the tab with path (a folder) as the folder to search, opened when
 /// needed; the focus goes to the name field. Nothing is searched yet.
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn deep_search_tab_show(app: App, path: *const c_char) {
-    if path.is_null() {
-        return;
-    }
+pub fn deep_search_tab_show(app: App, path: &[u8]) {
     let Some(dt) = ensure_page(app) else { return };
     // machine:path, not the local folder it is seen at
-    let shown = crate::glib::take(remote_path_display(app, path)).unwrap_or_default();
+    let shown = remote_path::display(app, path);
     set_entry(&dt.form.folder, &shown);
     if show_page(app, &dt) {
         dt.form.name.grab_focus();

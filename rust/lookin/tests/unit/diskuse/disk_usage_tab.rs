@@ -20,6 +20,7 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::*;
 use lookin::core::app_types::VirtualLayout;
+use crate::support::preview_raw::disk_usage_tab_show;
 use lookin::diskuse::disk_usage_list::disk_usage_list_selected_name;
 use lookin::diskuse::disk_usage_tab::*;
 use std::cell::{Cell, RefCell};

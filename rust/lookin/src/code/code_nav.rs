@@ -13,7 +13,7 @@ use crate::core::app_types::Tab;
 use crate::code::code_intel::{code_intel_definition, code_intel_server_label};
 use crate::editor::editor::{editor_goto, editor_tab_of_path};
 use crate::editor::editor_defs::{tab_alive, app_tabs, tab_buffer, tab_path, tab_path_or_name};
-use crate::preview::preview_state::{preview_state_kind, preview_state_path};
+use crate::preview::preview_state::{self, preview_state_kind};
 use crate::code::code_index::{code_index_find, code_index_project_files, code_index_project_root, CodeMatch, CodeQuery,
                               CodeTexts};
 use crate::code::code_scan::{code_scan_doc_comment, code_scan_local_definition, code_scan_preferred};
@@ -263,11 +263,8 @@ fn on_preview_click(app: App, view: &gtk4::TextView, gesture: &gtk4::GestureClic
         return;
     }
     // Only a source file shown as text (not rendered, not a summary)
-    // SAFETY: the application; its preview's path NULL or a C string, read
-    // at once
-    let (path, kind) = unsafe { (g::cstr(preview_state_path(app)).map(<[u8]>::to_vec), preview_state_kind(app)) };
-    let Some(path) = path else { return };
-    if kind != FILE_KIND_TEXT || code_lang_from_name(&path) == LANG_NONE {
+    let Some(path) = preview_state::path(app) else { return };
+    if preview_state_kind(app) != FILE_KIND_TEXT || code_lang_from_name(&path) == LANG_NONE {
         return;
     }
     let (bx, by) = view.window_to_buffer_coords(gtk4::TextWindowType::Widget, x as c_int, y as c_int);

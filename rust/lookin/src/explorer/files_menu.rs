@@ -10,7 +10,7 @@ use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare,
                             diff_tab_selected_for_compare};
 use crate::editor::editor::open_dedicated;
-use crate::preview::preview_state::{preview_state_kind, preview_state_path};
+use crate::preview::preview_state::{self, preview_state_kind};
 use crate::terminal::terminal::terminal_open;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::app_events::app_notice;
@@ -138,8 +138,8 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
             Action::CopyPath => path_copy(app, path, PATH_COPY_ABSOLUTE),
             Action::Bookmark => bookmarks_add_from_context(app),
             Action::Terminal => terminal_open(app, false, crate::glib::cstr(path)),
-            Action::DiskUsage => disk_usage_tab_show(app, path),
-            Action::DeepSearch => deep_search_tab_show(app, path),
+            Action::DiskUsage => disk_usage_tab_show(app, path_c.to_bytes()),
+            Action::DeepSearch => deep_search_tab_show(app, path_c.to_bytes()),
             Action::NewFile => create_new_file_in_tree(app),
             Action::NewFolder => create_new_folder_in_tree(app),
             Action::Undo => undo_last_file_move(app),
@@ -229,14 +229,11 @@ unsafe fn in_remote_repository(app: App, path: *const c_char) -> bool {
 
 /// The kind of the file of row: the preview's when it shows it
 fn kind_of(app: App, row: &RowObj) -> c_int {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let path = row.path_bytes();
-        if crate::glib::cstr(preview_state_path(app)) == Some(&path[..]) {
-            preview_state_kind(app)
-        } else {
-            file_kind_of_path(&path, &row.name_bytes())
-        }
+    let path = row.path_bytes();
+    if preview_state::is_path(app, &path) {
+        preview_state_kind(app)
+    } else {
+        file_kind_of_path(&path, &row.name_bytes())
     }
 }
 

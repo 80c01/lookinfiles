@@ -14,12 +14,11 @@ use crate::core::vfs_watch::{vfs_watch_new, VfsWatch};
 use crate::git::git_tab::{git_tab_reload, git_tab_update};
 use crate::git::git_utils::{find_git_root, git_resolve_dir};
 use crate::glib::{path_bytes, path_from_bytes};
-use crate::preview::preview_state::preview_state_path;
+use crate::preview::preview_state;
 use gtk4::gio::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_char;
 use std::rc::Rc;
 
 /// Private to this file (in the application's Ext)
@@ -70,8 +69,7 @@ fn cancel_monitor(monitor: Option<gio::FileMonitor>) {
 
 /// The path of the file shown in the preview
 fn preview_path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: the application's data; a C string or NULL
-    unsafe { crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec) }
+    preview_state::path(app)
 }
 
 /// Whether an editor tab has path open (paused: only one whose Update
@@ -414,15 +412,6 @@ pub fn sync_directory_monitors(app: App) {
 
 pub fn monitor_directory(app: App) {
     sync_directory_monitors(app);
-}
-
-/// watch_file() of a C string
-///
-/// # Safety
-/// `path` NULL or a C string.
-pub unsafe fn monitor_file(app: App, path: *const c_char) {
-    // SAFETY: the caller's
-    watch_file(app, unsafe { crate::glib::cstr(path) });
 }
 
 /// Watch the file shown in the preview (None stops watching)

@@ -24,12 +24,13 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
+use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file, preview_tagbar_list,
+                                  preview_tagbar_wrap, render_pdf_preview};
 use lookin::preview::pdf::{pdf_preview_jump, pdf_preview_page_at, pdf_preview_point_align, pdf_preview_refit,
-                           pdf_preview_show_point, render_pdf_preview};
+                           pdf_preview_show_point};
 use lookin::preview::preview_full::{preview_full_reset, preview_full_wrap};
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_detected, preview_state_set_file,
-                                     preview_state_set_raw};
-use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
+use lookin::preview::preview_state::{preview_state_free, preview_state_set_raw};
+use lookin::preview::preview_tagbar::preview_tagbar_set_shown;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};

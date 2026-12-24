@@ -1110,7 +1110,7 @@ Layers, from bottom to top
   note) as typed lines (title, fields, headings, items, keys), and their
   plain text with columns padded for a monospace font (unit-tested).
 - `preview_state` — what the preview shows, in a private struct: the file
-  (`preview_state_path()`, `_name()`, `_set_file()`), its detected kind,
+  (`preview_state::path()`, `name()`, `set_file()`), its detected kind,
   content type and encoding (`_set_detected()`), raw or rendered view
   (`_raw()`), image / PDF zoom, page of a paged preview. Read anywhere;
   written by the viewer and the few places that change what is shown
@@ -1826,7 +1826,7 @@ Layers, from bottom to top
   `APP_EVENT_LATEX_SAVED` when `settings.latex_on_save` is on (the task
   compiles it, `task_run_latex_saved()`); `latex_build_show_built()` shows
   a compilation's PDF as a selected file is (`load_file_content()`, then
-  `preview_state_set_file()` and `monitor_file()`, so zoom and reloads are
+  `preview_state::set_file()` and `watch_file()`, so zoom and reloads are
   of the PDF), or `APP_EVENT_PREVIEW_STALE` when it is shown already, then
   `latex_sync_after_build()`; selecting a `.tex` tab shows its document's
   PDF when it was built (found in a worker).

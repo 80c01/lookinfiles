@@ -3,17 +3,19 @@
 //! moves: the preview bar shows it (APP_EVENT_PREVIEW_LOCATION when it
 //! changes), y and Copy Path in the right-click menu copy it.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::APP_EVENT_PREVIEW_LOCATION;
-use crate::core::app_events::{app_emit, app_notice};
+use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::App;
 use crate::gettext::tr;
-use crate::glib::{cstr, Gboolean, FALSE, TRUE};
+use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::preview::preview_doc::PreviewDoc;
-use crate::preview::preview_state::preview_state_path;
+use crate::preview::preview_state;
 use gtk4::gdk;
-use gtk4::glib::translate::{from_glib_none, IntoGlib};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, c_uint, CString};
+use std::ffi::{c_int, c_uint, CString};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -82,17 +84,14 @@ fn set_current(app: App, l: &Location, path: Option<CString>) {
 }
 
 fn update_current(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(l) = location_of(app) else { return };
-        if l.borrow().shown.is_none() {
-            return;
-        }
-        let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
-        let offset = buffer.iter_at_mark(&buffer.get_insert()).offset();
-        let path = l.borrow().path_at(offset).cloned();
-        set_current(app, &l, path);
+    let Some(l) = location_of(app) else { return };
+    if l.borrow().shown.is_none() {
+        return;
     }
+    let Some(buffer) = app.buffer.get() else { return };
+    let offset = buffer.iter_at_mark(&buffer.get_insert()).offset();
+    let path = l.borrow().path_at(offset).cloned();
+    set_current(app, &l, path);
 }
 
 /// The path points of a document
@@ -100,12 +99,9 @@ fn doc_paths(doc: &PreviewDoc) -> Vec<(c_int, CString)> {
     doc.paths.iter().map(|p| (p.start, crate::glib::cstring(&p.path))).collect()
 }
 
-/// The preview now shows doc, the preview of the file at path (NULL:
+/// The preview now shows doc, the preview of the file at path (None:
 /// something without paths)
-///
-/// # Safety
-/// `app` the application's data; path NULL or a C string.
-pub unsafe fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: *const c_char) {
+pub fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: Option<&[u8]>) {
     let l = location_get(app);
     {
         let mut l = l.borrow_mut();
@@ -113,7 +109,7 @@ pub unsafe fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: *
         l.shown_path = None;
     }
     let points = doc.map_or_else(Vec::new, doc_paths);
-    let Some(path) = cstr(path).filter(|_| !points.is_empty()) else {
+    let Some(path) = path.filter(|_| !points.is_empty()) else {
         set_current(app, &l, None);
         return;
     };
@@ -122,12 +118,10 @@ pub unsafe fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: *
         l.shown_path = Some(path.to_vec());
         l.shown = Some(points);
     }
-    let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr().cast::<gtk4::ffi::GtkTextBuffer>());
+    let Some(buffer) = app.buffer.get() else { return };
     let same = l.borrow().tracked.as_ref().and_then(|(b, _)| b.upgrade()).as_ref() == Some(&buffer);
     if !same {
         l.borrow_mut().untrack();
-        // (the application outlives its buffers)
-        let app = app;
         let handler = buffer.connect_cursor_position_notify(move |_| {
             update_current(app)
         });
@@ -136,31 +130,26 @@ pub unsafe fn preview_location_shown(app: App, doc: Option<&PreviewDoc>, path: *
     update_current(app);
 }
 
-/// Path at the cursor of the file previewed now, or NULL
-pub unsafe fn preview_location_current(app: App) -> *const c_char {
-    let Some(l) = location_of(app) else { return std::ptr::null() };
-    let previewed = cstr(preview_state_path(app)).map(<[u8]>::to_vec);
+/// Path at the cursor of the file previewed now
+pub fn preview_location_current(app: App) -> Option<Vec<u8>> {
+    let l = location_of(app)?;
+    let previewed = preview_state::path(app);
     let l = l.borrow();
     if l.shown.is_none() || l.shown_path != previewed {
-        return std::ptr::null();
+        return None;
     }
-    // (kept by the state until the path at the cursor changes)
-    l.current.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
+    l.current.as_ref().map(|c| c.to_bytes().to_vec())
 }
 
 /// Copy the path at the cursor to the clipboard (with a notice); FALSE if
 /// there is none
 pub fn preview_location_copy(app: App) -> Gboolean {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(path) = cstr(preview_location_current(app)).map(<[u8]>::to_vec) else { return FALSE };
-        let view: gtk4::Widget = from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkWidget>());
-        view.clipboard().set_text(&String::from_utf8_lossy(&path));
-        // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
-        let notice = crate::glib::cstring(&crate::glib::printf_s(&tr("Copied %s"), &path));
-        app_notice(app, notice.as_ptr(), FALSE);
-        TRUE
-    }
+    let Some(path) = preview_location_current(app) else { return FALSE };
+    let Some(view) = app.text_view.get() else { return FALSE };
+    view.clipboard().set_text(&String::from_utf8_lossy(&path));
+    // TRANSLATORS: %s is the path of a JSON value ("$.servers[2].host")
+    notice(app, Some(&crate::glib::printf_s(&tr("Copied %s"), &path)), false);
+    TRUE
 }
 
 /// y in the preview; TRUE when handled (a path was copied)

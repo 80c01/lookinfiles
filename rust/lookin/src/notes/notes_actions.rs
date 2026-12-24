@@ -4,7 +4,7 @@
 use crate::canvas::canvas_doc::{canvas_doc_create, canvas_doc_delete, canvas_doc_export_markdown};
 use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open, canvas_view_save};
 use crate::editor::editor::editor_open;
-use crate::preview::preview_state::preview_state_path;
+use crate::preview::preview_state;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::preview::viewer_text::load_file_content;
 use crate::core::app_types::App;
@@ -353,11 +353,8 @@ pub fn notes_new_notebook(app: App) {
 
 /// Show the note again in the preview when one is shown
 fn reload_preview(app: App, note: &NoteItem) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !preview_state_path(app).is_null() {
-            load_file_content(app, note.filename.as_ptr(), note.path.as_ptr());
-        }
+    if preview_state::path(app).is_some() {
+        load_file_content(app, note.filename.to_bytes(), note.path.to_bytes());
     }
 }
 

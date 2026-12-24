@@ -7,8 +7,8 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 5270 | -15071 |
-| raw_ptr | 38798 | 5623 | -33175 |
+| unsafe | 20341 | 5230 | -15111 |
+| raw_ptr | 38798 | 5589 | -33209 |
 | extern_fn | 6957 | 450 | -6507 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
@@ -118,9 +118,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 81 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 95.7 %
+## Step 4: layer 1 (foundation): 95.8 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 158 modules of layer 1 (docs/architecture.md) since the end of step 3 (8712 then, 374 now). 137 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 158 modules of layer 1 (docs/architecture.md) since the end of step 3 (8712 then, 370 now). 138 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -242,7 +242,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | preview/preview_cache.rs | 9 | 0 | 20 | 0 | safe |
 | preview/preview_doc.rs | 48 | 0 | 135 | 0 | safe |
 | preview/preview_formats.rs | 44 | 0 | 133 | 0 | safe |
-| preview/preview_media.rs | 2 | 2 | 4 | 2 | in progress |
+| preview/preview_media.rs | 2 | 0 | 4 | 0 | safe |
 | preview/preview_source.rs | 6 | 0 | 24 | 0 | safe |
 | preview/web_address.rs | 6 | 1 | 4 | 1 | in progress |
 | preview/web_keys.rs | 1 | 0 | 0 | 0 | safe |
@@ -283,40 +283,40 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 90.9 %
+## Step 5: widgets and features (layers 2 to 5): 91.4 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 360 modules above layer 1 since the crates of step 5 came in (27477 then, 2513 now). 209 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 360 modules above layer 1 since the crates of step 5 came in (27477 then, 2354 now). 225 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
-| app/ | 2 | 0 | 109 | 14 |
+| app/ | 2 | 0 | 109 | 13 |
 | canvas/ | 26 | 24 | 1874 | 12 |
-| chrome/ | 13 | 0 | 1817 | 69 |
+| chrome/ | 13 | 0 | 1817 | 66 |
 | clock/ | 1 | 1 | 199 | 0 |
-| code/ | 32 | 26 | 2978 | 50 |
+| code/ | 32 | 26 | 2978 | 49 |
 | core/ | 24 | 5 | 1816 | 1270 |
 | debug/ | 8 | 5 | 1160 | 11 |
-| diskuse/ | 7 | 6 | 761 | 12 |
+| diskuse/ | 7 | 6 | 761 | 10 |
 | editor/ | 44 | 39 | 2646 | 7 |
-| explorer/ | 24 | 10 | 1914 | 88 |
+| explorer/ | 24 | 10 | 1914 | 79 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 14 | 5 | 468 | 18 |
 | git/ | 13 | 12 | 1219 | 4 |
 | jupyter/ | 12 | 6 | 1122 | 32 |
-| latex/ | 2 | 0 | 148 | 6 |
-| media/ | 12 | 8 | 893 | 12 |
-| notes/ | 4 | 0 | 359 | 27 |
+| latex/ | 2 | 1 | 148 | 2 |
+| media/ | 12 | 8 | 893 | 11 |
+| notes/ | 4 | 0 | 359 | 26 |
 | office/ | 2 | 2 | 0 | 0 |
-| org/ | 3 | 1 | 110 | 3 |
-| preview/ | 35 | 15 | 2357 | 377 |
-| search/ | 11 | 6 | 1089 | 17 |
+| org/ | 3 | 3 | 110 | 0 |
+| preview/ | 35 | 28 | 2357 | 245 |
+| search/ | 11 | 6 | 1089 | 15 |
 | sysmon/ | 3 | 1 | 310 | 8 |
-| tasks/ | 6 | 1 | 553 | 75 |
+| tasks/ | 6 | 1 | 553 | 74 |
 | terminal/ | 6 | 1 | 741 | 147 |
 | theme/ | 5 | 3 | 244 | 40 |
 | tools/ | 2 | 1 | 14 | 5 |
 | vim/ | 16 | 14 | 405 | 19 |
-| widgets/ | 20 | 11 | 1493 | 105 |
+| widgets/ | 20 | 11 | 1493 | 106 |
 | workspace/ | 11 | 6 | 636 | 43 |
 
 ## Step 6: AppData and tabs owned by Rust: 100.0 %

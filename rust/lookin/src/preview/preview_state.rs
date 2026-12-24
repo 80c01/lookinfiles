@@ -3,22 +3,23 @@
 //! written by the viewer and the few places that change what is shown
 //! (explorer, editor, workspaces). Freed at exit.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
-use crate::glib::{self, Gboolean, FALSE, TRUE};
-use std::ffi::{c_char, c_int, c_uint};
+use crate::glib::{Gboolean, FALSE, TRUE};
+use std::ffi::{c_int, c_uint, CStr};
 use std::cell::RefCell;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 use crate::core::file_types::FILE_KIND_TEXT;
 
 /// Private to this file (in the application's Ext)
 struct PreviewState {
-    path: *mut c_char,
-    name: *mut c_char,
+    path: Option<Vec<u8>>,
+    name: Option<Vec<u8>>,
     kind: c_int,
-    content_type: *mut c_char,
-    encoding: *const c_char, // static string
+    content_type: Option<Vec<u8>>,
+    encoding: Option<&'static CStr>,
     raw: bool,
     zoom: f64,
     slides: bool,
@@ -30,11 +31,11 @@ struct PreviewState {
 impl Default for PreviewState {
     fn default() -> Self {
         PreviewState {
-            path: null_mut(),
-            name: null_mut(),
+            path: None,
+            name: None,
             kind: FILE_KIND_TEXT,
-            content_type: null_mut(),
-            encoding: std::ptr::null(),
+            content_type: None,
+            encoding: None,
             raw: false,
             zoom: 1.0,
             slides: false,
@@ -72,45 +73,32 @@ fn gbool(b: bool) -> Gboolean {
     if b { TRUE } else { FALSE }
 }
 
-/// The file shown in the preview, NULL for a folder, a summary or nothing
-pub fn preview_state_path(app: App) -> *const c_char {
-    with_state(app, |s| s.path.cast_const()).unwrap_or(std::ptr::null())
+/// The file shown in the preview, None for a folder, a summary or nothing
+pub fn path(app: App) -> Option<Vec<u8>> {
+    with_state(app, |s| s.path.clone()).flatten()
 }
 
-/// The path of preview_state_path(), a copy
-pub fn path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: NULL or the state's string, copied at once
-    unsafe { glib::cstr(preview_state_path(app)) }.map(<[u8]>::to_vec)
+/// Whether path is the file shown in the preview
+pub fn is_path(app: App, path: &[u8]) -> bool {
+    with_state(app, |s| s.path.as_deref() == Some(path)).unwrap_or(false)
 }
 
 /// Show path (named name) in the preview; None path: no file
 pub fn set_file(app: App, path: Option<&[u8]>, name: Option<&[u8]>) {
-    let (path, name) = (path.map(glib::cstring), name.map(glib::cstring));
-    let raw = |s: &Option<std::ffi::CString>| s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
-    // SAFETY: NULL or C strings, copied
-    unsafe { preview_state_set_file(app, raw(&path), raw(&name)) };
-}
-
-pub fn preview_state_name(app: App) -> *const c_char {
-    with_state(app, |s| s.name.cast_const()).unwrap_or(std::ptr::null())
-}
-
-/// Show path (named name) in the preview; NULL path: no file
-pub unsafe fn preview_state_set_file(app: App, path: *const c_char, name: *const c_char) {
     let s = state_get(app);
     let mut s = s.borrow_mut();
-    // Copied first: path or name may be the current value
-    let new_path = glib::g_strdup(path);
-    let new_name = if !path.is_null() { glib::g_strdup(name) } else { null_mut() };
-    glib::g_free(s.path.cast());
-    glib::g_free(s.name.cast());
-    s.path = new_path;
-    s.name = new_name;
+    s.path = path.map(<[u8]>::to_vec);
+    s.name = name.filter(|_| path.is_some()).map(<[u8]>::to_vec);
     s.from_editor = false;
 }
 
+/// The name of the file shown in the preview
+pub fn name(app: App) -> Option<Vec<u8>> {
+    with_state(app, |s| s.name.clone()).flatten()
+}
+
 /// The shown file was put there by an editor tab, not by the explorer's
-/// selection: set after preview_state_set_file(), which clears it
+/// selection: set after set_file(), which clears it
 pub fn preview_state_from_editor(app: App) -> Gboolean {
     gbool(with_state(app, |s| s.from_editor).unwrap_or(false))
 }
@@ -124,30 +112,27 @@ pub fn preview_state_kind(app: App) -> c_int {
     with_state(app, |s| s.kind).unwrap_or(FILE_KIND_TEXT)
 }
 
-/// GIO content type of the shown text, NULL until read
-pub fn preview_state_content_type(app: App) -> *const c_char {
-    with_state(app, |s| s.content_type.cast_const()).unwrap_or(std::ptr::null())
+/// GIO content type of the shown text, None until read
+pub fn content_type(app: App) -> Option<Vec<u8>> {
+    with_state(app, |s| s.content_type.clone()).flatten()
 }
 
-/// Text encoding of the shown file (static string), NULL if not text
-pub fn preview_state_encoding(app: App) -> *const c_char {
-    with_state(app, |s| s.encoding).unwrap_or(std::ptr::null())
+/// Text encoding of the shown file, None if not text
+pub fn encoding(app: App) -> Option<&'static CStr> {
+    with_state(app, |s| s.encoding).flatten()
 }
 
-/// Set the three above; TRUE when one of them changed
-pub unsafe fn preview_state_set_detected(app: App, kind: c_int, encoding: *const c_char,
-                                                    content_type: *const c_char) -> Gboolean {
+/// Set the three above; true when one of them changed
+pub fn set_detected(app: App, kind: c_int, encoding: Option<&'static CStr>, content_type: Option<&[u8]>) -> bool {
     let s = state_get(app);
     let mut s = s.borrow_mut();
-    if s.kind == kind && s.encoding == encoding && gtk4::glib::ffi::g_strcmp0(s.content_type, content_type) == 0 {
-        return FALSE;
+    if s.kind == kind && s.encoding == encoding && s.content_type.as_deref() == content_type {
+        return false;
     }
-    let ty = glib::g_strdup(content_type);
-    glib::g_free(s.content_type.cast());
-    s.content_type = ty;
+    s.content_type = content_type.map(<[u8]>::to_vec);
     s.kind = kind;
     s.encoding = encoding;
-    TRUE
+    true
 }
 
 /// FALSE = rendered preview (default), TRUE = raw text
@@ -195,12 +180,5 @@ pub fn preview_state_set_page(app: App, page: c_uint, pages: c_uint) {
 }
 
 pub fn preview_state_free(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let Some(s) = app.ext.take::<RefCell<PreviewState>>() else { return };
-        let s = s.borrow();
-        glib::g_free(s.path.cast());
-        glib::g_free(s.name.cast());
-        glib::g_free(s.content_type.cast());
-    }
+    drop(app.ext.take::<RefCell<PreviewState>>());
 }

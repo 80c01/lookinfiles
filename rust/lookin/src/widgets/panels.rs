@@ -151,9 +151,15 @@ pub fn app_nav_style(app: App) -> c_int {
     nav_style(app)
 }
 
+/// f: the main window in or out of full screen
+pub fn fullscreen_toggle(app: App) {
+    // SAFETY: the main window, alive while the program runs
+    unsafe { toggle_fullscreen(app.window.ptr()) }
+}
+
 /// # Safety
 /// `window` is a GtkWindow.
-pub unsafe fn toggle_fullscreen(window: *mut GtkWindow) {
+unsafe fn toggle_fullscreen(window: *mut GtkWindow) {
     if crate::test_hooks::gtk_window_is_fullscreen(window.cast()) != 0 {
         crate::test_hooks::gtk_window_unfullscreen(window.cast());
     } else {

@@ -25,7 +25,8 @@ use lookin::org::orgmode::{
     ensure_orgmode_tags, orgmode_cycle_todo_at_line, orgmode_handle_click, orgmode_handle_viewer_key, orgmode_heading_level,
     orgmode_install_gtksourceview_spec, orgmode_toggle_checkbox_at_line, render_orgmode_to_buffer, LINE_MAPS_KEY,
 };
-use lookin::preview::preview_state::{preview_state_set_file, preview_state_set_raw};
+use crate::support::preview_raw::preview_state_set_file;
+use lookin::preview::preview_state::preview_state_set_raw;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint, CStr};
 use std::path::PathBuf;

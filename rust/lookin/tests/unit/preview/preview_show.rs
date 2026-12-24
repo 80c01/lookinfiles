@@ -20,10 +20,11 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_LAYOUT_CHANGED,
                                APP_EVENT_STATUS_CHANGED};
-use lookin::explorer::fs_watch::monitor_file;
+use crate::support::preview_raw::{monitor_file, preview_show_path, preview_state_name, preview_state_path,
+                                  preview_state_set_file};
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init};
-use lookin::preview::preview_show::{preview_show_path, preview_show_requested};
+use lookin::preview::preview_show::preview_show_requested;
 use lookin::preview::preview_state::*;
 use lookin::preview::preview_sync::preview_sync_free;
 use std::cell::RefCell;

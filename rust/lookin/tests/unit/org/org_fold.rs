@@ -9,7 +9,7 @@ use crate::support::{cstr, Suite};
 use lookin::core::app_events::app_events_subscribe;
 
 use lookin::org::org_fold::{org_fold_free, org_fold_state, orgmode_cycle_global_fold, orgmode_toggle_heading_fold};
-use lookin::preview::preview_state::preview_state_set_file;
+use crate::support::preview_raw::preview_state_set_file;
 use std::cell::Cell;
 use std::ffi::c_int;
 use std::collections::HashSet;

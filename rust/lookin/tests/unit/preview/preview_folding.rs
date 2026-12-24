@@ -14,10 +14,11 @@ use gtk4::ffi as g;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_subscribe;
+use crate::support::preview_raw::{preview_folding_restoring, preview_folding_shown, preview_folding_state,
+                                  preview_state_set_file};
 use lookin::preview::preview_doc::{PreviewDoc, PreviewFold};
-use lookin::preview::preview_folding::{preview_folding_click, preview_folding_free, preview_folding_made, preview_folding_key,
-                                       preview_folding_restoring, preview_folding_shown, preview_folding_state};
-use lookin::preview::preview_state::preview_state_set_file;
+use lookin::preview::preview_folding::{preview_folding_click, preview_folding_free, preview_folding_made,
+                                       preview_folding_key};
 use lookin::theme::palette::{palette_color, ROLES};
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_uint};

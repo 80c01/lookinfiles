@@ -11,8 +11,9 @@ use crate::support::{cstr, iterate, Suite};
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
+use crate::support::preview_raw::{preview_tagbar_list, preview_tagbar_wrap};
 use lookin::preview::preview_symbols::preview_symbols_start;
-use lookin::preview::preview_tagbar::{preview_tagbar_list, preview_tagbar_set_shown, preview_tagbar_wrap};
+use lookin::preview::preview_tagbar::preview_tagbar_set_shown;
 use std::ffi::{c_int, c_uint};
 use std::time::{Duration, Instant};
 

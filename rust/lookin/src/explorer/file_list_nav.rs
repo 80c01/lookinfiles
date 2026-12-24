@@ -11,7 +11,7 @@ use crate::editor::editor::editor_open;
 use crate::media::video::video_preview_stop;
 use crate::media::video_tab::video_tab_open;
 use crate::media::audio::audio_preview_stop;
-use crate::preview::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file};
+use crate::preview::preview_state::{self, preview_state_kind};
 use crate::explorer::remote::remote_refresh;
 use crate::explorer::remote_menu::remote_activate_selected;
 use crate::search::search::{search_clear_explorer, search_forget_viewer_match};
@@ -29,7 +29,7 @@ use crate::explorer::file_list::{cancel_git_status_scan, start_async_dir_scan, t
                                  SIDEBAR_VIEW_NOTES, SIDEBAR_VIEW_REMOTE};
 use crate::explorer::file_moves::file_moves_undo;
 use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
-use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, monitor_file};
+use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, watch_file};
 use crate::explorer::nav_history::{nav_history_back, nav_history_folder_changed, nav_history_forward, nav_history_go,
                                    nav_history_selection};
 use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
@@ -103,10 +103,10 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         search_forget_viewer_match(app);
 
         // Stop monitoring previous viewed file
-        preview_state_set_file(app, null(), null());
+        preview_state::set_file(app, None, None);
         app.file_dirty.set(false);
         fs_watch_forget_dir_changes(app);
-        monitor_file(app, null());
+        watch_file(app, None);
         monitor_directory(app);
 
         // Scan directory asynchronously off the UI thread
@@ -278,8 +278,7 @@ pub fn activate_selected_entry(app: App) {
 
 /// Enter on a file: a video tab, the preview (other media) or the editor
 fn activate_file(app: App, name: &[u8], path: &[u8]) {
-    // SAFETY: NULL or the path of the file shown, read at once
-    let previewed = unsafe { g::cstr(preview_state_path(app)) } == Some(path);
+    let previewed = preview_state::is_path(app, path);
     let kind = if previewed { preview_state_kind(app) } else { file_kind_of_path(path, name) };
     if kind == FILE_KIND_VIDEO {
         // A tab of its own, moved like an editor tab (Space plays it in the preview)

@@ -21,14 +21,14 @@ use crate::glib::{printf_s, printf_strs, printf_u};
 use crate::preview::dir_summary::dir_summary_format_age;
 use crate::preview::preview_location::preview_location_current;
 use crate::preview::preview_state::{
-    preview_state_content_type, preview_state_encoding, preview_state_kind, preview_state_name, preview_state_path,
+    self, preview_state_kind,
 };
 use gtk4 as gtk;
 use gtk4::gio;
 use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
@@ -96,12 +96,6 @@ fn s(text: &'static CStr) -> &'static str {
 
 fn lossy(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
-}
-
-/// The bytes of a borrowed C string (None for NULL)
-fn bytes_of(p: *const c_char) -> Option<Vec<u8>> {
-    // SAFETY: the callers pass NULL or a C string alive for the call
-    unsafe { crate::glib::cstr(p) }.map(<[u8]>::to_vec)
 }
 
 fn base_dir(app: App) -> Option<Vec<u8>> {
@@ -489,8 +483,7 @@ pub fn create_preview_bar(app: App) -> gtk::Widget {
 
 fn show_location(app: App, b: &Bars) {
     let Some(location) = &b.location else { return };
-    // SAFETY: the application; the path is copied at once
-    let path = unsafe { bytes_of(preview_location_current(app)) };
+    let path = preview_location_current(app);
     location.set_text(&path.as_deref().map(lossy).unwrap_or_default());
     location.set_visible(path.is_some());
 }
@@ -670,15 +663,15 @@ pub fn update_status_bar(app: App) {
         tree_nav_selected_row(app).map(|row| (row.name_bytes(), row.type_name().into_bytes(), row.path_bytes()));
     // A file shown by the save of its editor tab, not selected in the
     // explorer: the bar is the file's
-    let shown = bytes_of(preview_state_path(app));
+    let shown = preview_state::path(app);
     if let Some(shown) = &shown {
         if entry.as_ref().map(|e| &e.2) != Some(shown) {
             let open = app.editors.borrow().clone(); // no borrow held in the loop
             for t in open {
-                if bytes_of(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr)).as_ref() != Some(shown) {
+                if t.path.get().as_ref() != Some(shown) {
                     continue;
                 }
-                let name = bytes_of(preview_state_name(app)).or_else(|| bytes_of(t.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr))).unwrap_or_default();
+                let name = preview_state::name(app).or_else(|| t.name.get()).unwrap_or_default();
                 entry = Some((name, b"file".to_vec(), shown.clone()));
                 break;
             }
@@ -699,7 +692,7 @@ pub fn update_status_bar(app: App) {
         let previewed = shown.as_ref() == Some(&full);
         let (kind, content_type, encoding) = {
             if previewed {
-                (preview_state_kind(app), bytes_of(preview_state_content_type(app)), bytes_of(preview_state_encoding(app)))
+                (preview_state_kind(app), preview_state::content_type(app), preview_state::encoding(app).map(|e| e.to_bytes().to_vec()))
             } else {
                 (file_kind_from_name(&name), None, None)
             }

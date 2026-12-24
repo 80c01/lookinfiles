@@ -3,19 +3,19 @@
 //! scrolling near the end loads the next chunk in a worker thread and
 //! appends it, up to TEXT_CHUNKS_MAX_BYTES in all. Any new preview stops it.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, PREVIEW_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read_range};
 use crate::preview::preview_full::preview_full_update;
-use crate::widgets::color_column::color_column_set;
-use crate::widgets::diff_gutter::diff_gutter_set_line_numbers;
+use crate::widgets::{color_column, diff_gutter};
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::c_int;
 use std::io::{Read, Seek, SeekFrom};
 
 /// text_chunks.rs
@@ -110,57 +110,52 @@ fn chunk_text(path: &[u8], offset: i64, cancel: &gio::Cancellable) -> Option<(Ve
 
 /// A chunk read: appended when it is still the file followed
 fn on_chunk_ready(app: App, path: &[u8], chunk: Option<(Vec<u8>, usize)>) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let cell = chunks_of(app);
-        let (text, bytes, at_end) = {
-            let mut c = cell.borrow_mut();
-            c.loading = None;
-            let Some((text, bytes)) = chunk.filter(|(_, b)| c.active && c.path.as_deref() == Some(path) && *b > 0)
-            else {
-                c.active = false;
-                return;
-            };
-            let at_end = c.offset + bytes as i64 >= c.size;
-            (text, bytes, at_end)
+    let cell = chunks_of(app);
+    let (text, bytes, at_end) = {
+        let mut c = cell.borrow_mut();
+        c.loading = None;
+        let Some((text, bytes)) = chunk.filter(|(_, b)| c.active && c.path.as_deref() == Some(path) && *b > 0)
+        else {
+            c.active = false;
+            return;
         };
-        let buffer: gtk4::TextBuffer = from_glib_none(app.buffer.ptr());
-        let mut len = text.len();
-        // The file's final line break ends its last line (no empty line after)
-        if at_end {
-            len -= text_encoding::final_break(&text).to_bytes().len();
+        let at_end = c.offset + bytes as i64 >= c.size;
+        (text, bytes, at_end)
+    };
+    let (Some(buffer), Some(view)) = (app.buffer.get(), app.text_view.get()) else { return };
+    let mut len = text.len();
+    // The file's final line break ends its last line (no empty line after)
+    if at_end {
+        len -= text_encoding::final_break(&text).to_bytes().len();
+    }
+    buffer.insert(&mut buffer.end_iter(), &String::from_utf8_lossy(&text[..len]));
+    let (offset, size, loaded, first_line, line_numbers, file) = {
+        let mut c = cell.borrow_mut();
+        c.offset += bytes as i64;
+        c.loaded += bytes as i64;
+        (c.offset, c.size, c.loaded, c.first_line, c.line_numbers, c.path.clone())
+    };
+    if line_numbers {
+        diff_gutter::set_line_numbers(&view, first_line);
+    }
+    preview_full_update(app, file.as_deref().map(crate::glib::path_from_bytes).as_deref(), offset, size);
+    if offset >= size || loaded >= TEXT_CHUNKS_MAX_BYTES {
+        if offset < size {
+            let shown = String::from_utf8_lossy(&crate::glib::format_size(loaded as u64)).into_owned();
+            // Not translated, as in the C
+            let note = format!("\n[ Showing the first {shown}: the preview stops here; Load Whole File above, or the editor (e), shows the rest ]\n");
+            buffer.insert(&mut buffer.end_iter(), &note);
         }
-        buffer.insert(&mut buffer.end_iter(), &String::from_utf8_lossy(&text[..len]));
-        let (offset, size, loaded, first_line, line_numbers, file) = {
-            let mut c = cell.borrow_mut();
-            c.offset += bytes as i64;
-            c.loaded += bytes as i64;
-            (c.offset, c.size, c.loaded, c.first_line, c.line_numbers, c.path.clone())
-        };
-        if line_numbers {
-            diff_gutter_set_line_numbers(app.text_view.ptr(), first_line);
-        }
-        preview_full_update(app, file.as_deref().map(crate::glib::path_from_bytes).as_deref(), offset, size);
-        if offset >= size || loaded >= TEXT_CHUNKS_MAX_BYTES {
-            if offset < size {
-                let shown = String::from_utf8_lossy(&crate::glib::format_size(loaded as u64)).into_owned();
-                // Not translated, as in the C
-                let note = format!("\n[ Showing the first {shown}: the preview stops here; Load Whole File above, or the editor (e), shows the rest ]\n");
-                buffer.insert(&mut buffer.end_iter(), &note);
-            }
-            cell.borrow_mut().active = false;
-        }
-        // Inserting text hid the column line
-        if line_numbers {
-            color_column_set(app.text_view.ptr(), app.settings.get().color_column);
-        }
+        cell.borrow_mut().active = false;
+    }
+    // Inserting text hid the column line
+    if line_numbers {
+        color_column::set(&view, app.settings.get().color_column);
     }
 }
 
-/// # Safety
-/// `app` the application's data.
+/// Read the next chunk in a worker
 fn load_next(app: App) {
-    let app = app;
     let (path, offset, cancel) = {
         let cell = chunks_of(app);
         let mut c = cell.borrow_mut();
@@ -186,40 +181,32 @@ fn load_next(app: App) {
 
 /// Watch the preview's scrolling (once, at startup)
 pub fn text_chunks_attach(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let view: gtk4::TextView = from_glib_none(app.text_view.ptr().cast::<gtk4::ffi::GtkTextView>());
-        if let Some(vadj) = view.vadjustment() {
-            let app = app;
-            // Near the end of what is shown: load more
-            vadj.connect_value_changed(move |adj| {
-                if !chunks_of(app).borrow().active {
-                    return;
-                }
-                let page = adj.page_size();
-                if adj.value() + page >= adj.upper() - page {
-                    load_next(app);
-                }
-            });
-        }
+    let Some(view) = app.text_view.get().and_downcast::<gtk4::TextView>() else { return };
+    if let Some(vadj) = view.vadjustment() {
+        // Near the end of what is shown: load more
+        vadj.connect_value_changed(move |adj| {
+            if !chunks_of(app).borrow().active {
+                return;
+            }
+            let page = adj.page_size();
+            if adj.value() + page >= adj.upper() - page {
+                load_next(app);
+            }
+        });
     }
 }
 
 /// The preview shows path up to byte offset (of size bytes): load the rest
 /// on scroll
-///
-/// # Safety
-/// `app` the application's data; path NULL or a string.
-pub unsafe fn text_chunks_start(app: App, path: *const c_char, offset: i64, size: i64, first_line: c_int,
-                                line_numbers: glib::ffi::gboolean) {
+pub fn text_chunks_start(app: App, path: &[u8], offset: i64, size: i64, first_line: c_int, line_numbers: bool) {
     text_chunks_stop(app);
     let cell = chunks_of(app);
     let mut c = cell.borrow_mut();
-    c.path = (!path.is_null()).then(|| CStr::from_ptr(path).to_bytes().to_vec());
+    c.path = Some(path.to_vec());
     c.offset = offset;
     c.size = size;
     c.loaded = offset;
     c.first_line = first_line;
-    c.line_numbers = line_numbers != 0;
+    c.line_numbers = line_numbers;
     c.active = offset < size;
 }

@@ -13,7 +13,9 @@ use crate::support::{cstr, iterate, Suite};
 use gtk4::gdk::ffi as gdk;
 use gtk4::ffi as g;
 use lookin::markup::md_out::{md_out_append, md_out_mark_source, md_out_new};
-use lookin::preview::preview_state::{preview_state_free, preview_state_set_file, preview_state_set_page};
+use crate::support::preview_raw::{preview_state_set_file, preview_sync_goto_line, preview_sync_loading,
+                                  preview_sync_showing};
+use lookin::preview::preview_state::{preview_state_free, preview_state_set_page};
 use lookin::preview::preview_sync::*;
 use std::ffi::{c_char, c_int, CString};
 use std::ptr::{null, null_mut};

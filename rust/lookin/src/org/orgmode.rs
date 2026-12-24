@@ -4,7 +4,7 @@
 //! checkbox, folding, links) written back to the file on disk.
 
 use crate::editor::editor::editor_open;
-use crate::preview::preview_state::{preview_state_name, preview_state_path, preview_state_raw};
+use crate::preview::preview_state::{self, preview_state_raw};
 use crate::core::app_events::app_emit;
 use crate::core::app_types::App;
 use crate::core::file_types::is_org_file;
@@ -189,11 +189,7 @@ pub fn orgmode_toggle_checkbox_at_line(file_path: Option<&[u8]>, file_line: c_in
 
 /// The preview shows an Org file, rendered (not raw)
 fn org_preview(app: App) -> bool {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let name = preview_state_name(app);
-        is_org_file(crate::glib::cstr(name).unwrap_or_default()) && preview_state_raw(app) == 0
-    }
+    is_org_file(&preview_state::name(app).unwrap_or_default()) && preview_state_raw(app) == 0
 }
 
 /// The preview's text view and buffer, None if not built
@@ -211,10 +207,7 @@ fn preview_buffer(app: App) -> Option<gtk4::TextBuffer> {
 
 /// The path of the previewed file
 fn preview_path(app: App) -> Option<Vec<u8>> {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        crate::glib::cstr(preview_state_path(app)).map(<[u8]>::to_vec)
-    }
+    preview_state::path(app)
 }
 
 /// The line info of the cursor's line

@@ -14,6 +14,7 @@
 //! the hook test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON).
 //! Needs a display: skipped without one.
 
+use crate::support::preview_raw::{preview_state_set_detected, preview_state_set_file};
 use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
@@ -32,7 +33,6 @@ use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
 use lookin::explorer::files_menu::files_menu_attach;
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
-use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
 use lookin::test_hooks::{FILE_LAUNCHER_LAUNCH, FILE_LAUNCHER_LAUNCH_FINISH, GESTURE_SINGLE_GET_CURRENT_BUTTON};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};

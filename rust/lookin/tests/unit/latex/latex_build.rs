@@ -20,7 +20,8 @@ use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_STATUS_CHANGED};
-use lookin::explorer::fs_watch::monitor_file;
+use crate::support::preview_raw::{latex_build_show_built, monitor_file, preview_state_name, preview_state_path,
+                                  preview_state_set_file};
 use lookin::latex::latex_build::*;
 use lookin::latex::latex_sync::{latex_sync_free, latex_sync_init};
 use lookin::preview::preview_state::*;

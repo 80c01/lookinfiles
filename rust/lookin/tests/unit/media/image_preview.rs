@@ -18,7 +18,8 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
 use lookin::media::image_preview::*;
-use lookin::preview::preview_busy::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap};
+use crate::support::preview_raw::{preview_busy_attach, preview_busy_show_then, preview_busy_wrap,
+                                  preview_state_set_detected, preview_state_set_file};
 use lookin::preview::preview_state::*;
 use lookin::search::search::{do_viewer_search, hide_search, search_bar_new, search_free, search_init, show_search};
 use std::cell::{Cell, RefCell};
