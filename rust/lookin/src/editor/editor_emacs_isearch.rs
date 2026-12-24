@@ -220,7 +220,10 @@ fn isearch_query_changed(tab: &Tab) {
                 is.me = me;
                 is.has = true;
             }
-            None => is.failing = true,
+            None => {
+                is.failing = true;
+                fail(tab);
+            }
         }
     }
     is_set(tab, is);
@@ -280,7 +283,10 @@ fn isearch_repeat(tab: &Tab, forward: bool) {
             is.has = true;
             is.failing = false;
         }
-        None => is.failing = true,
+        None => {
+            is.failing = true;
+            fail(tab);
+        }
     }
     is_set(tab, is);
     isearch_update(tab);
@@ -434,11 +440,11 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
 
 /// The move of a motion key that ended the search (the view has no key press
 /// to answer)
-pub fn isearch_run_motion(tab: &Tab, keyval: c_uint) {
+pub fn run_motion(tab: &Tab, keyval: c_uint, extend: bool) {
     for (k, step, count) in MOVES {
         if key(k) == keyval {
             if let Some(v) = tab_view(tab) {
-                v.emit_move_cursor(step, count, false);
+                v.emit_move_cursor(step, count, extend);
             }
         }
     }

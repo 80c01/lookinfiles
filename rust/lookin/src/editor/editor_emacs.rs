@@ -6,6 +6,7 @@ use crate::editor::editor::{editor_close, editor_close_other_views, editor_set_m
 use crate::core::vfs::vfs_file_test;
 use crate::editor::editor_save::{editor_named_path, editor_save_soon};
 use crate::editor::editor_modes::{bar_clip, editor_mode_align_text, editor_mode_goto_line, editor_mode_toggle_wrap,
+                                editor_modes_handle_key,
                                 editor_modes_step_tab, editor_save_tab_as};
 use crate::code::code_complete::code_complete_trigger;
 use crate::code::code_help::code_help_show;
@@ -16,20 +17,21 @@ use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL};
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_buffer, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 pub use crate::editor::editor_emacs_base::{emacs_close_minibuffer, emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_emacs_base::*;
 pub use crate::editor::editor_emacs_isearch::emacs_isearch_exit;
-use crate::editor::editor_emacs_isearch::{isearch_key, isearch_query, isearch_run_motion, isearch_start, isearch_typed, IsearchKey};
+use crate::editor::editor_emacs_isearch::{isearch_key, isearch_query, run_motion, isearch_start, isearch_typed, IsearchKey};
 use crate::editor::editor_emacs_commands::{command_names, key_name, run_bound, run_named};
 use crate::editor::editor_emacs_edit::{delete_chars, insert_repeated};
-use crate::editor::editor_emacs_move::move_step;
+use crate::editor::editor_emacs_macro::{macro_abort, macro_play, macro_played, macro_record, macro_recording, macro_start, macro_stop, Key};
+use crate::editor::editor_emacs_move::{line_indent, move_step};
 use crate::editor::editor_emacs_replace::{replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed};
 use crate::editor::editor_modes_private::{EditorModeState,
                                           EMACS_MINI_CALLBACK, EMACS_MINI_GOTO_LINE, EMACS_MINI_ISEARCH_BWD,
                                           EMACS_MINI_ISEARCH_FWD, EMACS_MINI_MX, EMACS_MINI_NONE, EMACS_MINI_QUERY,
                                           EMACS_MINI_QUERY_REPLACE_FIND, EMACS_MINI_QUERY_REPLACE_REP,
-                                          EMACS_MINI_WRITE_FILE, EMACS_PREFIX_CTRL_H, EMACS_PREFIX_CTRL_X,
+                                          EMACS_MINI_WRITE_FILE, EMACS_PREFIX_CTRL_H, EMACS_PREFIX_CTRL_X, EMACS_PREFIX_CTRL_X_R,
                                           EMACS_PREFIX_META_G, EMACS_PREFIX_NONE, EMACS_PREFIX_READ};
 use crate::editor::editor_mx::{editor_mx_is_code, editor_mx_run_code};
 use crate::editor::editor_org::{orgmode_editor_add_command_names, orgmode_editor_command, orgmode_editor_is_org,
@@ -45,6 +47,9 @@ use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
+
+/// C-u 0 C-x e plays it no more than that
+const MACRO_MAX: c_int = 10_000;
 
 fn message_fn() -> CodeNavMessageFunc {
     Some(crate::editor::editor_modes::mode_message)
@@ -386,6 +391,7 @@ fn emacs_complete(tab: &Tab) {
 /// Keys of the minibuffer entry: Tab completes (GTK would move the focus
 /// away), C-g / Escape quit
 fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    macro_record(keyval, state);
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     if is_isearch(tab) {
         return match isearch_key(tab, keyval, state) {
@@ -393,7 +399,7 @@ fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
             IsearchKey::Entry => FALSE,
             IsearchKey::Run(motion) => {
                 if emacs_handle_key(tab, keyval, state) == FALSE && motion {
-                    isearch_run_motion(tab, keyval);
+                    run_motion(tab, keyval, false);
                 }
                 TRUE
             }
@@ -556,14 +562,116 @@ fn emacs_recenter(tab: &Tab) {
     set(tab, |s| s.emacs_recenter_step = (s.emacs_recenter_step + 1) % 3);
 }
 
+/// C-x e, F4: play the macro (the one being recorded ends here: typed keys
+/// said so) as many times as the argument says, 0: until it fails
+fn play_macro(tab: &Tab, typed: usize) {
+    if macro_recording() {
+        macro_stop(tab, typed + argument_keys(tab));
+    }
+    let times = match argument(tab) {
+        Some(0) => MACRO_MAX,
+        n => n.unwrap_or(1).clamp(0, MACRO_MAX),
+    };
+    set_command(tab, Command::Macro);
+    // Its keys have no argument from here
+    set(tab, |s| s.emacs_universal_arg = FALSE);
+    argument_end(tab);
+    let (Some(keys), Some(b)) = (macro_play(), tab_buffer(tab)) else {
+        return emacs_echo(tab, "No kbd macro has been defined");
+    };
+    // One undo step, unless the macro undoes (C-/ C-_ C-? M-_, C-x u)
+    let undoes = keys.iter().any(|&(k, state)| {
+        state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) != 0 && matches!(key_char(k), Some('/' | '_' | '?'))
+    }) || keys.windows(2).any(|k| lower(k[0].0) == key(gdk::GDK_KEY_x) && k[0].1 & gdk::GDK_CONTROL_MASK != 0
+                              && lower(k[1].0) == key(gdk::GDK_KEY_u) && k[1].1 & gdk::GDK_CONTROL_MASK == 0);
+    if !undoes {
+        b.begin_user_action();
+    }
+    'all: for _ in 0..times {
+        take_failure(tab);
+        let place = || (b.iter_at_mark(&b.get_insert()).offset(), b.char_count());
+        let was = place();
+        for &key in &keys {
+            play_key(tab, key);
+            // Nothing found, the end of the text, the tab closed
+            if take_failure(tab) || !tab.app.get().is_some_and(|app| tab_alive(app, tab)) {
+                break 'all;
+            }
+        }
+        if times == MACRO_MAX && place() == was {
+            break;
+        }
+    }
+    if !undoes {
+        b.end_user_action();
+    }
+    macro_played();
+    next_command(tab);
+    set_command(tab, Command::Macro);
+}
+
+/// A key of the macro, as if pressed: GTK is given no key event, what the
+/// entry and the view do with one is done here
+fn play_key(tab: &Tab, (keyval, state): Key) {
+    let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
+    let typed = key_char(keyval).filter(|_| plain);
+    if let (true, Some(entry)) = (get(tab, |s| s.emacs_mini_mode) != EMACS_MINI_NONE, mb_entry(tab)) {
+        if on_emacs_mb_key_press(tab, keyval, state) != FALSE {
+            return;
+        }
+        let mut at = entry.position();
+        if typed == Some('\n') {
+            on_emacs_mb_entry_activate(tab);
+        } else if let Some(c) = typed {
+            entry.insert_text(&c.to_string(), &mut at);
+            entry.set_position(at);
+        } else if keyval == key(gdk::GDK_KEY_BackSpace) && at > 0 {
+            entry.delete_text(at - 1, at);
+        }
+        return;
+    }
+    let (Some(app), Some(view)) = (tab.app.get(), tab_view(tab)) else { return };
+    if editor_modes_handle_key(app, tab, keyval, 0, state) != FALSE {
+        return;
+    }
+    let shift = state & gdk::GDK_SHIFT_MASK != 0;
+    if typed == Some('\n') {
+        let auto = view.has_property("auto-indent") && view.property::<bool>("auto-indent");
+        let indent = if auto { line_indent(tab) } else { String::new() };
+        view.emit_insert_at_cursor(&format!("\n{indent}"));
+    } else if let Some(c) = typed {
+        view.emit_insert_at_cursor(&c.to_string());
+    } else if keyval == key(gdk::GDK_KEY_BackSpace) {
+        view.emit_backspace();
+    } else if keyval == key(gdk::GDK_KEY_Delete) {
+        view.emit_delete_from_cursor(gtk4::DeleteType::Chars, 1);
+    } else {
+        run_motion(tab, keyval, shift);
+    }
+}
+
 /// The C-x keys
 fn ctrl_x_key(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -> Gboolean {
     emacs_echo(tab, "");
+    match key_char(keyval).filter(|_| !ctrl && !alt) {
+        Some('(') => macro_start(tab),
+        Some(')') => macro_stop(tab, 2),
+        Some('e') => play_macro(tab, 2),
+        Some('r') => {
+            set(tab, |s| s.emacs_prefix = EMACS_PREFIX_CTRL_X_R);
+            emacs_echo(tab, "C-x r-");
+        }
+        _ => return ctrl_x_command(tab, keyval, state, ctrl, alt),
+    }
+    TRUE
+}
+
+fn ctrl_x_command(tab: &Tab, keyval: c_uint, state: c_uint, ctrl: bool, alt: bool) -> Gboolean {
+    let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
+    let Some(app) = tab.app.get() else { return FALSE };
     if run_bound(tab, &format!("C-x {}", key_name(keyval, state))) {
         return TRUE;
     }
-    let is_key = |a: c_int, b: c_int| keyval == key(a) || keyval == key(b);
-    let Some(app) = tab.app.get() else { return FALSE };
     if ctrl && is_key(gdk::GDK_KEY_s, gdk::GDK_KEY_S) && tab_path(tab).is_some() {
         emacs_save_buffer(tab);
         return TRUE;
@@ -726,6 +834,7 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         emacs_echo(tab, "Quit");
         emacs_close_minibuffer(tab);
         replace_forget(tab);
+        macro_abort();
         return TRUE;
     }
 
@@ -774,6 +883,16 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
         return ctrl_x_key(tab, keyval, state, ctrl, alt);
     }
 
+    if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_CTRL_X_R {
+        set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
+        emacs_echo(tab, "");
+        let name = format!("C-x r {}", key_name(keyval, state));
+        if !run_bound(tab, &name) {
+            emacs_echo(tab, &format!("{name} is undefined"));
+        }
+        return TRUE;
+    }
+
     // Resolve M-g combinations
     if get(tab, |s| s.emacs_prefix) == EMACS_PREFIX_META_G {
         set(tab, |s| s.emacs_prefix = EMACS_PREFIX_NONE);
@@ -787,6 +906,22 @@ fn run_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
        && editor_dunnet_handle_key(tab, keyval, state) != FALSE
     {
         return TRUE;
+    }
+
+    // The keyboard macro: F3 records, F4 ends or plays, e plays it again
+    if !ctrl && !alt && !shift {
+        if keyval == key(gdk::GDK_KEY_F3) {
+            macro_start(tab);
+            return TRUE;
+        }
+        if keyval == key(gdk::GDK_KEY_F4) {
+            if macro_recording() { macro_stop(tab, 1) } else { play_macro(tab, 1) }
+            return TRUE;
+        }
+        if keyval == key(gdk::GDK_KEY_e) && last_command(tab) == Command::Macro {
+            play_macro(tab, 1);
+            return TRUE;
+        }
     }
 
     // 3. The commands by key

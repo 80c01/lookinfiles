@@ -18,6 +18,7 @@ pub const EMACS_PREFIX_NONE: EmacsPrefix = 0;
 pub const EMACS_PREFIX_CTRL_X: EmacsPrefix = 1;
 pub const EMACS_PREFIX_META_G: EmacsPrefix = 2;
 pub const EMACS_PREFIX_CTRL_H: EmacsPrefix = 3;
+pub const EMACS_PREFIX_CTRL_X_R: EmacsPrefix = 5; // rectangles and registers
 pub const EMACS_PREFIX_READ: EmacsPrefix = 4; // a command waits for a character (M-z, quoted-insert)
 
 /// EmacsMiniMode

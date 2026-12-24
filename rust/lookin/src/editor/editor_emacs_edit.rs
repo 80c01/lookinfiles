@@ -8,7 +8,7 @@ use crate::core::vfs::vfs_file_contents;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_kill::region;
-use crate::editor::editor_emacs_move::{line_blank, moved, to_line_end, word_left, word_right};
+use crate::editor::editor_emacs_move::{line_blank, line_indent, moved, to_line_end, word_left, word_right};
 use crate::editor::editor_lines::editor_lines_toggle_comment;
 use crate::editor::editor_modes::editor_mode_change_case;
 use crate::editor::editor_save::editor_named_path;
@@ -93,10 +93,7 @@ pub fn open_line(tab: &Tab, n: c_int) {
 pub fn newline_indent(tab: &Tab, _n: c_int) {
     let Some(b) = writable(tab) else { return };
     let mut p = point(&b);
-    let mut start = p;
-    start.set_line_offset(0);
-    let line = b.text(&start, &p, true);
-    let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+    let indent = line_indent(tab);
     // No blanks left at the end of the line cut
     let mut cut = p;
     while !cut.starts_line() {
@@ -132,6 +129,7 @@ pub fn transpose_chars(tab: &Tab, n: c_int) {
         }
         let (mut a, mut z) = (p, p);
         if p.starts_line() || p.ends_line() || !a.backward_char() {
+            fail(tab);
             return emacs_echo(tab, "Don't have two things to transpose");
         }
         z.forward_char();
@@ -153,6 +151,7 @@ pub fn transpose_words(tab: &Tab, n: c_int) {
         word_left(&mut s2);
         // No word after: the end of the last one is not the end of a word
         if s2 < e1 || !e2.ends_word() || s1 == e1 {
+            fail(tab);
             return emacs_echo(tab, "Don't have two things to transpose");
         }
         swap(&b, (s1, e1), (s2, e2));
@@ -169,6 +168,7 @@ pub fn transpose_lines(tab: &Tab, n: c_int) {
         to_line_end(&mut e1);
         to_line_end(&mut e2);
         if line >= b.line_count() || s2 == s1 {
+            fail(tab);
             return emacs_echo(tab, "Don't have two things to transpose");
         }
         swap(&b, (s1, e1), (s2, e2));

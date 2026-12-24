@@ -19,6 +19,7 @@ use crate::debug::debug_session::debug_handle_key;
 use crate::editor::editor_block_cursor::{emacs_block_cursor_free, emacs_block_cursor_set};
 use crate::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use crate::editor::editor_emacs_base::{argument_end, argument_goes_on, argument_start};
+use crate::editor::editor_emacs_macro::macro_record;
 use crate::editor::editor_emacs::{emacs_build_ui, emacs_claims_key, emacs_close_minibuffer, emacs_echo, emacs_handle_key};
 use crate::editor::editor_expand::{editor_expand_claims_key, editor_expand_handle_key};
 use crate::editor::editor_fold::{editor_fold_claims_key, editor_fold_handle_key};
@@ -1267,6 +1268,9 @@ pub fn editor_modes_handle_key(app: App, tab: &Tab, keyval: c_uint,
             return FALSE;
         }
         let st = state_of(tab);
+        if is_emacs_like(tab.mode.get()) {
+            macro_record(keyval, state);
+        }
         if code_complete_handle_key(tab, keyval, state)
            || editor_fold_handle_key(tab, keyval, state) != FALSE
            || editor_expand_handle_key(tab, keyval, state) != FALSE

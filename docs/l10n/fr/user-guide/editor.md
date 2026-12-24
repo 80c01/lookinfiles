@@ -375,6 +375,8 @@ bas de l’onglet. Ses messages restent en anglais, comme dans Emacs.
 | Commenter les lignes | `M-;` |
 | Remplir le paragraphe, casse | `M-q` (`C-u 80 C-x f` règle la largeur), `M-u` / `M-l` / `M-c` |
 | Aller à la ligne | `M-g g` |
+| Macro clavier | `F3` enregistre, `F4` termine puis rejoue (`C-u 0 F4` : jusqu’à la fin du texte) |
+| Rectangle, registre | `C-x r k`, `C-x r y`, `C-x r t` ; `C-x r s x`, `C-x r i x`, `C-x r SPC x`, `C-x r j x` |
 | Commandes par leur nom | `M-x` (`Tab` complète) |
 
 `C-g` ou `Esc` annule une commande dans le minibuffer.

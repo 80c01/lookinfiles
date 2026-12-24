@@ -2428,6 +2428,31 @@ msgstr ""
 msgid "Close the tab / insert a file / describe the character at point"
 msgstr "Fermer l’onglet / insérer un fichier / décrire le caractère au point"
 
+#: src/chrome/help.c
+msgid ""
+"Record a keyboard macro / end it / play it (e again; C-u 0: until the text "
+"ends or a search fails); F3 records, F4 ends then plays"
+msgstr ""
+"Enregistrer une macro clavier / la terminer / la rejouer (e : encore ; C-u 0 "
+": jusqu’à la fin du texte ou une recherche sans résultat) ; F3 enregistre, "
+"F4 termine puis rejoue"
+
+#: src/chrome/help.c
+msgid ""
+"Rectangle between mark and point: kill, yank, delete, clear, open, replace "
+"by a text, number the lines, copy"
+msgstr ""
+"Rectangle entre la marque et le point : couper, coller, supprimer, vider, "
+"ouvrir, remplacer par un texte, numéroter les lignes, copier"
+
+#: src/chrome/help.c
+msgid ""
+"Register x: copy the region / the rectangle to it, insert it; keep point in "
+"it, go back there"
+msgstr ""
+"Registre x : y copier la région / le rectangle, l’insérer ; y garder le "
+"point, y revenir"
+
 #: src/chrome/help.c:319
 msgid "Undo / redo text changes (also C-_ and C-x u / C-?)"
 msgstr "Annuler / rétablir les modifications (aussi C-_ et C-x u / C-?)"

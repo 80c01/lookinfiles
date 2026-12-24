@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Emacs mode: keyboard macros (`F3`, `F4`, `C-x e`), rectangles (`C-x r k`,
+  `C-x r y`, `C-x r t`...) and registers (`C-x r s`, `C-x r SPC`...).
 - Emacs mode: numeric argument (`C-u 5`), sentences, paragraphs and expressions
   (`M-a`, `M-}`, `C-M-f`...), `C-t` / `M-t` / `C-x C-t`, `M-^`, `M-;`, `M-z`,
   `C-o`, `C-x TAB`, `C-x k`, `C-x i`, and about sixty commands by name in `M-x`.
@@ -104,6 +106,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Emacs mode: a second `C-s` starts at point; it started where the search
+  before had.
 - Emacs mode: `M-q` fills each paragraph on its own; it removed the empty line
   after the paragraph, merged those of a region and lost comment marks. `M-x`
   runs the command named, not one whose name is a part of it.

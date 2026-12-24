@@ -57,6 +57,7 @@ pub enum Command {
     Other,
     Kill,
     Yank,
+    Macro,
 }
 
 const MARKS_MAX: usize = 16;
@@ -70,6 +71,7 @@ struct Argument {
     times: u32, // C-u pressed
     digits: Option<c_int>,
     minus: bool,
+    keys: usize, // pressed for it
     goes_on: bool, // the last key was one of it
 }
 
@@ -79,6 +81,7 @@ const ARGUMENT_MAX: c_int = 1_000_000;
 #[derive(Default)]
 struct Past {
     last: Command,
+    failed: bool,
     this: Command,
     marks: Vec<gtk4::TextMark>, // the older marks, for C-u C-SPC; the last one last
     arg: Argument,
@@ -87,6 +90,17 @@ struct Past {
 
 fn past<R>(tab: &Tab, f: impl FnOnce(&mut Past) -> R) -> R {
     f(&mut tab.ext.get_or_init::<RefCell<Past>>().borrow_mut())
+}
+
+/// The command could do nothing (the end of the text, no match): a keyboard
+/// macro stops there
+pub fn fail(tab: &Tab) {
+    past(tab, |p| p.failed = true);
+}
+
+/// Whether a command failed since asked last
+pub fn take_failure(tab: &Tab) -> bool {
+    past(tab, |p| std::mem::take(&mut p.failed))
 }
 
 /// A command starts
@@ -133,6 +147,7 @@ pub fn argument_start(tab: &Tab) {
     past(tab, |p| {
         p.arg.times = (p.arg.times + 1).min(20);
         p.arg.goes_on = true;
+        p.arg.keys += 1;
     });
     argument_shown(tab);
 }
@@ -151,6 +166,7 @@ pub fn argument_key(tab: &Tab, c: Option<char>) -> bool {
             _ => return false,
         }
         a.goes_on = true;
+        a.keys += 1;
         true
     });
     if used {
@@ -162,6 +178,11 @@ pub fn argument_key(tab: &Tab, c: Option<char>) -> bool {
 /// Whether the key just run was one of the argument (asked once a key)
 pub fn argument_goes_on(tab: &Tab) -> bool {
     past(tab, |p| std::mem::take(&mut p.arg.goes_on))
+}
+
+/// How many keys it took
+pub fn argument_keys(tab: &Tab) -> usize {
+    past(tab, |p| p.arg.keys)
 }
 
 pub fn argument_end(tab: &Tab) {
@@ -355,7 +376,10 @@ pub fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, defau
     });
     let (Some(p), Some(entry), Some(echo)) = (mb_prompt(tab), mb_entry(tab), mb_echo(tab)) else { return };
     p.set_text(prompt);
+    // The text of the last prompt goes: not a step of the search that starts
+    set(tab, |s| s.emacs_is_setting = TRUE);
     entry.set_text(default_val);
+    set(tab, |s| s.emacs_is_setting = FALSE);
     p.set_visible(true);
     entry.set_visible(true);
     echo.set_visible(false);

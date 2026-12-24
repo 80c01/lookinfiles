@@ -1777,12 +1777,9 @@ fn pages() {
     world_free(w);
 }
 
-/// C-s / C-r (the entry emptied first: see isearch_exit)
+/// C-s / C-r
 #[track_caller]
 fn search(w: *mut World, forward: bool) {
-    if mini_mode(w) == EMACS_MINI_NONE {
-        set_entry(w, "");
-    }
     assert!(key(w, if forward { gdk::GDK_KEY_s } else { gdk::GDK_KEY_R }, gdk::GDK_CONTROL_MASK));
     assert_eq!(mini_mode(w), if forward { EMACS_MINI_ISEARCH_FWD } else { EMACS_MINI_ISEARCH_BWD });
 }
@@ -1813,6 +1810,8 @@ fn press(keys: &str) {
             "RET" => gdk::GDK_KEY_Return,
             "TAB" => gdk::GDK_KEY_Tab,
             "next" => gdk::GDK_KEY_Page_Down,
+            "F3" => gdk::GDK_KEY_F3,
+            "F4" => gdk::GDK_KEY_F4,
             _ => k.chars().next().unwrap() as i32,
         };
         let app = tabp(w).app.get().unwrap();
@@ -2027,6 +2026,35 @@ fn commands() {
         ("a  \n  b\t|\n", "M-x d e l e t e - t r a i l i n g - w h i t e s p a c e RET", "a\n  b|\n"),
         ("a|b", "M-x n o - u n d o RET", "a|b"), // no part of a name runs
         ("a|b", "C-x ! C-f", "ab|"),
+        // keyboard macros: moves, typing, a search, the minibuffer
+        ("|a\nb\nc\nd", "C-x ( - C-n C-a C-x ) C-x e", "-a\n-b\n|c\nd"),
+        ("|a\nb\nc\nd", "F3 - C-n C-a F4 F4 e", "-a\n-b\n-c\n|d"),
+        ("|a\nb\nc\nd", "F3 - C-n C-a C-u 2 C-x e", "-a\n-b\n-c\n|d"),
+        ("|a\nb\nc", "F3 C-e ; C-n F4 C-u 0 F4", "a;\nb;\nc;|"), // up to the last line
+        ("|x1 x2 x3", "F3 C-s x RET y F4 C-u 0 F4", "xy1 xy2 xy|3"),
+        ("|a\nb\nc", "F3 - C-n C-a F4 C-u 0 F4 C-/ C-/", "|a\nb\nc"), // each run one undo
+        ("|a b", "F3 M-x u p c a s e - w o r d RET F4 F4", "A B|"),
+        ("|ab", "F3 x DEL RET F4 F4", "\n\n|ab"),
+        ("|ab", "F3 x C-g F4 C-f", "x\na|b"), // C-g: the macro before stays
+        // a search starts at point, whatever the one before was
+        ("|a b a b a", "C-s a RET C-s b RET", "a b| a b a"),
+        ("|a b a b a", "C-s a C-s RET C-s b RET", "a b a b| a"),
+        ("a b a b| a", "C-r a RET C-r a RET", "|a b a b a"),
+        // rectangles
+        ("a|bc\ndef\nghi", "C-SPC C-n C-n C-f C-x r k", "ac\ndf\ng|i"),
+        ("a|bc\ndef\nghi", "C-SPC C-n C-n C-f C-x r k M-< C-x r y", "bac\nedf\nh|gi"),
+        ("a|bc\nd\nghi", "C-SPC C-n C-n C-u 2 C-f C-x r k M-> RET C-x r y", "a\nd\ng\nbc\n  \nhi|"),
+        ("a|bc\ndef", "C-SPC C-n C-f C-x r M-w M-> C-x r y", "abc\ndefb\n   e|"),
+        ("a|bc\ndef", "C-SPC C-n C-f C-x r c", "a c\nd |f"),
+        ("a|bc\ndef", "C-SPC C-n C-f C-x r o", "a bc\nd e|f"),
+        ("a|bc\ndef", "C-SPC C-n C-f C-x r t X Y RET", "aXYc\ndXY|f"),
+        ("|a\nb", "C-SPC C-n C-x r N", "1 a\n2 |b"),
+        ("a|bc\ndef", "C-x r z C-f", "ab|c\ndef"),
+        // registers
+        ("|ab cd", "C-SPC M-f C-x r s q C-e C-x r i q", "ab cdab|"),
+        ("ab| cd", "C-x r SPC p M-> C-x r j p", "ab| cd"),
+        ("a|b\ncd", "C-SPC C-n C-f C-x r r t M-> C-x r i t", "ab\ncdb\n  d|"),
+        ("a|b", "C-x r j Z", "a|b"),
         // C-y leaves the mark before the text
         ("|ab cd", "C-k C-y C-x C-x", "|ab cd^"),
     ]);
@@ -2311,12 +2339,11 @@ fn isearch_exit() {
         set_entry(w, "ba");
         cursor_at(w, 6);
         (*st).emacs_is_origin = 1;
-        // C behaviour kept: the entry still holds "ba", so opening the next
-        // search runs one stale step that puts the cursor back where the
-        // previous search started, and the new search starts there
+        // The entry still holds "ba": the new search starts at point all the
+        // same, not where the one before did
         assert!(key(w, gdk::GDK_KEY_s, ctrl));
-        assert_eq!((*st).emacs_is_origin, 1);
-        assert_eq!(cursor(w), 1);
+        assert_eq!((*st).emacs_is_origin, 6);
+        assert_eq!(cursor(w), 6);
         assert_eq!(entry(w), "");
         assert_eq!(steps_len(w), 0);
         isearch_exit_(w, false);

@@ -8,6 +8,7 @@ use crate::editor::editor_emacs_base::*;
 use crate::editor::editor_emacs_edit::*;
 use crate::editor::editor_emacs_kill::{copy_region, kill, kill_region, yank, yank_pop};
 use crate::editor::editor_emacs_move::*;
+use crate::editor::editor_emacs_rect::{self as rect, Cut};
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
 use crate::glib::TRUE;
 use gtk4::gdk::ffi as gdk;
@@ -37,7 +38,11 @@ fn n(arg: Arg) -> c_int {
 fn kill_to(tab: &Tab, n: c_int, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) {
     let Some(b) = tab_buffer(tab) else { return };
     let p = b.iter_at_mark(&b.get_insert());
-    kill(tab, &p, &moved(&p, n, forward, backward));
+    let to = moved(&p, n, forward, backward);
+    if to == p {
+        fail(tab);
+    }
+    kill(tab, &p, &to);
 }
 
 /// C-k: to the end of the line, the line break when there; n lines with an
@@ -76,14 +81,14 @@ fn kill_whole_line(tab: &Tab, _arg: Arg) {
 fn line_start(tab: &Tab, arg: Arg) {
     let below = n(arg) - 1;
     go(tab, below, |it| { it.forward_line(); }, |it| { it.backward_line(); });
-    go(tab, 1, |it| it.set_line_offset(0), |_| ());
+    go_in_line(tab, |it| it.set_line_offset(0));
 }
 
 fn line_end(tab: &Tab, arg: Arg) {
     if n(arg) != 1 {
         line_start(tab, arg);
     }
-    go(tab, 1, to_line_end, |_| ());
+    go_in_line(tab, to_line_end);
 }
 
 /// C-v / M-v: a page, or n lines
@@ -130,6 +135,7 @@ fn zap(tab: &Tab, c: char, n: c_int) {
     for _ in 0..n.max(1) {
         loop {
             if to.is_end() {
+                fail(tab);
                 return emacs_echo(tab, &format!("Search failed: {c}"));
             }
             let found = to.char() == c;
@@ -151,7 +157,7 @@ const COMMANDS: &[Command] = &[
     command("backward-word", &["M-b"], |t, a| go(t, -n(a), word_right, word_left)),
     command("move-beginning-of-line", &["C-a"], line_start),
     command("move-end-of-line", &["C-e"], line_end),
-    command("back-to-indentation", &["M-m"], |t, _| go(t, 1, to_indentation, |_| ())),
+    command("back-to-indentation", &["M-m"], |t, _| go_in_line(t, to_indentation)),
     command("forward-sentence", &["M-e"], |t, a| go(t, n(a), sentence_right, sentence_left)),
     command("backward-sentence", &["M-a"], |t, a| go(t, -n(a), sentence_right, sentence_left)),
     command("forward-paragraph", &["M-}"], |t, a| go(t, n(a), paragraph_right, paragraph_left)),
@@ -193,7 +199,7 @@ const COMMANDS: &[Command] = &[
     command("delete-blank-lines", &["C-x C-o"], |t, a| delete_blank_lines(t, n(a))),
     command("comment-line", &["M-;", "C-x C-;"], |t, a| comment_lines(t, n(a))),
     command("fill-paragraph", &["M-q"], |t, a| fill_paragraph(t, n(a))),
-    command("set-fill-column", &["C-x f"], set_fill_column),
+    command("set-fill-column", &["C-x f", "C-x F"], set_fill_column),
     command("upcase-word", &["M-u"], |t, a| change_case(t, CASE_UPPER, n(a))),
     command("downcase-word", &["M-l"], |t, a| change_case(t, CASE_LOWER, n(a))),
     command("capitalize-word", &["M-c"], |t, a| change_case(t, CASE_CAPITALIZE, n(a))),
@@ -206,6 +212,23 @@ const COMMANDS: &[Command] = &[
     command("delete-trailing-whitespace", &[], |t, a| delete_trailing(t, n(a))),
     command("count-words", &[], |t, a| count_words(t, n(a))),
     command("what-cursor-position", &["C-x ="], |t, a| describe_char(t, n(a))),
+    command("kill-rectangle", &["C-x r k"], |t, _| rect::cut(t, Cut::Kill)),
+    command("copy-rectangle-as-kill", &["C-x r M-w"], |t, _| rect::cut(t, Cut::Copy)),
+    command("delete-rectangle", &["C-x r d"], |t, _| rect::cut(t, Cut::Delete)),
+    command("clear-rectangle", &["C-x r c"], |t, _| rect::cut(t, Cut::Clear)),
+    command("open-rectangle", &["C-x r o"], |t, _| rect::cut(t, Cut::Open)),
+    command("yank-rectangle", &["C-x r y"], |t, _| rect::yank_rectangle(t)),
+    command("rectangle-number-lines", &["C-x r N"], |t, _| rect::number_lines(t)),
+    command("string-rectangle", &["C-x r t"], |t, _| {
+        emacs_prompt(t, "String rectangle: ", "", Some(Rc::new(|t, text, _| rect::replace_with(t, text.unwrap_or_default()))), None)
+    }),
+    command("copy-to-register", &["C-x r s"], |t, _| read_char(t, "Copy to register: ", 1, rect::copy_to_register)),
+    command("copy-rectangle-to-register", &["C-x r r"], |t, _| {
+        read_char(t, "Copy rectangle to register: ", 1, rect::rectangle_to_register)
+    }),
+    command("insert-register", &["C-x r i"], |t, _| read_char(t, "Insert register: ", 1, rect::insert_register)),
+    command("point-to-register", &["C-x r SPC"], |t, _| read_char(t, "Point to register: ", 1, rect::point_to_register)),
+    command("jump-to-register", &["C-x r j"], |t, _| read_char(t, "Jump to register: ", 1, rect::jump_to_register)),
     command("insert-file", &["C-x i"], |t, _| {
         emacs_prompt(t, "Insert file: ", "", Some(Rc::new(|t, name, _| insert_file(t, name.unwrap_or_default()))), None)
     }),
@@ -231,7 +254,9 @@ pub fn key_name(keyval: c_uint, state: c_uint) -> String {
         ""
     };
     if special.is_empty() {
-        match key_char(lower(keyval)) {
+        // Shift tells letters apart only without Ctrl and Alt (C-x r N)
+        let plain = state & (gdk::GDK_CONTROL_MASK | gdk::GDK_ALT_MASK) == 0;
+        match key_char(if plain { keyval } else { lower(keyval) }) {
             Some(c) => name.push(c),
             None => name.push_str("that key"),
         }

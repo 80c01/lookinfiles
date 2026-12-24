@@ -24,7 +24,17 @@ pub fn move_step(tab: &Tab, step: MovementStep, by: c_int) {
             b.move_mark(&b.selection_bound(), &at);
         }
     }
+    let place = || {
+        let p = b.iter_at_mark(&b.get_insert());
+        (p.line(), p.offset())
+    };
+    let was = place();
     view.emit_move_cursor(step, by, mark.is_some());
+    // On the last line, GTK goes to its end
+    let edge = if by > 0 { b.line_count() - 1 } else { 0 };
+    if place() == was || (was.0 == edge && place().0 == edge && view.wrap_mode() == gtk4::WrapMode::None) {
+        fail(tab);
+    }
 }
 
 /// A long move leaves the mark where it started, unless a region is active
@@ -48,10 +58,23 @@ pub fn moved(it: &TextIter, n: c_int, forward: fn(&mut TextIter), backward: fn(&
     it
 }
 
+/// Move point in its line (already there is no failure)
+pub fn go_in_line(tab: &Tab, to: fn(&mut TextIter)) {
+    let Some(b) = tab_buffer(tab) else { return };
+    let mut it = b.iter_at_mark(&b.get_insert());
+    to(&mut it);
+    move_point(tab, &it);
+}
+
 /// Move point so
 pub fn go(tab: &Tab, n: c_int, forward: fn(&mut TextIter), backward: fn(&mut TextIter)) {
     let Some(b) = tab_buffer(tab) else { return };
-    move_point(tab, &moved(&b.iter_at_mark(&b.get_insert()), n, forward, backward));
+    let p = b.iter_at_mark(&b.get_insert());
+    let to = moved(&p, n, forward, backward);
+    if to == p && n != 0 {
+        fail(tab);
+    }
+    move_point(tab, &to);
 }
 
 pub fn char_right(it: &mut TextIter) {
@@ -270,4 +293,13 @@ pub fn list_down(it: &mut TextIter) {
             skip_string(&mut to, true);
         }
     }
+}
+
+/// The blanks the line of point starts with, up to point
+pub fn line_indent(tab: &Tab) -> String {
+    let Some(b) = tab_buffer(tab) else { return String::new() };
+    let p = b.iter_at_mark(&b.get_insert());
+    let mut start = p;
+    start.set_line_offset(0);
+    b.text(&start, &p, true).chars().take_while(|c| c.is_whitespace()).collect()
 }

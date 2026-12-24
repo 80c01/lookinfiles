@@ -460,7 +460,9 @@ pub mod editor {
     pub mod editor_emacs_edit;
     pub mod editor_emacs_isearch;
     pub mod editor_emacs_kill;
+    pub mod editor_emacs_macro;
     pub mod editor_emacs_move;
+    pub mod editor_emacs_rect;
     pub mod editor_emacs_replace;
     pub mod editor_defs;
     pub mod editor_expand;
