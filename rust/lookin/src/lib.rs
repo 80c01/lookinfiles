@@ -419,6 +419,7 @@ pub mod preview {
     pub mod viewer_text;
     pub mod web_address;
     pub mod web_keys;
+    pub mod web_view;
 }
 
 pub mod search {

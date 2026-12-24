@@ -2073,6 +2073,10 @@ Layers, from bottom to top
   New windows become tabs, downloads go to the default application, DevTools
   are off. COM handlers are written in C (one object type for every handler
   interface).
+- `web_view` — `WebView`, the engine's view behind safe calls, and
+  `WebViewEvents`, what the engine tells its owner (changes, new window,
+  close...); the engine knows the owner by a number, so nothing reaches one
+  that is gone.
 - `diff_tab` — side-by-side and unified **Diff** tabs (`app->diff_pages`,
   `VirtualLayout.diff_pages`, movable like Video / Canvas tabs): reads files
   or Git `HEAD` (`git_read_head_blob()`) and runs `side_diff` in a `GTask`
@@ -2081,7 +2085,7 @@ Layers, from bottom to top
   switch, hunk navigation (`Alt+Down`/`Up`, `]c`/`[c`, `M-n`/`M-p`), Swap,
   Refresh, and `Enter` to open the file at that line (`editor_open_at()`).
 - `browser` — browser tabs, opened in the preview notebook and movable like
-  editor tabs (`editor_page_set_movable()`) (`web_engine`; without one
+  editor tabs (`editor_page_set_movable()`) (`web_view`; without an engine
   `browser_open()` hands the URI to the default browser): back / forward /
   reload, address bar (`web_address`), the web view. Opened by `Ctrl+Shift+B` (`ui`), the Help tab's web links,
   web bookmarks and the files menu (HTML files). Everything stays in the

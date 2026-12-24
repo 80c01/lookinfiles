@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 5230 | -15111 |
-| raw_ptr | 38798 | 5589 | -33209 |
-| extern_fn | 6957 | 450 | -6507 |
+| unsafe | 20341 | 5220 | -15121 |
+| raw_ptr | 38798 | 5578 | -33220 |
+| extern_fn | 6957 | 449 | -6508 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 25 | -239 |
@@ -283,22 +283,22 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 91.4 %
+## Step 5: widgets and features (layers 2 to 5): 91.5 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 360 modules above layer 1 since the crates of step 5 came in (27477 then, 2354 now). 225 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 361 modules above layer 1 since the crates of step 5 came in (27477 then, 2333 now). 226 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 13 |
 | canvas/ | 26 | 24 | 1874 | 12 |
-| chrome/ | 13 | 0 | 1817 | 66 |
+| chrome/ | 13 | 0 | 1817 | 64 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 26 | 2978 | 49 |
 | core/ | 24 | 5 | 1816 | 1270 |
 | debug/ | 8 | 5 | 1160 | 11 |
 | diskuse/ | 7 | 6 | 761 | 10 |
 | editor/ | 44 | 39 | 2646 | 7 |
-| explorer/ | 24 | 10 | 1914 | 79 |
+| explorer/ | 24 | 10 | 1914 | 77 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 14 | 5 | 468 | 18 |
 | git/ | 13 | 12 | 1219 | 4 |
@@ -308,7 +308,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 360 modules above 
 | notes/ | 4 | 0 | 359 | 26 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 3 | 110 | 0 |
-| preview/ | 35 | 28 | 2357 | 245 |
+| preview/ | 36 | 29 | 2357 | 228 |
 | search/ | 11 | 6 | 1089 | 15 |
 | sysmon/ | 3 | 1 | 310 | 8 |
 | tasks/ | 6 | 1 | 553 | 74 |

@@ -325,3 +325,10 @@ pub unsafe fn gtk_gesture_single_get_current_button(gesture: *mut c_void) -> u32
         None => unsafe { real_gtk_gesture_single_get_current_button(gesture) },
     }
 }
+
+/// The button of a click gesture, through its hook
+pub fn click_button(gesture: &gtk4::GestureClick) -> u32 {
+    use gtk4::glib::object::ObjectType;
+    // SAFETY: a live gesture
+    unsafe { gtk_gesture_single_get_current_button(gesture.as_ptr().cast()) }
+}

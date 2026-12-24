@@ -533,7 +533,7 @@ pub unsafe fn on_window_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
     if !is_emacs_tab && state & CONTROL != 0 && state & SHIFT != 0 && state & ALT == 0
        && is_key(keyval, &[GDK_KEY_b as c_uint, GDK_KEY_B as c_uint])
     {
-        browser_open(app, std::ptr::null());
+        browser_open(app, None);
         return TRUE;
     }
 

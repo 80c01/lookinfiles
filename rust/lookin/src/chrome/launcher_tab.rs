@@ -171,11 +171,10 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
     let Some(page) = lt.page.upgrade() else { return };
     let Some(nb) = notebook_of(&page) else { return };
     let at = nb.page_num(&page);
-    let nb_ptr: *mut gtk::ffi::GtkNotebook = nb.as_ptr();
     // SAFETY: the application and a live notebook of it (held here)
     unsafe {
         match a.kind {
-            LaunchKind::Web => browser_new_tab_in(app, nb_ptr),
+            LaunchKind::Web => browser_new_tab_in(app, Some(&nb)),
             LaunchKind::Jupyter => ipynb_tab_new_untitled(app, &nb),
             LaunchKind::Canvas => {
                 let canvas = notes_new_canvas(app);

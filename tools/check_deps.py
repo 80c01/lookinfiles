@@ -263,6 +263,7 @@ RULES = {
     "web_address": "",
     "web_keys": "",
     "web_engine": "i18n,app_paths,module_path,profile",
+    "web_view": "web_engine",
     "path_globs": "",
     "xml_text": "",
     "text_search": "code_index,i18n",

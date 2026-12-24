@@ -392,9 +392,7 @@ fn on_link(hg: &HelpGuide, url: &[u8]) {
                   if results { highlight.as_deref() } else { None });
         }
         USER_GUIDE_LINK_WEB => {
-            let u = crate::glib::cstring(url);
-            // SAFETY: the application, a C string
-            unsafe { browser_open(hg.app, u.as_ptr()) }; // a browser tab, or the default browser
+            browser_open(hg.app, Some(url)); // a browser tab, or the default browser
         }
         USER_GUIDE_LINK_APP => {
             if page.as_deref() == Some(ACTION_WELCOME) {

@@ -128,7 +128,7 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
             Action::OpenDefaultApp => open_default_app(app, path),
             Action::OpenBrowser => {
                 if let Some(uri) = file_uri(path_c) {
-                    browser_open(app, uri.as_ptr());
+                    browser_open(app, Some(uri.to_bytes()));
                 }
             }
             Action::Rename => rename_selected_in_tree(app),
@@ -352,19 +352,16 @@ fn on_right_click(app: App, gesture: &gtk4::GestureClick, x: f64, y: f64) {
 
 /// The mouse's back / forward buttons: the folder shown before / after
 fn on_side_button(app: App, gesture: &gtk4::GestureClick) {
-    // SAFETY: a live gesture; the application's data
-    unsafe {
-        let button = crate::test_hooks::gtk_gesture_single_get_current_button(gesture.as_ptr().cast());
-        if button != 8 && button != 9 {
-            gesture.set_state(gtk4::EventSequenceState::Denied); // left to the others
-            return;
-        }
-        gesture.set_state(gtk4::EventSequenceState::Claimed);
-        if button == 8 {
-            go_back_directory(app);
-        } else {
-            go_forward_directory(app);
-        }
+    let button = crate::test_hooks::click_button(gesture);
+    if button != 8 && button != 9 {
+        gesture.set_state(gtk4::EventSequenceState::Denied); // left to the others
+        return;
+    }
+    gesture.set_state(gtk4::EventSequenceState::Claimed);
+    if button == 8 {
+        go_back_directory(app);
+    } else {
+        go_forward_directory(app);
     }
 }
 

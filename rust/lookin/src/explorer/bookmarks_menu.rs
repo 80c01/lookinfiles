@@ -86,8 +86,7 @@ pub fn bookmarks_activate_selected(app: App) {
     let target_c = crate::glib::cstring(&target);
     // Web pages in a browser tab when there are browser tabs
     if browser_available() != FALSE && web_address_is_web(&target) {
-        // SAFETY: the application, a C string
-        unsafe { browser_open(app, target_c.as_ptr()) };
+        browser_open(app, Some(&target));
         return;
     }
     if bookmark_target_is_uri(&target) {
