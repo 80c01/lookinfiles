@@ -39,7 +39,7 @@ use crate::explorer::file_list_nav::toggle_notes_view;
 use crate::explorer::fs_watch::fs_watch_free;
 use crate::explorer::remote_session::remote_session_shutdown;
 use crate::explorer::remote_store::remote_free;
-use crate::explorer::tree_nav::{select_by_path, select_first_row};
+use crate::explorer::tree_nav::{select_first_row, tree_nav_select_by_path};
 use crate::gettext::tr;
 use crate::games::game_rand::game_rand_start;
 use crate::git::git_state::git_state_take;
@@ -104,7 +104,7 @@ fn open_start_file(app: App, path: &[u8]) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         let c_path = crate::glib::cstring(path);
-        select_by_path(app, c_path.as_ptr());
+        tree_nav_select_by_path(app, path);
         let name = crate::glib::cstring(crate::glib::basename(path));
         editor_open_file(app, name.as_ptr(), c_path.as_ptr());
         // None: not editable (media, too large...): keep the preview
@@ -421,8 +421,7 @@ pub unsafe extern "C" fn lookin_main(argc: c_int, argv: *mut *mut c_char) -> c_i
                     toggle_notes_view(app);
                 }
                 if note_type_from_filename(&note_path) == NOTE_TYPE_CANVAS {
-                    let c_note = crate::glib::cstring(&note_path);
-                    select_by_path(app, c_note.as_ptr());
+                    tree_nav_select_by_path(app, &note_path);
                     let mut title = crate::glib::basename(&note_path).to_vec();
                     // ".canvas"
                     if let Some(dot) = title.iter().rposition(|&c| c == b'.') {

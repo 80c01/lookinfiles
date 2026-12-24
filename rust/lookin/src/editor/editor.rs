@@ -26,9 +26,9 @@ use crate::editor::editor_view::{editor_view_active, editor_view_build, editor_v
 use crate::editor::editor_watch::{editor_watch_before_save, editor_watch_is_reloading, editor_watch_record,
                                   editor_watch_sync_view, EDITOR_WATCH_SAVE_OK, EDITOR_WATCH_SAVE_RELOADED};
 use crate::editor::file_save::file_save_text;
-use crate::explorer::explorer_tree::explorer_tree_get_selected;
 use crate::explorer::fs_watch::monitor_file;
 use crate::explorer::nav_history::nav_history_file_opened;
+use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::theme::icons::file_type_label;
@@ -96,12 +96,7 @@ fn preview_set_file(app: App, path: &[u8], name: Option<&[u8]>) {
 
 /// The path of the row selected in the explorer
 fn selected_path(app: App) -> Option<Vec<u8>> {
-    let tree: crate::explorer::explorer_tree::Tree = app.tree.ptr().cast();
-    if tree.is_null() {
-        return None;
-    }
-    // SAFETY: the explorer tree of the application; its row NULL or live
-    unsafe { explorer_tree_get_selected(tree).as_ref().and_then(|r| bytes_of(r.path)) }
+    tree_nav_selected_row(app).map(|r| r.path_bytes())
 }
 
 /// The preview's minimap follows the layout

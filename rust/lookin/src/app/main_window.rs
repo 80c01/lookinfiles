@@ -36,11 +36,13 @@ use crate::editor::editor_watch::editor_watch_check_all;
 use crate::explorer::bookmarks::{bookmarks_add_requested, bookmarks_init};
 use crate::explorer::bookmarks_menu::bookmarks_attach_context_menu;
 use crate::explorer::explorer_keys::on_tree_key_press;
-use crate::explorer::explorer_tree::{explorer_tree_get_selected, explorer_tree_get_widget, explorer_tree_new, ExplorerTreeObj};
+use crate::explorer::explorer_row::RowObj;
+use crate::explorer::explorer_tree::ExplorerTreeObj;
 use crate::explorer::file_list::{on_tree_row_toggled, populate_tree, refresh_git_status_in_place};
 use crate::explorer::file_list_nav::on_row_activated;
 use crate::explorer::file_list_nav::refresh_listing;
 use crate::explorer::files_menu::files_menu_attach;
+use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::explorer::fs_watch::{fs_watch_git_changed, monitor_directory};
 use crate::explorer::remote_menu::remote_attach_context_menu;
 use crate::explorer::remote_mounts::remote_mounts_cleanup_stale;
@@ -86,7 +88,6 @@ use crate::gtk_glue::borrow_c;
 use gtk4::glib::translate::{IntoGlib, IntoGlibPtr, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{glib, Orientation, PolicyType};
-use std::cell::Cell;
 use std::ffi::{c_int, c_uint};
 use std::rc::Rc;
 use crate::core::app_events::{APP_EVENT_ADD_BOOKMARK, APP_EVENT_CHROME_CHANGED, APP_EVENT_CLOSE_TAB, APP_EVENT_DIAGNOSTICS_CHANGED, APP_EVENT_EDIT_PATH, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL, APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_LATEX_SAVED, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_PREVIEW_LOCATION, APP_EVENT_PREVIEW_PATH, APP_EVENT_PREVIEW_STALE, APP_EVENT_QUIT, APP_EVENT_RUN_DEEP_SEARCH, APP_EVENT_SAVE_SEARCH_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK, APP_EVENT_SHOW_WELCOME, APP_EVENT_STATUS_CHANGED};
@@ -188,8 +189,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     window.set_default_size(win_width, win_height);
 
     // Left pane: explorer tree (files, bookmarks, notes, remote views)
-    let explorer = explorer_tree_new();
-    let tree_view = borrow_c(explorer_tree_get_widget(explorer)).clone();
+    let explorer = ExplorerTreeObj::new();
+    let tree_view = explorer.widget();
     tree_view.set_widget_name("file-tree");
 
     let left_scroll = named_scroll("left-scroll");
@@ -350,7 +351,9 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let prefs_btn = icon_button(c"applications-system", Some(&crate::gettext::tr("Preferences (Ctrl+,)")));
     prefs_btn.add_css_class("status-pill");
     prefs_btn.connect_clicked(move |_| unsafe { crate::chrome::preferences::preferences_show(app, std::ptr::null()) });
-    app.tree.set_ptr(explorer.cast());
+    // The tree lives as long as the program: the application only points at it
+    std::mem::forget(explorer.clone());
+    app.tree.set(Some(explorer.upcast_ref()));
     app.tree_view.set(Some(tree_view.upcast_ref()));
     window.connect_is_active_notify(move |w| {
         if w.is_active() {
@@ -426,15 +429,12 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
 
     monitor_directory(app);
 
-    // SAFETY: a live tree (explorer_tree_new())
-    if let Some(tree) = unsafe { ExplorerTreeObj::from_raw(explorer) } {
-        // SAFETY: the tree of the signal, the window built
-        let id = tree.connect_selection_changed(move |tree| unsafe { on_selection_changed(app, tree) });
-        // SAFETY: the id of a connected handler, kept to block it
-        app.selection_changed_id.set(unsafe { id.as_raw() });
-        tree.connect_row_toggled(move |_, row, expanded| on_tree_row_toggled(app, row, expanded));
-        tree.connect_row_activated(move |_, row| on_row_activated(app, row));
-    }
+    // SAFETY: the tree of the signal, the window built
+    let id = explorer.connect_selection_changed(move |tree| unsafe { on_selection_changed(app, tree) });
+    // SAFETY: the id of a connected handler, kept to block it
+    app.selection_changed_id.set(unsafe { id.as_raw() });
+    explorer.connect_row_toggled(move |_, row, expanded| on_tree_row_toggled(app, row, expanded));
+    explorer.connect_row_activated(move |_, row| on_row_activated(app, row));
 
     capture_keys(&tree_view, app, on_tree_key_press);
     focus_route::mark_nav(&tree_view);
@@ -447,8 +447,8 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     let tree_click_ctrl = gtk4::GestureClick::new();
     tree_click_ctrl.set_button(gtk4::gdk::BUTTON_PRIMARY);
     tree_click_ctrl.set_propagation_phase(gtk4::PropagationPhase::Capture);
-    // The row selected when the button went down (its address, only compared)
-    let pressed_row = Rc::new(Cell::new(0usize));
+    // The row selected when the button went down, only compared
+    let pressed_row = Rc::new(glib::WeakRef::<RowObj>::new());
     tree_click_ctrl.connect_pressed(glib::clone!(
         #[strong]
         pressed_row,
@@ -459,7 +459,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
                     borrow_c(app.tree_view.ptr()).grab_focus();
                 }
                 if app.tree.is_set() {
-                    pressed_row.set(explorer_tree_get_selected(app.tree.ptr().cast()) as usize);
+                    pressed_row.set(tree_nav_selected_row(app).as_ref());
                 }
             }
         }
@@ -467,15 +467,12 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     // A click on the row already selected changes no selection: bring the
     // preview back in front all the same
     tree_click_ctrl.connect_released(move |_, n_press, _, _| {
-        // SAFETY: as above
-        unsafe {
-            let pressed = pressed_row.get();
-            if n_press != 1 || !app.tree.is_set() || pressed == 0 {
-                return;
-            }
-            if explorer_tree_get_selected(app.tree.ptr().cast()) as usize == pressed {
-                viewer_show_preview_page(app);
-            }
+        let pressed = pressed_row.upgrade();
+        if n_press != 1 || !app.tree.is_set() || pressed.is_none() {
+            return;
+        }
+        if tree_nav_selected_row(app) == pressed {
+            viewer_show_preview_page(app);
         }
     });
     tree_view.add_controller(tree_click_ctrl);

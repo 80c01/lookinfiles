@@ -9,6 +9,8 @@
 //! branches popover (rows, Ctrl+Q, a checkout); status_bar_free(). Needs a
 //! display: skipped without one.
 
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_select};
 use lookin::core::app_types::EditorTab;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
@@ -22,12 +24,9 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::status_bar::*;
 use gtk4::glib::object::ObjectType;
 use lookin::core::app_events::*;
-use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_n_children, ExplorerRow};
-use lookin::explorer::explorer_tree::*;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
-use lookin::explorer::tree_nav::select_row;
 use lookin::git::git_state::{git_state_make, git_state_put};
 use lookin::preview::preview_doc::PreviewDoc;
 use lookin::preview::preview_location::preview_location_shown;
@@ -122,7 +121,7 @@ fn reload() {
     // SAFETY: the AppData, a C string
     unsafe { reload_directory(app(), r.as_ptr()) };
     let end = Instant::now() + Duration::from_secs(10);
-    while row_named("big.bin").is_null() && Instant::now() < end {
+    while row_named("big.bin").is_none() && Instant::now() < end {
         // SAFETY: GTK initialized
         if unsafe { gffi::g_main_context_iteration(null_mut(), 0) } == 0 {
             std::thread::sleep(Duration::from_millis(1));
@@ -213,7 +212,7 @@ fn setup() {
         (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
         let a = app;
-        lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast())
+        tree_nav_tree(app)
             .expect("a tree")
             .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
         crate::support::app::with_viewer(app);
@@ -260,18 +259,9 @@ fn setup() {
     reload();
 }
 
-fn row_named(name: &str) -> *mut ExplorerRow {
-    // SAFETY: the tree's root row and its children
-    unsafe {
-        let r = explorer_tree_get_root((*app()).tree.ptr().cast());
-        for i in 0..explorer_row_n_children(r) {
-            let c = explorer_row_child(r, i as c_uint);
-            if borrowed((*c).name) == Some(name) {
-                return c;
-            }
-        }
-    }
-    null_mut()
+fn row_named(name: &str) -> Option<RowObj> {
+    let root = tree_nav_tree(app()).expect("a tree").root();
+    root.children().into_iter().find(|c| c.name() == name)
 }
 
 fn set_git(changes: bool, upstream: bool, ahead: c_uint, behind: c_uint) {
@@ -421,7 +411,7 @@ fn notice_case() {
 }
 
 fn select_named(name: &str) {
-    select_row(app(), row_named(name));
+    tree_nav_select(app(), &row_named(name).expect("a row of that name"));
 }
 
 fn preview_bar_case() {
@@ -431,8 +421,7 @@ fn preview_bar_case() {
     setup();
     let app = app();
     // Nothing selected: only the bar
-    // SAFETY: the AppData's tree
-    unsafe { explorer_tree_unselect_all((*app).tree.ptr().cast()) };
+    tree_nav_tree(app).expect("a tree").unselect_all();
     update();
     assert!(!visible(pv(0)));
     assert!(!visible(pv(3)));
@@ -472,8 +461,7 @@ fn preview_bar_case() {
     assert!(!visible(pv(3)));
     assert!(visible(pv(4)));
     // An editor tab's file shown, not selected: the bar is the file's
-    // SAFETY: the AppData's tree
-    unsafe { explorer_tree_unselect_all((*app).tree.ptr().cast()) };
+    tree_nav_tree(app).expect("a tree").unselect_all();
     let tab = EditorTab::new_tab();
     tab.path.set(Some(full_c.to_bytes()));
     tab.name.set(Some(b"tab-name"));

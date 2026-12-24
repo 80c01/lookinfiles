@@ -7,6 +7,9 @@
 //! an action's dialog; sidebar_free(). Needs a display: skipped without
 //! one.
 
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, explorer_set_view};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
@@ -18,18 +21,15 @@ use gtk4::gio::ffi as gio;
 use lookin::chrome::sidebar::*;
 use lookin::core::app_events::*;
 use lookin::explorer::bookmarks::{bookmarks_init, bookmarks_refresh};
-use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_n_children, ExplorerRow};
-use lookin::explorer::explorer_tree::*;
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::remote::remote_refresh;
 use lookin::explorer::remote_store::remote_init;
-use lookin::explorer::tree_nav::explorer_set_view;
 use lookin::notes::notes::{notes_init, notes_refresh};
 use lookin::widgets::dialog::*;
 use crate::support::dialog::*;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint};
+use std::ffi::c_int;
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
@@ -137,7 +137,7 @@ fn setup() {
         (*app).num_workspaces.set(1);
         crate::support::app::with_tree(app);
         let a = app;
-        lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast())
+        tree_nav_tree(app)
             .expect("a tree")
             .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
         crate::support::app::with_viewer(app);
@@ -456,22 +456,12 @@ fn clicks() {
     assert_eq!(dialog_title().as_deref(), Some("New File"));
 }
 
-fn tree() -> *mut std::ffi::c_void {
-    (*app()).tree.ptr().cast()
+fn tree() -> ExplorerTreeObj {
+    tree_nav_tree(app()).expect("a tree")
 }
 
-fn row_named(name: &str) -> *mut ExplorerRow {
-    // SAFETY: the tree's root row and its children
-    unsafe {
-        let r = explorer_tree_get_root(tree().cast());
-        for i in 0..explorer_row_n_children(r) {
-            let c = explorer_row_child(r, i as c_uint);
-            if borrowed((*c).name) == Some(name) {
-                return c;
-            }
-        }
-    }
-    null_mut()
+fn row_named(name: &str) -> Option<RowObj> {
+    tree().root().children().into_iter().find(|c| c.name() == name)
 }
 
 /// The collapse toggle of the files bar until it shows icon (a few seconds)
@@ -491,15 +481,15 @@ fn collapse_shows(icon: &str, tip: &str) -> bool {
     }
 }
 
-fn wait_sub() -> *mut ExplorerRow {
+fn wait_sub() -> RowObj {
     let end = Instant::now() + Duration::from_secs(10);
     let mut sub = row_named("sub");
-    while sub.is_null() && Instant::now() < end {
+    while sub.is_none() && Instant::now() < end {
         // SAFETY: GTK initialized
         unsafe { gffi::g_main_context_iteration(null_mut(), 0) };
         sub = row_named("sub");
     }
-    sub
+    sub.expect("the row of sub")
 }
 
 fn reload() {
@@ -517,22 +507,20 @@ fn collapse() {
     reload();
     assert!(collapse_shows("pan-down", "Expand All Folders"));
     let sub = wait_sub();
-    assert!(!sub.is_null());
     // SAFETY (the calls of the case): the suite's tree and widgets
     unsafe {
-        explorer_tree_set_expanded(tree().cast(), sub.cast(), 1);
+        tree().set_expanded(&sub, true);
         assert!(collapse_shows("pan-up", "Collapse All Folders"));
         // Its click collapses them all
         clicked(g::gtk_widget_get_last_child(named("sidebar-files-toolbar")));
         assert!(collapse_shows("pan-down", "Expand All Folders"));
         // A new model (workspace switch): followed
-        let saved = explorer_tree_swap_state(tree().cast(), null_mut());
+        let saved = tree().swap_state(None);
         reload();
         let sub = wait_sub();
-        assert!(!sub.is_null());
-        explorer_tree_set_expanded(tree().cast(), sub.cast(), 1);
+            tree().set_expanded(&sub, true);
         assert!(collapse_shows("pan-up", "Collapse All Folders"));
-        explorer_tree_state_free(explorer_tree_swap_state(tree().cast(), saved));
+        drop(tree().swap_state(Some(saved)));
         reload();
         assert!(collapse_shows("pan-down", "Expand All Folders"));
         // The other bars' tooltips

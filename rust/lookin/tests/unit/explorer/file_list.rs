@@ -12,6 +12,8 @@
 //! forgets is seen in the real preview_state; the files opened are seen by
 //! the editor's open hook. Needs a display: skipped without one.
 
+use gtk4::prelude::ObjectExt as _;
+use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -21,10 +23,9 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED,
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_is, explorer_row_n_children, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_selected, explorer_tree_get_widget,
-                                      explorer_tree_is_expanded, explorer_tree_new, explorer_tree_set_expanded,
-                                      explorer_tree_unselect_all};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::explorer::file_list::{cancel_git_status_scan, files_any_expanded, on_tree_row_toggled, populate_tree,
                                   refresh_git_status_in_place, toggle_collapse_expand_files};
 use lookin::explorer::file_list_nav::{activate_selected_entry, cancel_listing_scans, check_listing, cycle_sort_mode,
@@ -32,10 +33,9 @@ use lookin::explorer::file_list_nav::{activate_selected_entry, cancel_listing_sc
                                       go_to_parent_directory, navigate_to_path, on_row_activated, refresh_listing,
                                       refresh_listing_with_path, reload_directory, reveal_path_in_tree,
                                       toggle_bookmarks_view, toggle_hidden_files, toggle_remote_view};
-use lookin::explorer::tree_nav::{select_row, tree_nav_selected};
 use lookin::preview::preview_state::{preview_state_path, preview_state_set_detected, preview_state_set_file};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void};
+use std::ffi::{c_char, c_int};
 use std::ptr::{null, null_mut};
 
 pub const SUITE: Suite = Suite {
@@ -61,15 +61,12 @@ use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBA
 // FileKind of file_types.rs
 use lookin::core::file_types::{FILE_KIND_TEXT, FILE_KIND_VIDEO};
 
-type Row = *mut ExplorerRow;
-type Tree = *mut c_void;
 
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     /// the folder of the test
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
 }
 
 fn init() {
@@ -111,8 +108,8 @@ fn app() -> App {
     APP.get().expect("the application")
 }
 
-fn tree() -> Tree {
-    TREE.get()
+fn tree() -> ExplorerTreeObj {
+    tree_nav_tree(app()).expect("a tree")
 }
 
 fn rel(path: *const c_char) -> String {
@@ -169,12 +166,8 @@ fn on_rebuilt(_app: App) {
     calls_push("[rebuilt]");
 }
 
-unsafe extern "C" fn on_selection(t: Tree, _data: *mut c_void) {
-    // SAFETY: the tree; its selected row
-    let label = unsafe {
-        let row = explorer_tree_get_selected(t);
-        if row.is_null() { "-".to_string() } else { borrowed((*row).label).unwrap().to_string() }
-    };
+fn on_selection(t: &ExplorerTreeObj) {
+    let label = t.selected().map_or("-".to_string(), |row| row.label());
     calls_push(&format!("[selection {label}]"));
 }
 
@@ -226,49 +219,44 @@ fn git(dir: &str, args: &[&str]) {
         .status();
 }
 
-fn n_children(row: Row) -> u32 {
-    // SAFETY: a live row
-    unsafe { explorer_row_n_children(row) }
+fn n_children(row: &RowObj) -> u32 {
+    row.n_children()
 }
 
-fn child(row: Row, i: u32) -> Row {
-    // SAFETY: a live row
-    unsafe { explorer_row_child(row, i) }
+fn child(row: &RowObj, i: u32) -> RowObj {
+    row.child(i).expect("a child")
 }
 
-fn is_expanded(row: Row) -> bool {
-    // SAFETY: the tree, a live row
-    unsafe { explorer_tree_is_expanded(tree(), row) != 0 }
+fn is_expanded(row: &RowObj) -> bool {
+    tree().is_expanded(&row)
 }
 
-fn set_expanded(row: Row, expanded: bool) {
-    // SAFETY: the tree, a live row
-    unsafe { explorer_tree_set_expanded(tree(), row, expanded as glib::gboolean) };
+fn set_expanded(row: &RowObj, expanded: bool) {
+    tree().set_expanded(&row, expanded);
 }
 
-fn root_row() -> Row {
-    // SAFETY: the tree
-    unsafe { explorer_tree_get_root(tree()) }
+fn root_row() -> RowObj {
+    tree().root()
 }
 
 /// The rows below parent: " name" (a folder "name/", expanded "+{...}", a
 /// badge "[M]")
-fn rows_text(s: &mut String, parent: Row) {
+fn rows_text(s: &mut String, parent: &RowObj) {
     for i in 0..n_children(parent) {
-        let c = child(parent, i);
+        let c = child(&parent, i);
         // SAFETY: a live row and its strings
         unsafe {
-            let dir = explorer_row_is(c, c"dir".as_ptr()) != 0;
-            s.push_str(&format!(" {}{}", borrowed((*c).label).unwrap(), if dir { "/" } else { "" }));
-            if !(*c).badge.is_null() && *(*c).badge != 0 {
+            let dir = c.is("dir");
+            s.push_str(&format!(" {}{}", c.label(), if dir { "/" } else { "" }));
+            if !c.badge().is_empty() {
                 let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup((*c).badge, -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
+                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
                 s.push_str(&format!("[{}]", owned(plain).unwrap_or_default()));
             }
         }
-        if is_expanded(c) {
+        if is_expanded(&c) {
             s.push_str("+{");
-            rows_text(s, c);
+            rows_text(s, &c);
             s.push_str(" }");
         }
     }
@@ -276,7 +264,7 @@ fn rows_text(s: &mut String, parent: Row) {
 
 fn rows() -> String {
     let mut s = String::new();
-    rows_text(&mut s, root_row());
+    rows_text(&mut s, &root_row());
     s
 }
 
@@ -293,29 +281,16 @@ fn assert_rows(expected: &str) {
 }
 
 /// The row of path (relative to the folder of the test)
-fn find_in(parent: Row, path: &str) -> Row {
-    for i in 0..n_children(parent) {
-        let c = child(parent, i);
-        // SAFETY: a live row
-        if unsafe { borrowed((*c).path) } == Some(path) {
-            return c;
-        }
-        let r = find_in(c, path);
-        if !r.is_null() {
-            return r;
-        }
-    }
-    null_mut()
+fn find_in(parent: &RowObj, path: &str) -> Option<RowObj> {
+    parent.find_by_path(path)
 }
 
-fn find(r: &str) -> Row {
-    find_in(root_row(), &at(r))
+fn find(r: &str) -> RowObj {
+    find_in(&root_row(), &at(r)).expect("a row of that path")
 }
 
 fn selected() -> String {
-    let row = tree_nav_selected(app());
-    // SAFETY: a live row
-    if row.is_null() { "-".to_string() } else { rel(unsafe { (*row).path }) }
+    tree_nav_selected_row(app()).map_or("-".to_string(), |row| rel(cstr(&row.path()).as_ptr()))
 }
 
 fn expanded_text() -> String {
@@ -374,14 +349,6 @@ fn video_tab_shown() -> String {
     }
 }
 
-unsafe fn connect(object: *mut c_void, signal: &std::ffi::CStr, handler: *const (), data: *mut c_void) -> u64 {
-    // SAFETY: handler has the signal's signature
-    unsafe {
-        let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
-        gobject::g_signal_connect_data(object.cast(), signal.as_ptr(), Some(handler), data, None, 0) as u64
-    }
-}
-
 fn setup(dir: &str) {
     if APP.get().is_none() {
         calls_clear();
@@ -391,11 +358,9 @@ fn setup(dir: &str) {
             let app = crate::support::app::app_new();
             APP.set(Some(app));
             (*app).num_workspaces.set(1);
-            let t = explorer_tree_new();
-            TREE.set(t);
-            (*app).tree.set_ptr(t.cast());
-            (*app).tree_view.set_ptr(explorer_tree_get_widget(t));
-            let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(t.cast()).expect("a tree");
+            let t = crate::support::app::new_tree(app);
+            (*app).tree_view.set_ptr(t.widget().as_ptr());
+            let tree = t.clone();
             let a = app;
             tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             tree.connect_row_activated(move |_, row| on_row_activated(a, row));
@@ -485,45 +450,43 @@ fn listing() {
     // Folders first, a placeholder in each; no hidden entry
     assert_rows(" a/ b/ locked/ f.txt movie.mp4 pic.png z.zip");
     // A folder read when expanded, kept as expanded
-    set_expanded(find("d/a"), true);
+    set_expanded(&find("d/a"), true);
     settle();
     assert_rows(" a/+{ sub/ x.txt } b/ locked/ f.txt movie.mp4 pic.png z.zip");
     assert_expanded(" /d/a");
     assert_eq!(calls(), "[layout]");
     // An empty folder, an unreadable one
-    set_expanded(find("d/b"), true);
-    set_expanded(find("d/locked"), true);
+    set_expanded(&find("d/b"), true);
+    set_expanded(&find("d/locked"), true);
     settle();
     assert_rows(" a/+{ sub/ x.txt } b/+{   (empty) } locked/+{   (cannot read directory) } f.txt movie.mp4 pic.png z.zip");
     // A subfolder expanded, then its parent collapsed: both forgotten, the
     // parent's rows dropped
-    set_expanded(find("d/a/sub"), true);
+    set_expanded(&find("d/a/sub"), true);
     settle();
     assert_expanded(" /d/a /d/a/sub /d/b /d/locked");
-    set_expanded(find("d/a"), false);
+    set_expanded(&find("d/a"), false);
     settle();
     assert_expanded(" /d/b /d/locked");
-    assert_eq!(n_children(find("d/a")), 1);
-    // SAFETY: a live row
-    assert!(unsafe { (*find("d/a")).loaded } == 0);
+    assert_eq!(n_children(&find("d/a")), 1);
+    assert!(!find("d/a").loaded());
     // Collapsed before its level is read: left collapsed and not read
-    set_expanded(find("d/a"), true);
-    set_expanded(find("d/a"), false);
+    set_expanded(&find("d/a"), true);
+    set_expanded(&find("d/a"), false);
     settle();
-    assert_eq!(n_children(find("d/a")), 1);
-    // SAFETY: a live row
-    assert!(unsafe { (*find("d/a")).loaded } == 0);
+    assert_eq!(n_children(&find("d/a")), 1);
+    assert!(!find("d/a").loaded());
     // The collapse / expand toggle: something expanded, so all collapse;
     // every folder forgotten, one not shown too (no row collapsed then)
-    set_expanded(find("d/b"), false);
-    set_expanded(find("d/locked"), false);
+    set_expanded(&find("d/b"), false);
+    set_expanded(&find("d/locked"), false);
     (*app()).expanded_paths.borrow_mut().insert(at("d/gone").into_bytes());
     assert!(any_expanded());
     call(toggle_collapse_expand_files);
     settle();
     assert_expanded("");
-    set_expanded(find("d/b"), true);
-    set_expanded(find("d/locked"), true);
+    set_expanded(&find("d/b"), true);
+    set_expanded(&find("d/locked"), true);
     settle();
     assert!(any_expanded());
     call(toggle_collapse_expand_files);
@@ -550,8 +513,7 @@ fn hidden_and_sort() {
     settle();
     assert!((*app()).show_hidden.get());
     assert_rows(" ./ a/ b/ locked/ .hid.txt f.txt movie.mp4 pic.png z.zip"); // the folder itself too
-    // SAFETY: a live row
-    assert!(unsafe { (*child(root_row(), 0)).children }.is_null()); // not expandable
+    assert!(!child(&root_row(), 0).is_container()); // not expandable
     assert!(calls().contains("[chrome]"));
     call(toggle_hidden_files);
     settle();
@@ -564,8 +526,8 @@ fn hidden_and_sort() {
     assert!(calls().contains("[status"));
 }
 
-fn select(row: Row) {
-    select_row(app(), row);
+fn select(row: &RowObj) {
+    tree_nav_select(app(), &row);
 }
 
 fn unlink(r: &str) {
@@ -578,9 +540,9 @@ fn merge() {
         return;
     }
     setup("d");
-    set_expanded(find("d/a"), true);
+    set_expanded(&find("d/a"), true);
     settle();
-    select(find("d/f.txt"));
+    select(&find("d/f.txt"));
     let kept = find("d/a/x.txt");
     let folder = find("d/a");
     // A file made: the listing merged, the rows there kept
@@ -609,34 +571,30 @@ fn merge() {
     // Read again during a workspace switch, a file made, the entry selected
     // kept: the selection told again (the preview shows this workspace's)
     write_file("d/n.txt", "");
-    // SAFETY: the tree; the handler disconnected below
-    let id = unsafe { connect(tree().cast(), c"selection-changed", on_selection as *const (), null_mut()) };
+    let id = tree().connect_selection_changed(on_selection);
     reset_calls();
     (*app()).switching_ws.set(true);
     refresh_with("d/a/x.txt");
     (*app()).switching_ws.set(false);
     settle();
     unlink("d/n.txt");
-    // SAFETY: our handler
-    unsafe { gobject::g_signal_handler_disconnect(tree().cast(), id as _) };
+    tree().disconnect(id);
     assert_eq!(selected(), "/d/a/x.txt");
     assert!(calls().contains("[selection x.txt]"));
     // Many changes at once: the level made again, the expansion kept
-    set_expanded(find("d/a/sub"), true);
+    set_expanded(&find("d/a/sub"), true);
     settle();
-    // SAFETY: our reference, dropped below
-    let old = unsafe { gobject::g_object_ref(find("d/f.txt").cast()) } as Row;
+    let old = find("d/f.txt"); // held
     for i in 0..70 {
         write_file(&format!("d/m{i:02}"), "");
     }
     refresh_listing(app());
     settle();
-    assert!(!find("d/m69").is_null());
-    assert!(is_expanded(find("d/a")));
+    assert!(find_in(&root_row(), &at("d/m69")).is_some());
+    assert!(is_expanded(&find("d/a")));
     assert!(find("d/f.txt") != old);
-    assert!(is_expanded(find("d/a/sub"))); // below too
-    // SAFETY: our reference
-    unsafe { gobject::g_object_unref(old.cast()) };
+    assert!(is_expanded(&find("d/a/sub"))); // below too
+    drop(old);
     for i in 0..70 {
         unlink(&format!("d/m{i:02}"));
     }
@@ -715,8 +673,7 @@ fn navigation() {
     write_file("h/b/f", "");
     with_path("h", reload_directory);
     settle();
-    // SAFETY: the tree
-    unsafe { explorer_tree_unselect_all(tree()) };
+    tree().unselect_all();
     with_path("h/a1/b", reload_directory);
     settle();
     call(go_back_directory);
@@ -753,20 +710,20 @@ fn activate() {
     }
     setup("d");
     // A folder: expanded, then collapsed
-    select(find("d/a"));
+    select(&find("d/a"));
     call(activate_selected_entry);
     settle();
-    assert!(is_expanded(find("d/a")));
+    assert!(is_expanded(&find("d/a")));
     call(activate_selected_entry);
-    assert!(!is_expanded(find("d/a")));
+    assert!(!is_expanded(&find("d/a")));
     // An archive: as a folder
-    select(find("d/z.zip"));
+    select(&find("d/z.zip"));
     call(activate_selected_entry);
     settle();
-    assert!(is_expanded(find("d/z.zip")));
+    assert!(is_expanded(&find("d/z.zip")));
     // A video: a tab of its own
     reset_calls();
-    select(find("d/movie.mp4"));
+    select(&find("d/movie.mp4"));
     call(activate_selected_entry);
     assert_eq!(calls(), "[layout][chrome][rebuilt]"); // the editor panel shown
     assert_eq!(video_tab_shown(), "[video movie.mp4 /d/movie.mp4] of 1");
@@ -778,7 +735,7 @@ fn activate() {
         preview_state_set_file(app(), f.as_ptr(), c"f.txt".as_ptr());
         preview_state_set_detected(app(), FILE_KIND_VIDEO, null(), null());
     }
-    select(find("d/f.txt"));
+    select(&find("d/f.txt"));
     call(activate_selected_entry);
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     assert_eq!(video_tab_shown(), "[video f.txt /d/f.txt] of 2");
@@ -791,7 +748,7 @@ fn activate() {
         g::gtk_widget_set_visible((*app()).viewer_box.ptr(), 0);
         g::gtk_notebook_set_current_page((*app()).notebook.ptr().cast(), 1);
     }
-    select(find("d/pic.png"));
+    select(&find("d/pic.png"));
     call(activate_selected_entry);
     // SAFETY: the app's widgets
     unsafe {
@@ -801,13 +758,11 @@ fn activate() {
     assert_eq!(calls(), "[layout][chrome][rebuilt]");
     // A text: the editor (a double click as Enter)
     reset_calls();
-    // SAFETY: the tree, a live row
-    unsafe { gobject::g_signal_emit_by_name(tree().cast(), c"row-activated".as_ptr(), find("d/f.txt")) };
+    tree().emit_by_name::<()>("row-activated", &[&find("d/f.txt")]);
     assert_eq!(calls(), "[editor f.txt /d/f.txt]");
     assert_eq!(selected(), "/d/f.txt");
     // Nothing selected: nothing
-    // SAFETY: the tree
-    unsafe { explorer_tree_unselect_all(tree()) };
+    tree().unselect_all();
     reset_calls();
     call(activate_selected_entry);
     assert_eq!(calls(), "");
@@ -832,14 +787,11 @@ fn views() {
     // Back to the files from a view other than the bookmarks: the first row
     // selected, then the listing read again selects the entry selected
     // before
-    select(find("d/f.txt"));
-    // SAFETY: the tree; the handler disconnected below
-    let id = unsafe { connect(tree().cast(), c"selection-changed", on_selection as *const (), null_mut()) };
+    let id = tree().connect_selection_changed(on_selection);
     reset_calls();
     call(toggle_remote_view);
     settle();
-    // SAFETY: our handler
-    unsafe { gobject::g_signal_handler_disconnect(tree().cast(), id as _) };
+    tree().disconnect(id);
     assert!(calls().contains("[selection a]"));
     call(toggle_remote_view);
     call(toggle_bookmarks_view); // from another view: that view
@@ -858,7 +810,7 @@ fn git_case() {
     setup("repo");
     settle();
     assert_rows(" lib/ README[M] new.txt[U]");
-    set_expanded(find("repo/lib"), true);
+    set_expanded(&find("repo/lib"), true);
     settle();
     assert_rows(" lib/+{ l.c } README[M] new.txt[U]");
     // A file below changed: its badge and its folder's, in place

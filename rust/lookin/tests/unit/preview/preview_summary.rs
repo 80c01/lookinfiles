@@ -48,7 +48,7 @@ fn text(t: Option<Vec<u8>>) -> Option<String> {
 }
 
 /// Append a row with a badge; containers can have children
-fn add_row(parent: &RowObj, type_: &str, name: &str, path: &str, badge: &str) -> RowObj {
+fn add_row(parent: &RowObj, type_: &'static str, name: &str, path: &str, badge: &str) -> RowObj {
     let container = type_ == "notebook" || type_ == "bm_folder" || type_ == "trash";
     let row = if container { parent.append_container(type_, name, name, path) } else { parent.append(type_, name, name, path) };
     let row = row.expect("a container");

@@ -1,11 +1,11 @@
 //! explorer_row: the explorer row tree (children, parent links, lookup,
 //! "changed" notifications).
 
-use crate::support::{borrowed, cstr, Suite};
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::explorer::explorer_row::*;
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
-use std::ptr::{null, null_mut};
+use crate::support::Suite;
+use gtk4::gio::prelude::ListModelExt;
+use lookin::explorer::explorer_row::RowObj;
+use std::cell::Cell;
+use std::rc::Rc;
 
 pub const SUITE: Suite = Suite {
     name: "explorer_row",
@@ -24,341 +24,167 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-type Row = *mut ExplorerRow;
-
-fn opt(s: Option<&str>) -> Option<CString> {
-    s.map(cstr)
+/// A file row, its label the name
+fn file(parent: &RowObj, name: &str, path: &str) -> RowObj {
+    parent.append("file", name, name, path).expect("a container")
 }
 
-fn p(c: &Option<CString>) -> *const c_char {
-    c.as_ref().map_or(null(), |c| c.as_ptr())
-}
-
-fn root_new() -> Row {
-    // SAFETY: a new root row
-    unsafe { explorer_row_new_root() }
-}
-
-fn append(parent: Row, t: &str, name: &str, label: Option<&str>, path: Option<&str>) -> Row {
-    let (t, n, l, pa) = (cstr(t), cstr(name), opt(label), opt(path));
-    // SAFETY: a live parent, C strings or NULL
-    unsafe { explorer_row_append(parent, t.as_ptr(), n.as_ptr(), p(&l), p(&pa)) }
-}
-
-fn append_container(parent: Row, t: &str, name: &str, label: &str, path: &str) -> Row {
-    let (t, n, l, pa) = (cstr(t), cstr(name), cstr(label), cstr(path));
-    // SAFETY: a live parent, C strings
-    unsafe { explorer_row_append_container(parent, t.as_ptr(), n.as_ptr(), l.as_ptr(), pa.as_ptr()) }
-}
-
-fn insert(parent: Row, position: c_uint, container: bool, t: &str, name: &str, label: &str, path: &str) -> Row {
-    let (t, n, l, pa) = (cstr(t), cstr(name), cstr(label), cstr(path));
-    // SAFETY: a live parent, C strings
-    unsafe { explorer_row_insert(parent, position, container.into(), t.as_ptr(), n.as_ptr(), l.as_ptr(), pa.as_ptr()) }
-}
-
-fn new_child(parent: Row, container: bool, t: &str, name: &str, label: &str, path: &str) -> Row {
-    let (t, n, l, pa) = (cstr(t), cstr(name), cstr(label), cstr(path));
-    // SAFETY: a live parent, C strings; a new reference
-    unsafe { explorer_row_new_child(parent, container.into(), t.as_ptr(), n.as_ptr(), l.as_ptr(), pa.as_ptr()) }
-}
-
-fn n_children(row: Row) -> c_uint {
-    // SAFETY: a live row
-    unsafe { explorer_row_n_children(row) }
-}
-
-fn child(row: Row, i: c_uint) -> Row {
-    // SAFETY: a live row
-    unsafe { explorer_row_child(row, i) }
-}
-
-fn parent_of(row: Row) -> Row {
-    // SAFETY: a live row
-    unsafe { explorer_row_get_parent(row) }
-}
-
-fn index(row: Row) -> c_int {
-    // SAFETY: a live row
-    unsafe { explorer_row_index(row) }
-}
-
-fn r(row: Row) -> &'static ExplorerRow {
-    assert!(!row.is_null());
-    // SAFETY: a live row, read while it lives
-    unsafe { &*row }
-}
-
-fn s(ptr: *const c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of a live row
-    unsafe { borrowed(ptr) }
-}
-
-fn obj_ref(row: Row) -> Row {
-    // SAFETY: a live row
-    unsafe { gobject::g_object_ref(row.cast()) as Row }
-}
-
-fn unref(row: Row) {
-    // SAFETY: a reference the case owns
-    unsafe { gobject::g_object_unref(row.cast()) };
+fn dir(parent: &RowObj, name: &str, path: &str) -> RowObj {
+    parent.append_container("dir", name, name, path).expect("a container")
 }
 
 fn append_and_parents() {
-    let root = root_new();
-    let dir = append_container(root, "dir", "src", "📁 src", "/w/src");
-    let file = append(dir, "file", "main.c", Some("📄 main.c"), Some("/w/src/main.c"));
-    let top = append(root, "file", "README", None, None);
+    let root = RowObj::new_root();
+    let src = root.append_container("dir", "src", "📁 src", "/w/src").unwrap();
+    let main = src.append("file", "main.c", "📄 main.c", "/w/src/main.c").unwrap();
+    let top = root.append("file", "README", "", "").unwrap();
 
-    assert_eq!(n_children(root), 2);
-    assert!(child(root, 0) == dir);
-    assert!(child(root, 2).is_null());
-    assert_eq!(s(r(top).label), Some("")); // NULL stored as ""
-    assert_eq!(s(r(top).badge), Some(""));
-    assert!(r(top).loaded != 0);
+    assert_eq!(root.n_children(), 2);
+    assert!(root.child(0).as_ref() == Some(&src));
+    assert!(root.child(2).is_none());
+    assert_eq!((top.label(), top.badge()), (String::new(), String::new()));
+    assert!(top.loaded());
 
     // Top-level rows have no visible parent
-    assert!(parent_of(dir).is_null());
-    assert!(parent_of(file) == dir);
-    // SAFETY: live rows
-    unsafe {
-        assert_eq!(explorer_row_depth(dir), 1);
-        assert_eq!(explorer_row_depth(file), 2);
-    }
-    assert_eq!(index(top), 1);
-    // SAFETY: live rows
-    unsafe {
-        assert!(explorer_row_is_descendant(file, dir) != 0);
-        assert!(explorer_row_is_descendant(dir, file) == 0);
-    }
+    assert!(src.parent().is_none());
+    assert!(main.parent().as_ref() == Some(&src));
+    assert_eq!((src.depth(), main.depth()), (1, 2));
+    assert_eq!(top.index(), Some(1));
+    assert!(main.is_descendant(&src));
+    assert!(!src.is_descendant(&main));
 
     // Only containers can be expanded (have a children list)
-    assert!(!r(dir).children.is_null());
-    assert!(r(file).children.is_null());
-    unref(root);
+    assert!(src.is_container());
+    assert!(!main.is_container());
 }
 
 fn remove() {
-    let root = root_new();
-    let dir = append_container(root, "dir", "a", "a", "/a");
-    let c = append(dir, "file", "b", Some("b"), Some("/a/b"));
-    obj_ref(c); // held by a view after removal
+    let root = RowObj::new_root();
+    let a = dir(&root, "a", "/a");
+    let b = file(&a, "b", "/a/b"); // held by a view after removal
 
-    // SAFETY: a live row
-    unsafe { explorer_row_remove_children(dir) };
-    assert_eq!(n_children(dir), 0);
-    assert!(!r(dir).children.is_null()); // still expandable
-    assert!(r(c).parent.is_null()); // detached, no dangling parent
-    assert_eq!(index(c), -1);
-    unref(c);
+    a.remove_children();
+    assert_eq!(a.n_children(), 0);
+    assert!(a.is_container()); // still expandable
+    assert!(b.parent_or_root().is_none()); // detached
+    assert_eq!(b.index(), None);
 
-    let kept = obj_ref(append(dir, "file", "c", Some("c"), Some("/a/c")));
-    obj_ref(dir);
-    // SAFETY: a live row
-    unsafe { explorer_row_remove(dir) };
-    assert_eq!(n_children(root), 0);
-    unref(dir); // finalized: its children must not point to it
-    assert!(r(kept).parent.is_null());
-    unref(kept);
-    unref(root);
-}
-
-unsafe extern "C" fn match_name(row: Row, data: *mut c_void) -> i32 {
-    // SAFETY: a live row and the case's C string
-    unsafe { glib::ffi::g_strcmp0((*row).name, data as *const c_char) == 0 }.into()
+    let kept = file(&a, "c", "/a/c");
+    a.remove();
+    assert_eq!(root.n_children(), 0);
+    assert!(kept.parent().as_ref() == Some(&a));
+    drop(a); // finalized: its children have no parent any more
+    assert!(kept.parent_or_root().is_none());
+    assert_eq!((kept.index(), kept.depth()), (None, 1));
 }
 
 fn find() {
-    let root = root_new();
-    let a = append_container(root, "dir", "a", "a", "/a");
-    let deep = append(a, "file", "x", Some("x"), Some("/a/x"));
-    append(root, "file", "b", Some("b"), Some("/b"));
+    let root = RowObj::new_root();
+    let a = dir(&root, "a", "/a");
+    let deep = file(&a, "x", "/a/x");
+    file(&root, "b", "/b");
 
-    // SAFETY: a live root, C strings or NULL
-    unsafe {
-        assert!(explorer_row_find_by_path(root, c"/a/x".as_ptr()) == deep);
-        assert!(explorer_row_find_by_path(root, c"/nope".as_ptr()).is_null());
-        assert!(explorer_row_find_by_path(root, null()).is_null());
-        assert!(explorer_row_find(root, match_name, c"x".as_ptr() as *mut c_void) == deep);
-        assert!(explorer_row_find(a, match_name, c"a".as_ptr() as *mut c_void).is_null()); // `from` excluded
-    }
-    unref(root);
-}
-
-unsafe extern "C" fn on_changed(_row: Row, data: *mut c_void) {
-    // SAFETY: data is the case's counter
-    unsafe { *(data as *mut i32) += 1 };
-}
-
-fn set_str(f: unsafe extern "C" fn(Row, *const c_char), row: Row, v: Option<&str>) {
-    let c = opt(v);
-    // SAFETY: a live row, NULL or a C string
-    unsafe { f(row, p(&c)) };
+    assert!(root.find_by_path("/a/x").as_ref() == Some(&deep));
+    assert!(root.find_by_path("/nope").is_none());
+    assert!(root.find(&mut |r| r.name() == "x").as_ref() == Some(&deep));
+    assert!(a.find(&mut |r| r.name() == "a").is_none()); // `from` excluded
 }
 
 fn changed_signal() {
-    let root = root_new();
-    let row = append(root, "file", "f", Some("f"), Some("/f"));
-    let mut count = 0i32;
-    // SAFETY: the "changed" signal of a row, a handler of its signature;
-    // count outlives the row
-    unsafe {
-        let handler: unsafe extern "C" fn(Row, *mut c_void) = on_changed;
-        gobject::g_signal_connect_data(
-            row.cast(),
-            c"changed".as_ptr(),
-            Some(std::mem::transmute::<unsafe extern "C" fn(Row, *mut c_void), unsafe extern "C" fn()>(handler)),
-            (&mut count as *mut i32).cast(),
-            None,
-            0,
-        );
-    }
-    let count = &mut count as *mut i32;
-    // SAFETY: count is read on this thread after each emission
-    let n = || unsafe { std::ptr::read_volatile(count) };
+    let root = RowObj::new_root();
+    let row = file(&root, "f", "/f");
+    let count = Rc::new(Cell::new(0));
+    let counted = count.clone();
+    // The new value is set, and can be read and set again, when it runs
+    row.connect_changed(move |r| {
+        r.label();
+        r.set_glyph(r.glyph());
+        counted.set(counted.get() + 1);
+    });
 
-    set_str(explorer_row_set_label, row, Some("📄 f"));
-    set_str(explorer_row_set_badge, row, Some("<b>M</b>"));
-    assert_eq!(n(), 2);
-    set_str(explorer_row_set_label, row, Some("📄 f")); // unchanged: no notification
-    set_str(explorer_row_set_badge, row, None); // NULL = ""
-    assert_eq!(n(), 3);
-    assert_eq!(s(r(row).badge), Some(""));
-    assert_eq!(s(r(row).icon_name), Some(""));
-    set_str(explorer_row_set_icon_name, row, Some("f.c"));
-    set_str(explorer_row_set_icon_name, row, Some("f.c")); // unchanged
-    assert_eq!(n(), 4);
-    set_str(explorer_row_set_icon_name, row, None);
-    assert_eq!(s(r(row).icon_name), Some(""));
-    assert_eq!(n(), 5);
-    set_str(explorer_row_set_glyph, row, Some("folder"));
-    assert_eq!(s(r(row).glyph), Some("folder"));
-    assert_eq!(n(), 6);
+    row.set_label("📄 f");
+    row.set_badge("<b>M</b>");
+    assert_eq!(count.get(), 2);
+    row.set_label("📄 f"); // unchanged: no notification
+    row.set_badge("");
+    assert_eq!(count.get(), 3);
+    assert_eq!((row.badge(), row.icon_name()), (String::new(), String::new()));
+    row.set_icon_name("f.c");
+    row.set_icon_name("f.c"); // unchanged
+    assert_eq!(count.get(), 4);
+    row.set_icon_name("");
+    assert_eq!(row.icon_name(), "");
+    assert_eq!(count.get(), 5);
+    row.set_glyph("folder");
+    assert_eq!(row.glyph(), "folder");
+    assert_eq!(count.get(), 6);
 
-    // SAFETY: a live row
-    unsafe {
-        explorer_row_set_loaded(row, 0);
-        explorer_row_set_bm_id(row, 7);
-    }
-    assert!(r(row).loaded == 0);
-    assert_eq!(r(row).bm_id, 7);
-    assert_eq!(n(), 6);
-    // SAFETY: a live row or NULL, a C string
-    unsafe {
-        assert!(explorer_row_is(row, c"file".as_ptr()) != 0);
-        assert!(explorer_row_is(null_mut(), c"file".as_ptr()) == 0);
-    }
-    unref(root);
-}
-
-fn name_of(row: Row) -> Option<&'static str> {
-    s(r(row).name)
+    row.set_loaded(false);
+    row.set_bm_id(7);
+    assert!(!row.loaded());
+    assert_eq!(row.bm_id(), 7);
+    assert_eq!(count.get(), 6);
+    assert!(row.is("file") && !row.is("dir"));
 }
 
 fn insert_and_remove_at() {
-    let root = root_new();
-    append(root, "file", "a", Some("a"), Some("/a"));
-    append(root, "file", "c", Some("c"), Some("/c"));
-    let b = insert(root, 1, false, "file", "b", "b", "/b");
-    let d = insert(root, 99, true, "dir", "d", "d", "/d");
-    assert_eq!(n_children(root), 4);
-    assert!(child(root, 1) == b);
-    assert!(child(root, 3) == d);
-    assert!(!r(d).children.is_null());
-    assert!(r(b).children.is_null());
-    assert!(r(b).parent == root);
+    let root = RowObj::new_root();
+    file(&root, "a", "/a");
+    file(&root, "c", "/c");
+    let b = root.insert(1, false, "file", "b", "b", "/b").unwrap();
+    let d = root.insert(99, true, "dir", "d", "d", "/d").unwrap();
+    assert_eq!(root.n_children(), 4);
+    assert!(root.child(1).as_ref() == Some(&b));
+    assert!(root.child(3).as_ref() == Some(&d));
+    assert!(d.is_container() && !b.is_container());
+    assert!(b.parent_or_root().as_ref() == Some(&root));
 
-    obj_ref(b);
-    // SAFETY: a live root
-    unsafe { explorer_row_remove_at(root, 1) };
-    assert!(r(b).parent.is_null());
-    assert_eq!(name_of(child(root, 1)), Some("c"));
-    // SAFETY: a live root
-    unsafe { explorer_row_remove_at(root, 10) }; // out of range: nothing
-    assert_eq!(n_children(root), 3);
-    unref(b);
-    unref(root);
-}
-
-unsafe extern "C" fn on_items_changed(_model: *mut c_void, _position: c_uint, _removed: c_uint, _added: c_uint, data: *mut c_void) {
-    // SAFETY: data is the case's counter
-    unsafe { *(data as *mut u32) += 1 };
+    root.remove_at(1);
+    assert!(b.parent_or_root().is_none());
+    assert_eq!(root.child(1).unwrap().name(), "c");
+    root.remove_at(10); // out of range: nothing
+    assert_eq!(root.n_children(), 3);
 }
 
 /// A level made aside then inserted at once: one model change
 fn insert_rows() {
-    let root = root_new();
-    append(root, "file", "z", Some("z"), Some("/z"));
-    let mut changes = 0u32;
-    // SAFETY: the GListModel signal of the root's store, a handler of its
-    // signature; changes outlives the root
-    unsafe {
-        let handler: unsafe extern "C" fn(*mut c_void, c_uint, c_uint, c_uint, *mut c_void) = on_items_changed;
-        gobject::g_signal_connect_data(
-            r(root).children.cast(),
-            c"items-changed".as_ptr(),
-            Some(std::mem::transmute::<unsafe extern "C" fn(*mut c_void, c_uint, c_uint, c_uint, *mut c_void), unsafe extern "C" fn()>(handler)),
-            (&mut changes as *mut u32).cast(),
-            None,
-            0,
-        );
-    }
-    // SAFETY: a new array of row references
-    let rows = unsafe { glib::ffi::g_ptr_array_new_with_free_func(Some(unref_item)) };
-    let d = new_child(root, true, "dir", "d", "d", "/d");
-    append(d, "-", "", Some("..."), Some(""));
-    // SAFETY: the array takes the new references
-    unsafe {
-        glib::ffi::g_ptr_array_add(rows, d.cast());
-        glib::ffi::g_ptr_array_add(rows, new_child(root, false, "file", "f", "f", "/f").cast());
-    }
-    assert_eq!(n_children(root), 1);
-    // SAFETY: a live root and an array of rows
-    unsafe {
-        explorer_row_insert_rows(root, 0, rows.cast());
-        glib::ffi::g_ptr_array_unref(rows);
-    }
-    // SAFETY: changes written by the handler on this thread
-    assert_eq!(unsafe { std::ptr::read_volatile(&changes) }, 1);
-    assert_eq!(n_children(root), 3);
-    assert!(child(root, 0) == d);
-    assert_eq!(name_of(child(root, 1)), Some("f"));
-    assert_eq!(name_of(child(root, 2)), Some("z"));
-    assert_eq!(n_children(d), 1);
-    assert!(parent_of(d).is_null());
-    unref(root);
+    let root = RowObj::new_root();
+    file(&root, "z", "/z");
+    let changes = Rc::new(Cell::new(0));
+    let counted = changes.clone();
+    root.children_model().unwrap().connect_items_changed(move |_, _, _, _| counted.set(counted.get() + 1));
+    let d = root.new_child(true, "dir", "d", "d", "/d").unwrap();
+    d.append("-", "", "...", "");
+    let f = root.new_child(false, "file", "f", "f", "/f").unwrap();
+    assert_eq!(root.n_children(), 1);
+    root.insert_rows(0, &[d.clone(), f.clone()]);
+    assert_eq!(changes.get(), 1);
+    assert_eq!(root.children().iter().map(RowObj::name).collect::<Vec<_>>(), ["d", "f", "z"]);
+    assert!(root.child(0).as_ref() == Some(&d));
+    assert_eq!((d.index(), f.index()), (Some(0), Some(1)));
+    assert_eq!(d.n_children(), 1);
+    assert!(d.parent().is_none());
+    root.insert_rows(0, &[]);
+    assert_eq!(changes.get(), 1);
 }
 
 /// The position stays right when rows move before it (the hint is checked)
 fn index_after_moves() {
-    let root = root_new();
-    let c = append(root, "file", "c", Some("c"), Some("/c"));
-    assert_eq!(index(c), 0);
-    insert(root, 0, false, "file", "a", "a", "/a");
-    insert(root, 1, false, "file", "b", "b", "/b");
-    assert_eq!(index(c), 2);
-    // SAFETY: a live root
-    unsafe { explorer_row_remove_at(root, 0) };
-    assert_eq!(index(c), 1);
-    obj_ref(c);
-    // SAFETY: a live row
-    unsafe { explorer_row_remove(c) };
-    assert_eq!(index(c), -1);
-    assert_eq!(n_children(root), 1);
-    unref(c);
-    unref(root);
-}
-
-
-/// g_object_unref() as a GDestroyNotify
-unsafe extern "C" fn unref_item(p: *mut std::ffi::c_void) {
-    // SAFETY: a row reference of the array
-    unsafe { gobject::g_object_unref(p.cast()) };
+    let root = RowObj::new_root();
+    let c = file(&root, "c", "/c");
+    assert_eq!(c.index(), Some(0));
+    root.insert(0, false, "file", "a", "a", "/a");
+    root.insert(1, false, "file", "b", "b", "/b");
+    assert_eq!(c.index(), Some(2));
+    root.remove_at(0);
+    assert_eq!(c.index(), Some(1));
+    c.remove();
+    assert_eq!(c.index(), None);
+    assert_eq!(root.n_children(), 1);
 }
 
 /// The safe API: fields, tree walks, edits, lookup and "changed"
 fn safe_api() {
-    use gtk4::gio::prelude::ListModelExt;
     let root = RowObj::new_root();
     assert!(root.is_root() && root.is_container() && root.parent_or_root().is_none());
     let d = root.append_container("dir", "d", "D", "/d").unwrap();
@@ -384,7 +210,7 @@ fn safe_api() {
     assert!(root.find_by_path("/none").is_none());
     assert!(root.find(&mut |r| r.is("file") && r.name() == "a") == Some(a.clone()));
     // Fields and "changed" (only on a change)
-    let n = std::rc::Rc::new(std::cell::Cell::new(0));
+    let n = Rc::new(Cell::new(0));
     let n2 = n.clone();
     f.connect_changed(move |_| n2.set(n2.get() + 1));
     f.set_label("F");
@@ -397,11 +223,6 @@ fn safe_api() {
     f.set_loaded(false);
     f.set_bm_id(7);
     assert!(!f.loaded() && f.bm_id() == 7);
-    // Raw round trip
-    // SAFETY: a live row
-    assert!(unsafe { RowObj::from_raw(f.as_raw()) } == Some(f.clone()));
-    // SAFETY: NULL
-    assert!(unsafe { RowObj::from_raw(null_mut()) }.is_none());
     // Removal: the rows held stay usable, detached
     f.remove();
     assert!(d.n_children() == 0 && f.parent_or_root().is_none() && f.index().is_none());
@@ -412,30 +233,24 @@ fn safe_api() {
     assert!(d.parent_or_root().is_none());
 }
 
-/// The fields equal to the name share it, the empty ones share one "": each
-/// set apart, and back, without touching the others
+/// The texts equal to the name share it: each set apart, and back, without
+/// touching the others
 fn shared_strings() {
-    let root = root_new();
-    let row = append(root, "file", "main.c", Some("main.c"), Some("/w/main.c"));
-    let other = append(root, "file", "main.c", Some("main.c"), Some("/v/main.c"));
-    set_str(explorer_row_set_icon_name, row, Some("main.c"));
-    assert!(r(row).label == r(row).name && r(row).icon_name == r(row).name);
-    assert!(r(row).badge == r(row).glyph && r(row).badge == r(other).badge);
-    assert!(r(other).name != r(row).name);
-
-    set_str(explorer_row_set_label, row, Some("other"));
-    assert_eq!(s(r(row).label), Some("other"));
-    assert_eq!(s(r(row).name), Some("main.c"));
-    assert_eq!(s(r(row).icon_name), Some("main.c"));
-    set_str(explorer_row_set_label, row, Some("main.c"));
-    set_str(explorer_row_set_icon_name, row, None);
-    assert_eq!(s(r(row).icon_name), Some(""));
-    assert_eq!(s(r(row).name), Some("main.c"));
-    set_str(explorer_row_set_badge, row, Some("M"));
-    assert_eq!(s(r(row).badge), Some("M"));
-    assert_eq!(s(r(row).glyph), Some(""));
-    assert_eq!(s(r(other).badge), Some(""));
-    set_str(explorer_row_set_badge, row, None);
-    assert_eq!(s(r(row).badge), Some(""));
-    unref(root);
+    let root = RowObj::new_root();
+    let row = file(&root, "main.c", "/w/main.c");
+    let other = file(&root, "main.c", "/v/main.c");
+    row.set_icon_name("main.c");
+    row.set_label("other");
+    assert_eq!((row.label(), row.name(), row.icon_name()), ("other".into(), "main.c".into(), "main.c".into()));
+    row.set_label("main.c");
+    row.set_icon_name("");
+    assert_eq!((row.label(), row.name(), row.icon_name()), ("main.c".into(), "main.c".into(), "".into()));
+    row.set_badge("M");
+    assert_eq!((row.badge(), row.glyph(), other.badge()), ("M".into(), "".into(), "".into()));
+    row.set_badge("");
+    assert_eq!(row.badge(), "");
+    // A name that is not UTF-8 keeps its bytes
+    let odd = root.append("file", b"a\xff".as_slice(), "a?", b"/a\xff".as_slice()).unwrap();
+    assert_eq!((odd.name_bytes(), odd.path_bytes()), (b"a\xff".to_vec(), b"/a\xff".to_vec()));
+    assert_eq!(odd.name(), "a\u{fffd}");
 }

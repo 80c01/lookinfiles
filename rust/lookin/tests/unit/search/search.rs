@@ -19,9 +19,8 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
-use lookin::explorer::explorer_tree::explorer_tree_get_root;
-use lookin::explorer::tree_nav::{select_row, tree_nav_selected};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::search::search::*;
 use std::ffi::{c_int, c_uint};
 use std::ptr::null_mut;
@@ -41,8 +40,6 @@ pub const SUITE: Suite = Suite {
 };
 
 type W = *mut g::GtkWidget;
-type Row = *mut ExplorerRow;
-
 fn spin(ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
@@ -56,7 +53,7 @@ struct Fixture {
     app: App,
     win: W,
     bars: [W; 2], // explorer, viewer
-    rows: [Row; 5],
+    rows: [RowObj; 5],
 }
 
 /// Rows alpha, Beta, gamma, ALPHABET, delta; the text of the viewer
@@ -68,12 +65,10 @@ fn setup(mode: c_int, text: &str) -> Fixture {
         let app: App = crate::support::app::app_new();
         (*app).default_editor_mode.set(mode);
         crate::support::app::with_tree(app);
-        let root = explorer_tree_get_root((*app).tree.ptr().cast());
-        let mut rows = [null_mut(); 5];
-        for (i, name) in ["alpha", "Beta", "gamma", "ALPHABET", "delta"].into_iter().enumerate() {
-            let n = cstr(name);
-            let p = cstr(&format!("/{name}"));
-            rows[i] = explorer_row_append(root, c"file".as_ptr(), n.as_ptr(), n.as_ptr(), p.as_ptr());
+        let root = tree_nav_tree(app).expect("a tree").root();
+        let mut rows = Vec::new();
+        for name in ["alpha", "Beta", "gamma", "ALPHABET", "delta"] {
+            rows.push(root.append("file", name, name, format!("/{name}")).expect("a container"));
         }
         (*app).buffer.set_ptr(g::gtk_text_buffer_new(null_mut()));
         g::gtk_text_buffer_set_text((*app).buffer.ptr(), t.as_ptr(), -1);
@@ -92,7 +87,7 @@ fn setup(mode: c_int, text: &str) -> Fixture {
             g::gtk_box_append(hbox.cast(), bx);
         }
         let win = window(hbox);
-        Fixture { app, win, bars, rows }
+        Fixture { app, win, bars, rows: rows.try_into().expect("five rows") }
     };
     spin(50);
     f
@@ -196,15 +191,7 @@ fn key(f: &Fixture, k: usize, keyval: c_int, state: c_uint) -> bool {
 }
 
 fn selected(f: &Fixture) -> Option<String> {
-    // SAFETY: the app; the row kept by the tree
-    unsafe {
-        let row = tree_nav_selected(f.app);
-        if row.is_null() {
-            None
-        } else {
-            borrowed((*row).name).map(str::to_owned)
-        }
-    }
+    tree_nav_selected_row(f.app).map(|row| row.name())
 }
 
 fn has_focus(f: &Fixture, w: W) -> bool {
@@ -372,13 +359,13 @@ fn explorer_notepad() {
     // n / N (do_search) after the bar closed
     do_search(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
-    select_row(f.app, f.rows[0]);
+    tree_nav_select(f.app, &f.rows[0]);
     do_search(f.app, -1);
     assert_eq!(selected(&f).as_deref(), Some("gamma"));
     // The listing changed: the search is forgotten
     search_clear_explorer(f.app);
     assert_eq!(text_of(entry(&f, 0)), "");
-    select_row(f.app, f.rows[0]);
+    tree_nav_select(f.app, &f.rows[0]);
     search_again(f.app, 1);
     assert_eq!(selected(&f).as_deref(), Some("alpha"));
     teardown(f);
@@ -389,7 +376,7 @@ fn explorer_emacs() {
         return;
     }
     let f = setup(EDITOR_MODE_EMACS, "");
-    select_row(f.app, f.rows[1]);
+    tree_nav_select(f.app, &f.rows[1]);
     show(&f, false, false);
     assert_eq!(prompt(&f, 0), "I-search: ");
     assert!(has_class(f.bars[0], c"emacs-minibuffer"));

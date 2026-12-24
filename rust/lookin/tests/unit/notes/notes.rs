@@ -19,9 +19,9 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
-use lookin::explorer::explorer_row::*;
-use lookin::explorer::explorer_tree::*;
-use lookin::explorer::tree_nav::{reveal_row, tree_nav_selected};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_reveal};
 use lookin::notes::notes::*;
 use lookin::notes::notes_actions::*;
 use lookin::notes::notes_store::{NotesManager, TrashNoteItem};
@@ -136,25 +136,21 @@ fn exists(rel: &str) -> bool {
     std::path::Path::new(&in_root(rel)).exists()
 }
 
-fn tree(w: &World) -> *mut std::ffi::c_void {
-    (*w.app).tree.ptr().cast()
+fn tree(w: &World) -> ExplorerTreeObj {
+    tree_nav_tree(w.app).expect("a tree")
 }
 
-fn top(w: &World) -> *mut ExplorerRow {
-    // SAFETY: the world's tree
-    unsafe { explorer_tree_get_root(tree(w).cast()) }
+fn top(w: &World) -> RowObj {
+    tree(w).root()
 }
 
-fn row_of(w: &World, rel: &str) -> *mut ExplorerRow {
-    let p = cstr(&in_root(rel));
-    // SAFETY: the tree's root row, a C string
-    unsafe { explorer_row_find_by_path(top(w), p.as_ptr()) }
+fn row_of(w: &World, rel: &str) -> Option<RowObj> {
+    top(w).find_by_path(in_root(rel))
 }
 
 fn select_rel(w: &World, rel: &str) {
-    let r = row_of(w, rel);
-    assert!(!r.is_null());
-    assert!(reveal_row(w.app, r) != 0);
+    let r = row_of(w, rel).expect("a row");
+    assert!(tree_nav_reveal(w.app, &r));
 }
 
 fn manifest() -> String {
@@ -170,29 +166,17 @@ fn s(p: *const std::ffi::c_char) -> Option<&'static str> {
 
 /// The titles of a notebook's rows, joined
 fn titles(w: &World, rel: &str) -> String {
-    let nb = row_of(w, rel);
-    assert!(!nb.is_null());
-    let mut out = String::new();
-    // SAFETY: a row and its children
-    unsafe {
-        for i in 0..explorer_row_n_children(nb) {
-            if i > 0 {
-                out.push(',');
-            }
-            out.push_str(s((*explorer_row_child(nb, i)).label).unwrap());
-        }
-    }
-    out
+    let nb = row_of(w, rel).expect("a row");
+    let titles: Vec<String> = nb.children().iter().map(RowObj::label).collect();
+    titles.join(",")
 }
 
-fn n_children(r: *mut ExplorerRow) -> c_uint {
-    // SAFETY: a live row
-    unsafe { explorer_row_n_children(r) }
+fn n_children(r: &RowObj) -> c_uint {
+    r.n_children()
 }
 
-fn child(r: *mut ExplorerRow, i: c_uint) -> *mut ExplorerRow {
-    // SAFETY: a live row
-    unsafe { explorer_row_child(r, i) }
+fn child(r: &RowObj, i: c_uint) -> RowObj {
+    r.child(i).expect("a child")
 }
 
 // --- Dialogs answered from a timeout ---
@@ -322,14 +306,11 @@ fn rows() {
     let r = unsafe { owned(notes_get_root_dir()) };
     assert_eq!(r.as_deref(), Some(root().to_str().unwrap()));
     let top = top(&w);
-    assert_eq!(n_children(top), 2);
-    let trash = child(top, 1);
-    // SAFETY (the row reads of the case): rows of the world's tree
-    unsafe {
-        assert_eq!(s((*trash).type_), Some("trash"));
-        assert_eq!(s((*trash).label), Some("Trash (empty)"));
-        assert_eq!(s((*trash).glyph), Some("trash"));
-    }
+    assert_eq!(n_children(&top), 2);
+    let trash = child(&top, 1);
+    assert_eq!(trash.type_name(), "trash");
+    assert_eq!(trash.label(), "Trash (empty)");
+    assert_eq!(trash.glyph(), "trash");
     assert_eq!(titles(&w, "General"), "Welcome Note"); // notes_store_load()'s
 
     // Named notes: created, then found by title or file name
@@ -351,40 +332,35 @@ fn rows() {
     assert!(find_or_create(w.app, Some("a/b/c")).is_none());
     assert!(find_or_create(w.app, None).is_none());
 
-    // SAFETY (the calls of the case): the world's AppData and rows
-    unsafe {
-        notes_refresh(w.app);
-        let work = row_of(&w, "Work");
-        assert!(!work.is_null());
-        assert_eq!(s((*work).badge), Some("<span foreground=\"#6e7681\">1</span>"));
-        assert_eq!(s((*work).glyph), Some("notebook"));
-        let plan = row_of(&w, "Work/Plan.org");
-        assert_eq!(s((*plan).icon_name), Some("note.org"));
-        assert_eq!(s((*plan).badge), Some("<span foreground=\"#c586c0\" size=\"small\">org</span>"));
-        assert!(explorer_tree_is_expanded(tree(&w).cast(), work) != 0);
-        assert!(notes_any_expanded(w.app) != 0);
-        notes_toggle_collapse_expand(w.app);
-        assert!(notes_any_expanded(w.app) == 0);
-        assert!(explorer_tree_is_expanded(tree(&w).cast(), row_of(&w, "Work")) == 0);
-        notes_toggle_collapse_expand(w.app);
-        assert!(notes_any_expanded(w.app) != 0);
+    notes_refresh(w.app);
+    let work = row_of(&w, "Work").expect("the row of Work");
+    assert_eq!(work.badge(), "<span foreground=\"#6e7681\">1</span>");
+    assert_eq!(work.glyph(), "notebook");
+    let plan = row_of(&w, "Work/Plan.org").expect("the row of Plan");
+    assert_eq!(plan.icon_name(), "note.org");
+    assert_eq!(plan.badge(), "<span foreground=\"#c586c0\" size=\"small\">org</span>");
+    assert!(tree(&w).is_expanded(&work));
+    assert!(notes_any_expanded(w.app) != 0);
+    notes_toggle_collapse_expand(w.app);
+    assert!(notes_any_expanded(w.app) == 0);
+    assert!(!tree(&w).is_expanded(&row_of(&w, "Work").expect("the row of Work")));
+    notes_toggle_collapse_expand(w.app);
+    assert!(notes_any_expanded(w.app) != 0);
 
-        // Rows only for the Notes view
-        let other = RowObj::new_root();
-        (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        notes_append_rows(&other, w.app);
-        assert_eq!(other.n_children(), 0);
-        assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
-        (*w.app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
-        notes_append_rows(&other, w.app);
-        assert_eq!(other.n_children(), 3);
-    }
+    // Rows only for the Notes view
+    let other = RowObj::new_root();
+    (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
+    notes_append_rows(&other, w.app);
+    assert_eq!(other.n_children(), 0);
+    assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
+    (*w.app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
+    notes_append_rows(&other, w.app);
+    assert_eq!(other.n_children(), 3);
     world_free(w);
 }
 
-fn selected_name(w: &World) -> Option<&'static str> {
-    // SAFETY: the world's AppData; the selected row
-    unsafe { s((*tree_nav_selected(w.app)).name) }
+fn selected_name(w: &World) -> Option<String> {
+    tree_nav_selected_row(w.app).map(|r| r.name())
 }
 
 fn reorder(w: &World, delta: c_int) {
@@ -408,7 +384,7 @@ fn order() {
     select_rel(&w, "General/B.md");
     reorder(&w, 1);
     assert_eq!(titles(&w, "General"), "Welcome Note,a,B,C");
-    assert_eq!(selected_name(&w), Some("B")); // still selected
+    assert_eq!(selected_name(&w).as_deref(), Some("B")); // still selected
     reorder(&w, 5);
     reorder(&w, 1);
     assert_eq!(titles(&w, "General"), "Welcome Note,a,C,B");
@@ -459,18 +435,18 @@ fn trash() {
         assert!(filename.ends_with("_Gone.md"));
         let named = gffi::g_ascii_strtoll(t.filename.as_ptr(), null_mut(), 10);
         assert!(named == t.trashed_at || named + 1 == t.trashed_at);
-        let trash = child(top(&w), 1);
-        assert_eq!(s((*trash).label), Some("Trash"));
-        let tr = child(trash, 0);
-        assert_eq!(s((*tr).type_), Some("trash_note"));
-        assert_eq!(s((*tr).badge), Some("<span foreground=\"#6e7681\" size=\"small\">from General</span>"));
+        let trash = child(&top(&w), 1);
+        assert_eq!(trash.label(), "Trash");
+        let tr = child(&trash, 0);
+        assert_eq!(tr.type_name(), "trash_note");
+        assert_eq!(tr.badge(), "<span foreground=\"#6e7681\" size=\"small\">from General</span>");
 
         // Restored where it was, then trashed again and the trash emptied
-        assert!(reveal_row(w.app, tr) != 0);
+        assert!(tree_nav_reveal(w.app, &tr));
         notes_restore_selected(w.app);
         assert!(exists("General/Gone.md"));
         assert!(mgr(&w).trash.is_empty());
-        assert_eq!(selected_name(&w), Some("Gone"));
+        assert_eq!(selected_name(&w).as_deref(), Some("Gone"));
         notes_delete_selected(w.app);
         assert_eq!(trash_len(&w), 1);
         DIALOGS_SEEN.set(0);
@@ -510,7 +486,7 @@ fn keys() {
     assert!(handle_key(w.app, gdk::GDK_KEY_A, gdk::GDK_SHIFT_MASK));
     assert_eq!((*w.app).nav_prefix.get(), 0);
     assert!(exists("Ideas"));
-    assert_eq!(selected_name(&w), Some("Ideas"));
+    assert_eq!(selected_name(&w).as_deref(), Some("Ideas"));
     // The same name again: a notice
     set_answer(Some("Ideas"));
     DIALOGS_SEEN.set(0);
@@ -561,7 +537,7 @@ fn menu() {
         // Below the rows: none selected, the menu to make notes
         gobject::g_signal_emit_by_name(menu.cast(), c"pressed".as_ptr(), 1 as c_int, 10.0f64, 500.0f64);
         spin(30);
-        assert!(tree_nav_selected(w.app).is_null());
+        assert!(tree_nav_selected_row(w.app).is_none());
         let pop = find_type((*w.app).tree_view.ptr(), g::gtk_popover_get_type());
         assert!(!pop.is_null());
         assert!(g::gtk_widget_get_visible(pop) != 0);

@@ -13,6 +13,7 @@
 //! (support/terminal_spy.rs), their docker the fake one. Needs a display:
 //! skipped without one.
 
+use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -21,11 +22,9 @@ use gtk4::glib::ffi as glib;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_FILES_CHANGED};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
-use lookin::explorer::explorer_row::{explorer_row_append_container, explorer_row_child, explorer_row_is,
-                                     explorer_row_n_children, explorer_row_remove_children, ExplorerRow, RowObj};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_is_expanded,
-                                      explorer_tree_new, explorer_tree_select, explorer_tree_set_expanded,
-                                      explorer_tree_unselect_all};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::machine_containers::{machine_containers_action_selected, machine_containers_activate_selected,
                                            machine_containers_append, machine_containers_forget,
                                            machine_containers_owns_selected, machine_containers_restore_expanded,
@@ -57,21 +56,18 @@ pub const SUITE: Suite = Suite {
 const HOST: &str = "mctest-host";
 // SidebarView of app_types.rs
 use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
-// Row types of explorer/local_machine.rs and explorer/machine_containers.rs
+// RowObj types of explorer/local_machine.rs and explorer/machine_containers.rs
 const LOCAL_MACHINE_ROW: &str = "local_machine";
 const CONTAINERS_ROW: &str = "containers";
 // core/containers.rs
 const CONTAINERS_FORMAT: &str = "{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}|{{.Status}}|{{.CreatedAt}}|{{.Ports}}";
 use lookin::core::containers::{CONTAINER_RESTART, CONTAINER_START, CONTAINER_STOP};
 
-type Row = *mut ExplorerRow;
-
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     static FAKE_DIR: RefCell<String> = const { RefCell::new(String::new()) };
     static RUNTIME: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static TREE: Cell<*mut std::ffi::c_void> = const { Cell::new(null_mut()) };
     static RM: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
 }
 
@@ -172,8 +168,8 @@ fn app() -> App {
     APP.get().expect("the application")
 }
 
-fn tree() -> *mut std::ffi::c_void {
-    TREE.get()
+fn tree() -> ExplorerTreeObj {
+    tree_nav_tree(app()).expect("a tree")
 }
 
 fn rm() -> MachineRef {
@@ -247,14 +243,12 @@ fn setup() {
             // the master is "up" (the C ignored a failure here)
             let _ = std::fs::write(&sock, "");
             vfs_mount(b"/virtual/r", &t, Some(b"/"));
-            let tr = explorer_tree_new();
-            TREE.set(tr);
+            let tr = crate::support::app::new_tree(app);
             let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tr));
+            g::gtk_scrolled_window_set_child(scroll.cast(), tr.widget().as_ptr());
             let win = g::gtk_window_new();
             g::gtk_window_set_child(win.cast(), scroll);
             g::gtk_window_present(win.cast());
-            (*app).tree.set_ptr(tr.cast());
             crate::support::terminal_spy::setup(app);
         }
     }
@@ -271,7 +265,7 @@ fn setup() {
     unsafe {
         machine_containers_forget(None);
         machine_containers_set_expanded(true);
-        explorer_row_remove_children(explorer_tree_get_root(tree()));
+        tree().root().remove_children();
         (*app()).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         app_notice(app(), null(), 0);
     }
@@ -281,79 +275,68 @@ fn setup() {
     take_log("remote");
 }
 
-fn is(row: Row, t: &str) -> bool {
-    let c = cstr(t);
-    // SAFETY: a live row
-    unsafe { explorer_row_is(row, c.as_ptr()) != 0 }
+fn is(row: &RowObj, t: &str) -> bool {
+    row.is(t)
 }
 
-fn rows_text(s: &mut String, row: Row) {
+fn rows_text(s: &mut String, row: &RowObj) {
     // SAFETY: live rows and their strings
     unsafe {
-        for i in 0..explorer_row_n_children(row) {
-            let c = explorer_row_child(row, i);
-            s.push_str(&format!(" {} {}", borrowed((*c).type_).unwrap(), borrowed((*c).name).unwrap()));
-            if !(*c).badge.is_null() && *(*c).badge != 0 {
+        for i in 0..row.n_children() {
+            let c = row.child(i).expect("a child");
+            s.push_str(&format!(" {} {}", c.type_name(), c.name()));
+            if !c.badge().is_empty() {
                 let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup((*c).badge, -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
+                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
                 s.push_str(&format!(" [{}]", owned(plain).unwrap_or_default()));
             }
-            if explorer_row_n_children(c) > 0 {
-                s.push_str(&format!(" {}{{", if explorer_tree_is_expanded(tree(), c) != 0 { "+" } else { "-" }));
-                rows_text(s, c);
+            if c.n_children() > 0 {
+                s.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
+                rows_text(s, &c);
                 s.push_str(" }");
             }
         }
     }
 }
 
-fn root() -> Row {
-    // SAFETY: the tree
-    unsafe { explorer_tree_get_root(tree()) }
+fn root() -> RowObj {
+    tree().root()
 }
 
 /// The local machine and the remote one (expanded), the containers below
 fn rebuild(expanded: bool) -> String {
     let root = root();
-    // SAFETY: the tree's rows, the app, the machine
-    unsafe {
-        explorer_row_remove_children(root);
-        let lm = cstr(LOCAL_MACHINE_ROW);
-        let local = explorer_row_append_container(root, lm.as_ptr(), c"host".as_ptr(), c"host".as_ptr(), c"".as_ptr());
-        machine_containers_append(&RowObj::from_raw(local).unwrap(), app(), None, expanded);
-        let remote = explorer_row_append_container(root, c"remote".as_ptr(), c"r".as_ptr(), c"r".as_ptr(),
-                                                   c"rem_r".as_ptr());
-        let m = rm().borrow().clone();
-        machine_containers_append(&RowObj::from_raw(remote).unwrap(), app(), Some(&m), expanded);
-        if expanded {
-            explorer_tree_set_expanded(tree(), local, 1);
-            explorer_tree_set_expanded(tree(), remote, 1);
-        }
-        machine_containers_restore_expanded(app(), &RowObj::from_raw(root).unwrap());
+    root.remove_children();
+    let local = root.append_container(LOCAL_MACHINE_ROW, "host", "host", "").expect("a container");
+    machine_containers_append(&local, app(), None, expanded);
+    let remote = root.append_container("remote", "r", "r", "rem_r").expect("a container");
+    let m = rm().borrow().clone();
+    machine_containers_append(&remote, app(), Some(&m), expanded);
+    if expanded {
+        tree().set_expanded(&local, true);
+        tree().set_expanded(&remote, true);
     }
+    machine_containers_restore_expanded(app(), &root);
     let mut s = String::new();
-    rows_text(&mut s, root);
+    rows_text(&mut s, &root);
     s
 }
 
-fn find_row(t: &str, path: Option<&str>, nth: usize) -> Row {
+fn find_row(t: &str, path: Option<&str>, nth: usize) -> RowObj {
     let mut stack = vec![root()];
     let mut found = Vec::new();
     while !stack.is_empty() {
         let r = stack.remove(0);
-        // SAFETY: live rows
-        unsafe {
-            for i in 0..explorer_row_n_children(r) {
-                let c = explorer_row_child(r, i);
-                if is(c, t) && (path.is_none() || borrowed((*c).path) == path) {
-                    found.push(c);
-                }
-                stack.push(c);
+        for i in 0..r.n_children() {
+            let c = r.child(i).expect("a child");
+            if is(&c, t) && path.is_none_or(|p| c.path() == p) {
+                found.push(c.clone());
             }
+            stack.push(c);
         }
     }
     assert!(found.len() > nth);
-    found[nth]
+    found[nth].clone()
 }
 
 const ROWS: &str = " local_machine host +{ containers Docker [2] +{ container web [nginx:latest · running] \
@@ -369,14 +352,12 @@ fn forget(id: Option<&str>) {
     machine_containers_forget(id.map(str::as_bytes));
 }
 
-fn toggled(row: Row, expanded: bool) -> bool {
-    // SAFETY: NULL or a live row
-    unsafe { RowObj::from_raw(row) }.is_some_and(|r| machine_containers_row_toggled(app(), &r, expanded))
+fn toggled(row: &RowObj, expanded: bool) -> bool {
+    machine_containers_row_toggled(app(), row, expanded)
 }
 
-fn glyph(row: Row) -> Option<&'static str> {
-    // SAFETY: a live row
-    unsafe { borrowed((*row).glyph) }
+fn glyph(row: &RowObj) -> String {
+    row.glyph()
 }
 
 fn rows() {
@@ -395,8 +376,8 @@ fn rows() {
     assert_eq!(take_log("remote"), ps_line());
     assert_eq!(calls(), "[files][files]");
     assert_eq!(rebuild(true), ROWS);
-    assert_eq!(glyph(find_row("container", Some("a1"), 0)), Some("container-running"));
-    assert_eq!(glyph(find_row("container", Some("b2"), 0)), Some("container"));
+    assert_eq!(glyph(&find_row("container", Some("a1"), 0)), "container-running");
+    assert_eq!(glyph(&find_row("container", Some("b2"), 0)), "container");
     // Kept until forgotten
     spin(300);
     assert_eq!(take_log("local"), "");
@@ -436,15 +417,15 @@ fn disconnected_meanwhile() {
     }
     setup();
     let before = rebuild(false); // the rows of the last answers
-    assert!(!toggled(find_row("remote", Some("rem_r"), 0), true));
+    assert!(!toggled(&find_row("remote", Some("rem_r"), 0), true));
     set_connected(false);
     settle(600);
     assert_eq!(calls(), "");
     set_connected(true);
     assert_eq!(rebuild(false), before); // the answer dropped
     // Asked again when expanded: listed then
-    assert!(!toggled(find_row(LOCAL_MACHINE_ROW, None, 0), true));
-    assert!(!toggled(find_row("remote", Some("rem_r"), 0), true));
+    assert!(!toggled(&find_row(LOCAL_MACHINE_ROW, None, 0), true));
+    assert!(!toggled(&find_row("remote", Some("rem_r"), 0), true));
     (*app()).sidebar_view.set(SIDEBAR_VIEW_FILES); // not shown: no redraw
     settle(600);
     assert_eq!(calls(), "");
@@ -459,31 +440,28 @@ fn listed_once() {
     setup();
     rebuild(false);
     let local = find_row(LOCAL_MACHINE_ROW, None, 0);
-    assert!(!toggled(local, true));
-    assert!(!toggled(local, true));
-    // SAFETY: a live row
-    machine_containers_append(&unsafe { RowObj::from_raw(local) }.unwrap(), app(), None, true);
+    assert!(!toggled(&local, true));
+    assert!(!toggled(&local, true));
+    machine_containers_append(&local, app(), None, true);
     settle(600);
     assert_eq!(take_log("local"), ps_line());
     assert_eq!(calls(), "[files]");
 }
 
-fn select(row: Row) -> bool {
-    // SAFETY: the tree, a live row
-    unsafe { explorer_tree_select(tree(), row) != 0 }
+fn select(row: &RowObj) -> bool {
+    tree().select(&row)
 }
 
 fn owns_selected() -> bool {
     machine_containers_owns_selected(app())
 }
 
-fn selected_machine_row() -> Row {
-    machine_containers_selected_machine_row(app()).map_or(null_mut(), |r| r.as_raw())
+fn selected_machine_row() -> Option<RowObj> {
+    machine_containers_selected_machine_row(app())
 }
 
-fn is_expanded(row: Row) -> bool {
-    // SAFETY: the tree, a live row
-    unsafe { explorer_tree_is_expanded(tree(), row) != 0 }
+fn is_expanded(row: &RowObj) -> bool {
+    tree().is_expanded(&row)
 }
 
 fn call(f: fn(App)) {
@@ -510,15 +488,15 @@ fn hint_keys() {
     settle(600);
     assert!(rebuild(true).starts_with(" local_machine host +{ containers Docker [0] +{ container_hint No containers } }"));
     let group = find_row(CONTAINERS_ROW, Some("docker"), 0);
-    assert!(select(find_row("container_hint", Some("docker"), 0)));
+    assert!(select(&find_row("container_hint", Some("docker"), 0)));
     assert!(owns_selected());
-    assert!(selected_machine_row() == find_row(LOCAL_MACHINE_ROW, None, 0));
+    assert!(selected_machine_row() == Some(find_row(LOCAL_MACHINE_ROW, None, 0)));
     assert!(machine_containers_selected(app()).is_none());
     calls_clear();
     call(machine_containers_toggle_selected);
-    assert!(is_expanded(group));
+    assert!(is_expanded(&group));
     call(machine_containers_activate_selected);
-    assert!(is_expanded(group));
+    assert!(is_expanded(&group));
     spin(200);
     assert_eq!(calls(), "");
     take_log("local");
@@ -533,11 +511,11 @@ fn expanded() {
     settle(600);
     rebuild(true);
     // The local Docker row collapsed: kept, the remote one not
-    assert!(toggled(find_row(CONTAINERS_ROW, Some("docker"), 0), false));
+    assert!(toggled(&find_row(CONTAINERS_ROW, Some("docker"), 0), false));
     let text = rebuild(true);
     assert!(text.starts_with(" local_machine host +{ containers Docker [2] -{"));
     assert!(text.contains(" remote r +{ containers Docker [2] +{"));
-    assert!(toggled(find_row(CONTAINERS_ROW, Some("docker"), 0), true));
+    assert!(toggled(&find_row(CONTAINERS_ROW, Some("docker"), 0), true));
     assert_eq!(rebuild(true), ROWS);
     // Everything collapsed, then expanded
     machine_containers_set_expanded(false);
@@ -547,8 +525,7 @@ fn expanded() {
     // A machine collapsed: its rows not expanded
     assert!(!rebuild(false).contains("+{"));
     // Other rows
-    assert!(!toggled(find_row("remote", Some("rem_r"), 0), false));
-    assert!(!toggled(null_mut(), true));
+    assert!(!toggled(&find_row("remote", Some("rem_r"), 0), false));
 }
 
 fn selection_and_keys() {
@@ -563,23 +540,22 @@ fn selection_and_keys() {
     take_log("local");
     take_log("remote");
     // Nothing of ours
-    // SAFETY: the tree
-    unsafe { explorer_tree_unselect_all(tree()) };
+    tree().unselect_all();
     assert!(!owns_selected());
     assert!(machine_containers_selected(app()).is_none());
-    assert!(selected_machine_row().is_null());
+    assert!(selected_machine_row().is_none());
     // The local Docker row: Enter and c expand / collapse it
     let group = find_row(CONTAINERS_ROW, Some("docker"), 0);
-    assert!(select(group));
+    assert!(select(&group));
     assert!(owns_selected());
-    assert!(selected_machine_row() == find_row(LOCAL_MACHINE_ROW, None, 0));
+    assert!(selected_machine_row() == Some(find_row(LOCAL_MACHINE_ROW, None, 0)));
     assert!(machine_containers_selected(app()).is_none());
     call(machine_containers_activate_selected);
-    assert!(!is_expanded(group));
+    assert!(!is_expanded(&group));
     call(machine_containers_toggle_selected);
-    assert!(is_expanded(group));
+    assert!(is_expanded(&group));
     // The local running container: a terminal in it
-    assert!(select(find_row("container", Some("a1"), 0)));
+    assert!(select(&find_row("container", Some("a1"), 0)));
     let (c, engine, machine) = machine_containers_selected(app()).expect("container");
     assert_eq!(c.name.to_str().ok(), Some("web"));
     assert_eq!(engine.to_str().ok(), Some("Docker"));
@@ -606,21 +582,21 @@ fn selection_and_keys() {
     assert_eq!(take_log("local"), format!("docker stop a1\n{}", ps_line()));
     // Restarted; a failure as notice
     rebuild(true);
-    assert!(select(find_row("container", Some("a1"), 0)));
+    assert!(select(&find_row("container", Some("a1"), 0)));
     action(CONTAINER_RESTART);
     settle(600);
     assert_eq!(notice().as_deref(), Some("web restarted"));
     put("local", "docker.act", Some("Error response from daemon: No such container: a1\n"));
     put("local", "docker.act.status", Some("1"));
     rebuild(true);
-    assert!(select(find_row("container", Some("a1"), 0)));
+    assert!(select(&find_row("container", Some("a1"), 0)));
     action(CONTAINER_START);
     assert_eq!(notice().as_deref(), Some("Starting web…"));
     settle(600);
     assert_eq!(notice().as_deref(), Some("web: Error response from daemon: No such container: a1"));
     // A stopped container: no terminal; c starts it
     rebuild(true);
-    assert!(select(find_row("container", Some("b2"), 0)));
+    assert!(select(&find_row("container", Some("b2"), 0)));
     calls_clear();
     call(machine_containers_terminal_selected);
     assert_eq!(calls(), "");
@@ -632,11 +608,11 @@ fn selection_and_keys() {
     // The remote container: its machine's name, a terminal through ssh
     rebuild(true);
     take_log("remote");
-    assert!(select(find_row("container", Some("a1"), 1)));
+    assert!(select(&find_row("container", Some("a1"), 1)));
     let (c, _, machine) = machine_containers_selected(app()).expect("container");
     assert_eq!(c.name.to_str().ok(), Some("web"));
     assert_eq!(machine.as_deref(), Some(&b"Server"[..]));
-    assert!(selected_machine_row() == find_row("remote", Some("rem_r"), 0));
+    assert!(selected_machine_row() == Some(find_row("remote", Some("rem_r"), 0)));
     calls_clear();
     call(machine_containers_terminal_selected);
     #[cfg(have_vte)]

@@ -32,7 +32,7 @@ use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, monitor_file};
 use crate::explorer::nav_history::{nav_history_back, nav_history_folder_changed, nav_history_forward, nav_history_go,
                                    nav_history_selection};
-use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected, tree_nav_selected_row, tree_nav_tree};
+use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_activate_selected, games_refresh};
 use crate::glib::{self as g, Gboolean, FALSE, TRUE};
 use crate::notes::notes::notes_refresh;
@@ -71,9 +71,8 @@ fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option
         let old_dir = app.base_dir.get();
         app.base_dir.set(Some(&g::canonicalize_filename(&new_dir, None)));
         if !app.switching_ws.get() {
-            let sel = tree_nav_selected(app);
-            nav_history_folder_changed(app, old_dir.as_deref(), app.base_dir.get().as_deref(),
-                                       if sel.is_null() { None } else { crate::glib::cstr((*sel).path) });
+            let sel = tree_nav_selected_row(app).map(|r| r.path_bytes());
+            nav_history_folder_changed(app, old_dir.as_deref(), app.base_dir.get().as_deref(), sel.as_deref());
         }
         app.dir_scan_pending.set(true);
         if !app.switching_ws.get() && app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
@@ -218,8 +217,7 @@ pub fn check_listing(app: App) {
 pub fn refresh_listing(app: App) {
     // SAFETY: the widgets of the application's fields, used on the GTK thread
     unsafe {
-        let row = tree_nav_selected(app);
-        let cur_path = row.as_ref().map(|r| g::cstring(g::cstr(r.path).unwrap_or_default()));
+        let cur_path = tree_nav_selected_row(app).map(|r| g::cstring(&r.path_bytes()));
         refresh_listing_with_path(app, cur_path.as_ref().map_or(null(), |c| c.as_ptr()));
     }
 }

@@ -74,7 +74,7 @@ Check these before adding or changing an action, a tooltip or a dialog:
   roles. What is not a file gets a glyph in the same style
   (`glyph_image_update()`, `glyph_label()`, `text_insert_glyph_at()` inside
   text: folder, notebook, trash, server, link, alerts...); explorer rows set
-  `explorer_row_set_glyph()` or `explorer_row_set_icon_name()` and keep the
+  `RowObj::set_glyph()` or `set_icon_name()` and keep the
   bare name as label; notebook icons are glyph names (`notebook_icons.rs`).
   **No emoji anywhere**: where an icon adds nothing (summaries, menus,
   messages), the text stands alone. Only typographic symbols of rendered

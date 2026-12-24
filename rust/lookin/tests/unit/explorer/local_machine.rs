@@ -11,17 +11,16 @@
 //! with the folder shown; the terminals are real, their shell a fake that
 //! logs its folder (support::terminal_spy).
 
+use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::fake_volumes::{self as fake, FakeVolume};
 use crate::support::{borrowed, cstr, iterate, setenv, terminal_spy, tmp_dir, Suite};
 use gtk4::ffi as g;
 use lookin::core::app_events::{app_events_subscribe, app_notice, app_notice_get, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
-use lookin::explorer::explorer_row::{RowObj, explorer_row_child, explorer_row_is, explorer_row_n_children, explorer_row_remove_children, ExplorerRow};
-use lookin::explorer::explorer_tree::{
-    explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_is_expanded, explorer_tree_new, explorer_tree_select,
-    explorer_tree_unselect_all, Tree,
-};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::local_machine::*;
 use lookin::explorer::remote_store::{add_machine, RemoteMachine};
@@ -60,7 +59,6 @@ thread_local! {
     static HOME: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
 }
 
 fn init() {
@@ -85,8 +83,8 @@ fn app() -> App {
     APP.get().expect("the application")
 }
 
-fn tree() -> Tree {
-    TREE.get()
+fn tree() -> ExplorerTreeObj {
+    tree_nav_tree(app()).expect("a tree")
 }
 
 fn calls() -> String {
@@ -192,14 +190,12 @@ fn setup() {
             rm.set_mount_point(Some(b"/virtual/m1"));
             rm.is_connected = true;
             add_machine(app, rm);
-            let tree = explorer_tree_new();
-            TREE.set(tree);
+            let tree = crate::support::app::new_tree(app);
             let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree).cast());
+            g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr().cast());
             let win = g::gtk_window_new();
             g::gtk_window_set_child(win.cast(), scroll);
             g::gtk_window_present(win.cast());
-            (*app).tree.set_ptr(tree.cast());
             (*app).text_view.set_ptr(glib::gobject_ffi::g_object_ref_sink(g::gtk_text_view_new().cast()).cast());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()).cast());
             (*app).num_workspaces.set(1);
@@ -207,7 +203,7 @@ fn setup() {
         }
         let app = app();
         fake::disk_clear();
-        explorer_row_remove_children(explorer_tree_get_root(tree()));
+        tree().root().remove_children();
         (*app).base_dir.set(None.map(str::as_bytes));
         (*app).current_remote_id.set(None.map(str::as_bytes));
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
@@ -221,65 +217,58 @@ fn setup() {
 }
 
 /// The rows below row: "type name [badge] {" children "}"
-unsafe fn rows_text(s: &mut String, row: *mut ExplorerRow) {
-    unsafe {
-        let host = borrowed(glib::ffi::g_get_host_name()).unwrap();
-        let user = borrowed(glib::ffi::g_get_user_name()).unwrap();
-        for i in 0..explorer_row_n_children(row) {
-            let c = explorer_row_child(row, i);
-            let name = borrowed((*c).name).unwrap_or("(null)");
-            let shown = if name == host { "<host>".to_string() } else { rel(name) };
-            s.push_str(&format!(" {} {}", borrowed((*c).type_).unwrap(), shown));
-            if let Some(badge) = borrowed((*c).badge).filter(|b| !b.is_empty()) {
-                let mut plain: *mut c_char = null_mut();
-                let b = cstr(badge);
+fn rows_text(s: &mut String, row: &RowObj) {
+    // SAFETY: GLib strings that stay
+    let (host, user) = unsafe {
+        (borrowed(glib::ffi::g_get_host_name()).unwrap(), borrowed(glib::ffi::g_get_user_name()).unwrap())
+    };
+    for c in row.children() {
+        let name = c.name();
+        let shown = if name == host { "<host>".to_string() } else { rel(&name) };
+        s.push_str(&format!(" {} {}", c.type_name(), shown));
+        if let Some(badge) = Some(c.badge()).filter(|b| !b.is_empty()) {
+            let mut plain: *mut c_char = null_mut();
+            let b = cstr(&badge);
+            // SAFETY: a C string; the plain text handed to us
+            let plain = unsafe {
                 gtk4::pango::ffi::pango_parse_markup(b.as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
-                let plain = crate::support::owned(plain).unwrap();
-                s.push_str(&format!(" [{}]", rel(&plain.replace(user, "<user>"))));
-            }
-            if explorer_row_n_children(c) > 0 {
-                s.push_str(if explorer_tree_is_expanded(tree(), c) != 0 { " +{" } else { " -{" });
-                rows_text(s, c);
-                s.push_str(" }");
-            }
+                crate::support::owned(plain).unwrap()
+            };
+            s.push_str(&format!(" [{}]", rel(&plain.replace(user, "<user>"))));
+        }
+        if c.n_children() > 0 {
+            s.push_str(if tree().is_expanded(&c) { " +{" } else { " -{" });
+            rows_text(s, &c);
+            s.push_str(" }");
         }
     }
 }
 
 fn rebuild() -> String {
-    // SAFETY: the suite's tree and AppData
-    unsafe {
-        let root = explorer_tree_get_root(tree());
-        explorer_row_remove_children(root);
-        let root_obj = RowObj::from_raw(root).unwrap();
-        assert!(local_machine_append_row(&root_obj, app()).is_some());
-        local_machine_restore_expanded(app(), &root_obj);
-        let mut s = String::new();
-        rows_text(&mut s, root);
-        s
-    }
+    let root = tree().root();
+    root.remove_children();
+    assert!(local_machine_append_row(&root, app()).is_some());
+    local_machine_restore_expanded(app(), &root);
+    let mut s = String::new();
+    rows_text(&mut s, &root);
+    s
 }
 
-fn find(kind: &std::ffi::CStr, name: Option<&str>) -> *mut ExplorerRow {
-    // SAFETY: the rows of the suite's tree
-    unsafe {
-        let mut stack = vec![explorer_tree_get_root(tree())];
-        while let Some(r) = stack.pop() {
-            for i in 0..explorer_row_n_children(r) {
-                let c = explorer_row_child(r, i);
-                if explorer_row_is(c, kind.as_ptr()) != 0 && (name.is_none() || borrowed((*c).name) == name) {
-                    return c;
-                }
-                stack.push(c);
+fn find(kind: &std::ffi::CStr, name: Option<&str>) -> RowObj {
+    let mut stack = vec![tree().root()];
+    while let Some(r) = stack.pop() {
+        for c in r.children() {
+            if c.is(kind.to_str().unwrap()) && name.is_none_or(|n| c.name() == n) {
+                return c;
             }
+            stack.push(c);
         }
     }
     panic!("no row {kind:?} {name:?}");
 }
 
 fn select_row_of(kind: &std::ffi::CStr, name: Option<&str>) {
-    // SAFETY: a row of the suite's tree
-    assert!(unsafe { explorer_tree_select(tree(), find(kind, name)) } != 0);
+    assert!(tree().select(&find(kind, name)));
 }
 
 fn disk(id: Option<&str>) -> Option<String> {
@@ -313,8 +302,7 @@ fn rows() {
 }
 
 fn toggled(kind: &std::ffi::CStr, expanded: bool) -> bool {
-    // SAFETY: a row of the suite's tree
-    local_machine_row_toggled(&unsafe { RowObj::from_raw(find(kind, None)) }.unwrap(), expanded)
+    local_machine_row_toggled(&find(kind, None), expanded)
 }
 
 fn expanded() {
@@ -351,21 +339,18 @@ fn selection() {
     let data = disk_path("data");
     fake::disk_add_mount("Data", Some(&data), "drive-harddisk", true, false, None);
     rebuild();
-    // SAFETY: the suite's AppData and tree; NULL is allowed
-    unsafe {
-        select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
-        assert!(local_machine_selected(app()));
-        assert!(local_machine_owns_selected(app()));
-        assert!(local_machine_selected_disk(app()).is_none());
-        select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
-        assert!(!local_machine_selected(app()));
-        assert!(local_machine_owns_selected(app()));
-        select_row_of(LOCAL_DISK_ROW, Some("Data"));
-        assert!(local_machine_owns_selected(app()));
-        assert_eq!(local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
-        explorer_tree_unselect_all(tree());
-        assert!(!local_machine_owns_selected(app()));
-    }
+    select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
+    assert!(local_machine_selected(app()));
+    assert!(local_machine_owns_selected(app()));
+    assert!(local_machine_selected_disk(app()).is_none());
+    select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
+    assert!(!local_machine_selected(app()));
+    assert!(local_machine_owns_selected(app()));
+    select_row_of(LOCAL_DISK_ROW, Some("Data"));
+    assert!(local_machine_owns_selected(app()));
+    assert_eq!(local_machine_selected_disk(app()).unwrap().path.as_deref().and_then(|p| p.to_str().ok()), Some(data.as_str()));
+    tree().unselect_all();
+    assert!(!local_machine_owns_selected(app()));
 }
 
 fn open() {
@@ -374,50 +359,47 @@ fn open() {
     }
     setup();
     let app = app();
-    // SAFETY: the suite's AppData and tree; NULL is allowed
-    unsafe {
-        // A remote folder shown: the home folder opened, the workspace made local
-        (*app).base_dir.set(Some("/virtual/m1/src").map(str::as_bytes));
-        (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
-        (*app).workspaces[0].remote_id.set(Some("rem_1").map(str::as_bytes));
-        (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
-        local_machine_open(app);
-        cancel_listing_scans(app);
-        assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
-        assert!(!(*app).current_remote_id.is_set());
-        assert!(!(*app).workspaces[0].remote_id.is_set());
-        assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
-        // A local folder shown: kept
-        clear_calls();
-        (*app).base_dir.set(Some(&format!("{}/work", home_dir()).as_bytes()));
-        local_machine_open_terminal(app);
-        took_terminal();
-        assert_eq!(calls(), "[chrome][chrome][terminal /work]"); // the module's, the terminal's
-        clear_calls();
-        assert_eq!(calls(), "");
-        // A workspace index out of range is left alone
-        (*app).current_ws.set(3);
-        (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
-        local_machine_make_current(app);
-        assert!(!(*app).current_remote_id.is_set());
-        // The keys on the machine row: its files, its terminal
-        rebuild();
-        select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
-        local_machine_activate_selected(app);
-        (*app).current_ws.set(0); // (a terminal goes to the workspace shown)
-        local_machine_terminal_selected(app);
-        (*app).current_ws.set(3);
-        local_machine_toggle_selected(app); // not a disk: as Enter
-        cancel_listing_scans(app);
-        took_terminal();
-        assert_eq!(calls(), "[chrome][reload /work][chrome][chrome][chrome][chrome][reload /work][chrome][terminal /work]");
-        // Enter on Disks expands or collapses it
-        let disks = find(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
-        assert!(explorer_tree_is_expanded(tree(), disks) != 0);
-        select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
-        local_machine_activate_selected(app);
-        assert_eq!(explorer_tree_is_expanded(tree(), disks), 0);
-    }
+    // A remote folder shown: the home folder opened, the workspace made local
+    (*app).base_dir.set(Some("/virtual/m1/src").map(str::as_bytes));
+    (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
+    (*app).workspaces[0].remote_id.set(Some("rem_1").map(str::as_bytes));
+    (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
+    local_machine_open(app);
+    cancel_listing_scans(app);
+    assert_eq!(calls(), "[chrome][reload ][chrome]"); // the reload's, then the view's
+    assert!(!(*app).current_remote_id.is_set());
+    assert!(!(*app).workspaces[0].remote_id.is_set());
+    assert_eq!((*app).sidebar_view.get(), SIDEBAR_VIEW_FILES);
+    // A local folder shown: kept
+    clear_calls();
+    (*app).base_dir.set(Some(&format!("{}/work", home_dir()).as_bytes()));
+    local_machine_open_terminal(app);
+    took_terminal();
+    assert_eq!(calls(), "[chrome][chrome][terminal /work]"); // the module's, the terminal's
+    clear_calls();
+    assert_eq!(calls(), "");
+    // A workspace index out of range is left alone
+    (*app).current_ws.set(3);
+    (*app).current_remote_id.set(Some("rem_1").map(str::as_bytes));
+    local_machine_make_current(app);
+    assert!(!(*app).current_remote_id.is_set());
+    // The keys on the machine row: its files, its terminal
+    rebuild();
+    select_row_of(LOCAL_MACHINE_ROW as &std::ffi::CStr, None);
+    local_machine_activate_selected(app);
+    (*app).current_ws.set(0); // (a terminal goes to the workspace shown)
+    local_machine_terminal_selected(app);
+    (*app).current_ws.set(3);
+    local_machine_toggle_selected(app); // not a disk: as Enter
+    cancel_listing_scans(app);
+    took_terminal();
+    assert_eq!(calls(), "[chrome][reload /work][chrome][chrome][chrome][chrome][reload /work][chrome][terminal /work]");
+    // Enter on Disks expands or collapses it
+    let disks = find(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
+    assert!(tree().is_expanded(&disks));
+    select_row_of(LOCAL_DISKS_ROW as &std::ffi::CStr, None);
+    local_machine_activate_selected(app);
+    assert!(!tree().is_expanded(&disks));
 }
 
 fn disks() {

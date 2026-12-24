@@ -18,18 +18,14 @@
 
 use crate::glib;
 use crate::explorer::dir_scan::{dir_scan_read, DirScanNode, SORT_DATE, SORT_EXT, SORT_NAME, SORT_SIZE};
-use crate::explorer::explorer_row::{
-    explorer_row_append, explorer_row_insert_rows, explorer_row_new_child, explorer_row_new_root, explorer_row_set_badge,
-    explorer_row_set_glyph, explorer_row_set_icon_name, explorer_row_set_loaded,
-};
+use crate::explorer::explorer_row::RowObj;
 use crate::office::slide_render::{slide_deck_preview, slide_render_png, Slide, SlideDeck, SlideShape};
 use gtk4::gdk_pixbuf::{Colorspace, Pixbuf, PixbufLoader};
 use gtk4::glib::ffi as gffi;
 use gtk4::prelude::PixbufLoaderExt;
-use std::ffi::{c_void, CStr, CString};
+use std::ffi::{CStr, CString};
 use std::io::Write;
 use std::path::Path;
-use std::ptr::null_mut;
 use std::time::Instant;
 
 const DEFAULT_ENTRIES: u32 = 100_000;
@@ -105,31 +101,24 @@ fn time_scan(dir: &CStr, sort: i32) -> (f64, u32) {
 }
 
 /// The rows file_list makes of a listing (make_entry_row(), without git)
-///
-/// # Safety
-/// `root` is a root row, `node` a listing of dir_scan_read().
-unsafe fn make_rows(root: *mut c_void, node: &DirScanNode) {
-    unsafe {
-        let rows = glib::g_ptr_array_new_with_free_func(Some(glib::g_object_unref));
-        for e in &node.entries {
-            let name = e.name.as_ptr();
-            let full = gffi::g_build_filename(node.dirname.as_ptr(), name, null_mut::<c_void>());
-            let kind = if e.is_dir { c"dir" } else { c"file" };
-            let row = explorer_row_new_child(root.cast(), e.is_dir.into(), kind.as_ptr(), name, name, full);
-            if e.is_dir {
-                explorer_row_set_glyph(row, c"folder".as_ptr());
-                explorer_row_set_loaded(row, 0);
-                explorer_row_append(row, c"-".as_ptr(), c"".as_ptr(), c"...".as_ptr(), c"".as_ptr());
-            } else {
-                explorer_row_set_icon_name(row, name);
-            }
-            explorer_row_set_badge(row, c"".as_ptr());
-            glib::g_ptr_array_add(rows, row.cast());
-            glib::g_free(full.cast());
+fn make_rows(root: &RowObj, node: &DirScanNode) {
+    let mut rows = Vec::with_capacity(node.entries.len());
+    for e in &node.entries {
+        let name = e.name.to_bytes();
+        let full = glib::build_filename(node.dirname.to_bytes(), name);
+        let kind = if e.is_dir { "dir" } else { "file" };
+        let Some(row) = root.new_child(e.is_dir, kind, name, name, &full) else { continue };
+        if e.is_dir {
+            row.set_glyph("folder");
+            row.set_loaded(false);
+            row.append("-", "", "...", "");
+        } else {
+            row.set_icon_name(name);
         }
-        explorer_row_insert_rows(root.cast(), u32::MAX, rows);
-        glib::g_ptr_array_unref(rows);
+        row.set_badge("");
+        rows.push(row);
     }
+    root.insert_rows(u32::MAX, &rows);
 }
 
 fn bench_scan(dir: &Path, n: u32) -> i32 {
@@ -151,11 +140,9 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
     let heap0 = heap_bytes();
     let node = dir_scan_read(cdir.to_bytes(), false, SORT_NAME, None, None);
     let heap_listing = heap_bytes();
-    // SAFETY: a new root row
-    let root = unsafe { explorer_row_new_root() };
+    let root = RowObj::new_root();
     let start = Instant::now();
-    // SAFETY: the root and the listing just made
-    unsafe { make_rows(root.cast(), &node) };
+    make_rows(&root, &node);
     let rows_ms = start.elapsed().as_secs_f64() * 1000.0;
     let heap_rows = heap_bytes();
     let count = node.entries.len() as u32;
@@ -167,8 +154,7 @@ fn bench_scan(dir: &Path, n: u32) -> i32 {
         listing_bytes + row_bytes
     );
     let start = Instant::now();
-    // SAFETY: the root row, freed once
-    unsafe { glib::g_object_unref(root.cast()) };
+    drop(root);
     drop(node);
     println!("  free               {:>8.1} ms", start.elapsed().as_secs_f64() * 1000.0);
 

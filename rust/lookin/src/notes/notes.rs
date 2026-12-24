@@ -7,8 +7,7 @@
 use crate::canvas::canvas_view::canvas_view_path_moved;
 use crate::editor::editor::editor_apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
-use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_unselect_all};
-use crate::explorer::tree_nav::{select_first_row, select_row, tree_nav_block_selection_handler, tree_nav_reveal,
+use crate::explorer::tree_nav::{select_first_row, tree_nav_block_selection_handler, tree_nav_reveal,
                                 tree_nav_reveal_quietly, tree_nav_selected_row, tree_nav_tree,
                                 tree_nav_unblock_selection_handler};
 use crate::core::app_events::app_emit;
@@ -542,11 +541,13 @@ fn notes_on_right_click(app: App, gesture: &gtk4::GestureClick, x: c_double, y: 
         }
         gesture.set_state(gtk4::EventSequenceState::Claimed);
 
-        let row = explorer_tree_row_at(app.tree.ptr().cast(), x, y);
-        if !row.is_null() {
-            select_row(app, row);
-        } else {
-            explorer_tree_unselect_all(app.tree.ptr().cast());
+        if let Some(tree) = tree_nav_tree(app) {
+            match tree.row_at(x, y) {
+                Some(row) => {
+                    tree.select(&row);
+                }
+                None => tree.unselect_all(),
+            }
         }
 
         let sel = notes_selected(app);

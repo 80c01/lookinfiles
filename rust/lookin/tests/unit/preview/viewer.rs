@@ -11,6 +11,8 @@
 //! viewer_explorer_focused(). The worker's end is polled (5 s at most).
 //! Needs a display: skipped without one.
 
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
@@ -20,8 +22,6 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
-use lookin::explorer::explorer_row::{explorer_row_insert, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_select};
 use lookin::explorer::fs_watch::monitor_file;
 use lookin::preview::preview_state::{preview_state_encoding, preview_state_free, preview_state_kind,
                                      preview_state_name, preview_state_page, preview_state_pages,
@@ -160,7 +160,7 @@ fn world_new() -> World {
         app_events_subscribe(app, APP_EVENT_STATUS_CHANGED, Some(on_status));
         app_events_subscribe(app, APP_EVENT_LAYOUT_CHANGED, Some(on_layout));
         app_events_subscribe(app, APP_EVENT_CLOSE_TAB, Some(on_close_tab));
-        let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast()).expect("a tree");
+        let tree = tree_nav_tree(app).expect("a tree");
         let a = app;
         let id = tree.connect_selection_changed(move |t| on_selection_changed(a, t));
         (*app).selection_changed_id.set(id.as_raw());
@@ -530,23 +530,18 @@ fn keys() {
     world_free(w);
 }
 
-fn add_row(w: &World, pos: c_uint, container: bool, type_: &str, name: &str, path: &str) -> *mut ExplorerRow {
-    let (t, n, p) = (cstr(type_), cstr(name), cstr(path));
-    // SAFETY: the tree's root; strings
-    unsafe {
-        explorer_row_insert(explorer_tree_get_root((*w.app).tree.ptr().cast()), pos, container as _, t.as_ptr(), n.as_ptr(),
-                            n.as_ptr(), p.as_ptr())
-    }
+fn add_row(w: &World, pos: c_uint, container: bool, type_: &'static str, name: &str, path: &str) -> RowObj {
+    let root = tree_nav_tree(w.app).expect("a tree").root();
+    root.insert(pos, container, type_, name, name, path).expect("a container")
 }
 
-fn select(w: &World, row: *mut ExplorerRow) -> bool {
-    // SAFETY: the tree and one of its rows
-    unsafe { explorer_tree_select((*w.app).tree.ptr().cast(), row) != 0 }
+fn select(w: &World, row: &RowObj) -> bool {
+    tree_nav_tree(w.app).expect("a tree").select(row)
 }
 
 /// Select row, then wait for the explorer's frame and the preview's job
-fn select_row_now(w: &World, row: *mut ExplorerRow) {
-    assert!(select(w, row));
+fn select_row_now(w: &World, row: &RowObj) {
+    assert!(select(w, &row));
     spin(300); // the explorer's frame (50 ms at most), under load too
     wait_job(w);
 }
@@ -589,7 +584,7 @@ fn selection() {
     // A file: previewed, the Preview tab in front, the file watched
     set_page(&w, 1);
     clear_events();
-    select_row_now(&w, ra);
+    select_row_now(&w, &ra);
     assert_text(&w, "alpha");
     assert_eq!(state_path(&w).as_deref(), Some(a.as_str()));
     assert_eq!(state_name(&w).as_deref(), Some("a.txt"));
@@ -599,18 +594,18 @@ fn selection() {
     // Another: raw and zoom reset for another name
     set_raw(&w, true);
     preview_state_set_zoom(w.app, 2.0);
-    select_row_now(&w, rb);
+    select_row_now(&w, &rb);
     assert_text(&w, "beta");
     assert!(!raw(&w));
     assert_eq!(preview_state_zoom(w.app), 1.0);
     // Two rows in a row: only the last one previewed
-    select(&w, ra);
-    select(&w, rb);
+    select(&w, &ra);
+    select(&w, &rb);
     spin(300);
     wait_job(&w);
     assert_text(&w, "beta");
     // A folder: its overview, no file in the state
-    select_row_now(&w, rs);
+    select_row_now(&w, &rs);
     let t = text_of(&w);
     assert!(t.contains("sub\n"));
     assert!(t.contains("(empty)"));
@@ -623,22 +618,22 @@ fn selection() {
     // A placeholder: nothing previewed, the status told
     set_text(&w, "kept");
     clear_events();
-    select_row_now(&w, rp);
+    select_row_now(&w, &rp);
     assert_text(&w, "kept");
     assert_eq!(events(), "[status]");
     // A row without a file: its summary, no file in the state
-    select_row_now(&w, rh);
+    select_row_now(&w, &rh);
     assert_text(&w, "No containers\n");
     assert!(monospace(&w));
     assert!(state_path(&w).is_none());
     // A note: its kind from its file's name
-    select_row_now(&w, rn);
+    select_row_now(&w, &rn);
     assert_text(&w, "alpha");
     assert_eq!(state_name(&w).as_deref(), Some("a.txt"));
     // The same row again, unchanged: not read again
     set_text(&w, "same");
-    select_row_now(&w, rb);
-    select_row_now(&w, rb);
+    select_row_now(&w, &rb);
+    select_row_now(&w, &rb);
     assert_text(&w, "beta");
     // Edited in a tab: its changes stay there, only a note is saved
     let app = w.app;
@@ -647,12 +642,12 @@ fn selection() {
     tab.buffer.set(Some(&buffer));
     gtk4::prelude::TextBufferExt::set_text(&buffer, "mine");
     crate::support::editor::list_push(&app.editors, &tab);
-    select_row_now(&w, ra);
+    select_row_now(&w, &ra);
     assert_text(&w, "alpha");
     assert_eq!(std::fs::read(&a).unwrap(), b"alpha\n");
     assert!(gtk4::prelude::TextBufferExt::is_modified(&buffer));
     crate::support::editor::list_remove(&app.editors, &tab);
-    select_row_now(&w, rb);
+    select_row_now(&w, &rb);
     // Shown from the editor: the explorer's row comes back when it has the
     // focus, the page in front left alone
     let c = make(&w, "c.txt", b"gamma\n");

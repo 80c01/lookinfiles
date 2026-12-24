@@ -4,9 +4,8 @@
 use crate::canvas::canvas_doc::{canvas_doc_create, canvas_doc_delete, canvas_doc_export_markdown};
 use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open, canvas_view_save};
 use crate::editor::editor::editor_open_file;
-use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
 use crate::preview::preview_state::preview_state_path;
-use crate::explorer::tree_nav::tree_nav_selected;
+use crate::explorer::tree_nav::tree_nav_tree;
 use crate::preview::viewer_text::load_file_content;
 use crate::core::app_types::App;
 use crate::core::file_types::file_extension;
@@ -829,31 +828,32 @@ pub fn notes_toggle_collapse_expand(app: App) {
 }
 
 pub fn notes_activate_selected(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        match notes_selected(app) {
-            Selected::Note { path, .. } => {
-                let Some((_, note)) = note_copy(app, &path) else { return };
-                let name = if note.filename.is_empty() { &note.title } else { &note.filename };
-                open_note(app, note.type_, name, &note.title, &note.path);
+    match notes_selected(app) {
+        Selected::Note { path, .. } => {
+            let Some((_, note)) = note_copy(app, &path) else { return };
+            let name = if note.filename.is_empty() { &note.title } else { &note.filename };
+            open_note(app, note.type_, name, &note.title, &note.path);
+        }
+        Selected::TrashNote(path) => {
+            let title = notes_mgr_with(app, |mgr| {
+                mgr.trash.iter().find(|t| t.path == path).map(|t| t.title.clone())
+            }).flatten();
+            let Some(title) = title else { return };
+            let msg = crate::glib::printf_strs(
+                tr_static_cstr("Note '%s' is in the Trash bin.\nDo you want to restore it so you can edit it?"),
+                &[title.to_bytes()]);
+            if notes_confirm(app, tr_static_cstr("Restore Note"), &msg, tr_static_cstr("_Restore"), false) {
+                notes_restore_selected(app);
             }
-            Selected::TrashNote(path) => {
-                let title = notes_mgr_with(app, |mgr| {
-                    mgr.trash.iter().find(|t| t.path == path).map(|t| t.title.clone())
-                }).flatten();
-                let Some(title) = title else { return };
-                let msg = crate::glib::printf_strs(
-                    tr_static_cstr("Note '%s' is in the Trash bin.\nDo you want to restore it so you can edit it?"),
-                    &[title.to_bytes()]);
-                if notes_confirm(app, tr_static_cstr("Restore Note"), &msg, tr_static_cstr("_Restore"), false) {
-                    notes_restore_selected(app);
+        }
+        Selected::Notebook(_) | Selected::Trash => {
+            // Toggle expand / collapse
+            if let Some(tree) = tree_nav_tree(app) {
+                if let Some(row) = tree.selected() {
+                    tree.toggle_expanded(&row);
                 }
             }
-            Selected::Notebook(_) | Selected::Trash => {
-                // Toggle expand / collapse
-                explorer_tree_toggle_expanded(app.tree.ptr().cast(), tree_nav_selected(app));
-            }
-            Selected::None => {}
         }
+        Selected::None => {}
     }
 }

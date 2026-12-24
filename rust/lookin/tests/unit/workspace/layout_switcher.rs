@@ -48,10 +48,11 @@ mod vte {
     use gtk4::ffi::{GtkListBox, GtkWidget};
     use lookin::core::app_events::{app_events_free, app_events_subscribe, APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT, APP_EVENT_QUIT};
     use lookin::core::app_types::VirtualLayout;
+    use gtk4::prelude::ObjectType as _;
     use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::editor::editor_notebooks::editor_notebook_new;
-    use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
+    use lookin::explorer::tree_nav::tree_nav_tree;
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
     use lookin::widgets::dialog::app_dialog_is_open;
     use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_window_overlay_new};
@@ -202,8 +203,8 @@ mod vte {
             g::gtk_window_set_default_size(win.cast(), 900, 500);
             (*app).window.set_ptr(win.cast());
             // The explorer the real workspace lists into (outside the window)
-            (*app).tree.set_ptr(explorer_tree_new().cast());
-            (*app).tree_view.set_ptr(go::g_object_ref_sink(explorer_tree_get_widget((*app).tree.ptr().cast()).cast()).cast());
+            crate::support::app::new_tree(app);
+            (*app).tree_view.set_ptr(go::g_object_ref_sink(tree_nav_tree(app).expect("a tree").widget().as_ptr().cast()).cast());
             terminal_init(app, (*app).term_scroll.ptr().cast());
             for w in 0..2 {
                 let ws: &VirtualLayout = &app.workspaces[w];

@@ -9,8 +9,7 @@
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, setenv, Suite};
-use glib::ffi as gffi;
+use crate::support::{borrowed, setenv, Suite};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkNotebook, GtkWidget};
@@ -18,8 +17,8 @@ use gtk4::gdk::ffi as gdk;
 use gtk4::gio::ffi as gio;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get, APP_EVENT_CHROME_CHANGED};
 use lookin::core::app_types::VirtualLayout;
-use lookin::explorer::explorer_row::*;
-use lookin::explorer::explorer_tree::*;
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::games::games::*;
 use glib::translate::{from_glib_none, FromGlib};
 use std::cell::Cell;
@@ -166,101 +165,81 @@ fn keys(app: App, list: &[c_int]) -> bool {
     done
 }
 
-fn child(row: *mut ExplorerRow, i: c_uint) -> &'static ExplorerRow {
-    // SAFETY: a row with more than i children, living while the case checks
-    unsafe { &*explorer_row_child(row, i) }
+fn child(row: &RowObj, i: c_uint) -> RowObj {
+    row.child(i).expect("a child")
 }
 
-fn n_children(row: *mut ExplorerRow) -> c_uint {
-    // SAFETY: a live row
-    unsafe { explorer_row_n_children(row) }
+fn n_children(row: &RowObj) -> c_uint {
+    row.n_children()
 }
 
 fn rows() {
-    // SAFETY (the calls of the case): the root of the case, freed here
-    unsafe {
-        let root = explorer_row_new_root();
-        games_append_rows(&RowObj::from_raw(root).unwrap());
-        assert_eq!(n_children(root), 7);
-        const PATHS: [&str; 7] = [
-            "game:pacman",
-            "game:tetris",
-            "game:space_commander",
-            "game:street_fighter",
-            "game:chess",
-            "game_folder:cards",
-            "game:zork",
-        ];
-        for (i, p) in PATHS.iter().enumerate() {
-            assert_eq!(text(child(root, i as c_uint).path), Some(*p));
-        }
-        let pacman = child(root, 0);
-        assert_eq!(text(pacman.type_), Some("game"));
-        assert_eq!(text(pacman.name), Some("pacman"));
-        assert_eq!(text(pacman.label), Some("Pac-Man"));
-        assert_eq!(text(pacman.glyph), Some("applications-games"));
-        assert!(text(pacman.badge).unwrap().starts_with("<span foreground=\""));
-        assert!(text(pacman.badge).unwrap().ends_with("\">Arcade</span>"));
-        assert!(text(child(root, 3).badge).unwrap().ends_with(">Fighting</span>"));
-        assert_eq!(text(child(root, 6).label), Some("Zork: The Great Underground Empire"));
-        let folder_p = explorer_row_child(root, 5);
-        let folder = &*folder_p;
-        assert_eq!(text(folder.type_), Some("game_folder"));
-        assert_eq!(text(folder.label), Some("Card Games"));
-        assert_eq!(text(folder.glyph), Some("folder"));
-        assert!(text(folder.badge).unwrap().ends_with(">5 games</span>"));
-        assert!(!folder.children.is_null());
-        assert_eq!(n_children(folder_p), 5);
-        assert_eq!(text(child(folder_p, 0).label), Some("Blackjack (21)"));
-        assert_eq!(text(child(folder_p, 1).path), Some("game:cards_solitaire"));
-        assert_eq!(text(child(folder_p, 2).label), Some("Memory Match"));
-        assert_eq!(text(child(folder_p, 3).path), Some("game:cards_tarot"));
-        assert_eq!(text(child(folder_p, 4).path), Some("game:cards_belote"));
-        assert!(text(child(folder_p, 2).badge).unwrap().ends_with(">Cards</span>"));
-        gobject::g_object_unref(root.cast());
+    let root = RowObj::new_root();
+    games_append_rows(&root);
+    assert_eq!(n_children(&root), 7);
+    const PATHS: [&str; 7] = [
+        "game:pacman",
+        "game:tetris",
+        "game:space_commander",
+        "game:street_fighter",
+        "game:chess",
+        "game_folder:cards",
+        "game:zork",
+    ];
+    for (i, p) in PATHS.iter().enumerate() {
+        assert_eq!(child(&root, i as c_uint).path(), *p);
     }
+    let pacman = child(&root, 0);
+    assert_eq!(pacman.type_name(), "game");
+    assert_eq!(pacman.name(), "pacman");
+    assert_eq!(pacman.label(), "Pac-Man");
+    assert_eq!(pacman.glyph(), "applications-games");
+    assert!(pacman.badge().starts_with("<span foreground=\""));
+    assert!(pacman.badge().ends_with("\">Arcade</span>"));
+    assert!(child(&root, 3).badge().ends_with(">Fighting</span>"));
+    assert_eq!(child(&root, 6).label(), "Zork: The Great Underground Empire");
+    let folder = child(&root, 5);
+    assert_eq!(folder.type_name(), "game_folder");
+    assert_eq!(folder.label(), "Card Games");
+    assert_eq!(folder.glyph(), "folder");
+    assert!(folder.badge().ends_with(">5 games</span>"));
+    assert!(folder.is_container());
+    assert_eq!(n_children(&folder), 5);
+    assert_eq!(child(&folder, 0).label(), "Blackjack (21)");
+    assert_eq!(child(&folder, 1).path(), "game:cards_solitaire");
+    assert_eq!(child(&folder, 2).label(), "Memory Match");
+    assert_eq!(child(&folder, 3).path(), "game:cards_tarot");
+    assert_eq!(child(&folder, 4).path(), "game:cards_belote");
+    assert!(child(&folder, 2).badge().ends_with(">Cards</span>"));
 }
 
-fn append(root: *mut ExplorerRow, t: &str, name: &str, label: &str, path: &str) -> *mut ExplorerRow {
-    let (t, n, l, p) = (cstr(t), cstr(name), cstr(label), cstr(path));
-    // SAFETY: a live row, C strings
-    unsafe { explorer_row_append(root, t.as_ptr(), n.as_ptr(), l.as_ptr(), p.as_ptr()) }
+fn append(root: &RowObj, t: &'static str, name: &str, label: &str, path: &str) -> RowObj {
+    root.append(t, name, label, path).expect("a container")
 }
 
-fn summary_of(row: *mut ExplorerRow) -> Option<String> {
-    // SAFETY: NULL or a live row
-    let row = unsafe { RowObj::from_raw(row) }?;
-    Some(games_preview_summary(&row))
+fn summary_of(row: &RowObj) -> String {
+    games_preview_summary(row)
 }
 
 fn summary() {
-    assert!(summary_of(null_mut()).is_none());
-    // SAFETY: a new root, freed at the end
-    let root = unsafe { explorer_row_new_root() };
-    let r = append(root, "game", "x", "Pac", "game:pacman");
-    let t = summary_of(r).unwrap();
+    let root = RowObj::new_root();
+    let r = append(&root, "game", "x", "Pac", "game:pacman");
+    let t = summary_of(&r);
     assert!(t.starts_with("============================================================\n                        PAC-MAN\n"));
     assert!(t.ends_with("▶ Press ENTER or Double-Click to PLAY NOW!\n"));
     // By prefix: game:cards_memory2 is the Memory Match's
-    let m = append(root, "game", "x", "M", "game:cards_memory2");
-    assert!(summary_of(m).unwrap().contains("MEMORY MATCH"));
-    let t = append(root, "game", "x", "T", "game:cards_tarot");
-    assert!(summary_of(t).unwrap().contains("FRENCH TAROT"));
-    let b = append(root, "game", "x", "B", "game:cards_belote");
-    assert!(summary_of(b).unwrap().contains("BELOTE"));
-    let f = append(root, "game_folder", "x", "F", "game_folder:cards");
-    assert!(summary_of(f).unwrap().contains("CARD GAMES COLLECTION"));
+    let m = append(&root, "game", "x", "M", "game:cards_memory2");
+    assert!(summary_of(&m).contains("MEMORY MATCH"));
+    let t = append(&root, "game", "x", "T", "game:cards_tarot");
+    assert!(summary_of(&t).contains("FRENCH TAROT"));
+    let b = append(&root, "game", "x", "B", "game:cards_belote");
+    assert!(summary_of(&b).contains("BELOTE"));
+    let f = append(&root, "game_folder", "x", "F", "game_folder:cards");
+    assert!(summary_of(&f).contains("CARD GAMES COLLECTION"));
     // Another path, or none: the name
-    let o = append(root, "game", "Mystery", "M", "game:other");
-    assert_eq!(summary_of(o).as_deref(), Some("Game: Mystery\nPress Enter to play!\n"));
-    // SAFETY: the row's path, a GLib string
-    unsafe {
-        gffi::g_free((*o).path.cast());
-        (*o).path = null_mut();
-    }
-    assert_eq!(summary_of(o).as_deref(), Some("Game: Mystery\nPress Enter to play!\n"));
-    // SAFETY: the root, not used after
-    unsafe { gobject::g_object_unref(root.cast()) };
+    let o = append(&root, "game", "Mystery", "M", "game:other");
+    assert_eq!(summary_of(&o), "Game: Mystery\nPress Enter to play!\n");
+
 }
 
 const SEQ_AB: [c_int; 11] = [
@@ -316,9 +295,8 @@ fn sequence() {
         assert!(g::gtk_widget_get_visible((*app).left_vbox.ptr()) != 0);
         assert_eq!(g::gtk_notebook_get_current_page((*app).notebook.ptr().cast()), 0);
         assert_eq!(CHROME.get(), 2); // the view changed, the rows refreshed
-        let sel = explorer_tree_get_selected((*app).tree.ptr().cast());
-        assert!(!sel.is_null());
-        assert_eq!(text((*sel).path), Some("game:pacman"));
+        let sel = tree_nav_tree(app).expect("a tree").selected();
+        assert_eq!(sel.map(|r| r.path()).as_deref(), Some("game:pacman"));
         assert_eq!(text(app_notice_get(app, null_mut(), null_mut())), Some("★ Game Mode Unlocked! Select a game to play ★"));
         let focus = g::gtk_window_get_focus(w.win.cast());
         assert!(focus == (*app).tree_view.ptr() || g::gtk_widget_is_ancestor(focus, (*app).tree_view.ptr()) != 0);
@@ -436,37 +414,34 @@ fn view() {
     }
     let w = world_init();
     let app = w.app;
-    // SAFETY (the calls of the case): the world's AppData and widgets
-    unsafe {
-        let tree = (*app).tree.ptr();
-        // Not in the Games view: nothing
-        games_refresh(app);
-        assert_eq!(n_children(explorer_tree_get_root(tree.cast())), 0);
-        (*app).sidebar_view.set(SIDEBAR_GAMES);
-        CHROME.set(0);
-        games_refresh(app);
-        assert_eq!(CHROME.get(), 1);
-        let root = explorer_tree_get_root(tree.cast());
-        assert_eq!(n_children(root), 7);
-        assert_eq!(text((*explorer_tree_get_selected(tree.cast())).path), Some("game:pacman"));
-        // The folder opened and closed by activation
-        let folder = explorer_row_child(root, 5);
-        assert!(explorer_tree_select(tree.cast(), folder) != 0);
-        games_activate_selected(app);
-        assert!(explorer_tree_is_expanded(tree.cast(), folder) != 0);
-        games_activate_selected(app);
-        assert!(explorer_tree_is_expanded(tree.cast(), folder) == 0);
-        assert_eq!(n_pages(nb_of(&w)), 2);
-        // A game in the folder: selected, kept by a refresh, launched
-        games_activate_selected(app);
-        assert!(explorer_tree_select(tree.cast(), explorer_row_child(folder, 2)) != 0);
-        games_refresh(app);
-        let sel = explorer_tree_get_selected(tree.cast());
-        assert_eq!(text((*sel).path), Some("game:cards_memory"));
-        games_activate_selected(app);
-        assert_eq!(page_id(&w, 2).as_deref(), Some("game:cards_memory"));
-        assert_eq!(tab_title(&w, 2), Some("Memory Match"));
-    }
+    let tree = tree_nav_tree(app).expect("a tree");
+    // Not in the Games view: nothing
+    games_refresh(app);
+    assert_eq!(n_children(&tree.root()), 0);
+    (*app).sidebar_view.set(SIDEBAR_GAMES);
+    CHROME.set(0);
+    games_refresh(app);
+    assert_eq!(CHROME.get(), 1);
+    let root = tree.root();
+    assert_eq!(n_children(&root), 7);
+    assert_eq!(tree.selected().map(|r| r.path()).as_deref(), Some("game:pacman"));
+    // The folder opened and closed by activation
+    let folder = root.child(5).expect("a child");
+    assert!(tree.select(&folder));
+    games_activate_selected(app);
+    assert!(tree.is_expanded(&folder));
+    games_activate_selected(app);
+    assert!(!tree.is_expanded(&folder));
+    assert_eq!(n_pages(nb_of(&w)), 2);
+    // A game in the folder: selected, kept by a refresh, launched
+    games_activate_selected(app);
+    assert!(tree.select(&folder.child(2).expect("a child")));
+    games_refresh(app);
+    let sel = tree.selected();
+    assert_eq!(sel.map(|r| r.path()).as_deref(), Some("game:cards_memory"));
+    games_activate_selected(app);
+    assert_eq!(page_id(&w, 2).as_deref(), Some("game:cards_memory"));
+    assert_eq!(tab_title(&w, 2), Some("Memory Match"));
     world_free(&w);
 }
 

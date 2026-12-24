@@ -23,11 +23,11 @@ use crate::editor::editor::{editor_attach_tabs, editor_confirm_discard_workspace
                             editor_free_tabs};
 use crate::editor::editor_swap::editor_swap_place;
 use crate::editor::editor_watch::editor_watch_check_all;
-use crate::explorer::explorer_tree::{explorer_tree_get_selected, ExplorerTreeState};
+use crate::explorer::explorer_tree::ExplorerTreeState;
 use crate::explorer::file_list_nav::{cancel_listing_scans, check_listing, refresh_listing_with_path};
 use crate::explorer::fs_watch::sync_directory_monitors;
 use crate::explorer::nav_history::nav_history_workspace_removed;
-use crate::explorer::tree_nav::{select_by_path, select_first_row, tree_nav_selected, tree_nav_tree};
+use crate::explorer::tree_nav::{select_first_row, tree_nav_select_by_path, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_workspace_hidden, games_workspace_removed, games_workspace_shown};
 use crate::git::git_state::{git_state_put, git_state_take};
 use crate::jupyter::ipynb_tab::{ipynb_tab_workspace_hidden, ipynb_tab_workspace_removed, ipynb_tab_workspace_shown};
@@ -188,56 +188,52 @@ pub fn workspaces_init(app: App) {
 }
 
 pub fn workspace_save_current(app: App) {
-    // SAFETY: the widgets of the application's fields, used on the GTK thread
-    unsafe {
-        if app.switching_ws.get() || app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() || !app.left_vbox.is_set()
-           || !app.viewer_box.is_set() || !app.term_scroll.is_set() {
-            return;
-        }
-        let v = view_get(app);
-        let ws = ws_at(app, app.current_ws.get());
-        ws.files_vis.set(is_visible(app.left_vbox.ptr()) != 0);
-        ws.preview_vis.set(is_visible(app.viewer_box.ptr()) != 0);
-        ws.term_vis.set(is_visible(app.term_scroll.ptr()) != 0);
-        ws.show_hidden.set(app.show_hidden.get());
-        ws.sidebar_view.set(app.sidebar_view.get());
-        ws.games_unlocked.set(app.game_mode_unlocked.get());
-        ws.sort_mode.set(app.sort_mode.get());
-        ws.render_raw.set(preview_state_raw(app) != 0);
-        ws.preview_tagbar.set(preview_tagbar_wanted(app) != 0);
-        ws.preview_minimap.set(minimap_viewer_enabled(app) != 0);
-        ws.editor_dedicated.set(app.editor_dedicated.get());
-        let nb = if app.editor_dedicated.get() && app.editor_notebook.is_set() {
-            notebook_of(app.editor_notebook.ptr())
+    if app.switching_ws.get() || app.current_ws.get() < 0 || app.current_ws.get() >= app.num_workspaces.get() || !app.left_vbox.is_set()
+       || !app.viewer_box.is_set() || !app.term_scroll.is_set() {
+        return;
+    }
+    let v = view_get(app);
+    let ws = ws_at(app, app.current_ws.get());
+    ws.files_vis.set(is_visible(app.left_vbox.ptr()) != 0);
+    ws.preview_vis.set(is_visible(app.viewer_box.ptr()) != 0);
+    ws.term_vis.set(is_visible(app.term_scroll.ptr()) != 0);
+    ws.show_hidden.set(app.show_hidden.get());
+    ws.sidebar_view.set(app.sidebar_view.get());
+    ws.games_unlocked.set(app.game_mode_unlocked.get());
+    ws.sort_mode.set(app.sort_mode.get());
+    ws.render_raw.set(preview_state_raw(app) != 0);
+    ws.preview_tagbar.set(preview_tagbar_wanted(app) != 0);
+    ws.preview_minimap.set(minimap_viewer_enabled(app) != 0);
+    ws.editor_dedicated.set(app.editor_dedicated.get());
+    let nb = if app.editor_dedicated.get() && app.editor_notebook.is_set() {
+        notebook_of(app.editor_notebook.ptr())
+    } else {
+        notebook_of(app.notebook.ptr())
+    };
+    if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
+        ws.notebook_page.set(cur_page as c_int);
+    }
+    ws.remote_id.set(app.current_remote_id.get().as_deref());
+
+    ws.base_dir.set(app.base_dir.get().as_deref());
+
+    let paths = app.expanded_paths.borrow().clone();
+    *ws.expanded_paths.borrow_mut() = paths;
+
+    if app.tree.is_set() && !app.dir_scan_pending.get() {
+        ws.selected_path.set(tree_nav_selected_row(app).map(|r| r.path_bytes()).as_deref());
+    }
+
+    if let Some(right) = paned_of(app.right_paned.ptr()) {
+        ws.right_orient.set(if right.orientation() == Orientation::Vertical {
+            gtk::GTK_ORIENTATION_VERTICAL
         } else {
-            notebook_of(app.notebook.ptr())
-        };
-        if let Some(cur_page) = nb.and_then(|nb| nb.current_page()) {
-            ws.notebook_page.set(cur_page as c_int);
-        }
-        ws.remote_id.set(app.current_remote_id.get().as_deref());
+            gtk::GTK_ORIENTATION_HORIZONTAL
+        });
+    }
 
-        ws.base_dir.set(app.base_dir.get().as_deref());
-
-        let paths = app.expanded_paths.borrow().clone();
-        *ws.expanded_paths.borrow_mut() = paths;
-
-        if app.tree.is_set() && !app.dir_scan_pending.get() {
-            let row = explorer_tree_get_selected(app.tree.ptr().cast());
-            ws.selected_path.set(if row.is_null() { None } else { crate::glib::cstr((*row).path) });
-        }
-
-        if let Some(right) = paned_of(app.right_paned.ptr()) {
-            ws.right_orient.set(if right.orientation() == Orientation::Vertical {
-                gtk::GTK_ORIENTATION_VERTICAL
-            } else {
-                gtk::GTK_ORIENTATION_HORIZONTAL
-            });
-        }
-
-        if let Some(minimap) = v.minimap.upgrade() {
-            minimap.queue_draw();
-        }
+    if let Some(minimap) = v.minimap.upgrade() {
+        minimap.queue_draw();
     }
 }
 
@@ -577,6 +573,7 @@ pub fn workspace_switch(app: App, idx: c_int) {
         let ws = ws_at(app, idx);
         let target_c = ws.selected_path.cstring();
         let target_path = target_c.as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr);
+        let select_target = || target_c.as_deref().is_some_and(|t| tree_nav_select_by_path(app, t.to_bytes()));
         app.editor_dedicated.set(ws.editor_dedicated.get());
 
         if ws_changed {
@@ -638,9 +635,9 @@ pub fn workspace_switch(app: App, idx: c_int) {
         if restored_rows && files_view {
             // The rows are this workspace's own, as it was left: preview its
             // selection now, then check the directory quietly in the background
-            if !tree_nav_selected(app).is_null() {
+            if tree_nav_selected_row(app).is_some() {
                 gobject::g_signal_emit_by_name(app.tree.ptr().cast(), c"selection-changed".as_ptr());
-            } else if target_path.is_null() || select_by_path(app, target_path) == FALSE {
+            } else if !select_target() {
                 select_first_row(app);
             }
             check_listing(app);
@@ -650,13 +647,13 @@ pub fn workspace_switch(app: App, idx: c_int) {
                 // Bookmarks, notes and remote views are rebuilt at once, keeping the
                 // row selected before the switch (or none): select this workspace's
                 // row instead, which also refreshes the preview
-                let found = !target_path.is_null() && *target_path != 0 && select_by_path(app, target_path) != FALSE;
-                if !found && tree_nav_selected(app).is_null() {
+                let found = target_c.as_deref().is_some_and(|t| !t.is_empty()) && select_target();
+                if !found && tree_nav_selected_row(app).is_none() {
                     select_first_row(app);
                 }
             }
         } else if !target_path.is_null() {
-            if select_by_path(app, target_path) == FALSE {
+            if !select_target() {
                 select_first_row(app);
             }
         } else {

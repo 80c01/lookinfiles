@@ -14,6 +14,7 @@
 //! the hook test_hooks::GESTURE_SINGLE_GET_CURRENT_BUTTON).
 //! Needs a display: skipped without one.
 
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, diff_tab_spy, iterate, owned, setenv, terminal_spy, tmp_dir, Suite};
@@ -25,12 +26,10 @@ use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_S
 use lookin::core::vfs::{vfs_mount, vfs_unmount, SshTarget};
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::bookmarks_init;
-use lookin::explorer::explorer_tree::{explorer_tree_is_expanded, explorer_tree_row_at};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::{file_moves_rename, file_moves_undo};
 use lookin::explorer::files_menu::files_menu_attach;
-use lookin::explorer::tree_nav::tree_nav_selected;
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::preview::diff_tab::{diff_tab_select_for_compare, diff_tab_selected_for_compare};
 use lookin::preview::preview_state::{preview_state_set_detected, preview_state_set_file};
@@ -279,7 +278,7 @@ fn setup() {
             APP.set(Some(app));
             (*app).num_workspaces.set(1); // the folders' history
             crate::support::app::with_tree(app);
-            let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast()).expect("a tree");
+            let tree = tree_nav_tree(app).expect("a tree");
             let a = app;
             tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             crate::support::app::with_viewer(app);
@@ -380,11 +379,8 @@ fn row_y(name: &str) -> f64 {
     for _ in 0..50 {
         let mut y = 1.0;
         while y < 560.0 {
-            // SAFETY: the app's tree; a live row
-            let found = unsafe {
-                let row = explorer_tree_row_at((*app()).tree.ptr().cast(), 30.0, y);
-                !row.is_null() && borrowed((*row).name) == Some(name)
-            };
+            let row = tree_nav_tree(app()).expect("a tree").row_at(30.0, y);
+            let found = row.is_some_and(|row| row.name() == name);
             if found {
                 return y;
             }
@@ -521,11 +517,7 @@ fn click(name: Option<&str>, label: &str) {
 }
 
 fn selected_name() -> Option<String> {
-    // SAFETY: the app; a live row
-    unsafe {
-        let row = tree_nav_selected(app());
-        if row.is_null() { None } else { borrowed((*row).name).map(str::to_string) }
-    }
+    tree_nav_selected_row(app()).map(|row| row.name())
 }
 
 fn set_mode(mode: c_int) {
@@ -559,7 +551,8 @@ fn menus() {
     // preview_state): a text
     // SAFETY: the app; the selected row's path
     unsafe {
-        preview_state_set_file(app(), (*tree_nav_selected(app())).path, c"data.bin".as_ptr());
+        let path = cstr(&tree_nav_selected_row(app()).expect("a selection").path());
+        preview_state_set_file(app(), path.as_ptr(), c"data.bin".as_ptr());
         preview_state_set_detected(app(), FILE_KIND_TEXT, null(), null());
     }
     let shown = format!("|Open (Enter / e)|Open in Side Panel{TAIL}|-|Select for Compare|-|Bookmark… (Ctrl+D)");
@@ -696,8 +689,8 @@ fn actions() {
     assert_eq!(calls(), "");
     assert_eq!(deep_folder(), "/sub");
     click(Some("sub"), "Open");
-    // SAFETY: the app's tree, a live row
-    assert!(unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) } != 0);
+    let row = tree_nav_selected_row(app()).expect("a selection");
+    assert!(tree_nav_tree(app()).expect("a tree").is_expanded(&row));
     let pages = n_pages();
     click(Some("sub"), "Disk Usage");
     assert_eq!(n_pages(), pages + 1);

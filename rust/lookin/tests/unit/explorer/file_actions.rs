@@ -13,6 +13,7 @@
 //! delete for good. The files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
@@ -26,8 +27,8 @@ use lookin::core::app_events::app_events_free;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::editor::editor::editor_set_open_hook;
-use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
-use lookin::explorer::explorer_tree::*;
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_actions::*;
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_dismiss_top, app_dialog_response, app_dialog_window_overlay_new};
@@ -56,7 +57,6 @@ use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 const HOST: &str = "file-actions-test-host";
 const REMOTE: &str = "/virtual/fa";
 
-type Row = *mut ExplorerRow;
 type W = *mut GtkWidget;
 
 static ROOT: OnceLock<String> = OnceLock::new();
@@ -286,23 +286,22 @@ fn there(rel: &str) -> bool {
 
 struct World {
     app: App,
-    tree: Tree,
+    tree: ExplorerTreeObj,
 }
 
 fn world_new() -> World {
     let app = app_new();
     // SAFETY: GTK started; a zeroed AppData
     unsafe {
-        let tree = explorer_tree_new();
+        let tree = crate::support::app::new_tree(app);
         let win = g::gtk_window_new();
         g::gtk_window_set_default_size(win.cast(), 600, 500);
         let scroll = g::gtk_scrolled_window_new();
-        g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree).cast());
+        g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr());
         g::gtk_window_set_child(win.cast(), app_dialog_window_overlay_new(scroll));
         g::gtk_window_present(win.cast());
         WIN.set(win);
         (*app).window.set_ptr(win.cast());
-        (*app).tree.set_ptr(tree.cast());
         (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
         (*app).base_dir.set(lookin::glib::take(gstr(&at("w"))).as_deref());
         settle();
@@ -315,7 +314,7 @@ fn world_free(w: &World) {
     unsafe {
         g::gtk_window_destroy(WIN.get().cast());
         WIN.set(null_mut());
-        gobject::g_object_unref(w.tree.cast());
+        gobject::g_object_unref((*w.app).tree.ptr().cast());
         (*w.app).expanded_paths.borrow_mut().clear();
         (*w.app).base_dir.clear();
         app_events_free(w.app);
@@ -329,17 +328,14 @@ fn set_base_dir(w: &World, dir: &str) {
     }
 }
 
-fn row(w: &World, ty: &str, rel: &str) -> Row {
+fn row(w: &World, ty: &'static str, rel: &str) -> RowObj {
     let p = if rel.starts_with('/') { rel.to_string() } else { at(rel) };
     let name = std::path::Path::new(&p).file_name().map_or(p.clone(), |n| n.to_str().unwrap().to_string());
-    let (t, n, pc) = (cstr(ty), cstr(&name), cstr(&p));
-    // SAFETY: the world's tree, C strings
-    unsafe { explorer_row_append(explorer_tree_get_root(w.tree), t.as_ptr(), n.as_ptr(), n.as_ptr(), pc.as_ptr()) }
+    w.tree.root().append(ty, &name, &name, &p).expect("a container")
 }
 
-fn select(w: &World, r: Row) {
-    // SAFETY: the world's tree, a row of it
-    unsafe { explorer_tree_select(w.tree, r) };
+fn select(w: &World, r: &RowObj) {
+    w.tree.select(r);
 }
 
 fn make(rel: &str, dir: bool) {
@@ -381,7 +377,7 @@ fn create() {
     assert_eq!(std::fs::read_to_string(&f).unwrap(), "keep");
     // A folder selected: in it; a name refused, then a parent refused
     // (missing, then a file), then one relative to base_dir
-    select(&w, row(&w, "dir", "w/d"));
+    select(&w, &row(&w, "dir", "w/d"));
     let (got, dialogs) = act(
         w.app,
         file_action_new_folder,
@@ -404,17 +400,17 @@ fn create() {
     assert!(expanded(&w, "w/d/sub"));
     // A file selected: in its folder; "~" alone for HOME
     (*w.app).expanded_paths.borrow_mut().clear();
-    select(&w, row(&w, "file", "w/d/sub"));
+    select(&w, &row(&w, "file", "w/d/sub"));
     let (got, dialogs) = act(w.app, file_action_new_file, &[(Some("top.md"), Some("~"), 0)]);
     assert_eq!(got.as_deref(), Some("/top.md"));
     assert!(dialogs.starts_with("[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> { 0-0} {~/w/d 0-0}]"), "{dialogs}");
     assert!(expanded(&w, "")); // root: not base_dir
     // "~" only before a separator: a sibling of HOME as it is
     let sibling = format!("{}2/f", root());
-    select(&w, row(&w, "file", &sibling));
+    select(&w, &row(&w, "file", &sibling));
     let (_, dialogs) = act(w.app, file_action_new_file, &[(None, None, 1)]);
     assert_eq!(dialogs, format!("[ 'New File' 'Name' 'Parent folder' <_Cancel> <_Create*> {{ 0-0}} {{{}2 0-0}}]", root()));
-    select(&w, row(&w, "file", "w/d/sub"));
+    select(&w, &row(&w, "file", "w/d/sub"));
     // Cancel, dismissed, no app: nothing
     let (got, _) = act(w.app, file_action_new_folder, &[(Some("never"), None, 1)]);
     assert_eq!(got, None);
@@ -422,7 +418,7 @@ fn create() {
     let (got, _) = act(w.app, file_action_new_file, &[(Some("never"), None, 2)]);
     assert_eq!(got, None);
     // A base_dir row selected (its path empty): base_dir
-    select(&w, row(&w, "dir", "w"));
+    select(&w, &row(&w, "dir", "w"));
     let (got, _) = act(w.app, file_action_new_folder, &[(Some("inw"), None, 0)]);
     assert_eq!(got.as_deref(), Some("/w/inw"));
     world_free(&w);
@@ -440,21 +436,21 @@ fn rename() {
     let w = world_new();
     set_base_dir(&w, &at("r"));
     // A file: its name without the extension selected
-    select(&w, row(&w, "file", "r/f.txt"));
+    select(&w, &row(&w, "file", "r/f.txt"));
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(Some("g.txt"), None, 0)]);
     assert_eq!(got.as_deref(), Some("/r/g.txt"));
     assert_eq!(dialogs, "[ 'Rename File' 'Rename “f.txt” to:' <_Cancel> <_Rename*> {f.txt 0-1}]");
     assert!(there("r/g.txt"));
     assert!(!there("r/f.txt"));
     // The last extension only; a leading dot, a folder: all of it
-    select(&w, row(&w, "file", "r/c d.tar.gz"));
+    select(&w, &row(&w, "file", "r/c d.tar.gz"));
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(None, None, 1)]);
     assert_eq!(got, None);
     assert_eq!(dialogs, "[ 'Rename File' 'Rename “c d.tar.gz” to:' <_Cancel> <_Rename*> {c d.tar.gz 0-7}]");
-    select(&w, row(&w, "file", "r/.hidden"));
+    select(&w, &row(&w, "file", "r/.hidden"));
     let (_, dialogs) = act(w.app, file_action_rename_selected, &[(None, None, 1)]);
     assert_eq!(dialogs, "[ 'Rename File' 'Rename “.hidden” to:' <_Cancel> <_Rename*> {.hidden 0-7}]");
-    select(&w, row(&w, "dir", "r/folder.d"));
+    select(&w, &row(&w, "dir", "r/folder.d"));
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(Some("  folder.d  "), None, 0)]); // the same, trimmed: nothing
     assert_eq!(got, None);
     assert_eq!(dialogs, "[ 'Rename Folder' 'Rename “folder.d” to:' <_Cancel> <_Rename*> {folder.d 0-8}]");
@@ -474,14 +470,14 @@ fn rename() {
     assert!(dialogs.ends_with("[after 'Cannot Rename' 'A name cannot contain “/” or be “.” or “..”.' <_Close>]"), "{dialogs}");
     assert!(there("r/folder.d"));
     // Not a file of the files view, base_dir: no dialog
-    select(&w, row(&w, "bookmark", "r/taken"));
+    select(&w, &row(&w, "bookmark", "r/taken"));
     let (got, dialogs) = act(w.app, file_action_rename_selected, &[(Some("z"), None, 0)]);
     assert_eq!(got, None);
     assert_eq!(dialogs, "");
-    select(&w, row(&w, "dir", "r"));
+    select(&w, &row(&w, "dir", "r"));
     let (_, dialogs) = act(w.app, file_action_rename_selected, &[(Some("z"), None, 0)]);
     assert_eq!(dialogs, "");
-    select(&w, row(&w, "file", "r/taken"));
+    select(&w, &row(&w, "file", "r/taken"));
     (*w.app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     let (_, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(dialogs, "");
@@ -497,7 +493,7 @@ fn trash() {
     make("t/dir", true);
     let w = world_new();
     set_base_dir(&w, &at("t"));
-    select(&w, row(&w, "file", "t/bin.txt"));
+    select(&w, &row(&w, "file", "t/bin.txt"));
     let (got, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 1)]);
     assert_eq!(got, None);
     assert_eq!(dialogs, "[ 'Delete File' 'Move the file “bin.txt” to the trash?' <_Cancel*> <_Move to Trash>]");
@@ -505,7 +501,7 @@ fn trash() {
     let (got, _) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(got.as_deref(), Some("/t"));
     assert!(!there("t/bin.txt"));
-    select(&w, row(&w, "dir", "t/dir"));
+    select(&w, &row(&w, "dir", "t/dir"));
     let (got, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(got.as_deref(), Some("/t"));
     assert_eq!(dialogs, "[ 'Delete Folder' 'Move the folder “dir” to the trash?' <_Cancel*> <_Move to Trash>]");
@@ -540,7 +536,7 @@ fn remote() {
     assert!(std::path::Path::new(&real).is_dir());
     assert!(there("rmt/madedir"));
     // No trash there: deleted for good
-    select(&w, row(&w, "file", &format!("{REMOTE}/old.txt")));
+    select(&w, &row(&w, "file", &format!("{REMOTE}/old.txt")));
     let (got, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(got.as_deref(), Some(REMOTE));
     assert_eq!(
@@ -548,7 +544,7 @@ fn remote() {
         "[ 'Delete File' 'Delete the file “old.txt” for good? A remote machine has no trash: this cannot be undone.' <_Cancel*> <_Delete>]"
     );
     assert!(!there("rmt/old.txt"));
-    select(&w, row(&w, "dir", &format!("{REMOTE}/olddir")));
+    select(&w, &row(&w, "dir", &format!("{REMOTE}/olddir")));
     let (got, dialogs) = act(w.app, file_action_trash_selected, &[(None, None, 0)]);
     assert_eq!(got.as_deref(), Some(REMOTE));
     assert!(dialogs.starts_with("[ 'Delete Folder' 'Delete the folder “olddir” and everything in it"), "{dialogs}");

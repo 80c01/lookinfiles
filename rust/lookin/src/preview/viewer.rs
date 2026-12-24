@@ -18,7 +18,6 @@ use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve}
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
 use crate::explorer::explorer_row::RowObj;
-use crate::explorer::explorer_tree::explorer_tree_get_selected;
 use crate::explorer::file_list_nav::{toggle_bookmarks_view, toggle_notes_view};
 use crate::explorer::fs_watch::monitor_file;
 use crate::explorer::local_machine::{local_machine_disk, local_machine_is_current};
@@ -42,7 +41,7 @@ use crate::preview::dir_preview::dir_preview_show;
 use crate::preview::pdf::{pdf_preview_jump, pdf_preview_key};
 use crate::preview::preview_folding::preview_folding_key;
 use crate::preview::preview_table::{preview_table_key, preview_table_reset};
-use crate::preview::preview_full::{preview_full_path, preview_full_reset};
+use crate::preview::preview_full::preview_full_reset;
 use crate::preview::preview_location::preview_location_key;
 use crate::preview::preview_media::preview_media_leave_players;
 use crate::preview::preview_state::{preview_state_from_editor, preview_state_kind, preview_state_name,
@@ -66,7 +65,6 @@ use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
 use std::cell::{Cell, RefCell};
-use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use crate::glib::cstr;
 use std::ffi::{c_char, c_int, c_uint, CStr};
@@ -410,7 +408,7 @@ fn render_canvas_summary(buffer: &gtk4::TextBuffer, view: &gtk4::TextView, summa
 struct PendingSelection {
     app: Option<App>,
     /// Selected when scheduled
-    row: Option<gtk4::glib::Object>,
+    row: Option<RowObj>,
     /// The explorer's next frame waited for
     wait: Option<FrameWait>,
 }
@@ -448,7 +446,7 @@ unsafe fn run_pending_selection() {
     // Moved since without a preview (blocked handler) or view switched: the
     // preview is not this row's any more
     if let Some(row) = row {
-        if app.tree.is_set() && explorer_tree_get_selected(app.tree.ptr().cast()).cast() == row.as_ptr() {
+        if tree_nav_selected_row(app) == Some(row) {
             show_selected_row(app);
         }
     }
@@ -460,20 +458,19 @@ unsafe fn run_pending_selection() {
 /// # Safety
 /// `tree` the explorer's tree.
 pub unsafe fn on_selection_changed(app: App, tree: &ExplorerTreeObj) {
-    let row = explorer_tree_get_selected(tree.as_ptr().cast());
+    let row = tree.selected();
     crate::core::memory_trim::soon(); // the previous previews' memory, once browsing stops
     // A workspace switch previews its selection at once (it sets
     // switching_ws around it)
-    if row.is_null() || app.switching_ws.get() {
+    let Some(row) = row.filter(|_| !app.switching_ws.get()) else {
         pending_selection_clear();
         show_selected_row(app);
         return;
-    }
-    let row_obj: gtk4::glib::Object = from_glib_none(row.cast::<gtk4::glib::gobject_ffi::GObject>());
+    };
     let waiting = PENDING.with(|p| {
         let mut p = p.borrow_mut();
         p.app = Some(app);
-        p.row = Some(row_obj);
+        p.row = Some(row);
         p.wait.is_some()
     });
     if waiting {
@@ -623,17 +620,17 @@ fn show_selected_row(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
         let Some(selected) = tree_nav_selected_row(app) else { return };
-        let row = selected.as_raw();
         bring_preview_forward(app);
-        if glib::g_strcmp0((*row).path, preview_state_path(app)) != 0 {
+        let path = selected.path_bytes();
+        if glib::g_strcmp0(crate::glib::cstring(&path).as_ptr(), preview_state_path(app)) != 0 {
             text_chunks_stop(app); // another entry: no more chunks of the previous file
-            preview_full_reset(app, preview_full_path((*row).path).as_deref());
-            preview_table_reset(app, crate::glib::cstr((*row).path));
+            preview_full_reset(app, Some(&crate::glib::path_from_bytes(&path)));
+            preview_table_reset(app, Some(&path));
         }
 
-        let mut name = glib::g_strdup((*row).name);
-        let type_ = glib::g_strdup((*row).type_);
-        let mut full = glib::g_strdup((*row).path);
+        let mut name = crate::glib::strdup(&selected.name_bytes());
+        let type_ = crate::glib::strdup(selected.type_name().as_bytes());
+        let mut full = crate::glib::strdup(&path);
         let free_all = |name: *mut c_char, type_: *mut c_char, full: *mut c_char| {
             glib::g_free(name.cast());
             glib::g_free(type_.cast());

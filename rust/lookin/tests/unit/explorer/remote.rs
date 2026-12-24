@@ -16,6 +16,7 @@
 //! one's ssh, this program, its host). Needs a display: skipped without
 //! one.
 
+use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::fake_volumes as fake;
@@ -27,13 +28,13 @@ use gtk4::glib::ffi as gffi;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::ssh_session::ssh_session_set_program;
-use lookin::explorer::explorer_row::*;
-use lookin::explorer::explorer_tree::*;
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::explorer::remote::*;
 use lookin::explorer::remote_menu::*;
 use lookin::explorer::remote_session::{remote_session_close, remote_session_shutdown};
 use lookin::explorer::remote_store::{find_machine, remote_folders, remote_free, remote_init, remote_machines, MachineRef};
-use lookin::explorer::tree_nav::{select_row, tree_nav_selected};
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use std::cell::{Cell, RefCell};
@@ -75,7 +76,6 @@ const GDK_KEY_DELETE: c_uint = 0xffff;
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
 const GDK_BUTTON_SECONDARY: c_uint = gtk4::gdk::ffi::GDK_BUTTON_SECONDARY as c_uint;
 
-type Row = *mut ExplorerRow;
 type W = *mut GtkWidget;
 
 struct Dirs {
@@ -88,7 +88,6 @@ static DIRS: OnceLock<Dirs> = OnceLock::new();
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
     static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// The next dialogs' answers: "o" OK, "a" Save & Connect, "c" Cancel;
     /// text typed first in the entry n with "e<n>=<text>;", a folder chosen
@@ -105,8 +104,8 @@ fn app() -> App {
     APP.get().expect("the application")
 }
 
-fn tree() -> Tree {
-    TREE.get()
+fn tree() -> ExplorerTreeObj {
+    tree_nav_tree(app()).expect("a tree")
 }
 
 fn calls() -> String {
@@ -361,37 +360,36 @@ fn read_config(name: &str) -> String {
     std::fs::read_to_string(config_file(name)).unwrap_or_else(|_| "(none)".to_string())
 }
 
-fn row_is(r: Row, ty: &std::ffi::CStr) -> bool {
-    // SAFETY: a live row, a C string
-    unsafe { explorer_row_is(r, ty.as_ptr()) != 0 }
+fn row_is(r: &RowObj, ty: &std::ffi::CStr) -> bool {
+    r.is(ty.to_str().unwrap())
 }
 
 /// The rows: " label" (the local machine "L", a folder "label/", a badge in
 /// "<...>" as plain text, expanded "+{...}"; the machines' subtrees left out)
-fn rows_text(out: &mut String, parent: Row) {
+fn rows_text(out: &mut String, parent: &RowObj) {
     // SAFETY: live rows of the suite's tree
     unsafe {
-        for i in 0..explorer_row_n_children(parent) {
-            let c = explorer_row_child(parent, i);
-            if row_is(c, c"local_machine") {
+        for i in 0..parent.n_children() {
+            let c = parent.child(i).expect("a child");
+            if row_is(&c, c"local_machine") {
                 out.push_str(" L");
                 continue;
             }
-            if !row_is(c, c"remote") && !row_is(c, c"remote_folder") && !row_is(c, c"-") {
+            if !row_is(&c, c"remote") && !row_is(&c, c"remote_folder") && !row_is(&c, c"-") {
                 continue;
             }
-            out.push_str(&format!(" {}{}", s((*c).label).unwrap_or("(null)"), if row_is(c, c"remote_folder") { "/" } else { "" }));
-            if !(*c).badge.is_null() && *(*c).badge != 0 {
+            out.push_str(&format!(" {}{}", c.label(), if row_is(&c, c"remote_folder") { "/" } else { "" }));
+            if !c.badge().is_empty() {
                 let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup((*c).badge, -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
+                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
                 out.push_str(&format!("<{}>", owned(plain).unwrap_or_default()));
             }
-            if row_is(c, c"remote") && s((*c).glyph) == Some("remote-connected") {
+            if row_is(&c, c"remote") && c.glyph() == "remote-connected" {
                 out.push('*');
             }
-            if row_is(c, c"remote_folder") && explorer_tree_is_expanded(tree(), c) != 0 {
+            if row_is(&c, c"remote_folder") && tree().is_expanded(&c) {
                 out.push_str("+{");
-                rows_text(out, c);
+                rows_text(out, &c);
                 out.push_str(" }");
             }
         }
@@ -400,57 +398,36 @@ fn rows_text(out: &mut String, parent: Row) {
 
 fn assert_rows(expected: &str) {
     let mut out = String::new();
-    // SAFETY: the suite's tree
-    rows_text(&mut out, unsafe { explorer_tree_get_root(tree()) });
+    rows_text(&mut out, &tree().root());
     assert_eq!(out, expected);
 }
 
-fn find_in(parent: Row, label: &str) -> Row {
-    // SAFETY: live rows
-    unsafe {
-        for i in 0..explorer_row_n_children(parent) {
-            let c = explorer_row_child(parent, i);
-            if s((*c).label) == Some(label) {
-                return c;
-            }
-            let r = find_in(c, label);
-            if !r.is_null() {
-                return r;
-            }
-        }
-    }
-    null_mut()
+fn find_in(parent: &RowObj, label: &str) -> Option<RowObj> {
+    parent.find(&mut |c| c.label() == label)
 }
 
-fn top() -> Row {
-    // SAFETY: the suite's tree
-    unsafe { explorer_tree_get_root(tree()) }
+fn top() -> RowObj {
+    tree().root()
 }
 
-fn row_of(label: &str) -> Row {
-    let row = find_in(top(), label);
-    assert!(!row.is_null(), "no row {label}");
-    row
+fn row_of(label: &str) -> RowObj {
+    find_in(&top(), label).unwrap_or_else(|| panic!("no row {label}"))
 }
 
 fn select_label(label: &str) {
-    select_row(app(), row_of(label));
+    tree_nav_select(app(), &row_of(label));
 }
 
 fn selected() -> String {
-    let row = tree_nav_selected(app());
-    // SAFETY: a live row
-    if row.is_null() { "-".to_string() } else { s(unsafe { (*row).label }).unwrap_or("").to_string() }
+    tree_nav_selected_row(app()).map_or("-".to_string(), |row| row.label())
 }
 
-fn glyph(r: Row) -> Option<&'static str> {
-    // SAFETY: a live row
-    s(unsafe { (*r).glyph })
+fn glyph(r: &RowObj) -> String {
+    r.glyph()
 }
 
-fn path(r: Row) -> Option<&'static str> {
-    // SAFETY: a live row
-    s(unsafe { (*r).path })
+fn path(r: &RowObj) -> String {
+    r.path()
 }
 
 fn xml() -> String {
@@ -476,12 +453,9 @@ fn setup(sample: bool) {
         unsafe {
             (*app).num_workspaces.set(2);
             (*app).current_ws.set(1);
-            let tree = explorer_tree_new();
-            TREE.set(tree);
-            (*app).tree.set_ptr(tree.cast());
-            (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
-            lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(tree.cast())
-                .expect("a tree")
+            let tree = crate::support::app::new_tree(app);
+            (*app).tree_view.set_ptr(tree.widget().as_ptr().cast());
+            tree.clone()
                 .connect_row_toggled(move |_, row, open| {
                     remote_handle_row_toggled(app, row, open);
                 });
@@ -508,8 +482,7 @@ fn setup(sample: bool) {
             remote_session_close(&m);
         }
     }
-    // SAFETY: the suite's tree
-    unsafe { explorer_tree_unselect_all(tree()) };
+    tree().unselect_all();
     remote_free(app);
     let p = config_file("remotes.xml");
     if sample {
@@ -537,10 +510,8 @@ fn any_expanded(app: App) -> bool {
     remote_any_expanded(app)
 }
 
-fn toggled(app: App, row: Row, expanded: bool) -> bool {
-    // SAFETY: a live row
-    let row = unsafe { RowObj::from_raw(row) }.expect("a row");
-    remote_handle_row_toggled(app, &row, expanded)
+fn toggled(app: App, row: &RowObj, expanded: bool) -> bool {
+    remote_handle_row_toggled(app, row, expanded)
 }
 
 fn refresh() {
@@ -559,14 +530,12 @@ fn sel_machine() -> MachineRef {
     remote_get_selected(app()).expect("a selected machine")
 }
 
-fn expand(row: Row, yes: bool) {
-    // SAFETY: the suite's tree, a live row
-    unsafe { explorer_tree_set_expanded(tree(), row, yes as c_int) };
+fn expand(row: &RowObj, yes: bool) {
+    tree().set_expanded(&row, yes);
 }
 
-fn is_expanded(row: Row) -> bool {
-    // SAFETY: the suite's tree, a live row
-    unsafe { explorer_tree_is_expanded(tree(), row) != 0 }
+fn is_expanded(row: &RowObj) -> bool {
+    tree().is_expanded(&row)
 }
 
 fn rows() {
@@ -578,11 +547,11 @@ fn rows() {
     assert!(!(any_expanded(app()) && !any_expanded(app())));
     setup(true);
     assert_rows(&sample());
-    assert_eq!(glyph(row_of("Prod")), Some("starred"));
-    assert_eq!(path(row_of("Alpha")), Some("rem_a"));
-    assert_eq!(path(row_of("Prod")), Some("rfold_1"));
+    assert_eq!(glyph(&row_of("Prod")), "starred");
+    assert_eq!(path(&row_of("Alpha")), "rem_a");
+    assert_eq!(path(&row_of("Prod")), "rfold_1");
     // "(empty)" under an empty folder
-    expand(row_of("Spare"), true);
+    expand(&row_of("Spare"), true);
     assert_rows(&format!(" L Prod/<1>+{{ Alpha<u@{PREFIX}ok:22> }} Spare/+{{   (empty) }} Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"));
     let saved = read_config("remotes.xml");
     assert!(saved.contains("name=\"Spare\" icon=\"folder\" expanded=\"true\""), "{saved}");
@@ -601,8 +570,8 @@ fn rows() {
     assert_eq!(calls(), "");
     set_view(SIDEBAR_VIEW_REMOTE);
     // A machine's row: its disks' module's; another row: not the view's
-    assert!(toggled(app(), row_of("Beta"), true));
-    assert!(!toggled(app(), row_of("  (empty)"), true));
+    assert!(toggled(app(), &row_of("Beta"), true));
+    assert!(!toggled(app(), &row_of("  (empty)"), true));
 }
 
 fn toggle_all(app: App) {
@@ -621,8 +590,7 @@ fn collapse() {
     assert!(!any_expanded(app()));
     assert_rows(&format!(" L Prod/<1> Spare/ Beta<{PREFIX}bad:2222> <{PREFIX}ok:22>"));
     assert_eq!(selected(), "Prod");
-    // SAFETY: the suite's tree
-    assert!(!is_expanded(unsafe { explorer_row_child(top(), 0) }));
+    assert!(!is_expanded(&top().child(0).expect("a child")));
     let saved = read_config("remotes.xml");
     assert!(saved.contains("name=\"Prod\" icon=\"starred\" expanded=\"false\""), "{saved}");
     toggle_all(app());
@@ -686,12 +654,12 @@ fn dialogs() {
     assert_eq!(calls(), format!("[dialog Remove Remote Machine: Are you sure you want to remove remote machine 'Gamma' ({PREFIX}new)?]"));
     set_script("o");
     call(remote_delete_selected);
-    assert!(find_in(top(), "Gamma").is_null());
+    assert!(find_in(&top(), "Gamma").is_none());
     // A folder made (its name stripped), renamed, deleted: its machine to the top level
     set_script("e0=  Box  ;o");
     call(remote_new_folder_dialog);
     assert_eq!(selected(), "Box");
-    assert_eq!(glyph(row_of("Box")), Some("folder"));
+    assert_eq!(glyph(&row_of("Box")), "folder");
     set_script("e0=   ;o");
     call(remote_new_folder_dialog);
     assert_eq!(remote_folders(app()).len(), 3);
@@ -699,7 +667,7 @@ fn dialogs() {
     set_script("e0=Live;o");
     call(remote_edit_dialog);
     assert_eq!(selected(), "Live");
-    assert_eq!(glyph(row_of("Live")), Some("starred"));
+    assert_eq!(glyph(&row_of("Live")), "starred");
     calls_clear();
     set_script("o");
     call(remote_delete_selected);
@@ -730,12 +698,9 @@ fn connect() {
     spin(300);
     assert_eq!(view(), SIDEBAR_VIEW_REMOTE);
     assert!(sel_machine().borrow().is_connected);
-    // SAFETY: the suite's app, a live row
-    unsafe {
-        assert!(s((*row_of("Alpha")).badge).unwrap_or("").contains("Connected"));
-        assert_eq!(glyph(row_of("Alpha")), Some("remote-connected"));
-        assert!(!(*app).current_remote_id.is_set());
-    }
+    assert!(row_of("Alpha").badge().contains("Connected"));
+    assert_eq!(glyph(&row_of("Alpha")), "remote-connected");
+    assert!(!(*app).current_remote_id.is_set());
     // Enter: its files opened, the workspace on it
     let rm = sel_machine();
     call(remote_activate_selected);
@@ -889,16 +854,15 @@ fn keys_and_menu() {
     let cfg = format!("{dir}/config");
     std::fs::write(&cfg, format!("Host cfghost\n  HostName {PREFIX}cfg\n  User v\n")).unwrap(); // a host not known yet
     assert!(key(app, GDK_KEY_F5, GDK_CONTROL_MASK));
-    assert!(!find_in(top(), "cfghost").is_null());
+    assert!(find_in(&top(), "cfghost").is_some());
     assert_eq!(selected(), "Beta");
     let _ = std::fs::remove_file(&cfg);
     // Enter on a folder: expanded or collapsed
     select_label("Spare");
     assert!(key(app, GDK_KEY_RETURN, 0));
-    assert!(is_expanded(row_of("Spare")));
+    assert!(is_expanded(&row_of("Spare")));
     // Enter on nothing: the add dialog
-    // SAFETY: the suite's tree
-    unsafe { explorer_tree_unselect_all(tree()) };
+    tree().unselect_all();
     calls_clear();
     set_script("c");
     call(remote_activate_selected);
@@ -926,7 +890,7 @@ fn keys_and_menu() {
          New Folder… (Shift+A)|Re-scan ~/.ssh/config (F5)|Collapse / Expand All"
     );
     click_menu(0);
-    assert!(!is_expanded(row_of("Spare")));
+    assert!(!is_expanded(&row_of("Spare")));
     select_label(host_name());
     assert_eq!(
         menu_text(),
@@ -941,8 +905,7 @@ fn keys_and_menu() {
         let expected = format!("[terminal {}]", root()); // the home folder
         assert!(calls().contains(&expected), "{}", calls());
     }
-    // SAFETY: the suite's tree
-    unsafe { explorer_tree_unselect_all(tree()) };
+    tree().unselect_all();
     assert_eq!(menu_text(), "Add Remote Machine… (a)|New Folder… (Shift+A)|Re-scan ~/.ssh/config (F5)|Collapse / Expand All");
     click_menu(3);
     assert!(!any_expanded(app));

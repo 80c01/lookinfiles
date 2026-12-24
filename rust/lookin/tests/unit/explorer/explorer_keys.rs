@@ -12,6 +12,8 @@
 //! files opened are seen by the editor's open hook.
 //! Needs a display: skipped without one.
 
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select, explorer_set_view};
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
@@ -25,12 +27,9 @@ use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_C
 use lookin::editor::editor::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
 use lookin::explorer::explorer_keys::on_tree_key_press;
-use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_n_children, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_is_expanded};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::explorer::file_moves::file_moves_rename;
-use lookin::explorer::tree_nav::{explorer_set_view, select_row, tree_nav_selected};
 use lookin::media::audio::{audio_preview_free, audio_preview_init, render_audio_preview};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_stop};
 use lookin::notes::notes::notes_init;
@@ -77,7 +76,6 @@ const SHIFT: c_uint = gdk::GDK_SHIFT_MASK;
 const CTRL: c_uint = gdk::GDK_CONTROL_MASK;
 const ALT: c_uint = gdk::GDK_ALT_MASK;
 
-type Row = *mut ExplorerRow;
 type W = *mut g::GtkWidget;
 
 thread_local! {
@@ -308,7 +306,7 @@ fn setup() {
             APP.set(Some(app));
             (*app).num_workspaces.set(1);
             crate::support::app::with_tree(app);
-            let tree = lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast()).expect("a tree");
+            let tree = tree_nav_tree(app).expect("a tree");
             let a = app;
             tree.connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             crate::support::app::with_viewer(app);
@@ -493,11 +491,7 @@ fn key(keyval: c_uint, state: c_uint) -> bool {
 }
 
 fn selected() -> String {
-    // SAFETY: the app; a live row
-    unsafe {
-        let row = tree_nav_selected(app());
-        if row.is_null() { "-".to_string() } else { borrowed((*row).name).unwrap().to_string() }
-    }
+    tree_nav_selected_row(app()).map_or("-".to_string(), |row| row.name())
 }
 
 /// The entry and the prompt of the explorer's search bar
@@ -520,55 +514,24 @@ fn search_prompt() -> String {
     }
 }
 
-fn root_row() -> Row {
-    // SAFETY: the app's tree
-    unsafe { explorer_tree_get_root((*app()).tree.ptr().cast()) }
+fn root_row() -> RowObj {
+    tree_nav_tree(app()).expect("a tree").root()
 }
 
 fn select_name(name: &str) {
-    let r = root_row();
-    // SAFETY: live rows
-    unsafe {
-        for i in 0..explorer_row_n_children(r) {
-            let c = explorer_row_child(r, i);
-            if borrowed((*c).name) == Some(name) {
-                select_row(app(), c);
-                return;
-            }
-        }
-    }
-    unreachable!("no row {name}");
+    let row = root_row().children().into_iter().find(|c| c.name() == name);
+    tree_nav_select(app(), &row.unwrap_or_else(|| unreachable!("no row {name}")));
 }
 
 /// The row named name anywhere in the tree
-fn find_row(parent: Row, name: &str) -> Row {
-    // SAFETY: live rows
-    unsafe {
-        for i in 0..explorer_row_n_children(parent) {
-            let c = explorer_row_child(parent, i);
-            if borrowed((*c).name) == Some(name) {
-                return c;
-            }
-            let f = find_row(c, name);
-            if !f.is_null() {
-                return f;
-            }
-        }
-    }
-    null_mut()
+fn find_row(parent: &RowObj, name: &str) -> Option<RowObj> {
+    parent.find(&mut |c| c.name() == name)
 }
 
 /// The rows of an expanded folder read (its placeholder gone), up to 5 s
-fn wait_children(row: Row) {
+fn wait_children(row: &RowObj) {
     for _ in 0..100 {
-        // SAFETY: a live row
-        let read = unsafe {
-            !row.is_null() && explorer_row_n_children(row) > 0 && {
-                let first = explorer_row_child(row, 0);
-                !(*first).name.is_null() && *(*first).name != 0
-            }
-        };
-        if read {
+        if row.child(0).is_some_and(|first| !first.name().is_empty()) {
             break;
         }
         spin(50);
@@ -585,8 +548,8 @@ fn scroll_value() -> f64 {
 }
 
 fn sel_expanded() -> bool {
-    // SAFETY: the app's tree, a live row
-    unsafe { explorer_tree_is_expanded((*app()).tree.ptr().cast(), tree_nav_selected(app())) != 0 }
+    let tree = tree_nav_tree(app()).expect("a tree");
+    tree.selected().is_some_and(|row| tree.is_expanded(&row))
 }
 
 fn visible(w: W) -> bool {
@@ -652,7 +615,7 @@ fn navigation() {
     assert_eq!(selected(), "sub");
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert!(sel_expanded());
-    wait_children(tree_nav_selected(app())); // its rows read
+    wait_children(&tree_nav_selected_row(app()).expect("a selection")); // its rows read
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert_eq!(selected(), "deep");
     assert!(key(gdk::GDK_KEY_Left as c_uint, 0));
@@ -839,10 +802,9 @@ fn view_keys() {
     // F on a file of a folder expanded: that folder
     select_name("other");
     assert!(key(gdk::GDK_KEY_space as c_uint, 0));
-    wait_children(tree_nav_selected(app()));
-    let o = find_row(root_row(), "o.txt");
-    assert!(!o.is_null());
-    select_row(app(), o);
+    wait_children(&tree_nav_selected_row(app()).expect("a selection"));
+    let o = find_row(&root_row(), "o.txt").expect("the row of o.txt");
+    tree_nav_select(app(), &o);
     calls_clear();
     assert!(key(gdk::GDK_KEY_F as c_uint, SHIFT));
     assert_eq!(calls(), "");
@@ -1034,7 +996,7 @@ fn preview_keys() {
     let movie = at("movie.mp4");
     select_name("sub");
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
-    wait_children(tree_nav_selected(app));
+    wait_children(&tree_nav_selected_row(app).expect("a selection"));
     assert!(key(gdk::GDK_KEY_Right as c_uint, 0));
     assert!(key(gdk::GDK_KEY_Down as c_uint, 0));
     assert_eq!(selected(), "s.txt");

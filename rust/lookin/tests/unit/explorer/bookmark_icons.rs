@@ -5,20 +5,21 @@
 //! selected link again, only when the kind changed and the bookmarks view
 //! is shown. Needs a display: skipped without one.
 
+use gtk4::prelude::ObjectType as _;
+use gtk4::prelude::Cast;
 use lookin::core::app_types::App;
 use crate::support::display::{no_display, window};
-use crate::support::{borrowed, cstr, iterate, tmp_dir, Suite};
+use crate::support::{cstr, iterate, tmp_dir, Suite};
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::path_kind::{path_kind_check, path_kind_clear, path_kind_lookup};
 use lookin::explorer::bookmark_icons::{bookmark_icon_apply, bookmark_icon_check, bookmark_target_is_uri};
-use lookin::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_new_root, explorer_row_set_label, ExplorerRow, RowObj};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_new, explorer_tree_select, explorer_tree_set_expanded};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::search::deep_search_store::deep_search_target_make;
 use lookin::workspace::session_store::session_target_make;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_void, CStr, CString};
+use std::ffi::{c_int, CStr, CString};
 use std::path::PathBuf;
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 pub const SUITE: Suite = Suite {
@@ -33,8 +34,6 @@ pub const SUITE: Suite = Suite {
 // PathKind (core/path_kind.rs), SidebarView (core/app_types.rs)
 use lookin::core::path_kind::PATH_KIND_UNKNOWN;
 use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
-
-type Row = *mut ExplorerRow;
 
 thread_local! {
     static ROOT: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -57,10 +56,6 @@ fn fini() {
     let _ = std::fs::remove_dir(root.join("dir"));
     let _ = std::fs::remove_file(root.join("notes.md"));
     let _ = std::fs::remove_dir(&root);
-}
-
-unsafe extern "C" fn on_selection(_tree: *mut c_void, _data: *mut c_void) {
-    EMITTED.set(EMITTED.get() + 1);
 }
 
 fn kind(path: &CStr) -> c_int {
@@ -98,26 +93,16 @@ fn is_uri() {
     assert!(!is_uri_of(Some("1a://b"))); // a scheme starts with a letter
 }
 
-fn s(p: *const std::ffi::c_char) -> Option<&'static str> {
-    // SAFETY: NULL or a string of a live row
-    unsafe { borrowed(p) }
-}
-
 #[track_caller]
-fn assert_icon(row: Row, icon: &str, glyph: &str) {
-    // SAFETY: a live row
-    unsafe {
-        bookmark_icon_apply(&RowObj::from_raw(row).unwrap());
-        assert_eq!(s((*row).icon_name), Some(icon));
-        assert_eq!(s((*row).glyph), Some(glyph));
-        assert_eq!(s((*row).label), s((*row).name));
-    }
+fn assert_icon(row: &RowObj, icon: &str, glyph: &str) {
+    bookmark_icon_apply(row);
+    assert_eq!(row.icon_name(), icon);
+    assert_eq!(row.glyph(), glyph);
+    assert_eq!(row.label(), row.name());
 }
 
-fn append(parent: Row, ty: &str, name: &str, label: &str, path: &CStr) -> Row {
-    let (t, n, l) = (cstr(ty), cstr(name), cstr(label));
-    // SAFETY: a live row, C strings
-    unsafe { explorer_row_append(parent, t.as_ptr(), n.as_ptr(), l.as_ptr(), path.as_ptr()) }
+fn append(parent: &RowObj, ty: &'static str, name: &str, label: &str, path: &CStr) -> RowObj {
+    parent.append(ty, name, label, path.to_bytes()).expect("a container")
 }
 
 fn c_path(p: PathBuf) -> CString {
@@ -129,46 +114,41 @@ fn apply() {
         return;
     }
     path_kind_clear();
-    // SAFETY: a new root row
-    let root_row = unsafe { explorer_row_new_root() };
+    let root_row = RowObj::new_root();
     let file = c_path(root().join("notes.md"));
     let dir = c_path(root().join("dir"));
     let missing = c_path(root().join("missing"));
-    let r = append(root_row, "bookmark", "n", "old", &file);
-    assert_icon(r, "", "unknown"); // never read
+    let r = append(&root_row, "bookmark", "n", "old", &file);
+    assert_icon(&r, "", "unknown"); // never read
     check_kind(&file);
     wait_kind(&file);
-    assert_icon(r, "notes.md", "unknown");
-    let r = append(root_row, "bookmark", "d", "old", &dir);
+    assert_icon(&r, "notes.md", "unknown");
+    let r = append(&root_row, "bookmark", "d", "old", &dir);
     check_kind(&dir);
     wait_kind(&dir);
-    assert_icon(r, "", "folder");
-    let r = append(root_row, "bookmark", "m", "old", &missing);
+    assert_icon(&r, "", "folder");
+    let r = append(&root_row, "bookmark", "m", "old", &missing);
     check_kind(&missing);
     wait_kind(&missing);
-    assert_icon(r, "", "missing");
-    let r = append(root_row, "bookmark", "u", "old", c"https://example.org");
-    assert_icon(r, "", "link");
+    assert_icon(&r, "", "missing");
+    let r = append(&root_row, "bookmark", "u", "old", c"https://example.org");
+    assert_icon(&r, "", "link");
     let (ws, search) = (
         cstr(&String::from_utf8(session_target_make(b"0123abcd").unwrap()).unwrap()),
         cstr(&String::from_utf8(deep_search_target_make(b"0123abcd").unwrap()).unwrap()),
     );
-    let r = append(root_row, "bookmark", "w", "old", &ws);
-    assert_icon(r, "", "view-dual");
-    let r = append(root_row, "bookmark", "s", "old", &search);
-    assert_icon(r, "", "edit-find");
-    // SAFETY: the root row's reference
-    unsafe { gobject::g_object_unref(root_row.cast()) };
+    let r = append(&root_row, "bookmark", "w", "old", &ws);
+    assert_icon(&r, "", "view-dual");
+    let r = append(&root_row, "bookmark", "s", "old", &search);
+    assert_icon(&r, "", "edit-find");
 }
 
 fn icon_check(app: App, target: &CStr) {
     bookmark_icon_check(app, target.to_bytes());
 }
 
-fn set_label(row: Row, label: &str) {
-    let l = cstr(label);
-    // SAFETY: a live row, a C string
-    unsafe { explorer_row_set_label(row, l.as_ptr()) };
+fn set_label(row: &RowObj, label: &str) {
+    row.set_label(label);
 }
 
 fn check() {
@@ -183,34 +163,20 @@ fn check() {
     // tree's widget goes into the test's window
     let (app, win) = unsafe {
         let app: App = crate::support::app::app_new();
-        (*app).tree.set_ptr(explorer_tree_new().cast());
+        crate::support::app::new_tree(app);
         (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        let win = window(explorer_tree_get_widget((*app).tree.ptr().cast()).cast());
+        let win = window(tree_nav_tree(app).expect("a tree").widget().as_ptr());
         (app, win)
     };
-    let tree = (*app).tree.ptr();
-    // SAFETY: a live tree
-    let top = unsafe { explorer_tree_get_root(tree.cast()) };
-    let (g, e) = (cstr("g"), cstr(""));
-    // SAFETY: a live row, C strings
-    let group = unsafe { explorer_row_append_container(top, c"folder".as_ptr(), g.as_ptr(), g.as_ptr(), e.as_ptr()) };
-    let link = append(group, "bookmark", "link", "old", &target);
-    let not_link = append(top, "file", "file", "old", &target);
-    let to_other = append(top, "bookmark", "other", "old", &other);
-    // SAFETY: the live tree and its rows; a handler of the signal's signature
-    unsafe {
-        explorer_tree_set_expanded(tree.cast(), group, 1);
-        explorer_tree_select(tree.cast(), link);
-        let cb: unsafe extern "C" fn(*mut c_void, *mut c_void) = on_selection;
-        gobject::g_signal_connect_data(
-            tree.cast(),
-            c"selection-changed".as_ptr(),
-            Some(std::mem::transmute::<unsafe extern "C" fn(*mut c_void, *mut c_void), unsafe extern "C" fn()>(cb)),
-            null_mut(),
-            None,
-            0,
-        );
-    }
+    let tree = tree_nav_tree(app).expect("a tree");
+    let top = tree.root();
+    let group = top.append_container("folder", "g", "g", "").expect("a container");
+    let link = append(&group, "bookmark", "link", "old", &target);
+    let not_link = append(&top, "file", "file", "old", &target);
+    let to_other = append(&top, "bookmark", "other", "old", &other);
+    tree.set_expanded(&group, true);
+    tree.select(&link);
+    tree.connect_selection_changed(|_| EMITTED.set(EMITTED.get() + 1));
     EMITTED.set(0);
     // A URL: nothing read
     icon_check(app, c"https://example.org");
@@ -228,16 +194,13 @@ fn check() {
     // selected one selected again
     icon_check(app, &target);
     wait_kind(&target);
-    // SAFETY: live rows
-    unsafe {
-        assert_eq!(s((*link).glyph), Some("folder"));
-        assert_eq!(s((*link).label), Some("link"));
-        assert_eq!(s((*not_link).label), Some("old"));
-        assert_eq!(s((*to_other).label), Some("old"));
-    }
+    assert_eq!(link.glyph(), "folder");
+    assert_eq!(link.label(), "link");
+    assert_eq!(not_link.label(), "old");
+    assert_eq!(to_other.label(), "old");
     assert_eq!(EMITTED.get(), 1);
     // Read again, the same kind: nothing
-    set_label(link, "again");
+    set_label(&link, "again");
     icon_check(app, &target);
     let mut i = 0;
     while i < 100 && !check_kind(&target) {
@@ -248,8 +211,7 @@ fn check() {
     for _ in 0..50 {
         iterate(false);
     }
-    // SAFETY: a live row
-    assert_eq!(s(unsafe { (*link).label }), Some("again"));
+    assert_eq!(link.label(), "again");
     assert_eq!(EMITTED.get(), 1);
     // Another view shown: relabelled on the bookmarks view only
     let _ = std::fs::remove_dir(&target_path);
@@ -257,52 +219,43 @@ fn check() {
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
-    // SAFETY: a live row
-    assert_eq!(s(unsafe { (*link).label }), Some("again"));
+    assert_eq!(link.label(), "again");
     // Another link selected: relabelled, not selected again
-    // SAFETY: the case's app and tree
-    unsafe {
-        (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
-        explorer_tree_select(tree.cast(), to_other);
-    }
+    (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
+    tree.select(&to_other);
     EMITTED.set(0);
     std::fs::create_dir(&target_path).unwrap();
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
-    // SAFETY: a live row
-    unsafe {
-        assert_eq!(s((*link).label), Some("link"));
-        assert_eq!(s((*link).glyph), Some("folder"));
-    }
+    assert_eq!(link.label(), "link");
+    assert_eq!(link.glyph(), "folder");
     assert_eq!(EMITTED.get(), 0);
     // A row not a link selected, to the target: not selected again
-    // SAFETY: the case's tree
-    unsafe { explorer_tree_select(tree.cast(), not_link) };
+    tree.select(&not_link);
     EMITTED.set(0);
     let _ = std::fs::remove_dir(&target_path);
     path_kind_clear();
     icon_check(app, &target);
     wait_kind(&target);
-    // SAFETY: a live row
-    assert_eq!(s(unsafe { (*link).glyph }), Some("missing"));
+    assert_eq!(link.glyph(), "missing");
     assert_eq!(EMITTED.get(), 0);
     std::fs::create_dir(&target_path).unwrap();
 
     // No tree: nothing relabelled
-    set_label(link, "kept");
+    set_label(&link, "kept");
     let _ = std::fs::remove_dir(&target_path);
     path_kind_clear();
     (*app).tree.clear();
     icon_check(app, &target);
     wait_kind(&target);
     // SAFETY: a live row
-    assert_eq!(s(unsafe { (*link).label }), Some("kept"));
+    assert_eq!(link.label(), "kept");
     // SAFETY: the case's app, window and tree
     unsafe {
-        (*app).tree.set_ptr(tree);
+        app.tree.set(Some(tree.upcast_ref()));
         std::fs::create_dir(&target_path).unwrap();
         gtk4::ffi::gtk_window_destroy(win.cast());
-        gobject::g_object_unref(tree.cast());
+        gobject::g_object_unref((*app).tree.ptr().cast());
     }
 }

@@ -17,8 +17,7 @@ use gtk4::ffi as g;
 use gtk4::gdk_pixbuf::ffi as px;
 use gtk4::gio::ffi as gio;
 use gtk4::glib::gobject_ffi as gobject;
-use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_new, explorer_tree_select};
+use lookin::explorer::explorer_row::RowObj;
 use lookin::media::audio::{audio_preview_free, audio_preview_init};
 use lookin::media::video::{video_preview_free, video_preview_init};
 use lookin::preview::preview_media::{preview_media_leave_players, preview_media_show};
@@ -284,23 +283,18 @@ fn image() {
     let names = ["up.png", "pic.png", "down.png", "down2.png"];
     let paths: Vec<String> = names.iter().enumerate()
         .map(|(i, n)| if i == 1 { png.clone() } else { format!("{dir}/{n}") }).collect();
-    // SAFETY: a new tree, released below; the app
-    let tree = unsafe {
-        let tree = explorer_tree_new();
-        (*f.app).tree.set_ptr(tree.cast());
-        let root = explorer_tree_get_root(tree);
-        let mut rows: Vec<*mut ExplorerRow> = Vec::new();
-        for (i, n) in names.iter().enumerate() {
+    let tree = crate::support::app::new_tree(f.app);
+    let root = tree.root();
+    let mut rows: Vec<RowObj> = Vec::new();
+    for (i, n) in names.iter().enumerate() {
+        if i != 1 {
             let p = cstr(&paths[i]);
-            if i != 1 {
-                assert_eq!(libc::mkfifo(p.as_ptr(), 0o600), 0);
-            }
-            let nc = cstr(n);
-            rows.push(explorer_row_append(root, c"file".as_ptr(), nc.as_ptr(), nc.as_ptr(), p.as_ptr()));
+            // SAFETY: a C string
+            assert_eq!(unsafe { libc::mkfifo(p.as_ptr(), 0o600) }, 0);
         }
-        explorer_tree_select(tree, rows[1]);
-        tree
-    };
+        rows.push(root.append("file", n, n, &paths[i]).expect("a container"));
+    }
+    tree.select(&rows[1]);
 
     // A PDF: nothing decoded ahead (no neighbour opened in half a second:
     // an absence, so a bounded wait)
@@ -350,9 +344,9 @@ fn image() {
     for p in &paths {
         let _ = std::fs::remove_file(p);
     }
-    // SAFETY: the tree, released here; the app
+    // SAFETY: the tree, released here
     unsafe {
-        gobject::g_object_unref(tree.cast());
+        gobject::g_object_unref((*f.app).tree.ptr().cast());
         (*f.app).tree.clear();
     }
     teardown(f);

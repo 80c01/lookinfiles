@@ -9,9 +9,9 @@ use lookin::core::app_events::{app_notice, app_notice_get};
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
-use gtk4::glib::object::ObjectType;
+use gtk4::glib::object::{Cast, ObjectType};
 use lookin::core::app_types::AppData;
-use lookin::explorer::explorer_tree::{explorer_tree_get_widget, explorer_tree_new};
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::workspace::workspace::workspaces_init;
 use std::ffi::c_char;
 use std::ptr::{null, null_mut};
@@ -59,13 +59,18 @@ pub fn with_viewer(app: App) {
     }
 }
 
-/// The explorer: app->tree, its widget app->tree_view (floating)
+/// A new explorer tree as app->tree, holding one reference never dropped (a
+/// Slot of AppData is weak)
+pub fn new_tree(app: App) -> ExplorerTreeObj {
+    let tree = keep(ExplorerTreeObj::new());
+    app.tree.set(Some(tree.upcast_ref()));
+    tree
+}
+
+/// The explorer: app->tree, its widget app->tree_view
 pub fn with_tree(app: App) {
-    // SAFETY: GTK started; app a live AppData
-    unsafe {
-        (*app).tree.set_ptr(explorer_tree_new().cast());
-        (*app).tree_view.set_ptr(explorer_tree_get_widget((*app).tree.ptr().cast()).cast());
-    }
+    let tree = new_tree(app);
+    app.tree_view.set(Some(&tree.widget()));
 }
 
 /// A new vertical box, its floating reference sunk (kept by the AppData)
@@ -81,9 +86,7 @@ fn sunk_box() -> *mut GtkWidget {
 pub fn with_workspaces(app: App) {
     // SAFETY: GTK started; app a live AppData
     unsafe {
-        let tree = explorer_tree_new();
-        (*app).tree.set_ptr(tree.cast());
-        (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
+        with_tree(app);
         gobject::g_object_ref_sink((*app).tree_view.ptr().cast());
         (*app).left_vbox.set_ptr(sunk_box());
         (*app).viewer_box.set_ptr(sunk_box());

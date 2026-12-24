@@ -24,6 +24,7 @@ use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::reload_directory;
 use lookin::search::search::search_init;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_uint};
@@ -242,7 +243,7 @@ fn setup() {
         search_init(app);
         crate::support::app::with_tree(app);
         let a = app;
-        lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw((*app).tree.ptr().cast())
+        tree_nav_tree(app)
             .expect("a tree")
             .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
         crate::support::app::with_viewer(app);

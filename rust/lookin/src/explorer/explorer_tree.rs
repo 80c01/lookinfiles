@@ -1,29 +1,21 @@
 //! Explorer tree view (explorer/explorer_tree.rs): a GtkListView over a
 //! GtkTreeListModel of ExplorerRow, its signals "selection-changed",
 //! "row-toggled" and "row-activated". Row positions count visible rows
-//! only. Returned rows are borrowed: they live as long as they stay in the
-//! tree.
+//! only.
 //!
 //! The type ExplorerTree is a glib-rs subclass written on gtk4-rs, its data
-//! in a RefCell; the `extern "C"` functions are thin wrappers over its safe
-//! API, for the callers still holding raw pointers.
+//! in a RefCell.
 
-use crate::explorer::explorer_row::{explorer_row_get_type, ExplorerRow, RowObj};
+use crate::explorer::explorer_row::RowObj;
 use crate::theme::icons::{file_type_image, file_type_image_update, glyph_image_update};
 use gtk4::glib::subclass::prelude::*;
 use gtk4::glib::subclass::Signal;
-use gtk4::glib::translate::{from_glib, from_glib_none, IntoGlib, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint};
 use std::sync::OnceLock;
-
-type Gboolean = glib::ffi::gboolean;
-type Row = *mut ExplorerRow;
-const FALSE: Gboolean = 0;
 
 /// The widgets of a list item (its GtkTreeExpander's content) and what it
 /// shows now
@@ -76,8 +68,7 @@ mod imp {
         fn signals() -> &'static [Signal] {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
-                // SAFETY: the type of ExplorerRow, registered
-                let row: glib::Type = unsafe { from_glib(explorer_row_get_type()) };
+                let row = RowObj::static_type();
                 vec![Signal::builder("selection-changed").run_last().build(),
                      Signal::builder("row-toggled").param_types([row, bool::static_type()]).run_last().build(),
                      Signal::builder("row-activated").param_types([row]).run_last().build()]
@@ -97,14 +88,6 @@ mod imp {
 
 glib::wrapper! {
     pub struct ExplorerTreeObj(ObjectSubclass<imp::ExplorerTree>);
-}
-
-/// An ExplorerTree as C sees it
-pub type Tree = *mut c_void;
-
-/// explorer_tree_get_type()
-pub extern "C" fn explorer_tree_get_type() -> glib::ffi::GType {
-    ExplorerTreeObj::static_type().into_glib()
 }
 
 // --- Row widgets -----------------------------------------------------------
@@ -498,18 +481,6 @@ impl ExplorerTreeObj {
         glib::Object::new()
     }
 
-    /// The tree behind a raw pointer (a new reference), None for NULL
-    ///
-    /// # Safety
-    /// `tree` NULL or a live tree.
-    pub unsafe fn from_raw(tree: Tree) -> Option<ExplorerTreeObj> {
-        if tree.is_null() {
-            None
-        } else {
-            Some(from_glib_none(tree as *mut <ExplorerTreeObj as ObjectType>::GlibType))
-        }
-    }
-
     /// The list view, to pack in a scrolled window
     pub fn widget(&self) -> gtk4::Widget {
         self.view().expect("the tree's view").upcast()
@@ -718,214 +689,3 @@ impl Default for ExplorerTreeObj {
         Self::new()
     }
 }
-
-// --- The C API ---------------------------------------------------------------
-
-/// The tree behind a raw pointer, after g_return_val_if_fail
-/// (EXPLORER_IS_TREE (tree))
-fn tree_of(tree: Tree, function: &CStr) -> Option<ExplorerTreeObj> {
-    // SAFETY: NULL or an instance (the callers' contract); a tree is
-    // referenced only once checked
-    let t = unsafe {
-        if tree.is_null() || glib::gobject_ffi::g_type_check_instance_is_a(tree.cast(), explorer_tree_get_type()) == 0 {
-            None
-        } else {
-            ExplorerTreeObj::from_raw(tree)
-        }
-    };
-    if t.is_none() {
-        crate::glib::return_if_fail_warning(function, c"EXPLORER_IS_TREE(tree)");
-    }
-    t
-}
-
-fn row_of(row: Row) -> Option<RowObj> {
-    // SAFETY: NULL or a live row (the callers' contract)
-    unsafe { RowObj::from_raw(row) }
-}
-
-/// A row of the tree as a borrowed pointer (the tree holds it)
-fn raw_row(row: Option<RowObj>) -> Row {
-    row.map_or(null_mut(), |r| r.as_raw())
-}
-
-/// # Safety
-/// GTK initialised.
-pub unsafe extern "C" fn explorer_tree_new() -> Tree {
-    let tree = ExplorerTreeObj::new();
-    let p: *mut <ExplorerTreeObj as ObjectType>::GlibType = tree.to_glib_full();
-    p.cast()
-}
-
-/// The GtkListView, to pack in a scrolled window
-///
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_get_widget(tree: Tree) -> *mut gtk4::ffi::GtkWidget {
-    // the view is held by the tree
-    tree_of(tree, c"explorer_tree_get_widget").map_or(null_mut(), |t| t.widget().as_ptr())
-}
-
-/// Show state's content in the tree (a new empty one if state is NULL;
-/// takes ownership of state) and return the content shown until now
-///
-/// # Safety
-/// `tree` a tree, `state` NULL or a state of explorer_tree_swap_state().
-pub unsafe extern "C" fn explorer_tree_swap_state(tree: Tree, state: *mut ExplorerTreeState) -> *mut ExplorerTreeState {
-    let state = (!state.is_null()).then(|| *Box::from_raw(state));
-    match tree_of(tree, c"explorer_tree_swap_state") {
-        Some(t) => Box::into_raw(Box::new(t.swap_state(state))),
-        None => null_mut(),
-    }
-}
-
-/// # Safety
-/// `state` NULL or a state of explorer_tree_swap_state().
-pub unsafe extern "C" fn explorer_tree_state_free(state: *mut ExplorerTreeState) {
-    if !state.is_null() {
-        drop(Box::from_raw(state));
-    }
-}
-
-/// Invisible root row: append top-level rows to it
-///
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_get_root(tree: Tree) -> Row {
-    raw_row(tree_of(tree, c"explorer_tree_get_root").map(|t| t.root()))
-}
-
-/// Remove every row
-///
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_clear(tree: Tree) {
-    if let Some(t) = tree_of(tree, c"explorer_tree_clear") {
-        t.clear();
-    }
-}
-
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_get_selected(tree: Tree) -> Row {
-    raw_row(tree_of(tree, c"explorer_tree_get_selected").and_then(|t| t.selected()))
-}
-
-/// Select a visible row and scroll it into view. Selecting the selected row
-/// again emits "selection-changed" too. FALSE if the row is not visible.
-///
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_select(tree: Tree, row: Row) -> Gboolean {
-    let Some(t) = tree_of(tree, c"explorer_tree_select") else { return FALSE };
-    row_of(row).is_some_and(|r| t.select(&r)) as Gboolean
-}
-
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_unselect_all(tree: Tree) {
-    if let Some(t) = tree_of(tree, c"explorer_tree_unselect_all") {
-        t.unselect_all();
-    }
-}
-
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_is_expanded(tree: Tree, row: Row) -> Gboolean {
-    let Some(t) = tree_of(tree, c"explorer_tree_is_expanded") else { return FALSE };
-    row_of(row).is_some_and(|r| t.is_expanded(&r)) as Gboolean
-}
-
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_set_expanded(tree: Tree, row: Row, expanded: Gboolean) {
-    if let (Some(t), Some(r)) = (tree_of(tree, c"explorer_tree_set_expanded"), row_of(row)) {
-        t.set_expanded(&r, expanded != FALSE);
-    }
-}
-
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_toggle_expanded(tree: Tree, row: Row) {
-    if let (Some(t), Some(r)) = (tree_of(tree, c"explorer_tree_is_expanded"), row_of(row)) {
-        t.toggle_expanded(&r);
-    }
-}
-
-/// Expanding a row may rebuild rows (bookmarks, notes): each ancestor is
-/// referenced while its own ancestors expand, and skipped once detached
-///
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_expand_to(tree: Tree, row: Row) {
-    if let Some(t) = tree_of(tree, c"explorer_tree_expand_to") {
-        if let Some(r) = row_of(row) {
-            t.expand_to(&r);
-        }
-    }
-}
-
-/// The row is in the tree (not removed by a rebuild)
-///
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_contains(tree: Tree, row: Row) -> Gboolean {
-    let Some(t) = tree_of(tree, c"explorer_tree_contains") else { return FALSE };
-    row_of(row).is_some_and(|r| t.contains(&r)) as Gboolean
-}
-
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_collapse_all(tree: Tree) {
-    if let Some(t) = tree_of(tree, c"explorer_tree_collapse_all") {
-        t.collapse_all();
-    }
-}
-
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_n_visible(tree: Tree) -> c_uint {
-    tree_of(tree, c"explorer_tree_n_visible").map_or(0, |t| t.n_visible())
-}
-
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_visible_row(tree: Tree, position: c_uint) -> Row {
-    raw_row(tree_of(tree, c"explorer_tree_visible_row").and_then(|t| t.visible_row(position)))
-}
-
-/// Position among visible rows, -1 if the row is hidden
-///
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_position(tree: Tree, row: Row) -> c_int {
-    let Some(t) = tree_of(tree, c"explorer_tree_position") else { return -1 };
-    row_of(row).and_then(|r| t.position(&r)).map_or(-1, |p| p as c_int)
-}
-
-/// Scroll so the row sits at `align` of the page (0 top, 0.5 center, 1 bottom)
-///
-/// # Safety
-/// `tree` a tree, `row` NULL or a row.
-pub unsafe extern "C" fn explorer_tree_scroll_to(tree: Tree, row: Row, align: f64) {
-    if let Some(t) = tree_of(tree, c"explorer_tree_scroll_to") {
-        t.scroll_to(row_of(row).as_ref(), align);
-    }
-}
-
-/// Number of rows fitting in the visible page (at least 1)
-///
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_page_rows(tree: Tree) -> c_int {
-    tree_of(tree, c"explorer_tree_page_rows").map_or(1, |t| t.page_rows())
-}
-
-/// Row under widget coordinates (x, y) of the list view, NULL if none
-///
-/// # Safety
-/// `tree` a tree.
-pub unsafe extern "C" fn explorer_tree_row_at(tree: Tree, x: f64, y: f64) -> Row {
-    raw_row(tree_of(tree, c"explorer_tree_row_at").and_then(|t| t.row_at(x, y)))
-}
-

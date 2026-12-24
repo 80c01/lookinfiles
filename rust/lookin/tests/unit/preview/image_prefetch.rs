@@ -6,13 +6,14 @@
 //! (opened for writing while a reader waits, closed at once: an empty
 //! file). Waits poll. Needs a display: skipped without one.
 
+use gtk4::prelude::Cast as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
-use crate::support::{borrowed, cstr, iterate, tmp_dir, Suite};
+use crate::support::{cstr, iterate, tmp_dir, Suite};
 use gtk4::ffi as g;
-use gtk4::glib::gobject_ffi as gobject;
-use lookin::explorer::explorer_row::{explorer_row_append, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_new, explorer_tree_select, explorer_tree_visible_row};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::preview::image_prefetch::image_prefetch_neighbours;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
@@ -27,8 +28,6 @@ pub const SUITE: Suite = Suite {
     fini: Some(fini),
     ..Suite::BASE
 };
-
-type Row = *mut ExplorerRow;
 
 thread_local! {
     static DIR: RefCell<PathBuf> = RefCell::new(PathBuf::new());
@@ -110,41 +109,37 @@ fn take_opened() -> String {
     })
 }
 
-fn add(parent: Row, ty: &str, name: &str, with_path: bool) -> Row {
+fn add(parent: &RowObj, ty: &'static str, name: &str, with_path: bool) -> RowObj {
     let path = if with_path { new_pipe(name) } else { String::new() };
-    let (t, n, p) = (cstr(ty), cstr(name), cstr(&path));
-    // SAFETY: a live row, C strings
-    unsafe { explorer_row_append(parent, t.as_ptr(), n.as_ptr(), n.as_ptr(), p.as_ptr()) }
+    parent.append(ty, name, name, path).expect("a container")
 }
 
-/// New pipes for the rows (never decoded yet)
-fn renew(root: Row) {
-    // SAFETY: root's children are ExplorerRows; a row's path is a g_malloc'd string
-    unsafe {
-        let children = (*root).children as *mut gtk4::gio::ffi::GListModel;
-        for i in 0..gtk4::gio::ffi::g_list_model_get_n_items(children) {
-            let r = gtk4::gio::ffi::g_list_model_get_item(children, i) as Row;
-            if *(*r).path != 0 {
-                let path = new_pipe(borrowed((*r).name).unwrap());
-                glib::ffi::g_free((*r).path.cast());
-                (*r).path = glib::ffi::g_strdup(cstr(&path).as_ptr());
-            }
-            gobject::g_object_unref(r.cast());
-        }
+/// The rows made again with new pipes (never decoded yet)
+fn renew(root: &RowObj) {
+    let old = root.children();
+    root.remove_children();
+    for r in old {
+        let ty = match r.type_name().as_str() {
+            "file" => "file",
+            "dir" => "dir",
+            "arc_file" => "arc_file",
+            t => panic!("unexpected row type {t}"),
+        };
+        add(root, ty, &r.name(), !r.path_is(""));
     }
 }
 
-/// The names the prefetch opens; expected: those it should (waited for)
-fn prefetch(app: App, root: Row, expected: &str) -> String {
+/// The names the prefetch opens with the visible row `at` selected (rows
+/// made again first); expected: those it should (waited for)
+fn prefetch(app: App, root: &RowObj, at: Option<u32>, expected: &str) -> String {
     renew(root);
+    if let Some(at) = at {
+        let tree = tree_nav_tree(app).expect("a tree");
+        assert!(tree.select(&tree.visible_row(at).expect("a row")));
+    }
     image_prefetch_neighbours(app);
     serve_until_quiet(expected);
     take_opened()
-}
-
-fn select(tree: *mut std::ffi::c_void, row: Row) -> bool {
-    // SAFETY: a live tree and one of its rows
-    unsafe { explorer_tree_select(tree, row) != 0 }
 }
 
 fn neighbours() {
@@ -167,53 +162,39 @@ fn neighbours() {
     // No tree: nothing
     image_prefetch_neighbours(app);
 
-    // SAFETY: a new tree held by the case
-    let tree = unsafe { explorer_tree_new() };
-    // SAFETY: the case's app
-    unsafe { (*app).tree.set_ptr(tree.cast()) };
-    // SAFETY: a live tree
-    let root = unsafe { explorer_tree_get_root(tree) };
-    add(root, "file", "x.txt", true); // 0
-    let a = add(root, "file", "a.png", true); // 1
-    add(root, "file", "b.gif", true); // 2
-    let c = add(root, "file", "c.jpg", true); // 3
-    add(root, "file", "d.PNG", true); // 4
-    add(root, "dir", "e.png", true); // 5
-    let f = add(root, "file", "f.png", true); // 6
-    add(root, "file", "g.png", false); // 7: no path
-    add(root, "arc_file", "h.png", true); // 8
-    add(root, "file", "i.GIF", true); // 9
-    let j = add(root, "file", "j.jpeg", true); // 10
+    let tree = ExplorerTreeObj::new();
+    app.tree.set(Some(tree.upcast_ref()));
+    let root = tree.root();
+    add(&root, "file", "x.txt", true); // 0
+    add(&root, "file", "a.png", true); // 1
+    add(&root, "file", "b.gif", true); // 2
+    add(&root, "file", "c.jpg", true); // 3
+    add(&root, "file", "d.PNG", true); // 4
+    add(&root, "dir", "e.png", true); // 5
+    add(&root, "file", "f.png", true); // 6
+    add(&root, "file", "g.png", false); // 7: no path
+    add(&root, "arc_file", "h.png", true); // 8
+    add(&root, "file", "i.GIF", true); // 9
+    add(&root, "file", "j.jpeg", true); // 10
 
     // No selection: nothing
-    assert_eq!(prefetch(app, root, ""), "");
+    assert_eq!(prefetch(app, &root, None, ""), "");
     // a.png: b.gif below (not), x.txt above (not), c.jpg two below
-    assert!(select(tree, a));
-    assert_eq!(prefetch(app, root, "c.jpg"), "c.jpg");
+    assert_eq!(prefetch(app, &root, Some(1), "c.jpg"), "c.jpg");
     // c.jpg: d.PNG below, b.gif above (not), e.png two below (a dir)
-    assert!(select(tree, c));
-    assert_eq!(prefetch(app, root, "d.PNG"), "d.PNG");
+    assert_eq!(prefetch(app, &root, Some(3), "d.PNG"), "d.PNG");
     // f.png: g.png (no path), e.png above (a dir), h.png (an archive entry)
-    assert!(select(tree, f));
-    assert_eq!(prefetch(app, root, ""), "");
+    assert_eq!(prefetch(app, &root, Some(6), ""), "");
     // The last row: i.GIF above (not); a.png at the top, f.png...
-    assert!(select(tree, j));
-    assert_eq!(prefetch(app, root, ""), "");
+    assert_eq!(prefetch(app, &root, Some(10), ""), "");
     // The first row: a.png below, b.gif two below; nothing above
-    // SAFETY: a live tree
-    assert!(select(tree, unsafe { explorer_tree_visible_row(tree, 0) }));
-    assert_eq!(prefetch(app, root, "a.png"), "a.png");
+    assert_eq!(prefetch(app, &root, Some(0), "a.png"), "a.png");
     // d.PNG: e.png below (a dir), c.jpg above, f.png two below
-    // SAFETY: a live tree
-    assert!(select(tree, unsafe { explorer_tree_visible_row(tree, 4) }));
-    assert_eq!(prefetch(app, root, "c.jpg f.png"), "c.jpg f.png");
+    assert_eq!(prefetch(app, &root, Some(4), "c.jpg f.png"), "c.jpg f.png");
 
-    // SAFETY: the case's tree, app and window
-    unsafe {
-        gobject::g_object_unref(tree.cast());
-        (*app).tree.clear();
-        image_prefetch_neighbours(app);
-    }
+    drop(tree);
+    (*app).tree.clear();
+    image_prefetch_neighbours(app);
     serve_until_quiet("");
     // SAFETY: as above
     unsafe {

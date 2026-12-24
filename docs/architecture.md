@@ -922,13 +922,13 @@ Layers, from bottom to top
   the first of `lsp_config_command_lines()` installed there), the paths of
   the messages mapped between the machine's folder here and its path there
   (`lsp_map_paths()`).
-- `explorer_row` — `ExplorerRow`, one row of the explorer tree (type, name,
-  label, path, badge, children `GListStore`). Read fields directly, change them
-  with the setters (they emit `"changed"` so the row redraws). A row that can
-  expand must be added with `explorer_row_append_container()`: GTK decides
+- `explorer_row` — `RowObj`, one row of the explorer tree (type, name,
+  label, path, badge, children `GListStore`). Safe Rust: read with
+  the getters (they return copies), change with the setters (they emit `"changed"` so the row redraws). A row that can
+  expand must be added with `append_container()`: GTK decides
   once, when the row is inserted, whether it shows an expander. A whole level
-  is made with `explorer_row_new_child()` and added with
-  `explorer_row_insert_rows()`: one model change instead of one per row.
+  is made with `new_child()` and added with
+  `insert_rows()`: one model change instead of one per row.
 - `vt_screen` — screen of the built-in terminal: xterm output (UTF-8, C0,
   ESC / CSI / OSC: cursor moves, erase, insert / delete, SGR colours (16,
   256, RGB), scroll region, alternate screen, DEC line drawing, title) on a
@@ -963,9 +963,9 @@ Layers, from bottom to top
 - `explorer_tree` — the explorer widget (`app->tree`): root row, selection,
   expansion, scrolling and row drawing (git colours, badges). Signals
   `"selection-changed"`, `"row-toggled"` (expanded / collapsed, by the user or
-  `explorer_tree_set_expanded()`), `"row-activated"` (double click). Rows are
-  addressed by `ExplorerRow*`; positions count visible rows only.
-  `explorer_tree_swap_state()` puts the content aside and shows another one.
+  `set_expanded()`), `"row-activated"` (double click). Rows are
+  addressed by `RowObj`; positions count visible rows only.
+  `swap_state()` puts the content aside and shows another one.
 - `term_widget` — the built-in terminal widget, for builds without VTE
   (Windows; `make BUILTIN_TERM=yes` elsewhere): the VTE API `terminal`
   uses, under VTE's names (`VteTerminal`, `vte_terminal_spawn_async()`...),
@@ -1086,8 +1086,8 @@ Layers, from bottom to top
   from a pixbuf (safe in a worker thread), an encoded image decoded at a
   maximum width, the image of a `data:` URI.
 - `tree_nav` — explorer row traversal and selection (j/k, arrows, gg/G,
-  Ctrl+F/B, zz/zt/zb, `tree_nav_selected()`, `select_row()`,
-  `select_by_path()`), and suspending the preview handler while the tree is
+  Ctrl+F/B, zz/zt/zb, `tree_nav_selected_row()`, `tree_nav_select()`,
+  `tree_nav_select_by_path()`), and suspending the preview handler while the tree is
   rebuilt (`tree_nav_block_selection_handler()`). `explorer_set_view()` is
   the only way to change the explorer view (`make check` rejects other writes
   of `app->sidebar_view` outside the workspace switch).

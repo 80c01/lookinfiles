@@ -3,15 +3,12 @@
 //! handler blocked while the tree is rebuilt.
 
 use crate::core::app_types::App;
-use crate::explorer::explorer_row::{ExplorerRow, RowObj};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::ExplorerTreeObj;
-use crate::glib::{Gboolean, FALSE};
+use crate::glib::Gboolean;
 use gtk4::prelude::Cast;
 use gtk4::glib::gobject_ffi as gobject;
-use std::ffi::{c_char, c_int, CStr};
-use std::ptr::null_mut;
-
-type Row = *mut ExplorerRow;
+use std::ffi::c_int;
 
 /// The explorer tree of the application
 pub fn tree_nav_tree(app: App) -> Option<ExplorerTreeObj> {
@@ -33,23 +30,6 @@ pub fn tree_nav_selected_row(app: App) -> Option<RowObj> {
 pub fn tree_nav_select(app: App, row: &RowObj) {
     if let Some(tree) = tree_nav_tree(app) {
         tree.select(row);
-    }
-}
-
-/// Selected row, NULL if none (borrowed)
-pub fn tree_nav_selected(app: App) -> Row {
-    // the row stays held by the tree
-    tree_nav_selected_row(app).map_or(null_mut(), |r| r.as_raw())
-}
-
-/// Select a visible row and scroll it into view; re-selecting the selected
-/// row still refreshes the preview
-pub fn select_row(app: App, row: Row) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if let Some(row) = RowObj::from_raw(row) {
-            tree_nav_select(app, &row);
-        }
     }
 }
 
@@ -154,15 +134,6 @@ pub fn tree_nav_select_by_name(app: App, name: &[u8]) -> bool {
     false
 }
 
-/// # Safety
-/// `app` the application, `name` NULL or a C string.
-pub unsafe fn select_by_name(app: App, name: *const c_char) -> Gboolean {
-    if name.is_null() {
-        return FALSE;
-    }
-    tree_nav_select_by_name(app, CStr::from_ptr(name).to_bytes()) as Gboolean
-}
-
 /// Expand the folders above row, then select it. False when row was
 /// dropped meanwhile (nothing selected).
 pub fn tree_nav_reveal(app: App, row: &RowObj) -> bool {
@@ -175,27 +146,12 @@ pub fn tree_nav_reveal(app: App, row: &RowObj) -> bool {
     shown
 }
 
-pub fn reveal_row(app: App, row: Row) -> Gboolean {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        // held while its folders expand
-        RowObj::from_raw(row).is_some_and(|row| tree_nav_reveal(app, &row)) as Gboolean
-    }
-}
-
 /// tree_nav_reveal() without running the selection handler
 pub fn tree_nav_reveal_quietly(app: App, row: &RowObj) -> bool {
     block_selection_handler(app, true);
     let shown = tree_nav_reveal(app, row);
     block_selection_handler(app, false);
     shown
-}
-
-pub fn reveal_row_quietly(app: App, row: Row) -> Gboolean {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        RowObj::from_raw(row).is_some_and(|row| tree_nav_reveal_quietly(app, &row)) as Gboolean
-    }
 }
 
 /// The row of this path; regular rows take precedence over bookmarks
@@ -218,15 +174,6 @@ pub fn tree_nav_select_by_path(app: App, full_path: &[u8]) -> bool {
         }
     }
     tree.select(&row)
-}
-
-/// # Safety
-/// `app` the application, `full_path` NULL or a C string.
-pub unsafe fn select_by_path(app: App, full_path: *const c_char) -> Gboolean {
-    if full_path.is_null() {
-        return FALSE;
-    }
-    tree_nav_select_by_path(app, CStr::from_ptr(full_path).to_bytes()) as Gboolean
 }
 
 /// Block (or unblock) the preview update on selection changes (while the

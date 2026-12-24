@@ -15,6 +15,7 @@
 //! test_hooks::APP_INFO_LAUNCH_DEFAULT_FOR_URI).
 //! Needs a display: skipped without one.
 
+use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::app::spin;
 use crate::support::display::no_display;
@@ -31,13 +32,11 @@ use lookin::explorer::bookmarks::{bookmarks_add, bookmarks_add_fixed_at, bookmar
                                   bookmarks_free, bookmarks_init, bookmarks_loaded, bookmarks_move_selected,
                                   bookmarks_refresh, bookmarks_toggle_collapse_expand, bookmarks_toggle_sort};
 use lookin::explorer::bookmarks_menu::{bookmarks_activate_selected, bookmarks_handle_key};
-use lookin::explorer::explorer_row::{explorer_row_child, explorer_row_get_parent, explorer_row_is,
-                                     explorer_row_n_children, ExplorerRow};
-use lookin::explorer::explorer_tree::{explorer_tree_get_root, explorer_tree_get_widget, explorer_tree_is_expanded,
-                                      explorer_tree_new, explorer_tree_set_expanded, explorer_tree_unselect_all};
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::{tree_nav_tree, tree_nav_selected_row, tree_nav_select};
 use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
-use lookin::explorer::tree_nav::{select_row, tree_nav_selected};
 use lookin::preview::browser::{browser_available, browser_page_uri};
 use lookin::test_hooks::APP_INFO_LAUNCH_DEFAULT_FOR_URI;
 use lookin::widgets::dialog::app_dialog_get_type;
@@ -70,8 +69,6 @@ use lookin::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES};
 // AppResponse of widgets/dialog.h
 use lookin::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_OK, APP_RESPONSE_REJECT};
 
-type Row = *mut ExplorerRow;
-type Tree = *mut c_void;
 type W = *mut g::GtkWidget;
 
 thread_local! {
@@ -79,7 +76,6 @@ thread_local! {
     /// the folder of the test
     static ROOT: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
     static WIN: Cell<W> = const { Cell::new(null_mut()) };
     /// The next dialogs' answers: "o" OK, "c" Cancel, "r" Remove; a name
     /// typed first with "n<name>;", a location with "t<location>;", a
@@ -139,8 +135,8 @@ fn app() -> App {
     APP.get().expect("the application")
 }
 
-fn tree() -> Tree {
-    TREE.get()
+fn tree() -> ExplorerTreeObj {
+    tree_nav_tree(app()).expect("a tree")
 }
 
 fn set_script(s: &str) {
@@ -239,36 +235,31 @@ fn read_config(name: &str) -> String {
     std::fs::read_to_string(config_file(name)).unwrap_or_else(|_| "(none)".to_string())
 }
 
-fn root_row() -> Row {
-    // SAFETY: the tree
-    unsafe { explorer_tree_get_root(tree()) }
+fn root_row() -> RowObj {
+    tree().root()
 }
 
-fn is_expanded(row: Row) -> bool {
-    // SAFETY: the tree, a live row
-    unsafe { explorer_tree_is_expanded(tree(), row) != 0 }
+fn is_expanded(row: &RowObj) -> bool {
+    tree().is_expanded(&row)
 }
 
-fn set_expanded(row: Row, expanded: bool) {
-    // SAFETY: the tree, a live row
-    unsafe { explorer_tree_set_expanded(tree(), row, expanded as glib::gboolean) };
+fn set_expanded(row: &RowObj, expanded: bool) {
+    tree().set_expanded(&row, expanded);
 }
 
 /// The rows: " name" (a folder "name/", its count "(2)", expanded "+{...}",
 /// a link's location "<loc>")
-fn rows_text(s: &mut String, parent: Row) {
+fn rows_text(s: &mut String, parent: &RowObj) {
     let root = ROOT.with_borrow(String::clone);
-    // SAFETY: a live row
-    let n = unsafe { explorer_row_n_children(parent) };
+    let n = parent.n_children();
     for i in 0..n {
-        // SAFETY: a live row, its strings
-        let c = unsafe { explorer_row_child(parent, i) };
-        let folder = unsafe { explorer_row_is(c, c"bm_folder".as_ptr()) } != 0;
+        let c = parent.child(i).expect("a child");
+        let folder = c.is("bm_folder");
         unsafe {
-            s.push_str(&format!(" {}{}", borrowed((*c).label).unwrap(), if folder { "/" } else { "" }));
-            if !(*c).badge.is_null() && *(*c).badge != 0 {
+            s.push_str(&format!(" {}{}", c.label(), if folder { "/" } else { "" }));
+            if !c.badge().is_empty() {
                 let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup((*c).badge, -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
+                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
                 let plain = owned(plain).unwrap();
                 let loc = match plain.strip_prefix(root.as_str()) {
                     Some(r) => format!("~{r}"),
@@ -277,9 +268,9 @@ fn rows_text(s: &mut String, parent: Row) {
                 s.push_str(&if folder { format!("({loc})") } else { format!("<{loc}>") });
             }
         }
-        if is_expanded(c) {
+        if is_expanded(&c) {
             s.push_str("+{");
-            rows_text(s, c);
+            rows_text(s, &c);
             s.push_str(" }");
         }
     }
@@ -287,42 +278,29 @@ fn rows_text(s: &mut String, parent: Row) {
 
 fn assert_rows(expected: &str) {
     let mut s = String::new();
-    rows_text(&mut s, root_row());
+    rows_text(&mut s, &root_row());
     assert_eq!(s, expected);
 }
 
-fn find_in(parent: Row, label: &str) -> Row {
-    // SAFETY: a live row
-    let n = unsafe { explorer_row_n_children(parent) };
-    for i in 0..n {
-        // SAFETY: a live row
-        let c = unsafe { explorer_row_child(parent, i) };
-        // SAFETY: its label
-        if unsafe { borrowed((*c).label) } == Some(label) {
-            return c;
-        }
-        let r = find_in(c, label);
-        if !r.is_null() {
-            return r;
-        }
-    }
-    null_mut()
+fn find_in(parent: &RowObj, label: &str) -> Option<RowObj> {
+    parent.find(&mut |c| c.label() == label)
 }
 
-fn find_label(label: &str) -> Row {
-    find_in(root_row(), label)
+fn find_label(label: &str) -> RowObj {
+    find_in(&root_row(), label).expect("a row of that label")
+}
+
+fn has_label(label: &str) -> bool {
+    find_in(&root_row(), label).is_some()
 }
 
 fn select_label(label: &str) {
     let row = find_label(label);
-    assert!(!row.is_null());
-    select_row(app(), row);
+    tree_nav_select(app(), &row);
 }
 
 fn selected() -> String {
-    let row = tree_nav_selected(app());
-    // SAFETY: a live row
-    if row.is_null() { "-".to_string() } else { unsafe { borrowed((*row).label) }.unwrap().to_string() }
+    tree_nav_selected_row(app()).map_or("-".to_string(), |row| row.label())
 }
 
 /// The folder names offered by a dropdown, and the default index
@@ -339,13 +317,10 @@ fn setup(xml: Option<&str>) {
             let app: App = crate::support::app::app_new();
             APP.set(Some(app));
             (*app).num_workspaces.set(1);
-            let tree = explorer_tree_new();
-            TREE.set(tree);
-            (*app).tree.set_ptr(tree.cast());
-            (*app).tree_view.set_ptr(explorer_tree_get_widget(tree).cast());
+            let tree = crate::support::app::new_tree(app);
+            (*app).tree_view.set_ptr(tree.widget().as_ptr().cast());
             let a = app;
-            lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(tree.cast())
-                .expect("a tree")
+            tree.clone()
                 .connect_row_toggled(move |_, row, open| on_tree_row_toggled(a, row, open));
             (*app).text_view.set_ptr(g::gtk_text_view_new());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
@@ -364,8 +339,7 @@ fn setup(xml: Option<&str>) {
         }
     }
     let app = app();
-    // SAFETY: the app's tree
-    unsafe { explorer_tree_unselect_all(tree()) }; // else selected again (by its id)
+    tree().unselect_all(); // else selected again (by its id)
     bookmarks_free(app);
     write_config("bookmarks", None);
     write_config("bookmarks.xml", xml);
@@ -406,15 +380,12 @@ fn load() {
     setup_sample();
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/ } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>");
     let inner = find_label("Inner");
-    // SAFETY: live rows
-    unsafe {
-        assert_eq!(borrowed((*inner).glyph), Some("folder"));
-        assert_eq!(borrowed((*find_label("Work")).glyph), Some("starred"));
-    }
-    set_expanded(inner, true);
+    assert_eq!(inner.glyph(), "folder");
+    assert_eq!(find_label("Work").glyph(), "starred");
+    set_expanded(&inner, true);
     assert_rows(" Work/(2)+{ Docs<~/docs> Inner/+{   (empty) } } Shut/(1) notes.txt<~/notes.txt> Saved<Saved workspace>");
     // A folder expanded inside a collapsed one: some expanded
-    set_expanded(find_label("Work"), false);
+    set_expanded(&find_label("Work"), false);
     assert!(bookmarks_any_expanded(app()));
     // Malformed: what came before the error kept
     expect_message(None, glib::G_LOG_LEVEL_WARNING, "Bookmarks file *malformed; entries after the error were skipped");
@@ -457,7 +428,7 @@ fn add() {
                  notes.txt<~/notes.txt> Saved<Saved workspace>");
     assert_eq!(selected(), "Search");
     // From another view: in the folder last used (expanded then)
-    set_expanded(find_label("Shut"), false);
+    set_expanded(&find_label("Shut"), false);
     (*app).sidebar_view.set(SIDEBAR_VIEW_FILES);
     bookmarks_add_session(app, b"Desk", b"lookinfiles-session://0a0b0c0d");
     assert_eq!(folder_names().1, 3);
@@ -480,8 +451,8 @@ fn add() {
     bookmarks_add_from_context(app);
     (*app).sidebar_view.set(SIDEBAR_VIEW_BOOKMARKS);
     bookmarks_refresh(app);
-    assert!(!find_label("Yours").is_null());
-    assert!(find_label("Mine").is_null());
+    assert!(has_label("Yours"));
+    assert!(!has_label("Mine"));
     // The request of APP_EVENT_ADD_BOOKMARK: cancelled
     set_script("c");
     // SAFETY: the app
@@ -492,14 +463,13 @@ fn add() {
         assert!(!(*app).bookmark_add_target.is_set());
         assert!(!(*app).bookmark_add_name.is_set());
     }
-    assert!(find_label("New").is_null());
+    assert!(!has_label("New"));
     // A saved workspace from the bookmarks view: in the folder of the
     // selection
     select_label("Docs");
     bookmarks_add_session(app, b"Here", b"lookinfiles-session://0e0e0e0e");
     assert_eq!(selected(), "Here");
-    // SAFETY: the app; a live row
-    assert_eq!(unsafe { explorer_row_get_parent(tree_nav_selected(app)) }, find_label("Work"));
+    assert_eq!(tree_nav_selected_row(app).and_then(|r| r.parent()), Some(find_label("Work")));
 }
 
 fn edit() {
@@ -509,7 +479,7 @@ fn edit() {
     setup_sample();
     let app = app();
     // A folder collapsed by hand: saved
-    set_expanded(find_label("Work"), false);
+    set_expanded(&find_label("Work"), false);
     assert!(read_config("bookmarks.xml").contains("<folder name=\"Work\" icon=\"starred\" expanded=\"false\">"));
     assert!(!bookmarks_any_expanded(app));
     bookmarks_toggle_collapse_expand(app);
@@ -611,7 +581,7 @@ fn keys_and_activate() {
     calls_clear();
     select_label("Shut");
     bookmarks_activate_selected(app);
-    assert!(is_expanded(find_label("Shut")));
+    assert!(is_expanded(&find_label("Shut")));
     select_label("Saved");
     bookmarks_activate_selected(app);
     select_label("Web");
@@ -633,7 +603,7 @@ fn keys_and_activate() {
     select_label("Docs");
     set_script("o");
     bookmarks_activate_selected(app);
-    assert!(find_label("Docs").is_null());
+    assert!(!has_label("Docs"));
     // A file on disk: the files view on its folder
     // (the C ignored the result)
     let _ = std::fs::write(at("notes.txt"), "n");

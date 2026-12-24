@@ -16,6 +16,7 @@
 //! are real (support/terminal_spy.rs), their ssh this test logging the
 //! command. Needs a display: skipped without one.
 
+use gtk4::prelude::ObjectType as _;
 use lookin::core::app_types::App;
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
@@ -27,8 +28,9 @@ use lookin::core::disk_volumes::disk_volume_glyph;
 use lookin::core::remote_disks::Disk;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program};
 use lookin::core::vfs::{vfs_is_remote, vfs_mount, vfs_shutdown};
-use lookin::explorer::explorer_row::*;
-use lookin::explorer::explorer_tree::*;
+use lookin::explorer::explorer_row::RowObj;
+use lookin::explorer::explorer_tree::ExplorerTreeObj;
+use lookin::explorer::tree_nav::tree_nav_tree;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use lookin::explorer::machine_disks::*;
 use lookin::explorer::remote_store::{MachineRef, RemoteMachine};
@@ -55,7 +57,7 @@ pub const SUITE: Suite = Suite {
 };
 
 const PREFIX: &str = "mdtest-";
-// Row types (explorer/machine_disks.rs)
+// RowObj types (explorer/machine_disks.rs)
 const MACHINE_DISKS_ROW: &str = "remote_disks";
 const MACHINE_HINT_ROW: &str = "remote_hint";
 // SidebarView (core/app_types.rs)
@@ -65,8 +67,6 @@ use lookin::core::app_types::{SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_REMOTE};
 /// file shown (the real preview_state): a marker file is put in the
 /// preview, and the next event logs its loss with the folder shown then
 const MARK: &CStr = c"/mdtest-mark";
-
-type Row = *mut ExplorerRow;
 
 struct Dirs {
     runtime: String,
@@ -80,7 +80,6 @@ static DIRS: OnceLock<Dirs> = OnceLock::new();
 thread_local! {
     static CALLS: RefCell<String> = const { RefCell::new(String::new()) };
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    static TREE: Cell<Tree> = const { Cell::new(null_mut()) };
     static MA: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
     static MB: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
     static MOFF: RefCell<Option<MachineRef>> = const { RefCell::new(None) };
@@ -100,8 +99,8 @@ fn app() -> App {
     APP.get().expect("the application")
 }
 
-fn tree() -> Tree {
-    TREE.get()
+fn tree() -> ExplorerTreeObj {
+    tree_nav_tree(app()).expect("a tree")
 }
 
 fn calls() -> String {
@@ -331,14 +330,12 @@ fn setup() {
         MOFF.set(Some(add_machine("rem_off", &format!("{PREFIX}off"), "/virtual/off", false)));
         // SAFETY: as above
         unsafe {
-            let tree = explorer_tree_new();
+            let tree = crate::support::app::new_tree(app);
             let scroll = g::gtk_scrolled_window_new();
-            g::gtk_scrolled_window_set_child(scroll.cast(), explorer_tree_get_widget(tree).cast());
+            g::gtk_scrolled_window_set_child(scroll.cast(), tree.widget().as_ptr().cast());
             let win = g::gtk_window_new();
             g::gtk_window_set_child(win.cast(), scroll);
             g::gtk_window_present(win.cast());
-            (*app).tree.set_ptr(tree.cast());
-            TREE.set(tree);
             (*app).text_view.set_ptr(gobject::g_object_ref_sink(g::gtk_text_view_new().cast()).cast());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
         }
@@ -353,7 +350,7 @@ fn setup() {
         machine_disks_set_expanded(app, false);
         machine_disks_forget(None);
         spin(300); // no listing left running
-        explorer_row_remove_children(explorer_tree_get_root(tree()));
+        tree().root().remove_children();
         (*app).sidebar_view.set(SIDEBAR_VIEW_REMOTE);
         (*app).num_workspaces.set(1);
         (*app).current_ws.set(0);
@@ -369,99 +366,79 @@ fn setup() {
 }
 
 /// The rows of the view: "type name [badge] {" children "}"
-fn rows_text(out: &mut String, row: Row) {
+fn rows_text(out: &mut String, row: &RowObj) {
     // SAFETY: live rows of the suite's tree
     unsafe {
-        for i in 0..explorer_row_n_children(row) {
-            let c = explorer_row_child(row, i);
-            out.push_str(&format!(" {} {}", s((*c).type_).unwrap_or(""), s((*c).name).unwrap_or("")));
-            if !(*c).badge.is_null() && *(*c).badge != 0 {
+        for i in 0..row.n_children() {
+            let c = row.child(i).expect("a child");
+            out.push_str(&format!(" {} {}", c.type_name(), c.name()));
+            if !c.badge().is_empty() {
                 let mut plain: *mut c_char = null_mut();
-                gtk4::pango::ffi::pango_parse_markup((*c).badge, -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
+                gtk4::pango::ffi::pango_parse_markup(cstr(&c.badge()).as_ptr(), -1, 0, null_mut(), &mut plain, null_mut(), null_mut());
                 let text = owned(plain).unwrap_or_default();
                 out.push_str(&format!(" [{}]", text.replace(&dirs().remote_root, "<u>")));
             }
-            if explorer_row_n_children(c) > 0 {
-                out.push_str(&format!(" {}{{", if explorer_tree_is_expanded(tree(), c) != 0 { "+" } else { "-" }));
-                rows_text(out, c);
+            if c.n_children() > 0 {
+                out.push_str(&format!(" {}{{", if tree().is_expanded(&c) { "+" } else { "-" }));
+                rows_text(out, &c);
                 out.push_str(" }");
             }
         }
     }
 }
 
-fn container(parent: Row, ty: &str, name: &str, path: &str) -> Row {
-    let (t, n, p) = (cstr(ty), cstr(name), cstr(path));
-    // SAFETY: a live row, C strings
-    unsafe { explorer_row_append_container(parent, t.as_ptr(), n.as_ptr(), n.as_ptr(), p.as_ptr()) }
+fn container(parent: &RowObj, ty: &'static str, name: &str, path: &str) -> RowObj {
+    parent.append_container(ty, name, name, path).expect("a container")
 }
 
 /// The Machines view made again: machines a and off at the top, b in a
 /// folder (expanded or not)
 fn rebuild(folder_open: bool) -> String {
     let app = app();
-    // SAFETY: the suite's app and tree
-    unsafe {
-        let root = explorer_tree_get_root(tree());
-        explorer_row_remove_children(root);
-        let a = container(root, "remote", "a", "rem_a");
-        machine_disks_append(&RowObj::from_raw(a).unwrap(), app, &ma().borrow().clone());
-        let off = container(root, "remote", "off", "rem_off");
-        machine_disks_append(&RowObj::from_raw(off).unwrap(), app, &moff().borrow().clone());
-        let folder = container(root, "remote_folder", "F", "rfold_1");
-        let b = container(folder, "remote", "b", "rem_b");
-        machine_disks_append(&RowObj::from_raw(b).unwrap(), app, &mb().borrow().clone());
-        if folder_open {
-            explorer_tree_set_expanded(tree(), folder, 1);
-        }
-        machine_disks_restore_expanded(app, &RowObj::from_raw(root).unwrap());
-        let mut out = String::new();
-        rows_text(&mut out, root);
-        out
+    let root = tree().root();
+    root.remove_children();
+    let a = container(&root, "remote", "a", "rem_a");
+    machine_disks_append(&a, app, &ma().borrow().clone());
+    let off = container(&root, "remote", "off", "rem_off");
+    machine_disks_append(&off, app, &moff().borrow().clone());
+    let folder = container(&root, "remote_folder", "F", "rfold_1");
+    let b = container(&folder, "remote", "b", "rem_b");
+    machine_disks_append(&b, app, &mb().borrow().clone());
+    if folder_open {
+        tree().set_expanded(&folder, true);
     }
+    machine_disks_restore_expanded(app, &root);
+    let mut out = String::new();
+    rows_text(&mut out, &root);
+    out
 }
 
-fn find_row(ty: &str, path: Option<&str>) -> Row {
-    let t = cstr(ty);
-    // SAFETY: live rows of the suite's tree
-    unsafe {
-        let mut stack = vec![explorer_tree_get_root(tree())];
-        let mut found: Row = null_mut();
-        while let Some(r) = stack.pop() {
-            if !found.is_null() {
-                break;
-            }
-            for i in 0..explorer_row_n_children(r) {
-                let c = explorer_row_child(r, i);
-                if explorer_row_is(c, t.as_ptr()) != 0 && path.is_none_or(|p| s((*c).path) == Some(p)) {
-                    found = c;
-                }
-                stack.push(c);
-            }
+fn find_row(ty: &str, path: Option<&str>) -> RowObj {
+    let mut stack = vec![tree().root()];
+    let mut found: Option<RowObj> = None;
+    while let Some(r) = stack.pop() {
+        if found.is_some() {
+            break;
         }
-        assert!(!found.is_null());
-        found
+        for c in r.children() {
+            if c.is(ty) && path.is_none_or(|p| c.path() == p) {
+                found = Some(c.clone());
+            }
+            stack.push(c);
+        }
     }
+    found.expect("a row")
 }
 
 /// The disk row at target of the machine id
-fn find_disk(id: &str, target: &str) -> Row {
+fn find_disk(id: &str, target: &str) -> RowObj {
     let group = find_row(MACHINE_DISKS_ROW, Some(id));
-    // SAFETY: live rows
-    unsafe {
-        for i in 0..explorer_row_n_children(group) {
-            let c = explorer_row_child(group, i);
-            if s((*c).path) == Some(target) {
-                return c;
-            }
-        }
-    }
-    unreachable!("no disk {target} of {id}");
+    let disk = group.children().into_iter().find(|c| c.path() == target);
+    disk.unwrap_or_else(|| unreachable!("no disk {target} of {id}"))
 }
 
-fn toggled(row: Row, expanded: bool) -> bool {
-    // SAFETY: the suite's app, NULL or a live row
-    unsafe { RowObj::from_raw(row) }.is_some_and(|r| machine_disks_row_toggled(app(), &r, expanded))
+fn toggled(row: &RowObj, expanded: bool) -> bool {
+    machine_disks_row_toggled(app(), row, expanded)
 }
 
 fn is_expanded(id: Option<&str>) -> bool {
@@ -472,9 +449,8 @@ fn any_expanded() -> bool {
     machine_disks_any_expanded()
 }
 
-fn glyph(row: Row) -> Option<&'static str> {
-    // SAFETY: a live row
-    s(unsafe { (*row).glyph })
+fn glyph(row: &RowObj) -> String {
+    row.glyph()
 }
 
 fn rows() {
@@ -492,8 +468,8 @@ fn rows() {
     );
     assert_eq!(take_log(), "");
     // Expanded: listed once, the view redrawn
-    assert!(toggled(find_row("remote", Some("rem_a")), true));
-    assert!(toggled(find_row("remote", Some("rem_a")), true)); // already running
+    assert!(toggled(&find_row("remote", Some("rem_a")), true));
+    assert!(toggled(&find_row("remote", Some("rem_a")), true)); // already running
     assert!(any_expanded()); // one machine
     wait_until(files_redrawn);
     assert_eq!(take_log(), pa);
@@ -510,7 +486,7 @@ fn rows() {
         let target = if i == 0 { "/".to_string() } else { U("/data") };
         let d = find(Some("rem_a"), Some(&target));
         let d = d.expect("disk");
-        assert_eq!(glyph(find_disk("rem_a", &target)), s(disk_volume_glyph(d.kind).as_ptr()));
+        assert_eq!(glyph(&find_disk("rem_a", &target)), s(disk_volume_glyph(d.kind).as_ptr()).unwrap_or_default());
     }
     // Found by their whole folder only
     assert!(find(Some("rem_a"), Some(&U(""))).is_none());
@@ -564,7 +540,7 @@ fn rows() {
     let d = find(Some("rem_a"), Some("/mnt/nas"));
     let kind = d.expect("disk").kind;
     assert_ne!(kind, 0);
-    assert_eq!(glyph(find_disk("rem_a", "/mnt/nas")), s(disk_volume_glyph(kind).as_ptr()));
+    assert_eq!(glyph(&find_disk("rem_a", "/mnt/nas")), s(disk_volume_glyph(kind).as_ptr()).unwrap_or_default());
 }
 
 fn disconnected_meanwhile() {
@@ -573,7 +549,7 @@ fn disconnected_meanwhile() {
     }
     setup();
     rebuild(true);
-    toggled(find_row("remote", Some("rem_b")), true);
+    toggled(&find_row("remote", Some("rem_b")), true);
     set_connected(&mb(), false); // before the answer
     spin(400);
     assert_eq!(calls(), "");
@@ -586,7 +562,7 @@ fn disconnected_meanwhile() {
     assert_eq!(calls(), "");
     assert!(find(Some("rem_b"), Some("/")).is_some());
     // Not connected or without a mount point: never listed
-    toggled(find_row("remote", Some("rem_off")), true);
+    toggled(&find_row("remote", Some("rem_off")), true);
     spin(300);
     // Connected without a folder: never listed
     let mut m = RemoteMachine::new();
@@ -594,14 +570,12 @@ fn disconnected_meanwhile() {
     m.set_host(Some(format!("{PREFIX}nomp").as_bytes()));
     m.is_connected = true;
     let nomp = lookin::explorer::remote_store::add_machine(app(), m);
-    // SAFETY: the suite's tree
-    let row = container(unsafe { explorer_tree_get_root(tree()) }, "remote", "n", "rem_nomp");
-    toggled(row, true);
-    // SAFETY: a live row
-    unsafe { machine_disks_append(&RowObj::from_raw(row).unwrap(), app(), &nomp.borrow().clone()) };
+    let row = container(&tree().root(), "remote", "n", "rem_nomp");
+    toggled(&row, true);
+    machine_disks_append(&row, app(), &nomp.borrow().clone());
     spin(300);
     set_connected(&nomp, false); // left out of the next tests
-    toggled(row, false);
+    toggled(&row, false);
     assert_eq!(take_log(), format!("[{PREFIX}b][{PREFIX}b]")); // b twice: its first answer dropped
 }
 
@@ -612,8 +586,8 @@ fn expanded() {
     setup();
     assert!(!any_expanded());
     rebuild(false);
-    toggled(find_row("remote", Some("rem_a")), true);
-    toggled(find_row("remote", Some("rem_b")), true);
+    toggled(&find_row("remote", Some("rem_a")), true);
+    toggled(&find_row("remote", Some("rem_b")), true);
     assert!(any_expanded());
     assert!(is_expanded(Some("rem_a")));
     assert!(!is_expanded(Some("rem_off")));
@@ -626,21 +600,21 @@ fn expanded() {
     let text = rebuild(true);
     assert!(text.contains(" remote_folder F +{ remote b +{ remote_disks Disks [2] +{"), "{text}");
     // The Disks row collapsed, then expanded again
-    assert!(toggled(find_row(MACHINE_DISKS_ROW, Some("rem_a")), false));
+    assert!(toggled(&find_row(MACHINE_DISKS_ROW, Some("rem_a")), false));
     let text = rebuild(true);
     assert!(text.starts_with(" remote a +{ remote_disks Disks [2] -{"), "{text}");
-    toggled(find_row(MACHINE_DISKS_ROW, Some("rem_a")), true);
+    toggled(&find_row(MACHINE_DISKS_ROW, Some("rem_a")), true);
     let text = rebuild(true);
     assert!(text.starts_with(" remote a +{ remote_disks Disks [2] +{"), "{text}");
     // The machine collapsed
-    toggled(find_row("remote", Some("rem_a")), false);
+    toggled(&find_row("remote", Some("rem_a")), false);
     assert!(!is_expanded(Some("rem_a")));
     let text = rebuild(true);
     assert!(text.starts_with(" remote a -{"), "{text}");
     // Other rows
-    assert!(!toggled(find_row("remote_folder", None), true));
+    assert!(!toggled(&find_row("remote_folder", None), true));
     // Everything: the connected machines, their Disks rows reset
-    toggled(find_row(MACHINE_DISKS_ROW, Some("rem_b")), false);
+    toggled(&find_row(MACHINE_DISKS_ROW, Some("rem_b")), false);
     machine_disks_set_expanded(app(), true);
     assert!(is_expanded(Some("rem_a")));
     assert!(is_expanded(Some("rem_b")));
@@ -651,9 +625,8 @@ fn expanded() {
     assert!(!any_expanded());
 }
 
-fn select(row: Row) -> bool {
-    // SAFETY: the suite's tree, a live row
-    unsafe { explorer_tree_select(tree(), row) != 0 }
+fn select(row: &RowObj) -> bool {
+    tree().select(&row)
 }
 
 fn owns(app: App) -> bool {
@@ -679,31 +652,27 @@ fn selection_and_keys() {
     rebuild(true);
     calls_clear();
     // Nothing selected
-    // SAFETY: the suite's tree
-    unsafe { explorer_tree_unselect_all(tree()) };
+    tree().unselect_all();
     assert!(!owns(app));
     assert_eq!(selected_machine(), None);
     assert!(activate());
     // A machine row: not ours
-    assert!(select(find_row("remote", Some("rem_a"))));
+    assert!(select(&find_row("remote", Some("rem_a"))));
     assert!(!owns(app));
     assert_eq!(selected_machine(), None);
     // The hint of a machine not connected: left to the caller
-    let _ = select(find_row(MACHINE_HINT_ROW, Some("rem_off")));
+    let _ = select(&find_row(MACHINE_HINT_ROW, Some("rem_off")));
     // The Disks row: toggled by Enter
     let disks = find_row(MACHINE_DISKS_ROW, Some("rem_a"));
-    assert!(select(disks));
+    assert!(select(&disks));
     assert!(owns(app));
     assert_eq!(selected_machine().as_deref(), Some("rem_a"));
-    // SAFETY: the suite's tree, a live row
-    unsafe {
-        assert!(explorer_tree_is_expanded(tree(), disks) != 0);
-        assert!(activate());
-        assert!(explorer_tree_is_expanded(tree(), disks) == 0);
-        explorer_tree_set_expanded(tree(), disks, 1);
-    }
+    assert!(tree().is_expanded(&disks));
+    assert!(activate());
+    assert!(!tree().is_expanded(&disks));
+    tree().set_expanded(&disks, true);
     // A disk inside the machine's folder: below its mount
-    assert!(select(find_disk("rem_a", &U("/data"))));
+    assert!(select(&find_disk("rem_a", &U("/data"))));
     assert!(owns(app));
     assert_eq!(selected_machine().as_deref(), Some("rem_a"));
     assert!(activate());
@@ -724,7 +693,7 @@ fn selection_and_keys() {
     }
     // The root disk: a mount of its own
     calls_clear();
-    assert!(select(find_disk("rem_a", "/")));
+    assert!(select(&find_disk("rem_a", "/")));
     (*app).current_ws.set(5); // out of range: no workspace changed
     (*app).workspaces[0].remote_id.clear();
     (*app).workspaces[0].remote_id.clear();
@@ -761,7 +730,7 @@ fn selection_and_keys() {
     answer(&format!("{PREFIX}b"), "");
     rebuild(true);
     let hint = find_row(MACHINE_HINT_ROW, Some("rem_b"));
-    assert!(select(hint));
+    assert!(select(&hint));
     assert!(owns(app));
     assert_eq!(selected_machine().as_deref(), Some("rem_b"));
     assert!(!activate());
