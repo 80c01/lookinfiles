@@ -5,6 +5,8 @@
 
 use ::glib::ffi::{gboolean, gpointer, GSource, GSourceFunc, GSourceFuncs};
 use std::ffi::{c_int, c_uint};
+use ::glib::translate::from_glib_full;
+#[cfg(windows)]
 use std::ptr::null_mut;
 
 use gtk4::glib::ffi::G_IO_IN;
@@ -77,50 +79,70 @@ unsafe extern "C" fn dispatch(_source: *mut GSource, callback: GSourceFunc, data
     }
 }
 
-/// A source watching fd for cond (G_IO_IN and/or G_IO_OUT; hang-ups and
-/// errors always), NULL when it cannot
-///
-/// # Safety
-/// `fd` is a socket that outlives the source
-pub unsafe extern "C" fn ssh_watch_new(fd: i64, cond: c_uint) -> *mut GSource {
-    if fd < 0 {
-        return null_mut();
+/// Calls a function while a socket is ready, until dropped
+pub struct SocketWatch(::glib::Source);
+
+impl SocketWatch {
+    /// Watch the socket fd for cond (G_IO_IN and/or G_IO_OUT; hang-ups and
+    /// errors always), `ready` called by ctx; None when it cannot. The
+    /// socket is never closed: it must outlive the watch, else ctx polls
+    /// another one.
+    pub fn new(fd: i64, cond: c_uint, ctx: &::glib::MainContext, ready: impl Fn() + Send + 'static) -> Option<SocketWatch> {
+        if fd < 0 {
+            return None;
+        }
+        // SAFETY: the source of WATCH_FUNCS is an SshWatch, all zeros is a
+        // valid one until start() fills it; the closure goes with the source
+        unsafe {
+            let source = ::glib::ffi::g_source_new(std::ptr::addr_of!(WATCH_FUNCS).cast_mut(), std::mem::size_of::<SshWatch>() as c_uint);
+            (*source.cast::<SshWatch>()).want = cond & (G_IO_IN | G_IO_OUT);
+            if !host::start(source, fd) {
+                return None; // start() freed it
+            }
+            ::glib::ffi::g_source_set_name(source, c"ssh_watch".as_ptr());
+            let f: Box<Box<dyn Fn() + Send>> = Box::new(Box::new(ready));
+            ::glib::ffi::g_source_set_callback(source, Some(call), Box::into_raw(f).cast(), Some(drop_call));
+            let source: ::glib::Source = from_glib_full(source);
+            source.attach(Some(ctx));
+            Some(SocketWatch(source))
+        }
     }
-    let source = ::glib::ffi::g_source_new(std::ptr::addr_of!(WATCH_FUNCS).cast_mut(), std::mem::size_of::<SshWatch>() as c_uint);
-    let w = &mut *source.cast::<SshWatch>();
-    w.want = cond & (G_IO_IN | G_IO_OUT);
-    if !host::start(source, fd) {
-        return null_mut();
+
+    fn raw(&self) -> *mut SshWatch {
+        self.0.as_ptr().cast()
     }
-    ::glib::ffi::g_source_set_name(source, c"ssh_watch".as_ptr());
-    source
+
+    /// Watch for another condition from now on (the thread of the context)
+    pub fn set_condition(&self, cond: c_uint) {
+        // SAFETY: our source; its fields are only used by the thread that
+        // runs the context, this one
+        unsafe {
+            (*self.raw()).want = cond & (G_IO_IN | G_IO_OUT);
+            host::set_condition(&mut *self.raw());
+        }
+        if let Some(ctx) = self.0.context() {
+            ctx.wakeup();
+        }
+    }
+
+    /// What the socket reported when the source last woke
+    pub fn state(&self) -> c_uint {
+        // SAFETY: as set_condition()
+        unsafe { (*self.raw()).state }
+    }
 }
 
-/// Watch for another condition from now on
-///
-/// # Safety
-/// `source` is NULL or from ssh_watch_new()
-pub unsafe extern "C" fn ssh_watch_set_condition(source: *mut GSource, cond: c_uint) {
-    if source.is_null() {
-        return;
-    }
-    let w = &mut *source.cast::<SshWatch>();
-    w.want = cond & (G_IO_IN | G_IO_OUT);
-    host::set_condition(w);
-    let ctx = ::glib::ffi::g_source_get_context(source);
-    if !ctx.is_null() {
-        ::glib::ffi::g_main_context_wakeup(ctx); // NULL: not attached yet
+impl Drop for SocketWatch {
+    fn drop(&mut self) {
+        self.0.destroy();
     }
 }
 
-/// What the socket reported when the source last woke
-///
-/// # Safety
-/// `source` is NULL or from ssh_watch_new()
-pub unsafe extern "C" fn ssh_watch_state(source: *mut GSource) -> c_uint {
-    if source.is_null() {
-        0
-    } else {
-        (*source.cast::<SshWatch>()).state
-    }
+unsafe extern "C" fn call(f: gpointer) -> gboolean {
+    (*f.cast::<Box<dyn Fn() + Send>>())();
+    ::glib::ffi::GTRUE
+}
+
+unsafe extern "C" fn drop_call(f: gpointer) {
+    drop(Box::from_raw(f.cast::<Box<dyn Fn() + Send>>()));
 }

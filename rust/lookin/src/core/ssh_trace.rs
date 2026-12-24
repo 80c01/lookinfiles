@@ -3,30 +3,15 @@
 //! steps are appended there, one line each, with the time and thread.
 //! Callers format the text and call ssh_trace_bytes().
 
-use crate::glib::Gboolean;
+#![forbid(unsafe_code)]
+
+use super::ssh_lib::{self, Session};
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::ffi::c_int;
 use std::fs::File;
 use std::io::Write;
-use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, Once};
-
-const SSH_OPTIONS_HOST: c_int = 0;
-const SSH_OPTIONS_USER: c_int = 4;
-const SSH_OPTIONS_PROXYCOMMAND: c_int = 19;
-const SSH_LOG_DEBUG: c_int = 3;
-
-type LogCallback = unsafe extern "C" fn(c_int, *const c_char, *const c_char, *mut c_void);
-
-extern "C" {
-    fn ssh_set_log_callback(cb: LogCallback) -> c_int;
-    fn ssh_set_log_level(level: c_int) -> c_int;
-    fn ssh_options_get(session: *mut c_void, kind: c_int, value: *mut *mut c_char) -> c_int;
-    fn ssh_options_get_port(session: *mut c_void, port: *mut c_uint) -> c_int;
-    fn ssh_version(req: c_int) -> *const c_char;
-    fn ssh_string_free_char(s: *mut c_char);
-}
 
 static LOG: Mutex<Option<File>> = Mutex::new(None);
 static ON: AtomicBool = AtomicBool::new(false);
@@ -35,11 +20,11 @@ fn write_line(text: &[u8]) {
     let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(f) = log.as_mut() {
         let stamp = gtk4::glib::DateTime::now_local().and_then(|now| now.format("%H:%M:%S.%f")).unwrap_or_default();
-        // SAFETY: GLib's handle of the calling thread, only printed
-        let thread = unsafe { gtk4::glib::ffi::g_thread_self() };
+        let thread = std::thread::current();
+        let thread = thread.name().map_or_else(|| format!("{:?}", thread.id()), str::to_owned);
         let mut line = Vec::with_capacity(stamp.len() + text.len() + 24);
         line.extend_from_slice(stamp.as_bytes());
-        line.extend_from_slice(format!(" [{:p}] ", thread).as_bytes());
+        line.extend_from_slice(format!(" [{thread}] ").as_bytes());
         line.extend_from_slice(text);
         line.push(b'\n');
         let _ = f.write_all(&line);
@@ -53,20 +38,12 @@ thread_local! {
     static LAST: RefCell<(Option<Vec<u8>>, u32)> = const { RefCell::new((None, 0)) };
 }
 
-fn text_or(p: *const c_char, empty: &'static [u8]) -> Vec<u8> {
-    if p.is_null() {
-        empty.to_vec()
-    } else {
-        // SAFETY: a C string from libssh
-        unsafe { CStr::from_ptr(p) }.to_bytes().to_vec()
-    }
-}
-
-unsafe extern "C" fn on_libssh_log(priority: c_int, function: *const c_char, buffer: *const c_char, _data: *mut c_void) {
+/// A message of libssh, for the log
+fn on_libssh_log(priority: c_int, function: &[u8], message: &[u8]) {
     let mut line = format!("libssh({}) ", priority).into_bytes();
-    line.extend_from_slice(&text_or(function, b""));
+    line.extend_from_slice(function);
     line.extend_from_slice(b": ");
-    line.extend_from_slice(&text_or(buffer, b""));
+    line.extend_from_slice(message);
     LAST.with(|last| {
         let mut last = last.borrow_mut();
         if last.0.as_deref() == Some(&line[..]) {
@@ -99,60 +76,40 @@ pub fn ssh_trace_setup() {
 }
 
 /// Whether the log is on
-pub fn ssh_trace_enabled() -> Gboolean {
-    ON.load(Ordering::Acquire) as Gboolean
+pub fn ssh_trace_enabled() -> bool {
+    ON.load(Ordering::Acquire)
 }
 
 /// Append one line of bytes, up to a NUL (no-op when off)
 pub fn ssh_trace_bytes(text: &[u8]) {
     if ON.load(Ordering::Acquire) {
-        write_line(glib_until_nul(text));
+        write_line(crate::glib::until_nul(text));
     }
-}
-
-fn glib_until_nul(text: &[u8]) -> &[u8] {
-    &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())]
 }
 
 /// Route libssh's own messages of the calling thread to the log
 pub fn ssh_trace_thread() {
-    if !ON.load(Ordering::Acquire) {
-        return;
-    }
-    // SAFETY: libssh keeps the callback and level per thread
-    unsafe {
-        ssh_set_log_callback(on_libssh_log);
-        ssh_set_log_level(SSH_LOG_DEBUG);
+    if ssh_trace_enabled() {
+        ssh_lib::log_to(on_libssh_log);
     }
 }
 
 /// One line with the session's resolved options
-///
-/// # Safety
-/// `session` NULL or a libssh session.
-pub unsafe extern "C" fn ssh_trace_session(session: *mut c_void) {
-    if !ON.load(Ordering::Acquire) || session.is_null() {
+pub fn ssh_trace_session(session: &Session) {
+    if !ssh_trace_enabled() {
         return;
     }
-    let (mut host, mut user, mut proxy) = (null_mut(), null_mut(), null_mut());
-    let mut port: c_uint = 0;
-    ssh_options_get(session, SSH_OPTIONS_HOST, &mut host);
-    ssh_options_get(session, SSH_OPTIONS_USER, &mut user);
-    ssh_options_get(session, SSH_OPTIONS_PROXYCOMMAND, &mut proxy);
-    ssh_options_get_port(session, &mut port);
+    let r = session.resolved();
     let mut line = b"connect ".to_vec();
-    line.extend_from_slice(&text_or(user, b"?"));
+    line.extend_from_slice(r.user.as_deref().unwrap_or(b"?"));
     line.push(b'@');
-    line.extend_from_slice(&text_or(host, b"?"));
-    line.extend_from_slice(format!(" port {} proxy=", port).as_bytes());
-    line.extend_from_slice(&text_or(proxy, b"none"));
+    line.extend_from_slice(r.host.as_deref().unwrap_or(b"?"));
+    line.extend_from_slice(format!(" port {} proxy=", r.port).as_bytes());
+    line.extend_from_slice(r.proxy_command.as_deref().unwrap_or(b"none"));
     line.extend_from_slice(b" (libssh ");
-    line.extend_from_slice(&text_or(ssh_version(0), b"(null)"));
+    line.extend_from_slice(&ssh_lib::version());
     line.push(b')');
     write_line(&line);
-    ssh_string_free_char(host);
-    ssh_string_free_char(user);
-    ssh_string_free_char(proxy);
 }
 
 /// true for the first 300 calls on counter, then one in a thousand

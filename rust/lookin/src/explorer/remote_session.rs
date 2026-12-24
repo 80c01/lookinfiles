@@ -6,8 +6,7 @@
 use crate::core::app_types::App;
 use crate::core::ssh_askpass::{ssh_askpass_reply, ssh_askpass_serve, ssh_askpass_stop, AskFunc, Request};
 #[cfg(have_libssh)]
-use crate::core::ssh_link::{ssh_link_close, ssh_link_connect, ssh_link_enabled, ssh_link_is_up, ssh_link_reply,
-                            ssh_link_unref, SshLink, SshLinkAsk};
+use crate::core::ssh_link::{ssh_link_enabled, AskKind, SshLink, SshLinkAsk};
 #[cfg(have_libssh)]
 use crate::core::ssh_relay::{ssh_relay_serve, ssh_relay_set_program, ssh_relay_stop};
 use crate::core::ssh_session::{ssh_session_cleanup_stale, ssh_session_on_master_missing, ssh_session_shares_connection,
@@ -15,25 +14,17 @@ use crate::core::ssh_session::{ssh_session_cleanup_stale, ssh_session_on_master_
 use crate::core::vfs::{vfs_error_is_connection, vfs_mount, vfs_shutdown, vfs_stat, vfs_unmount};
 use crate::explorer::remote_store::{find_machine, remote_machines, RemoteMachine};
 use crate::gettext::tr;
-#[cfg(have_libssh)]
-use crate::glib::{Gboolean, FALSE};
 use crate::widgets::dialog::AppDialog;
 use gtk4::glib;
-#[cfg(have_libssh)]
-use gtk4::glib::ffi as gffi;
 use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_int, CStr};
-#[cfg(have_libssh)]
-use std::ffi::{c_char, c_void};
-#[cfg(have_libssh)]
-use std::ptr::{null, null_mut};
 use std::rc::Rc;
 
 use crate::widgets::dialog::{APP_RESPONSE_CANCEL, APP_RESPONSE_NO, APP_RESPONSE_OK, APP_RESPONSE_YES};
-/// SSH_ASKPASS_SECRET / CONFIRM / NOTICE and SSH_LINK_ASK_* (same order)
+/// SSH_ASKPASS_CONFIRM / NOTICE
 const ASK_CONFIRM: c_int = 1;
 const ASK_NOTICE: c_int = 2;
 
@@ -45,7 +36,7 @@ struct MasterEntry {
     label: RefCell<Vec<u8>>,
     master: RefCell<Option<SshMaster>>,
     #[cfg(have_libssh)]
-    link: LinkCell,
+    link: RefCell<Option<SshLink>>,
     starting: Cell<bool>,
     /// refused or failed: opened again only by the next connect
     failed: Cell<bool>,
@@ -55,32 +46,13 @@ struct MasterEntry {
     waiters: RefCell<Vec<glib::MainLoop>>,
 }
 
-/// The link of an entry, NULL without one
 #[cfg(have_libssh)]
-struct LinkCell(Cell<*mut SshLink>);
-
-#[cfg(have_libssh)]
-impl Default for LinkCell {
-    fn default() -> Self {
-        LinkCell(Cell::new(null_mut()))
-    }
-}
-
-#[cfg(have_libssh)]
-impl LinkCell {
-    fn get(&self) -> *mut SshLink {
-        self.0.get()
-    }
-
-    /// Close it: it leaves the registry at once; no ready() after this
-    fn close(&self) {
-        let link = self.0.replace(null_mut());
-        if !link.is_null() {
-            // SAFETY: the entry's reference
-            unsafe {
-                ssh_link_close(link);
-                ssh_link_unref(link);
-            }
+impl MasterEntry {
+    /// Close its link: it leaves the registry at once; no ready() after this
+    fn close_link(&self) {
+        let link = self.link.take();
+        if let Some(link) = link {
+            link.close();
         }
     }
 }
@@ -89,7 +61,7 @@ impl LinkCell {
 // module: the callbacks of ssh and of the main loop come back here
 thread_local! {
     static APP: Cell<Option<App>> = const { Cell::new(None) };
-    /// machine id -> MasterEntry (its link's ready() holds a pointer to it)
+    /// machine id -> MasterEntry
     static MASTERS: RefCell<HashMap<Vec<u8>, Rc<MasterEntry>>> = RefCell::new(HashMap::new());
     /// ids of the machines being connected
     static CONNECTING: RefCell<HashSet<Vec<u8>>> = RefCell::new(HashSet::new());
@@ -101,17 +73,8 @@ fn master_of(id: &[u8]) -> Option<Rc<MasterEntry>> {
 }
 
 #[cfg(have_libssh)]
-unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
-    if p.is_null() {
-        b""
-    } else {
-        CStr::from_ptr(p).to_bytes()
-    }
-}
-
-#[cfg(have_libssh)]
 fn use_libssh() -> bool {
-    ssh_link_enabled() != FALSE
+    ssh_link_enabled()
 }
 
 // ---- ssh prompts --------------------------------------------------------
@@ -120,7 +83,7 @@ fn use_libssh() -> bool {
 enum Reply {
     Askpass(Option<Box<Request>>),
     #[cfg(have_libssh)]
-    Link(*mut SshLinkAsk),
+    Link(Option<SshLinkAsk>),
 }
 
 impl Reply {
@@ -133,8 +96,11 @@ impl Reply {
                 }
             }
             #[cfg(have_libssh)]
-            // SAFETY: the ask of on_link_ask(), answered once
-            Reply::Link(ask) => unsafe { ssh_link_reply(ask, answer.map_or(null(), CStr::as_ptr)) },
+            Reply::Link(ask) => {
+                if let Some(ask) = ask {
+                    ask.reply(answer.map(CStr::to_bytes));
+                }
+            }
         }
     }
 }
@@ -216,12 +182,12 @@ fn show_prompt_dialog(app: App, notice_only: bool, confirm: bool, prompt: &[u8],
     }
 }
 
+/// A question (or notice) of a link, on the main thread
 #[cfg(have_libssh)]
-unsafe extern "C" fn on_link_ask(ask: *mut SshLinkAsk, kind: c_int, prompt: *const c_char, _data: *mut c_void) {
-    let reply = Reply::Link(ask);
-    match APP.get() {
-        Some(app) => show_prompt_dialog(app, kind == ASK_NOTICE, kind == ASK_CONFIRM, bytes(prompt), reply),
-        None => reply.send(None),
+fn on_link_ask(kind: AskKind, prompt: &str, ask: Option<SshLinkAsk>) {
+    // without a window, the question is dropped: refused
+    if let Some(app) = APP.get() {
+        show_prompt_dialog(app, kind == AskKind::Notice, kind == AskKind::Confirm, prompt.as_bytes(), Reply::Link(ask));
     }
 }
 
@@ -254,11 +220,8 @@ pub fn remote_session_init(app: App, argv0: Option<&[u8]>) {
     let exe_c = exe.as_deref().map(crate::glib::cstring);
     ssh_session_cleanup_stale();
     ssh_session_on_master_missing(Some(on_master_missing));
-    // SAFETY: a C string or NULL (copied)
     #[cfg(have_libssh)]
-    unsafe {
-        ssh_relay_set_program(exe_c.as_ref().map_or(null(), |c| c.as_ptr()))
-    };
+    ssh_relay_set_program(exe.as_deref());
     // A prompt of ssh (in English, as ssh writes it): a dialog over the window
     let ask: AskFunc = std::rc::Rc::new(move |request, kind, prompt| {
         show_prompt_dialog(app, kind == ASK_NOTICE, kind == ASK_CONFIRM, prompt.to_bytes(), Reply::Askpass(request));
@@ -283,10 +246,9 @@ pub fn remote_session_shutdown() {
     }
     CONNECTING.take();
     #[cfg(have_libssh)]
-    // SAFETY: main thread
-    unsafe {
+    {
         ssh_relay_stop();
-        ssh_relay_set_program(null());
+        ssh_relay_set_program(None);
     }
     ssh_askpass_stop();
 }
@@ -302,8 +264,7 @@ fn wake_waiters(e: &MasterEntry) {
 fn entry_is_up(e: &MasterEntry) -> bool {
     #[cfg(have_libssh)]
     if use_libssh() {
-        // SAFETY: the entry's link, NULL or live
-        return unsafe { ssh_link_is_up(e.link.get()) != FALSE };
+        return e.link.borrow().as_ref().is_some_and(SshLink::is_up);
     }
     e.master.borrow().as_ref().is_some_and(SshMaster::is_up)
 }
@@ -311,7 +272,7 @@ fn entry_is_up(e: &MasterEntry) -> bool {
 fn entry_free(e: &MasterEntry) {
     e.master.take(); // no ready() after this
     #[cfg(have_libssh)]
-    e.link.close();
+    e.close_link();
     wake_waiters(e);
 }
 
@@ -339,22 +300,21 @@ fn on_master_ready(e: &MasterEntry, ok: bool, text: &[u8]) {
 
 #[cfg(have_libssh)]
 fn maybe_stop_relay() {
-    if MASTERS.with_borrow(|m| m.values().any(|e| !e.link.get().is_null())) {
+    if MASTERS.with_borrow(|m| m.values().any(|e| e.link.borrow().is_some())) {
         return;
     }
     ssh_relay_stop();
 }
 
+/// The link of a machine is up, or failed; never told once it was closed
 #[cfg(have_libssh)]
-unsafe extern "C" fn on_link_ready(_link: *mut SshLink, ok: Gboolean, text: *const c_char, data: *mut c_void) {
-    // The entry, kept meanwhile: it closes its link before it goes
-    Rc::increment_strong_count(data as *const MasterEntry);
-    let e = Rc::from_raw(data as *const MasterEntry);
-    if ok == FALSE {
-        e.link.close();
+fn on_link_ready(id: &[u8], outcome: Result<(), String>) {
+    let Some(e) = master_of(id) else { return };
+    if outcome.is_err() {
+        e.close_link();
         maybe_stop_relay();
     }
-    entry_finish_ready(&e, ok != FALSE, bytes(text));
+    entry_finish_ready(&e, outcome.is_ok(), outcome.err().unwrap_or_default().as_bytes());
 }
 
 /// The name of a machine, else its host
@@ -367,7 +327,7 @@ fn machine_name(rm: &RemoteMachine) -> Vec<u8> {
 /// stays in MASTERS (boxed) until it is removed
 fn open_master(rm: &RemoteMachine, explicit: bool) -> Rc<MasterEntry> {
     let id = rm.id_bytes().unwrap_or_default();
-    let e = MASTERS.with_borrow_mut(|masters| Rc::clone(masters.entry(id).or_default()));
+    let e = MASTERS.with_borrow_mut(|masters| Rc::clone(masters.entry(id.clone()).or_default()));
     e.label.replace(machine_name(rm));
     if e.starting.get() || entry_is_up(&e) || (e.failed.get() && !explicit) {
         return e;
@@ -378,17 +338,12 @@ fn open_master(rm: &RemoteMachine, explicit: bool) -> Rc<MasterEntry> {
     let t = rm.target();
     #[cfg(have_libssh)]
     if use_libssh() {
-        e.link.close(); // it dropped
-        // SAFETY: a location; the link's ready() gets the entry, which stays
-        // until entry_free(), closing the link first
-        unsafe {
-            let mut rerr: *mut gffi::GError = null_mut();
-            if ssh_relay_serve((&mut rerr as *mut *mut gffi::GError).cast()) == FALSE {
-                let rerr: Option<glib::Error> = glib::translate::from_glib_full(rerr);
-                glib::g_debug!(None::<&str>, "ssh relay not available: {}", rerr.as_ref().map_or("", |e| e.message()));
-            }
-            e.link.0.set(ssh_link_connect(&t, Some(on_link_ask), null_mut(), Some(on_link_ready), Rc::as_ptr(&e).cast_mut().cast()));
+        e.close_link(); // it dropped
+        if let Err(err) = ssh_relay_serve() {
+            glib::g_debug!(None::<&str>, "ssh relay not available: {}", err.message());
         }
+        let link = SshLink::connect(&t, Some(std::sync::Arc::new(on_link_ask)), move |outcome| on_link_ready(&id, outcome));
+        e.link.replace(link); // on_link_ready() comes from the main loop
         return e;
     }
     e.master.take(); // it dropped

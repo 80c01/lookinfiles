@@ -332,8 +332,7 @@ xychart-beta
   being part of `canvas_doc`, `dunnet_world.rs` and `dunnet_consoles.rs` of
   `dunnet`, `preview_formats_docs.rs` of `preview_formats`,
   `archive_listing_libarchive.rs` of `archive_listing`,
-  `lsp_protocol_parse.rs` of `lsp_protocol`, `ssh_channel_types.rs` of
-  `ssh_channel`, `ssh_link_auth.rs` and `ssh_link_open.rs` of `ssh_link`,
+  `lsp_protocol_parse.rs` of `lsp_protocol`, `ssh_link_auth.rs` of `ssh_link`,
   `ssh_relay_conn.rs` of `ssh_relay`, `sftp_client_files.rs` of
   `sftp_client`, `sysstat_host_windows.rs` of `sysstat_host`,
   `ssh_watch_windows.rs` of `ssh_watch`, `ssh_relay_helper_windows.rs` of

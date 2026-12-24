@@ -115,7 +115,7 @@ const CLIENT_FAILED: c_int = 2;
 #[cfg(have_libssh)]
 fn remote_trace(text: impl FnOnce() -> String) {
     use crate::core::ssh_trace::{ssh_trace_bytes, ssh_trace_enabled};
-    if ssh_trace_enabled() != 0 {
+    if ssh_trace_enabled() {
         ssh_trace_bytes(text().as_bytes());
     }
 }

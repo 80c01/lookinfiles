@@ -34,31 +34,27 @@ pub const SUITE: Suite = Suite { name: "ssh_relay", display: false, cases: &[], 
 #[cfg(have_libssh)]
 mod t {
     use crate::support::ssh_test_server::*;
-    use crate::support::{cstr, owned, setenv, tmp_dir};
-    use gio::ffi as gi;
-    use glib::ffi as gl;
-    use glib::gobject_ffi as go;
+    use crate::support::{cstr, setenv, tmp_dir};
     use lookin::core::ssh_link::*;
     use lookin::core::ssh_relay::*;
     use lookin::core::ssh_relay_helper::{ssh_relay_helper_main, ssh_relay_is_helper};
     use lookin::core::ssh_session::{ssh_session_argv, ssh_session_on_master_missing, SshTarget};
     use std::cell::Cell;
-    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    use std::ffi::{c_char, c_int, CStr, CString, OsStr};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
-    use std::sync::OnceLock;
+    use std::sync::{mpsc, Arc, OnceLock};
     use std::time::{Duration, Instant};
 
-    // SshLinkAskKind (src/core/ssh_link.h)
-    const SSH_LINK_ASK_CONFIRM: c_int = 1;
-    const SSH_LINK_ASK_NOTICE: c_int = 2;
     // SshArgvFlags (core/ssh_session.rs)
     const SSH_ARGV_TTY: c_int = 1 << 0;
     const SSH_ARGV_NO_MUX: c_int = 1 << 2;
-    // GSubprocessFlags (gio/gioenums.h)
-    const PIPES: gi::GSubprocessFlags = gi::G_SUBPROCESS_FLAGS_STDIN_PIPE | gi::G_SUBPROCESS_FLAGS_STDOUT_PIPE
-        | gi::G_SUBPROCESS_FLAGS_STDERR_PIPE;
+    fn pipes() -> gio::SubprocessFlags {
+        gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_PIPE
+    }
 
     /// The relay program: a script running this binary for this suite
     static SELF_EXE: OnceLock<String> = OnceLock::new();
@@ -102,55 +98,21 @@ mod t {
         rm_rf(RUNTIME_ROOT.get().unwrap());
     }
 
-    struct AskCtx {
-        accept_hostkey: bool,
-        secret: CString,
-    }
-
-    unsafe extern "C" fn on_ask(ask: *mut SshLinkAsk, kind: c_int, _prompt: *const c_char, data: *mut c_void) {
-        // SAFETY: data is the AskCtx of connect_link()
-        unsafe {
-            let ctx = &*(data as *const AskCtx);
-            if kind == SSH_LINK_ASK_NOTICE {
-                return;
+    fn connect_link(t: &SshTarget, secret: &'static str) -> SshLink {
+        let on_ask = move |kind, _prompt: &str, ask: Option<SshLinkAsk>| {
+            if let Some(ask) = ask {
+                ask.reply(Some(if kind == AskKind::Confirm { b"yes" } else { secret.as_bytes() }));
             }
-            if kind == SSH_LINK_ASK_CONFIRM {
-                ssh_link_reply(ask, if ctx.accept_hostkey { c"yes".as_ptr() } else { null() });
-            } else {
-                ssh_link_reply(ask, ctx.secret.as_ptr());
+        };
+        let (tx, rx) = mpsc::channel();
+        let link = SshLink::connect(t, Some(Arc::new(on_ask)), move |outcome| tx.send(outcome).unwrap()).unwrap();
+        loop {
+            if let Ok(outcome) = rx.try_recv() {
+                outcome.unwrap();
+                return link;
             }
-        }
-    }
-
-    struct ConnectWait {
-        done: bool,
-        ok: bool,
-        main_loop: *mut gl::GMainLoop,
-    }
-
-    unsafe extern "C" fn on_ready(_link: *mut SshLink, ok: c_int, _error_text: *const c_char, data: *mut c_void) {
-        // SAFETY: data is the ConnectWait of connect_link()
-        unsafe {
-            let w = &mut *(data as *mut ConnectWait);
-            w.done = true;
-            w.ok = ok != 0;
-            gl::g_main_loop_quit(w.main_loop);
-        }
-    }
-
-    fn connect_link(t: &SshTarget, secret: &str) -> *mut SshLink {
-        let mut ask = AskCtx { accept_hostkey: true, secret: cstr(secret) };
-        // SAFETY: t, ask and w live through the loop
-        unsafe {
-            let mut w = ConnectWait { done: false, ok: false, main_loop: gl::g_main_loop_new(null_mut(), 0) };
-            let link = ssh_link_connect(t, Some(on_ask), (&mut ask as *mut AskCtx).cast(), Some(on_ready),
-                                        (&mut w as *mut ConnectWait).cast());
-            while !w.done {
-                gl::g_main_loop_run(w.main_loop);
-            }
-            gl::g_main_loop_unref(w.main_loop);
-            assert!(w.ok);
-            link
+            drain_context();
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -176,23 +138,17 @@ mod t {
         _kh: CString,
         srv: Option<Srv>,
         target: SshTarget,
-        link: *mut SshLink,
+        link: SshLink,
     }
 
-    fn fixture_setup(user: &str, pw: &str) -> Fixture {
+    fn fixture_setup(user: &str, pw: &'static str) -> Fixture {
         let tmp = tmp_dir("ssh-relay-test-XXXXXX");
         let kh = cstr(tmp.join("known_hosts").to_str().unwrap());
-        let exe = cstr(self_exe());
-        // SAFETY: C strings, copied
-        unsafe {
-            ssh_link_set_test_options(c"".as_ptr(), kh.as_ptr(), 0, 0);
-            ssh_link_set_keepalive_ms(0);
-            ssh_relay_set_ticket_ttl_ms(0);
-            ssh_relay_set_program(exe.as_ptr());
-            let mut err: *mut c_void = null_mut();
-            assert!(ssh_relay_serve((&mut err as *mut *mut c_void).cast()) != 0);
-            assert!(err.is_null());
-        }
+        ssh_link_set_test_options(Some(c""), Some(&kh), false, false);
+        ssh_link_set_keepalive_ms(0);
+        ssh_relay_set_ticket_ttl_ms(0);
+        ssh_relay_set_program(Some(self_exe().as_bytes()));
+        ssh_relay_serve().unwrap();
         let srv = ssh_test_server_start(user, Some(pw));
         let target = SshTarget::new(b"127.0.0.1", Some(user.as_bytes()), srv.port, None);
         let link = connect_link(&target, pw);
@@ -201,20 +157,13 @@ mod t {
 
     fn fixture_teardown(mut f: Fixture) {
         ssh_relay_stop();
-        // SAFETY: NULL resets the program; the fixture's link
-        unsafe {
-            ssh_relay_set_program(null());
-            ssh_relay_set_ticket_ttl_ms(0);
-            if !f.link.is_null() {
-                ssh_link_close(f.link);
-                ssh_link_unref(f.link);
-            }
-        }
+        ssh_relay_set_program(None);
+        ssh_relay_set_ticket_ttl_ms(0);
+        f.link.close();
         if let Some(srv) = f.srv.take() {
             ssh_test_server_stop(srv);
         }
-        // SAFETY: NULL resets the options
-        unsafe { ssh_link_set_test_options(null(), null(), 1, 1) };
+        ssh_link_set_test_options(None, None, true, true);
         rm_rf(&f.tmp);
     }
 
@@ -222,53 +171,22 @@ mod t {
         strings(ssh_session_argv(t, flags))
     }
 
-    unsafe fn bytes<'a>(b: *mut gl::GBytes) -> &'a [u8] {
-        unsafe {
-            let mut n: usize = 0;
-            let d = gl::g_bytes_get_data(b, &mut n);
-            if n == 0 || d.is_null() {
-                &[]
-            } else {
-                std::slice::from_raw_parts(d as *const u8, n)
-            }
-        }
+    fn spawn_pipes(argv: &[String]) -> gio::Subprocess {
+        let argv: Vec<&OsStr> = argv.iter().map(OsStr::new).collect();
+        gio::Subprocess::newv(&argv, pipes()).unwrap()
     }
 
-    fn assert_no_error(err: *mut gl::GError) {
-        if !err.is_null() {
-            // SAFETY: a GError
-            panic!("unexpected error: {:?}", unsafe { CStr::from_ptr((*err).message) });
-        }
+    /// Give a process its whole input: its stdout and stderr
+    fn communicate(p: &gio::Subprocess, input: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let (out, err) = p.communicate(Some(&glib::Bytes::from(input)), gio::Cancellable::NONE).unwrap();
+        (out.unwrap().to_vec(), err.unwrap().to_vec())
     }
 
     /// argv run with its three pipes, input given whole: status, stdout, stderr
     fn spawn_communicate(argv: &[String], input: &[u8]) -> (bool, c_int, Vec<u8>, Vec<u8>) {
-        let owned_args: Vec<CString> = argv.iter().map(|a| CString::new(a.as_str()).unwrap()).collect();
-        let mut ptrs: Vec<*const c_char> = owned_args.iter().map(|a| a.as_ptr()).collect();
-        ptrs.push(null());
-        // SAFETY: the process and bytes of the call
-        unsafe {
-            let mut err: *mut gl::GError = null_mut();
-            let l = gi::g_subprocess_launcher_new(PIPES);
-            let proc_ = gi::g_subprocess_launcher_spawnv(l, ptrs.as_ptr(), &mut err);
-            go::g_object_unref(l.cast());
-            assert_no_error(err);
-            assert!(!proc_.is_null());
-            let inb = gl::g_bytes_new(input.as_ptr().cast(), input.len());
-            let mut out: *mut gl::GBytes = null_mut();
-            let mut serr: *mut gl::GBytes = null_mut();
-            let ok = gi::g_subprocess_communicate(proc_, inb, null_mut(), &mut out, &mut serr, &mut err);
-            gl::g_bytes_unref(inb);
-            assert_no_error(err);
-            assert!(ok != 0);
-            let exited = gi::g_subprocess_get_if_exited(proc_) != 0;
-            let status = gi::g_subprocess_get_exit_status(proc_);
-            go::g_object_unref(proc_.cast());
-            let (o, e) = (bytes(out).to_vec(), bytes(serr).to_vec());
-            gl::g_bytes_unref(out);
-            gl::g_bytes_unref(serr);
-            (exited, status, o, e)
-        }
+        let p = spawn_pipes(argv);
+        let (out, err) = communicate(&p, input);
+        (p.has_exited(), p.exit_status(), out, err)
     }
 
     /// Spawn a relay command via ssh_session_argv(), communicate input,
@@ -346,40 +264,23 @@ mod t {
         fixture_teardown(f);
     }
 
-    /// Connect, send text, read the reply line; the connection and its
-    /// reader kept when asked
-    unsafe fn raw_handshake(port: u16, text: &str, keep: bool) -> (Option<String>, *mut gi::GSocketConnection, *mut gi::GDataInputStream) {
-        unsafe {
-            let client = gi::g_socket_client_new();
-            gi::g_socket_client_set_enable_proxy(client, 0);
-            let conn = gi::g_socket_client_connect_to_host(client, c"127.0.0.1".as_ptr(), port, null_mut(), null_mut());
-            go::g_object_unref(client.cast());
-            assert!(!conn.is_null());
-            let out = gi::g_io_stream_get_output_stream(conn.cast());
-            assert!(gi::g_output_stream_write_all(out, text.as_ptr().cast_mut().cast(), text.len(), null_mut(), null_mut(), null_mut()) != 0);
-            let input = gi::g_data_input_stream_new(gi::g_io_stream_get_input_stream(conn.cast()));
-            gi::g_data_input_stream_set_newline_type(input, gi::G_DATA_STREAM_NEWLINE_TYPE_LF);
-            let line = owned(gi::g_data_input_stream_read_line(input, null_mut(), null_mut(), null_mut()).cast());
-            if keep {
-                return (line, conn, input);
-            }
-            go::g_object_unref(input.cast());
-            gi::g_io_stream_close(conn.cast(), null_mut(), null_mut());
-            go::g_object_unref(conn.cast());
-            (line, null_mut(), null_mut())
-        }
+    /// Connect, send text, read the reply line
+    fn raw_handshake(port: u16, text: &str) -> (Option<String>, BufReader<TcpStream>) {
+        let mut conn = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        conn.write_all(text.as_bytes()).unwrap();
+        let mut input = BufReader::new(conn);
+        let mut line = String::new();
+        let n = input.read_line(&mut line).unwrap_or(0);
+        ((n > 0).then(|| line.trim_end_matches('\n').to_owned()), input)
     }
 
     fn handshake(port: u16, text: &str) -> Option<String> {
-        // SAFETY: a connection of the call, closed there
-        unsafe { raw_handshake(port, text, false).0 }
+        raw_handshake(port, text).0
     }
 
     /// The ticket path and secret of a new relay argv on link
-    fn new_ticket(link: *mut SshLink, tty: bool) -> (PathBuf, String) {
-        // SAFETY: a live link
-        let argv = unsafe { ssh_relay_argv(link, tty) };
-        let name = strings(argv.expect("a relay"))[3].clone();
+    fn new_ticket(link: &SshLink, tty: bool) -> (PathBuf, String) {
+        let name = strings(ssh_relay_argv(link, tty).expect("a relay"))[3].clone();
         let tpath = runtime_dir().unwrap().join("relay").join(name);
         let secret = std::fs::read_to_string(&tpath).unwrap().trim().to_owned();
         (tpath, secret)
@@ -399,7 +300,7 @@ mod t {
         assert!(r.unwrap().starts_with("ERR "));
 
         // 3. Ticket used twice: first OK, second ERR; ticket file deleted by instance
-        let (tpath, secret) = new_ticket(f.link, false);
+        let (tpath, secret) = new_ticket(&f.link, false);
         let hs = format!("LOOKIN-RELAY 1\n{secret}\n0 0\nhello\n");
         assert_eq!(handshake(port, &hs).as_deref(), Some("OK"));
         assert!(!tpath.exists());
@@ -408,7 +309,7 @@ mod t {
 
         // 4. Expired ticket refused and file removed
         ssh_relay_set_ticket_ttl_ms(40);
-        let (tpath, secret) = new_ticket(f.link, false);
+        let (tpath, secret) = new_ticket(&f.link, false);
         std::thread::sleep(Duration::from_millis(80));
         let hs = format!("LOOKIN-RELAY 1\n{secret}\n0 0\nhello\n");
         assert!(handshake(port, &hs).unwrap().starts_with("ERR "));
@@ -416,7 +317,7 @@ mod t {
 
         // 5. Unused ticket file cleaned up at ssh_relay_stop()
         ssh_relay_set_ticket_ttl_ms(0);
-        let (tpath, _) = new_ticket(f.link, false);
+        let (tpath, _) = new_ticket(&f.link, false);
         assert!(tpath.exists());
         ssh_relay_stop();
         assert!(!tpath.exists());
@@ -424,87 +325,41 @@ mod t {
         fixture_teardown(f);
     }
 
-    unsafe fn read_all(input: *mut gi::GInputStream, buf: &mut [u8]) -> usize {
-        let mut got: usize = 0;
-        unsafe { assert!(gi::g_input_stream_read_all(input, buf.as_mut_ptr().cast(), buf.len(), &mut got, null_mut(), null_mut()) != 0) };
-        got
-    }
-
     /// One 'O' frame read from input: its body
-    unsafe fn read_o_frame(input: *mut gi::GInputStream) -> Vec<u8> {
-        unsafe {
-            let mut hdr = [0u8; 5];
-            assert_eq!(read_all(input, &mut hdr), 5);
-            assert_eq!(hdr[0], b'O');
-            let len = read_be32(&hdr[1..]) as usize;
-            let mut body = vec![0u8; len];
-            read_all(input, &mut body);
-            body
-        }
+    fn read_o_frame(input: &mut impl Read) -> Vec<u8> {
+        let mut hdr = [0u8; 5];
+        input.read_exact(&mut hdr).unwrap();
+        assert_eq!(hdr[0], b'O');
+        let mut body = vec![0u8; read_be32(&hdr[1..]) as usize];
+        input.read_exact(&mut body).unwrap();
+        body
     }
 
     pub fn pty_shell_and_resize() {
         let f = fixture_setup("carol", "pw3");
         let port = ssh_relay_port();
-        let (_, secret) = new_ticket(f.link, true);
+        let (_, secret) = new_ticket(&f.link, true);
 
         // Empty command -> login shell with PTY 30x100
         let hs = format!("LOOKIN-RELAY 1\n{secret}\n30 100\n\n");
-        // SAFETY: the connection and streams of the case
-        unsafe {
-            let (reply, conn, input) = raw_handshake(port, &hs, true);
-            assert_eq!(reply.as_deref(), Some("OK tty"));
+        let (reply, mut conn) = raw_handshake(port, &hs);
+        assert_eq!(reply.as_deref(), Some("OK tty"));
 
-            // Read 'O' frame with "pty:100x30\n"
-            assert_eq!(read_o_frame(input.cast()), b"pty:100x30\n");
+        // Read 'O' frame with "pty:100x30\n"
+        assert_eq!(read_o_frame(&mut conn), b"pty:100x30\n");
 
-            // Send 'W' frame: rows=40, cols=120
-            let mut wframe = [0u8; 9];
-            wframe[0] = b'W';
-            wframe[1..5].copy_from_slice(&4u32.to_be_bytes());
-            wframe[5..7].copy_from_slice(&40u16.to_be_bytes());
-            wframe[7..9].copy_from_slice(&120u16.to_be_bytes());
-            let out = gi::g_io_stream_get_output_stream(conn.cast());
-            assert!(gi::g_output_stream_write_all(out, wframe.as_ptr().cast_mut().cast(), wframe.len(), null_mut(), null_mut(), null_mut()) != 0);
+        // Send 'W' frame: rows=40, cols=120
+        let mut wframe = [0u8; 9];
+        wframe[0] = b'W';
+        wframe[1..5].copy_from_slice(&4u32.to_be_bytes());
+        wframe[5..7].copy_from_slice(&40u16.to_be_bytes());
+        wframe[7..9].copy_from_slice(&120u16.to_be_bytes());
+        conn.get_mut().write_all(&wframe).unwrap();
 
-            // Read 'O' frame with "resize:120x40\n"
-            assert_eq!(read_o_frame(input.cast()), b"resize:120x40\n");
-
-            go::g_object_unref(input.cast());
-            gi::g_io_stream_close(conn.cast(), null_mut(), null_mut());
-            go::g_object_unref(conn.cast());
-        }
+        // Read 'O' frame with "resize:120x40\n"
+        assert_eq!(read_o_frame(&mut conn), b"resize:120x40\n");
+        drop(conn);
         fixture_teardown(f);
-    }
-
-    unsafe fn spawn_pipes(argv: &[String]) -> *mut gi::GSubprocess {
-        let owned_args: Vec<CString> = argv.iter().map(|a| CString::new(a.as_str()).unwrap()).collect();
-        let mut ptrs: Vec<*const c_char> = owned_args.iter().map(|a| a.as_ptr()).collect();
-        ptrs.push(null());
-        unsafe {
-            let mut err: *mut gl::GError = null_mut();
-            let l = gi::g_subprocess_launcher_new(PIPES);
-            let p = gi::g_subprocess_launcher_spawnv(l, ptrs.as_ptr(), &mut err);
-            go::g_object_unref(l.cast());
-            assert_no_error(err);
-            p
-        }
-    }
-
-    unsafe fn communicate(p: *mut gi::GSubprocess) -> (Vec<u8>, Vec<u8>) {
-        unsafe {
-            let mut err: *mut gl::GError = null_mut();
-            let empty = gl::g_bytes_new(null(), 0);
-            let mut out: *mut gl::GBytes = null_mut();
-            let mut serr: *mut gl::GBytes = null_mut();
-            assert!(gi::g_subprocess_communicate(p, empty, null_mut(), &mut out, &mut serr, &mut err) != 0);
-            gl::g_bytes_unref(empty);
-            assert_no_error(err);
-            let r = (bytes(out).to_vec(), bytes(serr).to_vec());
-            gl::g_bytes_unref(out);
-            gl::g_bytes_unref(serr);
-            r
-        }
     }
 
     pub fn slow_reader_does_not_stall_sibling() {
@@ -513,28 +368,24 @@ mod t {
         // Start a flood relay (2 MiB) and intentionally DO NOT read its stdout
         let mut argv = session_argv(&f.target, 0);
         argv.push("flood".into());
-        // SAFETY: the process of the case
-        unsafe {
-            let flood = spawn_pipes(&argv);
+        let flood = spawn_pipes(&argv);
 
-            // Give flood time to fill the pipe and relay outq (>= 256 KiB)
-            std::thread::sleep(Duration::from_millis(120));
+        // Give flood time to fill the pipe and relay outq (>= 256 KiB)
+        std::thread::sleep(Duration::from_millis(120));
 
-            // Meanwhile, sibling commands on the SAME SshLink must complete promptly
-            for _ in 0..3 {
-                let (st, out, _) = run_relay_cmd(&f.target, &["hello"], b"");
-                assert_eq!(st, 0);
-                assert_eq!(out, b"hello stdout\n");
-            }
+        // Meanwhile, sibling commands on the SAME SshLink must complete promptly
+        for _ in 0..3 {
+            let (st, out, _) = run_relay_cmd(&f.target, &["hello"], b"");
+            assert_eq!(st, 0);
+            assert_eq!(out, b"hello stdout\n");
+        }
 
-            // Now drain flood and verify every byte
-            let (out, _) = communicate(flood);
-            assert_eq!(gi::g_subprocess_get_exit_status(flood), 0);
-            go::g_object_unref(flood.cast());
-            assert_eq!(out.len(), FLOOD_TOTAL as usize);
-            for i in 0..FLOOD_TOTAL {
-                assert_eq!(out[i as usize], flood_byte(i), "byte {i}");
-            }
+        // Now drain flood and verify every byte
+        let (out, _) = communicate(&flood, b"");
+        assert_eq!(flood.exit_status(), 0);
+        assert_eq!(out.len(), FLOOD_TOTAL as usize);
+        for i in 0..FLOOD_TOTAL {
+            assert_eq!(out[i as usize], flood_byte(i), "byte {i}");
         }
         fixture_teardown(f);
     }
@@ -543,20 +394,16 @@ mod t {
         let f = fixture_setup("eve", "pw5");
         let mut argv = session_argv(&f.target, 0);
         argv.push("hang".into());
-        // SAFETY: the process of the case
-        unsafe {
-            let p = spawn_pipes(&argv);
-            // Wait briefly for hang channel to be open, then drop the SSH connection
-            std::thread::sleep(Duration::from_millis(80));
-            ssh_test_server_drop_connection(f.srv.as_ref().unwrap());
+        let p = spawn_pipes(&argv);
+        // Wait briefly for hang channel to be open, then drop the SSH connection
+        std::thread::sleep(Duration::from_millis(80));
+        ssh_test_server_drop_connection(f.srv.as_ref().unwrap());
 
-            let (_, serr) = communicate(p);
-            assert!(gi::g_subprocess_get_if_exited(p) != 0);
-            assert_eq!(gi::g_subprocess_get_exit_status(p), 255);
-            go::g_object_unref(p.cast());
-            let text = String::from_utf8_lossy(&serr);
-            assert!(text.contains("lookinfiles relay: connection lost"), "{text}");
-        }
+        let (_, serr) = communicate(&p, b"");
+        assert!(p.has_exited());
+        assert_eq!(p.exit_status(), 255);
+        let text = String::from_utf8_lossy(&serr);
+        assert!(text.contains("lookinfiles relay: connection lost"), "{text}");
         fixture_teardown(f);
     }
 
@@ -758,8 +605,7 @@ mod t {
     }
 
     fn drain_context() {
-        // SAFETY: the default context, main thread
-        while unsafe { gl::g_main_context_iteration(null_mut(), 0) } != 0 {}
+        while glib::MainContext::default().iteration(false) {}
     }
 
     pub fn session_argv_dispatch() {
@@ -824,50 +670,29 @@ mod t {
         input: Vec<u8>,
     }
 
-    struct Listener(*mut gi::GSocketListener);
-    // SAFETY: the listener is used by the fake instance thread while the
-    // case waits for it
-    unsafe impl Send for Listener {}
-
-    fn fake_instance_thread(listener: Listener, reply: String, frames: Vec<u8>) -> FakeResult {
+    fn fake_instance_thread(listener: TcpListener, reply: String, frames: Vec<u8>) -> FakeResult {
         let mut fr = FakeResult::default();
-        // SAFETY: the accepted connection and its streams, of this thread
-        unsafe {
-            let conn = gi::g_socket_listener_accept(listener.0, null_mut(), null_mut(), null_mut());
-            assert!(!conn.is_null());
-            let input = gi::g_data_input_stream_new(gi::g_io_stream_get_input_stream(conn.cast()));
-            gi::g_data_input_stream_set_newline_type(input, gi::G_DATA_STREAM_NEWLINE_TYPE_LF);
-            for _ in 0..4 {
-                let line = owned(gi::g_data_input_stream_read_line(input, null_mut(), null_mut(), null_mut()).cast());
-                fr.handshake.push_str(&line.expect("a handshake line"));
-                fr.handshake.push('\n');
-            }
-            let out = gi::g_io_stream_get_output_stream(conn.cast());
-            assert!(gi::g_output_stream_write_all(out, reply.as_ptr().cast_mut().cast(), reply.len(), null_mut(), null_mut(), null_mut()) != 0);
-            if reply.starts_with("OK") {
-                loop {
-                    let mut hdr = [0u8; 5];
-                    let mut body = vec![0u8; 65536];
-                    let mut got: usize = 0;
-                    if gi::g_input_stream_read_all(input.cast(), hdr.as_mut_ptr().cast(), 5, &mut got, null_mut(), null_mut()) == 0 || got < 5 {
-                        break;
-                    }
-                    let len = read_be32(&hdr[1..]) as usize;
-                    assert!(len <= body.len());
-                    assert!(gi::g_input_stream_read_all(input.cast(), body.as_mut_ptr().cast(), len, &mut got, null_mut(), null_mut()) != 0
-                        && got == len);
-                    if hdr[0] == b'E' {
-                        break;
-                    }
-                    if hdr[0] == b'I' {
-                        fr.input.extend_from_slice(&body[..len]);
-                    }
+        let mut input = BufReader::new(listener.accept().unwrap().0);
+        for _ in 0..4 {
+            assert!(input.read_line(&mut fr.handshake).unwrap() > 0);
+        }
+        input.get_mut().write_all(reply.as_bytes()).unwrap();
+        if reply.starts_with("OK") {
+            loop {
+                let mut hdr = [0u8; 5];
+                if input.read_exact(&mut hdr).is_err() {
+                    break;
                 }
-                gi::g_output_stream_write_all(out, frames.as_ptr().cast_mut().cast(), frames.len(), null_mut(), null_mut(), null_mut());
+                let mut body = vec![0u8; read_be32(&hdr[1..]) as usize];
+                assert!(body.len() <= 65536);
+                input.read_exact(&mut body).unwrap();
+                match hdr[0] {
+                    b'E' => break,
+                    b'I' => fr.input.extend_from_slice(&body),
+                    _ => {}
+                }
             }
-            go::g_object_unref(input.cast());
-            gi::g_io_stream_close(conn.cast(), null_mut(), null_mut());
-            go::g_object_unref(conn.cast());
+            let _ = input.get_mut().write_all(&frames); // the helper may leave before the end
         }
         fr
     }
@@ -875,41 +700,17 @@ mod t {
     /// Run the helper with args (port_text None: the fake instance's port)
     /// against reply and frames: the exit status, its output, its errors
     fn run_helper_fake(port_text: Option<&str>, reply: &str, frames: &[u8]) -> (c_int, String, String, FakeResult) {
-        // SAFETY: the listener, process and bytes of the call
-        unsafe {
-            let listener = gi::g_socket_listener_new();
-            let port = gi::g_socket_listener_add_any_inet_port(listener, null_mut(), null_mut());
-            assert!(port > 0);
-            let port_arg = port_text.map_or_else(|| port.to_string(), str::to_owned);
-            let argv: Vec<String> =
-                vec![self_exe().into(), "--ssh-channel".into(), port_arg, "9-9".into(), "a b".into(), "c\"d".into()];
-            let owned_args: Vec<CString> = argv.iter().map(|a| CString::new(a.as_str()).unwrap()).collect();
-            let mut ptrs: Vec<*const c_char> = owned_args.iter().map(|a| a.as_ptr()).collect();
-            ptrs.push(null());
-            let p = gi::g_subprocess_newv(ptrs.as_ptr(), PIPES, null_mut());
-            assert!(!p.is_null());
-            let th = if port_text.is_none() {
-                let (l, r, fr) = (Listener(listener), reply.to_owned(), frames.to_vec());
-                Some(std::thread::Builder::new().name("fake-instance".into()).spawn(move || fake_instance_thread(l, r, fr)).unwrap())
-            } else {
-                None
-            };
-            let inb = gl::g_bytes_new_static(c"hello".as_ptr().cast(), 5);
-            let mut bo: *mut gl::GBytes = null_mut();
-            let mut be: *mut gl::GBytes = null_mut();
-            assert!(gi::g_subprocess_communicate(p, inb, null_mut(), &mut bo, &mut be, null_mut()) != 0);
-            let fr = th.map(|t| t.join().unwrap()).unwrap_or_default();
-            let out = String::from_utf8_lossy(bytes(bo)).into_owned();
-            let err = String::from_utf8_lossy(bytes(be)).into_owned();
-            let status = gi::g_subprocess_get_exit_status(p);
-            gl::g_bytes_unref(inb);
-            gl::g_bytes_unref(bo);
-            gl::g_bytes_unref(be);
-            go::g_object_unref(p.cast());
-            gi::g_socket_listener_close(listener);
-            go::g_object_unref(listener.cast());
-            (status, out, err, fr)
-        }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = port_text.map_or_else(|| listener.local_addr().unwrap().port().to_string(), str::to_owned);
+        let p = spawn_pipes(&[self_exe().into(), "--ssh-channel".into(), port, "9-9".into(), "a b".into(), "c\"d".into()]);
+        let th = port_text.is_none().then(|| {
+            let (r, fr) = (reply.to_owned(), frames.to_vec());
+            std::thread::Builder::new().name("fake-instance".into()).spawn(move || fake_instance_thread(listener, r, fr)).unwrap()
+        });
+        let (out, err) = communicate(&p, b"hello");
+        let fr = th.map(|t| t.join().unwrap()).unwrap_or_default();
+        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
+        (p.exit_status(), text(out), text(err), fr)
     }
 
     fn write_helper_ticket(text: &str) -> PathBuf {

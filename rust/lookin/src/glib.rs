@@ -444,6 +444,40 @@ pub fn strip(s: &[u8]) -> &[u8] {
     &s[start..end]
 }
 
+/// g_strcompress(): \\n, \\", \\\\ and the octal \\001 of g_strescape() as the
+/// bytes they stand for
+pub fn strcompress(s: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut rest = s.iter().copied().peekable();
+    while let Some(c) = rest.next() {
+        if c != b'\\' {
+            out.push(c);
+            continue;
+        }
+        let Some(e) = rest.next() else { break };
+        out.push(match e {
+            b'0'..=b'7' => {
+                let mut v = u32::from(e - b'0');
+                for _ in 0..2 {
+                    match rest.next_if(|d| (b'0'..=b'7').contains(d)) {
+                        Some(d) => v = v * 8 + u32::from(d - b'0'),
+                        None => break,
+                    }
+                }
+                v as u8
+            }
+            b'b' => 0x08,
+            b'f' => 0x0c,
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b't' => b'\t',
+            b'v' => 0x0b,
+            other => other,
+        });
+    }
+    out
+}
+
 /// g_ascii_isspace(): space, \t, \n, \f, \r (not \v)
 pub fn is_space(c: u8) -> bool {
     c.is_ascii_whitespace()
@@ -1631,6 +1665,14 @@ mod tests {
         assert_eq!(printf(c"%ld %.1f", &[Arg::L(-40), Arg::F(0.25)]).len(), 7);
         assert_eq!(printf(c"%s", &[Arg::S(b"cut\0here")]), b"cut");
         assert_eq!(printf(c"plain", &[]), b"plain");
+    }
+
+    #[test]
+    fn strcompress_escapes() {
+        assert_eq!(strcompress(br#"a\nb\t\"c\" \\ \303\251 \1x \0012 \q"#), b"a\nb\t\"c\" \\ \xc3\xa9 \x01x \x012 q");
+        assert_eq!(strcompress(br"\b\f\r\v"), b"\x08\x0c\r\x0b");
+        assert_eq!(strcompress(b"cut\\"), b"cut");
+        assert_eq!(strcompress(b""), b"");
     }
 }
 

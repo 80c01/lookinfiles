@@ -25,7 +25,9 @@ const TRANSPORT_OPENSSH_MUX: c_int = 1;
 pub const SSH_TRANSPORT_LIBSSH: c_int = 2;
 
 #[cfg(have_libssh)]
-use super::ssh_link::{ssh_link_enabled, ssh_link_lookup, ssh_link_open_channel, ssh_link_open_channel_sync, ssh_link_set_enabled, ssh_link_unref, SshLink};
+use super::ssh_channel::ChannelKind;
+#[cfg(have_libssh)]
+use super::ssh_link::{ssh_link_enabled, ssh_link_set_enabled, SshLink};
 #[cfg(have_libssh)]
 use super::ssh_link_exec::ssh_link_exec;
 #[cfg(have_libssh)]
@@ -36,10 +38,6 @@ const SSH_DEFAULT_PROGRAM: &[u8] = b"ssh.exe";
 #[cfg(not(windows))]
 const SSH_DEFAULT_PROGRAM: &[u8] = b"ssh";
 
-#[cfg(have_libssh)]
-const CHANNEL_KIND_EXEC: c_int = 0;
-#[cfg(have_libssh)]
-const CHANNEL_KIND_SUBSYSTEM: c_int = 1;
 
 /// Told, on the main thread, that a machine has no shared connection
 pub type MasterMissingFunc = fn(&SshTarget);
@@ -105,7 +103,7 @@ pub fn ssh_session_can_multiplex() -> bool {
 
 pub fn ssh_session_shares_connection() -> bool {
     #[cfg(have_libssh)]
-    if ssh_link_enabled() != 0 {
+    if ssh_link_enabled() {
         return true;
     }
     ssh_session_can_multiplex()
@@ -125,7 +123,7 @@ pub fn ssh_session_choose_libssh(choice: c_int) {
 /// How the commands reach a machine: SSH_TRANSPORT_*
 pub fn ssh_session_transport() -> c_int {
     #[cfg(have_libssh)]
-    if ssh_link_enabled() != 0 {
+    if ssh_link_enabled() {
         return SSH_TRANSPORT_LIBSSH;
     }
     if ssh_session_can_multiplex() {
@@ -240,14 +238,13 @@ pub fn ssh_session_argv(t: &SshTarget, flags: c_int) -> Vec<Vec<u8>> {
     #[allow(unused_mut, unused_assignments)]
     let mut via_link = false;
     #[cfg(have_libssh)]
-    if ssh_link_enabled() != 0 && flags & SSH_ARGV_MASTER == 0 {
+    if ssh_link_enabled() && flags & SSH_ARGV_MASTER == 0 {
         via_link = true;
         // With a libssh link, SSH_ARGV_NO_MUX only skips the OpenSSH master:
         // interactive terminals also go through the relay (its per-channel
         // flow control keeps one slow terminal from stalling the link).
-        if let Some(link) = Link::lookup(t) {
-            // SAFETY: a live link
-            if let Some(relay) = unsafe { ssh_relay_argv(link.0, flags & SSH_ARGV_TTY != 0) } {
+        if let Some(link) = SshLink::lookup(t) {
+            if let Some(relay) = ssh_relay_argv(&link, flags & SSH_ARGV_TTY != 0) {
                 return relay;
             }
             // No relay (no runtime directory, missing console helper): ssh
@@ -496,81 +493,14 @@ impl Drop for SshMaster {
 // Remote commands
 // ---------------------------------------------------------------------------
 
-/// A reference of a machine's link
+/// The machine's link, or the error (the application told) when it is not
+/// open: never an ssh program logging in by itself, once per command
 #[cfg(have_libssh)]
-struct Link(*mut SshLink);
-
-// SAFETY: a link is reference-counted atomically and its calls take it from
-// any thread
-#[cfg(have_libssh)]
-unsafe impl Send for Link {}
-
-#[cfg(have_libssh)]
-impl Link {
-    /// The open link of a machine
-    fn lookup(t: &SshTarget) -> Option<Link> {
-        let link = ssh_link_lookup(t);
-        (!link.is_null()).then_some(Link(link))
-    }
-
-    /// The machine's link, or the error (the application told) when it is
-    /// not open: never an ssh program logging in by itself, once per command
-    fn for_command(t: &SshTarget) -> Result<Link, glib::Error> {
-        Link::lookup(t).ok_or_else(|| {
-            report_missing(t);
-            not_connected()
-        })
-    }
-
-    /// Run command, input on its standard input: its exit status, output
-    /// and error output
-    fn exec(&self, command: &[u8], input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
-        // SAFETY: a live link
-        unsafe { ssh_link_exec(self.0, &g::cstring(command), input, cancel) }
-    }
-
-    /// A process of command on a channel of its own (not the main thread)
-    fn spawn(&self, command: &[u8]) -> Result<Process, glib::Error> {
-        use gtk4::glib::translate::from_glib_full;
-        let command = g::cstring(command);
-        let mut error: *mut glib::ffi::GError = std::ptr::null_mut();
-        // SAFETY: a live link, a C string, a location; the channel (a
-        // GIOStream) and the error are ours
-        unsafe {
-            let ch = ssh_link_open_channel_sync(self.0, CHANNEL_KIND_EXEC, command.as_ptr(), 0, 0, std::ptr::null_mut(),
-                                                (&mut error as *mut *mut glib::ffi::GError).cast());
-            if ch.is_null() {
-                let e: Option<glib::Error> = from_glib_full(error);
-                return Err(e.unwrap_or_else(|| glib::Error::new(gio::IOErrorEnum::Failed, "")));
-            }
-            Ok(SshProcess::of_channel(from_glib_full(ch.cast::<gio::ffi::GIOStream>())).into())
-        }
-    }
-
-    /// The sftp subsystem on a channel of its own, at once: its streams wait
-    /// for the channel to open (any thread)
-    fn open_sftp(&self) -> Result<SshStreams, glib::Error> {
-        use gtk4::glib::translate::from_glib_full;
-        let mut error: *mut glib::ffi::GError = std::ptr::null_mut();
-        // SAFETY: as spawn()
-        unsafe {
-            let ch = ssh_link_open_channel(self.0, CHANNEL_KIND_SUBSYSTEM, c"sftp".as_ptr(), 0, 0,
-                                           (&mut error as *mut *mut glib::ffi::GError).cast());
-            if ch.is_null() {
-                let e: Option<glib::Error> = from_glib_full(error);
-                return Err(e.unwrap_or_else(not_connected));
-            }
-            Ok(SshStreams::of_channel(from_glib_full(ch.cast::<gio::ffi::GIOStream>())))
-        }
-    }
-}
-
-#[cfg(have_libssh)]
-impl Drop for Link {
-    fn drop(&mut self) {
-        // SAFETY: our reference
-        unsafe { ssh_link_unref(self.0) };
-    }
+fn link_of(t: &SshTarget) -> Result<SshLink, glib::Error> {
+    SshLink::lookup(t).ok_or_else(|| {
+        report_missing(t);
+        not_connected()
+    })
 }
 
 /// Whether t goes through a master that is not open
@@ -591,11 +521,12 @@ fn spawn_command(t: &SshTarget, command: &[u8], flags: gio::SubprocessFlags) -> 
 /// the main thread with libssh)
 pub fn ssh_spawn(t: &SshTarget, command: &[u8]) -> Result<Process, glib::Error> {
     #[cfg(have_libssh)]
-    if ssh_link_enabled() != 0 {
+    if ssh_link_enabled() {
         if glib::MainContext::default().is_owner() {
             return Err(glib::Error::new(gio::IOErrorEnum::WouldBlock, "ssh_spawn() on the main thread"));
         }
-        return Link::for_command(t)?.spawn(command);
+        let channel = link_of(t)?.open_channel_sync(ChannelKind::Exec(g::cstring(command)), None, None)?;
+        return Ok(SshProcess::of_channel(channel).into());
     }
     let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
     Ok(SshProcess::of_subprocess(spawn_command(t, command, flags)?).into())
@@ -605,8 +536,10 @@ pub fn ssh_spawn(t: &SshTarget, command: &[u8]) -> Result<Process, glib::Error> 
 /// (the application told) when neither is open
 pub(crate) fn ssh_open_sftp(t: &SshTarget) -> Result<SshStreams, glib::Error> {
     #[cfg(have_libssh)]
-    if ssh_link_enabled() != 0 {
-        return Link::for_command(t)?.open_sftp();
+    if ssh_link_enabled() {
+        // at once: the streams wait for the channel to open (any thread)
+        let channel = link_of(t)?.open_channel(ChannelKind::Subsystem(c"sftp".into()), None)?;
+        return Ok(SshStreams::of_channel(&channel));
     }
     let mut argv = ssh_session_argv(t, 0); // asks for the master when it is not open
     if master_missing(t) {
@@ -626,8 +559,8 @@ fn all_pipes() -> gio::SubprocessFlags {
 pub fn ssh_exec_sync(t: &SshTarget, command: &[u8], input: Option<&glib::Bytes>, cancel: Option<&gio::Cancellable>)
                      -> Result<(glib::Bytes, c_int), glib::Error> {
     #[cfg(have_libssh)]
-    if ssh_link_enabled() != 0 {
-        let (status, out, _) = Link::for_command(t)?.exec(command, input.map_or(&[], |b| &b[..]), cancel)?;
+    if ssh_link_enabled() {
+        let (status, out, _) = ssh_link_exec(&link_of(t)?, &g::cstring(command), input.map_or(&[], |b| &b[..]), cancel)?;
         return Ok((glib::Bytes::from_owned(out), status));
     }
     let p = spawn_command(t, command, all_pipes())?;
@@ -675,10 +608,10 @@ impl SshReply {
 
 /// ssh_exec_async() on the link's exec channel, run by a worker thread
 #[cfg(have_libssh)]
-fn link_exec_async(link: Link, command: &[u8], input: &[u8], cancel: Option<&gio::Cancellable>, done: impl FnOnce(SshReply) + 'static) {
-    let (command, input, cancel) = (command.to_vec(), input.to_vec(), cancel.cloned());
+fn link_exec_async(link: SshLink, command: &[u8], input: &[u8], cancel: Option<&gio::Cancellable>, done: impl FnOnce(SshReply) + 'static) {
+    let (command, input, cancel) = (g::cstring(command), input.to_vec(), cancel.cloned());
     let cancel2 = cancel.clone();
-    let worker = gio::spawn_blocking(move || link.exec(&command, &input, cancel2.as_ref()));
+    let worker = gio::spawn_blocking(move || ssh_link_exec(&link, &command, &input, cancel2.as_ref()));
     glib::MainContext::ref_thread_default().spawn_local(async move {
         let mut res = worker.await.unwrap_or_else(|_| Err(glib::Error::new(gio::IOErrorEnum::Failed, "")));
         if let Some(Err(e)) = cancel.map(|c| c.set_error_if_cancelled()) {
@@ -698,8 +631,8 @@ pub fn ssh_exec_async(t: &SshTarget, command: &[u8], input: &[u8], cancel: Optio
         glib::idle_add_local_once(move || done(SshReply::new(Err(e))));
     };
     #[cfg(have_libssh)]
-    if ssh_link_enabled() != 0 {
-        match Link::for_command(t) {
+    if ssh_link_enabled() {
+        match link_of(t) {
             Ok(link) => link_exec_async(link, command, input, cancel, done),
             Err(e) => fail(e, Box::new(done)),
         }

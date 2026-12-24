@@ -18,7 +18,8 @@ pub const SUITE: Suite = Suite { name: "ssh_trace", display: false, cases: &[], 
 
 #[cfg(have_libssh)]
 mod imp {
-    use crate::support::{borrowed, setenv, tmp_dir};
+    use crate::support::{setenv, tmp_dir};
+    use lookin::core::ssh_lib::{version, Session};
     use lookin::core::ssh_trace::{
         ssh_trace_bytes, ssh_trace_enabled, ssh_trace_sample, ssh_trace_session, ssh_trace_setup, ssh_trace_thread,
     };
@@ -29,17 +30,8 @@ mod imp {
     /// ssh_logging_callback of libssh/callbacks.h
     type LogCallback = Option<unsafe extern "C" fn(c_int, *const c_char, *const c_char, *mut c_void)>;
 
-    // ssh_options_e of libssh/libssh.h
-    const SSH_OPTIONS_HOST: c_int = 0;
-    const SSH_OPTIONS_PORT: c_int = 1;
-    const SSH_OPTIONS_USER: c_int = 4;
-
     extern "C" {
         fn ssh_get_log_callback() -> LogCallback;
-        fn ssh_new() -> *mut c_void;
-        fn ssh_free(session: *mut c_void);
-        fn ssh_options_set(session: *mut c_void, kind: c_int, value: *const c_void) -> c_int;
-        fn ssh_version(req: c_int) -> *const c_char;
     }
 
     thread_local! {
@@ -63,13 +55,13 @@ mod imp {
 
     /// ssh_trace() of ssh_trace.rs (a static inline wrapper of the C)
     fn ssh_trace(text: &str) {
-        if ssh_trace_enabled() == 0 {
+        if !ssh_trace_enabled() {
             return;
         }
         ssh_trace_bytes(text.as_bytes());
     }
 
-    /// The log's lines without their time and thread ("12:00:00.000000 [0x..] ")
+    /// The log's lines without their time and thread ("12:00:00.000000 [ssh-link] ")
     fn lines() -> String {
         let path = LOG_PATH.with_borrow(|p| p.clone().unwrap());
         let text = std::fs::read_to_string(path).expect("the log");
@@ -88,7 +80,7 @@ mod imp {
     }
 
     pub fn log() {
-        assert!(ssh_trace_enabled() != 0);
+        assert!(ssh_trace_enabled());
         ssh_trace(&format!("step {} [{}]", "one", 7));
         // libssh messages: repeats folded into one count
         ssh_trace_thread();
@@ -115,7 +107,7 @@ mod imp {
         // Read once: another path later changes nothing
         setenv("LOOKINFILES_SSH_LOG", "/nonexistent-dir/x.log");
         ssh_trace_setup();
-        assert!(ssh_trace_enabled() != 0);
+        assert!(ssh_trace_enabled());
     }
 
     /// The first 300 calls, then one in a thousand
@@ -130,19 +122,13 @@ mod imp {
     }
 
     pub fn session() {
-        // SAFETY: a libssh session of ours, set with valid values, freed
-        unsafe {
-            let s = ssh_new();
-            ssh_options_set(s, SSH_OPTIONS_HOST, c"example.org".as_ptr().cast());
-            ssh_options_set(s, SSH_OPTIONS_USER, c"alice".as_ptr().cast());
-            let port: c_uint = 2222;
-            ssh_options_set(s, SSH_OPTIONS_PORT, (&port as *const c_uint).cast());
-            ssh_trace_session(s);
-            ssh_free(s);
-        }
+        let s = Session::new().unwrap();
+        s.set_host(c"example.org");
+        s.set_user(c"alice");
+        s.set_port(2222);
+        ssh_trace_session(&s);
         let got = lines();
-        // SAFETY: libssh's static version string
-        let version = unsafe { borrowed(ssh_version(0)) }.unwrap_or("(null)");
+        let version = String::from_utf8(version()).unwrap();
         let want = format!("connect alice@example.org port 2222 proxy=none (libssh {version})\n");
         assert!(got.ends_with(&want));
     }

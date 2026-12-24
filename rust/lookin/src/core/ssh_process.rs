@@ -3,26 +3,17 @@
 //! waited for. Standard error is dropped.
 
 #[cfg(have_libssh)]
-use super::ssh_channel::{ssh_channel_force_close, ssh_channel_get_stderr, ssh_channel_wait_exit_sync};
+use super::ssh_channel::{ChannelCloser, SshChannel};
 use gtk4::gio;
-#[cfg(have_libssh)]
-use gtk4::gio::prelude::*;
-#[cfg(have_libssh)]
-use gtk4::glib::translate::from_glib_none;
 use std::ffi::c_int;
-#[cfg(have_libssh)]
-use std::ffi::c_void;
-#[cfg(have_libssh)]
-use std::ptr::null_mut;
 
 /// What runs the command
-#[derive(Clone)]
 enum Runner {
     /// A local ssh program
     Subprocess(gio::Subprocess),
-    /// A channel of the machine's link (an SshChannel)
+    /// A channel of the machine's link
     #[cfg(have_libssh)]
-    Channel(gio::IOStream),
+    Channel(SshChannel),
 }
 
 pub struct SshProcess {
@@ -32,51 +23,46 @@ pub struct SshProcess {
     ended: bool,                                // waited for, or stopped
 }
 
-/// The channel object as ssh_channel.rs takes it
-#[cfg(have_libssh)]
-fn raw_channel(ch: &gio::IOStream) -> *mut super::ssh_channel::SshChannel {
-    use gtk4::glib::translate::ToGlibPtr;
-    let p: *mut gio::ffi::GIOStream = ch.to_glib_none().0;
-    p.cast()
-}
-
-/// A stream handed to the drain thread
-#[cfg(have_libssh)]
-struct Stream(gio::InputStream);
-// SAFETY: a GInputStream is a GObject, its refcount is atomic; the drain
-// thread is its only user
-#[cfg(have_libssh)]
-unsafe impl Send for Stream {}
-
-/// Unread stderr would fill the channel's window and stall stdout too
-#[cfg(have_libssh)]
-fn drain_stderr(err: Stream) {
-    let mut buf = [0u8; 4096];
-    while err.0.read(&mut buf[..], gio::Cancellable::NONE).is_ok_and(|n| n > 0) {}
-}
-
 impl Runner {
-    fn stop(&self) {
-        match self {
-            Runner::Subprocess(p) => p.force_exit(),
+    fn stopper(&self) -> Stopper {
+        Stopper(match self {
+            Runner::Subprocess(p) => Stop::Subprocess(Killable(p.clone())),
             #[cfg(have_libssh)]
-            // SAFETY: an SshChannel
-            Runner::Channel(c) => unsafe { ssh_channel_force_close(raw_channel(c)) },
-        }
+            Runner::Channel(c) => Stop::Channel(c.closer()),
+        })
     }
 }
 
-/// Stops a process from any thread, while another uses it
-pub struct Stopper(Runner);
+/// A subprocess that other threads may only kill
+struct Killable(gio::Subprocess);
 
-// SAFETY: a GObject's refcount is atomic, and g_subprocess_force_exit() and
-// ssh_channel_force_close(), all a Stopper calls, take any thread
-unsafe impl Send for Stopper {}
-unsafe impl Sync for Stopper {}
+// SAFETY: a GObject's refcount is atomic, and g_subprocess_force_exit(), all
+// a Killable calls, takes any thread
+unsafe impl Send for Killable {}
+unsafe impl Sync for Killable {}
+
+impl Killable {
+    fn kill(&self) {
+        self.0.force_exit();
+    }
+}
+
+enum Stop {
+    Subprocess(Killable),
+    #[cfg(have_libssh)]
+    Channel(ChannelCloser),
+}
+
+/// Stops a process from any thread, while another uses it
+pub struct Stopper(Stop);
 
 impl Stopper {
     pub fn stop(&self) {
-        self.0.stop();
+        match &self.0 {
+            Stop::Subprocess(p) => p.kill(),
+            #[cfg(have_libssh)]
+            Stop::Channel(c) => c.close(),
+        }
     }
 }
 
@@ -95,30 +81,19 @@ impl SshStreams {
             stdin: p.stdin_pipe().expect("a pipe"),
             stdout: p.stdout_pipe().expect("a pipe"),
             stderr: p.stderr_pipe(),
-            stopper: Stopper(Runner::Subprocess(p)),
+            stopper: Stopper(Stop::Subprocess(Killable(p))),
         }
     }
 
-    /// Of an SshChannel
+    /// Of a channel
     #[cfg(have_libssh)]
-    pub fn of_channel(channel: gio::IOStream) -> SshStreams {
+    pub fn of_channel(channel: &SshChannel) -> SshStreams {
         SshStreams {
-            stdin: channel.output_stream(),
-            stdout: channel.input_stream(),
-            stderr: channel_stderr(&channel),
-            stopper: Stopper(Runner::Channel(channel)),
+            stdin: channel.stdin(),
+            stdout: channel.stdout(),
+            stderr: Some(channel.stderr()),
+            stopper: Stopper(Stop::Channel(channel.closer())),
         }
-    }
-}
-
-/// The standard error of an SshChannel
-#[cfg(have_libssh)]
-fn channel_stderr(channel: &gio::IOStream) -> Option<gio::InputStream> {
-    // SAFETY: an SshChannel; its stderr is a stream it owns, taken with a
-    // ref of our own
-    unsafe {
-        let err: *mut c_void = ssh_channel_get_stderr(raw_channel(channel));
-        (!err.is_null()).then(|| from_glib_none(err.cast::<gio::ffi::GInputStream>()))
     }
 }
 
@@ -128,14 +103,11 @@ impl SshProcess {
         SshProcess { runner: Runner::Subprocess(p), drain: None, ended: false }
     }
 
-    /// A process of an opened SshChannel (exec)
+    /// A process of an opened channel (exec)
     #[cfg(have_libssh)]
-    pub fn of_channel(channel: gio::IOStream) -> SshProcess {
-        let drain = channel_stderr(&channel).map(|err| {
-            let err = Stream(err);
-            std::thread::Builder::new().name("ssh-stderr".into()).spawn(move || drain_stderr(err)).expect("thread")
-        });
-        SshProcess { runner: Runner::Channel(channel), drain, ended: false }
+    pub fn of_channel(channel: SshChannel) -> SshProcess {
+        let drain = std::thread::Builder::new().name("ssh-stderr".into()).spawn(channel.stderr_drain()).expect("thread");
+        SshProcess { runner: Runner::Channel(channel), drain: Some(drain), ended: false }
     }
 
     /// Its standard input (None: a subprocess without the pipe)
@@ -143,7 +115,7 @@ impl SshProcess {
         match &self.runner {
             Runner::Subprocess(p) => p.stdin_pipe(),
             #[cfg(have_libssh)]
-            Runner::Channel(c) => Some(c.output_stream()),
+            Runner::Channel(c) => Some(c.stdin()),
         }
     }
 
@@ -152,14 +124,14 @@ impl SshProcess {
         match &self.runner {
             Runner::Subprocess(p) => p.stdout_pipe(),
             #[cfg(have_libssh)]
-            Runner::Channel(c) => Some(c.input_stream()),
+            Runner::Channel(c) => Some(c.stdout()),
         }
     }
 
     /// Stop it
     pub fn force_exit(&mut self) {
         self.ended = true;
-        self.runner.stop();
+        self.runner.stopper().stop();
     }
 
     /// Wait for its end (a worker thread for a channel): its exit status,
@@ -171,14 +143,7 @@ impl SshProcess {
                 if p.has_exited() { p.exit_status() } else { -1 }
             }
             #[cfg(have_libssh)]
-            Runner::Channel(c) => {
-                let mut status: c_int = -1;
-                // SAFETY: an SshChannel; status a location of ours
-                if unsafe { ssh_channel_wait_exit_sync(raw_channel(c), null_mut(), &mut status, null_mut()) } == 0 {
-                    status = -1;
-                }
-                status
-            }
+            Runner::Channel(c) => c.wait_exit(None).unwrap_or(-1),
         };
         self.ended = true;
         status
@@ -192,8 +157,7 @@ impl Drop for SshProcess {
         }
         #[cfg(have_libssh)]
         if let Runner::Channel(c) = &self.runner {
-            // SAFETY: an SshChannel: the drain's read ends
-            unsafe { ssh_channel_force_close(raw_channel(c)) };
+            c.force_close(); // the drain's read ends
             if let Some(d) = self.drain.take() {
                 let _ = d.join();
             }
@@ -234,7 +198,7 @@ impl Process {
 
     /// What stops it from another thread
     pub fn stopper(&self) -> Stopper {
-        Stopper(self.0.runner.clone())
+        self.0.runner.stopper()
     }
 
     /// Stop it

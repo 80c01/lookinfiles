@@ -1,6 +1,8 @@
 # Plan: one SSH connection per machine on Windows (libssh)
 
-Status: **done** (steps 1 to 4 tested on Windows, steps 5 and 6 done). Files, previews, Git tab,
+Status: **done** (steps 1 to 4 tested on Windows, steps 5 and 6 done; the
+threads, streams and relay rewritten in safe Rust in December 2026, to be
+tested on Windows again). Files, previews, Git tab,
 System Monitor, notebook kernels, language servers and terminals all run
 over one shared libssh connection per machine (one password, no `ssh.exe`;
 terminals checked for colours, full-screen programs, typed accents,
@@ -12,9 +14,12 @@ the loopback relay over the link (terminals with the `-mconsole`
 
 | Module                | What it does                                                      |
 | --------------------- | ----------------------------------------------------------------- |
-| `core/ssh_target.h`   | `SshTarget` (header only)                                         |
+| `core/ssh_target`     | `SshTarget`                                                       |
+| `core/ssh_lib`        | the only caller of libssh: safe `Session`, `Channel`, `Key`, `Poller` |
+| `core/event_queue`    | the events sent to the link's and the relay's threads, timers     |
+| `core/async_stream`   | GIO streams answered from another thread                          |
 | `core/ssh_link`       | the connection, its thread, auth, keep-alive, registry, channels  |
-| `core/ssh_channel`    | a channel as a `GIOStream` + stderr + exit status                 |
+| `core/ssh_channel`    | a channel: stdin, stdout, stderr as GIO streams, exit status      |
 | `core/ssh_watch`      | the socket poll source (Unix `GPollFD`, Windows `WSAPoll` thread) |
 | `core/ssh_trace`      | debug log to the file named by `LOOKINFILES_SSH_LOG`              |
 | `core/ssh_link_exec`  | `ssh_link_exec()`: a command's stdout, stderr, status             |
@@ -35,21 +40,18 @@ the loopback relay over the link (terminals with the `-mconsole`
   application is told (`report_missing()` in `ssh_session`, in Rust:
   `rust/lookin/src/core/ssh_session.rs`); they never start an `ssh`
   program that would log in by itself.
-- **Size**: the link and the channel are in Rust, each near the 1 200-line
-  limit of `AGENTS.md` per file: `rust/lookin/src/core/ssh_link.rs` (with
-  `ssh_link_auth.rs`, connecting and authenticating, and
-  `ssh_link_open.rs`, opening channels) and `ssh_channel.rs` (with
-  `ssh_channel_types.rs`, its GObject types, glib-rs subclasses); built with
-  the `have_libssh` cfg. Put new code in new modules (`ssh_relay`...); if a
-  change to them is needed, split them first, in a commit of its own that
-  changes no behaviour.
+- **Size**: `ssh_link.rs` goes with `ssh_link_auth.rs` (connecting and
+  authenticating), `ssh_relay.rs` with `ssh_relay_conn.rs` (one
+  connection); built with the `have_libssh` cfg. Put new code in new modules.
+- **No unsafe code** in them, except the calls of libssh (`ssh_lib`), of the
+  poll source (`ssh_watch`) and of the GIO stream classes (`async_stream`).
 
 ### Lessons from the Windows tests (keep them)
 
 - **Trace.** `LOOKINFILES_SSH_LOG=ssh.log ./lookinfiles.exe` writes the
   link's states and libssh's messages (identical lines collapsed, socket
   events sampled). New code on the link path logs its states and return
-  codes with `ssh_trace()`, **never** a secret, a ticket or file data. Ask
+  codes with `trace()` (each line names its thread), **never** a secret, a ticket or file data. Ask
   the user for `head -100 ssh.log`, not the whole file.
 - **Local paths on Windows** have `\` separators (`g_build_filename()`):
   compare paths with the mounts as `vfs.rs` does (`local_key()`) and
@@ -231,29 +233,22 @@ The link must never repeat this: one channel's full buffer stops reading
 
 Settled here so that every step is written the same way.
 
-- **Modules and layers.** `SshTarget` is in the header-only
-  `core/ssh_target.h`. Rules in `tools/check_deps.py` (now):
-  `ssh_channel:i18n`, `ssh_link:ssh_target,ssh_channel,ssh_watch,ssh_trace,i18n`,
-  `ssh_link_exec:ssh_link,ssh_channel,i18n`,
-  `ssh_relay:ssh_target,ssh_link,ssh_channel,ssh_trace,app_paths,i18n`,
-  `ssh_relay_helper:ssh_relay,app_paths`, `ssh_process:ssh_channel`,
-  `ssh_session:...,ssh_link,ssh_channel,ssh_link_exec,ssh_process,ssh_relay`. A new
-  module gets its rule there and its objects in `LIBSSH_SRCS` /
-  `LIBSSH_OBJS` of the Makefile when it needs libssh. `ssh_link` never includes
+- **Modules and layers.** The rules are in `tools/check_deps.py`; a new
+  module gets its own there. `ssh_link` never uses
   `ssh_session` nor `ssh_askpass` (both would make a cycle): the dispatch
   "link or `ssh` program" lives in `ssh_session` (`ssh_open_sftp()` for SFTP).
 - **Finding a machine's link.** A registry inside `ssh_link`:
-  `ssh_link_lookup(const SshTarget*)` returns a new ref or NULL, keyed by
-  `user@host:port` (empty user and port 0/22 normalised), guarded by a
-  `GMutex` (the `vfs` thread looks it up). `remote_session` creates the link
-  on connect, holds the owning ref and closes it on disconnect; a closed
+  `SshLink::lookup()` gives the link that is up, keyed by
+  `user@host:port` (empty user and port 0/22 normalised), behind a
+  mutex (the `vfs` thread looks it up). `remote_session` creates the link
+  on connect, keeps it and closes it on disconnect; a closed
   link leaves the registry at once.
-- **Prompts.** `ssh_link` has its own callback,
-  `SshLinkAskFunc(SshLinkAsk* ask, SshLinkAskKind kind, const gchar* prompt,
-  gpointer data)`, answered once with `ssh_link_reply(ask, answer)`
+- **Prompts.** `ssh_link` has its own callback, given an `AskKind`
   (secret, yes/no, notice: the same three kinds as `SshAskpassKind`, not
-  the same type). It is always called on the main thread
-  (`g_main_context_invoke()` on the default context). In `remote_session.rs`
+  the same type), the text and an `SshLinkAsk`, answered once with
+  `SshLinkAsk::reply()`; dropped without an answer, it is refused. It is
+  always called on the main thread (an idle source of the default
+  context), never once the link is closed. In `remote_session.rs`
   the dialog body of `on_ask()` becomes a static helper taking a reply
   callback, shared by `on_ask()` and the new `on_link_ask()`.
 - **`SshProcess`** (done, `core/ssh_process`). Behind `Process`: `stdin()`,
@@ -262,12 +257,15 @@ Settled here so that every step is written the same way.
   (whose stderr a thread reads and drops). Worker threads only:
   `ssh_spawn()` refuses the main thread.
 - **Threads.** Every libssh call runs on the link thread, none elsewhere
-  (a libssh session is not thread-safe). Channel streams are `GIOStream`
-  subclasses whose async methods post the request to the link thread and
-  complete in the caller's thread-default context (the `vfs` thread for
-  SFTP); the sync methods wait on a `GCond` and are refused on the main
-  thread (`g_return_val_if_fail`).
-- **Socket polling.** `core/ssh_watch` (`ssh_watch_new()`), a
+  (a libssh session is not thread-safe): the types of `ssh_lib` are not
+  `Send`, so the compiler refuses the rest. The other threads send events
+  (`EventQueue`); once the thread ended, they get the "closed" error. The
+  async methods of the channel streams send the request to the link thread
+  and complete in the caller's thread-default context (the `vfs` thread for
+  SFTP); the sync methods wait for the answer and are refused on the main
+  thread (`G_IO_ERROR_WOULD_BLOCK`). The link takes every event waiting,
+  then serves the channels once for all of them.
+- **Socket polling.** `core/ssh_watch` (`SocketWatch`), a
   level-triggered source that never closes the socket. Not
   `g_socket_create_source()`: on Windows a `GSocket` remembers an event
   until its own I/O clears it, and libssh reads the socket itself, so the
@@ -290,14 +288,10 @@ Settled here so that every step is written the same way.
 
 ### Relay protocol (steps 3 and 4)
 
-- **Module.** `core/ssh_relay` + `core/ssh_relay_helper` (layer 1, sharing
-  `core/ssh_relay.h` to stay under the 1 200-line limit): the server in the
-  instance, in Rust (`rust/lookin/src/core/ssh_relay.rs`: tickets, command
-  lines, the relay thread; `ssh_relay_conn.rs`: one connection), and the
-  helper, in C. Rules:
-  `ssh_relay:ssh_target,ssh_link,ssh_channel,ssh_trace,app_paths,i18n`,
-  `ssh_relay_helper:ssh_relay,app_paths`;
-  `ssh_session` includes `ssh_relay` (for the argv), never the opposite.
+- **Module.** `core/ssh_relay` is the server in the instance (tickets,
+  command lines, the relay thread; `ssh_relay_conn.rs`: one connection),
+  `core/ssh_relay_helper` the helper.
+  `ssh_session` uses `ssh_relay` (for the argv), never the opposite.
   `lookin_main()` (`app/main_app.rs`) checks `ssh_relay_is_helper(argc, argv)` before any GTK call and
   returns `ssh_relay_helper_main(argc, argv)`, as it does for askpass. The
   program path is the one given to `ssh_askpass_serve()`.
@@ -338,7 +332,8 @@ Settled here so that every step is written the same way.
 - **Server.** `ssh_relay_serve()` listens on `127.0.0.1`, port 0 (chosen
   by the system), started with the first link, stopped with the last. It
   runs on a thread of its own with its own `GMainContext` (as `vfs`), not
-  in the link's: the channels' async calls complete in that context.
+  in the link's: the channels' async calls complete in that context, and
+  the links send it events (channel open, exit status).
   Accepting, reading and writing are async, and no write ever blocks.
 - **Handshake.** The relay connects and sends four text lines:
   `LOOKIN-RELAY 1`, the ticket, `<rows> <cols>` (the size of its

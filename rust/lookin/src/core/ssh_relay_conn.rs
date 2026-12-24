@@ -2,792 +2,564 @@
 //! machine: the four handshake lines (protocol, ticket, window size,
 //! command), then frames both ways (socket -> channel: I stdin, E end of
 //! stdin, W window size; channel -> socket: O stdout, R stderr, X exit
-//! status) with flow control.
+//! status) with flow control. The calls in flight keep the connection alive;
+//! no borrow of its state is held across a call.
 
-use super::super::ssh_channel::{ssh_channel_force_close, ssh_channel_get_stderr, ssh_channel_resize_pty, ssh_channel_wait_exit_async, ssh_channel_wait_exit_finish, SshChannel};
-use super::super::ssh_link::{ssh_link_open_channel_async, ssh_link_open_channel_finish, ssh_link_unref, trace, OwnedSource, SshLink};
+use super::super::ssh_channel::{ChannelKind, PtySize};
 use super::*;
+use crate::glib::{cstring, strcompress, until_nul};
 use std::collections::VecDeque;
 
-// GIOErrorEnum
-use gtk4::gio::ffi::G_IO_ERROR_CANCELLED as IO_ERROR_CANCELLED;
-use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
+const PROTOCOL: &[u8] = b"LOOKIN-RELAY 1";
+const FRAME_MAX: usize = 32768;
+const HEADER: usize = 5; // type, length
+/// Above it the channel is not read any more
+const QUEUE_HIGH: usize = 256 * 1024;
+const LINE_MAX: usize = 256 * 1024;
+const HANDSHAKE_LIMIT: Duration = Duration::from_secs(10);
 
-// SshChannelKind
-const KIND_EXEC: c_int = 0;
-const KIND_SHELL: c_int = 2;
+const IPPROTO_TCP: i32 = 6;
+const TCP_NODELAY: i32 = 1; // Linux, Windows, macOS
 
-use gtk4::gio::ffi::G_DATA_STREAM_NEWLINE_TYPE_LF as DATA_STREAM_NEWLINE_TYPE_LF;
+const PRIORITY: glib::Priority = glib::Priority::DEFAULT;
 
-/// GAsyncReadyCallback as the other modules declare these three calls
-type Ready = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
-
-extern "C" {
-    fn g_io_error_quark() -> u32;
-    fn g_error_matches(error: *const c_void, domain: u32, code: c_int) -> Gboolean;
-    fn g_cancellable_new() -> *mut c_void;
-    fn g_cancellable_cancel(cancellable: *mut c_void);
-    fn g_bytes_get_data(bytes: *mut c_void, size: *mut usize) -> *const c_void;
-    fn g_bytes_get_size(bytes: *mut c_void) -> usize;
-    fn g_bytes_unref(bytes: *mut c_void);
-    fn g_io_stream_close(stream: *mut c_void, cancellable: *mut c_void, error: *mut *mut GError) -> Gboolean;
-    fn g_io_stream_get_input_stream(stream: *mut c_void) -> *mut c_void;
-    fn g_io_stream_get_output_stream(stream: *mut c_void) -> *mut c_void;
-    fn g_socket_shutdown(socket: *mut c_void, shutdown_read: Gboolean, shutdown_write: Gboolean, error: *mut *mut GError) -> Gboolean;
-    fn g_data_input_stream_new(base: *mut c_void) -> *mut c_void;
-    fn g_data_input_stream_set_newline_type(stream: *mut c_void, kind: c_int);
-    fn g_data_input_stream_read_line_async(stream: *mut c_void, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
-    fn g_data_input_stream_read_line_finish(stream: *mut c_void, result: *mut c_void, length: *mut usize, error: *mut *mut GError) -> *mut c_char;
-    fn g_input_stream_read_async(stream: *mut c_void, buffer: *mut c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
-    fn g_input_stream_read_finish(stream: *mut c_void, result: *mut c_void, error: *mut *mut GError) -> isize;
-    fn g_input_stream_read_all_async(stream: *mut c_void, buffer: *mut c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: AsyncReady, data: *mut c_void);
-    fn g_input_stream_read_all_finish(stream: *mut c_void, result: *mut c_void, bytes_read: *mut usize, error: *mut *mut GError) -> Gboolean;
-    fn g_output_stream_write_all_async(stream: *mut c_void, buffer: *const c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
-    fn g_output_stream_write_all_finish(stream: *mut c_void, result: *mut c_void, bytes_written: *mut usize, error: *mut *mut GError) -> Gboolean;
-    fn g_output_stream_write_async(stream: *mut c_void, buffer: *const c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: AsyncReady, data: *mut c_void);
-    fn g_output_stream_write_finish(stream: *mut c_void, result: *mut c_void, error: *mut *mut GError) -> isize;
-    fn g_output_stream_close_async(stream: *mut c_void, prio: c_int, cancellable: *mut c_void, cb: AsyncReady, data: *mut c_void);
-    fn g_output_stream_close_finish(stream: *mut c_void, result: *mut c_void, error: *mut *mut GError) -> Gboolean;
-    fn g_strcompress(source: *const c_char) -> *mut c_char;
-    fn g_ascii_strtoll(nptr: *const c_char, endptr: *mut *mut c_char, base: c_uint) -> i64;
+/// stdout or stderr of the command
+#[derive(Default)]
+struct Output {
+    reading: bool,
+    ended: bool,
+    total: u64, // for the trace, as State.stdin_total
 }
 
-pub(crate) struct RelayConn {
-    refs: u32,
-    srv: *mut RelayServer,
-    sock: *mut c_void,
-    sock_in: *mut c_void, // GDataInputStream
-    sock_out: *mut c_void,
-    cancel: *mut c_void,
-    hs_timeout: Option<OwnedSource>,
+#[derive(Default)]
+struct State {
+    // Handshake
+    timeout: Option<Timer>,
+    line: u32,
+    refusal: Option<&'static str>,
+    grant: Option<Grant>,
+    size: (c_int, c_int), // rows, columns
 
-    // Handshake state
-    hs_line: u32,
-    hs_err: Option<&'static CStr>,
-    link: *mut SshLink,
-    tty: bool,
-    ticket_id: Option<Vec<u8>>,
-    rows: c_int,
-    cols: c_int,
+    channel: Option<Rc<SshChannel>>,
+    outputs: [Output; 2], // stdout, stderr
+    exit: Option<c_int>,
+    stdin_total: u64,
+    stdin_closed: bool,
 
-    // Active channel
-    ch: *mut SshChannel,
-    ch_out: *mut c_void,
-    ch_err: *mut c_void,
-    ch_in: *mut c_void,
+    // Channel -> socket
+    queue: VecDeque<Vec<u8>>,
+    queued: usize, // bytes, those being written too
+    writing: bool,
 
-    // Channel -> socket (O, R, X frames) + flow control
-    outq: VecDeque<*mut c_void>, // GBytes
-    outq_bytes: usize,
-    cur_write: *mut c_void,
-    sock_writing: bool,
-    reading_out: bool,
-    reading_err: bool,
-    out_eof: bool,
-    err_eof: bool,
-    exit_done: bool,
-    exit_status: c_int,
-    out_total: u64, // bytes of the command's stdout / stderr / stdin (the trace)
-    err_total: u64,
-    in_total: u64,
-    channel_error: bool,
-    close_after_drain: bool,
-    draining_exit: bool,
+    // The end
+    failed: bool,            // the channel is lost: no exit status
+    close_after_drain: bool, // once the queue is written
+    draining_exit: bool,     // it ends with the exit status
     fin_sent: bool,
     peer_eof: bool,
     closing: bool,
-    out_buf: [u8; RELAY_MAX_FRAME],
-    err_buf: [u8; RELAY_MAX_FRAME],
-
-    // Socket -> channel (I, E, W frames) + flow control
-    frame_hdr: [u8; 5],
-    frame_buf: [u8; RELAY_MAX_FRAME],
-    frame_type: u8,
-    frame_len: u32,
-    ch_write_off: usize,
-    ch_in_closed: bool,
 }
 
-type Conn = *mut RelayConn;
-
-unsafe fn conn_ref(c: Conn) -> *mut c_void {
-    (*c).refs += 1;
-    c.cast()
+pub(super) struct Conn {
+    id: u64,
+    server: Rc<Server>,
+    sock: gio::SocketConnection,
+    input: gio::DataInputStream,
+    cancel: gio::Cancellable,
+    st: RefCell<State>,
 }
 
-unsafe fn id_text(c: Conn) -> String {
-    (*c).ticket_id.as_ref().map_or_else(|| "-".to_string(), |i| String::from_utf8_lossy(i).into_owned())
-}
-
-unsafe fn err_message<'a>(err: *const GError) -> &'a [u8] {
-    let m = if err.is_null() { null_mut() } else { (*err.cast::<glib::GErrorHead>()).message };
-    if m.is_null() {
-        b""
-    } else {
-        CStr::from_ptr(m).to_bytes()
+impl Drop for Conn {
+    fn drop(&mut self) {
+        let _ = self.sock.close(gio::Cancellable::NONE);
+        self.server.live.set(self.server.live.get() - 1); // the server looks after each event
     }
 }
 
-unsafe fn err_text(err: *const GError) -> String {
-    String::from_utf8_lossy(err_message(err)).into_owned()
+/// Serve a new connection
+pub(super) fn accept(server: &Rc<Server>, sock: &gio::SocketConnection) {
+    let _ = sock.socket().set_option(IPPROTO_TCP, TCP_NODELAY, 1);
+    let input = gio::DataInputStream::new(&sock.input_stream());
+    input.set_newline_type(gio::DataStreamNewlineType::Lf);
+    let id = server.next_id.replace(server.next_id.get() + 1);
+    let timeout = server.events.timer(HANDSHAKE_LIMIT, false, move || Event::HandshakeTimeout(id));
+    let st = State { timeout: Some(timeout), ..State::default() };
+    let conn = Rc::new(Conn { id, server: Rc::clone(server), sock: sock.clone(), input, cancel: gio::Cancellable::new(), st: RefCell::new(st) });
+    server.live.set(server.live.get() + 1);
+    server.conns.borrow_mut().insert(id, Rc::clone(&conn));
+    conn.read_line();
 }
 
-unsafe fn clear_error(err: *mut *mut GError) {
-    if !(*err).is_null() {
-        glib::g_error_free(*err);
-        *err = null_mut();
-    }
-}
-
-unsafe fn is_cancelled(err: *const GError) -> bool {
-    !err.is_null() && g_error_matches(err, g_io_error_quark(), IO_ERROR_CANCELLED) != 0
-}
-
-unsafe fn conn_unref(c: Conn) {
-    if c.is_null() {
-        return;
-    }
-    (*c).refs -= 1;
-    if (*c).refs > 0 {
-        return;
-    }
-    (*c).hs_timeout = None;
-    for b in (*c).outq.drain(..) {
-        g_bytes_unref(b);
-    }
-    if !(*c).cur_write.is_null() {
-        g_bytes_unref((*c).cur_write);
-    }
-    if !(*c).ch.is_null() {
-        glib::g_object_unref((*c).ch.cast());
-    }
-    if !(*c).link.is_null() {
-        ssh_link_unref((*c).link);
-    }
-    if !(*c).sock_in.is_null() {
-        glib::g_object_unref((*c).sock_in);
-    }
-    if !(*c).sock.is_null() {
-        g_io_stream_close((*c).sock, null_mut(), null_mut());
-        glib::g_object_unref((*c).sock);
-    }
-    if !(*c).cancel.is_null() {
-        glib::g_object_unref((*c).cancel);
-    }
-    let srv = (*c).srv;
-    drop(Box::from_raw(c));
-    if !srv.is_null() && (*srv).live_conns > 0 {
-        (*srv).live_conns -= 1;
-        if (*srv).stopping && (*srv).live_conns == 0 {
-            quit_server_loop();
-        }
-    }
-}
-
-pub(crate) unsafe fn conn_abort(c: Conn, graceful_write_fin: bool) {
-    if (*c).closing {
-        return;
-    }
-    (*c).closing = true;
-    (*c).hs_timeout = None;
-    if !(*c).srv.is_null() {
-        (*(*c).srv).active_conns.retain(|&x| x != c);
-    }
-    if !(*c).ch.is_null() {
-        ssh_channel_force_close((*c).ch);
-    }
-    if !(*c).sock.is_null() {
-        let s = g_socket_connection_get_socket((*c).sock);
-        if !s.is_null() {
-            g_socket_shutdown(s, (!graceful_write_fin) as Gboolean, 1, null_mut());
-        }
-    }
-    g_cancellable_cancel((*c).cancel);
-    conn_unref(c); // drops the server's owning ref
-}
-
-unsafe extern "C" fn on_sock_written(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    let mut err: *mut GError = null_mut();
-    let ok = g_output_stream_write_all_finish(src, res, null_mut(), &mut err) != 0;
-    (*c).sock_writing = false;
-    if !(*c).cur_write.is_null() {
-        let n = g_bytes_get_size((*c).cur_write);
-        (*c).outq_bytes = (*c).outq_bytes.saturating_sub(n);
-        g_bytes_unref(std::mem::replace(&mut (*c).cur_write, null_mut()));
-    }
-    if !ok || (*c).closing {
-        if !err.is_null() && !is_cancelled(err) {
-            trace(&format!("relay: socket write failed id={}: {}", id_text(c), err_text(err)));
-        }
-        clear_error(&mut err);
-        conn_abort(c, false);
-        conn_unref(c);
-        return;
-    }
-    pump_sock_write(c);
-    if !(*c).closing && !(*c).ch.is_null() {
-        maybe_read_channel(c);
-    }
-    conn_unref(c);
-}
-
-unsafe fn pump_sock_write(c: Conn) {
-    if (*c).sock_writing || (*c).closing {
-        return;
-    }
-    let Some(next) = (*c).outq.pop_front() else {
-        if (*c).close_after_drain {
-            if (*c).draining_exit && !(*c).peer_eof {
-                if !(*c).fin_sent {
-                    (*c).fin_sent = true;
-                    if !(*c).ch.is_null() {
-                        ssh_channel_force_close((*c).ch);
-                    }
-                    let s = if (*c).sock.is_null() { null_mut() } else { g_socket_connection_get_socket((*c).sock) };
-                    if !s.is_null() {
-                        g_socket_shutdown(s, 0, 1, null_mut());
-                    }
-                }
-            } else {
-                conn_abort(c, true);
-            }
-        }
-        return;
-    };
-    (*c).cur_write = next;
-    (*c).sock_writing = true;
-    let mut len = 0usize;
-    let ptr = g_bytes_get_data(next, &mut len);
-    g_output_stream_write_all_async((*c).sock_out, ptr, len, PRIORITY_DEFAULT, (*c).cancel, on_sock_written, conn_ref(c));
-}
-
-unsafe fn queue_sock_bytes(c: Conn, bytes: *mut c_void) {
-    (*c).outq_bytes += g_bytes_get_size(bytes);
-    (*c).outq.push_back(bytes);
-    pump_sock_write(c);
-}
-
-fn build_frame(kind: u8, payload: &[u8]) -> *mut c_void {
-    let mut buf = Vec::with_capacity(5 + payload.len());
+fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::with_capacity(HEADER + payload.len());
     buf.push(kind);
-    buf.extend_from_slice(&put_be32(payload.len() as u32));
+    buf.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     buf.extend_from_slice(payload);
-    glib::bytes_new(&buf)
-}
-
-unsafe fn send_err_and_close(c: Conn, msg: &[u8]) {
-    if (*c).closing || (*c).close_after_drain {
-        return;
-    }
-    (*c).hs_timeout = None;
-    let mut line = b"ERR ".to_vec();
-    line.extend(msg.iter().map(|&b| if b == b'\r' || b == b'\n' { b' ' } else { b }));
-    line.push(b'\n');
-    (*c).close_after_drain = true;
-    queue_sock_bytes(c, glib::bytes_new(&line));
-}
-
-unsafe fn maybe_finish_exit(c: Conn) {
-    if (*c).closing || (*c).channel_error || (*c).close_after_drain {
-        return;
-    }
-    if !(*c).out_eof || !(*c).err_eof || !(*c).exit_done {
-        return;
-    }
-    trace(&format!(
-        "relay: channel exit id={} status={} stdout={} stderr={} stdin={}{}",
-        id_text(c),
-        (*c).exit_status,
-        (*c).out_total,
-        (*c).err_total,
-        (*c).in_total,
-        if (*c).ch_in_closed { " (stdin ended)" } else { "" }
-    ));
-    (*c).draining_exit = true;
-    (*c).close_after_drain = true;
-    queue_sock_bytes(c, build_frame(b'X', &put_be32((*c).exit_status as u32)));
-}
-
-unsafe fn on_ch_read_done(src: *mut c_void, res: *mut c_void, c: Conn, is_stderr: bool) {
-    if is_stderr {
-        (*c).reading_err = false;
-    } else {
-        (*c).reading_out = false;
-    }
-    let mut err: *mut GError = null_mut();
-    let n = g_input_stream_read_finish(src, res, &mut err);
-    if (*c).closing {
-        clear_error(&mut err);
-        conn_unref(c);
-        return;
-    }
-    if n > 0 {
-        let n = n as usize;
-        if is_stderr {
-            (*c).err_total += n as u64;
-        } else {
-            (*c).out_total += n as u64;
-        }
-        let frame = if is_stderr { build_frame(b'R', &(&(*c).err_buf)[..n]) } else { build_frame(b'O', &(&(*c).out_buf)[..n]) };
-        queue_sock_bytes(c, frame);
-        maybe_read_channel(c);
-    } else if n == 0 {
-        if is_stderr {
-            (*c).err_eof = true;
-        } else {
-            (*c).out_eof = true;
-        }
-        maybe_finish_exit(c);
-    } else {
-        if !err.is_null() && !is_cancelled(err) {
-            trace(&format!("relay: channel read error id={}: {}", id_text(c), err_text(err)));
-        }
-        clear_error(&mut err);
-        (*c).channel_error = true;
-        conn_abort(c, false); // link lost: close without X
-    }
-    conn_unref(c);
-}
-
-unsafe extern "C" fn on_ch_stdout(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    on_ch_read_done(src, res, data.cast(), false);
-}
-
-unsafe extern "C" fn on_ch_stderr(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    on_ch_read_done(src, res, data.cast(), true);
-}
-
-unsafe fn maybe_read_channel(c: Conn) {
-    if (*c).closing || (*c).channel_error || (*c).ch.is_null() {
-        return;
-    }
-    if (*c).outq_bytes >= RELAY_OUTQ_HIGH {
-        return; // backpressure on this channel only
-    }
-    if !(*c).out_eof && !(*c).reading_out {
-        (*c).reading_out = true;
-        g_input_stream_read_async((*c).ch_out, (*c).out_buf.as_mut_ptr().cast(), RELAY_MAX_FRAME, PRIORITY_DEFAULT, (*c).cancel, on_ch_stdout, conn_ref(c));
-    }
-    if !(*c).err_eof && !(*c).reading_err {
-        (*c).reading_err = true;
-        g_input_stream_read_async((*c).ch_err, (*c).err_buf.as_mut_ptr().cast(), RELAY_MAX_FRAME, PRIORITY_DEFAULT, (*c).cancel, on_ch_stderr, conn_ref(c));
-    }
-}
-
-unsafe extern "C" fn on_ch_exit(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    let mut err: *mut GError = null_mut();
-    let status = ssh_channel_wait_exit_finish(src.cast(), res, (&mut err as *mut *mut GError).cast());
-    if (*c).closing {
-        clear_error(&mut err);
-        conn_unref(c);
-        return;
-    }
-    if !err.is_null() {
-        trace(&format!("relay: channel wait_exit error id={}: {}", id_text(c), err_text(err)));
-        clear_error(&mut err);
-        (*c).channel_error = true;
-        conn_abort(c, false); // link lost: close without X
-    } else {
-        (*c).exit_done = true;
-        (*c).exit_status = status;
-        maybe_finish_exit(c);
-    }
-    conn_unref(c);
-}
-
-// ---------------------------------------------------------------------------
-// Socket -> channel framing
-// ---------------------------------------------------------------------------
-
-unsafe extern "C" fn on_ch_written(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    let mut err: *mut GError = null_mut();
-    let n = g_output_stream_write_finish(src, res, &mut err);
-    if (*c).closing {
-        clear_error(&mut err);
-        conn_unref(c);
-        return;
-    }
-    if n > 0 {
-        (*c).ch_write_off += n as usize;
-        if (*c).ch_write_off < (*c).frame_len as usize {
-            pump_ch_write(c);
-        } else {
-            read_next_frame(c);
-        }
-    } else {
-        let lost = !err.is_null() && g_error_matches(err, g_io_error_quark(), IO_ERROR_CONNECTION_CLOSED) != 0;
-        clear_error(&mut err);
-        if lost {
-            (*c).channel_error = true;
-            conn_abort(c, false);
-        } else {
-            // Remote command closed stdin early; keep draining stdout/stderr/exit
-            (*c).ch_in_closed = true;
-            read_next_frame(c);
-        }
-    }
-    conn_unref(c);
-}
-
-unsafe fn pump_ch_write(c: Conn) {
-    let off = (*c).ch_write_off;
-    g_output_stream_write_async((*c).ch_in, (*c).frame_buf.as_ptr().add(off).cast(), (*c).frame_len as usize - off, PRIORITY_DEFAULT, (*c).cancel, Some(on_ch_written), conn_ref(c));
-}
-
-unsafe extern "C" fn on_ch_stdin_closed(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    g_output_stream_close_finish(src, res, null_mut());
-    if !(*c).closing {
-        read_next_frame(c);
-    }
-    conn_unref(c);
-}
-
-unsafe fn dispatch_frame(c: Conn) {
-    if (*c).draining_exit {
-        read_next_frame(c);
-        return;
-    }
-    match (*c).frame_type {
-        b'W' => {
-            let b = &(*c).frame_buf;
-            let rows = u16::from_be_bytes([b[0], b[1]]);
-            let cols = u16::from_be_bytes([b[2], b[3]]);
-            if (*c).tty && rows > 0 && cols > 0 {
-                ssh_channel_resize_pty((*c).ch, cols as c_int, rows as c_int);
-            }
-            read_next_frame(c);
-        }
-        b'E' => {
-            if !(*c).ch_in_closed {
-                (*c).ch_in_closed = true;
-                g_output_stream_close_async((*c).ch_in, PRIORITY_DEFAULT, (*c).cancel, Some(on_ch_stdin_closed), conn_ref(c));
-            } else {
-                read_next_frame(c);
-            }
-        }
-        b'I' => {
-            if (*c).ch_in_closed || (*c).frame_len == 0 {
-                read_next_frame(c);
-            } else {
-                (*c).in_total += (*c).frame_len as u64;
-                (*c).ch_write_off = 0;
-                pump_ch_write(c);
-            }
-        }
-        _ => {}
-    }
-}
-
-unsafe extern "C" fn on_frame_body(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    let mut got = 0usize;
-    let mut err: *mut GError = null_mut();
-    let ok = g_input_stream_read_all_finish(src, res, &mut got, &mut err) != 0;
-    clear_error(&mut err);
-    if (*c).closing || !ok || got < (*c).frame_len as usize {
-        conn_abort(c, false);
-        conn_unref(c);
-        return;
-    }
-    dispatch_frame(c);
-    conn_unref(c);
-}
-
-unsafe extern "C" fn on_frame_hdr(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    let mut got = 0usize;
-    let mut err: *mut GError = null_mut();
-    let ok = g_input_stream_read_all_finish(src, res, &mut got, &mut err) != 0;
-    clear_error(&mut err);
-    if (*c).closing || !ok || got < 5 {
-        (*c).peer_eof = true;
-        // Relay exited or closed socket: finish if FIN was already sent or not draining
-        if !(*c).close_after_drain || (*c).fin_sent {
-            conn_abort(c, (*c).fin_sent);
-        }
-        conn_unref(c);
-        return;
-    }
-    let h = (*c).frame_hdr;
-    let kind = h[0];
-    let len = u32::from_be_bytes([h[1], h[2], h[3], h[4]]);
-    let valid = len as usize <= RELAY_MAX_FRAME && (kind == b'I' || (kind == b'E' && len == 0) || (kind == b'W' && len == 4));
-    if !valid {
-        trace(&format!("relay: bad frame id={} type=0x{:02x} len={}", id_text(c), kind, len));
-        conn_abort(c, false);
-        conn_unref(c);
-        return;
-    }
-    (*c).frame_type = kind;
-    (*c).frame_len = len;
-    if len == 0 {
-        dispatch_frame(c);
-    } else {
-        g_input_stream_read_all_async((*c).sock_in, (*c).frame_buf.as_mut_ptr().cast(), len as usize, PRIORITY_DEFAULT, (*c).cancel, Some(on_frame_body), conn_ref(c));
-    }
-    conn_unref(c);
-}
-
-unsafe fn read_next_frame(c: Conn) {
-    if (*c).closing || ((*c).close_after_drain && !(*c).draining_exit) {
-        return;
-    }
-    g_input_stream_read_all_async((*c).sock_in, (*c).frame_hdr.as_mut_ptr().cast(), 5, PRIORITY_DEFAULT, (*c).cancel, Some(on_frame_hdr), conn_ref(c));
-}
-
-// ---------------------------------------------------------------------------
-// Handshake state machine
-// ---------------------------------------------------------------------------
-
-unsafe extern "C" fn on_channel_opened(_src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    let mut err: *mut GError = null_mut();
-    let ch = ssh_link_open_channel_finish((*c).link, res, (&mut err as *mut *mut GError).cast());
-    if (*c).closing {
-        if !ch.is_null() {
-            glib::g_object_unref(ch.cast());
-        }
-        clear_error(&mut err);
-        conn_unref(c);
-        return;
-    }
-    if ch.is_null() {
-        trace(&format!("relay: channel open failed id={}: {}", id_text(c), if err.is_null() { "error".to_string() } else { err_text(err) }));
-        let msg = if err.is_null() { b"could not open channel".to_vec() } else { err_message(err).to_vec() };
-        send_err_and_close(c, &msg);
-        clear_error(&mut err);
-        conn_unref(c);
-        return;
-    }
-    (*c).hs_timeout = None;
-    (*c).ch = ch;
-    (*c).ch_out = g_io_stream_get_input_stream(ch.cast());
-    (*c).ch_err = ssh_channel_get_stderr(ch);
-    (*c).ch_in = g_io_stream_get_output_stream(ch.cast());
-
-    trace(&format!("relay: channel open id={} tty={}", id_text(c), (*c).tty as i32));
-    let ok_line: &[u8] = if (*c).tty { b"OK tty\n" } else { b"OK\n" };
-    queue_sock_bytes(c, glib::bytes_new(ok_line));
-
-    ssh_channel_wait_exit_async(ch, (*c).cancel, Some(on_ch_exit), conn_ref(c));
-    maybe_read_channel(c);
-    read_next_frame(c);
-    conn_unref(c);
-}
-
-fn is_digit(b: u8) -> bool {
-    b.is_ascii_digit()
+    buf
 }
 
 /// "<rows> <cols>", both 0..65535
-unsafe fn parse_size_line(line: *const c_char) -> Option<(c_int, c_int)> {
-    if line.is_null() || !is_digit(*line as u8) {
-        return None;
-    }
-    let mut end1: *mut c_char = null_mut();
-    let rows = g_ascii_strtoll(line, &mut end1, 10);
-    if end1.is_null() || *end1 as u8 != b' ' || !is_digit(*end1.add(1) as u8) {
-        return None;
-    }
-    let mut end2: *mut c_char = null_mut();
-    let cols = g_ascii_strtoll(end1.add(1), &mut end2, 10);
-    if end2.is_null() || *end2 != 0 {
-        return None;
-    }
-    if !(0..=65535).contains(&rows) || !(0..=65535).contains(&cols) {
-        return None;
-    }
-    Some((rows as c_int, cols as c_int))
+fn parse_size(line: &[u8]) -> Option<(c_int, c_int)> {
+    let number = |digits: &str| -> Option<c_int> {
+        let all_digits = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+        digits.parse().ok().filter(|n| all_digits && *n <= 65535)
+    };
+    let (rows, cols) = std::str::from_utf8(line).ok()?.split_once(' ')?;
+    Some((number(rows)?, number(cols)?))
 }
 
-/// Free a line read from the socket, zeroed first (a ticket)
-unsafe fn wipe_line(line: *mut c_char) {
-    if !line.is_null() {
-        let n = CStr::from_ptr(line).to_bytes().len();
-        wipe(std::slice::from_raw_parts_mut(line.cast::<u8>(), n));
-        glib::g_free(line.cast());
+impl Conn {
+    fn id_text(&self) -> String {
+        self.st.borrow().grant.as_ref().map_or_else(|| "-".to_owned(), |g| g.id.clone())
     }
-}
 
-unsafe fn read_hs_line(c: Conn) {
-    g_data_input_stream_read_line_async((*c).sock_in, PRIORITY_DEFAULT, (*c).cancel, on_hs_line, conn_ref(c));
-}
+    fn is_closing(&self) -> bool {
+        self.st.borrow().closing
+    }
 
-unsafe extern "C" fn on_hs_line(src: *mut c_void, res: *mut c_void, data: *mut c_void) {
-    let c = data.cast::<RelayConn>();
-    let mut len = 0usize;
-    let mut err: *mut GError = null_mut();
-    let line = g_data_input_stream_read_line_finish(src, res, &mut len, &mut err);
-    if (*c).closing || line.is_null() {
-        wipe_line(line);
-        clear_error(&mut err);
-        match (*c).hs_err {
-            Some(e) if !(*c).closing => send_err_and_close(c, e.to_bytes()),
-            _ => conn_abort(c, false),
-        }
-        conn_unref(c);
-        return;
+    fn channel(&self) -> Option<Rc<SshChannel>> {
+        self.st.borrow().channel.clone()
     }
-    if len > RELAY_MAX_HANDSHAKE_LEN {
-        wipe_line(line);
-        send_err_and_close(c, b"handshake line too long");
-        conn_unref(c);
-        return;
+
+    /// End the connection; its calls in flight still answer, to nobody
+    pub(super) fn abort(&self, graceful: bool) {
+        if std::mem::replace(&mut self.st.borrow_mut().closing, true) {
+            return;
+        }
+        let timeout = self.st.borrow_mut().timeout.take();
+        drop(timeout);
+        let ours = self.server.conns.borrow_mut().remove(&self.id);
+        if let Some(ch) = self.channel() {
+            ch.force_close();
+        }
+        let _ = self.sock.socket().shutdown(!graceful, true);
+        self.cancel.cancel();
+        drop(ours); // the caller has its own
     }
-    (*c).hs_line += 1;
-    match (*c).hs_line {
-        1 => {
-            let ok = CStr::from_ptr(line).to_bytes() == RELAY_PROTO_LINE;
-            glib::g_free(line.cast());
-            if !ok {
-                send_err_and_close(c, b"unsupported protocol");
-            } else {
-                read_hs_line(c);
-            }
+
+    // --- Channel -> socket
+
+    fn send(self: &Rc<Self>, bytes: Vec<u8>) {
+        {
+            let mut st = self.st.borrow_mut();
+            st.queued += bytes.len();
+            st.queue.push_back(bytes);
         }
-        2 => {
-            let got = consume_ticket(CStr::from_ptr(line).to_bytes());
-            wipe_line(line);
-            match got {
-                Some((link, tty, id)) => {
-                    (*c).link = link;
-                    (*c).tty = tty;
-                    (*c).ticket_id = Some(id);
-                }
-                None => (*c).hs_err = Some(c"invalid ticket"),
-            }
-            read_hs_line(c);
-        }
-        3 => {
-            if (*c).hs_err.is_none() {
-                match parse_size_line(line) {
-                    Some((rows, cols)) => {
-                        (*c).rows = rows;
-                        (*c).cols = cols;
-                    }
-                    None => (*c).hs_err = Some(c"invalid window size"),
-                }
-            }
-            glib::g_free(line.cast());
-            read_hs_line(c);
-        }
-        _ => {
-            // Line 4: the command (g_strescape()d so multi-line scripts such as
-            // ipynb_bridge.py pass intact)
-            if let Some(e) = (*c).hs_err {
-                glib::g_free(line.cast());
-                send_err_and_close(c, e.to_bytes());
-                conn_unref(c);
+        self.write_next();
+    }
+
+    fn write_next(self: &Rc<Self>) {
+        let next = {
+            let mut st = self.st.borrow_mut();
+            if st.writing || st.closing {
                 return;
             }
-            let cmd = g_strcompress(line);
-            glib::g_free(line.cast());
-            let shell = *cmd == 0;
-            let (kind, arg) = if shell { (KIND_SHELL, c"xterm-256color".as_ptr()) } else { (KIND_EXEC, cmd.cast_const()) };
-            let (mut cols, mut rows) = (0, 0);
-            if (*c).tty {
-                cols = if (*c).cols > 0 { (*c).cols } else { 80 };
-                rows = if (*c).rows > 0 { (*c).rows } else { 24 };
+            let next = st.queue.pop_front();
+            st.writing = next.is_some();
+            next
+        };
+        let Some(bytes) = next else {
+            self.queue_drained();
+            return;
+        };
+        let me = Rc::clone(self);
+        self.sock.output_stream().write_all_async(bytes, PRIORITY, Some(&self.cancel), move |res| {
+            let (bytes, error) = match res {
+                Ok((bytes, _, error)) => (bytes, error),
+                Err((bytes, error)) => (bytes, Some(error)),
+            };
+            me.written(bytes.len(), error);
+        });
+    }
+
+    fn written(self: &Rc<Self>, len: usize, error: Option<glib::Error>) {
+        {
+            let mut st = self.st.borrow_mut();
+            st.writing = false;
+            st.queued = st.queued.saturating_sub(len);
+        }
+        if let Some(e) = error {
+            if !e.matches(gio::IOErrorEnum::Cancelled) {
+                trace(&format!("relay: socket write failed id={}: {}", self.id_text(), e.message()));
             }
-            ssh_link_open_channel_async((*c).link, kind, arg, cols, rows, (*c).cancel, Some(on_channel_opened), conn_ref(c));
-            glib::g_free(cmd.cast());
+            self.abort(false);
+            return;
+        }
+        self.write_next();
+        self.read_channel();
+    }
+
+    /// Everything is written: end when it was the last
+    fn queue_drained(&self) {
+        let (draining_exit, fin_sent) = {
+            let mut st = self.st.borrow_mut();
+            if !st.close_after_drain {
+                return;
+            }
+            let waits = st.draining_exit && !st.peer_eof;
+            (waits, waits && std::mem::replace(&mut st.fin_sent, true))
+        };
+        if !draining_exit {
+            self.abort(true);
+        } else if !fin_sent {
+            // the helper closes its side once it has read the exit status
+            if let Some(ch) = self.channel() {
+                ch.force_close();
+            }
+            let _ = self.sock.socket().shutdown(false, true);
         }
     }
-    conn_unref(c);
+
+    fn refuse(self: &Rc<Self>, message: &str) {
+        {
+            let mut st = self.st.borrow_mut();
+            if st.closing || st.close_after_drain {
+                return;
+            }
+            st.timeout = None;
+            st.close_after_drain = true;
+        }
+        self.send(format!("ERR {}\n", message.replace(['\r', '\n'], " ")).into_bytes());
+    }
+
+    /// Send the exit status once it is known and both outputs ended
+    fn finish_exit(self: &Rc<Self>) {
+        let status = {
+            let mut st = self.st.borrow_mut();
+            if st.closing || st.failed || st.close_after_drain || !st.outputs.iter().all(|o| o.ended) {
+                return;
+            }
+            let Some(status) = st.exit else { return };
+            st.draining_exit = true;
+            st.close_after_drain = true;
+            status
+        };
+        let id = self.id_text();
+        {
+            let st = self.st.borrow();
+            trace(&format!(
+                "relay: channel exit id={id} status={status} stdout={} stderr={} stdin={}{}",
+                st.outputs[0].total,
+                st.outputs[1].total,
+                st.stdin_total,
+                if st.stdin_closed { " (stdin ended)" } else { "" }
+            ));
+        }
+        self.send(frame(b'X', &status.to_be_bytes()));
+    }
+
+    /// The link is lost: close without an exit status
+    fn channel_failed(&self) {
+        self.st.borrow_mut().failed = true;
+        self.abort(false);
+    }
+
+    /// Read both outputs, unless the socket is late: this channel only waits
+    fn read_channel(self: &Rc<Self>) {
+        for i in [0, 1] {
+            let ch = {
+                let mut st = self.st.borrow_mut();
+                if st.closing || st.failed || st.queued >= QUEUE_HIGH {
+                    return;
+                }
+                let Some(ch) = st.channel.clone() else { return };
+                let out = &mut st.outputs[i];
+                if out.ended || std::mem::replace(&mut out.reading, true) {
+                    continue;
+                }
+                ch
+            };
+            let stream = if i == 0 { ch.stdout() } else { ch.stderr() };
+            let me = Rc::clone(self);
+            stream.read_async(vec![0u8; FRAME_MAX], PRIORITY, Some(&self.cancel), move |res| {
+                me.channel_read(i, res.map(|(buf, n)| frame(b"OR"[i], &buf[..n])).map_err(|(_, e)| e));
+            });
+        }
+    }
+
+    /// A frame of output i (empty: its end)
+    fn channel_read(self: &Rc<Self>, i: usize, res: Result<Vec<u8>, glib::Error>) {
+        let len = {
+            let mut st = self.st.borrow_mut();
+            let out = &mut st.outputs[i];
+            out.reading = false;
+            let len = res.as_ref().map_or(0, |f| f.len() - HEADER);
+            out.total += len as u64;
+            out.ended = res.is_ok() && len == 0;
+            len
+        };
+        if self.is_closing() {
+            return;
+        }
+        match res {
+            Ok(frame) if len > 0 => {
+                self.send(frame);
+                self.read_channel();
+            }
+            Ok(_) => self.finish_exit(),
+            Err(e) => {
+                if !e.matches(gio::IOErrorEnum::Cancelled) {
+                    trace(&format!("relay: channel read error id={}: {}", self.id_text(), e.message()));
+                }
+                self.channel_failed();
+            }
+        }
+    }
+
+    pub(super) fn channel_exited(self: &Rc<Self>, status: Result<c_int, glib::Error>) {
+        match status {
+            Ok(status) => {
+                self.st.borrow_mut().exit = Some(status);
+                self.finish_exit();
+            }
+            Err(e) => {
+                trace(&format!("relay: channel wait_exit error id={}: {}", self.id_text(), e.message()));
+                self.channel_failed();
+            }
+        }
+    }
+
+    // --- Socket -> channel
+
+    /// Read exactly len bytes; None when the socket ended before
+    fn read_exactly(self: &Rc<Self>, len: usize, done: impl FnOnce(&Rc<Self>, Option<Vec<u8>>) + 'static) {
+        let me = Rc::clone(self);
+        self.input.read_all_async(vec![0u8; len], PRIORITY, Some(&self.cancel), move |res| {
+            let bytes = match res {
+                Ok((buf, n, None)) if n == buf.len() => Some(buf),
+                _ => None,
+            };
+            done(&me, bytes.filter(|_| !me.is_closing()));
+        });
+    }
+
+    fn next_frame(self: &Rc<Self>) {
+        {
+            let st = self.st.borrow();
+            if st.closing || (st.close_after_drain && !st.draining_exit) {
+                return;
+            }
+        }
+        self.read_exactly(HEADER, |me, header| match header {
+            Some(h) => me.frame_header(h[0], u32::from_be_bytes([h[1], h[2], h[3], h[4]]) as usize),
+            None => {
+                // The relay exited or closed the socket: finish if the end was
+                // already sent, or when nothing is left to send
+                let (draining, fin_sent) = {
+                    let mut st = me.st.borrow_mut();
+                    st.peer_eof = true;
+                    (st.close_after_drain, st.fin_sent)
+                };
+                if !draining || fin_sent {
+                    me.abort(fin_sent);
+                }
+            }
+        });
+    }
+
+    fn frame_header(self: &Rc<Self>, kind: u8, len: usize) {
+        let valid = match kind {
+            b'I' => len <= FRAME_MAX,
+            b'E' => len == 0,
+            b'W' => len == 4,
+            _ => false,
+        };
+        if !valid {
+            trace(&format!("relay: bad frame id={} type=0x{kind:02x} len={len}", self.id_text()));
+            self.abort(false);
+        } else if len == 0 {
+            self.frame(kind, Vec::new());
+        } else {
+            self.read_exactly(len, move |me, body| match body {
+                Some(body) => me.frame(kind, body),
+                None => me.abort(false),
+            });
+        }
+    }
+
+    fn frame(self: &Rc<Self>, kind: u8, body: Vec<u8>) {
+        let (ignored, tty, stdin_closed) = {
+            let st = self.st.borrow();
+            (st.draining_exit, st.grant.as_ref().is_some_and(|g| g.tty), st.stdin_closed)
+        };
+        let Some(ch) = self.channel().filter(|_| !ignored) else {
+            self.next_frame();
+            return;
+        };
+        match kind {
+            b'W' => {
+                if let ([r1, r0, c1, c0], true) = (&body[..], tty) {
+                    let (rows, cols) = (u16::from_be_bytes([*r1, *r0]), u16::from_be_bytes([*c1, *c0]));
+                    ch.resize_pty(PtySize { cols: cols.into(), rows: rows.into() }); // 0: nothing
+                }
+                self.next_frame();
+            }
+            b'E' if !stdin_closed => {
+                self.st.borrow_mut().stdin_closed = true;
+                let me = Rc::clone(self);
+                ch.stdin().close_async(PRIORITY, Some(&self.cancel), move |_| me.next_frame());
+            }
+            b'I' if !stdin_closed && !body.is_empty() => {
+                self.st.borrow_mut().stdin_total += body.len() as u64;
+                let me = Rc::clone(self);
+                ch.stdin().write_all_async(body, PRIORITY, Some(&self.cancel), move |res| {
+                    me.channel_written(match res {
+                        Ok((_, _, error)) => error,
+                        Err((_, error)) => Some(error),
+                    });
+                });
+            }
+            _ => self.next_frame(),
+        }
+    }
+
+    fn channel_written(self: &Rc<Self>, error: Option<glib::Error>) {
+        if self.is_closing() {
+            return;
+        }
+        if let Some(e) = error {
+            // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
+            if e.matches(gio::IOErrorEnum::BrokenPipe) {
+                self.channel_failed();
+                return;
+            }
+            // The command closed its stdin early: its outputs and exit status
+            // are still to come
+            self.st.borrow_mut().stdin_closed = true;
+        }
+        self.next_frame();
+    }
+
+    // --- Handshake
+
+    fn read_line(self: &Rc<Self>) {
+        let me = Rc::clone(self);
+        self.input.read_line_async(PRIORITY, Some(&self.cancel), move |res| {
+            if me.is_closing() {
+                return;
+            }
+            match res {
+                Ok(Some(mut line)) => {
+                    me.handshake_line(&line);
+                    wipe(&mut line); // the ticket
+                }
+                _ => {
+                    let refusal = me.st.borrow().refusal;
+                    match refusal {
+                        Some(message) => me.refuse(message),
+                        None => me.abort(false),
+                    }
+                }
+            }
+        });
+    }
+
+    fn handshake_line(self: &Rc<Self>, line: &[u8]) {
+        if line.len() > LINE_MAX {
+            self.refuse("handshake line too long");
+            return;
+        }
+        let line = until_nul(line);
+        let (number, refusal) = {
+            let mut st = self.st.borrow_mut();
+            st.line += 1;
+            (st.line, st.refusal)
+        };
+        match number {
+            1 => {
+                if line != PROTOCOL {
+                    self.refuse("unsupported protocol");
+                    return;
+                }
+            }
+            2 => {
+                let grant = consume_ticket(line);
+                let mut st = self.st.borrow_mut();
+                // told after the last line, as every refusal from here on
+                st.refusal = grant.is_none().then_some("invalid ticket");
+                st.grant = grant;
+            }
+            3 => {
+                if refusal.is_none() {
+                    let size = parse_size(line);
+                    let mut st = self.st.borrow_mut();
+                    st.refusal = size.is_none().then_some("invalid window size");
+                    st.size = size.unwrap_or_default();
+                }
+            }
+            _ => {
+                match refusal {
+                    Some(message) => self.refuse(message),
+                    None => self.open_channel(line),
+                }
+                return;
+            }
+        }
+        self.read_line();
+    }
+
+    /// Line 4: the command (g_strescape()d so that multi-line scripts such as
+    /// ipynb_bridge.py pass intact), empty for a login shell
+    fn open_channel(&self, line: &[u8]) {
+        let command = cstring(&strcompress(line));
+        let kind = if command.is_empty() { ChannelKind::Shell } else { ChannelKind::Exec(command) };
+        let (link, size) = {
+            let st = self.st.borrow();
+            let Some(grant) = &st.grant else { return };
+            let (rows, cols) = st.size;
+            let size = PtySize { cols: if cols > 0 { cols } else { 80 }, rows: if rows > 0 { rows } else { 24 } };
+            (grant.link.clone(), grant.tty.then_some(size))
+        };
+        let (events, id) = (Arc::clone(&self.server.events), self.id);
+        link.open_channel_async(kind, size, Some(&self.cancel), move |channel| {
+            let _ = events.push(Event::Opened(id, channel));
+        });
+    }
+
+    pub(super) fn channel_opened(self: &Rc<Self>, channel: Result<SshChannel, glib::Error>) {
+        let id = self.id_text();
+        let channel = match channel {
+            Ok(channel) => channel,
+            Err(e) => {
+                trace(&format!("relay: channel open failed id={id}: {}", e.message()));
+                self.refuse(e.message());
+                return;
+            }
+        };
+        let tty = {
+            let mut st = self.st.borrow_mut();
+            st.timeout = None;
+            st.grant.as_ref().is_some_and(|g| g.tty)
+        };
+        trace(&format!("relay: channel open id={id} tty={}", tty as i32));
+        let (events, conn) = (Arc::clone(&self.server.events), self.id);
+        channel.wait_exit_async(Some(&self.cancel), move |status| {
+            let _ = events.push(Event::Exited(conn, status));
+        });
+        self.st.borrow_mut().channel = Some(Rc::new(channel));
+        self.send(if tty { b"OK tty\n".to_vec() } else { b"OK\n".to_vec() });
+        self.read_channel();
+        self.next_frame();
+    }
+
+    pub(super) fn handshake_timeout(&self) {
+        if self.channel().is_none() {
+            trace(&format!("relay: handshake timeout id={}", self.id_text()));
+            self.abort(false);
+        }
+    }
 }
 
-unsafe extern "C" fn on_hs_timeout(data: *mut c_void) -> Gboolean {
-    let c = data.cast::<RelayConn>();
-    // the source is being dispatched: destroying it is fine, it ends with
-    // this call (G_SOURCE_REMOVE)
-    if let Some(src) = (*c).hs_timeout.take() {
-        g_source_unref_only(src.as_ptr());
-        std::mem::forget(src); // unreferenced only, not destroyed
+#[cfg(test)]
+mod tests {
+    use super::parse_size;
+
+    #[test]
+    fn sizes() {
+        assert_eq!(parse_size(b"24 80"), Some((24, 80)));
+        assert_eq!(parse_size(b"0 65535"), Some((0, 65535)));
+        for bad in [&b""[..], b"24", b"24 ", b" 24 80", b"24  80", b"24 80 ", b"+1 2", b"-1 2", b"1 65536", b"1 99999999999999999999"] {
+            assert_eq!(parse_size(bad), None);
+        }
     }
-    trace(&format!("relay: handshake timeout id={}", id_text(c)));
-    conn_abort(c, false);
-    0
-}
-
-/// Drop the ref the connection held on its timeout source, which GLib
-/// destroys after its last dispatch
-unsafe fn g_source_unref_only(src: *mut c_void) {
-    extern "C" {
-        fn g_source_unref(source: *mut c_void);
-    }
-    g_source_unref(src);
-}
-
-/// The socket service's "incoming" signal
-pub(crate) unsafe extern "C" fn on_incoming(_svc: *mut c_void, sock: *mut c_void, _src: *mut c_void, data: *mut c_void) -> Gboolean {
-    let srv = data.cast::<RelayServer>();
-    if (*srv).stopping {
-        return 1;
-    }
-    enable_nodelay(sock);
-
-    let sock_in = g_data_input_stream_new(g_io_stream_get_input_stream(sock));
-    g_data_input_stream_set_newline_type(sock_in, DATA_STREAM_NEWLINE_TYPE_LF);
-    let c = Box::into_raw(Box::new(RelayConn {
-        refs: 1, // owned by srv.active_conns until conn_abort()
-        srv,
-        sock: g_object_ref(sock),
-        sock_in,
-        sock_out: g_io_stream_get_output_stream(sock),
-        cancel: g_cancellable_new(),
-        hs_timeout: None,
-        hs_line: 0,
-        hs_err: None,
-        link: null_mut(),
-        tty: false,
-        ticket_id: None,
-        rows: 0,
-        cols: 0,
-        ch: null_mut(),
-        ch_out: null_mut(),
-        ch_err: null_mut(),
-        ch_in: null_mut(),
-        outq: VecDeque::new(),
-        outq_bytes: 0,
-        cur_write: null_mut(),
-        sock_writing: false,
-        reading_out: false,
-        reading_err: false,
-        out_eof: false,
-        err_eof: false,
-        exit_done: false,
-        exit_status: -1,
-        out_total: 0,
-        err_total: 0,
-        in_total: 0,
-        channel_error: false,
-        close_after_drain: false,
-        draining_exit: false,
-        fin_sent: false,
-        peer_eof: false,
-        closing: false,
-        out_buf: [0; RELAY_MAX_FRAME],
-        err_buf: [0; RELAY_MAX_FRAME],
-        frame_hdr: [0; 5],
-        frame_buf: [0; RELAY_MAX_FRAME],
-        frame_type: 0,
-        frame_len: 0,
-        ch_write_off: 0,
-        ch_in_closed: false,
-    }));
-
-    (*srv).live_conns += 1;
-    (*srv).active_conns.push(c);
-
-    let t = g_timeout_source_new_seconds(RELAY_HANDSHAKE_SEC);
-    g_source_set_callback(t, on_hs_timeout, c.cast(), None);
-    g_source_attach(t, SERVER_CTX.load(Ordering::SeqCst));
-    (*c).hs_timeout = OwnedSource::from_raw(t);
-
-    read_hs_line(c);
-    1
 }

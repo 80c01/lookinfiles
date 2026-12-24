@@ -7,12 +7,12 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 5496 | -14845 |
-| raw_ptr | 38798 | 5832 | -32966 |
-| extern_fn | 6957 | 464 | -6493 |
+| unsafe | 20341 | 5195 | -15146 |
+| raw_ptr | 38798 | 4849 | -33949 |
+| extern_fn | 6957 | 342 | -6615 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
-| transmute | 264 | 26 | -238 |
+| transmute | 264 | 23 | -241 |
 
 ## Step 2b: MainThreadCell statics: 100 %
 
@@ -118,9 +118,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 81 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 95.7 %
+## Step 4: layer 1 (foundation): 95.2 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 158 modules of layer 1 (docs/architecture.md) since the end of step 3 (8712 then, 374 now). 137 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 160 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 411 now). 139 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -135,6 +135,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | code/jump_list.rs | 11 | 0 | 19 | 0 | safe |
 | code/lsp_protocol.rs | 33 | 0 | 90 | 0 | safe |
 | core/app_paths.rs | 7 | 0 | 9 | 1 | in progress |
+| core/async_stream.rs | 0 | 17 | 0 | 36 | in progress |
 | core/containers.rs | 9 | 0 | 36 | 0 | safe |
 | core/countdown.rs | 9 | 0 | 22 | 0 | safe |
 | core/date_bins.rs | 2 | 0 | 6 | 0 | safe |
@@ -142,6 +143,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | core/disk_remote.rs | 7 | 0 | 20 | 0 | safe |
 | core/disk_scan.rs | 32 | 0 | 126 | 0 | safe |
 | core/disk_volumes.rs | 14 | 2 | 89 | 2 | in progress |
+| core/event_queue.rs | 0 | 0 | 0 | 0 | safe |
 | core/file_types.rs | 12 | 1 | 18 | 0 | in progress |
 | core/folder_complete.rs | 5 | 0 | 15 | 0 | safe |
 | core/i18n.rs | 5 | 3 | 41 | 19 | in progress |
@@ -158,8 +160,8 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | core/sftp_client.rs | 61 | 0 | 292 | 0 | safe |
 | core/sftp_proto.rs | 20 | 0 | 46 | 0 | safe |
 | core/ssh_askpass.rs | 18 | 4 | 122 | 6 | in progress |
-| core/ssh_link.rs | 51 | 48 | 161 | 135 | in progress |
-| core/ssh_session.rs | 60 | 6 | 235 | 7 | in progress |
+| core/ssh_lib.rs | 0 | 79 | 0 | 101 | in progress |
+| core/ssh_session.rs | 60 | 0 | 235 | 0 | safe |
 | core/ssh_target.rs | 0 | 0 | 0 | 0 | safe |
 | core/sunburst_layout.rs | 3 | 0 | 8 | 0 | safe |
 | core/sysstat.rs | 33 | 0 | 89 | 0 | safe |
@@ -283,9 +285,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 89.0 %
+## Step 5: widgets and features (layers 2 to 5): 92.6 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 360 modules above layer 1 since the crates of step 5 came in (27477 then, 3034 now). 194 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 359 modules above layer 1 since the crates of step 5 came in (27475 then, 2028 now). 201 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -294,11 +296,11 @@ Progress = the share of `unsafe` + raw pointers gone from the 360 modules above 
 | chrome/ | 13 | 0 | 1817 | 77 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 26 | 2978 | 62 |
-| core/ | 24 | 5 | 1816 | 1270 |
+| core/ | 23 | 12 | 1814 | 288 |
 | debug/ | 8 | 5 | 1160 | 14 |
 | diskuse/ | 7 | 6 | 761 | 14 |
 | editor/ | 44 | 25 | 2646 | 402 |
-| explorer/ | 24 | 10 | 1914 | 90 |
+| explorer/ | 24 | 10 | 1914 | 66 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 14 | 5 | 468 | 19 |
 | git/ | 13 | 12 | 1219 | 5 |

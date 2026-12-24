@@ -144,7 +144,13 @@ pub mod core {
     pub mod sftp_client;
     pub mod sftp_proto;
     #[cfg(have_libssh)]
+    pub mod async_stream;
+    #[cfg(have_libssh)]
+    pub mod event_queue;
+    #[cfg(have_libssh)]
     pub mod ssh_channel;
+    #[cfg(have_libssh)]
+    pub mod ssh_lib;
     #[cfg(have_libssh)]
     pub mod ssh_link;
     #[cfg(have_libssh)]

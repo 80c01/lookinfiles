@@ -2,20 +2,13 @@
 //! and quiet once someone else drained it.
 
 use crate::support::Suite;
-use gio::ffi::{
-    g_inet_address_new_loopback, g_inet_socket_address_new, g_socket_accept, g_socket_bind, g_socket_close, g_socket_connect,
-    g_socket_get_fd, g_socket_get_local_address, g_socket_listen, g_socket_new, g_socket_receive, g_socket_send, GSocket,
-    G_SOCKET_FAMILY_IPV4, G_SOCKET_PROTOCOL_TCP, G_SOCKET_TYPE_STREAM,
-};
-use glib::ffi::{
-    g_main_context_iteration, g_main_context_new, g_main_context_unref, g_source_attach, g_source_destroy, g_source_set_callback,
-    g_source_unref, g_usleep, gboolean, gpointer, GError, GMainContext, GSource, G_IO_IN, G_IO_OUT,
-};
-use glib::gobject_ffi::g_object_unref;
-use lookin::core::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};
-use std::cell::Cell;
-use std::ffi::c_int;
-use std::ptr::null_mut;
+use glib::ffi::{G_IO_IN, G_IO_OUT};
+use lookin::core::ssh_watch::SocketWatch;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 pub const SUITE: Suite = Suite {
     name: "ssh_watch",
@@ -28,130 +21,84 @@ pub const SUITE: Suite = Suite {
     ..Suite::BASE
 };
 
-/// A Cell: the callback counts through a pointer while the case holds the
-/// Count
-struct Count {
-    calls: Cell<c_int>,
-}
+type Count = Arc<AtomicU32>;
 
-unsafe extern "C" fn on_ready(data: gpointer) -> gboolean {
-    // SAFETY: the case's Count
-    unsafe { (*(data as *const Count)).calls.set((*(data as *const Count)).calls.get() + 1) };
-    glib::ffi::GTRUE // G_SOURCE_CONTINUE
-}
-
-/// Run the context without blocking a few times; how many dispatches
-fn spin(ctx: *mut GMainContext, c: &Count) -> c_int {
-    c.calls.set(0);
+/// Run the context without blocking a few times; how many calls
+fn spin(ctx: &glib::MainContext, c: &Count) -> u32 {
+    c.store(0, Ordering::SeqCst);
     for _ in 0..5 {
-        // SAFETY: the case's context
-        unsafe { g_main_context_iteration(ctx, glib::ffi::GFALSE) };
+        ctx.iteration(false);
     }
-    c.calls.get()
+    c.load(Ordering::SeqCst)
 }
 
 /// Two connected TCP sockets on the loopback
-fn pair() -> (*mut GSocket, *mut GSocket) {
-    // SAFETY: GIO calls on objects of ours, unreferenced at the end
-    unsafe {
-        let mut error: *mut GError = null_mut();
-        let listener = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, &mut error);
-        assert!(error.is_null());
-        let lo = g_inet_address_new_loopback(G_SOCKET_FAMILY_IPV4);
-        let any = g_inet_socket_address_new(lo, 0);
-        assert!(g_socket_bind(listener, any, glib::ffi::GTRUE, &mut error) != 0);
-        assert!(g_socket_listen(listener, &mut error) != 0);
-        let bound = g_socket_get_local_address(listener, &mut error);
-        let a = g_socket_new(G_SOCKET_FAMILY_IPV4, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_TCP, &mut error);
-        assert!(g_socket_connect(a, bound, null_mut(), &mut error) != 0);
-        let b = g_socket_accept(listener, null_mut(), &mut error);
-        assert!(error.is_null());
-        g_object_unref(bound.cast());
-        g_object_unref(any.cast());
-        g_object_unref(lo.cast());
-        g_object_unref(listener.cast());
-        (a, b)
-    }
+fn pair() -> (TcpStream, TcpStream) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let a = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    (a, listener.accept().unwrap().0)
 }
 
-/// A watch of b's socket for cond, calling on_ready with c, on ctx
-fn watch(b: *mut GSocket, cond: u32, c: &Count, ctx: *mut GMainContext) -> *mut GSource {
-    // SAFETY: a live socket; c outlives the source (destroyed in the case)
-    unsafe {
-        let src = ssh_watch_new(g_socket_get_fd(b) as i64, cond);
-        assert!(!src.is_null());
-        g_source_set_callback(src, Some(on_ready), (c as *const Count as *mut Count).cast(), None);
-        g_source_attach(src, ctx);
-        src
-    }
+#[cfg(unix)]
+fn socket(s: &TcpStream) -> i64 {
+    std::os::fd::AsRawFd::as_raw_fd(s).into()
+}
+
+#[cfg(windows)]
+fn socket(s: &TcpStream) -> i64 {
+    std::os::windows::io::AsRawSocket::as_raw_socket(s) as i64
+}
+
+/// A watch of s for cond, counting its calls
+fn watch(s: &TcpStream, cond: u32, c: &Count, ctx: &glib::MainContext) -> SocketWatch {
+    let c = c.clone();
+    SocketWatch::new(socket(s), cond, ctx, move || {
+        c.fetch_add(1, Ordering::SeqCst);
+    })
+    .unwrap()
 }
 
 fn readable_until_drained() {
-    let (a, b) = pair();
-    // SAFETY: objects of ours, freed at the end
-    unsafe {
-        let ctx = g_main_context_new();
-        let c = Count { calls: Cell::new(0) };
-        let src = watch(b, G_IO_IN, &c, ctx);
-
-        assert_eq!(spin(ctx, &c), 0); // nothing to read
-        assert_eq!(g_socket_send(a, c"hello".as_ptr().cast(), 5, null_mut(), null_mut()), 5);
-        g_usleep(20000);
-        assert!(spin(ctx, &c) > 0); // data waiting
-        let mut buf = [0 as std::ffi::c_char; 16];
-        assert_eq!(g_socket_receive(b, buf.as_mut_ptr().cast(), buf.len(), null_mut(), null_mut()), 5); // another reader drains it
-        assert_eq!(spin(ctx, &c), 0); // quiet again: no busy loop
-
-        g_source_destroy(src);
-        g_source_unref(src);
-        g_main_context_unref(ctx);
-        g_object_unref(a.cast());
-        g_object_unref(b.cast());
-    }
+    let (mut a, mut b) = pair();
+    let (ctx, c) = (glib::MainContext::new(), Count::default());
+    let w = watch(&b, G_IO_IN, &c, &ctx);
+    assert_eq!(spin(&ctx, &c), 0); // nothing to read
+    a.write_all(b"hello").unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(spin(&ctx, &c) > 0); // data waiting
+    assert_eq!(b.read(&mut [0u8; 16]).unwrap(), 5); // another reader drains it
+    assert_eq!(spin(&ctx, &c), 0); // quiet again: no busy loop
+    a.write_all(b"more").unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    drop(w);
+    assert_eq!(spin(&ctx, &c), 0); // no call once it is dropped
+    assert_eq!(Arc::strong_count(&c), 1); // its function freed too
+    assert!(SocketWatch::new(-1, G_IO_IN, &ctx, || ()).is_none());
 }
 
 fn writable_and_hangup() {
     let (a, b) = pair();
-    // SAFETY: objects of ours, freed at the end
-    unsafe {
-        let ctx = g_main_context_new();
-        let c = Count { calls: Cell::new(0) };
-        let src = watch(b, G_IO_OUT, &c, ctx);
-        assert!(spin(ctx, &c) > 0); // an idle socket is writable
-        g_source_destroy(src);
-        g_source_unref(src);
+    let (ctx, c) = (glib::MainContext::new(), Count::default());
+    let w = watch(&b, G_IO_OUT, &c, &ctx);
+    assert!(spin(&ctx, &c) > 0); // an idle socket is writable
+    drop(w);
 
-        let src = watch(b, G_IO_IN, &c, ctx);
-        g_socket_close(a, null_mut()); // the peer goes away
-        g_usleep(20000);
-        assert!(spin(ctx, &c) > 0);
-        g_source_destroy(src);
-        g_source_unref(src);
-
-        assert!(g_socket_get_fd(b) >= 0); // never closed by the watch
-        g_main_context_unref(ctx);
-        g_object_unref(a.cast());
-        g_object_unref(b.cast());
-    }
+    let w = watch(&b, G_IO_IN, &c, &ctx);
+    drop(a); // the peer goes away
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(spin(&ctx, &c) > 0);
+    drop(w);
+    assert!(b.local_addr().is_ok()); // never closed by the watch
 }
 
 fn change_condition() {
-    let (a, b) = pair();
-    // SAFETY: objects of ours, freed at the end
-    unsafe {
-        let ctx = g_main_context_new();
-        let c = Count { calls: Cell::new(0) };
-        let src = watch(b, G_IO_IN, &c, ctx);
-        assert_eq!(spin(ctx, &c), 0); // idle, nothing to read
-        ssh_watch_set_condition(src, G_IO_IN | G_IO_OUT);
-        assert!(spin(ctx, &c) > 0); // writable now asked
-        assert!(ssh_watch_state(src) & G_IO_OUT != 0);
-        ssh_watch_set_condition(src, G_IO_IN);
-        assert_eq!(spin(ctx, &c), 0); // quiet again
-        g_source_destroy(src);
-        g_source_unref(src);
-        g_main_context_unref(ctx);
-        g_object_unref(a.cast());
-        g_object_unref(b.cast());
-    }
+    let (_a, b) = pair();
+    let (ctx, c) = (glib::MainContext::new(), Count::default());
+    let w = watch(&b, G_IO_IN, &c, &ctx);
+    assert_eq!(spin(&ctx, &c), 0); // idle, nothing to read
+    w.set_condition(G_IO_IN | G_IO_OUT);
+    assert!(spin(&ctx, &c) > 0); // writable now asked
+    assert!(w.state() & G_IO_OUT != 0);
+    w.set_condition(G_IO_IN);
+    assert_eq!(spin(&ctx, &c), 0); // quiet again
 }

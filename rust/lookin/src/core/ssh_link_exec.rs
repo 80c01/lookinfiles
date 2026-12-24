@@ -2,21 +2,18 @@
 //! ssh program started, no login of its own. stdin is written and stdout and
 //! stderr read together, in a main context of the call's own.
 
-use super::ssh_channel::{ssh_channel_force_close, ssh_channel_get_stderr, ssh_channel_wait_exit_sync, SshChannel};
-use super::ssh_link::{ssh_link_open_channel_sync, SshLink};
+#![forbid(unsafe_code)]
+
+use super::ssh_channel::{ChannelKind, SshChannel};
+use super::ssh_link::SshLink;
 use crate::gettext::tr;
 use gtk4::gio::{self, prelude::*};
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
 use std::cell::RefCell;
-use std::ffi::{c_int, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, CStr};
 use std::rc::Rc;
 
 const CHUNK: usize = 16384;
-const CHANNEL_KIND_EXEC: c_int = 0;
-
-type GError = c_void;
 
 /// What the reads, the write and the close in flight share
 #[derive(Default)]
@@ -83,16 +80,14 @@ fn write_input(r: &Shared, sink: &gio::OutputStream, input: &[u8], cancel: Optio
 
 /// stdout and stderr of a channel, input written to its stdin, run in a
 /// main context of its own; the first error, if any
-fn collect(ch: &gio::IOStream, stderr: Option<gio::InputStream>, input: &[u8], cancel: Option<&gio::Cancellable>) -> Run {
+fn collect(ch: &SshChannel, input: &[u8], cancel: Option<&gio::Cancellable>) -> Run {
     let ctx = glib::MainContext::new();
     let r: Shared = Rc::default();
     // the channel completes in the thread-default context
     let done = ctx.with_thread_default(|| {
-        read_next(&r, &ch.input_stream(), 0, cancel);
-        if let Some(err) = &stderr {
-            read_next(&r, err, 1, cancel);
-        }
-        write_input(&r, &ch.output_stream(), input, cancel);
+        read_next(&r, &ch.stdout(), 0, cancel);
+        read_next(&r, &ch.stderr(), 1, cancel);
+        write_input(&r, &ch.stdin(), input, cancel);
         while r.borrow().pending > 0 {
             ctx.iteration(true);
         }
@@ -103,98 +98,37 @@ fn collect(ch: &gio::IOStream, stderr: Option<gio::InputStream>, input: &[u8], c
     r.take()
 }
 
-/// The exit status of a channel, waited for
-fn wait_exit(ch: &gio::IOStream, cancel: Option<&gio::Cancellable>) -> Result<c_int, glib::Error> {
-    let mut code: c_int = -1;
-    let mut error: *mut GError = null_mut();
-    let raw: *mut gio::ffi::GIOStream = ch.to_glib_none().0;
-    let c: *mut gio::ffi::GCancellable = cancel.to_glib_none().0;
-    // SAFETY: an SshChannel, NULL or a cancellable; the error handed over
-    unsafe {
-        ssh_channel_wait_exit_sync(raw.cast(), c.cast(), &mut code, &mut error);
-        if !error.is_null() {
-            return Err(from_glib_full(error.cast::<glib::ffi::GError>()));
-        }
-    }
-    Ok(code)
-}
-
-/// run_here() once the channel is open: the status, stdout and stderr
-fn run_channel(ch: gio::IOStream, input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
-    let raw: *mut gio::ffi::GIOStream = ch.to_glib_none().0;
-    let raw = raw.cast::<SshChannel>();
-    // SAFETY: an SshChannel; its stderr a stream it owns, taken with a ref
-    let stderr: Option<gio::InputStream> = unsafe {
-        let p = ssh_channel_get_stderr(raw).cast::<gio::ffi::GInputStream>();
-        (!p.is_null()).then(|| from_glib_none(p))
-    };
-    let mut run = collect(&ch, stderr, input, cancel);
-    let mut code: c_int = -1;
-    if run.error.is_none() {
-        match wait_exit(&ch, cancel) {
-            Ok(c) => code = c,
-            Err(e) => run.error = Some(e),
-        }
-    }
-    if run.error.is_none() && code < 0 {
-        let m = tr("the remote command ended without an exit status");
-        // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
-        run.error = Some(glib::Error::new(gio::IOErrorEnum::BrokenPipe, &m.to_string_lossy()));
-    }
-    // SAFETY: an SshChannel
-    unsafe { ssh_channel_force_close(raw) };
-    match run.error {
-        Some(e) => Err(e),
-        None => {
-            let [out, err] = run.buf;
-            Ok((code, out, err))
-        }
-    }
-}
+/// An exit status, stdout and stderr
+type Output = (c_int, Vec<u8>, Vec<u8>);
 
 /// Open an exec channel of command on link and run it here (not the main
 /// thread)
-///
-/// # Safety
-/// `link` a link.
-unsafe fn run_here(link: *mut SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>)
-                   -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
-    let mut error: *mut GError = null_mut();
-    let c: *mut gio::ffi::GCancellable = cancel.to_glib_none().0;
-    let ch = ssh_link_open_channel_sync(link, CHANNEL_KIND_EXEC, command.as_ptr(), 0, 0, c.cast(), &mut error);
-    if ch.is_null() {
-        let e: Option<glib::Error> = from_glib_full(error.cast::<glib::ffi::GError>());
-        return Err(e.unwrap_or_else(silent_error)); // it said nothing
+fn run_here(link: &SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Output, glib::Error> {
+    let ch = link.open_channel_sync(ChannelKind::Exec(command.to_owned()), None, cancel)?;
+    let run = collect(&ch, input, cancel);
+    if let Some(e) = run.error {
+        return Err(e);
     }
-    run_channel(from_glib_full(ch.cast::<gio::ffi::GIOStream>()), input, cancel)
+    let code = ch.wait_exit(cancel)?;
+    if code < 0 {
+        // G_IO_ERROR_CONNECTION_CLOSED is G_IO_ERROR_BROKEN_PIPE
+        let m = tr("the remote command ended without an exit status");
+        return Err(glib::Error::new(gio::IOErrorEnum::BrokenPipe, &m.to_string_lossy()));
+    }
+    let [out, err] = run.buf;
+    Ok((code, out, err))
 }
-
-fn silent_error() -> glib::Error {
-    glib::Error::new(gio::IOErrorEnum::Failed, "")
-}
-
-struct LinkPtr(*mut SshLink);
-// SAFETY: the caller waits for the thread, which alone uses it meanwhile
-unsafe impl Send for LinkPtr {}
 
 /// Run command on link: write input to its stdin, then close it; its exit
 /// status, stdout and stderr. On the main thread it waits for a worker
-/// thread (the channel's sync calls refuse the main thread).
-///
-/// # Safety
-/// `link` a link.
-pub unsafe fn ssh_link_exec(link: *mut SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>)
-                            -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
+/// thread (the channel's blocking calls refuse the main thread).
+pub fn ssh_link_exec(link: &SshLink, command: &CStr, input: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Output, glib::Error> {
     if !glib::MainContext::default().is_owner() {
         return run_here(link, command, input, cancel);
     }
-    let link = LinkPtr(link);
     std::thread::scope(|s| {
-        let worker = std::thread::Builder::new().name("ssh-exec".into()).spawn_scoped(s, move || {
-            let link = link;
-            // SAFETY: the link stays valid: this thread is joined below
-            unsafe { run_here(link.0, command, input, cancel) }
-        });
-        worker.expect("thread").join().unwrap_or_else(|_| Err(silent_error()))
+        let worker = std::thread::Builder::new().name("ssh-exec".into()).spawn_scoped(s, || run_here(link, command, input, cancel));
+        let failed = || glib::Error::new(gio::IOErrorEnum::Failed, "");
+        worker.expect("thread").join().unwrap_or_else(|_| Err(failed()))
     })
 }

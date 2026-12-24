@@ -84,15 +84,20 @@ Layers, from bottom to top
   with the application on Linux (unit-tested with a fake ssh).
   `ssh_session_transport()` reports the active transport (`libssh`,
   multiplexed OpenSSH, or separate OpenSSH connections).
-- `ssh_link`, `ssh_channel`, `ssh_watch`, `ssh_trace`,
+- `ssh_lib`, `ssh_link`, `ssh_channel`, `ssh_watch`, `ssh_trace`,
   `ssh_link_exec`, `ssh_process`, `ssh_relay`, `ssh_relay_helper`,
   `ssh_relay_main` — optional libssh transport (`HAVE_LIBSSH`, default on
   Windows, opt-in via `LOOKINFILES_SSH_LIBSSH=1` on Unix; see
   [remote-libssh.md](remote-libssh.md)): one non-blocking libssh session per
-  machine on its own thread, channels exposed as `GIOStream`s, a loopback
+  machine on its own thread, channels exposed as GIO streams, a loopback
   relay for external processes (kernels, language servers, terminals;
   `lookinfiles-relay.exe` on Windows for ConPTY), and `SshProcess` unifying
-  `GSubprocess` and libssh channels.
+  `GSubprocess` and libssh channels. `ssh_lib` is the only module that calls
+  libssh.
+- `event_queue` — `EventQueue`, the events other threads send to a thread
+  that owns its state (the link's, the relay's), with timers (unit-tested).
+- `async_stream` — GIO input and output streams over a source or a sink that
+  answers later from another thread (`Reply`; unit-tested).
 - `ssh_askpass` — ssh password and passphrase prompts: ssh runs this program
   again as `SSH_ASKPASS` (`ssh_askpass_is_helper()`, first test of `main()`),
   which hands the prompt to the instance over loopback TCP with a random
