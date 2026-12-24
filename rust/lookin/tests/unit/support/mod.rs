@@ -24,6 +24,8 @@ pub mod preview_raw;
 pub mod md_out;
 pub mod mode_state;
 pub mod media_test_files;
+#[cfg(have_vte)]
+pub mod terminal_raw;
 pub mod terminal_spy;
 pub mod runner;
 pub mod widget_tree;

@@ -38,6 +38,12 @@ fn init() {
 
 #[cfg(have_vte)]
 mod vte {
+    use crate::support::terminal_raw::{term_current_box, term_layout_apply, term_layout_apply_spare,
+                                        term_layout_capture, term_layout_capture_box, term_new_pane,
+                                        term_notebook_of, term_snapshot_free, term_snapshot_restore,
+                                        term_snapshot_same_panes, term_snapshot_take, terminal_attach_tab,
+                                        terminal_detach_tab, terminal_init, terminal_last_focused, terminal_move_tab,
+                                        terminal_workspace_box};
     use lookin::core::app_types::App;
     use crate::support::display::{no_display, window};
     use crate::support::{cstr, owned, setenv, tmp_dir};
@@ -45,14 +51,8 @@ mod vte {
     use glib::gobject_ffi::{g_object_get_data, g_object_ref_sink, g_object_set_data_full, g_object_unref, GObject};
     use gtk4::ffi as g;
     
-    use lookin::terminal::term_layout::{
-        term_layout_apply, term_layout_apply_spare, term_layout_capture, term_layout_capture_box, term_pane_count, term_snapshot_free, term_snapshot_restore,
-        term_snapshot_same_panes, term_snapshot_take, terminal_attach_tab, terminal_detach_tab,
-    };
-    use lookin::terminal::terminal::{
-        term_all_panes, term_current_box, term_new_pane, term_notebook_of, term_spawn_pane, terminal_free, terminal_init, terminal_last_focused, terminal_move_tab,
-        terminal_workspace_box, terminal_workspace_init,
-    };
+    use lookin::terminal::term_layout::term_pane_count;
+    use lookin::terminal::terminal::{term_all_panes, term_spawn_pane, terminal_free, terminal_workspace_init};
     use std::cell::Cell;
     use std::path::PathBuf;
     use std::ptr::null_mut;
@@ -222,8 +222,7 @@ mod vte {
     }
 
     fn notebook_of(w: *mut g::GtkWidget) -> *mut g::GtkNotebook {
-        // SAFETY: a terminal of the panel
-        unsafe { term_notebook_of(w) }
+        term_notebook_of(w)
     }
 
     fn current_page(nb: *mut g::GtkNotebook) -> i32 {

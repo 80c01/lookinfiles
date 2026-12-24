@@ -5,6 +5,8 @@
 //! stepping back or forward restores the exact arrangement without closing
 //! running terminals.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, app_layout_held, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{App, VirtualLayout};
 use crate::editor::editor_notebooks::editor_remove_empty_notebooks;
@@ -12,8 +14,7 @@ use crate::editor::editor_tagbar::{editor_tagbar_states_restore, editor_tagbar_s
                                    editor_tagbar_states_take, EditorTagbarStates};
 use crate::glib::{Gboolean, FALSE};
 #[cfg(have_vte)]
-use crate::terminal::term_layout::{term_snapshot_free, term_snapshot_restore, term_snapshot_same_panes,
-                                   term_snapshot_take, TermSnapshot};
+use crate::terminal::term_layout::{term_snapshot_restore, term_snapshot_same_panes, term_snapshot_take, TermSnapshot};
 use crate::widgets::panels::panels_resizing;
 use crate::workspace::editor_layout::{editor_layout_restore, editor_layout_snapshot,
                                       editor_snapshot_same_panes, EditorSnapshot};
@@ -22,8 +23,6 @@ use crate::workspace::layout_store::SavedLayout;
 use crate::workspace::layouts::{layouts_apply_panels, layouts_capture, layouts_preview_active};
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
-#[cfg(have_vte)]
-use std::ptr::null_mut;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -35,7 +34,7 @@ struct LayoutEntry {
     editor: EditorSnapshot,
     tagbars: EditorTagbarStates,
     #[cfg(have_vte)]
-    terms: *mut TermSnapshot,
+    terms: Option<Box<TermSnapshot>>,
 }
 
 /// The history of a workspace (in its Ext); an entry is shared while it
@@ -56,16 +55,6 @@ struct LayoutHistoryState {
     enabled: Cell<bool>,
     busy: Cell<bool>,                        // capturing, restoring or updating chrome
     settle_id: Cell<Option<glib::SourceId>>, // pending settle timeout
-}
-
-impl Drop for LayoutEntry {
-    fn drop(&mut self) {
-        // SAFETY: the snapshots the entry owns, freed once
-        unsafe {
-            #[cfg(have_vte)]
-            term_snapshot_free(self.terms);
-        }
-    }
 }
 
 /// The state, made on first use
@@ -141,20 +130,17 @@ fn notify_chrome(app: App) {
 fn capture_entry(app: App) -> Rc<LayoutEntry> {
     let st = state_get(app);
     let prev = st.busy.replace(true); // layouts_capture() emits APP_EVENT_LAYOUT_CHANGED
-    // SAFETY: the application; the snapshots are owned by the entry
-    let e = {
-        Rc::new(LayoutEntry { panels: Box::new(layouts_capture(app, b"")), editor: editor_layout_snapshot(app),
-                              tagbars: editor_tagbar_states_take(app),
-                              #[cfg(have_vte)]
-                              terms: term_snapshot_take(app) })
-    };
+    let e = Rc::new(LayoutEntry { panels: Box::new(layouts_capture(app, b"")), editor: editor_layout_snapshot(app),
+                                  tagbars: editor_tagbar_states_take(app),
+                                  #[cfg(have_vte)]
+                                  terms: term_snapshot_take(app) });
     if let Some(st) = state_of(app) {
         st.busy.set(prev);
     }
     e
 }
 
-unsafe fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
+fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
     if std::ptr::eq(a, b) {
         return true;
     }
@@ -168,7 +154,7 @@ unsafe fn entries_same(a: &LayoutEntry, b: &LayoutEntry) -> bool {
         return false;
     }
     #[cfg(have_vte)]
-    if a.panels.term_vis != FALSE && term_snapshot_same_panes(a.terms, b.terms) == FALSE {
+    if a.panels.term_vis != FALSE && !term_snapshot_same_panes(a.terms.as_deref(), b.terms.as_deref()) {
         return false;
     }
     true
@@ -182,8 +168,7 @@ fn record_now(app: App, notify: bool) -> bool {
     let Some(history) = current_history(app) else { return false };
     // Compared with no borrow held
     let cur = history.stack.borrow().current().cloned();
-    // SAFETY: the snapshots of both entries are live (owned by them)
-    if cur.is_some_and(|cur| unsafe { entries_same(&cur, &next) }) {
+    if cur.is_some_and(|cur| entries_same(&cur, &next)) {
         return false;
     }
     history.stack.borrow_mut().push(next);
@@ -314,14 +299,11 @@ fn step(app: App, back: bool) {
         st.busy.set(true);
     }
     editor_layout_restore(app, &target.editor, None);
-    // SAFETY: the snapshots the entry owns
-    unsafe {
-        #[cfg(have_vte)]
-        term_snapshot_restore(app, target.terms, null_mut());
-        editor_remove_empty_notebooks(app);
-        layouts_apply_panels(app, Some(&target.panels));
-        editor_tagbar_states_restore(app, &target.tagbars);
-    }
+    #[cfg(have_vte)]
+    term_snapshot_restore(app, target.terms.as_deref(), None);
+    editor_remove_empty_notebooks(app);
+    layouts_apply_panels(app, Some(&target.panels));
+    editor_tagbar_states_restore(app, &target.tagbars);
     app_emit(app, APP_EVENT_CHROME_CHANGED);
     if let Some(st) = state_of(app) {
         st.busy.set(false);

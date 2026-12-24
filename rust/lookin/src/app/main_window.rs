@@ -104,7 +104,7 @@ use crate::core::app_types::{PREVIEW_TEXT_PADDING_X, PREVIEW_TEXT_PADDING_Y, SOR
 
 
 #[cfg(have_vte)]
-use crate::terminal::terminal::terminal_init_in;
+use crate::terminal::terminal::terminal_init;
 use crate::tasks::task_run::task_run_latex_saved;
 
 /// The raw pointer of a widget, for AppData and the C-shaped modules (no
@@ -334,7 +334,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     app.term_scroll.set(Some(term_scroll.upcast_ref()));
     #[cfg(have_vte)]
     {
-        terminal_init_in(app, Some(&term_scroll));
+        terminal_init(app, Some(&term_scroll));
         profile::mark("terminal");
     }
     workspace::workspaces_init(app);

@@ -48,6 +48,8 @@ mod t {
                                    APP_EVENT_LAYOUT_REBUILT};
     
     use lookin::explorer::remote_store::{add_machine, remote_free, RemoteMachine};
+    use crate::support::terminal_raw::{term_current_box, term_notebook_of, terminal_add_tab, terminal_forget, terminal_init,
+                                       terminal_last_focused, terminal_move_tab, terminal_workspace_box};
     use lookin::terminal::terminal::*;
     use lookin::theme::palette::{palette_reset, palette_set, PAL_BG_TERMINAL};
     use std::cell::Cell;
@@ -228,16 +230,16 @@ mod t {
         unsafe { tab_text(vte).unwrap_or("").starts_with("in ") }
     }
 
-    unsafe fn data(vte: *mut g::GtkWidget, key: &CStr) -> *mut c_void {
-        unsafe { go::g_object_get_data(vte.cast(), key.as_ptr()) }
+    fn state(vte: *mut g::GtkWidget) -> std::rc::Rc<TermState> {
+        term_state(&lookin::gtk_glue::app_widget::<gtk4::Widget>(vte).expect("a terminal"))
     }
 
-    unsafe fn spawned(vte: *mut g::GtkWidget) -> bool {
-        unsafe { !data(vte, c"lookin-term-spawned").is_null() }
+    fn spawned(vte: *mut g::GtkWidget) -> bool {
+        state(vte).spawned.get()
     }
 
-    unsafe fn exited(vte: *mut g::GtkWidget) -> bool {
-        unsafe { !data(vte, c"lookin-term-exited").is_null() }
+    fn exited(vte: *mut g::GtkWidget) -> bool {
+        state(vte).exited.get()
     }
 
     unsafe fn shown_text(vte: *mut g::GtkWidget) -> String {
@@ -491,7 +493,7 @@ mod t {
             let t = last_pane();
             assert!(wait_for(|| log_has_lines(1)));
             assert_eq!(log_text(&shell_log()), format!("{} typed line\n", base()));
-            assert!(data(t, c"lookin-term-typed").is_null());
+            assert!(state(t).typed.borrow().is_none());
             terminal_open_typed(app, None);
             assert_eq!(pane_count(), 2);
             // A remote shell: ssh with a cd to its folder (~ left out of the
@@ -504,7 +506,7 @@ mod t {
             let rm = add_machine(app, m);
             terminal_open_remote(app, Some(b"m1"));
             let r = last_pane();
-            assert_eq!(s(data(r, c"lookin-term-remote").cast()), Some("Box"));
+            assert_eq!(state(r).remote.borrow().as_deref(), Some(&b"Box"[..]));
             assert!(wait_for(|| exited(r)));
             let text = log_text(&ssh_log());
             assert!(text.ends_with(" fakehost cd ~/'a b' 2>/dev/null; exec $SHELL -l\n"), "{text}");
@@ -512,7 +514,7 @@ mod t {
             assert_eq!(s(app_notice_get(app, null_mut(), null_mut())), Some("Remote terminal on Box closed (SSH error)"));
             // Unknown machine: a local shell; NULL: nothing
             terminal_open_remote(app, Some(b"nope"));
-            assert!(data(last_pane(), c"lookin-term-remote").is_null());
+            assert!(state(last_pane()).remote.borrow().is_none());
             let n = pane_count();
             terminal_open_remote(app, None);
             assert_eq!(pane_count(), n);

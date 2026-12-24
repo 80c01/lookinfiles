@@ -17,7 +17,7 @@ use crate::editor::editor::{add_view, editor_open, editor_tab_of_path};
 use crate::editor::editor_notebooks::{editor_remove_empty_notebooks, move_page, move_tab, new_notebook, notebook_in, page_file, panel_notebooks, split};
 use crate::editor::editor_view::editor_view_watch_scroll;
 #[cfg(have_vte)]
-use crate::terminal::terminal::{terminal_add_tab_to, terminal_workspace_preview_tab_count};
+use crate::terminal::terminal::{terminal_add_tab, terminal_workspace_preview_tab_count};
 use crate::core::app_types::{App, EditorTab};
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data, widget_array};
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
@@ -313,7 +313,7 @@ fn restore_notebook(r: &mut Restore, node: &TabTreeNode, nb: &Notebook) {
         if index == TAB_TREE_TERMINAL {
             #[cfg(have_vte)]
             {
-                let vte = Some(terminal_add_tab_to(r.app, nb));
+                let vte = Some(terminal_add_tab(r.app, nb));
                 if is_current {
                     current = vte;
                 }

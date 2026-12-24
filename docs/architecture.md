@@ -2050,7 +2050,8 @@ Layers, from bottom to top
   `terminal_attach_tab()` keep a terminal running out of any notebook.
   `term_layout.rs` holds the layout half (pane tree of saved layouts,
   `term_layout_apply()` stacking the terminals beyond the tree in the last
-  pane, the snapshots).
+  pane, the snapshots). `vte_title.rs` reads the title the shell sets, when
+  the VTE the program runs with tells it (0.78).
 - `web_engine` — the web view of a browser tab, whatever engine shows it
   (`web_engine_new()` with `WebEngineCallbacks`: changes, new window, close,
   addresses for the default application, notices). With WebKitGTK 6.0

@@ -688,11 +688,11 @@ pub fn code_problems_step(app: App, tab: &Tab, forward: bool, message: CodeNavMe
 }
 
 /// The Problems tab, opened where code_problems_show() puts it when
-/// closed, not shown nor focused; NULL without a preview
-pub fn code_problems_open(app: App) -> *mut Widget {
-    let Some(pp) = ensure_page(app) else { return null_mut() };
+/// closed, not shown nor focused; None without a preview
+pub fn code_problems_open(app: App) -> Option<gtk4::Widget> {
+    let pp = ensure_page(app)?;
     populate(&pp);
-    pp.page
+    app_widget(pp.page)
 }
 
 /// Close the Problems tab if it is open

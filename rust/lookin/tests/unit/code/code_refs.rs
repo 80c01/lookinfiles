@@ -505,10 +505,8 @@ fn pages() {
     // SAFETY: the world's app and notebook; its workspaces
     unsafe {
         let nb: *mut g::GtkNotebook = (*w.app).notebook.ptr().cast();
-        let refs = code_refs_open(w.app, 0);
-        let search = code_refs_open(w.app, 1);
-        assert!(!refs.is_null());
-        assert!(!search.is_null());
+        let refs: *mut g::GtkWidget = gtk4::prelude::ObjectType::as_ptr(&code_refs_open(w.app, 0).unwrap());
+        let search: *mut g::GtkWidget = gtk4::prelude::ObjectType::as_ptr(&code_refs_open(w.app, 1).unwrap());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 5);
         assert_eq!(g::gtk_notebook_page_num(nb, refs), 2);
         assert_eq!(g::gtk_notebook_page_num(nb, search), 3);

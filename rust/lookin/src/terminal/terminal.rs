@@ -4,12 +4,12 @@
 //! Without VTE, terminal_open() toggles the panel's notice. Shares
 //! terminal.rs with term_layout.
 //!
-//! The panel's widgets are gtk4-rs objects, read through app_widget().
+//! The panel's widgets are gtk4-rs objects.
+
+#![forbid(unsafe_code)]
 
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::AppData;
 use crate::core::app_types::App;
-use crate::gtk_glue::borrow_c;
 use gtk4::prelude::*;
 
 pub use crate::widgets::focus_route::TERM_TABS_GROUP;
@@ -20,24 +20,18 @@ mod vte_panel;
 #[cfg(have_vte)]
 pub use vte_panel::*;
 
-/// A widget field of the application, None when unset or without an application
-fn app_widget(app: App, f: impl FnOnce(&AppData) -> *mut gtk4::ffi::GtkWidget) -> Option<gtk4::Widget> {
-    // SAFETY: the application's widget fields give NULL or live widgets
-    unsafe { Some(f(app)).filter(|p| !p.is_null()).map(|p| borrow_c(p).clone()) }
-}
-
 /// The panel shown with a new terminal (its shell in cwd); returns it
 #[cfg(have_vte)]
 fn open_terminal(app: App, new_row: bool, cwd: Option<&[u8]>) -> Option<gtk4::Widget> {
-    let was_term_vis = app_widget(app, |a| a.term_scroll.ptr()).is_some_and(|w| w.get_visible());
+    let was_term_vis = app.term_scroll.get().is_some_and(|w| w.get_visible());
     if !was_term_vis {
         app_layout_begin(app);
     }
-    if let Some(rp) = app_widget(app, |a| a.right_paned.ptr()) {
+    if let Some(rp) = app.right_paned.get() {
         rp.set_visible(true);
     }
     if !was_term_vis {
-        if let Some(ts) = app_widget(app, |a| a.term_scroll.ptr()) {
+        if let Some(ts) = app.term_scroll.get() {
             ts.set_visible(true);
         }
     }
@@ -116,14 +110,14 @@ pub fn terminal_open(app: App, new_row: bool, cwd: Option<&[u8]>) {
     {
         let _ = (new_row, cwd);
         // No VTE installed: the panel is a notice instead of a terminal
-        let was_term_vis = app_widget(app, |a| a.term_scroll.ptr()).is_some_and(|w| w.get_visible());
+        let was_term_vis = app.term_scroll.get().is_some_and(|w| w.get_visible());
         app_layout_begin(app);
-        if let Some(ts) = app_widget(app, |a| a.term_scroll.ptr()) {
+        if let Some(ts) = app.term_scroll.get() {
             ts.set_visible(!was_term_vis);
         }
         app_emit(app, APP_EVENT_CHROME_CHANGED);
         app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-        if let Some(tv) = app_widget(app, |a| a.tree_view.ptr().cast()) {
+        if let Some(tv) = app.tree_view.get() {
             tv.grab_focus();
         }
     }

@@ -4,14 +4,14 @@
 
 use crate::core::app_events::{emit, layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
-use crate::core::app_types::{App, AppData, VirtualLayout};
+use crate::core::app_types::{App, VirtualLayout};
 use crate::core::remote_path;
 use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::take_out_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
-use crate::glib::{cstr, cstring, strdup, Gboolean};
-use crate::gtk_glue::{adopt, borrow_c, get_data_ptr, set_data_full, set_data_ptr, to_c};
+use crate::glib::{cstring, Gboolean};
+use crate::gtk_glue::{adopt, rust_data, set_rust_data};
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};
 use crate::theme::palette::{palette_color, PAL_ANSI_BLACK, PAL_BG_TERMINAL, PAL_EDITOR_SELECTION, PAL_TERM_CURSOR, PAL_TERM_FG};
@@ -19,14 +19,10 @@ use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_CENTER, PANE_ZON
 use crate::widgets::panels::update_active_panel_highlight;
 use crate::widgets::tab_drop;
 use std::rc::Rc;
-use gtk4::glib::translate::{from_glib_borrow, Borrowed};
 use gtk4::glib::WeakRef;
 use gtk4::{gdk, glib, Notebook, Widget};
-#[cfg(not(have_builtin_term))]
-use std::cell::Cell;
-use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::cell::{Cell, RefCell};
+use std::ffi::{c_int, c_uint};
 
 /// The terminal widget: VTE's (vte4), or the built-in one under the same API
 #[cfg(have_builtin_term)]
@@ -36,40 +32,9 @@ use vte4::{prelude::*, Format, PtyFlags, Terminal as Term};
 #[cfg(have_builtin_term)]
 use gtk4::prelude::*; // (in vte4's prelude)
 
-type CWidget = gtk4::ffi::GtkWidget;
-type CNotebook = gtk4::ffi::GtkNotebook;
-
 /// w is a terminal
 fn is_term(w: &Widget) -> bool {
     w.is::<Term>()
-}
-
-/// VTE_PROPERTY_ID_XTERM_TITLE of VTE
-#[cfg(not(have_builtin_term))]
-const VTE_PROPERTY_ID_XTERM_TITLE: c_int = 2;
-
-#[cfg(not(have_builtin_term))]
-type TermpropString = unsafe extern "C" fn(*mut vte4::ffi::VteTerminal, c_int, *mut usize) -> *const c_char;
-
-/// vte_terminal_get_termprop_string_by_id(), of VTE 0.78 (the C used it when
-/// built with 0.78 or later: VTE_CHECK_VERSION), looked up in the VTE the
-/// program runs with. None before 0.78: the tabs keep "Terminal".
-#[cfg(not(have_builtin_term))]
-fn termprop_string() -> Option<TermpropString> {
-    thread_local!(static FOUND: Cell<Option<Option<TermpropString>>> = const { Cell::new(None) });
-    FOUND.with(|f| {
-        if f.get().is_none() {
-            // SAFETY: a symbol of the process, of that type when present
-            let p = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"vte_terminal_get_termprop_string_by_id".as_ptr()) };
-            f.set(Some(if p.is_null() {
-                None
-            } else {
-                // SAFETY: the function of vteterminal.h
-                Some(unsafe { std::mem::transmute::<*mut c_void, TermpropString>(p) })
-            }));
-        }
-        f.get().flatten()
-    })
 }
 
 /// The terminal tells its xterm title (VTE 0.78 or later; the built-in
@@ -81,7 +46,7 @@ fn has_termprops() -> bool {
     }
     #[cfg(not(have_builtin_term))]
     {
-        termprop_string().is_some()
+        crate::terminal::vte_title::vte_has_title()
     }
 }
 
@@ -93,29 +58,8 @@ fn xterm_title(term: &Term) -> Option<Vec<u8>> {
     }
     #[cfg(not(have_builtin_term))]
     {
-        let get = termprop_string()?;
-        // SAFETY: a live terminal; the title is copied at once
-        unsafe { crate::glib::cstr(get(gtk4::glib::translate::ToGlibPtr::to_glib_none(term).0, VTE_PROPERTY_ID_XTERM_TITLE, null_mut())).map(<[u8]>::to_vec) }
+        crate::terminal::vte_title::vte_title(term)
     }
-}
-
-/// The widget at p, borrowed (None for NULL)
-///
-/// # Safety
-/// `p` is NULL or a live widget.
-unsafe fn widget(p: *mut CWidget) -> Option<Borrowed<Widget>> {
-    (!p.is_null()).then(|| borrow_c(p))
-}
-
-/// A widget field of the application, None for NULL
-fn app_widget(p: *mut CWidget) -> Option<Widget> {
-    // SAFETY: a widget field of the application: NULL or a live widget
-    unsafe { widget(p).map(|w| w.clone()) }
-}
-
-/// The raw pointer of a widget, for C-shaped callers (no reference)
-fn raw<W: IsA<Widget>>(w: &W) -> *mut CWidget {
-    w.upcast_ref::<Widget>().as_ptr()
 }
 
 /// The terminal panel: a stack with one box of panes per workspace (in
@@ -160,14 +104,8 @@ fn cur_term(app: App) -> Option<TermWs> {
 }
 
 /// Box of the shown workspace's panes, None before its first workspace
-pub(crate) fn cur_box(app: App) -> Option<gtk4::Box> {
+pub fn term_current_box(app: App) -> Option<gtk4::Box> {
     cur_term(app).and_then(|t| t.borrow().box_.clone())
-}
-
-/// Box of the shown workspace's panes, NULL before its first workspace (app
-/// the application's data)
-pub fn term_current_box(app: App) -> *mut CWidget {
-    cur_box(app).map_or(null_mut(), |b| raw(&b))
 }
 
 fn cur_focus(app: App) -> Option<Widget> {
@@ -233,27 +171,28 @@ pub fn terminal_refresh_theme() {
 // Async spawn callback: report failures. VTE already watches the child (and
 // hangs it up when the terminal was closed meanwhile: term is then NULL); the
 // error belongs to VTE.
-const TYPED_KEY: &CStr = c"lookin-term-typed"; // text to type once the shell runs
-const SPAWNED_KEY: &CStr = c"lookin-term-spawned"; // the shell was started
-const REMOTE_LABEL_KEY: &CStr = c"lookin-term-remote"; // remote machine label, NULL if local
-const EXITED_KEY: &CStr = c"lookin-term-exited"; // failed terminal kept open until Enter
+const TERM_KEY: &str = "lookin-term";
 
-/// A string of the object, as C reads it (g_object_get_data(): a C string)
-fn set_data_string<O: IsA<glib::Object>>(object: &O, key: &CStr, text: Option<&[u8]>) {
-    match text {
-        Some(t) => set_data_full(object, key, strdup(t).cast(), Some(glib::ffi::g_free)),
-        None => set_data_ptr(object, key, null_mut()),
-    }
+/// What the panel keeps of a terminal (with its widget, dropped with it)
+#[derive(Default)]
+pub struct TermState {
+    /// text to type once the shell runs
+    pub typed: RefCell<Option<Vec<u8>>>,
+    /// the shell was started
+    pub spawned: Cell<bool>,
+    /// remote machine label, None if local
+    pub remote: RefCell<Option<Vec<u8>>>,
+    /// failed terminal kept open until Enter
+    pub exited: Cell<bool>,
 }
 
-/// The string of set_data_string()
-fn data_string<O: IsA<glib::Object>>(object: &O, key: &CStr) -> Option<Vec<u8>> {
-    // SAFETY: NULL or a C string of set_data_string(), copied at once
-    unsafe { cstr(get_data_ptr(object, key) as *const c_char).map(<[u8]>::to_vec) }
-}
-
-fn has_data<O: IsA<glib::Object>>(object: &O, key: &CStr) -> bool {
-    !get_data_ptr(object, key).is_null()
+/// The state of a terminal, made on first use
+pub fn term_state<O: IsA<glib::Object>>(term: &O) -> Rc<TermState> {
+    rust_data(term, TERM_KEY).unwrap_or_else(|| {
+        let state = Rc::<TermState>::default();
+        set_rust_data(term, TERM_KEY, state.clone());
+        state
+    })
 }
 
 #[cfg(have_libssh)]
@@ -264,7 +203,7 @@ fn trace(text: &str) {
 /// "\r\n[ Press Enter to close ]\r\n" on term; it closes on Enter now
 fn feed_close_hint(term: &Term) {
     term.feed(format!("\r\n[ {} ]\r\n", tr("Press Enter to close").to_string_lossy()).as_bytes());
-    set_data_ptr(term, EXITED_KEY, 1 as *mut c_void);
+    term_state(term).exited.set(true);
 }
 
 /// The end of a spawn: report a failure (term None: closed meanwhile)
@@ -284,10 +223,11 @@ fn on_spawn_result(app: App, term: Option<&Term>, error: Option<&glib::Error>) {
     }
     let Some(term) = term else { return };
     // VTE gives the terminal its pty only now: text fed before is dropped
-    set_data_ptr(term, SPAWNED_KEY, 1 as *mut c_void);
-    if let Some(text) = data_string(term, TYPED_KEY) {
+    let state = term_state(term);
+    state.spawned.set(true);
+    let typed = state.typed.take();
+    if let Some(text) = typed {
         term.feed_child(&text);
-        set_data_ptr(term, TYPED_KEY, null_mut());
     }
 }
 
@@ -378,7 +318,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
         let mut argv = ssh_argv(&rm);
         let label = rm.label().unwrap_or_default();
         let label = &label[..];
-        set_data_string(term, REMOTE_LABEL_KEY, Some(label));
+        term_state(term).remote.replace(Some(label.to_vec()));
 
         // In the folder asked for when it is on the machine (a disk of it:
         // remote_path::locate()), else in its remote directory
@@ -397,7 +337,6 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
 
     let dir = match cwd {
         Some(c) => Some(c.to_vec()),
-        // SAFETY: the application's base_dir, NULL or a C string, copied at once
         None => app.base_dir.get(),
     };
     spawn_in(app, term, dir.as_deref(), &[user_shell()]);

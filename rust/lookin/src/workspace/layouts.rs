@@ -3,8 +3,8 @@
 //! the Edit Layouts dialog inside the window (the Alt+L switcher is
 //! layout_switcher.rs); layout previews put the start back exactly. Data and
 //! file format: layout_store.rs.
-//!
-//! Written on the C API of GTK, as the C was.
+
+#![forbid(unsafe_code)]
 
 use crate::code::code_problems::{code_problems_close, code_problems_open};
 use crate::code::code_refs::{code_refs_close, code_refs_open};
@@ -21,8 +21,7 @@ use crate::preview::preview_tagbar::{preview_tagbar_place, preview_tagbar_set_sh
 use crate::search::deep_search_tab::{deep_search_tab_close, deep_search_tab_open};
 use crate::tasks::task_page::{task_page_close, task_page_open};
 #[cfg(have_vte)]
-use crate::terminal::term_layout::{term_layout_apply_spare, term_layout_capture, term_snapshot_free,
-                                   term_snapshot_restore, term_snapshot_take, TermSnapshot};
+use crate::terminal::term_layout::{term_layout_apply, term_layout_capture, term_snapshot_restore, term_snapshot_take, TermSnapshot};
 use crate::workspace::editor_layout::{editor_layout_apply_spare, editor_layout_capture, editor_layout_capture_tools,
                                       editor_layout_place_tools, editor_layout_restore, editor_layout_snapshot,
                                       EditorSnapshot};
@@ -31,11 +30,7 @@ use crate::workspace::layout_store::{term_layout_count, term_layout_parse};
 use crate::workspace::layout_store::{layout_store_tool_tab_place, SavedLayout};
 use crate::workspace::workspace::{workspace_show_panels, workspace_switch};
 use gtk4::ffi as gtk;
-use gtk4::ffi::GtkWidget;
-use gtk4::glib::ffi as gl;
 use std::cell::Cell;
-use std::ffi::c_void;
-use std::ptr::null_mut;
 
 #[path = "layouts_dialog.rs"]
 mod dialog;
@@ -44,12 +39,6 @@ pub use dialog::*;
 // ---------------------------------------------------------------------------
 // Capture and apply
 // ---------------------------------------------------------------------------
-
-/// A C string of GLib, taken (NULL: "")
-#[cfg(have_vte)]
-unsafe fn take_cstring(p: *mut std::ffi::c_char) -> std::ffi::CString {
-    crate::glib::cstring(&crate::glib::take(p).unwrap_or_default())
-}
 
 /// The current workspace's panels, editor splits and terminals, named name
 /// (`app` the application's data)
@@ -70,8 +59,7 @@ pub fn layouts_capture(app: App, name: &[u8]) -> SavedLayout {
     lr.editor_frac = ws.editor_frac.get();
     #[cfg(have_vte)]
     {
-        // SAFETY: the application; the string returned is taken
-        lr.terminals = unsafe { take_cstring(term_layout_capture(raw)) };
+        lr.terminals = crate::glib::cstring(&term_layout_capture(raw));
     }
     lr.editor_splits = crate::glib::cstring(&editor_layout_capture(raw));
     lr.tool_tabs = crate::glib::cstring(&editor_layout_capture_tools(raw));
@@ -149,15 +137,15 @@ fn tool_is_open(app: App, i: usize) -> bool {
     }
 }
 
-/// Open tool tab i; its page (NULL: not opened)
-unsafe fn tool_open(app: App, i: usize) -> *mut GtkWidget {
+/// Open tool tab i; false: not opened
+fn tool_open(app: App, i: usize) -> bool {
     match i {
-        0 => code_problems_open(app),
-        1 => code_refs_open(app, FALSE),
-        2 => code_refs_open(app, TRUE),
-        3 => task_page_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
-        4 => deep_search_tab_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
-        _ => debug_tab_open(app).map_or(std::ptr::null_mut(), |p| gtk4::glib::object::ObjectType::as_ptr(&p)), // held by its notebook
+        0 => code_problems_open(app).is_some(),
+        1 => code_refs_open(app, FALSE).is_some(),
+        2 => code_refs_open(app, TRUE).is_some(),
+        3 => task_page_open(app).is_some(),
+        4 => deep_search_tab_open(app).is_some(),
+        _ => debug_tab_open(app).is_some(),
     }
 }
 
@@ -174,18 +162,14 @@ fn tool_close(app: App, i: usize) {
 }
 
 /// Open the tool tabs l places that are closed (in the preview, without
-/// focus; arrange() moves them); opened gets them (may be NULL)
-fn open_tools(app: App, l: &SavedLayout, opened: Option<&mut Vec<usize>>) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let mut opened = opened;
-        for (i, key) in TOOL_TABS.iter().enumerate() {
-            if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some() && !tool_is_open(app, i)
-               && !tool_open(app, i).is_null()
-            {
-                if let Some(o) = opened.as_deref_mut() {
-                    o.push(i);
-                }
+/// focus; arrange() moves them); opened gets them
+fn open_tools(app: App, l: &SavedLayout, mut opened: Option<&mut Vec<usize>>) {
+    for (i, key) in TOOL_TABS.iter().enumerate() {
+        if layout_store_tool_tab_place(l.tool_tabs.to_bytes(), key.as_bytes()).is_some() && !tool_is_open(app, i)
+           && tool_open(app, i)
+        {
+            if let Some(o) = opened.as_deref_mut() {
+                o.push(i);
             }
         }
     }
@@ -204,8 +188,8 @@ fn close_tools(app: App, opened: &mut Vec<usize>) {
 /// Arrange the editor tabs, terminals and panels of l (shown by the caller).
 /// Nothing closes: running terminals l has no room for are stacked as tabs;
 /// with spares, missing ones come from there first.
-unsafe fn arrange(app: App, l: &SavedLayout, term_spare: *mut gl::GPtrArray, editor_spare: Option<&mut Vec<gtk4::Widget>>,
-                  opened: Option<&mut Vec<usize>>) {
+fn arrange(app: App, l: &SavedLayout, term_spare: Option<&mut Vec<gtk4::Widget>>, editor_spare: Option<&mut Vec<gtk4::Widget>>,
+           opened: Option<&mut Vec<usize>>) {
     open_tools(app, l, opened);
     // The editor panel's shape, when the layout saved one
     let splits = l.editor_dedicated != FALSE && !l.editor_splits.is_empty();
@@ -220,7 +204,7 @@ unsafe fn arrange(app: App, l: &SavedLayout, term_spare: *mut gl::GPtrArray, edi
     {
         let tree = if l.term_vis != FALSE { term_layout_parse(l.terminals.to_bytes()) } else { None };
         if term_layout_count(tree.as_deref()) > 0 {
-            term_layout_apply_spare(app, l.terminals.as_ptr(), term_spare);
+            term_layout_apply(app, l.terminals.to_bytes(), term_spare);
         }
     }
     #[cfg(not(have_vte))]
@@ -229,16 +213,12 @@ unsafe fn arrange(app: App, l: &SavedLayout, term_spare: *mut gl::GPtrArray, edi
     set_tagbars(app, l);
 }
 
-/// Apply a layout to the current workspace. Nothing closes. (`app` the
-/// application's data)
+/// Apply a layout to the current workspace. Nothing closes.
 pub fn layouts_apply(app: App, l: &SavedLayout) {
-    // SAFETY: the application, no spares
-    unsafe {
-        arrange(app, l, null_mut(), None, None);
-        workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
-        save_tagbars(app, l);
-        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-    }
+    arrange(app, l, None, None, None);
+    workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
+    save_tagbars(app, l);
+    app_emit(app, APP_EVENT_LAYOUT_CHANGED);
 }
 
 /// Apply only the panel visibility, orientation, split fractions and tagbars
@@ -270,14 +250,10 @@ pub struct LayoutsPreview {
     editor: EditorSnapshot,               // the editor tabs at the start
     tagbars: EditorTagbarStates,          // their tagbars at the start
     #[cfg(have_vte)]
-    terms: *mut TermSnapshot,             // the terminal panel at the start
-    term_spare: *mut gl::GPtrArray,       // terminals out of the panels meanwhile (referenced)
+    terms: Option<Box<TermSnapshot>>,     // the terminal panel at the start
+    term_spare: Vec<gtk4::Widget>,        // terminals out of the panels meanwhile
     opened: Vec<usize>,                   // the TOOL_TABS the layout shown opened (closed at the next)
     editor_spare: Vec<gtk4::Widget>,      // editor panel terminals out of the panels meanwhile
-}
-
-unsafe extern "C" fn unref(data: *mut c_void) {
-    gtk4::glib::gobject_ffi::g_object_unref(data.cast());
 }
 
 /// Take the current workspace's arrangement as the start (`app` the
@@ -285,27 +261,24 @@ unsafe extern "C" fn unref(data: *mut c_void) {
 pub fn layouts_preview_begin(app: App) -> Box<LayoutsPreview> {
     PREVIEW_DEPTH.with(|d| d.set(d.get() + 1));
     let panels = layouts_capture(app, b"");
-    // SAFETY: the application; the snapshots are owned by the preview
-    unsafe {
-        let editor = editor_layout_snapshot(app);
-        let tagbars = editor_tagbar_states_take(app);
-        #[cfg(have_vte)]
-        let terms = term_snapshot_take(app);
-        Box::new(LayoutsPreview { app, panels, editor, tagbars,
-                                  #[cfg(have_vte)]
-                                  terms,
-                                  term_spare: gl::g_ptr_array_new_with_free_func(Some(unref)),
-                                  opened: Vec::new(),
-                                  editor_spare: Vec::new() })
-    }
+    let editor = editor_layout_snapshot(app);
+    let tagbars = editor_tagbar_states_take(app);
+    #[cfg(have_vte)]
+    let terms = term_snapshot_take(app);
+    Box::new(LayoutsPreview { app, panels, editor, tagbars,
+                              #[cfg(have_vte)]
+                              terms,
+                              term_spare: Vec::new(),
+                              opened: Vec::new(),
+                              editor_spare: Vec::new() })
 }
 
 /// Everything back as at the start: terminals started meanwhile go to the spares
-unsafe fn restore_start(p: &mut LayoutsPreview) {
+fn restore_start(p: &mut LayoutsPreview) {
     close_tools(p.app, &mut p.opened);
     editor_layout_restore(p.app, &p.editor, Some(&mut p.editor_spare));
     #[cfg(have_vte)]
-    term_snapshot_restore(p.app, p.terms, p.term_spare);
+    term_snapshot_restore(p.app, p.terms.as_deref(), Some(&mut p.term_spare));
     set_panels(p.app, &p.panels);
     set_tagbars(p.app, &p.panels);
     editor_tagbar_states_restore(p.app, &p.tagbars);
@@ -313,14 +286,11 @@ unsafe fn restore_start(p: &mut LayoutsPreview) {
 
 /// Show layout in full (None: the start)
 pub fn layouts_preview_show(p: &mut LayoutsPreview, l: Option<&SavedLayout>) {
-    // SAFETY: a preview of the application, its snapshots and spares
-    unsafe {
-        restore_start(p);
-        if let Some(l) = l {
-            arrange(p.app, l, p.term_spare, Some(&mut p.editor_spare), Some(&mut p.opened));
-        }
-        workspace_show_panels(p.app);
+    restore_start(p);
+    if let Some(l) = l {
+        arrange(p.app, l, Some(&mut p.term_spare), Some(&mut p.editor_spare), Some(&mut p.opened));
     }
+    workspace_show_panels(p.app);
 }
 
 /// End the preview: apply layout, or with None put the start back; true if
@@ -328,32 +298,24 @@ pub fn layouts_preview_show(p: &mut LayoutsPreview, l: Option<&SavedLayout>) {
 pub fn layouts_preview_end(mut p: Box<LayoutsPreview>, l: Option<&SavedLayout>) -> bool {
     let app = p.app;
     let apply = l.is_some();
-    // SAFETY: a preview of the application; its snapshots and spares freed here
-    unsafe {
-        restore_start(&mut p);
-        // The shells started for the previews end here
-        gl::g_ptr_array_unref(p.term_spare);
-        p.editor_spare.clear();
-        if let Some(l) = l {
-            arrange(app, l, null_mut(), None, None);
-            workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
-            save_tagbars(app, l);
-        } else {
-            workspace_show_panels(app);
-        }
+    restore_start(&mut p);
+    // The shells started for the previews end here
+    p.term_spare.clear();
+    p.editor_spare.clear();
+    if let Some(l) = l {
+        arrange(app, l, None, None, None);
+        workspace_switch(app, app.current_ws.get()); // re-applies the current workspace
+        save_tagbars(app, l);
+    } else {
+        workspace_show_panels(app);
     }
     PREVIEW_DEPTH.with(|d| {
         if d.get() > 0 {
             d.set(d.get() - 1);
         }
     });
-    // SAFETY: the application; the snapshots of the preview, freed once
-    unsafe {
-        if apply {
-            app_emit(app, APP_EVENT_LAYOUT_CHANGED);
-        }
-        #[cfg(have_vte)]
-        term_snapshot_free(p.terms);
+    if apply {
+        app_emit(app, APP_EVENT_LAYOUT_CHANGED);
     }
     apply
 }

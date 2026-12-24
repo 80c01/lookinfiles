@@ -115,10 +115,6 @@ impl RefsPage {
         self.page.upgrade().expect("the page of its state")
     }
 
-    /// The page, a raw pointer for the modules that take one (NULL: gone)
-    fn page_ptr(&self) -> *mut Widget {
-        self.page.upgrade().map_or(null_mut(), |p| p.to_glib_none().0)
-    }
 }
 
 impl Drop for RefsPage {
@@ -810,13 +806,11 @@ pub fn code_refs_close_shown(app: App) -> Gboolean {
 }
 
 /// The References (search FALSE) or Search page, opened empty where it
-/// goes when closed, not shown nor focused; NULL without a preview
-pub fn code_refs_open(app: App, search: Gboolean) -> *mut Widget {
+/// goes when closed, not shown nor focused; None without a preview
+pub fn code_refs_open(app: App, search: Gboolean) -> Option<gtk4::Widget> {
     let slot = if search != FALSE { Slot::Search } else { Slot::Refs };
     let fresh = !slot_of(app, slot).is_set();
-    let Some(rp) = ensure_page(app, slot, &if search != FALSE { tr("Search") } else { tr("References") }) else {
-        return null_mut();
-    };
+    let rp = ensure_page(app, slot, &if search != FALSE { tr("Search") } else { tr("References") })?;
     if fresh {
         let empty = if search != FALSE {
             tr("No search yet — press Ctrl+Shift+F to search in files")
@@ -825,7 +819,7 @@ pub fn code_refs_open(app: App, search: Gboolean) -> *mut Widget {
         };
         set_markup(&rp.header, &colored(PAL_FG_SUBTLE, empty.to_bytes()));
     }
-    rp.page_ptr()
+    rp.page.upgrade()
 }
 
 /// Close the References or Search page when open

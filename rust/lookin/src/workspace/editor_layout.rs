@@ -4,6 +4,8 @@
 //! themselves; and the exact arrangement of the editor tabs, put back after
 //! a layout preview or a history step.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, Tab as CoreTab};
 use crate::editor::editor::editor_close_tab;
 use crate::editor::editor_notebooks::{editor_notebooks, editor_remove_empty_notebooks,
@@ -15,15 +17,13 @@ use crate::editor::editor_notebooks::notebook_of_page;
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
-use crate::terminal::terminal::{move_tab, terminal_add_tab_to};
+use crate::terminal::terminal::{terminal_add_tab, terminal_move_tab};
 use crate::widgets::pane_geometry::{PANE_ZONE_BOTTOM, PANE_ZONE_RIGHT};
 use crate::workspace::layout_store::{layout_store_tool_tab_place, layout_store_tool_tabs_add};
 use crate::workspace::layout_store::{LAYOUT_EDITOR_FILES, LAYOUT_TOOL_PREVIEW};
 use crate::workspace::tab_tree::{tab_tree_notebook_add, tab_tree_notebook_new, tab_tree_parse, tab_tree_split_new,
                                  tab_tree_terminal_count, tab_tree_to_string, TabTreeNode};
 use crate::workspace::tab_tree::{TAB_TREE_TERMINAL, TAB_TREE_TOOL};
-#[cfg(have_vte)]
-use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use gtk4::{Notebook, Orientation, Paned, Widget};
 use std::collections::HashMap;
@@ -102,7 +102,7 @@ impl Ctx {
 
     #[cfg(have_vte)]
     fn add_terminal(self, nb: &Notebook) {
-        terminal_add_tab_to(self.0, nb);
+        terminal_add_tab(self.0, nb);
     }
 
     fn tab_of_page(self, page: &Widget) -> Option<Tab> {
@@ -171,24 +171,19 @@ fn is_terminal(_page: &Widget) -> bool {
 /// Move the terminal tab vte to the end of nb
 #[cfg(have_vte)]
 fn move_terminal(vte: &Widget, nb: &Notebook) {
-    move_tab(vte, nb)
+    terminal_move_tab(vte, nb)
 }
 
 /// Add the detached terminal vte as the last tab of nb
 #[cfg(have_vte)]
 fn attach_terminal(vte: &Widget, nb: &Notebook) {
-    // SAFETY: live widgets
-    unsafe { terminal_attach_tab(vte.as_ptr(), nb.as_ptr()) }
+    terminal_attach_tab(vte, nb)
 }
 
 /// Take the terminal page out of its notebook (a reference held)
 #[cfg(have_vte)]
 fn detach_terminal(page: &Widget) -> Option<Widget> {
-    // SAFETY: a live widget; the result NULL or a reference we own
-    unsafe {
-        let vte = terminal_detach_tab(page.as_ptr());
-        (!vte.is_null()).then(|| from_glib_full(vte))
-    }
+    terminal_detach_tab(page)
 }
 
 fn pages_of(nb: &Notebook) -> Vec<Widget> {

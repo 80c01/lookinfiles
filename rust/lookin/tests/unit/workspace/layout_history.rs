@@ -29,6 +29,7 @@ pub const SUITE: Suite = Suite {
 
 #[cfg(have_vte)]
 mod vte {
+    use crate::support::terminal_raw::terminal_init;
     use lookin::core::app_types::App;
     use crate::support::app::{app_new, gstr};
     use crate::support::display::{no_display, window};
@@ -42,7 +43,7 @@ mod vte {
     use lookin::editor::editor::editor_free_tabs;
     use crate::support::editor_raw::{editor_move_tab_to, editor_notebook_new, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
+    use lookin::terminal::terminal::{terminal_free, terminal_workspace_init, terminal_workspace_shown};
     use crate::support::dialog::app_dialog_window_overlay_new;
     use lookin::workspace::editor_layout::editor_layout_apply;
     use lookin::workspace::layout_history::*;

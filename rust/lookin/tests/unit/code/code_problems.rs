@@ -265,7 +265,7 @@ fn page() {
         assert_eq!(code_problems_close_shown(app), 0);
 
         // Opened without being shown; closed; removed with its workspace
-        assert!(!code_problems_open(app).is_null());
+        assert!(code_problems_open(app).is_some());
         g::gtk_notebook_set_current_page(nb, 0);
         code_problems_close(app);
         assert!(!(*app).problems_page.is_set());
@@ -280,7 +280,7 @@ fn page() {
         g::gtk_box_append(bx.cast(), (*app).editor_box.ptr());
         let enb = g::gtk_notebook_new();
         g::gtk_box_append((*app).editor_box.ptr().cast(), enb);
-        let page = code_problems_open(app);
+        let page: *mut g::GtkWidget = gtk4::prelude::ObjectType::as_ptr(&code_problems_open(app).unwrap());
         editor_move_page_to(app, page.cast(), enb.cast(), -1);
         assert_eq!(page_notebook(page.cast()), enb.cast());
         assert_eq!(g::gtk_notebook_get_n_pages(nb), 3);

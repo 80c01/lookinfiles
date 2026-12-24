@@ -427,7 +427,7 @@ fn with_path(path: &str, f: unsafe fn(App, *const c_char)) {
 fn refresh_with(path: &str) {
     let p = cstr(&at(path));
     // SAFETY: the app, a C string
-    unsafe { refresh_listing_with_path(app(), p.as_ptr()) };
+    refresh_listing_with_path(app(), Some(p.to_bytes()));
 }
 
 fn base_dir() -> String {

@@ -42,7 +42,6 @@ use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
 use gtk4::prelude::{CastNone, WidgetExt};
 use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::null;
 
 /// G_FILE_TEST_IS_DIR
 const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
@@ -140,10 +139,7 @@ pub unsafe fn navigate_to_path(app: App, path: *const c_char) {
 }
 
 /// Refresh the list while preserving selected entry and open expansions
-///
-/// # Safety
-/// `app` the application, `select_path` NULL or a C string.
-pub unsafe fn refresh_listing_with_path(app: App, select_path: *const c_char) {
+pub fn refresh_listing_with_path(app: App, select_path: Option<&[u8]>) {
     match app.sidebar_view.get() {
         // Bookmarks live in memory: rebuild synchronously, keeping the selected item
         SIDEBAR_VIEW_BOOKMARKS => bookmarks_refresh(app),
@@ -153,7 +149,7 @@ pub unsafe fn refresh_listing_with_path(app: App, select_path: *const c_char) {
         SIDEBAR_VIEW_REMOTE => remote_refresh(app),
         SIDEBAR_VIEW_GAMES => games_refresh(app),
         _ => {
-            start_async_dir_scan(app, app.base_dir.get().as_deref().unwrap_or_default(), crate::glib::cstr(select_path), None, false, false, false);
+            start_async_dir_scan(app, app.base_dir.get().as_deref().unwrap_or_default(), select_path, None, false, false, false);
             app_emit(app, APP_EVENT_CHROME_CHANGED);
         }
     }
@@ -212,14 +208,10 @@ pub fn check_listing(app: App) {
     start_async_dir_scan(app, &app.base_dir.get().unwrap_or_default(), None, None, true, false, false);
 }
 
-/// # Safety
-/// `app` the application.
+/// Refresh the list, its selection kept
 pub fn refresh_listing(app: App) {
-    // SAFETY: the widgets of the application's fields, used on the GTK thread
-    unsafe {
-        let cur_path = tree_nav_selected_row(app).map(|r| g::cstring(&r.path_bytes()));
-        refresh_listing_with_path(app, cur_path.as_ref().map_or(null(), |c| c.as_ptr()));
-    }
+    let cur_path = tree_nav_selected_row(app).map(|r| r.path_bytes());
+    refresh_listing_with_path(app, cur_path.as_deref());
 }
 
 /// Toggle visibility of hidden files (dot-prefixed)
@@ -308,12 +300,8 @@ pub fn on_row_activated(app: App, row: &RowObj) {
 
 /// Run a file action, then refresh the tree selecting what it returned
 fn run_file_action(app: App, action: fn(App) -> Option<Vec<u8>>) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if let Some(select) = action(app) {
-            let select = g::cstring(&select);
-            refresh_listing_with_path(app, select.as_ptr());
-        }
+    if let Some(select) = action(app) {
+        refresh_listing_with_path(app, Some(&select));
     }
 }
 

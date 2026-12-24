@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	5220	5578	449	0	0	25
+# total	5175	5550	448	0	0	25
 rust/lookin/src/app/main_app.rs	3	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	6	1	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -22,8 +22,8 @@ rust/lookin/src/chrome/welcome_tab.rs	2	1	0	0	0	0
 rust/lookin/src/code/code_complete.rs	1	0	0	0	0	0
 rust/lookin/src/code/code_intel.rs	0	2	0	0	0	0
 rust/lookin/src/code/code_nav.rs	3	0	0	0	0	0
-rust/lookin/src/code/code_problems.rs	4	6	0	0	0	0
-rust/lookin/src/code/code_refs.rs	12	20	0	0	0	0
+rust/lookin/src/code/code_problems.rs	4	5	0	0	0	0
+rust/lookin/src/code/code_refs.rs	12	18	0	0	0	0
 rust/lookin/src/code/code_rename.rs	1	0	0	0	0	0
 rust/lookin/src/core/app_events.rs	2	5	0	0	0	0
 rust/lookin/src/core/app_paths.rs	0	1	1	0	0	0
@@ -71,7 +71,7 @@ rust/lookin/src/explorer/bookmarks_menu.rs	3	3	0	0	0	0
 rust/lookin/src/explorer/explorer_keys.rs	3	0	0	0	0	0
 rust/lookin/src/explorer/file_actions.rs	1	0	0	0	0	0
 rust/lookin/src/explorer/file_list.rs	3	3	0	0	0	0
-rust/lookin/src/explorer/file_list_nav.rs	8	4	0	0	0	0
+rust/lookin/src/explorer/file_list_nav.rs	5	3	0	0	0	0
 rust/lookin/src/explorer/files_menu.rs	6	8	1	0	0	0
 rust/lookin/src/explorer/fs_watch.rs	1	0	0	0	0	0
 rust/lookin/src/explorer/local_machine.rs	3	0	0	0	0	0
@@ -138,12 +138,9 @@ rust/lookin/src/tasks/task_picker.rs	1	0	0	0	0	0
 rust/lookin/src/tasks/task_remote.rs	12	21	8	0	0	0
 rust/lookin/src/tasks/task_run.rs	13	15	3	0	0	0
 rust/lookin/src/tasks/task_run_find.rs	2	1	0	0	0	0
-rust/lookin/src/terminal/term_layout.rs	11	20	0	0	0	0
-rust/lookin/src/terminal/terminal.rs	1	1	0	0	0	0
-rust/lookin/src/terminal/terminal_panes.rs	6	13	0	0	0	0
-rust/lookin/src/terminal/terminal_vte.rs	7	11	1	0	0	1
 rust/lookin/src/terminal/vt_pty.rs	13	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
+rust/lookin/src/terminal/vte_title.rs	4	4	1	0	0	1
 rust/lookin/src/test_hooks.rs	59	85	0	0	0	0
 rust/lookin/src/theme/icons.rs	6	13	3	0	0	0
 rust/lookin/src/theme/text_style.rs	9	12	5	0	0	0
@@ -160,11 +157,6 @@ rust/lookin/src/widgets/minimap.rs	8	8	0	0	0	0
 rust/lookin/src/widgets/minimap_render.rs	1	0	0	0	0	0
 rust/lookin/src/widgets/panels.rs	5	6	0	0	0	0
 rust/lookin/src/widgets/tab_drop.rs	2	2	0	0	0	0
-rust/lookin/src/workspace/editor_layout.rs	2	0	0	0	0	0
-rust/lookin/src/workspace/layout_history.rs	4	1	0	0	0	0
-rust/lookin/src/workspace/layouts.rs	12	6	1	0	0	0
-rust/lookin/src/workspace/session.rs	3	1	0	0	0	0
-rust/lookin/src/workspace/workspace.rs	4	10	0	0	0	0
 rust/lookin/tests/unit/app/main_app.rs	16	9	1	0	0	1
 rust/lookin/tests/unit/canvas/canvas_clip.rs	16	25	3	0	0	0
 rust/lookin/tests/unit/canvas/canvas_crop.rs	14	14	0	0	0	0
@@ -212,8 +204,8 @@ rust/lookin/tests/unit/code/code_highlight.rs	2	2	0	0	0	0
 rust/lookin/tests/unit/code/code_intel.rs	5	4	0	0	0	0
 rust/lookin/tests/unit/code/code_nav.rs	10	3	0	0	0	0
 rust/lookin/tests/unit/code/code_outline.rs	5	1	0	0	0	0
-rust/lookin/tests/unit/code/code_problems.rs	6	6	0	0	0	0
-rust/lookin/tests/unit/code/code_refs.rs	18	15	0	0	0	0
+rust/lookin/tests/unit/code/code_problems.rs	6	7	0	0	0	0
+rust/lookin/tests/unit/code/code_refs.rs	18	17	0	0	0	0
 rust/lookin/tests/unit/code/code_rename.rs	13	6	0	0	0	0
 rust/lookin/tests/unit/code/code_symbols.rs	16	12	0	0	0	0
 rust/lookin/tests/unit/code/code_workspace_symbols.rs	14	10	0	0	0	0
@@ -278,7 +270,7 @@ rust/lookin/tests/unit/explorer/bookmarks.rs	13	6	1	0	0	0
 rust/lookin/tests/unit/explorer/explorer_keys.rs	40	10	1	0	0	0
 rust/lookin/tests/unit/explorer/explorer_tree.rs	7	9	0	0	0	0
 rust/lookin/tests/unit/explorer/file_actions.rs	14	5	1	0	0	0
-rust/lookin/tests/unit/explorer/file_list.rs	25	5	0	0	0	0
+rust/lookin/tests/unit/explorer/file_list.rs	24	5	0	0	0	0
 rust/lookin/tests/unit/explorer/file_moves.rs	12	1	0	0	0	0
 rust/lookin/tests/unit/explorer/files_menu.rs	34	15	1	0	0	0
 rust/lookin/tests/unit/explorer/folder_suggest.rs	4	3	0	0	0	0
@@ -404,6 +396,7 @@ rust/lookin/tests/unit/support/preview_raw.rs	52	44	0	0	0	0
 rust/lookin/tests/unit/support/runner.rs	5	5	1	0	0	1
 rust/lookin/tests/unit/support/sftp_test_server.rs	7	2	0	0	0	0
 rust/lookin/tests/unit/support/ssh_test_server.rs	70	109	26	0	0	0
+rust/lookin/tests/unit/support/terminal_raw.rs	14	33	0	0	0	0
 rust/lookin/tests/unit/support/terminal_spy.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/support/text.rs	14	14	0	0	0	0
 rust/lookin/tests/unit/support/vte_terminal.rs	3	3	0	0	0	0
@@ -417,9 +410,9 @@ rust/lookin/tests/unit/tasks/task_page.rs	21	35	0	0	0	0
 rust/lookin/tests/unit/tasks/task_picker.rs	18	12	0	0	0	0
 rust/lookin/tests/unit/tasks/task_remote.rs	16	12	4	0	0	0
 rust/lookin/tests/unit/tasks/task_run.rs	16	11	0	0	0	0
-rust/lookin/tests/unit/terminal/term_layout.rs	29	26	2	0	0	0
+rust/lookin/tests/unit/terminal/term_layout.rs	28	26	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	1	0	0	0	0	0
-rust/lookin/tests/unit/terminal/terminal.rs	41	27	0	0	0	0
+rust/lookin/tests/unit/terminal/terminal.rs	35	26	0	0	0	0
 rust/lookin/tests/unit/terminal/vt_pty.rs	11	10	2	0	0	0
 rust/lookin/tests/unit/theme/icon_sets.rs	3	1	0	0	0	0
 rust/lookin/tests/unit/theme/icons.rs	2	0	0	0	0	0
@@ -444,13 +437,13 @@ rust/lookin/tests/unit/widgets/path_suggest.rs	11	14	0	0	0	0
 rust/lookin/tests/unit/widgets/sparkline.rs	5	0	0	0	0	0
 rust/lookin/tests/unit/widgets/split_menu.rs	16	14	0	0	0	0
 rust/lookin/tests/unit/widgets/tab_drop.rs	13	18	0	0	0	0
-rust/lookin/tests/unit/workspace/editor_layout.rs	17	20	0	0	0	0
+rust/lookin/tests/unit/workspace/editor_layout.rs	16	20	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_history.rs	6	4	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_store.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/workspace/layout_switcher.rs	22	10	1	0	0	0
 rust/lookin/tests/unit/workspace/layouts.rs	15	15	1	0	0	0
 rust/lookin/tests/unit/workspace/session.rs	11	5	1	0	0	0
 rust/lookin/tests/unit/workspace/session_bookmark.rs	9	2	1	0	0	0
-rust/lookin/tests/unit/workspace/workspace.rs	5	4	0	0	0	0
+rust/lookin/tests/unit/workspace/workspace.rs	4	4	0	0	0	0
 rust/lookin/tests/unit/workspace/workspace_menu.rs	13	11	0	0	0	0
 rust/lookinfiles/src/main.rs	1	2	0	0	0	0
