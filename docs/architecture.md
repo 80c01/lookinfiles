@@ -1757,7 +1757,9 @@ Layers, from bottom to top
   `editor_emacs_isearch`; `M-%`: `editor_emacs_replace`; the kill ring:
   `editor_emacs_kill`; the commands by name and key: `editor_emacs_commands`,
   with `editor_emacs_move`, `editor_emacs_edit` and `text_fill`; rectangles and registers:
-  `editor_emacs_rect`; the keys of a macro: `editor_emacs_macro`; with
+  `editor_emacs_rect`; the keys of a macro: `editor_emacs_macro`; M-! and M-|:
+  `editor_emacs_shell` (the command run by `shell_command`, as Vim's); the
+  answers given before: `editor_emacs_history`; with
   `editor_block_cursor`, its block cursor), `editor_vim` (the
   host of `vim_engine`: status line, command line, `VimHost` callbacks; its
   `:w`, `:saveas` and `:q` are in `editor_vim_files`, the `vimrc` in

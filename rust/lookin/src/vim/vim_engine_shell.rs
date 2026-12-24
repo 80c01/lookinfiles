@@ -6,16 +6,9 @@
 use super::vim_engine::*;
 use super::vim_engine_ops::delete_lines;
 use super::vim_motion::line_end;
-use crate::glib::{strip, until_nul};
-use crate::vim_cat;
-use gtk4::prelude::*;
+use crate::core::shell_command::{output_shown, output_text, shell_command};
+use crate::glib::until_nul;
 use std::ffi::c_int;
-use std::time::Duration;
-
-/// The window waits for the command: not for ever
-const TIMEOUT: Duration = Duration::from_secs(10);
-/// Lines of output shown at most
-const SHOWN_LINES: usize = 20;
 
 fn expand_file_wildcards(e: &VimEngine, cmd: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     let fname = host_file_name(e);
@@ -92,100 +85,22 @@ pub fn run_shell(e: &VimEngine, arg: &[u8], input: Option<&[u8]>) -> Option<Vec<
         }
     };
     let dir = host_file_name(e).filter(|f| path_is_absolute(f)).map(|f| dirname(&f)).filter(|d| path_of(d).is_dir()); // not the folder of a remote file
-    let (shell, flag) = if cfg!(windows) {
-        // No /bin/sh: a POSIX sh on PATH (Git for Windows, MSYS2), else cmd
-        match gtk4::glib::find_program_in_path("sh") {
-            Some(sh) => (sh.into_os_string(), "-c"),
-            None => (std::env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into()), "/c"),
-        }
-    } else {
-        ("/bin/sh".into(), "-c")
-    };
-    // g_spawn_sync() as the C: the program searched in PATH, stdin the
-    // input, else /dev/null, both outputs read, in the file's folder
-    let cmd = crate::glib::path_from_bytes(&cmd).into_os_string();
-    let mut flags = gtk4::gio::SubprocessFlags::STDOUT_PIPE | gtk4::gio::SubprocessFlags::STDERR_PIPE;
-    if input.is_some() {
-        flags |= gtk4::gio::SubprocessFlags::STDIN_PIPE;
-    }
-    let launcher = gtk4::gio::SubprocessLauncher::new(flags);
-    if let Some(dir) = &dir {
-        launcher.set_cwd(crate::glib::path_from_bytes(dir));
-    }
-    let argv: [&std::ffi::OsStr; 3] = [&shell, flag.as_ref(), &cmd];
-    let run = launcher.spawn(&argv).and_then(|child| {
-        let (done, wait) = std::sync::mpsc::channel::<()>();
-        let cancel = gtk4::gio::Cancellable::new();
-        let watched = cancel.clone();
-        std::thread::spawn(move || {
-            if wait.recv_timeout(TIMEOUT) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                watched.cancel();
+    match shell_command(&cmd, dir.as_deref(), input) {
+        Ok(ran) => {
+            if let Some(error) = ran.error.filter(|e| !e.is_empty()) {
+                message(e, true, &error);
             }
-        });
-        let input = input.map(gtk4::glib::Bytes::from);
-        let run = child.communicate(input.as_ref(), Some(&cancel));
-        drop(done);
-        if cancel.is_cancelled() {
-            child.force_exit();
+            Some(ran.out)
         }
-        let (out, err) = run?;
-        Ok((child, out, err))
-    });
-    let (child, out, err_out) = match run {
-        Ok(r) => r,
-        Err(err) if err.matches(gtk4::gio::IOErrorEnum::Cancelled) => {
-            message(e, true, format!("Command stopped: not finished after {} seconds", TIMEOUT.as_secs()).as_bytes());
-            return None;
-        }
-        Err(err) => {
-            message(e, true, &vim_cat!(b"Cannot execute shell: ", err.message().as_bytes()));
-            return None;
-        }
-    };
-    // The outputs as strings: up to a NUL, as g_spawn_sync() gave them
-    let text = |b: Option<gtk4::glib::Bytes>| b.map(|b| until_nul(&b).to_vec());
-    let (out, err_out) = (text(out), text(err_out));
-    // g_spawn_check_wait_status(): a failure unless it exited with 0
-    let failed = !child.has_exited() || child.exit_status() != 0;
-    if failed {
-        match &err_out {
-            Some(eo) if !eo.is_empty() => {
-                let trimmed = strip(eo);
-                if !trimmed.is_empty() {
-                    let first = trimmed.split(|&c| c == b'\n').next().unwrap_or_default();
-                    message(e, true, first);
-                }
-            }
-            _ => {
-                if child.has_exited() {
-                    message(e, true, &vim_cat!(b"shell returned ", child.exit_status().to_string()));
-                } else if child.has_signaled() {
-                    message(e, true, format!("Child process killed by signal {}", child.term_sig()).as_bytes());
-                } else {
-                    message(e, true, b"Child process exited abnormally");
-                }
-            }
+        Err(error) => {
+            message(e, true, &error);
+            None
         }
     }
-    Some(out.unwrap_or_default())
-}
-
-/// Output as text of the buffer: valid UTF-8, up to a NUL, without its last
-/// line break
-fn output_text(out: &[u8]) -> Vec<u8> {
-    let out = until_nul(out);
-    let out = if crate::glib::utf8_valid(out) { out.to_vec() } else { crate::glib::make_valid(out) };
-    out.strip_suffix(b"\n").map(<[u8]>::to_vec).unwrap_or(out)
 }
 
 fn show_output(e: &VimEngine, out: &[u8]) {
-    let text = String::from_utf8_lossy(&output_text(out)).into_owned();
-    let lines: Vec<&str> = text.lines().collect();
-    let mut shown = lines[..lines.len().min(SHOWN_LINES)].join("\n");
-    if lines.len() > SHOWN_LINES {
-        shown.push_str(&format!("\n({} more lines)", lines.len() - SHOWN_LINES));
-    }
-    message(e, false, shown.as_bytes());
+    message(e, false, output_shown(out).as_bytes());
 }
 
 /// The lines, each with its line break

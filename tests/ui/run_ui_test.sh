@@ -262,6 +262,10 @@ key ctrl+g;             shot emacs_region_cleared
 # C-SPC C-SPC sets then deactivates the mark
 xdotool keydown ctrl key --delay 120 space space f keyup ctrl
                         shot emacs_mark_deactivated
+key ctrl+u 3 asterisk;  shot emacs_argument           # three stars typed
+key ctrl+slash
+key F3 minus F4 F4;     shot emacs_macro_played       # "-" recorded, then played
+key ctrl+slash ctrl+slash
 # C-u C-c . inserts a timestamp with the current time (undone afterwards)
 key End
 xdotool keydown ctrl key --delay 120 u c keyup ctrl

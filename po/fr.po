@@ -2453,6 +2453,14 @@ msgstr ""
 "Registre x : y copier la région / le rectangle, l’insérer ; y garder le "
 "point, y revenir"
 
+#: src/chrome/help.c
+msgid ""
+"Run a shell command / give it the region; the output is shown, after C-u put "
+"into the text"
+msgstr ""
+"Lancer une commande shell / lui donner la région ; la sortie est affichée, "
+"après C-u mise dans le texte"
+
 #: src/chrome/help.c:319
 msgid "Undo / redo text changes (also C-_ and C-x u / C-?)"
 msgstr "Annuler / rétablir les modifications (aussi C-_ et C-x u / C-?)"
@@ -2532,6 +2540,14 @@ msgid ""
 msgstr ""
 "Compléter la commande, l’étiquette ou le lien *Titre (liste les candidats) / "
 "quitter la saisie"
+
+#: src/chrome/help.c
+msgid ""
+"The answers given before to this prompt (also Up / Down; in C-s: the "
+"searches)"
+msgstr ""
+"Les réponses déjà données à cette question (aussi Haut / Bas ; dans C-s : "
+"les recherches)"
 
 #: src/chrome/help.c:331 src/chrome/help.c:332 src/chrome/help.c:333
 #: src/chrome/help.c:334 src/chrome/help.c:335 src/chrome/help.c:336

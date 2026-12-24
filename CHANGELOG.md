@@ -8,6 +8,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Emacs mode: shell commands (`M-!`, `M-|`), and `M-p` / `M-n` for the answers
+  given before in the minibuffer.
 - Emacs mode: keyboard macros (`F3`, `F4`, `C-x e`), rectangles (`C-x r k`,
   `C-x r y`, `C-x r t`...) and registers (`C-x r s`, `C-x r SPC`...).
 - Emacs mode: numeric argument (`C-u 5`), sentences, paragraphs and expressions

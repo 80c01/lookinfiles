@@ -217,7 +217,8 @@ RULES = {
     "vim_host": "",
     "vim_expr": "",
     "vim_engine_expr": "vim_engine,vim_expr",
-    "vim_engine_shell": "vim_engine,vim_engine_ops,vim_motion",
+    "shell_command": "",
+    "vim_engine_shell": "shell_command,vim_engine,vim_engine_ops,vim_motion",
     "vim_engine_goto": "vim_engine,vim_engine_ex,vim_motion,vim_regex,vim_text",
     "vim_engine_surround": "vim_engine,vim_engine_ops,vim_engine_visual,vim_motion,vim_motion_textobj,vim_parse,vim_text",
     "vim_engine_map": "vim_engine,vim_engine_ex_cmds,vim_keys,vim_map",
@@ -364,7 +365,7 @@ DIR_DEPS = {
     "tasks": "code,core,editor,git,latex,theme,widgets",
     "terminal": "core,editor,explorer,theme,widgets,workspace",
     "theme": "core",
-    "vim": "theme",
+    "vim": "core,theme",
     "widgets": "code,core,explorer,git,preview,theme",
     "workspace": "canvas,chrome,code,core,debug,diskuse,editor,explorer,games,git,jupyter,media,preview,search,sysmon,tasks,terminal,theme,widgets",
 }
@@ -398,7 +399,7 @@ PRIVATE = {
     "canvas_page_private": "canvas_bind,canvas_clip,canvas_drag,canvas_draw,canvas_format_bar,canvas_item,"
                            "canvas_keys,canvas_line,canvas_menu,canvas_page,canvas_preview,canvas_props,"
                            "canvas_rotate,canvas_toolbar,canvas_view",
-    "editor_modes_private": "editor_block_cursor,editor_emacs,editor_emacs_base,editor_emacs_commands,editor_emacs_edit,editor_emacs_isearch,editor_emacs_kill,editor_emacs_macro,editor_emacs_move,editor_emacs_rect,editor_emacs_replace,editor_expand,editor_fold,editor_latex,editor_modes,"
+    "editor_modes_private": "editor_block_cursor,editor_emacs,editor_emacs_base,editor_emacs_commands,editor_emacs_edit,editor_emacs_history,editor_emacs_isearch,editor_emacs_kill,editor_emacs_macro,editor_emacs_move,editor_emacs_rect,editor_emacs_replace,editor_emacs_shell,editor_expand,editor_fold,editor_latex,editor_modes,"
                             "editor_notepad,editor_org,editor_tab_menu,editor_tagbar,editor_view,editor_vim",
     "ipynb_tab_private": "ipynb_bar,ipynb_complete,ipynb_fold,ipynb_menu,ipynb_run,ipynb_save,ipynb_select,"
                          "ipynb_tab,ipynb_tab_cells,ipynb_tagbar",

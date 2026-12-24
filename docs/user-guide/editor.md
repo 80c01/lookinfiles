@@ -335,7 +335,8 @@ the tab.
 | Go to line | `M-g g` |
 | Keyboard macro | `F3` records, `F4` ends then plays (`C-u 0 F4`: until the end of the text) |
 | Rectangle, register | `C-x r k`, `C-x r y`, `C-x r t`; `C-x r s x`, `C-x r i x`, `C-x r SPC x`, `C-x r j x` |
-| Commands by name | `M-x` (`Tab` completes) |
+| Shell command | `M-!`, with the region `M-\|` (`C-u` before: its output goes into the text) |
+| Commands by name | `M-x` (`Tab` completes, `M-p` the ones before) |
 
 `C-g` or `Esc` cancels a command in the minibuffer.
 

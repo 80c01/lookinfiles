@@ -24,6 +24,7 @@ pub use crate::editor::editor_emacs_isearch::emacs_isearch_exit;
 use crate::editor::editor_emacs_isearch::{isearch_key, isearch_query, run_motion, isearch_start, isearch_typed, IsearchKey};
 use crate::editor::editor_emacs_commands::{command_names, key_name, run_bound, run_named};
 use crate::editor::editor_emacs_edit::{delete_chars, insert_repeated};
+use crate::editor::editor_emacs_history::{history_add, history_step};
 use crate::editor::editor_emacs_macro::{macro_abort, macro_play, macro_played, macro_record, macro_recording, macro_start, macro_stop, Key};
 use crate::editor::editor_emacs_move::{line_indent, move_step};
 use crate::editor::editor_emacs_replace::{replace_ask, replace_find_typed, replace_forget, replace_key, replace_rep_typed};
@@ -289,6 +290,9 @@ fn run_mx(tab: &Tab, text: &str) {
 
 fn on_emacs_mb_entry_activate(tab: &Tab) {
     let text = isearch_query(tab);
+    if let Some(p) = mb_prompt(tab).filter(|_| !is_isearch(tab)) {
+        history_add(&p.text(), &text);
+    }
     match get(tab, |s| s.emacs_mini_mode) {
         EMACS_MINI_CALLBACK => {
             // Take the callback before closing: it may open another prompt
@@ -412,6 +416,18 @@ fn on_emacs_mb_key_press(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     if keyval == key(gdk::GDK_KEY_Escape) || (ctrl && (keyval == key(gdk::GDK_KEY_g) || keyval == key(gdk::GDK_KEY_G))) {
         emacs_close_minibuffer(tab);
         emacs_echo(tab, "Quit");
+        return TRUE;
+    }
+    // M-p / M-n, Up / Down: the answers given before
+    let alt = state & gdk::GDK_ALT_MASK != 0;
+    let older = (alt && lower(keyval) == key(gdk::GDK_KEY_p)) || keyval == key(gdk::GDK_KEY_Up);
+    if older || (alt && lower(keyval) == key(gdk::GDK_KEY_n)) || keyval == key(gdk::GDK_KEY_Down) {
+        if let (Some(p), Some(entry)) = (mb_prompt(tab), mb_entry(tab)) {
+            if let Some(answer) = history_step(&p.text(), &entry.text(), older) {
+                entry.set_text(&answer);
+                entry.set_position(-1);
+            }
+        }
         return TRUE;
     }
     if keyval == key(gdk::GDK_KEY_Tab) || keyval == key(gdk::GDK_KEY_ISO_Left_Tab) || keyval == key(gdk::GDK_KEY_KP_Tab) {

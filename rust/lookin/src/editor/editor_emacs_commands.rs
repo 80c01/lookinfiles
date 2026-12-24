@@ -9,6 +9,7 @@ use crate::editor::editor_emacs_edit::*;
 use crate::editor::editor_emacs_kill::{copy_region, kill, kill_region, yank, yank_pop};
 use crate::editor::editor_emacs_move::*;
 use crate::editor::editor_emacs_rect::{self as rect, Cut};
+use crate::editor::editor_emacs_shell::{ask_command, ask_region};
 use crate::editor::editor_modes::{CASE_CAPITALIZE, CASE_LOWER, CASE_UPPER};
 use crate::glib::TRUE;
 use gtk4::gdk::ffi as gdk;
@@ -212,6 +213,8 @@ const COMMANDS: &[Command] = &[
     command("delete-trailing-whitespace", &[], |t, a| delete_trailing(t, n(a))),
     command("count-words", &[], |t, a| count_words(t, n(a))),
     command("what-cursor-position", &["C-x ="], |t, a| describe_char(t, n(a))),
+    command("shell-command", &["M-!"], |t, a| ask_command(t, a.is_some())),
+    command("shell-command-on-region", &["M-|"], |t, a| ask_region(t, a.is_some())),
     command("kill-rectangle", &["C-x r k"], |t, _| rect::cut(t, Cut::Kill)),
     command("copy-rectangle-as-kill", &["C-x r M-w"], |t, _| rect::cut(t, Cut::Copy)),
     command("delete-rectangle", &["C-x r d"], |t, _| rect::cut(t, Cut::Delete)),

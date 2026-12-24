@@ -377,7 +377,8 @@ bas de l’onglet. Ses messages restent en anglais, comme dans Emacs.
 | Aller à la ligne | `M-g g` |
 | Macro clavier | `F3` enregistre, `F4` termine puis rejoue (`C-u 0 F4` : jusqu’à la fin du texte) |
 | Rectangle, registre | `C-x r k`, `C-x r y`, `C-x r t` ; `C-x r s x`, `C-x r i x`, `C-x r SPC x`, `C-x r j x` |
-| Commandes par leur nom | `M-x` (`Tab` complète) |
+| Commande shell | `M-!`, avec la région `M-\|` (`C-u` avant : la sortie va dans le texte) |
+| Commandes par leur nom | `M-x` (`Tab` complète, `M-p` les précédentes) |
 
 `C-g` ou `Esc` annule une commande dans le minibuffer.
 

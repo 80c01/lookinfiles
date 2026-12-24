@@ -5,6 +5,7 @@
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
 use crate::editor::editor_emacs_base::*;
+use crate::editor::editor_emacs_history::{history_add, history_step};
 use crate::editor::editor_modes_private::EmacsIsearchStep;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -365,6 +366,7 @@ pub fn emacs_isearch_exit(tab: &Tab, accept: Gboolean) {
     let origin = b.iter_at_offset(is_get(tab).origin);
     if accept != FALSE {
         if !q.is_empty() {
+            history_add("I-search: ", &q);
             set(tab, |s| s.emacs_last_search = Some(q.clone()));
         }
         // The mark stays where the search started (C-x C-x / C-u C-SPC)
@@ -404,6 +406,16 @@ pub fn isearch_key(tab: &Tab, keyval: c_uint, state: c_uint) -> IsearchKey {
     }
     if ctrl && k == key(gdk::GDK_KEY_w) {
         isearch_yank_word(tab);
+        return IsearchKey::Used;
+    }
+    if alt && !ctrl && (k == key(gdk::GDK_KEY_p) || k == key(gdk::GDK_KEY_n)) {
+        if let Some(q) = history_step("I-search: ", &isearch_query(tab), k == key(gdk::GDK_KEY_p)) {
+            isearch_push(tab);
+            // Another search: from where this one started
+            is_set(tab, Is { has: false, failing: false, wrapped: false, ..is_get(tab) });
+            isearch_set_query(tab, &q);
+            isearch_query_changed(tab);
+        }
         return IsearchKey::Used;
     }
     if (ctrl && k == key(gdk::GDK_KEY_g)) || keyval == key(gdk::GDK_KEY_Escape) {

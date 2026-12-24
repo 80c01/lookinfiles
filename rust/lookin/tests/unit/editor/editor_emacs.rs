@@ -2040,6 +2040,16 @@ fn commands() {
         ("|a b a b a", "C-s a RET C-s b RET", "a b| a b a"),
         ("|a b a b a", "C-s a C-s RET C-s b RET", "a b a b| a"),
         ("a b a b| a", "C-r a RET C-r a RET", "|a b a b a"),
+        // shell commands: shown, inserted, the region given and replaced
+        ("a|b", "M-! e c h o SPC x RET", "a|b"),
+        ("a|b", "C-u M-! e c h o SPC x RET", "a|xb"),
+        ("|b\na\n", "C-x h C-u M-| s o r t RET", "a\nb\n|"),
+        ("|b\na", "C-x h M-| s o r t RET", "|b\na^"),
+        ("|b\na", "C-x h C-u M-| f a l s e RET", "|b\na^"), // it failed: nothing changed
+        // the answers given before
+        ("|ab", "M-! t r u e RET C-u M-! e c h o SPC z RET C-u M-! M-p RET", "|zzab"),
+        ("|ab", "C-u M-! e c h o SPC z RET C-u M-! t M-p M-n r u e RET", "|zab"),
+        ("|a b a b", "C-s b RET C-s M-p RET", "a b a b|"),
         // rectangles
         ("a|bc\ndef\nghi", "C-SPC C-n C-n C-f C-x r k", "ac\ndf\ng|i"),
         ("a|bc\ndef\nghi", "C-SPC C-n C-n C-f C-x r k M-< C-x r y", "bac\nedf\nh|gi"),

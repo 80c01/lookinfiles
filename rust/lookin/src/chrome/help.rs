@@ -378,6 +378,7 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Emacs mode"), c"C-x ( / C-x ) / C-x e / F3 / F4", N_(c"Record a keyboard macro / end it / play it (e again; C-u 0: until the text ends or a search fails); F3 records, F4 ends then plays"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-x r k / y / d / c / o / t / N / M-w", N_(c"Rectangle between mark and point: kill, yank, delete, clear, open, replace by a text, number the lines, copy"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-x r s x / r x / i x / SPC x / j x", N_(c"Register x: copy the region / the rectangle to it, insert it; keep point in it, go back there"), 0),
+    e(N_(c"Editor: Emacs mode"), c"M-! / M-|", N_(c"Run a shell command / give it the region; the output is shown, after C-u put into the text"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-/ / M-_", N_(c"Undo / redo text changes (also C-_ and C-x u / C-?)"), 0),
     e(N_(c"Editor: Emacs mode"), c"C-f / C-b / C-n / C-p", N_(c"Move cursor forward / backward / next line / previous line"), 0),
     e(N_(c"Editor: Emacs mode"), c"M-f / M-b / C-a / C-e", N_(c"Move forward / backward word, line start / line end"), 0),
@@ -395,6 +396,7 @@ static KEY_HELP: &[KeyHelpEntry] = &[
     e(N_(c"Editor: Emacs mode"), c"C-c @ C-M-h / C-c @ C-M-s", N_(c"Fold / unfold everything"), 0),
     e(N_(c"Editor: Emacs mode"), c"M-x", N_(c"Execute command (e.g. flymake-show-buffer-diagnostics, lsp-rename, lsp-format-buffer, lsp-execute-code-action, revert-buffer, auto-revert-mode)"), 0),
     e(N_(c"Editor: Emacs mode"), c"Tab / C-g (minibuffer)", N_(c"Complete the command, tag or *Heading link (lists candidates) / quit the prompt"), 0),
+    e(N_(c"Editor: Emacs mode"), c"M-p / M-n (minibuffer)", N_(c"The answers given before to this prompt (also Up / Down; in C-s: the searches)"), 0),
     // Editor: Vim Mode
     e(N_(c"Editor: Vim mode"), c"[\"x][count] op motion", N_(c"Operators d c y > < = g~ gu gU g? gq gc with any motion or text object (dd, cc, yy... on lines)"), 0),
     e(N_(c"Editor: Vim mode"), c"gcc / gc motion", N_(c"Comment / uncomment lines (also on a Visual selection)"), 0),

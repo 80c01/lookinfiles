@@ -172,6 +172,7 @@ pub mod core {
     pub mod vfs_watch;
     pub mod wsl_distros;
     pub mod xml_text;
+    pub mod shell_command;
 }
 
 pub mod games {
@@ -458,12 +459,14 @@ pub mod editor {
     pub mod editor_emacs_base;
     pub mod editor_emacs_commands;
     pub mod editor_emacs_edit;
+    pub mod editor_emacs_history;
     pub mod editor_emacs_isearch;
     pub mod editor_emacs_kill;
     pub mod editor_emacs_macro;
     pub mod editor_emacs_move;
     pub mod editor_emacs_rect;
     pub mod editor_emacs_replace;
+    pub mod editor_emacs_shell;
     pub mod editor_defs;
     pub mod editor_expand;
     pub mod editor_info;

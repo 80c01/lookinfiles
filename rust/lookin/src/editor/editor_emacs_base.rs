@@ -4,6 +4,7 @@
 
 use crate::core::app_types::Tab;
 use crate::editor::editor_defs::{tab_buffer, tab_view};
+use crate::editor::editor_emacs_history::history_start;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_modes_private::{with_state, EditorModeState, EmacsMiniMode, EmacsPromptFunc, EMACS_MINI_CALLBACK,
                                           EMACS_MINI_ISEARCH_BWD, EMACS_MINI_ISEARCH_FWD, EMACS_MINI_NONE, EMACS_MINI_QUERY,
@@ -61,6 +62,9 @@ pub enum Command {
 }
 
 const MARKS_MAX: usize = 16;
+
+/// What takes the answer of emacs_prompt()
+pub type EmacsAnswer = std::rc::Rc<dyn Fn(&Tab, Option<&str>, Option<&str>)>;
 
 /// What the character read is for: the tab, it, the argument
 pub type ReadFn = fn(&Tab, char, c_int);
@@ -376,6 +380,7 @@ pub fn emacs_open_minibuffer(tab: &Tab, mode: EmacsMiniMode, prompt: &str, defau
     });
     let (Some(p), Some(entry), Some(echo)) = (mb_prompt(tab), mb_entry(tab), mb_echo(tab)) else { return };
     p.set_text(prompt);
+    history_start(prompt);
     // The text of the last prompt goes: not a step of the search that starts
     set(tab, |s| s.emacs_is_setting = TRUE);
     entry.set_text(default_val);
