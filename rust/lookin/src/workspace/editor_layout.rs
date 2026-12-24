@@ -7,11 +7,11 @@
 use crate::core::app_types::{App, Tab as CoreTab};
 use crate::editor::editor::editor_close_tab;
 use crate::editor::editor_notebooks::{editor_notebooks, editor_remove_empty_notebooks,
-                                      move_page_to, move_tab_to, notebook_new, page_is_movable,
+                                      move_page_to, move_tab_to, notebook_new, page_is_movable, page_layout_key,
                                       split_notebook};
 use crate::gtk_glue::{paned_frac_data, set_paned_frac_data};
 #[cfg(have_vte)]
-use crate::editor::editor_notebooks::{notebook_of_page, page_layout_key};
+use crate::editor::editor_notebooks::notebook_of_page;
 #[cfg(have_vte)]
 use crate::terminal::term_layout::{terminal_attach_tab, terminal_detach_tab};
 #[cfg(have_vte)]
