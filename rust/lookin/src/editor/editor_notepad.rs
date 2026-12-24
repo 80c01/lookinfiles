@@ -3,14 +3,14 @@
 //! status bar, and the Windows-style keys (with the VS Code keys of code
 //! navigation and whole lines).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use std::rc::{Rc, Weak};
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor_defs::{app_window, tab_path};
+use crate::editor::editor_defs::{app_window, tab_buffer, tab_path, tab_view};
 use crate::editor::editor_save::{editor_named_path, editor_save_soon};
-use crate::editor::editor_modes::editor_mode_message;
-use crate::editor::editor_modes::{editor_bar_label_shrinkable, editor_mode_align_text, editor_mode_goto_line,
-                                editor_save_tab_as};
+use crate::editor::editor_modes::{editor_mode_align_text, editor_mode_goto_line, editor_save_tab_as, mode_message};
 use crate::code::code_actions::{code_actions_format, code_actions_show};
 use crate::code::code_complete::code_complete_trigger;
 use crate::code::code_goto::code_goto_implementation;
@@ -26,7 +26,7 @@ use crate::core::app_types::EditorTab;
 use crate::editor::editor_info::editor_info_clear_diag_classes;
 use crate::editor::editor_lines::{editor_lines_delete, editor_lines_duplicate, editor_lines_move,
                                   editor_lines_toggle_comment};
-use crate::editor::editor_modes_private::{mode_state, obj_ref, tab_keep_handler, EditorModeState};
+use crate::editor::editor_modes_private::{mode_state, tab_keep_handler, with_state, EditorModeState};
 use crate::editor::editor_tagbar::editor_tagbar_toggle;
 use crate::gettext::{ntr, tr};
 use crate::glib::{cstring, Gboolean, FALSE, TRUE};
@@ -35,7 +35,8 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use gtk4::ffi as gtk;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::{FromGlibPtrNone, IntoGlib};
+use gtk4::glib::translate::IntoGlib;
+use gtk4::pango::EllipsizeMode;
 use gtk4::prelude::*;
 use gtk4::{Entry, Label, TextBuffer, TextIter, TextSearchFlags, TextTag, TextView, Widget};
 use std::ffi::{c_int, c_uint, CStr};
@@ -65,36 +66,26 @@ fn tr_text(msgid: &str) -> String {
     tr(msgid).to_string_lossy().into_owned()
 }
 
-/// The Notepad side of a tab: the tab and its mode state (both alive
-/// while the bars built for them are, which hold copies of this)
+/// The Notepad side of a tab that has its mode state
 #[derive(Clone, Copy)]
 struct Np<'a> {
     tab: &'a Tab,
-    st: *mut EditorModeState,
 }
 
 impl<'a> Np<'a> {
-    /// The Notepad side of tab (None: no tab or no mode state)
+    /// The Notepad side of tab (None: no mode state)
     fn of(tab: &'a Tab) -> Option<Np<'a>> {
-        // SAFETY: the application's widgets and open tabs, used on the GTK thread
-        unsafe {
-            if mode_state(tab).is_null() {
-                return None;
-            }
-            Some(Np { tab, st: mode_state(tab) })
-        }
+        mode_state(tab).map(|_| Np { tab })
     }
 
     /// A value of the mode state
-    fn get<T>(&self, f: impl FnOnce(&EditorModeState) -> T) -> T {
-        // SAFETY: the state is alive (Np::of()); the reference ends with f
-        unsafe { f(&*self.st) }
+    fn get<T: Default>(&self, f: impl FnOnce(&EditorModeState) -> T) -> T {
+        with_state(self.tab, |s| f(s)).unwrap_or_default()
     }
 
     /// Change the mode state (f calls nothing out of the module)
     fn set(&self, f: impl FnOnce(&mut EditorModeState)) {
-        // SAFETY: the state is alive (Np::of()); the reference ends with f
-        unsafe { f(&mut *self.st) }
+        with_state(self.tab, f);
     }
 
     /// A widget of the mode state, None while not built
@@ -103,14 +94,11 @@ impl<'a> Np<'a> {
     }
 
     fn buffer(&self) -> TextBuffer {
-        // SAFETY: the tab is alive (Np::of()) and has its buffer
-        unsafe { TextBuffer::from_glib_none(self.tab.buffer.ptr()) }
+        tab_buffer(self.tab).expect("an editor tab has its buffer")
     }
 
     fn view(&self) -> Option<TextView> {
-        // SAFETY: the tab is alive (Np::of()); its view NULL or a text view
-        let v = self.tab.view.ptr();
-        (!v.is_null()).then(|| unsafe { Widget::from_glib_none(v) }).and_then(|w| w.downcast().ok())
+        tab_view(self.tab)
     }
 
     fn find_entry(&self) -> Option<Entry> {
@@ -271,10 +259,6 @@ fn on_find_changed(np: Np) {
 }
 
 /// The text changed under the bar (typing in the view): tags again
-///
-/// SAFETY: connected for the tab (notepad_build_ui()), and disconnected
-/// when the tab is released (editor_view_release()): the tab is alive
-/// while the handler is connected.
 fn on_np_buffer_changed(tab: &Tab) {
     let Some(np) = Np::of(tab) else { return };
     if np.get(|s| s.np_replacing) != FALSE || !np.find_open() {
@@ -504,9 +488,7 @@ fn on_save_as_confirm(np: Np) {
 /// Save as path; the bar stays open when that fails, which is said
 fn save_as(np: Np, path: &[u8]) {
     let Some(app) = np.tab.app.get() else { return };
-    let path = cstring(path);
-    // SAFETY: the tab is alive (Np::of()); its app is the application
-    if unsafe { editor_save_tab_as(app, np.tab, path.as_ptr()) } != FALSE {
+    if editor_save_tab_as(app, np.tab, path) {
         hide_save_as(np);
     }
 }
@@ -648,9 +630,10 @@ fn hbox(spacing: c_int) -> gtk4::Box {
     gtk4::Box::new(gtk4::Orientation::Horizontal, spacing)
 }
 
-fn shrinkable(label: &Label, mode: gtk4::pango::ffi::PangoEllipsizeMode, xalign: f32) {
-    // SAFETY: a live label
-    unsafe { editor_bar_label_shrinkable(label.upcast_ref::<Widget>().as_ptr(), mode) };
+/// Let a label shrink with an ellipsis: a bar must never impose a minimum
+/// width on the editor tab (editor_modes.rs, bar_clip())
+fn shrinkable(label: &Label, mode: EllipsizeMode, xalign: f32) {
+    label.set_ellipsize(mode);
     label.set_xalign(xalign);
 }
 
@@ -664,13 +647,11 @@ fn bar(css: bool, orientation: gtk4::Orientation, spacing: c_int) -> gtk4::Box {
 }
 
 /// Build the notepad bars (stored in st) below the editor view
-///
-/// # Safety
-/// `tab` is an editor tab with its buffer, `st` its mode state.
-pub unsafe fn notepad_build_ui(tab: &Tab, st: *mut EditorModeState) {
+pub fn notepad_build_ui(tab: &Tab, st: &mut EditorModeState) {
     crate::gtk_glue::adopt();
-    let np = Np { tab, st };
-    np.set_match(-1, -1);
+    let np = Np { tab };
+    st.np_ms = -1;
+    st.np_me = -1;
     let np_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
 
     // Notepad Find & Replace bar
@@ -709,14 +690,12 @@ pub unsafe fn notepad_build_ui(tab: &Tab, st: *mut EditorModeState) {
     row2.append(&align_button(&tr_text("Center"), &tr_text("Center (Ctrl+E)"), gtk::GTK_JUSTIFY_CENTER, np));
     row2.append(&align_button(&tr_text("Right"), &tr_text("Align right (Ctrl+R)"), gtk::GTK_JUSTIFY_RIGHT, np));
     find_bar.append(&row2);
-    np.set(|s| {
-        s.np_find_entry = Some(find_entry.clone());
-        s.np_replace_entry = Some(replace_entry.clone());
-        s.np_replace_box = Some(row2.clone());
-        s.np_find_bar = Some(find_bar.clone());
-    });
+    st.np_find_entry = Some(find_entry);
+    st.np_replace_entry = Some(replace_entry);
+    st.np_replace_box = Some(row2);
+    st.np_find_bar = Some(find_bar.clone());
     // Disconnected with the tab (on_np_buffer_changed())
-    if let Some(buffer) = obj_ref::<gtk4::TextBuffer>(tab.buffer.ptr().cast()) {
+    if let Some(buffer) = tab_buffer(tab) {
         let held = NpRef::of(np);
         let id = buffer.connect_changed(move |_| held.with(|np| on_np_buffer_changed(np.tab)));
         tab_keep_handler(tab, &buffer, id);
@@ -734,10 +713,8 @@ pub unsafe fn notepad_build_ui(tab: &Tab, st: *mut EditorModeState) {
     goto_bar.append(&goto_entry);
     goto_bar.append(&button(&tr_text("Go To"), &tr_text("Go to the line (Enter)"), np, on_goto_confirm));
     goto_bar.append(&close_button(&tr_text("Close (Esc)"), np, hide_goto));
-    np.set(|s| {
-        s.np_goto_entry = Some(goto_entry.clone());
-        s.np_goto_bar = Some(goto_bar.clone());
-    });
+    st.np_goto_entry = Some(goto_entry);
+    st.np_goto_bar = Some(goto_bar.clone());
 
     // Save As Bar
     let save_bar = bar(true, gtk4::Orientation::Horizontal, 6);
@@ -756,21 +733,19 @@ pub unsafe fn notepad_build_ui(tab: &Tab, st: *mut EditorModeState) {
     save_bar.append(&save_entry);
     save_bar.append(&save);
     save_bar.append(&cancel);
-    np.set(|s| {
-        s.np_save_entry = Some(save_entry.clone());
-        s.np_save_bar = Some(save_bar.clone());
-    });
+    st.np_save_entry = Some(save_entry);
+    st.np_save_bar = Some(save_bar.clone());
 
     // Notepad Status Bar
     let status_box = hbox(8);
     status_box.add_css_class("notepad-statusbar");
     let file_label = Label::new(Some(""));
-    shrinkable(&file_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_START, 0.0);
+    shrinkable(&file_label, EllipsizeMode::Start, 0.0);
     let status_label = Label::new(Some(&tr_text("Ready")));
-    shrinkable(&status_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END, 0.0);
+    shrinkable(&status_label, EllipsizeMode::End, 0.0);
     status_label.set_hexpand(true);
     let info_label = Label::new(Some("Ln 1, Col 1   |   100%   |   Unix (LF)   |   UTF-8"));
-    shrinkable(&info_label, gtk4::pango::ffi::PANGO_ELLIPSIZE_END, 1.0);
+    shrinkable(&info_label, EllipsizeMode::End, 1.0);
     info_label.set_cursor_from_name(Some("pointer"));
     info_label.set_tooltip_text(Some(&tr_text("Click to open Problems panel (Ctrl+Shift+M)")));
     let info_click = gtk4::GestureClick::new();
@@ -786,18 +761,15 @@ pub unsafe fn notepad_build_ui(tab: &Tab, st: *mut EditorModeState) {
     status_box.append(&file_label);
     status_box.append(&status_label);
     status_box.append(&info_label);
-    np.set(|s| {
-        s.np_file_label = Some(file_label.clone());
-        s.np_status_label = Some(status_label.clone());
-        s.np_info_label = Some(info_label.clone());
-    });
+    st.np_file_label = Some(file_label);
+    st.np_status_label = Some(status_label);
+    st.np_info_label = Some(info_label);
 
     np_box.append(&find_bar);
     np_box.append(&goto_bar);
     np_box.append(&save_bar);
     np_box.append(&status_box);
-    // Handed to the caller as a new widget is (floating)
-    np.set(|s| s.np_box = Some(np_box));
+    st.np_box = Some(np_box);
 }
 
 fn is_modifier_keyval(keyval: c_uint) -> bool {
@@ -812,11 +784,9 @@ fn letter(keyval: c_uint, lower: c_int, upper: c_int) -> bool {
     keyval == key(lower) || keyval == key(upper)
 }
 
-/// # Safety
-/// `tab` is an editor tab with its Notepad bars, `st` its mode state.
-pub unsafe fn notepad_handle_key(tab: &Tab, st: *mut EditorModeState, keyval: c_uint, state: c_uint)
-                                 -> Gboolean {
-    let np = Np { tab, st };
+/// The keys of Notepad mode; TRUE when taken
+pub fn notepad_handle_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
+    let np = Np { tab };
     let ctrl = state & gdk::GDK_CONTROL_MASK != 0;
     let shift = state & gdk::GDK_SHIFT_MASK != 0;
     let Some(app) = tab.app.get() else { return FALSE };
@@ -937,7 +907,7 @@ pub unsafe fn notepad_handle_key(tab: &Tab, st: *mut EditorModeState, keyval: c_
     // Shift+Alt+Up / Down copy, Ctrl+Shift+K delete
     if ctrl && !alt && (keyval == key(gdk::GDK_KEY_slash) || keyval == key(gdk::GDK_KEY_KP_Divide)) {
         if editor_lines_toggle_comment(tab) == FALSE {
-            editor_mode_message(tab, tr("No comments known for this file type").as_ptr());
+            mode_message(tab, &tr("No comments known for this file type"));
         }
         return TRUE;
     }

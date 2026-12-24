@@ -7,7 +7,7 @@
 //! positions clamped, asked at a byte index, a failed answer falling back
 //! to the built-in ranges, a server without selection ranges; the buffer
 //! let go with the view; the keys of Notepad and Emacs and their messages
-//! (the texts the real editor_mode_message() puts in the mode's message
+//! (the texts the real message_str() puts in the mode's message
 //! label, test_hooks::LABEL_SET_TEXT logging them); Vim selecting in Visual
 //! mode, each step back to the cursor (leaving Visual mode), the engine
 //! left alone in another mode (and holding the buffer's selection in Visual

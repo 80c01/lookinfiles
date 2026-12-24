@@ -1,10 +1,16 @@
 //! For the suites of the editor modes: a mode state of their own, planted
 //! in a tab and still read and written by the suite.
 
-use lookin::core::app_types::EditorTab;
-use lookin::editor::editor_modes_private::{mode_state_put, EditorModeState, ModeState};
+use lookin::core::app_types::{EditorTab, Tab};
+use lookin::editor::editor_modes_private::{mode_state, mode_state_put, EditorModeState, ModeState};
 use std::cell::RefCell;
 use std::rc::Rc;
+
+/// The address of the mode state of tab (NULL: none), for the suites that
+/// read and write it between two calls of the module under test
+pub fn mode_state_ptr(tab: &Tab) -> *mut EditorModeState {
+    mode_state(tab).map_or(std::ptr::null_mut(), |s| s.as_ptr())
+}
 
 /// A mode state shared by the suite (it derefs to it) and the tabs it is
 /// planted in
@@ -21,7 +27,7 @@ impl Planted {
         mode_state_put(tab, self.0.clone());
     }
 
-    /// Its address, the one mode_state() gives for a tab it is planted in
+    /// Its address, the one mode_state_ptr() gives for a tab it is planted in
     pub fn ptr(&self) -> *mut EditorModeState {
         self.0.as_ptr()
     }

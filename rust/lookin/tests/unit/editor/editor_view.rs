@@ -24,7 +24,7 @@ use crate::support::{borrowed, fake_lsp, setenv, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkTextMark, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::mode_state;
+use crate::support::mode_state::mode_state_ptr;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::editor::editor_view::{active_of, set_active};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
@@ -185,8 +185,7 @@ fn controller(view: *mut GtkWidget, ty: glib::ffi::GType, phase: g::GtkPropagati
 }
 
 fn st(t: &Tab) -> *mut EditorModeState {
-    // SAFETY: a tab with its mode state
-    unsafe { mode_state(&t) }
+    mode_state_ptr(t)
 }
 
 // ---------------------------------------------------------------------------
@@ -201,7 +200,7 @@ fn build() {
     // SAFETY: the tabs, views and widgets made
     unsafe {
         // The modes' state made, their bars in the container
-        assert!(!mode_state(&t).is_null());
+        assert!(!mode_state_ptr(&t).is_null());
         assert!(g::gtk_widget_get_parent((*st(&t)).np_box.p()) == (*t).container.ptr());
         assert_ne!(g::gtk_widget_get_visible((*st(&t)).np_box.p()), 0);
         assert!(lookin::editor::editor_fold::editor_fold_attached(&gtk4::glib::translate::from_glib_none::<_, gtk4::TextBuffer>(b))); // folding attached

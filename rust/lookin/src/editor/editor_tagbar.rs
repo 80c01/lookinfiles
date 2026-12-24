@@ -564,15 +564,10 @@ fn set_vim(tb: &Rc<Tagbar>, statusline: Option<Widget>, commandline: Option<Widg
 /// line, greys the view's statusline or its own by where the focus is, and
 /// searches in the Vim command line area (the parent of commandline), in
 /// place of commandline
-///
-/// # Safety
-/// `tab` is NULL or an editor tab; the widgets NULL or widgets.
-pub unsafe fn editor_tagbar_set_vim(tab: &Tab, statusline: *mut gtk::GtkWidget,
-                                               commandline: *mut gtk::GtkWidget) {
-    let Some(tb) = tagbar_of(tab) else { return };
-    let statusline = (!statusline.is_null()).then(|| borrow_c(statusline).clone());
-    let commandline = (!commandline.is_null()).then(|| borrow_c(commandline).clone());
-    set_vim(&tb, statusline, commandline);
+pub fn editor_tagbar_set_vim(tab: &Tab, statusline: Option<Widget>, commandline: Option<Widget>) {
+    if let Some(tb) = tagbar_of(tab) {
+        set_vim(&tb, statusline, commandline);
+    }
 }
 
 /// The tagbar of tab, an opaque pointer (NULL: none), for the tests

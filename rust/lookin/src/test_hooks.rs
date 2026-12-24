@@ -118,7 +118,7 @@ extern "C" {
     fn real_gtk_label_set_text(label: *mut c_void, text: *const std::ffi::c_char);
 }
 
-/// The text of a message label of the editor modes (editor_mode_message(),
+/// The text of a message label of the editor modes (message_str(),
 /// emacs_echo(), vim's echo): the tests log the messages
 pub static LABEL_SET_TEXT: Hook<unsafe fn(*mut c_void, *const std::ffi::c_char)> = Hook::new();
 
@@ -171,6 +171,18 @@ pub unsafe fn gtk_uri_launcher_launch(launcher: *mut c_void, parent: *mut c_void
     }
 }
 
+/// Open uri with the default application (gtk_uri_launcher_launch(), no
+/// answer asked), through the URI_LAUNCHER_LAUNCH hook
+pub fn launch_uri(uri: &str, parent: Option<&gtk4::Window>) {
+    use gtk4::glib::object::ObjectType;
+    let launcher = gtk4::UriLauncher::new(uri);
+    let parent = parent.map_or(std::ptr::null_mut(), |w| w.as_ptr().cast());
+    // SAFETY: a live launcher, its parent NULL or a live window
+    unsafe {
+        gtk_uri_launcher_launch(launcher.as_ptr().cast(), parent, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    }
+}
+
 extern "C" {
     #[link_name = "g_date_time_new_now_local"]
     fn real_g_date_time_new_now_local() -> *mut crate::glib::GDateTime;
@@ -187,6 +199,12 @@ pub unsafe fn g_date_time_new_now_local() -> *mut c_void {
         Some(f) => unsafe { f() },
         None => unsafe { real_g_date_time_new_now_local().cast() },
     }
+}
+
+/// g_date_time_new_now_local() through its hook, as a DateTime
+pub fn now_local() -> Option<gtk4::glib::DateTime> {
+    // SAFETY: a new GDateTime or NULL, handed over
+    unsafe { gtk4::glib::translate::from_glib_full(g_date_time_new_now_local().cast::<gtk4::glib::ffi::GDateTime>()) }
 }
 
 extern "C" {

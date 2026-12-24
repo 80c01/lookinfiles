@@ -170,6 +170,13 @@ fn tab_id(tab: Option<&Tab>) -> &'static str {
     }
 }
 
+/// The cursor of the tab's engine put in it
+fn vim_cursor_get(t: &Tab, it: &mut g::GtkTextIter) {
+    let cursor = vim_cursor(t).expect("the tab has its engine");
+    // SAFETY: iterators are copied as plain structs
+    *it = unsafe { *gtk4::glib::translate::ToGlibPtr::to_glib_none(&cursor).0 };
+}
+
 fn iter() -> g::GtkTextIter {
     // SAFETY: a plain struct, filled by GTK before use
     unsafe { std::mem::zeroed() }
@@ -205,7 +212,7 @@ fn add_view(w: *mut World, window: bool) {
         (*t).tab_label.set_ptr(go::g_object_ref_sink(g::gtk_box_new(g::GTK_ORIENTATION_HORIZONTAL, 0).cast()).cast());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_image_new());
         g::gtk_box_append((*t).tab_label.ptr().cast(), g::gtk_label_new(null()));
-        vim_build_ui(&t, st);
+        vim_build_ui(&t, &mut *st);
         g::gtk_box_append((*w).bx.cast(), (*w).holder[i]);
         g::gtk_box_append((*w).bx.cast(), (*st).vim_box.p());
         crate::support::editor::list_push(&(*(*w).app).editors, &t);
@@ -870,11 +877,9 @@ fn getters() {
         let mut it = iter();
         g::gtk_text_buffer_get_iter_at_offset((*w).buffer, &mut it, 7);
         g::gtk_text_buffer_place_cursor((*w).buffer, &it);
-        vim_cursor_get(&t, &mut it);
-        assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
+        assert!(vim_cursor(&t).is_none());
         mode_state_take(&*t);
-        vim_cursor_get(&t, &mut it);
-        assert_eq!(g::gtk_text_iter_get_offset(&it), 7);
+        assert!(vim_cursor(&t).is_none());
         (&(*w).st)[0].plant(&*t);
         // the engine's: Normal mode stays on the last character
         vim_activate(&t);

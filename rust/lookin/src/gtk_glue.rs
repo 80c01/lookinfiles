@@ -216,3 +216,55 @@ pub fn app_widget<T: gtk4::glib::object::ObjectType>(w: *mut GtkWidget) -> Optio
 where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
     app_object::<T>(w.cast())
 }
+
+/// What connect_edited_after() runs: the buffer, the place of the edit
+type EditedFn = std::rc::Rc<dyn Fn(&gtk4::TextBuffer, &mut gtk4::TextIter)>;
+
+/// Run f after each insertion in buffer and each deletion, until owner goes
+/// away. f gets the place of the edit, the iterator of whoever edits: when f
+/// edits the buffer itself, it sets it to a valid iterator of buffer
+pub fn connect_edited_after(buffer: &gtk4::TextBuffer, owner: &impl IsA<gtk4::glib::Object>,
+                            f: impl Fn(&gtk4::TextBuffer, &mut gtk4::TextIter) + 'static) {
+    use gtk4::ffi::{GtkTextBuffer, GtkTextIter};
+    use gtk4::glib::gobject_ffi::{g_signal_connect_data, GClosure, G_CONNECT_AFTER};
+    use gtk4::glib::translate::from_glib;
+    use std::ffi::{c_char, c_int};
+
+    unsafe extern "C" fn inserted(b: *mut GtkTextBuffer, at: *mut GtkTextIter, _text: *const c_char, _len: c_int,
+                                  f: *mut EditedFn) {
+        // SAFETY: the signal's arguments, alive during its emission
+        unsafe { (*f)(&from_glib_borrow(b), gtk4::TextIter::from_glib_ptr_borrow_mut(at)) }
+    }
+    unsafe extern "C" fn deleted(b: *mut GtkTextBuffer, start: *mut GtkTextIter, end: *mut GtkTextIter, f: *mut EditedFn) {
+        // SAFETY: as in inserted(); both ends of a range deleted are one place
+        unsafe {
+            (*f)(&from_glib_borrow(b), gtk4::TextIter::from_glib_ptr_borrow_mut(start));
+            *end = *start;
+        }
+    }
+    unsafe extern "C" fn free(f: *mut c_void, _closure: *mut GClosure) {
+        // SAFETY: the box given with the handler, freed once
+        drop(unsafe { Box::from_raw(f.cast::<EditedFn>()) });
+    }
+
+    let f: EditedFn = std::rc::Rc::new(f);
+    let handlers = [(c"insert-text", inserted as *const ()), (c"delete-range", deleted as *const ())];
+    let ids = handlers.map(|(signal, handler)| {
+        let data = Box::into_raw(Box::new(f.clone()));
+        // SAFETY: a handler of the signal's signature, its data freed with it
+        unsafe {
+            let handler = std::mem::transmute::<*const (), unsafe extern "C" fn()>(handler);
+            from_glib::<_, gtk4::glib::SignalHandlerId>(g_signal_connect_data(
+                gtk4::glib::object::ObjectType::as_ptr(buffer).cast(), signal.as_ptr(), Some(handler), data.cast(), Some(free),
+                G_CONNECT_AFTER))
+        }
+    });
+    let buffer = buffer.downgrade();
+    owner.as_ref().add_weak_ref_notify_local(move || {
+        if let Some(b) = buffer.upgrade() {
+            for id in ids {
+                b.disconnect(id);
+            }
+        }
+    });
+}

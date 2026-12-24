@@ -6,8 +6,8 @@
 use crate::core::app_types::App;
 use crate::core::app_types::Tab;
 use crate::core::app_types::EDITOR_MODE_EMACS;
-use crate::editor::editor::{editor_open_buffer, editor_set_tab_mode};
-use crate::editor::editor_modes::{editor_mode_message, editor_modes_update_status};
+use crate::editor::editor::{open_buffer, editor_set_tab_mode};
+use crate::editor::editor_modes::{editor_modes_update_status, mode_message};
 use crate::games::dunnet::DunnetState;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::widgets::{color_column, diff_gutter};
@@ -75,8 +75,8 @@ fn dunnet_buffer_start(tab: &Tab, buf: &gtk::TextBuffer, db: &mut DunnetBuffer) 
 }
 
 /// Open (or focus / restart) the Emacs *dungeon* buffer tab running Dunnet.
-pub unsafe fn editor_dunnet_open(app: App) -> Option<Tab> {
-    let raw = editor_open_buffer(app, DUNNET_BUFFER_NAME.as_ptr(), EDITOR_MODE_EMACS);
+pub fn editor_dunnet_open(app: App) -> Option<Tab> {
+    let raw = open_buffer(app, DUNNET_BUFFER_NAME.to_bytes(), EDITOR_MODE_EMACS);
     let tab = raw.as_ref()?;
     let buf = buffer_of(tab)?;
 
@@ -105,7 +105,7 @@ pub unsafe fn editor_dunnet_open(app: App) -> Option<Tab> {
     }
 
     editor_modes_update_status(tab);
-    editor_mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)".as_ptr());
+    mode_message(tab, c"Dunnet by Ron Schnell (type 'help' for commands)");
     if let Some(view) = view_of(tab) {
         view.grab_focus();
     }

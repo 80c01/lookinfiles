@@ -243,6 +243,13 @@ fn world_clear(w: &World) {
     CALLS.with(|c| c.borrow_mut().clear());
 }
 
+/// The Vim bars of the test shown in the tagbar
+fn set_vim(t: &mut Tab) {
+    // SAFETY: the test's widgets, alive
+    let bar = |w: *mut GtkWidget| unsafe { lookin::gtk_glue::borrow_c(w).clone() };
+    editor_tagbar_set_vim(&tp(t), Some(bar(t.statusline)), Some(bar(t.commandline)));
+}
+
 fn tp(t: &mut Tab) -> lookin::core::app_types::Tab {
     t.tab.clone()
 }
@@ -603,7 +610,7 @@ fn follow() {
     assert!(!key(left, gdk::GDK_KEY_Escape as u32));
     toggle(w.app, &tp(&mut txt), true);
     // SAFETY: the tab and its widgets
-    unsafe { editor_tagbar_set_vim(&tp(&mut txt), txt.statusline, txt.commandline) };
+    set_vim(&mut txt);
     assert!(!shown(&mut txt));
     assert!(!available(&mut txt));
     editor_tagbar_release(&tp(&mut txt));
@@ -726,7 +733,7 @@ fn vim() {
     assert_eq!(label_text(status, 1), "");
     assert_eq!(label_text(status, 2), "");
     // SAFETY: the tab and its widgets
-    unsafe { editor_tagbar_set_vim(&tp(&mut c), c.statusline, c.commandline) };
+    set_vim(&mut c);
     assert!(visible(status));
     assert_eq!(label_text(status, 0), "Tagbar");
     assert_eq!(label_text(status, 1), "Name");
@@ -767,13 +774,13 @@ fn vim() {
     // Out of Vim: the command line back, the view's status line as it was
     // SAFETY: the tab and its widgets, NULL
     unsafe {
-        editor_tagbar_set_vim(&tp(&mut c), null_mut(), null_mut());
+        editor_tagbar_set_vim(&tp(&mut c), None, None);
         assert!(!visible(status));
         assert!(visible(c.commandline));
         assert!(!has_class(c.statusline, c"vim-statusline-inactive"));
         assert!(g::gtk_widget_get_last_child(c.host) == c.commandline);
         // Release takes Vim mode away too
-        editor_tagbar_set_vim(&tp(&mut c), c.statusline, c.commandline);
+        set_vim(&mut c);
         g::gtk_widget_set_visible(g::gtk_widget_get_last_child(c.host), 1);
         grab(editor_tagbar_list(&tp(&mut c)));
         spin(30);

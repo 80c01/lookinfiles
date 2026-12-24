@@ -1787,9 +1787,12 @@ Layers, from bottom to top
   the selection; the partner of a `\begin` / `\end` name renamed as it is
   typed, from `insert-text` / `delete-range` handlers run after the edit,
   left alone while GTK or the Vim engine undo or redo). `editor_modes_private.rs` (state
-  struct, mode enums) is internal to these files.
-  Mode bar labels whose text can grow (file names, messages) must use
-  `editor_bar_label_shrinkable()`, and filler text `editor_bar_clip()`: a bar
+  struct, mode enums) is internal to these files. The state of a tab is read
+  and changed inside `with_state()`, in a short closure that calls no widget:
+  clone the widgets out of it first (a call that reaches the state while it
+  runs finds none).
+  Mode bar labels whose text can grow (file names, messages) must have an
+  ellipsis (`set_ellipsize()`), and filler text goes in `bar_clip()`: a bar
   wider than the panel pushes the minimap out of the window.
 - `editor_dunnet` — the `*dungeon*` buffer tab opened by `M-x dunnet` in Emacs
   mode (`dunnet` state attached to the `GtkTextBuffer`, prompt protection,
@@ -1798,7 +1801,7 @@ Layers, from bottom to top
   definition / declaration lookups in a worker (`code_nav_goto_definition()`,
   `code_nav_goto_symbol()`), the jump with `editor_open_at()`, back /
   forward (`code_nav_back()`, `code_nav_forward()`); messages through
-  `editor_mode_message()` passed by the caller. Vim reaches it through the
+  `mode_message()` passed by the caller. Vim reaches it through the
   `VimHost` callbacks `goto_definition` and `jump_history`.
 - `code_intel` — language servers for code navigation: one `LspClient` per
   project and command, open tabs synchronized before each request, results

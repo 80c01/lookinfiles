@@ -2,8 +2,9 @@
 //! command line and the host side of the Vim engine (vim_engine.rs), which
 //! does the editing itself.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, Tab};
-use crate::editor::editor_modes_private::WidgetPtr;
 use crate::editor::editor::{editor_close_other_views, editor_open, editor_split_tab, editor_toggle_line_numbers};
 use crate::editor::editor_modes::editor_modes_update_status;
 use crate::editor::editor_modes::editor_modes_step_tab;
@@ -17,7 +18,7 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_block_cursor::emacs_block_cursor_set;
-use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::{editor_fold_run, EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_ALL_LEVELS,
                                  EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_NEXT, EDITOR_FOLD_OPEN,
@@ -33,7 +34,7 @@ use crate::editor::editor_vim_files::{close_all, close_tab, defer_close, open_na
 use crate::editor::editor_watch::{editor_watch_check_tab, editor_watch_reload_tab};
 use crate::editor::line_comment::{syntax, toggle_text};
 use crate::explorer::nav_keys;
-use crate::glib::{Gboolean, FALSE, TRUE};
+use crate::glib::{until_nul, Gboolean, FALSE, TRUE};
 use crate::theme::palette::{palette_color, PAL_HIGHLIGHT, PAL_HIGHLIGHT_FG};
 use crate::vim::vim_engine::{self as engine, VimHost};
 use crate::vim::vim_engine_ex::{cmdline_cancel, cmdline_changed, cmdline_history, cmdline_matches, cmdline_submit};
@@ -45,15 +46,12 @@ use crate::widgets::color_column;
 use crate::widgets::diff_gutter::{self, line_numbers, Relative};
 use crate::widgets::filler_lines;
 use crate::gtk_glue::{rust_data, set_rust_data, take_rust_data};
-use gtk4::ffi as gtk;
-use gtk4::ffi::GtkTextIter;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::{IntoGlib, ToGlibPtr, ToGlibPtrMut};
+use gtk4::glib::translate::IntoGlib;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
-use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr};
 
 // VimMode (vim_engine.rs)
 use crate::vim::vim_engine::{VIM_MODE_CMDLINE, VIM_MODE_INSERT, VIM_MODE_NORMAL, VIM_MODE_OPERATOR_PENDING,
@@ -77,13 +75,6 @@ fn key(k: c_int) -> c_uint {
 fn message_fn() -> CodeNavMessageFunc {
     Some(crate::editor::editor_modes::mode_message)
 }
-
-unsafe fn iter() -> GtkTextIter {
-    std::mem::zeroed()
-}
-
-
-
 
 /// A value of the mode state of tab (the default without one)
 fn get<T: Default>(tab: &Tab, f: impl FnOnce(&mut EditorModeState) -> T) -> T {
@@ -151,14 +142,9 @@ pub fn vim_fixeol_enabled(tab: &Tab) -> Gboolean {
     engine(tab).is_some_and(|e| e.opt.get().fixendofline != FALSE) as Gboolean
 }
 
-/// # Safety
-/// `tab` is an editor tab, `it` an iterator to set.
-pub unsafe fn vim_cursor_get(tab: &Tab, it: *mut GtkTextIter) {
-    if let Some(e) = tab_engine(tab) {
-        *it = *engine::cursor(&e).0.to_glib_none().0;
-    } else {
-        gtk::gtk_text_buffer_get_iter_at_mark(tab.buffer.ptr(), it, gtk::gtk_text_buffer_get_insert(tab.buffer.ptr()));
-    }
+/// The cursor of the tab's engine (None: no engine, the buffer's cursor)
+pub fn vim_cursor(tab: &Tab) -> Option<gtk4::TextIter> {
+    tab_engine(tab).map(|e| engine::cursor(&e).0)
 }
 
 /// The tab's engine inserts or replaces (tab NULL or an editor tab)
@@ -414,11 +400,10 @@ fn keep_margin(tab: &Tab, view: &gtk4::TextView, buffer: &gtk4::TextBuffer, line
 // Host callbacks
 // ---------------------------------------------------------------------------
 
-fn on_cmdline_open(tab: &Tab, prompt: u32, text: *const c_char) {
+fn on_cmdline_open(tab: &Tab, prompt: u32, text: &[u8]) {
     let (Some(p), Some(entry), Some(echo)) = (cl_prompt(tab), cl_entry(tab), cl_echo(tab)) else { return };
     p.set_text(&char::from_u32(prompt).map(String::from).unwrap_or_default());
-    // SAFETY: NULL or a C string of the engine
-    let text = String::from_utf8_lossy(unsafe { crate::glib::cstr(text) }.unwrap_or_default()).into_owned();
+    let text = String::from_utf8_lossy(until_nul(text)).into_owned();
     set(tab, |s| s.vim_cl_setting = TRUE);
     entry.set_text(&text);
     set(tab, |s| {
@@ -560,13 +545,10 @@ fn on_ex_command(tab: &Tab, name: &[u8], bang: bool, args: &[u8]) -> (bool, Opti
         b"set" => return (set_view_option(tab, args), None),
         _ if editor_mx_run_ex(tab, name) => return (true, None), // :Symbols, :References, :Format...
         b"Env" => {
-            let a = crate::glib::cstring(args);
-            let mut err: *mut c_char = null_mut();
-            // SAFETY: a live tab, a C string, a place for an error (taken)
-            unsafe {
-                let handled = editor_latex_env_command(tab, a.as_ptr(), &mut err) != FALSE;
-                return (handled, crate::glib::take(err));
-            }
+            return match editor_latex_env_command(tab, args) {
+                Ok(()) => (true, None),
+                Err(msg) => (false, Some(msg.as_bytes().to_vec())),
+            };
         }
         b"tag" => {
             // :tag {name}: its definition; :tag! {name}: its declaration
@@ -716,18 +698,9 @@ fn on_jump_history(tab: &Tab, older: Gboolean) -> Gboolean {
 }
 
 fn line_height(tab: &Tab) -> c_int {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let mut it = iter();
-        gtk::gtk_text_buffer_get_iter_at_mark(tab.buffer.ptr(), &mut it, gtk::gtk_text_buffer_get_insert(tab.buffer.ptr()));
-        let (mut y, mut h) = (0, 0);
-        gtk::gtk_text_view_get_line_yrange(tab.view.ptr().cast(), &it, &mut y, &mut h);
-        if h > 0 {
-            h
-        } else {
-            16
-        }
-    }
+    let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return 16 };
+    let (_, h) = view.line_yrange(&b.iter_at_mark(&b.get_insert()));
+    if h > 0 { h } else { 16 }
 }
 
 fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
@@ -737,62 +710,43 @@ fn on_scroll(tab: &Tab, how: c_int, lines: c_int) {
         let so = tab_engine(tab).map_or(0, |e| e.opt.get().scrolloff).min((page / line.max(1) - 1) / 2).max(0);
         if page > line { (so * line) as f64 / (page - line) as f64 } else { 0.0 }
     });
-    // SAFETY: the hosting tab, its widgets
-    unsafe {
-        let v: *mut gtk::GtkTextView = tab.view.ptr().cast();
-        let ins = gtk::gtk_text_buffer_get_insert(tab.buffer.ptr());
-        with_state(tab, |st| st.vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean);
-        match how {
-            VIM_SCROLL_CURSOR_CENTER => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 0.5),
-            VIM_SCROLL_CURSOR_TOP => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, margin),
-            VIM_SCROLL_CURSOR_BOTTOM => gtk::gtk_text_view_scroll_to_mark(v, ins, 0.0, TRUE, 0.0, 1.0 - margin),
-            VIM_SCROLL_LINES => {
-                let adj = gtk::gtk_scrolled_window_get_vadjustment(tab.scroll.ptr().cast());
-                if adj.is_null() {
-                    return;
-                }
-                let value = gtk::gtk_adjustment_get_value(adj) + lines as f64 * line_height(tab) as f64;
-                let max = gtk::gtk_adjustment_get_upper(adj) - gtk::gtk_adjustment_get_page_size(adj);
-                gtk::gtk_adjustment_set_value(adj, value.clamp(0.0, max.max(0.0)));
-            }
-            _ => {}
+    let (Some(view), Some(b)) = (tab_view(tab), tab_buffer(tab)) else { return };
+    with_state(tab, |st| st.vim_cursor_placed = (how != VIM_SCROLL_LINES) as Gboolean);
+    let cursor_at = |yalign: f64| view.scroll_to_mark(&b.get_insert(), 0.0, true, 0.0, yalign);
+    match how {
+        VIM_SCROLL_CURSOR_CENTER => cursor_at(0.5),
+        VIM_SCROLL_CURSOR_TOP => cursor_at(margin),
+        VIM_SCROLL_CURSOR_BOTTOM => cursor_at(1.0 - margin),
+        VIM_SCROLL_LINES => {
+            let Some(adj) = tab_scroll(tab).map(|s| s.vadjustment()) else { return };
+            let value = adj.value() + lines as f64 * line_height(tab) as f64;
+            let max = adj.upper() - adj.page_size();
+            adj.set_value(value.clamp(0.0, max.max(0.0)));
         }
+        _ => {}
     }
 }
 
-fn on_visible_lines(tab: &Tab, first: *mut c_int, last: *mut c_int) -> Gboolean {
-    // SAFETY: the hosting tab, its widgets
-    unsafe {
-        let v: *mut gtk::GtkTextView = tab.view.ptr().cast();
-        let mut r: gdk::GdkRectangle = std::mem::zeroed();
-        gtk::gtk_text_view_get_visible_rect(v, &mut r);
-        if r.height <= 0 {
-            return FALSE;
-        }
-        let (mut a, mut b) = (iter(), iter());
-        let (mut top, mut h) = (0, 0);
-        gtk::gtk_text_view_get_line_at_y(v, &mut a, r.y, &mut top);
-        let mut f = gtk::gtk_text_iter_get_line(&a);
-        if top < r.y {
-            f += 1; // only partly visible
-        }
-        gtk::gtk_text_view_get_line_at_y(v, &mut b, r.y + r.height - 1, &mut top);
-        let mut l = gtk::gtk_text_iter_get_line(&b);
-        gtk::gtk_text_view_get_line_yrange(v, &b, &mut top, &mut h);
-        if top + h > r.y + r.height && l > f {
-            l -= 1;
-        }
-        *first = f.min(l);
-        *last = l;
-        TRUE
+/// The first and last lines wholly visible
+fn on_visible_lines(tab: &Tab) -> Option<(c_int, c_int)> {
+    let view = tab_view(tab)?;
+    let r = view.visible_rect();
+    if r.height() <= 0 {
+        return None;
     }
-}
-
-fn on_clipboard_set(tab: &Tab, text: *const c_char) {
-    // SAFETY: the hosting tab, its widgets
-    unsafe {
-        gdk::gdk_clipboard_set_text(gtk::gtk_widget_get_clipboard(tab.view.ptr()), text);
+    let bottom = r.y() + r.height();
+    let (a, top) = view.line_at_y(r.y());
+    let mut first = a.line();
+    if top < r.y() {
+        first += 1; // only partly visible
     }
+    let (b, _) = view.line_at_y(bottom - 1);
+    let mut last = b.line();
+    let (top, h) = view.line_yrange(&b);
+    if top + h > bottom && last > first {
+        last -= 1;
+    }
+    Some((first.min(last), last))
 }
 
 fn on_file_name(tab: &Tab) -> Option<Vec<u8>> {
@@ -1087,10 +1041,9 @@ fn on_vim_info_clicked(tab: &Tab) {
     }
 }
 
-/// # Safety
-/// `tab` is an editor tab with its view (and window box), `st` its mode
-/// state.
-pub unsafe fn vim_build_ui(tab: &Tab, st: *mut EditorModeState) {
+/// Build the Vim bars (stored in st) of tab, an editor tab with its view
+/// (and window box)
+pub fn vim_build_ui(tab: &Tab, st: &mut EditorModeState) {
     use gtk4::pango::EllipsizeMode;
     let vim_box = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     // The focused view of a split file hosts the shared engine
@@ -1232,7 +1185,6 @@ pub unsafe fn vim_build_ui(tab: &Tab, st: *mut EditorModeState) {
     holder.append(&statusline);
     vim_box.append(&commandline);
 
-    let st = &mut *st;
     st.vim_sl_mode = Some(mode);
     st.vim_sl_file = Some(file);
     st.vim_sl_showcmd = Some(showcmd);
@@ -1293,9 +1245,8 @@ impl VimHost for TabHost {
         }
     }
     fn cmdline_open(&self, prompt: u32, text: &[u8]) -> bool {
-        let t = crate::glib::cstring(text);
         if let Some(tab) = self.tab() {
-            on_cmdline_open(&tab, prompt, t.as_ptr());
+            on_cmdline_open(&tab, prompt, text);
         }
         true
     }
@@ -1313,13 +1264,11 @@ impl VimHost for TabHost {
         }
     }
     fn visible_lines(&self) -> Option<(c_int, c_int)> {
-        let (mut f, mut l) = (0, 0);
-        (on_visible_lines(&self.tab()?, &mut f, &mut l) != FALSE).then_some((f, l))
+        on_visible_lines(&self.tab()?)
     }
     fn clipboard_set(&self, text: &[u8]) {
-        let t = crate::glib::cstring(text);
-        if let Some(tab) = self.tab() {
-            on_clipboard_set(&tab, t.as_ptr());
+        if let Some(view) = self.tab().and_then(|tab| tab_view(&tab)) {
+            view.clipboard().set_text(&String::from_utf8_lossy(until_nul(text)));
         }
     }
     fn file_name(&self) -> Option<Vec<u8>> {
@@ -1395,9 +1344,7 @@ impl VimHost for TabHost {
     }
     /// %: the \begin / \end of a LaTeX environment
     fn match_pair(&self, it: &mut gtk4::TextIter) -> bool {
-        // SAFETY: the hosting tab; an iterator of its buffer
-        self.tab().is_some_and(|t| unsafe { editor_latex_match_pair(&t,
-            it.to_glib_none_mut().0) != FALSE })
+        self.tab().is_some_and(|t| editor_latex_match_pair(&t, it))
     }
     /// Visual an / in: expand / shrink the selection
     fn select_node(&self, grow: bool, count: c_int) -> bool {
@@ -1470,7 +1417,7 @@ pub fn vim_activate(tab: &Tab) {
     if let Some(s) = &statusline {
         s.set_visible(true);
     }
-    tagbar_set_vim(tab, statusline.p(), commandline.p());
+    editor_tagbar_set_vim(tab, statusline.map(Cast::upcast), commandline.map(Cast::upcast));
     if let Some(e) = tab_engine(tab) {
         engine::reset(&e);
         if started {
@@ -1483,12 +1430,6 @@ pub fn vim_activate(tab: &Tab) {
     if let Some(v) = &view {
         v.grab_focus(); // also after picking Vim in a menu
     }
-}
-
-/// The Vim status line and command line of tab shown in its tag bar
-fn tagbar_set_vim(tab: &Tab, statusline: *mut gtk::GtkWidget, commandline: *mut gtk::GtkWidget) {
-    // SAFETY: a live tab, its own widgets (NULL: none)
-    unsafe { editor_tagbar_set_vim(tab, statusline, commandline) };
 }
 
 fn release_engine(tab: &Tab) {
@@ -1525,7 +1466,7 @@ pub fn vim_deactivate(tab: &Tab) {
     if let Some(s) = statusline {
         s.set_visible(false);
     }
-    tagbar_set_vim(tab, null_mut(), null_mut());
+    editor_tagbar_set_vim(tab, None, None);
     if tab_engine(tab).is_none() {
         return;
     }
@@ -1564,16 +1505,10 @@ pub fn vim_claims_key(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     if state & gdk::GDK_CONTROL_MASK == 0 || state & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK) != 0 {
         return FALSE;
     }
-    let k = keyval_to_lower(keyval);
+    let k = crate::gdk::to_lower(keyval);
     // Ctrl-R redoes, Ctrl-T indents in Insert (the window binds them otherwise)
     (k == key(gdk::GDK_KEY_r) || (k == key(gdk::GDK_KEY_t)
         && vim_is_inserting(tab) != FALSE)) as Gboolean
-}
-
-/// gdk_keyval_to_lower()
-fn keyval_to_lower(keyval: c_uint) -> c_uint {
-    // SAFETY: any key value
-    unsafe { gdk::gdk_keyval_to_lower(keyval) }
 }
 
 fn set_ctrl_w(tab: &Tab, on: bool) {
@@ -1586,7 +1521,7 @@ fn handle_window_command(tab: &Tab, keyval: c_uint, state: c_uint) -> Gboolean {
     // Split view keys (Ctrl held or not): s / S split below, v to the
     // right, o keeps only this view, q quits it (like :q)
     if state & gdk::GDK_ALT_MASK == 0 {
-        let k = keyval_to_lower(keyval);
+        let k = crate::gdk::to_lower(keyval);
         if k == key(gdk::GDK_KEY_s) || k == key(gdk::GDK_KEY_v) || k == key(gdk::GDK_KEY_o) || k == key(gdk::GDK_KEY_q) {
             set_ctrl_w(tab, false);
             set_echo(tab, "", false);

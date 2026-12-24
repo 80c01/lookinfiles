@@ -317,9 +317,7 @@ fn claims(w: *mut World, keyval: i32, mods: gdk::GdkModifierType) -> bool {
 }
 
 fn command(w: *mut World, name: &str) -> bool {
-    let c = cstr(name);
-    // SAFETY: the world's tab
-    unsafe { orgmode_editor_command(&tabp(w), c.as_ptr()) != 0 }
+    orgmode_editor_command(&tabp(w), name)
 }
 
 /// C-c then a key (with Ctrl or not)

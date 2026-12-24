@@ -7,7 +7,7 @@
 //! Lookups use the built-in index (code_index) in a worker thread: a new
 //! request replaces the previous one, and an answer for a tab closed or
 //! changed meanwhile is dropped. Messages go through the caller's message
-//! function (editor_mode_message()), to the tab of the result.
+//! function (mode_message()), to the tab of the result.
 
 use crate::core::app_types::Tab;
 use crate::code::code_intel::{code_intel_definition, code_intel_server_label};

@@ -1263,6 +1263,16 @@ pub fn printf(format: &std::ffi::CStr, args: &[Arg]) -> Vec<u8> {
     }
 }
 
+/// g_strdup_printf() of a format taking three gint, then two strings
+pub fn printf_dddss(format: &std::ffi::CStr, d: [i32; 3], s: [&[u8]; 2]) -> Vec<u8> {
+    let s = s.map(cstring);
+    // SAFETY: the format takes these arguments (the caller's word); the
+    // result is copied then freed
+    unsafe {
+        take(g_strdup_printf(format.as_ptr(), d[0], d[1], d[2], s[0].as_ptr(), s[1].as_ptr())).unwrap_or_default()
+    }
+}
+
 /// g_strdup_printf() of a format taking one string
 pub fn printf_s(format: &std::ffi::CStr, s: &[u8]) -> Vec<u8> {
     let s = cstring(s);
@@ -1746,6 +1756,30 @@ pub fn unichar_isspace(c: u32) -> bool {
 pub fn unichar_tolower(c: u32) -> u32 {
     // SAFETY: a plain call
     unsafe { ::glib::ffi::g_unichar_tolower(c) }
+}
+
+/// g_unichar_toupper()
+pub fn unichar_toupper(c: u32) -> u32 {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_toupper(c) }
+}
+
+/// g_unichar_islower()
+pub fn unichar_islower(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_islower(c) != 0 }
+}
+
+/// g_unichar_isupper()
+pub fn unichar_isupper(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_isupper(c) != 0 }
+}
+
+/// g_unichar_isalpha(): a letter
+pub fn unichar_isalpha(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_isalpha(c) != 0 }
 }
 
 /// g_utf8_get_char_validated() of the start of s (its length the maximum):

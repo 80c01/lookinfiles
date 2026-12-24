@@ -1475,8 +1475,7 @@ pub fn editor_set_all_preview_paused(app: App, paused: Gboolean) {
 
 /// The text of tab as its file holds it
 pub fn tab_file_bytes(tab: &Tab) -> Vec<u8> {
-    // SAFETY: a string of the caller's, taken
-    unsafe { crate::glib::take(editor_tab_file_text(tab)) }.unwrap_or_default()
+    editor_tab_file_text(tab)
 }
 
 /// Write the text of tab to path (its file: recorded as saved)

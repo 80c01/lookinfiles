@@ -11,7 +11,7 @@
 //! its \end (renamed while typing, the link ended by an edit elsewhere or
 //! a broken name, one undo step for both, undo and redo not renaming
 //! again, Vim's own undo, two views). The messages are the texts the real
-//! editor_mode_message() puts in the mode's message label (the
+//! message_str() puts in the mode's message label (the
 //! gtk_label_set_text hook logs them; not the Notepad chord's "Ctrl+K" and
 //! its clearing); the Emacs minibuffer is real; Vim's Insert mode is the
 //! engine's.
@@ -58,6 +58,7 @@ pub const SUITE: Suite = Suite {
         ("moves", moves),
         ("linked", linked),
         ("linked_vim_and_views", linked_vim_and_views),
+        ("edited_after", edited_after),
     ],
     init: Some(init),
     ..Suite::BASE
@@ -332,24 +333,16 @@ fn buf(w: *mut World) -> *mut GtkTextBuffer {
 }
 
 fn env(w: *mut World, args: Option<&str>, error: Option<&mut Option<String>>) -> bool {
-    let a = args.map(cstr);
-    let mut err: *mut c_char = null_mut();
-    let want = error.is_some();
-    // SAFETY: a world's tab; the error is g_malloc'd or NULL
-    let ok = unsafe {
-        editor_latex_env_command(&tabp(w), a.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
-                                 if want { &mut err } else { null_mut() }) != 0
-    };
+    let r = editor_latex_env_command(&tabp(w), args.unwrap_or_default().as_bytes());
     if let Some(e) = error {
-        // SAFETY: the error given back
-        *e = unsafe { owned(err) };
+        *e = r.err().map(str::to_string);
     }
-    ok
+    r.is_ok()
 }
 
-fn match_pair(t: &Tab, it: Option<&mut g::GtkTextIter>) -> bool {
-    // SAFETY: NULL or a tab, NULL or an iterator of its buffer
-    unsafe { editor_latex_match_pair(&t, it.map_or(null_mut(), |i| i as *mut g::GtkTextIter)) != 0 }
+fn match_pair(t: &Tab, it: &mut g::GtkTextIter) -> bool {
+    // SAFETY: an iterator of the tab's buffer
+    editor_latex_match_pair(t, unsafe { gtk4::TextIter::from_glib_ptr_borrow_mut(it) })
 }
 
 fn offset(it: &g::GtkTextIter) -> i32 {
@@ -405,7 +398,7 @@ fn files() {
         let mut it = iter();
         // SAFETY: the world's buffer
         unsafe { g::gtk_text_buffer_get_start_iter(buf(w), &mut it) };
-        assert_eq!(match_pair(&tabp(w), Some(&mut it)), latex);
+        assert_eq!(match_pair(&tabp(w), &mut it), latex);
         assert_eq!(offset(&it), if latex { 9 } else { 0 });
         let mut error = None;
         assert_eq!(env(w, Some("x"), Some(&mut error)), latex);
@@ -424,7 +417,6 @@ fn files() {
         (&(*w).tab).buffer.set_ptr((*w).buffer);
         let mut it = iter();
         g::gtk_text_buffer_get_start_iter(buf(w), &mut it);
-        assert!(!match_pair(&tabp(w), None));
         assert_text(w, "x|");
         // Org-mode: nothing
         (&(*w).tab).mode.set(EDITOR_MODE_ORGMODE);
@@ -928,13 +920,13 @@ fn moves() {
         g::gtk_text_buffer_insert_paintable(buf(w), &mut it, gdk::gdk_paintable_new_empty(1, 1));
         g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut it, 9);
     }
-    assert!(match_pair(&tabp(w), Some(&mut it)));
+    assert!(match_pair(&tabp(w), &mut it));
     assert_eq!(offset(&it), 13);
-    assert!(match_pair(&tabp(w), Some(&mut it)));
+    assert!(match_pair(&tabp(w), &mut it));
     assert_eq!(offset(&it), 2);
     // SAFETY: the world's buffer
     unsafe { g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut it, 1) };
-    assert!(!match_pair(&tabp(w), Some(&mut it)));
+    assert!(!match_pair(&tabp(w), &mut it));
     assert_eq!(offset(&it), 1);
     // Folded (invisible) text before: offsets still those of the buffer
     plain_set(buf(w), "hidden\n\\begin{ab}\n\\end{ab}");
@@ -948,7 +940,7 @@ fn moves() {
         g::gtk_text_buffer_apply_tag(buf(w), tag, &s0, &s1);
         g::gtk_text_buffer_get_iter_at_offset(buf(w), &mut it, 9);
     }
-    assert!(match_pair(&tabp(w), Some(&mut it)));
+    assert!(match_pair(&tabp(w), &mut it));
     assert_eq!(offset(&it), 18);
     world_free(w);
 }
@@ -1175,4 +1167,36 @@ fn linked_vim_and_views() {
         std::mem::forget(tab2);
     }
     world_free(w);
+}
+
+/// gtk_glue's connect_edited_after(): run after each edit with its place, the
+/// iterator of whoever edits set by the handler, nothing once the owner is gone
+fn edited_after() {
+    use gtk4::prelude::*;
+    use std::{cell::RefCell, rc::Rc};
+    if no_display() {
+        return;
+    }
+    let buffer = gtk4::TextBuffer::new(None);
+    let owner = gtk4::TextBuffer::new(None);
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let kept = log.clone();
+    lookin::gtk_glue::connect_edited_after(&buffer, &owner, move |b, at| {
+        let text = b.text(&b.start_iter(), &b.end_iter(), true).to_string();
+        kept.borrow_mut().push((text, at.offset()));
+        *at = b.start_iter();
+    });
+    let mut it = buffer.end_iter();
+    buffer.insert(&mut it, "abcd");
+    assert_eq!(it.offset(), 0);
+    let (mut s, mut e) = (buffer.iter_at_offset(1), buffer.iter_at_offset(3));
+    buffer.delete(&mut s, &mut e);
+    assert_eq!((s.offset(), e.offset()), (0, 0));
+    assert_eq!(*log.borrow(), [("abcd".to_string(), 4), ("ad".to_string(), 1)]);
+    // The handler and what it holds go with the owner
+    assert_eq!(Rc::strong_count(&log), 2);
+    drop(owner);
+    assert_eq!(Rc::strong_count(&log), 1);
+    buffer.insert(&mut buffer.end_iter(), "x");
+    assert_eq!(log.borrow().len(), 2);
 }

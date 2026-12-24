@@ -15,7 +15,7 @@
 //! just before the wait ends. The language server is a fake one
 //! (support::fake_lsp) asked by the real code_intel; the built-in scan
 //! tells its hook when it starts and ends; the messages are the
-//! texts the real editor_mode_message() puts in the mode's message label
+//! texts the real message_str() puts in the mode's message label
 //! (the gtk_label_set_text hook logs them).
 
 use lookin::core::app_types::App;

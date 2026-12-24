@@ -185,8 +185,7 @@ fn command() {
         return;
     }
     let w = world_init();
-    // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(w.app).expect("a tab") };
+    let tab = editor_dunnet_open(w.app).expect("a tab");
     let prompt = prompt_at(&tab);
     run_command(&tab, "get shovel");
     let text = all_text(&tab);
@@ -244,8 +243,7 @@ fn history() {
         return;
     }
     let w = world_init();
-    // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(w.app).expect("a tab") };
+    let tab = editor_dunnet_open(w.app).expect("a tab");
     run_command(&tab, "look");
     run_command(&tab, "look");
     run_command(&tab, "get shovel");
@@ -271,15 +269,13 @@ fn restart() {
         return;
     }
     let w = world_init();
-    // SAFETY: the world's AppData
-    let tab = unsafe { editor_dunnet_open(w.app).expect("a tab") };
+    let tab = editor_dunnet_open(w.app).expect("a tab");
     run_command(&tab, "get shovel");
     run_command(&tab, "quit");
     let text = all_text(&tab);
     assert!(text.contains(">quit\n"));
     // Over: opening again starts a new game
-    // SAFETY: the world's AppData
-    assert!(std::rc::Rc::ptr_eq(&unsafe { editor_dunnet_open(w.app).expect("a tab") }, &tab));
+    assert!(std::rc::Rc::ptr_eq(&editor_dunnet_open(w.app).expect("a tab"), &tab));
     let text = all_text(&tab);
     assert!(!text.contains("quit"));
     assert!(text.starts_with("Dead end\n"));

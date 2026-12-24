@@ -12,7 +12,7 @@
 
 use lookin::core::app_types::Tab;
 use lookin::core::app_types::App;
-use crate::support::mode_state::Planted;
+use crate::support::mode_state::{mode_state_ptr, Planted};
 use crate::support::app::gstr;
 use crate::support::display::no_display;
 use crate::support::{borrowed, cstr, owned, setenv, set_contents, tmp_dir, Suite};
@@ -21,7 +21,7 @@ use glib::gobject_ffi as go;
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_modes_private::{mode_state, mode_state_take};
+use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL};
 use lookin::core::app_types::EditorTab;
@@ -195,8 +195,8 @@ fn world_new(name: Option<&str>, text: &str) -> *mut World {
         let st: *mut EditorModeState = (*w).st.ptr();
         emacs_build_ui(&t, &mut *st);
         // the other modes' bars too: the real editor_set_tab_mode() switches
-        notepad_build_ui(&t, st);
-        vim_build_ui(&t, st);
+        notepad_build_ui(&t, &mut *st);
+        vim_build_ui(&t, &mut *st);
         g::gtk_box_append(bx.cast(), (&(*w).st).emacs_box.p());
         g::gtk_box_append(bx.cast(), (&(*w).st).np_box.p());
         g::gtk_box_append(bx.cast(), (&(*w).st).vim_box.p());
@@ -1108,7 +1108,7 @@ fn notify_hook(tab: &lookin::core::app_types::Tab, msg: &str, is_error: bool) {
 fn auto_reload_hook(tab: &lookin::core::app_types::Tab) -> bool {
     let tab = tab;
     // SAFETY: the world's tab, its mode state NULL or an EditorModeState
-    unsafe { !mode_state(&tab).is_null() && (*mode_state(&tab)).emacs_auto_revert != 0 }
+    unsafe { !mode_state_ptr(tab).is_null() && (*mode_state_ptr(tab)).emacs_auto_revert != 0 }
 }
 
 static NOTIFY: EditorWatchHooks = EditorWatchHooks { auto_reload: None, notify: Some(notify_hook) };
