@@ -1172,7 +1172,11 @@ fn message_label() {
         assert_eq!(tab_title(&w), "notes.txt  \u{2022}");
         (*t).is_buffer.set(true);
         editor_tab_label_update(&t);
-        assert_eq!(tab_title(&w), "notes.txt");
+        assert_eq!(tab_title(&w), "notes.txt"); // no file
+        (*t).path.set(Some(b"/n/notes.txt"));
+        editor_tab_label_update(&t);
+        assert_eq!(tab_title(&w), "notes.txt  \u{2022}"); // a note not saved
+        (*t).path.clear();
     }
     world_free(w);
 }

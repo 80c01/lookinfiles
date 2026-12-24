@@ -60,7 +60,8 @@ Les applications :
 
 Une puce (●) dans le titre de l’onglet signale des modifications non
 enregistrées. Fermer un onglet ou quitter avec des modifications non
-enregistrées demande d’abord.
+enregistrées demande d’abord. Seules les [notes](notes.md) s’enregistrent
+toutes seules.
 
 ### Notebooks Jupyter
 

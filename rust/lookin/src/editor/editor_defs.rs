@@ -5,6 +5,7 @@
 use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab, Tab};
 use gtk4::glib::translate::from_glib_borrow;
+use gtk4::prelude::TextBufferExt;
 use std::ffi::c_int;
 
 /// EDIT_MAX_BYTES: the editing size cap
@@ -73,6 +74,12 @@ pub fn tab_path_or_name(tab: &EditorTab) -> Option<Vec<u8>> {
 /// The text buffer of a tab
 pub fn tab_buffer(tab: &EditorTab) -> Option<gtk4::TextBuffer> {
     tab.buffer.get()
+}
+
+/// Whether tab has changes its file does not have: not a buffer without a
+/// file (*scratch*); a note only when it could not be saved by itself
+pub fn tab_unsaved(tab: &EditorTab) -> bool {
+    (!tab.is_buffer.get() || tab.path.is_set()) && tab_buffer(tab).is_some_and(|b| b.is_modified())
 }
 
 /// A widget of a tab, referenced without sinking it (a page not added yet

@@ -1,7 +1,7 @@
 //! app_paths: per-user directories named after the application.
 
 use crate::support::{tmp_dir, Suite};
-use lookin::core::app_paths::{app_cache_path, app_config_path};
+use lookin::core::app_paths::{app_cache_path, app_config_path, app_is_note, app_notes_path};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -13,6 +13,7 @@ pub const SUITE: Suite = Suite {
         ("runtime_dir_xdg", runtime_dir_xdg),
         ("runtime_dir_fallback", runtime_dir_fallback),
         ("runtime_dir_unsafe", runtime_dir_unsafe),
+        ("notes", notes),
     ],
     ..Suite::BASE
 };
@@ -60,6 +61,15 @@ fn runtime_dir_fallback() {
     assert_eq!(runtime_dir_for(Some("relative/run"), t).as_deref(), Some(want.to_str().unwrap()));
     std::fs::remove_dir(&want).unwrap();
     std::fs::remove_dir(&tmp).unwrap();
+}
+
+/// Only the files inside the folder of the notes are notes
+fn notes() {
+    let root = app_notes_path().to_str().unwrap().to_string();
+    assert!(app_is_note(format!("{root}/General/a.md").as_bytes()));
+    assert!(!app_is_note(root.as_bytes()));
+    assert!(!app_is_note(format!("{root}-old/a.md").as_bytes()));
+    assert!(!app_is_note(app_config_path().join("vimrc").to_str().unwrap().as_bytes()));
 }
 
 /// A fallback folder that is a symlink or open to others is refused

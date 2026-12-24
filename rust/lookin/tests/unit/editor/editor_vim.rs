@@ -1169,9 +1169,11 @@ fn files() {
         events_are("");
         // a buffer tab (no file) closes
         (*t).is_buffer.set(true);
+        let path = (*t).path.take();
         ex(w, "qall");
         idle_asking(w);
         events_are("[close a.txt]");
+        (*t).path.set(path.as_deref());
         (*t).is_buffer.set(false);
         assert_ne!(g::gtk_text_buffer_get_modified((*w).buffer), 0);
         ex(w, "q!");

@@ -17,7 +17,7 @@ use crate::code::code_symbols::code_symbols_show;
 use crate::code::code_workspace_symbols::code_workspace_symbols_show;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL};
 use crate::core::app_types::Tab;
-use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::{tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_ORGMODE, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 pub use crate::editor::editor_emacs_base::{emacs_close_minibuffer, emacs_echo, emacs_prompt, emacs_prompt_set_completions};
 use crate::editor::editor_emacs_area::places;
 use crate::editor::editor_emacs_base::*;
@@ -186,8 +186,7 @@ fn emacs_revert_buffer(tab: &Tab) {
         emacs_echo(tab, "Buffer does not seem to be associated with any file");
         return;
     }
-    let is_buffer = tab.is_buffer.get();
-    if tab_buffer(tab).is_some_and(|b| b.is_modified()) && !is_buffer {
+    if tab_unsaved(tab) {
         let prompt = format!("Revert buffer from file {}? (y/n) ", name_or_path(tab));
         emacs_prompt(tab, &prompt, "", Some(std::rc::Rc::new(emacs_confirm_revert_cb)), None);
         return;

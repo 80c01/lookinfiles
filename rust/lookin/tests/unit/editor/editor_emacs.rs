@@ -1235,9 +1235,9 @@ fn save_revert() {
         assert_text(w, "from disk");
         events_are("[notify t0 Reverted buffer 'f.txt' 0]"); // with its notice
         editor_watch_set_hooks(None);
-        // a buffer (not a file's): no question
+        // a note, saved by itself: no question
         set_text(w, "edited");
-        g::gtk_text_buffer_set_modified(buf(w), 1);
+        g::gtk_text_buffer_set_modified(buf(w), 0);
         (&(*w).tab).is_buffer.set(true);
         mx(w, "revert-buffer");
         assert_text(w, "from disk");

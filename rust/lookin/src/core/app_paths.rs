@@ -18,6 +18,17 @@ pub fn app_config_path() -> PathBuf {
     glib::user_config_dir().join(APP_DIR_NAME)
 }
 
+/// The folder of the notes, not created
+pub fn app_notes_path() -> PathBuf {
+    app_config_path().join("notes")
+}
+
+/// Whether path is a file of the notes: the only files the editor saves by
+/// itself
+pub fn app_is_note(path: &[u8]) -> bool {
+    path.strip_prefix(&*path_bytes(&app_notes_path())).is_some_and(|rest| rest.starts_with(b"/") || rest.starts_with(b"\\"))
+}
+
 /// ~/.cache/lookinfiles ($XDG_CACHE_HOME honoured), not created
 pub fn app_cache_path() -> PathBuf {
     glib::user_cache_dir().join(APP_DIR_NAME)

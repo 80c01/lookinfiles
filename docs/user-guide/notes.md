@@ -37,6 +37,10 @@ Selecting a note shows it in the preview; selecting a notebook shows a
 summary. The **Trash** at the bottom of the tree keeps deleted notes until
 you empty it (right-click the Trash, **Empty Trash…**).
 
+A note open in an editor tab is saved as you type. If it cannot be saved, its
+tab shows the bullet (●) of unsaved changes and the status bar says why:
+`Ctrl+S` tries again, and closing the tab asks first.
+
 ## Opening a note from the command line
 
 ```bash

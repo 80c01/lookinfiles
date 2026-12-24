@@ -7,7 +7,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{App, Tab};
 use crate::core::{remote_path, text_encoding, vfs};
 use crate::editor::editor::{editor_close, editor_open, editor_save_current_force, tab_write};
-use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path};
+use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_final_break, tab_name, tab_path, tab_unsaved};
 use crate::editor::editor_modes::{editor_save_tab_as, editor_tab_label_update};
 use crate::editor::editor_save::editor_named_path;
 use crate::editor::editor_view::editor_view_twin;
@@ -199,8 +199,7 @@ pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
     // A view of a split file closes: the other views keep the changes
     let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     let twin = editor_view_twin(app, tab).is_some();
-    let is_buffer = tab.is_buffer.get();
-    if !twin && !force && tab_is_modified(tab) && !is_buffer {
+    if !twin && !force && tab_unsaved(tab) {
         return Err(b"E37: No write since last change (add ! to override)".to_vec());
     }
     if force && !twin {
@@ -215,7 +214,7 @@ pub fn close_tab(tab: &Tab, force: bool) -> Result<(), ExError> {
 /// The tabs of the workspace with unsaved changes (a split file: each view)
 fn unsaved(app: App) -> Vec<Tab> {
     let open = app.editors.borrow().clone();
-    open.into_iter().filter(|t| tab_is_modified(t) && !t.is_buffer.get()).collect()
+    open.into_iter().filter(|t| tab_unsaved(t)).collect()
 }
 
 fn shown_name(tab: &Tab) -> Vec<u8> {
@@ -247,7 +246,7 @@ pub fn write_all(tab: &Tab, force: bool) -> Written {
     let Some(app) = tab.app.get() else { return Err(Vec::new()) };
     let mut error = None;
     let mut written = 0;
-    let own = tab_is_modified(tab) && !tab.is_buffer.get();
+    let own = tab_unsaved(tab);
     if own {
         // The current one as :w does
         match save_own(app, tab, force) {

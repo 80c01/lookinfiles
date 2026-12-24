@@ -14,7 +14,7 @@ use crate::core::file_types::{file_content_is_text, FILE_SNIFF_BYTES};
 use crate::core::text_encoding;
 use crate::core::vfs::vfs_is_remote;
 use crate::core::vfs_watch::{vfs_watch_forget, vfs_watch_new, VfsWatch};
-use crate::editor::editor_defs::{app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
+use crate::editor::editor_defs::{app_tabs, app_window, tab_buffer, tab_container, tab_final_break, tab_name, tab_path, tab_scroll, tab_unsaved, tab_view, EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM, EDIT_MAX_BYTES};
 use crate::editor::editor_remote::editor_remote_get_contents;
 use crate::editor::editor_stamp::{editor_stamp_changed, editor_stamp_equal, editor_stamp_read, EditorStamp};
 use crate::gettext::tr;
@@ -831,8 +831,7 @@ pub fn editor_watch_reload_interactive(app: App, tab: &Tab) {
     if tab_path(tab).is_none() {
         return;
     }
-    let Some(buffer) = tab_buffer(tab) else { return };
-    if buffer.is_modified() && !tab.is_buffer.get() {
+    if tab_unsaved(tab) {
         let dlg = new_dialog(app, tr("Reload from Disk"));
         dlg.add_button(&trs("_Reload"), APP_RESPONSE_OK);
         message_label(&dlg, &named(tr("Discard unsaved changes in “%s” and reload from disk?"), &name_of(tab)));

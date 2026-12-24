@@ -640,6 +640,19 @@ fn selection() {
     select_row_now(&w, rb);
     select_row_now(&w, rb);
     assert_text(&w, "beta");
+    // Edited in a tab: its changes stay there, only a note is saved
+    let app = w.app;
+    let buffer = gtk4::TextBuffer::new(None);
+    let tab = crate::support::editor::tab_new(app, Some(&a));
+    tab.buffer.set(Some(&buffer));
+    gtk4::prelude::TextBufferExt::set_text(&buffer, "mine");
+    crate::support::editor::list_push(&app.editors, &tab);
+    select_row_now(&w, ra);
+    assert_text(&w, "alpha");
+    assert_eq!(std::fs::read(&a).unwrap(), b"alpha\n");
+    assert!(gtk4::prelude::TextBufferExt::is_modified(&buffer));
+    crate::support::editor::list_remove(&app.editors, &tab);
+    select_row_now(&w, rb);
     // Shown from the editor: the explorer's row comes back when it has the
     // focus, the page in front left alone
     let c = make(&w, "c.txt", b"gamma\n");

@@ -798,9 +798,10 @@ fn reload_interactive() {
         check_text(&t, "disk");
         check_calls("{Discard unsaved changes in “i.txt” and reload from disk?}<_Cancel><_Reload>\
                      [i.txt: Reloaded i.txt (changed on disk) 0]");
-        // A buffer tab (*scratch*): no question
+        // A note, saved by itself: no question
         set_text(&t, "mine");
         (*t).is_buffer.set(true);
+        g::gtk_text_buffer_set_modified((*t).buffer.ptr(), 0);
         editor_watch_reload_interactive(w.app, &t);
         check_text(&t, "disk");
         check_calls("[i.txt: Reloaded i.txt (changed on disk) 0]");

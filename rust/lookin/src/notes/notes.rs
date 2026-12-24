@@ -83,7 +83,7 @@ fn config_dir() -> Vec<u8> {
 
 /// The notes directory, created if missing
 pub(crate) fn notes_root_dir() -> Vec<u8> {
-    let dir = build2(&config_dir(), b"notes");
+    let dir = crate::glib::path_bytes(&crate::core::app_paths::app_notes_path()).into_owned();
     mkdir_with_parents(&dir);
     dir
 }

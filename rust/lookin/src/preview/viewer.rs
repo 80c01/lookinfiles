@@ -13,8 +13,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEX
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor::{editor_open_dedicated, editor_open_file, editor_tab_write};
-use crate::editor::editor_modes::editor_tab_label_update;
+use crate::editor::editor::{editor_open_dedicated, editor_open_file, editor_save_note};
 use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
@@ -699,20 +698,13 @@ fn show_selected_row(app: App) {
             preview_media_leave_players(app);
             dir_preview_show(app, name, full);
         } else {
-            // If there's an open editor tab for this file with modified/buffered
-            // content, flush it
+            // A note being edited is saved first; the changes of another file
+            // wait for the user
             let tabs = app.editors.borrow().clone();
-            for t in &tabs {
-                if glib::g_strcmp0(t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), full) == 0 {
-                    if t.buffer.is_set()
-                        && (t.is_buffer.get() || gtk::gtk_text_buffer_get_modified(t.buffer.ptr()) != FALSE)
-                    {
-                        editor_tab_write(t, t.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), null_mut());
-                        gtk::gtk_text_buffer_set_modified(t.buffer.ptr(), FALSE);
-                        editor_tab_label_update(t);
-                        app.file_dirty.set(true);
-                    }
-                    break;
+            let shown = crate::glib::cstr(full);
+            if let Some(t) = tabs.iter().find(|t| t.path.get().as_deref() == shown) {
+                if editor_save_note(app, t) {
+                    app.file_dirty.set(true);
                 }
             }
 

@@ -51,7 +51,8 @@ The applications:
   highlighted as Markdown, its headings in the tagbar; saved the same way.
 
 A bullet (●) in the tab title marks unsaved changes. Closing a tab or
-quitting with unsaved changes asks first.
+quitting with unsaved changes asks first. Only the [notes](notes.md) save
+themselves.
 
 ### Jupyter notebooks
 

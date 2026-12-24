@@ -34,7 +34,8 @@ use crate::editor::editor_org::{orgmode_editor_claims_key, orgmode_editor_handle
 use crate::editor::editor_vim::{vim_activate, vim_autoread_enabled, vim_build_ui, vim_cancel_pending, vim_claims_key,
                                 vim_cursor_get, vim_deactivate, vim_echo, vim_echo_error, vim_fixeol_enabled, vim_free,
                                 vim_handle_key, vim_is_inserting};
-use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_view};
+use crate::core::app_paths::app_is_note;
+use crate::editor::editor_defs::{app_tabs, tab_buffer, tab_unsaved, tab_view};
 use crate::editor::editor_watch::{editor_watch_retarget, editor_watch_set_hooks, editor_watch_sync_view,
                                   EditorWatchHooks};
 use crate::editor::file_save::file_save_text;
@@ -348,6 +349,8 @@ pub unsafe fn editor_save_tab_as(app: App, tab: &Tab, new_path: *const c_char)
     glib::g_free(text.cast());
     tab.path.set(crate::glib::cstr(full_path));
     tab.name.set(crate::glib::take(glib::g_path_get_basename(full_path)).as_deref());
+    // A note saved elsewhere is one no more
+    tab.is_buffer.set(tab.path.with(|p| p.is_some_and(app_is_note)));
     glib::g_free(full_path.cast());
     diff_gutter_set_file(tab.view.ptr(), tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr));
     gtk::gtk_text_buffer_set_modified(tab.buffer.ptr(), FALSE);
@@ -1392,7 +1395,7 @@ pub fn editor_tab_label_update(tab: &Tab) {
         let image = gtk::gtk_widget_get_first_child(tab.tab_label.ptr());
         let label = gtk::gtk_widget_get_last_child(tab.tab_label.ptr());
         file_type_image_set(image, tab.name.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), FALSE);
-        let title = if !tab.is_buffer.get() && gtk::gtk_text_buffer_get_modified(tab.buffer.ptr()) != FALSE {
+        let title = if tab_unsaved(tab) {
             crate::glib::g_strdup_printf(c"%s  \xe2\x80\xa2".as_ptr(), tab.name.cstring().as_deref()
                 .map_or(std::ptr::null(), std::ffi::CStr::as_ptr))
         } else {

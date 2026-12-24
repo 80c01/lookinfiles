@@ -5,6 +5,7 @@
 use crate::latex::latex_build::{latex_build_saved, latex_build_show_pdf};
 use crate::preview::preview_state::{preview_state_kind, preview_state_path, preview_state_set_file,
                                  preview_state_set_from_editor, preview_state_set_raw, preview_state_set_zoom};
+use crate::core::app_paths::app_is_note;
 use crate::core::app_events::{app_emit, app_layout_begin, notice, APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED,
                               APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
 use crate::core::app_types::{App, AppData, EditorMode, EditorTab, Tab, VirtualLayout};
@@ -12,7 +13,7 @@ use crate::core::file_types::{file_content_is_text, file_kind_from_name, file_ki
                               file_kind_of_path, is_org_file};
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote};
-use crate::editor::editor_defs::{tab_alive, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
+use crate::editor::editor_defs::{tab_alive, app_window, tab_buffer, tab_container, tab_minimap, tab_name, tab_path, tab_unsaved, tab_view, widget_of, EditorMoveDirection, EDITOR_MODE_ORGMODE};
 use crate::editor::editor_modes::{editor_modes_apply_mode, editor_modes_free_tab, editor_modes_update_status,
                                   editor_tab_file_text, editor_tab_label_update};
 use crate::editor::editor_notebooks::{after_current_removed, cleanup_notebook, move_other_pages, move_tab_dedicated, nbk,
@@ -335,16 +336,43 @@ pub fn editor_current_tab(app: App) -> Option<Tab> {
     editor_current(app)
 }
 
-/// The buffer of tab changed its modified flag: a buffer of a file of
-/// ~/.config is saved at once, the tab label and mode line follow
+/// Save tab if it is a note with changes (the other files wait for the
+/// user); whether it was written. A note that cannot be written stays
+/// modified, and the status bar says why.
+pub fn editor_save_note(app: App, tab: &Tab) -> bool {
+    if !tab.is_buffer.get() || !tab_unsaved(tab) {
+        return false;
+    }
+    let (Some(path), Some(buffer)) = (tab_path(tab), tab_buffer(tab)) else { return false };
+    match tab_write(tab, &path) {
+        Ok(()) => {
+            buffer.set_modified(false);
+            label_update(tab);
+            true
+        }
+        Err(e) => {
+            notice_not_saved(app, tab, &e);
+            false
+        }
+    }
+}
+
+fn notice_not_saved(app: App, tab: &Tab, e: &gtk4::glib::Error) {
+    let msg = crate::glib::printf_strs(&tr("Cannot save %s: %s"),
+                                       &[or_null(tab_name(tab).as_deref()), e.message().as_bytes()]);
+    notice(app, Some(&msg), false);
+}
+
+/// The buffer of tab changed its modified flag: a note is saved at once, the
+/// tab label and mode line follow
 pub fn on_editor_modified_changed(tab: &Tab) {
     if let Some(buffer) = tab_buffer(tab) {
         if tab.is_buffer.get() && buffer.is_modified() && !editor_watch_is_reloading(&buffer) {
-            if let Some(path) = tab_path(tab) {
-                // Automatically back buffer to ~/.config file so user doesn't lose changes
-                let _ = tab_write(tab, &path);
+            if !tab.path.is_set() {
+                buffer.set_modified(false); // no file to save (*scratch*)
+            } else if let Some(app) = tab.app.get() {
+                editor_save_note(app, tab);
             }
-            buffer.set_modified(false);
         }
     }
     label_update(tab);
@@ -638,8 +666,7 @@ fn open_contents(app: App, name: Option<&[u8]>, full: &[u8], contents: &[u8]) {
     // The buffer holds the lines without the final break: a text view would
     // show it as one more, empty, line
     let final_break = text_encoding::final_break(text);
-    let cfg = gtk4::glib::user_config_dir();
-    let is_buffer = full.starts_with(&crate::glib::path_bytes(&cfg));
+    let is_buffer = app_is_note(full);
     let mode = if is_org_file(name.unwrap_or_default()) {
         EDITOR_MODE_ORGMODE
     } else {
@@ -937,15 +964,7 @@ pub fn editor_switch_page(app: App, notebook: &gtk4::Notebook, page_num: c_uint)
             if tab_path(&t) != viewed {
                 continue;
             }
-            if let Some(buffer) = tab_buffer(&t) {
-                if t.is_buffer.get() || buffer.is_modified() {
-                    if let Some(path) = &viewed {
-                        let _ = tab_write(&t, path);
-                    }
-                    buffer.set_modified(false);
-                    label_update(&t);
-                }
-            }
+            editor_save_note(app, &t);
             app.file_dirty.set(false);
             if !editor_preview_paused(app, viewed.as_deref()) {
                 app_emit(app, APP_EVENT_PREVIEW_STALE);
@@ -983,7 +1002,8 @@ pub fn on_editor_switch_page_changed(app: App, notebook: &gtk4::Notebook, page_n
 
 /// Whether tab may close: no unsaved change, or the user said so
 pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
-    if tab.is_buffer.get() || !tab_buffer(tab).is_some_and(|b| b.is_modified()) {
+    editor_save_note(app, tab);
+    if !tab_unsaved(tab) {
         return true;
     }
     if view_twin(app, tab).is_some() {
@@ -1015,13 +1035,6 @@ pub fn editor_confirm_discard(app: App, tab: &Tab) -> bool {
 pub fn editor_close(app: App, tab: &Tab) {
     if !editor_confirm_discard(app, tab) {
         return;
-    }
-
-    if let Some(buffer) = tab_buffer(tab) {
-        if let Some(path) = tab_path(tab).filter(|_| tab.is_buffer.get()) {
-            let _ = tab_write(tab, &path);
-            buffer.set_modified(false);
-        }
     }
 
     let closed_path = tab_path(tab);
@@ -1342,13 +1355,7 @@ pub fn editor_toggle_dedicated(app: App) {
 
 pub fn editor_save_all_buffers(app: App) {
     for tab in tabs(app) {
-        if !tab.is_buffer.get() {
-            continue;
-        }
-        if let (Some(path), Some(buffer)) = (tab_path(&tab), tab_buffer(&tab)) {
-            let _ = tab_write(&tab, &path);
-            buffer.set_modified(false);
-        }
+        editor_save_note(app, &tab);
     }
 }
 
@@ -1404,9 +1411,7 @@ fn save_current_impl(app: App, check_disk: bool) -> bool {
     }
     match tab_write(tab, &path) {
         Err(e) => {
-            let msg = crate::glib::printf_strs(&tr("Cannot save %s: %s"),
-                                               &[or_null(tab_name(tab).as_deref()), e.message().as_bytes()]);
-            notice(app, Some(&msg), false);
+            notice_not_saved(app, tab, &e);
         }
         Ok(()) => {
             if let Some(b) = tab_buffer(tab) {

@@ -39,6 +39,11 @@ affiche un résumé. La **Corbeille**, en bas de l’arborescence, garde les
 notes supprimées jusqu’à ce que vous la vidiez (clic droit sur la
 Corbeille, **Vider la corbeille…**).
 
+Une note ouverte dans un onglet d’éditeur s’enregistre au fil de la frappe. Si
+elle ne peut pas être enregistrée, son onglet affiche la puce (●) des
+modifications non enregistrées et la barre d’état dit pourquoi : `Ctrl+S`
+réessaie, et fermer l’onglet demande d’abord.
+
 ## Ouvrir une note depuis la ligne de commande
 
 ```bash

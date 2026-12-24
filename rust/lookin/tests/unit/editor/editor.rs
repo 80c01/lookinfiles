@@ -223,9 +223,10 @@ unsafe extern "C" fn on_answer(_data: *mut c_void) -> glib::ffi::gboolean {
     glib::ffi::GTRUE
 }
 
-fn add_answer_timeout() {
-    // SAFETY: a timeout calling on_answer, never removed (as in C)
-    unsafe { glib::ffi::g_timeout_add(5, Some(on_answer), null_mut()) };
+/// The source answers until it is removed (g_source_remove)
+fn add_answer_timeout() -> u32 {
+    // SAFETY: a timeout calling on_answer
+    unsafe { glib::ffi::g_timeout_add(5, Some(on_answer), null_mut()) }
 }
 
 fn dir() -> PathBuf {
@@ -729,8 +730,8 @@ fn buffers() {
         (*app).set_last_focused(None);
         assert!(editor_open_buffer(app, c"*other*".as_ptr(), EDITOR_MODE_EMACS).is_none());
         (*app).notebook.set_ptr(nb);
-        // A file of the configuration folder: a buffer, saved as it changes
-        let cfg_dir = borrowed(glib::ffi::g_get_user_config_dir()).unwrap_or("").to_string();
+        // A note: saved as it changes
+        let cfg_dir = lookin::core::app_paths::app_notes_path().to_string_lossy().into_owned();
         let cfg = format!("{cfg_dir}/test_editor-notes.txt");
         let _ = std::fs::create_dir_all(&cfg_dir);
         set_contents(&cfg, "note\n");
@@ -747,6 +748,36 @@ fn buffers() {
         editor_save_all_buffers(app);
         assert!(!modified((*n).buffer.ptr()));
         assert_eq!(read(&cfg), "later\n");
+        // One that cannot be written (a folder in its place): still modified,
+        // the reason told, asked before it closes
+        std::fs::remove_file(&cfg).unwrap();
+        std::fs::create_dir(&cfg).unwrap();
+        set_text((*n).buffer.ptr(), "unwritten");
+        assert!(modified((*n).buffer.ptr()));
+        assert!(notice(app).unwrap_or_default().starts_with("Cannot save notes.txt: "));
+        editor_save_all_buffers(app);
+        assert!(modified((*n).buffer.ptr()));
+        ANSWER.set(0);
+        let answers = add_answer_timeout();
+        assert!(!editor_confirm_discard(app, &n));
+        glib::ffi::g_source_remove(answers);
+        // Written again once it can be
+        std::fs::remove_dir(&cfg).unwrap();
+        assert!(editor_confirm_discard(app, &n));
+        assert!(!modified((*n).buffer.ptr()));
+        assert_eq!(read(&cfg), "unwritten\n");
+        // Another file of the configuration folder is no note
+        let other = format!("{}/test_editor.ini", borrowed(glib::ffi::g_get_user_config_dir()).unwrap_or(""));
+        set_contents(&other, "a\n");
+        open_file(app, "test_editor.ini", &other);
+        let o = find_tab(app, Some(&other)).expect("a tab");
+        assert!(!(*o).is_buffer.get());
+        set_text((*o).buffer.ptr(), "b");
+        assert!(modified((*o).buffer.ptr()));
+        assert_eq!(read(&other), "a\n");
+        g::gtk_text_buffer_set_modified((*o).buffer.ptr(), 0);
+        editor_close_tab(app, &o);
+        let _ = std::fs::remove_file(&other);
         // A new tab while dedicated and the panel hidden: the panel shown, the
         // workspace dedicated too
         (*app).editor_dedicated.set(true);
@@ -962,15 +993,21 @@ fn current_and_switch() {
         assert_eq!((&(*app).workspaces)[0].notebook_page.get(), page_of((*app).notebook.ptr(), &ta));
         (*app).switching_ws.set(false);
         set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &ta));
-        // Back to the preview showing a modified tab's file: written, the
-        // preview made stale; paused: not
+        // Back to the preview showing a modified tab's file: not written, the
+        // preview made stale; a note: written; paused: not stale
         shows(app, Some(&a), FILE_KIND_TEXT);
         set_text((*ta).buffer.ptr(), "edited");
         events_clear();
         set_page((*app).notebook.ptr(), 0);
+        assert!(modified((*ta).buffer.ptr()));
+        assert_ne!(read(&a), "edited\n");
+        assert!(events_now().contains("[stale]"));
+        set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &ta));
+        (*ta).is_buffer.set(true);
+        set_page((*app).notebook.ptr(), 0);
         assert!(!modified((*ta).buffer.ptr()));
         assert_eq!(read(&a), "edited\n");
-        assert!(events_now().starts_with("[stale]"));
+        (*ta).is_buffer.set(false);
         set_page((*app).notebook.ptr(), page_of((*app).notebook.ptr(), &ta));
         (*ta).preview_paused.set(true);
         (*app).file_dirty.set(true);
