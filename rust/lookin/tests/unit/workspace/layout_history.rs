@@ -39,9 +39,9 @@ mod vte {
     use lookin::core::app_events::{app_emit, app_events_free, app_events_subscribe, app_layout_hold, app_layout_release,
                                    APP_EVENT_CHROME_CHANGED, APP_EVENT_COUNT, APP_EVENT_LAYOUT_CHANGED};
     use lookin::core::app_types::VirtualLayout;
-    use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
+    use lookin::editor::editor::editor_free_tabs;
+    use crate::support::editor_raw::{editor_move_tab_to, editor_notebook_new, editor_open_untitled};
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
-    use crate::support::editor_raw::{editor_move_tab_to, editor_notebook_new};
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_init, terminal_workspace_shown};
     use crate::support::dialog::app_dialog_window_overlay_new;
     use lookin::workspace::editor_layout::editor_layout_apply;

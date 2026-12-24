@@ -10,8 +10,8 @@ use crate::code::code_nav::CodeNavMessageFunc;
 use crate::git::git_tab::git_tab_page;
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::editor::editor::editor_goto;
-use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_buffer, tab_path, tab_view,
-                                 widget_of};
+use crate::editor::editor_defs::{app_base_dir, app_tabs, app_window, tab_buffer, tab_path, tab_view};
+use crate::gtk_glue::app_widget;
 use crate::gtk_glue::{rust_data, set_rust_data};
 use crate::editor::editor_notebooks::{self, page_set_layout_key, page_set_movable};
 use crate::code::code_diag::{code_diag_all, code_diag_step, CodeDiagEntry};
@@ -102,7 +102,7 @@ fn state_of(page: &gtk4::Widget) -> Option<Rc<ProblemsPage>> {
 
 /// The state of a Problems page (NULL: None)
 fn page_state(page: *mut Widget) -> Option<Rc<ProblemsPage>> {
-    state_of(&widget_of(page)?)
+    state_of(&app_widget(page)?)
 }
 
 /// The application's Problems page
@@ -386,8 +386,8 @@ fn ensure_css() {
 /// Put the page in app->notebook, after the Git, References and Search
 /// tabs; it moves from there like an editor tab (drag, tab menu)
 fn insert_page(app: App, pp: &ProblemsPage) {
-    let Some(nb) = widget_of::<gtk4::Notebook>(app.notebook.ptr()) else { return };
-    let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
+    let Some(nb) = app_widget::<gtk4::Notebook>(app.notebook.ptr()) else { return };
+    let Some(page) = app_widget::<gtk4::Widget>(pp.page) else { return };
     let num = |p: gtk4::Widget| nb.page_num(&p).map_or(-1, |n| n as c_int);
     let mut after = git_tab_page(app).map_or(0, num);
     for p in [&app.refs_page, &app.search_page].into_iter().filter_map(|p| p.get()) {
@@ -536,11 +536,11 @@ fn ensure_page(app: App) -> Option<Rc<ProblemsPage>> {
 pub fn code_problems_show(app: App, _tab: &Tab) {
     let Some(pp) = ensure_page(app) else { return };
     populate(&pp);
-    let Some(page) = widget_of::<gtk4::Widget>(pp.page) else { return };
+    let Some(page) = app_widget::<gtk4::Widget>(pp.page) else { return };
     let Some(nb) = page_notebook(&page) else { return };
     // The preview panel shows when the tab is there and the panel hidden
     if is_preview(app, &nb) {
-        if let Some(viewer) = widget_of::<gtk4::Widget>(app.viewer_box.ptr()) {
+        if let Some(viewer) = app_widget::<gtk4::Widget>(app.viewer_box.ptr()) {
             if !viewer.get_visible() {
                 viewer.set_visible(true);
             }
@@ -572,9 +572,9 @@ pub fn code_problems_folder_changed(app: App) {
 
 /// The page of the workspace left, an owned ref (or NULL): taken out of
 /// the preview notebook with its tab; in the editor panel or a terminal
-/// pane, it already left with them (editor_detach_tabs())
+/// pane, it already left with them (detach_tabs())
 fn detach_page(app: App) -> *mut Widget {
-    let Some(w) = widget_of::<gtk4::Widget>(app_page(app)) else { return null_mut() };
+    let Some(w) = app_widget::<gtk4::Widget>(app_page(app)) else { return null_mut() };
     if let Some(root) = w.root() {
         if root.focus().is_some_and(|f| f.is_ancestor(&w)) {
             root.set_focus(None::<&gtk4::Widget>);
@@ -638,7 +638,7 @@ pub fn code_problems_workspace_removed(app: App, ws: &VirtualLayout) {
 /// Close the Problems tab if it has the focus or is the current page of
 /// app->notebook (Ctrl+W); TRUE when closed
 pub fn code_problems_close_shown(app: App) -> Gboolean {
-    let (Some(nb), Some(w)) = (widget_of::<gtk4::Notebook>(app.notebook.ptr()), widget_of::<gtk4::Widget>(app.problems_page.ptr()))
+    let (Some(nb), Some(w)) = (app_widget::<gtk4::Notebook>(app.notebook.ptr()), app_widget::<gtk4::Widget>(app.problems_page.ptr()))
     else {
         return FALSE;
     };
@@ -697,7 +697,7 @@ pub fn code_problems_open(app: App) -> *mut Widget {
 
 /// Close the Problems tab if it is open
 pub fn code_problems_close(app: App) {
-    if let Some(w) = widget_of::<gtk4::Widget>(app_page(app)) {
+    if let Some(w) = app_widget::<gtk4::Widget>(app_page(app)) {
         close_page(&w);
     }
 }

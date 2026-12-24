@@ -14,7 +14,8 @@ use crate::support::ipynb_test_tab::{build_cells, gtk_str, set_no_focus, spin, t
 use crate::support::{cstr, setenv, tmp_dir, Suite};
 use glib::gobject_ffi as go;
 use gtk4::ffi as g;
-use lookin::editor::editor::{editor_find_tab, editor_free_tabs};
+use lookin::editor::editor::editor_free_tabs;
+use crate::support::editor_raw::editor_find_tab;
 use glib::prelude::ObjectType;
 use lookin::jupyter::ipynb_bar::ipynb_bar_new;
 use lookin::jupyter::ipynb_doc_outputs::ipynb_doc_cell_outputs;

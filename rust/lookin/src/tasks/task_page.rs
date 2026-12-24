@@ -6,7 +6,7 @@
 //! moves like an editor tab (drag, tab menu).
 
 use crate::core::app_types::{App, VirtualLayout};
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{page_set_layout_key, notebook_of_page, page_set_movable};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::{ntr, tr};
@@ -247,9 +247,7 @@ fn open_item(bp: &BuildPage, position: u32) {
     };
     show_output_line(bp, output_line);
     if let Some(path) = path {
-        let path = cstring(&path);
-        // SAFETY: the application's data, a C string
-        unsafe { editor_open_at(bp.app, path.as_ptr(), (line - 1).max(0), (column - 1).max(0)) };
+        editor_goto(bp.app, &path, (line - 1).max(0), (column - 1).max(0));
     }
 }
 
@@ -648,7 +646,7 @@ pub fn task_page_step(app: App, forward: Gboolean) -> Gboolean {
 
 /// The page of the workspace left (or None): taken out of the preview
 /// notebook with its tab; in the editor panel or a terminal pane, it
-/// already left with them (editor_detach_tabs())
+/// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<Widget> {
     let (page, _) = app_page(app)?;
     let nb = app_widgets(app).1?;

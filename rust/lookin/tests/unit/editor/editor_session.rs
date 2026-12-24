@@ -30,8 +30,7 @@ use lookin::editor::editor_view::editor_view_scroll_watch;
 use lookin::canvas::canvas_page::{canvas_page_new, canvas_page_of, canvas_page_set_on};
 use lookin::canvas::canvas_view::canvas_view_page_dir_of;
 use lookin::core::app_events::app_events_free;
-use lookin::editor::editor::{editor_find_tab, editor_set_open_hook};
-use crate::support::editor_raw::{editor_get_all_notebooks, editor_page_file, editor_page_set_file, nbk, raw_of, wid};
+use crate::support::editor_raw::{editor_find_tab, editor_get_all_notebooks, editor_page_file, editor_page_set_file, editor_set_open_hook, nbk, raw_of, wid};
 use lookin::editor::editor_session::{editor_session_capture, editor_session_restore, editor_session_set_page_hook};
 use lookin::preview::browser::{browser_open_in, browser_page_uri};
 #[cfg(have_vte)]
@@ -87,8 +86,7 @@ fn init() {
     setenv("SHELL", "/bin/cat"); // the terminals restored: a quiet program, not a login shell
     #[cfg(have_webkit)]
     setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/ok"));
-    // SAFETY: the open hook of the suite
-    unsafe { editor_set_open_hook(Some(on_open)) };
+    editor_set_open_hook(Some(on_open));
     let tmp = tmp_dir("editor_session-XXXXXX");
     let root = tmp.join("files");
     std::fs::create_dir_all(&root).expect("the files folder");

@@ -6,7 +6,7 @@ use crate::core::app_types::App;
 use crate::core::app_events::{app_emit, APP_EVENT_FILES_CHANGED};
 use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_PREVIEW_STALE};
 use crate::core::file_types::is_image_file;
-use crate::editor::editor::editor_open_file;
+use crate::editor::editor::editor_open;
 use crate::editor::editor_modes::editor_modes_update_status;
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{tr, tr_static_cstr};
@@ -818,9 +818,7 @@ impl ThemesPage {
             id.remove();
         }
         if let Some(path) = to_edit {
-            let base = crate::glib::cstring(crate::glib::basename(path.to_bytes()));
-            // SAFETY: the application; C strings
-            unsafe { editor_open_file(p.app, base.as_ptr(), path.as_ptr()) };
+            editor_open(p.app, crate::glib::basename(path.to_bytes()), path.to_bytes());
         }
     }
 }

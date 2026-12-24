@@ -223,7 +223,9 @@ where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
     unsafe { (!p.is_null()).then(|| from_glib_borrow::<_, T>(p).clone()) }
 }
 
-/// A widget of AppData (NULL: None), referenced without sinking it
+/// A widget of AppData (NULL: None), referenced without sinking it: a page
+/// not added yet is floating, from_glib_none() would sink it and the drop
+/// free it
 pub fn app_widget<T: gtk4::glib::object::ObjectType>(w: *mut GtkWidget) -> Option<T>
 where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
     app_object::<T>(w.cast())

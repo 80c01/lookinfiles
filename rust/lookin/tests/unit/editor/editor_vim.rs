@@ -30,7 +30,8 @@ use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_FILES_CHANGED, APP_EVENT_FOCUS_NEXT_PANEL,
                                APP_EVENT_FOCUS_PREV_PANEL};
 use lookin::core::app_types::EditorTab;
-use lookin::editor::editor::{editor_add_view, editor_close_tab, editor_set_open_hook};
+use lookin::editor::editor::editor_close_tab;
+use crate::support::editor_raw::{editor_add_view, editor_set_open_hook};
 use lookin::editor::editor_defs::EDITOR_MODE_VIM;
 use lookin::editor::editor_modes_private::EditorModeState;
 use lookin::editor::editor_vim::*;

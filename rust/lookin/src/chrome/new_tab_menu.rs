@@ -4,7 +4,7 @@
 use crate::chrome::diagnostics_tab::diagnostics_tab_show;
 use crate::chrome::launcher_tab::launcher_tab_open;
 use crate::core::app_types::App;
-use crate::editor::editor::editor_open_untitled;
+use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::editor_set_notebook_hook;
 use crate::gettext::tr;
 #[cfg(have_vte)]
@@ -28,7 +28,7 @@ fn open_new_tab(app: App, nb: &gtk::Notebook, kind: usize) {
             NEW_TAB_APPLICATION => launcher_tab_open(app, nb_ptr),
             NEW_TAB_EDITOR => {
                 // In the mode of the Preferences; the other modes are in Applications
-                editor_open_untitled(app, nb_ptr, app.default_editor_mode.get());
+                open_untitled(app, Some(nb), app.default_editor_mode.get(), None);
             }
             NEW_TAB_TERMINAL => {
                 #[cfg(have_vte)]

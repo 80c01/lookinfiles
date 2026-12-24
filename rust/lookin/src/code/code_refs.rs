@@ -695,7 +695,7 @@ pub unsafe fn code_refs_set_search(page: *mut Widget, query: *const c_char, refs
 
 /// The page of slot for the workspace left, an owned ref (or None): taken
 /// out of the preview notebook with its tab; in the editor panel or a
-/// terminal pane, it already left with them (editor_detach_tabs())
+/// terminal pane, it already left with them (detach_tabs())
 fn detach_slot(app: App, slot: Slot) -> Option<gtk4::Widget> {
     let s = slot_of(app, slot);
     let w = s.get().filter(|p| page_state(Some(p)).is_some() && app.notebook.is_set())?;

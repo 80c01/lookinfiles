@@ -2,10 +2,11 @@
 //! editor/editor_modes.rs, core/app_types.rs) the Rust editor
 //! modules share.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::app_types::{AppData, EditorTab, Tab};
-use gtk4::glib::translate::from_glib_borrow;
-use gtk4::prelude::TextBufferExt;
+use gtk4::prelude::*;
 use std::ffi::c_int;
 
 /// EDIT_MAX_BYTES: the editing size cap
@@ -82,17 +83,9 @@ pub fn tab_unsaved(tab: &EditorTab) -> bool {
     (!tab.is_buffer.get() || tab.path.is_set()) && tab_buffer(tab).is_some_and(|b| b.is_modified())
 }
 
-/// A widget of a tab, referenced without sinking it (a page not added yet
-/// is floating: from_glib_none() would sink it, and the drop free it)
-pub fn widget_of<T: gtk4::glib::object::ObjectType>(w: *mut gtk4::ffi::GtkWidget) -> Option<T>
-where T: gtk4::glib::translate::FromGlibPtrBorrow<*mut T::GlibType> {
-    // SAFETY: NULL or a live widget of type T (the tab's fields are)
-    unsafe { (!w.is_null()).then(|| from_glib_borrow::<_, T>(w.cast::<T::GlibType>()).clone()) }
-}
-
 /// The text view of a tab
 pub fn tab_view(tab: &EditorTab) -> Option<gtk4::TextView> {
-    widget_of(tab.view.ptr())
+    tab.view.get().and_downcast()
 }
 
 /// The editor tabs of the application, in app->editors order (a snapshot)
@@ -102,12 +95,12 @@ pub fn app_tabs(app: App) -> Vec<Tab> {
 
 /// The minimap of a tab (None without one)
 pub fn tab_minimap(tab: &EditorTab) -> Option<gtk4::Widget> {
-    widget_of(tab.minimap.ptr())
+    tab.minimap.get().and_downcast()
 }
 
 /// The container of a tab (its page's widget; None without one)
 pub fn tab_container(tab: &EditorTab) -> Option<gtk4::Widget> {
-    widget_of(tab.container.ptr())
+    tab.container.get().and_downcast()
 }
 
 /// Whether tab is one of the application's open tabs
@@ -125,8 +118,7 @@ pub fn tab_open_anywhere(app: App, tab: &EditorTab) -> bool {
 
 /// The window of the application app (None: none)
 pub fn app_window(app: App) -> Option<gtk4::Window> {
-    // SAFETY: the application's window is NULL or a live GtkWindow
-    unsafe { crate::widgets::dialog::window_of(app.window.ptr()).map(|w| (*w).clone()) }
+    app.window.get()
 }
 
 /// The application's current folder (app->base_dir; None: none)
@@ -136,7 +128,7 @@ pub fn app_base_dir(app: App) -> Option<Vec<u8>> {
 
 /// The scrolled window of a tab's view (None without one)
 pub fn tab_scroll(tab: &EditorTab) -> Option<gtk4::ScrolledWindow> {
-    widget_of(tab.scroll.ptr())
+    tab.scroll.get().and_downcast()
 }
 
 /// The final line break of a tab's file ("" for none)

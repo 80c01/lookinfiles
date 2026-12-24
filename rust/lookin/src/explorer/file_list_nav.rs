@@ -7,7 +7,7 @@
 
 use crate::explorer::bookmarks::bookmarks_refresh;
 use crate::explorer::bookmarks_menu::bookmarks_activate_selected;
-use crate::editor::editor::editor_open_file;
+use crate::editor::editor::editor_open;
 use crate::media::video::video_preview_stop;
 use crate::media::video_tab::video_tab_open;
 use crate::media::audio::audio_preview_stop;
@@ -269,18 +269,11 @@ pub fn activate_selected_entry(app: App) {
         tree.toggle_expanded(&row);
     } else if row.is("arc_file") {
         if let Some(cached) = archive_tree_resolve(app, &row) {
-            open_in_editor(app, &row.name_bytes(), &cached);
+            editor_open(app, &row.name_bytes(), &cached);
         }
     } else if row.is("file") && !row.path_is("") {
         activate_file(app, &row.name_bytes(), &row.path_bytes());
     }
-}
-
-/// Open the file at path in an editor tab
-fn open_in_editor(app: App, name: &[u8], path: &[u8]) {
-    let (name, path) = (g::cstring(name), g::cstring(path));
-    // SAFETY: C strings living during the call
-    unsafe { editor_open_file(app, name.as_ptr(), path.as_ptr()) };
 }
 
 /// Enter on a file: a video tab, the preview (other media) or the editor
@@ -302,7 +295,7 @@ fn activate_file(app: App, name: &[u8], path: &[u8]) {
             notebook.set_current_page(Some(0));
         }
     } else {
-        open_in_editor(app, name, path);
+        editor_open(app, name, path);
     }
 }
 

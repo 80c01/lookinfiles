@@ -3,7 +3,7 @@
 //! the same in every mode.
 
 use crate::search::deep_search_tab::deep_search_tab_show;
-use crate::editor::editor::editor_open_dedicated;
+use crate::editor::editor::open_dedicated;
 use crate::chrome::help::toggle_help_panel;
 use crate::media::video::{video_preview_seek_key, video_preview_toggle_play};
 use crate::media::audio::audio_preview_toggle_play;
@@ -40,7 +40,6 @@ use crate::widgets::focus_route::focus_route_step_tab;
 use crate::widgets::panels::{app_nav_style, toggle_fullscreen};
 use gtk4::ffi as gtk;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 use crate::core::app_events::APP_EVENT_PREVIEW_STALE;
 
 use crate::core::app_types::{SIDEBAR_VIEW_BOOKMARKS, SIDEBAR_VIEW_FILES, SIDEBAR_VIEW_NOTES};
@@ -179,9 +178,8 @@ fn step_backward(app: App) {
 fn open_selected_dedicated(app: App, focus_editor: bool) {
     let Some(row) = tree_nav_selected_row(app).filter(|r| r.is("file") && !r.path_bytes().is_empty()) else { return };
     // copies: the row may go away while opening
-    let (name, full) = (crate::glib::cstring(&row.name_bytes()), crate::glib::cstring(&row.path_bytes()));
-    // SAFETY: the application, C strings
-    unsafe { editor_open_dedicated(app, name.as_ptr(), full.as_ptr(), if focus_editor { null_mut() } else { app.tree_view.ptr() }) };
+    let (name, full) = (row.name_bytes().to_vec(), row.path_bytes().to_vec());
+    open_dedicated(app, Some(&name), Some(&full), app.tree_view.get().filter(|_| !focus_editor));
 }
 
 fn run_nav(app: App, action: c_int) {

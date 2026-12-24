@@ -19,7 +19,7 @@ use crate::core::app_types::{VirtualLayout, MAX_VIRTUAL_LAYOUTS, App};
 use crate::debug::debug_tab::{debug_tab_workspace_hidden, debug_tab_workspace_removed, debug_tab_workspace_shown};
 use crate::diskuse::disk_usage_tab::{disk_usage_tab_workspace_hidden, disk_usage_tab_workspace_removed,
                                      disk_usage_tab_workspace_shown};
-use crate::editor::editor::{editor_attach_tabs, editor_confirm_discard_workspace, editor_current_tab, editor_detach_tabs,
+use crate::editor::editor::{attach_tabs, editor_confirm_discard_workspace, editor_current_tab, detach_tabs,
                             editor_free_tabs};
 use crate::editor::editor_swap::editor_swap_place;
 use crate::editor::editor_watch::editor_watch_check_all;
@@ -557,13 +557,11 @@ pub fn workspace_switch(app: App, idx: c_int) {
         if ws_changed {
             audio_preview_stop(app);
             video_preview_stop(app);
-            let panel = editor_detach_tabs(app);
+            let panel = detach_tabs(app);
             if app.current_ws.get() >= 0 && app.current_ws.get() < app.num_workspaces.get() {
                 let cur = ws_at(app, app.current_ws.get());
-                cur.editor_panel.set_ptr_full(panel);
+                cur.editor_panel.set(panel);
                 tabs_workspace_hidden(app, cur);
-            } else if !panel.is_null() {
-                gobject::g_object_unref(panel.cast());
             }
             restored_rows = swap_explorer_rows(app, idx);
         }
@@ -577,9 +575,9 @@ pub fn workspace_switch(app: App, idx: c_int) {
         app.editor_dedicated.set(ws.editor_dedicated.get());
 
         if ws_changed {
-            let panel = ws.editor_panel.take_ptr();
+            let panel = ws.editor_panel.take();
             let tabs = std::mem::take(&mut *ws.editors.borrow_mut());
-            editor_attach_tabs(app, tabs, panel);
+            attach_tabs(app, tabs, panel);
             editor_watch_check_all(app);
             tabs_workspace_shown(app, ws);
         }
@@ -813,84 +811,78 @@ pub fn workspace_apply_default_layout(app: App) {
 }
 
 pub fn workspace_remove(app: App, idx: c_int) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if app.num_workspaces.get() <= 1 || idx < 0 || idx >= app.num_workspaces.get() {
-            return;
-        }
-        let rm = ws_at(app, idx);
-        if !editor_confirm_discard_workspace(app, idx as usize) {
-            return;
-        }
-
-        canvas_view_workspace_removed(app, rm); // saved before the panel goes
-        video_tab_workspace_removed(app, rm);
-        ipynb_tab_workspace_removed(app, rm); // saved before the panel goes
-        diff_tab_workspace_removed(app, rm);
-        games_workspace_removed(app, rm);
-        if idx == app.current_ws.get() {
-            let panel = editor_detach_tabs(app);
-            if !panel.is_null() {
-                gobject::g_object_unref(panel.cast());
-            }
-        } else {
-            workspace_save_current(app);
-        }
-
-        // The teardown below emits events whose handlers save the current
-        // workspace (maybe this one, half freed): no saving until the switch
-        app.switching_ws.set(true);
-        let r = rm;
-        r.base_dir.clear();
-        r.base_dir.clear();
-        r.expanded_paths.borrow_mut().clear();
-        r.selected_path.clear();
-        r.selected_path.clear();
-        drop(r.ext.take::<ParkedRows>());
-        drop(git_state_take(&r.ext));
-        r.remote_id.clear();
-        r.remote_id.clear();
-        nav_history_workspace_removed(Some(rm));
-        layout_history_workspace_removed(rm);
-        project_search_workspace_removed(app, rm);
-        help_guide_workspace_removed(app, rm);
-        sysmon_tab_workspace_removed(app, rm);
-        diagnostics_tab_workspace_removed(app, rm);
-        welcome_tab_workspace_removed(app, rm);
-        disk_usage_tab_workspace_removed(app, rm);
-        deep_search_tab_workspace_removed(app, rm);
-        code_problems_workspace_removed(app, rm);
-        code_refs_workspace_removed(app, rm);
-        task_page_workspace_removed(app, rm);
-        debug_tab_workspace_removed(app, rm);
-        browser_workspace_removed(app, rm);
-        launcher_tab_workspace_removed(app, rm);
-        #[cfg(have_vte)]
-        crate::terminal::terminal::terminal_workspace_removed(app, rm);
-
-        let tabs = std::mem::take(&mut *rm.editors.borrow_mut());
-        editor_free_tabs(app, tabs, FALSE);
-        rm.editor_panel.clear();
-
-        let n = app.num_workspaces.get();
-        // The layouts after idx move down one; the last one is reset
-        for i in idx..n - 1 {
-            ws_at(app, i).swap(ws_at(app, i + 1));
-        }
-        ws_at(app, n - 1).reset();
-        app.num_workspaces.set(app.num_workspaces.get() - 1);
-
-        let mut target = app.current_ws.get();
-        if target >= app.num_workspaces.get() {
-            target = app.num_workspaces.get() - 1;
-        } else if idx < app.current_ws.get() {
-            target = app.current_ws.get() - 1;
-        }
-        app.current_ws.set(-1);
-        app.switching_ws.set(false);
-        ws_minimap_update_size(app);
-        workspace_switch(app, target);
+    if app.num_workspaces.get() <= 1 || idx < 0 || idx >= app.num_workspaces.get() {
+        return;
     }
+    let rm = ws_at(app, idx);
+    if !editor_confirm_discard_workspace(app, idx as usize) {
+        return;
+    }
+
+    canvas_view_workspace_removed(app, rm); // saved before the panel goes
+    video_tab_workspace_removed(app, rm);
+    ipynb_tab_workspace_removed(app, rm); // saved before the panel goes
+    diff_tab_workspace_removed(app, rm);
+    games_workspace_removed(app, rm);
+    if idx == app.current_ws.get() {
+        drop(detach_tabs(app));
+    } else {
+        workspace_save_current(app);
+    }
+
+    // The teardown below emits events whose handlers save the current
+    // workspace (maybe this one, half freed): no saving until the switch
+    app.switching_ws.set(true);
+    let r = rm;
+    r.base_dir.clear();
+    r.base_dir.clear();
+    r.expanded_paths.borrow_mut().clear();
+    r.selected_path.clear();
+    r.selected_path.clear();
+    drop(r.ext.take::<ParkedRows>());
+    drop(git_state_take(&r.ext));
+    r.remote_id.clear();
+    r.remote_id.clear();
+    nav_history_workspace_removed(Some(rm));
+    layout_history_workspace_removed(rm);
+    project_search_workspace_removed(app, rm);
+    help_guide_workspace_removed(app, rm);
+    sysmon_tab_workspace_removed(app, rm);
+    diagnostics_tab_workspace_removed(app, rm);
+    welcome_tab_workspace_removed(app, rm);
+    disk_usage_tab_workspace_removed(app, rm);
+    deep_search_tab_workspace_removed(app, rm);
+    code_problems_workspace_removed(app, rm);
+    code_refs_workspace_removed(app, rm);
+    task_page_workspace_removed(app, rm);
+    debug_tab_workspace_removed(app, rm);
+    browser_workspace_removed(app, rm);
+    launcher_tab_workspace_removed(app, rm);
+    #[cfg(have_vte)]
+    crate::terminal::terminal::terminal_workspace_removed(app, rm);
+
+    let tabs = std::mem::take(&mut *rm.editors.borrow_mut());
+    editor_free_tabs(app, tabs, FALSE);
+    rm.editor_panel.clear();
+
+    let n = app.num_workspaces.get();
+    // The layouts after idx move down one; the last one is reset
+    for i in idx..n - 1 {
+        ws_at(app, i).swap(ws_at(app, i + 1));
+    }
+    ws_at(app, n - 1).reset();
+    app.num_workspaces.set(app.num_workspaces.get() - 1);
+
+    let mut target = app.current_ws.get();
+    if target >= app.num_workspaces.get() {
+        target = app.num_workspaces.get() - 1;
+    } else if idx < app.current_ws.get() {
+        target = app.current_ws.get() - 1;
+    }
+    app.current_ws.set(-1);
+    app.switching_ws.set(false);
+    ws_minimap_update_size(app);
+    workspace_switch(app, target);
 }
 
 /// Show or hide the preview's tagbar in every workspace (a preference

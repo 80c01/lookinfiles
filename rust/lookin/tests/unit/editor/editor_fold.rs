@@ -27,7 +27,7 @@ use crate::support::{borrowed, cstr, fake_lsp, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::{GtkTextBuffer, GtkWidget};
 use gtk4::gdk::ffi as gdk;
-use lookin::editor::editor_defs::widget_of;
+use lookin::gtk_glue::app_widget;
 use lookin::code::code_intel::code_intel_shutdown;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_fold::*;
@@ -232,9 +232,9 @@ unsafe fn view_init(w: *mut World, t: &Tab, planted: &Planted, path: &str, mode:
             MSG_LABEL.set(glib::gobject_ffi::g_object_ref_sink(g::gtk_label_new(null_mut()).cast()).cast());
         }
         let m = MSG_LABEL.get();
-        (*st).np_status_label = widget_of(m);
-        (*st).emacs_mb_echo = widget_of(m);
-        (*st).vim_cl_echo = widget_of(m);
+        (*st).np_status_label = app_widget(m);
+        (*st).emacs_mb_echo = app_widget(m);
+        (*st).vim_cl_echo = app_widget(m);
         (*t).view.set_ptr(g::gtk_text_view_new_with_buffer((*w).buffer));
         diff_gutter_attach((*t).view.ptr(), 1);
         crate::support::editor::list_push(&(*(*w).app).editors, t);

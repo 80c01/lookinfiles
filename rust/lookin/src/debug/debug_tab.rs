@@ -749,7 +749,7 @@ pub fn debug_tab_open(app: App) -> Option<gtk4::Widget> {
 
 /// The page of the workspace left, an owned ref (or None): taken out of the
 /// preview notebook with its tab; in the editor panel or a terminal pane, it
-/// already left with them (editor_detach_tabs())
+/// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let w = slot(app, Slot::Page)?;
     page_tab(Some(&w))?;

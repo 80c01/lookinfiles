@@ -33,8 +33,7 @@ use lookin::code::code_refs::{
 };
 use lookin::code::code_refs_find::code_refs_find;
 use lookin::core::app_types::{AreaFile, SearchArea};
-use lookin::editor::editor::editor_set_open_hook;
-use crate::support::editor_raw::{editor_page_is_movable, editor_page_layout_key};
+use crate::support::editor_raw::{editor_page_is_movable, editor_page_layout_key, editor_set_open_hook};
 use lookin::git::git_tab::{git_tab_init, git_tab_page};
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_int, c_uint};
@@ -59,8 +58,7 @@ thread_local! {
 
 fn init() {
     fake_lsp::init(Some("clangd"), None);
-    // SAFETY: a hook of the right type
-    unsafe { editor_set_open_hook(Some(on_open)) };
+    editor_set_open_hook(Some(on_open));
 }
 
 fn fini() {

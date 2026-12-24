@@ -3,6 +3,8 @@
 //! that answers at once saves as a plain call would; else the editor stays
 //! usable, and the tab is marked saved once the file is really written.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{app_emit, notice, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::{App, Tab};
 use crate::core::remote_path;

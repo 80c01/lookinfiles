@@ -12,7 +12,7 @@ use crate::canvas::canvas_item::{canvas_item_bounds_of, canvas_item_new};
 use crate::canvas::canvas_page_private::{FALSE, TRUE};
 use crate::canvas::canvas_view::canvas_view_ensure_css;
 use crate::canvas::canvas_viewport::CanvasViewport;
-use crate::editor::editor_defs::widget_of;
+use crate::gtk_glue::app_widget;
 use crate::glib::Gboolean;
 use crate::gtk_glue::adopt;
 use gtk4 as gtk;
@@ -93,7 +93,7 @@ pub fn canvas_preview_show_dir(stack: &gtk::Stack, dir: &std::path::Path) -> boo
 /// cannot be read or has no block
 pub fn canvas_preview_show(app: App, dir: Option<&[u8]>) -> Gboolean {
     let Some(dir) = dir else { return FALSE };
-    let Some(stack) = widget_of::<gtk::Widget>(app.preview_stack.ptr()) else { return FALSE };
+    let Some(stack) = app_widget::<gtk::Widget>(app.preview_stack.ptr()) else { return FALSE };
     let Some(stack) = stack.downcast_ref::<gtk::Stack>() else {
         return FALSE;
     };

@@ -21,7 +21,7 @@ use gtk4::gdk::ffi as gdk;
 use lookin::editor::editor_modes_private::mode_state_take;
 use lookin::editor::editor_modes_private::WidgetPtr;
 use lookin::core::app_types::{App, Tab};
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM};
 use lookin::editor::editor_emacs::emacs_build_ui;
 use lookin::editor::editor_modes_private::{EMACS_MINI_CALLBACK, EMACS_PREFIX_CTRL_X,
@@ -60,8 +60,7 @@ thread_local! {
 
 fn init() {
     setenv("LANGUAGE", "C");
-    // SAFETY: the open hook of the suite
-    unsafe { editor_set_open_hook(Some(on_open)) };
+    editor_set_open_hook(Some(on_open));
     test_hooks::URI_LAUNCHER_LAUNCH.set(Some(uri_launch));
     test_hooks::DATE_TIME_NEW_NOW_LOCAL.set(Some(now_local));
 }

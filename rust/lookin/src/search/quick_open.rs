@@ -7,7 +7,8 @@
 //! Alt+R: the recent folders, then the recent files, in the same dialog.
 
 use crate::editor::editor::editor_open;
-use crate::editor::editor_defs::{app_base_dir, app_window, widget_of};
+use crate::editor::editor_defs::{app_base_dir, app_window};
+use crate::gtk_glue::app_widget;
 use crate::explorer::file_list_nav::{reload_directory, reveal_path_in_tree};
 use crate::explorer::nav_history::{nav_history_file_opened, nav_history_recent};
 use crate::core::remote_path;
@@ -281,7 +282,7 @@ fn on_bind(p: &Picker, item: &gtk4::ListItem) {
 
 /// Show the preview panel if hidden, switch to its Preview tab and focus it
 fn focus_preview_tab(app: App) {
-    if let Some(viewer) = widget_of::<gtk4::Widget>(app.viewer_box.ptr()) {
+    if let Some(viewer) = app_widget::<gtk4::Widget>(app.viewer_box.ptr()) {
         if !viewer.get_visible() {
             app_layout_begin(app);
             viewer.set_visible(true);
@@ -289,7 +290,7 @@ fn focus_preview_tab(app: App) {
             app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
     }
-    let Some(nb) = widget_of::<gtk4::Notebook>(app.notebook.ptr()) else { return };
+    let Some(nb) = app_widget::<gtk4::Notebook>(app.notebook.ptr()) else { return };
     nb.set_current_page(Some(0));
     let page = nb.nth_page(Some(0));
     if let Some(page) = page {
@@ -321,7 +322,7 @@ fn choose(p: &Picker, edit: bool) {
         tree_nav_set_view(app, SIDEBAR_VIEW_FILES);
         // SAFETY: the picker's application; a C string
         unsafe { reload_directory(app, path_c.as_ptr()) };
-        if let Some(tree) = widget_of::<gtk4::Widget>(app.tree_view.ptr()) {
+        if let Some(tree) = app_widget::<gtk4::Widget>(app.tree_view.ptr()) {
             tree.grab_focus();
         }
         return;

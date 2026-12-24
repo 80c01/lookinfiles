@@ -10,7 +10,7 @@
 use crate::core::app_events::{app_emit, app_layout_begin, emit_preview_path, APP_EVENT_CHROME_CHANGED,
                               APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::App;
-use crate::editor::editor_defs::widget_of;
+use crate::gtk_glue::app_widget;
 use crate::search::deep_search_list::DeepSearchList;
 use crate::widgets::after_frame::{after_frame, FrameWait};
 use crate::widgets::focus_route;
@@ -43,7 +43,7 @@ pub fn deep_search_page_notebook(page: &gtk4::Widget) -> Option<gtk4::Notebook> 
 }
 
 fn viewer_box_of(app: App) -> Option<gtk4::Widget> {
-    widget_of(app.viewer_box.ptr())
+    app_widget(app.viewer_box.ptr())
 }
 
 /// Show the preview panel when hidden
@@ -59,7 +59,7 @@ pub fn deep_search_show_preview_panel(app: App) {
 
 impl Inner {
     fn preview_notebook(&self) -> Option<gtk4::Widget> {
-        widget_of(self.app.notebook.ptr())
+        app_widget(self.app.notebook.ptr())
     }
 
     fn viewer_box(&self) -> Option<gtk4::Widget> {

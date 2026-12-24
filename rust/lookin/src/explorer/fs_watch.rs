@@ -416,12 +416,17 @@ pub fn monitor_directory(app: App) {
     sync_directory_monitors(app);
 }
 
-/// Watch the file shown in the preview (NULL stops watching)
+/// watch_file() of a C string
 ///
 /// # Safety
-/// `app` the application, `path` NULL or a C string.
+/// `path` NULL or a C string.
 pub unsafe fn monitor_file(app: App, path: *const c_char) {
-    let path = crate::glib::cstr(path);
+    // SAFETY: the caller's
+    watch_file(app, unsafe { crate::glib::cstr(path) });
+}
+
+/// Watch the file shown in the preview (None stops watching)
+pub fn watch_file(app: App, path: Option<&[u8]>) {
     let (old, old_remote) = {
         let cell = watch_get(app);
         let mut w = cell.borrow_mut();

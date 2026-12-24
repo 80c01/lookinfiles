@@ -18,7 +18,7 @@ use crate::code::code_refs_find::code_refs_find;
 use crate::core::app_events::{app_emit, APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_FOCUS_PREV_PANEL};
 use crate::core::app_types::EditorTab;
 use crate::editor::editor_block_cursor::emacs_block_cursor_set;
-use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_view, widget_of, EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
+use crate::editor::editor_defs::{app_base_dir, tab_alive, tab_buffer, tab_name, tab_path, tab_scroll, tab_view, EditorMoveDirection, EDITOR_MOVE_DOWN, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_expand::editor_expand_run;
 use crate::editor::editor_fold::{editor_fold_run, EDITOR_FOLD_CLOSE, EDITOR_FOLD_CLOSE_ALL_LEVELS,
                                  EDITOR_FOLD_CLOSE_EVERYTHING, EDITOR_FOLD_NEXT, EDITOR_FOLD_OPEN,
@@ -1181,7 +1181,7 @@ pub fn vim_build_ui(tab: &Tab, st: &mut EditorModeState) {
     // Each window has its status line (the tagbar has its own); the
     // command line is under them all
     statusline.set_visible(false);
-    let holder = widget_of::<gtk4::Box>(tab.window.ptr()).unwrap_or_else(|| vim_box.clone());
+    let holder = tab.window.get().and_downcast::<gtk4::Box>().unwrap_or_else(|| vim_box.clone());
     holder.append(&statusline);
     vim_box.append(&commandline);
 

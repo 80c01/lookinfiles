@@ -15,7 +15,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkTextBuffer;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_shutdown};
-use lookin::editor::editor::editor_find_tab;
+use crate::support::editor_raw::editor_find_tab;
 use lookin::editor::editor_defs::EDIT_MAX_BYTES;
 use lookin::editor::editor_remote::{editor_remote_get_contents, editor_remote_open};
 use std::ffi::CStr;

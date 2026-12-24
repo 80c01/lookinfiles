@@ -46,7 +46,7 @@ mod vte_cases {
     use gtk4::ffi as g;
     use gtk4::ffi::{GtkNotebook, GtkWidget};
     
-    use lookin::editor::editor::{editor_add_view, editor_free_tabs, editor_open_untitled};
+    use lookin::editor::editor::editor_free_tabs;
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use crate::support::editor_raw::*;
     use lookin::terminal::term_layout::terminal_detach_tab;

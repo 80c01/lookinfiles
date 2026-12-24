@@ -25,7 +25,7 @@ use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::{app_events_free, app_events_subscribe, app_notice_get};
 use lookin::core::app_types::VirtualLayout;
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::preview::diff_tab::{diff_tab_close_shown, diff_tab_free, diff_tab_is_page, diff_tab_open_files, diff_tab_open_head,
                                 diff_tab_open_two_texts, diff_tab_select_for_compare, diff_tab_selected_for_compare,
                                 diff_tab_workspace_hidden, diff_tab_workspace_removed, diff_tab_workspace_shown};
@@ -78,8 +78,7 @@ fn init() {
     setenv("XDG_CONFIG_HOME", &data);
     setenv("GIT_CONFIG_NOSYSTEM", "1");
     TMP.set(t);
-    // SAFETY: a hook of the right type, for the process
-    unsafe { editor_set_open_hook(Some(on_open)) };
+    editor_set_open_hook(Some(on_open));
 }
 
 fn fini() {

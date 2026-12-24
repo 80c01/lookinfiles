@@ -4,7 +4,7 @@
 
 use crate::core::app_types::{VirtualLayout, App};
 use crate::core::file_types::is_video_file;
-use crate::editor::editor_defs::widget_of;
+use crate::gtk_glue::app_widget;
 use crate::editor::editor_notebooks::{add_page, add_page_to, page_set_file, move_page_to, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
@@ -62,7 +62,7 @@ fn app_pages(app: App) -> Vec<gtk4::Widget> {
 
 /// The preview notebook of the application
 fn app_notebook(app: App) -> Option<gtk4::Notebook> {
-    widget_of(app.notebook.ptr())
+    app_widget(app.notebook.ptr())
 }
 
 fn ensure_css() {

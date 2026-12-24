@@ -5,7 +5,7 @@
 //! dialogs in notes_dialogs.rs.
 
 use crate::canvas::canvas_view::canvas_view_path_moved;
-use crate::editor::editor::editor_apply_language;
+use crate::editor::editor::apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
 use crate::explorer::tree_nav::{select_first_row, tree_nav_block_selection_handler, tree_nav_reveal,
                                 tree_nav_reveal_quietly, tree_nav_selected_row, tree_nav_tree,
@@ -397,7 +397,9 @@ pub(crate) fn notes_update_open_editors(app: App, old_path: &CStr, new_path: &CS
                     }
                     editor_tab_label_update(tab);
                     if !new_name.is_null() {
-                        editor_apply_language(tab.buffer.ptr(), new_name);
+                        if let Some(b) = tab.buffer.get() {
+                            apply_language(&b, crate::glib::cstr(new_name));
+                        }
                     }
                 } else if gffi::g_str_has_prefix(tab.path.cstring().as_deref().map_or(std::ptr::null(), std::ffi::CStr::as_ptr), old_path) != 0
                     && tab.path.with(|p| matches!(p.and_then(|p| p.get(old_len)), Some(b'/') | None))

@@ -9,7 +9,7 @@ use crate::preview::browser::{browser_available, browser_open};
 use crate::search::deep_search_tab::deep_search_tab_show;
 use crate::preview::diff_tab::{diff_tab_open_files, diff_tab_open_head, diff_tab_select_for_compare,
                             diff_tab_selected_for_compare};
-use crate::editor::editor::editor_open_dedicated;
+use crate::editor::editor::open_dedicated;
 use crate::preview::preview_state::{preview_state_kind, preview_state_path};
 use crate::terminal::terminal::terminal_open;
 use crate::core::vfs::vfs_is_remote;
@@ -123,7 +123,7 @@ fn run_action(app: App, action: Action, path_c: &CStr) {
         match action {
             Action::Open => activate_selected_entry(app),
             Action::OpenSide => {
-                editor_open_dedicated(app, side_name(path_c).as_ptr(), path, null_mut());
+                open_dedicated(app, Some(side_name(path_c).to_bytes()), Some(path_c.to_bytes()), None);
             }
             Action::OpenDefaultApp => open_default_app(app, path),
             Action::OpenBrowser => {

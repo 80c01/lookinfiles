@@ -475,19 +475,11 @@ fn present(t: &IpynbTab) {
     }
 }
 
-/// Open the notebook at full in a tab (FALSE: not a notebook the tab can
+/// Open the notebook at full in a tab (false: not a notebook the tab can
 /// edit, open it as text)
-///
-/// # Safety
-/// `name` and `full` NULL or C strings.
-pub unsafe fn ipynb_tab_open(app: App, name: *const c_char, full: *const c_char,
-                                        dedicated: Gboolean) -> Gboolean {
-    let Some(full) = crate::glib::cstr(full) else { return 0 };
-    if !app.notebook.is_set() {
-        return 0;
-    }
-    if !full.to_ascii_lowercase().ends_with(b".ipynb") {
-        return 0;
+pub fn ipynb_tab_open(app: App, name: Option<&[u8]>, full: &[u8], dedicated: bool) -> bool {
+    if !app.notebook.is_set() || !full.to_ascii_lowercase().ends_with(b".ipynb") {
+        return false;
     }
 
     let mut t = ipynb_tab_find_path(app, full);
@@ -500,15 +492,12 @@ pub unsafe fn ipynb_tab_open(app: App, name: *const c_char, full: *const c_char,
         Some(t) => t,
         None => {
             let Some(d) = load(full) else {
-                return 0; // edited as text
+                return false; // edited as text
             };
-            let base = match crate::glib::cstr(name) {
-                Some(name) => name.to_vec(),
-                None => crate::glib::basename(full).to_vec(),
-            };
-            let (t, page) = tab_new(app, &base, Some(full), b"", d);
+            let base = name.unwrap_or_else(|| crate::glib::basename(full));
+            let (t, page) = tab_new(app, base, Some(full), b"", d);
             let label = t.tab_label.opt().map(|l| l.upcast());
-            if dedicated != 0 {
+            if dedicated {
                 panel_add_page(app, page.upcast_ref(), label.as_ref());
             } else {
                 add_like_file(app, page.upcast_ref(), label.as_ref());
@@ -518,7 +507,7 @@ pub unsafe fn ipynb_tab_open(app: App, name: *const c_char, full: *const c_char,
     };
     present(&t);
     ipynb_tab_focus_cell(&t, t.current.get());
-    1
+    true
 }
 
 /// A new notebook in memory, in the notebook nb

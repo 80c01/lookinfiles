@@ -3,7 +3,7 @@
 
 use crate::canvas::canvas_doc::{canvas_doc_create, canvas_doc_delete, canvas_doc_export_markdown};
 use crate::canvas::canvas_view::{canvas_view_close_path, canvas_view_open, canvas_view_save};
-use crate::editor::editor::editor_open_file;
+use crate::editor::editor::editor_open;
 use crate::preview::preview_state::preview_state_path;
 use crate::explorer::tree_nav::tree_nav_tree;
 use crate::preview::viewer_text::load_file_content;
@@ -163,7 +163,7 @@ fn open_note(app: App, type_: c_int, name: &CStr, title: &CStr, path: &CStr) {
         if type_ == NOTE_TYPE_CANVAS {
             canvas_view_open(app, path.as_ptr(), title.as_ptr());
         } else {
-            editor_open_file(app, name.as_ptr(), path.as_ptr());
+            editor_open(app, name.to_bytes(), path.to_bytes());
         }
     }
 }

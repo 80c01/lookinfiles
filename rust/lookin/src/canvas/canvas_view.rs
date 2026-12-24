@@ -31,7 +31,8 @@ use crate::editor::editor_notebooks::{add_page_like_file, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::gettext::tr;
 use crate::glib::Gboolean;
-use crate::editor::editor_defs::{app_window, widget_of};
+use crate::editor::editor_defs::app_window;
+use crate::gtk_glue::app_widget;
 use crate::gtk_glue::{adopt, widget_array, widget_array_add, widget_array_free, widget_array_insert_held, widget_array_remove};
 use crate::theme::icons::icon_label;
 use crate::theme::theme::theme_add_css_str;
@@ -331,7 +332,7 @@ fn notebook_of(page: &gtk::Widget) -> Option<gtk::Notebook> {
 
 /// The preview notebook of the application
 fn app_notebook(app: App) -> Option<gtk::Notebook> {
-    widget_of::<gtk::Widget>(app.notebook.ptr()).and_then(|w| w.downcast().ok())
+    app_widget::<gtk::Widget>(app.notebook.ptr()).and_then(|w| w.downcast().ok())
 }
 
 /// In the window: a tab of the workspace shown

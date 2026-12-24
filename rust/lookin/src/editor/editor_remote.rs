@@ -2,6 +2,8 @@
 //! (editor/editor_remote.rs): read over SFTP on a worker thread, the tab
 //! opened once the text is there.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::App;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::{editor_open_bytes, editor_open_text};

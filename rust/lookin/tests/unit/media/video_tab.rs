@@ -25,8 +25,7 @@ use gtk4::gio::ffi as gio;
 use gtk4::glib::ffi as glib;
 use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_types::VirtualLayout;
-use lookin::editor::editor::{editor_attach_tabs, editor_detach_tabs};
-use crate::support::editor_raw::{editor_get_all_notebooks, editor_page_file, nbk, raw_of};
+use crate::support::editor_raw::{editor_attach_tabs, editor_detach_tabs, editor_get_all_notebooks, editor_page_file, nbk, raw_of};
 use lookin::media::media_player::{media_player_get_track, media_player_track_labels, MEDIA_TRACK_AUDIO,
                                   MEDIA_TRACK_SUBTITLE};
 use lookin::media::video::{render_video_preview, video_preview_free, video_preview_init, video_preview_toggle_play};

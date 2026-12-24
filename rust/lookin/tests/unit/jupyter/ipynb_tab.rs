@@ -142,7 +142,7 @@ fn open_file(name: &str, given: Option<&str>, dedicated: bool, expect: bool) -> 
     let given = given.map(cstr);
     // SAFETY: the case's AppData; C strings
     let t = unsafe {
-        assert_eq!(ipynb_tab_open(app(), given.as_ref().map_or(std::ptr::null(), |g| g.as_ptr()), path.as_ptr(), dedicated.into()) != 0, expect);
+        assert_eq!(ipynb_tab_open(app(), given.as_ref().map(|g| g.to_bytes()), path.to_bytes(), dedicated), expect);
         ipynb_tab_find(app(), path.as_ptr())
     };
     spin(50);
@@ -234,7 +234,7 @@ fn open() {
         open_file("notebook.json", None, false, false);
         open_file("bad.ipynb", None, false, false);
         let missing = cstr(&file_in("missing.ipynb"));
-        assert_eq!(ipynb_tab_open(app, std::ptr::null(), missing.as_ptr(), 0), 0);
+        assert!(!ipynb_tab_open(app, None, missing.to_bytes(), false));
         assert_calls("");
         assert_eq!(n_pages((*app).notebook.ptr()), 0);
         // A notebook: its cells, in a page like a file's
@@ -263,7 +263,7 @@ fn open() {
         assert!(!has_class(g::gtk_widget_get_parent(view_of(t, 1)), c"ipynb-current"));
         // Opened again: the same tab
         let p = cstr(&path);
-        assert!(ipynb_tab_open(app, std::ptr::null(), p.as_ptr(), 1) != 0);
+        assert!(ipynb_tab_open(app, None, p.to_bytes(), true));
         spin(20);
         assert_calls("");
         assert_eq!(n_pages((*app).notebook.ptr()), 1);

@@ -28,6 +28,7 @@ use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED, A
                                APP_EVENT_LAYOUT_CHANGED, APP_EVENT_LAYOUT_REBUILT, APP_EVENT_STATUS_CHANGED};
 use lookin::latex::latex_build::latex_build_exists;
 use lookin::editor::editor::*;
+use crate::support::editor_raw::{editor_add_view, editor_apply_language, editor_attach_tabs, editor_detach_tabs, editor_find_tab, editor_open_at, editor_open_buffer, editor_open_dedicated, editor_open_file, editor_open_untitled, editor_open_untitled_as, editor_set_open_hook};
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE, EDITOR_MODE_VIM,
                                   EDITOR_MOVE_DOWN, EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT, EDITOR_MOVE_UP};
 use lookin::editor::editor_save::editor_save_all;
@@ -1283,15 +1284,9 @@ fn save() {
         assert!((*t).preview_paused.get());
         // tab_write to another path: written, the watch not moved
         let copy = path_in("copy.md");
-        let ccopy = cstr(&copy);
-        let mut error: *mut glib::ffi::GError = null_mut();
-        assert_ne!(editor_tab_write(&t, ccopy.as_ptr(), (&mut error as *mut *mut glib::ffi::GError).cast()), 0);
-        assert!(error.is_null());
+        assert!(tab_write(&t, copy.as_bytes()).is_ok());
         assert_eq!(read(&copy), "mine\r\n");
-        let cdir = cstr(&dir().to_string_lossy());
-        assert_eq!(editor_tab_write(&t, cdir.as_ptr(), (&mut error as *mut *mut glib::ffi::GError).cast()), 0); // a folder
-        assert!(!error.is_null());
-        glib::ffi::g_clear_error(&mut error);
+        assert!(tab_write(&t, dir().to_string_lossy().as_bytes()).is_err()); // a folder
         ANSWER.set(-1);
     }
     world_free();

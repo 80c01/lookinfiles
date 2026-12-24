@@ -13,7 +13,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB, APP_EVENT_FOCUS_NEX
 use crate::core::file_types::{file_kind_is_media, file_kind_is_renderable};
 use crate::core::path_kind::path_kind_lookup;
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor::{editor_open_dedicated, editor_open_file, editor_save_note};
+use crate::editor::editor::{editor_open, editor_save_note, open_dedicated};
 use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
@@ -44,7 +44,7 @@ use crate::preview::preview_table::{preview_table_key, preview_table_reset};
 use crate::preview::preview_full::preview_full_reset;
 use crate::preview::preview_location::preview_location_key;
 use crate::preview::preview_media::preview_media_leave_players;
-use crate::preview::preview_state::{preview_state_from_editor, preview_state_kind, preview_state_name,
+use crate::preview::preview_state::{self, preview_state_from_editor, preview_state_kind, preview_state_name,
                                     preview_state_page, preview_state_pages, preview_state_path, preview_state_raw,
                                     preview_state_set_file, preview_state_set_page, preview_state_set_raw,
                                     preview_state_set_zoom};
@@ -131,12 +131,10 @@ fn run_viewer_nav(app: App, action: c_int) {
             nav_keys::OPEN_DEDICATED | nav_keys::DISPLAY_DEDICATED => {
                 // The previewed file, in the dedicated editor panel
                 if !preview_state_path(app).is_null() && !preview_state_name(app).is_null() {
-                    let name = glib::g_strdup(preview_state_name(app));
-                    let full = glib::g_strdup(preview_state_path(app));
-                    let keep = if action == nav_keys::DISPLAY_DEDICATED { app.text_view.ptr() } else { null_mut() };
-                    editor_open_dedicated(app, name, full, keep);
-                    glib::g_free(name.cast());
-                    glib::g_free(full.cast());
+                    let name = crate::glib::cstr(preview_state_name(app)).map(<[u8]>::to_vec);
+                    let full = preview_state::path(app);
+                    let keep = app.text_view.get().filter(|_| action == nav_keys::DISPLAY_DEDICATED);
+                    open_dedicated(app, name.as_deref(), full.as_deref(), keep.and_upcast());
                 }
             }
             nav_keys::TAB_NEXT => {
@@ -287,7 +285,8 @@ pub unsafe fn on_viewer_key_press(app: App, keyval: c_uint, state: gdk::GdkModif
                 if file_kind_is_media(preview_state_kind(app)) {
                     return FALSE;
                 }
-                editor_open_file(app, preview_state_name(app), preview_state_path(app));
+                let name = crate::glib::cstr(preview_state_name(app)).unwrap_or_default().to_vec();
+                editor_open(app, &name, &preview_state::path(app).unwrap_or_default());
                 return TRUE;
             }
             FALSE

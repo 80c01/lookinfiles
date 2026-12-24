@@ -3,7 +3,7 @@
 //! their sizes, current pages, view last focused (text format:
 //! tab_tree.rs). Browser tabs are kept too, by their address (an entry of
 //! files with a scheme), reopened without WebKit history. Other pages that
-//! name their file (editor_page_set_file(): Jupyter notebooks, videos) are
+//! name their file (page_set_file(): Jupyter notebooks, videos) are
 //! kept by that file.
 
 #![forbid(unsafe_code)]

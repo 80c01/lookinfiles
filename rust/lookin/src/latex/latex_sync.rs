@@ -4,7 +4,7 @@
 //! timeouts and synctex runs hold it weakly.
 
 use crate::core::app_types::{App, Tab};
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
 use crate::glib::path_from_bytes;
 use crate::latex::latex_synctex;
 use crate::preview::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
@@ -338,10 +338,7 @@ impl LatexSync {
         self.place_page.set(click.page);
         self.place_y.set(click.y);
         self.keep_align.set(click.align);
-        let cinput = crate::glib::cstring(&input);
-        // SAFETY: the AppData of the state; a C string
-        let tab = unsafe { editor_open_at(self.app, cinput.as_ptr(), line, 0) };
-        if let Some(tab) = tab {
+        if let Some(tab) = editor_goto(self.app, &input, line, 0) {
             self.track_tab(&tab);
         }
     }

@@ -20,7 +20,7 @@ use gtk4::prelude::*;
 use lookin::core::app_events::{app_events_subscribe, APP_EVENT_CHROME_CHANGED};
 use lookin::core::settings_store::{settings_store_load, settings_store_path, Settings};
 use lookin::core::ssh_session::ssh_session_transport;
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::editor::editor_defs::{EDITOR_MODE_EMACS, EDITOR_MODE_NOTEPAD, EDITOR_MODE_VIM};
 use lookin::search::search::search_init;
 use lookin::widgets::dialog::*;

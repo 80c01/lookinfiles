@@ -26,7 +26,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::core::app_events::app_events_free;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::explorer_tree::ExplorerTreeObj;
 use lookin::explorer::file_actions::*;
@@ -105,11 +105,8 @@ fn init() {
     std::fs::write(&program, format!("#!/bin/sh\nexec '{}' -p /file_actions \"$@\"\n", exe.display())).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     let p = cstr(program.to_str().unwrap());
-    // SAFETY: a C string, copied; a hook of the right signature
-    unsafe {
-        ssh_session_set_program(Some(p.to_bytes()));
-        editor_set_open_hook(Some(on_open));
-    }
+    ssh_session_set_program(Some(p.to_bytes()));
+    editor_set_open_hook(Some(on_open));
     ROOT.set(root.to_str().unwrap().to_string()).unwrap();
 }
 

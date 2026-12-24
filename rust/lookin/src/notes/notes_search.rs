@@ -6,7 +6,7 @@
 //! in an editor tab at the line.
 
 use crate::canvas::canvas_view::canvas_view_open;
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
 use crate::core::app_types::App;
 use crate::notes::notes::notes_mgr_with;
 use crate::notes::notes_store::{notes_store_find_path, NoteItem};
@@ -38,7 +38,7 @@ fn open_note(app: App, path: &CStr, line: c_int, column: c_int) -> bool {
         if note.type_ == NOTE_TYPE_CANVAS {
             canvas_view_open(app, note.path.as_ptr(), note.title.as_ptr());
         } else {
-            editor_open_at(app, path.as_ptr(), line, column);
+            editor_goto(app, path.to_bytes(), line, column);
         }
     }
     true

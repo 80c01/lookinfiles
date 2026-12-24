@@ -9,7 +9,7 @@ use crate::core::app_types::{App, VirtualLayout};
 use crate::gtk_glue::app_widget;
 use crate::core::remote_path::remote_path_display;
 use crate::core::vfs::vfs_file_test;
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
 use crate::editor::editor_defs::{EDITOR_MOVE_LEFT, EDITOR_MOVE_RIGHT};
 use crate::editor::editor_notebooks::{move_page_direction, page_set_layout_key, take_out_page, page_set_movable};
 use crate::editor::editor_swap::{editor_swap_active, editor_swap_preview_side, editor_swap_toggle};
@@ -397,8 +397,7 @@ fn on_reveal(app: App, path: &CStr) {
 }
 
 fn on_open(app: App, path: &CStr, line: c_int, column: c_int) {
-    // SAFETY: the application's data, alive as long as its pages; a C string
-    if unsafe { editor_open_at(app, path.as_ptr(), line, column) }.is_none() {
+    if editor_goto(app, path.to_bytes(), line, column).is_none() {
         on_reveal(app, path);
     }
 }
@@ -533,7 +532,7 @@ fn insert_page(app: App, dt: &DeepSearchTab, page: &gtk4::Widget) {
 
 /// The page of the workspace left (or None): taken out of the preview
 /// notebook with its tab; in the editor panel or a terminal pane, it
-/// already left with them (editor_detach_tabs())
+/// already left with them (detach_tabs())
 fn detach_page(app: App) -> Option<gtk4::Widget> {
     let page = app_page(app)?;
     app_notebook(app)?;

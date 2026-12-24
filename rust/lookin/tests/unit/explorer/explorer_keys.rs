@@ -24,7 +24,7 @@ use gtk4::glib::gobject_ffi as gobject;
 use lookin::chrome::help::create_help_panel;
 use lookin::core::app_events::{app_events_subscribe, app_notice_get, APP_EVENT_CLOSE_TAB,
                                APP_EVENT_FOCUS_NEXT_PANEL, APP_EVENT_LAYOUT_CHANGED, APP_EVENT_STATUS_CHANGED};
-use lookin::editor::editor::editor_set_open_hook;
+use crate::support::editor_raw::editor_set_open_hook;
 use lookin::explorer::bookmarks::{bookmarks_add_fixed_at, bookmarks_init};
 use lookin::explorer::explorer_keys::on_tree_key_press;
 use lookin::explorer::file_list::on_tree_row_toggled;

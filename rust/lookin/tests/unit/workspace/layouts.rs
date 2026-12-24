@@ -52,7 +52,8 @@ mod vte {
                                    APP_EVENT_LAYOUT_CHANGED};
     use lookin::core::app_types::VirtualLayout;
     use lookin::core::settings_store::settings_store_path;
-    use lookin::editor::editor::{editor_free_tabs, editor_open_untitled};
+    use lookin::editor::editor::editor_free_tabs;
+    use crate::support::editor_raw::editor_open_untitled;
     use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
     use lookin::explorer::tree_nav::tree_nav_tree;
     use lookin::terminal::terminal::{terminal_free, terminal_init, terminal_workspace_box, terminal_workspace_init,

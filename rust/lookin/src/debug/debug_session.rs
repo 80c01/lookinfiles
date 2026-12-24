@@ -13,7 +13,7 @@
 //! Shift+F11 step out.
 
 use crate::core::app_types::Tab;
-use crate::editor::editor::{editor_current_tab, editor_open_at, editor_save_current};
+use crate::editor::editor::{editor_current_tab, editor_goto, editor_save_current};
 use crate::formats::json_view::JsonValue;
 use crate::tasks::task_run::{task_run_build_then, TASK_RUN_FAILED, TASK_RUN_NO_TASK};
 use crate::code::code_index::code_index_project_root;
@@ -544,10 +544,7 @@ fn show_frame(s: &S, index: c_uint) {
     s.frame.set(index);
     match frame_file(&f).filter(|_| f.line > 0) {
         Some(path) => {
-            let path = cstring(path.as_bytes());
-            // SAFETY: the session's application; a C string
-            let tab = unsafe { editor_open_at(s.app, path.as_ptr(), f.line - 1, 0) };
-            match tab {
+            match editor_goto(s.app, path.as_bytes(), f.line - 1, 0) {
                 Some(tab) => show_current(s, &tab, f.line),
                 None => clear_current(s), // the file cannot be opened
             }

@@ -2,7 +2,7 @@
 //! (chrome/launcher_tab.rs).
 
 use crate::core::app_types::{VirtualLayout, App};
-use crate::editor::editor::{editor_open_untitled, editor_open_untitled_as};
+use crate::editor::editor::open_untitled;
 use crate::editor::editor_notebooks::{move_page, take_out_page};
 use crate::gettext::{tr, tr_found, N_};
 use crate::gtk_glue::{rust_data, set_rust_data};
@@ -184,19 +184,19 @@ fn open_app(lt: &LauncherTab, a: Option<&LauncherApp>) {
                 }
             }
             LaunchKind::Org => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_ORGMODE);
+                open_untitled(app, Some(&nb), EDITOR_MODE_ORGMODE, None);
             }
             LaunchKind::Markdown => {
-                editor_open_untitled_as(app, nb_ptr, app.default_editor_mode.get(), c".md".as_ptr());
+                open_untitled(app, Some(&nb), app.default_editor_mode.get(), Some(b".md"));
             }
             LaunchKind::Vim => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_VIM);
+                open_untitled(app, Some(&nb), EDITOR_MODE_VIM, None);
             }
             LaunchKind::Emacs => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_EMACS);
+                open_untitled(app, Some(&nb), EDITOR_MODE_EMACS, None);
             }
             LaunchKind::Notepad => {
-                editor_open_untitled(app, nb_ptr, EDITOR_MODE_NOTEPAD);
+                open_untitled(app, Some(&nb), EDITOR_MODE_NOTEPAD, None);
             }
         }
     }

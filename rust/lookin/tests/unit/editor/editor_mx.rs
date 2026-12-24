@@ -11,7 +11,7 @@ use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use crate::support::mode_state::mode_state_ptr;
 use lookin::editor::editor_modes_private::WidgetPtr;
-use lookin::editor::editor::{editor_find_tab, editor_open_file};
+use crate::support::editor_raw::{editor_find_tab, editor_open_file};
 use lookin::editor::editor_defs::EDITOR_MODE_NOTEPAD;
 use lookin::editor::editor_mx::*;
 use lookin::editor::editor_tagbar::editor_tagbar_shown;

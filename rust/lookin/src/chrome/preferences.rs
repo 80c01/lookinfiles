@@ -10,7 +10,7 @@ use crate::core::app_events::{app_emit, APP_EVENT_CHROME_CHANGED};
 use crate::core::app_types::{AppData, App};
 use crate::core::settings_store::{settings_store_load, settings_store_path, settings_store_save, Settings};
 use crate::core::ssh_session::{ssh_session_choose_libssh, ssh_session_has_libssh, ssh_session_transport};
-use crate::editor::editor::{editor_open_file, editor_set_all_preview_paused};
+use crate::editor::editor::{editor_open, editor_set_all_preview_paused};
 use crate::editor::editor_tagbar::editor_tagbar_set_shown;
 use crate::gettext::{tr, tr_static_cstr};
 use crate::jupyter::ipynb_tab::ipynb_tab_set_tagbar_shown;
@@ -691,9 +691,7 @@ pub fn show(app: App, section: Option<&str>) {
     p.dialog.destroy();
     p.themes.free();
     if let Some(path) = lsp_to_edit {
-        let full = crate::glib::cstring(crate::glib::path_bytes(&path).as_ref());
-        // SAFETY: the application; C strings
-        unsafe { editor_open_file(app, c"lsp.ini".as_ptr(), full.as_ptr()) };
+        editor_open(app, b"lsp.ini", &crate::glib::path_bytes(&path));
     }
 }
 

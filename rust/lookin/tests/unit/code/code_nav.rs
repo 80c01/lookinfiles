@@ -25,7 +25,7 @@ use lookin::code::code_nav::{
     code_nav_back, code_nav_backend_label, code_nav_find, CodeNavFoundFunc, code_nav_forward, code_nav_goto_definition,
     code_nav_goto_symbol, code_nav_is_code, code_nav_jump, code_nav_remember,
 };
-use lookin::editor::editor::{editor_find_tab, editor_set_open_hook};
+use crate::support::editor_raw::{editor_find_tab, editor_set_open_hook};
 use lookin::editor::editor_defs::{EDITOR_MODE_NOTEPAD, EDITOR_MODE_ORGMODE};
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, CStr};
@@ -63,8 +63,7 @@ const MAIN_C: &str = concat!(
 
 fn init() {
     fake_lsp::init(Some("clangd"), None);
-    // SAFETY: a hook of the right type
-    unsafe { editor_set_open_hook(Some(on_open)) };
+    editor_set_open_hook(Some(on_open));
     PROJECT.set(tmp_dir("code-nav-XXXXXX").to_str().unwrap().to_string());
     write_file(".git/HEAD", "ref: refs/heads/main\n");
     write_file("src/list.h", LIST_H);

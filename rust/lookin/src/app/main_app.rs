@@ -29,7 +29,7 @@ use crate::core::ssh_askpass::{ssh_askpass_helper_main, ssh_askpass_is_helper};
 use crate::core::ui_probe::ui_probe_install;
 use crate::widgets::ui_labels::ui_labels;
 use crate::debug::debug_session::debug_free;
-use crate::editor::editor::{editor_current_tab, editor_free_tabs, editor_open_file, editor_save_all_buffers,
+use crate::editor::editor::{editor_current_tab, editor_free_tabs, editor_open, editor_save_all_buffers,
                             editor_set_dedicated};
 use crate::editor::editor_watch::editor_watch_free;
 use crate::editor::file_save::file_save_wait;
@@ -103,10 +103,8 @@ fn on_window_close_request(window: &gtk4::Window, app: App) -> glib::Propagation
 fn open_start_file(app: App, path: &[u8]) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        let c_path = crate::glib::cstring(path);
         tree_nav_select_by_path(app, path);
-        let name = crate::glib::cstring(crate::glib::basename(path));
-        editor_open_file(app, name.as_ptr(), c_path.as_ptr());
+        editor_open(app, crate::glib::basename(path), path);
         // None: not editable (media, too large...): keep the preview
         let Some(tab) = editor_current_tab(app).filter(|t| t.path.get().as_deref() == Some(path)) else { return };
         if !app.editor_dedicated.get() {

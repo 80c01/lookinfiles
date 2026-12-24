@@ -11,7 +11,7 @@ use crate::core::app_types::{VirtualLayout, App};
 use crate::core::file_types::file_content_is_text;
 use crate::core::text_encoding;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
-use crate::editor::editor::editor_open_at;
+use crate::editor::editor::editor_goto;
 use crate::editor::editor_notebooks::{add_page_like_file, page_set_movable, remove_page};
 use crate::editor::editor_tab_menu::editor_page_show_context_menu;
 use crate::explorer::nav_keys::{nav_keys_lookup, PANEL_NEXT, PANEL_PREV, PENDING, PREFIX_NONE, TAB_CLOSE, TAB_NEXT,
@@ -585,9 +585,7 @@ fn open_current_in_editor(dt: &DiffTab) {
         }
     }
     if let Some(target) = target.or(rpath).or(lpath) {
-        let target = crate::glib::cstring(target);
-        // SAFETY: the application and a C string
-        unsafe { editor_open_at(dt.app, target.as_ptr(), line, 0) };
+        editor_goto(dt.app, target, line, 0);
     }
 }
 

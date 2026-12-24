@@ -77,6 +77,20 @@ pub fn preview_state_path(app: App) -> *const c_char {
     with_state(app, |s| s.path.cast_const()).unwrap_or(std::ptr::null())
 }
 
+/// The path of preview_state_path(), a copy
+pub fn path(app: App) -> Option<Vec<u8>> {
+    // SAFETY: NULL or the state's string, copied at once
+    unsafe { glib::cstr(preview_state_path(app)) }.map(<[u8]>::to_vec)
+}
+
+/// Show path (named name) in the preview; None path: no file
+pub fn set_file(app: App, path: Option<&[u8]>, name: Option<&[u8]>) {
+    let (path, name) = (path.map(glib::cstring), name.map(glib::cstring));
+    let raw = |s: &Option<std::ffi::CString>| s.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
+    // SAFETY: NULL or C strings, copied
+    unsafe { preview_state_set_file(app, raw(&path), raw(&name)) };
+}
+
 pub fn preview_state_name(app: App) -> *const c_char {
     with_state(app, |s| s.name.cast_const()).unwrap_or(std::ptr::null())
 }
