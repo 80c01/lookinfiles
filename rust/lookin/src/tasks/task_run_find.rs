@@ -245,17 +245,13 @@ pub fn task_run_again(app: App) {
 
 /// F7, then done once the task ends; done is always called once, in the
 /// main loop
-///
-/// # Safety
-/// `done` takes data.
-pub unsafe fn task_run_build_then(app: App, done: TaskRunDoneFunc, data: *mut c_void) {
+pub fn task_run_build_then(app: App, done: impl FnOnce(c_int) + 'static) {
     ensure_actions();
     tell_pending(app, TASK_RUN_FAILED); // an older wait, replaced
     let has_last = {
         let rs = run_state(app);
         let mut st = rs.borrow_mut();
-        st.then = done;
-        st.then_data = data;
+        st.then = Some(Box::new(done));
         st.last.is_some()
     };
     if in_build_page(app) && has_last {

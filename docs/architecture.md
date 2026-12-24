@@ -1062,16 +1062,16 @@ Layers, from bottom to top
   its width shared through an `int*`, collapsed rows kept across refreshes;
   the owner gives the entries and its cursor line, and is called back to go
   to an entry, leave the list or hide the tagbar.
-- `focus_route` — where the keyboard focus is (`focus_route_get()`:
+- `focus_route` — where the keyboard focus is (`get()`:
   explorer, preview, list page, editor tab; a focused tab bar counts as its
   current page), so the window key handler routes keys like the panels do.
-  Tab switching for every mode (`focus_route_step_tab()`: skips hidden pages,
-  puts the focus in the new page with `focus_route_focus_page()`); a click on
+  Tab switching for every mode (`step_tab()`: skips hidden pages,
+  puts the focus in the new page with `focus_page()`); a click on
   a tab moves the focus from the notebook into the page
-  (`focus_route_focus_changed()`, which also drops the explorer / viewer
+  (`focus_changed()`, which also drops the explorer / viewer
   prefix key). Widgets taking the global mode keys are marked with
-  `focus_route_mark_nav()`, the one focused in a page without them (a web
-  page) with `focus_route_mark_focus()`; `focus_route_attach_list()` gives a list page
+  `mark_nav()`, the one focused in a page without them (a web
+  page) with `mark_focus()`; `focus_route::attach_list()` gives a list page
   (Git, References) those keys.
 - `text_style` — Dark+ GtkSourceView scheme, monospace, panel background,
   syntax language (`is_code_file()`, `apply_viewer_language()`).
@@ -1852,9 +1852,9 @@ Layers, from bottom to top
   task's folder there (its absolute path from `vfs_remote_dir()`,
   the parser's base), the command line merging standard error and printing
   the shell's process number first (`exec`, so it is the command's), read on
-  a thread of its own and handed to the main thread in order
-  (`g_main_context_invoke_full()`); Stop runs `pkill -P` / `kill` with that
-  number over `vfs_exec_output()`. Paths of the machine are mapped to the mount
+  a thread of its own and handed to the main thread in order (sources of
+  the main loop; dropping the `TaskRemote` kills the task and ends the
+  calls); Stop runs `pkill -P` / `kill` with that number over `vfs_exec_output()`. Paths of the machine are mapped to the mount
   (`task_remote_map_path()`). Unit-tested with the test program as `ssh`.
 - `task_picker` — Shift+F7: the project's tasks in an `AppDialog`, filtered
   by label and command; the one chosen goes back to `task_run` (kept in

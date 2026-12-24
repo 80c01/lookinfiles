@@ -406,11 +406,6 @@ pub(super) fn remembered_program(s: &S, root: &[u8]) -> Option<Program> {
 // The build before debugging a compiled program: its program is asked when
 // none is remembered for the project (or Ctrl+F5) once it is built
 
-pub(super) unsafe fn on_built(app: App, result: c_int, _data: *mut c_void) {
-    // After the task module's own end of the task: the dialog may run a loop
-    glib::idle_add_local_once(move || built(app, result));
-}
-
 pub(super) fn built(app: App, result: c_int) {
     let Some(s) = session_of(app) else { return }; // gone at exit
     let Some(p) = s.pending.take() else { return };

@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	5090	5507	445	0	0	25
+# total	5044	5453	430	0	0	25
 rust/lookin/src/app/main_app.rs	3	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	2	0	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -54,8 +54,8 @@ rust/lookin/src/core/ssh_watch_windows.rs	12	8	3	0	0	0
 rust/lookin/src/core/sysstat_host_windows.rs	19	72	0	0	0	2
 rust/lookin/src/core/text_encoding.rs	4	2	0	0	0	0
 rust/lookin/src/core/wsl_distros.rs	7	16	5	0	0	0
-rust/lookin/src/debug/debug_session.rs	2	1	0	0	0	0
-rust/lookin/src/debug/debug_session_start.rs	2	1	0	0	0	0
+rust/lookin/src/debug/debug_session.rs	1	1	0	0	0	0
+rust/lookin/src/debug/debug_session_start.rs	1	0	0	0	0	0
 rust/lookin/src/debug/debug_tab.rs	5	0	0	0	0	0
 rust/lookin/src/diskuse/disk_usage_tab.rs	2	1	0	0	0	0
 rust/lookin/src/editor/editor_fold.rs	0	1	0	0	0	0
@@ -124,9 +124,6 @@ rust/lookin/src/search/quick_open.rs	1	1	0	0	0	0
 rust/lookin/src/search/search.rs	0	2	0	0	0	0
 rust/lookin/src/sysmon/sysmon_indicator.rs	1	2	0	0	0	0
 rust/lookin/src/sysmon/sysmon_tab.rs	5	0	0	0	0	0
-rust/lookin/src/tasks/task_remote.rs	12	21	8	0	0	0
-rust/lookin/src/tasks/task_run.rs	13	15	3	0	0	0
-rust/lookin/src/tasks/task_run_find.rs	1	1	0	0	0	0
 rust/lookin/src/terminal/vt_pty.rs	13	22	2	0	0	0
 rust/lookin/src/terminal/vt_pty_windows.rs	16	61	2	0	0	0
 rust/lookin/src/terminal/vte_title.rs	4	4	1	0	0	1
@@ -396,8 +393,7 @@ rust/lookin/tests/unit/sysmon/sysmon_tab.rs	13	18	0	0	0	0
 rust/lookin/tests/unit/tasks/task_detect.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/tasks/task_page.rs	21	35	0	0	0	0
 rust/lookin/tests/unit/tasks/task_picker.rs	18	12	0	0	0	0
-rust/lookin/tests/unit/tasks/task_remote.rs	16	12	4	0	0	0
-rust/lookin/tests/unit/tasks/task_run.rs	16	11	0	0	0	0
+rust/lookin/tests/unit/tasks/task_run.rs	14	7	0	0	0	0
 rust/lookin/tests/unit/terminal/term_layout.rs	28	26	2	0	0	0
 rust/lookin/tests/unit/terminal/term_widget.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/terminal/terminal.rs	35	26	0	0	0	0

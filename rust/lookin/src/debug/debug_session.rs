@@ -50,8 +50,7 @@ use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_int, c_uint, c_void, CStr};
-use std::ptr::null_mut;
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -729,8 +728,10 @@ fn start(app: App, tab: Option<&Tab>, ask: bool) {
         return;
     }
     msg_tab(app, tr_cstr("Building before debugging…"));
-    // SAFETY: the session's application; no data
-    unsafe { task_run_build_then(app, Some(on_built), null_mut()) };
+    // After the task module's own end of the task: the dialog may run a loop
+    task_run_build_then(app, move |result| {
+        glib::idle_add_local_once(move || built(app, result));
+    });
 }
 
 /// Start debugging the program of tab's file, or continue when paused

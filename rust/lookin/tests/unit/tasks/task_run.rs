@@ -20,7 +20,7 @@ use lookin::tasks::task_run::*;
 use lookin::widgets::dialog::app_dialog_is_open;
 use crate::support::dialog::app_dialog_window_overlay_new;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_uint, c_void};
+use std::ffi::{c_char, c_int, c_uint};
 
 use std::mem::MaybeUninit;
 use std::path::{Path, PathBuf};
@@ -67,18 +67,18 @@ fn spin(ms: u64) {
     }
 }
 
-unsafe fn on_done(app: App, result: c_int, data: *mut c_void) {
-    // SAFETY: the data given, a C string
-    let data = unsafe { borrowed(data as *const c_char) }.unwrap();
-    let r = if result == TASK_RUN_OK {
-        "ok"
-    } else if result == TASK_RUN_FAILED {
-        "failed"
-    } else {
-        "no task"
-    };
-    let _ = app; // an App: never NULL
-    TOLD.with(|t| t.borrow_mut().push_str(&format!("[{data} 1 {r}]")));
+/// Notes under name how a build went
+fn on_done(name: &'static str) -> impl FnOnce(c_int) {
+    move |result| {
+        let r = if result == TASK_RUN_OK {
+            "ok"
+        } else if result == TASK_RUN_FAILED {
+            "failed"
+        } else {
+            "no task"
+        };
+        TOLD.with(|t| t.borrow_mut().push_str(&format!("[{name} 1 {r}]")));
+    }
 }
 
 fn write_text(dir: &Path, rel: &str, text: &str) {
@@ -231,10 +231,6 @@ fn world_free(w: &World) {
     TOLD.with(|t| t.borrow_mut().clear());
 }
 
-fn data(s: &'static std::ffi::CStr) -> *mut c_void {
-    s.as_ptr() as *mut c_void
-}
-
 fn dialog_open(w: &World) -> bool {
     // SAFETY: the world's window
     unsafe { app_dialog_is_open(w.win.cast()) != 0 }
@@ -250,7 +246,7 @@ fn no_task() {
     // SAFETY (the calls of the case): the world's AppData, NULL
     unsafe {
         let before = serial_of(app);
-        task_run_build_then(app, Some(on_done), data(c"a"));
+        task_run_build_then(app, on_done("a"));
         wait_told(1);
         assert_eq!(told(), "[a 1 no task]");
         let want = format!("No build file in {} or above (Makefile, Cargo.toml, package.json, go.mod…)", base.display());
@@ -339,7 +335,7 @@ fn run() {
             tabs.push(tab);
         }
         let before = serial_of(app);
-        task_run_build_then(app, Some(on_done), data(c"a"));
+        task_run_build_then(app, on_done("a"));
         wait_notice(app, before);
         assert_eq!(notice_of(app), Some("Running first <b>… (1 unsaved file)"));
         assert!((*app).build_page.is_set());
@@ -370,7 +366,7 @@ fn run() {
         assert!(saved.contains(proj.to_str().unwrap()));
         assert!(saved.contains("second"));
         // F7 now runs it
-        task_run_build_then(app, Some(on_done), data(c"b"));
+        task_run_build_then(app, on_done("b"));
         wait_told(1);
         assert_eq!(told(), "[b 1 ok]");
         assert_eq!(notice_of(app), Some("second done"));
@@ -396,8 +392,8 @@ fn run() {
         assert_eq!(told(), "");
 
         // Run Again from the Build page: the task run last
-        task_run_build_then(app, Some(on_done), data(c"c"));
-        task_run_build_then(app, Some(on_done), data(c"d")); // c replaced
+        task_run_build_then(app, on_done("c"));
+        task_run_build_then(app, on_done("d")); // c replaced
         wait_told(1);
         assert_eq!(told(), "[c 1 failed]");
         let before = serial_of(app);
