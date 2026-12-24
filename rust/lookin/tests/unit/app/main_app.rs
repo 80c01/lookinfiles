@@ -250,7 +250,7 @@ fn check_folder_run(app: App) {
         print(&format!("welcome {}\n", (a.welcome_page.is_set() && notebook_pages(a.notebook.ptr()) >= 2) as i32));
         print(&format!(
             "wired {} {} {}\n",
-            (a.selection_changed_id.get() != 0) as i32,
+            a.selection_changed_id.borrow().is_some() as i32,
             (a.help_window.is_set()) as i32,
             (a.workspace_hbox.is_set() && g::gtk_widget_get_parent(a.help_window.ptr()) == a.workspace_hbox.ptr()) as i32
         ));

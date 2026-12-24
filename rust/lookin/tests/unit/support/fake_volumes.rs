@@ -409,14 +409,15 @@ fn types() -> (usize, usize, usize) {
     t
 }
 
-/// The fake monitor, a new reference (made at the first call)
-unsafe fn fake_monitor_get() -> *mut c_void {
+/// The fake monitor (made at the first call)
+fn fake_monitor_get() -> gtk4::gio::VolumeMonitor {
     if STATE.with_borrow(|s| s.monitor) == 0 {
         // SAFETY: the monitor type, registered
         let m = unsafe { gobject::g_object_new(types().2, null()) };
         STATE.with_borrow_mut(|s| s.monitor = m as usize);
     }
-    unsafe { gobject::g_object_ref(monitor().cast()).cast() }
+    // SAFETY: the monitor just made, held by STATE
+    unsafe { gtk4::glib::translate::from_glib_none(monitor().cast::<gtk4::gio::ffi::GVolumeMonitor>()) }
 }
 
 /// The fake monitor in place of GIO's (lookin::test_hooks)
@@ -427,7 +428,7 @@ pub fn install() {
 /// A mounted disk (with a volume when volume_device is given)
 pub fn disk_add_mount(name: &str, path: Option<&str>, icon: &str, can_unmount: bool, can_eject: bool, volume_device: Option<&str>) -> *mut FakeMount {
     unsafe {
-        gobject::g_object_unref(fake_monitor_get().cast());
+        fake_monitor_get();
         let mut v: *mut FakeVolume = null_mut();
         if volume_device.is_some() {
             v = gobject::g_object_new(types().1, null()) as *mut FakeVolume;
@@ -451,7 +452,7 @@ pub fn disk_add_mount(name: &str, path: Option<&str>, icon: &str, can_unmount: b
 /// A disk not mounted that mounts at mount_path
 pub fn disk_add_volume(name: &str, uuid: Option<&str>, device: Option<&str>, icon: &str, mount_path: Option<&str>, can_mount: bool, can_eject: bool) -> *mut FakeVolume {
     unsafe {
-        gobject::g_object_unref(fake_monitor_get().cast());
+        fake_monitor_get();
         let v = gobject::g_object_new(types().1, null()) as *mut FakeVolume;
         (*v).name = dup(Some(name));
         (*v).uuid = dup(uuid);

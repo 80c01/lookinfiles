@@ -1693,6 +1693,26 @@ pub fn utf8_strup(text: &[u8]) -> Vec<u8> {
     unsafe { take(g_utf8_strup(text.as_ptr().cast(), text.len() as isize)) }.unwrap_or_default()
 }
 
+/// g_unichar_ispunct(): punctuation or a symbol
+pub fn unichar_ispunct(c: u32) -> bool {
+    // SAFETY: a plain call
+    unsafe { ::glib::ffi::g_unichar_ispunct(c) != 0 }
+}
+
+/// g_path_skip_root(): where the root of an absolute path ends (None: a
+/// relative path)
+pub fn path_root_end(path: &[u8]) -> Option<usize> {
+    extern "C" {
+        fn g_path_skip_root(path: *const c_char) -> *const c_char;
+    }
+    let c = cstring(path);
+    // SAFETY: a C string; GLib returns NULL or a pointer into it
+    unsafe {
+        let p = g_path_skip_root(c.as_ptr());
+        (!p.is_null()).then(|| p.offset_from(c.as_ptr()) as usize)
+    }
+}
+
 /// g_unichar_iswide(): a character two columns wide
 pub fn unichar_iswide(c: u32) -> bool {
     // SAFETY: a plain call

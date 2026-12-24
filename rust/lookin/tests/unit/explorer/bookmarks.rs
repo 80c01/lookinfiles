@@ -12,7 +12,7 @@
 //! browser tab (the engine the stand-in module of web_engine,
 //! tests/fake-webkit/ok of the build folder), else with the default application. The
 //! default application is replaced (the hook
-//! test_hooks::APP_INFO_LAUNCH_DEFAULT_FOR_URI).
+//! test_hooks::LAUNCH_DEFAULT_FOR_URI).
 //! Needs a display: skipped without one.
 
 use gtk4::prelude::ObjectType as _;
@@ -20,7 +20,7 @@ use lookin::core::app_types::App;
 use crate::support::app::spin;
 use crate::support::display::no_display;
 use crate::support::widget_tree::find;
-use crate::support::{assert_expected_messages, borrowed, cstr, expect_message, owned, setenv, tmp_dir, Suite};
+use crate::support::{assert_expected_messages, cstr, expect_message, owned, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::gdk::ffi as gdk;
 use gtk4::glib::ffi as glib;
@@ -39,12 +39,12 @@ use lookin::explorer::file_list::on_tree_row_toggled;
 use lookin::explorer::file_list_nav::cancel_listing_scans;
 use crate::support::editor_raw::wid;
 use lookin::preview::browser::{browser_available, browser_page_uri};
-use lookin::test_hooks::APP_INFO_LAUNCH_DEFAULT_FOR_URI;
+use lookin::test_hooks::LAUNCH_DEFAULT_FOR_URI;
 use lookin::widgets::dialog::app_dialog_get_type;
 use crate::support::dialog::{app_dialog_response, app_dialog_window_overlay_new};
 use lookin::workspace::session_store::session_snapshot_path;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_uint, c_void};
+use std::ffi::{c_char, c_uint};
 use std::os::unix::fs::DirBuilderExt;
 use std::ptr::null_mut;
 use lookin::core::app_events::APP_EVENT_OPEN_WORKSPACE_BOOKMARK;
@@ -94,21 +94,19 @@ fn init() {
     #[cfg(have_webkit)]
     setenv("LOOKINFILES_MODULEDIR", concat!(env!("LOOKIN_C_LIB_DIR"), "/tests/fake-webkit/ok"));
     ROOT.set(root);
-    APP_INFO_LAUNCH_DEFAULT_FOR_URI.set(Some(fake_launch));
+    LAUNCH_DEFAULT_FOR_URI.set(Some(fake_launch));
 }
 
 fn fini() {
-    APP_INFO_LAUNCH_DEFAULT_FOR_URI.set(None);
+    LAUNCH_DEFAULT_FOR_URI.set(None);
     let root = ROOT.with_borrow(String::clone);
     let _ = std::process::Command::new("rm").args(["-rf", &root]).status();
 }
 
 /// In place of the default application: the call recorded
-unsafe fn fake_launch(uri: *const c_char, _context: *mut c_void, _error: *mut *mut c_void) -> i32 {
-    // SAFETY: a C string
-    let uri = unsafe { borrowed(uri) }.unwrap_or("(null)").to_string();
+fn fake_launch(uri: &str) -> Result<(), gtk4::glib::Error> {
     calls_push(&format!("[launch {uri}]"));
-    1
+    Ok(())
 }
 
 fn on_chrome(_app: App) {

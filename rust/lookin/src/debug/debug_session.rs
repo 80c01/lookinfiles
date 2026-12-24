@@ -12,6 +12,8 @@
 //! toggle a breakpoint on the cursor's line, F10 step over, F11 step into,
 //! Shift+F11 step out.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::Tab;
 use crate::editor::editor::{editor_current_tab, editor_goto, editor_save_current};
 use crate::formats::json_view::JsonValue;
@@ -46,7 +48,7 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::glib::{cstring, printf, printf_strs, Arg};
 use crate::widgets::diff_gutter::{self, DIFF_GUTTER_MARK_BREAKPOINT, DIFF_GUTTER_MARK_CURRENT,
                                   DIFF_GUTTER_MARK_UNVERIFIED};
-use gtk4::glib::translate::{from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use gtk4::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -198,15 +200,9 @@ fn tr_cstr(msgid: &'static str) -> &'static CStr {
     tr_static_cstr(msgid)
 }
 
-/// The path and the buffer of an editor tab (NULL: none)
+/// The path and the buffer of an editor tab
 fn tab_info(tab: &Tab) -> (Option<Vec<u8>>, Option<gtk4::TextBuffer>) {
-    // SAFETY: tab is one of the application's tabs (every caller's
-    // contract); its buffer NULL or a live GtkTextBuffer
-    unsafe {
-        let path = tab.path.get();
-        let buffer = tab.buffer.ptr();
-        (path, (!buffer.is_null()).then(|| from_glib_none(buffer)))
-    }
+    (tab.path.get(), tab.buffer.get())
 }
 
 /// The current editor tab

@@ -3,6 +3,8 @@
 //! The state is an Rc held by the application's Ext; the signal handlers,
 //! timeouts and synctex runs hold it weakly.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{App, Tab};
 use crate::editor::editor::editor_goto;
 use crate::glib::path_from_bytes;
@@ -10,7 +12,6 @@ use crate::latex::latex_synctex;
 use crate::preview::pdf::{pdf_preview_page_at, pdf_preview_point_align, pdf_preview_show_point};
 use crate::preview::preview_state::{self, preview_state_raw};
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::translate::ToGlibPtr;
 use gtk4::glib::{self, ControlFlow, SignalHandlerId, SourceId, WeakRef};
 use gtk4::prelude::*;
 use gtk4::{gio, TextBuffer, TextView};
@@ -344,10 +345,9 @@ impl LatexSync {
 
     fn on_preview_click(&self, gesture: &gtk4::GestureClick, n_press: c_int, x: f64, y: f64) {
         let app = self.app;
-        let controller: *mut gtk4::ffi::GtkEventController = gesture.upcast_ref::<gtk4::EventController>().to_glib_none().0;
-        // SAFETY: a live controller handling its event
-        let mods = unsafe { crate::test_hooks::gtk_event_controller_get_current_event_state(controller) };
-        if n_press != 1 || (mods & gdk::GDK_CONTROL_MASK) == 0 || (mods & (gdk::GDK_SHIFT_MASK | gdk::GDK_ALT_MASK)) != 0 {
+        use gtk4::gdk::ModifierType as Mod;
+        let mods = crate::test_hooks::event_state(gesture);
+        if n_press != 1 || !mods.contains(Mod::CONTROL_MASK) || mods.intersects(Mod::SHIFT_MASK | Mod::ALT_MASK) {
             return;
         }
         let Some(pdf) = synced_pdf(app) else { return };

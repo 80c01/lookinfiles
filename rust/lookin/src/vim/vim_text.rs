@@ -2,7 +2,6 @@
 //! (g_utf8_get_char(), g_utf8_next_char(): no validation), so that the
 //! ports behave as the C did on any text
 
-use gtk4::glib::ffi as glib;
 
 /// The byte at i, NUL past the end (the C strings end with one)
 pub fn byte(s: &[u8], i: usize) -> u8 {
@@ -57,10 +56,7 @@ pub fn get_char(s: &[u8], i: usize) -> u32 {
 
 /// g_unichar_to_utf8() appended (g_string_append_unichar())
 pub fn push_char(out: &mut Vec<u8>, c: u32) {
-    let mut buf = [0u8; 8];
-    // SAFETY: 6 bytes at most are written
-    let n = unsafe { glib::g_unichar_to_utf8(c, buf.as_mut_ptr().cast()) } as usize;
-    out.extend_from_slice(&buf[..n]);
+    out.extend_from_slice(&crate::glib::unichar_to_utf8(c));
 }
 
 /// The UTF-8 bytes of c (a gchar buf[8] filled by g_unichar_to_utf8())
@@ -111,14 +107,6 @@ pub fn index_to_offset(s: &[u8], a: usize, b: usize) -> usize {
         n += 1;
     }
     n
-}
-
-/// The bytes of a C string (empty for NULL)
-///
-/// # Safety
-/// `p` is NULL or a NUL-terminated string alive for 'a.
-pub unsafe fn bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
-    crate::glib::cstr(p).unwrap_or_default()
 }
 
 use gtk4::ffi as gtk;
@@ -227,48 +215,6 @@ pub fn iter_at_offset(buf: &gtk4::TextBuffer, off: i32) -> It {
 /// A GString of text up to its first NUL (the C strings stop there)
 pub fn gstring(text: &[u8]) -> gtk4::glib::GString {
     gtk4::glib::GString::from(String::from_utf8_lossy(crate::glib::until_nul(text)).as_ref())
-}
-
-/// g_unichar_isupper()
-pub fn unichar_isupper(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isupper(c) != 0 }
-}
-
-/// g_unichar_isalpha()
-pub fn unichar_isalpha(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isalpha(c) != 0 }
-}
-
-/// g_unichar_isalnum()
-pub fn unichar_isalnum(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isalnum(c) != 0 }
-}
-
-/// g_unichar_isspace()
-pub fn unichar_isspace(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_isspace(c) != 0 }
-}
-
-/// g_unichar_islower()
-pub fn unichar_islower(c: u32) -> bool {
-    // SAFETY: a plain Unicode test
-    unsafe { glib::g_unichar_islower(c) != 0 }
-}
-
-/// g_unichar_toupper()
-pub fn unichar_toupper(c: u32) -> u32 {
-    // SAFETY: a plain Unicode conversion
-    unsafe { glib::g_unichar_toupper(c) }
-}
-
-/// g_unichar_tolower()
-pub fn unichar_tolower(c: u32) -> u32 {
-    // SAFETY: a plain Unicode conversion
-    unsafe { glib::g_unichar_tolower(c) }
 }
 
 /// Iterators of a buffer (as their C functions: a line past the end

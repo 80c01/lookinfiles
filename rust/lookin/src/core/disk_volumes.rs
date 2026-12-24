@@ -180,8 +180,7 @@ pub fn disk_volumes_list(monitor: Option<&gio::VolumeMonitor>) -> Vec<DiskVolume
     let monitor = match monitor {
         Some(m) => m,
         None => {
-            // SAFETY: a new reference to a GVolumeMonitor, taken
-            own = unsafe { gtk4::glib::translate::from_glib_full::<_, gio::VolumeMonitor>(crate::test_hooks::g_volume_monitor_get().cast::<gio::ffi::GVolumeMonitor>()) };
+            own = crate::test_hooks::volume_monitor();
             &own
         }
     };

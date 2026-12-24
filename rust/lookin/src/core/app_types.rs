@@ -148,7 +148,7 @@ pub struct AppData {
     pub tree: Slot<Object>, // the ExplorerTree
     pub tree_view: Slot<Widget>,
     pub text_view: Slot<Widget>,
-    pub selection_changed_id: Cell<std::ffi::c_ulong>,
+    pub selection_changed_id: RefCell<Option<gtk4::glib::SignalHandlerId>>,
     pub left_vbox: Slot<Widget>,
     pub show_hidden: Cell<bool>,
     pub sidebar_view: Cell<c_int>,
@@ -382,7 +382,7 @@ impl Default for AppData {
             tree: Default::default(),
             tree_view: Default::default(),
             text_view: Default::default(),
-            selection_changed_id: Cell::new(0),
+            selection_changed_id: RefCell::new(None),
             left_vbox: Default::default(),
             show_hidden: Cell::new(false),
             sidebar_view: Cell::new(0),

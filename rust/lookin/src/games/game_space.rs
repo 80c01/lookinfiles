@@ -6,6 +6,8 @@
 //! The field in f32 as the C's gfloat, the random draws from the sequence
 //! of rand() (game_rand) as in C.
 
+#![forbid(unsafe_code)]
+
 use crate::games::game_rand::game_rand;
 use crate::core::app_events::{app_emit, APP_EVENT_CLOSE_TAB};
 use crate::core::app_types::App;
@@ -86,9 +88,29 @@ struct SpaceGame {
 
 impl Default for SpaceGame {
     fn default() -> Self {
-        // SAFETY: numbers and booleans only: all zero is valid
-        // (the g_new0() of the C)
-        unsafe { std::mem::zeroed() }
+        SpaceGame {
+            paused: false,
+            game_over: false,
+            score: 0,
+            high_score: 0,
+            lives: 0,
+            wave: 0,
+            ship_x: 0.0,
+            key_left: false,
+            key_right: false,
+            player_lasers: Default::default(),
+            alien_bombs: Default::default(),
+            aliens: Default::default(),
+            fleet_dir: 0.0,
+            fleet_speed: 0.0,
+            anim_frame: 0,
+            aliens_left: 0,
+            ufo_x: 0.0,
+            ufo_active: false,
+            bunkers: Default::default(),
+            stars_x: [0.0; 40],
+            stars_y: [0.0; 40],
+        }
     }
 }
 

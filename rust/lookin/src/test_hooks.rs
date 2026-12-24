@@ -5,10 +5,10 @@
 //!
 //! A hook is unset in the program: the call goes to the library. The code
 //! calls the function of this module instead of the library's, e.g.
-//! `test_hooks::g_volume_monitor_get()`; a test sets the hook with
+//! `test_hooks::volume_monitor()`; a test sets the hook with
 //! `test_hooks::VOLUME_MONITOR_GET.set(Some(fake))`.
 
-use gtk4::prelude::GtkWindowExt;
+use gtk4::prelude::{EventControllerExt, GtkWindowExt, IsA};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -47,22 +47,13 @@ impl<F: Copy> Default for Hook<F> {
     }
 }
 
-extern "C" {
-    #[link_name = "g_volume_monitor_get"]
-    fn real_g_volume_monitor_get() -> *mut c_void;
-}
+/// The volume monitor: local_machine and disk_volumes; the tests give fake
+/// disks (tests/unit/support/fake_volumes.rs)
+pub static VOLUME_MONITOR_GET: Hook<fn() -> gtk4::gio::VolumeMonitor> = Hook::new();
 
-/// The volume monitor (a new reference): local_machine and disk_volumes;
-/// the tests give fake disks (tests/unit/support/fake_volumes.rs)
-pub static VOLUME_MONITOR_GET: Hook<unsafe fn() -> *mut c_void> = Hook::new();
-
-/// # Safety
-/// As g_volume_monitor_get()
-pub unsafe fn g_volume_monitor_get() -> *mut c_void {
-    match VOLUME_MONITOR_GET.get() {
-        Some(f) => unsafe { f() },
-        None => unsafe { real_g_volume_monitor_get() },
-    }
+/// GIO's volume monitor (or the test's)
+pub fn volume_monitor() -> gtk4::gio::VolumeMonitor {
+    VOLUME_MONITOR_GET.get().map_or_else(gtk4::gio::VolumeMonitor::get, |f| f())
 }
 
 extern "C" {
@@ -92,25 +83,15 @@ pub fn gesture_set_state(gesture: &impl gtk4::prelude::IsA<gtk4::Gesture>, state
     unsafe { gtk_gesture_set_state(ptr.cast(), state.into_glib()) != 0 }
 }
 
-extern "C" {
-    #[link_name = "g_app_info_launch_default_for_uri"]
-    fn real_g_app_info_launch_default_for_uri(uri: *const std::ffi::c_char, context: *mut c_void,
-                                              error: *mut *mut c_void) -> i32;
-}
-
 /// The default application opened on a URI: bookmarks_menu opens a link
 /// with it; the test of bookmarks records the call
-pub static APP_INFO_LAUNCH_DEFAULT_FOR_URI: Hook<
-    unsafe fn(*const std::ffi::c_char, *mut c_void, *mut *mut c_void) -> i32,
-> = Hook::new();
+pub static LAUNCH_DEFAULT_FOR_URI: Hook<fn(&str) -> Result<(), gtk4::glib::Error>> = Hook::new();
 
-/// # Safety
-/// As g_app_info_launch_default_for_uri()
-pub unsafe fn g_app_info_launch_default_for_uri(uri: *const std::ffi::c_char, context: *mut c_void,
-                                                error: *mut *mut c_void) -> i32 {
-    match APP_INFO_LAUNCH_DEFAULT_FOR_URI.get() {
-        Some(f) => unsafe { f(uri, context, error) },
-        None => unsafe { real_g_app_info_launch_default_for_uri(uri, context, error) },
+/// Open uri with its default application
+pub fn launch_default_for_uri(uri: &str) -> Result<(), gtk4::glib::Error> {
+    match LAUNCH_DEFAULT_FOR_URI.get() {
+        Some(f) => f(uri),
+        None => gtk4::gio::AppInfo::launch_default_for_uri(uri, gtk4::gio::AppLaunchContext::NONE),
     }
 }
 
@@ -208,24 +189,13 @@ pub fn now_local() -> Option<gtk4::glib::DateTime> {
     unsafe { gtk4::glib::translate::from_glib_full(g_date_time_new_now_local().cast::<gtk4::glib::ffi::GDateTime>()) }
 }
 
-extern "C" {
-    #[link_name = "gtk_event_controller_get_current_event_state"]
-    fn real_gtk_event_controller_get_current_event_state(controller: *mut gtk4::ffi::GtkEventController) -> gtk4::gdk::ffi::GdkModifierType;
-}
-
 /// The modifiers of the event a controller handles: latex_sync's Ctrl+Click
 /// on the preview; the test gives the keys held
-pub static EVENT_CONTROLLER_STATE: Hook<unsafe fn(*mut gtk4::ffi::GtkEventController) -> gtk4::gdk::ffi::GdkModifierType> = Hook::new();
+pub static EVENT_CONTROLLER_STATE: Hook<fn() -> gtk4::gdk::ModifierType> = Hook::new();
 
-/// # Safety
-/// As gtk_event_controller_get_current_event_state()
-pub unsafe fn gtk_event_controller_get_current_event_state(
-    controller: *mut gtk4::ffi::GtkEventController,
-) -> gtk4::gdk::ffi::GdkModifierType {
-    match EVENT_CONTROLLER_STATE.get() {
-        Some(f) => unsafe { f(controller) },
-        None => unsafe { real_gtk_event_controller_get_current_event_state(controller) },
-    }
+/// The modifiers held at the event the controller handles
+pub fn event_state(controller: &impl IsA<gtk4::EventController>) -> gtk4::gdk::ModifierType {
+    EVENT_CONTROLLER_STATE.get().map_or_else(|| controller.current_event_state(), |f| f())
 }
 
 /// A window made fullscreen, or not, and asked whether it is: the panels'

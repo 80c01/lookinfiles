@@ -419,8 +419,7 @@ pub(crate) unsafe fn main_window_build(win_width: c_int, win_height: c_int, star
     monitor_directory(app);
 
     let id = explorer.connect_selection_changed(move |tree| on_selection_changed(app, tree));
-    // SAFETY: the id of a connected handler, kept to block it
-    app.selection_changed_id.set(unsafe { id.as_raw() });
+    app.selection_changed_id.replace(Some(id)); // kept to block it
     explorer.connect_row_toggled(move |_, row, expanded| on_tree_row_toggled(app, row, expanded));
     explorer.connect_row_activated(move |_, row| on_row_activated(app, row));
 

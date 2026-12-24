@@ -3,6 +3,8 @@
 //! (d / Delete), with their dialogs. Each runs its dialog and the
 //! filesystem change, then returns the path to select (or None).
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, App};
 use crate::core::remote_path;
 use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write_contents};
@@ -31,11 +33,9 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The main window of the application
+/// The application's window
 fn app_window(app: App) -> Option<gtk4::Window> {
-    // SAFETY: the application; its window NULL or a live window
-    let w: Option<gtk4::Widget> = unsafe { glib::translate::from_glib_none(app.window.ptr().cast::<gtk4::ffi::GtkWidget>()) };
-    w.and_then(|w| w.downcast().ok())
+    app.window.get()
 }
 
 /// The folder files are listed from

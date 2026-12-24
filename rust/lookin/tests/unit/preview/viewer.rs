@@ -161,7 +161,7 @@ fn world_new() -> World {
         let tree = tree_nav_tree(app).expect("a tree");
         let a = app;
         let id = tree.connect_selection_changed(move |t| on_selection_changed(a, t));
-        (*app).selection_changed_id.set(id.as_raw());
+        app.selection_changed_id.replace(Some(id));
         World { win, view, app, dir }
     };
     spin(50);
@@ -171,7 +171,7 @@ fn world_new() -> World {
 fn world_free(w: World) {
     // SAFETY: the world's app and window
     unsafe {
-        gobject::g_signal_handler_disconnect((*w.app).tree.ptr().cast(), (*w.app).selection_changed_id.get());
+        gtk4::glib::prelude::ObjectExt::disconnect(&w.app.tree.get().unwrap(), w.app.selection_changed_id.take().unwrap());
         if (*w.app).preview_cancellable.is_set() {
             gtk4::gio::ffi::g_cancellable_cancel((*w.app).preview_cancellable.ptr().cast());
             wait_job(&w);

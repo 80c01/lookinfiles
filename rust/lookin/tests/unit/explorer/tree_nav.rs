@@ -92,8 +92,7 @@ fn setup() -> Fixture {
     HANDLED.set(0);
     REBUILD.set(false);
     let id = tree.connect_selection_changed(|_| HANDLED.set(HANDLED.get() + 1));
-    // SAFETY: the id of a connected handler, kept to block it
-    app.selection_changed_id.set(unsafe { id.as_raw() });
+    app.selection_changed_id.replace(Some(id)); // kept to block it
     tree.connect_row_toggled(|_, row, open| on_toggled(row, open));
     // SAFETY: GTK is started; the tree's widget goes into the test's window
     let win = unsafe {

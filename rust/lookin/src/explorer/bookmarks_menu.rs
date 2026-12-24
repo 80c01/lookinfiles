@@ -1,6 +1,8 @@
 //! The bookmarks view's activation, keys and right-click menu
 //! (explorer/bookmarks.rs); the tree and its actions are in bookmarks.rs.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{APP_EVENT_OPEN_SEARCH_BOOKMARK, APP_EVENT_OPEN_WORKSPACE_BOOKMARK, APP_EVENT_SAVE_WORKSPACE_BOOKMARK};
 use crate::core::app_types::App;
 use crate::explorer::bookmark_dialog::bookmark_message;
@@ -18,10 +20,8 @@ use crate::preview::web_address::web_address_is_web;
 use crate::search::deep_search_store::deep_search_target_id;
 use crate::workspace::session_store::session_target_id;
 use gtk4::glib;
-use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint};
-use std::ptr::null_mut;
 
 /// GDK keys and modifiers
 use gtk4::gdk::ffi::GDK_CONTROL_MASK;
@@ -89,17 +89,8 @@ pub fn bookmarks_activate_selected(app: App) {
         return;
     }
     if bookmark_target_is_uri(&target) {
-        let target_c = crate::glib::cstring(&target);
-        let mut err: *mut gffi::GError = null_mut();
-        // SAFETY: a C string, an error location of ours (freed below)
-        let launched = unsafe {
-            crate::test_hooks::g_app_info_launch_default_for_uri(target_c.as_ptr(), null_mut(),
-                                                                 (&mut err as *mut *mut gffi::GError).cast())
-        } != FALSE;
-        // SAFETY: NULL or the error set, ours
-        let err: Option<glib::Error> = unsafe { glib::translate::from_glib_full(err) };
-        if !launched {
-            let reason = err.as_ref().map_or_else(|| tr_text("unknown error"), |e| e.message().to_owned());
+        if let Err(e) = crate::test_hooks::launch_default_for_uri(&text(&target)) {
+            let reason = e.message();
             let msg = crate::glib::printf_strs(tr_static_cstr("Could not open “%s”:\n%s"), &[&target, reason.as_bytes()]);
             bookmark_message(app, &tr_text("Open Bookmark"), &text(&msg), &tr_text("_Close"), None);
         }

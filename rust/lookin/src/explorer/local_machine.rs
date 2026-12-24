@@ -4,6 +4,8 @@
 //! unmounting and ejecting a disk, a terminal on it. The view is redrawn
 //! (APP_EVENT_FILES_CHANGED) when a disk comes or goes.
 
+#![forbid(unsafe_code)]
+
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_FILES_CHANGED};
 use crate::core::app_types::App;
 use crate::core::disk_volumes::{disk_volume_glyph, disk_volumes_find, disk_volumes_list, DiskVolume};
@@ -71,9 +73,7 @@ fn ensure_monitor(app: App) -> gio::VolumeMonitor {
     if let Some(m) = MONITOR.with_borrow(Clone::clone) {
         return m;
     }
-    // SAFETY: the volume monitor of GIO (or the test's), a new reference
-    let monitor: gio::VolumeMonitor =
-        unsafe { glib::translate::from_glib_full(crate::test_hooks::g_volume_monitor_get().cast::<gio::ffi::GVolumeMonitor>()) };
+    let monitor = crate::test_hooks::volume_monitor();
     monitor.connect_mount_added(|_, _| on_monitor_changed());
     monitor.connect_mount_removed(|_, _| on_monitor_changed());
     monitor.connect_mount_changed(|_, _| on_monitor_changed());

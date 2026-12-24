@@ -72,8 +72,8 @@ fn init() {
     setenv("LANGUAGE", "C");
 }
 
-unsafe fn event_state(_c: *mut g::GtkEventController) -> gdk::GdkModifierType {
-    MODS.get()
+fn event_state() -> gtk4::gdk::ModifierType {
+    gtk4::gdk::ModifierType::from_bits_retain(MODS.get())
 }
 
 const FAKE: &str = "#!/bin/sh\n\

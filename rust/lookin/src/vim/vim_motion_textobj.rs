@@ -2,8 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::glib::{unichar_isalnum, unichar_isalpha};
 use super::vim_motion::{cls_at, find_partner, first_nonblank, is_blank, line_end, on_newline, sentence, sentence_starts_at};
-use super::vim_text::{push_char, unichar_isalnum, unichar_isalpha, It};
+use super::vim_text::{push_char, It};
 use gtk4::prelude::*;
 use gtk4::TextBuffer;
 use std::ffi::c_int;

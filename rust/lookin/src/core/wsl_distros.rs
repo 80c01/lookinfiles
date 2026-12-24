@@ -1,7 +1,9 @@
 //! The WSL distributions of this computer (core/wsl_distros.rs)
 
+#![forbid(unsafe_code)]
+
 use crate::glib::{self};
-use std::ffi::{c_int, c_long};
+use std::ffi::c_int;
 
 /// bytes look like UTF-16LE: a byte order mark, or NULs in most odd places
 fn looks_utf16le(b: &[u8]) -> bool {
@@ -20,11 +22,8 @@ pub fn output_to_utf8(b: &[u8]) -> Vec<u8> {
     let mut text = None;
     if looks_utf16le(b) {
         let skip = if b.starts_with(&[0xFF, 0xFE]) { 2 } else { 0 };
-        let mut units: Vec<u16> = b[skip..].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).collect();
-        let n = units.len();
-        units.push(0);
-        // SAFETY: units holds n units; GLib returns a new string or NULL
-        text = unsafe { glib::take(glib::g_utf16_to_utf8(units.as_ptr(), n as c_long, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())) };
+        let units = b[skip..].chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])).take_while(|&u| u != 0);
+        text = String::from_utf16(&units.collect::<Vec<u16>>()).ok().map(String::into_bytes);
     }
     let text = text.unwrap_or_else(|| glib::make_valid(b));
     // NULs left (a broken UTF-16 tail) end the text; the "\r" of "\r\n" goes

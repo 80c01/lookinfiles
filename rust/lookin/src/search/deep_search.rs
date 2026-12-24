@@ -2,6 +2,8 @@
 //! one at a time in name order on this machine, or find and grep run on a
 //! remote one.
 
+#![forbid(unsafe_code)]
+
 use crate::core::vfs::{vfs_exec_bytes, vfs_is_remote, vfs_spawn_process};
 use crate::glib;
 use crate::search::deep_query::{DeepFilter, DeepQuery};
@@ -11,7 +13,7 @@ use crate::search::text_search::TextMatcher;
 use gtk4::gio::prelude::*;
 use gtk4::gio::Cancellable;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::{c_char, c_int, c_uint, CStr, CString};
+use std::ffi::{c_int, c_uint, CStr, CString};
 use std::sync::Mutex;
 
 pub const DEEP_SEARCH_MAX_HITS: u32 = 1_000_000;
@@ -31,10 +33,6 @@ const DONE: c_int = 1;
 const STOPPED: c_int = 2;
 const FULL: c_int = 3;
 const NO_FOLDER: c_int = 4;
-
-extern "C" {
-    fn g_path_skip_root(file_name: *const c_char) -> *const c_char;
-}
 
 /// An entry found: its path, what it is and, when the content was
 /// searched, its matches (the first one: line and column from 0, the line
@@ -107,16 +105,6 @@ fn is_dir_separator(c: u8) -> bool {
     c == b'/' || (cfg!(windows) && c == b'\\')
 }
 
-/// g_path_skip_root(): where the root of an absolute path ends
-fn root_end(path: &[u8]) -> Option<usize> {
-    let c = glib::cstring(path);
-    // SAFETY: a C string; GLib returns NULL or a pointer into it
-    unsafe {
-        let p = g_path_skip_root(c.as_ptr());
-        (!p.is_null()).then(|| p.offset_from(c.as_ptr()) as usize)
-    }
-}
-
 impl DeepSearch {
     /// A search of q below root; None when the query cannot run
     pub fn new(root: &[u8], q: &DeepQuery) -> Option<DeepSearch> {
@@ -124,7 +112,7 @@ impl DeepSearch {
         let r = glib::until_nul(root);
         let mut path = if r.is_empty() { b".".to_vec() } else { r.to_vec() };
         // No trailing separator, but a filesystem root keeps its own
-        while path.len() > 1 && is_dir_separator(path[path.len() - 1]) && root_end(&path) != Some(path.len()) {
+        while path.len() > 1 && is_dir_separator(path[path.len() - 1]) && glib::path_root_end(&path) != Some(path.len()) {
             path.pop();
         }
         Some(DeepSearch { root: glib::cstring(&path), query: q.clone(), shared: Mutex::new(Shared::default()) })

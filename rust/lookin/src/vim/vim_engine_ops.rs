@@ -3,9 +3,9 @@
 
 #![forbid(unsafe_code)]
 
+use crate::glib::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine::*;
 use super::vim_engine_goto::match_range;
-use super::vim_text::{unichar_islower, unichar_isupper, unichar_tolower, unichar_toupper};
 use super::vim_engine_insert::start_insert;
 use super::vim_engine_motions::{do_motion, Motion};
 use super::vim_engine_visual::{open_filter, block_line_span};
