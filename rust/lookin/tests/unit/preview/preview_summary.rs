@@ -7,13 +7,12 @@ use lookin::core::containers::Container;
 use lookin::core::disk_volumes::DiskVolume;
 use lookin::core::remote_disks::Disk;
 use lookin::core::wsl_distros::Distro;
-use lookin::explorer::explorer_row::*;
+use lookin::explorer::explorer_row::RowObj;
 use lookin::explorer::remote_store::RemoteMachine;
 use lookin::preview::preview_summary::*;
 use lookin::search::deep_search_store::SavedDeepSearch;
 use std::ffi::{c_int, c_long};
 use std::path::Path;
-use std::ptr::null_mut;
 
 pub const SUITE: Suite = Suite {
     name: "preview_summary",
@@ -40,7 +39,6 @@ const DISK_VOLUME_REMOVABLE: c_int = 2;
 /// FILE_FAMILY_CODE (core/file_types.rs)
 const FILE_FAMILY_CODE: c_int = 5;
 use lookin::search::deep_query::DEEP_KIND_FILES;
-type Row = *mut lookin::explorer::explorer_row::ExplorerRow;
 
 /// CANVAS_PAGE_FILE (canvas/canvas_doc.rs)
 const CANVAS_PAGE_FILE: &str = "page.xml";
@@ -50,29 +48,12 @@ fn text(t: Option<Vec<u8>>) -> Option<String> {
 }
 
 /// Append a row with a badge; containers can have children
-fn add_row(parent: Row, type_: &str, name: &str, path: &str, badge: &str) -> Row {
+fn add_row(parent: &RowObj, type_: &str, name: &str, path: &str, badge: &str) -> RowObj {
     let container = type_ == "notebook" || type_ == "bm_folder" || type_ == "trash";
-    let (t, n, p, b) = (cstr(type_), cstr(name), cstr(path), cstr(badge));
-    // SAFETY: a live row and C strings
-    unsafe {
-        let row = if container {
-            explorer_row_append_container(parent, t.as_ptr(), n.as_ptr(), n.as_ptr(), p.as_ptr())
-        } else {
-            explorer_row_append(parent, t.as_ptr(), n.as_ptr(), n.as_ptr(), p.as_ptr())
-        };
-        explorer_row_set_badge(row, b.as_ptr());
-        row
-    }
-}
-
-fn new_root() -> Row {
-    // SAFETY: a new root row, unreferenced by the case
-    unsafe { explorer_row_new_root() }
-}
-
-fn unref(row: Row) {
-    // SAFETY: a root of new_root()
-    unsafe { glib::gobject_ffi::g_object_unref(row.cast()) };
+    let row = if container { parent.append_container(type_, name, name, path) } else { parent.append(type_, name, name, path) };
+    let row = row.expect("a container");
+    row.set_badge(badge);
+    row
 }
 
 /// Character column where needle starts on the line containing it (-1 if absent)
@@ -87,9 +68,8 @@ fn column_of(text: &str, line_part: &str, needle: &str) -> c_long {
     line[..hit].chars().count() as c_long
 }
 
-fn summary_container(row: Row) -> Option<String> {
-    // SAFETY: NULL or a live row
-    text(unsafe { preview_summary_container(row.cast()) })
+fn summary_container(row: &RowObj) -> Option<String> {
+    text(preview_summary_container(row))
 }
 
 fn remote() {
@@ -228,11 +208,11 @@ fn container() {
 }
 
 fn notebook() {
-    let root = new_root();
-    let nb = add_row(root, "notebook", "General", "/notes/General", "2");
-    let n = add_row(nb, "note", "short", "/notes/General/short.txt", "");
-    add_row(nb, "note", "a much longer note title", "/notes/General/x.md", "<span foreground=\"#4ec9b0\" size=\"small\">md</span>");
-    let s = summary_container(nb).unwrap();
+    let root = RowObj::new_root();
+    let nb = add_row(&root, "notebook", "General", "/notes/General", "2");
+    let n = add_row(&nb, "note", "short", "/notes/General/short.txt", "");
+    add_row(&nb, "note", "a much longer note title", "/notes/General/x.md", "<span foreground=\"#4ec9b0\" size=\"small\">md</span>");
+    let s = summary_container(&nb).unwrap();
     assert!(s.contains("Notebook: General\n"));
     assert!(s.contains("/notes/General"));
     assert!(s.contains("Plain Text"));
@@ -240,9 +220,7 @@ fn notebook() {
     assert_eq!(column_of(&s, "• short", "Plain Text"), column_of(&s, "• a much longer", "Markdown"));
 
     // Other row types have no summary
-    assert_eq!(summary_container(n), None);
-    assert_eq!(summary_container(null_mut()), None);
-    unref(root);
+    assert_eq!(summary_container(&n), None);
 }
 
 fn str_of(p: Option<&[u8]>) -> Option<&str> {
@@ -253,21 +231,14 @@ fn cstr_of(p: &Option<std::ffi::CString>) -> Option<&str> {
     p.as_ref().map(|p| p.to_str().unwrap())
 }
 
-fn container_lines(row: Row) -> Option<PreviewSummaryLines> {
-    // SAFETY: a live row
-    unsafe { preview_summary_container_lines(row.cast()) }
-}
-
 /// The typed lines summary_view draws: icons come from the rows
 fn lines() {
-    let root = new_root();
-    let nb = add_row(root, "notebook", "General", "/notes/General", "");
-    // SAFETY: live rows and C strings
-    unsafe { explorer_row_set_glyph(nb, c"notebook".as_ptr()) };
-    let n = add_row(nb, "note", "plan", "/notes/General/plan.md", "md");
-    // SAFETY: as above
-    unsafe { explorer_row_set_icon_name(n, c"plan.md".as_ptr()) };
-    let lines = container_lines(nb).unwrap();
+    let root = RowObj::new_root();
+    let nb = add_row(&root, "notebook", "General", "/notes/General", "");
+    nb.set_glyph("notebook");
+    let n = add_row(&nb, "note", "plan", "/notes/General/plan.md", "md");
+    n.set_icon_name("plan.md");
+    let lines = preview_summary_container_lines(&nb).unwrap();
     let items = &lines;
     let title = &items[0];
     assert_eq!(title.kind, PREVIEW_SUMMARY_TITLE);
@@ -290,49 +261,47 @@ fn lines() {
     assert!(seen_item);
 
     // An empty notebook has no Notes heading, only a note
-    let empty = add_row(root, "notebook", "Empty", "/notes/Empty", "");
-    for line in container_lines(empty).unwrap() {
+    let empty = add_row(&root, "notebook", "Empty", "/notes/Empty", "");
+    for line in preview_summary_container_lines(&empty).unwrap() {
         assert!(!(line.kind == PREVIEW_SUMMARY_HEADING && str_of(Some(&line.text)) == Some("Notes")));
     }
-    assert!(container_lines(n).is_none());
-    unref(root);
+    assert!(preview_summary_container_lines(&n).is_none());
 }
 
 fn canvas() {
     let tmp = crate::support::tmp_dir("summary-XXXXXX").to_str().unwrap().to_owned();
     let dir = Path::new(&tmp).join("Board.canvas").to_str().unwrap().to_owned();
     assert!(canvas_doc_create(Path::new(&dir), Some("Board")).is_ok());
-    let root = new_root();
-    let nb = add_row(root, "notebook", "General", &tmp, "");
-    let note = add_row(nb, "note", "Board", &dir, "canvas");
-    let s = summary_container(note).unwrap();
+    let root = RowObj::new_root();
+    let nb = add_row(&root, "notebook", "General", &tmp, "");
+    let note = add_row(&nb, "note", "Board", &dir, "canvas");
+    let s = summary_container(&note).unwrap();
     assert!(s.contains("Canvas: Board\n"));
     assert!(s.contains("Text boxes:"));
     assert!(s.contains("# Board\n"));
     let mut doc = CanvasDoc::load(Path::new(&dir)).unwrap();
     doc.add_image(10, 10, 100, 100, "media/0001.png");
     doc.save(Path::new(&dir)).unwrap();
-    let s = summary_container(note).unwrap();
+    let s = summary_container(&note).unwrap();
     assert!(s.contains("Pictures:"));
     assert!(s.contains("![](media/0001.png)"));
     // Its notebook lists it as a Canvas
-    let s = summary_container(nb).unwrap();
+    let s = summary_container(&nb).unwrap();
     assert!(s.contains("Canvas"));
     // Not a Canvas directory
     assert!(preview_summary_canvas(Some(b"x"), Some(tmp.as_bytes())).is_none());
-    unref(root);
     let _ = std::fs::remove_file(Path::new(&dir).join(CANVAS_PAGE_FILE));
     let _ = std::fs::remove_dir(&dir);
     let _ = std::fs::remove_dir(&tmp);
 }
 
 fn bookmark_folder_and_trash() {
-    let root = new_root();
-    let folder = add_row(root, "bm_folder", "Work", "", "2");
-    add_row(folder, "bookmark", "Sources", "/home/me/src", "");
-    let sub = add_row(folder, "bm_folder", "Docs", "", "1");
-    add_row(sub, "bookmark", "Manual", "/home/me/doc", "");
-    let s = summary_container(folder).unwrap();
+    let root = RowObj::new_root();
+    let folder = add_row(&root, "bm_folder", "Work", "", "2");
+    add_row(&folder, "bookmark", "Sources", "/home/me/src", "");
+    let sub = add_row(&folder, "bm_folder", "Docs", "", "1");
+    add_row(&sub, "bookmark", "Manual", "/home/me/doc", "");
+    let s = summary_container(&folder).unwrap();
     assert!(s.contains("Bookmark Folder: Work\n"));
     assert!(s.contains("/home/me/src"));
     assert!(s.contains("Docs/"));
@@ -340,22 +309,21 @@ fn bookmark_folder_and_trash() {
     assert!(!s.contains("Manual")); // only direct children
 
     // Placeholder rows are not items
-    let empty = add_row(root, "bm_folder", "Empty", "", "");
-    add_row(empty, "-", "", "/", "");
-    let outer = add_row(root, "bm_folder", "Outer", "", "");
-    let inner = add_row(outer, "bm_folder", "Inner", "", "");
-    add_row(inner, "-", "", "", "");
-    let s = summary_container(empty).unwrap();
+    let empty = add_row(&root, "bm_folder", "Empty", "", "");
+    add_row(&empty, "-", "", "/", "");
+    let outer = add_row(&root, "bm_folder", "Outer", "", "");
+    let inner = add_row(&outer, "bm_folder", "Inner", "", "");
+    add_row(&inner, "-", "", "", "");
+    let s = summary_container(&empty).unwrap();
     assert!(s.contains("\n(empty)\n"));
-    let s = summary_container(outer).unwrap();
+    let s = summary_container(&outer).unwrap();
     assert!(s.contains("folder, 0 items\n"));
 
-    let trash = add_row(root, "trash", "Trash", "/notes/.trash", "");
-    add_row(trash, "trash_note", "old idea", "/notes/.trash/old.txt", "<span foreground=\"#6e7681\" size=\"small\">from R&amp;D</span>");
-    let s = summary_container(trash).unwrap();
+    let trash = add_row(&root, "trash", "Trash", "/notes/.trash", "");
+    add_row(&trash, "trash_note", "old idea", "/notes/.trash/old.txt", "<span foreground=\"#6e7681\" size=\"small\">from R&amp;D</span>");
+    let s = summary_container(&trash).unwrap();
     assert!(s.contains("Trash\n"));
     assert!(s.contains("old idea   from R&D")); // markup decoded
-    unref(root);
 }
 
 fn dup(s: &str) -> Option<std::ffi::CString> {
@@ -394,12 +362,11 @@ fn saved_search() {
     assert!(preview_summary_search(Some(b"x"), None).is_none());
 
     // Bookmark folder lists a saved search as "Saved search", not its raw URI
-    let root = new_root();
-    let folder = add_row(root, "bm_folder", "Searches", "", "1");
-    add_row(folder, "bookmark", "Large files", "lookinfiles-search://0123abcd", "");
-    let t = summary_container(folder).unwrap();
+    let root = RowObj::new_root();
+    let folder = add_row(&root, "bm_folder", "Searches", "", "1");
+    add_row(&folder, "bookmark", "Large files", "lookinfiles-search://0123abcd", "");
+    let t = summary_container(&folder).unwrap();
     assert!(t.contains("Large files"));
     assert!(t.contains("Saved search"));
     assert!(!t.contains("lookinfiles-search://"));
-    unref(root);
 }

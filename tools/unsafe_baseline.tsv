@@ -1,6 +1,6 @@
 # Unsafe Rust per file (tools/unsafe_ratchet.py): counts only go down.
 # file	unsafe	raw_ptr	extern_fn	static_mut	main_cell	transmute
-# total	6543	7411	733	0	0	38
+# total	6514	7390	732	0	0	38
 rust/lookin/src/app/main_app.rs	3	3	1	0	0	0
 rust/lookin/src/app/main_window.rs	9	1	0	0	0	0
 rust/lookin/src/canvas/canvas_item.rs	1	1	0	0	0	0
@@ -102,15 +102,15 @@ rust/lookin/src/explorer/explorer_keys.rs	7	0	0	0	0	0
 rust/lookin/src/explorer/explorer_row.rs	62	59	30	0	0	1
 rust/lookin/src/explorer/explorer_tree.rs	25	8	22	0	0	0
 rust/lookin/src/explorer/file_actions.rs	4	0	0	0	0	0
-rust/lookin/src/explorer/file_list.rs	5	3	0	0	0	0
-rust/lookin/src/explorer/file_list_nav.rs	10	6	0	0	0	0
+rust/lookin/src/explorer/file_list.rs	3	3	0	0	0	0
+rust/lookin/src/explorer/file_list_nav.rs	10	4	0	0	0	0
 rust/lookin/src/explorer/file_moves.rs	4	3	0	0	0	0
 rust/lookin/src/explorer/files_menu.rs	8	8	1	0	0	0
 rust/lookin/src/explorer/fs_watch.rs	3	1	0	0	0	0
 rust/lookin/src/explorer/local_machine.rs	3	0	0	0	0	0
 rust/lookin/src/explorer/machine_containers.rs	1	1	0	0	0	0
 rust/lookin/src/explorer/machine_disks.rs	1	0	0	0	0	0
-rust/lookin/src/explorer/remote.rs	4	1	0	0	0	0
+rust/lookin/src/explorer/remote.rs	2	0	0	0	0	0
 rust/lookin/src/explorer/remote_session.rs	19	27	4	0	0	0
 rust/lookin/src/explorer/remote_store.rs	0	1	0	0	0	0
 rust/lookin/src/explorer/tree_nav.rs	6	3	0	0	0	0
@@ -125,7 +125,7 @@ rust/lookin/src/games/game_pacman.rs	0	2	0	0	0	0
 rust/lookin/src/games/game_space.rs	1	2	0	0	0	0
 rust/lookin/src/games/game_tetris.rs	0	2	0	0	0	0
 rust/lookin/src/games/game_zork.rs	0	1	0	0	0	0
-rust/lookin/src/games/games.rs	3	5	1	0	0	0
+rust/lookin/src/games/games.rs	2	3	0	0	0	0
 rust/lookin/src/gdk.rs	2	0	0	0	0	0
 rust/lookin/src/gettext.rs	8	13	0	0	0	0
 rust/lookin/src/git/git_filter.rs	2	6	1	0	0	0
@@ -150,7 +150,7 @@ rust/lookin/src/media/image_preview.rs	4	0	0	0	0	0
 rust/lookin/src/media/media_player.rs	1	2	0	0	0	0
 rust/lookin/src/media/video_tab.rs	4	6	0	0	0	0
 rust/lookin/src/media/webp_decoder.rs	6	16	0	0	0	0
-rust/lookin/src/notes/notes.rs	13	7	1	0	0	0
+rust/lookin/src/notes/notes.rs	4	1	1	0	0	0
 rust/lookin/src/notes/notes_actions.rs	12	3	0	0	0	0
 rust/lookin/src/notes/notes_dialogs.rs	4	3	0	0	0	0
 rust/lookin/src/notes/notes_search.rs	1	0	0	0	0	0
@@ -159,7 +159,6 @@ rust/lookin/src/org/orgmode.rs	3	0	0	0	0	0
 rust/lookin/src/preview/browser.rs	38	47	14	0	0	0
 rust/lookin/src/preview/diff_tab.rs	11	20	0	0	0	0
 rust/lookin/src/preview/dir_preview.rs	6	6	0	0	0	0
-rust/lookin/src/preview/image_prefetch.rs	2	1	0	0	0	0
 rust/lookin/src/preview/pdf.rs	4	5	0	0	0	0
 rust/lookin/src/preview/pdf_worker.rs	17	44	2	0	0	0
 rust/lookin/src/preview/preview_busy.rs	5	8	0	0	0	0
@@ -172,12 +171,11 @@ rust/lookin/src/preview/preview_menu.rs	2	0	0	0	0	0
 rust/lookin/src/preview/preview_show.rs	2	1	0	0	0	0
 rust/lookin/src/preview/preview_source.rs	2	6	0	0	0	0
 rust/lookin/src/preview/preview_state.rs	3	12	0	0	0	0
-rust/lookin/src/preview/preview_summary.rs	6	7	0	0	0	0
 rust/lookin/src/preview/preview_symbols.rs	1	1	0	0	0	0
 rust/lookin/src/preview/preview_sync.rs	4	3	0	0	0	0
 rust/lookin/src/preview/preview_tagbar.rs	3	7	0	0	0	0
 rust/lookin/src/preview/text_chunks.rs	4	3	0	0	0	0
-rust/lookin/src/preview/viewer.rs	12	14	0	0	0	0
+rust/lookin/src/preview/viewer.rs	12	13	0	0	0	0
 rust/lookin/src/preview/viewer_text.rs	6	7	0	0	0	0
 rust/lookin/src/preview/web_address.rs	1	1	1	0	0	0
 rust/lookin/src/preview/web_engine.rs	39	63	36	0	0	0
@@ -353,7 +351,7 @@ rust/lookin/tests/unit/explorer/machine_containers.rs	17	4	0	0	0	0
 rust/lookin/tests/unit/explorer/machine_disks.rs	20	3	0	0	0	0
 rust/lookin/tests/unit/explorer/machine_wsl.rs	12	2	0	0	0	0
 rust/lookin/tests/unit/explorer/nav_history.rs	2	2	0	0	0	0
-rust/lookin/tests/unit/explorer/remote.rs	37	5	1	0	0	0
+rust/lookin/tests/unit/explorer/remote.rs	38	5	1	0	0	0
 rust/lookin/tests/unit/explorer/remote_session.rs	17	4	1	0	0	0
 rust/lookin/tests/unit/explorer/remote_store.rs	1	0	0	0	0	0
 rust/lookin/tests/unit/explorer/trash_restore.rs	3	1	0	0	0	0
@@ -366,7 +364,7 @@ rust/lookin/tests/unit/games/game_pacman.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/games/game_space.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/games/game_tetris.rs	4	0	0	0	0	0
 rust/lookin/tests/unit/games/game_zork.rs	11	12	0	0	0	0
-rust/lookin/tests/unit/games/games.rs	23	13	0	0	0	0
+rust/lookin/tests/unit/games/games.rs	22	13	0	0	0	0
 rust/lookin/tests/unit/git/git_changes.rs	3	5	0	0	0	0
 rust/lookin/tests/unit/git/git_code_view.rs	3	3	0	0	0	0
 rust/lookin/tests/unit/git/git_commit_box.rs	5	6	0	0	0	0
@@ -434,7 +432,6 @@ rust/lookin/tests/unit/preview/preview_menu.rs	15	4	0	0	0	0
 rust/lookin/tests/unit/preview/preview_show.rs	18	4	0	0	0	0
 rust/lookin/tests/unit/preview/preview_source.rs	7	0	0	0	0	0
 rust/lookin/tests/unit/preview/preview_state.rs	4	2	0	0	0	0
-rust/lookin/tests/unit/preview/preview_summary.rs	7	1	0	0	0	0
 rust/lookin/tests/unit/preview/preview_symbols.rs	11	5	0	0	0	0
 rust/lookin/tests/unit/preview/preview_sync.rs	27	3	0	0	0	0
 rust/lookin/tests/unit/preview/preview_tagbar.rs	15	2	0	0	0	0

@@ -5,7 +5,7 @@
 
 use crate::core::app_events::{app_emit, notice};
 use crate::core::app_types::{VirtualLayout, App};
-use crate::explorer::explorer_row::{ExplorerRow, RowObj};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::tree_nav::{block_selection_handler, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row,
                                 tree_nav_set_view, tree_nav_tree};
 use crate::games::game_cards::game_cards_create_tab;
@@ -25,10 +25,10 @@ use crate::widgets::focus_route::mark_focus;
 use gtk4 as gtk;
 use gtk4::gdk;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_none, IntoGlibPtr};
+use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_int, c_void, CStr};
 use std::rc::Rc;
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 
@@ -493,18 +493,6 @@ pub fn games_preview_summary(row: &RowObj) -> String {
         return text.to_string();
     }
     String::from_utf8_lossy(&crate::glib::printf_s(&tr("Game: %s\nPress Enter to play!\n"), &row.name_bytes())).into_owned()
-}
-
-/// The preview summary card of a game's row (newly allocated), for the
-/// viewer
-///
-/// # Safety
-/// `row` is NULL or a row of the explorer.
-pub unsafe extern "C" fn games_get_preview_summary(row: *mut ExplorerRow) -> *mut c_char {
-    match RowObj::from_raw(row) {
-        Some(row) => glib::GString::from(games_preview_summary(&row)).into_glib_ptr(),
-        None => std::ptr::null_mut(),
-    }
 }
 
 /// The selected row run: a game launched, the card games folder opened or

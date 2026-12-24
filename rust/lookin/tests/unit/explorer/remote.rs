@@ -483,7 +483,7 @@ fn setup(sample: bool) {
             lookin::explorer::explorer_tree::ExplorerTreeObj::from_raw(tree.cast())
                 .expect("a tree")
                 .connect_row_toggled(move |_, row, open| {
-                    remote_handle_row_toggled(app, row.as_raw(), open.into());
+                    remote_handle_row_toggled(app, row, open);
                 });
             (*app).text_view.set_ptr(g::gtk_text_view_new());
             (*app).buffer.set_ptr(g::gtk_text_view_get_buffer((*app).text_view.ptr().cast()));
@@ -538,7 +538,9 @@ fn any_expanded(app: App) -> bool {
 }
 
 fn toggled(app: App, row: Row, expanded: bool) -> bool {
-    remote_handle_row_toggled(app, row, expanded as c_int) != 0
+    // SAFETY: a live row
+    let row = unsafe { RowObj::from_raw(row) }.expect("a row");
+    remote_handle_row_toggled(app, &row, expanded)
 }
 
 fn refresh() {

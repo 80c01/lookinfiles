@@ -11,11 +11,10 @@ use crate::core::file_types::file_family_name;
 use crate::core::file_types::FILE_FAMILY_OTHER;
 use crate::core::remote_disks::Disk;
 use crate::core::wsl_distros::{self, Distro};
-use crate::explorer::explorer_row::ExplorerRow;
-use crate::explorer::explorer_row::{explorer_row_child, explorer_row_is, explorer_row_n_children};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::remote_store::RemoteMachine;
 use crate::gettext::{ctr_static_cstr, ntr, tr};
-use crate::glib::{self, cstr, cstring};
+use crate::glib::{self, cstring};
 use crate::notes::note_types::NOTE_TYPE_CANVAS;
 use crate::notes::note_types::{note_type_from_badge, note_type_from_filename, note_type_name};
 use crate::search::deep_query::{DEEP_KIND_FILES, DEEP_KIND_FOLDERS};
@@ -78,13 +77,10 @@ fn add_title(lines: &mut PreviewSummaryLines, title: &[u8], glyph: &CStr) {
 }
 
 /// The icon a row shows in the explorer: its glyph, else its file-type icon
-///
-/// # Safety
-/// `row` an ExplorerRow.
-unsafe fn line_set_row_icon(line: &mut PreviewSummaryLine, row: *const ExplorerRow) {
-    line.glyph = cstr((*row).glyph).filter(|g| !g.is_empty()).map(cstring);
+fn line_set_row_icon(line: &mut PreviewSummaryLine, row: &RowObj) {
+    line.glyph = Some(row.glyph()).filter(|g| !g.is_empty()).map(|g| cstring(g.as_bytes()));
     if line.glyph.is_none() {
-        line.file_icon = cstr((*row).icon_name).filter(|i| !i.is_empty()).map(cstring);
+        line.file_icon = Some(row.icon_name_bytes()).filter(|i| !i.is_empty()).map(|i| cstring(&i));
     }
 }
 
@@ -269,18 +265,9 @@ pub fn preview_summary_disk_lines(v: Option<&DiskVolume>) -> Option<PreviewSumma
     Some(lines)
 }
 
-/// # Safety
-/// `row` an ExplorerRow.
-unsafe fn is(row: *mut ExplorerRow, kind: &CStr) -> bool {
-    explorer_row_is(row, kind.as_ptr()) != 0
-}
-
 /// Children of a row, placeholders (type "-") excluded
-///
-/// # Safety
-/// `row` an ExplorerRow, alive while they are read.
-unsafe fn children(row: *mut ExplorerRow) -> impl Iterator<Item = *mut ExplorerRow> {
-    (0..explorer_row_n_children(row)).map(move |i| explorer_row_child(row, i)).filter(|&c| !is(c, c"-"))
+fn children(row: &RowObj) -> impl Iterator<Item = RowObj> {
+    row.children().into_iter().filter(|c| !c.is("-"))
 }
 
 fn add_count(lines: &mut PreviewSummaryLines, label: &CStr, n: usize) {
@@ -436,48 +423,42 @@ pub fn preview_summary_search_lines(name: Option<&[u8]>, saved: Option<&SavedDee
 }
 
 /// One line per child, placeholder rows (type "-") skipped
-///
-/// # Safety
-/// `row` an ExplorerRow.
-unsafe fn add_items(lines: &mut PreviewSummaryLines, row: *mut ExplorerRow) -> usize {
+fn add_items(lines: &mut PreviewSummaryLines, row: &RowObj) -> usize {
     let mut n = 0;
     for child in children(row) {
-        let badge_text = markup_to_text(cstr((*child).badge));
-        let child_name = cstr((*child).name).unwrap_or(b"(null)");
-        let child_path = cstr((*child).path);
-        let (name, detail): (Vec<u8>, Option<Vec<u8>>) = if is(child, c"bm_folder") {
-            let count = children(child).count() as u64;
+        let badge_text = markup_to_text(Some(child.badge().as_bytes()));
+        let child_name = child.name_bytes();
+        let child_path = child.path_bytes();
+        let (name, detail): (Vec<u8>, Option<Vec<u8>>) = if child.is("bm_folder") {
+            let count = children(&child).count() as u64;
             let detail = ntr("folder, %u item", "folder, %u items", count);
-            ([child_name, b"/"].concat(), Some(glib::printf_u(&detail, &[count as u32])))
-        } else if is(child, c"bookmark") {
-            let detail = if child_path.and_then(deep_search_target_id).is_none() {
-                child_path.map(<[u8]>::to_vec)
+            ([&child_name[..], b"/"].concat(), Some(glib::printf_u(&detail, &[count as u32])))
+        } else if child.is("bookmark") {
+            let detail = if deep_search_target_id(&child_path).is_none() {
+                Some(child_path)
             } else {
                 Some(tr("Saved search").into_bytes())
             };
-            (child_name.to_vec(), detail)
-        } else if is(child, c"note") {
-            (child_name.to_vec(), Some(note_type_name(note_type_from_badge(&badge_text)).to_bytes().to_vec()))
+            (child_name, detail)
+        } else if child.is("note") {
+            (child_name, Some(note_type_name(note_type_from_badge(&badge_text)).to_bytes().to_vec()))
         } else {
-            (child_name.to_vec(), Some(badge_text)) // e.g. "from General"
+            (child_name, Some(badge_text)) // e.g. "from General"
         };
         let line = add_line(lines, ITEM, &name, detail.as_deref());
-        line_set_row_icon(line, child);
+        line_set_row_icon(line, &child);
         n += 1;
     }
     n
 }
 
-/// # Safety
-/// `row` is NULL or an ExplorerRow.
-pub unsafe fn preview_summary_container_lines(row: *mut ExplorerRow) -> Option<PreviewSummaryLines> {
-    if row.is_null() {
-        return None;
-    }
-    let name = cstr((*row).name).unwrap_or_default();
-    let path = cstr((*row).path);
-    if is(row, c"bookmark") {
-        if let Some(id) = path.and_then(deep_search_target_id) {
+/// The summary of a row holding others (notebook, folder, trash, list of
+/// disks...), of a Canvas note or of a saved search; None for other rows
+pub fn preview_summary_container_lines(row: &RowObj) -> Option<PreviewSummaryLines> {
+    let (name, path) = (row.name_bytes(), row.path_bytes());
+    let (name, path) = (&name[..], &path[..]);
+    if row.is("bookmark") {
+        if let Some(id) = deep_search_target_id(path) {
             let saved = deep_search_store_path(id).and_then(|spath| deep_search_store_load(&spath));
             if saved.is_some() {
                 return preview_summary_search_lines(Some(name), saved.as_ref());
@@ -488,16 +469,16 @@ pub unsafe fn preview_summary_container_lines(row: *mut ExplorerRow) -> Option<P
             return Some(lines);
         }
     }
-    if let Some(canvas) = preview_summary_canvas_lines(Some(name), path) {
+    if let Some(canvas) = preview_summary_canvas_lines(Some(name), Some(path)) {
         return Some(canvas);
     }
-    let is_notebook = is(row, c"notebook");
-    let is_bm_folder = is(row, c"bm_folder");
-    let is_trash = is(row, c"trash");
-    let is_remote_folder = is(row, c"remote_folder");
-    let is_disks = is(row, c"machine_disks") || is(row, c"remote_disks");
-    let is_wsl = is(row, c"machine_wsl");
-    let is_containers = is(row, c"containers");
+    let is_notebook = row.is("notebook");
+    let is_bm_folder = row.is("bm_folder");
+    let is_trash = row.is("trash");
+    let is_remote_folder = row.is("remote_folder");
+    let is_disks = row.is("machine_disks") || row.is("remote_disks");
+    let is_wsl = row.is("machine_wsl");
+    let is_containers = row.is("containers");
     if !(is_notebook || is_bm_folder || is_trash || is_remote_folder || is_disks || is_wsl || is_containers) {
         return None;
     }
@@ -520,7 +501,7 @@ pub unsafe fn preview_summary_container_lines(row: *mut ExplorerRow) -> Option<P
     let mut lines = Vec::new();
     line_set_row_icon(add_line(&mut lines, TITLE, &title, None), row);
     add_count(&mut lines, &count_label, children(row).count());
-    if let Some(path) = nonempty(path).filter(|_| show_path) {
+    if let Some(path) = nonempty(Some(path)).filter(|_| show_path) {
         add_field(&mut lines, &tr("Location"), path);
     }
 
@@ -680,9 +661,7 @@ pub fn preview_summary_disk(v: Option<&DiskVolume>) -> Option<Vec<u8>> {
     to_text(preview_summary_disk_lines(v))
 }
 
-/// # Safety
-/// As preview_summary_container_lines().
-pub unsafe fn preview_summary_container(row: *mut ExplorerRow) -> Option<Vec<u8>> {
+pub fn preview_summary_container(row: &RowObj) -> Option<Vec<u8>> {
     to_text(preview_summary_container_lines(row))
 }
 

@@ -370,15 +370,14 @@ fn rows() {
         assert!(notes_any_expanded(w.app) != 0);
 
         // Rows only for the Notes view
-        let other = explorer_row_new_root();
+        let other = RowObj::new_root();
         (*w.app).sidebar_view.set(SIDEBAR_VIEW_FILES);
-        notes_append_rows(other, w.app);
-        assert_eq!(n_children(other), 0);
+        notes_append_rows(&other, w.app);
+        assert_eq!(other.n_children(), 0);
         assert!(notes_handle_key(w.app, gdk::GDK_KEY_a as c_uint, 0) == 0);
         (*w.app).sidebar_view.set(SIDEBAR_VIEW_NOTES);
-        notes_append_rows(other, w.app);
-        assert_eq!(n_children(other), 3);
-        gobject::g_object_unref(other.cast());
+        notes_append_rows(&other, w.app);
+        assert_eq!(other.n_children(), 3);
     }
     world_free(w);
 }

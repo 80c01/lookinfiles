@@ -12,7 +12,7 @@
 
 use crate::core::app_events::APP_EVENT_CHROME_CHANGED;
 use crate::core::app_types::App;
-use crate::explorer::explorer_row::{ExplorerRow, RowObj};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_list_nav::reload_directory;
 use crate::explorer::local_machine::{
     local_machine_any_expanded, local_machine_append_row, local_machine_owns_selected, local_machine_restore_expanded,
@@ -42,7 +42,7 @@ use crate::explorer::remote_store::{
 use crate::explorer::tree_nav::{block_selection_handler, cancel_dir_scan, tree_nav_reveal, tree_nav_select_first, tree_nav_selected_row,
                                 tree_nav_set_view, tree_nav_tree};
 use crate::gettext::{ntr, tr};
-use crate::glib::{self as g, Gboolean, FALSE, TRUE};
+use crate::glib::{self as g};
 use std::rc::Rc;
 use crate::notes::notebook_icons::NOTEBOOK_ICONS;
 use crate::terminal::terminal::terminal_open_remote;
@@ -53,7 +53,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::ffi::{c_int, c_uint, CStr};
 
-type Row = *mut ExplorerRow;
 
 use crate::core::app_types::SIDEBAR_VIEW_FILES;
 pub(crate) use crate::core::app_types::SIDEBAR_VIEW_REMOTE;
@@ -190,17 +189,6 @@ fn append_rows(root: &RowObj, app: App) {
     }
 }
 
-/// The local machine, then the folders (their machines inside), then the
-/// remote machines of the top level
-pub fn remote_append_rows(root: Row, app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if let Some(root) = RowObj::from_raw(root) {
-            append_rows(&root, app);
-        }
-    }
-}
-
 /// F5 / refresh button: re-read ~/.ssh/config, then redraw the list
 pub fn remote_rescan(app: App) {
     remote_reload_ssh_config(app);
@@ -256,31 +244,28 @@ pub fn remote_refresh(app: App) {
     refresh(app);
 }
 
-/// Expand / collapse of a folder row (remembered); FALSE for other rows
-pub fn remote_handle_row_toggled(app: App, row: Row, expanded: Gboolean) -> Gboolean {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let obj = RowObj::from_raw(row);
-        if obj.as_ref().is_some_and(|r| machine_containers_row_toggled(app, r, expanded != FALSE))
-            || obj.as_ref().is_some_and(|r| local_machine_row_toggled(r, expanded != FALSE))
-            || obj.as_ref().is_some_and(|r| machine_wsl_row_toggled(r, expanded != FALSE))
-            || obj.as_ref().is_some_and(|r| machine_disks_row_toggled(app, r, expanded != FALSE))
-        {
-            return TRUE;
-        }
-        let Some(row) = RowObj::from_raw(row).filter(|r| r.is(REMOTE_FOLDER)) else { return FALSE };
-        let expanded = expanded != FALSE;
-        let changed = find_folder(app, &row.path_bytes()).is_some_and(|f| {
-            let mut f = f.borrow_mut();
-            let changed = f.expanded != expanded;
-            f.expanded = expanded;
-            changed
-        });
-        if changed {
-            save(app);
-        }
-        TRUE
+/// Expand / collapse of a folder row (remembered); false for other rows
+pub fn remote_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
+    if machine_containers_row_toggled(app, row, expanded)
+        || local_machine_row_toggled(row, expanded)
+        || machine_wsl_row_toggled(row, expanded)
+        || machine_disks_row_toggled(app, row, expanded)
+    {
+        return true;
     }
+    if !row.is(REMOTE_FOLDER) {
+        return false;
+    }
+    let changed = find_folder(app, &row.path_bytes()).is_some_and(|f| {
+        let mut f = f.borrow_mut();
+        let changed = f.expanded != expanded;
+        f.expanded = expanded;
+        changed
+    });
+    if changed {
+        save(app);
+    }
+    true
 }
 
 fn any_expanded(app: App) -> bool {

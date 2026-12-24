@@ -105,14 +105,11 @@ fn new_dir_cancellable(app: App) -> gio::Cancellable {
     c
 }
 
-fn row_raw_handled(app: App, row: &RowObj, expanded: bool) -> bool {
-    if bookmarks_handle_row_toggled(app, row, expanded) {
-        return true;
-    }
-    let (r, e) = (row.as_raw(), expanded as Gboolean);
-    // SAFETY: the application, a live row (held by the caller)
-    let handled = unsafe { notes_handle_row_toggled(app, r, e) != FALSE || remote_handle_row_toggled(app, r, e) != FALSE };
-    handled || archive_tree_handle_row_toggled(app, row, expanded)
+fn row_handled(app: App, row: &RowObj, expanded: bool) -> bool {
+    bookmarks_handle_row_toggled(app, row, expanded)
+        || notes_handle_row_toggled(app, row, expanded)
+        || remote_handle_row_toggled(app, row, expanded)
+        || archive_tree_handle_row_toggled(app, row, expanded)
 }
 
 // ---- Git badges ---------------------------------------------------------
@@ -373,8 +370,7 @@ fn apply_dir_node_to_rows(parent: &RowObj, app: App, node: Option<&DirScanNode>)
     let top = parent.is_root();
     if top {
         if view(app) == SIDEBAR_VIEW_NOTES {
-            // SAFETY: a live row, the application
-            unsafe { notes_append_rows(parent.as_raw(), app) };
+            notes_append_rows(parent, app);
             return;
         }
         if view(app) == SIDEBAR_VIEW_BOOKMARKS {
@@ -624,7 +620,7 @@ fn on_dir_collapsed(app: App, row: &RowObj) {
 
 /// The explorer's "row-toggled": a folder opened or closed
 pub fn on_tree_row_toggled(app: App, row: &RowObj, expanded: bool) {
-    if row_raw_handled(app, row, expanded) || !row.is("dir") {
+    if row_handled(app, row, expanded) || !row.is("dir") {
         return;
     }
     if expanded {

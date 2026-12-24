@@ -17,7 +17,7 @@ use crate::editor::editor::{editor_open_dedicated, editor_open_file, editor_save
 use crate::explorer::archive_tree::{archive_tree_is_entry, archive_tree_resolve};
 use crate::explorer::bookmark_icons::bookmark_target_is_uri;
 use crate::explorer::bookmarks::bookmarks_add_from_context;
-use crate::explorer::explorer_row::{explorer_row_is, ExplorerRow, RowObj};
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::explorer_tree::explorer_tree_get_selected;
 use crate::explorer::file_list_nav::{toggle_bookmarks_view, toggle_notes_view};
 use crate::explorer::fs_watch::monitor_file;
@@ -27,8 +27,8 @@ use crate::explorer::machine_disks::{machine_disks_find, machine_disks_selected_
 use crate::explorer::machine_wsl::machine_wsl_find;
 use crate::explorer::nav_keys::{self, nav_keys_lookup};
 use crate::explorer::remote_store::machine_copy;
-use crate::explorer::tree_nav::tree_nav_selected;
-use crate::games::games::games_get_preview_summary;
+use crate::explorer::tree_nav::tree_nav_selected_row;
+use crate::games::games::games_preview_summary;
 use crate::gettext::tr;
 use crate::glib::{Gboolean, FALSE, TRUE};
 use crate::media::audio::audio_preview_toggle_play;
@@ -337,10 +337,10 @@ pub fn viewer_reload_preview(app: App) {
             // A folder: its overview again (git counts, theme); other rows
             // without a file (notebook, trash, canvas note, bookmark folder):
             // their summary
-            let row = tree_nav_selected(app);
-            if !row.is_null() && *(*row).path != 0 {
-                if explorer_row_is(row, c"dir".as_ptr()) != FALSE {
-                    dir_preview_show(app, (*row).name, (*row).path);
+            if let Some(row) = tree_nav_selected_row(app).filter(|r| !r.path_is("")) {
+                if row.is("dir") {
+                    let (name, path) = (crate::glib::cstring(&row.name_bytes()), crate::glib::cstring(&row.path_bytes()));
+                    dir_preview_show(app, name.as_ptr(), path.as_ptr());
                 } else {
                     reload_selected_row(app);
                 }
@@ -576,12 +576,12 @@ unsafe fn show_summary(app: App, summary: *const c_char, lines: Option<&PreviewS
 /// The summary of a row without file content (games, remote machine,
 /// notebook, bookmark folder, notes trash...): (text, lines), both NULL for
 /// other rows
-unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, name: *const c_char,
+unsafe fn row_summary(app: App, row: &RowObj, type_: *const c_char, name: *const c_char,
                       full: *const c_char, canvas: bool) -> (*mut c_char, Option<PreviewSummaryLines>) {
     let mut summary: *mut c_char = null_mut();
     let mut lines: Option<PreviewSummaryLines> = None;
     if is(type_, c"game") || is(type_, c"game_folder") || app.sidebar_view.get() == SIDEBAR_VIEW_GAMES {
-        summary = games_get_preview_summary(row.cast());
+        summary = crate::glib::strdup(games_preview_summary(row).as_bytes());
     } else if is(type_, c"remote") || is(type_, c"remote_hint") {
         lines = preview_summary_remote_lines(crate::glib::cstr(full).and_then(|id| machine_copy(app, id)).as_ref());
     } else if is(type_, c"container") {
@@ -608,7 +608,7 @@ unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, nam
     } else if is(type_, c"disk") {
         lines = preview_summary_disk_lines(local_machine_disk(crate::glib::cstr(full).unwrap_or_default()).as_ref());
     } else {
-        lines = preview_summary_container_lines(row.cast());
+        lines = preview_summary_container_lines(row);
         if canvas {
             if let Some(l) = lines.take() {
                 summary = crate::glib::strdup(&preview_summary_to_text(&l));
@@ -622,10 +622,8 @@ unsafe fn row_summary(app: App, row: *mut ExplorerRow, type_: *const c_char, nam
 fn show_selected_row(app: App) {
     // SAFETY: the application's widgets and open tabs, used on the GTK thread
     unsafe {
-        let row = explorer_tree_get_selected(app.tree.ptr().cast());
-        if row.is_null() {
-            return;
-        }
+        let Some(selected) = tree_nav_selected_row(app) else { return };
+        let row = selected.as_raw();
         bring_preview_forward(app);
         if glib::g_strcmp0((*row).path, preview_state_path(app)) != 0 {
             text_chunks_stop(app); // another entry: no more chunks of the previous file
@@ -644,8 +642,8 @@ fn show_selected_row(app: App) {
 
         // Inside an archive: folders have no preview, files are previewed from
         // their extracted copy (extracted in the background on first selection)
-        if let Some(entry) = RowObj::from_raw(row).filter(archive_tree_is_entry) {
-            let Some(cached) = archive_tree_resolve(app, &entry) else {
+        if let Some(entry) = Some(&selected).filter(|r| archive_tree_is_entry(r)) {
+            let Some(cached) = archive_tree_resolve(app, entry) else {
                 free_all(name, type_, full);
                 app_emit(app, APP_EVENT_STATUS_CHANGED);
                 return;
@@ -662,7 +660,7 @@ fn show_selected_row(app: App) {
             .iter()
             .any(|t| !type_.is_null() && CStr::from_ptr(type_).to_bytes() == t.as_bytes());
         let canvas = !full.is_null() && note_type_from_filename(crate::glib::cstr(full).unwrap_or_default()) == NOTE_TYPE_CANVAS;
-        let (mut summary, lines) = row_summary(app, row, type_, name, full, canvas);
+        let (mut summary, lines) = row_summary(app, &selected, type_, name, full, canvas);
         // A bookmark's target is never read here (a slow mount would freeze the
         // window): its kind comes from bookmark_icon_check(), which selects the
         // row again once known

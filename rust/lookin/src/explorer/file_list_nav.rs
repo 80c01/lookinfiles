@@ -20,8 +20,7 @@ use crate::core::app_types::App;
 use crate::core::file_types::{file_kind_is_media, file_kind_of_path};
 use crate::core::vfs::vfs_file_test;
 use crate::explorer::archive_tree::{archive_tree_is_archive, archive_tree_resolve};
-use crate::explorer::explorer_row::{ExplorerRow, RowObj};
-use crate::explorer::explorer_tree::explorer_tree_toggle_expanded;
+use crate::explorer::explorer_row::RowObj;
 use crate::explorer::file_actions::{file_action_new_file, file_action_new_folder, file_action_rename_selected,
                                     file_action_trash_selected};
 use crate::explorer::tree_nav::cancel_dir_scan;
@@ -33,7 +32,7 @@ use crate::core::app_events::APP_EVENT_LAYOUT_REBUILT;
 use crate::explorer::fs_watch::{fs_watch_forget_dir_changes, monitor_directory, monitor_file};
 use crate::explorer::nav_history::{nav_history_back, nav_history_folder_changed, nav_history_forward, nav_history_go,
                                    nav_history_selection};
-use crate::explorer::tree_nav::{explorer_set_view, select_row, tree_nav_selected};
+use crate::explorer::tree_nav::{explorer_set_view, tree_nav_select, tree_nav_selected, tree_nav_selected_row, tree_nav_tree};
 use crate::games::games::{games_activate_selected, games_refresh};
 use crate::glib::{self as g, Gboolean, FALSE, TRUE};
 use crate::notes::notes::notes_refresh;
@@ -41,6 +40,7 @@ use crate::notes::notes_actions::notes_activate_selected;
 use crate::theme::text_style::{set_view_monospace, set_view_text_padding};
 use gtk4::ffi as gtk;
 use gtk4::gio::ffi as gio;
+use gtk4::prelude::{CastNone, WidgetExt};
 use std::ffi::{c_char, c_int, c_uint, CStr};
 use std::ptr::null;
 
@@ -49,12 +49,9 @@ const FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
 use crate::core::app_types::SORT_COUNT;
 use crate::core::file_types::FILE_KIND_VIDEO;
 
-type Row = *mut ExplorerRow;
-
-/// The type of row is one of types (row a live row)
-unsafe fn type_is(row: Row, types: &[&CStr]) -> bool {
-    let ty = g::cstr((*row).type_);
-    types.iter().any(|t| ty == Some(t.to_bytes()))
+/// The type of row is one of types
+fn type_is(row: &RowObj, types: &[&str]) -> bool {
+    types.iter().any(|t| row.is(t))
 }
 
 fn reload_directory_with_selection(app: App, new_dir: &[u8], select_name: Option<&[u8]>) {
@@ -259,69 +256,62 @@ pub fn toggle_games_view(app: App) {
 /// Enter / double-click on a list entry: toggle directory expand/collapse
 /// or open editor tab
 pub fn activate_selected_entry(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        // A string of the row (NULL: empty), copied: the row may go away meanwhile
-        let row_text = |p: *const c_char| g::cstring(g::cstr(p).unwrap_or_default());
-        let row = tree_nav_selected(app);
-        if row.is_null() {
-            return;
+    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(row) = tree.selected() else { return };
+    let view = app.sidebar_view.get();
+    if type_is(&row, &["note", "notebook", "trash", "trash_note", "buffer"]) {
+        notes_activate_selected(app);
+    } else if type_is(&row, &["bookmark", "bm_folder"]) {
+        bookmarks_activate_selected(app);
+    } else if row.is("remote") || view == SIDEBAR_VIEW_REMOTE {
+        remote_activate_selected(app);
+    } else if type_is(&row, &["game", "game_folder"]) || view == SIDEBAR_VIEW_GAMES {
+        games_activate_selected(app); // opens or closes a folder
+    } else if type_is(&row, &["dir", "arc_dir"]) || archive_tree_is_archive(&row) {
+        tree.toggle_expanded(&row);
+    } else if row.is("arc_file") {
+        if let Some(cached) = archive_tree_resolve(app, &row) {
+            open_in_editor(app, &row.name_bytes(), &cached);
         }
-        if type_is(row, &[c"note", c"notebook", c"trash", c"trash_note", c"buffer"]) {
-            notes_activate_selected(app);
-        } else if type_is(row, &[c"bookmark", c"bm_folder"]) {
-            bookmarks_activate_selected(app);
-        } else if type_is(row, &[c"remote"]) || app.sidebar_view.get() == SIDEBAR_VIEW_REMOTE {
-            remote_activate_selected(app);
-        } else if type_is(row, &[c"game", c"game_folder"]) || app.sidebar_view.get() == SIDEBAR_VIEW_GAMES {
-            if type_is(row, &[c"game_folder"]) {
-                explorer_tree_toggle_expanded(app.tree.ptr().cast(), row);
-            } else {
-                games_activate_selected(app);
-            }
-        } else if type_is(row, &[c"dir"]) || RowObj::from_raw(row).is_some_and(|r| archive_tree_is_archive(&r))
-            || type_is(row, &[c"arc_dir"])
-        {
-            explorer_tree_toggle_expanded(app.tree.ptr().cast(), row);
-        } else if type_is(row, &[c"arc_file"]) {
-            if let Some(cached) = RowObj::from_raw(row).and_then(|r| archive_tree_resolve(app, &r)) {
-                let (name, cached) = (row_text((*row).name), g::cstring(&cached));
-                editor_open_file(app, name.as_ptr(), cached.as_ptr());
-            }
-        } else if type_is(row, &[c"file"]) && *(*row).path != 0 {
-            let kind = if g::cstr((*row).path) == g::cstr(preview_state_path(app)) {
-                preview_state_kind(app)
-            } else {
-                file_kind_of_path(crate::glib::cstr((*row).path).unwrap_or_default(), crate::glib::cstr((*row).name).unwrap_or_default())
-            };
-            if kind == FILE_KIND_VIDEO {
-                // A tab of its own, moved like an editor tab (Space plays it in the preview)
-                let (name, full) = (row_text((*row).name), row_text((*row).path));
-                video_tab_open(app, name.to_bytes(), full.to_bytes());
-            } else if file_kind_is_media(kind) {
-                if app.viewer_box.is_set() && gtk::gtk_widget_get_visible(app.viewer_box.ptr()) == FALSE {
-                    app_layout_begin(app);
-                    gtk::gtk_widget_set_visible(app.viewer_box.ptr(), TRUE);
-                    app_emit(app, APP_EVENT_CHROME_CHANGED);
-                    app_emit(app, APP_EVENT_LAYOUT_REBUILT);
-                }
-                if app.notebook.is_set() {
-                    gtk::gtk_notebook_set_current_page(app.notebook.ptr().cast(), 0);
-                }
-            } else {
-                // copies: the row may go away while opening
-                let (name, full) = (row_text((*row).name), row_text((*row).path));
-                editor_open_file(app, name.as_ptr(), full.as_ptr());
-            }
+    } else if row.is("file") && !row.path_is("") {
+        activate_file(app, &row.name_bytes(), &row.path_bytes());
+    }
+}
+
+/// Open the file at path in an editor tab
+fn open_in_editor(app: App, name: &[u8], path: &[u8]) {
+    let (name, path) = (g::cstring(name), g::cstring(path));
+    // SAFETY: C strings living during the call
+    unsafe { editor_open_file(app, name.as_ptr(), path.as_ptr()) };
+}
+
+/// Enter on a file: a video tab, the preview (other media) or the editor
+fn activate_file(app: App, name: &[u8], path: &[u8]) {
+    // SAFETY: NULL or the path of the file shown, read at once
+    let previewed = unsafe { g::cstr(preview_state_path(app)) } == Some(path);
+    let kind = if previewed { preview_state_kind(app) } else { file_kind_of_path(path, name) };
+    if kind == FILE_KIND_VIDEO {
+        // A tab of its own, moved like an editor tab (Space plays it in the preview)
+        video_tab_open(app, name, path);
+    } else if file_kind_is_media(kind) {
+        if let Some(viewer) = app.viewer_box.get().filter(|v| !v.get_visible()) {
+            app_layout_begin(app);
+            viewer.set_visible(true);
+            app_emit(app, APP_EVENT_CHROME_CHANGED);
+            app_emit(app, APP_EVENT_LAYOUT_REBUILT);
         }
+        if let Some(notebook) = app.notebook.get().and_downcast::<gtk4::Notebook>() {
+            notebook.set_current_page(Some(0));
+        }
+    } else {
+        open_in_editor(app, name, path);
     }
 }
 
 /// explorer_tree "row-activated" (double click): same action as Enter
-///
 pub fn on_row_activated(app: App, row: &RowObj) {
-    if tree_nav_selected(app) != row.as_raw() {
-        select_row(app, row.as_raw());
+    if tree_nav_selected_row(app).as_ref() != Some(row) {
+        tree_nav_select(app, row);
     }
     activate_selected_entry(app);
 }

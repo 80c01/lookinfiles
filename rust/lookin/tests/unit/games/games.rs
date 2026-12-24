@@ -9,7 +9,7 @@
 use lookin::core::app_types::App;
 use gtk4::glib::object::ObjectType as _;
 use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, owned, setenv, Suite};
+use crate::support::{borrowed, cstr, setenv, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -230,11 +230,7 @@ fn append(root: *mut ExplorerRow, t: &str, name: &str, label: &str, path: &str) 
 fn summary_of(row: *mut ExplorerRow) -> Option<String> {
     // SAFETY: NULL or a live row
     let row = unsafe { RowObj::from_raw(row) }?;
-    let text = games_preview_summary(&row);
-    // The viewer's C entry point says the same
-    // SAFETY: a live row; the text owned
-    assert_eq!(unsafe { owned(games_get_preview_summary(row.as_raw())) }.as_deref(), Some(text.as_str()));
-    Some(text)
+    Some(games_preview_summary(&row))
 }
 
 fn summary() {

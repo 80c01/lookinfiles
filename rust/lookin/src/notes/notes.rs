@@ -7,17 +7,14 @@
 use crate::canvas::canvas_view::canvas_view_path_moved;
 use crate::editor::editor::editor_apply_language;
 use crate::editor::editor_modes::editor_tab_label_update;
-use crate::explorer::explorer_tree::{explorer_tree_clear, explorer_tree_get_root, explorer_tree_row_at, explorer_tree_set_expanded,
-                                     explorer_tree_unselect_all};
-use crate::explorer::tree_nav::{reveal_row, reveal_row_quietly, select_first_row, select_row, tree_nav_block_selection_handler,
-                                tree_nav_selected, tree_nav_unblock_selection_handler};
+use crate::explorer::explorer_tree::{explorer_tree_row_at, explorer_tree_unselect_all};
+use crate::explorer::tree_nav::{select_first_row, select_row, tree_nav_block_selection_handler, tree_nav_reveal,
+                                tree_nav_reveal_quietly, tree_nav_selected_row, tree_nav_tree,
+                                tree_nav_unblock_selection_handler};
 use crate::core::app_events::app_emit;
 use crate::core::app_types::App;
-use crate::explorer::explorer_row::{explorer_row_append, explorer_row_append_container, explorer_row_child,
-                                    explorer_row_find_by_path, explorer_row_is, explorer_row_n_children,
-                                    explorer_row_set_badge, explorer_row_set_glyph, explorer_row_set_icon_name,
-                                    explorer_row_set_label, ExplorerRow};
-use crate::gettext::{tr, tr_static, tr_static_cstr};
+use crate::explorer::explorer_row::RowObj;
+use crate::gettext::{tr, tr_static_cstr};
 use crate::glib::Gboolean;
 use crate::notes::note_types::{note_type_badge, note_type_ext};
 use crate::notes::notes_actions::{notes_activate_selected, notes_convert_selected_type, notes_delete_selected,
@@ -33,7 +30,6 @@ use gtk4::glib::ffi as gffi;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_double, c_int, c_uint, CStr, CString};
-use std::ptr::null_mut;
 use crate::core::app_events::{APP_EVENT_CHROME_CHANGED, APP_EVENT_PREVIEW_STALE};
 
 use crate::core::app_types::SIDEBAR_VIEW_NOTES;
@@ -86,11 +82,6 @@ pub(crate) fn notes_root_dir() -> Vec<u8> {
     let dir = crate::glib::path_bytes(&crate::core::app_paths::app_notes_path()).into_owned();
     mkdir_with_parents(&dir);
     dir
-}
-
-/// The bytes of NULL or a C string
-pub(crate) unsafe fn cstr_bytes<'a>(p: *const c_char) -> Option<&'a [u8]> {
-    crate::glib::cstr(p)
 }
 
 /// The notes manager, owned by the application's Ext (notes_init() to
@@ -187,21 +178,19 @@ pub fn notes_free(app: App) {
 /* ------------------------------------------------------------------------- */
 
 /// A notebook row shows the icon its user chose
-unsafe fn apply_notebook_icon(row: *mut ExplorerRow, nb: *const NotebookItem) {
-    explorer_row_set_glyph(row, (*nb).icon.as_ptr());
-    explorer_row_set_label(row, (*nb).name.as_ptr());
+fn apply_notebook_icon(row: &RowObj, nb: &NotebookItem) {
+    row.set_glyph(nb.icon.to_bytes());
+    row.set_label(nb.name.to_bytes());
 }
 
 /// A note shows the VS Code icon of its type's extension (.md, .org...)
-unsafe fn apply_note_icon(row: *mut ExplorerRow, type_: c_int) {
-    let mut name = b"note".to_vec();
-    name.extend_from_slice(note_type_ext(type_).to_bytes());
-    explorer_row_set_icon_name(row, crate::glib::cstring(&name).as_ptr());
+fn apply_note_icon(row: &RowObj, type_: c_int) {
+    row.set_icon_name([b"note", note_type_ext(type_).to_bytes()].concat());
 }
 
 /// A count in the faint colour
-fn count_badge(n: c_uint) -> CString {
-    crate::glib::cstring(format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(), n).as_bytes())
+fn count_badge(n: usize) -> String {
+    format!("<span foreground=\"{}\">{}</span>", palette_color(PAL_FG_FAINT as c_int).as_str(), n)
 }
 
 /// Text escaped for markup, as g_markup_printf_escaped() puts it
@@ -209,161 +198,141 @@ fn esc(s: &CStr) -> String {
     gtk4::glib::markup_escape_text(&s.to_string_lossy()).to_string()
 }
 
-pub unsafe fn notes_append_rows(root: *mut ExplorerRow, app: App) {
-    if root.is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+/// The notebooks with their notes, then the trash, below root (the Notes
+/// view only)
+pub fn notes_append_rows(root: &RowObj, app: App) {
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
         return;
     }
     let Some(mgr) = notes_snapshot(app) else { return };
 
     // 1. Notebooks
     for nb in &mgr.notebooks {
-        let nb_row = explorer_row_append_container(root, c"notebook".as_ptr(), nb.name.as_ptr(), nb.name.as_ptr(), nb.path.as_ptr());
-        apply_notebook_icon(nb_row, &**nb);
-        let n_notes = nb.notes.len() as c_uint;
-        if n_notes > 0 {
-            explorer_row_set_badge(nb_row, count_badge(n_notes).as_ptr());
-        }
-
+        let name = nb.name.to_bytes();
+        let Some(nb_row) = root.append_container("notebook", name, name, nb.path.to_bytes()) else { return };
+        apply_notebook_icon(&nb_row, nb);
         if nb.notes.is_empty() {
-            explorer_row_append(nb_row, c"-".as_ptr(), c"".as_ptr(), tr_static("  (empty)"), c"".as_ptr());
+            nb_row.append("-", "", tr_static_cstr("  (empty)").to_bytes(), "");
         } else {
-            for note in &nb.notes {
-                let row = explorer_row_append(nb_row, c"note".as_ptr(), note.title.as_ptr(), note.title.as_ptr(), note.path.as_ptr());
-                apply_note_icon(row, note.type_);
-                let badge = note_type_badge(note.type_);
-                let badge_role = if note.type_ == NOTE_TYPE_ORG {
-                    PAL_SYN_CONTROL
-                } else if note.type_ == NOTE_TYPE_CANVAS {
-                    PAL_SYN_FUNCTION
-                } else {
-                    PAL_SYN_TYPE
-                };
-                let type_badge = if !badge.is_empty() {
-                    format!("<span foreground=\"{}\" size=\"small\">{}</span>",
-                            esc(&palette_color(badge_role as c_int)), esc(badge))
-                } else {
-                    String::new()
-                };
-                explorer_row_set_badge(row, crate::glib::cstring(type_badge.as_bytes()).as_ptr());
+            nb_row.set_badge(count_badge(nb.notes.len()));
+        }
+        for note in &nb.notes {
+            let title = note.title.to_bytes();
+            let Some(row) = nb_row.append("note", title, title, note.path.to_bytes()) else { return };
+            apply_note_icon(&row, note.type_);
+            let badge = note_type_badge(note.type_);
+            let badge_role = if note.type_ == NOTE_TYPE_ORG {
+                PAL_SYN_CONTROL
+            } else if note.type_ == NOTE_TYPE_CANVAS {
+                PAL_SYN_FUNCTION
+            } else {
+                PAL_SYN_TYPE
+            };
+            if !badge.is_empty() {
+                row.set_badge(format!("<span foreground=\"{}\" size=\"small\">{}</span>",
+                                      esc(&palette_color(badge_role as c_int)), esc(badge)));
             }
         }
     }
 
     // 2. Trash Bin
-    let trash_dir = crate::glib::cstring(&notes_trash_dir());
-    let n_trash = mgr.trash.len() as c_uint;
-    let t_label = if n_trash == 0 { tr_static("Trash (empty)") } else { tr_static("Trash") };
-    let trash_row = explorer_row_append_container(root, c"trash".as_ptr(), c"Trash".as_ptr(), t_label, trash_dir.as_ptr());
-    explorer_row_set_glyph(trash_row, c"trash".as_ptr());
-    if n_trash > 0 {
-        explorer_row_set_badge(trash_row, count_badge(n_trash).as_ptr());
-    }
-
+    let t_label = if mgr.trash.is_empty() { tr_static_cstr("Trash (empty)") } else { tr_static_cstr("Trash") };
+    let Some(trash_row) = root.append_container("trash", "Trash", t_label.to_bytes(), notes_trash_dir()) else { return };
+    trash_row.set_glyph("trash");
     if mgr.trash.is_empty() {
-        explorer_row_append(trash_row, c"-".as_ptr(), c"".as_ptr(), tr_static("  (trash is empty)"), c"".as_ptr());
+        trash_row.append("-", "", tr_static_cstr("  (trash is empty)").to_bytes(), "");
     } else {
-        for tnote in &mgr.trash {
-            // A translation keeps the two %s in their order
-            let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>").to_string_lossy().into_owned();
-            let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as c_int)), 1)
-                .replacen("%s", &esc(&tnote.original_nb), 1);
-            let row = explorer_row_append(trash_row, c"trash_note".as_ptr(), tnote.title.as_ptr(), tnote.title.as_ptr(), tnote.path.as_ptr());
-            apply_note_icon(row, tnote.type_);
-            explorer_row_set_badge(row, crate::glib::cstring(origin_badge.as_bytes()).as_ptr());
-        }
+        trash_row.set_badge(count_badge(mgr.trash.len()));
+    }
+    for tnote in &mgr.trash {
+        // A translation keeps the two %s in their order
+        let format = tr("<span foreground=\"%s\" size=\"small\">from %s</span>").to_string_lossy().into_owned();
+        let origin_badge = format.replacen("%s", &esc(&palette_color(PAL_FG_FAINT as c_int)), 1)
+            .replacen("%s", &esc(&tnote.original_nb), 1);
+        let title = tnote.title.to_bytes();
+        let Some(row) = trash_row.append("trash_note", title, title, tnote.path.to_bytes()) else { return };
+        apply_note_icon(&row, tnote.type_);
+        row.set_badge(origin_badge);
     }
 }
 
 pub fn notes_reexpand(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !app.tree.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-            return;
-        }
-        let Some(mgr) = notes_snapshot(app) else { return };
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return;
+    }
+    let Some(tree) = tree_nav_tree(app) else { return };
+    let Some(mgr) = notes_snapshot(app) else { return };
 
-        let root = explorer_tree_get_root(app.tree.ptr().cast());
-        let mut i: c_uint = 0;
-        while i < explorer_row_n_children(root) {
-            let row = explorer_row_child(root, i);
-            i += 1;
-            if explorer_row_is(row, c"notebook".as_ptr()) != 0 {
-                let name = cstr_bytes((*row).name);
-                if mgr.notebooks.iter().any(|nb| Some(nb.name.to_bytes()) == name && nb.expanded) {
-                    explorer_tree_set_expanded(app.tree.ptr().cast(), row, 1);
-                }
-            } else if explorer_row_is(row, c"trash".as_ptr()) != 0 && mgr.trash_expanded {
-                explorer_tree_set_expanded(app.tree.ptr().cast(), row, 1);
-            }
+    for row in tree.root().children() {
+        let expanded = if row.is("notebook") {
+            let name = row.name_bytes();
+            mgr.notebooks.iter().any(|nb| nb.name.to_bytes() == name && nb.expanded)
+        } else {
+            row.is("trash") && mgr.trash_expanded
+        };
+        if expanded {
+            tree.set_expanded(&row, true);
         }
     }
 }
 
-pub unsafe fn notes_handle_row_toggled(app: App, row: *mut ExplorerRow, expanded: Gboolean) -> Gboolean {
-    if row.is_null() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-        return 0;
-    }
-    if notes_mgr_with(app, |_| ()).is_none() {
-        return 0;
+/// Expand / collapse of a notebook or the trash (remembered); false for
+/// other rows
+pub fn notes_handle_row_toggled(app: App, row: &RowObj, expanded: bool) -> bool {
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES || notes_mgr_with(app, |_| ()).is_none() {
+        return false;
     }
 
-    if explorer_row_is(row, c"notebook".as_ptr()) != 0 {
-        let name = cstr_bytes((*row).name);
+    if row.is("notebook") {
+        let name = row.name_bytes();
         let nb = notes_mgr_with(app, |m| {
-            let nb = m.notebooks.iter_mut().find(|nb| Some(nb.name.to_bytes()) == name)?;
-            nb.expanded = expanded != 0;
+            let nb = m.notebooks.iter_mut().find(|nb| nb.name.to_bytes() == name)?;
+            nb.expanded = expanded;
             Some((**nb).clone())
         }).flatten();
         if let Some(nb) = nb {
             notes_save(app);
             apply_notebook_icon(row, &nb);
         }
-        1
-    } else if explorer_row_is(row, c"trash".as_ptr()) != 0 {
-        notes_mgr_with(app, |m| m.trash_expanded = expanded != 0);
+        true
+    } else if row.is("trash") {
+        notes_mgr_with(app, |m| m.trash_expanded = expanded);
         notes_save(app);
-        1
+        true
     } else {
-        0
+        false
     }
 }
 
 /// Select the row of a note or notebook by path, showing it if needed
 pub(crate) fn notes_select_path(app: App, path: &CStr) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        let row = explorer_row_find_by_path(explorer_tree_get_root(app.tree.ptr().cast()), path.as_ptr());
-        reveal_row(app, row);
+    if let Some(row) = tree_nav_tree(app).and_then(|tree| tree.root().find_by_path(path.to_bytes())) {
+        tree_nav_reveal(app, &row);
     }
 }
 
 pub fn notes_refresh(app: App) {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !app.tree.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-            return;
-        }
-
-        let selected = tree_nav_selected(app);
-        let sel_path = if !selected.is_null() && *(*selected).path != 0 { gffi::g_strdup((*selected).path) } else { null_mut() };
-
-        tree_nav_block_selection_handler(app);
-        explorer_tree_clear(app.tree.ptr().cast());
-        notes_append_rows(explorer_tree_get_root(app.tree.ptr().cast()), app);
-        notes_reexpand(app);
-        tree_nav_unblock_selection_handler(app);
-
-        let row = explorer_row_find_by_path(explorer_tree_get_root(app.tree.ptr().cast()), sel_path);
-        // The same row again (e.g. a note saved): its preview is re-rendered
-        // without bringing the preview tab in front of the editor
-        if !row.is_null() && reveal_row_quietly(app, row) != 0 {
-            app_emit(app, APP_EVENT_PREVIEW_STALE);
-        } else {
-            select_first_row(app);
-        }
-        gffi::g_free(sel_path.cast());
-        app_emit(app, APP_EVENT_CHROME_CHANGED);
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return;
     }
+    let Some(tree) = tree_nav_tree(app) else { return };
+    let sel_path = tree_nav_selected_row(app).map(|row| row.path_bytes()).filter(|p| !p.is_empty());
+
+    tree_nav_block_selection_handler(app);
+    tree.clear();
+    notes_append_rows(&tree.root(), app);
+    notes_reexpand(app);
+    tree_nav_unblock_selection_handler(app);
+
+    let row = sel_path.and_then(|p| tree.root().find_by_path(p));
+    // The same row again (e.g. a note saved): its preview is re-rendered
+    // without bringing the preview tab in front of the editor
+    if row.is_some_and(|row| tree_nav_reveal_quietly(app, &row)) {
+        app_emit(app, APP_EVENT_PREVIEW_STALE);
+    } else {
+        select_first_row(app);
+    }
+    app_emit(app, APP_EVENT_CHROME_CHANGED);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -382,42 +351,31 @@ pub(crate) enum Selected {
 
 /// The selected row of the Notes view
 pub(crate) fn notes_selected(app: App) -> Selected {
-    // SAFETY: the application's widgets and open tabs, used on the GTK thread
-    unsafe {
-        if !app.tree.is_set() || app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
-            return Selected::None;
-        }
-
-        let row = tree_nav_selected(app);
-        if row.is_null() {
-            return Selected::None;
-        }
-
-        let type_ = (*row).type_;
-        let (name, path) = (cstr_bytes((*row).name), cstr_bytes((*row).path));
-        let is = |t: &CStr| gffi::g_strcmp0(type_, t.as_ptr()) == 0;
-        notes_mgr_with(app, |mgr| {
-            if is(c"notebook") {
-                let nb = mgr.notebooks.iter()
-                    .find(|nb| Some(nb.name.to_bytes()) == name || (path.is_some() && Some(nb.path.to_bytes()) == path));
-                nb.map_or(Selected::None, |nb| Selected::Notebook(nb.path.clone()))
-            } else if is(c"note") && path.is_some() {
-                for nb in &mgr.notebooks {
-                    if let Some(note) = nb.notes.iter().find(|note| Some(note.path.to_bytes()) == path) {
-                        return Selected::Note { nb: nb.path.clone(), path: note.path.clone() };
-                    }
-                }
-                Selected::None
-            } else if is(c"trash") {
-                Selected::Trash
-            } else if is(c"trash_note") && path.is_some() {
-                let t = mgr.trash.iter().find(|t| Some(t.path.to_bytes()) == path);
-                t.map_or(Selected::None, |t| Selected::TrashNote(t.path.clone()))
-            } else {
-                Selected::None
-            }
-        }).unwrap_or(Selected::None)
+    if app.sidebar_view.get() != SIDEBAR_VIEW_NOTES {
+        return Selected::None;
     }
+    let Some(row) = tree_nav_selected_row(app) else { return Selected::None };
+    let (name, path) = (row.name_bytes(), row.path_bytes());
+    notes_mgr_with(app, |mgr| {
+        if row.is("notebook") {
+            let nb = mgr.notebooks.iter().find(|nb| nb.name.to_bytes() == name || nb.path.to_bytes() == path);
+            nb.map_or(Selected::None, |nb| Selected::Notebook(nb.path.clone()))
+        } else if row.is("note") {
+            for nb in &mgr.notebooks {
+                if let Some(note) = nb.notes.iter().find(|note| note.path.to_bytes() == path) {
+                    return Selected::Note { nb: nb.path.clone(), path: note.path.clone() };
+                }
+            }
+            Selected::None
+        } else if row.is("trash") {
+            Selected::Trash
+        } else if row.is("trash_note") {
+            let t = mgr.trash.iter().find(|t| t.path.to_bytes() == path);
+            t.map_or(Selected::None, |t| Selected::TrashNote(t.path.clone()))
+        } else {
+            Selected::None
+        }
+    }).unwrap_or(Selected::None)
 }
 
 /// Editor tabs of every workspace on old_path follow the note to new_path
