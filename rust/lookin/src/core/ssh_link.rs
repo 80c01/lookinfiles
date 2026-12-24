@@ -8,6 +8,7 @@
 
 use super::ssh_channel::{check, owned_handle, ssh_channel_core_unref, ssh_channel_fail, ssh_channel_is_dead, ssh_channel_pump, Core};
 pub(crate) use super::ssh_trace::{ssh_trace_sample, ssh_trace_session};
+use super::ssh_target::SshTarget;
 use super::ssh_trace::{ssh_trace_bytes, ssh_trace_setup, ssh_trace_thread};
 use super::ssh_watch::{ssh_watch_new, ssh_watch_set_condition, ssh_watch_state};
 use crate::gettext::tr;
@@ -330,17 +331,8 @@ fn ensure_libssh_init() {
 }
 
 /// "user@host:port" of a target
-unsafe fn target_key(t: *const SshTarget) -> Vec<u8> {
-    let (user, host, port) = if t.is_null() {
-        (&b""[..], &b""[..], 22)
-    } else {
-        (glib::cstr((*t).user).unwrap_or(b""), glib::cstr((*t).host).unwrap_or(b""), if (*t).port > 0 { (*t).port } else { 22 })
-    };
-    let mut k = user.to_vec();
-    k.push(b'@');
-    k.extend_from_slice(host);
-    k.extend_from_slice(format!(":{port}").as_bytes());
-    k
+fn target_key(t: &SshTarget) -> Vec<u8> {
+    [t.user(), b"@", t.host(), format!(":{}", t.real_port()).as_bytes()].concat()
 }
 
 fn registry() -> std::sync::MutexGuard<'static, Option<HashMap<Vec<u8>, usize>>> {
@@ -363,27 +355,17 @@ pub(crate) unsafe fn registry_remove(l: *mut SshLink) {
     }
 }
 
-/// SshTarget
-#[repr(C)]
-pub struct SshTarget {
-    host: *const c_char,
-    user: *const c_char,
-    port: c_int,
-    identity_file: *const c_char,
-}
-
-/// # Safety
-/// `target` NULL or an SshTarget.
-#[no_mangle]
-pub unsafe extern "C" fn ssh_link_lookup(target: *const SshTarget) -> *mut SshLink {
-    if target.is_null() || none_or_empty(glib::cstr((*target).host)) {
+/// A new reference to the machine's link when it is up, else NULL
+pub fn ssh_link_lookup(target: &SshTarget) -> *mut SshLink {
+    if target.host().is_empty() {
         return null_mut();
     }
     let key = target_key(target);
     let reg = registry();
     let found = reg.as_ref().and_then(|m| m.get(&key)).map(|&p| p as *mut SshLink);
     match found {
-        Some(l) if (*l).up.load(Ordering::SeqCst) && !(*l).closing.load(Ordering::SeqCst) => ssh_link_ref(l),
+        // SAFETY: a link leaves the registry, locked here, before it is freed
+        Some(l) if unsafe { (*l).up.load(Ordering::SeqCst) && !(*l).closing.load(Ordering::SeqCst) } => unsafe { ssh_link_ref(l) },
         _ => null_mut(),
     }
 }
@@ -915,10 +897,9 @@ unsafe fn link_thread_main(l: *mut SshLink) {
 }
 
 /// # Safety
-/// `target` an SshTarget; `ask`, `ready` NULL or functions taking their data.
-#[no_mangle]
-pub unsafe extern "C" fn ssh_link_connect(target: *const SshTarget, ask: AskFunc, ask_data: *mut c_void, ready: ReadyFunc, ready_data: *mut c_void) -> *mut SshLink {
-    if !check(!target.is_null() && !none_or_empty(glib::cstr((*target).host)), c"ssh_link_connect", c"target != NULL && target->host != NULL && target->host[0] != '\\0'") {
+/// `ask`, `ready` NULL or functions taking their data.
+pub unsafe fn ssh_link_connect(target: &SshTarget, ask: AskFunc, ask_data: *mut c_void, ready: ReadyFunc, ready_data: *mut c_void) -> *mut SshLink {
+    if !check(!target.host().is_empty(), c"ssh_link_connect", c"target->host[0] != '\\0'") {
         return null_mut();
     }
     ensure_libssh_init();
@@ -929,11 +910,11 @@ pub unsafe extern "C" fn ssh_link_connect(target: *const SshTarget, ask: AskFunc
     let ctx = gtk4::glib::MainContext::new();
     let l = Box::into_raw(Box::new(SshLink {
         refs: AtomicI32::new(2), // caller + link thread
-        host: glib::cstring(glib::cstr((*target).host).unwrap_or(b"")),
-        user: opt_cstring((*target).user),
-        identity_file: opt_cstring((*target).identity_file),
+        host: glib::cstring(target.host()),
+        user: target.user_c().map(CStr::to_owned),
+        identity_file: target.identity_file().map(CStr::to_owned),
         reg_key: target_key(target),
-        port: (*target).port,
+        port: target.port(),
         ask_func: ask,
         ask_data,
         ready_func: ready,

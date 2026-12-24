@@ -4,7 +4,6 @@
 
 use crate::core::app_events::notice;
 use crate::core::app_types::App;
-use crate::core::ssh_session::SshTarget;
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{active_machine, remote_machines, MachineRef, RemoteMachine};
 use crate::glib::{self as g, cstr, Gboolean, FALSE, TRUE};
@@ -218,7 +217,7 @@ pub fn display_parent(app: App, path: &[u8]) -> Option<Vec<u8>> {
     Some(shown)
 }
 
-/// Where a path of a connected machine is (remote_path_locate())
+/// Where a path of a connected machine is (remote_path::locate())
 pub struct RemoteLocation {
     /// A copy of the machine (its target() points into it)
     pub machine: RemoteMachine,
@@ -251,34 +250,6 @@ fn locate_ref(app: App, path: &[u8]) -> Option<(MachineRef, Vec<u8>, Vec<u8>)> {
 /// host; None for a local path
 pub fn locate(app: App, path: &[u8]) -> Option<RemoteLocation> {
     locate_ref(app, path).map(|(rm, remote, name)| RemoteLocation { machine: rm.borrow().clone(), remote, name })
-}
-
-/// locate() with C outputs: the ssh target, the path on the machine and
-/// the machine's name. FALSE for a local path.
-///
-/// # Safety
-/// `path` NULL or a C string, the outputs NULL or writable. The target's
-/// strings belong to the machine in the store: valid until it changes.
-pub unsafe fn remote_path_locate(app: App, path: *const c_char, target: *mut SshTarget,
-                                            remote: *mut *mut c_char, machine: *mut *mut c_char) -> Gboolean {
-    if !remote.is_null() {
-        *remote = null_mut();
-    }
-    if !machine.is_null() {
-        *machine = null_mut();
-    }
-    let Some((rm, remote_path, name)) = cstr(path).and_then(|p| locate_ref(app, p)) else { return FALSE };
-    if !target.is_null() {
-        // the machine's strings, owned by the store
-        *target = rm.borrow().target();
-    }
-    if !remote.is_null() {
-        *remote = g::strdup(&remote_path);
-    }
-    if !machine.is_null() {
-        *machine = g::strdup(&name);
-    }
-    TRUE
 }
 
 /// The connected machine of the current workspace (a copy) and its name

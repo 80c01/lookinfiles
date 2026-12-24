@@ -6,29 +6,15 @@ use crate::core::app_types::App;
 use crate::core::vfs::{vfs_is_remote, vfs_read};
 use crate::editor::editor::{editor_open_bytes, editor_open_text};
 use crate::editor::editor_defs::{app_tabs, tab_path, EDIT_MAX_BYTES};
-use crate::glib::cstring;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
-use std::ffi::c_void;
-use std::ptr::null_mut;
 
 /// The bytes of a remote file (at most max: None for no limit), with the
 /// file's size
 fn read_remote(path: &[u8], max: Option<u64>) -> (Result<Vec<u8>, glib::Error>, u64) {
-    let path = cstring(path);
-    let mut size: u64 = 0;
-    let mut error: *mut c_void = null_mut();
-    // SAFETY: a C string, a size location, no cancellable, an error
-    // location whose GError is taken over; the GBytes copied, then dropped
-    unsafe {
-        let bytes = vfs_read(path.as_ptr(), max.unwrap_or(u64::MAX), &mut size, null_mut(), &mut error);
-        if bytes.is_null() {
-            let error: Option<glib::Error> = from_glib_full(error.cast::<glib::ffi::GError>());
-            return (Err(error.unwrap_or_else(|| glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "error"))), size);
-        }
-        let bytes: glib::Bytes = from_glib_full(bytes.cast::<glib::ffi::GBytes>());
-        (Ok(bytes.to_vec()), size)
+    match vfs_read(path, max.unwrap_or(u64::MAX), None) {
+        Ok((bytes, size)) => (Ok(bytes.to_vec()), size),
+        Err(e) => (Err(e), 0),
     }
 }
 

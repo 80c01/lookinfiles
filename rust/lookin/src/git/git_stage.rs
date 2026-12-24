@@ -99,20 +99,18 @@ pub fn git_commit_remote_command(amend: bool) -> Vec<u8> {
 }
 
 
-/// vfs_exec() of command at the remote root, input on its standard
-/// input: its exit status and output; Err(None) when it failed without
-/// an error
-fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(c_int, Vec<u8>), Option<Error>> {
+/// vfs_exec_output() of command at the remote root, input on its standard
+/// input: its exit status and output
+fn exec(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<(c_int, Vec<u8>), Error> {
     let bytes_in = input.map(gtk4::glib::Bytes::from);
     let (out, status) = vfs_exec_bytes(root, command, bytes_in.as_ref(), None)?;
-    Ok((status, out.map(|b| b.to_vec()).unwrap_or_default()))
+    Ok((status, out.to_vec()))
 }
 
 /// Run command at the remote root, input on its standard input: its output
 /// (valid UTF-8, stripped), else git's own message
 fn run_remote(root: &[u8], command: &[u8], input: Option<&[u8]>) -> Result<Vec<u8>, Error> {
-    let (status, output) = exec(root, command, input)
-        .map_err(|e| e.unwrap_or_else(|| io_error(gio::IOErrorEnum::Failed, tr("git failed").to_bytes())))?;
+    let (status, output) = exec(root, command, input)?;
     let text = glib::strip(&glib::make_valid(&output)).to_vec();
     if status != 0 {
         if !text.is_empty() {

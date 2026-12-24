@@ -4,7 +4,8 @@
 //! their replies matched by id, the single requests and rename;
 //! sftp_client_files.rs: listing a folder, reading and writing a file.
 
-use super::ssh_session::{ssh_session_argv, ssh_session_control_path, ssh_session_launcher, SshTarget};
+use super::ssh_session::{not_connected, ssh_session_argv, ssh_session_control_path, ssh_session_run, SshTarget};
+use gtk4::gio::SubprocessFlags;
 use crate::gettext::tr;
 use crate::glib::{self, GPtrArray, Gboolean};
 use std::collections::{HashSet, VecDeque};
@@ -41,16 +42,10 @@ use gtk4::gio::ffi::G_IO_ERROR_CLOSED as IO_ERROR_CLOSED;
 use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED as IO_ERROR_CONNECTION_CLOSED;
 use gtk4::gio::ffi::G_IO_ERROR_INVALID_DATA as IO_ERROR_INVALID_DATA;
 use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED as IO_ERROR_NOT_SUPPORTED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED as IO_ERROR_NOT_CONNECTED;
 pub(crate) use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE as IO_ERROR_NO_SPACE;
 pub(crate) use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND as IO_ERROR_NOT_FOUND;
 
 use gtk4::glib::ffi::G_PRIORITY_DEFAULT as PRIORITY_DEFAULT;
-const FILE_TEST_EXISTS: c_int = gtk4::glib::ffi::G_FILE_TEST_EXISTS as c_int;
-// GSubprocessFlags
-const STDIN_PIPE: c_int = 1;
-const STDOUT_PIPE: c_int = 4;
-const STDERR_PIPE: c_int = 16;
 #[cfg(have_libssh)]
 const CHANNEL_KIND_SUBSYSTEM: c_int = 1;
 
@@ -98,21 +93,14 @@ extern "C" {
     pub(crate) fn g_error_copy(error: *const GError) -> *mut GError;
     pub(crate) fn g_error_matches(error: *const c_void, domain: u32, code: c_int) -> Gboolean;
     pub(crate) fn g_clear_error(err: *mut *mut GError);
-    fn g_set_error_literal(err: *mut *mut GError, domain: u32, code: c_int, message: *const c_char);
     fn g_input_stream_read_all_async(stream: *mut c_void, buffer: *mut c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: AsyncReady, data: *mut c_void);
     fn g_input_stream_read_all_finish(stream: *mut c_void, result: *mut c_void, bytes_read: *mut usize, error: *mut *mut GError) -> Gboolean;
     fn g_input_stream_read_async(stream: *mut c_void, buffer: *mut c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
     fn g_input_stream_read_finish(stream: *mut c_void, res: *mut c_void, error: *mut *mut c_void) -> isize;
     fn g_output_stream_write_all_async(stream: *mut c_void, buffer: *const c_void, count: usize, prio: c_int, cancellable: *mut c_void, cb: Ready, data: *mut c_void);
     fn g_output_stream_write_all_finish(stream: *mut c_void, res: *mut c_void, written: *mut usize, error: *mut *mut c_void) -> Gboolean;
-    fn g_subprocess_launcher_spawnv(launcher: *mut c_void, argv: *const *const c_char, error: *mut *mut GError) -> *mut c_void;
-    fn g_subprocess_get_stdin_pipe(p: *mut c_void) -> *mut c_void;
-    fn g_subprocess_get_stdout_pipe(p: *mut c_void) -> *mut c_void;
-    fn g_subprocess_get_stderr_pipe(p: *mut c_void) -> *mut c_void;
     fn g_subprocess_force_exit(p: *mut c_void);
     fn g_ptr_array_unref(array: *mut GPtrArray);
-    fn g_ptr_array_insert(array: *mut GPtrArray, index: c_int, data: *mut c_void);
-    fn g_file_test(filename: *const c_char, test: c_int) -> Gboolean;
     fn g_hash_table_new_full(hash: unsafe extern "C" fn(*const c_void) -> c_uint, equal: unsafe extern "C" fn(*const c_void, *const c_void) -> Gboolean, key_destroy: Destroy, value_destroy: Destroy) -> *mut c_void;
     fn g_hash_table_insert(table: *mut c_void, key: *mut c_void, value: *mut c_void) -> Gboolean;
     fn g_hash_table_steal_extended(table: *mut c_void, key: *const c_void, orig_key: *mut *mut c_void, value: *mut *mut c_void) -> Gboolean;
@@ -453,55 +441,59 @@ pub unsafe extern "C" fn sftp_client_new(in_: *mut c_void, out: *mut c_void) -> 
     c
 }
 
-unsafe fn not_connected(error: *mut *mut GError) {
-    g_set_error_literal(error, g_io_error_quark(), IO_ERROR_NOT_CONNECTED, tr("the SSH connection to the machine is not open").as_ptr());
+/// A client of the machine, over its link or its master connection; the
+/// error when neither is open. Freed by sftp_client_free().
+pub fn sftp_client_spawn(target: &SshTarget) -> Result<*mut SftpClient, gtk4::glib::Error> {
+    #[cfg(have_libssh)]
+    if ssh_link_enabled() != 0 {
+        return spawn_on_link(target);
+    }
+    let mut argv = ssh_session_argv(target, 0); // asks for the master when it is not open
+    if ssh_session_control_path(target).is_some_and(|s| !s.exists()) {
+        return Err(not_connected());
+    }
+    argv.insert(argv.len() - 1, b"-s".to_vec()); // before the destination
+    argv.push(b"sftp".to_vec());
+    let flags = SubprocessFlags::STDIN_PIPE | SubprocessFlags::STDOUT_PIPE | SubprocessFlags::STDERR_PIPE;
+    let p = ssh_session_run(&argv, flags)?;
+    let (stdin, stdout, stderr) = (p.stdin_pipe(), p.stdout_pipe(), p.stderr_pipe());
+    // SAFETY: the three pipes of the process, kept by it; the client takes
+    // its own references of two, and the process
+    unsafe {
+        let c = sftp_client_new(object_ptr(&stdout), object_ptr(&stdin));
+        (*c).proc_ = IntoGlibPtr::<*mut gtk4::gio::ffi::GSubprocess>::into_glib_ptr(p).cast();
+        read_err(c, object_ptr(&stderr));
+        Ok(c)
+    }
 }
 
-/// # Safety
-/// `target` a target, `error` NULL or a location.
-pub unsafe extern "C" fn sftp_client_spawn(target: *const SshTarget, error: *mut *mut GError) -> *mut SftpClient {
-    #[cfg(have_libssh)]
-    {
-        let link = ssh_link_lookup(target.cast());
-        if !link.is_null() {
-            let ch = ssh_link_open_channel(link, CHANNEL_KIND_SUBSYSTEM, c"sftp".as_ptr(), 0, 0, error.cast());
-            ssh_link_unref(link);
-            if ch.is_null() {
-                return null_mut();
-            }
-            let c = sftp_client_new(g_io_stream_get_input_stream(ch.cast()), g_io_stream_get_output_stream(ch.cast()));
-            (*c).channel = ch.cast();
-            read_err(c, ssh_channel_get_stderr(ch));
-            return c;
+fn object_ptr<T: gtk4::glib::prelude::ObjectType>(o: &Option<T>) -> *mut c_void {
+    o.as_ref().map_or(null_mut(), |o| o.as_ptr().cast())
+}
+
+#[cfg(have_libssh)]
+fn spawn_on_link(target: &SshTarget) -> Result<*mut SftpClient, gtk4::glib::Error> {
+    let link = ssh_link_lookup(target);
+    if link.is_null() {
+        // Notify the application to open the link (same rule as master-missing)
+        ssh_session_argv(target, 0);
+        return Err(not_connected());
+    }
+    let mut error: *mut GError = null_mut();
+    // SAFETY: our reference of the link, given back; a new channel, owned
+    // by the client, or NULL and an error of ours
+    unsafe {
+        let ch = ssh_link_open_channel(link, CHANNEL_KIND_SUBSYSTEM, c"sftp".as_ptr(), 0, 0, (&mut error as *mut *mut GError).cast());
+        ssh_link_unref(link);
+        if ch.is_null() {
+            let e: Option<gtk4::glib::Error> = gtk4::glib::translate::from_glib_full(error.cast::<gtk4::glib::ffi::GError>());
+            return Err(e.unwrap_or_else(not_connected));
         }
-        if ssh_link_enabled() != 0 {
-            // Notify the application to open the link (same rule as master-missing)
-            g_ptr_array_unref(ssh_session_argv(target, 0));
-            not_connected(error);
-            return null_mut();
-        }
+        let c = sftp_client_new(g_io_stream_get_input_stream(ch.cast()), g_io_stream_get_output_stream(ch.cast()));
+        (*c).channel = ch.cast();
+        read_err(c, ssh_channel_get_stderr(ch));
+        Ok(c)
     }
-    let sock = glib::take(ssh_session_control_path(target));
-    let argv = ssh_session_argv(target, 0); // asks for the master when it is not open
-    if sock.is_some_and(|s| g_file_test(glib::cstring(&s).as_ptr(), FILE_TEST_EXISTS) == 0) {
-        g_ptr_array_unref(argv);
-        not_connected(error);
-        return null_mut();
-    }
-    g_ptr_array_insert(argv, (*argv).len as c_int - 1, glib::strdup(b"-s").cast()); // before the destination
-    glib::g_ptr_array_add(argv, glib::strdup(b"sftp").cast());
-    glib::g_ptr_array_add(argv, null_mut());
-    let l = ssh_session_launcher(STDIN_PIPE | STDOUT_PIPE | STDERR_PIPE);
-    let p = g_subprocess_launcher_spawnv(l, (*argv).pdata as *const *const c_char, error);
-    glib::g_object_unref(l);
-    g_ptr_array_unref(argv);
-    if p.is_null() {
-        return null_mut();
-    }
-    let c = sftp_client_new(g_subprocess_get_stdout_pipe(p), g_subprocess_get_stdin_pipe(p));
-    (*c).proc_ = p;
-    read_err(c, g_subprocess_get_stderr_pipe(p));
-    c
 }
 
 /// # Safety

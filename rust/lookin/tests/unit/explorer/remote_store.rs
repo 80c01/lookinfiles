@@ -385,17 +385,13 @@ fn disks() {
     let want = Path::new(&mount_point).join("etc").to_str().unwrap().to_owned();
     assert_eq!(disk_local(&mut rm, "/etc/"), Some(want));
     assert_eq!(disk_local(&mut rm, "/"), Some(mount_point.clone()));
-    // The target borrows the machine's strings
     rm.set_identity_file(Some(b"~/.ssh/k"));
     rm.port = 2222;
     let t = rm.target();
-    // SAFETY: C strings of rm, alive while it is
-    unsafe {
-        assert_eq!(CStr::from_ptr(t.host).to_bytes(), b"d");
-        assert_eq!(CStr::from_ptr(t.identity_file).to_bytes(), b"~/.ssh/k");
-    }
-    assert!(t.user.is_null());
-    assert_eq!(t.port, 2222);
+    assert_eq!(t.host(), b"d");
+    assert_eq!(t.identity_file(), Some(c"~/.ssh/k"));
+    assert_eq!(t.user(), b"");
+    assert_eq!(t.port(), 2222);
     // A machine deleted from the store loses its disk folders
     rm.set_remote_path(Some(b"/home/u"));
     let stored = add_machine(app, rm);

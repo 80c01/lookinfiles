@@ -143,7 +143,7 @@ mod t {
         // SAFETY: t, ask and w live through the loop
         unsafe {
             let mut w = ConnectWait { done: false, ok: false, main_loop: gl::g_main_loop_new(null_mut(), 0) };
-            let link = ssh_link_connect((t as *const SshTarget).cast(), Some(on_ask), (&mut ask as *mut AskCtx).cast(), Some(on_ready),
+            let link = ssh_link_connect(t, Some(on_ask), (&mut ask as *mut AskCtx).cast(), Some(on_ready),
                                         (&mut w as *mut ConnectWait).cast());
             while !w.done {
                 gl::g_main_loop_run(w.main_loop);
@@ -162,16 +162,9 @@ mod t {
         u32::from_be_bytes([p[0], p[1], p[2], p[3]])
     }
 
-    /// The strings of a GPtrArray of C strings
-    unsafe fn strings(a: *mut gl::GPtrArray) -> Vec<String> {
-        unsafe {
-            (0..(*a).len as usize)
-                .map(|i| {
-                    let p = *(*a).pdata.add(i) as *const c_char;
-                    if p.is_null() { String::new() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
-                })
-                .collect()
-        }
+    /// The words of a command line
+    fn strings(argv: Vec<Vec<u8>>) -> Vec<String> {
+        argv.into_iter().map(|a| String::from_utf8(a).unwrap()).collect()
     }
 
     fn has_arg(argv: &[String], arg: &str) -> bool {
@@ -183,7 +176,6 @@ mod t {
         _kh: CString,
         srv: Option<Srv>,
         target: SshTarget,
-        _user: CString,
         link: *mut SshLink,
     }
 
@@ -202,10 +194,9 @@ mod t {
             assert!(err.is_null());
         }
         let srv = ssh_test_server_start(user, Some(pw));
-        let user_c = cstr(user);
-        let target = SshTarget { host: c"127.0.0.1".as_ptr(), user: user_c.as_ptr(), port: srv.port, identity_file: null() };
+        let target = SshTarget::new(b"127.0.0.1", Some(user.as_bytes()), srv.port, None);
         let link = connect_link(&target, pw);
-        Fixture { tmp, _kh: kh, srv: Some(srv), target, _user: user_c, link }
+        Fixture { tmp, _kh: kh, srv: Some(srv), target, link }
     }
 
     fn fixture_teardown(mut f: Fixture) {
@@ -228,13 +219,7 @@ mod t {
     }
 
     fn session_argv(t: &SshTarget, flags: c_int) -> Vec<String> {
-        // SAFETY: a valid target; the array is freed here
-        unsafe {
-            let a: *mut gl::GPtrArray = ssh_session_argv(t, flags).cast();
-            let v = strings(a);
-            gl::g_ptr_array_unref(a);
-            v
-        }
+        strings(ssh_session_argv(t, flags))
     }
 
     unsafe fn bytes<'a>(b: *mut gl::GBytes) -> &'a [u8] {
@@ -392,14 +377,9 @@ mod t {
 
     /// The ticket path and secret of a new relay argv on link
     fn new_ticket(link: *mut SshLink, tty: bool) -> (PathBuf, String) {
-        // SAFETY: a live link; the array is freed here
-        let name = unsafe {
-            let a: *mut gl::GPtrArray = ssh_relay_argv(link, tty as c_int).cast();
-            assert!(!a.is_null());
-            let v = strings(a);
-            gl::g_ptr_array_unref(a);
-            v[3].clone()
-        };
+        // SAFETY: a live link
+        let argv = unsafe { ssh_relay_argv(link, tty) };
+        let name = strings(argv.expect("a relay"))[3].clone();
         let tpath = runtime_dir().unwrap().join("relay").join(name);
         let secret = std::fs::read_to_string(&tpath).unwrap().trim().to_owned();
         (tpath, secret)
@@ -773,7 +753,7 @@ mod t {
         static MISSING_HITS: Cell<u32> = const { Cell::new(0) };
     }
 
-    unsafe extern "C" fn on_missing(_t: *const SshTarget, _data: *mut c_void) {
+    fn on_missing(_t: &SshTarget) {
         MISSING_HITS.set(MISSING_HITS.get() + 1);
     }
 
@@ -800,9 +780,8 @@ mod t {
         // 3. Missing link -> reports missing and returns ssh argv with
         // BatchMode=yes (for both non-tty and tty)
         MISSING_HITS.set(0);
-        // SAFETY: a plain callback, removed below
-        unsafe { ssh_session_on_master_missing(Some(on_missing), null_mut()) };
-        let other = SshTarget { host: c"no-such-host".as_ptr(), user: c"frank".as_ptr(), port: 2222, identity_file: null() };
+        ssh_session_on_master_missing(Some(on_missing));
+        let other = SshTarget::new(b"no-such-host", Some(b"frank"), 2222, None);
         let argv = session_argv(&other, 0);
         drain_context();
         assert_eq!(MISSING_HITS.get(), 1);
@@ -815,8 +794,7 @@ mod t {
         assert_eq!(argv[0], "ssh");
         assert!(has_arg(&argv, "-t"));
         assert!(has_arg(&argv, "BatchMode=yes"));
-        // SAFETY: no callback
-        unsafe { ssh_session_on_master_missing(None, null_mut()) };
+        ssh_session_on_master_missing(None);
 
         // 4. Non-private runtime directory (app_runtime_path() returns None)
         // -> falls back to ssh; non-tty keeps BatchMode=yes (restart loops

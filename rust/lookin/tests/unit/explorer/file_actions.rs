@@ -17,7 +17,7 @@ use lookin::core::app_types::App;
 use crate::support::app::{app_new, gstr};
 use crate::support::display::no_display;
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{borrowed, cstr, iterate, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, iterate, setenv, tmp_dir, Suite};
 use gtk4::ffi as g;
 use gtk4::ffi::GtkWidget;
 use gtk4::glib::ffi as gffi;
@@ -36,7 +36,7 @@ use std::ffi::{c_char, c_int, c_void};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -518,17 +518,13 @@ fn remote() {
         return;
     }
     setenv("LOOKINFILES_SSH_LIBSSH", "0"); // the ssh program
-    let host = cstr(HOST);
-    let target = SshTarget { host: host.as_ptr(), user: null(), port: 0, identity_file: null() };
-    // SAFETY: a valid target; the path is g_malloc'd
-    let sock = unsafe { owned(ssh_session_control_path(&target)) }.expect("control path");
+    let target = SshTarget::new(HOST.as_bytes(), None, 0, None);
+    let sock = ssh_session_control_path(&target).expect("control path");
     std::fs::write(&sock, "").unwrap(); // the master is "up"
     make("rmt/old.txt", false);
     make("rmt/olddir", true);
     let real = at("rmt");
-    let (local, remote_root) = (cstr(REMOTE), cstr(&real));
-    // SAFETY: valid strings and target (copied by vfs_mount)
-    unsafe { vfs_mount(local.as_ptr(), &target, remote_root.as_ptr()) };
+    vfs_mount(REMOTE.as_bytes(), &target, Some(real.as_bytes()));
     let w = world_new();
     set_base_dir(&w, REMOTE);
     // New file and folder there, over SFTP
@@ -558,6 +554,6 @@ fn remote() {
     assert!(dialogs.starts_with("[ 'Delete Folder' 'Delete the folder “olddir” and everything in it"), "{dialogs}");
     assert!(!there("rmt/olddir"));
     world_free(&w);
-    vfs_unmount(local.to_bytes());
+    vfs_unmount(REMOTE.as_bytes());
     let _ = std::fs::remove_file(&sock);
 }

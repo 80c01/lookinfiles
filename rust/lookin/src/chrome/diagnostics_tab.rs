@@ -13,7 +13,7 @@ use crate::core::diagnostics::{
     diagnostics_family, diagnostics_find, diagnostics_find_mut, diagnostics_install_command, diagnostics_items,
     diagnostics_local_family, diagnostics_os_name, diagnostics_remote_apply, diagnostics_remote_command, DiagItem,
 };
-use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport};
+use crate::core::ssh_session::{ssh_exec_async, ssh_session_destination, ssh_session_transport, SshReply};
 use crate::core::vfs::vfs_is_remote;
 use crate::explorer::remote_store::{
     active_machine, machine_copy, remote_machines, RemoteMachine,
@@ -34,7 +34,7 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 
 const PAGE_KEY: &str = "lookin-diagnostics-tab";
@@ -292,12 +292,7 @@ fn typed_command(tab: &DiagTab, command: &[u8]) -> Option<Vec<u8>> {
         s.extend_from_slice(b" -i ");
         s.extend_from_slice(&shell_quote(&identity));
     }
-    // SAFETY: the copy's target used at once; the destination is a new
-    // string
-    let dest = unsafe {
-        let target = rm.target();
-        crate::glib::take(ssh_session_destination(&target)).unwrap_or_default()
-    };
+    let dest = ssh_session_destination(&rm.target());
     s.push(b' ');
     s.extend_from_slice(&shell_quote(&dest));
     s.push(b' ');
@@ -740,17 +735,13 @@ struct RemoteJob {
     transport: c_int,
 }
 
-/// The reply of the checks' command (an SshExecFunc)
-unsafe extern "C" fn on_remote_checked(_status: c_int, out: *const c_char, err: *const c_char, error: *const c_void,
-                                       data: *mut c_void) {
-    let job = Box::from_raw(data as *mut RemoteJob);
-    let out = crate::glib::cstr(out);
-    let reason = if !error.is_null() {
-        crate::glib::cstr((*(error as *const glib::ffi::GError)).message).map(<[u8]>::to_vec)
-    } else {
-        crate::glib::cstr(err).filter(|e| !e.is_empty()).map(<[u8]>::to_vec)
+/// The reply of the checks' command
+fn on_remote_checked(job: RemoteJob, reply: SshReply) {
+    let reason = match &reply.error {
+        Some(e) => Some(e.message().as_bytes().to_vec()),
+        None => Some(reply.err).filter(|e| !e.is_empty()),
     };
-    remote_checked(*job, out, reason);
+    remote_checked(job, Some(&reply.out), reason);
 }
 
 fn remote_checked(mut job: RemoteJob, out: Option<&[u8]>, reason: Option<Vec<u8>>) {
@@ -795,14 +786,8 @@ fn run_remote_checks(tab: &Rc<DiagTab>, rm: &RemoteMachine) {
     add_lang_servers(&mut items, &config_ini());
     let command = crate::glib::cstring(&diagnostics_remote_command(&items));
     let generation = tab.st.borrow().generation;
-    let job = Box::new(RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport });
-    // SAFETY: the machine's target used at once (copied by ssh_exec_async);
-    // the job is given to the callback, called once
-    unsafe {
-        let target = rm.target();
-        ssh_exec_async(&target, command.as_ptr(), std::ptr::null(), tab.cancel.as_ptr().cast(), Some(on_remote_checked),
-                       Box::into_raw(job).cast());
-    }
+    let job = RemoteJob { tab: Rc::downgrade(tab), generation, items, name, transport };
+    ssh_exec_async(&rm.target(), command.to_bytes(), b"", Some(&tab.cancel), move |reply| on_remote_checked(job, reply));
 }
 
 fn run_checks(tab: &Rc<DiagTab>) {

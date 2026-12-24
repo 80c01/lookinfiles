@@ -31,11 +31,11 @@ pub const SUITE: Suite = Suite {
 // The "ssh" run is a script running the command line (its last argument)
 // with the local shell, as the C test ran itself (the master connection's
 // socket is a plain file, so ssh_session takes it as open)
-const HOST: &std::ffi::CStr = c"task-remote-test-host";
+const HOST: &[u8] = b"task-remote-test-host";
 const FAKE_SSH: &str = "#!/bin/sh\nfor last; do :; done\nexec /bin/sh -c \"$last\"\n";
 
 fn target() -> SshTarget {
-    SshTarget { host: HOST.as_ptr(), user: null(), port: 0, identity_file: null() }
+    SshTarget::new(HOST, None, 0, None)
 }
 
 thread_local! {
@@ -60,12 +60,9 @@ fn init() {
     let remote = std::fs::canonicalize(&tmp).unwrap().to_str().unwrap().to_string();
     std::fs::create_dir(Path::new(&remote).join("sub")).unwrap();
     let t = target();
-    // SAFETY: a target; the path handed over
-    let sock = unsafe { owned(ssh_session_control_path(&t)) }.unwrap();
+    let sock = ssh_session_control_path(&t).unwrap();
     std::fs::write(sock, "").unwrap();
-    let r = cstr(&remote);
-    // SAFETY: C strings, a target (copied)
-    unsafe { vfs_mount(c"/virtual/t".as_ptr(), &t, r.as_ptr()) };
+    vfs_mount(b"/virtual/t", &t, Some(remote.as_bytes()));
     REMOTE.with(|x| *x.borrow_mut() = remote);
     DIRS.with(|d| *d.borrow_mut() = Some((tmp, runtime, tools)));
 }

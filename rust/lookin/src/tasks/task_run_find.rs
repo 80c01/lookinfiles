@@ -52,7 +52,7 @@ fn remote_processors(dir: &[u8]) -> c_uint {
     }
     match vfs_exec_bytes(dir, b"nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null", None, None) {
         Ok((out, 0)) => {
-            let v = out.map_or(0, |out| leading_number(&out));
+            let v = leading_number(&out);
             if v > 0 && v < 4096 { v as c_uint } else { 0 }
         }
         _ => 0,

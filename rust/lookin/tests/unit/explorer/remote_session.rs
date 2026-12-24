@@ -505,8 +505,7 @@ fn files_open(rm: Option<&MachineRef>) {
 /// A command for the machine (ssh_session_argv()), dropped
 fn command_for(rm: &MachineRef) {
     let t = rm.borrow().target();
-    // SAFETY: the machine's target, its strings alive; the array is ours
-    unsafe { gffi::g_ptr_array_unref(ssh_session_argv(&t, 0).cast()) };
+    ssh_session_argv(&t, 0);
 }
 
 fn connect() {

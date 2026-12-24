@@ -644,12 +644,10 @@ fn actions() {
     click(Some("data.bin"), "Open With Default App");
     assert_eq!(calls(), "[launch /data.bin][notice Cannot open with the default application: no application]");
     // On a remote machine: refused
-    let target = SshTarget { host: c"files-menu-test-host".as_ptr(), user: null(), port: 0, identity_file: null() };
-    let root_c = cstr(&root());
-    // SAFETY: C strings, a live target
-    unsafe { vfs_mount(root_c.as_ptr(), &target, c"/srv".as_ptr()) };
+    let target = SshTarget::new(b"files-menu-test-host", None, 0, None);
+    vfs_mount(root().as_bytes(), &target, Some(b"/srv"));
     click(Some("data.bin"), "Open With Default App");
-    vfs_unmount(root_c.to_bytes());
+    vfs_unmount(root().as_bytes());
     assert_eq!(calls(), "[notice Opening with another application is not available on a remote machine yet]");
     if browser_available() != 0 {
         let n = n_pages();

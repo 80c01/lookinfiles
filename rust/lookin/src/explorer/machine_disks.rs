@@ -77,7 +77,7 @@ pub fn machine_disks_forget(id: Option<&[u8]>) {
 /// REMOTE_DISKS_COMMAND in mount (worker thread): the disks, or why not
 fn list_disks(mount: &[u8]) -> Result<Vec<Disk>, Vec<u8>> {
     let (out, _) = vfs_exec_output(mount, REMOTE_DISKS_COMMAND, None).map_err(|e| e.message().as_bytes().to_vec())?;
-    let disks = remote_disks::parse(g::until_nul(out.as_deref().unwrap_or_default()));
+    let disks = remote_disks::parse(g::until_nul(&out));
     if disks.is_empty() {
         return Err(tr("neither findmnt nor df answered on the machine").into_bytes());
     }

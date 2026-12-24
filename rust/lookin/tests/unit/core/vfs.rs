@@ -5,9 +5,9 @@
 //! takes it as open.
 
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{cstr, owned, setenv, skip, Suite};
-use gio::ffi as gi;
-use glib::ffi as gl;
+use crate::support::{cstr, setenv, skip, Suite};
+use gio::IOErrorEnum;
+use gtk4::prelude::CancellableExt;
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
 use lookin::core::vfs::*;
 use lookin::core::vfs_cache::{vfs_cache_copy, vfs_cache_dir, vfs_cache_trim};
@@ -16,10 +16,9 @@ use lookin::explorer::dir_scan::dir_scan_read;
 use lookin::preview::preview_cache::FileStamp;
 use lookin::preview::preview_source::{preview_source_local, preview_source_stamp, PreviewSource};
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_int, CStr, CString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -41,13 +40,6 @@ pub const SUITE: Suite = Suite {
 };
 
 // GIOErrorEnum (gio/gioenums.h)
-use gtk4::gio::ffi::G_IO_ERROR_NOT_FOUND;
-use gtk4::gio::ffi::G_IO_ERROR_EXISTS;
-use gtk4::gio::ffi::G_IO_ERROR_IS_DIRECTORY;
-use gtk4::gio::ffi::G_IO_ERROR_NO_SPACE;
-use gtk4::gio::ffi::G_IO_ERROR_PERMISSION_DENIED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_SUPPORTED;
-use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED;
 // GFileTest (glib/gfileutils.h)
 const G_FILE_TEST_IS_REGULAR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_REGULAR as c_int;
 const G_FILE_TEST_IS_DIR: c_int = gtk4::glib::ffi::G_FILE_TEST_IS_DIR as c_int;
@@ -90,46 +82,31 @@ fn init() {
 }
 
 fn fini() {
-    // SAFETY: no session in use any more
     vfs_shutdown();
     let _ = std::process::Command::new("rm").arg("-rf").arg(root()).arg(RUNTIME.get().unwrap()).status();
 }
 
 fn target() -> SshTarget {
-    SshTarget { host: c"vfs-test-host".as_ptr(), user: null(), port: 0, identity_file: null() }
+    SshTarget::new(b"vfs-test-host", None, 0, None)
 }
 
 /// The master connection taken as open: its socket path exists
 fn fake_master() -> Option<PathBuf> {
-    let t = target();
-    // SAFETY: a valid target; the path is g_malloc'd
-    let sock = unsafe { owned(ssh_session_control_path(&t)) }?;
+    let sock = ssh_session_control_path(&target())?;
     std::fs::write(&sock, "").unwrap();
-    Some(sock.into())
+    Some(sock)
 }
 
 fn c(p: &Path) -> CString {
     cstr(p.to_str().unwrap())
 }
 
-fn s<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() {
-        return None;
-    }
-    // SAFETY: a NUL-terminated string kept by its owner
-    Some(unsafe { CStr::from_ptr(p) }.to_str().unwrap())
-}
-
 fn mount(local: &str, remote: &Path) {
-    let (l, r, t) = (cstr(local), c(remote), target());
-    // SAFETY: valid strings and target, copied
-    unsafe { vfs_mount(l.as_ptr(), &t, r.as_ptr()) };
+    vfs_mount(local.as_bytes(), &target(), remote.to_str().map(str::as_bytes));
 }
 
 fn unmount(local: &str) {
-    let l = cstr(local);
-    // SAFETY: a valid string
-    vfs_unmount(l.to_bytes());
+    vfs_unmount(local.as_bytes());
 }
 
 fn is_remote(path: &str) -> bool {
@@ -140,54 +117,16 @@ fn file_test(path: &str, test: c_int) -> bool {
     vfs_file_test(path.as_bytes(), test)
 }
 
-type Err = *mut c_void;
-
-fn assert_no_error(err: Err) {
-    if !err.is_null() {
-        // SAFETY: a GError
-        panic!("unexpected error: {:?}", unsafe { CStr::from_ptr((*(err as *mut gl::GError)).message) });
-    }
+/// r is the error code (g_assert_error)
+#[track_caller]
+fn assert_error<T>(r: Result<T, glib::Error>, code: IOErrorEnum) -> glib::Error {
+    let e = r.err().expect("an error");
+    assert!(e.matches(code), "{e:?}");
+    e
 }
 
-/// err is G_IO_ERROR code (g_assert_error)
-fn assert_error(err: Err, code: c_int) {
-    assert!(!err.is_null(), "an error expected");
-    let e = err as *mut gl::GError;
-    // SAFETY: a GError
-    unsafe {
-        assert_eq!((*e).domain, gi::g_io_error_quark());
-        assert_eq!((*e).code, code, "{:?}", CStr::from_ptr((*e).message));
-    }
-}
-
-fn clear_error(err: &mut Err) {
-    if !err.is_null() {
-        // SAFETY: an owned GError
-        unsafe { gl::g_error_free(err.cast()) };
-        *err = null_mut();
-    }
-}
-
-fn list_of(path: &str, err: &mut Err) -> *mut gl::GPtrArray {
-    let p = cstr(path);
-    // SAFETY: a valid string; the list is the caller's
-    unsafe { vfs_list(p.as_ptr(), null_mut(), err).cast() }
-}
-
-unsafe fn entry<'a>(list: *mut gl::GPtrArray, i: usize) -> &'a VfsEntry {
-    unsafe { &*(*(*list).pdata.add(i) as *const VfsEntry) }
-}
-
-unsafe fn bytes<'a>(b: *mut c_void) -> &'a [u8] {
-    unsafe {
-        let mut n: usize = 0;
-        let d = gl::g_bytes_get_data(b.cast(), &mut n);
-        if n == 0 {
-            &[]
-        } else {
-            std::slice::from_raw_parts(d as *const u8, n)
-        }
-    }
+fn list_of(path: &str) -> Result<Vec<VfsListEntry>, glib::Error> {
+    vfs_list_entries(path.as_bytes(), None)
 }
 
 fn remote_path() {
@@ -231,121 +170,86 @@ fn list() {
     assert!(!is_remote("/virtual/machine2"));
     assert!(!is_remote("/virtual"));
 
-    let mut err: Err = null_mut();
-    // SAFETY: lists, entries and bytes of the case
-    unsafe {
-        let list = list_of("/virtual/machine/", &mut err);
-        assert_no_error(err);
-        assert!(!list.is_null());
-        assert_eq!((*list).len, 4);
-        let mut items: Vec<&VfsEntry> = (0..4).map(|i| entry(list, i)).collect();
-        items.sort_by(|a, b| CStr::from_ptr(a.name).cmp(CStr::from_ptr(b.name)));
-        let e = items[0];
-        assert_eq!(s(e.name), Some("dangling"));
-        assert!(e.is_link != 0);
-        assert_eq!(e.is_dir, 0);
-        let e = items[1];
-        assert_eq!(s(e.name), Some("file.txt"));
-        assert_eq!(e.is_dir, 0);
-        assert_eq!(e.size, 5);
-        assert!(e.mtime > 0);
-        let e = items[2];
-        assert_eq!(s(e.name), Some("sub"));
-        assert!(e.is_dir != 0);
-        let e = items[3];
-        assert_eq!(s(e.name), Some("to-sub"));
-        assert!(e.is_link != 0);
-        assert!(e.is_dir != 0); // the target's
-        drop(items);
-        gl::g_ptr_array_unref(list);
+    let mut items = list_of("/virtual/machine/").unwrap();
+    assert_eq!(items.len(), 4);
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    let e = &items[0];
+    assert_eq!(e.name, b"dangling");
+    assert!(e.is_link);
+    assert!(!e.is_dir);
+    let e = &items[1];
+    assert_eq!(e.name, b"file.txt");
+    assert!(!e.is_dir);
+    assert_eq!(e.size, 5);
+    assert!(e.mtime > 0);
+    let e = &items[2];
+    assert_eq!(e.name, b"sub");
+    assert!(e.is_dir);
+    let e = &items[3];
+    assert_eq!(e.name, b"to-sub");
+    assert!(e.is_link);
+    assert!(e.is_dir); // the target's
 
-        // What the listing said, at once
-        let mut peek: VfsEntry = std::mem::zeroed();
-        assert!(vfs_peek(c"/virtual/machine/file.txt".as_ptr(), &mut peek) != 0);
-        assert!(peek.name.is_null());
-        assert_eq!(peek.size, 5);
-        assert_eq!(peek.is_dir, 0);
-        assert_eq!(vfs_peek(c"/virtual/machine/sub/never-listed".as_ptr(), &mut peek), 0);
+    // What the listing said, at once
+    let peek = vfs_peek(b"/virtual/machine/file.txt").unwrap();
+    assert_eq!(peek.size, 5);
+    assert!(!peek.is_dir);
+    assert!(vfs_peek(b"/virtual/machine/sub/never-listed").is_none());
 
-        let list = list_of("/virtual/machine/sub", &mut err);
-        assert_no_error(err);
-        assert_eq!((*list).len, 0);
-        gl::g_ptr_array_unref(list);
+    assert!(list_of("/virtual/machine/sub").unwrap().is_empty());
 
-        assert!(file_test("/virtual/machine/sub", G_FILE_TEST_IS_DIR));
-        assert!(file_test("/virtual/machine/to-sub", G_FILE_TEST_IS_DIR)); // followed
-        assert!(!file_test("/virtual/machine/file.txt", G_FILE_TEST_IS_DIR));
-        assert!(file_test("/virtual/machine/file.txt", G_FILE_TEST_IS_REGULAR));
-        assert!(file_test("/virtual/machine/file.txt", G_FILE_TEST_EXISTS));
-        assert!(!file_test("/virtual/machine/nope", G_FILE_TEST_EXISTS));
-        assert!(file_test(root.to_str().unwrap(), G_FILE_TEST_IS_DIR)); // a local path
+    assert!(file_test("/virtual/machine/sub", G_FILE_TEST_IS_DIR));
+    assert!(file_test("/virtual/machine/to-sub", G_FILE_TEST_IS_DIR)); // followed
+    assert!(!file_test("/virtual/machine/file.txt", G_FILE_TEST_IS_DIR));
+    assert!(file_test("/virtual/machine/file.txt", G_FILE_TEST_IS_REGULAR));
+    assert!(file_test("/virtual/machine/file.txt", G_FILE_TEST_EXISTS));
+    assert!(!file_test("/virtual/machine/nope", G_FILE_TEST_EXISTS));
+    assert!(file_test(root.to_str().unwrap(), G_FILE_TEST_IS_DIR)); // a local path
 
-        let mut info: VfsEntry = std::mem::zeroed();
-        assert!(vfs_stat(c"/virtual/machine/to-sub".as_ptr(), &mut info, null_mut(), &mut err) != 0);
-        assert!(info.is_dir != 0); // followed
-        assert!(vfs_stat(c"/virtual/machine/file.txt".as_ptr(), &mut info, null_mut(), &mut err) != 0);
-        assert_eq!(info.is_dir, 0);
-        assert_eq!(info.size, 5);
-        assert_eq!(vfs_stat(c"/virtual/machine/nope".as_ptr(), &mut info, null_mut(), &mut err), 0);
-        assert_error(err, G_IO_ERROR_NOT_FOUND);
-        assert_eq!(vfs_error_is_connection(err), 0);
-        clear_error(&mut err);
+    assert!(vfs_stat(b"/virtual/machine/to-sub", None).unwrap().is_dir); // followed
+    let info = vfs_stat(b"/virtual/machine/file.txt", None).unwrap();
+    assert!(!info.is_dir);
+    assert_eq!(info.size, 5);
+    let e = assert_error(vfs_stat(b"/virtual/machine/nope", None), IOErrorEnum::NotFound);
+    assert!(!vfs_error_is_connection(&e));
+    let cancel = gio::Cancellable::new();
+    cancel.cancel();
+    assert_error(list_of_cancelled("/virtual/machine", &cancel), IOErrorEnum::Cancelled);
 
-        let mut size: u64 = 0;
-        let b = vfs_read(c"/virtual/machine/file.txt".as_ptr(), u64::MAX, &mut size, null_mut(), &mut err);
-        assert_no_error(err);
-        assert_eq!(bytes(b), b"12345");
-        assert_eq!(size, 5);
-        gl::g_bytes_unref(b.cast());
-        let b = vfs_read(c"/virtual/machine/file.txt".as_ptr(), 2, &mut size, null_mut(), &mut err);
-        assert_eq!(bytes(b), b"12");
-        assert_eq!(size, 5);
-        gl::g_bytes_unref(b.cast());
-        assert!(vfs_read(c"/virtual/machine/sub".as_ptr(), 10, null_mut(), null_mut(), &mut err).is_null()); // a folder
-        assert!(!err.is_null());
-        clear_error(&mut err);
+    let f = b"/virtual/machine/file.txt";
+    let read = |max| vfs_read(f, max, None).map(|(b, size)| (b.to_vec(), size)).unwrap();
+    assert_eq!(read(u64::MAX), (b"12345".to_vec(), 5));
+    assert_eq!(read(2), (b"12".to_vec(), 5));
+    assert_eq!(&vfs_read_range(f, 3, 10, None).unwrap().0[..], b"45");
+    assert!(vfs_read(b"/virtual/machine/sub", 10, None).is_err()); // a folder
+    assert_eq!(vfs_file_contents(f, u64::MAX).unwrap(), b"12345");
+    assert_eq!(vfs_file_contents(f, 5).unwrap(), b"12345");
+    assert_error(vfs_file_contents(f, 4), IOErrorEnum::NoSpace);
 
-        assert!(list_of("/virtual/machine/missing", &mut err).is_null());
-        assert_error(err, G_IO_ERROR_NOT_FOUND);
-        clear_error(&mut err);
-        assert!(list_of("/elsewhere", &mut err).is_null());
-        assert_error(err, G_IO_ERROR_NOT_SUPPORTED);
-        clear_error(&mut err);
-    }
+    assert_error(list_of("/virtual/machine/missing"), IOErrorEnum::NotFound);
+    assert_error(list_of("/elsewhere"), IOErrorEnum::NotSupported);
 
     // Without the master connection: at once, no ssh run
     std::fs::remove_file(&sock).unwrap();
     unmount(m);
     mount(m, root); // a new mount: a new connection
     let start = Instant::now();
-    assert!(list_of(m, &mut err).is_null());
-    assert_error(err, G_IO_ERROR_NOT_CONNECTED);
-    // SAFETY: a GError
-    assert!(unsafe { vfs_error_is_connection(err) } != 0);
-    clear_error(&mut err);
+    let e = assert_error(list_of(m), IOErrorEnum::NotConnected);
+    assert!(vfs_error_is_connection(&e));
     assert!(start.elapsed() < Duration::from_secs(5));
 
     unmount(m);
     assert!(!is_remote(m));
 }
 
+/// A listing already cancelled
+fn list_of_cancelled(path: &str, cancel: &gio::Cancellable) -> Result<Vec<VfsListEntry>, glib::Error> {
+    vfs_list_entries(path.as_bytes(), Some(cancel))
+}
+
 /// From several threads at once, as the explorer's workers
-fn list_in_thread() -> u32 {
-    let mut ok = 0;
-    for _ in 0..5 {
-        // SAFETY: a valid string, no error asked
-        let list: *mut gl::GPtrArray = unsafe { vfs_list(c"/virtual/m2".as_ptr(), null_mut(), null_mut()).cast() };
-        if !list.is_null() {
-            // SAFETY: a list of the call
-            unsafe {
-                if (*list).len == 3 {
-                    ok += 1;
-                }
-                gl::g_ptr_array_unref(list);
-            }
-        }
-    }
-    ok
+fn list_in_thread() -> usize {
+    (0..5).filter(|_| list_of("/virtual/m2").is_ok_and(|l| l.len() == 3)).count()
 }
 
 fn threads() {
@@ -455,48 +359,29 @@ fn write_ops() {
     std::fs::create_dir(&remote).unwrap();
     let m = "/virtual/w";
     mount(m, &remote);
-    let mut err: Err = null_mut();
+    vfs_write_contents(b"/virtual/w/a.txt", b"saved\n", 0o644).unwrap();
+    let a = remote.join("a.txt");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "saved\n");
 
-    // SAFETY: valid strings, the bytes of the case
-    unsafe {
-        let text = gl::g_bytes_new_static(c"saved\n".as_ptr().cast(), 6);
-        assert!(vfs_write(c"/virtual/w/a.txt".as_ptr(), text.cast(), 0o644, &mut err) != 0);
-        assert_no_error(err);
-        let a = remote.join("a.txt");
-        assert_eq!(std::fs::read_to_string(&a).unwrap(), "saved\n");
+    vfs_mkdir_with_parents(b"/virtual/w/x/y/z", 0o755).unwrap();
+    assert!(remote.join("x/y/z").is_dir());
+    vfs_mkdir_with_parents(b"/virtual/w/x/y", 0o755).unwrap(); // already there
+    assert_error(vfs_mkdir_with_parents(b"/virtual/w/a.txt", 0o755), IOErrorEnum::Exists); // a file
+    vfs_write_contents(b"/virtual/w/x/y/f", b"saved\n", 0o644).unwrap();
 
-        assert!(vfs_mkdir_with_parents(c"/virtual/w/x/y/z".as_ptr(), 0o755, &mut err) != 0);
-        assert_no_error(err);
-        assert!(remote.join("x/y/z").is_dir());
-        assert!(vfs_mkdir_with_parents(c"/virtual/w/x/y".as_ptr(), 0o755, &mut err) != 0); // already there
-        assert_eq!(vfs_mkdir_with_parents(c"/virtual/w/a.txt".as_ptr(), 0o755, &mut err), 0); // a file
-        assert_error(err, G_IO_ERROR_EXISTS);
-        clear_error(&mut err);
-        assert!(vfs_write(c"/virtual/w/x/y/f".as_ptr(), text.cast(), 0o644, &mut err) != 0);
+    vfs_rename(b"/virtual/w/a.txt", b"/virtual/w/b.txt", false).unwrap();
+    assert!(!a.exists());
+    assert_error(vfs_rename(b"/virtual/w/b.txt", b"/elsewhere/b.txt", false), IOErrorEnum::NotSupported);
 
-        assert!(vfs_rename(c"/virtual/w/a.txt".as_ptr(), c"/virtual/w/b.txt".as_ptr(), 0, &mut err) != 0);
-        assert_no_error(err);
-        assert!(!a.exists());
-        assert_eq!(vfs_rename(c"/virtual/w/b.txt".as_ptr(), c"/elsewhere/b.txt".as_ptr(), 0, &mut err), 0);
-        assert_error(err, G_IO_ERROR_NOT_SUPPORTED);
-        clear_error(&mut err);
-
-        assert!(vfs_remove(c"/virtual/w/b.txt".as_ptr(), &mut err) != 0);
-        let x = remote.join("x");
-        std::os::unix::fs::symlink(&remote, remote.join("x/y/to-remote")).unwrap(); // removed, not followed
-        assert!(vfs_delete_tree(c"/virtual/w/x".as_ptr(), &mut err) != 0);
-        assert_no_error(err);
-        assert!(std::fs::symlink_metadata(&x).is_err());
-        assert!(remote.is_dir());
-        assert_eq!(vfs_delete_tree(c"/virtual/w/none".as_ptr(), &mut err), 0);
-        assert_error(err, G_IO_ERROR_NOT_FOUND);
-        clear_error(&mut err);
-        assert_eq!(vfs_delete_tree(c"/virtual/w/".as_ptr(), &mut err), 0); // never the machine's folder
-        assert_error(err, G_IO_ERROR_PERMISSION_DENIED);
-        clear_error(&mut err);
-        assert!(remote.is_dir());
-        gl::g_bytes_unref(text);
-    }
+    vfs_remove(b"/virtual/w/b.txt").unwrap();
+    let x = remote.join("x");
+    std::os::unix::fs::symlink(&remote, remote.join("x/y/to-remote")).unwrap(); // removed, not followed
+    vfs_delete_tree(b"/virtual/w/x").unwrap();
+    assert!(std::fs::symlink_metadata(&x).is_err());
+    assert!(remote.is_dir());
+    assert_error(vfs_delete_tree(b"/virtual/w/none"), IOErrorEnum::NotFound);
+    assert_error(vfs_delete_tree(b"/virtual/w/"), IOErrorEnum::PermissionDenied); // never the machine's folder
+    assert!(remote.is_dir());
     unmount(m);
 }
 
@@ -530,15 +415,8 @@ fn date_copies(names: &[&str], dates: &[i64]) -> u64 {
     total
 }
 
-fn cache_copy(path: &str, max: u64, err: &mut Err) -> Option<String> {
-    match vfs_cache_copy(path.as_bytes(), max, None) {
-        Ok(p) => Some(String::from_utf8(p).unwrap()),
-        Err(e) => {
-            // SAFETY: the error location of the case; a copy handed over
-            unsafe { glib::ffi::g_propagate_error(std::ptr::from_mut(err).cast(), gtk4::glib::translate::ToGlibPtr::to_glib_full(&e)) };
-            None
-        }
-    }
+fn cache_copy(path: &str, max: u64) -> Result<String, glib::Error> {
+    vfs_cache_copy(path.as_bytes(), max, None).map(|p| String::from_utf8(p).unwrap())
 }
 
 fn cache() {
@@ -551,38 +429,29 @@ fn cache() {
     let rf = remote.join("pic.png");
     std::fs::write(&rf, "first").unwrap();
     mount("/virtual/c", &remote);
-    let mut err: Err = null_mut();
-
-    let local = cache_copy("/virtual/c/pic.png", 1000, &mut err).unwrap();
-    assert_no_error(err);
+    let local = cache_copy("/virtual/c/pic.png", 1000).unwrap();
     assert!(local.ends_with("/pic.png")); // its own name: readers go by the extension
     assert_eq!(std::fs::read_to_string(&local).unwrap(), "first");
 
     // The same file: the copy is used again (marked to see it)
     std::fs::write(&local, "kept!").unwrap();
-    let again = cache_copy("/virtual/c/pic.png", 1000, &mut err).unwrap();
+    let again = cache_copy("/virtual/c/pic.png", 1000).unwrap();
     assert_eq!(again, local);
     assert_eq!(std::fs::read_to_string(&again).unwrap(), "kept!");
 
     // A copy cut short: made again
     std::fs::write(&local, "fir").unwrap();
-    let again = cache_copy("/virtual/c/pic.png", 1000, &mut err).unwrap();
+    let again = cache_copy("/virtual/c/pic.png", 1000).unwrap();
     assert_eq!(std::fs::read_to_string(&again).unwrap(), "first");
-    assert!(cache_copy("/virtual/c", u64::MAX, &mut err).is_none());
-    assert_error(err, G_IO_ERROR_IS_DIRECTORY);
-    clear_error(&mut err);
+    assert_error(cache_copy("/virtual/c", u64::MAX), IOErrorEnum::IsDirectory);
 
     // Changed: copied again
     std::fs::write(&rf, "second version").unwrap();
-    let again = cache_copy("/virtual/c/pic.png", 1000, &mut err).unwrap();
+    let again = cache_copy("/virtual/c/pic.png", 1000).unwrap();
     assert_eq!(std::fs::read_to_string(&again).unwrap(), "second version");
 
-    assert!(cache_copy("/virtual/c/pic.png", 3, &mut err).is_none());
-    assert_error(err, G_IO_ERROR_NO_SPACE);
-    clear_error(&mut err);
-    assert!(cache_copy("/virtual/c/none", 1000, &mut err).is_none());
-    assert_error(err, G_IO_ERROR_NOT_FOUND);
-    clear_error(&mut err);
+    assert_error(cache_copy("/virtual/c/pic.png", 3), IOErrorEnum::NoSpace);
+    assert_error(cache_copy("/virtual/c/none", 1000), IOErrorEnum::NotFound);
 
     // Preview: a copy for a remote file, nothing for a local one
     let rfc = c(&rf);
@@ -595,8 +464,7 @@ fn cache() {
     let big_len = 8 * 1024 * 1024 * 2 + 12345; // more than two pieces
     let big: Vec<u8> = (0..big_len).map(|i: usize| (i.wrapping_mul(31).wrapping_add(i / 4099)) as u8).collect();
     std::fs::write(&rbig, &big).unwrap();
-    let lbig = cache_copy("/virtual/c/movie.mkv", u64::MAX, &mut err).unwrap();
-    assert_no_error(err);
+    let lbig = cache_copy("/virtual/c/movie.mkv", u64::MAX).unwrap();
     assert!(std::fs::read(&lbig).unwrap() == big);
 
     // Two workers copying the same changed file at once: one copy, whole
@@ -612,9 +480,7 @@ fn cache() {
 
     // Trim: the oldest go first
     std::fs::write(remote.join("b.bin"), "0123456789").unwrap();
-    let local2 = cache_copy("/virtual/c/b.bin", 1000, &mut err);
-    assert!(local2.is_some());
-    let local2 = local2.unwrap();
+    let local2 = cache_copy("/virtual/c/b.bin", 1000).unwrap();
     assert_eq!(vfs_cache_trim(u64::MAX), 0);
     // The least recently used goes first: pic.png, then b.bin
     let total = date_copies(&["pic.png", "movie.mkv", "b.bin"], &[1000, 3000, 2000]);

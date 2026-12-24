@@ -243,10 +243,10 @@ fn setup() {
             let rm = add_machine(app, m);
             RM.set(Some(rm.clone()));
             let t = rm.borrow().target();
-            let sock = owned(ssh_session_control_path(&t)).unwrap();
+            let sock = ssh_session_control_path(&t).unwrap();
             // the master is "up" (the C ignored a failure here)
             let _ = std::fs::write(&sock, "");
-            vfs_mount(c"/virtual/r".as_ptr(), &t, c"/".as_ptr());
+            vfs_mount(b"/virtual/r", &t, Some(b"/"));
             let tr = explorer_tree_new();
             TREE.set(tr);
             let scroll = g::gtk_scrolled_window_new();

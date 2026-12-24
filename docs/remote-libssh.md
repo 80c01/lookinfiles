@@ -84,10 +84,10 @@ one may ask for the password again:
 | ------------------------------------------- | ------------------------------------------ |
 | files (`core/vfs`)                          | `sftp_client_spawn()`: `ssh -s host sftp`  |
 | System Monitor (every second), Diagnostics  | `ssh_exec_async()`                         |
-| Git badges / branch (`git_remote`), Changes | `ssh_exec_async()`, `vfs_exec()`           |
-| search, Go to File, Deep Search, Disk Usage | `vfs_exec()`, `vfs_spawn()`                |
-| Git tab copy (`git_mirror`)                 | `vfs_spawn()`                              |
-| language servers (`code_intel`)             | `vfs_command_argv()` (a local process)     |
+| Git badges / branch (`git_remote`), Changes | `ssh_exec_async()`, `vfs_exec_output()`           |
+| search, Go to File, Deep Search, Disk Usage | `vfs_exec_output()`, `vfs_spawn_process()`                |
+| Git tab copy (`git_mirror`)                 | `vfs_spawn_process()`                              |
+| language servers (`code_intel`)             | `vfs_command_words()` (a local process)     |
 | Jupyter kernels (`ipynb_run`)               | `ssh_session_argv()` (a local process)     |
 | terminal (`terminal.rs`)                     | `ssh_session_argv(SSH_ARGV_TTY \| NO_MUX)` |
 
@@ -160,11 +160,11 @@ The link must never repeat this: one channel's full buffer stops reading
    machine has an `SshLink`, open a `subsystem sftp` channel and call
    `sftp_client_new(in, out)` on its streams (the client already takes any
    pair of streams; nothing else in `vfs` changes). `remote_session_connect()`
-   opens the link instead of `ssh_master_start()` when libssh is in use.
+   opens the link instead of `SshMaster::start()` when libssh is in use.
    Result: browsing, previews, save: one password.
 2. **Remote commands** (done). `ssh_exec_sync()` / `ssh_exec_async()` /
    `ssh_spawn()` open an `exec` channel. `ssh_spawn()` returned a
-   `GSubprocess`: changed it (and `vfs_spawn()`) to return a small
+   `GSubprocess`: changed it (and `vfs_spawn_process()`) to return a small
    `SshProcess` interface (stdout stream, stdin stream, wait/exit status,
    force-exit) implemented both by a `GSubprocess` and by a channel; the
    few callers (`git_mirror`, `deep_search`, `disk_scan`) adapt.
@@ -173,7 +173,7 @@ The link must never repeat this: one channel's full buffer stops reading
 3. **Programs that want a command line** (done and tested on Windows;
    kernels, language servers):
    they start a local process from `ssh_session_argv()` /
-   `vfs_command_argv()`. Give them a relay instead of `ssh.exe`:
+   `vfs_command_words()`. Give them a relay instead of `ssh.exe`:
    `lookinfiles --ssh-channel <port> <id> <command>`, which copies its
    stdin/stdout/stderr to an `exec` channel the instance opens for that
    command and exits with the channel's status. The callers do not change:
@@ -256,10 +256,9 @@ Settled here so that every step is written the same way.
   (`g_main_context_invoke()` on the default context). In `remote_session.rs`
   the dialog body of `on_ask()` becomes a static helper taking a reply
   callback, shared by `on_ask()` and the new `on_link_ask()`.
-- **`SshProcess`** (done, `core/ssh_process`). A plain opaque struct with
-  `ssh_process_get_stdin()`, `ssh_process_get_stdout()`,
-  `ssh_process_force_exit()`, `ssh_process_wait()` (the exit status, -1
-  unknown) and `ssh_process_free()`, wrapping a `GSubprocess` or a channel
+- **`SshProcess`** (done, `core/ssh_process`). Behind `Process`: `stdin()`,
+  `stdout()`, `force_exit()`, `wait()` (the exit status, -1 unknown),
+  `stopper()` (stops it from another thread) and stopped when dropped, wrapping a `GSubprocess` or a channel
   (whose stderr a thread reads and drops). Worker threads only:
   `ssh_spawn()` refuses the main thread.
 - **Threads.** Every libssh call runs on the link thread, none elsewhere
@@ -316,7 +315,7 @@ Settled here so that every step is written the same way.
     is under the user's profile). `<id>` is a counter, not a secret.
   - The argv is `<program> --ssh-channel <port> <id>`, and the callers
     append the remote command after it, as they do after `ssh ... host`
-    today (`ipynb_run`, `vfs_command_argv()`, `terminal.rs`: the command is
+    today (`ipynb_run`, `vfs_command_words()`, `terminal.rs`: the command is
     not known when `ssh_session_argv()` runs). The relay takes its
     arguments after `<id>` as that command (none: a login shell), reads
     the file, **deletes it at once**, then sends the ticket and the

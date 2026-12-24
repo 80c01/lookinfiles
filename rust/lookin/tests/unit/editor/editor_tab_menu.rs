@@ -59,13 +59,7 @@ fn init() {
     setenv("LANGUAGE", "C");
     fake_lsp::init(None, None);
     // A remote machine never reached: its paths are remote (vfs_is_remote)
-    // SAFETY: a target with its host set (the rest zeroed, as C's
-    // designated initializer); vfs_mount copies what it keeps
-    unsafe {
-        let mut dead: SshTarget = std::mem::zeroed();
-        dead.host = c"tab-menu-dead-host".as_ptr();
-        vfs_mount(c"/virtual/tab-menu".as_ptr(), &dead, c"/srv".as_ptr());
-    }
+    vfs_mount(b"/virtual/tab-menu", &SshTarget::new(b"tab-menu-dead-host", None, 0, None), Some(b"/srv"));
 }
 
 fn fini() {

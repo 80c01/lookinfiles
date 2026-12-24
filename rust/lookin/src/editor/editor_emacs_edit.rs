@@ -612,6 +612,6 @@ pub fn insert_file(tab: &Tab, name: &str) {
             }
             _ => emacs_echo(tab, &format!("{name}: not a UTF-8 text")),
         },
-        Err(e) => emacs_echo(tab, &e.map_or(format!("Cannot read {name}"), |e| e.message().to_string())),
+        Err(e) => emacs_echo(tab, e.message()),
     }
 }

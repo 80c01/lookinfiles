@@ -7,9 +7,9 @@ do not edit. The plan and the rules: [rust.md](rust.md#unsafe-code).
 
 | | start | now | change |
 |---|---:|---:|---:|
-| unsafe | 20341 | 6254 | -14087 |
-| raw_ptr | 38798 | 7036 | -31762 |
-| extern_fn | 6957 | 683 | -6274 |
+| unsafe | 20341 | 6025 | -14316 |
+| raw_ptr | 38798 | 6437 | -32361 |
+| extern_fn | 6957 | 600 | -6357 |
 | static_mut | 0 | 0 | +0 |
 | main_cell | 9 | 0 | -9 |
 | transmute | 264 | 38 | -226 |
@@ -118,9 +118,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 81 parser modules 
 | org/org_table.rs | 21 | 0 | 42 | 0 | safe |
 | org/org_time.rs | 18 | 0 | 39 | 0 | safe |
 
-## Step 4: layer 1 (foundation): 85.6 %
+## Step 4: layer 1 (foundation): 90.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 156 modules of layer 1 (docs/architecture.md) since the end of step 3 (8500 then, 1227 now). 130 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
+Progress = the share of `unsafe` + raw pointers gone from the 159 modules of layer 1 (docs/architecture.md) since the end of step 3 (8712 then, 849 now). 135 modules are fully safe. A module that calls a C library keeps its calls in a few private, commented wrappers: it counts as done when its public API is safe.
 
 | module | unsafe start | unsafe now | raw ptr start | raw ptr now | |
 |---|---:|---:|---:|---:|---|
@@ -155,10 +155,13 @@ Progress = the share of `unsafe` + raw pointers gone from the 156 modules of lay
 | core/remote_disks.rs | 5 | 0 | 18 | 0 | safe |
 | core/run_time.rs | 0 | 0 | 1 | 0 | safe |
 | core/settings_store.rs | 5 | 0 | 13 | 0 | safe |
-| core/sftp_client.rs | 61 | 61 | 292 | 288 | in progress |
+| core/sftp_client.rs | 61 | 61 | 292 | 269 | in progress |
 | core/sftp_proto.rs | 20 | 0 | 46 | 0 | safe |
+| core/sftp_session.rs | 0 | 18 | 0 | 10 | in progress |
 | core/ssh_askpass.rs | 18 | 4 | 122 | 6 | in progress |
-| core/ssh_session.rs | 60 | 57 | 235 | 229 | in progress |
+| core/ssh_link.rs | 51 | 48 | 161 | 135 | in progress |
+| core/ssh_session.rs | 60 | 5 | 235 | 4 | in progress |
+| core/ssh_target.rs | 0 | 0 | 0 | 0 | safe |
 | core/sunburst_layout.rs | 3 | 0 | 8 | 0 | safe |
 | core/sysstat.rs | 33 | 0 | 89 | 0 | safe |
 | core/sysstat_host.rs | 12 | 0 | 23 | 0 | safe |
@@ -166,9 +169,9 @@ Progress = the share of `unsafe` + raw pointers gone from the 156 modules of lay
 | core/text_encoding.rs | 9 | 4 | 18 | 2 | in progress |
 | core/treemap_layout.rs | 2 | 0 | 3 | 0 | safe |
 | core/ui_probe.rs | 6 | 0 | 13 | 0 | safe |
-| core/vfs.rs | 62 | 67 | 206 | 205 | in progress |
-| core/vfs_cache.rs | 6 | 3 | 43 | 3 | in progress |
-| core/vfs_watch.rs | 16 | 1 | 47 | 0 | in progress |
+| core/vfs.rs | 62 | 0 | 206 | 0 | safe |
+| core/vfs_cache.rs | 6 | 0 | 43 | 0 | safe |
+| core/vfs_watch.rs | 16 | 0 | 47 | 0 | safe |
 | core/wsl_distros.rs | 10 | 7 | 25 | 16 | in progress |
 | core/xml_text.rs | 1 | 0 | 4 | 0 | safe |
 | editor/editor_stamp.rs | 4 | 0 | 8 | 0 | safe |
@@ -194,7 +197,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 156 modules of lay
 | git/git_graph.rs | 2 | 0 | 9 | 0 | safe |
 | git/git_lib.rs | 6 | 0 | 40 | 0 | safe |
 | git/git_log.rs | 7 | 0 | 71 | 0 | safe |
-| git/git_mirror.rs | 14 | 4 | 80 | 3 | in progress |
+| git/git_mirror.rs | 14 | 1 | 80 | 0 | in progress |
 | git/git_refs.rs | 6 | 0 | 48 | 0 | safe |
 | git/git_remote.rs | 17 | 0 | 62 | 0 | safe |
 | git/git_repo_info.rs | 20 | 0 | 144 | 0 | safe |
@@ -241,7 +244,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 156 modules of lay
 | preview/preview_doc.rs | 48 | 0 | 135 | 0 | safe |
 | preview/preview_formats.rs | 44 | 0 | 133 | 0 | safe |
 | preview/preview_media.rs | 2 | 2 | 4 | 2 | in progress |
-| preview/preview_source.rs | 6 | 2 | 24 | 6 | in progress |
+| preview/preview_source.rs | 6 | 0 | 24 | 0 | safe |
 | preview/web_address.rs | 6 | 1 | 4 | 1 | in progress |
 | preview/web_keys.rs | 1 | 0 | 0 | 0 | safe |
 | search/deep_query.rs | 16 | 3 | 50 | 7 | in progress |
@@ -281,36 +284,36 @@ Progress = the share of `unsafe` + raw pointers gone from the 156 modules of lay
 | workspace/session_store.rs | 23 | 0 | 88 | 0 | safe |
 | workspace/tab_tree.rs | 13 | 0 | 24 | 0 | safe |
 
-## Step 5: widgets and features (layers 2 to 5): 87.3 %
+## Step 5: widgets and features (layers 2 to 5): 88.3 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 361 modules above layer 1 since the crates of step 5 came in (27689 then, 3513 now). 187 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 360 modules above layer 1 since the crates of step 5 came in (27477 then, 3208 now). 192 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
 | app/ | 2 | 0 | 109 | 16 |
 | canvas/ | 26 | 24 | 1874 | 19 |
-| chrome/ | 13 | 0 | 1817 | 87 |
+| chrome/ | 13 | 0 | 1817 | 77 |
 | clock/ | 1 | 1 | 199 | 0 |
 | code/ | 32 | 26 | 2978 | 62 |
-| core/ | 25 | 4 | 2028 | 1620 |
+| core/ | 24 | 4 | 1816 | 1392 |
 | debug/ | 8 | 5 | 1160 | 14 |
 | diskuse/ | 7 | 6 | 761 | 14 |
-| editor/ | 44 | 24 | 2646 | 405 |
-| explorer/ | 24 | 6 | 1914 | 164 |
+| editor/ | 44 | 25 | 2646 | 403 |
+| explorer/ | 24 | 9 | 1914 | 131 |
 | formats/ | 2 | 0 | 42 | 42 |
 | games/ | 14 | 5 | 468 | 19 |
 | git/ | 13 | 12 | 1219 | 5 |
-| jupyter/ | 12 | 5 | 1122 | 50 |
+| jupyter/ | 12 | 6 | 1122 | 43 |
 | latex/ | 2 | 0 | 148 | 10 |
 | media/ | 12 | 7 | 893 | 22 |
 | notes/ | 4 | 0 | 359 | 28 |
 | office/ | 2 | 2 | 0 | 0 |
 | org/ | 3 | 1 | 110 | 4 |
-| preview/ | 35 | 15 | 2357 | 426 |
+| preview/ | 35 | 15 | 2357 | 419 |
 | search/ | 11 | 6 | 1089 | 22 |
-| sysmon/ | 3 | 1 | 310 | 20 |
-| tasks/ | 6 | 1 | 553 | 87 |
-| terminal/ | 6 | 1 | 741 | 150 |
+| sysmon/ | 3 | 1 | 310 | 10 |
+| tasks/ | 6 | 1 | 553 | 81 |
+| terminal/ | 6 | 1 | 741 | 148 |
 | theme/ | 5 | 3 | 244 | 40 |
 | tools/ | 2 | 1 | 14 | 11 |
 | vim/ | 16 | 14 | 405 | 19 |

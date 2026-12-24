@@ -178,8 +178,7 @@ pub fn remote_search_parse_lines(root: &[u8], d: &[u8], query: &[u8], opts: &Tex
 /// The output of command run in root, or the error (None: no detail)
 fn exec(root: &[u8], cmd: &[u8], cancel: Option<&gtk4::gio::Cancellable>) -> Result<gtk4::glib::Bytes, Option<gtk4::glib::Error>> {
     match vfs_exec_output(root, cmd, cancel) {
-        Ok((out, _status)) => Ok(out.unwrap_or_else(|| gtk4::glib::Bytes::from_static(b""))),
-        // vfs_exec_output() gives an empty error for none
+        Ok((out, _status)) => Ok(out),
         Err(e) => Err((!e.message().is_empty()).then_some(e)),
     }
 }

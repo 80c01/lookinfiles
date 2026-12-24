@@ -344,25 +344,26 @@ unsafe fn relay_program_for(main_program: &CStr, tty: bool) -> Option<CString> {
     Some(main_program.to_owned())
 }
 
+/// The words of the command reaching link through the relay (tty: for a
+/// terminal), None when the link or the relay is not up
+///
 /// # Safety
 /// `link` NULL or a link.
-#[no_mangle]
-pub unsafe extern "C" fn ssh_relay_argv(link: *mut SshLink, tty: Gboolean) -> *mut c_void {
+pub unsafe fn ssh_relay_argv(link: *mut SshLink, tty: bool) -> Option<Vec<Vec<u8>>> {
     if link.is_null() || ssh_link_is_up(link) == 0 {
-        return null_mut();
+        return None;
     }
-    let tty = tty != 0;
     let (port, main_prog, ttl_ms) = {
         let st = state();
         match (&st.program, st.running && st.port != 0) {
             (Some(p), true) => (st.port, p.clone(), if st.ticket_ttl_ms > 0 { st.ticket_ttl_ms } else { TICKET_DEFAULT_TTL_MS }),
-            _ => return null_mut(),
+            _ => return None,
         }
     };
-    let Some(prog) = relay_program_for(&main_prog, tty) else { return null_mut() };
-    let Some(dir) = relay_dir() else { return null_mut() };
+    let Some(prog) = relay_program_for(&main_prog, tty) else { return None };
+    let Some(dir) = relay_dir() else { return None };
     let secret = new_secret();
-    let Some((id, path)) = write_ticket_file(&dir, &secret) else { return null_mut() };
+    let Some((id, path)) = write_ticket_file(&dir, &secret) else { return None };
 
     let t = Ticket { id: id.clone(), secret, path: Some(path), link: ssh_link_ref(link), tty, expires_us: now_us() + ttl_ms as i64 * 1000 };
     {
@@ -370,7 +371,7 @@ pub unsafe extern "C" fn ssh_relay_argv(link: *mut SshLink, tty: Gboolean) -> *m
         if !st.running {
             drop(st);
             drop(t);
-            return null_mut();
+            return None;
         }
         st.tickets.get_or_insert_with(HashMap::new).insert(id.clone(), t);
     }
@@ -378,12 +379,7 @@ pub unsafe extern "C" fn ssh_relay_argv(link: *mut SshLink, tty: Gboolean) -> *m
     let base = take(g_path_get_basename(prog.as_ptr()));
     trace(&format!("relay: issued ticket id={} port={} tty={} helper={}", String::from_utf8_lossy(&id), port, tty as i32, String::from_utf8_lossy(&base)));
 
-    let argv = glib::g_ptr_array_new_with_free_func(Some(glib::g_free));
-    glib::g_ptr_array_add(argv, glib::strdup(prog.as_bytes()).cast());
-    glib::g_ptr_array_add(argv, glib::strdup(b"--ssh-channel").cast());
-    glib::g_ptr_array_add(argv, glib::strdup(format!("{port}").as_bytes()).cast());
-    glib::g_ptr_array_add(argv, glib::strdup(&id).cast());
-    argv.cast()
+    Some(vec![prog.as_bytes().to_vec(), b"--ssh-channel".to_vec(), port.to_string().into_bytes(), id])
 }
 
 // ---------------------------------------------------------------------------

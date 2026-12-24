@@ -145,7 +145,7 @@ pub fn git_remote_parse_changes(d: &[u8], max: c_uint) -> (Vec<GitChange>, bool)
 /// Run command at top: its output, None when it could not run or failed
 fn run(top: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<glib_rs::Bytes> {
     match vfs_exec_output(top, command, cancel) {
-        Ok((out, 0)) => out,
+        Ok((out, 0)) => Some(out),
         _ => None,
     }
 }

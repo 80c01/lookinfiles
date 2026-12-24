@@ -143,6 +143,7 @@ pub mod core {
     pub mod settings_store;
     pub mod sftp_client;
     pub mod sftp_proto;
+    pub mod sftp_session;
     #[cfg(have_libssh)]
     pub mod ssh_channel;
     #[cfg(have_libssh)]
@@ -158,6 +159,7 @@ pub mod core {
     pub mod ssh_askpass;
     pub mod ssh_process;
     pub mod ssh_session;
+    pub mod ssh_target;
     pub mod ssh_watch;
     pub mod sysstat;
     pub mod sysstat_host;

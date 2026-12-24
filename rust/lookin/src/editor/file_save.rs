@@ -110,11 +110,6 @@ fn read_only(path: &[u8]) -> gtk4::glib::Error {
     gtk4::glib::Error::new(gtk4::glib::FileError::Acces, &message)
 }
 
-/// A failure's GError, "error" when it gave none
-fn failure(error: Option<gtk4::glib::Error>) -> gtk4::glib::Error {
-    error.unwrap_or_else(|| gtk4::glib::Error::new(gtk4::gio::IOErrorEnum::Failed, "error"))
-}
-
 /// A remote machine's file over SFTP (never the local folder it is seen
 /// at); None for a local path
 fn save_remote(path: &[u8], text: &[u8]) -> Option<Result<(), gtk4::glib::Error>> {
@@ -123,7 +118,6 @@ fn save_remote(path: &[u8], text: &[u8]) -> Option<Result<(), gtk4::glib::Error>
     }
     // links followed, mode kept, atomic
     let Err(error) = vfs::vfs_write_contents(path, text, 0o644) else { return Some(Ok(())) };
-    let error = failure(error);
     if error.matches(gtk4::gio::IOErrorEnum::PermissionDenied) {
         return Some(Err(read_only(path)));
     }

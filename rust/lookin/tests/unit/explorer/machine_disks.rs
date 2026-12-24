@@ -292,12 +292,9 @@ fn add_machine(id: &str, host: &str, mount: &str, connected: bool) -> MachineRef
     m.is_connected = connected;
     if connected {
         let t = m.target();
-        // SAFETY: the machine's target (its strings alive); a new string back
-        let sock = unsafe { owned(ssh_session_control_path(&t)) }.expect("control path");
+        let sock = ssh_session_control_path(&t).expect("control path");
         std::fs::write(&sock, "").unwrap(); // the master is "up"
-        let (mc, root) = (cstr(mount), cstr(&dirs().remote_root));
-        // SAFETY: C strings, the target copied by vfs_mount()
-        unsafe { vfs_mount(mc.as_ptr(), &t, root.as_ptr()) };
+        vfs_mount(mount.as_bytes(), &t, Some(dirs().remote_root.as_bytes()));
     }
     lookin::explorer::remote_store::add_machine(app(), m)
 }

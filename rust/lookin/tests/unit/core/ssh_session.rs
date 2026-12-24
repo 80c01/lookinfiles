@@ -2,14 +2,14 @@
 //! commands, run with a fake ssh (a shell script); and ssh_process on a
 //! subprocess.
 
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, unsetenv, Suite};
-use gio::ffi as gio_ffi;
-use glib::ffi::{g_bytes_get_data, g_bytes_unref, g_error_free, g_main_loop_new, g_main_loop_quit, g_main_loop_run, g_main_loop_unref, GError, GMainLoop, GPtrArray};
-use lookin::core::ssh_process::*;
+use crate::support::{setenv, tmp_dir, unsetenv, Suite};
+use gtk4::prelude::*;
+use lookin::core::ssh_process::{Process, SshProcess};
 use lookin::core::ssh_session::*;
-use std::ffi::{c_char, c_int, c_void, CString};
-use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::cell::RefCell;
+use std::ffi::c_int;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Mutex;
 
 pub const SUITE: Suite = Suite {
@@ -29,12 +29,8 @@ pub const SUITE: Suite = Suite {
 };
 
 // SshArgvFlags and SshTransport of core/ssh_session.rs
-const SSH_ARGV_TTY: c_int = 1 << 0;
 const SSH_ARGV_MASTER: c_int = 1 << 1;
-const SSH_ARGV_NO_MUX: c_int = 1 << 2;
 const SSH_TRANSPORT_OPENSSH_MUX: c_int = 1;
-#[cfg(have_libssh)]
-use lookin::core::ssh_session::SSH_TRANSPORT_LIBSSH;
 
 static TMP_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -75,8 +71,7 @@ fn init() {
     let fake = dir.join("fake-ssh");
     std::fs::write(&fake, FAKE_SSH).unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let f = cstr(fake.to_str().unwrap());
-        ssh_session_set_program(Some(f.to_bytes()));
+    ssh_session_set_program(fake.to_str().map(str::as_bytes));
     *TMP_DIR.lock().unwrap() = Some(dir);
 }
 
@@ -86,59 +81,34 @@ fn fini() {
     }
 }
 
-/// An SshTarget and the strings it points to
-struct Target {
-    _strs: Vec<CString>,
-    t: SshTarget,
+fn target(host: &str, user: Option<&str>, port: c_int, identity: Option<&str>) -> SshTarget {
+    SshTarget::new(host.as_bytes(), user.map(str::as_bytes), port, identity.map(str::as_bytes))
 }
 
-fn target(host: &str, user: Option<&str>, port: c_int, identity: Option<&str>) -> Target {
-    let h = cstr(host);
-    let u = user.map(cstr);
-    let i = identity.map(cstr);
-    let t = SshTarget { host: h.as_ptr(), user: u.as_ref().map_or(null(), |c| c.as_ptr()), port, identity_file: i.as_ref().map_or(null(), |c| c.as_ptr()) };
-    let mut strs = vec![h];
-    strs.extend(u);
-    strs.extend(i);
-    Target { _strs: strs, t }
+fn argv_of(t: &SshTarget, flags: c_int) -> Vec<String> {
+    ssh_session_argv(t, flags).into_iter().map(|a| String::from_utf8(a).unwrap()).collect()
 }
 
-fn argv_of(t: &Target, flags: c_int) -> Vec<Option<String>> {
-    // SAFETY: a live target; the array handed over, unreffed
-    unsafe {
-        let a = ssh_session_argv(&t.t, flags).cast::<GPtrArray>();
-        let v = (0..(*a).len as usize).map(|i| borrowed(*(*a).pdata.add(i) as *const c_char).map(String::from)).collect();
-        glib::ffi::g_ptr_array_unref(a);
-        v
-    }
+fn has_arg(argv: &[String], arg: &str) -> bool {
+    argv.iter().any(|a| a == arg)
 }
 
-fn has_arg(argv: &[Option<String>], arg: &str) -> bool {
-    argv.iter().any(|a| a.as_deref() == Some(arg))
+fn has_prefix_arg(argv: &[String], prefix: &str) -> bool {
+    argv.iter().any(|a| a.starts_with(prefix))
 }
 
-fn has_prefix_arg(argv: &[Option<String>], prefix: &str) -> bool {
-    argv.iter().any(|a| a.as_deref().is_some_and(|a| a.starts_with(prefix)))
-}
-
-fn destination(t: &Target) -> Option<String> {
-    // SAFETY: a live target; the text handed over
-    unsafe { owned(ssh_session_destination(&t.t)) }
-}
-
-fn control_path_of(t: &Target) -> String {
-    // SAFETY: a live target; the path handed over
-    unsafe { owned(ssh_session_control_path(&t.t)) }.unwrap()
+fn control_path_of(t: &SshTarget) -> PathBuf {
+    ssh_session_control_path(t).unwrap()
 }
 
 fn argv() {
     let t = target("srv", Some("me"), 2222, Some("/keys/id rsa"));
-    assert_eq!(destination(&t).as_deref(), Some("me@srv"));
+    assert_eq!(ssh_session_destination(&t), b"me@srv");
     let bare = target("srv", Some(""), 0, None);
-    assert_eq!(destination(&bare).as_deref(), Some("srv"));
+    assert_eq!(ssh_session_destination(&bare), b"srv");
 
     let argv = argv_of(&t, 0);
-    assert_eq!(argv.last().unwrap().as_deref(), Some("me@srv"));
+    assert_eq!(argv.last().unwrap(), "me@srv");
     assert!(has_arg(&argv, "Port=2222"));
     assert!(has_arg(&argv, "IdentityFile=\"/keys/id rsa\""));
     assert!(has_arg(&argv, "StrictHostKeyChecking=accept-new"));
@@ -165,11 +135,10 @@ fn argv() {
 
 static MISSING: Mutex<(u32, Option<String>)> = Mutex::new((0, None));
 
-unsafe extern "C" fn on_missing(t: *const SshTarget, _data: *mut c_void) {
+fn on_missing(t: &SshTarget) {
     let mut m = MISSING.lock().unwrap();
     m.0 += 1;
-    // SAFETY: the target of the call
-    m.1 = unsafe { borrowed((*t).host) }.map(String::from);
+    m.1 = Some(String::from_utf8(t.host().to_vec()).unwrap());
 }
 
 fn missing_calls() -> u32 {
@@ -179,8 +148,7 @@ fn missing_calls() -> u32 {
 /// A command through a master that is not open asks the application for it;
 /// the master itself, sshfs and terminals (NO_MUX) do not
 fn master_missing() {
-    // SAFETY: a callback of ours, removed at the end
-    unsafe { ssh_session_on_master_missing(Some(on_missing), null_mut()) };
+    ssh_session_on_master_missing(Some(on_missing));
     let t = target("lonely", None, 0, None);
     MISSING.lock().unwrap().0 = 0;
     argv_of(&t, 0);
@@ -194,8 +162,7 @@ fn master_missing() {
     argv_of(&t, 0);
     assert_eq!(missing_calls(), 1);
     let _ = std::fs::remove_file(&sock);
-    // SAFETY: no callback
-    unsafe { ssh_session_on_master_missing(None, null_mut()) };
+    ssh_session_on_master_missing(None);
     MISSING.lock().unwrap().1 = None;
 }
 
@@ -209,201 +176,127 @@ fn control_path() {
     let pc = control_path_of(&c);
     assert_eq!(pa, pb); // 0 is port 22
     assert_ne!(pa, pc);
-    assert!(pa.starts_with(tmp().to_str().unwrap()));
-    let base = Path::new(&pa).file_name().unwrap().to_str().unwrap().to_string();
+    assert!(pa.starts_with(tmp()));
+    let base = pa.file_name().unwrap().to_str().unwrap();
     assert!(base.starts_with(&format!("{}-", std::process::id())));
-    assert!(pa.len() < 100);
+    assert!(pa.as_os_str().len() < 100);
 
     // A socket of a process gone is removed, ours stays
-    let dir = Path::new(&pa).parent().unwrap();
+    let dir = pa.parent().unwrap();
     let stale = dir.join("2147483600-0123456789abcdef");
     std::fs::write(&stale, "").unwrap();
     std::fs::write(&pa, "").unwrap();
     assert_eq!(ssh_session_cleanup_stale(), 1);
     assert!(!stale.exists());
-    assert!(Path::new(&pa).exists());
+    assert!(pa.exists());
     let _ = std::fs::remove_file(&pa);
 }
 
-struct Result {
-    looper: *mut GMainLoop,
-    status: c_int,
-    out: Option<String>,
-    err: Option<String>,
-    ok: bool,
-    text: Option<String>,
-    calls: u32,
-}
-
-/// A Result of the case, read through the pointer its callbacks get
-fn new_result() -> *mut Result {
-    // SAFETY: a new main loop, unreffed with the Result
-    let looper = unsafe { g_main_loop_new(null_mut(), 0) };
-    Box::into_raw(Box::new(Result { looper, status: 0, out: None, err: None, ok: false, text: None, calls: 0 }))
-}
-
-fn res<'a>(r: *mut Result) -> &'a mut Result {
-    // SAFETY: a Result of new_result(), not freed yet; used for one statement
-    unsafe { &mut *r }
-}
-
-fn free_result(r: *mut Result) {
-    // SAFETY: a Result of new_result(), no call pending
-    let r = unsafe { Box::from_raw(r) };
-    // SAFETY: our main loop
-    unsafe { g_main_loop_unref(r.looper) };
-}
-
-fn run_loop(r: *mut Result) {
-    let l = res(r).looper;
-    // SAFETY: our main loop
-    unsafe { g_main_loop_run(l) };
-}
-
-unsafe extern "C" fn on_exec(status: c_int, out: *const c_char, err: *const c_char, _error: *const c_void, data: *mut c_void) {
-    let r = res(data.cast());
-    r.status = status;
-    // SAFETY: NULL or strings of the call
-    unsafe {
-        r.out = borrowed(out).map(String::from);
-        r.err = borrowed(err).map(String::from);
-        g_main_loop_quit(r.looper);
+/// Run the main loop until slot is filled: its value
+fn wait_for<T>(slot: &Rc<RefCell<Option<T>>>) -> T {
+    while slot.borrow().is_none() {
+        crate::support::iterate(true);
     }
+    slot.take().unwrap()
 }
 
-fn exec_async(t: &Target, cmd: &str, input: Option<&str>, r: *mut Result) {
-    let (c, i) = (cstr(cmd), input.map(cstr));
-    // SAFETY: a live target; C strings (copied); the Result outlives the call
-    unsafe { ssh_exec_async(&t.t, c.as_ptr(), i.as_ref().map_or(null(), |i| i.as_ptr()), null_mut(), Some(on_exec), r.cast()) };
+fn exec_async(t: &SshTarget, cmd: &str, input: &str) -> SshReply {
+    let slot = Rc::new(RefCell::new(None));
+    let s = slot.clone();
+    ssh_exec_async(t, cmd.as_bytes(), input.as_bytes(), None, move |r| {
+        s.replace(Some(r));
+    });
+    assert!(slot.borrow().is_none()); // never before it returns
+    wait_for(&slot)
 }
 
 fn set_env(name: &str, value: Option<&str>) {
     ssh_session_set_env(name.as_bytes(), value.map(str::as_bytes));
 }
 
-fn exec_sync(t: &Target, cmd: &str, status: &mut c_int, out: &mut *mut c_void, error: &mut *mut GError) -> bool {
-    let c = cstr(cmd);
-    // SAFETY: a live target; a C string; out slots of ours
-    unsafe { ssh_exec_sync(&t.t, c.as_ptr(), null_mut(), null_mut(), status, out, (error as *mut *mut GError).cast()) != 0 }
-}
-
 fn exec() {
     set_env("FOO", Some("bar"));
     let t = target("srv", Some("me"), 0, None);
-    let r = new_result();
     // No master open: fails at once, ssh not run
-    exec_async(&t, "true", None, r);
-    run_loop(r);
-    assert_eq!(res(r).status, -1);
-    assert_eq!(res(r).out.as_deref(), Some(""));
+    let r = exec_async(&t, "true", "");
+    assert_eq!(r.status, -1);
+    assert_eq!(r.out, b"");
+    assert!(r.error.unwrap().matches(gio::IOErrorEnum::NotConnected));
 
     let sock = control_path_of(&t); // the master is open
     std::fs::write(&sock, "").unwrap();
-    exec_async(&t, "cat /proc/stat", Some("input"), r);
-    run_loop(r);
-    assert_eq!(res(r).status, 0);
-    assert_eq!(res(r).out.as_deref(), Some("me@srv|cat /proc/stat|bar|input"));
+    let r = exec_async(&t, "cat /proc/stat", "input");
+    assert_eq!(r.status, 0);
+    assert_eq!(r.out, b"me@srv|cat /proc/stat|bar|input");
     set_env("FOO", None);
 
     let bad = target("fail", None, 0, None);
     let bad_sock = control_path_of(&bad);
     std::fs::write(&bad_sock, "").unwrap();
-    exec_async(&bad, "true", None, r);
-    run_loop(r);
-    assert_eq!(res(r).status, 255);
-    assert!(res(r).err.as_deref().unwrap().contains("Permission denied"));
+    let r = exec_async(&bad, "true", "");
+    assert_eq!(r.status, 255);
+    assert!(String::from_utf8(r.err).unwrap().contains("Permission denied"));
 
     // The same, waiting (worker threads): stdin closed at once
-    let mut status: c_int = -2;
-    let mut out: *mut c_void = null_mut();
-    let mut error: *mut GError = null_mut();
-    assert!(exec_sync(&t, "ls", &mut status, &mut out, &mut error));
-    assert!(error.is_null());
+    let (out, status) = ssh_exec_sync(&t, b"ls", None, None).unwrap();
     assert_eq!(status, 0);
-    // SAFETY: the bytes handed over, unreffed
-    unsafe {
-        let mut n = 0usize;
-        let data = g_bytes_get_data(out.cast(), &mut n) as *const u8;
-        assert_eq!(std::slice::from_raw_parts(data, n), b"me@srv|ls||"); // no input
-        g_bytes_unref(out.cast());
-    }
-    out = null_mut();
-    assert!(!exec_sync(&bad, "true", &mut status, &mut out, &mut error));
-    // SAFETY: the error of ours
-    unsafe {
-        assert!(borrowed((*error).message).unwrap().contains("Permission denied"));
-        g_error_free(error);
-    }
-    assert!(out.is_null());
+    assert_eq!(&out[..], b"me@srv|ls||"); // no input
+    let error = ssh_exec_sync(&bad, b"true", None, None).unwrap_err();
+    assert_eq!(error.message(), "Permission denied (publickey)."); // stripped
 
     let _ = std::fs::remove_file(&sock);
     let _ = std::fs::remove_file(&bad_sock);
-    free_result(r);
 }
 
-unsafe extern "C" fn on_ready(_m: *mut SshMaster, ok: c_int, text: *const c_char, data: *mut c_void) {
-    let r = res(data.cast());
-    r.ok = ok != 0;
-    // SAFETY: NULL or the text of the call; our main loop
-    unsafe {
-        r.text = borrowed(text).map(String::from);
-        g_main_loop_quit(r.looper);
+/// The calls of a master's ready(): ok and the text
+type Calls = Rc<RefCell<Vec<(bool, String)>>>;
+
+fn master_start(t: &SshTarget) -> (SshMaster, Calls) {
+    let calls = Calls::default();
+    let c = calls.clone();
+    let m = SshMaster::start(t, move |ok, text| c.borrow_mut().push((ok, String::from_utf8(text.to_vec()).unwrap())));
+    assert!(calls.borrow().is_empty()); // from the main loop
+    while calls.borrow().is_empty() {
+        crate::support::iterate(true);
     }
-    r.calls += 1;
-}
-
-fn master_start(t: &Target, r: *mut Result) -> *mut SshMaster {
-    // SAFETY: a live target; the Result outlives the master
-    unsafe { ssh_master_start(&t.t, Some(on_ready), r.cast()) }
+    (m, calls)
 }
 
 fn master() {
     let t = target("srv", Some("me"), 0, None);
-    let r = new_result();
-    let m = master_start(&t, r);
-    run_loop(r);
-    assert!(res(r).ok);
-    assert_eq!(res(r).calls, 1);
-    // SAFETY: the master of ours, stopped below
-    unsafe {
-        assert!(ssh_master_is_up(m) != 0);
-        let sock = control_path_of(&t);
-        assert!(Path::new(&sock).exists());
-        ssh_master_stop(m);
-        assert!(!Path::new(&sock).exists());
-    }
+    let (m, calls) = master_start(&t);
+    assert_eq!(*calls.borrow(), [(true, String::new())]);
+    assert!(m.is_up());
+    let sock = control_path_of(&t);
+    assert!(sock.exists());
+    drop(m);
+    assert!(!sock.exists());
     // The process wait ends after the stop: no call
     for _ in 0..50 {
         crate::support::iterate(false);
     }
     std::thread::sleep(std::time::Duration::from_millis(100));
     while crate::support::iterate(false) {}
-    assert_eq!(res(r).calls, 1);
+    assert_eq!(calls.borrow().len(), 1);
 
-    let bad = target("fail", None, 0, None);
-    res(r).calls = 0;
-    res(r).text = None;
-    let m = master_start(&bad, r);
-    run_loop(r);
-    assert!(!res(r).ok);
-    assert!(res(r).text.as_deref().unwrap().contains("Permission denied"));
-    // SAFETY: the master of ours
-    unsafe {
-        assert!(ssh_master_is_up(m) == 0);
-        ssh_master_stop(m);
-    }
+    let (m, calls) = master_start(&target("fail", None, 0, None));
+    assert_eq!(*calls.borrow(), [(false, "Permission denied (publickey).".to_owned())]);
+    assert!(!m.is_up());
+    drop(m);
+
+    // Dropped before it is ready: no call
+    let called = Rc::new(RefCell::new(false));
+    let c = called.clone();
+    drop(SshMaster::start(&t, move |_, _| *c.borrow_mut() = true));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    while crate::support::iterate(false) {}
+    assert!(!*called.borrow());
 
     // ssh missing
-        ssh_session_set_program(Some(b"/nonexistent/ssh"));
-    res(r).calls = 0;
-    res(r).text = None;
-    let m = master_start(&t, r);
-    run_loop(r);
-    assert!(!res(r).ok);
-    assert!(res(r).text.is_some());
-    // SAFETY: the master of ours
-    unsafe { ssh_master_stop(m) };
-    free_result(r);
+    ssh_session_set_program(Some(b"/nonexistent/ssh"));
+    let (_m, calls) = master_start(&t);
+    assert!(!calls.borrow()[0].0);
+    assert!(!calls.borrow()[0].1.is_empty());
 }
 
 fn transport() {
@@ -438,57 +331,45 @@ fn transport() {
     }
 }
 
-/// A GSubprocess of sh -c script, unreffed with it
-struct Sub(*mut gio_ffi::GSubprocess);
+const NO: Option<&gio::Cancellable> = None;
 
-impl Drop for Sub {
-    fn drop(&mut self) {
-        // SAFETY: our reference
-        unsafe { glib::gobject_ffi::g_object_unref(self.0.cast()) };
-    }
+fn sh(script: &str) -> gio::Subprocess {
+    let flags = gio::SubprocessFlags::STDIN_PIPE | gio::SubprocessFlags::STDOUT_PIPE | gio::SubprocessFlags::STDERR_SILENCE;
+    gio::Subprocess::newv(&["sh".as_ref(), "-c".as_ref(), script.as_ref()], flags).unwrap()
 }
 
-fn sh(script: &str) -> Sub {
-    let argv = crate::support::CStrv::new(&["sh", "-c", script]);
-    // SAFETY: a NULL-ended argv; the subprocess handed over
-    let sp = unsafe {
-        gio_ffi::g_subprocess_newv(argv.as_ptr(), gio_ffi::G_SUBPROCESS_FLAGS_STDIN_PIPE | gio_ffi::G_SUBPROCESS_FLAGS_STDOUT_PIPE | gio_ffi::G_SUBPROCESS_FLAGS_STDERR_SILENCE, null_mut())
-    };
-    assert!(!sp.is_null());
-    Sub(sp)
+fn process_of(p: &gio::Subprocess) -> Process {
+    SshProcess::of_subprocess(p.clone()).into()
 }
 
 /// An SshProcess over a subprocess: its pipes, its status, a stop
 fn process() {
-    // SAFETY: subprocesses of ours; the processes freed once
-    unsafe {
-        let sp = sh("cat; exit 3");
-        let p = ssh_process_new_subprocess(sp.0.cast());
-        assert!(ssh_process_get_stdin(p) == gio_ffi::g_subprocess_get_stdin_pipe(sp.0).cast());
-        assert!(ssh_process_get_stdout(p) == gio_ffi::g_subprocess_get_stdout_pipe(sp.0).cast());
-        let stdin: *mut gio_ffi::GOutputStream = ssh_process_get_stdin(p).cast();
-        assert!(gio_ffi::g_output_stream_write_all(stdin, c"ping".as_ptr().cast_mut().cast(), 4, null_mut(), null_mut(), null_mut()) != 0);
-        gio_ffi::g_output_stream_close(stdin, null_mut(), null_mut());
-        let mut buf = [0u8; 16];
-        let mut got = 0usize;
-        let stdout: *mut gio_ffi::GInputStream = ssh_process_get_stdout(p).cast();
-        assert!(gio_ffi::g_input_stream_read_all(stdout, buf.as_mut_ptr().cast(), buf.len() - 1, &mut got, null_mut(), null_mut()) != 0);
-        assert_eq!(&buf[..got], b"ping");
-        assert_eq!(ssh_process_wait(p), 3);
-        ssh_process_free(p);
+    let sp = sh("cat; exit 3");
+    let mut p = process_of(&sp);
+    assert_eq!(p.try_stdin(), sp.stdin_pipe());
+    assert_eq!(p.try_stdout(), sp.stdout_pipe());
+    p.stdin().write_all(b"ping", NO).unwrap();
+    p.stdin().close(NO).unwrap();
+    let mut buf = [0u8; 16];
+    let (n, _) = p.stdout().read_all(&mut buf[..], NO).unwrap();
+    assert_eq!(&buf[..n], b"ping");
+    assert_eq!(p.wait(), 3);
 
-        // Killed: no exit status
-        let hang = sh("exec sleep 30");
-        let p = ssh_process_new_subprocess(hang.0.cast());
-        ssh_process_force_exit(p);
-        assert_eq!(ssh_process_wait(p), -1);
-        ssh_process_free(p);
+    // Killed: no exit status
+    let mut p = process_of(&sh("exec sleep 30"));
+    p.force_exit();
+    assert_eq!(p.wait(), -1);
 
-        // Freed while running: stopped
-        let left = sh("exec sleep 30");
-        ssh_process_free(ssh_process_new_subprocess(left.0.cast()));
-        assert!(gio_ffi::g_subprocess_wait(left.0, null_mut(), null_mut()) != 0);
-        assert!(gio_ffi::g_subprocess_get_if_signaled(left.0) != 0);
-        ssh_process_free(null_mut());
-    }
+    // Stopped by another thread while waited for
+    let mut p = process_of(&sh("exec sleep 30"));
+    let stopper = p.stopper();
+    let t = std::thread::spawn(move || stopper.stop());
+    assert_eq!(p.wait(), -1);
+    t.join().unwrap();
+
+    // Dropped while running: stopped
+    let left = sh("exec sleep 30");
+    drop(process_of(&left));
+    left.wait(NO).unwrap();
+    assert!(left.has_signaled());
 }

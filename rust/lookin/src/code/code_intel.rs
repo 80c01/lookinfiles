@@ -233,11 +233,6 @@ fn server_key(ci: &RefCell<CodeIntel>, tab: &Tab) -> Option<ServerKey> {
     Some(ServerKey { key, argv, root })
 }
 
-/// The message of an error, "-" without one
-fn error_text(e: Option<&glib::Error>) -> String {
-    e.map_or_else(|| "-".into(), |e| e.message().to_string())
-}
-
 /// A server on a remote machine for the project at root: the first of the
 /// command lines installed there, run through ssh in a login shell (its
 /// PATH: ~/.local/bin...), the paths of the messages mapped between the
@@ -258,7 +253,7 @@ fn start_remote(ci: &RefCell<CodeIntel>, lines: &[Vec<u8>], root: &[u8], on_stat
                 abs
             }
             Err(e) => {
-                remote_trace(|| format!("lsp: the machine's folder is unknown: {}", error_text(e.as_ref())));
+                remote_trace(|| format!("lsp: the machine's folder is unknown: {}", e.message()));
                 return None;
             }
         },
@@ -269,7 +264,7 @@ fn start_remote(ci: &RefCell<CodeIntel>, lines: &[Vec<u8>], root: &[u8], on_stat
     let argv = vfs_command_words(root, &command);
     remote_trace(|| {
         let msg = match &argv {
-            Err(e) => format!(": {}", error_text(e.as_ref())),
+            Err(e) => format!(": {}", e.message()),
             Ok(_) => String::new(),
         };
         format!("lsp: starting a remote server ({} command lines){msg}", lines.len())

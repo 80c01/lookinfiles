@@ -1593,6 +1593,13 @@ pub fn build_filename(dir: &[u8], name: &[u8]) -> Vec<u8> {
     unsafe { take(g_build_filename(d.as_ptr(), n.as_ptr(), std::ptr::null::<c_char>())) }.unwrap_or_default()
 }
 
+/// g_file_test() of a path (cut at a NUL)
+pub fn file_test(path: &[u8], test: std::ffi::c_int) -> bool {
+    let p = cstring(path);
+    // SAFETY: a C string
+    unsafe { gtk4::glib::ffi::g_file_test(p.as_ptr(), test as gtk4::glib::ffi::GFileTest) != 0 }
+}
+
 /// g_strerror() of an errno value
 pub fn strerror(code: std::ffi::c_int) -> Vec<u8> {
     extern "C" {

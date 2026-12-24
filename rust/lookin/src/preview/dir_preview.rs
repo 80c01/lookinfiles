@@ -12,7 +12,7 @@ use crate::core::file_types::file_kind_from_name;
 use crate::core::file_types::{FILE_KIND_MARKDOWN, FILE_KIND_ORG, FILE_KIND_TEXT};
 use crate::core::profile;
 use crate::core::remote_path;
-use crate::core::vfs::{vfs_is_remote, vfs_list, VfsEntry};
+use crate::core::vfs::{vfs_is_remote, vfs_list_entries};
 use crate::diskuse::disk_usage_tab::disk_usage_tab_show;
 use crate::gettext::{ctr, ntr, tr};
 use crate::git::git_remote::git_remote_branch;
@@ -45,11 +45,10 @@ use crate::theme::text_tags::{text_tag_create, TagVal};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
+use gtk4::glib::translate::ToGlibPtr;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_long, c_uint, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 /// Wait before reading: holding j/k through folders starts no work until the
@@ -170,39 +169,20 @@ fn remote_listing(job: &mut DirPreviewJob, cancellable: &gio::Cancellable) -> bo
     if !vfs_is_remote(&job.full) {
         return false;
     }
-    let full = cstring(&job.full);
-    let mut entries: Vec<(Vec<u8>, bool, u64, i64)> = Vec::new();
-    // SAFETY: a C string, a cancellable, an error location; the list is
-    // a GPtrArray of VfsEntry, read then freed
-    let listed = unsafe {
-        let mut error = null_mut();
-        let cancel: *mut gio::ffi::GCancellable = cancellable.to_glib_none().0;
-        let list = vfs_list(full.as_ptr(), cancel.cast(), &mut error).cast::<glib::ffi::GPtrArray>();
-        if list.is_null() {
-            drop(from_glib_full::<_, Option<glib::Error>>(error.cast::<glib::ffi::GError>()));
-            false
-        } else {
-            for &e in crate::glib::ptr_array_items::<VfsEntry>(list.cast()) {
-                let e = &*e;
-                entries.push((cstr(e.name).unwrap_or_default().to_vec(), e.is_dir != FALSE, e.size as u64, e.mtime));
-            }
-            glib::ffi::g_ptr_array_unref(list);
-            true
-        }
-    };
-    if !listed {
+    let Ok(entries) = vfs_list_entries(&job.full, Some(cancellable)) else {
         job.unreadable = true; // never the empty local folder it is seen at
         return true;
-    }
+    };
     let mut repository = false; // holds .git: a repository's top
-    for (name, is_dir, size, mtime) in entries {
+    for e in entries {
+        let (name, is_dir) = (e.name, e.is_dir);
         if name == b".git" {
             repository = true;
         }
         if !job.show_hidden && name.first() == Some(&b'.') {
             continue;
         }
-        if !summary_of(job).add(&name, is_dir, if is_dir { 0 } else { size }, mtime) {
+        if !summary_of(job).add(&name, is_dir, if is_dir { 0 } else { e.size as u64 }, e.mtime) {
             break;
         }
     }

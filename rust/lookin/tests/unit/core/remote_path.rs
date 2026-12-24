@@ -2,10 +2,10 @@
 //! remote machine shown as "<machine>:<remote path>" and read back.
 
 use lookin::core::app_types::App;
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi::g_strdup;
 use lookin::core::app_events::{app_events_free, app_notice_get};
-use lookin::core::remote_path::{self as rp, remote_path_locate};
+use lookin::core::remote_path as rp;
 use lookin::core::ssh_session::SshTarget;
 use lookin::core::vfs::{vfs_mount, vfs_unmount};
 use lookin::explorer::remote_store::{add_machine, remote_free, MachineRef, RemoteMachine};
@@ -147,10 +147,6 @@ fn from_display() {
     check_parse("sr:~", None, false, None);
 }
 
-fn empty_target() -> SshTarget {
-    SshTarget { host: null(), user: null(), port: 0, identity_file: null() }
-}
-
 fn connected_machines() {
     let app = new_app();
     add(app, "rem_0", Some("srv"), Some("off.example"), None, Some("/mnt/off"), false);
@@ -166,19 +162,6 @@ fn connected_machines() {
     assert!(local.is_none());
     assert!(!parse(app, "/tmp", &mut local));
 
-    let mut t = empty_target();
-    let mut remote: *mut c_char = null_mut();
-    let mut machine: *mut c_char = null_mut();
-    let nb = cstr(&m("/nb/a.ipynb"));
-    // SAFETY: an app of ours; C strings; outputs handed over
-    unsafe {
-        assert!(remote_path_locate(app, nb.as_ptr(), &mut t, &mut remote, &mut machine) != 0);
-        assert_eq!(borrowed(t.host), Some("srv.example"));
-        assert_eq!(owned(remote).as_deref(), Some("/data/nb/a.ipynb"));
-        assert_eq!(owned(machine).as_deref(), Some("srv.example"));
-        assert!(remote_path_locate(app, c"/mnt/off/a".as_ptr(), &mut t, &mut remote, &mut machine) == 0); // not connected
-        assert!(remote.is_null());
-    }
     let loc = rp::locate(app, m("/nb/a.ipynb").as_bytes()).expect("located");
     assert_eq!(loc.machine.host_bytes().as_deref(), Some(&b"srv.example"[..]));
     assert_eq!(loc.remote, b"/data/nb/a.ipynb");
@@ -302,11 +285,11 @@ fn edges() {
     assert!(rp::active(app).is_none());
 
     // Refused on a vfs mount (a remote path), with the message shown
-    let fake = SshTarget { host: c"fakehost".as_ptr(), user: c"u".as_ptr(), port: 22, identity_file: c"".as_ptr() };
-    // SAFETY: C strings; a target of ours (copied by vfs_mount); the notice
+    let fake = SshTarget::new(b"fakehost", Some(b"u"), 22, None);
+    // SAFETY: an app of ours; the notice
     // kept by app_events
     unsafe {
-        vfs_mount(c"/vfs-rp".as_ptr(), &fake, c"/srv".as_ptr());
+        vfs_mount(b"/vfs-rp", &fake, Some(b"/srv"));
         assert!(!rp::refuse(app, b"/tmp/x", b"No"));
         assert!(app_notice_get(app, null_mut(), null_mut()).is_null());
         assert!(rp::refuse(app, b"/vfs-rp/a", b"Not on remote machines"));

@@ -17,7 +17,6 @@ use crate::glib as g;
 use crate::notes::notebook_icons::bookmark_folder_icon_normalize;
 use std::cell::RefCell;
 use std::ffi::{c_int, CStr, CString};
-use std::ptr::null;
 use std::rc::Rc;
 
 /// A machine of the store, shared
@@ -204,10 +203,6 @@ fn set(f: &mut Option<CString>, v: Option<&[u8]>) {
     *f = v.map(g::cstring);
 }
 
-fn ptr(f: &Option<CString>) -> *const std::ffi::c_char {
-    f.as_ref().map_or(null(), |c| c.as_ptr())
-}
-
 impl RemoteMachine {
     /// A new machine, every field None or 0
     pub fn new() -> RemoteMachine {
@@ -277,10 +272,10 @@ impl RemoteMachine {
         self.set_folder_id(folder.map(|f| &f.id[..]))
     }
 
-    /// Where ssh connects for the machine: its strings borrowed, valid
-    /// while the machine lives and these fields are not set again
+    /// Where ssh connects for the machine
     pub fn target(&self) -> SshTarget {
-        SshTarget { host: ptr(&self.host), user: ptr(&self.user), port: self.port, identity_file: ptr(&self.identity_file) }
+        let text = |s: &Option<CString>| s.as_ref().map(|c| c.as_bytes().to_vec());
+        SshTarget::new(&text(&self.host).unwrap_or_default(), text(&self.user).as_deref(), self.port, text(&self.identity_file).as_deref())
     }
 
     /// The mounts of the machine: (local folder, remote root), its

@@ -150,7 +150,7 @@ fn is_remote(path: &CStr) -> bool {
     vfs_is_remote(path.to_bytes())
 }
 
-/// vfs_list() of a remote folder: its entries, or the error
+/// vfs_list_entries() of a remote folder: its entries, or the error
 fn remote_list(path: &CStr, cancellable: Option<&gio::Cancellable>) -> Result<Vec<RemoteEntry>, Option<gtk4::glib::Error>> {
     Ok(vfs_list_entries(path.to_bytes(), cancellable)?
         .into_iter()

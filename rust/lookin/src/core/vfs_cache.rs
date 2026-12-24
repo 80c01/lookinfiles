@@ -3,15 +3,13 @@
 //! the same; the least recently used copies go past a limit. Worker
 //! threads.
 
-use super::vfs::{vfs_read_range, vfs_stat, VfsEntry};
+use super::vfs::{vfs_read_range, vfs_stat};
 use crate::gettext::tr;
 use crate::glib;
 use gtk4::gio::{Cancellable, IOErrorEnum};
-use gtk4::glib::translate::{from_glib_full, ToGlibPtr};
-use gtk4::glib::{Bytes, Checksum, ChecksumType, Error};
+use gtk4::glib::{Checksum, ChecksumType, Error};
 use std::collections::HashSet;
 use std::io::Write;
-use std::ptr::null_mut;
 use std::sync::{Condvar, Mutex};
 
 /// "<size> <mtime>" of the remote file copied
@@ -25,37 +23,6 @@ fn build(a: &[u8], b: &[u8]) -> Vec<u8> {
 
 fn io_error(code: IOErrorEnum, message: &std::ffi::CStr) -> Error {
     Error::new(code, &message.to_string_lossy())
-}
-
-/// The GError of a vfs call, taken
-fn take_error(error: *mut std::ffi::c_void) -> Error {
-    if error.is_null() {
-        return Error::new(IOErrorEnum::Failed, "error");
-    }
-    // SAFETY: a GError set by the call, handed over
-    unsafe { from_glib_full(error.cast::<gtk4::glib::ffi::GError>()) }
-}
-
-/// The stat of a remote path over SFTP
-fn stat(path: &std::ffi::CStr, cancel: Option<&Cancellable>) -> Result<VfsEntry, Error> {
-    let mut e = VfsEntry { name: null_mut(), is_dir: 0, is_link: 0, mtime: 0, size: 0 };
-    let mut error = null_mut();
-    let cancel: *mut gtk4::gio::ffi::GCancellable = cancel.to_glib_none().0;
-    // SAFETY: a C string, an entry and an error location of ours
-    let ok = unsafe { vfs_stat(path.as_ptr(), &mut e, cancel.cast(), &mut error) } != 0;
-    if ok { Ok(e) } else { Err(take_error(error)) }
-}
-
-/// max bytes from off of a remote file over SFTP
-fn read_range(path: &std::ffi::CStr, off: u64, max: u64, cancel: Option<&Cancellable>) -> Result<Bytes, Error> {
-    let mut error = null_mut();
-    let cancel: *mut gtk4::gio::ffi::GCancellable = cancel.to_glib_none().0;
-    // SAFETY: a C string and an error location of ours; the GBytes and the
-    // error handed over
-    unsafe {
-        let piece = vfs_read_range(path.as_ptr(), off, max, null_mut(), cancel.cast(), &mut error);
-        if piece.is_null() { Err(take_error(error)) } else { Ok(from_glib_full(piece.cast::<gtk4::glib::ffi::GBytes>())) }
-    }
 }
 
 fn os(path: &[u8]) -> std::path::PathBuf {
@@ -121,7 +88,7 @@ fn copy_dir(path: &[u8]) -> Vec<u8> {
 }
 
 /// path copied to local, a piece at a time (never the whole file in memory)
-fn copy_pieces(path: &std::ffi::CStr, mut size: u64, local: &[u8], cancel: Option<&Cancellable>) -> Result<(), Error> {
+fn copy_pieces(path: &[u8], mut size: u64, local: &[u8], cancel: Option<&Cancellable>) -> Result<(), Error> {
     let mut part = local.to_vec();
     part.extend_from_slice(b".part");
     let Ok(mut f) = std::fs::File::create(os(&part)) else {
@@ -130,7 +97,7 @@ fn copy_pieces(path: &std::ffi::CStr, mut size: u64, local: &[u8], cancel: Optio
     let mut result = Ok(());
     let mut off = 0u64;
     while result.is_ok() && off < size {
-        let n = match read_range(path, off, PIECE_BYTES, cancel) {
+        let n = match vfs_read_range(path, off, PIECE_BYTES, cancel).map(|(piece, _)| piece) {
             Ok(piece) => {
                 if piece.is_empty() {
                     size = off; // shorter now: the end
@@ -158,10 +125,9 @@ fn copy_pieces(path: &std::ffi::CStr, mut size: u64, local: &[u8], cancel: Optio
 
 /// The local copy of the remote file at path, made or reused
 pub fn vfs_cache_copy(path: &[u8], max_bytes: u64, cancel: Option<&Cancellable>) -> Result<Vec<u8>, Error> {
-    let cpath = glib::cstring(path);
-    let path = cpath.to_bytes();
-    let e = stat(&cpath, cancel)?;
-    if e.is_dir != 0 {
+    let path = glib::until_nul(path);
+    let e = vfs_stat(path, cancel)?;
+    if e.is_dir {
         return Err(io_error(IOErrorEnum::IsDirectory, &tr("a folder, not a file")));
     }
     if e.size as u64 > max_bytes {
@@ -188,7 +154,7 @@ pub fn vfs_cache_copy(path: &[u8], max_bytes: u64, cancel: Option<&Cancellable>)
             Err(io_error(IOErrorEnum::Failed, &tr("the cache folder cannot be made")))
         } else {
             let _ = std::fs::remove_file(os(&stamp_path)); // no stamp while the copy changes
-            copy_pieces(&cpath, e.size as u64, &local, cancel)
+            copy_pieces(path, e.size as u64, &local, cancel)
                 .and_then(|()| gtk4::glib::file_set_contents(os(&stamp_path), stamp.as_bytes()))
                 .map(|()| local)
         }

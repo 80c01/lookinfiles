@@ -126,11 +126,11 @@ mod t {
         }
         ssh_link_set_keepalive_ms(0);
         let srv = ssh_test_server_start("tester", Some("chan-pw"));
-        let t = SshTarget { host: c"127.0.0.1".as_ptr(), user: c"tester".as_ptr(), port: srv.port, identity_file: null() };
+        let t = SshTarget::new(b"127.0.0.1", Some(b"tester"), srv.port, None);
         // SAFETY: the target and wait live through the loop
         unsafe {
             let mut w = ReadyWait { done: false, ok: false, main_loop: gl::g_main_loop_new(null_mut(), 0) };
-            let link = ssh_link_connect((&t as *const SshTarget).cast(), Some(on_ask_auto), null_mut(), Some(on_ready_auto),
+            let link = ssh_link_connect(&t, Some(on_ask_auto), null_mut(), Some(on_ready_auto),
                                         (&mut w as *mut ReadyWait).cast());
             while !w.done {
                 gl::g_main_loop_run(w.main_loop);

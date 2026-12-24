@@ -2,7 +2,7 @@
 //! (explorer/machine_containers.rs): a Docker and a Podman row below the
 //! local machine and below each connected remote machine, when the program
 //! is installed there, listed on a worker thread when the machine is
-//! expanded (here, or over vfs_exec() on a remote machine) and again on F5
+//! expanded (here, or over vfs_exec_output() on a remote machine) and again on F5
 //! or after an action; starting, stopping, restarting a container and a
 //! terminal in it (`docker exec -it`, through ssh on a remote machine).
 
@@ -151,11 +151,9 @@ fn run(job: &Run) -> Answer {
             Ok((out, status)) => {
                 a.ran = true;
                 a.status = status;
-                if let Some(out) = out {
-                    a.output = g::make_valid(&out);
-                }
+                a.output = g::make_valid(&out);
             }
-            Err(e) => a.error = Some(e.map(|e| e.message().as_bytes().to_vec()).unwrap_or_default()),
+            Err(e) => a.error = Some(e.message().as_bytes().to_vec()),
         },
         Run::Here(argv) => run_here(argv, &mut a),
     }
@@ -467,18 +465,7 @@ pub fn machine_containers_terminal_selected(app: App) {
 
 /// ssh_session_argv() of the machine
 fn ssh_argv(rm: &RemoteMachine, flags: c_int) -> Vec<Vec<u8>> {
-    // SAFETY: a live machine; its target borrows its strings for the call;
-    // the array is ours, of C strings, freed with them
-    unsafe {
-        let t = rm.target();
-        let args = ssh_session_argv(&t, flags);
-        let argv = g::ptr_array_items(args.cast())
-            .iter()
-            .map(|&a| g::cstr(a as *const std::ffi::c_char).unwrap_or_default().to_vec())
-            .collect();
-        gtk4::glib::ffi::g_ptr_array_free(args.cast(), glib::ffi::GTRUE);
-        argv
-    }
+    ssh_session_argv(&rm.target(), flags)
 }
 
 fn on_action_done(machine: Vec<u8>, engine: c_int, name: Vec<u8>, action: c_int, a: Answer) {

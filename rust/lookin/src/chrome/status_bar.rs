@@ -10,7 +10,7 @@ use crate::core::app_events::{APP_EVENT_GIT_STATUS_CHANGED, APP_EVENT_QUIT};
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, SORT_COUNT};
 use crate::core::file_types::{file_extension, file_kind_from_name, file_kind_label};
 use crate::core::remote_path;
-use crate::core::vfs::{vfs_is_remote, vfs_peek, VfsEntry};
+use crate::core::vfs::{vfs_is_remote, vfs_peek};
 use crate::explorer::file_list_nav::{cycle_sort_mode, reload_directory, undo_last_file_move};
 use crate::explorer::tree_nav::tree_nav_selected_row;
 use crate::gettext::{ctr, ntr, tr, tr_static_cstr};
@@ -29,7 +29,6 @@ use gtk4::glib::{self, translate::from_glib_borrow};
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_uint, CStr};
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 /// The widgets of the explorer bar, the top-bar notice and the preview
@@ -693,7 +692,6 @@ pub fn update_status_bar(app: App) {
     if let Some((name, type_, full)) = entry.filter(|e| e.1 != b"-") {
         has_sel = true;
         selection.set_text(&lossy(&name));
-        let c_full = crate::glib::cstring(&full);
         let tip = remote_path::display(app, &full); // machine:path, not the mount
         selection.set_tooltip_text(Some(&lossy(&tip)));
 
@@ -722,11 +720,7 @@ pub fn update_status_bar(app: App) {
         let mut known = None;
         if on_disk && vfs_is_remote(&full) {
             // as last listed: never a wait for the network
-            let mut e = VfsEntry { name: null_mut(), is_dir: 0, is_link: 0, mtime: 0, size: 0 };
-            // SAFETY: a C string, an entry written
-            if unsafe { vfs_peek(c_full.as_ptr(), &mut e) } != 0 {
-                known = Some((e.size, e.mtime));
-            }
+            known = vfs_peek(&full).map(|s| (s.size, s.mtime));
         } else if on_disk {
             known = stat(&full);
         }

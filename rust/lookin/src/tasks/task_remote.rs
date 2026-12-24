@@ -7,12 +7,9 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use crate::core::ssh_process::{
-    ssh_process_force_exit, ssh_process_free, ssh_process_get_stdin, ssh_process_get_stdout, ssh_process_wait,
-};
+use crate::core::ssh_process::Stopper;
 use crate::core::ssh_session::ssh_session_quote;
-use crate::core::vfs::{vfs_exec_bytes, vfs_mount_of, vfs_remote_absolute, vfs_spawn};
-use gtk4::glib::translate::from_glib_full;
+use crate::core::vfs::{vfs_exec_bytes, vfs_mount_of, vfs_remote_dir, vfs_spawn_process};
 use gtk4::prelude::*;
 
 const PID_MARK: &[u8] = b"@@lookinfiles-task ";
@@ -20,8 +17,6 @@ const PID_MARK: &[u8] = b"@@lookinfiles-task ";
 const READ_BYTES: usize = 65536;
 /// The first line is the process number: never longer than this
 const MAX_FIRST_LINE: usize = 256;
-
-type SshProcess = c_void;
 
 /// TaskRemoteFuncs: called on the main thread, in this order
 #[repr(C)]
@@ -34,7 +29,7 @@ pub struct TaskRemoteFuncs {
 
 /// The process and its number on the machine (0: not known yet)
 struct Running {
-    proc: *mut SshProcess,
+    proc: Option<Stopper>,
     pid: c_int,
 }
 
@@ -53,7 +48,7 @@ pub struct TaskRemote {
 }
 
 // SAFETY: def is read only; data and funcs are used on the main thread
-// only; proc is behind the mutex
+// only
 unsafe impl Send for TaskRemote {}
 unsafe impl Sync for TaskRemote {}
 
@@ -236,48 +231,37 @@ fn take_output(t: &Arc<TaskRemote>, first: &mut Vec<u8>, first_done: &mut bool, 
     first.clear();
 }
 
-/// A GError's message, then the error freed
-///
-/// # Safety
-/// `error` holds NULL or a GError of ours.
-unsafe fn take_error(error: &mut *mut c_void) -> Option<CString> {
-    let e: Option<gtk4::glib::Error> = from_glib_full(std::mem::replace(error, null_mut()).cast::<gtk4::glib::ffi::GError>());
-    e.map(|e| cstring(e.message().as_bytes()))
+/// The task's folders: where its machine is seen, that folder and the
+/// task's own on the machine; else why not
+fn places_of(def: &TaskDef) -> Result<(Vec<u8>, Vec<u8>, Vec<u8>), CString> {
+    let no_place = || tr("the folder is not on a remote machine");
+    let mount = vfs_mount_of(def.dir.to_bytes()).ok_or_else(no_place)?;
+    let root = vfs_remote_dir(&mount).map_err(|e| cstring(e.message().as_bytes()))?;
+    let dir = vfs_remote_dir(def.dir.to_bytes()).map_err(|e| cstring(e.message().as_bytes()))?;
+    Ok((mount, root, dir))
 }
 
-unsafe fn remote_thread(t: Arc<TaskRemote>) {
-    let mut error: *mut c_void = null_mut();
+fn remote_thread(t: Arc<TaskRemote>) {
     let def = &t.def;
-    let mount = vfs_mount_of(def.dir.to_bytes()).map_or(std::ptr::null_mut(), |m| glib::strdup(&m));
-    let root = if mount.is_null() { null_mut() } else { vfs_remote_absolute(mount, null_mut(), &mut error) };
-    let dir = if root.is_null() { null_mut() } else { vfs_remote_absolute(def.dir.as_ptr(), null_mut(), &mut error) };
-    if dir.is_null() {
-        let msg = take_error(&mut error).unwrap_or_else(|| tr("the folder is not on a remote machine"));
-        post(&t, EventKind::Done(-1, Some(msg)));
-        glib::g_free(root.cast());
-        glib::g_free(mount.cast());
-        return;
-    }
-    let mount = glib::take(mount).unwrap_or_default();
-    let root = glib::take(root).unwrap_or_default();
+    let (mount, root, dir) = match places_of(def) {
+        Ok(p) => p,
+        Err(why) => return post(&t, EventKind::Done(-1, Some(why))),
+    };
     *t.places.lock().unwrap_or_else(|e| e.into_inner()) = Some((cstring(&mount), cstring(&root)));
-    let dir = cstring(&glib::take(dir).unwrap_or_default());
-    let line = cstring(&task_remote_command_line(def));
-    let proc = if t.cancelled.load(Ordering::SeqCst) { null_mut() } else { vfs_spawn(def.dir.as_ptr(), line.as_ptr(), &mut error) };
-    if proc.is_null() {
-        post(&t, EventKind::Done(-1, take_error(&mut error)));
-        return;
+    if t.cancelled.load(Ordering::SeqCst) {
+        return post(&t, EventKind::Done(-1, None));
     }
-    t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = proc;
-    post(&t, EventKind::Ready(dir));
+    let mut process = match vfs_spawn_process(def.dir.to_bytes(), &task_remote_command_line(def)) {
+        Ok(p) => p,
+        Err(e) => return post(&t, EventKind::Done(-1, Some(cstring(e.message().as_bytes())))),
+    };
+    t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = Some(process.stopper());
+    post(&t, EventKind::Ready(cstring(&dir)));
     // No input: a question asked would wait forever
-    let stdin: Option<gtk4::gio::OutputStream> =
-        gtk4::glib::translate::from_glib_none(ssh_process_get_stdin(proc.cast()).cast::<gtk4::gio::ffi::GOutputStream>());
-    if let Some(stdin) = stdin {
+    if let Some(stdin) = process.try_stdin() {
         let _ = stdin.close(gtk4::gio::Cancellable::NONE);
     }
-    let input: Option<gtk4::gio::InputStream> =
-        gtk4::glib::translate::from_glib_none(ssh_process_get_stdout(proc.cast()).cast::<gtk4::gio::ffi::GInputStream>());
+    let input = process.try_stdout();
     let mut buf = vec![0u8; READ_BYTES];
     let mut first = Vec::new();
     let mut first_done = false;
@@ -290,9 +274,9 @@ unsafe fn remote_thread(t: Arc<TaskRemote>) {
     if !first.is_empty() {
         post(&t, EventKind::Output(first));
     }
-    let status = ssh_process_wait(proc.cast());
-    t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = null_mut();
-    ssh_process_free(proc.cast());
+    let status = process.wait();
+    t.running.lock().unwrap_or_else(|e| e.into_inner()).proc = None;
+    drop(process);
     post(&t, EventKind::Done(status, None));
 }
 
@@ -304,13 +288,12 @@ pub unsafe fn task_remote_start(def: &TaskDef, funcs: *const TaskRemoteFuncs, da
         def: def.clone(),
         funcs: *funcs,
         data,
-        running: Mutex::new(Running { proc: null_mut(), pid: 0 }),
+        running: Mutex::new(Running { proc: None, pid: 0 }),
         places: Mutex::new(None),
     });
     let thread_t = Arc::clone(&t);
     let spawned = std::thread::Builder::new().name("task-remote".into()).spawn(move || {
-        // SAFETY: the task is kept alive by its reference
-        unsafe { remote_thread(thread_t) }
+        remote_thread(thread_t)
     });
     if spawned.is_err() {
         post(&t, EventKind::Done(-1, None));
@@ -324,11 +307,10 @@ pub unsafe extern "C" fn task_remote_stop(t: *const TaskRemote, kill_now: Gboole
     let Some(t) = t.as_ref() else { return };
     let (pid, running) = {
         let r = t.running.lock().unwrap_or_else(|e| e.into_inner());
-        let running = !r.proc.is_null();
-        if running && (kill_now != 0 || r.pid == 0) {
-            ssh_process_force_exit(r.proc.cast());
+        if let Some(p) = r.proc.as_ref().filter(|_| kill_now != 0 || r.pid == 0) {
+            p.stop();
         }
-        (r.pid, running)
+        (r.pid, r.proc.is_some())
     };
     if !running || pid == 0 {
         return;

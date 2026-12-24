@@ -3,18 +3,15 @@
 //! remote machine (vfs.rs). No AppData, no widgets.
 
 use crate::core::app_types::PREVIEW_BYTES;
-use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat, VfsEntry};
+use crate::core::vfs::{vfs_is_remote, vfs_read, vfs_stat};
 use crate::core::vfs_cache::{vfs_cache_copy, vfs_cache_trim};
 use crate::glib::{cstring, path_from_bytes};
 use crate::media::image_utils::image_file_set_func;
 use crate::preview::preview_cache::{stamp_of, FileStamp};
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::from_glib_full;
-use gtk4::prelude::*;
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::io::Read;
-use std::ptr::null_mut;
 
 /// Larger files: the mount
 const COPY_MAX_BYTES: u64 = 64 * 1024 * 1024;
@@ -24,11 +21,7 @@ const PLAYER_COPY_MAX_BYTES: u64 = 512 * 1024 * 1024;
 const CACHE_MAX_BYTES: u64 = 1 << 30;
 const IMAGE_COPY_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
-// --- The remote files (vfs.rs, still C-shaped) ---
-
-fn cancel_ptr(cancel: Option<&gio::Cancellable>) -> *mut c_void {
-    cancel.map_or(null_mut(), |c| c.as_ptr().cast())
-}
+// --- The remote files (vfs.rs) ---
 
 fn is_remote(path: &CStr) -> bool {
     vfs_is_remote(path.to_bytes())
@@ -36,41 +29,18 @@ fn is_remote(path: &CStr) -> bool {
 
 /// The size and modification time (s) of a remote file
 fn remote_stat(path: &CStr) -> Option<(i64, i64)> {
-    // SAFETY: a C string, an entry to fill (its name is not set by a stat)
-    // and an error location, freed
-    unsafe {
-        let mut e: VfsEntry = std::mem::zeroed();
-        let mut error: *mut c_void = null_mut();
-        if vfs_stat(path.as_ptr(), &mut e, null_mut(), &mut error) != 0 {
-            return Some((e.size, e.mtime));
-        }
-        drop(from_glib_full::<_, TakeError>(error as *mut glib::ffi::GError));
-        None
-    }
+    vfs_stat(path.to_bytes(), None).ok().map(|s| (s.size, s.mtime))
 }
 
 /// The first max bytes of a remote file
 fn remote_read(path: &CStr, max: u64, cancel: Option<&gio::Cancellable>) -> Option<glib::Bytes> {
-    // SAFETY: a C string, a GCancellable or NULL, an error location; the
-    // result is a new GBytes or NULL (then the error is set, freed)
-    unsafe {
-        let mut error: *mut c_void = null_mut();
-        let bytes = vfs_read(path.as_ptr(), max, null_mut(), cancel_ptr(cancel), &mut error);
-        if bytes.is_null() {
-            drop(from_glib_full::<_, TakeError>(error as *mut glib::ffi::GError));
-            return None;
-        }
-        Some(from_glib_full(bytes as *mut glib::ffi::GBytes))
-    }
+    vfs_read(path.to_bytes(), max, cancel).ok().map(|(bytes, _)| bytes)
 }
 
 /// A local copy of a remote file of at most max bytes (vfs_cache.rs)
 fn cache_copy(path: &CStr, max: u64, cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib::Error> {
     vfs_cache_copy(path.to_bytes(), max, cancel)
 }
-
-/// The error set at a GError location (handed over), if any
-type TakeError = Option<glib::Error>;
 
 // --- API ---
 

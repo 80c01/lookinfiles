@@ -351,7 +351,7 @@ struct Pending {
 fn exec_with_input(root: &CStr, cmd: &[u8], names: &[u8], cancel: Option<&Cancellable>) -> Option<Vec<u8>> {
     let input = gtk4::glib::Bytes::from(names);
     let (out, _status) = vfs_exec_bytes(root.to_bytes(), cmd, Some(&input), cancel).ok()?;
-    Some(out.map_or_else(Vec::new, |b| b.to_vec()))
+    Some(out.to_vec())
 }
 
 /// Search the content of the files of batch (emptied); false when the
@@ -469,7 +469,7 @@ fn remote_entry(r: &Run, e: &DeepRemoteEntry, excluded: &mut HashSet<Vec<u8>>, b
 fn run_remote(r: &Run) -> c_int {
     let s = r.s;
     let cmd = deep_remote_find_command(&s.query);
-    let Some(mut proc_) = vfs_spawn_process(s.root.to_bytes(), &cmd) else { return NO_FOLDER };
+    let Ok(mut proc_) = vfs_spawn_process(s.root.to_bytes(), &cmd) else { return NO_FOLDER };
     let _ = proc_.stdin().close(None::<&Cancellable>);
     let input = gtk4::gio::DataInputStream::new(&proc_.stdout());
     let mut excluded = HashSet::new();

@@ -4,7 +4,7 @@
 //! (support/sftp_test_server.rs, as the vfs suite).
 
 use crate::support::sftp_test_server::{server_main, Server};
-use crate::support::{cstr, owned, setenv, skip, tmp_dir, Suite};
+use crate::support::{cstr, setenv, skip, tmp_dir, Suite};
 use gio::ffi as gio_ffi;
 use glib::ffi::{g_main_context_acquire, g_main_context_release};
 use lookin::core::ssh_session::{ssh_session_control_path, ssh_session_set_program, SshTarget};
@@ -14,7 +14,7 @@ use lookin::preview::preview_source::*;
 use std::ffi::CString;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 
@@ -40,7 +40,7 @@ fn runtime() -> &'static Path {
 }
 
 fn target() -> SshTarget {
-    SshTarget { host: c"preview-source-host".as_ptr(), user: null(), port: 0, identity_file: null() }
+    SshTarget::new(b"preview-source-host", None, 0, None)
 }
 
 /// Called as ssh: "... -s <destination> sftp"
@@ -76,10 +76,8 @@ fn fini() {
 }
 
 /// The master connection taken as open: its socket path exists
-fn fake_master() -> Option<String> {
-    let t = target();
-    // SAFETY: a valid target; the path is g_malloc'd
-    let sock = unsafe { owned(ssh_session_control_path(&t)) };
+fn fake_master() -> Option<PathBuf> {
+    let sock = ssh_session_control_path(&target());
     if let Some(s) = &sock {
         std::fs::write(s, "").unwrap();
     }
@@ -202,8 +200,7 @@ fn remote() {
     let t = target();
     let (mnt, rootc) = (c("/virtual/ps"), c(root().to_str().unwrap()));
     let _path = make_file("remote.bin", 100000, 1700000005);
-    // SAFETY: valid strings and target (copied by vfs_mount)
-    unsafe { vfs_mount(mnt.as_ptr(), &t, rootc.as_ptr()) };
+    vfs_mount(mnt.to_bytes(), &t, Some(rootc.to_bytes()));
     let rpath = "/virtual/ps/remote.bin";
 
     let mut st = FileStamp { size: 7, mtime_ns: 7, inode: 7 };
@@ -272,11 +269,8 @@ fn remote() {
 
     // No session: nothing, never the local file
     std::fs::remove_file(&sock).unwrap();
-    // SAFETY: valid strings and target
-    unsafe {
-        vfs_unmount(mnt.to_bytes());
-        vfs_mount(mnt.as_ptr(), &t, rootc.as_ptr());
-    }
+    vfs_unmount(mnt.to_bytes());
+    vfs_mount(mnt.to_bytes(), &t, Some(rootc.to_bytes()));
     assert!(!stamp(rpath, &mut st));
     assert!(open(rpath, true).is_none());
     // SAFETY: a C string

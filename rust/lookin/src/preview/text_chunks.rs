@@ -11,13 +11,12 @@ use crate::widgets::color_column::color_column_set;
 use crate::widgets::diff_gutter::diff_gutter_set_line_numbers;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::glib::translate::{from_glib_full, from_glib_none, ToGlibPtr};
+use gtk4::glib::translate::from_glib_none;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::ffi::{c_char, c_int, CStr};
 use std::io::{Read, Seek, SeekFrom};
-use std::ptr::null_mut;
 
 /// text_chunks.rs
 const TEXT_CHUNKS_MAX_BYTES: i64 = 8 * 1024 * 1024;
@@ -58,14 +57,7 @@ pub fn text_chunks_stop(app: App) {
 
 /// Up to PREVIEW_BYTES bytes of a remote machine's file from offset on
 fn read_remote(path: &[u8], offset: i64, cancel: &gio::Cancellable) -> Option<Vec<u8>> {
-    let c = crate::glib::cstring(path);
-    // SAFETY: a C string, a cancellable; the result is a new GBytes or NULL
-    let cancel_ptr: *mut gio::ffi::GCancellable = cancel.to_glib_none().0;
-    let bytes: Option<glib::Bytes> = unsafe {
-        let b = vfs_read_range(c.as_ptr(), offset as u64, PREVIEW_BYTES as u64, null_mut(), cancel_ptr.cast(), null_mut());
-        (!b.is_null()).then(|| from_glib_full(b as *mut glib::ffi::GBytes))
-    };
-    let bytes = bytes?;
+    let (bytes, _) = vfs_read_range(path, offset as u64, PREVIEW_BYTES as u64, Some(cancel)).ok()?;
     Some(bytes[..bytes.len().min(PREVIEW_BYTES)].to_vec())
 }
 

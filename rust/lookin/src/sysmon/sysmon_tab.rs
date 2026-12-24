@@ -14,7 +14,7 @@
 use crate::core::app_events::{app_emit, app_layout_begin, APP_EVENT_CHROME_CHANGED, APP_EVENT_LAYOUT_REBUILT};
 use crate::core::app_types::{VirtualLayout, App};
 use crate::core::remote_path;
-use crate::core::ssh_session::ssh_exec_async;
+use crate::core::ssh_session::{ssh_exec_async, SshReply};
 use crate::core::sysstat::{sysstat_mem_used, sysstat_page_size, sysstat_sample_rates, SysMount, SysSample, MOUNTS,
                            PROCS};
 use crate::core::sysstat_host::{sysstat_host_available, sysstat_host_has_load, sysstat_host_os, sysstat_host_sample};
@@ -39,7 +39,7 @@ use gtk4::glib::{self, translate::*};
 use gtk4::prelude::*;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_int, CStr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -564,10 +564,7 @@ fn strip(b: &[u8]) -> &[u8] {
     &b[start..end.max(start)]
 }
 
-unsafe extern "C" fn on_remote_read(status: c_int, out: *const c_char, err: *const c_char, error: *const c_void,
-                                    data: *mut c_void) {
-    // SAFETY: the RemoteRead of on_tick(), handed over
-    let r = unsafe { Box::from_raw(data as *mut RemoteRead) };
+fn on_remote_read(r: RemoteRead, reply: SshReply) {
     if r.cancel.is_cancelled() {
         return;
     }
@@ -580,9 +577,8 @@ unsafe extern "C" fn on_remote_read(status: c_int, out: *const c_char, err: *con
     if !current {
         return;
     }
-    let (s, info) = if status == 0 {
-        // SAFETY: NULL or the output, a C string
-        sysstat_remote_parse(unsafe { crate::glib::cstr(out) }.unwrap_or_default(), r.flags)
+    let (s, info) = if reply.status == 0 {
+        sysstat_remote_parse(&reply.out, r.flags)
     } else {
         (None, Default::default())
     };
@@ -596,13 +592,12 @@ unsafe extern "C" fn on_remote_read(status: c_int, out: *const c_char, err: *con
         sysmon_procs_set_page_size(&tab.procs, info.page_size);
         take_sample(&tab, s);
     } else {
-        // SAFETY: NULL or C strings; error NULL or a GError
-        let reason: Vec<u8> = unsafe {
-            match crate::glib::cstr(err) {
-                Some(e) if !e.is_empty() => e.to_vec(),
-                _ if !error.is_null() => crate::glib::cstr((*error.cast::<glib::ffi::GError>()).message).unwrap_or_default().to_vec(),
-                _ => tr_static_cstr("no Linux /proc there").to_bytes().to_vec(),
-            }
+        let reason: Vec<u8> = if !reply.err.is_empty() {
+            reply.err
+        } else if let Some(e) = &reply.error {
+            e.message().as_bytes().to_vec()
+        } else {
+            tr_static_cstr("no Linux /proc there").to_bytes().to_vec()
         };
         let source = tab.state.borrow().source.clone().unwrap_or_default();
         set_label(&tab.info,
@@ -676,17 +671,10 @@ fn on_tick(tab: &Rc<Tab>) {
     if remote {
         // One shell command over the machine's master connection, never on
         // this thread: the reading is parsed when it comes back
-        let r = Box::into_raw(Box::new(RemoteRead { tab: Rc::downgrade(tab), cancel: tab.cancel.clone(), flags,
-                                                    generation }));
+        let r = RemoteRead { tab: Rc::downgrade(tab), cancel: tab.cancel.clone(), flags, generation };
         let cmd = sysstat_remote_command(flags);
         let Some(m) = active else { return };
-        let target = m.target(); // points into m, alive for the call (copied)
-        // SAFETY: a target of the machine's strings; r handed over to
-        // on_remote_read()
-        unsafe {
-            ssh_exec_async(&target, cmd.as_ptr(), std::ptr::null(), tab.cancel.as_ptr().cast(),
-                           Some(on_remote_read), r.cast())
-        };
+        ssh_exec_async(&m.target(), cmd.to_bytes(), b"", Some(&tab.cancel), move |reply| on_remote_read(r, reply));
         return;
     }
     let weak = Rc::downgrade(tab);

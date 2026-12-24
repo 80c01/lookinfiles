@@ -437,20 +437,11 @@ fn base_name(path: &[u8]) -> Vec<u8> {
 /// when it is larger than DIFF_MAX_BYTES, Err(false) when it cannot be read
 fn load_bytes(path: &[u8]) -> Result<Vec<u8>, bool> {
     if vfs_is_remote(path) {
-        let cpath = crate::glib::cstring(path);
-        let mut size: u64 = 0;
-        // SAFETY: a C string; the bytes returned are ours (copied, then freed)
-        unsafe {
-            let bytes: *mut glib::ffi::GBytes = vfs_read(cpath.as_ptr(), DIFF_MAX_BYTES + 1, &mut size, null_mut(), null_mut()).cast();
-            if bytes.is_null() {
-                return Err(false);
-            }
-            let bytes: glib::Bytes = glib::translate::from_glib_full(bytes);
-            if size > DIFF_MAX_BYTES || bytes.len() as u64 > DIFF_MAX_BYTES {
-                return Err(true);
-            }
-            return Ok(bytes.to_vec());
+        let (bytes, size) = vfs_read(path, DIFF_MAX_BYTES + 1, None).map_err(|_| false)?;
+        if size > DIFF_MAX_BYTES || bytes.len() as u64 > DIFF_MAX_BYTES {
+            return Err(true);
         }
+        return Ok(bytes.to_vec());
     }
     let p = crate::glib::path_from_bytes(path);
     let meta = std::fs::metadata(&p).map_err(|_| false)?;

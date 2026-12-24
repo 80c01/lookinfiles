@@ -67,9 +67,11 @@ Layers, from bottom to top
   versions made (owner files, `/proc/self/mounts` parsing, unmount:
   `remote_mounts_cleanup_stale()`, called by the entry point). What remote
   machines do not do yet: [remote-todo.md](remote-todo.md).
+- `ssh_target` — where ssh connects for a machine: an owned `SshTarget` (host,
+  user, port, key), passed by reference to every module below.
 - `ssh_session` — every ssh run goes through the OpenSSH client with the
-  command line of `ssh_session_argv()` (`ssh_session_options()`): keep-alive, `accept-new` host keys and, except on Windows, a master
-  connection per machine (`ssh_master_start()`, socket
+  command line of `ssh_session_argv()`: keep-alive, `accept-new` host keys and, except on Windows, a master
+  connection per machine (`SshMaster::start()`, socket
   `app_runtime_dir()/ssh/<pid>-<hash>`) that later ssh runs reuse without a
   new login (SFTP sessions, remote commands, kernels; never a terminal,
   whose blocking writes could stall the master). Those commands run in `BatchMode` (never a prompt); without
@@ -82,7 +84,7 @@ Layers, from bottom to top
   with the application on Linux (unit-tested with a fake ssh).
   `ssh_session_transport()` reports the active transport (`libssh`,
   multiplexed OpenSSH, or separate OpenSSH connections).
-- `ssh_target`, `ssh_link`, `ssh_channel`, `ssh_watch`, `ssh_trace`,
+- `ssh_link`, `ssh_channel`, `ssh_watch`, `ssh_trace`,
   `ssh_link_exec`, `ssh_process`, `ssh_relay`, `ssh_relay_helper`,
   `ssh_relay_main` — optional libssh transport (`HAVE_LIBSSH`, default on
   Windows, opt-in via `LOOKINFILES_SSH_LIBSSH=1` on Unix; see
@@ -108,16 +110,19 @@ Layers, from bottom to top
   old mode; in place through a link or in a folder that takes no new file.
   Unit-tested against a small POSIX SFTP server in the test (short reads,
   lost connection, cancel; `rust/lookin/tests/unit/support/sftp_test_server.rs`).
+- `sftp_session` — `Sftp`: a safe handle on an `sftp_client`, its calls
+  answered by closures; the only user of the client's raw API besides its
+  tests.
 - `vfs` — the files of connected machines: the folder a machine is seen at
   (`vfs_mount()`, by `remote_session`: `remote_mounts_dir()`, an empty local
   folder, shown as `machine:path`) is read over SFTP, one
   `sftp_client` per machine on a thread of its own (`vfs` thread, own
-  `GMainContext`). The calls (`vfs_list()`) are synchronous with a one-minute
+  `GMainContext`). The calls (`vfs_list_entries()`) are synchronous with a one-minute
   limit, for worker threads (`dir_scan`); links to folders are followed.
   `vfs_stat()`, `vfs_read()` (`_range()`); `vfs_error_is_connection()`
   tells a session that could not serve from the server's answer. Nothing
   falls back to the local folder (it is empty): a remote file that cannot
-  be reached is unreadable. Writes: `vfs_write()`, `vfs_mkdir()` (`_with_parents()`),
+  be reached is unreadable. Writes: `vfs_write_contents()`, `vfs_mkdir_with_parents()`,
   `vfs_remove()`, `vfs_delete_tree()` (never the machine's folder itself),
   `vfs_rename()`; the user's writes wait on the main thread (bounded).
   `vfs_file_test()` is `g_file_test()` over SFTP, for the navigation's
@@ -358,7 +363,7 @@ Layers, from bottom to top
   index; untracked files left alone), commit the index
   (`git_commit_staged()`: message cleaned as git does, identity from the
   configuration, amend, an ongoing merge's parents) through libgit2; on a
-  remote machine the same by git run there (`vfs_exec()`).
+  remote machine the same by git run there (`vfs_exec_output()`).
   `git_write_async()` runs one on a worker thread. Unit-tested.
 - `git_refs` — reads branch, `HEAD` and tag (lightweight and annotated)
   decorations per commit SHA through libgit2 (`git_read_refs()`,
@@ -660,7 +665,7 @@ Layers, from bottom to top
   chapter (`latex_root_choose()`).
 - `file_save` — `file_save_text()`: edited text written in place (the target
   of a symbolic link, permissions kept, read-only files refused, atomic);
-  a remote machine's file over SFTP (`vfs_write()`). It waits for the disk
+  a remote machine's file over SFTP (`vfs_write_contents()`). It waits for the disk
   (seconds while a project compiles): `file_save_text_soon()` and
   `file_save_in_worker()` write in a worker thread, all in the order asked
   (`Turn`), and `file_save_wait()` waits for them at exit.
@@ -674,7 +679,7 @@ Layers, from bottom to top
   same on its own worker (`dir_scan_read_async()`, used when a folder is
   expanded); the folders "expand all" opens (`dir_scan_collect_expand_all()`).
   A remote machine's folders (`vfs_is_remote()`) are listed over SFTP
-  (`vfs_list()`), unreadable when the SFTP session cannot serve them.
+  (`vfs_list_entries()`), unreadable when the SFTP session cannot serve them.
 - `dir_summary` — one directory level for the directory preview: entries
   (name, type, size, date), totals, sorting, relative dates, column padding.
 - `preview_source` — the bytes of a file for a preview, on a worker thread:
@@ -778,7 +783,7 @@ Layers, from bottom to top
   in one ustar stream (`tar` there, read here), the gone ones removed
   (unit-tested: the listing, the tar reading, a copy libgit2 reads).
 - `git_remote` — Git on a remote machine: `git status --porcelain -z
-  --branch` run there through `vfs_exec()` read as a `GitState` (badges by
+  --branch` run there through `vfs_exec_output()` read as a `GitState` (badges by
   `git_parse_porcelain()` of `git_utils`, branch, upstream counts;
   unit-tested).
 - `disk_remote` — a remote machine's tree for a disk usage scan: one
@@ -788,10 +793,10 @@ Layers, from bottom to top
 - `deep_search_remote` — the pieces of a deep search on a remote machine:
   the `find -printf` command and its records, the matches of grep's lines
   by file (unit-tested); `deep_search` streams find's output through
-  `vfs_spawn()` and greps the files passing the cheap criteria in batches.
+  `vfs_spawn_process()` and greps the files passing the cheap criteria in batches.
 - `remote_search` — search in files and Go to File on a remote machine:
   the files listed (git ls-files, else find) and the lines that may match
-  found (grep) by commands run there through `vfs_exec()`, the matches then
+  found (grep) by commands run there through `vfs_exec_output()`, the matches then
   those of `text_search` on these lines (unit-tested: the commands, the
   reading of their output).
 - `deep_query` — the criteria of a deep search (`DeepQuery`: name or
@@ -913,7 +918,7 @@ Layers, from bottom to top
   answered, full-text document sync; never free it from its own callbacks),
   and server commands (defaults + `lsp.ini`). `tests/fixtures/fake_lsp.py`
   is a fake server for the client tests. On a remote machine the server
-  runs there (`lsp_client_new_mapped()`: through ssh, `vfs_command_argv()`,
+  runs there (`lsp_client_new_mapped()`: through ssh, `vfs_command_words()`,
   the first of `lsp_config_command_lines()` installed there), the paths of
   the messages mapped between the machine's folder here and its path there
   (`lsp_map_paths()`).
@@ -1229,14 +1234,14 @@ Layers, from bottom to top
   (`APP_EVENT_FILES_CHANGED`) on the volume monitor's signals.
 - `machine_containers` — the Docker and Podman rows below each machine of
   the Machines view: listed on a worker thread when the machine is expanded
-  (here, or `vfs_exec()`), actions likewise, then listed again; a terminal
+  (here, or `vfs_exec_output()`), actions likewise, then listed again; a terminal
   through `terminal_open_command()` (`ssh -t` + `docker exec -it` remotely).
 - `machine_wsl` — the WSL row below the local machine (Windows): listed with
   `wsl.exe` on a worker thread, a distribution opened through
   `local_machine_open_dir()`, its terminal through `terminal_open_command()`,
   stopped with `wsl --terminate`.
 - `machine_disks` — the Disks rows of the remote machines in the Machines
-  view: listed on a worker thread (`vfs_exec()`) when a connected machine is
+  view: listed on a worker thread (`vfs_exec_output()`) when a connected machine is
   first expanded, kept until it disconnects or F5; a disk opened through
   `RemoteMachine::disk_local()`.
 - `bookmarks`, `notes`, `remote` — the bookmarks, notes and Machines views
@@ -1329,7 +1334,7 @@ Layers, from bottom to top
   `ipynb_run.rs` runs the cells (it shares `ipynb_tab_private.rs` with
   `ipynb_tab.rs` and `ipynb_save.rs`): an `ipynb_kernel` started at the first run, the bridge
   script from the GResource (run over ssh, through the master connection, for
-  a notebook of a connected remote machine: `remote_path_locate()`), outputs added to the `IpynbDoc` by cell key
+  a notebook of a connected remote machine: `remote_path::locate()`), outputs added to the `IpynbDoc` by cell key
   and drawn once per main loop turn (`ipynb_tab_refresh_cell()`: the other
   cells and the source are left alone), the input row, interrupt, restart,
   the kernel menu (labelled with the notebook's kernel;
@@ -1840,13 +1845,13 @@ Layers, from bottom to top
   engine) with SyncTeX and file:line errors, then `latexmk -C`; the
   compilation's `TaskDef.tex_root` makes `task_run` read the `.log`
   (`latex_log`) for its messages and show the PDF (`latex_build`).
-- `task_remote` — a task run on a remote machine: `vfs_spawn()` in the
-  task's folder there (its absolute path from `vfs_remote_absolute()`,
+- `task_remote` — a task run on a remote machine: `vfs_spawn_process()` in the
+  task's folder there (its absolute path from `vfs_remote_dir()`,
   the parser's base), the command line merging standard error and printing
   the shell's process number first (`exec`, so it is the command's), read on
   a thread of its own and handed to the main thread in order
   (`g_main_context_invoke_full()`); Stop runs `pkill -P` / `kill` with that
-  number over `vfs_exec()`. Paths of the machine are mapped to the mount
+  number over `vfs_exec_output()`. Paths of the machine are mapped to the mount
   (`task_remote_map_path()`). Unit-tested with the test program as `ssh`.
 - `task_picker` — Shift+F7: the project's tasks in an `AppDialog`, filtered
   by label and command; the one chosen goes back to `task_run` (kept in

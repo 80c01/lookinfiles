@@ -21,7 +21,7 @@ use lookin::editor::editor_remote::{editor_remote_get_contents, editor_remote_op
 use std::ffi::CStr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::ptr::{null, null_mut};
+use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -43,7 +43,7 @@ fn root() -> &'static Path {
 }
 
 fn target() -> SshTarget {
-    SshTarget { host: c"editor-remote-test-host".as_ptr(), user: null(), port: 0, identity_file: null() }
+    SshTarget::new(b"editor-remote-test-host", None, 0, None)
 }
 
 /// Called as ssh: "... -s <destination> sftp"
@@ -70,16 +70,11 @@ fn init() {
         ssh_session_set_program(Some(p.to_bytes()));
     let root = tmp_dir("editor-remote-XXXXXX");
     let t = target();
-    // SAFETY: a valid target; the path is g_malloc'd
-    let sock = unsafe { owned(ssh_session_control_path(&t)) };
-    let sock = sock.expect("control path");
+    let sock = ssh_session_control_path(&t).expect("control path");
     std::fs::write(&sock, "").unwrap();
-    let (local, remote) = (cstr("/virtual/er"), cstr(root.to_str().unwrap()));
-    // SAFETY: valid strings and target (copied by vfs_mount)
-    unsafe { vfs_mount(local.as_ptr(), &t, remote.as_ptr()) };
-    let dead = SshTarget { host: c"editor-remote-dead-host".as_ptr(), user: null(), port: 0, identity_file: null() };
-    // SAFETY: as above
-    unsafe { vfs_mount(c"/virtual/dead".as_ptr(), &dead, c"/srv".as_ptr()) };
+    vfs_mount(b"/virtual/er", &t, root.to_str().map(str::as_bytes));
+    let dead = SshTarget::new(b"editor-remote-dead-host", None, 0, None);
+    vfs_mount(b"/virtual/dead", &dead, Some(b"/srv"));
     ROOT.set(root).unwrap();
     RUNTIME.set(runtime).unwrap();
 }

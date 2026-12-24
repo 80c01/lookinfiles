@@ -10,7 +10,7 @@ use crate::core::ssh_session::{ssh_session_argv, SSH_ARGV_NO_MUX, SSH_ARGV_TTY};
 use crate::editor::editor_notebooks::editor_remove_page;
 use crate::explorer::remote_store::{active_machine, machine_copy};
 use crate::gettext::tr;
-use crate::glib::{cstr, cstring, strdup, Gboolean, TRUE};
+use crate::glib::{cstr, cstring, strdup, Gboolean};
 use crate::gtk_glue::{adopt, borrow_c, get_data_ptr, set_data_full, set_data_ptr, to_c};
 use crate::terminal::terminal::TERM_TABS_GROUP;
 use crate::theme::fonts::{fonts_family, fonts_size, FONT_CODE};
@@ -353,18 +353,7 @@ pub(super) fn set_pending_remote(id: Option<&[u8]>) {
 /// The ssh command of a terminal on the machine rm: ssh_session_argv()
 /// with a tty, never through the OpenSSH master
 fn ssh_argv(rm: &crate::explorer::remote_store::RemoteMachine) -> Vec<Vec<u8>> {
-    let t = rm.target();
-    // SAFETY: the target borrows the machine's strings for the call; the
-    // array is ours, of C strings, copied then freed
-    unsafe {
-        let args = ssh_session_argv(&t, SSH_ARGV_TTY | SSH_ARGV_NO_MUX);
-        let argv = crate::glib::ptr_array_items::<c_void>(args.cast())
-            .iter()
-            .map(|&a| cstr(a as *const c_char).unwrap_or_default().to_vec())
-            .collect();
-        glib::ffi::g_ptr_array_free(args.cast(), TRUE);
-        argv
-    }
+    ssh_session_argv(&rm.target(), SSH_ARGV_TTY | SSH_ARGV_NO_MUX)
 }
 
 /// Shell in cwd (None: the explorer's directory), or ssh to the active
@@ -392,7 +381,7 @@ fn spawn_shell(app: App, term: &Term, cwd: Option<&[u8]>) {
         set_data_string(term, REMOTE_LABEL_KEY, Some(label));
 
         // In the folder asked for when it is on the machine (a disk of it:
-        // remote_path_locate()), else in its remote directory
+        // remote_path::locate()), else in its remote directory
         let remote_dir = cwd.and_then(|cwd| remote_path::locate(app, cwd)).map(|l| l.remote).or_else(|| rm.remote_path_bytes());
         if let Some(dir) = remote_dir.filter(|d| !d.is_empty() && d != b"~") {
             argv.push([b"cd ".as_slice(), &remote_shell_dir(&dir), b" 2>/dev/null; exec $SHELL -l"].concat());

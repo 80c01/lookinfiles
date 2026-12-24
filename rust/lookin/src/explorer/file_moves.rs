@@ -15,8 +15,6 @@ use crate::glib::{self as g, basename, dirname, path_from_bytes};
 use gtk4::gio::{self, prelude::*};
 use gtk4::glib;
 use std::cell::RefCell;
-use std::ffi::c_void;
-use std::ptr::null_mut;
 
 #[derive(PartialEq)]
 enum UndoKind {
@@ -81,32 +79,11 @@ fn retarget_editor_tabs(app: App, old: &[u8], new_path: &[u8]) {
     }
 }
 
-/// The text of a translated message
-fn tr_text(msgid: &str) -> String {
-    tr(msgid).to_string_lossy().into_owned()
-}
-
-/// The error of a vfs call that takes a GError location: Err when it
-/// returns FALSE ("unknown error" when it sets none)
-fn vfs_result(call: impl FnOnce(*mut *mut c_void) -> g::Gboolean) -> Result<(), glib::Error> {
-    let mut err: *mut c_void = null_mut();
-    if call(&mut err) != 0 {
-        return Ok(());
-    }
-    if err.is_null() {
-        return Err(glib::Error::new(gio::IOErrorEnum::Failed, &tr_text("unknown error")));
-    }
-    // SAFETY: a GError the call set, handed over
-    Err(unsafe { glib::translate::from_glib_full(err.cast::<glib::ffi::GError>()) })
-}
-
 /// path exists (over SFTP for a remote machine's file, vfs.rs); a broken
 /// link exists
 pub fn file_moves_exists(path: &[u8]) -> bool {
     if vfs_is_remote(path) {
-        let c = g::cstring(path);
-        // SAFETY: a C string; no entry wanted, no cancellable
-        return vfs_result(|err| unsafe { vfs_stat(c.as_ptr(), null_mut(), null_mut(), err) }).is_ok();
+        return vfs_stat(path, None).is_ok();
     }
     path_from_bytes(path).symlink_metadata().is_ok()
 }
@@ -133,9 +110,7 @@ fn move_path(app: App, from: &[u8], to: &[u8]) -> Result<(), glib::Error> {
         return Err(glib::Error::new(gio::IOErrorEnum::Exists, &message));
     }
     if vfs_is_remote(from) || vfs_is_remote(to) {
-        let (f, t) = (g::cstring(from), g::cstring(to));
-        // SAFETY: C strings (over SFTP)
-        vfs_result(|err| unsafe { vfs_rename(f.as_ptr(), t.as_ptr(), 0, err) })?;
+        vfs_rename(from, to, false)?;
     } else {
         rename_local(from, to)?;
     }
@@ -170,9 +145,7 @@ pub fn file_moves_trash(app: App, path: &[u8]) -> Result<(), glib::Error> {
 /// no trash: for good, not remembered for undo; a status bar message
 /// (`app` the application)
 pub fn file_moves_delete_remote(app: App, path: &[u8]) -> Result<(), glib::Error> {
-    let c = g::cstring(path);
-    // SAFETY: a C string
-    vfs_result(|err| unsafe { vfs_delete_tree(c.as_ptr(), err) })?;
+    vfs_delete_tree(path)?;
     let msg = g::printf_strs(&tr("Deleted “%s”"), &[basename(path)]);
     notice(app, Some(&msg), false);
     Ok(())

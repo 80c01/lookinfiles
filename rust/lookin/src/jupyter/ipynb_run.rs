@@ -1,8 +1,8 @@
 //! Running the cells of a Jupyter notebook tab (see ipynb_tab.rs and
 //! ipynb_tab_private.rs)
 
-use crate::core::remote_path::remote_path_locate;
-use crate::core::ssh_session::{ssh_session_argv, SshTarget};
+use crate::core::remote_path;
+use crate::core::ssh_session::ssh_session_argv;
 use crate::gettext::tr_static_cstr;
 use crate::jupyter::ipynb_complete::ipynb_complete_reply;
 use crate::jupyter::ipynb_doc::*;
@@ -16,7 +16,7 @@ use crate::widgets::dialog::{AppDialog, APP_RESPONSE_CANCEL, APP_RESPONSE_OK};
 use crate::widgets::path_suggest::{self, PATH_SUGGEST_PROGRAMS};
 use gtk4::glib;
 use gtk4::prelude::*;
-use std::ffi::{c_char, c_int, c_uint, CStr};
+use std::ffi::{c_int, c_uint, CStr};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -466,26 +466,8 @@ fn chosen_in(file: &[u8], dir: Option<&[u8]>) -> Option<Vec<u8>> {
 /// machine: the ssh command reaching it (through its master connection:
 /// pipes only, no tty), the folder there and the machine's name
 fn locate_remote(t: &IpynbTab, dir: &[u8]) -> Option<(Vec<Vec<u8>>, Vec<u8>, Vec<u8>)> {
-    let dir = crate::glib::cstring(dir);
-    // SAFETY: the application, a C string; the target
-    // filled with strings of the application, the outputs and the argv
-    // taken (freed here)
-    unsafe {
-        let mut target = std::mem::MaybeUninit::<SshTarget>::zeroed();
-        let mut remote: *mut c_char = std::ptr::null_mut();
-        let mut machine: *mut c_char = std::ptr::null_mut();
-        if remote_path_locate(t.app(), dir.as_ptr(), target.as_mut_ptr(), &mut remote, &mut machine) == 0 {
-            return None;
-        }
-        let args = ssh_session_argv(target.as_ptr(), 0) as *mut glib::ffi::GPtrArray;
-        glib::ffi::g_ptr_array_add(args, std::ptr::null_mut());
-        let argv = glib::ffi::g_ptr_array_free(args, 0).cast::<*mut c_char>();
-        let items = crate::glib::strv_items(argv);
-        glib::ffi::g_strfreev(argv);
-        let remote = crate::glib::take(remote).unwrap_or_default();
-        let machine = crate::glib::take(machine).unwrap_or_default();
-        Some((items, remote, machine))
-    }
+    let at = remote_path::locate(t.app(), dir)?;
+    Some((ssh_session_argv(&at.machine.target(), 0), at.remote, at.name))
 }
 
 /// The bridge on the machine of a notebook in a mounted remote folder: ssh

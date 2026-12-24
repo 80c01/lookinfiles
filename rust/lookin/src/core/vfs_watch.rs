@@ -3,12 +3,11 @@
 //! and calls its function on the main thread when it changed. The last
 //! stamp read of each path is kept for vfs_watch_stamp().
 
-use super::vfs::{vfs_error_is_connection, vfs_stat, VfsEntry};
+use super::vfs::{vfs_error_is_connection, vfs_stat};
 use gtk4::glib;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 use std::sync::Mutex;
 
@@ -38,21 +37,11 @@ fn remember(path: &[u8], k: Known) -> bool {
 
 /// A reading over SFTP; None when the session could not tell
 fn read_stamp(path: &CString) -> Option<Known> {
-    let mut e = VfsEntry { name: null_mut(), is_dir: 0, is_link: 0, mtime: 0, size: 0 };
-    let mut error = null_mut();
-    // SAFETY: a C string, an entry and an error location of ours; the
-    // error is checked, then freed
-    let (exists, connection) = unsafe {
-        let exists = vfs_stat(path.as_ptr(), &mut e, null_mut(), &mut error) != 0;
-        let connection = vfs_error_is_connection(error) != 0;
-        if !error.is_null() {
-            glib::ffi::g_error_free(error.cast());
-        }
-        (exists, connection)
-    };
-    let k = Known { exists, size: if exists { e.size } else { 0 }, mtime: if exists { e.mtime } else { 0 } };
-    let told = exists || !connection;
-    told.then_some(k)
+    match vfs_stat(path.to_bytes(), None) {
+        Ok(s) => Some(Known { exists: true, size: s.size, mtime: s.mtime }),
+        Err(e) if vfs_error_is_connection(&e) => None,
+        Err(_) => Some(Known::default()),
+    }
 }
 
 /// The last reading of path (read now over SFTP when there is none):

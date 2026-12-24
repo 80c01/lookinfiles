@@ -3,20 +3,17 @@
 //! or changed fetched in one ustar stream.
 
 use crate::core::app_paths::app_cache_path;
-use crate::core::ssh_process::Process;
-use crate::core::vfs::{vfs_exec_output, vfs_spawn};
+use crate::core::vfs::{vfs_exec_output, vfs_spawn_process};
 use crate::gettext::tr;
 use crate::git::git_remote::git_remote_top;
 use crate::git::git_utils::git_read_head_blob;
-use crate::glib::{self, cstring};
+use crate::glib;
 use gtk4::gio;
 use gtk4::glib as glib_rs;
-use gtk4::glib::translate::from_glib_full;
 use gtk4::prelude::*;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_uint, c_void, CStr};
+use std::ffi::{c_uint, CStr};
 use std::io::Write;
-use std::ptr::null_mut;
 use std::sync::{Condvar, Mutex};
 
 const MANIFEST_FILE: &[u8] = b".lookin-manifest"; // the listing the copy was made from, beside .git
@@ -27,13 +24,6 @@ const TAR_COMMAND: &CStr = c"cd .git && tar --format=ustar -cf - --null -T - 2>/
 /// A GIOError of code with message
 fn io_error(code: gio::IOErrorEnum, message: &CStr) -> glib_rs::Error {
     glib_rs::Error::new(code, &message.to_string_lossy())
-}
-
-/// A GError of the C (NULL: none) taken over, or a generic one
-fn take_error(error: *mut c_void) -> glib_rs::Error {
-    // SAFETY: NULL or a GError handed over
-    let e: Option<glib_rs::Error> = unsafe { from_glib_full(error as *mut glib_rs::ffi::GError) };
-    e.unwrap_or_else(|| glib_rs::Error::new(gio::IOErrorEnum::Failed, ""))
 }
 
 fn parse_records(d: &[u8]) -> Vec<(&[u8], &[u8])> {
@@ -258,20 +248,10 @@ fn feed_names(feed: Feed, names: &[u8]) {
     }
 }
 
-/// A process of TAR_COMMAND run in top, NULL with error set if none
-fn spawn_tar(top: &[u8]) -> Result<Process, glib_rs::Error> {
-    let top = cstring(top);
-    let mut error: *mut c_void = null_mut();
-    // SAFETY: C strings, a GError location; a new SshProcess or NULL
-    let p = unsafe { vfs_spawn(top.as_ptr(), TAR_COMMAND.as_ptr(), &mut error) };
-    // SAFETY: NULL or a new SshProcess, owned by the result
-    unsafe { Process::from_raw(p.cast()) }.ok_or_else(|| take_error(error))
-}
-
 /// Copy the files named (NUL-separated) from top's .git into gitdir
 fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Cancellable>, copied: &mut c_uint)
               -> Result<(), glib_rs::Error> {
-    let mut p = spawn_tar(top)?;
+    let mut p = vfs_spawn_process(top, TAR_COMMAND.to_bytes())?;
     let (stdin, stdout) = (p.try_stdin(), p.try_stdout());
     // The names to tar, written while its output is read (both pipes can fill)
     let feed = Feed(stdin);
@@ -296,7 +276,7 @@ fn copy_files(top: &[u8], names: Vec<u8>, gitdir: &[u8], cancel: Option<&gio::Ca
 /// The output of LIST_COMMAND run in top
 fn list(top: &[u8], cancel: Option<&gio::Cancellable>) -> Result<Vec<u8>, glib_rs::Error> {
     let (out, status) = vfs_exec_output(top, LIST_COMMAND.to_bytes(), cancel)?;
-    let data = out.as_deref().unwrap_or_default().to_vec();
+    let data = out.to_vec();
     if status != 0 || data.is_empty() {
         return Err(io_error(gio::IOErrorEnum::NotFound, &tr("no Git repository there")));
     }

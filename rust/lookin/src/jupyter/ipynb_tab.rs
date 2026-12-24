@@ -22,7 +22,6 @@ use crate::jupyter::ipynb_tagbar::{ipynb_tagbar_has_focus, ipynb_tagbar_list, ip
 use crate::theme::icons::{file_type_image, file_type_image_update};
 use crate::theme::theme::theme_add_css_str;
 use gtk4::gdk::ffi as gdk;
-use gtk4::glib::ffi as gl;
 use gtk4::glib::translate::{from_glib_none, IntoGlib, ToGlibPtr};
 use gtk4::prelude::*;
 use std::ffi::{c_char, c_int, c_uint};
@@ -454,16 +453,7 @@ fn tab_new(app: App, name: &[u8], path: Option<&[u8]>, dir: &[u8], d: Box<IpynbD
 fn load(path: &[u8]) -> Option<Box<IpynbDoc>> {
     let text = if vfs_is_remote(path) {
         // Over SFTP (the local folder of a machine stays empty)
-        let c = crate::glib::cstring(path);
-        let mut size: u64 = 0;
-        // SAFETY: a C string, a size location; the bytes taken
-        let bytes: gtk4::glib::Bytes = unsafe {
-            let b = vfs_read(c.as_ptr(), MAX_NOTEBOOK_BYTES + 1, &mut size, null_mut(), null_mut()) as *mut gl::GBytes;
-            if b.is_null() {
-                return None;
-            }
-            gtk4::glib::translate::from_glib_full(b)
-        };
+        let (bytes, size) = vfs_read(path, MAX_NOTEBOOK_BYTES + 1, None).ok()?;
         if size > MAX_NOTEBOOK_BYTES || bytes.len() as u64 > MAX_NOTEBOOK_BYTES {
             return None;
         }

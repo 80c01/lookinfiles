@@ -4,12 +4,19 @@
 
 #[cfg(have_libssh)]
 use super::ssh_channel::{ssh_channel_force_close, ssh_channel_get_stderr, ssh_channel_wait_exit_sync};
-use gtk4::gio::{self, prelude::*};
+use gtk4::gio;
+#[cfg(have_libssh)]
+use gtk4::gio::prelude::*;
+#[cfg(have_libssh)]
 use gtk4::glib::translate::from_glib_none;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
+#[cfg(have_libssh)]
+use std::ffi::c_void;
+#[cfg(have_libssh)]
 use std::ptr::null_mut;
 
 /// What runs the command
+#[derive(Clone)]
 enum Runner {
     /// A local ssh program
     Subprocess(gio::Subprocess),
@@ -46,6 +53,31 @@ unsafe impl Send for Stream {}
 fn drain_stderr(err: Stream) {
     let mut buf = [0u8; 4096];
     while err.0.read(&mut buf[..], gio::Cancellable::NONE).is_ok_and(|n| n > 0) {}
+}
+
+impl Runner {
+    fn stop(&self) {
+        match self {
+            Runner::Subprocess(p) => p.force_exit(),
+            #[cfg(have_libssh)]
+            // SAFETY: an SshChannel
+            Runner::Channel(c) => unsafe { ssh_channel_force_close(raw_channel(c)) },
+        }
+    }
+}
+
+/// Stops a process from any thread, while another waits for it
+pub struct Stopper(Runner);
+
+// SAFETY: a GObject's refcount is atomic, and g_subprocess_force_exit() and
+// ssh_channel_force_close(), all a Stopper calls, take any thread
+unsafe impl Send for Stopper {}
+unsafe impl Sync for Stopper {}
+
+impl Stopper {
+    pub fn stop(&self) {
+        self.0.stop();
+    }
 }
 
 impl SshProcess {
@@ -89,12 +121,7 @@ impl SshProcess {
     /// Stop it
     pub fn force_exit(&mut self) {
         self.ended = true;
-        match &self.runner {
-            Runner::Subprocess(p) => p.force_exit(),
-            #[cfg(have_libssh)]
-            // SAFETY: an SshChannel
-            Runner::Channel(c) => unsafe { ssh_channel_force_close(raw_channel(c)) },
-        }
+        self.runner.stop();
     }
 
     /// Wait for its end (a worker thread for a channel): its exit status,
@@ -136,71 +163,17 @@ impl Drop for SshProcess {
     }
 }
 
-/// # Safety
-/// `proc_` a GSubprocess started with stdin and stdout pipes.
-pub unsafe extern "C" fn ssh_process_new_subprocess(proc_: *mut c_void) -> *mut SshProcess {
-    Box::into_raw(Box::new(SshProcess::of_subprocess(from_glib_none(proc_.cast::<gio::ffi::GSubprocess>()))))
-}
-
-/// # Safety
-/// `channel` an opened SshChannel (exec).
-pub unsafe extern "C" fn ssh_process_new_channel(channel: *mut c_void) -> *mut SshProcess {
-    #[cfg(have_libssh)]
-    {
-        Box::into_raw(Box::new(SshProcess::of_channel(from_glib_none(channel.cast::<gio::ffi::GIOStream>()))))
-    }
-    #[cfg(not(have_libssh))]
-    {
-        let _ = channel;
-        null_mut()
-    }
-}
-
-/// # Safety
-/// `p` from ssh_process_new_*().
-pub unsafe extern "C" fn ssh_process_get_stdin(p: *mut SshProcess) -> *mut c_void {
-    // the stream stays owned by the process
-    (*p).stdin().map_or(null_mut(), |s| s.as_ptr().cast())
-}
-
-/// # Safety
-/// `p` from ssh_process_new_*().
-pub unsafe extern "C" fn ssh_process_get_stdout(p: *mut SshProcess) -> *mut c_void {
-    // the stream stays owned by the process
-    (*p).stdout().map_or(null_mut(), |s| s.as_ptr().cast())
-}
-
-/// # Safety
-/// `p` from ssh_process_new_*().
-pub unsafe extern "C" fn ssh_process_force_exit(p: *mut SshProcess) {
-    (*p).force_exit()
-}
-
-/// # Safety
-/// `p` from ssh_process_new_*(); a worker thread for a channel.
-pub unsafe extern "C" fn ssh_process_wait(p: *mut SshProcess) -> c_int {
-    (*p).wait()
-}
-
-/// # Safety
-/// `p` NULL or from ssh_process_new_*(), not used afterwards.
-pub unsafe extern "C" fn ssh_process_free(p: *mut SshProcess) {
-    if !p.is_null() {
-        drop(Box::from_raw(p));
-    }
-}
-
 /// An SshProcess owned from Rust: freed (stopped first when still running)
 /// when dropped
 pub struct Process(Box<SshProcess>);
 
-impl Process {
-    /// # Safety
-    /// `p` NULL or from ssh_process_new_*(), owned by the result.
-    pub unsafe fn from_raw(p: *mut SshProcess) -> Option<Process> {
-        (!p.is_null()).then(|| Process(Box::from_raw(p)))
+impl From<SshProcess> for Process {
+    fn from(p: SshProcess) -> Process {
+        Process(Box::new(p))
     }
+}
 
+impl Process {
     /// Its standard input, None without the pipe
     pub fn try_stdin(&self) -> Option<gio::OutputStream> {
         self.0.stdin()
@@ -219,6 +192,11 @@ impl Process {
     /// Its standard output
     pub fn stdout(&self) -> gio::InputStream {
         self.0.stdout().expect("a pipe")
+    }
+
+    /// What stops it from another thread
+    pub fn stopper(&self) -> Stopper {
+        Stopper(self.0.runner.clone())
     }
 
     /// Stop it

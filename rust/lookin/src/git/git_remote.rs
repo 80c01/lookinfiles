@@ -26,15 +26,15 @@ const CHILDREN_COMMAND: &[u8] = b"for d in */.git; do [ -e \"$d\" ] && printf '%
 const BRANCHES_COMMAND: &[u8] = b"git for-each-ref --format='%(HEAD)%09%(refname)' refs/heads refs/remotes 2>/dev/null";
 const FILES_COMMAND: &[u8] = b"git ls-files -z -c 2>/dev/null && printf '\\001\\0' && git ls-files -z -o --exclude-standard 2>/dev/null";
 
-/// The output of command run in dir (None for no output) and its exit
+/// The output of command run in dir and its exit
 /// status; the error when it could not run
 fn exec(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>)
-        -> Result<(Option<glib_rs::Bytes>, c_int), glib_rs::Error> {
+        -> Result<(glib_rs::Bytes, c_int), glib_rs::Error> {
     vfs_exec_output(dir, command, cancel)
 }
 
 /// exec() without the error
-fn run(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<(Option<glib_rs::Bytes>, c_int)> {
+fn run(dir: &[u8], command: &[u8], cancel: Option<&gio::Cancellable>) -> Option<(glib_rs::Bytes, c_int)> {
     exec(dir, command, cancel).ok()
 }
 
@@ -96,7 +96,7 @@ pub fn git_remote_parse_branches(data: &[u8]) -> Vec<GitBranchInfo> {
 /// they cannot be listed
 pub fn git_remote_list_branches(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<Vec<GitBranchInfo>> {
     let (out, status) = run(dir, BRANCHES_COMMAND, cancel)?;
-    (status == 0).then(|| git_remote_parse_branches(out.as_deref().unwrap_or_default()))
+    (status == 0).then(|| git_remote_parse_branches(&out))
 }
 
 /// Check out branch (a remote one, "origin/x": the local x, made to track
@@ -120,7 +120,7 @@ pub fn git_remote_checkout(dir: &[u8], branch: &[u8]) -> Result<(), Vec<u8>> {
         Err(e) => Err(e.message().as_bytes().to_vec()),
         Ok((_, 0)) => Ok(()),
         Ok((out, _)) => {
-            let text = glib::make_valid(out.as_deref().unwrap_or_default());
+            let text = glib::make_valid(&out);
             let text = glib::strip(&text);
             // git's last word (error: ...)
             let last = text.iter().rposition(|&c| c == b'\n').map_or(text, |i| &text[i + 1..]);
@@ -137,7 +137,7 @@ fn scan_one(dir: &[u8], cancel: Option<&gio::Cancellable>, outside: &mut bool) -
     if status != 0 {
         return None;
     }
-    git_remote_parse(dir, &out?)
+    git_remote_parse(dir, &out)
 }
 
 /// The git state of dir on a remote machine: its repository's, or, in
@@ -151,7 +151,7 @@ pub fn git_remote_scan(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<
     }
     // In no repository: the badges of the repositories just below, as here
     let (out, _) = run(dir, CHILDREN_COMMAND, cancel)?;
-    let children = git_remote_parse_children(dir, out.as_deref().unwrap_or_default(), CHILD_REPOS_MAX);
+    let children = git_remote_parse_children(dir, &out, CHILD_REPOS_MAX);
     // (g_hash_table_replace(): the last value of a path wins, in order)
     let mut all: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
     for child_dir in &children {
@@ -187,7 +187,7 @@ pub fn git_remote_top(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Option<V
     if status != 0 {
         return None;
     }
-    let d = out?;
+    let d = out;
     let line = d.iter().position(|&c| c == b'\n').map_or(&d[..], |nl| &d[..nl]);
     strip_prefix(dir, line)
 }
@@ -219,7 +219,7 @@ pub fn git_remote_list_files_by_kind(top: &[u8], func: &mut dyn FnMut(&[u8], c_i
                                      cancel: Option<&gio::Cancellable>)
                                      -> bool {
     let Some((out, status)) = run(top, FILES_COMMAND, cancel) else { return false };
-    status == 0 && git_remote_parse_files(out.as_deref().unwrap_or_default(), func)
+    status == 0 && git_remote_parse_files(&out, func)
 }
 
 /// The branch checked out where dir is on a remote machine, None if none
@@ -228,7 +228,7 @@ pub fn git_remote_branch(dir: &[u8], cancel: Option<&gio::Cancellable>) -> Optio
     if status != 0 {
         return None;
     }
-    let d = out?;
+    let d = out;
     let b = glib::strip(glib::until_nul(&d));
     (!b.is_empty()).then(|| b.to_vec())
 }

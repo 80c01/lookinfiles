@@ -613,7 +613,7 @@ impl DiskScan {
     /// when it could not run
     fn list_remote(&mut self) -> Option<DiskRemoteListing> {
         let command = disk_remote::disk_remote_command(self.one_filesystem);
-        let mut process = vfs_spawn_process(&self.root, command.to_bytes())?;
+        let mut process = vfs_spawn_process(&self.root, command.to_bytes()).ok()?;
         let _ = process.stdin().close(gio::Cancellable::NONE);
         let output = process.stdout();
         let mut listing = disk_remote::disk_remote_listing_new();

@@ -5,7 +5,7 @@
 
 use crate::core::app_types::{SIDEBAR_VIEW_FILES, App};
 use crate::core::remote_path;
-use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write};
+use crate::core::vfs::{vfs_file_test, vfs_is_remote, vfs_mkdir_with_parents, vfs_write_contents};
 use crate::editor::editor::editor_open_file;
 use crate::explorer::file_moves::{expand_folder, file_moves_delete_remote, file_moves_exists, file_moves_rename,
                                   file_moves_trash};
@@ -17,7 +17,6 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
-use std::ptr::null_mut;
 use std::rc::Rc;
 
 const G_FILE_TEST_IS_DIR: c_int = glib::ffi::G_FILE_TEST_IS_DIR as c_int;
@@ -306,9 +305,7 @@ pub fn file_action_new_file(app: App) -> Option<Vec<u8>> {
     let full_path = build_filename(&target_dir, &filename);
     if !file_moves_exists(&full_path) {
         if vfs_is_remote(&full_path) {
-            let p = g::cstring(&full_path);
-            // SAFETY: a C string, NULL contents (empty), no error wanted (over SFTP)
-            unsafe { vfs_write(p.as_ptr(), null_mut(), 0o644, null_mut()) };
+            let _ = vfs_write_contents(&full_path, b"", 0o644);
         } else {
             let _ = std::fs::write(path_from_bytes(&full_path), b"");
         }
@@ -335,9 +332,7 @@ pub fn file_action_new_folder(app: App) -> Option<Vec<u8>> {
     let (folder_name, target_dir) = run_create_dialog(app, true, &init_dir)?;
     let new_path = build_filename(&target_dir, &folder_name);
     if vfs_is_remote(&new_path) {
-        let p = g::cstring(&new_path);
-        // SAFETY: a C string, no error wanted (over SFTP)
-        unsafe { vfs_mkdir_with_parents(p.as_ptr(), 0o755, null_mut()) };
+        let _ = vfs_mkdir_with_parents(&new_path, 0o755);
     } else {
         mkdir_local(&new_path);
     }

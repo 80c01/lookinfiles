@@ -4,7 +4,7 @@ Remote machines are read without sshfs: one SSH connection per machine
 (the built-in libssh by default on Windows, an OpenSSH master connection
 elsewhere; the Preferences choose when libssh is built in, see
 [remote-libssh.md](remote-libssh.md)), files over SFTP (`core/vfs.rs`), and
-commands run there through it (`vfs_exec()`, `vfs_spawn()`). Search in files, Go to File, Deep Search,
+commands run there through it (`vfs_exec_output()`, `vfs_spawn_process()`). Search in files, Go to File, Deep Search,
 Disk Usage, the Git tab, Git badges and the language servers all work on a
 remote machine (see the user guide, `docs/user-guide/remote.md`), and so do the build and
 test tasks, LaTeX documents included. This page
@@ -37,7 +37,7 @@ lists what does not, or not fully, to come back to later.
   `find -printf`, so they work on Linux machines, not on macOS or BSD ones
   (the Diagnostics tab says whether a machine's `find` is GNU find).
 - **Waits on the interface thread**: a few calls still wait for the
-  network there (`vfs_file_test()` while navigating, `vfs_remote_absolute()`
+  network there (`vfs_file_test()` while navigating, `vfs_remote_dir()`
   when the first language server of a machine starts): short freezes on a
   slow or broken connection.
 - **Windows with the `ssh` program**: the Windows packages are built with

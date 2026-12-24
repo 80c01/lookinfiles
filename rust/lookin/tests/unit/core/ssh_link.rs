@@ -37,15 +37,18 @@ fn init() {
 #[cfg(have_libssh)]
 mod t {
     use crate::support::ssh_test_server::*;
-    use crate::support::{cstr, owned, tmp_dir};
+    use crate::support::{cstr, tmp_dir};
     use gio::ffi as gi;
     use glib::ffi as gl;
     use glib::gobject_ffi as go;
     use lookin::core::sftp_client::*;
     use lookin::core::ssh_link::*;
     use lookin::core::ssh_link_exec::ssh_link_exec;
-    use lookin::core::ssh_process::*;
-    use lookin::core::ssh_session::{ssh_exec_async, ssh_exec_sync, ssh_spawn, SshTarget};
+    use lookin::core::ssh_process::Process;
+    use lookin::core::ssh_session::{ssh_exec_async, ssh_exec_sync, ssh_spawn, SshReply, SshTarget};
+    use gtk4::prelude::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
     use std::ffi::{c_char, c_int, c_void, CStr, CString};
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
@@ -57,9 +60,7 @@ mod t {
     // SshChannelKind (src/core/ssh_channel.h)
     const SSH_CHANNEL_KIND_EXEC: c_int = 0;
     // GIOErrorEnum (gio/gioenums.h)
-    use gtk4::gio::ffi::G_IO_ERROR_WOULD_BLOCK;
     use gtk4::gio::ffi::G_IO_ERROR_CONNECTION_CLOSED;
-    use gtk4::gio::ffi::G_IO_ERROR_NOT_CONNECTED;
     // libssh/libssh.h
     const SSH_OK: c_int = 0;
 
@@ -141,7 +142,7 @@ mod t {
         // SAFETY: t, ask and w live through the loop
         unsafe {
             let mut w = ConnectWait { done: false, ok: false, err: None, main_loop: gl::g_main_loop_new(null_mut(), 0) };
-            let link = ssh_link_connect((t as *const SshTarget).cast(), Some(on_test_ask), (ask as *mut AskFixture).cast(),
+            let link = ssh_link_connect(t, Some(on_test_ask), (ask as *mut AskFixture).cast(),
                                         Some(on_ready), (&mut w as *mut ConnectWait).cast());
             while !w.done {
                 gl::g_main_loop_run(w.main_loop);
@@ -230,7 +231,7 @@ mod t {
     }
 
     fn target(user: &'static CStr, port: c_int) -> SshTarget {
-        SshTarget { host: c"127.0.0.1".as_ptr(), user: user.as_ptr(), port, identity_file: null() }
+        SshTarget::new(b"127.0.0.1", Some(user.to_bytes()), port, None)
     }
 
     fn is_up(link: *mut SshLink) -> bool {
@@ -239,8 +240,7 @@ mod t {
     }
 
     fn lookup(t: &SshTarget) -> *mut SshLink {
-        // SAFETY: a valid target
-        unsafe { ssh_link_lookup((t as *const SshTarget).cast()) }
+        ssh_link_lookup(t)
     }
 
     fn close(link: *mut SshLink) {
@@ -427,8 +427,8 @@ mod t {
         }
 
         // 1. Unencrypted key -> 0 secret prompts
-        let mut t1 = target(c"carol", srv.port);
-        t1.identity_file = key_plain.as_ptr();
+        let with_key = |k: &CString| SshTarget::new(b"127.0.0.1", Some(b"carol"), srv.port, Some(k.to_bytes()));
+        let t1 = with_key(&key_plain);
         let mut ask = AskFixture { accept_hostkey: true, ..Default::default() };
         let (l1, ok, _) = connect_wait(&t1, &mut ask);
         assert!(ok);
@@ -436,8 +436,7 @@ mod t {
         close(l1);
 
         // 2. Encrypted key -> asks passphrase via SSH_LINK_ASK_SECRET
-        let mut t2 = target(c"carol", srv.port);
-        t2.identity_file = key_enc.as_ptr();
+        let t2 = with_key(&key_enc);
         let mut ask = AskFixture { secret: Some(c"my-passphrase"), ..Default::default() };
         let (l2, ok, _) = connect_wait(&t2, &mut ask);
         assert!(ok);
@@ -496,9 +495,7 @@ mod t {
             // sftp_client_spawn() discovers the SshLink in the registry and
             // opens a subsystem sftp channel without spawning ssh or asking again
             let mut err: Err = null_mut();
-            let c1 = sftp_client_spawn(&t, (&mut err as *mut Err).cast());
-            assert_no_error(err);
-            assert!(!c1.is_null());
+            let c1 = sftp_client_spawn(&t).expect("a client");
 
             let file = cstr(root.join("payload.bin").to_str().unwrap());
             let payload_len = 200 * 1024 + 13;
@@ -513,9 +510,7 @@ mod t {
             assert_no_error(err);
 
             // Second SFTP client on the same SshLink reads back the file & lists folder
-            let c2 = sftp_client_spawn(&t, (&mut err as *mut Err).cast());
-            assert_no_error(err);
-            assert!(!c2.is_null());
+            let c2 = sftp_client_spawn(&t).expect("a client");
 
             sftp_client_read_async(c2, file.as_ptr(), u64::MAX, null_mut(), done_c(), slot_ptr(&mut slot));
             let r = wait_async(&mut slot);
@@ -651,44 +646,13 @@ mod t {
         teardown(srv, &tmp);
     }
 
-    struct EchoRun {
-        link: *mut SshLink,
-        input: *mut gl::GBytes,
-        ok: bool,
-        status: c_int,
-        out: *mut c_void,
-    }
+    struct LinkPtr(*mut SshLink);
+    // SAFETY: the link is made for workers
+    unsafe impl Send for LinkPtr {}
 
-    // SAFETY: the run moves to the worker and back; the link is made for workers
-    unsafe impl Send for EchoRun {}
-
-    fn echo_worker(mut e: EchoRun) -> EchoRun {
-        // SAFETY: the link's exec on a worker
-        e.ok = unsafe {
-            ssh_link_exec(e.link.cast(), c"echo".as_ptr(), e.input.cast(), null_mut(), &mut e.status, &mut e.out, null_mut(), null_mut())
-        } != 0;
-        e
-    }
-
-    #[derive(Default)]
-    struct AsyncExec {
-        done: bool,
-        status: c_int,
-        out: Option<String>,
-        err: Option<String>,
-    }
-
-    unsafe extern "C" fn on_exec_async(status: c_int, out: *const c_char, err: *const c_char, error: *const c_void, data: *mut c_void) {
-        // SAFETY: data is the case's AsyncExec; out and err NULL or C strings
-        unsafe {
-            assert!(gl::g_main_context_is_owner(gl::g_main_context_default()) != 0);
-            assert_no_error(error.cast_mut());
-            let a = &mut *(data as *mut AsyncExec);
-            a.status = status;
-            a.out = owned(gl::g_strdup(out));
-            a.err = owned(gl::g_strdup(err));
-            a.done = true;
-        }
+    fn exec(link: *mut SshLink, command: &CStr, input: &[u8]) -> Result<(c_int, Vec<u8>, Vec<u8>), glib::Error> {
+        // SAFETY: a live link of the case
+        unsafe { ssh_link_exec(link, command, input, None) }
     }
 
     pub fn exec_over_link() {
@@ -699,64 +663,59 @@ mod t {
         let (link, ok, _) = connect_wait(&t, &mut ask);
         assert!(ok);
 
-        // SAFETY: the link, bytes and errors of the case
-        unsafe {
-            // From the main thread: stdout and stderr apart, the exit status
-            let mut status: c_int = -1;
-            let mut out: *mut c_void = null_mut();
-            let mut err: *mut c_void = null_mut();
-            let mut error: Err = null_mut();
-            let ep = (&mut error as *mut Err).cast();
-            assert!(ssh_link_exec(link.cast(), c"hello".as_ptr(), null_mut(), null_mut(), &mut status, &mut out, &mut err, ep) != 0);
-            assert_no_error(error);
-            assert_eq!(status, 0);
-            assert_eq!(bytes(out), b"hello stdout\n");
-            assert_eq!(bytes(err), b"hello stderr\n");
-            gl::g_bytes_unref(out.cast());
-            gl::g_bytes_unref(err.cast());
-            assert!(ssh_link_exec(link.cast(), c"exit42".as_ptr(), null_mut(), null_mut(), &mut status, &mut out, null_mut(), ep) != 0);
-            assert_eq!(status, 42);
-            gl::g_bytes_unref(out.cast());
-            assert_eq!(ssh_link_exec(link.cast(), c"no-such-command".as_ptr(), null_mut(), null_mut(), &mut status, &mut out, null_mut(), ep), 0);
-            assert!(!error.is_null());
-            assert!(out.is_null());
-            clear_error(&mut error);
+        // From the main thread: stdout and stderr apart, the exit status
+        assert_eq!(exec(link, c"hello", b"").unwrap(), (0, b"hello stdout\n".to_vec(), b"hello stderr\n".to_vec()));
+        assert_eq!(exec(link, c"exit42", b"").unwrap().0, 42);
+        assert!(exec(link, c"no-such-command", b"").is_err());
 
-            // From a worker: an input larger than the channel window, echoed
-            // back while it is still being written
-            let big = 3 * 1024 * 1024;
-            let data: Vec<u8> = (0..big).map(|i: usize| i.wrapping_mul(7) as u8).collect();
-            let e = EchoRun { link, input: gl::g_bytes_new(data.as_ptr().cast(), big), ok: false, status: 0, out: null_mut() };
-            let th = std::thread::Builder::new().name("echo".into()).spawn(move || echo_worker(e)).unwrap();
-            let e = th.join().unwrap();
-            assert!(e.ok);
-            assert_eq!(e.status, 0);
-            assert!(gl::g_bytes_equal(e.out, e.input.cast()) != 0);
-            gl::g_bytes_unref(e.out.cast());
-            gl::g_bytes_unref(e.input);
+        // From a worker: an input larger than the channel window, echoed
+        // back while it is still being written
+        let big = 3 * 1024 * 1024;
+        let data: Vec<u8> = (0..big).map(|i: usize| i.wrapping_mul(7) as u8).collect();
+        let (l, sent) = (LinkPtr(link), data.clone());
+        let th = std::thread::Builder::new().name("echo".into()).spawn(move || {
+            let l = l;
+            exec(l.0, c"echo", &sent)
+        });
+        let (status, out, _) = th.unwrap().join().unwrap().unwrap();
+        assert_eq!(status, 0);
+        assert!(out == data);
 
-            // Through ssh_session (libssh on, see init()): the link's channel
-            assert!(ssh_exec_sync(&t, c"exit42".as_ptr(), null_mut(), null_mut(), &mut status, &mut out, ep) != 0);
-            assert_no_error(error);
-            assert_eq!(status, 42);
-            gl::g_bytes_unref(out.cast());
-            let mut a = AsyncExec::default();
-            ssh_exec_async(&t, c"hello".as_ptr(), null(), null_mut(), Some(on_exec_async), (&mut a as *mut AsyncExec).cast());
-            while !a.done {
-                gl::g_main_context_iteration(null_mut(), 1);
-            }
-            assert_eq!(a.status, 0);
-            assert_eq!(a.out.as_deref(), Some("hello stdout\n"));
-            assert_eq!(a.err.as_deref(), Some("hello stderr\n"));
-            let logins = auth_count(&srv);
-
-            close(link);
-            // No link: refused at once, never an ssh program logging in
-            assert_eq!(ssh_exec_sync(&t, c"hello".as_ptr(), null_mut(), null_mut(), &mut status, &mut out, ep), 0);
-            assert_error(error, G_IO_ERROR_NOT_CONNECTED);
-            clear_error(&mut error);
-            assert_eq!(auth_count(&srv), logins);
+        // Through ssh_session (libssh on, see init()): the link's channel
+        assert_eq!(ssh_exec_sync(&t, b"exit42", None, None).unwrap().1, 42);
+        let reply: Rc<RefCell<Option<SshReply>>> = Rc::default();
+        let r2 = reply.clone();
+        ssh_exec_async(&t, b"hello", b"", None, move |r| {
+            assert!(glib::MainContext::default().is_owner());
+            r2.replace(Some(r));
+        });
+        assert!(reply.borrow().is_none()); // never before it returns
+        while reply.borrow().is_none() {
+            glib::MainContext::default().iteration(true);
         }
+        let r = reply.take().unwrap();
+        assert!(r.error.is_none());
+        assert_eq!((r.status, &r.out[..], &r.err[..]), (0, &b"hello stdout\n"[..], &b"hello stderr\n"[..]));
+
+        // Cancelled: the error, whatever the command did
+        let cancel = gio::Cancellable::new();
+        cancel.cancel();
+        let r2 = reply.clone();
+        ssh_exec_async(&t, b"hello", b"", Some(&cancel), move |r| {
+            r2.replace(Some(r));
+        });
+        while reply.borrow().is_none() {
+            glib::MainContext::default().iteration(true);
+        }
+        let r = reply.take().unwrap();
+        assert_eq!(r.status, -1);
+        assert!(r.error.unwrap().matches(gio::IOErrorEnum::Cancelled));
+        let logins = auth_count(&srv);
+
+        close(link);
+        // No link: refused at once, never an ssh program logging in
+        assert!(ssh_exec_sync(&t, b"hello", None, None).unwrap_err().matches(gio::IOErrorEnum::NotConnected));
+        assert_eq!(auth_count(&srv), logins);
         teardown(srv, &tmp);
     }
 
@@ -768,61 +727,59 @@ mod t {
         same: bool,
     }
 
-    struct Ptr(*mut c_void);
+    struct Stream(gio::OutputStream);
     // SAFETY: a stream given to the feeding thread, used there only
-    unsafe impl Send for Ptr {}
+    unsafe impl Send for Stream {}
+
+    const NO: Option<&gio::Cancellable> = None;
+
+    /// Up to max bytes of a process's output
+    fn output(p: &Process, max: usize) -> Vec<u8> {
+        let mut buf = vec![0u8; max];
+        let (n, error) = p.stdout().read_all(&mut buf, NO).unwrap();
+        assert!(error.is_none());
+        buf.truncate(n);
+        buf
+    }
 
     /// On a worker, as git_mirror: stdin fed by a thread while stdout is read
     fn spawn_worker(t: &SshTarget) -> SpawnRun {
         let mut r = SpawnRun::default();
         let big = 1024 * 1024 + 17;
         let sent: Vec<u8> = (0..big).map(|i: usize| i.wrapping_mul(13) as u8).collect();
-        // SAFETY: the process and streams of the worker
-        unsafe {
-            let p = ssh_spawn(t, c"echo".as_ptr(), null_mut()) as *mut SshProcess;
-            r.ok = !p.is_null();
-            if p.is_null() {
-                return r;
-            }
-            let stdin = Ptr(ssh_process_get_stdin(p));
-            let data = sent.clone();
-            let feed = std::thread::Builder::new()
-                .name("feed".into())
-                .spawn(move || {
-                    let s = stdin;
-                    gi::g_output_stream_write_all(s.0.cast(), data.as_ptr().cast_mut().cast(), data.len(), null_mut(), null_mut(), null_mut());
-                    gi::g_output_stream_close(s.0.cast(), null_mut(), null_mut());
-                })
-                .unwrap();
-            let mut back = vec![0u8; big + 1];
-            gi::g_input_stream_read_all(ssh_process_get_stdout(p).cast(), back.as_mut_ptr().cast(), big + 1, &mut r.got, null_mut(),
-                                        null_mut());
-            feed.join().unwrap();
-            r.same = r.got == big && back[..big] == sent[..];
-            r.status = ssh_process_wait(p);
-            ssh_process_free(p);
+        let Ok(mut p) = ssh_spawn(t, b"echo") else { return r };
+        r.ok = true;
+        let (stdin, data) = (Stream(p.stdin()), sent.clone());
+        let feed = std::thread::Builder::new()
+            .name("feed".into())
+            .spawn(move || {
+                let s = stdin;
+                s.0.write_all(&data, NO).unwrap();
+                s.0.close(NO).unwrap();
+            })
+            .unwrap();
+        let back = output(&p, big + 1);
+        feed.join().unwrap();
+        r.got = back.len();
+        r.same = back == sent;
+        r.status = p.wait();
+        drop(p);
 
-            // stderr is dropped, stdout still read whole
-            let p = ssh_spawn(t, c"hello".as_ptr(), null_mut()) as *mut SshProcess;
-            let mut out = [0u8; 64];
-            let mut n: usize = 0;
-            gi::g_output_stream_close(ssh_process_get_stdin(p).cast(), null_mut(), null_mut());
-            gi::g_input_stream_read_all(ssh_process_get_stdout(p).cast(), out.as_mut_ptr().cast(), out.len() - 1, &mut n, null_mut(),
-                                        null_mut());
-            r.same = r.same && CStr::from_ptr(out.as_ptr().cast()).to_bytes() == b"hello stdout\n" && ssh_process_wait(p) == 0;
-            ssh_process_free(p);
+        // stderr is dropped, stdout still read whole
+        let mut p = ssh_spawn(t, b"hello").unwrap();
+        p.stdin().close(NO).unwrap();
+        r.same = r.same && output(&p, 63) == b"hello stdout\n" && p.wait() == 0;
+        drop(p);
 
-            // Stopped before the end
-            let p = ssh_spawn(t, c"hang".as_ptr(), null_mut()) as *mut SshProcess;
-            ssh_process_force_exit(p);
-            ssh_process_free(p);
-        }
+        // Stopped before the end, from another thread too
+        ssh_spawn(t, b"hang").unwrap().force_exit();
+        let mut p = ssh_spawn(t, b"hang").unwrap();
+        let stopper = p.stopper();
+        let stop = std::thread::spawn(move || stopper.stop());
+        r.same = r.same && p.wait() != 0;
+        stop.join().unwrap();
         r
     }
-
-    struct TargetPtr(*const SshTarget);
-    // SAFETY: the target outlives the joined worker
-    unsafe impl Send for TargetPtr {}
 
     pub fn spawn_over_link() {
         let (tmp, _kh) = setup("spawn", 0);
@@ -832,17 +789,8 @@ mod t {
         let (link, ok, _) = connect_wait(&t, &mut ask);
         assert!(ok);
 
-        let tp = TargetPtr(&t);
-        let r = std::thread::Builder::new()
-            .name("spawn".into())
-            .spawn(move || {
-                let tp = tp;
-                // SAFETY: t lives until the join below
-                spawn_worker(unsafe { &*tp.0 })
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        let t2 = t.clone();
+        let r = std::thread::Builder::new().name("spawn".into()).spawn(move || spawn_worker(&t2)).unwrap().join().unwrap();
         assert!(r.ok);
         assert_eq!(r.got, 1024 * 1024 + 17);
         assert!(r.same);
@@ -851,15 +799,10 @@ mod t {
 
         // The main thread (owning the default context, as in its main loop)
         // is refused: the streams block
-        let mut error: Err = null_mut();
-        // SAFETY: the default context; a valid target
-        unsafe {
-            assert!(gl::g_main_context_acquire(null_mut()) != 0);
-            assert!(ssh_spawn(&t, c"hello".as_ptr(), (&mut error as *mut Err).cast()).is_null());
-            gl::g_main_context_release(null_mut());
-        }
-        assert_error(error, G_IO_ERROR_WOULD_BLOCK);
-        clear_error(&mut error);
+        let main = glib::MainContext::default();
+        let guard = main.acquire().unwrap();
+        assert!(ssh_spawn(&t, b"hello").err().unwrap().matches(gio::IOErrorEnum::WouldBlock));
+        drop(guard);
 
         close(link);
         teardown(srv, &tmp);

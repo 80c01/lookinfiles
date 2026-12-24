@@ -10,7 +10,7 @@
 
 use lookin::core::app_types::App;
 use crate::support::display::{self, no_display};
-use crate::support::{borrowed, cstr, owned, setenv, tmp_dir, Suite};
+use crate::support::{borrowed, cstr, setenv, tmp_dir, Suite};
 use glib::ffi as gffi;
 use glib::gobject_ffi as gobject;
 use gtk4::ffi as g;
@@ -399,8 +399,7 @@ fn machine(app: App, id: &str, host: &str, connected: bool) {
     if connected {
         // its master connection: the control socket's path
         let t = rm.target();
-        // SAFETY: the machine's target, a new string back
-        let path = unsafe { owned(ssh_session_control_path(&t)) };
+        let path = ssh_session_control_path(&t);
         assert!(path.is_some());
         let _ = std::fs::write(path.unwrap(), "");
     }
