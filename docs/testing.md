@@ -102,3 +102,16 @@ make clean        # remove binary, build/ and build-asan/
   difference by eye before taking it for a regression.
 - When adding a feature with a shortcut, add a step to the scenario in
   `tests/ui/run_ui_test.sh` (`key ...; shot <name>`).
+
+## Fuzzing the file readers
+
+`make fuzz` alters the fixtures at random (the parts of an Office file or an
+EPUB inside its archive too) and gives them to the preview builders and to the
+mail, media, code and text parsers, in a build with the overflow checks:
+60 seconds on every CPU, or `FUZZ_SECONDS`, `FUZZ_JOBS`, `FUZZ_SEED`. A reader
+that panics, or takes over 10 seconds, fails the run, and its input is kept in
+`build/fuzz.out` with what it said. `fuzz_tool read FILE` (in
+`build/cargo/debug/examples/`) reads it again. A panic ends the whole program
+(`panic = "abort"`): run it after a change to a reader, and give each input
+found a case in the suite of its module. A new format is fuzzed as soon as it
+has a file in `tests/fixtures/preview`.

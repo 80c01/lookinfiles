@@ -23,6 +23,7 @@ pub mod app {
 /// The benchmark and report programs (rust/lookin/examples)
 pub mod tools {
     pub mod bench_tool;
+    pub mod fuzz_tool;
     pub mod preview_tool;
 }
 

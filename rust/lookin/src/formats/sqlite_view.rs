@@ -178,10 +178,6 @@ mod sqlite {
             self.st.column_count() as c_int
         }
 
-        pub fn column_name(&self, col: c_int) -> Option<Vec<u8>> {
-            self.st.column_name(col as usize).ok().map(|n| n.as_bytes().to_vec())
-        }
-
         /// Each row in turn, until the last one or an error
         pub fn each_row(&mut self, mut f: impl FnMut(&Row)) -> Result<(), Stop> {
             let mut rows = self.st.query([]).map_err(|e| Stop::of(&e))?;
@@ -293,6 +289,18 @@ mod database {
     /// PREVIEW_STYLE_COMMENT
     const STYLE_COMMENT: c_int = 15;
 
+    /// The columns SELECT * gives of a table. Statement::column_name() of
+    /// rusqlite panics on a name that is not UTF-8 (a damaged file).
+    fn column_names(db: &Db, table: &[u8]) -> Vec<Vec<u8>> {
+        let name = String::from_utf8_lossy(table).replace('\'', "''");
+        let sql = format!("SELECT name FROM pragma_table_xinfo('{name}') WHERE hidden <> 1 ORDER BY cid");
+        let mut names = Vec::new();
+        if let Ok(mut st) = db.prepare(sql.as_bytes()) {
+            let _ = st.each_row(|row| names.push(glib::make_valid(&row.text(0).unwrap_or_default())));
+        }
+        names
+    }
+
     fn quote_ident(name: &[u8]) -> Vec<u8> {
         let mut s = b"\"".to_vec();
         for &c in name {
@@ -386,7 +394,8 @@ mod database {
         db.set_deadline(deadline);
         let mut st = db.prepare(&sql)?;
         let n_cols = st.column_count();
-        let columns = (0..n_cols).map(|c| st.column_name(c).unwrap_or_default()).collect();
+        let mut columns = column_names(db, table);
+        columns.resize(n_cols as usize, Vec::new());
         let plain = TableView::default();
         let order = RowOrder::new(view.unwrap_or(&plain), index, b',');
         let mut first = FirstRows::new(&order, limit);

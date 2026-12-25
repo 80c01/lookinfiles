@@ -422,6 +422,17 @@ $(BUILD_DIR)/preview_tool: $(C_LIB) $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
 	+@$(CARGO_ENV) $(CARGO) build $(CARGO_FLAGS) -p lookin --example preview_tool -q
 	@cp $(CARGO_TARGET_DIR)/release/examples/preview_tool $@
 
+# Alters the fixtures at random and gives them to the file readers, built with
+# the overflow checks: FUZZ_SECONDS, FUZZ_JOBS, FUZZ_SEED; the inputs that end
+# a reader go in $(BUILD_DIR)/fuzz.out (docs/testing.md)
+FUZZ_SECONDS ?= 60
+FUZZ_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+FUZZ_SEED ?= $(shell date +%s)
+fuzz: $(C_LIB) $(RUST_SRCS) $(FLAGS_STAMP) | $(BUILD_DIR)
+	+@$(CARGO_ENV) CARGO_PROFILE_DEV_OPT_LEVEL=1 $(CARGO) build $(filter-out --release,$(CARGO_FLAGS)) -p lookin --example fuzz_tool -q
+	@mkdir -p $(BUILD_DIR)/fuzz.out
+	@$(CARGO_TARGET_DIR)/debug/examples/fuzz_tool run $(BUILD_DIR)/fuzz.out $(FUZZ_SECONDS) $(FUZZ_JOBS) $(FUZZ_SEED) tests/fixtures tests/ui/fixtures
+
 # Times every structured preview on the fixtures and large generated files
 bench-preview: $(BUILD_DIR)/preview_tool
 	@sh tools/bench_preview.sh $(BUILD_DIR)/preview_tool
@@ -489,12 +500,15 @@ check:
 	@python3 tools/check_tr_keywords.py
 
 # The Rust code in the style of rust/rustfmt.toml
+# (cargo fmt does not see the unit test suites, which build.rs finds)
+RUSTFMT_ALL = { $(CARGO) fmt --manifest-path rust/Cargo.toml --all $(1) && \
+	find rust/lookin/tests/unit -name '*.rs' | xargs -P 8 -n 40 rustfmt --edition 2021 --config-path rust $(1); }
 fmt:
-	@$(CARGO) fmt --manifest-path rust/Cargo.toml --all
+	@$(call RUSTFMT_ALL,)
 fmt-check:
 	@if $(CARGO) fmt --version >/dev/null 2>&1; then \
-	$(CARGO) fmt --manifest-path rust/Cargo.toml --all --check >/dev/null 2>&1 || { \
-	$(CARGO) fmt --manifest-path rust/Cargo.toml --all --check 2>&1 | head -40; echo "check: run make fmt"; exit 1; }; echo "Format OK."; \
+	$(call RUSTFMT_ALL,--check) > $(BUILD_DIR).fmt 2>&1 || { \
+	head -40 $(BUILD_DIR).fmt; rm -f $(BUILD_DIR).fmt; echo "check: run make fmt"; exit 1; }; rm -f $(BUILD_DIR).fmt; echo "Format OK."; \
 	else echo "fmt: rustfmt not installed, skipped (rustup component add rustfmt, or the rustfmt package)"; fi
 
 # The lints of clippy (their list: rust/Cargo.toml), any one an error
@@ -585,4 +599,4 @@ uninstall:
 
 -include $(DEPS) $(BUILD_DIR)/ssh_relay_main.d
 
-.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check fmt fmt-check clippy unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe
+.PHONY: all translations pot po-update asan deps clean dist install uninstall test unit check fmt fmt-check clippy fuzz unsafe-baseline ui-test ui-shots bench bench-scan bench-slides bench-app bench-preview preview-coverage deb appimage windows-zip windows-exe

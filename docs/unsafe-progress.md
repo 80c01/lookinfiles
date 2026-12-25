@@ -285,7 +285,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 158 modules of lay
 
 ## Step 5: widgets and features (layers 2 to 5): 94.0 %
 
-Progress = the share of `unsafe` + raw pointers gone from the 362 modules above layer 1 since the crates of step 5 came in (27477 then, 1648 now). 315 modules are fully safe.
+Progress = the share of `unsafe` + raw pointers gone from the 363 modules above layer 1 since the crates of step 5 came in (27477 then, 1648 now). 316 modules are fully safe.
 
 | directory | modules | safe | unsafe + raw ptr start | now |
 |---|---:|---:|---:|---:|
@@ -314,7 +314,7 @@ Progress = the share of `unsafe` + raw pointers gone from the 362 modules above 
 | tasks/ | 6 | 6 | 553 | 0 |
 | terminal/ | 7 | 5 | 741 | 85 |
 | theme/ | 5 | 5 | 244 | 0 |
-| tools/ | 2 | 1 | 14 | 5 |
+| tools/ | 3 | 2 | 14 | 5 |
 | vim/ | 16 | 16 | 405 | 0 |
 | widgets/ | 20 | 17 | 1493 | 7 |
 | workspace/ | 11 | 11 | 636 | 0 |

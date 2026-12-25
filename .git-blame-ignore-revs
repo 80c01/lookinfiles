@@ -1,3 +1,5 @@
 # Commits that only change the layout of the code (git config blame.ignoreRevsFile .git-blame-ignore-revs)
 # Format the Rust code with rustfmt
 ca859703fb5e21b4491851451bc9dde0d6b1f43b
+# Format the unit test suites with rustfmt
+605a88b47e581c0dc7fef3f21347800d4aee3db8
